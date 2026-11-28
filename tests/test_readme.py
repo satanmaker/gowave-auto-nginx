@@ -89,6 +89,21 @@ class TestReadme(unittest.TestCase):
                 check_structure(text)
                 self.assertIn(f"]({other.name})", text)
 
+    def test_quick_start_precedes_contents_and_runs_release_installer(self):
+        expected = [
+            "git", "clone", "--branch", "main",
+            "https://github.com/satanmaker/gowave-auto-nginx.git", "&&",
+            "cd", "gowave-auto-nginx", "&&", "sudo", "./gowave-auto.sh",
+        ]
+        headings = (("Quick start", "Contents"), ("Быстрый старт", "Содержание"))
+        for page, (quick_start, contents) in zip(PAGES, headings):
+            with self.subTest(page=page.name):
+                text = page.read_text(encoding="utf-8")
+                section = re.search(rf"^## {quick_start}\n(.*?)^## {contents}$", text, re.M | re.S)
+                self.assertIsNotNone(section)
+                self.assertNotRegex(section[1], r"(?m)^## ")
+                self.assertEqual(executable_examples(section[1]), [expected])
+
     def test_local_files_and_fragments_resolve(self):
         for page in PAGES:
             with self.subTest(page=page.name):

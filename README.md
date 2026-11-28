@@ -7,6 +7,18 @@ Panel and [GoWave Node](https://github.com/aaaSaZaN/gowave-node), with NGINX, pe
 SSH-based remote node provisioning. Start with the domain plan, deploy on the Panel VPS, then import a
 subscription into a compatible client and verify traffic—not just service status.
 
+## Quick start
+
+Run this in an SSH terminal on the Panel VPS. You'll need Git, `sudo` access, and [DNS records pointing to the VPS](#domains).
+
+```bash
+git clone --branch main https://github.com/satanmaker/gowave-auto-nginx.git &&
+  cd gowave-auto-nginx &&
+  sudo ./gowave-auto.sh
+```
+
+Choose a language, then select **Deploy a new Panel (and optional nodes)**. If Git is missing, see [Installation](#installation).
+
 ## Contents
 
 1. [Purpose and scope](#purpose)
