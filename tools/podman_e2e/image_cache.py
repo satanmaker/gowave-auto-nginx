@@ -47,8 +47,14 @@ def pinned_references(lock: Optional[Dict] = None) -> List[str]:
     return pinned
 
 
+#: A pull or a save of a several-hundred-megabyte image on a CI runner is slow, but
+#: a hang here would hold every cell behind the preparation job.
+IMAGE_COMMAND_TIMEOUT_SECONDS = 900
+
+
 def _default_runner(argv: List[str]) -> "subprocess.CompletedProcess[str]":
-    return subprocess.run(argv, capture_output=True, text=True, check=False)
+    return subprocess.run(argv, capture_output=True, text=True, check=False,
+                          timeout=IMAGE_COMMAND_TIMEOUT_SECONDS)
 
 
 def _tarball(directory: Path, reference: str) -> Path:
