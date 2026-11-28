@@ -1,14 +1,49 @@
 # Install preflight delta
 
-## ADDED Requirements
+## MODIFIED Requirements
 
-### Requirement: Country selection and evidence identify the measured endpoints
-When external reachability diagnostics are enabled, the flow SHALL offer RU, CN, IR and another ISO 3166-1 alpha-2 country code. It SHALL report public FQDN resolution and TCP connectivity to the configured public IP and to the FQDN on served ports from the selected country. It SHALL identify the vantage point when available and SHALL NOT imply country-wide coverage.
+### Requirement: External checks cover DNS and served ports only, from a selected country
 
-#### Scenario: Operator selects a country and reads distinct results
-- **WHEN** the operator chooses a preset or enters another valid country code and consents to submission
-- **THEN** the report identifies the country, the observed DNS answers, the separately tested address or hostname and served port, and the available probe identity or network context
+The flow SHALL resolve each configured public FQDN and probe TCP only on a port that is served when the check runs: the SSH port before installation, and port 443 only once a listener exists. It SHALL take the country from the RU, CN or IR presets or any assigned ISO 3166-1 alpha-2 code, test the configured public IP and the FQDN separately, report the country and probe context, SHALL NOT scan unrelated ports, and SHALL distinguish an unavailable provider from insufficient coverage.
 
-#### Scenario: Invalid country code or missing coverage
-- **WHEN** the operator enters an invalid country code or there is no usable probe in the selected country
-- **THEN** an invalid code is corrected before any submission, or the result is marked not measured for that country rather than reachable or blocked
+#### Scenario: DNS and served-port checks pass from a selected country
+
+- **GIVEN** a public FQDN resolves and its server accepts TCP connections on a served port from an available probe in the selected country
+- **WHEN** the operator requests external preflight
+- **THEN** the flow reports the DNS result and the TCP results for the public IP and for the FQDN separately, including the country and probe context where available
+
+#### Scenario: Address and hostname results diverge
+
+- **GIVEN** the configured public IP accepts TCP on a served port from the selected country while the FQDN's served port does not
+- **WHEN** the external check completes
+- **THEN** the report shows the IP result and the FQDN result separately, does not summarise the deployment as reachable, and keeps the operator's continue-or-return choice
+
+#### Scenario: Unassigned country code is corrected before any request
+
+- **GIVEN** the operator types a two-letter value that is not an assigned country code, such as `UK` or `EU`
+- **WHEN** the flow validates the selection
+- **THEN** it repeats the question with the existing invalid-code message, makes no third-party request, and accepts the next assigned code or preset
+
+#### Scenario: External check fails and operator chooses to continue
+
+- **GIVEN** an external DNS or TCP check fails
+- **WHEN** the result is shown
+- **THEN** the flow explains the failed check, does not classify the deployment as blocked, and asks whether to continue or return to editing the deployment plan
+
+#### Scenario: Port 443 is not probed before it is served
+
+- **GIVEN** a fresh deployment whose HTTPS listener does not exist yet because installation has not run
+- **WHEN** the external check runs before the first mutation
+- **THEN** the flow probes only the port served at that moment and does not report port 443 as blocked or unreachable
+
+#### Scenario: Probe coverage is insufficient
+
+- **GIVEN** the selected country has no available probe or the service returns no usable result
+- **WHEN** the external check completes
+- **THEN** the flow reports that reachability could not be determined, does not classify the VPS as blocked or reachable, and offers continuing or returning to editing
+
+#### Scenario: External service is unavailable
+
+- **GIVEN** the external probe API cannot be reached or rejects a request
+- **WHEN** preflight handles the service error
+- **THEN** it reports the diagnostic as unavailable, distinct from insufficient coverage, and lets the operator continue or return without treating the service failure as a deployment failure
