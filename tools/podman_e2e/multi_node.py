@@ -203,7 +203,11 @@ DECOY_ROUTE_PATH_TIMEOUT_SECONDS = 5
 # The ACME vhost on port 80 is what certbot's HTTP-01 renewal revalidates
 # through, so it has to outlive a Worker re-provision and a domain change.
 ACME80_CASE_ID = "NGX-WORKER-ACME80"
-ACME80_TIMEOUT_SECONDS = 900
+# The case re-provisions the Worker and then changes the domain on the Master,
+# so its ceiling has to clear one re-apply budget rather than sit below it: a
+# 900 s ceiling killed the case mid-reapply on a CI runner and left the
+# in-container installer holding the mutation lock for VIS-06.
+ACME80_TIMEOUT_SECONDS = 1500
 # A Worker re-provision re-streams the whole payload, and the domain change
 # re-issues two lineages, so each half is bounded on its own.
 ACME80_REAPPLY_TIMEOUT_SECONDS = 1200
