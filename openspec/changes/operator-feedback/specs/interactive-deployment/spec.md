@@ -1,15 +1,25 @@
 # Interactive deployment delta
 
-## ADDED Requirements
+## MODIFIED Requirements
 
-### Requirement: Worker fingerprint prompt explains independent verification
-The interactive Worker SSH prompt SHALL explain in the selected language how to get the Ed25519 fingerprint from a trusted source, compare it with the network result, and submit the complete trusted value. It SHALL explain how to cancel when verification is not possible.
+### Requirement: Retry inspection uses the onboarding access contract
 
-#### Scenario: Operator verifies the Worker key
-- **WHEN** onboarding or retry asks for a Worker fingerprint interactively
-- **THEN** the prompt identifies the Worker, shows the network fingerprint, and tells the operator to run `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256` on that Worker via the provider console or an already trusted SSH session
-- **AND** it tells the operator to compare the values and enter only the complete `SHA256:...` from the trusted source if they match, rather than copying the network value blindly
+When a retry inspects a remote VPS, it SHALL establish access exactly as onboarding does — a host-key fingerprint the operator types in full, whose prompt explains how to verify it from a trusted source, a password read without echo, and a temporary key the host timer removes — and SHALL NOT reuse or cache credentials from the earlier attempt.
 
-#### Scenario: The fingerprint cannot be verified
-- **WHEN** the operator cannot obtain a trusted value, cancels the prompt, or submits a mismatch
-- **THEN** the prompt provides a cancellation instruction and the flow does not authenticate to the Worker or authorize a temporary key without a matching value
+#### Scenario: Retry asks for the fingerprint again
+
+- **GIVEN** a retry needs to inspect a remote VPS whose earlier attempt used temporary access
+- **WHEN** the inspection starts
+- **THEN** the flow presents the host-key fingerprint for that attempt and requires it to be typed in full before any key or password reaches the host
+
+#### Scenario: Retry prompt explains the trusted source
+
+- **GIVEN** a retry presents a Worker host-key fingerprint
+- **WHEN** the prompt is shown
+- **THEN** it explains obtaining the value through the provider console or an already trusted session, entering the complete trusted value, and cancelling when it cannot be verified
+
+#### Scenario: An interrupted retry leaves no temporary access
+
+- **GIVEN** a retry inspection is interrupted after access was authorised
+- **WHEN** the flow exits
+- **THEN** the temporary key and its expiry timer are removed from the node and no password remains on the Panel host
