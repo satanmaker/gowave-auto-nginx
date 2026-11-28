@@ -19,6 +19,11 @@ WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 
 # The five job names the repository ruleset requires. A rename here without the
 # ruleset would leave a pull request waiting for a check that never reports.
+#: Jobs the matrix depends on but which report no gate of their own: they pull and
+#: cache the bases so twenty cells do not spend Docker Hub's anonymous budget, and
+#: an aggregate check never names them.
+PREPARATION_JOBS = {"Pin and cache the acceptance base images"}
+
 REQUIRED_CHECK_JOBS = {
     "All-in-One Podman Acceptance",
     "Multi-Node Podman Acceptance",
@@ -80,9 +85,11 @@ class TestIndependentAcceptanceWorkflows(unittest.TestCase):
     def test_the_podman_workflow_does_not_copy_or_replace_the_old_gates(self):
         new = load("podman-acceptance.yml")
         old = load("systemd-acceptance.yml")
-        new_names = {job["name"] for job in new["jobs"].values()}
+        new_names = {job["name"] for job in new["jobs"].values()} - PREPARATION_JOBS
         old_names = {job["name"] for job in old["jobs"].values()}
-        self.assertEqual(new_names, REQUIRED_CHECK_JOBS)
+        self.assertEqual(new_names, REQUIRED_CHECK_JOBS | {
+            f"{name} (${{{{ matrix.distribution }}}})" for name in REQUIRED_CHECK_JOBS
+        })
         self.assertEqual(
             new_names & old_names, set(),
             "a job name shared with the old workflow would mask which gate reported",
@@ -92,8 +99,16 @@ class TestIndependentAcceptanceWorkflows(unittest.TestCase):
 
     def test_every_required_job_is_a_real_job_with_a_runner(self):
         workflow = load("podman-acceptance.yml")
-        by_name = {job["name"]: job for job in workflow["jobs"].values()}
+        by_name = {job["name"]: job for job in workflow["jobs"].values()
+                   if "strategy" not in job and job["name"] not in PREPARATION_JOBS}
         self.assertEqual(set(by_name), REQUIRED_CHECK_JOBS)
+        # The preparation job is still held to the same bounds: an unbounded one
+        # would hang every cell behind it.
+        for job_id, job in workflow["jobs"].items():
+            if job["name"] in PREPARATION_JOBS:
+                with self.subTest(job=job_id):
+                    self.assertIn("runs-on", job)
+                    self.assertTrue(job.get("timeout-minutes"))
         for name, job in by_name.items():
             with self.subTest(job=name):
                 self.assertIn("runs-on", job)
