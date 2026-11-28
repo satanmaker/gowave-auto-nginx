@@ -123,7 +123,7 @@ def atomic_write_state(state, path):
         json.dump(state, handle)
 
 
-def save_credentials(admin_user, admin_password, panel_url, token, path):
+def save_credentials(admin_user, admin_password, panel_url, token, path, login_url=None):
     _log("save_credentials", admin_user, panel_url)
     with open(path, "w", encoding="utf-8") as handle:
         handle.write(f"ADMIN_USERNAME={admin_user}\nADMIN_PASSWORD={admin_password}\n")

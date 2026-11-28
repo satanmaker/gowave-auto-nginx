@@ -628,6 +628,16 @@ cmd_install() {
     CURRENT_STEP="install: panel"
     download_panel_release "$GOWAVE_DIR" "${GOWAVE_PANEL_VERSION:-$GOWAVE_DEFAULT_VERSION}"
     generate_panel_env "$GOWAVE_DIR" "$panel_domain" "$panel_domain/api/sub"
+    # The dashboard prefix lives in the Panel's own configuration. A release that
+    # does not read it would answer at the standard path, so the install stops
+    # before starting the service instead of exposing an unprefixed dashboard.
+    local panel_base_path panel_login_url
+    panel_base_path=$(panel_env_base_path "$GOWAVE_DIR")
+    if [[ -n "$panel_base_path" ]] && ! panel_artifact_supports_base_path "$GOWAVE_DIR/gowave-server"; then
+        echo "Error: this GoWave release does not read PANEL_BASE_PATH; the dashboard would stay at the standard path. Pin a release that supports the prefix." >&2
+        return 1
+    fi
+    panel_login_url=$(panel_login_url "$panel_domain" "$panel_base_path")
     configure_panel_systemd "$GOWAVE_DIR"
     if [[ "$(id -u)" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
         systemctl restart --no-ask-password gowave.service
@@ -637,6 +647,7 @@ cmd_install() {
         systemctl start --no-ask-password gowave-update.path
     fi
     verify_panel_startup 127.0.0.1 3000 30
+    verify_panel_prefix_mount 3000 "$panel_base_path"
     verify_public_tls_sni "$panel_domain"
 
     # Step 7: Local Node Installation (the traffic plane is absent in Panel-only)
@@ -688,7 +699,7 @@ cmd_install() {
     fi
     if [[ -z "$admin_pass" ]]; then
         admin_pass=$(openssl rand -hex 16)
-        save_credentials "$admin_user" "$admin_pass" "https://$panel_domain" "" "$CREDENTIALS_FILE"
+        save_credentials "$admin_user" "$admin_pass" "https://$panel_domain" "" "$CREDENTIALS_FILE" "$panel_login_url"
     fi
 
     if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" \
@@ -698,6 +709,7 @@ cmd_install() {
         GOWAVE_VISION_CERT_DIR="${vision_live}" \
         GOWAVE_LOCAL_NODE_NAME="$local_node_name" \
         GOWAVE_LOCAL_COUNTRY="$local_country" \
+        GOWAVE_PANEL_LOGIN_URL="$panel_login_url" \
         python3 - \
         "$SCRIPT_DIR" "$panel_domain" "$reality_domain" "$admin_user" \
         "$JOURNAL_FILE" "$STATE_FILE" "$CREDENTIALS_FILE" "$vision_domain" "$install_mode" 3<<< "$admin_pass" <<'PY'
@@ -714,6 +726,7 @@ mode = extra[1] if len(extra) > 1 and extra[1] else "all-in-one"
 # remarks, which is why the wizard validates it as an identifier before it gets
 # here; an installation without a plan keeps the name earlier versions wrote.
 local_node_name = (os.environ.get("GOWAVE_LOCAL_NODE_NAME") or "").strip() or "local-node"
+panel_login_url = (os.environ.get("GOWAVE_PANEL_LOGIN_URL") or "").strip() or None
 admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
 
 sys.path.insert(0, script_dir)
@@ -796,7 +809,7 @@ if mode == "panel-only":
     write_journal_atomically(journal_path, journal)
 
     save_credentials(admin_user, admin_password, f"https://{panel_domain}",
-                     token_info["token"], credentials_path)
+                     token_info["token"], credentials_path, login_url=panel_login_url)
 
     # This write owns the provisioning fields, not the whole document: an earlier
     # step recorded domain ownership (and certificate lineages) here, and a fresh
@@ -877,7 +890,7 @@ journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
 
 save_credentials(admin_user, admin_password, f"https://{panel_domain}",
-                 token_info["token"], credentials_path)
+                 token_info["token"], credentials_path, login_url=panel_login_url)
 
 local_node_entry = {
     "name": local_node_name,
@@ -964,6 +977,9 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
 install_finish() {
     local panel_domain="$1" admin_user="$2"
     local nodes_planned=0 onboard_rc=0
+    # The operator opens what the browser must use; the API keeps the origin.
+    local login_url
+    login_url=$(panel_login_url "$panel_domain" "$(panel_env_base_path "$GOWAVE_DIR")")
     # A plan that still has nodes to onboard has not finished installing: the
     # Panel reaches a serving state first, and "Installation Complete" over it
     # was the banner an operator read while the run was still waiting on SSH.
@@ -1002,8 +1018,8 @@ install_finish() {
     fi
 
     if (( nodes_planned == 1 )); then
-        wizard_panel_installed_notice "https://$panel_domain"
-        echo "Panel Web UI:        https://$panel_domain"
+        wizard_panel_installed_notice "$login_url"
+        echo "Panel Web UI:        $login_url"
         echo "Admin Username:      $admin_user"
         echo "Saved Credentials:   $CREDENTIALS_FILE (mode 0600)"
         echo ""
@@ -1037,7 +1053,7 @@ install_finish() {
     echo "                   GoWave Auto NGINX Installation Complete                      "
     echo "================================================================================"
     if (( nodes_planned == 0 )); then
-        echo "Panel Web UI:        https://$panel_domain"
+        echo "Panel Web UI:        $login_url"
         echo "Admin Username:      $admin_user"
         echo "Saved Credentials:   $CREDENTIALS_FILE (mode 0600)"
         echo ""
@@ -2113,6 +2129,11 @@ PY
         || { rollback_domain_change "recording domain ownership failed"; return 1; }
     sed -i "s/^PANEL_DOMAIN=.*/PANEL_DOMAIN=$new_panel_domain/" "$GOWAVE_DIR/.env"
     sed -i "s|^SUB_PUBLIC_DOMAIN=.*|SUB_PUBLIC_DOMAIN=$new_panel_domain/api/sub|" "$GOWAVE_DIR/.env"
+    # The saved login URL follows the rename and keeps the stored prefix; the
+    # snapshot taken above carries the old file, so a failed change restores it.
+    if [[ -r "$CREDENTIALS_FILE" ]] && grep -qs '^PANEL_LOGIN_URL=' "$CREDENTIALS_FILE"; then
+        sed -i "s|^PANEL_LOGIN_URL=.*|PANEL_LOGIN_URL=$(panel_login_url "$new_panel_domain" "$(panel_env_base_path "$GOWAVE_DIR")")|" "$CREDENTIALS_FILE"
+    fi
 
     PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$JOURNAL_FILE" <<'PY'
 import json, sys, time

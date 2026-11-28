@@ -19,6 +19,10 @@ git clone --branch main https://github.com/satanmaker/gowave-auto-nginx.git &&
 
 Choose a language, then select **Deploy a new Panel (and optional nodes)**. If Git is missing, see [Installation](#installation).
 
+**Before you deploy.** Check the VPS from the network your users are in, not only from the VPS itself: resolve the domain and try the port that already answers (`ssh` before installation), then after installation open the panel URL and connect one real client. A server that answers you is no proof that it answers your users.
+
+**No warranty; lawful use only.** The project is provided for evaluation and self-directed use, as is, without warranties to the extent the law allows. Proxy and privacy tooling may be restricted where you live, so check applicable law and your provider's terms before deploying. Licensing terms are in [LICENSE](LICENSE).
+
 ## Contents
 
 1. [Purpose and scope](#purpose)
@@ -368,14 +372,17 @@ because there is no local traffic plane. Do not use `install` as the normal Pane
 ### Sign in privately
 
 **Execution host:** inspect credentials on the Panel VPS; open the Panel from your own browser.
-The installer saves `/root/gowave-credentials.txt` with mode **0600**, containing the Panel URL,
-admin username/password and, when generated, a scoped API token. Read it only in a private root session:
+The installer saves `/root/gowave-credentials.txt` with mode **0600**, containing the API origin
+(`PANEL_URL`), the browser login address (`PANEL_LOGIN_URL`, which carries the random dashboard prefix
+on new installations), admin username/password and, when generated, a scoped API token. Read it only in
+a private root session:
 
 ```bash
 sudo less /root/gowave-credentials.txt
 ```
 
-Do not paste that file into tickets, chat, screenshots or logs. Use the saved `PANEL_URL`, verify the
+Do not paste that file into tickets, chat, screenshots or logs. Open the saved `PANEL_LOGIN_URL` (it
+equals `PANEL_URL` on a deployment without a prefix), verify the
 browser's certificate and sign in using the saved credentials. Secure your admin account and store
 recovery credentials privately. A browser certificate warning on a normal production deployment is a
 reason to investigate DNS/issuance, not to disable verification globally.
@@ -831,7 +838,7 @@ in argv, issue attachments or diagnostic logs. Redact values, not just variable 
 | --- | --- |
 | `/opt/gowave` | Panel executable/frontend, `.env` and `gowave.db`; sensitive application state |
 | `/opt/gowave-node` | Node installation, `.env` and `rw-core`; Xray supervised by Node, not a second watchdog unit |
-| `/root/gowave-credentials.txt` | Root-only bootstrap administrative credentials/token |
+| `/root/gowave-credentials.txt` | Root-only bootstrap credentials, the dashboard login URL and the scoped token |
 | `/var/lib/gowave-auto-nginx/state.json` | Installer inventory and initial-user identifier; keep private |
 | `/var/lib/gowave-auto-nginx/recovery` | Recovery journal and snapshots; do not discard during unresolved failure |
 | `/var/backups/gowave` | Default unencrypted secret-bearing Format v1 archives |

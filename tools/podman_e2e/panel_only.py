@@ -528,7 +528,8 @@ def case_host_shape(product: PanelOnlyProduct) -> Dict[str, Any]:
     panel = aio.require_client_certificate(
         HOST_CASE_ID, "panel", host.panel_domain,
         host.client_http(
-            f"https://{host.panel_domain}/", expect_status=200, expect_san=[host.panel_domain], timeout=30,
+            f"https://{host.panel_domain}{product.dashboard_path()}",
+            expect_status=200, expect_san=[host.panel_domain], timeout=30,
         ),
         200,
     )

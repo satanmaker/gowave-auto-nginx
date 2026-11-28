@@ -313,7 +313,9 @@ class TestAPIClient(unittest.TestCase):
     def test_save_credentials(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             creds_file = Path(tmpdir) / "gowave-credentials.txt"
-            save_credentials("admin", "securepass1234567890", "https://panel.example.com", "token-xyz", str(creds_file))
+            login_url = "https://panel.example.com/" + "c" * 32 + "/"
+            save_credentials("admin", "securepass1234567890", "https://panel.example.com",
+                             "token-xyz", str(creds_file), login_url=login_url)
             self.assertTrue(creds_file.exists())
             mode = oct(creds_file.stat().st_mode & 0o777)
             self.assertEqual(mode, "0o600")
@@ -321,6 +323,8 @@ class TestAPIClient(unittest.TestCase):
             self.assertIn("ADMIN_USERNAME=admin", content)
             self.assertIn("ADMIN_PASSWORD=securepass1234567890", content)
             self.assertIn("SCOPED_API_TOKEN=token-xyz", content)
+            self.assertIn(f"PANEL_LOGIN_URL={login_url}", content)
+            self.assertIn("PANEL_URL=https://panel.example.com\n", content)
 
     def test_save_credentials_refuses_temporary_symlink(self):
         with tempfile.TemporaryDirectory() as tmpdir:

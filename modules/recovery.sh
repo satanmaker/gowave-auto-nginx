@@ -155,6 +155,12 @@ prepare_update_snapshot() {
     if [[ -f "$STATE_FILE" ]]; then
         cp -p "$STATE_FILE" "$snap_dir/state.json"
     fi
+    # The saved login URL names the domain and dashboard prefix this snapshot
+    # describes. Without it, a failed domain change restores .env and leaves the
+    # credentials file pointing at a dashboard the restored Panel does not serve.
+    if [[ -f "$CREDENTIALS_FILE" ]]; then
+        cp -p "$CREDENTIALS_FILE" "$snap_dir/credentials.txt"
+    fi
 
     # 3. Write durable state journal
     python3 -c "
@@ -233,6 +239,12 @@ execute_file_rollback() {
                 echo "Rollback could not hand the restored environment to the gowave group." >&2
                 return 1
             fi
+        fi
+    fi
+    if [[ -f "$snap_dir/credentials.txt" ]]; then
+        if ! install -m 0600 "$snap_dir/credentials.txt" "$CREDENTIALS_FILE"; then
+            echo "Rollback could not restore the saved credentials file." >&2
+            return 1
         fi
     fi
     if [[ -f "$snap_dir/gowave-server" ]]; then
@@ -499,6 +511,15 @@ switch_channel() {
         echo "Healthcheck failed after channel switch! Initiating rollback..." >&2
         rollback_channel_switch "$snap_dir" \
             "the Panel did not answer its health route within 30s of the restart" || return 1
+        return 1
+    fi
+
+    # A release that ignores PANEL_BASE_PATH serves the dashboard at the standard
+    # path, which is the outcome the prefix exists to prevent; the snapshot still
+    # holds the previous tree, so this is a rollback rather than a warning.
+    if ! verify_panel_prefix_mount 3000 "$(panel_env_base_path)"; then
+        rollback_channel_switch "$snap_dir" \
+            "the selected release does not honour the dashboard prefix" || return 1
         return 1
     fi
 

@@ -4,17 +4,17 @@
 
 ### Requirement: External checks cover DNS and served ports only, from a selected country
 
-The flow SHALL resolve each configured public FQDN and probe TCP only on a port that is served when the check runs: the SSH port before installation, and port 443 only once a listener exists. It SHALL take the country from the RU, CN or IR presets or any assigned ISO 3166-1 alpha-2 code, test the configured public IP and the FQDN separately, report the country and probe context, SHALL NOT scan unrelated ports, and SHALL distinguish an unavailable provider from insufficient coverage.
+The flow SHALL resolve each configured public FQDN and test the configured public IP and the FQDN separately from a country the operator selects among the RU, CN and IR presets or any assigned ISO 3166-1 alpha-2 code. Before installation it SHALL probe reachability with ICMP echo only; once port 443 serves, it SHALL probe HTTPS on 443. It SHALL report the country and probe context, SHALL NOT scan unrelated ports, and SHALL distinguish an unavailable provider from insufficient coverage.
 
 #### Scenario: DNS and served-port checks pass from a selected country
 
-- **GIVEN** a public FQDN resolves and its server accepts TCP connections on a served port from an available probe in the selected country
+- **GIVEN** a public FQDN resolves and the host answers the ICMP or HTTPS probe used at that stage from an available probe in the selected country
 - **WHEN** the operator requests external preflight
-- **THEN** the flow reports the DNS result and the TCP results for the public IP and for the FQDN separately, including the country and probe context where available
+- **THEN** the flow reports the DNS result and the reachability results for the public IP and for the FQDN separately, including the country and probe context where available
 
 #### Scenario: Address and hostname results diverge
 
-- **GIVEN** the configured public IP accepts TCP on a served port from the selected country while the FQDN's served port does not
+- **GIVEN** the configured public IP answers the probe from the selected country while the FQDN does not
 - **WHEN** the external check completes
 - **THEN** the report shows the IP result and the FQDN result separately, does not summarise the deployment as reachable, and keeps the operator's continue-or-return choice
 
@@ -26,7 +26,7 @@ The flow SHALL resolve each configured public FQDN and probe TCP only on a port 
 
 #### Scenario: External check fails and operator chooses to continue
 
-- **GIVEN** an external DNS or TCP check fails
+- **GIVEN** an external DNS or reachability check fails
 - **WHEN** the result is shown
 - **THEN** the flow explains the failed check, does not classify the deployment as blocked, and asks whether to continue or return to editing the deployment plan
 
@@ -34,7 +34,7 @@ The flow SHALL resolve each configured public FQDN and probe TCP only on a port 
 
 - **GIVEN** a fresh deployment whose HTTPS listener does not exist yet because installation has not run
 - **WHEN** the external check runs before the first mutation
-- **THEN** the flow probes only the port served at that moment and does not report port 443 as blocked or unreachable
+- **THEN** the flow probes ICMP only and reports no TCP or SSH port result, so a closed port is neither measured nor reported as blocking
 
 #### Scenario: Probe coverage is insufficient
 

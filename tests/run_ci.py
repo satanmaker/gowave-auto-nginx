@@ -47,6 +47,7 @@ SUITES = {
         "test_podman_ingress_matrix.TestIngressDocumentation",
         "test_security.TestSecurityModule",
         "test_panel_deployment.TestPanelDeployment",
+        "test_panel_deployment.TestCredentialRestore",
         "test_artifact_fetch.TestVerifiedArtifactFetch",
         "test_artifact_fetch.TestPinnedInstallerHosts",
         "test_artifact_fetch.TestPanelAssetVerification",

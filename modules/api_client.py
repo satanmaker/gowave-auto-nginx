@@ -1632,7 +1632,7 @@ def rollback_provisioning(journal_path="/var/lib/gowave-auto-nginx/recovery/jour
     return True
 
 
-def save_credentials(username, password, panel_url, token=None, creds_path="/root/gowave-credentials.txt"):
+def save_credentials(username, password, panel_url, token=None, creds_path="/root/gowave-credentials.txt", login_url=None):
     path = Path(creds_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.parent / f"{path.name}.tmp"
@@ -1643,6 +1643,8 @@ PANEL_URL={panel_url}
 ADMIN_USERNAME={username}
 ADMIN_PASSWORD={password}
 """
+    if login_url:
+        content += f"PANEL_LOGIN_URL={login_url}\n"
     if token:
         content += f"SCOPED_API_TOKEN={token}\n"
 

@@ -104,6 +104,25 @@ class TestReadme(unittest.TestCase):
                 self.assertNotRegex(section[1], r"(?m)^## ")
                 self.assertEqual(executable_examples(section[1]), [expected])
 
+    def test_reachability_and_legal_notice_precede_contents(self):
+        # Prose is not compared by any other check, so a block that lands on one
+        # page only would pass the rest of this suite.
+        expected = (
+            ("**Before you deploy.**", "**No warranty; lawful use only.**", "Contents"),
+            (
+                "**Перед развёртыванием.**",
+                "**Гарантий нет, только законное использование.**",
+                "Содержание",
+            ),
+        )
+        for page, (reachability, legal, contents) in zip(PAGES, expected):
+            with self.subTest(page=page.name):
+                text = page.read_text(encoding="utf-8")
+                boundary = text.index(f"## {contents}")
+                for anchor in (reachability, legal):
+                    self.assertIn(anchor, text)
+                    self.assertLess(text.index(anchor), boundary)
+
     def test_local_files_and_fragments_resolve(self):
         for page in PAGES:
             with self.subTest(page=page.name):

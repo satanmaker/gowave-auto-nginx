@@ -315,8 +315,106 @@ class TestPanelDeployment(unittest.TestCase):
             mode = oct(env_file.stat().st_mode & 0o777)
             self.assertEqual(mode, "0o640")
 
-    def test_panel_keeps_ownership_of_its_database(self):
-        # The release install chowns the install directory to root; the database
+    @staticmethod
+    def _env_value(env_file: Path, name: str) -> str:
+        return next(
+            (
+                line.split("=", 1)[1]
+                for line in env_file.read_text().splitlines()
+                if line.startswith(f"{name}=")
+            ),
+            "",
+        )
+
+    def test_fresh_install_gets_an_unguessable_dashboard_prefix(self):
+        command = (
+            'source "{panel}" && generate_panel_env "{target}" '
+            '"panel.example.com" "panel.example.com/api/sub" 3000 3001 stable'
+        )
+        prefixes = []
+        for _ in range(2):
+            with tempfile.TemporaryDirectory() as tmpdir:
+                target = Path(tmpdir)
+                result = subprocess.run(
+                    ["bash", "-c", command.format(panel=PANEL_SH, target=target)],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                prefix = self._env_value(target / ".env", "PANEL_BASE_PATH")
+                self.assertRegex(prefix, r"^/[A-Za-z0-9]{16,}/?$")
+                prefixes.append(prefix)
+        self.assertNotEqual(*prefixes)
+
+    def test_repeat_install_keeps_the_dashboard_prefix(self):
+        command = (
+            'source "{panel}" && generate_panel_env "{target}" '
+            '"panel.example.com" "panel.example.com/api/sub" 3000 3001 stable'
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            target = Path(tmpdir)
+            first = subprocess.run(
+                ["bash", "-c", command.format(panel=PANEL_SH, target=target)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(first.returncode, 0, first.stderr)
+            prefix = self._env_value(target / ".env", "PANEL_BASE_PATH")
+            second = subprocess.run(
+                ["bash", "-c", command.format(panel=PANEL_SH, target=target)],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(second.returncode, 0, second.stderr)
+            self.assertEqual(self._env_value(target / ".env", "PANEL_BASE_PATH"), prefix)
+
+    def test_a_legacy_environment_file_keeps_its_standard_path(self):
+        # A deployment installed before the prefix existed must not acquire one
+        # on an ordinary update: its operators have a working bookmark.
+        with tempfile.TemporaryDirectory() as tmpdir:
+            target = Path(tmpdir)
+            (target / ".env").write_text(
+                "APP_SECRET=" + "a" * 64 + "\nPANEL_DOMAIN=panel.example.com\n",
+                encoding="utf-8",
+            )
+            result = subprocess.run(
+                ["bash", "-c",
+                 f'source "{PANEL_SH}" && generate_panel_env "{target}" '
+                 '"panel.example.com" "panel.example.com/api/sub" 3000 3001 stable'],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            content = (target / ".env").read_text()
+            self.assertNotIn("PANEL_BASE_PATH=", content)
+            self.assertIn("APP_SECRET=" + "a" * 64, content)
+
+    def test_an_unusable_dashboard_prefix_is_refused(self):
+        for candidate in ("/short", "/" + "a" * 15, "/" + "a" * 16 + "+", "/api/" + "a" * 16):
+            with self.subTest(candidate=candidate), tempfile.TemporaryDirectory() as tmpdir:
+                target = Path(tmpdir)
+                result = subprocess.run(
+                    ["bash", "-c",
+                     f'source "{PANEL_SH}" && generate_panel_env "{target}" '
+                     f'"panel.example.com" "panel.example.com/api/sub" 3000 3001 stable "{candidate}"'],
+                    capture_output=True, text=True,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("dashboard prefix", result.stderr)
+                self.assertFalse((target / ".env").exists())
+
+    def test_panel_login_url_keeps_the_api_origin_separate(self):
+        command = (
+            f'source "{PANEL_SH}" && panel_login_url "$1" "$2"'
+        )
+        legacy = subprocess.run(
+            ["bash", "-c", command, "-", "panel.example.com", ""],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(legacy.stdout.strip(), "https://panel.example.com")
+        prefixed = subprocess.run(
+            ["bash", "-c", command, "-", "panel.example.com", "/" + "a" * 32],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(prefixed.stdout.strip(), "https://panel.example.com/" + "a" * 32 + "/")
+
+    def test_panel_keeps_ownership_of_its_database(self):        # The release install chowns the install directory to root; the database
         # the Panel writes has to come back to the panel account, or the running
         # Panel answers every write with "attempt to write a readonly database".
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -523,6 +621,84 @@ class TestPanelDeployment(unittest.TestCase):
             self.assertIn("ADMIN_PASSWORD=mysecretpass123", content)
             self.assertIn("SCOPED_API_TOKEN=tok-abc", content)
 
+    def test_a_release_without_the_setting_is_detected(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            older = Path(tmpdir) / "older"
+            older.write_bytes(b"\x7fELF without the setting")
+            newer = Path(tmpdir) / "newer"
+            newer.write_bytes(b"\x7fELF PANEL_BASE_PATH")
+            script = (
+                f'source "{PANEL_SH}"; '
+                f'panel_artifact_supports_base_path "{older}" || echo OLD_REFUSED; '
+                f'panel_artifact_supports_base_path "{newer}" && echo NEW_ACCEPTED'
+            )
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.split(), ["OLD_REFUSED", "NEW_ACCEPTED"])
+
+    def test_prefix_mount_probe_requires_404_outside_and_200_inside(self):
+        segment = "a" * 32
+
+        def serve(always_ok: bool):
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def do_GET(self):  # noqa: N802 - BaseHTTPRequestHandler contract
+                    ok = always_ok or self.path.startswith(f"/{segment}/")
+                    self.send_response(200 if ok else 404)
+                    self.send_header("Content-Length", "0")
+                    self.end_headers()
+
+                def log_message(self, *args):
+                    pass
+
+            server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            self.addCleanup(server.server_close)
+            self.addCleanup(server.shutdown)
+            return server.server_address[1]
+
+        good = serve(always_ok=False)
+        accepted = subprocess.run(
+            ["bash", "-c",
+             f'source "{PANEL_SH}"; verify_panel_prefix_mount {good} "/{segment}" 127.0.0.1 && echo OK'],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(accepted.stdout.strip(), "OK", accepted.stderr)
+
+        ignores_prefix = serve(always_ok=True)
+        refused = subprocess.run(
+            ["bash", "-c",
+             f'source "{PANEL_SH}"; verify_panel_prefix_mount {ignores_prefix} "/{segment}" 127.0.0.1'],
+            capture_output=True, text=True,
+        )
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("not honoured", refused.stderr)
+
+    def test_install_summary_offers_the_prefixed_login_url(self):
+        # A prefixed Panel answers 404 on the bare origin, so a summary that
+        # printed it would hand the operator a dead link in the one place they
+        # read after installation.
+        text = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
+        self.assertEqual(text.count('echo "Panel Web UI:        $login_url"'), 2)
+        self.assertNotIn('echo "Panel Web UI:        https://$panel_domain"', text)
+        self.assertEqual(text.count('wizard_panel_installed_notice "$login_url"'), 1)
+        # Onboarding still reaches the Panel API through the origin.
+        self.assertEqual(text.count('wizard_onboard_nodes "https://$panel_domain"'), 1)
+
+    def test_save_credentials_records_the_dashboard_login_url(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            creds_file = Path(tmpdir) / "gowave-credentials.txt"
+            login_url = "https://panel.example.com/" + "b" * 32 + "/"
+            cmd = (
+                f'source "{PANEL_SH}" && save_credentials admin mysecretpass123 '
+                f'https://panel.example.com tok-abc "{creds_file}" "{login_url}"'
+            )
+            res = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            content = creds_file.read_text()
+            self.assertIn(f"PANEL_LOGIN_URL={login_url}", content)
+            self.assertIn("PANEL_URL=https://panel.example.com", content)
+            self.assertEqual(oct(creds_file.stat().st_mode & 0o777), "0o600")
+
     def test_every_domain_change_journal_update_can_import_the_modules(self):
         """The journal rewrites go through `modules.recovery`, so PYTHONPATH must be set.
 
@@ -550,6 +726,61 @@ class TestPanelDeployment(unittest.TestCase):
             self.assertIn("PYTHONPATH=", line, f"journal update at line {index} cannot import modules: {line}")
 
         self.assertGreaterEqual(checked, 4, "the domain change lost its journal updates")
+
+
+class TestCredentialRestore(unittest.TestCase):
+    """The saved login URL rolls back with the configuration it describes.
+
+    `prepare_update_snapshot` used to leave `/root/gowave-credentials.txt` out,
+    so a domain change that rewrote the login URL and then failed restored `.env`
+    to the old hostname while the file kept naming the new one.
+    """
+
+    def test_snapshot_carries_the_credentials_file_and_rollback_restores_it(self):
+        old_prefix = "d" * 32
+        new_prefix = "e" * 32
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            opt = root / "opt"
+            opt.mkdir()
+            (root / "recovery").mkdir()
+            creds = root / "credentials.txt"
+            creds.write_text(
+                "PANEL_URL=https://old.example.com\n"
+                f"PANEL_LOGIN_URL=https://old.example.com/{old_prefix}/\n",
+                encoding="utf-8",
+            )
+            (opt / ".env").write_text("PANEL_DOMAIN=old.example.com\n", encoding="utf-8")
+            environment = dict(
+                os.environ,
+                GOWAVE_DIR=str(opt),
+                RECOVERY_DIR=str(root / "recovery"),
+                STATE_FILE=str(root / "state.json"),
+                CREDENTIALS_FILE=str(creds),
+                JOURNAL_FILE=str(root / "journal.json"),
+            )
+            script = f"""set -Eeuo pipefail
+source "{REPO_ROOT / 'modules' / 'recovery.sh'}"
+take_preflight_db_snapshot() {{ :; }}
+systemctl() {{ :; }}
+snap=$(prepare_update_snapshot "test")
+if [[ ! -f "$snap/credentials.txt" ]]; then echo SNAP_MISSING; exit 9; fi
+printf 'PANEL_URL=https://new.example.com\\nPANEL_LOGIN_URL=https://new.example.com/{new_prefix}/\\n' > "$CREDENTIALS_FILE"
+printf 'PANEL_DOMAIN=new.example.com\\n' > "$GOWAVE_DIR/.env"
+execute_file_rollback "$snap"
+echo AFTER
+cat "$CREDENTIALS_FILE"
+cat "$GOWAVE_DIR/.env"
+"""
+            result = subprocess.run(
+                ["bash", "-c", script], env=environment, capture_output=True, text=True
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("AFTER", result.stdout)
+            self.assertIn(f"https://old.example.com/{old_prefix}/", result.stdout)
+            self.assertIn("PANEL_DOMAIN=old.example.com", result.stdout)
+            self.assertNotIn("new.example.com", result.stdout)
+            self.assertEqual(oct(creds.stat().st_mode & 0o777), "0o600")
 
 
 if __name__ == "__main__":
