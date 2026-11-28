@@ -2295,3 +2295,70 @@ _offer_selective_retry() {
         fi
     done
 }
+
+
+# ask: prompt when a terminal is present (default). yes: run without prompting,
+# for an operator who already consented. never: send nothing at all.
+reachability_mode() {
+    printf '%s\n' "${GOWAVE_REACHABILITY:-ask}"
+}
+
+reachability_country() {
+    local answer code
+    printf '%s' "$(tf wizard.reachability.country_choice)" >&2
+    read -r answer || return 1
+    case "$answer" in
+        1) answer=RU ;;
+        2) answer=CN ;;
+        3) answer=IR ;;
+        4)
+            printf '%s' "$(tf wizard.reachability.country_code)" >&2
+            read -r answer || return 1
+            ;;
+    esac
+    code=$(country_normalize "$answer") || {
+        printf '%s\n' "$(tf wizard.country.invalid "$answer")" >&2
+        return 1
+    }
+    if ! country_is_assigned "$code"; then
+        printf '%s\n' "$(tf wizard.country.invalid "$code")" >&2
+        return 1
+    fi
+    printf '%s\n' "$code"
+}
+
+# reachability_offer <pre|post> <panel domain>
+reachability_offer() {
+    local stage="$1" domain="$2" mode answer country ip
+    mode=$(reachability_mode)
+    [[ "$mode" == "never" ]] && return 0
+
+    if [[ "$mode" != "yes" ]]; then
+        if [[ ! -t 0 ]]; then
+            # No terminal means no consent, and consent is the gate for sending
+            # anything to a third party.
+            return 0
+        fi
+        ip=$(resolve_panel_ipv4 2>/dev/null) || ip=""
+        [[ -n "$ip" ]] || return 0
+        printf '%s\n' "$(tf wizard.reachability.consent "$domain" "$ip")"
+        read -r answer || answer=""
+        case "$answer" in
+            [yY]*) ;;
+            *)
+                printf '%s\n' "$(tf wizard.reachability.skipped)"
+                return 0
+                ;;
+        esac
+    fi
+
+    ip=${ip:-$(resolve_panel_ipv4 2>/dev/null || true)}
+    [[ -n "$ip" ]] || ip=$(getent ahostsv4 "$domain" | awk 'NR==1{print $1}')
+    [[ -n "$ip" ]] || return 0
+
+    country=$(reachability_country) || return 0
+    local root="${SCRIPT_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
+    python3 "$root/modules/reachability.py" \
+        --country "$country" --host "$domain" --ip "$ip" --stage "$stage" || true
+    return 0
+}

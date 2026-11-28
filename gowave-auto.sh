@@ -353,6 +353,10 @@ cmd_install() {
     draft_checkpoint panel running preflight 1 || true
 
     preflight_require_direct_dns "$panel_domain" "$reality_domain" "$vision_domain" || return 1
+    # Opt-in, before the first mutation: the operator learns whether users in a
+    # chosen country can reach the address at all, and nothing is sent unless
+    # they consent.
+    reachability_offer pre "$panel_domain" || true
     bootstrap_early_tools || return 1
 
     validate_acme_server "${GOWAVE_ACME_SERVER:-}" || return 1
@@ -980,6 +984,8 @@ install_finish() {
     # The operator opens what the browser must use; the API keeps the origin.
     local login_url
     login_url=$(panel_login_url "$panel_domain" "$(panel_env_base_path "$GOWAVE_DIR")")
+    # Now that 443 serves, the same opt-in check can speak about HTTPS.
+    reachability_offer post "$panel_domain" || true
     # A plan that still has nodes to onboard has not finished installing: the
     # Panel reaches a serving state first, and "Installation Complete" over it
     # was the banner an operator read while the run was still waiting on SSH.
