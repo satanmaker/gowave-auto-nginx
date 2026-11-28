@@ -202,6 +202,8 @@ SUITES = {
         "test_podman_ingress.TestEvaluate",
         "test_podman_ingress.TestEvidenceAndRequire",
         "test_podman_ingress.TestEdgeLogWitness",
+        "test_podman_image_cache.TestPinnedReferences",
+        "test_podman_image_cache.TestSaveAndLoad",
         "test_podman_matrix.TestProtocolMatrix",
         "test_podman_matrix.TestMatrixCatalog",
         "test_podman_matrix.TestHostProjection",
