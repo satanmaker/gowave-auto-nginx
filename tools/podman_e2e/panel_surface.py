@@ -999,6 +999,7 @@ def panel_vhost_hygiene(
     panel: Panel,
     edge_base: str,
     ca_file: Optional[str] = None,
+    panel_path: str = "/",
 ) -> Dict[str, Any]:
     """Read the panel vhost through the edge, from a client's side of it.
 
@@ -1030,7 +1031,8 @@ def panel_vhost_hygiene(
     # second is answered by the Panel's own frontend through the proxy, so it is
     # a second producer of the answer rather than the listener's page — and a
     # path the vhost stopped proxying would come back as NGINX's 404 instead.
-    for label, path in (("answered", "/api/system/health"), ("unmatched", "/api/no-such-route")):
+    unmatched = f"{panel_path.rstrip('/')}/no-such-page" if panel_path != "/" else "/api/no-such-route"
+    for label, path in (("answered", "/api/system/health"), ("unmatched", unmatched)):
         answer = request(edge_base, path, None, ca_file=ca_file)
         facts["server"][label] = {
             "status": answer["status"],
@@ -1916,6 +1918,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         default="",
         help="CA bundle the edge certificate chains to; over HTTPS no other store is trusted",
     )
+    parser.add_argument(
+        "--panel-path",
+        default="/",
+        help="Dashboard path the Panel serves its SPA under; an unmatched page is read inside it",
+    )
     args = parser.parse_args(argv)
 
     if args.scope == "api-client":
@@ -1955,7 +1962,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.scope == "vhost-hygiene":
         if not args.edge_base:
             raise SystemExit("the vhost-hygiene scope reads the shipped vhost and needs --edge-base")
-        facts["hygiene"] = panel_vhost_hygiene(panel, args.edge_base, ca_file=args.ca or None)
+        facts["hygiene"] = panel_vhost_hygiene(
+            panel, args.edge_base, ca_file=args.ca or None, panel_path=args.panel_path,
+        )
     if args.scope == "revoke":
         directory = _revocation_dir(Path(args.payload_dir) if args.payload_dir else None)
         steps = {

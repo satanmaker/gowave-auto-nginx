@@ -154,7 +154,10 @@ DIAGNOSTICS_CASE_ID = "RED-02"
 DIAGNOSTICS_TIMEOUT_SECONDS = 300
 # The fields the credentials file names. The installer writes the two secrets
 # and the scoped token; the case withholds every value and keeps the names.
-CREDENTIAL_FIELDS = ("ADMIN_USERNAME", "ADMIN_PASSWORD", "SCOPED_API_TOKEN")
+CREDENTIAL_FIELDS = (
+    "ADMIN_USERNAME", "ADMIN_PASSWORD", "SCOPED_API_TOKEN",
+    "PANEL_URL", "PANEL_LOGIN_URL",
+)
 CREDENTIAL_SECRET_FIELDS = ("ADMIN_PASSWORD", "SCOPED_API_TOKEN")
 
 # What each YAML representation is expected to carry, per the shipped generators.
@@ -1547,7 +1550,7 @@ def require_untrusted_chain_refused(case_id: str, role: str, domain: str, report
 
 def tls_surface_contract(
     product: AioProduct, case_id: str, role: str, domain: str, expected_status: int,
-    container: str = "",
+    container: str = "", path: str = "/",
 ) -> Dict[str, Any]:
     """Prove one role's HTTPS certificate and protocol policy from outside it.
 
@@ -1562,7 +1565,7 @@ def tls_surface_contract(
     policy = require_role_tls_policy(
         case_id, role, domain, tls_policy_facts(product.podman, target, case_id, domain),
     )
-    url = f"https://{domain}/"
+    url = f"https://{domain}{path}"
     verified = require_client_certificate(
         case_id, role, domain,
         host.client_http(url, expect_status=expected_status, expect_san=[domain], timeout=30),
@@ -1811,6 +1814,43 @@ class AioProduct:
                 "so this case had nothing to verify"
             )
         return self.host
+
+    def dashboard_path(self) -> str:
+        """The prefix the installed Panel serves its dashboard under, or ``/``.
+
+        A new installation records ``PANEL_BASE_PATH`` in its own environment;
+        a legacy one has no such key. Every probe that means "the Panel's web
+        surface" has to open this path, because the Panel answers 404 on the
+        root once a prefix is set.
+        """
+        cached = getattr(self, "_dashboard_path", None)
+        if cached is not None:
+            return cached
+        # The install transcript names the address the operator is told to open,
+        # so it is authoritative; only a host with no transcript at all falls back
+        # to the Panel's own environment file.
+        if self.outcome is not None:
+            match = re.search(
+                r"Panel Web UI:\s+https://[^/\s]+/([A-Za-z0-9]+)/", self.outcome.stdout or ""
+            )
+            self._dashboard_path = f"/{match.group(1)}/" if match else "/"
+            return self._dashboard_path
+        segment = ""
+        try:
+            host = self.require_installed()
+            result = self.podman.exec_bash(
+                host.target_name,
+                "grep -s '^PANEL_BASE_PATH=' /opt/gowave/.env | cut -d= -f2- || true",
+                check=False, timeout=60,
+            )
+            segment = (result.stdout or "").strip().strip("/")
+        except Exception:
+            segment = ""
+        self._dashboard_path = f"/{segment}/" if segment else "/"
+        return self._dashboard_path
+
+    def dashboard_url(self) -> str:
+        return PUBLIC_PANEL + self.dashboard_path()
 
     def adopt(self, host: "topology.AioTopology", source_run_id: str = "") -> None:
         """Attach a kept run's installed host instead of installing one.
@@ -2366,7 +2406,7 @@ def case_panel_ready(product: AioProduct) -> Dict[str, Any]:
 
     host = product.require_installed()
     probe = host.client_http(
-        f"{PUBLIC_PANEL}/",
+        product.dashboard_url(),
         expect_status=200,
         expect_san=[host.panel_domain],
         timeout=30,
@@ -2606,6 +2646,7 @@ def case_tls_surface(product: AioProduct) -> Dict[str, Any]:
     """
     return tls_surface_contract(
         product, TLS_CASE_ID, "the All-in-One host", PANEL_DOMAIN, 200,
+        path=product.dashboard_path(),
     )
 
 
@@ -2998,6 +3039,9 @@ def case_redacted_credentials(product: AioProduct) -> Dict[str, Any]:
     # back what the writer made of it.
     for name in CREDENTIAL_SECRET_FIELDS:
         register_secret(values[name])
+    # The dashboard prefix is not a secret: the installer prints the login URL in
+    # its completion banner on purpose, so registering it would make every
+    # captured artifact change under redaction and prove nothing about secrets.
     path = product.context.evidence_text(
         f"diagnostics/{REDACTION_CASE_ID}/credentials.txt", body
     )
@@ -4023,7 +4067,7 @@ def case_panel_service_down(product: AioProduct) -> Dict[str, Any]:
         )
         require_configuration_unchanged(case, before, down, "while the Panel was stopped")
 
-        page = host.client_http(f"{PUBLIC_PANEL}/", timeout=30)
+        page = host.client_http(product.dashboard_url(), timeout=30)
         require(
             case, page["probe"].get("status") == PANEL_FAULT_UNAVAILABLE_STATUS,
             f"the public Panel surface answered {page['probe'].get('status')!r} with the unit "
@@ -4391,7 +4435,7 @@ def public_latency(
     """Time the public Panel surface from the Control Machine, not from the host."""
     samples: List[float] = []
     for _ in range(LATENCY_FAULT_SAMPLES):
-        report = host.client_http(f"{PUBLIC_PANEL}/", timeout=60)
+        report = host.client_http(product.dashboard_url(), timeout=60)
         status = report["probe"].get("status")
         require(
             case_id, status == 200,
@@ -4637,7 +4681,7 @@ def case_public_dependency(product: AioProduct) -> Dict[str, Any]:
     stopped dependency broke.
     """
     host = product.require_installed()
-    before = host.client_http(f"{PUBLIC_PANEL}/", expect_status=200, timeout=30)
+    before = host.client_http(product.dashboard_url(), expect_status=200, timeout=30)
     require("AIO-NEG-DEP", before["returncode"] == 0,
             f"the public surface did not answer before the dependency was removed: "
             f"{before['probe'].get('error')}")
@@ -4645,7 +4689,7 @@ def case_public_dependency(product: AioProduct) -> Dict[str, Any]:
     stopped = product.host_script("systemctl stop nginx; systemctl is-active nginx || true")
     require("AIO-NEG-DEP", stopped.returncode == 0,
             f"NGINX did not stop: {(stopped.stderr or '').strip()[-400:]}")
-    down = host.client_http(f"{PUBLIC_PANEL}/", expect_status=200, timeout=20)
+    down = host.client_http(product.dashboard_url(), expect_status=200, timeout=20)
     require("AIO-NEG-DEP", down["returncode"] != 0,
             "the public surface still answered with NGINX stopped, so 443 does not depend on it")
 
@@ -4659,7 +4703,7 @@ def case_public_dependency(product: AioProduct) -> Dict[str, Any]:
             f"NGINX did not come back active: {(started.stdout or '').strip()!r}")
 
     def recovered() -> bool:
-        probe = host.client_http(f"{PUBLIC_PANEL}/", expect_status=200, timeout=20)
+        probe = host.client_http(product.dashboard_url(), expect_status=200, timeout=20)
         return probe["returncode"] == 0
 
     ready = wait_until(recovered, RECOVERY_TIMEOUT_SECONDS, "the public surface after NGINX returned",
@@ -4854,7 +4898,7 @@ def case_vision_certificate_failure(product: AioProduct) -> Dict[str, Any]:
         require(VISION_FAILURE_CASE_ID, was == now,
                 f"the failed attempt changed the Panel's {area} inventory: {was} -> {now}")
 
-    public = host.client_http(f"{PUBLIC_PANEL}/", expect_status=200, timeout=30)
+    public = host.client_http(product.dashboard_url(), expect_status=200, timeout=30)
     require(VISION_FAILURE_CASE_ID, public["returncode"] == 0,
             "the Panel's public surface stopped answering after the failed attempt: "
             f"{public['probe'].get('error')}")
@@ -5387,7 +5431,7 @@ def acme_renewal_contract(
     issuance = require_renewal_issued(case_id, role, domain, renewed)
     served = require_renewed_certificate_is_served(
         case_id, role, domain, renewed,
-        host.client_http(f"https://{domain}/", expect_status=expected_status,
+        host.client_http(f"https://{domain}{product.dashboard_path()}", expect_status=expected_status,
                          expect_san=[domain], timeout=30),
         expected_status,
     )
@@ -5648,7 +5692,7 @@ def acme_outage_contract(
         )
         challenge["served"] = require_failure_left_the_certificate_serving(
             case_id, role, domain, attempt,
-            host.client_http(f"https://{domain}/", expect_status=expected_status,
+            host.client_http(f"https://{domain}{product.dashboard_path()}", expect_status=expected_status,
                              expect_san=[domain], timeout=30),
             expected_status,
         )
@@ -5671,7 +5715,7 @@ def acme_outage_contract(
     )
     require_renewed_certificate_is_served(
         case_id, role, domain, recovered,
-        host.client_http(f"https://{domain}/", expect_status=expected_status,
+        host.client_http(f"https://{domain}{product.dashboard_path()}", expect_status=expected_status,
                          expect_san=[domain], timeout=30),
         expected_status,
     )
@@ -5688,7 +5732,7 @@ def acme_outage_contract(
         )
         directory["served"] = require_failure_left_the_certificate_serving(
             case_id, role, domain, attempt,
-            host.client_http(f"https://{domain}/", expect_status=expected_status,
+            host.client_http(f"https://{domain}{product.dashboard_path()}", expect_status=expected_status,
                              expect_san=[domain], timeout=30),
             expected_status,
         )
@@ -5706,7 +5750,7 @@ def acme_outage_contract(
     )
     require_renewed_certificate_is_served(
         case_id, role, domain, renewed,
-        host.client_http(f"https://{domain}/", expect_status=expected_status,
+        host.client_http(f"https://{domain}{product.dashboard_path()}", expect_status=expected_status,
                          expect_san=[domain], timeout=30),
         expected_status,
     )
@@ -6688,7 +6732,7 @@ def _subscription_edge_facts(product: AioProduct, case_id: str) -> Dict[str, Any
     ca_file = f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}"
     facts = panel_probe(
         product, case_id, "edge-contract",
-        f"--edge-base https://{host.panel_domain} --ca {ca_file}",
+        f"--edge-base https://{host.panel_domain} --ca {ca_file} --panel-path {product.dashboard_path()}",
     )
     edge = facts.get("edge") or {}
     require(case_id, int(edge.get("short_uuid_length") or 0) > 0,
@@ -6707,7 +6751,7 @@ def _panel_hygiene_facts(product: AioProduct, case_id: str) -> Dict[str, Any]:
     ca_file = f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}"
     facts = panel_probe(
         product, case_id, "vhost-hygiene",
-        f"--edge-base https://{host.panel_domain} --ca {ca_file}",
+        f"--edge-base https://{host.panel_domain} --ca {ca_file} --panel-path {product.dashboard_path()}",
     )
     hygiene = facts.get("hygiene") or {}
     require(case_id, int(hygiene.get("short_uuid_length") or 0) > 0,

@@ -146,6 +146,34 @@ class TestFingerprintConfirmation(unittest.TestCase):
         self.assertIn("SHA256:scanned", result.stderr,
                       "the flow asked for a fingerprint it never displayed")
 
+    def test_the_prompt_explains_where_the_trusted_value_comes_from(self):
+        """Spec setup-wizard: the question names its own trusted source.
+
+        Asking for a fingerprint the operator cannot obtain anywhere except the
+        same connection is the failure this prompt used to produce.
+        """
+        result = bash(
+            SOURCE
+            + "if ssh_bootstrap_confirm_fingerprint worker.example.com 'SHA256:scanned';"
+            " then echo ACCEPTED; else echo REFUSED; fi\n",
+            stdin="SHA256:scanned\n",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256",
+                      result.stderr)
+        self.assertIn("trusted source", result.stderr)
+        self.assertIn("Ctrl+C", result.stderr)
+
+    def test_cancelling_the_prompt_authorises_nothing(self):
+        result = bash(
+            SOURCE
+            + "if ssh_bootstrap_confirm_fingerprint worker.example.com 'SHA256:scanned';"
+            " then echo ACCEPTED; else echo REFUSED; fi\n",
+            stdin="",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("REFUSED", result.stdout)
+
     def test_a_mismatch_reason_is_not_glued_to_the_prompt(self):
         """The summary quotes the last stderr line as the reason.
 

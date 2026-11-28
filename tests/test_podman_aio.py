@@ -5187,7 +5187,7 @@ class TestHygieneCase(unittest.TestCase):
             podman.scripts[0],
             f"python3 {aio.PANEL_SURFACE_SCRIPT} --scope vhost-hygiene "
             f"--edge-base https://{aio.PANEL_DOMAIN} "
-            f"--ca {topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}",
+            f"--ca {topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME} --panel-path /",
         )
         for value in evidence.values():
             self.assertIsInstance(
@@ -6430,6 +6430,7 @@ class TestPacketEvidenceCase(unittest.TestCase):
 
 DUMP_PASSWORD = "e2e-admin-password-0123456789"
 DUMP_TOKEN = "e2e-scoped-token-0123456789"
+DUMP_PREFIX = "0123456789abcdef0123456789abcdef"
 # The dump a careless diagnostic takes: the stat line the product's own hardening
 # reads, then the file exactly as the installer wrote it. The field names come
 # from the module under test, so this fixture cannot drift from the fields the
@@ -6445,6 +6446,7 @@ CREDENTIALS_DUMP = (
     f"{aio.CREDENTIAL_FIELDS[0]}=admin\n"
     f"{aio.CREDENTIAL_FIELDS[1]}={DUMP_PASSWORD}\n"
     f"{aio.CREDENTIAL_FIELDS[2]}={DUMP_TOKEN}\n"
+    f"{aio.CREDENTIAL_FIELDS[4]}=https://panel.testbed.internal/{DUMP_PREFIX}/\n"
 )
 
 
@@ -6472,6 +6474,7 @@ class TestRedactedCredentialsCase(unittest.TestCase):
         # quoted what it was withholding would leak it into result.json.
         self.assertNotIn(DUMP_PASSWORD, message)
         self.assertNotIn(DUMP_TOKEN, message)
+        self.assertNotIn(DUMP_PREFIX, message)
         for fragment in expected:
             self.assertIn(fragment, message)
 
@@ -6493,6 +6496,9 @@ class TestRedactedCredentialsCase(unittest.TestCase):
         for secret in (DUMP_PASSWORD, DUMP_TOKEN):
             self.assertNotIn(secret, written)
         self.assertEqual(written.count("[REDACTED]"), 2)
+        # The dashboard prefix is published on purpose and is not redacted; the
+        # two credentials are.
+        self.assertIn(DUMP_PREFIX, written)
         for secret in (DUMP_PASSWORD, DUMP_TOKEN):
             self.assertNotIn(secret, json.dumps(evidence))
 

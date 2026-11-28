@@ -400,6 +400,7 @@ ssh_bootstrap_confirm_fingerprint() {
         # spec interactive-deployment requires the flow to present it.
         prompted=1
         _ssh_bootstrap_bind_terminal
+        printf '%s\n' "$(tf wizard.ssh.fingerprint_help)" > "$GOWAVE_SSH_PROMPT_OUT"
         printf '%s\n' "$(tf wizard.ssh.fingerprint_presented "$host" "$expected")" > "$GOWAVE_SSH_PROMPT_OUT"
         printf '%s' "$(tf wizard.ssh.fingerprint "$host")" > "$GOWAVE_SSH_PROMPT_OUT"
         if ! IFS= read -r typed; then

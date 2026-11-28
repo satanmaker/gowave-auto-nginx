@@ -27,6 +27,7 @@ save_credentials() {
     local panel_url="$3"
     local token="${4:-}"
     local creds_file="${5:-${CREDENTIALS_FILE:-/root/gowave-credentials.txt}}"
+    local login_url="${6:-}"
 
     local creds_dir
     creds_dir="$(dirname "$creds_file")"
@@ -42,6 +43,9 @@ PANEL_URL=$panel_url
 ADMIN_USERNAME=$username
 ADMIN_PASSWORD=$password
 EOF
+        if [[ -n "$login_url" ]]; then
+            echo "PANEL_LOGIN_URL=$login_url" >> "$tmp_file"
+        fi
         if [[ -n "$token" ]]; then
             echo "SCOPED_API_TOKEN=$token" >> "$tmp_file"
         fi
@@ -277,6 +281,77 @@ retain_panel_data_ownership() {
     done
 }
 
+# A dashboard prefix must be unguessable and acceptable to the Panel: a single
+# lowercase alphanumeric segment, long enough that guessing it is not practical,
+# and never one of the backend's own reserved roots.
+panel_base_path_valid() {
+    local path="${1:-}" segment
+    [[ "$path" =~ ^/[A-Za-z0-9]{16,}/?$ ]] || return 1
+    segment="${path#/}"
+    segment="${segment%/}"
+    case "$segment" in
+        api|metrics) return 1 ;;
+    esac
+    return 0
+}
+
+panel_base_path_generate() {
+    local value
+    value="/$(openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | cut -c1-16)"
+    if ! panel_base_path_valid "$value"; then
+        echo "Error: generated an unusable dashboard prefix; refusing to continue." >&2
+        return 1
+    fi
+    printf '%s\n' "$value"
+}
+
+# The prefix recorded for an installation, empty when the deployment is legacy.
+panel_env_base_path() {
+    local target_dir="${1:-$GOWAVE_INSTALL_DIR}"
+    grep -s '^PANEL_BASE_PATH=' "$target_dir/.env" 2>/dev/null | cut -d= -f2- || true
+}
+
+# The browser address of the dashboard: the API origin plus the prefix, and the
+# bare origin for a legacy deployment that has none.
+panel_login_url() {
+    local domain="$1" base_path="${2:-}"
+    if [[ -n "$base_path" ]]; then
+        printf 'https://%s%s/\n' "$domain" "${base_path%/}"
+    else
+        printf 'https://%s\n' "$domain"
+    fi
+}
+
+# A release that ignores the setting would serve the dashboard at the standard
+# path, which is the outcome the prefix exists to prevent.
+panel_artifact_supports_base_path() {
+    local binary="$1"
+    [[ -r "$binary" ]] || return 1
+    grep -aq 'PANEL_BASE_PATH' "$binary"
+}
+
+# A running Panel proves the prefix only if it answers under it and refuses the
+# standard path. Used after installation and after a channel switch, where the
+# new binary may predate the setting.
+verify_panel_prefix_mount() {
+    local port="${1:-3000}" base_path="${2:-}" host="${3:-127.0.0.1}"
+    [[ -n "$base_path" ]] || return 0
+    local segment="${base_path#/}"
+    segment="${segment%/}"
+    local blocked served
+    blocked=$(curl -s -o /dev/null -w '%{http_code}' "http://$host:$port/auth/login" || true)
+    if [[ "$blocked" != "404" ]]; then
+        echo "Error: the Panel answers /auth/login with '$blocked' instead of 404; the dashboard prefix is not honoured." >&2
+        return 1
+    fi
+    served=$(curl -s -o /dev/null -w '%{http_code}' "http://$host:$port/$segment/auth/login" || true)
+    if [[ "$served" != "200" ]]; then
+        echo "Error: the Panel answers /$segment/auth/login with '$served' instead of 200." >&2
+        return 1
+    fi
+    return 0
+}
+
 generate_panel_env() {
     local target_dir="${1:-$GOWAVE_INSTALL_DIR}"
     local panel_domain="$2"
@@ -295,6 +370,25 @@ generate_panel_env() {
     fi
     if [[ -z "$app_secret" ]]; then
         app_secret=$(openssl rand -hex 32)
+    fi
+
+    # The prefix is chosen once per installation: rotating it would move the
+    # dashboard and strand every saved login URL. An existing file without the
+    # key is a legacy deployment and keeps its standard path.
+    local base_path="${7:-}"
+    local existing_base=""
+    if [[ -r "$env_file" ]]; then
+        existing_base=$(grep -s '^PANEL_BASE_PATH=' "$env_file" | cut -d= -f2- || true)
+    fi
+    if [[ -n "$base_path" ]]; then
+        if ! panel_base_path_valid "$base_path"; then
+            echo "Error: dashboard prefix '$base_path' is not a single [a-z0-9] segment of at least 16 characters." >&2
+            return 1
+        fi
+    elif [[ -n "$existing_base" ]]; then
+        base_path="$existing_base"
+    elif [[ ! -r "$env_file" ]]; then
+        base_path=$(panel_base_path_generate) || return 1
     fi
 
     mkdir -p "$target_dir"
@@ -317,6 +411,9 @@ GOWAVE_CHANNEL=$channel
 PANEL_DOMAIN=$panel_domain
 SUB_PUBLIC_DOMAIN=$sub_domain
 EOF
+        if [[ -n "$base_path" ]]; then
+            printf 'PANEL_BASE_PATH=%s\n' "$base_path" >> "$env_file"
+        fi
     )
 
     if [[ "$(id -u)" -eq 0 ]]; then
