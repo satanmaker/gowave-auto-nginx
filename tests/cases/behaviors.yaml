@@ -563,6 +563,22 @@ behaviors:
     cases: [AIO-CHANNEL-NOOP, AIO-CHANNEL-DEV]
     error_paths: [AIO-CHANNEL-ROLLBACK]
 
+  - name: A domain change moves every persisted record or returns the old identity
+    area: lifecycle
+    description: >-
+      The operator's own rename rewrites state.json, the owned Panel Host records
+      and the compiled REALITY profile, reads them back before it prints success,
+      and `user links` serves the new Panel domain. Both failure paths return the
+      identity the host held: a Panel that cannot be read refuses before the
+      first write, and a rename whose restarted Panel cannot start is rolled back
+      with the journal at ROLLED_BACK and the previous domains in the state, the
+      Host records, the profile and the subscription base. A remote edge keeps
+      its own domains.
+    topology: [aio]
+    gate: pre-push
+    cases: [AIO-DOMAIN-CHANGE]
+    error_paths: [AIO-DOMAIN-CHANGE-NEG]
+
   - name: Panel and Worker archives restore on the roles that wrote them
     area: lifecycle
     description: >-

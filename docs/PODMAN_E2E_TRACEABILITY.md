@@ -125,6 +125,7 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 | Independent All-in-One acceptance topology | `PINNED-INSTALLER-HOSTS` |
 | Independent All-in-One acceptance topology | `PANEL-ASSET-VERIFICATION` |
 | Trustworthy result and diagnostics | `FAIL-STEP` |
+| Lifecycle recovery acceptance | `AIO-DOMAIN-CHANGE`, `AIO-DOMAIN-CHANGE-NEG` |
 
 ## Named behaviours
 

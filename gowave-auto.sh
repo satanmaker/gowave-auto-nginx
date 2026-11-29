@@ -1996,6 +1996,31 @@ cmd_domain_change() {
         return 2
     fi
 
+    # The identity this rename replaces is read from the document every other
+    # command reads. Without it there is nothing to rewrite and nothing to
+    # restore, so the command refuses instead of issuing certificates for a
+    # deployment whose persisted identity it cannot name.
+    local previous_panel_domain previous_reality_domain
+    read -r previous_panel_domain previous_reality_domain < <(
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$STATE_FILE" <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        state = json.load(handle)
+except (OSError, ValueError):
+    raise SystemExit(0)
+if isinstance(state, dict):
+    print(f"{state.get('panelDomain') or ''}\t{state.get('realityDomain') or ''}")
+PY
+    )
+    if [[ -z "$previous_panel_domain" || -z "$previous_reality_domain" ]]; then
+        echo "Error: $STATE_FILE records no panel/REALITY domain; refusing a rename" >&2
+        echo "whose previous identity cannot be read or restored." >&2
+        return 1
+    fi
+
     if [[ "$new_panel_domain" == "$new_reality_domain" ]]; then
         echo "Error: panel and REALITY domains must be different." >&2
         return 2
@@ -2059,7 +2084,32 @@ PY
     rollback_domain_change() {
         local reason="$1"
         echo "Domain change failed: $reason. Restoring previous files, NGINX and certificates..." >&2
+        local restored=0
         if execute_file_rollback "$snap_dir"; then
+            restored=1
+        else
+            echo "CRITICAL: the file rollback did not complete; journal remains recoverable." >&2
+        fi
+        # state.json and the identity record are files, but the Host records and
+        # the compiled profile live in the Panel. The file rollback has already
+        # restarted it, so the payloads captured before the first write go back
+        # through the API that is serving again — a rename that rewrote them and
+        # could not put them back has not rolled back.
+        if (( restored == 1 )) && [[ -f "$snap_dir/panel-records.json" ]] \
+            && ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+                "$snap_dir/panel-records.json" "$CREDENTIALS_FILE" <<'PY'
+import sys
+
+from modules.api_client import restore_domain_change_records
+
+restored = restore_domain_change_records(sys.argv[1], sys.argv[2])
+print(f"Restored {restored} Panel record(s) from the pre-change snapshot.")
+PY
+        then
+            echo "CRITICAL: the Panel records this rename rewrote were not restored." >&2
+            restored=0
+        fi
+        if (( restored == 1 )); then
             PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$JOURNAL_FILE" "$reason" <<'PY'
 import json, sys, time
 from pathlib import Path
@@ -2071,18 +2121,65 @@ data["error"] = sys.argv[2]
 from modules.recovery import write_journal_atomically
 write_journal_atomically(str(p), data)
 PY
-        else
-            echo "CRITICAL: rollback did not complete; journal remains recoverable." >&2
         fi
         return 1
     }
 
-    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$JOURNAL_FILE" <<'PY'
+    # The Host and profile payloads this rename may rewrite are recorded before
+    # it writes anything. A Panel that cannot answer here cannot be read back
+    # after the rewrite either, so the rename stops before it changes a host.
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$STATE_FILE" "$CREDENTIALS_FILE" "$snap_dir/panel-records.json" <<'PY'
+import json
+import sys
+
+from modules.api_client import (
+    GoWaveClient, capture_domain_change_records, domain_change_identity,
+    read_admin_credentials,
+)
+
+state_path, credentials_path, snapshot_path = sys.argv[1:4]
+with open(state_path, encoding="utf-8") as handle:
+    state = json.load(handle)
+if not isinstance(state, dict):
+    raise SystemExit("state.json is not an object; refusing a rename it cannot record.")
+identity = domain_change_identity(state)
+credentials = read_admin_credentials(credentials_path)
+if not credentials["username"] or not credentials["password"]:
+    raise SystemExit(
+        "the credentials file holds no administrative login; refusing a rename whose "
+        "Host records cannot be captured."
+    )
+client = GoWaveClient("http://127.0.0.1:3000")
+client.login(credentials["username"], credentials["password"])
+captured = capture_domain_change_records(client, identity, snapshot_path)
+print(
+    f"Captured {captured['hosts']} Host record(s) and {captured['profiles']} "
+    f"compiled profile(s) this rename may rewrite."
+)
+PY
+    then
+        echo "Error: the Panel records this rename must rewrite could not be captured; nothing was changed." >&2
+        return 1
+    fi
+
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$JOURNAL_FILE" "$snap_dir" "$previous_panel_domain" "$previous_reality_domain" \
+        "$new_panel_domain" "$new_reality_domain" <<'PY'
 import json, sys, time
 from pathlib import Path
-p=Path(sys.argv[1]); data=json.loads(p.read_text())
-data["state"]="APPLYING"
-data["timestamp"]=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+p = Path(sys.argv[1])
+data = json.loads(p.read_text())
+data["state"] = "APPLYING"
+data["snapshot_dir"] = sys.argv[2]
+# An interrupted rename is visible to `recover` only if the journal names what
+# it was replacing: the state file alone cannot tell an interrupted rename from
+# an interrupted update, and the message recovery prints is the difference.
+data["domain_change"] = {
+    "previous": {"panelDomain": sys.argv[3], "realityDomain": sys.argv[4]},
+    "target": {"panelDomain": sys.argv[5], "realityDomain": sys.argv[6]},
+}
+data["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 from modules.recovery import write_journal_atomically
 write_journal_atomically(str(p), data)
 PY
@@ -2127,6 +2224,73 @@ PY
     generate_production_http_vhost "$new_panel_domain" "$new_reality_domain" "/etc/nginx/conf.d/gowave-http.conf" "/proc/net/if_inet6" "" "$cover_domain"
     generate_panel_https_vhost "$new_panel_domain"
     generate_decoy_vhost "$new_reality_domain" "/etc/nginx/conf.d/gowave-decoy.conf" nginx "$COVER_REALITY_ROOT" "$cover_domain"
+
+    # The vhosts serve the new names; the Panel's own records are the other half
+    # of the same identity. They are written before state.json so a Panel that
+    # refuses the rewrite fails the rename while the old state still describes
+    # the host — and they are read back below, so a PATCH the Panel accepted but
+    # did not keep fails it too.
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$STATE_FILE" "$CREDENTIALS_FILE" "$snap_dir/identity.json" \
+        "$new_panel_domain" "$new_reality_domain" <<'PY'
+import json
+import sys
+
+from modules.api_client import (
+    GoWaveClient, read_admin_credentials, rename_host_domains, rename_profile_domains,
+)
+
+state_path, credentials_path, identity_path, new_panel, new_reality = sys.argv[1:6]
+with open(identity_path, encoding="utf-8") as handle:
+    identity = json.load(handle)
+previous = identity["previous"]
+credentials = read_admin_credentials(credentials_path)
+if not credentials["username"] or not credentials["password"]:
+    raise SystemExit(
+        "the credentials file holds no administrative login; refusing a rename whose "
+        "Panel records cannot be rewritten."
+    )
+client = GoWaveClient("http://127.0.0.1:3000")
+client.login(credentials["username"], credentials["password"])
+hosts = rename_host_domains(
+    client, identity, previous["panelDomain"], previous["realityDomain"],
+    new_panel, new_reality,
+)
+profiles = rename_profile_domains(client, identity, previous["realityDomain"], new_reality)
+print(
+    f"Rewrote {len(hosts)} Host record(s) and {len(profiles)} compiled profile(s) "
+    f"for {new_panel} / {new_reality}."
+)
+PY
+    then
+        rollback_domain_change "rewriting the Panel Host records and profile failed"; return 1
+    fi
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$STATE_FILE" "$snap_dir/identity.json" "$new_panel_domain" "$new_reality_domain" <<'PY'
+import json
+import sys
+
+from modules.api_client import atomic_write_state, rewrite_state_identity
+
+state_path, identity_path, new_panel, new_reality = sys.argv[1:5]
+with open(state_path, encoding="utf-8") as handle:
+    state = json.load(handle)
+with open(identity_path, encoding="utf-8") as handle:
+    identity = json.load(handle)
+previous = identity["previous"]
+report = rewrite_state_identity(
+    state, previous["panelDomain"], previous["realityDomain"], new_panel, new_reality,
+)
+atomic_write_state(state, state_path)
+print(f"state.json now records {new_panel} / {new_reality}.")
+if report["followed"]:
+    print("Node entries that followed the rename: " + ", ".join(report["followed"]))
+if report["untouched"]:
+    print("Node entries left untouched (their own domains): " + ", ".join(report["untouched"]))
+PY
+    then
+        rollback_domain_change "rewriting the state.json identity failed"; return 1
+    fi
     # The ownership record follows the rename: the same cover apex, the new
     # Panel and REALITY names. Vision is not part of this path and is not
     # claimed here either.
@@ -2157,6 +2321,49 @@ PY
     fi
     verify_panel_startup 127.0.0.1 3000 30 || { rollback_domain_change "Panel healthcheck failed"; return 1; }
     verify_public_tls_sni "$new_panel_domain" || { rollback_domain_change "Panel TLS/SNI verification failed"; return 1; }
+
+    # Every persisted reference is read back from the side that owns it: the
+    # state document, the Panel's Host list and the profile it compiled. The
+    # certificate proves the listener serves the new name; it says nothing about
+    # the address a subscription hands out or the SNI a REALITY inbound accepts.
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$STATE_FILE" "$CREDENTIALS_FILE" "$snap_dir/identity.json" \
+        "$new_panel_domain" "$new_reality_domain" <<'PY'
+import json
+import sys
+
+from modules.api_client import (
+    GoWaveClient, read_admin_credentials, verify_domain_change,
+)
+
+state_path, credentials_path, identity_path, new_panel, new_reality = sys.argv[1:6]
+with open(state_path, encoding="utf-8") as handle:
+    state = json.load(handle)
+with open(identity_path, encoding="utf-8") as handle:
+    identity = json.load(handle)
+credentials = read_admin_credentials(credentials_path)
+if not credentials["username"] or not credentials["password"]:
+    raise SystemExit(
+        "the credentials file holds no administrative login; the persisted identity "
+        "cannot be read back."
+    )
+client = GoWaveClient("http://127.0.0.1:3000")
+client.login(credentials["username"], credentials["password"])
+report = verify_domain_change(
+    client, identity, state, new_panel, new_reality, credentials_path,
+)
+print(f"Verified the persisted identity: {new_panel} / {new_reality}.")
+if report["nodes"]:
+    print("Node entries that agree: " + ", ".join(report["nodes"]))
+print(f"Panel records read back: {len(report['hosts'])} Host(s), {len(report['profiles'])} profile(s).")
+if report["subscriptionBase"]:
+    print(f"Subscription links are now served from {report['subscriptionBase']}.")
+else:
+    print("This host holds no local subscription user; the Panel records are the endpoint.")
+PY
+    then
+        rollback_domain_change "reading back the persisted identity failed"; return 1
+    fi
 
     PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$JOURNAL_FILE" "$RECOVERY_DIR" <<'PY'
 import json, sys, time

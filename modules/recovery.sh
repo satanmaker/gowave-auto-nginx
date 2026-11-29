@@ -162,6 +162,31 @@ prepare_update_snapshot() {
         cp -p "$CREDENTIALS_FILE" "$snap_dir/credentials.txt"
     fi
 
+    # A domain change replaces the deployment's persisted identity, and that
+    # identity lives in state.json as data rather than in a tree a file copy
+    # restores field by field. Recording it separately is what lets rollback put
+    # back the exact node records it replaced, and what lets the journal name the
+    # previous identity an interrupted rename must return to.
+    if [[ "$target_version" == "domain-change" && -f "$STATE_FILE" ]]; then
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+            "$STATE_FILE" "$snap_dir/identity.json" <<'PY'
+import json
+import sys
+
+from modules.api_client import write_domain_change_identity
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    state = json.load(handle)
+identity = write_domain_change_identity(state, sys.argv[2])
+print(
+    f"Snapshot carries the identity {identity['previous']['panelDomain']} / "
+    f"{identity['previous']['realityDomain']}, {len(identity['hostUuids'])} Host "
+    f"record(s) and {len(identity['profileUuids'])} profile(s).",
+    file=sys.stderr,
+)
+PY
+    fi
+
     # 3. Write durable state journal
     python3 -c "
 import sys, time
@@ -263,6 +288,25 @@ execute_file_rollback() {
     if [[ -f "$snap_dir/state.json" ]]; then
         if ! install -m 0600 "$snap_dir/state.json" "$STATE_FILE"; then
             echo "Rollback could not restore state.json." >&2
+            return 1
+        fi
+    fi
+    # A domain change also rewrote the identity fields and the node records
+    # inside state.json. The whole-file restore above covers a snapshot that
+    # carried the document; this narrow record keeps the identity explicit and
+    # restores the exact node entries the rename replaced even when the copy was
+    # taken from a document a later step had already rewritten.
+    if [[ -f "$snap_dir/identity.json" ]]; then
+        if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+            "$snap_dir/identity.json" "$STATE_FILE" <<'PY'
+import sys
+
+from modules.api_client import restore_domain_change_identity
+
+restore_domain_change_identity(sys.argv[1], sys.argv[2])
+PY
+        then
+            echo "Rollback could not restore the recorded domain identity." >&2
             return 1
         fi
     fi
@@ -388,6 +432,26 @@ PY
         if [[ -z "$snap_dir" || ! -d "$snap_dir" ]]; then
             echo "CRITICAL: recovery snapshot is missing; refusing to report successful recovery." >&2
             return 1
+        fi
+        local domain_identity=""
+        domain_identity=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$JOURNAL_FILE" <<'PY'
+import sys
+
+from modules.recovery import load_journal_file
+
+change = (load_journal_file(sys.argv[1]).get("domain_change") or {})
+previous = change.get("previous") or {}
+target = change.get("target") or {}
+panel = str(previous.get("panelDomain") or "")
+reality = str(previous.get("realityDomain") or "")
+wanted_panel = str(target.get("panelDomain") or "")
+wanted_reality = str(target.get("realityDomain") or "")
+if panel and reality:
+    print(f"{panel} / {reality} (attempted {wanted_panel} / {wanted_reality})")
+PY
+)
+        if [[ -n "$domain_identity" ]]; then
+            echo "The interrupted transaction was a domain change; restoring $domain_identity."
         fi
         execute_file_rollback "$snap_dir"
         PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c "

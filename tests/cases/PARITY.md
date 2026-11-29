@@ -224,6 +224,8 @@ be published.
 - **AIO-CHANNEL-ROLLBACK** — promotion target: Signal-Safe and Verifiable Transaction Compensation
 - **AIO-INTERRUPT** — promotion target: Signal-Safe and Verifiable Transaction Compensation
 - **AIO-CHANNEL-DEV** — promotion target: All-in-One Master VPS Installation Verification
+- **AIO-DOMAIN-CHANGE** — promotion target: All-in-One Master VPS Installation Verification
+- **AIO-DOMAIN-CHANGE-NEG** — promotion target: Signal-Safe and Verifiable Transaction Compensation
 - **AIO-FAULT-DISK** — promotion target: Lifecycle recovery acceptance
 - **AIO-FAULT-PANEL** — promotion target: All-in-One Master VPS Installation Verification
 - **AIO-FAULT-XRAY** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints

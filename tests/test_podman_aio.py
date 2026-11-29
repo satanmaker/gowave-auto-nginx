@@ -6836,5 +6836,250 @@ class TestRevocationTransferRetry(unittest.TestCase):
         self.assertEqual(self.clock.sleeps, [])
 
 
+class TestDomainChangeCase(unittest.TestCase):
+    """AIO-DOMAIN-CHANGE / -NEG: what a rename case accepts as proof, and what it refuses.
+
+    Both cases read the persisted side of a rename — state.json, the Host list,
+    the compiled profile, the journal and `user links` — rather than the exit
+    status, so the damage proofs here replace one of those readings with the one
+    the old command left behind and require the case to go red. A case that
+    accepted the old domain would pass over exactly the defect it exists for.
+    """
+
+    def setUp(self):
+        self.context, self.tmp = make_context()
+        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(self.context.run_cleanup)
+
+    def facts(self, **overrides):
+        facts = {
+            "login_status": 200,
+            "panel_domain": aio.PANEL_DOMAIN,
+            "reality_domain": aio.REALITY_DOMAIN,
+            "profile_uuid": "profile-local",
+            "nodes": [{"name": "local-node", "address": "127.0.0.1", "uuid": "node-local"}],
+            "hosts": [
+                {"uuid": "host-reality", "address": aio.PANEL_DOMAIN,
+                 "sni": aio.REALITY_DOMAIN, "node": "node-local"},
+                {"uuid": "host-xhttp", "address": aio.PANEL_DOMAIN,
+                 "sni": aio.PANEL_DOMAIN, "node": "node-local"},
+            ],
+            "server_names": {"profile-local": [aio.REALITY_DOMAIN]},
+            "journal": {"state": "COMMITTED", "op": "update",
+                        "snapshot_dir": "update-2026", "domain_change": {}},
+            "snapshot_identity": {
+                "previous": {"panelDomain": aio.PANEL_DOMAIN,
+                             "realityDomain": aio.REALITY_DOMAIN},
+                "hostUuids": ["host-reality", "host-xhttp"],
+                "profileUuids": ["profile-local"],
+            },
+            "user_links": f"https://{aio.PANEL_DOMAIN}/api/sub/abc123token\n",
+            "user_links_returncode": 0,
+        }
+        facts.update(overrides)
+        return facts
+
+    def renamed_facts(self, **overrides):
+        panel, reality = aio.DOMAIN_CHANGE_RENAMED
+        facts = self.facts(
+            panel_domain=panel,
+            reality_domain=reality,
+            hosts=[
+                {"uuid": "host-reality", "address": panel, "sni": reality,
+                 "node": "node-local"},
+                {"uuid": "host-xhttp", "address": panel, "sni": panel,
+                 "node": "node-local"},
+            ],
+            server_names={"profile-local": [reality]},
+            user_links=f"https://{panel}/api/sub/abc123token\n",
+            journal={
+                "state": "COMMITTED", "op": "update", "snapshot_dir": "update-2026",
+                "domain_change": {
+                    "previous": {"panelDomain": aio.PANEL_DOMAIN,
+                                 "realityDomain": aio.REALITY_DOMAIN},
+                    "target": {"panelDomain": panel, "realityDomain": reality},
+                },
+            },
+        )
+        facts.update(overrides)
+        return facts
+
+    def success_product(self, after=None):
+        return installed_product(self.context, [
+            (json.dumps(self.facts()), 0),
+            ("Domain change completed and verified successfully.\n", 0),
+            (json.dumps(after or self.renamed_facts()), 0),
+        ])
+
+    def test_the_case_reports_the_pair_the_host_now_serves(self):
+        product, podman = self.success_product()
+        panel, reality = aio.DOMAIN_CHANGE_RENAMED
+        evidence = aio.case_domain_change(product)
+        self.assertEqual(evidence["panel_domain"], panel)
+        self.assertEqual(evidence["reality_domain"], reality)
+        self.assertEqual(evidence["hosts_rewritten"], 2)
+        self.assertEqual(evidence["journal_state"], "COMMITTED")
+        self.assertTrue(any(panel in script for script in podman.scripts))
+
+    def test_a_host_that_kept_the_old_domain_fails_the_case(self):
+        product, _ = self.success_product(
+            after=self.renamed_facts(panel_domain=aio.PANEL_DOMAIN),
+        )
+        with self.assertRaisesRegex(AssertionError, "records panelDomain"):
+            aio.case_domain_change(product)
+
+    def test_a_profile_that_still_compiles_the_old_name_fails_the_case(self):
+        product, _ = self.success_product(
+            after=self.renamed_facts(server_names={"profile-local": [aio.REALITY_DOMAIN]}),
+        )
+        with self.assertRaisesRegex(AssertionError, "compiles"):
+            aio.case_domain_change(product)
+
+    def test_user_links_on_the_old_domain_fail_the_case(self):
+        product, _ = self.success_product(
+            after=self.renamed_facts(
+                user_links=f"https://{aio.PANEL_DOMAIN}/api/sub/abc123token\n",
+            ),
+        )
+        with self.assertRaisesRegex(AssertionError, "user links"):
+            aio.case_domain_change(product)
+
+    def test_a_host_record_still_naming_the_old_domain_fails_the_case(self):
+        facts = self.renamed_facts()
+        facts["hosts"][1]["sni"] = aio.REALITY_DOMAIN
+        product, _ = self.success_product(after=facts)
+        with self.assertRaisesRegex(AssertionError, "still names the old domains"):
+            aio.case_domain_change(product)
+
+    def test_a_rename_that_did_not_commit_fails_the_case(self):
+        product, _ = self.success_product(
+            after=self.renamed_facts(journal={"state": "APPLYING", "op": "update",
+                                              "snapshot_dir": "update-2026",
+                                              "domain_change": {}}),
+        )
+        with self.assertRaisesRegex(AssertionError, "journal"):
+            aio.case_domain_change(product)
+
+    def test_a_snapshot_without_the_previous_identity_fails_the_case(self):
+        product, _ = self.success_product(
+            after=self.renamed_facts(
+                snapshot_identity={"previous": {}, "hostUuids": [], "profileUuids": []},
+            ),
+        )
+        with self.assertRaisesRegex(AssertionError, "snapshot"):
+            aio.case_domain_change(product)
+
+    def negative_queue(self, restored=None, refusal=None, rollback=None):
+        refused_panel, refused_reality = aio.DOMAIN_CHANGE_REFUSED
+        offline = self.renamed_facts(
+            login_status="URLError: [Errno 111] Connection refused",
+            hosts=[],
+            server_names={},
+        )
+        refusal_output = refusal if refusal is not None else {
+            "stdout": "", "returncode": 1,
+            "stderr": "Error: the Panel records this rename must rewrite could not be "
+                      "captured; nothing was changed.\n",
+        }
+        rollback_output = rollback if rollback is not None else {
+            "returncode": 1,
+            "stdout": "",
+            "stderr": "Domain change failed: Panel restart failed. Restoring previous "
+                      "files, NGINX and certificates...\n"
+                      "File rollback completed and services verified.\n",
+        }
+        restored_facts = restored if restored is not None else self.renamed_facts(
+            journal={"state": "ROLLED_BACK", "op": "update",
+                     "snapshot_dir": "update-2026",
+                     "domain_change": {
+                         "previous": {"panelDomain": aio.DOMAIN_CHANGE_RENAMED[0],
+                                      "realityDomain": aio.DOMAIN_CHANGE_RENAMED[1]},
+                         "target": {"panelDomain": refused_panel,
+                                    "realityDomain": refused_reality},
+                     }},
+        )
+        return [
+            (json.dumps(self.renamed_facts()), 0),
+            ("", 0),
+            (json.dumps(refusal_output), refusal_output.get("returncode", 1)),
+            (json.dumps(offline), 0),
+            ("", 0),
+            (json.dumps(rollback_output), 0),
+            (json.dumps(restored_facts), 0),
+            ("", 0),
+            (json.dumps(restored_facts), 0),
+        ]
+
+    def test_the_negative_case_proves_both_refusal_and_rollback(self):
+        product, _ = installed_product(self.context, self.negative_queue())
+        evidence = aio.case_domain_change_negative(product)
+        self.assertEqual(evidence["journal_after_rollback"], "ROLLED_BACK")
+        self.assertEqual(evidence["refusal_returncode"], 1)
+        self.assertEqual(evidence["rollback_returncode"], 1)
+        self.assertEqual(evidence["panel_domain"], aio.DOMAIN_CHANGE_RENAMED[0])
+
+    def test_a_rollback_that_did_not_finish_fails_the_negative_case(self):
+        restored = self.renamed_facts(
+            journal={"state": "APPLYING", "op": "update", "snapshot_dir": "update-2026",
+                     "domain_change": {}},
+        )
+        product, _ = installed_product(self.context, self.negative_queue(restored=restored))
+        with self.assertRaisesRegex(AssertionError, "rollback left the journal"):
+            aio.case_domain_change_negative(product)
+
+    def test_an_attempted_domain_left_in_a_node_record_fails_the_negative_case(self):
+        _attempt_panel, attempt_reality = aio.DOMAIN_CHANGE_ROLLED_BACK
+        restored = self.renamed_facts(
+            nodes=[{"name": "local-node", "address": "127.0.0.1",
+                    "realityDomain": attempt_reality}],
+            journal={"state": "ROLLED_BACK", "op": "update", "snapshot_dir": "update-2026",
+                     "domain_change": {}},
+        )
+        product, _ = installed_product(self.context, self.negative_queue(restored=restored))
+        with self.assertRaisesRegex(AssertionError, "still names the attempted domains"):
+            aio.case_domain_change_negative(product)
+
+    def test_a_refused_rename_that_reported_success_fails_the_negative_case(self):
+        refusal = {"stdout": "Domain change completed and verified successfully.\n",
+                   "returncode": 0, "stderr": ""}
+        product, _ = installed_product(
+            self.context, self.negative_queue(refusal=refusal),
+        )
+        with self.assertRaisesRegex(AssertionError, "reported success"):
+            aio.case_domain_change_negative(product)
+
+    def test_a_refusal_that_does_not_say_nothing_changed_fails_the_negative_case(self):
+        refusal = {"stdout": "", "returncode": 1, "stderr": "Error: trouble\n"}
+        product, _ = installed_product(
+            self.context, self.negative_queue(refusal=refusal),
+        )
+        with self.assertRaisesRegex(AssertionError, "nothing was changed"):
+            aio.case_domain_change_negative(product)
+
+    def test_a_rollback_that_could_not_restore_the_records_fails_the_negative_case(self):
+        rollback = {
+            "returncode": 1, "stdout": "",
+            "stderr": "Domain change failed: Panel restart failed.\n"
+                      "CRITICAL: the Panel records this rename rewrote were not "
+                      "restored.\n",
+        }
+        product, _ = installed_product(
+            self.context, self.negative_queue(rollback=rollback),
+        )
+        with self.assertRaisesRegex(AssertionError, "could not restore"):
+            aio.case_domain_change_negative(product)
+
+    def test_a_rename_still_printing_success_after_a_failed_restart_fails_the_negative_case(self):
+        rollback = {
+            "returncode": 1, "stdout": "Domain change completed and verified successfully.\n",
+            "stderr": "Domain change failed: Panel restart failed.\n",
+        }
+        product, _ = installed_product(
+            self.context, self.negative_queue(rollback=rollback),
+        )
+        with self.assertRaisesRegex(AssertionError, "success sentence"):
+            aio.case_domain_change_negative(product)
+
+
 if __name__ == "__main__":
     unittest.main()

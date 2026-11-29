@@ -1669,5 +1669,573 @@ ADMIN_PASSWORD={password}
         os.close(dir_fd)
 
 
+# ---------------------------------------------------------------------------
+# Domain rename: the persisted identity of one deployment
+#
+# `gowave-auto.sh domain-change` repoints the Panel and REALITY names. The
+# served configuration is only half of that identity: state.json, the Panel's
+# Host records and the compiled profile name the same domains, and a rename that
+# leaves one of them behind hands out a subscription for an address the Panel no
+# longer answers. The helpers below rewrite those records, read them back, and
+# let the transaction journal carry the identity a rollback restores.
+# ---------------------------------------------------------------------------
+
+_LOOPBACK_NODE_ADDRESSES = {"127.0.0.1", "::1", "localhost", ""}
+_HOST_RECORD_FIELDS = (
+    "inbound", "nodes", "remark", "address", "port", "sni", "path", "host",
+    "alpn", "fingerprint", "securityLayer", "internalSquads", "isDisabled",
+)
+
+
+def _domain_key(value):
+    """A domain as the rename compares it: lower case, without a trailing dot."""
+    return str(value or "").strip().lower().rstrip(".")
+
+
+def _host_record_fields(record):
+    fields = list(_HOST_RECORD_FIELDS)
+    if isinstance(record, dict) and "mihomoX25519" in record:
+        fields.append("mihomoX25519")
+    return fields
+
+
+def _write_private_json(document, path):
+    """Write one private JSON document through a synchronised sibling rename."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary = target.parent / f"{target.name}.tmp"
+    fd = os.open(str(temporary), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as stream:
+        os.fchmod(stream.fileno(), 0o600)
+        json.dump(document, stream, indent=2, sort_keys=True)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(temporary, target)
+    directory = os.open(str(target.parent), os.O_DIRECTORY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def node_follows_domain_change(entry, previous_panel, previous_reality):
+    """Whether one state.json node entry is bound to this host's domains.
+
+    A remote edge owns its own ``workerDomain`` and ``realityDomain``; renaming
+    the Panel host must not repoint it. An entry that names neither is the local
+    node of this host — the all-in-one install records no domain on it — and
+    follows the rename, as does an entry whose recorded domains are exactly the
+    ones being replaced. A partial match is neither: an entry that names one of
+    the old domains and a different second one is drift the rename does not
+    guess about.
+    """
+    if not isinstance(entry, dict):
+        return False
+    panel = _domain_key(entry.get("workerDomain"))
+    reality = _domain_key(entry.get("realityDomain"))
+    if panel or reality:
+        return (
+            panel in {"", _domain_key(previous_panel)}
+            and reality in {"", _domain_key(previous_reality)}
+        )
+    return str(entry.get("address") or "").strip() in _LOOPBACK_NODE_ADDRESSES
+
+
+def domain_change_bound_entries(state_data, previous_panel, previous_reality):
+    """The node entries of one state document that follow this host's rename."""
+    entries = state_data.get("nodes") if isinstance(state_data, dict) else None
+    if not isinstance(entries, list):
+        return []
+    return [
+        entry for entry in entries
+        if node_follows_domain_change(entry, previous_panel, previous_reality)
+    ]
+
+
+def domain_change_identity(state_data):
+    """The persisted identity a rename replaces, as the snapshot records it.
+
+    The previous domains come from the same document the rest of the install
+    reads, and the bound entries are kept whole so a rollback restores the
+    record it found instead of merging fields back into a record a later step
+    replaced. The Host and profile identities are the ones the rename is allowed
+    to rewrite; a remote edge's records are not in them.
+    """
+    state = state_data if isinstance(state_data, dict) else {}
+    previous_panel = str(state.get("panelDomain") or "")
+    previous_reality = str(state.get("realityDomain") or "")
+    bound = domain_change_bound_entries(state, previous_panel, previous_reality)
+
+    host_uuids = []
+    profile_uuids = []
+    for entry in bound:
+        for uuid in entry.get("hostUuids") or []:
+            if isinstance(uuid, str) and uuid and uuid not in host_uuids:
+                host_uuids.append(uuid)
+    if bound:
+        for uuid in [state.get("profileUuid")] + [entry.get("profileUuid") for entry in bound]:
+            if isinstance(uuid, str) and uuid and uuid not in profile_uuids:
+                profile_uuids.append(uuid)
+    return {
+        "previous": {"panelDomain": previous_panel, "realityDomain": previous_reality},
+        "nodes": bound,
+        "hostUuids": host_uuids,
+        "profileUuids": profile_uuids,
+    }
+
+
+def write_domain_change_identity(state_data, path):
+    """Record the identity a domain-change snapshot preserves, before it writes."""
+    identity = domain_change_identity(state_data)
+    _write_private_json(identity, path)
+    return identity
+
+
+def rewrite_state_identity(state_data, previous_panel, previous_reality, new_panel, new_reality):
+    """Repoint the persisted identity in place and report which entries followed.
+
+    Only the top-level domains and the entries bound to this host change. A
+    remote edge keeps its own names and is returned in ``untouched`` so the
+    command can name what the rename deliberately left alone.
+    """
+    if not isinstance(state_data, dict):
+        raise GoWaveAPIError("state.json is not an object; refusing to record a domain change")
+    entries = state_data.get("nodes")
+    entries = entries if isinstance(entries, list) else []
+    bound = domain_change_bound_entries(state_data, previous_panel, previous_reality)
+    followed = []
+    untouched = []
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        name = str(entry.get("name") or "")
+        if any(entry is item for item in bound):
+            followed.append(name)
+            if _domain_key(entry.get("realityDomain")):
+                entry["realityDomain"] = new_reality
+            if _domain_key(entry.get("workerDomain")):
+                entry["workerDomain"] = new_panel
+        else:
+            untouched.append(name)
+    state_data["panelDomain"] = new_panel
+    state_data["realityDomain"] = new_reality
+    return {"followed": followed, "untouched": untouched}
+
+
+def _repoint_reality_server_names(document, old_name, new_name):
+    """Replace one REALITY serverName in place; returns how many names changed."""
+    changed = 0
+    inbounds = document.get("inbounds")
+    for inbound in inbounds if isinstance(inbounds, list) else []:
+        if not isinstance(inbound, dict):
+            continue
+        stream = inbound.get("streamSettings")
+        reality = stream.get("realitySettings") if isinstance(stream, dict) else None
+        names = reality.get("serverNames") if isinstance(reality, dict) else None
+        if not isinstance(names, list):
+            continue
+        replaced = []
+        for name in names:
+            if _domain_key(name) == old_name:
+                replaced.append(new_name)
+                changed += 1
+            else:
+                replaced.append(name)
+        reality["serverNames"] = replaced
+    return changed
+
+
+def _reality_server_names(document):
+    names = []
+    inbounds = document.get("inbounds")
+    for inbound in inbounds if isinstance(inbounds, list) else []:
+        if not isinstance(inbound, dict):
+            continue
+        stream = inbound.get("streamSettings")
+        reality = stream.get("realitySettings") if isinstance(stream, dict) else None
+        if not isinstance(reality, dict):
+            continue
+        for name in reality.get("serverNames") or []:
+            names.append(str(name))
+    return names
+
+
+def capture_domain_change_records(client, identity, path):
+    """Record the Host and profile payloads this rename may rewrite.
+
+    Called before the rename writes anything: the API rollback restores these
+    payloads when the file rollback is not the whole answer, and the file makes
+    "every owned record" a list instead of an assumption.
+    """
+    recorded_hosts = [str(uuid) for uuid in identity.get("hostUuids") or [] if uuid]
+    recorded_profiles = [str(uuid) for uuid in identity.get("profileUuids") or [] if uuid]
+
+    hosts = _extract_list(client.request("GET", "/api/hosts"), "hosts")
+    hosts_by_uuid = {str(record.get("uuid")): record for record in hosts if isinstance(record, dict)}
+    missing_hosts = [uuid for uuid in recorded_hosts if uuid not in hosts_by_uuid]
+    if missing_hosts:
+        raise GoWaveHostConflict(
+            "state.json records Host " + ", ".join(missing_hosts) + " but the Panel does "
+            "not hold it; refusing a rename whose Host records cannot be captured."
+        )
+
+    profiles = _extract_list(client.request("GET", "/api/config-profiles"), "configProfiles")
+    profiles_by_uuid = {str(record.get("uuid")): record for record in profiles if isinstance(record, dict)}
+    captured_profiles = []
+    for uuid in recorded_profiles:
+        profile = profiles_by_uuid.get(uuid)
+        if profile is None:
+            raise GoWaveAPIError(
+                f"state.json records profile {uuid} but the Panel does not hold it; "
+                "refusing a rename whose compiled profile cannot be captured."
+            )
+        if not isinstance(profile.get("name"), str) or "config" not in profile:
+            raise GoWaveAPIError(
+                f"Cannot safely update profile {uuid}: the Panel returned no complete profile"
+            )
+        captured_profiles.append({"uuid": uuid, "name": profile["name"], "config": profile["config"]})
+
+    _write_private_json(
+        {"hosts": [hosts_by_uuid[uuid] for uuid in recorded_hosts], "profiles": captured_profiles},
+        path,
+    )
+    return {"hosts": len(recorded_hosts), "profiles": len(captured_profiles)}
+
+
+def rename_host_domains(client, identity, previous_panel, previous_reality,
+                        new_panel, new_reality):
+    """PATCH every Host this deployment owns so its address and SNI name the new domains.
+
+    Only records the state and the Panel's own ownership pairing both claim are
+    written: the pairing names the profile and the node, the state names the
+    UUID. A record that still names an old domain without that proof is a
+    conflict the rename refuses, because rewriting another deployment's Host
+    would move its traffic endpoint. Nothing is created, so a rename cannot leave
+    a duplicate remark behind.
+    """
+    replacement = {
+        _domain_key(previous_panel): new_panel,
+        _domain_key(previous_reality): new_reality,
+    }
+    previous_domains = {key for key in replacement if key}
+    profiles = {str(uuid) for uuid in identity.get("profileUuids") or [] if uuid}
+    nodes = {
+        str(entry.get("uuid")) for entry in identity.get("nodes") or []
+        if isinstance(entry, dict) and entry.get("uuid")
+    }
+    recorded = {str(uuid) for uuid in identity.get("hostUuids") or [] if uuid}
+
+    records = _extract_list(client.request("GET", "/api/hosts"), "hosts")
+    by_uuid = {str(record.get("uuid")): record for record in records if isinstance(record, dict)}
+    missing = sorted(recorded - set(by_uuid))
+    if missing:
+        raise GoWaveHostConflict(
+            "state.json records Host " + ", ".join(missing) + " but the Panel does not hold "
+            "it; refusing to report a rename whose Host records cannot be proven."
+        )
+
+    changed = []
+    for uuid in sorted(by_uuid):
+        record = by_uuid[uuid]
+        ownership = host_ownership(record)
+        owned = (
+            ownership is not None
+            and ownership[0] in profiles
+            and bool(ownership[2])
+            and set(ownership[2]).issubset(nodes)
+        )
+        names_old = any(
+            _domain_key(record.get(field)) in previous_domains for field in ("address", "sni")
+        )
+        if not owned:
+            if uuid in recorded or names_old:
+                raise GoWaveHostConflict(
+                    f"Host {uuid} cannot be proven to belong to this deployment "
+                    f"(profile {ownership[0] if ownership else 'none'}, nodes "
+                    f"{', '.join(ownership[2]) if ownership else 'none'}), but it "
+                    f"still names {previous_panel}/{previous_reality}; resolve that record "
+                    "before retrying the rename."
+                )
+            continue
+
+        updates = {}
+        for field in ("address", "sni"):
+            current = _domain_key(record.get(field))
+            if current in replacement and replacement[current] != record.get(field):
+                updates[field] = replacement[current]
+        if not updates:
+            continue
+        fields = _host_record_fields(record)
+        if not all(field in record for field in fields):
+            raise GoWaveAPIError(
+                f"Cannot safely update host {uuid}: rollback snapshot is incomplete"
+            )
+        before = {field: record[field] for field in fields}
+        client._record_transaction_entity("host", uuid, "updated", before)
+        client.request("PATCH", "/api/hosts", {"uuid": uuid, **updates})
+        changed.append(uuid)
+    return changed
+
+
+def rename_profile_domains(client, identity, previous_reality, new_reality):
+    """Repoint the REALITY ``serverNames`` of every profile this deployment uses.
+
+    The profile carries the REALITY name inside the inbound's stream settings and
+    the node runs that compiled configuration: left on the old name it accepts a
+    client whose SNI is the old camouflage name and rejects the new one. The
+    Vision inbound keeps its own domain, which this command does not re-issue a
+    certificate for.
+    """
+    profiles = _extract_list(client.request("GET", "/api/config-profiles"), "configProfiles")
+    by_uuid = {str(item.get("uuid")): item for item in profiles if isinstance(item, dict)}
+    old_name = _domain_key(previous_reality)
+    changed = []
+    for uuid in [str(uuid) for uuid in identity.get("profileUuids") or [] if uuid]:
+        profile = by_uuid.get(uuid)
+        if profile is None:
+            raise GoWaveAPIError(
+                f"state.json records profile {uuid} but the Panel does not hold it; "
+                "refusing to report a rename whose compiled profile cannot be read."
+            )
+        if not isinstance(profile.get("name"), str) or "config" not in profile:
+            raise GoWaveAPIError(
+                f"Cannot safely update profile {uuid}: the Panel returned no complete profile"
+            )
+        config = profile["config"]
+        document = json.loads(config) if isinstance(config, str) else json.loads(json.dumps(config))
+        if not isinstance(document, dict):
+            raise GoWaveAPIError(f"profile {uuid} does not hold a configuration object")
+        if not _repoint_reality_server_names(document, old_name, new_reality):
+            continue
+        before = {"name": profile["name"], "config": profile["config"]}
+        client._record_transaction_entity("profile", uuid, "updated", before)
+        client.request(
+            "PATCH", f"/api/config-profiles/{uuid}",
+            {"name": profile["name"], "config": json.dumps(document, indent=2)},
+        )
+        changed.append(uuid)
+    return changed
+
+
+def verify_domain_change(client, identity, state_data, new_panel, new_reality,
+                         credentials_path=""):
+    """Re-read every persisted reference a rename claims; raise on the first disagreement.
+
+    The answer is what the command prints and gates on: the domains state.json
+    holds, the node entries that follow them, the Host records the Panel answers
+    with, the profile it compiled, the subscription base derived from that state
+    and the saved login URL. Serving the new SNI proves none of them.
+    """
+    expected_panel = _domain_key(new_panel)
+    expected_reality = _domain_key(new_reality)
+    state = state_data if isinstance(state_data, dict) else {}
+    if _domain_key(state.get("panelDomain")) != expected_panel:
+        raise GoWaveAPIError(
+            f"state.json records panelDomain {state.get('panelDomain')!r}, not {new_panel}"
+        )
+    if _domain_key(state.get("realityDomain")) != expected_reality:
+        raise GoWaveAPIError(
+            f"state.json records realityDomain {state.get('realityDomain')!r}, not {new_reality}"
+        )
+
+    previous = identity.get("previous") or {}
+    previous_domains = {
+        _domain_key(previous.get("panelDomain")),
+        _domain_key(previous.get("realityDomain")),
+    }
+    previous_domains.discard("")
+    rename_is_real = (
+        _domain_key(previous.get("panelDomain")) != expected_panel
+        or _domain_key(previous.get("realityDomain")) != expected_reality
+    )
+
+    entries = {
+        str(entry.get("uuid")): entry for entry in state.get("nodes") or []
+        if isinstance(entry, dict)
+    }
+    followed_names = []
+    for recorded in identity.get("nodes") or []:
+        if not isinstance(recorded, dict) or not recorded.get("uuid"):
+            continue
+        entry = entries.get(str(recorded["uuid"]))
+        if entry is None:
+            raise GoWaveAPIError(
+                f"state.json no longer records node {recorded.get('name') or recorded['uuid']}"
+            )
+        followed_names.append(str(entry.get("name") or ""))
+        for field, expected in (("realityDomain", new_reality), ("workerDomain", new_panel)):
+            if _domain_key(recorded.get(field)) and _domain_key(entry.get(field)) != _domain_key(expected):
+                raise GoWaveAPIError(
+                    f"node {entry.get('name')} records {field} {entry.get(field)!r}, not {expected}"
+                )
+        if rename_is_real:
+            for field in ("realityDomain", "workerDomain"):
+                if _domain_key(entry.get(field)) in previous_domains:
+                    raise GoWaveAPIError(
+                        f"node {entry.get('name')} still records the previous {field} "
+                        f"{entry.get(field)!r}"
+                    )
+
+    profiles = _extract_list(client.request("GET", "/api/config-profiles"), "configProfiles")
+    by_uuid = {str(item.get("uuid")): item for item in profiles if isinstance(item, dict)}
+    compiled_names = []
+    profile_uuids = [str(uuid) for uuid in identity.get("profileUuids") or [] if uuid]
+    for uuid in profile_uuids:
+        if uuid not in by_uuid:
+            raise GoWaveAPIError(f"the Panel no longer holds profile {uuid}")
+        computed = client.request("GET", f"/api/config-profiles/{uuid}/computed-config")
+        data = computed.get("response", computed) if isinstance(computed, dict) else computed
+        raw = data.get("config") if isinstance(data, dict) else data
+        document = json.loads(raw) if isinstance(raw, str) else raw
+        if not isinstance(document, dict):
+            raise GoWaveAPIError(f"profile {uuid} compiled no configuration object")
+        names = _reality_server_names(document)
+        compiled_names.extend(names)
+        if rename_is_real and any(_domain_key(name) in previous_domains for name in names):
+            raise GoWaveAPIError(
+                f"profile {uuid} still compiles the previous REALITY name: {names}"
+            )
+        if expected_reality not in {_domain_key(name) for name in names}:
+            raise GoWaveAPIError(
+                f"profile {uuid} does not compile the new REALITY name {new_reality}: {names}"
+            )
+
+    hosts = {
+        str(record.get("uuid")): record
+        for record in _extract_list(client.request("GET", "/api/hosts"), "hosts")
+        if isinstance(record, dict)
+    }
+    host_uuids = [str(uuid) for uuid in identity.get("hostUuids") or [] if uuid]
+    pairs = set()
+    for uuid in host_uuids:
+        record = hosts.get(uuid)
+        if record is None:
+            raise GoWaveAPIError(f"the Panel no longer holds Host {uuid}")
+        for field in ("address", "sni"):
+            if _domain_key(record.get(field)) in previous_domains:
+                raise GoWaveAPIError(
+                    f"Host {uuid} still records the previous {field} {record.get(field)!r}"
+                )
+        pairs.add((_domain_key(record.get("address")), _domain_key(record.get("sni"))))
+    if host_uuids and rename_is_real and (expected_panel, expected_reality) not in pairs:
+        raise GoWaveAPIError(
+            "no Host record names the new Panel address and REALITY SNI "
+            f"({new_panel} / {new_reality})"
+        )
+
+    short_uuid = str(state.get("defaultUserShortUuid") or "")
+    subscription = f"https://{new_panel}/api/sub/{short_uuid}" if short_uuid else ""
+
+    if credentials_path:
+        try:
+            with open(credentials_path, encoding="utf-8") as handle:
+                saved = handle.read().splitlines()
+        except OSError:
+            saved = []
+        for line in saved:
+            if line.startswith("PANEL_LOGIN_URL="):
+                login_url = line.split("=", 1)[1]
+                if not login_url.startswith(f"https://{new_panel}/"):
+                    raise GoWaveAPIError(
+                        f"the saved login URL still names {login_url!r}, not {new_panel}"
+                    )
+
+    return {
+        "panelDomain": new_panel,
+        "realityDomain": new_reality,
+        "nodes": followed_names,
+        "hosts": host_uuids,
+        "profiles": profile_uuids,
+        "realityServerNames": compiled_names,
+        "subscriptionBase": subscription,
+    }
+
+
+def restore_domain_change_identity(identity_path, state_path):
+    """Put the identity a rename replaced back into state.json.
+
+    The snapshot's whole-file restore runs first; this is the narrow restore that
+    still works when only the identity record survived, and it is what makes the
+    restored domains and node entries explicit rather than inferred.
+    """
+    try:
+        with open(identity_path, encoding="utf-8") as handle:
+            identity = json.load(handle)
+    except FileNotFoundError:
+        return False
+    previous = identity.get("previous") if isinstance(identity, dict) else None
+    if not isinstance(previous, dict) or not previous.get("panelDomain"):
+        raise GoWaveAPIError(f"{identity_path} carries no previous identity")
+
+    state = {}
+    if os.path.exists(state_path):
+        with open(state_path, encoding="utf-8") as handle:
+            state = json.load(handle)
+    if not isinstance(state, dict):
+        raise GoWaveAPIError("state.json is not an object; refusing to restore a domain identity")
+
+    state["panelDomain"] = previous["panelDomain"]
+    state["realityDomain"] = previous.get("realityDomain") or state.get("realityDomain") or ""
+    recorded = {
+        str(entry.get("uuid")): entry
+        for entry in identity.get("nodes") or [] if isinstance(entry, dict)
+    }
+    nodes = state.get("nodes")
+    nodes = nodes if isinstance(nodes, list) else []
+    for index, entry in enumerate(nodes):
+        if isinstance(entry, dict) and str(entry.get("uuid")) in recorded:
+            nodes[index] = recorded[str(entry.get("uuid"))]
+    state["nodes"] = nodes
+    atomic_write_state(state, state_path)
+    return True
+
+
+def restore_domain_change_records(path, credentials_path="/root/gowave-credentials.txt",
+                                  base_url="http://127.0.0.1:3000"):
+    """PATCH the Host and profile payloads a failed rename captured.
+
+    Returns how many records were sent back. A missing snapshot file is not a
+    failure: a rename that never captured anything has nothing to restore.
+    """
+    try:
+        with open(path, encoding="utf-8") as handle:
+            captured = json.load(handle)
+    except FileNotFoundError:
+        return 0
+    if not isinstance(captured, dict):
+        raise GoWaveAPIError(f"{path} does not hold a captured record document")
+    hosts = captured.get("hosts") or []
+    profiles = captured.get("profiles") or []
+    if not hosts and not profiles:
+        return 0
+
+    credentials = read_admin_credentials(credentials_path)
+    if not credentials["username"] or not credentials["password"]:
+        raise GoWaveAPIError(
+            "the credentials file holds no administrative login; the Panel records this "
+            "rename rewrote cannot be restored"
+        )
+    client = GoWaveClient(base_url)
+    client.login(credentials["username"], credentials["password"])
+
+    for profile in profiles:
+        if not isinstance(profile, dict) or not profile.get("uuid"):
+            raise GoWaveAPIError(f"{path} holds a profile record without a UUID")
+        client.request(
+            "PATCH", f"/api/config-profiles/{profile['uuid']}",
+            {"name": profile.get("name"), "config": profile.get("config")},
+        )
+    for record in hosts:
+        if not isinstance(record, dict) or not record.get("uuid"):
+            raise GoWaveAPIError(f"{path} holds a Host record without a UUID")
+        payload = {
+            field: record[field]
+            for field in _host_record_fields(record) if field in record
+        }
+        payload["uuid"] = record["uuid"]
+        client.request("PATCH", "/api/hosts", payload)
+    return len(hosts) + len(profiles)
+
+
 if __name__ == "__main__":
     print("GoWave API client module loaded successfully.")

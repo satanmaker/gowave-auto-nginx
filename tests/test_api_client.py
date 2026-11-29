@@ -22,10 +22,19 @@ import modules.api_client as api_client
 from modules.api_client import (
     GoWaveAPIError,
     GoWaveClient,
+    GoWaveHostConflict,
     GoWaveNodeNameTaken,
     atomic_write_state,
+    capture_domain_change_records,
+    domain_change_identity,
+    node_follows_domain_change,
+    rename_host_domains,
+    rename_profile_domains,
+    restore_domain_change_records,
+    rewrite_state_identity,
     save_credentials,
     rollback_provisioning,
+    verify_domain_change,
     mihomo_x25519_enabled,
     parse_core_version,
     reality_fingerprint,
@@ -169,6 +178,10 @@ class MockGoWaveServer(http.server.BaseHTTPRequestHandler):
             h_uuid = body.get("uuid")
             if h_uuid and h_uuid in self.hosts:
                 self.hosts[h_uuid].update(body)
+        elif self.path.startswith("/api/config-profiles/"):
+            p_uuid = self.path.split("/")[-1]
+            if p_uuid in self.profiles:
+                self.profiles[p_uuid].update(body)
         elif self.path.startswith("/api/nodes/"):
             n_uuid = self.path.split("/")[-1]
             if n_uuid in self.nodes:
@@ -2090,6 +2103,323 @@ class TestAttachSquadToUser(unittest.TestCase):
                 )
             )
         self.assertEqual(MockGoWaveServer.users["default-user"]["activeInternalSquads"], [])
+
+
+class TestDomainChangeRecords(unittest.TestCase):
+    """A rename rewrites the Panel records and proves it did.
+
+    `domain-change` used to rewrite NGINX and `.env`, print success, and leave
+    `state.json`, the Host records and the compiled profile on the old domains,
+    so subscriptions and REALITY clients kept naming an address the Panel no
+    longer answered. These tests drive the rewrite against a Panel that answers,
+    and against records it must refuse, so a rename that cannot prove the records
+    changed fails instead of serving a silent mismatch.
+    """
+
+    OLD_PANEL = "old.example.com"
+    OLD_REALITY = "oldcam.example.com"
+    NEW_PANEL = "new.example.com"
+    NEW_REALITY = "newcam.example.com"
+
+    def setUp(self):
+        MockGoWaveServer.hosts = {}
+        MockGoWaveServer.profiles = {}
+        MockGoWaveServer.registered_users["admin"] = "securepass1234567890"
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), MockGoWaveServer)
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever)
+        self.thread.daemon = True
+        self.thread.start()
+        self.base_url = f"http://127.0.0.1:{self.port}"
+        self.client = GoWaveClient(self.base_url)
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def identity(self):
+        return {
+            "previous": {"panelDomain": self.OLD_PANEL, "realityDomain": self.OLD_REALITY},
+            "nodes": [{
+                "name": "local-node",
+                "address": "127.0.0.1",
+                "uuid": "node-local",
+                "hostUuids": ["host-reality", "host-xhttp"],
+            }],
+            "hostUuids": ["host-reality", "host-xhttp"],
+            "profileUuids": ["profile-local"],
+        }
+
+    def host(self, uuid, inbound_uuid, address, sni, node="node-local",
+             profile="profile-local"):
+        return {
+            "uuid": uuid,
+            "inbound": {
+                "configProfileUuid": profile,
+                "configProfileInboundUuid": inbound_uuid,
+            },
+            "nodes": [node],
+            "remark": f"VLESS — {uuid}",
+            "address": address,
+            "port": 443,
+            "sni": sni,
+            "path": None,
+            "host": None,
+            "alpn": "h2,http/1.1",
+            "fingerprint": "firefox",
+            "securityLayer": "DEFAULT",
+            "internalSquads": {"mode": "ALLOW_ONLY", "squads": ["squad-local"]},
+            "isDisabled": False,
+        }
+
+    def seed(self):
+        MockGoWaveServer.profiles["profile-local"] = {
+            "name": "GoWave MVP Unified Profile - local-node",
+            "config": json.dumps({
+                "inbounds": [
+                    {"tag": "vless-reality-local-node",
+                     "streamSettings": {"realitySettings": {
+                         "serverNames": [self.OLD_REALITY],
+                         "shortIds": ["0123456789abcdef"],
+                     }}},
+                    {"tag": "vless-xhttp-local-node", "streamSettings": {}},
+                ],
+            }),
+        }
+        MockGoWaveServer.hosts["host-reality"] = self.host(
+            "host-reality", "inb-reality", self.OLD_PANEL, self.OLD_REALITY,
+        )
+        MockGoWaveServer.hosts["host-xhttp"] = self.host(
+            "host-xhttp", "inb-xhttp", self.OLD_PANEL, self.OLD_PANEL,
+        )
+
+    def test_the_local_node_follows_the_rename_and_a_remote_edge_does_not(self):
+        self.assertTrue(node_follows_domain_change(
+            {"name": "local-node", "address": "127.0.0.1"}, self.OLD_PANEL, self.OLD_REALITY,
+        ))
+        self.assertTrue(node_follows_domain_change(
+            {"name": "edge", "workerDomain": self.OLD_PANEL, "realityDomain": self.OLD_REALITY},
+            self.OLD_PANEL, self.OLD_REALITY,
+        ))
+        self.assertFalse(node_follows_domain_change(
+            {"name": "edge", "workerDomain": "edge.example.com",
+             "realityDomain": "edgecam.example.com"},
+            self.OLD_PANEL, self.OLD_REALITY,
+        ))
+        # One matching domain and one foreign one is drift the rename does not guess about.
+        self.assertFalse(node_follows_domain_change(
+            {"name": "edge", "workerDomain": self.OLD_PANEL, "realityDomain": "edgecam.example.com"},
+            self.OLD_PANEL, self.OLD_REALITY,
+        ))
+
+    def test_identity_names_only_the_records_the_rename_may_rewrite(self):
+        state = {
+            "panelDomain": self.OLD_PANEL,
+            "realityDomain": self.OLD_REALITY,
+            "profileUuid": "profile-local",
+            "nodes": [
+                {"name": "local-node", "address": "127.0.0.1", "uuid": "node-local",
+                 "hostUuids": ["host-reality"]},
+                {"name": "edge", "workerDomain": "edge.example.com",
+                 "realityDomain": "edgecam.example.com", "uuid": "node-edge",
+                 "hostUuids": ["host-edge"]},
+            ],
+        }
+        identity = domain_change_identity(state)
+        self.assertEqual(identity["previous"],
+                         {"panelDomain": self.OLD_PANEL, "realityDomain": self.OLD_REALITY})
+        self.assertEqual([entry["name"] for entry in identity["nodes"]], ["local-node"])
+        self.assertEqual(identity["hostUuids"], ["host-reality"])
+        self.assertEqual(identity["profileUuids"], ["profile-local"])
+
+    def test_state_rewrite_reports_the_edge_it_left_alone(self):
+        state = {
+            "panelDomain": self.OLD_PANEL,
+            "realityDomain": self.OLD_REALITY,
+            "nodes": [
+                {"name": "local-node", "address": "127.0.0.1", "uuid": "node-local",
+                 "realityDomain": self.OLD_REALITY, "workerDomain": self.OLD_PANEL},
+                {"name": "edge", "workerDomain": "edge.example.com",
+                 "realityDomain": "edgecam.example.com", "uuid": "node-edge"},
+            ],
+        }
+        report = rewrite_state_identity(
+            state, self.OLD_PANEL, self.OLD_REALITY, self.NEW_PANEL, self.NEW_REALITY,
+        )
+        self.assertEqual(report, {"followed": ["local-node"], "untouched": ["edge"]})
+        self.assertEqual(state["panelDomain"], self.NEW_PANEL)
+        self.assertEqual(state["realityDomain"], self.NEW_REALITY)
+        self.assertEqual(state["nodes"][0]["realityDomain"], self.NEW_REALITY)
+        self.assertEqual(state["nodes"][0]["workerDomain"], self.NEW_PANEL)
+        self.assertEqual(state["nodes"][1]["workerDomain"], "edge.example.com")
+        self.assertEqual(state["nodes"][1]["realityDomain"], "edgecam.example.com")
+
+    def test_capture_records_private_payloads_and_refuses_a_missing_host(self):
+        self.seed()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            snapshot = Path(tmpdir) / "panel-records.json"
+            captured = capture_domain_change_records(self.client, self.identity(), str(snapshot))
+            self.assertEqual(captured, {"hosts": 2, "profiles": 1})
+            self.assertEqual(oct(snapshot.stat().st_mode & 0o777), "0o600")
+            document = json.loads(snapshot.read_text(encoding="utf-8"))
+            self.assertEqual([record["uuid"] for record in document["hosts"]],
+                             ["host-reality", "host-xhttp"])
+            self.assertEqual(document["profiles"][0]["uuid"], "profile-local")
+
+            missing = self.identity()
+            missing["hostUuids"].append("host-gone")
+            with self.assertRaises(GoWaveHostConflict):
+                capture_domain_change_records(self.client, missing, str(snapshot))
+
+    def test_rename_patches_the_owned_hosts_onto_the_new_domains(self):
+        self.seed()
+        changed = rename_host_domains(
+            self.client, self.identity(), self.OLD_PANEL, self.OLD_REALITY,
+            self.NEW_PANEL, self.NEW_REALITY,
+        )
+        self.assertEqual(sorted(changed), ["host-reality", "host-xhttp"])
+        self.assertEqual(MockGoWaveServer.hosts["host-reality"]["address"], self.NEW_PANEL)
+        self.assertEqual(MockGoWaveServer.hosts["host-reality"]["sni"], self.NEW_REALITY)
+        self.assertEqual(MockGoWaveServer.hosts["host-xhttp"]["sni"], self.NEW_PANEL)
+        # Each write carries the record it replaced, so the journal can undo it.
+        self.assertEqual(
+            [entry["type"] for entry in self.client.transaction_entities],
+            ["host", "host"],
+        )
+        self.assertEqual(
+            self.client.transaction_entities[0]["before"]["address"], self.OLD_PANEL,
+        )
+
+    def test_rename_refuses_a_record_it_cannot_prove_it_owns(self):
+        self.seed()
+        MockGoWaveServer.hosts["host-reality"]["nodes"] = ["node-other"]
+        with self.assertRaises(GoWaveHostConflict):
+            rename_host_domains(
+                self.client, self.identity(), self.OLD_PANEL, self.OLD_REALITY,
+                self.NEW_PANEL, self.NEW_REALITY,
+            )
+        self.assertEqual(MockGoWaveServer.hosts["host-reality"]["address"], self.OLD_PANEL)
+        self.assertEqual(MockGoWaveServer.hosts["host-xhttp"]["address"], self.OLD_PANEL, 
+                         "a refused rename wrote the record it could not prove")
+
+    def test_profile_rewrite_repoints_the_reality_server_names(self):
+        self.seed()
+        changed = rename_profile_domains(
+            self.client, self.identity(), self.OLD_REALITY, self.NEW_REALITY,
+        )
+        self.assertEqual(changed, ["profile-local"])
+        stored = json.loads(MockGoWaveServer.profiles["profile-local"]["config"])
+        names = stored["inbounds"][0]["streamSettings"]["realitySettings"]["serverNames"]
+        self.assertEqual(names, [self.NEW_REALITY])
+        before = self.client.transaction_entities[0]["before"]
+        self.assertEqual(
+            json.loads(before["config"])["inbounds"][0]["streamSettings"]
+            ["realitySettings"]["serverNames"],
+            [self.OLD_REALITY],
+        )
+
+    def state_after_rename(self):
+        state = {
+            "panelDomain": self.NEW_PANEL,
+            "realityDomain": self.NEW_REALITY,
+            "defaultUserShortUuid": "suuid-12345",
+            "nodes": [{
+                "name": "local-node",
+                "address": "127.0.0.1",
+                "uuid": "node-local",
+                "realityDomain": self.NEW_REALITY,
+                "hostUuids": ["host-reality", "host-xhttp"],
+            }],
+        }
+        return state
+
+    def test_verify_accepts_the_rewritten_records_and_names_the_subscription(self):
+        self.seed()
+        rename_host_domains(
+            self.client, self.identity(), self.OLD_PANEL, self.OLD_REALITY,
+            self.NEW_PANEL, self.NEW_REALITY,
+        )
+        rename_profile_domains(self.client, self.identity(), self.OLD_REALITY, self.NEW_REALITY)
+        report = verify_domain_change(
+            self.client, self.identity(), self.state_after_rename(), self.NEW_PANEL,
+            self.NEW_REALITY,
+        )
+        self.assertEqual(report["nodes"], ["local-node"])
+        self.assertEqual(sorted(report["hosts"]), ["host-reality", "host-xhttp"])
+        self.assertEqual(report["profiles"], ["profile-local"])
+        self.assertEqual(report["subscriptionBase"],
+                         f"https://{self.NEW_PANEL}/api/sub/suuid-12345")
+
+    def test_verify_refuses_a_profile_that_still_compiles_the_old_name(self):
+        self.seed()
+        rename_host_domains(
+            self.client, self.identity(), self.OLD_PANEL, self.OLD_REALITY,
+            self.NEW_PANEL, self.NEW_REALITY,
+        )
+        with self.assertRaisesRegex(GoWaveAPIError, "still compiles the previous REALITY name"):
+            verify_domain_change(
+                self.client, self.identity(), self.state_after_rename(), self.NEW_PANEL,
+                self.NEW_REALITY,
+            )
+
+    def test_verify_refuses_state_that_kept_the_old_domain(self):
+        self.seed()
+        rename_host_domains(
+            self.client, self.identity(), self.OLD_PANEL, self.OLD_REALITY,
+            self.NEW_PANEL, self.NEW_REALITY,
+        )
+        rename_profile_domains(self.client, self.identity(), self.OLD_REALITY, self.NEW_REALITY)
+        state = self.state_after_rename()
+        state["nodes"][0]["realityDomain"] = self.OLD_REALITY
+        with self.assertRaisesRegex(GoWaveAPIError, "does not compile|previous realityDomain|realityDomain"):
+            verify_domain_change(
+                self.client, self.identity(), state, self.NEW_PANEL, self.NEW_REALITY,
+            )
+
+    def test_verify_refuses_a_saved_login_url_on_the_old_domain(self):
+        self.seed()
+        rename_host_domains(
+            self.client, self.identity(), self.OLD_PANEL, self.OLD_REALITY,
+            self.NEW_PANEL, self.NEW_REALITY,
+        )
+        rename_profile_domains(self.client, self.identity(), self.OLD_REALITY, self.NEW_REALITY)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            credentials = Path(tmpdir) / "gowave-credentials.txt"
+            credentials.write_text(
+                f"PANEL_LOGIN_URL=https://{self.OLD_PANEL}/{'a' * 32}/\n", encoding="utf-8",
+            )
+            with self.assertRaisesRegex(GoWaveAPIError, "saved login URL"):
+                verify_domain_change(
+                    self.client, self.identity(), self.state_after_rename(), self.NEW_PANEL,
+                    self.NEW_REALITY, str(credentials),
+                )
+
+    def test_restore_puts_the_captured_hosts_and_profile_back(self):
+        self.seed()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            snapshot = Path(tmpdir) / "panel-records.json"
+            credentials = Path(tmpdir) / "gowave-credentials.txt"
+            save_credentials(
+                "admin", "securepass1234567890", "https://panel.example.com",
+                "token-xyz", str(credentials),
+            )
+            capture_domain_change_records(self.client, self.identity(), str(snapshot))
+            rename_host_domains(
+                self.client, self.identity(), self.OLD_PANEL, self.OLD_REALITY,
+                self.NEW_PANEL, self.NEW_REALITY,
+            )
+            rename_profile_domains(self.client, self.identity(), self.OLD_REALITY, self.NEW_REALITY)
+            restored = restore_domain_change_records(
+                str(snapshot), str(credentials), base_url=self.base_url,
+            )
+            self.assertEqual(restored, 3)
+        self.assertEqual(MockGoWaveServer.hosts["host-reality"]["address"], self.OLD_PANEL)
+        self.assertEqual(MockGoWaveServer.hosts["host-reality"]["sni"], self.OLD_REALITY)
+        stored = json.loads(MockGoWaveServer.profiles["profile-local"]["config"])
+        self.assertEqual(
+            stored["inbounds"][0]["streamSettings"]["realitySettings"]["serverNames"],
+            [self.OLD_REALITY],
+        )
 
 
 if __name__ == "__main__":

@@ -1440,6 +1440,24 @@ cases_by_requirement:
       parity sentence by sourcing gowave-auto.sh and forcing a step failure. The
       handler's own double-compensation guard is proven by the unit suite
       (tests/test_failure_report.py), not by this case.
+  - requirement: Lifecycle recovery acceptance
+    cases: [AIO-DOMAIN-CHANGE, AIO-DOMAIN-CHANGE-NEG]
+    reason: >-
+      the requirement's scenarios state the backup/restore pair and the
+      stable-to-dev channel update with its snapshot rollback; neither states a
+      rename of the deployment's own names, which is the same documented
+      lifecycle operation on the same snapshot and journal. AIO-DOMAIN-CHANGE
+      reads what the challenge-based scenarios cannot: after the operator's own
+      `domain-change`, state.json, every owned Panel Host record, the compiled
+      REALITY profile, `user links` and the committed journal name one new pair,
+      and the snapshot the transaction took carries the identity it replaced
+      with the Host and profile records the rename may rewrite. AIO-DOMAIN-CHANGE-NEG
+      is the rollback half those scenarios do state for a channel switch and
+      never for a rename: a Panel that cannot be read refuses before the first
+      write and changes no reference, and a rename whose restarted Panel cannot
+      start ends ROLLED_BACK with the previous pair back in the state, the Host
+      records, the profile and the subscription base, with neither attempted
+      pair left behind.
 
 # What the published report has to cover, one declaration at a time. A plain
 # path is met by any behaviour that quotes it; `every_value` makes every element

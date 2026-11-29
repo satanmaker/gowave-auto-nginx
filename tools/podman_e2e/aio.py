@@ -9248,6 +9248,559 @@ def case_channel_rollback(product: AioProduct) -> Dict[str, Any]:
             )
 
 
+DOMAIN_CHANGE_CASE_ID = "AIO-DOMAIN-CHANGE"
+DOMAIN_CHANGE_NEGATIVE_CASE_ID = "AIO-DOMAIN-CHANGE-NEG"
+DOMAIN_CHANGE_TIMEOUT_SECONDS = 1800
+DOMAIN_CHANGE_HOOK = "/usr/local/sbin/gowave-e2e-domain-once"
+DOMAIN_CHANGE_DROPIN = "/etc/systemd/system/gowave.service.d/99-e2e-domain-once.conf"
+DOMAIN_CHANGE_MARKER = "/root/gowave-e2e-domain.marker"
+DOMAIN_CHANGE_STDOUT = "/tmp/gowave-e2e-domain.out"
+DOMAIN_CHANGE_STDERR = "/tmp/gowave-e2e-domain.err"
+
+
+def sibling_domain(name: str, stem: str) -> str:
+    """A name beside ``name`` in the same fixture zone, e.g. panel-renamed.<zone>."""
+    return f"{stem}.{name.split('.', 1)[-1]}"
+
+
+DOMAIN_CHANGE_RENAMED = (
+    sibling_domain(PANEL_DOMAIN, "panel-renamed"),
+    sibling_domain(REALITY_DOMAIN, "reality-renamed"),
+)
+DOMAIN_CHANGE_REFUSED = (
+    sibling_domain(PANEL_DOMAIN, "panel-refused"),
+    sibling_domain(REALITY_DOMAIN, "reality-refused"),
+)
+DOMAIN_CHANGE_ROLLED_BACK = (
+    sibling_domain(PANEL_DOMAIN, "panel-attempt"),
+    sibling_domain(REALITY_DOMAIN, "reality-attempt"),
+)
+
+
+DOMAIN_CHANGE_PROBE = r"""python3 - <<'PY'
+import json, os, subprocess, urllib.error, urllib.request
+
+STATE = "/var/lib/gowave-auto-nginx/state.json"
+JOURNAL = "/var/lib/gowave-auto-nginx/recovery/journal.json"
+CREDENTIALS = "/root/gowave-credentials.txt"
+PANEL = "http://127.0.0.1:3000"
+REPO = "REPO_PLACEHOLDER"
+
+
+def load(path, default):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return default
+
+
+def credentials():
+    values = {}
+    try:
+        with open(CREDENTIALS, encoding="utf-8") as handle:
+            for line in handle:
+                key, separator, value = line.partition("=")
+                if separator and not key.lstrip().startswith("#"):
+                    values[key.strip()] = value.strip()
+    except OSError:
+        pass
+    return values.get("ADMIN_USERNAME", ""), values.get("ADMIN_PASSWORD", "")
+
+
+def call(method, path, token="", payload=None):
+    data = json.dumps(payload).encode() if payload is not None else None
+    request = urllib.request.Request(PANEL + path, data=data, method=method)
+    request.add_header("Content-Type", "application/json")
+    if token:
+        request.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return response.status, json.loads(response.read().decode() or "{}")
+    except urllib.error.HTTPError as error:
+        return error.code, {}
+    except Exception as error:  # noqa: BLE001 - the probe reports, the case decides
+        return type(error).__name__, {}
+
+
+def listing(body, key):
+    data = body.get("response", body) if isinstance(body, dict) else body
+    if isinstance(data, dict) and isinstance(data.get(key), list):
+        return data[key]
+    if isinstance(data, list):
+        return data
+    return []
+
+
+state = load(STATE, {})
+journal = load(JOURNAL, {})
+snapshot = journal.get("snapshot_dir") or ""
+snapshot_identity = load(os.path.join(snapshot, "identity.json"), {}) if snapshot else {}
+
+username, password = credentials()
+login_status, login = call(
+    "POST", "/api/auth/login", payload={"username": username, "password": password},
+)
+login_body = login.get("response", login) if isinstance(login, dict) else {}
+token = login_body.get("accessToken", "") if login_status == 200 else ""
+
+hosts = listing(call("GET", "/api/hosts", token)[1], "hosts")
+profiles = listing(call("GET", "/api/config-profiles", token)[1], "configProfiles")
+server_names = {}
+for profile in profiles:
+    uuid = profile.get("uuid")
+    if not uuid:
+        continue
+    computed = call("GET", "/api/config-profiles/%s/computed-config" % uuid, token)[1]
+    data = computed.get("response", computed) if isinstance(computed, dict) else computed
+    raw = data.get("config") if isinstance(data, dict) else data
+    try:
+        document = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        document = {}
+    names = []
+    for inbound in (document or {}).get("inbounds") or []:
+        stream = inbound.get("streamSettings") or {}
+        reality = stream.get("realitySettings") or {}
+        names.extend(reality.get("serverNames") or [])
+    server_names[uuid] = names
+
+links = subprocess.run(
+    ["bash", os.path.join(REPO, "gowave-auto.sh"), "user", "links"],
+    capture_output=True, text=True,
+)
+
+print(json.dumps({
+    "login_status": login_status,
+    "panel_domain": state.get("panelDomain"),
+    "reality_domain": state.get("realityDomain"),
+    "profile_uuid": state.get("profileUuid"),
+    "nodes": state.get("nodes") or [],
+    "hosts": [
+        {
+            "uuid": host.get("uuid"),
+            "address": host.get("address"),
+            "sni": host.get("sni"),
+            "node": (host.get("nodes") or [None])[0],
+        }
+        for host in hosts
+    ],
+    "server_names": server_names,
+    "journal": {
+        "state": journal.get("state"),
+        "op": journal.get("op"),
+        "snapshot_dir": os.path.basename(snapshot),
+        "domain_change": journal.get("domain_change") or {},
+    },
+    "snapshot_identity": {
+        "previous": snapshot_identity.get("previous") or {},
+        "hostUuids": snapshot_identity.get("hostUuids") or [],
+        "profileUuids": snapshot_identity.get("profileUuids") or [],
+    },
+    "user_links": links.stdout,
+    "user_links_returncode": links.returncode,
+}, sort_keys=True))
+PY
+"""
+
+
+def domain_change_probe() -> str:
+    return DOMAIN_CHANGE_PROBE.replace("REPO_PLACEHOLDER", topology.REPO_IN_CONTAINER)
+
+
+def domain_change_script(panel: str, reality: str) -> str:
+    """The operator's own rename, unmodified and without a TTY."""
+    return (
+        f"bash {topology.REPO_IN_CONTAINER}/gowave-auto.sh domain-change "
+        f"{shlex.quote(panel)} {shlex.quote(reality)}\n"
+    )
+
+
+DOMAIN_CHANGE_ROLLBACK_REPORT = r"""python3 - <<'PY'
+import json, os
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()[-4000:]
+    except OSError:
+        return ""
+
+
+print(json.dumps({
+    "returncode": int(os.environ["RC"]),
+    "stdout": read("/tmp/gowave-e2e-domain.out"),
+    "stderr": read("/tmp/gowave-e2e-domain.err"),
+}, sort_keys=True))
+PY
+"""
+
+
+def domain_change_rollback_script(panel: str, reality: str) -> str:
+    """Run the real rename with a one-shot start failure after its writes.
+
+    The rename rewrites the Host records, the compiled profile and state.json and
+    only then restarts the Panel, so a start failure there is the one fault that
+    makes the product's own rollback restore all three. The hook fails once and
+    succeeds afterwards, which lets the rollback's own restart bring the Panel
+    back before the records are restored through its API.
+    """
+    return f"""set -Eeuo pipefail
+rm -f {shlex.quote(DOMAIN_CHANGE_MARKER)} {shlex.quote(DOMAIN_CHANGE_STDOUT)} \
+      {shlex.quote(DOMAIN_CHANGE_STDERR)}
+install -d -m 0755 /usr/local/sbin
+cat > {shlex.quote(DOMAIN_CHANGE_HOOK)} <<'ONCE'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+marker={shlex.quote(DOMAIN_CHANGE_MARKER)}
+if [[ -e "$marker" ]]; then
+    exit 0
+fi
+touch "$marker"
+exit 1
+ONCE
+chmod 0755 {shlex.quote(DOMAIN_CHANGE_HOOK)}
+install -d -m 0755 /etc/systemd/system/gowave.service.d
+cat > {shlex.quote(DOMAIN_CHANGE_DROPIN)} <<'UNIT'
+[Service]
+ExecStartPre=+{DOMAIN_CHANGE_HOOK}
+UNIT
+systemctl daemon-reload
+rc=0
+bash {topology.REPO_IN_CONTAINER}/gowave-auto.sh domain-change \
+    {shlex.quote(panel)} {shlex.quote(reality)} \
+    >{shlex.quote(DOMAIN_CHANGE_STDOUT)} 2>{shlex.quote(DOMAIN_CHANGE_STDERR)} || rc=$?
+rm -f {shlex.quote(DOMAIN_CHANGE_DROPIN)}
+systemctl daemon-reload
+export RC="$rc"
+""" + DOMAIN_CHANGE_ROLLBACK_REPORT
+
+
+def domain_change_cleanup_script() -> str:
+    """Remove the injected fault and let the product heal if its rollback did not."""
+    return f"""set -Eeuo pipefail
+rm -f {shlex.quote(DOMAIN_CHANGE_DROPIN)} {shlex.quote(DOMAIN_CHANGE_HOOK)} \
+      {shlex.quote(DOMAIN_CHANGE_MARKER)}
+systemctl daemon-reload
+state=$(python3 - <<'PY' || true
+import json
+try:
+    with open("/var/lib/gowave-auto-nginx/recovery/journal.json", encoding="utf-8") as handle:
+        print(json.load(handle).get("state", ""))
+except (OSError, ValueError):
+    print("")
+PY
+)
+if [[ -n "$state" && "$state" != "ROLLED_BACK" && "$state" != "COMMITTED" ]]; then
+    bash {topology.REPO_IN_CONTAINER}/gowave-auto.sh recover --boot-files || true
+fi
+systemctl start gowave.service || true
+systemctl is-active gowave.service || true
+"""
+
+
+def require_domain_identity(
+    case_id: str, label: str, facts: Dict[str, Any], panel: str, reality: str,
+) -> None:
+    """Every persisted reference agrees on one pair of names, and no other."""
+    require(
+        case_id, facts.get("panel_domain") == panel,
+        f"{label} state.json records panelDomain {facts.get('panel_domain')!r}, not {panel}",
+    )
+    require(
+        case_id, facts.get("reality_domain") == reality,
+        f"{label} state.json records realityDomain {facts.get('reality_domain')!r}, not {reality}",
+    )
+    links = facts.get("user_links") or ""
+    require(
+        case_id, f"https://{panel}/api/sub/" in links,
+        f"{label} `user links` does not name the Panel domain {panel}: {links[-400:]!r}",
+    )
+    require(
+        case_id, all(
+            host.get("address") not in (PANEL_DOMAIN, REALITY_DOMAIN)
+            and host.get("sni") not in (PANEL_DOMAIN, REALITY_DOMAIN)
+            for host in facts.get("hosts") or []
+        ),
+        f"{label} a Host record still names the old domains: {facts.get('hosts')!r}",
+    )
+    if facts.get("hosts"):
+        require(
+            case_id, (panel, reality) in {
+                (host.get("address"), host.get("sni")) for host in facts["hosts"]
+            },
+            f"{label} no Host record names the Panel address and REALITY SNI "
+            f"({panel} / {reality}): {facts.get('hosts')!r}",
+        )
+    for uuid, names in (facts.get("server_names") or {}).items():
+        require(
+            case_id, reality in names,
+            f"{label} profile {uuid} compiles {names!r}, not the REALITY name {reality}",
+        )
+
+
+def case_domain_change(product: AioProduct) -> Dict[str, Any]:
+    """AIO-DOMAIN-CHANGE: a rename moves every persisted reference, or stops.
+
+    The certificate proves the listener serves the new name and nothing else: a
+    deployment can serve it and still hand out subscriptions for the old address,
+    keep Host records that name the old Panel and compile a REALITY profile that
+    rejects the new SNI. The case therefore reads state.json, the Panel's Host
+    list, the profile it compiles and `user links` before and after the operator's
+    own command, and then proves two failure paths: a Panel that cannot be read
+    refuses before it changes a host, and a rename whose restarted Panel cannot
+    start is rolled back to the identity it replaced.
+    """
+    case_id = DOMAIN_CHANGE_CASE_ID
+    host = product.require_installed()
+    zone = host.zone()
+    for name in (*DOMAIN_CHANGE_RENAMED, *DOMAIN_CHANGE_REFUSED, *DOMAIN_CHANGE_ROLLED_BACK):
+        zone["records"][name] = {"A": [host.plan.target_ip]}
+    host.write_dns_zone(zone)
+
+    before = probe_json(
+        case_id, "the identity before the rename", product.host_script(domain_change_probe()),
+    )
+    require(
+        case_id, before.get("login_status") == 200,
+        f"the Panel refused its own administrative login before the rename: "
+        f"{before.get('login_status')!r}",
+    )
+    require(
+        case_id, before.get("panel_domain") == PANEL_DOMAIN
+        and before.get("reality_domain") == REALITY_DOMAIN,
+        f"the installed host records {before.get('panel_domain')!r} / "
+        f"{before.get('reality_domain')!r}, not the pair this case renames",
+    )
+    require(
+        case_id, (PANEL_DOMAIN, REALITY_DOMAIN) in {
+            (entry.get("address"), entry.get("sni")) for entry in before.get("hosts") or []
+        },
+        f"no Host record names the installed pair before the rename: {before.get('hosts')!r}",
+    )
+
+    renamed_panel, renamed_reality = DOMAIN_CHANGE_RENAMED
+    renamed = product.host_script(
+        domain_change_script(renamed_panel, renamed_reality),
+        timeout=DOMAIN_CHANGE_TIMEOUT_SECONDS,
+    )
+    transcript = (renamed.stdout or "") + (renamed.stderr or "")
+    require(
+        case_id, renamed.returncode == 0,
+        f"`gowave-auto.sh domain-change` exited {renamed.returncode}: "
+        f"{transcript.strip()[-800:]}",
+    )
+    require(
+        case_id, "Domain change completed and verified successfully." in (renamed.stdout or ""),
+        f"the rename did not print its success sentence: {transcript.strip()[-800:]}",
+    )
+
+    after = probe_json(
+        case_id, "the identity after the rename", product.host_script(domain_change_probe()),
+    )
+    require_domain_identity(case_id, "after the rename,", after, renamed_panel, renamed_reality)
+    journal = after.get("journal") or {}
+    require(
+        case_id, journal.get("state") == "COMMITTED",
+        f"the rename left the journal at {journal.get('state')!r}",
+    )
+    require(
+        case_id,
+        (journal.get("domain_change") or {}).get("previous")
+        == {"panelDomain": PANEL_DOMAIN, "realityDomain": REALITY_DOMAIN}
+        and (journal.get("domain_change") or {}).get("target")
+        == {"panelDomain": renamed_panel, "realityDomain": renamed_reality},
+        f"the committed journal does not name the identity it replaced and the one it set: "
+        f"{journal.get('domain_change')!r}",
+    )
+    snapshot_identity = after.get("snapshot_identity") or {}
+    require(
+        case_id, (snapshot_identity.get("previous") or {}).get("panelDomain") == PANEL_DOMAIN,
+        f"the pre-change snapshot does not carry the previous identity: {snapshot_identity!r}",
+    )
+    require(
+        case_id, snapshot_identity.get("hostUuids") and snapshot_identity.get("profileUuids"),
+        f"the pre-change snapshot captured no Panel record it may rewrite: "
+        f"{snapshot_identity!r}",
+    )
+    return {
+        "panel_domain": after.get("panel_domain"),
+        "reality_domain": after.get("reality_domain"),
+        "renamed_from": f"{PANEL_DOMAIN} / {REALITY_DOMAIN}",
+        "hosts_rewritten": len(after.get("hosts") or []),
+        "profiles_rewritten": len(after.get("server_names") or {}),
+        "journal_state": journal.get("state"),
+        "subscription_base": f"https://{renamed_panel}/api/sub/",
+        "snapshot": journal.get("snapshot_dir"),
+    }
+
+
+def case_domain_change_negative(product: AioProduct) -> Dict[str, Any]:
+    """AIO-DOMAIN-CHANGE-NEG: a rename that cannot finish returns the identity it had.
+
+    Two failures the operator can hit on a live host. A Panel that answers nothing
+    refuses before the first write, because the records this rename would rewrite
+    cannot be read and it cannot prove it woke up with the identity it had. A
+    rename whose restarted Panel cannot start is rolled back field by field: the
+    state document, the Host records, the compiled profile, the journal and the
+    subscription base all go back to the pair the host held. The pair is read from
+    the host rather than assumed, so the case measures whatever rename the
+    committed case left and the install pair when it runs alone.
+    """
+    case_id = DOMAIN_CHANGE_NEGATIVE_CASE_ID
+    host = product.require_installed()
+    zone = host.zone()
+    for name in (*DOMAIN_CHANGE_REFUSED, *DOMAIN_CHANGE_ROLLED_BACK):
+        zone["records"][name] = {"A": [host.plan.target_ip]}
+    host.write_dns_zone(zone)
+
+    before = probe_json(
+        case_id, "the identity before the refused rename",
+        product.host_script(domain_change_probe()),
+    )
+    require(
+        case_id, before.get("login_status") == 200,
+        f"the Panel refused its own administrative login before the failure paths: "
+        f"{before.get('login_status')!r}",
+    )
+    panel = before.get("panel_domain")
+    reality = before.get("reality_domain")
+    require(
+        case_id, bool(panel) and bool(reality),
+        f"the host records no pair to restore: {panel!r} / {reality!r}",
+    )
+    require_domain_identity(case_id, "before the failure paths,", before, panel, reality)
+
+    # A Panel that answers nothing is refused before the first write: the records
+    # this rename would rewrite cannot be read, so it cannot prove it woke up with
+    # the identity it had. The host keeps the pair it held.
+    product.host_script("systemctl stop gowave.service\n", timeout=300)
+    refused_panel, refused_reality = DOMAIN_CHANGE_REFUSED
+    refused = product.host_script(
+        domain_change_script(refused_panel, refused_reality),
+        timeout=DOMAIN_CHANGE_TIMEOUT_SECONDS,
+    )
+    refusal = (refused.stdout or "") + (refused.stderr or "")
+    require(
+        case_id, refused.returncode != 0,
+        f"a rename against a stopped Panel reported success: {refusal.strip()[-800:]}",
+    )
+    require(
+        case_id, "Domain change completed and verified successfully." not in (refused.stdout or ""),
+        "the rename against a stopped Panel printed its success sentence",
+    )
+    require(
+        case_id, "nothing was changed" in refusal,
+        f"the refusal does not say that nothing was changed: {refusal.strip()[-800:]}",
+    )
+    offline = probe_json(
+        case_id, "the identity while the Panel is stopped",
+        product.host_script(domain_change_probe()),
+    )
+    require(
+        case_id, offline.get("panel_domain") == panel and offline.get("reality_domain") == reality,
+        f"the refused rename changed the recorded identity to "
+        f"{offline.get('panel_domain')!r} / {offline.get('reality_domain')!r}",
+    )
+    require(
+        case_id, f"https://{panel}/api/sub/" in (offline.get("user_links") or ""),
+        f"the refused rename changed the subscription base: "
+        f"{(offline.get('user_links') or '')[-400:]!r}",
+    )
+    product.host_script(
+        "systemctl start gowave.service\n"
+        "for _ in $(seq 1 30); do "
+        "curl -fsS -o /dev/null http://127.0.0.1:3000/api/system/health && exit 0; "
+        "sleep 1; done\n"
+        "exit 1\n",
+        timeout=300,
+    )
+
+    # A rename that cannot bring its own Panel back must return the identity it
+    # replaced: state.json, the Host records, the compiled profile and the
+    # subscription base all go back to the pair the host held.
+    attempt_panel, attempt_reality = DOMAIN_CHANGE_ROLLED_BACK
+    try:
+        rolled = probe_json(
+            case_id, "the injected rename",
+            product.host_script(
+                domain_change_rollback_script(attempt_panel, attempt_reality),
+                timeout=DOMAIN_CHANGE_TIMEOUT_SECONDS + 600,
+            ),
+        )
+        rollback_transcript = (rolled.get("stdout") or "") + (rolled.get("stderr") or "")
+        require(
+            case_id, rolled.get("returncode") not in (None, 0),
+            "the rename reported success although its restarted Panel never started: "
+            f"{rollback_transcript.strip()[-800:]}",
+        )
+        require(
+            case_id,
+            "Domain change completed and verified successfully."
+            not in (rolled.get("stdout") or ""),
+            "the failed rename printed its success sentence",
+        )
+        require(
+            case_id, "Panel restart failed" in rollback_transcript,
+            f"the rename did not name the failed restart: {rollback_transcript.strip()[-800:]}",
+        )
+        require(
+            case_id,
+            "CRITICAL: the Panel records this rename rewrote were not restored."
+            not in rollback_transcript,
+            "the rollback could not restore the Panel records: "
+            f"{rollback_transcript.strip()[-800:]}",
+        )
+
+        restored = probe_json(
+            case_id, "the identity after the rollback",
+            product.host_script(domain_change_probe()),
+        )
+        require(
+            case_id, (restored.get("journal") or {}).get("state") == "ROLLED_BACK",
+            f"the rollback left the journal at "
+            f"{(restored.get('journal') or {}).get('state')!r}",
+        )
+        require_domain_identity(case_id, "after the rollback,", restored, panel, reality)
+        recorded = json.dumps(restored.get("nodes") or []) + json.dumps(restored.get("hosts") or [])
+        require(
+            case_id, attempt_panel not in recorded and attempt_reality not in recorded,
+            f"the rolled-back host still names the attempted domains: {recorded[:400]}",
+        )
+        require(
+            case_id,
+            refused_panel not in recorded and refused_reality not in recorded,
+            f"the refused rename reached the host's records: {recorded[:400]}",
+        )
+        return {
+            "panel_domain": restored.get("panel_domain"),
+            "reality_domain": restored.get("reality_domain"),
+            "hosts_restored": len(restored.get("hosts") or []),
+            "profiles_restored": len(restored.get("server_names") or {}),
+            "refusal_returncode": refused.returncode,
+            "refusal_message": refusal.strip()[-200:],
+            "rollback_returncode": rolled.get("returncode"),
+            "journal_after_rollback": (restored.get("journal") or {}).get("state"),
+            "snapshot": (restored.get("journal") or {}).get("snapshot_dir"),
+            "user_links": "names the restored Panel domain",
+        }
+    finally:
+        product.host_script(domain_change_cleanup_script(), timeout=DOMAIN_CHANGE_TIMEOUT_SECONDS)
+        healed = product.host_script(domain_change_probe())
+        try:
+            facts = json.loads(healed.stdout or "")
+        except json.JSONDecodeError:
+            facts = {}
+        if facts.get("login_status") != 200:
+            product.context.evidence_text(
+                "domain-change-cleanup.log",
+                f"exit {healed.returncode}\nlogin {facts.get('login_status')!r}\n"
+                f"journal {facts.get('journal')!r}\n"
+                f"{(healed.stderr or '')[-2000:]}\n",
+            )
+
+
 CHANNEL_INTERRUPT_BODY = r"""
 rm -f /tmp/gowave-e2e-interrupt.out /tmp/gowave-e2e-interrupt.err \
       /tmp/gowave-e2e-interrupt.recovery.out /tmp/gowave-e2e-interrupt.recovery.err \
@@ -10685,6 +11238,16 @@ def cases(
         Case(gate_tiers.DIVERGENCE_CASE_ID, "aio",
              lambda context: gate_tiers.case_divergence_guard(product, context),
              timeout_seconds=600),
+        # The rename runs last among the cases that touch the host: it repoints
+        # the Panel and REALITY names, so every case registered before it — the
+        # read-only ones included — measured the pair the install wrote, and the
+        # host it leaves is the one the budget case reads. It stops the Panel and
+        # rolls a rename back, so it belongs to the recovery group.
+        Case(DOMAIN_CHANGE_CASE_ID, "aio", lambda context: case_domain_change(product),
+             timeout_seconds=3 * DOMAIN_CHANGE_TIMEOUT_SECONDS),
+        Case(DOMAIN_CHANGE_NEGATIVE_CASE_ID, "aio",
+             lambda context: case_domain_change_negative(product),
+             timeout_seconds=4 * DOMAIN_CHANGE_TIMEOUT_SECONDS),
         # Last, because the deadline it proves is the one the whole run spent: the
         # case reads the elapsed wall clock and the enforced budget, then produces
         # an exhausted run of the real runner and reads its report. A suite that

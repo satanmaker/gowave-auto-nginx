@@ -382,6 +382,20 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "All-in-One Master VPS Installation Verification",
     },
     {
+        "id": "AIO-DOMAIN-CHANGE",
+        "requirement": "Lifecycle recovery acceptance",
+        "assertion": "After the operator's own `domain-change` on an installed All-in-One host, state.json records the new panel and REALITY domains, every owned Panel Host record and the compiled profile name them, `gowave-auto.sh user links` hands out subscription links for the new Panel domain, the journal ends COMMITTED naming the identity it replaced, and the pre-change snapshot carries that identity with the Host and profile records the rename may rewrite.",
+        "topology": ["aio"],
+        "promotion_target": "All-in-One Master VPS Installation Verification",
+    },
+    {
+        "id": "AIO-DOMAIN-CHANGE-NEG",
+        "requirement": "Lifecycle recovery acceptance",
+        "assertion": "A rename whose Panel cannot be read exits non-zero without the success sentence and leaves state.json and `user links` on the pair they held, and a rename whose restarted Panel cannot start is rolled back with the journal at ROLLED_BACK and state.json, the owned Host records, the compiled profile and `user links` all back on the pair the host held, with neither attempted pair left in its records.",
+        "topology": ["aio"],
+        "promotion_target": "Signal-Safe and Verifiable Transaction Compensation",
+    },
+    {
         "id": "AIO-FAULT-DISK",
         "requirement": "Failure injection and recovery",
         "assertion": "A backup store that cannot hold the archive fails loudly and publishes nothing: no archive-shaped or partial file appears in the store, the Panel, its database, the frontend, state.json, the NGINX and ACME trees and the health route are unchanged by the failed write, and after the fault is removed the same operator command publishes a mode-0600 archive that the product's own preflight validator accepts.",

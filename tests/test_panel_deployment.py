@@ -7,6 +7,7 @@ import shlex
 import socket
 import ssl
 import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -781,6 +782,308 @@ cat "$GOWAVE_DIR/.env"
             self.assertIn("PANEL_DOMAIN=old.example.com", result.stdout)
             self.assertNotIn("new.example.com", result.stdout)
             self.assertEqual(oct(creds.stat().st_mode & 0o777), "0o600")
+
+
+class TestDomainChangeSnapshot(unittest.TestCase):
+    """A domain-change snapshot carries the identity a rollback has to restore.
+
+    `prepare_update_snapshot` copied NGINX, ACME, `.env` and the credentials
+    file, but the deployment's identity is data inside `state.json`. The rename
+    rewrites the domains and the node records that follow them, so the snapshot
+    records those fields separately and the rollback puts them back — otherwise
+    a failed rename restores the vhosts and leaves `user links` on the new
+    address it just rolled back from.
+    """
+
+    def state_document(self):
+        return {
+            "schemaVersion": 2,
+            "panelDomain": "old.example.com",
+            "realityDomain": "oldcam.example.com",
+            "profileUuid": "profile-local",
+            "domainOwnership": {
+                "role": "master",
+                "names": {"panel": "old.example.com", "reality": "oldcam.example.com"},
+            },
+            "nodes": [
+                {
+                    "name": "local-node",
+                    "address": "127.0.0.1",
+                    "port": 3002,
+                    "uuid": "node-local",
+                    "hostUuids": ["host-reality"],
+                },
+                {
+                    "name": "edge",
+                    "workerDomain": "edge.example.com",
+                    "realityDomain": "edgecam.example.com",
+                    "uuid": "node-edge",
+                    "hostUuids": ["host-edge"],
+                },
+            ],
+        }
+
+    def environment(self, root: Path):
+        opt = root / "opt"
+        opt.mkdir()
+        (root / "recovery").mkdir()
+        (opt / ".env").write_text("PANEL_DOMAIN=old.example.com\n", encoding="utf-8")
+        state = root / "state.json"
+        state.write_text(json.dumps(self.state_document()), encoding="utf-8")
+        return dict(
+            os.environ,
+            GOWAVE_DIR=str(opt),
+            RECOVERY_DIR=str(root / "recovery"),
+            STATE_FILE=str(state),
+            CREDENTIALS_FILE=str(root / "credentials.txt"),
+            JOURNAL_FILE=str(root / "journal.json"),
+        ), state
+
+    def test_the_snapshot_records_the_identity_without_touching_the_served_tree(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            environment, state = self.environment(Path(tmpdir))
+            script = f"""set -Eeuo pipefail
+source "{REPO_ROOT / 'modules' / 'recovery.sh'}"
+take_preflight_db_snapshot() {{ :; }}
+snap=$(prepare_update_snapshot "domain-change")
+if [[ ! -f "$snap/identity.json" ]]; then echo NO_IDENTITY; exit 9; fi
+cat "$snap/identity.json"
+"""
+            result = subprocess.run(
+                ["bash", "-c", script], env=environment, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            document = json.loads(result.stdout[result.stdout.index("{"):])
+            self.assertEqual(
+                document["previous"],
+                {"panelDomain": "old.example.com", "realityDomain": "oldcam.example.com"},
+            )
+            self.assertEqual([entry["name"] for entry in document["nodes"]], ["local-node"])
+            self.assertEqual(document["hostUuids"], ["host-reality"])
+            self.assertEqual(document["profileUuids"], ["profile-local"])
+            # The edge keeps its own records out of the rename's reach.
+            self.assertNotIn("host-edge", json.dumps(document))
+            self.assertEqual(
+                oct((Path(tmpdir) / "recovery").glob("update-*/identity.json").__next__()
+                    .stat().st_mode & 0o777),
+                "0o600",
+            )
+
+    def test_an_update_snapshot_does_not_claim_a_domain_identity(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            environment, _state = self.environment(Path(tmpdir))
+            script = f"""set -Eeuo pipefail
+source "{REPO_ROOT / 'modules' / 'recovery.sh'}"
+take_preflight_db_snapshot() {{ :; }}
+snap=$(prepare_update_snapshot "stable")
+if [[ -f "$snap/identity.json" ]]; then echo HAS_IDENTITY; exit 9; fi
+echo ABSENT
+"""
+            result = subprocess.run(
+                ["bash", "-c", script], env=environment, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("ABSENT", result.stdout)
+
+    def test_a_failed_rename_restores_the_domains_and_the_node_records(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            environment, state = self.environment(Path(tmpdir))
+            script = f"""set -Eeuo pipefail
+source "{REPO_ROOT / 'modules' / 'recovery.sh'}"
+take_preflight_db_snapshot() {{ :; }}
+systemctl() {{ :; }}
+snap=$(prepare_update_snapshot "domain-change")
+PYTHONPATH="{REPO_ROOT}" python3 - "$STATE_FILE" "$snap/identity.json" <<'PY'
+import json, sys
+from modules.api_client import atomic_write_state, rewrite_state_identity
+with open(sys.argv[1], encoding="utf-8") as handle:
+    state = json.load(handle)
+with open(sys.argv[2], encoding="utf-8") as handle:
+    identity = json.load(handle)
+previous = identity["previous"]
+rewrite_state_identity(state, previous["panelDomain"], previous["realityDomain"],
+                       "new.example.com", "newcam.example.com")
+state["nodes"][0]["hostUuids"] = ["host-reality"]
+atomic_write_state(state, sys.argv[1])
+PY
+# The whole-file restore is the primary path; remove it so the narrow identity
+# record is what the rollback has to prove it can restore.
+rm -f "$snap/state.json"
+execute_file_rollback "$snap"
+cat "$STATE_FILE"
+"""
+            result = subprocess.run(
+                ["bash", "-c", script], env=environment, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            document = json.loads(result.stdout[result.stdout.index("{"):])
+            self.assertEqual(document["panelDomain"], "old.example.com")
+            self.assertEqual(document["realityDomain"], "oldcam.example.com")
+            local = next(n for n in document["nodes"] if n["name"] == "local-node")
+            self.assertEqual(local["address"], "127.0.0.1")
+            self.assertNotIn("realityDomain", local)
+            self.assertEqual(document["domainOwnership"]["names"]["panel"], "old.example.com")
+            self.assertNotIn("new.example.com", result.stdout)
+
+    def journal_writer(self, directory: Path) -> Path:
+        """The journal write the command performs, rendered from its own heredoc.
+
+        A test that re-wrote the journal itself would pass whatever the command
+        wrote; this runs the block the command ships, so a renamed key or a
+        dropped `snapshot_dir` fails here.
+        """
+        text = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
+        at = text.index('data["domain_change"] = {')
+        start = text.rindex("<<'PY'\n", 0, at) + len("<<'PY'\n")
+        end = text.index("\nPY\n", at)
+        script = Path(directory) / "journal_writer.py"
+        script.write_text(text[start:end] + "\n", encoding="utf-8")
+        return script
+
+    def test_the_command_records_the_identity_in_the_journal_before_it_writes(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            environment, _state = self.environment(Path(tmpdir))
+            journal = Path(tmpdir) / "journal.json"
+            journal.write_text(json.dumps({
+                "op": "update", "state": "PREPARED", "target_version": "domain-change",
+                "timestamp": "2026-11-29T00:00:00Z",
+            }), encoding="utf-8")
+            writer = self.journal_writer(Path(tmpdir))
+            result = subprocess.run(
+                [sys.executable, str(writer), str(journal), str(Path(tmpdir) / "recovery" / "update-1"),
+                 "old.example.com", "oldcam.example.com", "new.example.com", "newcam.example.com"],
+                capture_output=True, text=True,
+                env=dict(os.environ, PYTHONPATH=str(REPO_ROOT)),
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            document = json.loads(journal.read_text(encoding="utf-8"))
+            self.assertEqual(document["state"], "APPLYING")
+            self.assertEqual(document["snapshot_dir"], str(Path(tmpdir) / "recovery" / "update-1"))
+            self.assertEqual(document["domain_change"], {
+                "previous": {"panelDomain": "old.example.com",
+                             "realityDomain": "oldcam.example.com"},
+                "target": {"panelDomain": "new.example.com",
+                           "realityDomain": "newcam.example.com"},
+            })
+
+    def test_boot_recovery_rolls_an_interrupted_rename_back_and_says_so(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            environment, state = self.environment(Path(tmpdir))
+            journal = Path(tmpdir) / "journal.json"
+            writer = self.journal_writer(Path(tmpdir))
+            script = f"""set -Eeuo pipefail
+source "{REPO_ROOT / 'modules' / 'recovery.sh'}"
+take_preflight_db_snapshot() {{ :; }}
+systemctl() {{ :; }}
+acquire_mutation_lock() {{ :; }}
+snap=$(prepare_update_snapshot "domain-change")
+PYTHONPATH="{REPO_ROOT}" python3 - "$STATE_FILE" "$snap/identity.json" <<'PY'
+import json, sys
+from modules.api_client import atomic_write_state, rewrite_state_identity
+with open(sys.argv[1], encoding="utf-8") as handle:
+    state = json.load(handle)
+with open(sys.argv[2], encoding="utf-8") as handle:
+    identity = json.load(handle)
+previous = identity["previous"]
+rewrite_state_identity(state, previous["panelDomain"], previous["realityDomain"],
+                       "new.example.com", "newcam.example.com")
+atomic_write_state(state, sys.argv[1])
+PY
+PYTHONPATH="{REPO_ROOT}" {sys.executable} {writer} "$JOURNAL_FILE" "$snap" \\
+    old.example.com oldcam.example.com new.example.com newcam.example.com
+recover_boot_files
+python3 - "$JOURNAL_FILE" <<'PY'
+import json, sys
+print(json.load(open(sys.argv[1], encoding="utf-8"))["state"])
+PY
+"""
+            result = subprocess.run(
+                ["bash", "-c", script], env=environment, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("was a domain change", result.stdout)
+            self.assertIn("old.example.com / oldcam.example.com", result.stdout)
+            self.assertIn("Interrupted transaction rolled back successfully.", result.stdout)
+            self.assertIn("ROLLED_BACK", result.stdout)
+            document = json.loads(state.read_text(encoding="utf-8"))
+            self.assertEqual(document["panelDomain"], "old.example.com")
+            self.assertEqual(document["realityDomain"], "oldcam.example.com")
+            self.assertNotIn("new.example.com", state.read_text(encoding="utf-8"))
+
+
+class TestDomainChangeWiring(unittest.TestCase):
+    """The command writes the Panel records, then state, then reads them back.
+
+    The order is the claim: Panel records fail while the old state still
+    describes the host, and the success sentence is printed only after every
+    reference was read from the side that owns it. `user links` is the reader an
+    operator actually uses, so it is exercised through the real CLI rather than
+    grepped out of the script.
+    """
+
+    def command_body(self):
+        # The function carries Python heredocs whose closing braces sit at column
+        # zero, so the end is the first `}` after the success sentence, not the
+        # first one after the header.
+        text = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
+        start = text.index("cmd_domain_change() {")
+        success = text.index('echo "Domain change completed and verified successfully."', start)
+        return text[start:text.index("\n}\n", success)]
+
+    def test_the_panel_records_are_written_before_state_and_read_back_before_success(self):
+        body = self.command_body()
+        rewrite_hosts = body.index("hosts = rename_host_domains(")
+        rewrite_state = body.index("report = rewrite_state_identity(")
+        read_back = body.index("report = verify_domain_change(")
+        success = body.index('echo "Domain change completed and verified successfully."')
+        self.assertLess(rewrite_hosts, rewrite_state,
+                        "state.json must keep describing the host while the Panel write can fail")
+        self.assertLess(rewrite_state, read_back, "the read-back must follow both writes")
+        self.assertLess(read_back, success, "the success sentence is not gated on the read-back")
+
+    def test_the_snapshot_identity_and_the_panel_records_are_captured_before_the_first_write(self):
+        body = self.command_body()
+        snapshot = body.index('snap_dir=$(prepare_update_snapshot "domain-change")')
+        capture = body.index("captured = capture_domain_change_records(")
+        journal = body.index('data["state"] = "APPLYING"')
+        self.assertLess(snapshot, capture)
+        self.assertLess(capture, journal,
+                        "the journal must not announce a rename whose records were not captured")
+
+    def test_the_rollback_restores_the_panel_records_as_well_as_the_files(self):
+        body = self.command_body()
+        file_rollback = body.index('if execute_file_rollback "$snap_dir"; then')
+        panel_restore = body.index("restored = restore_domain_change_records(")
+        self.assertLess(file_rollback, panel_restore)
+        self.assertIn("CRITICAL: the Panel records this rename rewrote were not restored.",
+                      body)
+
+    def test_user_links_serves_the_domain_the_rename_persisted(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state_path = Path(tmpdir) / "state.json"
+            state = {
+                "schemaVersion": 2,
+                "panelDomain": "old.example.com",
+                "realityDomain": "oldcam.example.com",
+                "defaultUserShortUuid": "abc123token",
+                "nodes": [{"name": "local-node", "address": "127.0.0.1", "uuid": "node-local"}],
+            }
+            sys.path.insert(0, str(REPO_ROOT))
+            from modules.api_client import atomic_write_state, rewrite_state_identity
+
+            rewrite_state_identity(
+                state, "old.example.com", "oldcam.example.com",
+                "new.example.com", "newcam.example.com",
+            )
+            atomic_write_state(state, str(state_path))
+            environment = dict(os.environ, GOWAVE_STATE_FILE=str(state_path))
+            result = subprocess.run(
+                ["bash", str(REPO_ROOT / "gowave-auto.sh"), "user", "links"],
+                capture_output=True, text=True, env=environment, timeout=60,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("https://new.example.com/api/sub/abc123token", result.stdout)
+            self.assertNotIn("old.example.com", result.stdout)
 
 
 if __name__ == "__main__":

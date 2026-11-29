@@ -13,7 +13,7 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 45 across 9 areas, naming 264 of 264 catalog cases.
+Behaviours: 46 across 9 areas, naming 266 of 266 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
@@ -24,7 +24,7 @@ Behaviours: 45 across 9 areas, naming 264 of 264 catalog cases.
 | decoy | 2 | 8 | 2 |
 | tls-dns-acme | 6 | 8 | 10 |
 | network-policy | 2 | 10 | 6 |
-| lifecycle | 7 | 23 | 20 |
+| lifecycle | 8 | 24 | 21 |
 | failure-injection | 2 | 14 | 7 |
 
 ## installation
@@ -103,6 +103,7 @@ Behaviours: 45 across 9 areas, naming 264 of 264 catalog cases.
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
 | A channel switch is a snapshot, a rewrite and a restart that can be undone | aio | pre-push | `AIO-CHANNEL-NOOP`, `AIO-CHANNEL-DEV` | `AIO-CHANNEL-ROLLBACK` |
+| A domain change moves every persisted record or returns the old identity | aio | pre-push | `AIO-DOMAIN-CHANGE` | `AIO-DOMAIN-CHANGE-NEG` |
 | Panel and Worker archives restore on the roles that wrote them | multi-node | pre-push | `MN-BACKUP`, `MN-BACKUP-VOL`, `MN-RESTORE` | `MN-BACKUP-BAD` |
 | Teardown is a validated policy, not a side effect | aio, multi-node | pre-push | `TD-02`, `TD-03`, `TD-04`, `TD-05`, `TD-06`, `TD-07`, `GATE-TEARDOWN` | `TD-01`, `TD-08` |
 | A run holds both hosts exclusively for its whole duration | multi-node | pre-push | `MN-LOCK`, `MLOCK-02`, `MN-LOCK-NESTED` | `MN-LOCK-LOSS`, `MN-LOCK-PATH`, `MN-LOCK-CLI`, `LOCK-01`, `LOCK-02`, `MLOCK-01`, `MLOCK-03` |

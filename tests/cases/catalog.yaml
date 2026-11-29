@@ -7,8 +7,8 @@ counts:
   container: 111
   partial: 12
   live_only: 2
-  podman_first: 139
-  total: 264
+  podman_first: 141
+  total: 266
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -7188,6 +7188,68 @@ cases:
       - transfer_count
       - unit_state
   promotion_target: All-in-One Master VPS Installation Verification
+- id: AIO-DOMAIN-CHANGE
+  requirement: Lifecycle recovery acceptance
+  live_scenario: null
+  assertion: After the operator's own `domain-change` on an installed All-in-One host, state.json records
+    the new panel and REALITY domains, every owned Panel Host record and the compiled profile name them,
+    `gowave-auto.sh user links` hands out subscription links for the new Panel domain, the journal ends
+    COMMITTED naming the identity it replaced, and the pre-change snapshot carries that identity with
+    the Host and profile records the rename may rewrite.
+  assertion_sha256: 88f5ac3237e4884aad4125068eab6fe8730ba04577f45503fd303910244d1a28
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: aio:case_domain_change
+      evidence:
+      - hosts_rewritten
+      - journal_state
+      - panel_domain
+      - profiles_rewritten
+      - reality_domain
+      - renamed_from
+      - snapshot
+      - subscription_base
+  promotion_target: All-in-One Master VPS Installation Verification
+- id: AIO-DOMAIN-CHANGE-NEG
+  requirement: Lifecycle recovery acceptance
+  live_scenario: null
+  assertion: A rename whose Panel cannot be read exits non-zero without the success sentence and leaves
+    state.json and `user links` on the pair they held, and a rename whose restarted Panel cannot start
+    is rolled back with the journal at ROLLED_BACK and state.json, the owned Host records, the compiled
+    profile and `user links` all back on the pair the host held, with neither attempted pair left in its
+    records.
+  assertion_sha256: 3a6d14299a0a7f9d32a0798f738c4bf9437ae507e5d279550d4053baa2b1ea8b
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: aio:case_domain_change_negative
+      evidence:
+      - hosts_restored
+      - journal_after_rollback
+      - panel_domain
+      - profiles_restored
+      - reality_domain
+      - refusal_message
+      - refusal_returncode
+      - rollback_returncode
+      - snapshot
+      - user_links
+  promotion_target: Signal-Safe and Verifiable Transaction Compensation
 - id: AIO-FAULT-DISK
   requirement: Failure injection and recovery
   live_scenario: null
