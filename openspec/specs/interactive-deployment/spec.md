@@ -84,13 +84,19 @@ The retry flow SHALL inspect possible partial Panel and VPS state and require op
 
 ### Requirement: Retry inspection uses the onboarding access contract
 
-When a retry inspects a remote VPS, it SHALL establish access exactly as onboarding does — a host-key fingerprint the operator types in full, a password read without echo, and a temporary key the host timer removes — and SHALL NOT reuse or cache credentials from the earlier attempt.
+When a retry inspects a remote VPS, it SHALL establish access exactly as onboarding does — a host-key fingerprint the operator types in full, whose prompt explains how to verify it from a trusted source, a password read without echo, and a temporary key the host timer removes — and SHALL NOT reuse or cache credentials from the earlier attempt.
 
 #### Scenario: Retry asks for the fingerprint again
 
 - **GIVEN** a retry needs to inspect a remote VPS whose earlier attempt used temporary access
 - **WHEN** the inspection starts
 - **THEN** the flow presents the host-key fingerprint for that attempt and requires it to be typed in full before any key or password reaches the host
+
+#### Scenario: Retry prompt explains the trusted source
+
+- **GIVEN** a retry presents a Worker host-key fingerprint
+- **WHEN** the prompt is shown
+- **THEN** it explains obtaining the value through the provider console or an already trusted session, entering the complete trusted value, and cancelling when it cannot be verified
 
 #### Scenario: An interrupted retry leaves no temporary access
 
@@ -119,6 +125,7 @@ The flow SHALL record every planned node's final state and recompute the final e
 #### Scenario: Retry repairs all failures
 - **WHEN** confirmed retry makes every component ready and required cleanup succeeds
 - **THEN** the report and exit are recomputed from final states and the earlier failed attempt does not force a nonzero exit.
+
 ### Requirement: Interactive navigation preserves readable screens
 
 The menu SHALL keep status and terminal operation results visible until the operator explicitly returns. Plan review SHALL distinguish start, edit Panel, edit a selected node and cancel before mutation. Return after mutation SHALL NOT imply undo or retry. Positional commands SHALL NOT acquire a pause.
