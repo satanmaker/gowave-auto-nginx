@@ -853,8 +853,8 @@ def read_mihomo_config(path: Path, served: Dict[str, Any]) -> Dict[str, Any]:
             prepared["proxies"] == served.get("proxies")
             and prepared["rules"] == served.get("rules")
             and prepared["groups"] == served.get("groups")
-            and [entry.get("name") for entry in prepared["proxy_details"]]
-            == [entry.get("name") for entry in served.get("proxy_details") or []]
+            and [entry.get("name") for entry in prepared["proxy_endpoints"]]
+            == [entry.get("name") for entry in served.get("proxy_endpoints") or []]
         ),
     }
 
@@ -900,7 +900,7 @@ def mihomo_transfers(
     """
     text = subscription_probe.read_payload(payload_dir, "mihomo")
     served = subscription_probe.scan_mihomo(text)
-    proxies = served.get("proxy_details") or []
+    proxies = served.get("proxy_endpoints") or []
     if not proxies:
         raise SystemExit("the served Mihomo YAML declares no proxy to send a payload through")
     if match is not None:

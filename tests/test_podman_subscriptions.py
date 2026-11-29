@@ -354,7 +354,7 @@ def engine_representations(overrides=None):
                    "rule_names": ["MATCH"], "duplicate_names": 0,
                    "group_members": 4, "missing_group_references": [],
                    "client_fingerprints": ["firefox"], "private_keys": 0,
-                   "proxy_details": [
+                   "proxy_endpoints": [
                        {"name": "VLESS · REALITY · Vision — local-node", "type": "vless",
                         "server": "panel.testbed.internal", "network": "tcp", "tls": "true",
                         "servername": "reality.testbed.internal"},
@@ -899,7 +899,7 @@ class TestPanelSubscriptionProbe(unittest.TestCase):
         self.assertEqual(facts["duplicate_names"], 0)
         self.assertEqual(facts["group_members"], 4)
         self.assertEqual(facts["missing_group_references"], [])
-        self.assertEqual([entry["name"] for entry in facts["proxy_details"]],
+        self.assertEqual([entry["name"] for entry in facts["proxy_endpoints"]],
                          list(SERVED_LABELS.values()))
         self.assertEqual([entry["remarks"] for entry in json.loads(JSON_BODY)],
                          list(SERVED_LABELS.values()))
@@ -2501,6 +2501,144 @@ class TestSubscriptionWiring(unittest.TestCase):
             with self.subTest(script=name):
                 source = (REPO_ROOT / "tools" / "podman_e2e" / name).read_text(encoding="utf-8")
                 compile(source, name, "exec")
+
+
+class TestSubscriptionProbeCredentials(unittest.TestCase):
+    """The engine-side probe reports shape, never the material a client holds.
+
+    `scan_mihomo` used to copy every proxy field into `proxy_details` and the
+    probe printed the whole facts object, so a served subscription's `uuid`,
+    `password` and REALITY key material came back as evidence (B59-01). These
+    read the probe's own serializer, not the fixture: the fixture already knows
+    the values it wrote.
+    """
+
+    UNKNOWN = "mystery-sentinel-value"
+
+    def yaml_with_credentials(self) -> str:
+        source = (
+            "    uuid: 8f0d2c1a-4b3e-4f5a-9c7d-1e2f3a4b5c6d\n"
+            "    password: trojan-password-do-not-print\n"
+            f"    mystery-credential: {self.UNKNOWN}\n"
+        )
+        anchor = "    client-fingerprint: firefox\n"
+        self.assertEqual(MIHOMO_YAML.count(anchor), 1, "the fixture proxy shape changed")
+        return MIHOMO_YAML.replace(anchor, source + anchor)
+
+    def test_no_credential_value_appears_in_the_rendered_facts(self):
+        facts = subscription_probe.scan_mihomo(self.yaml_with_credentials())
+        rendered = subscription_probe.render_facts({"mihomo": facts})
+        for value in (
+            CLIENT_UUID, TROJAN_PASSWORD, self.UNKNOWN,
+            "Cb8_gedNWrtQ3bHsW8WBb1NugpsXIw-Tu-mu_Eyevjg", "654854cb2af21ceb",
+        ):
+            self.assertNotIn(value, rendered)
+        loaded = json.loads(rendered)
+        names = [entry["name"] for entry in loaded["mihomo"]["proxy_endpoints"]]
+        self.assertIn("VLESS · REALITY · Vision — local-node", names)
+        self.assertEqual(loaded["mihomo"]["proxy_servers"], ["panel.testbed.internal"])
+        self.assertEqual(loaded["mihomo"]["proxy_transports"], ["tcp", "ws", "xhttp"])
+
+    def test_a_credential_key_the_module_has_never_seen_is_masked(self):
+        rendered = subscription_probe.render_facts({
+            "probe": {
+                "x-client-secret": self.UNKNOWN,
+                "api-key": self.UNKNOWN,
+                "proxy-credential": self.UNKNOWN,
+            },
+        })
+        self.assertNotIn(self.UNKNOWN, rendered)
+        self.assertIn("<masked>", rendered)
+
+    def test_a_count_survives_the_mask(self):
+        rendered = subscription_probe.render_facts({
+            "xray": {"private_keys": 1, "uuids": ["a-uuid-value"]},
+        })
+        loaded = json.loads(rendered)
+        self.assertEqual(loaded["xray"]["private_keys"], 1,
+                         "a count was replaced by a placeholder the case reads as an int")
+        self.assertEqual(loaded["xray"]["uuids"], ["<masked>"],
+                         "a uuid list kept the values a client holds")
+
+    def test_the_probe_prints_through_the_mask(self):
+        source = (REPO_ROOT / "tools" / "podman_e2e" / "subscription_probe.py").read_text(
+            encoding="utf-8",
+        )
+        self.assertIn("print(render_facts(facts))", source)
+        self.assertNotIn("print(json.dumps(facts", source)
+        self.assertNotIn('"proxy_details"', source)
+
+
+class TestLiveSubscriptionProbeCredentials(unittest.TestCase):
+    """The live-VPS probe returns counts and labels; the parsed material stays out.
+
+    The same rule as the engine probe: whatever the live validator writes into
+    its result — a pass or a refusal — carries no value from the subscription it
+    parsed, including a credential field it has never seen.
+    """
+
+    UNKNOWN = "mystery-sentinel-value"
+
+    def response(self, body: str):
+        class _Response:
+            status = 200
+
+            def read(self) -> bytes:
+                return body.encode("utf-8")
+
+            def __enter__(self) -> "_Response":
+                return self
+
+            def __exit__(self, *_exc) -> bool:
+                return False
+
+        return _Response()
+
+    def test_a_mihomo_subscription_does_not_leak_into_the_result(self):
+        from tools.live_vps import subscriptions as live
+
+        body = MIHOMO_YAML + (
+            "  - name: \"leaky\"\n"
+            "    type: trojan\n"
+            "    server: panel.testbed.internal\n"
+            "    port: 443\n"
+            f"    password: {self.UNKNOWN}\n"
+            f"    uuid: {CLIENT_UUID}\n"
+        )
+        with mock.patch.object(live.urllib.request, "urlopen", return_value=self.response(body)):
+            _ok, facts = live.fetch_and_validate_mihomo_subscription(
+                "panel.testbed.internal", "short-uuid-value",
+                ssl.create_default_context(), node_count=1,
+            )
+        rendered = json.dumps(facts)
+        self.assertNotIn(self.UNKNOWN, rendered)
+        self.assertNotIn(CLIENT_UUID, rendered)
+
+    def test_an_xray_subscription_does_not_leak_into_the_result(self):
+        from tools.live_vps import subscriptions as live
+
+        body = json.dumps({
+            "outbounds": [{
+                "tag": "proxy",
+                "protocol": "vless",
+                "settings": {"vnext": [{
+                    "address": "panel.testbed.internal",
+                    "port": 443,
+                    "users": [{"id": CLIENT_UUID, "flow": "", "encryption": "none"}],
+                }]},
+                "streamSettings": {
+                    "network": "tcp",
+                    "security": "reality",
+                    "realitySettings": {"serverName": "reality.testbed.internal"},
+                },
+            }],
+        })
+        with mock.patch.object(live.urllib.request, "urlopen", return_value=self.response(body)):
+            _ok, facts = live.fetch_and_validate_xray_subscription(
+                "panel.testbed.internal", "short-uuid-value",
+                ssl.create_default_context(), has_vision=False, node_count=1,
+            )
+        self.assertNotIn(CLIENT_UUID, json.dumps(facts))
 
 
 if __name__ == "__main__":

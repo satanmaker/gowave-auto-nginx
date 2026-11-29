@@ -190,6 +190,8 @@ SUITES = {
         "test_podman_subscriptions.TestSubscriptionEdgeCases",
         "test_podman_subscriptions.TestSubscriptionTopology",
         "test_podman_subscriptions.TestSubscriptionWiring",
+        "test_podman_subscriptions.TestSubscriptionProbeCredentials",
+        "test_podman_subscriptions.TestLiveSubscriptionProbeCredentials",
         "test_podman_traffic.TestTrafficProbeHelpers",
         "test_podman_traffic.TestTrafficEngine",
         "test_podman_traffic.TestTrafficProbeTransfer",

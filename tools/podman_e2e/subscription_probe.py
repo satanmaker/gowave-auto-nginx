@@ -60,6 +60,62 @@ UUID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE
 )
 
+#: Words that name a credential in the keys the Panel and the engines use. A key
+#: that contains one of them is masked by its name, so a field this probe has
+#: never seen (`client-secret`, `api-key`, `pass`) is covered without a registry
+#: entry. Over-masking a harmless name is the safe direction: the field can be
+#: renamed when its value is genuinely useful evidence.
+CREDENTIAL_KEY_WORDS = (
+    "password", "passwd", "pass", "uuid", "token", "secret", "auth", "key",
+    "credential", "shortid", "short_id",
+)
+
+#: The proxy fields evidence may show: a label, a transport and an endpoint.
+#: Everything else the YAML carries — `uuid`, `password`, `reality-opts`' nested
+#: key material — is dropped here rather than filtered later.
+NON_SECRET_PROXY_FIELDS = (
+    "name", "type", "server", "port", "network", "servername", "sni", "tls",
+    "reality-opts", "alpn", "flow", "udp", "client-fingerprint", "skip-cert-verify",
+)
+
+
+def _names_credential(key: str) -> bool:
+    lowered = key.lower()
+    return any(word in lowered for word in CREDENTIAL_KEY_WORDS)
+
+
+def mask_credential_values(document: Any) -> Any:
+    """Mask every text value under a credential-named key, however it is spelled.
+
+    Counts and booleans are left alone: a count of key *fields* is what the
+    private-key assertion reads, and turning it into a string would replace an
+    evidence value with a placeholder. Text and text lists are the shapes a
+    client identifier arrives in, so those are what the mask replaces.
+    """
+    if isinstance(document, dict):
+        return {key: _mask_under_key(key, value) for key, value in document.items()}
+    if isinstance(document, list):
+        return [mask_credential_values(item) for item in document]
+    return document
+
+
+def _mask_under_key(key: str, value: Any) -> Any:
+    if isinstance(value, dict):
+        return {inner: _mask_under_key(inner, item) for inner, item in value.items()}
+    if isinstance(value, list):
+        masked = [mask_credential_values(item) for item in value]
+        if _names_credential(key):
+            return ["<masked>" if isinstance(item, str) and item else item for item in masked]
+        return masked
+    if _names_credential(key) and isinstance(value, str) and value:
+        return "<masked>"
+    return value
+
+
+def render_facts(facts: Dict[str, Any]) -> str:
+    """The one serializer the probe prints through, with the credential mask on."""
+    return json.dumps(mask_credential_values(facts), sort_keys=True)
+
 
 def sanitize(text: str, limit: int = 800) -> str:
     """Redact client identifiers from engine diagnostics before they are reported."""
@@ -366,7 +422,11 @@ def scan_mihomo(text: str) -> Dict[str, Any]:
     return {
         "proxies": len(proxies),
         "proxy_types": sorted({entry.get("type", "") for entry in proxies if entry.get("type")}),
-        "proxy_details": proxies,
+        "proxy_endpoints": [_proxy_endpoint(entry) for entry in proxies],
+        "proxy_transports": sorted(
+            {entry.get("network", "") or "tcp" for entry in proxies}
+        ),
+        "proxy_servers": sorted({entry.get("server", "") for entry in proxies if entry.get("server")}),
         "duplicate_names": len(names) - len(set(names)),
         "group_members": len(members),
         "missing_group_references": missing,
@@ -378,6 +438,17 @@ def scan_mihomo(text: str) -> Dict[str, Any]:
         "rule_names": sorted(rule_names),
         "match_rule": match_rule,
     }
+
+
+def _proxy_endpoint(entry: Dict[str, str]) -> Dict[str, str]:
+    """One proxy as evidence may show it: its label, its transport, its endpoint.
+
+    The allow-list is the first line and the key mask is the second: a proxy
+    field this module has never seen does not reach `facts` at all, and a field
+    whose name states a credential would be masked if it did.
+    """
+    return {key: entry[key] for key in NON_SECRET_PROXY_FIELDS if key in entry}
+
 
 
 # ----------------------------------------------------------------------- scopes
@@ -623,7 +694,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             facts = json_shapes(args.payload_dir, args.ca, workdir)
         else:
             facts = share_link_facts(args.payload_dir, args.ca, workdir)
-    print(json.dumps(facts, sort_keys=True))
+    print(render_facts(facts))
     return 0
 
 

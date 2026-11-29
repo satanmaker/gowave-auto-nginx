@@ -192,7 +192,7 @@ class TestTrafficProbeHelpers(unittest.TestCase):
         self.assertEqual(label["sni"], topology.PANEL_DOMAIN)
 
     def test_the_mihomo_label_marks_reality_by_key_presence(self):
-        proxies = subscription_probe.scan_mihomo(SERVED_MIHOMO)["proxy_details"]
+        proxies = subscription_probe.scan_mihomo(SERVED_MIHOMO)["proxy_endpoints"]
         self.assertEqual(len(proxies), 2)
         reality = traffic_probe.mihomo_label(proxies[0])
         self.assertEqual(reality["tag"], "vless-reality")

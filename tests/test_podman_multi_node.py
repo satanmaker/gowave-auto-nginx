@@ -23,6 +23,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import types
 import unittest
 import unittest.mock
@@ -9639,6 +9640,89 @@ class TestWorkerResumeAndComposedMixedCase(unittest.TestCase):
                          multi_node.COMPOSED_MIXED_TIMEOUT_SECONDS)
         self.assertGreater(resume.timeout_seconds, 0)
         self.assertGreater(composed.timeout_seconds, 0)
+
+    # The interruption is the one claim the case cannot make from a container
+    # alone: the signal has to reach the product, and the status it exited with
+    # has to be the product's. These drive the launcher for real — a shell, a
+    # session, a signal and a status file — instead of trusting the rendered text.
+
+    def _launch(self, tmp: str, body: str) -> subprocess.Popen:
+        script = multi_node.interruption_launcher_script(body, state_dir=tmp)
+        process = subprocess.Popen(
+            ["bash", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        self.addCleanup(lambda: process.poll() is None and process.kill())
+        return process
+
+    def _recorded_pid(self, tmp: str) -> int:
+        path = Path(tmp) / "pid"
+        for _ in range(200):
+            try:
+                return int(path.read_text(encoding="utf-8").strip())
+            except (OSError, ValueError):
+                time.sleep(0.05)
+        self.fail("the launcher recorded no product pid")
+
+    def _process_group(self, pid: int) -> int:
+        result = subprocess.run(
+            ["ps", "-o", "pgid=", "-p", str(pid)], capture_output=True, text=True,
+        )
+        return int(result.stdout.strip() or 0)
+
+    def test_the_signal_reaches_the_recorded_process_group_and_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            process = self._launch(tmp, "exec sleep 30")
+            pid = self._recorded_pid(tmp)
+            self.assertEqual(self._process_group(pid), pid,
+                             "the product is not the leader of its own process group")
+            subprocess.run(["kill", "-TERM", "--", f"-{pid}"], check=False)
+            _out, err = process.communicate(timeout=60)
+            self.assertEqual(process.returncode, 0,
+                             f"the launcher's own exit is not the product's: {err!r}")
+            status = int(Path(tmp, "status").read_text(encoding="utf-8").strip())
+            self.assertEqual(status, 143)
+            multi_node.require_interrupted_product(
+                multi_node.COMPOSED_MIXED_CASE_ID, process, status,
+            )
+
+    def test_a_trapped_signal_is_refused_by_the_same_assertion(self):
+        # The review's mutation: the product keeps a handler, so the signal no
+        # longer terminates it. A green case here would be green for any outcome.
+        with tempfile.TemporaryDirectory() as tmp:
+            process = self._launch(tmp, multi_node.INTERRUPT_TRAPPED_RETRY)
+            pid = self._recorded_pid(tmp)
+            subprocess.run(["kill", "-TERM", "--", f"-{pid}"], check=False)
+            process.communicate(timeout=60)
+            status = int(Path(tmp, "status").read_text(encoding="utf-8").strip())
+            self.assertEqual(status, 0)
+            with self.assertRaisesRegex(AssertionError, "not terminated by SIGTERM"):
+                multi_node.require_interrupted_product(
+                    multi_node.COMPOSED_MIXED_CASE_ID, process, status,
+                )
+
+    def test_a_wrapper_death_is_not_evidence_of_a_kill(self):
+        killed_wrapper = subprocess.CompletedProcess([], -15, "", "")
+        with self.assertRaisesRegex(AssertionError, "launcher exited"):
+            multi_node.require_interrupted_product(
+                multi_node.COMPOSED_MIXED_CASE_ID, killed_wrapper, 143,
+            )
+
+    def test_a_missing_status_is_not_evidence_of_a_kill(self):
+        completed = subprocess.CompletedProcess([], 0, "", "")
+        with self.assertRaisesRegex(AssertionError, "recorded no product exit status"):
+            multi_node.require_interrupted_product(
+                multi_node.COMPOSED_MIXED_CASE_ID, completed, None,
+            )
+
+    def test_the_launcher_records_the_pid_before_the_product_runs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            process = self._launch(tmp, "exec sleep 30")
+            pid = self._recorded_pid(tmp)
+            # The pid file names a live process, so the case can address it while
+            # the product is still working rather than after it already exited.
+            self.assertEqual(subprocess.run(["kill", "-0", str(pid)]).returncode, 0)
+            subprocess.run(["kill", "-TERM", "--", f"-{pid}"], check=False)
+            process.communicate(timeout=60)
 
 
 class TestNginxPinCase(unittest.TestCase):

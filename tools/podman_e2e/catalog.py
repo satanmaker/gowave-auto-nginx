@@ -1029,7 +1029,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-COMPOSED-MIXED",
         "requirement": "Distributed Worker VPS Deployment Verification",
-        "assertion": "A full mixed-topology deployment (Panel + local Node + 1 remote Worker) runs through the real wizard flow with country entry, installs successfully, then simulates a Worker onboarding failure by breaking SSH connectivity, verifies the failure is clean, restores SSH and retries the Worker, sends SIGTERM during the retry to test interruption handling, restarts the Worker service, and finally verifies the Panel readback shows the Worker as connected with TLS verified, security report ready, and all identities (node name, credentials) preserved across the failure/retry/interrupt/restart cycle.",
+        "assertion": "A full mixed-topology deployment (Panel + local Node + 1 remote Worker) runs through the real wizard flow with country entry, installs successfully, then simulates a Worker onboarding failure by breaking SSH connectivity, verifies the failure is clean, restores SSH and retries the Worker, sends SIGTERM to the process group the retry recorded for itself and requires the product's own exit status rather than the launcher's, applies that same assertion to a retry that traps SIGTERM and requires it to fail, restarts the Worker service, and finally verifies the Panel readback shows the Worker as connected with TLS verified, security report ready, and all identities (node name, credentials) preserved across the failure/retry/interrupt/restart cycle.",
         "topology": ["multi-node"],
         "promotion_target": "Distributed Worker VPS Deployment Verification",
     },

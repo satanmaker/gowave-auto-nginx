@@ -6431,7 +6431,7 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
     # Master. Every name the run configured for its nodes must appear as a server.
     mihomo_servers = {
         str(entry.get("server") or "")
-        for entry in (loaded.get("mihomo") or {}).get("proxy_details") or []
+        for entry in (loaded.get("mihomo") or {}).get("proxy_endpoints") or []
     }
     missing_servers = sorted(required_subscription_hosts(product) - mihomo_servers)
     require("SUB-SERVED", not missing_servers,

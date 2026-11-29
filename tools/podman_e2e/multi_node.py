@@ -8965,6 +8965,160 @@ def wait_before_interrupt(seconds: float) -> None:
     time.sleep(seconds)
 
 
+INTERRUPT_STATE_DIR = "/run/gowave-e2e-interrupt"
+INTERRUPT_PID_TIMEOUT_SECONDS = 90
+
+
+def interruption_launcher_script(body: str, state_dir: str = INTERRUPT_STATE_DIR) -> str:
+    """Start a retry in its own session and record the status it exited with.
+
+    The case has to signal the product and read the product's own status. A
+    retry run as ``bash -lc '<script>'`` shares its argv with the wrapper, so
+    matching that literal with ``pkill -f`` kills the wrapper first and its death
+    is then the only status a naive assertion can see. Here the retry is written
+    to a file, started under ``setsid`` (a session of its own, so a process-group
+    id the case can address), and its exit status goes to a second file. The
+    launcher itself always exits 0: a reader must not be able to mistake the
+    wrapper for the product.
+    """
+    state = shlex.quote(state_dir)
+    return f"""set -Eeuo pipefail
+install -d -m 0700 {state}
+rm -f {state}/pid {state}/status {state}/stdout {state}/stderr {state}/retry.sh
+cat > {state}/retry.sh <<'GOWAVE_RETRY'
+set -Eeuo pipefail
+printf '%s\\n' "$$" > {state}/pid
+{body.rstrip()}
+GOWAVE_RETRY
+chmod 0700 {state}/retry.sh
+product_status=0
+setsid --wait bash {state}/retry.sh </dev/null >{state}/stdout 2>{state}/stderr \
+    || product_status=$?
+printf '%s\\n' "$product_status" > {state}/status
+exit 0
+"""
+
+
+def wait_for_recorded_pid(
+    product: MultiNodeProduct,
+    container: str,
+    case_id: str,
+    timeout: int = INTERRUPT_PID_TIMEOUT_SECONDS,
+    state_dir: str = INTERRUPT_STATE_DIR,
+) -> int:
+    """The pid the interrupted retry wrote, once the product has started."""
+    state = shlex.quote(state_dir)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = product.podman.exec_bash(
+            container, f"cat {state}/pid 2>/dev/null || true", check=False,
+        )
+        text = (result.stdout or "").strip()
+        if text.isdigit():
+            return int(text)
+        time.sleep(1)
+    raise AssertionError(
+        f"{case_id}: the interrupted retry recorded no pid within {timeout}s, so the "
+        "signal cannot be attributed to the product"
+    )
+
+
+def signal_interrupted_product(
+    product: MultiNodeProduct, container: str, pid: int,
+) -> None:
+    """Send SIGTERM to the product's own process group, and to nothing else."""
+    product.podman.exec_bash(
+        container,
+        f"kill -TERM -- -{int(pid)} 2>/dev/null || kill -TERM {int(pid)} 2>/dev/null || true",
+        check=False,
+    )
+
+
+def recorded_product_status(
+    product: MultiNodeProduct, container: str, state_dir: str = INTERRUPT_STATE_DIR,
+) -> Optional[int]:
+    """The status the product itself exited with, or None when it wrote none."""
+    state = shlex.quote(state_dir)
+    result = product.podman.exec_bash(
+        container, f"cat {state}/status 2>/dev/null || true", check=False,
+    )
+    text = (result.stdout or "").strip()
+    return int(text) if text.lstrip("-").isdigit() else None
+
+
+def require_interrupted_product(
+    case_id: str, launcher, product_status: Optional[int],
+) -> None:
+    """A kill is proven by the product's own status, never by the wrapper's."""
+    require(
+        case_id, launcher is not None and launcher.returncode == 0,
+        f"the interruption launcher exited {getattr(launcher, 'returncode', None)!r}; a "
+        "wrapper's own death is not evidence that the product was signalled",
+    )
+    require(
+        case_id, product_status is not None,
+        "the interrupted retry recorded no product exit status, so the signal is not "
+        "attributable to the product",
+    )
+    require(
+        case_id, int(product_status) == 143,
+        f"the product was not terminated by SIGTERM: its own exit status is "
+        f"{product_status}, so either the signal missed it or the product kept running",
+    )
+
+
+INTERRUPT_TRAPPED_RETRY = "trap 'exit 0' TERM\nwhile :; do sleep 1; done\n"
+
+
+def interruption_mutation_probe(
+    product: MultiNodeProduct, case_id: str, host,
+) -> Dict[str, Any]:
+    """Apply the kill assertion to a product that traps SIGTERM and exits 0.
+
+    This is the review's mutation probe: the product keeps a handler, so the
+    signal no longer terminates it. The assertion must refuse that outcome — a
+    case that accepted it would be green whether or not the signal ever reached
+    the product. The probe reuses the launcher, the pid reader and the status
+    reader, so what it falsifies is the assertion the case applies to the real
+    retry, not a copy of it.
+    """
+    container = host.target_name
+    launcher_script = interruption_launcher_script(INTERRUPT_TRAPPED_RETRY)
+    observed: Dict[str, Any] = {}
+
+    def run() -> None:
+        observed["result"] = product.podman.exec_bash(
+            container, launcher_script, check=False, timeout=300,
+        )
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    pid = wait_for_recorded_pid(product, container, case_id)
+    signal_interrupted_product(product, container, pid)
+    thread.join(timeout=120)
+    if thread.is_alive():
+        signal_interrupted_product(product, container, pid)
+        thread.join(timeout=30)
+        raise AssertionError(
+            f"{case_id}: the trapped-signal probe never exited, so the interruption "
+            "assertion could not be applied to it"
+        )
+    launcher = observed.get("result")
+    status = recorded_product_status(product, container)
+    try:
+        require_interrupted_product(case_id, launcher, status)
+    except AssertionError as error:
+        return {
+            "mutation": "the product traps SIGTERM and exits 0",
+            "product_exit": status,
+            "outcome": str(error)[:400],
+        }
+    raise AssertionError(
+        f"{case_id}: the interruption assertion accepted a product that trapped SIGTERM "
+        f"and exited {status}, so it cannot prove that a signal terminated anything"
+    )
+
+
 def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
     """MN-COMPOSED-MIXED: failure, retry, interruption and restart on a mixed topology."""
     case_id = COMPOSED_MIXED_CASE_ID
@@ -9022,8 +9176,11 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
     # 3. Retry with an interruption: the confirmed `node reapply` is killed with
     # SIGTERM in flight. `GOWAVE_MIGRATE_EXISTING=yes` is the confirmation the
     # preview asks for, so the interrupted payload's partial regular files are
-    # adopted on the retry instead of refused.
+    # adopted on the retry instead of refused. The signal goes to the process
+    # group the retry recorded for itself, and the assertion reads the status the
+    # product exited with — the launcher's own exit says only that it waited.
     retry_script = node_reapply_script(host.worker_node_name)
+    launcher_script = interruption_launcher_script(f"exec env {retry_script.strip()}")
     interrupted: Dict[str, Any] = {}
 
     def run_retry() -> None:
@@ -9031,24 +9188,28 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
         # the migration one: the default probe timeout would cut the payload at
         # 300 s and the case would report its own deadline as a resume failure.
         interrupted["result"] = product.podman.exec_bash(
-            host.target_name, retry_script, check=False,
+            host.target_name, launcher_script, check=False,
             timeout=WORKER_MIGRATION_TIMEOUT_ONE_RUN_SECONDS,
         )
 
     thread = threading.Thread(target=run_retry, daemon=True)
     thread.start()
+    product_pid = wait_for_recorded_pid(product, host.target_name, case_id)
     wait_before_interrupt(3)
-    product.podman.exec_bash(
-        host.target_name, "pkill -TERM -f 'gowave-auto.sh node reapply' 2>/dev/null || true",
-        check=False)
+    signal_interrupted_product(product, host.target_name, product_pid)
     thread.join(timeout=180)
     require(case_id, not thread.is_alive(), "the interrupted retry did not exit after SIGTERM")
     killed = interrupted.get("result")
-    require(case_id, killed is not None and killed.returncode in (143, -15),
-            "the retry did not die from SIGTERM: exit "
-            f"{getattr(killed, 'returncode', None)!r} "
-            f"{(getattr(killed, 'stderr', '') or '')[-300:]!r}")
-    evidence["interrupted"] = {"returncode": killed.returncode}
+    product_status = recorded_product_status(product, host.target_name)
+    require_interrupted_product(case_id, killed, product_status)
+    evidence["interrupted"] = {
+        "product_exit": product_status,
+        "launcher_exit": getattr(killed, "returncode", None),
+        "signal_target": f"-{product_pid}",
+    }
+    # The assertion above is only evidence if it can refuse a product that keeps
+    # running: the probe applies it to a retry that traps SIGTERM and exits 0.
+    evidence["mutation_probe"] = interruption_mutation_probe(product, case_id, host)
 
     # 4. The interruption must not damage the Worker that is already serving.
     still = product.wait_for_worker_connection(case_id, True, RESTART_TIMEOUT_SECONDS)
