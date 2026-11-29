@@ -2185,6 +2185,8 @@ cases:
       - host_record_mismatches
       - host_records
       - mihomo_servers
+      - mutation_outcome
+      - mutation_probe
       - secret_needles
       - singbox_outbounds
       - singbox_private_keys
@@ -2209,6 +2211,8 @@ cases:
       - host_record_mismatches
       - host_records
       - mihomo_servers
+      - mutation_outcome
+      - mutation_probe
       - secret_needles
       - singbox_outbounds
       - singbox_private_keys
@@ -2259,6 +2263,8 @@ cases:
       - host_record_mismatches
       - host_records
       - mihomo_servers
+      - mutation_outcome
+      - mutation_probe
       - secret_needles
       - singbox_outbounds
       - singbox_private_keys
@@ -2283,6 +2289,8 @@ cases:
       - host_record_mismatches
       - host_records
       - mihomo_servers
+      - mutation_outcome
+      - mutation_probe
       - secret_needles
       - singbox_outbounds
       - singbox_private_keys
@@ -2341,6 +2349,8 @@ cases:
       - host_record_mismatches
       - host_records
       - mihomo_servers
+      - mutation_outcome
+      - mutation_probe
       - secret_needles
       - singbox_outbounds
       - singbox_private_keys
@@ -2365,6 +2375,8 @@ cases:
       - host_record_mismatches
       - host_records
       - mihomo_servers
+      - mutation_outcome
+      - mutation_probe
       - secret_needles
       - singbox_outbounds
       - singbox_private_keys
@@ -6513,6 +6525,8 @@ cases:
       - host_record_mismatches
       - host_records
       - mihomo_servers
+      - mutation_outcome
+      - mutation_probe
       - secret_needles
       - singbox_outbounds
       - singbox_private_keys
@@ -6536,6 +6550,8 @@ cases:
       - host_record_mismatches
       - host_records
       - mihomo_servers
+      - mutation_outcome
+      - mutation_probe
       - secret_needles
       - singbox_outbounds
       - singbox_private_keys

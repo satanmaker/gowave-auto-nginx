@@ -1635,6 +1635,8 @@ class TestSubscriptionCases(unittest.TestCase):
         self.assertEqual(evidence["xray_json_entries"], 4)
         self.assertEqual(evidence["xray_json_wrapped"], 0)
         self.assertEqual(evidence["mihomo_proxies"], 4)
+        self.assertEqual(evidence["mutation_probe"], "the proxy allow-list drops `server`")
+        self.assertIn("but never", evidence["mutation_outcome"])
         self.assertEqual(evidence["mihomo_proxy_types"], "trojan,vless")
         self.assertEqual(evidence["clash_proxies"], 1)
         self.assertEqual(evidence["clash_proxy_types"], "trojan")

@@ -2268,6 +2268,48 @@ def required_subscription_hosts(product: AioProduct) -> Set[str]:
     return set(domains.get("required_hosts") or set())
 
 
+def _require_mihomo_reaches_nodes(
+    case_id: str, mihomo: Dict[str, Any], product: AioProduct,
+    endpoints: Optional[List[Dict[str, Any]]] = None,
+) -> Set[str]:
+    """Every node of the run has to be a server in the served YAML.
+
+    The endpoints are read from the probe's allow-listed fields, and the missing
+    names are what the case reports. ``endpoints`` lets a probe replay the same
+    assertion over the facts a dropped guard would produce: the allow-list is
+    what keeps ``server`` in the output, so an endpoint set without it must
+    fail here — otherwise this assertion is green for any subscription at all.
+    """
+    entries = mihomo.get("proxy_endpoints") if endpoints is None else endpoints
+    servers = {str(entry.get("server") or "") for entry in entries or []}
+    missing = sorted(required_subscription_hosts(product) - servers)
+    require(case_id, not missing,
+            f"the Mihomo YAML addresses {sorted(servers)} but never "
+            f"{', '.join(missing)}, so the client it configures cannot reach that node")
+    return servers
+
+
+def mihomo_reach_probe(
+    case_id: str, mihomo: Dict[str, Any], product: AioProduct,
+) -> Dict[str, Any]:
+    """Apply the reach assertion to the endpoints a dropped allow-list produces."""
+    stripped = [
+        {key: value for key, value in entry.items() if key != "server"}
+        for entry in mihomo.get("proxy_endpoints") or []
+    ]
+    try:
+        _require_mihomo_reaches_nodes(case_id, mihomo, product, endpoints=stripped)
+    except AssertionError as error:
+        return {
+            "mutation": "the proxy allow-list drops `server`",
+            "outcome": str(error)[:400],
+        }
+    raise AssertionError(
+        f"{case_id}: the reach assertion accepted endpoints without `server`, so it does "
+        "not prove the subscription addresses this run's nodes"
+    )
+
+
 def subscription_protocol_counts(product: AioProduct) -> Dict[str, int]:
     """How many share links each protocol owes, counted from the served inbounds."""
     counts: Dict[str, int] = {}
@@ -6429,14 +6471,7 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
     # A subscription that loads is not yet a subscription for this cluster: the
     # YAML has to address the Worker too, or the client would only ever reach the
     # Master. Every name the run configured for its nodes must appear as a server.
-    mihomo_servers = {
-        str(entry.get("server") or "")
-        for entry in (loaded.get("mihomo") or {}).get("proxy_endpoints") or []
-    }
-    missing_servers = sorted(required_subscription_hosts(product) - mihomo_servers)
-    require("SUB-SERVED", not missing_servers,
-            f"the Mihomo YAML addresses {sorted(mihomo_servers)} but never "
-            f"{', '.join(missing_servers)}, so the client it configures cannot reach that node")
+    mihomo_servers = _require_mihomo_reaches_nodes(case_id="SUB-SERVED", mihomo=mihomo, product=product)
 
     singbox = loaded.get("singbox") or {}
     require("SUB-SERVED", singbox.get("parsed"), "the sing-box JSON did not parse")
@@ -6497,6 +6532,12 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
         evidence[f"{name}_client_fingerprints"] = ",".join(record.get("client_fingerprints") or [])
         evidence[f"{name}_private_keys"] = record.get("private_keys")
     evidence["mihomo_servers"] = ",".join(sorted(mihomo_servers))
+    # The assertion above is only evidence if it can fail: replay it over the
+    # endpoints an allow-list without `server` would leave and keep the reason.
+    # The runner flattens evidence to scalars, so the probe reports two strings.
+    probe = mihomo_reach_probe("SUB-SERVED", mihomo, product)
+    evidence["mutation_probe"] = probe["mutation"]
+    evidence["mutation_outcome"] = probe["outcome"]
     evidence["base64_private_keys"] = base64.get("private_keys")
     evidence["singbox_outbounds"] = singbox.get("outbounds")
     evidence["singbox_private_keys"] = singbox.get("private_keys")

@@ -208,5 +208,55 @@ class TestDiagnosticsNeverPrintValues(unittest.TestCase):
                     self.assertNotIn(marker, line, f"{area.name} must not print key material")
 
 
+class TestProbeStdoutHoldsNoSentinel(unittest.TestCase):
+    """The probe's own stdout, read instead of trusting the exported report.
+
+    The artifact audit runs after a probe has already printed, so a probe that
+    emitted a credential was only protected by the filter that scrubbed the
+    file it landed in. These drive the serializer the probes print through and
+    read its output, with sentinels distinctive enough that a survivor cannot be
+    anything but the value itself.
+    """
+
+    def setUp(self):
+        clear_secrets()
+        self.addCleanup(clear_secrets)
+
+    def test_the_subscription_probe_never_prints_a_credential_value(self):
+        from tools.podman_e2e import subscription_probe
+
+        register_secret(PASSWORD)
+        sentinels = {
+            "uuid": f"{PASSWORD}-uuid",
+            "password": f"{PASSWORD}-trojan",
+            "shortIds": [f"{PASSWORD}-short"],
+            "client-secret": f"{PASSWORD}-unknown-key",
+        }
+        output = subscription_probe.render_facts({"mihomo": {"proxies": 1, **sentinels}})
+        for value in (PASSWORD, f"{PASSWORD}-uuid", f"{PASSWORD}-trojan", f"{PASSWORD}-short",
+                      f"{PASSWORD}-unknown-key"):
+            self.assertNotIn(value, output, "the probe printed a credential value")
+        self.assertIn("<masked>", output)
+
+    def test_a_proxy_endpoint_carries_no_credential_field(self):
+        from tools.podman_e2e import subscription_probe
+
+        endpoint = subscription_probe._proxy_endpoint({
+            "name": "VLESS · REALITY · Vision — local-node",
+            "type": "vless",
+            "server": "panel.testbed.internal",
+            "port": "443",
+            "uuid": f"{PASSWORD}-uuid",
+            "password": f"{PASSWORD}-trojan",
+            "reality-opts": {"public-key": f"{PASSWORD}-pk"},
+        })
+        self.assertNotIn("uuid", endpoint)
+        self.assertNotIn("password", endpoint)
+        self.assertEqual(endpoint["reality-opts"], {"public-key": f"{PASSWORD}-pk"})
+        rendered = subscription_probe.render_facts({"proxy_endpoints": [endpoint]})
+        self.assertNotIn(PASSWORD, rendered,
+                         "the nested reality-opts key material reached the output")
+
+
 if __name__ == "__main__":
     unittest.main()
