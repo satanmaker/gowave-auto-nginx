@@ -9,6 +9,7 @@ That path cannot succeed and the note is false. Registration is a local operatio
 ## What Changes
 
 - **BREAKING** (prompt surface): the add-node flow never asks for a Panel domain and never verifies a Panel over HTTPS. When no local Panel is found it refuses, names the reason, and changes nothing.
+- Delete the "Use this local Panel? [y/N]" confirmation as well: with one possible Panel the question has a single answer, and in the code it only acts as a cancel switch — answering N prints "cancelled" and returns. The detection line becomes a statement carrying a `Ctrl+C` hint, and nothing is mutated before the first question.
 - Delete the concept of Panel locality from the code: `panel_is_local` as a parameter, `wizard_panel_address_is_bare`, `wizard_panel_certificate_fingerprint`, the TLS/fingerprint half of `wizard_verify_panel_api`, and the twelve `wizard.add_node.enter_panel` / `wizard.panel_verify.*` message keys in both language blocks.
 - Decide the inventory read by capability instead of by flag: the read happens whenever this host's credentials can read the Panel over the loopback. A Panel detected on this host therefore always has its inventory listed and its names checked.
 - Rewrite the two refusal messages to state the reason: the Panel is installed here but its service is not active, or no Panel is installed here at all.

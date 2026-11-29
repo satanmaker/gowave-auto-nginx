@@ -10,7 +10,7 @@ The interactive entrypoint SHALL offer adding remote nodes to the Panel installe
 
 - **GIVEN** a local GoWave Panel is installed and its API is available
 - **WHEN** the operator chooses to add nodes
-- **THEN** the flow identifies the local Panel, confirms the target, and proceeds to node planning
+- **THEN** the flow names the local Panel, offers `Ctrl+C` as the only way out before any question, and proceeds to node planning
 
 #### Scenario: No local Panel or multiple candidates are found
 
