@@ -6193,6 +6193,7 @@ def case_tls_surface(product: MultiNodeProduct) -> Dict[str, Any]:
     return {
         "master": aio.tls_surface_contract(
             product.master, aio.TLS_CASE_ID, "the Master", topology.PANEL_DOMAIN, 200,
+            path=product.master.dashboard_path(),
         ),
         "worker": aio.tls_surface_contract(
             product.master, aio.TLS_CASE_ID, "the Worker", host.worker_domain, 200,
