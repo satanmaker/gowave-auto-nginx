@@ -1,0 +1,21 @@
+# Tasks
+
+## 1. Content-derived identity
+
+- [ ] 1.1 Replace the repository-history lookup in `modules/draft.sh:35-44` with a digest over `gowave-auto.sh` and every regular file under `modules/`, sorted, printed as `d-<12 hex>`, and keep `GOWAVE_INSTALLER_REVISION` as the caller override. Acceptance: `bash -n` and ShellCheck clean; a unit test computing the digest twice over one tree returns one value, and a copy of the tree with one module byte changed returns another.
+- [ ] 1.2 Apply the legacy rule on both sides: `modules/wizard.sh` and `modules/deployment_state.py:293` accept a stored value that does not match `^d-[0-9a-f]{12}$`, and the next successful save writes the digest. Acceptance: `tests/test_deployment_state.py` keeps a plan saved under a legacy value and reads the digest back after one save; red on the unfixed code.
+
+## 2. The mismatch is a choice
+
+- [ ] 2.1 Move the comparison in `modules/wizard.sh:887-895` behind the offer, and give the mismatch its own prompt: continue anyway, start a new plan (abandoning the draft without touching the deployment), or leave the draft and return to the menu. Acceptance: `tests/test_wizard.py` drives all three answers — continue restores the plan, start-new removes the draft file and reaches collection, leave keeps the file and returns 3.
+- [ ] 2.2 Name the draft path and the three options in both language blocks of `modules/i18n.sh` (`wizard.draft.revision`). Acceptance: the rendered message contains `GOWAVE_DRAFT_PATH` and no test asserts the old single-sentence wording.
+
+## 3. One identity for every consumer
+
+- [ ] 3.1 Export the digest as `GOWAVE_INSTALLER_REVISION` wherever `assets/security/managed.py` is invoked, and drop that file's `local` fallback divergence (keep a fallback only for a caller that provides nothing). Acceptance: `tests/test_security_report.py` asserts the report carries the digest the installer computed for the same tree, not `local` and not `unknown`.
+- [ ] 3.2 Prove the incident is closed: a draft saved at one commit of this repository resumes at a later commit that changes only non-installer files. Acceptance: a unit test builds two trees from the current one, changes only `README.md` in the second, and asserts the drafts compare equal — red on the unfixed code, which compares commit hashes.
+
+## 4. Documentation and acceptance
+
+- [ ] 4.1 State in both READMEs what a saved plan is keyed to and what the three options on a mismatch do, including the draft path. Acceptance: `python3 -m unittest discover -s tests -p test_readme.py` green.
+- [ ] 4.2 Run `python3 tests/run_ci.py --suite nonroot` and record the run; no Podman cell is required because no host behaviour changes. Acceptance: the suite's own `Ran N tests ... OK` line is recorded in the change, plus `COMPLETENESS: PASS`.
