@@ -1,13 +1,170 @@
 #!/usr/bin/env python3
 import hashlib
+import json
 import os
+import re
+import shlex
+import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+
+from tools.podman_e2e import panel_surface  # noqa: E402
+
 NGINX_SH = REPO_ROOT / "modules" / "nginx.sh"
+PRODUCTION_DIRECTORY = "https://acme-v02.api.letsencrypt.org/directory"
+STAGING_DIRECTORY = "https://acme-staging-v02.api.letsencrypt.org/directory"
+
+
+def issue_lineage(letsencrypt_root, name, sans, server=PRODUCTION_DIRECTORY, expired=False, archived=False):
+    """Place a lineage where certbot would: live/<name>/ and renewal/<name>.conf.
+
+    An expired certificate cannot be made with `openssl req -days` (the option
+    takes no negative value) and `-not_after` is too new for the OpenSSL 3.0 the
+    supported distributions ship, so the expired case goes through a throwaway CA
+    whose `-startdate`/`-enddate` accept any window.
+
+    ``archived`` reproduces certbot's real layout: the files live in
+    ``archive/<name>/`` and ``live/<name>/`` holds relative symlinks into it.
+    The snapshot helper refuses a lineage whose archive directory is absent, and
+    this is the shape a host that certbot has issued to actually has.
+    """
+    root = Path(letsencrypt_root)
+    live_dir = root / "live" / name
+    renewal_dir = root / "renewal"
+    live_dir.mkdir(parents=True, exist_ok=True)
+    renewal_dir.mkdir(parents=True, exist_ok=True)
+    (renewal_dir / f"{name}.conf").write_text(
+        f"[renewalparams]\nserver = {server}\nauthenticator = webroot\n", encoding="utf-8"
+    )
+    cert = live_dir / "fullchain.pem"
+    key = live_dir / "privkey.pem"
+    subject_alt_names = ",".join(f"DNS:{san}" for san in sans)
+    if expired:
+        work = root / f".ca-{name}"
+        work.mkdir(parents=True, exist_ok=True)
+        (work / "serial").write_text("01\n", encoding="utf-8")
+        (work / "index.txt").write_text("", encoding="utf-8")
+        (work / "newcerts").mkdir(exist_ok=True)
+        (work / "ca.cnf").write_text(
+            "[ ca ]\n"
+            "default_ca = CA_default\n"
+            "[ CA_default ]\n"
+            "dir = .\n"
+            "database = ./index.txt\n"
+            "serial = ./serial\n"
+            "new_certs_dir = ./newcerts\n"
+            "default_md = sha256\n"
+            "policy = policy_any\n"
+            "copy_extensions = copy\n"
+            "[ policy_any ]\n"
+            "commonName = supplied\n"
+            "[ v3 ]\n"
+            f"subjectAltName = {subject_alt_names}\n"
+            "basicConstraints = critical,CA:FALSE\n",
+            encoding="utf-8",
+        )
+        subprocess.run([
+            "openssl", "req", "-new", "-newkey", "rsa:2048", "-nodes",
+            "-keyout", str(key), "-out", "req.csr", "-subj", f"/CN={sans[0]}",
+        ], check=True, cwd=work, stderr=subprocess.DEVNULL)
+        subprocess.run([
+            "openssl", "ca", "-batch", "-config", "ca.cnf", "-selfsign",
+            "-keyfile", str(key), "-in", "req.csr", "-out", str(cert),
+            "-startdate", "20200101000000Z", "-enddate", "20200102000000Z",
+            "-extensions", "v3", "-notext",
+        ], check=True, cwd=work, stderr=subprocess.DEVNULL)
+    else:
+        subprocess.run([
+            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+            "-keyout", str(key), "-out", str(cert), "-days", "30",
+            "-subj", f"/CN={sans[0]}",
+            "-addext", f"subjectAltName={subject_alt_names}",
+        ], check=True, stderr=subprocess.DEVNULL)
+
+    if archived:
+        store = root / "archive" / name
+        store.mkdir(parents=True, exist_ok=True)
+        for path in (cert, key):
+            target = store / path.name
+            shutil.move(str(path), str(target))
+            path.symlink_to(Path("..") / ".." / "archive" / name / path.name)
+    return live_dir
+
+
+def select_lineage(name, letsencrypt_root, server=PRODUCTION_DIRECTORY):
+    cmd = (
+        f'source "{NGINX_SH}" && select_acme_lineage '
+        f'"{name}" "{server}" "{letsencrypt_root}"'
+    )
+    return subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+
+
+def render_panel_vhost(directory, panel_domain="panel.example.com"):
+    out = Path(directory) / "gowave-panel.conf"
+    cmd = f'source "{NGINX_SH}" && generate_panel_https_vhost "{panel_domain}" "{out}"'
+    res = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+    if res.returncode != 0:
+        raise AssertionError(res.stderr)
+    return out.read_text()
+
+
+def nginx_block(text, header):
+    """Return the body of the first block whose opening line contains ``header``."""
+    start = text.index(header)
+    depth = 0
+    for index in range(start, len(text)):
+        if text[index] == "{":
+            depth += 1
+        elif text[index] == "}":
+            depth -= 1
+            if depth == 0:
+                return text[start:index + 1]
+    raise AssertionError(f"unterminated block: {header}")
+
+
+def map_entries(text, header):
+    """Parse a map body into ``(mode, pattern, value)`` with ``mode`` in default|exact|regex."""
+    body = nginx_block(text, header)
+    body = body[body.index("{") + 1:body.rindex("}")]
+    entries = []
+    for raw in body.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        key, _, value = line.rpartition(" ")
+        key = key.strip()
+        value = value.rstrip(";").strip()
+        if key == "default":
+            entries.append(("default", None, value))
+        elif key.startswith('"~'):
+            entries.append(("regex", key.strip('"')[1:], value))
+        elif key.startswith("~*"):
+            entries.append(("regex_i", key[2:], value))
+        elif key.startswith("~"):
+            entries.append(("regex", key[1:], value))
+        else:
+            entries.append(("exact", key, value))
+    return entries
+
+
+def map_lookup(entries, subject):
+    fallback = ""
+    for mode, pattern, value in entries:
+        if mode == "default":
+            fallback = value
+        elif mode == "exact" and subject == pattern:
+            return value
+        elif mode == "regex" and re.search(pattern, subject):
+            return value
+        elif mode == "regex_i" and re.search(pattern, subject, re.IGNORECASE):
+            return value
+    return fallback
 
 
 class TestNginxRouting(unittest.TestCase):
@@ -83,11 +240,236 @@ class TestNginxRouting(unittest.TestCase):
             self.assertIn("location ^~ /api/ {", c)
             self.assertIn("location / {", c)
             self.assertIn("location ^~ /xhttp-down/ {", c)
-            self.assertIn("proxy_pass http://127.0.0.1:10001;", c)
+            xhttp = nginx_block(c, "location ^~ /xhttp-down/")
+            self.assertIn("grpc_pass grpc://127.0.0.1:10001;", xhttp)
+            self.assertNotIn("proxy_pass", xhttp)
+            self.assertIn('grpc_set_header Connection "";', xhttp)
             self.assertIn("location = /ws {", c)
             self.assertIn("proxy_pass http://127.0.0.1:10002;", c)
             self.assertIn("location /trojan-grpc {", c)
             self.assertIn("grpc_pass grpc://127.0.0.1:10003;", c)
+            # The panel vhost must not announce its build, must not copy a
+            # client-supplied forwarding header, and must declare its maps above
+            # the server block it serves.
+            self.assertIn("server_tokens off;", c)
+            self.assertLess(c.index("map $http_user_agent $gowave_sub_ua_class {"),
+                            c.index("server {"), "the User-Agent map must precede the server block")
+            self.assertLess(c.index("map $request_uri $gowave_sub_path_bad {"),
+                            c.index("server {"), "the path map must precede the server block")
+            self.assertNotIn("proxy_add_x_forwarded_for", c)
+            self.assertEqual(c.count("proxy_set_header X-Forwarded-For $remote_addr;"), 4)
+            self.assertIn("grpc_set_header X-Forwarded-For $remote_addr;", xhttp)
+
+    def test_panel_vhost_hands_the_panel_only_the_peer_address(self):
+        """Every header the Panel prefers over the socket is answered by the edge.
+
+        The Panel reads ten address headers before it falls back to the
+        connection, and a vhost that rewrote only the two conventional ones left
+        eight by which a client could choose the address the Panel records for
+        rate limits, login attempts and notifications. The guard is written
+        against that list rather than a literal so a header the Panel starts
+        honouring cannot be added there and left forwarded here.
+        """
+        with tempfile.TemporaryDirectory() as tmpdir:
+            c = render_panel_vhost(tmpdir)
+            cleared = tuple(panel_surface.PANEL_CLEARED_CLIENT_IP_HEADERS)
+            self.assertIn("X-Remnawave-Real-IP", cleared)
+            self.assertNotIn("X-Forwarded-For", cleared)
+            self.assertNotIn("X-Real-IP", cleared)
+            locations = (
+                "location ^~ /api/sub/",
+                "location ^~ /api/",
+                "location / {",
+                "location ^~ /xhttp-down/",
+                "location = /ws {",
+            )
+            for header in locations:
+                block = nginx_block(c, header)
+                directive = "grpc_set_header" if header == "location ^~ /xhttp-down/" else "proxy_set_header"
+                for name in panel_surface.PANEL_CLIENT_IP_HEADERS:
+                    expected = (
+                        "$remote_addr"
+                        if name in panel_surface.PANEL_FORWARDED_CLIENT_IP_HEADERS
+                        else '""'
+                    )
+                    self.assertIn(
+                        f"{directive} {name} {expected};", block,
+                        f"{header} does not hand the Panel {name!r} as {expected}",
+                    )
+                # Nothing the Panel trusts may arrive from the client itself.
+                self.assertNotRegex(
+                    block,
+                    rf"{directive}\s+(?:"
+                    + "|".join(re.escape(name) for name in panel_surface.PANEL_CLIENT_IP_HEADERS)
+                    + r")\s+\$http_",
+                )
+
+    def test_panel_vhost_subscription_headers_are_status_independent(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            c = render_panel_vhost(tmpdir)
+            block = nginx_block(c, "location ^~ /api/sub/")
+            self.assertIn('add_header Cache-Control "no-store, private" always;', block)
+            self.assertIn(
+                'add_header X-Robots-Tag "noindex, nofollow, noarchive, nosnippet" always;', block)
+            # `always` is the whole point: without it a 502 from the Panel reaches
+            # the client with no cache directive.
+            for line in block.splitlines():
+                if "add_header" in line:
+                    self.assertIn("always", line, f"header without `always`: {line.strip()}")
+
+    def test_panel_vhost_subscription_access_log_is_off(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            c = render_panel_vhost(tmpdir)
+            self.assertIn("access_log off;", nginx_block(c, "location ^~ /api/sub/"))
+            # The transports keep the suppression they already had.
+            self.assertIn("access_log off;", nginx_block(c, "location ^~ /xhttp-down/"))
+            self.assertIn("access_log off;", nginx_block(c, "location = /ws {"))
+
+    def test_panel_vhost_user_agent_classification(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            c = render_panel_vhost(tmpdir)
+            header = "map $http_user_agent $gowave_sub_ua_class"
+            entries = map_entries(c, header)
+            self.assertEqual(entries[0], ("default", None, "client"))
+            self.assertNotIn('""', nginx_block(c, header),
+                             "an empty header key would answer an absent User-Agent itself")
+            previews = (
+                "TelegramBot (like TwitterBot)",
+                "WhatsApp/2.23.20.0",
+                "facebookexternalhit/1.1",
+                "Slackbot-LinkExpanding 1.0 (+https://api.slack.com/robots)",
+                "Discordbot/2.0",
+                "Twitterbot/1.0",
+                "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+                "Mozilla/5.0 (compatible; bingbot/2.0)",
+                "Mozilla/5.0 (compatible; YandexBot/3.0)",
+                "Mozilla/5.0 (compatible; YandexImages/3.0)",
+                "Mozilla/5.0 (compatible; Applebot/0.1)",
+                "Mozilla/5.0 (compatible; AhrefsBot/7.0)",
+                "Mozilla/5.0 (compatible; SemrushBot/7~bl)",
+            )
+            for ua in previews:
+                with self.subTest(user_agent=ua):
+                    self.assertEqual(map_lookup(entries, ua), "preview")
+            clients = (
+                "",
+                "curl/8.5.0",
+                "clash-verge/v2.0.0",
+                "ClashforWindows/0.20.39",
+                "mihomo/1.18.0",
+                "v2rayN/6.31",
+                "sing-box 1.10.0",
+                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0",
+                "GoWave/1.0",
+            )
+            for ua in clients:
+                with self.subTest(user_agent=ua):
+                    self.assertEqual(map_lookup(entries, ua), "client")
+            # The `204` is answered by the same location, so `add_header` applies.
+            self.assertIn("if ($gowave_sub_ua_class = preview) {", c)
+            self.assertIn("return 204;", nginx_block(c, "location ^~ /api/sub/"))
+
+    def test_panel_vhost_path_guard_is_keyed_on_the_raw_target(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            c = render_panel_vhost(tmpdir)
+            header = "map $request_uri $gowave_sub_path_bad"
+            self.assertIn(header, c)
+            self.assertNotIn("map $uri $gowave_sub_path_bad", c)
+            # The counted pattern keeps its quotes: braces are block delimiters
+            # to the config parser, and an unquoted one fails `nginx -t`.
+            self.assertIn('"~^/api/sub/[A-Za-z0-9_-]+/[a-z0-9-]{17,}"', c)
+            entries = map_entries(c, header)
+            self.assertEqual([value for mode, _, value in entries if mode == "default"], ["0"])
+            good = (
+                "/api/sub/",
+                "/api/sub/abcd1234",
+                # The identifier is a shortUuid the Panel issues from base64url,
+                # so an upper-case letter or an underscore is part of a real link.
+                "/api/sub/k_2yr52aHyK4j4jg",
+                "/api/sub/k_2yr52aHyK4j4jg/v2ray-json",
+                "/api/sub/k_2yr52aHyK4j4jg/mihomo",
+                "/api/sub/k_2yr52aHyK4j4jg/clash",
+                "/api/sub/k_2yr52aHyK4j4jg/clash?token=abc",
+                "/api/sub/abcd1234/clash",
+                "/api/sub/abcd1234/mihomo",
+                "/api/sub/abcd1234/singbox",
+                "/api/sub/abcd1234/json",
+                "/api/sub/abcd1234/v2ray-json",
+                "/api/sub/abcd1234/stash",
+                "/api/sub/abcd1234/info",
+                "/api/sub/abcd1234/clash?token=abc",
+                "/api/sub/abcd1234/0123456789abcdef",
+            )
+            for target in good:
+                with self.subTest(target=target):
+                    self.assertEqual(map_lookup(entries, target), "0", target)
+            bad = (
+                "/api/sub/x/../y",
+                "/api/sub/x/../../../etc/passwd",
+                "/api/sub/k_2yr52aHyK4j4jg/../../x",
+                "/api/sub/abcd1234/x%2Fy",
+                "/api/sub/abcd1234/CLASH",
+                "/api/sub/abcd1234/cl ash",
+                "/api/sub/abcd1234/a;b",
+                "/api/sub/abcd1234/0123456789abcdefg",
+                "/api/sub/k_2yr52aHyK4j4jg/0123456789abcdefg",
+            )
+            for target in bad:
+                with self.subTest(target=target):
+                    self.assertEqual(map_lookup(entries, target), "1", target)
+            # Server level is the only place that sees a target which normalises
+            # out of the prefix.
+            server = nginx_block(c, "server {")
+            self.assertLess(server.index("if ($gowave_sub_path_bad)"),
+                            server.index("location "),
+                            "the guard must run in the rewrite phase, before location selection")
+
+    def test_panel_vhost_scanner_set_is_anchored_and_cannot_shadow_product_routes(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            c = render_panel_vhost(tmpdir)
+            block = nginx_block(c, "location ~* ^/(?:")
+            self.assertIn("return 444;", block)
+            pattern = re.search(r"location ~\* (\^/.*?) \{", block).group(1)
+            closed = (
+                "/.env",
+                "/.git/config",
+                "/.git/",
+                "/.DS_Store",
+                "/wp-login.php",
+                "/wp-admin/",
+                "/wp-admin",
+                "/phpmyadmin/",
+                "/server-status",
+                "/actuator/health",
+                "/actuator",
+            )
+            for path in closed:
+                with self.subTest(path=path):
+                    self.assertRegex(path, re.compile(pattern, re.IGNORECASE))
+            served = (
+                "/",
+                "/login",
+                "/dashboard",
+                "/api/",
+                "/api/sub/abcd1234/clash",
+                "/api/nodes",
+                "/api/auth/login",
+                "/xhttp-down/abcd",
+                "/ws",
+                "/trojan-grpc",
+                "/.well-known/acme-challenge/token",
+                "/.well-known/security.txt",
+                "/assets/app.9f8e7d.js",
+                "/.gitlab-ci.yml",
+                "/phpmyadminish",
+                "/server-statusx",
+            )
+            for path in served:
+                with self.subTest(path=path):
+                    self.assertNotRegex(path, re.compile(pattern, re.IGNORECASE))
+            # A regex location wins over the plain prefix `location /`, but never
+            # over `^~ /api/` or `^~ /xhttp-down/`.
+            self.assertLess(c.index("location ~* ^/(?:"), c.index("    location / {"))
 
     def test_generate_decoy_vhost(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -104,6 +486,9 @@ class TestNginxRouting(unittest.TestCase):
             self.assertIn("ssl_protocols TLSv1.3;", c)
             self.assertIn("access_log /var/log/nginx/gowave-decoy-access.log combined;", c)
             self.assertIn(f"root {cover_dir};", c)
+            # The decoy is a static site, not an nginx: a response that names the
+            # build and the distribution is a fingerprint the site does not need.
+            self.assertIn("server_tokens off;", c)
 
             # Verify static assets copied
             self.assertTrue((cover_dir / "index.html").exists())
@@ -141,15 +526,24 @@ class TestNginxRouting(unittest.TestCase):
                 )
                 self.assertNotEqual(res.returncode, 0, "cover site must stay disabled")
 
-    def test_cover_domain_for_names_every_refusal(self):
-        """The decoy decision returns the apex or says why it cannot."""
+    def test_cover_domain_for_takes_the_selected_apex(self):
+        """The cover apex is the name the operator selected, never a suffix guess."""
         with tempfile.TemporaryDirectory() as tmpdir:
             fake_bin = Path(tmpdir) / "bin"
             fake_bin.mkdir()
             getent = fake_bin / "getent"
             getent.write_text(
                 "#!/usr/bin/env bash\n"
+                'family="${1}"\n'
                 'name="${2}"\n'
+                'if [[ "$family" == "ahostsv6" ]]; then\n'
+                '    if [[ "${FAKE_UNRESOLVED6:-}" == "$name" ]]; then\n'
+                "        exit 2\n"
+                "    fi\n"
+                '    [[ -n "${FAKE_RESOLVED6:-}" ]] || exit 2\n'
+                '    printf \'%s\\n\' "${FAKE_RESOLVED6} STREAM ${name}"\n'
+                "    exit 0\n"
+                "fi\n"
                 'if [[ -n "${FAKE_UNRESOLVED:-}" && "$name" == "$FAKE_UNRESOLVED" ]]; then\n'
                 "    exit 2\n"
                 "fi\n"
@@ -159,62 +553,109 @@ class TestNginxRouting(unittest.TestCase):
             environment = os.environ.copy()
             environment["PATH"] = f"{fake_bin}:{environment['PATH']}"
 
-            def run(domain, server_ip="", resolved="203.0.113.10", unresolved=""):
-                environment["FAKE_RESOLVED"] = resolved
-                environment["FAKE_UNRESOLVED"] = unresolved
+            def run(panel, server_ip="", resolved="203.0.113.10", unresolved="",
+                    cover="", www="no", server_ipv6="", resolved6="",
+                    unresolved6=""):
+                environment.update({
+                    "FAKE_RESOLVED": resolved,
+                    "FAKE_UNRESOLVED": unresolved,
+                    "FAKE_RESOLVED6": resolved6,
+                    "FAKE_UNRESOLVED6": unresolved6,
+                    "GOWAVE_COVER_DOMAIN": cover,
+                    "GOWAVE_COVER_WWW": www,
+                })
                 return subprocess.run(
                     ["bash", "-c",
-                     f'source "{NGINX_SH}" && cover_domain_for "{domain}" "{server_ip}"'],
+                     f'source "{NGINX_SH}" && cover_domain_for "{panel}" "{server_ip}" "{server_ipv6}"'],
                     capture_output=True, text=True, env=environment,
                 )
 
-            # A registrable apex that both names resolve to.
+            # No selected apex means no cover site: nothing is inferred from the
+            # Panel domain, and the silence is not a refusal to explain.
             res = run("panel.example.com", "203.0.113.10")
             self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertEqual(res.stdout.strip(), "example.com")
+            self.assertEqual(res.stdout, "")
             self.assertEqual(res.stderr, "")
 
-            # The last two labels win, however deep the deployment domain is.
-            res = run("a.panel.sub.example.org", "203.0.113.10")
-            self.assertEqual(res.stdout.strip(), "example.org")
-
-            # No subdomain: nothing to derive, and the refusal names the cause.
-            res = run("example.com", "203.0.113.10")
+            # An explicit apex is used exactly as selected, however many labels
+            # its public suffix has -- the last-two-label rule is gone.
+            res = run("panel.example.co.uk", "203.0.113.10", cover="example.co.uk")
             self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertEqual(res.stdout, "")
-            self.assertIn("example.com has no subdomain", res.stderr)
+            self.assertEqual(res.stdout.strip(), "example.co.uk")
+            self.assertEqual(res.stderr, "")
 
-            # A single label is refused the same way instead of silently.
-            res = run("localhost", "")
-            self.assertEqual(res.returncode, 0, res.stderr)
+            # The Panel's own name cannot double as the cover apex.
+            res = run("panel.example.com", "203.0.113.10", cover="panel.example.com")
+            self.assertEqual(res.returncode, 1)
             self.assertEqual(res.stdout, "")
-            self.assertIn("localhost has no subdomain", res.stderr)
+            self.assertIn("same name", res.stderr)
 
-            # An apex that does not resolve is a different, named refusal.
-            res = run("panel.example.com", "203.0.113.10", resolved="198.51.100.7")
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertEqual(res.stdout, "")
-            self.assertIn("do not resolve to 203.0.113.10", res.stderr)
+            # A value that is not a hostname is refused before any lookup.
+            res = run("panel.example.com", "203.0.113.10", cover="not_a_name")
+            self.assertEqual(res.returncode, 1)
+            self.assertIn("not a fully qualified domain name", res.stderr)
 
-            # Half of the pair is named on its own, so the operator knows which
-            # record to fix rather than re-checking both.
+            # An apex that does not resolve is a named refusal, and the cover
+            # site stays off rather than asking for a challenge it cannot pass.
             res = run("panel.example.com", "203.0.113.10",
-                      unresolved="www.example.com")
+                      cover="example.com", resolved="198.51.100.7")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout, "")
+            self.assertIn("does not resolve to 203.0.113.10", res.stderr)
+
+            # The selected alias is checked on its own record, so the refusal
+            # points at the name that has to be fixed.
+            res = run("panel.example.com", "203.0.113.10",
+                      cover="example.com", www="yes", unresolved="www.example.com")
             self.assertEqual(res.stdout, "")
             self.assertIn("Camouflage apex disabled — www.example.com does not resolve "
                           "to 203.0.113.10", res.stderr)
 
-            res = run("panel.example.com", "203.0.113.10", unresolved="example.com")
-            self.assertEqual(res.stdout, "")
-            self.assertIn("Camouflage apex disabled — example.com does not resolve "
-                          "to 203.0.113.10", res.stderr)
+            # Without the alias selection the www record is not consulted at all.
+            res = run("panel.example.com", "203.0.113.10",
+                      cover="example.com", unresolved="www.example.com")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.strip(), "example.com")
             self.assertNotIn("www.example.com", res.stderr)
 
-            # No domain at all is not an error and not a refusal to explain.
-            res = run("", "")
+            # A host that advertises IPv6 has to publish it for the cover too:
+            # an AAAA pointing elsewhere sends that client's challenge away.
+            res = run("panel.example.com", "203.0.113.10", cover="example.com",
+                      server_ipv6="2001:db8::10", resolved6="2001:db8::99")
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(res.stdout, "")
-            self.assertEqual(res.stderr, "")
+            self.assertIn("example.com does not resolve to 203.0.113.10", res.stderr)
+
+            res = run("panel.example.com", "203.0.113.10", cover="example.com",
+                      server_ipv6="2001:db8::10", resolved6="2001:db8::10")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.strip(), "example.com")
+
+    def test_the_cover_alias_is_selected_not_assumed(self):
+        """www is a second owned name: off unless the operator asked for it."""
+        cases = (
+            ("", "example.com\n"),
+            ("no", "example.com\n"),
+            ("yes", "example.com\nwww.example.com\n"),
+        )
+        for choice, expected in cases:
+            with self.subTest(choice=choice):
+                res = subprocess.run(
+                    ["bash", "-c", f'source "{NGINX_SH}" && cover_site_names "example.com"'],
+                    capture_output=True, text=True,
+                    env={**os.environ, "GOWAVE_COVER_WWW": choice},
+                )
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertEqual(res.stdout, expected)
+
+        # A value nobody defined is refused instead of silently becoming "no".
+        res = subprocess.run(
+            ["bash", "-c", f'source "{NGINX_SH}" && cover_site_names "example.com"'],
+            capture_output=True, text=True,
+            env={**os.environ, "GOWAVE_COVER_WWW": "maybe"},
+        )
+        self.assertNotEqual(res.returncode, 0)
+        self.assertIn("must be yes or no", res.stderr)
 
     def test_render_cover_site_substitutes_every_placeholder(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -253,7 +694,10 @@ class TestNginxRouting(unittest.TestCase):
                 f'generate_production_http_vhost "panel.example.com" "reality.example.com" "{http}" "{inet6}" "" "example.com" && '
                 f'generate_decoy_vhost "reality.example.com" "{decoy}" nginx "{cover_dir}" "example.com"'
             )
-            res = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+            res = subprocess.run(
+                ["bash", "-c", cmd], capture_output=True, text=True,
+                env={**os.environ, "GOWAVE_COVER_WWW": "yes"},
+            )
             self.assertEqual(res.returncode, 0, res.stderr)
 
             # The apex terminates on the decoy listener, not on the Xray fallback.
@@ -271,6 +715,30 @@ class TestNginxRouting(unittest.TestCase):
             self.assertIn("error_page 404 /404.html;", decoy_conf)
             self.assertTrue((cover_dir / "index.html").exists())
             self.assertNotIn("{{", (cover_dir / "index.html").read_text())
+
+    def test_a_cover_without_the_alias_never_names_www(self):
+        """Leaving www unselected keeps it out of every rendered name list."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            inet6 = tmp / "if_inet6"
+            stream = tmp / "stream.conf"
+            http = tmp / "http.conf"
+            decoy = tmp / "decoy.conf"
+            cmd = (
+                f'source "{NGINX_SH}" && '
+                f'generate_stream_config "panel.example.com" "reality.example.com" "{stream}" "{inet6}" "" "example.com" && '
+                f'generate_production_http_vhost "panel.example.com" "reality.example.com" "{http}" "{inet6}" "" "example.com" && '
+                f'generate_decoy_vhost "reality.example.com" "{decoy}" nginx "{tmp}/cover" "example.com"'
+            )
+            res = subprocess.run(
+                ["bash", "-c", cmd], capture_output=True, text=True,
+                env={**os.environ, "GOWAVE_COVER_WWW": "no"},
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            for path in (stream, http, decoy):
+                self.assertNotIn("www.example.com", path.read_text(), path.name)
+                self.assertNotIn("www\\.example\\.com", path.read_text(), path.name)
+            self.assertIn("example.com 127.0.0.1:9443;", stream.read_text())
 
     def test_generate_bootstrap_acme_vhost(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -511,6 +979,59 @@ class TestNginxRouting(unittest.TestCase):
             self.assertIn(f"REQUESTS_CA_BUNDLE={ca_file}", res.stdout)
             self.assertIn(f"SSL_CERT_FILE={ca_file}", res.stdout)
 
+    def test_renewal_dry_run_proves_one_named_lineage(self):
+        """A dry run stores nothing, so it names only the lineages this run owns."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            bin_dir = tmp / "bin"
+            bin_dir.mkdir()
+            calls = tmp / "calls.log"
+            fake_certbot = bin_dir / "certbot"
+            fake_certbot.write_text(
+                "#!/usr/bin/env bash\n"
+                f'printf "%s\\n" "$*" >> "{calls}"\n'
+                'exit "${FAKE_CERTBOT_STATUS:-0}"\n'
+            )
+            fake_certbot.chmod(0o755)
+
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env['PATH']}"
+            command = (f'source "{NGINX_SH}" && verify_renewal_dry_run '
+                       '"cover2.example.net-0001" '
+                       '"--server" "https://acme-v02.api.letsencrypt.org/directory"')
+            result = subprocess.run(["bash", "-c", command],
+                                    capture_output=True, text=True, env=env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("Verifying renewal of the cover2.example.net-0001 lineage",
+                          result.stdout)
+            argv = calls.read_text().splitlines()
+            self.assertEqual(len(argv), 1, argv)
+            self.assertIn("renew --dry-run", argv[0])
+            self.assertIn("--cert-name cover2.example.net-0001", argv[0])
+            self.assertIn("--non-interactive", argv[0])
+            self.assertIn("--server https://acme-v02.api.letsencrypt.org/directory", argv[0])
+            self.assertNotIn("certonly", argv[0],
+                             "a dry run renews, it does not issue")
+
+            env["FAKE_CERTBOT_STATUS"] = "7"
+            refused = subprocess.run(["bash", "-c", command],
+                                     capture_output=True, text=True, env=env)
+            self.assertEqual(refused.returncode, 7,
+                             "the dry run's status has to fail the step it belongs to")
+
+    def test_the_install_verifies_renewal_after_the_production_config_serves(self):
+        """A dry run against the bootstrap vhost would prove a path that is gone."""
+        script = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
+        body = script[script.index("cmd_install() {"):]
+        body = body[:body.index("\n}\n")]
+        production = body.index('generate_panel_https_vhost "$panel_domain"')
+        live = body.index("reload_nginx_strict", production)
+        dry_run = body.index("verify_renewal_dry_run")
+        self.assertLess(live, dry_run, "the renewal path is the live production vhost")
+        self.assertLess(dry_run, body.index("# Step 6: GoWave Panel Native Installation"))
+        self.assertIn('for owned_lineage in "$panel_lineage" "$reality_lineage" '
+                      '${vision_lineage:+"$vision_lineage"}; do', body)
+
     def test_check_acme_lineage(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
@@ -740,6 +1261,223 @@ class TestNginxRouting(unittest.TestCase):
             self.assertFalse(live_dir.exists())
             self.assertFalse(archive_dir.exists())
 
+    def test_select_acme_lineage_adopts_a_suffixed_covering_lineage(self):
+        """A lineage named after a suffix serves the name it covers.
+
+        Re-issuing under the requested name is what leaves a host with two
+        lineages for one name, and the vhost pointing at whichever the derivation
+        happened to spell.
+        """
+        with tempfile.TemporaryDirectory() as tmpdir:
+            le_dir = Path(tmpdir) / "letsencrypt"
+            live_dir = issue_lineage(le_dir, "panel.example.com-0001", ["panel.example.com"])
+
+            res = select_lineage("panel.example.com", le_dir)
+
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.strip(), str(live_dir))
+            self.assertIn("Adopting the ACME lineage panel.example.com-0001", res.stderr)
+
+    def test_select_acme_lineage_does_not_mix_acme_directories(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            le_dir = Path(tmpdir) / "letsencrypt"
+            issue_lineage(le_dir, "panel.example.com-0001", ["panel.example.com"], server=STAGING_DIRECTORY)
+
+            res = select_lineage("panel.example.com", le_dir, server=PRODUCTION_DIRECTORY)
+
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.strip(), "", "a staging lineage must not serve a production run")
+            self.assertIn("was not issued by", res.stderr)
+
+    def test_select_acme_lineage_prefers_the_exact_name_and_repeats(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            le_dir = Path(tmpdir) / "letsencrypt"
+            exact = issue_lineage(le_dir, "panel.example.com", ["panel.example.com"])
+            suffixed = issue_lineage(le_dir, "panel.example.com-0001", ["panel.example.com"])
+
+            first = select_lineage("panel.example.com", le_dir)
+            second = select_lineage("panel.example.com", le_dir)
+            self.assertEqual(first.stdout.strip(), str(exact))
+            self.assertEqual(second.stdout.strip(), first.stdout.strip(), "the same tree must answer the same")
+
+            shutil.rmtree(exact.parent / "panel.example.com")
+            (le_dir / "renewal" / "panel.example.com.conf").unlink()
+            after = select_lineage("panel.example.com", le_dir)
+            self.assertEqual(after.stdout.strip(), str(suffixed))
+
+    def test_select_acme_lineage_ignores_a_name_the_certificate_does_not_cover(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            le_dir = Path(tmpdir) / "letsencrypt"
+            # `evilpanel.example.com` ends with the requested name but is a
+            # different name: coverage is decided per label, not by suffix.
+            issue_lineage(le_dir, "other.example.com-0001", ["evilpanel.example.com"])
+
+            res = select_lineage("panel.example.com", le_dir)
+
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.strip(), "")
+
+    def test_select_acme_lineage_never_selects_an_expired_lineage(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            le_dir = Path(tmpdir) / "letsencrypt"
+            issue_lineage(le_dir, "panel.example.com", ["panel.example.com"], expired=True)
+
+            only_expired = select_lineage("panel.example.com", le_dir)
+            self.assertEqual(only_expired.returncode, 0, only_expired.stderr)
+            self.assertEqual(only_expired.stdout.strip(), "", "an expired certificate is not coverage")
+            self.assertIn("has expired", only_expired.stderr)
+
+            valid = issue_lineage(le_dir, "panel.example.com-0001", ["panel.example.com"])
+            beside_valid = select_lineage("panel.example.com", le_dir)
+            self.assertEqual(beside_valid.stdout.strip(), str(valid))
+            self.assertIn("has expired", beside_valid.stderr)
+
+    def test_select_acme_lineage_skips_a_symlinked_live_entry(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            le_dir = Path(tmpdir) / "letsencrypt"
+            real = issue_lineage(Path(tmpdir) / "elsewhere", "panel.example.com-0001", ["panel.example.com"])
+            (le_dir / "live").mkdir(parents=True)
+            (le_dir / "renewal").mkdir(parents=True)
+            (le_dir / "live" / "panel.example.com-0001").symlink_to(real, target_is_directory=True)
+            shutil.copy(
+                real.parents[1] / "renewal" / "panel.example.com-0001.conf",
+                le_dir / "renewal" / "panel.example.com-0001.conf",
+            )
+
+            res = select_lineage("panel.example.com", le_dir)
+
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(res.stdout.strip(), "", "a symlinked live entry is not a lineage this host owns")
+
+    def test_record_certificate_lineages_keeps_the_rest_of_the_state(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state = Path(tmpdir) / "state.json"
+            state.write_text('{"installationMode": "all-in-one", "nodes": []}', encoding="utf-8")
+
+            cmd = (
+                f'source "{NGINX_SH}" && record_certificate_lineages "{state}" '
+                '"/etc/letsencrypt/live/panel.example.com-0001" '
+                '"/etc/letsencrypt/live/reality.example.com"'
+            )
+            res = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            data = json.loads(state.read_text(encoding="utf-8"))
+            self.assertEqual(data["installationMode"], "all-in-one")
+            self.assertEqual(data["nodes"], [])
+            self.assertEqual(data["certificateLineages"], {
+                "panel": "/etc/letsencrypt/live/panel.example.com-0001",
+                "reality": "/etc/letsencrypt/live/reality.example.com",
+            })
+            self.assertEqual(oct(state.stat().st_mode & 0o777), "0o600")
+
+    def test_an_adopted_lineage_survives_a_failed_transaction(self):
+        """The snapshot is what marks an adoption pre-existing, so rollback restores it."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            rec_dir = tmp / "recovery"
+            le_dir = tmp / "letsencrypt"
+            lineage = "panel.example.com-0001"
+            live_dir = issue_lineage(le_dir, lineage, ["panel.example.com"], archived=True)
+            original = (live_dir / "fullchain.pem").read_bytes()
+
+            snap = f'source "{NGINX_SH}" && snapshot_acme_lineage "tx_adopt" "{lineage}" "{rec_dir}" "{le_dir}"'
+            self.assertEqual(subprocess.run(["bash", "-c", snap], capture_output=True, text=True).returncode, 0)
+            manifest = json.loads((rec_dir / "tx_adopt" / "acme" / lineage / "lineage-manifest.json").read_text())
+            self.assertTrue(manifest["existed_before"])
+
+            # certbot rewrites the adopted lineage and then the run fails.
+            (live_dir / "fullchain.pem").write_bytes(b"renewed by certbot\n")
+
+            restore = f'source "{NGINX_SH}" && restore_acme_lineage "tx_adopt" "{lineage}" "{rec_dir}" "{le_dir}"'
+            res = subprocess.run(["bash", "-c", restore], capture_output=True, text=True)
+
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("Restoring pre-existing ACME lineage", res.stderr)
+            self.assertNotIn("Removing transaction-created", res.stderr)
+            self.assertEqual((live_dir / "fullchain.pem").read_bytes(), original)
+
+            # A rollback that only knows the requested name has no manifest for the
+            # adopted lineage, so it fails closed instead of deleting it.
+            blind = f'source "{NGINX_SH}" && restore_acme_lineage "tx_adopt" "panel.example.com" "{rec_dir}" "{le_dir}"'
+            res_blind = subprocess.run(["bash", "-c", blind], capture_output=True, text=True)
+            self.assertNotEqual(res_blind.returncode, 0)
+            self.assertTrue((live_dir / "fullchain.pem").is_file())
+
+    def test_the_installer_issues_and_renders_the_adopted_lineage(self):
+        """Source contract: selection precedes issuance, and every step uses the pick.
+
+        The unit tests above prove the selection function; this one proves the
+        installer actually feeds its answer to certbot, to the snapshot, to the
+        verifiers and to both vhost generators, instead of re-deriving the path.
+        """
+        installer = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
+        selected = installer.index("panel_live=$(select_acme_lineage")
+        self.assertLess(selected, installer.index('snapshot_acme_lineage "$acme_tx_id" "$panel_lineage"'))
+        self.assertLess(selected, installer.index('--cert-name "$panel_lineage"'))
+        for expected in (
+            'snapshot_acme_lineage "$acme_tx_id" "$reality_lineage"',
+            'restore_acme_lineage "$acme_tx_id" "$panel_lineage"',
+            'restore_acme_lineage "$acme_tx_id" "$reality_lineage"',
+            '--cert-name "$reality_lineage"',
+            '--cert-name "$vision_lineage"',
+            'verify_acme_certificate "$panel_domain" "$panel_live"',
+            'generate_panel_https_vhost "$panel_domain" "/etc/nginx/conf.d/gowave-panel.conf" nginx "$panel_live"',
+            '"$cover_domain" "$reality_live"',
+            'GOWAVE_VISION_CERT_DIR="${vision_live}"',
+        ):
+            self.assertIn(expected, installer)
+
+        nginx_source = NGINX_SH.read_text(encoding="utf-8")
+        self.assertNotIn("ssl_certificate /etc/letsencrypt/live/$", nginx_source)
+
+    def test_panel_vhost_serves_from_the_given_lineage_directory(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out = Path(tmpdir) / "gowave-panel.conf"
+            lineage = "/etc/letsencrypt/live/panel.example.com-0001"
+            cmd = (
+                f'source "{NGINX_SH}" && generate_panel_https_vhost '
+                f'"panel.example.com" "{out}" nginx "{lineage}"'
+            )
+            res = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            text = out.read_text(encoding="utf-8")
+            self.assertIn(f"ssl_certificate {lineage}/fullchain.pem;", text)
+            self.assertIn(f"ssl_certificate_key {lineage}/privkey.pem;", text)
+            self.assertNotIn("/etc/letsencrypt/live/panel.example.com/", text)
+
+    def test_decoy_vhost_serves_from_the_given_lineage_directory(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            out = tmp / "gowave-decoy.conf"
+            cover = tmp / "cover"
+            cover.mkdir()
+            lineage = "/etc/letsencrypt/live/reality.example.com-0002"
+            cmd = (
+                f'source "{NGINX_SH}" && generate_decoy_vhost '
+                f'"reality.example.com" "{out}" nginx "{cover}" "" "{lineage}"'
+            )
+            res = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+
+            text = out.read_text(encoding="utf-8")
+            self.assertIn(f"ssl_certificate {lineage}/fullchain.pem;", text)
+            self.assertIn(f"ssl_certificate_key {lineage}/privkey.pem;", text)
+            self.assertNotIn("/etc/letsencrypt/live/reality.example.com/", text)
+
+    def test_the_vision_vhost_renders_no_certificate_of_its_own(self):
+        """Vision's TLS is Xray's: the vhost behind it is plain HTTP on 127.0.0.1:9444."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            out = tmp / "gowave-vision-fallback.conf"
+            cover = tmp / "cover"
+            cover.mkdir()
+            cmd = f'source "{NGINX_SH}" && generate_vision_fallback_vhost "vision.example.com" "{out}" "{cover}"'
+            res = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertNotIn("ssl_certificate", out.read_text(encoding="utf-8"))
+
     def test_deploy_hook_ownership_preflight_unowned_rejected(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
@@ -761,9 +1499,10 @@ class TestNginxRouting(unittest.TestCase):
             first = f'source "{NGINX_SH}" && install_managed_deploy_hook "install_1" "{hook_file}" "{rec_dir}"'
             res_first = subprocess.run(["bash", "-c", first], capture_output=True, text=True)
             self.assertEqual(res_first.returncode, 0, res_first.stderr)
-            # Commit keeps the manifest: it is the only host-local proof that the
-            # hook at this path was written by this product.
+            # Commit keeps the transaction manifest, and the ownership record next
+            # to the snapshots proves the hook at this path is this product's file.
             self.assertTrue((rec_dir / "install_1" / "deploy-hook-manifest.json").is_file())
+            self.assertTrue((rec_dir / "deploy-hook-ownership.json").is_file())
 
             # Every repeat install runs under a new transaction id, so its own
             # manifest does not exist yet; the hook a prior transaction recorded is
@@ -779,6 +1518,33 @@ class TestNginxRouting(unittest.TestCase):
             res_fourth = subprocess.run(["bash", "-c", fourth], capture_output=True, text=True)
             self.assertNotEqual(res_fourth.returncode, 0)
             self.assertIn("Pre-existing unowned Certbot deploy hook found", res_fourth.stderr)
+
+    def test_deploy_hook_ownership_survives_the_transaction_snapshot(self):
+        """Pruning the snapshot must not turn this product's own hook into a foreign file."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            hook_file = tmp / "renewal-hooks" / "deploy" / "gowave-nginx.sh"
+            rec_dir = tmp / "recovery"
+
+            install = f'source "{NGINX_SH}" && install_managed_deploy_hook "install_1" "{hook_file}" "{rec_dir}"'
+            res_install = subprocess.run(["bash", "-c", install], capture_output=True, text=True)
+            self.assertEqual(res_install.returncode, 0, res_install.stderr)
+            record = rec_dir / "deploy-hook-ownership.json"
+            self.assertTrue(record.is_file())
+            self.assertEqual(record.stat().st_mode & 0o777, 0o600)
+
+            shutil.rmtree(rec_dir / "install_1")
+            repeat = f'source "{NGINX_SH}" && install_managed_deploy_hook "install_2" "{hook_file}" "{rec_dir}"'
+            res_repeat = subprocess.run(["bash", "-c", repeat], capture_output=True, text=True)
+            self.assertEqual(res_repeat.returncode, 0, res_repeat.stderr)
+
+            # The retained record names the exact file it wrote, so an operator edit
+            # voids ownership instead of silently licensing the overwrite.
+            hook_file.write_text("#!/bin/sh\necho hijacked\n")
+            preflight = f'source "{NGINX_SH}" && verify_deploy_hook_preflight "{hook_file}" "install_3" "{rec_dir}"'
+            res_preflight = subprocess.run(["bash", "-c", preflight], capture_output=True, text=True)
+            self.assertNotEqual(res_preflight.returncode, 0)
+            self.assertIn("Pre-existing unowned Certbot deploy hook found", res_preflight.stderr)
 
     def test_deploy_hook_ownership_create_and_rollback(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -800,6 +1566,8 @@ class TestNginxRouting(unittest.TestCase):
             res_rollback = subprocess.run(["bash", "-c", cmd_rollback], capture_output=True, text=True)
             self.assertEqual(res_rollback.returncode, 0, res_rollback.stderr)
             self.assertFalse(hook_file.exists())
+            # Ownership is cleared with the hook, so nothing claims the path next time.
+            self.assertFalse((rec_dir / "deploy-hook-ownership.json").exists())
 
     def test_deploy_hook_ownership_rollback_preserves_modified_replacement(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -822,6 +1590,170 @@ class TestNginxRouting(unittest.TestCase):
             self.assertNotEqual(res_rollback.returncode, 0)
             self.assertIn("digest mismatch", res_rollback.stderr)
             self.assertTrue(hook_file.is_file())
+
+    def test_deploy_hook_rollback_accepts_a_prior_transactions_hook(self):
+        """A failed repeat install owes nothing: the hook is the one it already had."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            hook_file = tmp / "renewal-hooks" / "deploy" / "gowave-nginx.sh"
+            rec_dir = tmp / "recovery"
+
+            first = f'source "{NGINX_SH}" && install_managed_deploy_hook "install_1" "{hook_file}" "{rec_dir}"'
+            res_first = subprocess.run(["bash", "-c", first], capture_output=True, text=True)
+            self.assertEqual(res_first.returncode, 0, res_first.stderr)
+            installed = hook_file.read_bytes()
+
+            # The repeat install fails before it touches the hook, so its own
+            # transaction never wrote a manifest. Refusing here would report an
+            # incomplete rollback for a failure that left no side effect behind.
+            cmd_rollback = f'source "{NGINX_SH}" && rollback_managed_deploy_hook "install_2" "{hook_file}" "{rec_dir}"'
+            res_rollback = subprocess.run(["bash", "-c", cmd_rollback], capture_output=True, text=True)
+            self.assertEqual(res_rollback.returncode, 0, res_rollback.stderr)
+            self.assertEqual(hook_file.read_bytes(), installed)
+            self.assertTrue((rec_dir / "deploy-hook-ownership.json").is_file())
+
+            # The recognition is by recorded digest, not by path: a hook nobody
+            # recorded stays a refusal under the same transaction id.
+            foreign = tmp / "unmanaged" / "gowave-nginx.sh"
+            foreign.parent.mkdir(parents=True)
+            foreign.write_text("#!/bin/sh\necho foreign\n")
+            cmd_foreign = f'source "{NGINX_SH}" && rollback_managed_deploy_hook "install_2" "{foreign}" "{rec_dir}"'
+            res_foreign = subprocess.run(["bash", "-c", cmd_foreign], capture_output=True, text=True)
+            self.assertNotEqual(res_foreign.returncode, 0)
+            self.assertIn("exists without an ownership manifest", res_foreign.stderr)
+
+
+class TestDomainOwnership(unittest.TestCase):
+    """The recorded ownership is what a migration or resume reads back.
+
+    A cover apex is a name the operator selected, not a suffix the installer
+    guesses, so the record must carry the role, the alias choice and the SAN
+    sets the certificates were issued for. Reading the same selection back is
+    what keeps a later domain change from inventing a different apex.
+    """
+
+    def run_nginx(self, *command):
+        script = " ".join(shlex.quote(str(part)) for part in command)
+        return subprocess.run(
+            ["bash", "-c", f'source "{NGINX_SH}" && {script}'],
+            capture_output=True,
+            text=True,
+            env={**os.environ, "PYTHONPATH": str(REPO_ROOT), "SCRIPT_DIR": str(REPO_ROOT)},
+        )
+
+    def record(self, state, *args):
+        return self.run_nginx("record_domain_ownership", state, *args)
+
+    def recorded(self, state):
+        finished = self.run_nginx("recorded_domain_names", state)
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        if not finished.stdout:
+            return None
+        return finished.stdout.rstrip("\n").split("\t")
+
+    def test_a_master_records_roles_names_and_sans(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state = Path(tmpdir) / "state.json"
+            state.write_text(json.dumps({"panelUuid": "kept"}), encoding="utf-8")
+
+            finished = self.record(
+                state, "master", "panel.example.com", "cdn.example.com",
+                "vision.example.com", "example.co.uk", "yes",
+            )
+            self.assertEqual(finished.returncode, 0, finished.stderr)
+
+            data = json.loads(state.read_text(encoding="utf-8"))
+            self.assertEqual(data["domainOwnership"]["role"], "master")
+            self.assertEqual(
+                data["domainOwnership"]["names"],
+                {
+                    "panel": "panel.example.com",
+                    "reality": "cdn.example.com",
+                    "vision": "vision.example.com",
+                    "cover": "example.co.uk",
+                    "coverAlias": "www.example.co.uk",
+                },
+            )
+            # The cover names are SANs of the REALITY certificate, which is the
+            # one the decoy and its HTTP-01 answers are served under.
+            self.assertEqual(
+                data["domainOwnership"]["sans"],
+                {
+                    "panel": ["panel.example.com"],
+                    "reality": ["cdn.example.com", "example.co.uk", "www.example.co.uk"],
+                    "vision": ["vision.example.com"],
+                },
+            )
+            self.assertEqual(data["panelUuid"], "kept")
+            self.assertEqual(state.stat().st_mode & 0o777, 0o600)
+
+    def test_a_worker_records_its_two_names_without_a_cover(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state = Path(tmpdir) / "state.json"
+            finished = self.record(state, "worker", "edge.example.com", "edge-cdn.example.com")
+            self.assertEqual(finished.returncode, 0, finished.stderr)
+
+            ownership = json.loads(state.read_text(encoding="utf-8"))["domainOwnership"]
+            self.assertEqual(ownership["role"], "worker")
+            self.assertEqual(
+                ownership["names"],
+                {"panel": "edge.example.com", "reality": "edge-cdn.example.com"},
+            )
+            self.assertEqual(
+                ownership["sans"],
+                {"panel": ["edge.example.com"], "reality": ["edge-cdn.example.com"]},
+            )
+
+    def test_a_cover_without_the_alias_has_no_www_san(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state = Path(tmpdir) / "state.json"
+            finished = self.record(
+                state, "master", "panel.example.com", "cdn.example.com", "", "example.co.uk", "no",
+            )
+            self.assertEqual(finished.returncode, 0, finished.stderr)
+
+            ownership = json.loads(state.read_text(encoding="utf-8"))["domainOwnership"]
+            self.assertEqual(ownership["names"]["cover"], "example.co.uk")
+            self.assertNotIn("coverAlias", ownership["names"])
+            self.assertEqual(
+                ownership["sans"]["reality"], ["cdn.example.com", "example.co.uk"]
+            )
+
+    def test_an_unknown_role_is_refused_without_touching_the_record(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state = Path(tmpdir) / "state.json"
+            original = {"domainOwnership": {"role": "master", "names": {}, "sans": {}}}
+            state.write_text(json.dumps(original), encoding="utf-8")
+
+            finished = self.record(state, "gateway", "panel.example.com", "cdn.example.com")
+            self.assertNotEqual(finished.returncode, 0)
+            self.assertIn("master or a worker role", finished.stderr)
+            self.assertEqual(json.loads(state.read_text(encoding="utf-8")), original)
+
+    def test_the_recorded_selection_is_read_back_for_a_domain_change(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state = Path(tmpdir) / "state.json"
+            finished = self.record(
+                state, "master", "panel.example.com", "cdn.example.com", "", "example.co.uk", "yes",
+            )
+            self.assertEqual(finished.returncode, 0, finished.stderr)
+
+            self.assertEqual(
+                self.recorded(state),
+                ["panel.example.com", "cdn.example.com", "", "example.co.uk", "yes"],
+            )
+
+    def test_nothing_is_read_back_from_a_state_that_records_no_ownership(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state = Path(tmpdir) / "state.json"
+            missing = Path(tmpdir) / "absent.json"
+            self.assertIsNone(self.recorded(missing))
+
+            state.write_text(json.dumps({"schemaVersion": 2}), encoding="utf-8")
+            self.assertIsNone(self.recorded(state))
+
+            state.write_text("{not json", encoding="utf-8")
+            self.assertIsNone(self.recorded(state))
 
 
 if __name__ == "__main__":

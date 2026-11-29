@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
 """Suite nonroot: stale-run reclamation for the Podman E2E (label ownership only)."""
+import contextlib
+import io
 import json
 import subprocess
 import sys
@@ -7,6 +9,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
@@ -114,6 +117,113 @@ class TestPodmanStaleRunRecovery(unittest.TestCase):
         podman.listings["volumes"] = []
         podman.listings["networks"] = []
         self.assertEqual(podman.remove_stale_runs(now=now), [])
+
+
+class _ImageCleanupStub(Podman):
+    """Answers the "who runs this tag" question and records the removal it allows."""
+
+    def __init__(self, answer, returncode=0):
+        self.answer = answer
+        self.returncode = returncode
+        self.commands = []
+
+    def _run(self, args, check=True, input_text=None):
+        self.commands.append(list(args))
+        if args[:2] == ["ps", "-a"]:
+            return subprocess.CompletedProcess(args, self.returncode, self.answer, "")
+        return subprocess.CompletedProcess(args, 0, "", "")
+
+    def removals(self):
+        return [command for command in self.commands if command[0] == "rmi"]
+
+
+class TestBuiltImageCleanup(unittest.TestCase):
+    """A finishing cell must not force-remove an image a sibling cell still runs.
+
+    Every cell of a matrix builds the same client tag and the same
+    per-distribution target tag. `rmi -f` deletes the containers that use the
+    image, so the first cell to exit removed the engine client of a cell that was
+    still running its cases.
+    """
+
+    TAG = "localhost/gowave-e2e-client:1.19.34-26.11.9"
+
+    def test_a_tag_a_container_still_runs_is_left_alone(self):
+        stub = _ImageCleanupStub("f5ea1dc7c658\n")
+        stub._drop_built_image(self.TAG)
+        self.assertEqual(stub.removals(), [],
+                         "an image a running container uses was force-removed")
+
+    def test_an_unused_tag_is_removed(self):
+        stub = _ImageCleanupStub("")
+        stub._drop_built_image("localhost/gowave-e2e-target:debian-13")
+        self.assertEqual(stub.removals(), [["rmi", "-f", "localhost/gowave-e2e-target:debian-13"]])
+
+    def test_a_question_that_cannot_be_answered_keeps_the_tag(self):
+        stub = _ImageCleanupStub("", returncode=125)
+        stub._drop_built_image(self.TAG)
+        self.assertEqual(stub.removals(), [],
+                         "an unreadable answer was read as 'nothing uses it'")
+
+
+class TestEntrypointReclaimsStaleRuns(unittest.TestCase):
+    """A killed run cannot clean up, so the next invocation must, and say so."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.events = []
+
+    def _main(self, reclaimed):
+        from tools import run_podman_e2e
+
+        events = self.events
+
+        class _Podman:
+            def __init__(self, context):
+                self.context = context
+
+            def remove_stale_runs(self):
+                events.append("reclaim")
+                return reclaimed
+
+            def register_cleanup(self):
+                events.append("register")
+
+        class _Runner:
+            def __init__(self, context):
+                pass
+
+            def add(self, case):
+                pass
+
+            def on_failure(self, hook):
+                pass
+
+            def execute(self):
+                events.append("execute")
+                return 0
+
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with mock.patch.object(run_podman_e2e, "Podman", _Podman), \
+                mock.patch.object(run_podman_e2e, "Runner", _Runner), \
+                mock.patch.object(run_podman_e2e, "build_suite", lambda *a, **k: []), \
+                contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+            status = run_podman_e2e.main(["--topology", "aio", "--artifact-root", str(self.tmp.name)])
+        self.assertEqual(status, 0)
+        return stdout.getvalue()
+
+    def test_reclamation_runs_before_the_first_case_and_names_what_it_took(self):
+        output = self._main(["container:old-container", "network:old-network"])
+        self.assertEqual(self.events, ["reclaim", "register", "execute"])
+        self.assertIn(
+            "reclaimed from stale runs: container:old-container, network:old-network", output
+        )
+
+    def test_a_run_with_nothing_to_reclaim_says_nothing(self):
+        output = self._main([])
+        self.assertEqual(self.events, ["reclaim", "register", "execute"])
+        self.assertNotIn("reclaimed", output)
 
 
 if __name__ == "__main__":

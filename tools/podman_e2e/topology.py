@@ -20,17 +20,21 @@ operator is the same narrow, test-only path the installer already validates.
 from __future__ import annotations
 
 import base64
+import fcntl
 import hashlib
 import ipaddress
 import json
 import os
+import shlex
 import socket
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Set
 
-from tools.podman_e2e import acme_fixture, client_image, target_image
+from tools.podman_e2e import (
+    acme_fixture, argv_probe, client_image, ingress, matrix, run_setup, target_image,
+)
 
 # Two networks, because one block cannot satisfy both ends of the run.
 #
@@ -38,7 +42,8 @@ from tools.podman_e2e import acme_fixture, client_image, target_image
 # test-only override that refuses anything but a private address (so an operator
 # can never pass a public IP off as a NAT-ed host), and every fixture, both
 # probes, and the ACME directory live on it.
-CONTROL_PREFIX_CANDIDATES = ("10.89.0.0/24", "10.90.0.0/24", "10.91.0.0/24")
+NETWORK_RESERVATION_LOCK = Path("/run/lock/gowave-podman-e2e-networks.lock")
+CONTROL_PREFIX_CANDIDATES = ("10.89.0.0/24", "10.90.0.0/24", "10.91.0.0/24", "10.92.0.0/24")
 
 # The data network must carry real public addresses, because two independent
 # guards otherwise swallow the payload before it can prove egress:
@@ -59,7 +64,7 @@ CONTROL_PREFIX_CANDIDATES = ("10.89.0.0/24", "10.90.0.0/24", "10.91.0.0/24")
 # bytes look routable. Each candidate sits next to a documentation block so it is
 # easy to recognise in an evidence file, and the allocator skips any block the
 # workstation or another Podman network already claims.
-DATA_PREFIX_CANDIDATES = ("203.0.114.0/24", "198.51.101.0/24", "192.0.3.0/24")
+DATA_PREFIX_CANDIDATES = ("203.0.114.0/24", "198.51.101.0/24", "192.0.3.0/24", "203.0.115.0/24")
 
 DNS_OFFSET = 53
 TARGET_OFFSET = 10
@@ -73,12 +78,23 @@ ENGINE_CLIENT_OFFSET = 41
 # control and data-plane addresses: sharing the Master's would make the run
 # unable to tell which node a payload actually left from.
 WORKER_OFFSET = 11
+# The Panel keys a node record by its address (`uniqueIndex` on `nodes.address`),
+# so a second node that has to reach the same host needs a second address on it.
+# This one is an alias of the Worker's own interface, added by the case that
+# needs it: the host is one, the records the Panel holds are two.
+SECOND_NODE_OFFSET = 12
 UNTRUSTED_OFFSET = 44
 
 DNS_PORT = 53
 DNS_ZONE_TTL = 30
 DNS_ZONE_SUFFIX = "testbed.internal"
 HOST_RESOLV_CONF = Path("/etc/resolv.conf")
+# Where a stub-listener host keeps the servers it forwards to. Only consulted
+# when /etc/resolv.conf itself yields nothing usable.
+SYSTEMD_UPSTREAM_RESOLV_CONFS = (
+    Path("/run/systemd/resolve/resolv.conf"),
+    Path("/run/resolvconf/resolv.conf"),
+)
 
 FIXTURE_IMAGE = "fixture-echo"
 DNS_FIXTURE_SCRIPT = "/repo/tests/fixtures/dns_server.py"
@@ -154,11 +170,14 @@ TRAFFIC_PROBE_SCRIPT = f"{REPO_IN_CONTAINER}/tools/podman_e2e/traffic_probe.py"
 # role's own resolution path, so both vantages are measured with the same code.
 DNS_PROBE_SCRIPT = f"{REPO_IN_CONTAINER}/tools/podman_e2e/dns_probe.py"
 DNS_PROBE_TIMEOUT_SECONDS = 60
-# Payloads are fetched on the host (the subscription routes are loopback-only)
-# and mounted into the engine container; they are never printed or copied into
-# the artifact directory.
+# Payloads are fetched on the host — the shortUuid comes from the Panel's
+# loopback API — and mounted into the engine container; they are never printed
+# or copied into the artifact directory.
 PAYLOAD_MOUNT = "/payloads"
 SECRETS_MOUNT = "/secrets"
+# Where the product keeps its unencrypted archives: a run-owned volume, removed
+# by the same label the rest of the run's resources are removed by.
+BACKUP_STORE = "/var/backups/gowave"
 
 INSTALL_TIMEOUT_SECONDS = 5400
 
@@ -217,6 +236,10 @@ class NetworkPlan:
         return self._address(WORKER_OFFSET)
 
     @property
+    def second_node_ip(self) -> str:
+        return self._address(SECOND_NODE_OFFSET)
+
+    @property
     def data_worker_ip(self) -> str:
         return self._address(WORKER_OFFSET, self.data_subnet)
 
@@ -262,28 +285,38 @@ def allocate_plan(used_subnets: Sequence[str]) -> NetworkPlan:
     )
 
 
-def egress_resolvers(resolv_conf: Path = HOST_RESOLV_CONF) -> List[str]:
+def egress_resolvers(
+    resolv_conf: Path = HOST_RESOLV_CONF,
+    upstreams: Sequence[Path] = SYSTEMD_UPSTREAM_RESOLV_CONFS,
+) -> List[str]:
     """Real resolvers the disposable host may use for names outside the fixture zone.
 
     The fixture answers its own zone authoritatively and refuses everything else,
     so the target falls through to these servers for package mirrors and release
-    downloads exactly like a fresh VPS. Loopback entries are dropped: they point
-    at the workstation's stub resolver, which does not exist in the container.
+    downloads exactly like a fresh VPS. Loopback entries are dropped: a stub
+    listener such as systemd-resolved's 127.0.0.53 exists on the host and not
+    inside the container, so handing it over would leave the target unable to
+    resolve anything. A host that answers with nothing but stubs is therefore
+    followed to the upstream list kept beside them (`upstreams`); the file the
+    caller named is still read first, so a real address there wins.
     """
-    try:
-        text = resolv_conf.read_text(encoding="utf-8")
-    except OSError:
-        return []
-    resolvers: List[str] = []
-    for line in text.splitlines():
-        fields = line.split()
-        if len(fields) >= 2 and fields[0] == "nameserver":
-            address = fields[1]
-            if address.startswith("127.") or address.startswith("169.254.") or address == "::1":
-                continue
-            if address not in resolvers:
-                resolvers.append(address)
-    return resolvers
+    for candidate in (resolv_conf, *upstreams):
+        try:
+            text = candidate.read_text(encoding="utf-8")
+        except OSError:
+            continue
+        resolvers: List[str] = []
+        for line in text.splitlines():
+            fields = line.split()
+            if len(fields) >= 2 and fields[0] == "nameserver":
+                address = fields[1]
+                if address.startswith("127.") or address.startswith("169.254.") or address == "::1":
+                    continue
+                if address not in resolvers:
+                    resolvers.append(address)
+        if resolvers:
+            return resolvers
+    return []
 
 
 def free_loopback_port() -> int:
@@ -364,6 +397,27 @@ class AioTopology:
     # IPv6 case turns it on for the role it has to prove.
     ipv6_host: bool = False
     ipv6_address: str = field(default="", init=False)
+    # The name the installed host's archive volume is recorded under.
+    target_role: str = "aio"
+    # The role's archive volume: the archives carry install-time secrets, so they
+    # are kept on a run-owned volume the cleanup removes by its own label rather
+    # than in the container layer or anywhere an artifact could reach them.
+    backup_volumes: Dict[str, Dict[str, str]] = field(default_factory=dict)
+
+    # The matrix topology these hosts belong to. ``--reuse`` reads it back from the
+    # setup record to decide which suite the kept cell can run, and the
+    # subclasses narrow it.
+    setup_topology = "aio"
+
+    def _backup_volume(self, role: str) -> str:
+        name = self.context.resource_name(f"backups-{role}")
+        self.podman.volume_create(name)
+        mountpoint = self.podman.volume_mountpoint(name)
+        # Podman leaves a fresh volume world-readable; the archives are not
+        # encrypted, so the volume itself is closed to everyone but root.
+        os.chmod(mountpoint, 0o700)
+        self.backup_volumes[role] = {"name": name, "mountpoint": str(mountpoint)}
+        return name
 
     def __post_init__(self) -> None:
         target_image.distribution(self.distribution)
@@ -377,7 +431,11 @@ class AioTopology:
         self.engine_client_name = self.context.resource_name("engines")
         self.payload_dir = self.context.secret_dir / "subscriptions"
         self._engine_image = ""
-        if self.plan is None:
+        # The id of the kept run whose hosts this instance was rebuilt on. Empty
+        # for a run that creates its own, and what makes ``create`` refuse.
+        self.adopted_from = ""
+        self._select_plan_on_create = self.plan is None
+        if self._select_plan_on_create:
             self.plan = allocate_plan(self.podman.network_subnets())
         if self.egress_resolvers is None:
             self.egress_resolvers = egress_resolvers()
@@ -387,21 +445,229 @@ class AioTopology:
         """The fixture zone for every name this topology installs."""
         return zone(self.plan)
 
-    def create(self) -> "AioTopology":
-        if not self.egress_resolvers:
+    def _setup_extra_containers(self) -> Dict[str, str]:
+        """The containers this contour adds beyond the shared fixtures.
+
+        The All-in-One host has none; a cluster's Worker and denial vantage are
+        appended by the subclass, so the same record builder serves both.
+        """
+        return {}
+
+    def setup_record(self) -> Dict[str, Any]:
+        """Everything a later process must know to attach to these hosts.
+
+        Read back by ``--reuse``. The record is deliberately a description of the
+        harness rather than of the product: the network plan and the addresses it
+        assigns, the fixture and secret directories the running containers mount,
+        the container names that were started, and the images they run. A field
+        this contour does not have is written as an empty string or zero instead
+        of being omitted, so an incomplete record is visible as such rather than
+        mistaken for a complete one with a shorter schema.
+        """
+        worker_vision = getattr(self, "worker_vision_domain", None)
+        containers = {
+            "dns": self.dns_name,
+            "target": self.target_name,
+            "echo": self.echo_name,
+            "client": self.client_name,
+            "engine_client": self.engine_client_name,
+            "acme": self.acme.name if self.acme is not None else "",
+        }
+        containers.update(self._setup_extra_containers())
+        return {
+            "schema": run_setup.SETUP_SCHEMA,
+            "run_id": self.context.run_id,
+            "topology": self.setup_topology,
+            "distribution": self.distribution,
+            "vision": {
+                "enabled": self.vision_domain is not None,
+                "worker_enabled": worker_vision is not None,
+                "combination": matrix.combination(
+                    self.setup_topology,
+                    self.vision_domain is not None,
+                    worker_vision is not None,
+                ),
+            },
+            # Where the record itself lives, so a copy of the directory can be
+            # told from the run it describes.
+            "artifact_root": str(self.context.artifact_dir.parent),
+            "secret_dir": str(self.context.secret_dir),
+            "fixtures": {
+                "dns": str(self.dns_dir) if self.dns_dir is not None else "",
+                "echo": str(self.echo_dir) if self.echo_dir is not None else "",
+                "acme": str(self.acme.directory) if self.acme is not None else "",
+                "client_ca": str(self._ca_dir) if self._ca_dir is not None else "",
+                "payloads": str(self.payload_dir),
+            },
+            "network": {
+                "control": {"name": self.network, "subnet": self.plan.subnet},
+                "data": {
+                    "name": self.data_network,
+                    "subnet": self.plan.data_subnet,
+                    "internal": True,
+                },
+            },
+            # Every role's recorded address, not only the two subnets: a case
+            # asserts which node answered on which address, so the plan a reused
+            # run rebuilds has to give the same answers as the one it replaces.
+            "addresses": {
+                "dns": self.plan.dns_ip,
+                "target": self.plan.target_ip,
+                "target_data": self.plan.data_target_ip,
+                "pebble": self.plan.pebble_ip,
+                "echo": self.plan.echo_ip,
+                "echo_data": self.plan.data_echo_ip,
+                "client": self.plan.client_ip,
+                "engine_client": self.plan.engine_client_ip,
+                "engine_client_data": self.plan.data_engine_client_ip,
+                "worker": self.plan.worker_ip,
+                "worker_data": self.plan.data_worker_ip,
+                "second_node": self.plan.second_node_ip,
+                "untrusted": self.plan.untrusted_ip,
+            },
+            "containers": containers,
+            "started": list(self.started),
+            "images": {
+                # The local tags a later case may need to start a role from, and
+                # the pinned references the run actually pulled. ``client`` names
+                # the tag a start would use; an empty ``started`` entry for the
+                # engine client is what tells adoption it was never started.
+                "target": target_image.tag(self.distribution),
+                "client": self._engine_image or client_image.tag(),
+                "fixture": FIXTURE_IMAGE,
+                "acme": acme_fixture.IMAGE_ALIAS,
+                "resolved": dict(self.context.environment.get("images_resolved") or {}),
+            },
+            "domains": {
+                "panel": self.panel_domain,
+                "reality": self.reality_domain,
+                "vision": self.vision_domain or "",
+                "worker": getattr(self, "worker_domain", "") or "",
+                "worker_reality": getattr(self, "worker_reality_domain", "") or "",
+                "worker_vision": worker_vision or "",
+                "cover_apex": COVER_APEX,
+                "dns_zone": DNS_ZONE_SUFFIX,
+            },
+            "admin_email": self.admin_email,
+            "egress_resolvers": list(self.egress_resolvers or []),
+            "ipv6": {
+                "enabled": bool(self.ipv6_host),
+                "address": self.ipv6_address,
+            },
+            "backup_volumes": {
+                role: dict(facts) for role, facts in self.backup_volumes.items()
+            },
+            "acme": {
+                "management_host_port": int(self.acme.management_host_port or 0)
+                if self.acme is not None and self.acme.management_host_port else 0,
+            },
+            "pre_install": dict(self._clean_facts),
+            "pre_install_worker": dict(getattr(self, "worker_clean_facts", {}) or {}),
+        }
+
+    def persist_setup(self) -> Path:
+        """Write this topology's setup record into the run's artifact directory."""
+        return run_setup.write_setup(self.context.artifact_dir, self.setup_record())
+
+    def _restore_container_names(self, containers: Dict[str, Any]) -> None:
+        """Address this contour's containers by the names the kept run gave them.
+
+        ``__post_init__`` names every resource after the adopting context's run id,
+        which is a different run; the record is the only account of the containers
+        that are actually running.
+        """
+        self.dns_name = str(containers["dns"])
+        self.target_name = str(containers["target"])
+        self.echo_name = str(containers["echo"])
+        self.client_name = str(containers["client"])
+        self.engine_client_name = str(containers["engine_client"])
+
+    def _restore_from_setup(self, record: Dict[str, Any]) -> "AioTopology":
+        """Rebuild this instance's run-scoped names and paths from a record.
+
+        Called after construction, because ``__post_init__`` names resources after
+        the context's own run id and reads the secret directory off that context.
+        Everything restored here is a fact the kept run wrote down; nothing is
+        allocated, created or started.
+        """
+        containers = record["containers"]
+        self.network = str(record["network"]["control"]["name"])
+        self.data_network = str(record["network"]["data"]["name"])
+        self._restore_container_names(containers)
+        fixtures = record["fixtures"]
+        self.payload_dir = Path(str(fixtures["payloads"]))
+        self.dns_dir = Path(str(fixtures["dns"])) if fixtures["dns"] else None
+        self.echo_dir = Path(str(fixtures["echo"])) if fixtures["echo"] else None
+        self._ca_dir = Path(str(fixtures["client_ca"]))
+        issued = self._ca_dir / ISSUED_ROOT_NAME
+        if not issued.is_file():
             raise TopologyError(
-                f"no egress resolver found in {HOST_RESOLV_CONF}; the disposable host could not install packages"
+                f"the kept run recorded its client CA directory as {self._ca_dir}, but "
+                f"{issued.name} is not there, so the trust anchor its clients used cannot be rebuilt"
+            )
+        self._issued_root = issued.read_text(encoding="utf-8")
+        self.acme = adopt_acme_fixture(self.podman, record)
+        # The kept fixture reports the root it issued from; reading it back from
+        # the file its clients trust keeps a later probe from re-fetching it.
+        self.acme._root_pem = self._issued_root
+        # ``started`` is what ``require_roles`` reads: a role the kept run
+        # started is a role the adopting run must still find.
+        self.started = [str(name) for name in record["started"]]
+        # An engine client the kept run never started is started on demand by the
+        # first case that needs it, exactly as it would have been there; one that
+        # was started is never started again.
+        client_tag = str(record["images"].get("client") or "")
+        self._engine_image = client_tag if self.engine_client_name in self.started else ""
+        self.ipv6_host = bool(record["ipv6"]["enabled"])
+        self.ipv6_address = str(record["ipv6"].get("address") or "")
+        self.backup_volumes = {
+            str(role): {str(key): str(value) for key, value in (facts or {}).items()}
+            for role, facts in (record.get("backup_volumes") or {}).items()
+        }
+        self._clean_facts = dict(record.get("pre_install") or {})
+        # A single host never reads this, and a cluster reads it as the evidence
+        # its creation recorded; both keep the key so the attribute exists on
+        # either contour instead of only on the one that created its own hosts.
+        self.worker_clean_facts = dict(record.get("pre_install_worker") or {})
+        self.adopted_from = str(record["run_id"])
+        return self
+
+    def create(self) -> "AioTopology":
+        if self.adopted_from:
+            # Adoption attaches to hosts that already exist. A second create here
+            # would install beside them under this run's name, which is the one
+            # thing ``--reuse`` exists to prevent.
+            raise TopologyError(
+                f"this topology was adopted from run {self.adopted_from}; its hosts exist and "
+                "a second create would provision a second cell beside them"
+            )
+        if not self.egress_resolvers:
+            consulted = ", ".join(
+                str(path) for path in (HOST_RESOLV_CONF, *SYSTEMD_UPSTREAM_RESOLV_CONFS)
+            )
+            raise TopologyError(
+                f"no egress resolver found in {consulted}; the disposable host could not install packages"
             )
         self.payload_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        self.podman.network_create(self.network, self.plan.subnet, disable_dns=True)
-        self.podman.network_create(
-            self.data_network, self.plan.data_subnet, disable_dns=True, internal=True,
-        )
+        lock_fd = os.open(NETWORK_RESERVATION_LOCK, os.O_CREAT | os.O_NOFOLLOW | os.O_RDONLY, 0o600)
+        with os.fdopen(lock_fd, "rb") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if self._select_plan_on_create:
+                self.plan = allocate_plan(self.podman.network_subnets())
+            self.podman.network_create(self.network, self.plan.subnet, disable_dns=True)
+            self.podman.network_create(
+                self.data_network, self.plan.data_subnet, disable_dns=True, internal=True,
+            )
         self._start_dns()
         self._start_acme()
         self._start_target()
         self._start_echo()
         self._start_client()
+        # The run's plan, fixture paths, secret directory and container names are
+        # the only account of how to attach to these hosts later. They are written
+        # as soon as the roles exist, before any case can spend product time, so a
+        # kept run is adoptable even when every case after this one fails.
+        self.persist_setup()
         return self
 
     def _start_dns(self) -> None:
@@ -527,9 +793,14 @@ class AioTopology:
             privileged=True,
             volumes=(
                 f"{self._ca_dir}:{CA_MOUNT}:ro,Z",
-                # The subscription routes are loopback-only, so the payloads are
-                # fetched on the host and handed to the engine client from here.
+                # The payloads are fetched on the host and handed to the engine
+                # client from here: the client's shortUuid is read from the
+                # Panel's loopback API, and the bytes stay in a run-owned secret
+                # directory rather than in an artifact.
                 f"{self.payload_dir}:{PAYLOAD_MOUNT}:Z",
+                # The product writes its archives here; a run-owned volume keeps
+                # them out of the container layer and out of every artifact.
+                f"{self._backup_volume(self.target_role)}:{BACKUP_STORE}:Z",
             ),
             environment=self.install_environment(),
             systemd="always",
@@ -715,6 +986,33 @@ class AioTopology:
         if node not in ("", "local"):
             raise TopologyError(f"the All-in-One topology has one node, not {node!r}")
         return str(self.plan.data_target_ip)
+
+    def ingress_hosts(self) -> List["ingress.Host"]:
+        """Every host a proxy request could arrive at, and the name it answers to.
+
+        One host here: the node the client's names resolve to. The container is
+        that node itself, because the capture has to read the kernel the product
+        installed into rather than the vantage point the request was sent from.
+        """
+        return [ingress.Host(role="local", container=self.target_name, name=self.panel_domain)]
+
+    def ingress_role(self, node: str = "") -> str:
+        """The capture host a node's traffic belongs to, as the evidence names it."""
+        if node not in ("", "local"):
+            raise TopologyError(f"the All-in-One topology has one node, not {node!r}")
+        return "local"
+
+    def ingress_engine(self) -> str:
+        """The container whose connections make each host report the client's address."""
+        return self.engine_client()
+
+    def ingress_backend(self) -> "ingress.Backend":
+        """How a probe is started inside a host: one ``podman exec`` per probe.
+
+        The pipe is the transport for both the readiness line and the summary, so
+        a capture has nothing to write down and nothing to delete afterwards.
+        """
+        return ingress.PodmanBackend(self.podman)
 
     def echo_allow_sources(self) -> List[str]:
         """The only node identities the endpoint accepts a payload from.
@@ -966,6 +1264,7 @@ class AioTopology:
     def install_environment(self) -> Dict[str, str]:
         ca_file = f"{CA_MOUNT}/{ACME_CA_BUNDLE_NAME}"
         bundle = self._ca_dir / ACME_CA_BUNDLE_NAME if self._ca_dir else None
+        pins = matrix.product(matrix.load())
         return {
             "GOWAVE_ACME_SERVER": acme_fixture.ACME_DIRECTORY_URL,
             "GOWAVE_ACME_TEST_MODE": "1",
@@ -977,13 +1276,30 @@ class AioTopology:
             "GOWAVE_PODMAN_TEST_MODE": "1",
             "GOWAVE_PODMAN_MASTER_ADDRESS": self.plan.target_ip,
             "GOWAVE_PODMAN_NETWORK_CIDR": self.plan.subnet,
+            # The versions this deployment configures. Passed to the install
+            # rather than only observed afterwards, so the case that compares the
+            # installed binaries is reading a configuration the operator gave
+            # instead of a value the harness wrote after the fact.
+            "GOWAVE_PANEL_VERSION": pins.get("panel_version", "latest"),
+            "GOWAVE_NODE_VERSION": pins.get("node_version", "latest"),
+            "XRAY_SERVER_VERSION": pins.get("xray_version", ""),
+            # The cover apex is the name the operator selects, so the installed
+            # host is given one explicitly instead of relying on a suffix guess.
+            "GOWAVE_COVER_DOMAIN": COVER_APEX,
+            "GOWAVE_COVER_WWW": "yes",
             "DEBIAN_FRONTEND": "noninteractive",
         }
 
-    def install_script(self) -> str:
+    def install_script(self, vision_domain: Optional[str] = None) -> str:
+        """The operator's install command, optionally asking for another Vision domain.
+
+        ``None`` keeps the domain this topology was built with; a case that has to
+        make the Vision stage fail passes the name it wants attempted instead.
+        """
+        domain = self.vision_domain if vision_domain is None else vision_domain
         arguments = [self.panel_domain, self.reality_domain, self.admin_email]
-        if self.vision_domain:
-            arguments.append(self.vision_domain)
+        if domain:
+            arguments.append(domain)
         quoted = " ".join(f"'{value}'" for value in arguments)
         return f"bash {REPO_IN_CONTAINER}/gowave-auto.sh install {quoted}"
 
@@ -1000,8 +1316,17 @@ class AioTopology:
         """
         return self._install("aio-reinstall")
 
-    def _install(self, evidence_prefix: str) -> InstallOutcome:
-        script = self.install_script()
+    def install_vision_failure(self, vision_domain: str) -> InstallOutcome:
+        """Run the install once more asking for a Vision domain that cannot be issued.
+
+        The same operator command under its own evidence prefix: a failed attempt
+        is evidence in its own right, and it must not overwrite the log of the run
+        that installed the host.
+        """
+        return self._install("aio-vision-failure", vision_domain)
+
+    def _install(self, evidence_prefix: str, vision_domain: Optional[str] = None) -> InstallOutcome:
+        script = self.install_script(vision_domain)
         started = time.monotonic()
         proc = self.podman.exec_bash(
             self.target_name, script, check=False, timeout=INSTALL_TIMEOUT_SECONDS,
@@ -1096,11 +1421,21 @@ class MultiNodeTopology(AioTopology):
     # declared here rather than inherited from whatever the container runtime
     # happens to enable.
     ipv6_host: bool = True
+    target_role: str = "master"
+    setup_topology = "multi-node"
+    # The prefix the registration's own two evidence files are named under. A
+    # topology that reuses this command names them after itself, so a run
+    # directory never files one contour's dispatch under another's name.
+    node_add_evidence_prefix: str = "mn-node-add"
 
     def __post_init__(self) -> None:
         super().__post_init__()
         self.worker_name = self.context.resource_name("worker")
         self.untrusted_name = self.context.resource_name("untrusted")
+        # What the Master's argv observer reported before the dispatch ran: the
+        # strace it found or installed, its version, the -s limit and any reason
+        # the observer was unusable. ``None`` means the dispatch never ran.
+        self.argv_observer: Optional[Dict[str, Any]] = None
 
     def zone(self) -> Dict[str, Any]:
         """The base zone plus the Worker's own names, which only this topology has."""
@@ -1167,11 +1502,45 @@ class MultiNodeTopology(AioTopology):
         """Both node identities, and only those: the endpoint has two egress peers."""
         return [str(self.plan.data_target_ip), str(self.plan.data_worker_ip)]
 
+    def ingress_hosts(self) -> List["ingress.Host"]:
+        """Both nodes, each under the name a client dials to reach it.
+
+        A request is bracketed by a capture on *both* hosts, which is the whole
+        difference from the All-in-One contour: with one node there is no second
+        place the traffic could arrive, so "the other host saw nothing" is not a
+        fact that contour can produce.
+        """
+        return [
+            ingress.Host(role="master", container=self.target_name, name=self.panel_domain),
+            ingress.Host(role="worker", container=self.worker_name, name=self.worker_domain),
+        ]
+
+    def ingress_role(self, node: str = "") -> str:
+        """The capture host a node's traffic belongs to, as the evidence names it."""
+        if node in ("", "master"):
+            return "master"
+        if node == "worker":
+            return "worker"
+        raise TopologyError(f"the Multi-Node topology has a Master and a Worker, not {node!r}")
+
     def create(self) -> "MultiNodeTopology":
         super().create()
         self._start_worker()
         self._start_untrusted_client()
+        # The base write happened before these two roles existed; this second,
+        # atomic write is what makes the record describe the whole contour.
+        self.persist_setup()
         return self
+
+    def _setup_extra_containers(self) -> Dict[str, str]:
+        return {"worker": self.worker_name, "untrusted": self.untrusted_name}
+
+    def _restore_container_names(self, containers: Dict[str, Any]) -> None:
+        super()._restore_container_names(containers)
+        for attribute, role in (("worker_name", "worker"), ("untrusted_name", "untrusted")):
+            name = str(containers.get(role) or "")
+            if name:
+                setattr(self, attribute, name)
 
     # ------------------------------------------------------------------ roles
     def roles(self) -> List[Dict[str, Any]]:
@@ -1259,6 +1628,9 @@ class MultiNodeTopology(AioTopology):
             network=self.network,
             aliases=(self.worker_domain,),
             privileged=True,
+            # The Worker's archives are as secret-bearing as the Master's, so they
+            # get their own run-owned volume and the same closed directory.
+            volumes=(f"{self._backup_volume('worker')}:{BACKUP_STORE}:Z",),
             # The Worker installs its own packages and manages its own units, so
             # it needs the same egress resolver path the Master has.
             environment={"DEBIAN_FRONTEND": "noninteractive"},
@@ -1310,14 +1682,12 @@ class MultiNodeTopology(AioTopology):
         self.started.append(self.untrusted_name)
 
     # ------------------------------------------------------------------- trust
-    def pin_worker_trust(self) -> Dict[str, Any]:
-        """Give the Master key access to the Worker and pin the Worker's host key.
+    def _master_public_key(self) -> str:
+        """The Master's own SSH identity, created once and reused by every pin.
 
-        The operator refuses an unpinned host key on purpose, so the run pins one:
-        the key is read from the Worker's own filesystem, which is the trusted
-        local control plane here, exactly as an operator would verify it out of
-        band before adding the node. Nothing is learned from an unauthenticated
-        ``ssh-keyscan``.
+        Key generation is idempotent on purpose: a host the run pins later must be
+        reached with the key the earlier pins already carry, not a fresh one that
+        replaces it.
         """
         self.podman.exec_bash(
             self.target_name,
@@ -1330,7 +1700,19 @@ class MultiNodeTopology(AioTopology):
             self.target_name, ["cat", "/root/.ssh/id_ed25519.pub"],
         ).stdout.strip()
         if not public_key:
-            raise TopologyError("the Master did not produce an SSH identity for the Worker")
+            raise TopologyError("the Master did not produce an SSH identity for the pins")
+        return public_key
+
+    def pin_worker_trust(self) -> Dict[str, Any]:
+        """Give the Master key access to the Worker and pin the Worker's host key.
+
+        The operator refuses an unpinned host key on purpose, so the run pins one:
+        the key is read from the Worker's own filesystem, which is the trusted
+        local control plane here, exactly as an operator would verify it out of
+        band before adding the node. Nothing is learned from an unauthenticated
+        ``ssh-keyscan``.
+        """
+        public_key = self._master_public_key()
         # The key travels over stdin: an argv copy would be visible in the
         # container's process list for as long as the exec lasts.
         self.podman.exec(
@@ -1378,6 +1760,134 @@ class MultiNodeTopology(AioTopology):
             "master_key_fingerprint": self._key_fingerprint(public_key),
         }
 
+    def pin_worker_address(self, address: str) -> str:
+        """Pin the Worker's own host key under a second address on the Master.
+
+        A second node record reaches the same host through its own address, and
+        the operator's rule that a key is verified out of band and pinned before
+        use applies to that address too. The key is read from the Worker's own
+        filesystem at the moment of the pin rather than reused from an earlier
+        read: the suite's own SSH host-key case rotates the Worker's keys, so a
+        key captured before it is a pin of a key the host no longer presents,
+        which OpenSSH refuses as a changed key instead of a new address.
+        """
+        worker_host_key = self.podman.exec(
+            self.worker_name, ["cat", "/etc/ssh/ssh_host_ed25519_key.pub"],
+        ).stdout.strip()
+        if not worker_host_key.startswith("ssh-ed25519 "):
+            raise TopologyError(
+                f"the Worker has no ed25519 host key to pin for {address}"
+            )
+        entry = f"{address} {worker_host_key}\n"
+        self.podman.exec(
+            self.target_name,
+            ["bash", "-c", "umask 077; mkdir -p /root/.ssh; cat >> /root/.ssh/known_hosts"],
+            input_text=entry,
+            timeout=120,
+        )
+        pinned = self.podman.exec(
+            self.target_name, ["cat", "/root/.ssh/known_hosts"], check=False,
+        ).stdout
+        if entry.strip() not in pinned:
+            raise TopologyError(
+                f"{address} with the Worker host key did not land in "
+                f"{self.target_name}:/root/.ssh/known_hosts"
+            )
+        self._worker_host_key = worker_host_key
+        return entry.strip()
+
+    # -------------------------------------------------- secondary Worker host
+    def start_secondary_worker(
+        self, container: str, address: str, domains: Sequence[str],
+    ) -> Dict[str, Any]:
+        """Start a clean systemd host beside the Worker, for a second registration.
+
+        ``MN-ENV-CONTRACT`` drives the product's own ``node add`` a second time, and
+        the Panel keys a node by its address, so that registration needs a host the
+        first one does not already hold. The container gets the run's image,
+        resolver and SSH preparation the Worker had — the product's preflight reads
+        both hosts the same way — but it is not one of the topology's declared
+        roles: the case that needs it creates it, and its own teardown removes it.
+        """
+        image_tag = target_image.build(self.podman, self.distribution)
+        self.podman.run(
+            name=container,
+            image_alias=image_tag,
+            network=self.network,
+            aliases=tuple(domains),
+            privileged=True,
+            environment={"DEBIAN_FRONTEND": "noninteractive"},
+            systemd="always",
+            extra_args=(
+                "--ip", address,
+                "--dns", self.plan.dns_ip,
+                *[option for resolver in self.egress_resolvers for option in ("--dns", resolver)],
+            ),
+        )
+        self.started.append(container)
+        self.podman.wait_systemd(container, timeout_seconds=180)
+        # The second Worker is IPv4-only like the first one, so the product takes
+        # the same branch on both hosts rather than one the runtime chose.
+        self.podman.exec_bash(container, DISABLE_IPV6_SCRIPT, timeout=120)
+        self.podman.exec_bash(container, WORKER_SSH_SETUP_SCRIPT, timeout=120)
+        return {
+            "container": container,
+            "address": address,
+            "domains": sorted(domains),
+            "systemd": "ready",
+        }
+
+    def pin_secondary_trust(self, container: str, address: str) -> Dict[str, str]:
+        """Give the Master access to a second Worker host and pin its host key.
+
+        The rule the first Worker is held to applies to every address the operator
+        provisions: the key is read from the host's own filesystem, pinned under
+        the address the registration will use, and read back — an append that never
+        arrived exits 0 and leaves an empty file.
+        """
+        public_key = self._master_public_key()
+        self.podman.exec(
+            container,
+            ["bash", "-c",
+             "umask 077; mkdir -p /root/.ssh; chmod 0700 /root/.ssh; "
+             "cat >> /root/.ssh/authorized_keys; chmod 0600 /root/.ssh/authorized_keys"],
+            input_text=public_key + "\n",
+            timeout=120,
+        )
+        authorized = self.podman.exec(
+            container, ["cat", "/root/.ssh/authorized_keys"], check=False,
+        ).stdout
+        if self._key_blob(public_key) not in authorized:
+            raise TopologyError(
+                f"the Master key did not land in {container}:/root/.ssh/authorized_keys"
+            )
+        host_key = self.podman.exec(
+            container, ["cat", "/etc/ssh/ssh_host_ed25519_key.pub"],
+        ).stdout.strip()
+        if not host_key.startswith("ssh-ed25519 "):
+            raise TopologyError(f"{container} has no ed25519 host key to pin for {address}")
+        entry = f"{address} {host_key}\n"
+        self.podman.exec(
+            self.target_name,
+            ["bash", "-c", "umask 077; mkdir -p /root/.ssh; cat >> /root/.ssh/known_hosts"],
+            input_text=entry,
+            timeout=120,
+        )
+        pinned = self.podman.exec(
+            self.target_name, ["cat", "/root/.ssh/known_hosts"], check=False,
+        ).stdout
+        if entry.strip() not in pinned:
+            raise TopologyError(
+                f"{address} with the {container} host key did not land in "
+                f"{self.target_name}:/root/.ssh/known_hosts"
+            )
+        return {
+            "container": container,
+            "address": address,
+            "host_key_fingerprint": self._key_fingerprint(host_key),
+            "master_key_fingerprint": self._key_fingerprint(public_key),
+        }
+
     @staticmethod
     def _key_fingerprint(public_key: str) -> str:
         """The SHA256 fingerprint of an OpenSSH public key, computed without a key file."""
@@ -1400,24 +1910,76 @@ class MultiNodeTopology(AioTopology):
     # the registered node must not be handed the container's name.
     worker_node_name = WORKER_NODE_NAME
 
-    def node_add_script(self, name: str = WORKER_NODE_NAME) -> str:
+    def node_add_script(
+        self, name: str = WORKER_NODE_NAME, environment: Optional[Dict[str, str]] = None,
+        address: Optional[str] = None, worker_domain: Optional[str] = None,
+        reality_domain: Optional[str] = None, vision_domain: Optional[str] = None,
+    ) -> str:
+        """The operator's ``node add`` for one Worker, with optional inputs.
+
+        The defaults address the topology's own Worker; a case that provisions a
+        disposable second host passes that host's address and names instead. An
+        ``environment`` mapping becomes a command prefix, because a variable set
+        in the container's creation environment never reaches the Worker: the
+        Master's own shell is what forwards these over the SSH stdin stream.
+        """
+        address = address or self.plan.worker_ip
+        worker_domain = worker_domain or self.worker_domain
+        reality_domain = reality_domain or self.worker_reality_domain
+        if vision_domain is None:
+            vision_domain = self.worker_vision_domain
         arguments = [
             f"'{name}'",
-            f"'{self.plan.worker_ip}'",
-            f"'{self.worker_domain}'",
-            f"'{self.worker_reality_domain}'",
+            f"'{address}'",
+            f"'{worker_domain}'",
+            f"'{reality_domain}'",
         ]
-        vision = f"--vision-domain '{self.worker_vision_domain}' " if self.worker_vision_domain else ""
-        return f"bash {REPO_IN_CONTAINER}/gowave-auto.sh node add {vision}{' '.join(arguments)}"
+        vision = f"--vision-domain '{vision_domain}' " if vision_domain else ""
+        command = f"bash {REPO_IN_CONTAINER}/gowave-auto.sh node add {vision}{' '.join(arguments)}"
+        prefix = " ".join(
+            f"{key}={shlex.quote(value)}" for key, value in sorted((environment or {}).items())
+        )
+        return f"{prefix} {command}" if prefix else command
 
-    def node_add(self, name: str = WORKER_NODE_NAME) -> InstallOutcome:
+    def node_add(
+        self, name: str = WORKER_NODE_NAME, *,
+        environment: Optional[Dict[str, str]] = None,
+        address: Optional[str] = None, worker_domain: Optional[str] = None,
+        reality_domain: Optional[str] = None, vision_domain: Optional[str] = None,
+        observe: bool = True, evidence_prefix: Optional[str] = None,
+    ) -> InstallOutcome:
         """Provision the Worker through the operator's real ``node add`` path.
 
         The command runs on the Master, over the same SSH transport and Panel API
         registration an operator uses; the harness only supplies the trusted
         host-key pin and the SSH identity the operator would establish first.
+
+        The dispatch runs under the Master-side argv observer, so this is the
+        same observation the live runner makes: strace is installed on the
+        Master first, the trace is written there, and ``MN-ARGV-OBSERVER`` scans
+        and removes it there. ``envp`` therefore never leaves this host. An
+        observer that cannot be installed is recorded in the facts rather than
+        raised — an unobserved deployment is still a deployment — and the case
+        that needs the observation refuses without it.
+
+        ``observe=False`` runs the command without touching that trace, so a
+        dispatch that is not the deployment under observation cannot erase what
+        the deployment left behind.
         """
-        script = self.node_add_script(name)
+        script = self.node_add_script(
+            name, environment=environment, address=address,
+            worker_domain=worker_domain, reality_domain=reality_domain,
+            vision_domain=vision_domain,
+        )
+        if observe:
+            self.argv_observer = argv_probe.ensure_strace(self.podman, self.target_name)
+            if self.argv_observer["ok"]:
+                self.podman.exec_bash(
+                    self.target_name, argv_probe.trace_reset_script(), check=False,
+                )
+                script = argv_probe.strace_prefix(
+                    argv_probe.TRACE_PATH, self.argv_observer["limit"],
+                ) + script
         started = time.monotonic()
         proc = self.podman.exec_bash(
             self.target_name, script, check=False, timeout=NODE_ADD_TIMEOUT_SECONDS,
@@ -1429,8 +1991,9 @@ class MultiNodeTopology(AioTopology):
             duration=time.monotonic() - started,
             command=script,
         )
-        self.context.evidence_text("mn-node-add.stdout.log", outcome.stdout)
-        self.context.evidence_text("mn-node-add.stderr.log", outcome.stderr)
+        prefix = evidence_prefix or self.node_add_evidence_prefix
+        self.context.evidence_text(f"{prefix}.stdout.log", outcome.stdout)
+        self.context.evidence_text(f"{prefix}.stderr.log", outcome.stderr)
         return outcome
 
     def evidence(self, outcome: Optional[InstallOutcome] = None) -> Dict[str, Any]:
@@ -1449,3 +2012,174 @@ class MultiNodeTopology(AioTopology):
             "pre_install_worker": getattr(self, "worker_clean_facts", {}),
         })
         return record
+
+
+@dataclass
+class PanelOnlyTopology(MultiNodeTopology):
+    """The Panel and the static decoy on one host, its workers somewhere else.
+
+    ``gowave-auto.sh install --panel-only`` deploys the Panel, the decoy and
+    nothing that listens for tunnel traffic: no GoWave Node, no Xray, no inbound
+    port. A Panel-only deployment has no local node, so every worker it ever has
+    arrives through the operator's own ``node add`` — which is why this topology
+    starts the same clean Worker host the Multi-Node one does. A registration
+    that no host could receive cannot be proven, and the first registration after
+    this install is exactly what the squad fix has to answer for.
+
+    What it keeps from the Master contour is the Panel, the resolver, the ACME
+    fixture and the API; what it drops is the traffic plane and the Vision
+    lineage, which this mode has nowhere to terminate.
+    """
+
+    # The Master's IPv6 stack is not part of what this mode claims, so the host
+    # keeps the plain IPv4 shape the All-in-One contour installs.
+    ipv6_host: bool = False
+    target_role: str = "panel-only"
+    setup_topology = "panel-only"
+    # The registration is the same product command the Multi-Node contour runs,
+    # and its evidence must not be filed under that contour's prefix.
+    node_add_evidence_prefix: str = "panel-only-node-add"
+
+    def __post_init__(self) -> None:
+        if self.vision_domain is not None or self.worker_vision_domain is not None:
+            raise ValueError(
+                "the Panel-only topology deploys no traffic plane, so it has no Vision domain"
+            )
+        super().__post_init__()
+        # The host is not an All-in-One one, and two topologies in one run
+        # directory must not share a container name.
+        self.target_name = self.context.resource_name("panel")
+
+    def roles(self) -> List[Dict[str, Any]]:
+        """The Multi-Node inventory with the Master described as what it now is."""
+        inventory = super().roles()
+        for role in inventory:
+            if role["role"] == "master":
+                role["role"] = "panel"
+                role["purpose"] = (
+                    "Panel-only host the operator installs: Panel, NGINX and the static decoy, "
+                    "with no Node, Xray or inbound listener."
+                )
+        return inventory
+
+    def install_script(self, vision_domain: Optional[str] = None) -> str:
+        """The operator's Panel-only command, which carries no Vision argument.
+
+        ``_install`` offers every topology a domain slot because the All-in-One
+        install can be re-run against a name that will fail to be issued; this
+        mode has nowhere to terminate one, so a request for it is refused here
+        instead of being dropped from the command line.
+        """
+        if vision_domain is not None:
+            raise ValueError(
+                "the Panel-only topology deploys no traffic plane, so it has no Vision domain"
+            )
+        arguments = [self.panel_domain, self.reality_domain, self.admin_email]
+        quoted = " ".join(f"'{value}'" for value in arguments)
+        return f"bash {REPO_IN_CONTAINER}/gowave-auto.sh install --panel-only {quoted}"
+
+    def install(self) -> InstallOutcome:
+        return self._install("panel-only-install")
+
+    def reinstall(self) -> InstallOutcome:
+        return self._install("panel-only-reinstall")
+
+    def evidence(self, outcome: Optional[InstallOutcome] = None) -> Dict[str, Any]:
+        record = super().evidence(outcome)
+        record["installation_mode"] = "panel-only"
+        return record
+
+
+# Which class rebuilds a kept run's contour, keyed by the name the record carries.
+# A record naming a topology this module cannot rebuild is refused rather than
+# guessed at.
+ADOPTABLE = {
+    "aio": AioTopology,
+    "multi-node": MultiNodeTopology,
+    "panel-only": PanelOnlyTopology,
+}
+
+# The containers every complete record of a contour must name. The engine client
+# is absent on purpose: it is started on demand, so a cell that never needed one
+# is complete without it. A record missing any of these was written by a create
+# that stopped halfway, and adopting it would run cases against a half-built cell.
+SETUP_CONTAINER_ROLES: Dict[str, Sequence[str]] = {
+    "aio": ("dns", "target", "echo", "client", "acme"),
+    "multi-node": ("dns", "target", "echo", "client", "acme", "worker", "untrusted"),
+    "panel-only": ("dns", "target", "echo", "client", "acme", "worker", "untrusted"),
+}
+
+
+def adopt_acme_fixture(podman: Any, record: Dict[str, Any]) -> acme_fixture.AcmeFixture:
+    """Rebuild the ACME fixture object for a kept container, without starting it.
+
+    The fixture's CA material lives in the directory the kept container mounts, so
+    the object is reconstructed around that directory and the published management
+    port the record carries. Nothing is generated and nothing is started: a second
+    Pebble would issue from a second root and invalidate the lineage the kept host
+    already serves.
+    """
+    directory = Path(str(record["fixtures"]["acme"]))
+    port = int((record.get("acme") or {}).get("management_host_port") or 0)
+    fixture = acme_fixture.AcmeFixture(
+        podman,
+        str(record["network"]["control"]["name"]),
+        directory=directory,
+        extra_args=(
+            "--ip", str(record["addresses"]["pebble"]),
+            "--dns", str(record["addresses"]["dns"]),
+        ),
+        management_host_port=port or None,
+    )
+    fixture.ca = acme_fixture.FixtureCA(
+        directory=directory,
+        root_cert=directory / "fixture-root.crt",
+        root_key=directory / "fixture-root.key",
+    )
+    # The container is addressed by the name the kept run gave it, not by the name
+    # this instance's context would mint: the record is the only account of it.
+    fixture.name = str(record["containers"]["acme"])
+    return fixture
+
+
+def adopt_topology(podman: Any, record: Dict[str, Any]) -> AioTopology:
+    """Rebuild a kept run's topology from its setup record, creating nothing.
+
+    The plan comes from the record rather than from ``allocate_plan``: the kept
+    containers hold addresses in the recorded subnets, and a freshly allocated
+    pair would address hosts that are not there. ``AioTopology.__post_init__``
+    allocates only when it was given no plan, so passing one is what makes this
+    path allocation-free, and ``create`` refuses once ``adopted_from`` is set.
+    """
+    kind = str(record["topology"])
+    if kind not in ADOPTABLE:
+        raise TopologyError(
+            f"the setup record names topology {kind!r}, which this suite cannot rebuild "
+            f"(known: {', '.join(sorted(ADOPTABLE))})"
+        )
+    domains = record["domains"]
+    network = record["network"]
+    plan = NetworkPlan(
+        subnet=str(network["control"]["subnet"]),
+        data_subnet=str(network["data"]["subnet"]),
+    )
+    shared: Dict[str, Any] = {
+        "distribution": str(record["distribution"]),
+        "panel_domain": str(domains["panel"]),
+        "reality_domain": str(domains["reality"]),
+        "vision_domain": str(domains["vision"]) or None,
+        "admin_email": str(record["admin_email"]),
+        "plan": plan,
+        "egress_resolvers": [str(entry) for entry in record["egress_resolvers"]],
+    }
+    if kind == "aio":
+        host: AioTopology = AioTopology(podman, **shared)
+    else:
+        host = ADOPTABLE[kind](
+            podman,
+            worker_domain=str(domains["worker"]),
+            worker_reality_domain=str(domains["worker_reality"]),
+            worker_vision_domain=str(domains["worker_vision"]) or None,
+            **shared,
+        )
+    return host._restore_from_setup(record)
