@@ -2134,7 +2134,7 @@ import json
 import sys
 
 from modules.api_client import (
-    GoWaveClient, capture_domain_change_records, domain_change_identity,
+    GoWaveAPIError, GoWaveClient, capture_domain_change_records, domain_change_identity,
     read_admin_credentials,
 )
 
@@ -2150,9 +2150,12 @@ if not credentials["username"] or not credentials["password"]:
         "the credentials file holds no administrative login; refusing a rename whose "
         "Host records cannot be captured."
     )
-client = GoWaveClient("http://127.0.0.1:3000")
-client.login(credentials["username"], credentials["password"])
-captured = capture_domain_change_records(client, identity, snapshot_path)
+try:
+    client = GoWaveClient("http://127.0.0.1:3000")
+    client.login(credentials["username"], credentials["password"])
+    captured = capture_domain_change_records(client, identity, snapshot_path)
+except GoWaveAPIError as error:
+    raise SystemExit(f"Error: {error}")
 print(
     f"Captured {captured['hosts']} Host record(s) and {captured['profiles']} "
     f"compiled profile(s) this rename may rewrite."
@@ -2237,7 +2240,8 @@ import json
 import sys
 
 from modules.api_client import (
-    GoWaveClient, read_admin_credentials, rename_host_domains, rename_profile_domains,
+    GoWaveAPIError, GoWaveClient, read_admin_credentials, rename_host_domains,
+    rename_profile_domains,
 )
 
 state_path, credentials_path, identity_path, new_panel, new_reality = sys.argv[1:6]
@@ -2250,13 +2254,18 @@ if not credentials["username"] or not credentials["password"]:
         "the credentials file holds no administrative login; refusing a rename whose "
         "Panel records cannot be rewritten."
     )
-client = GoWaveClient("http://127.0.0.1:3000")
-client.login(credentials["username"], credentials["password"])
-hosts = rename_host_domains(
-    client, identity, previous["panelDomain"], previous["realityDomain"],
-    new_panel, new_reality,
-)
-profiles = rename_profile_domains(client, identity, previous["realityDomain"], new_reality)
+try:
+    client = GoWaveClient("http://127.0.0.1:3000")
+    client.login(credentials["username"], credentials["password"])
+    hosts = rename_host_domains(
+        client, identity, previous["panelDomain"], previous["realityDomain"],
+        new_panel, new_reality,
+    )
+    profiles = rename_profile_domains(
+        client, identity, previous["realityDomain"], new_reality,
+    )
+except GoWaveAPIError as error:
+    raise SystemExit(f"Error: {error}")
 print(
     f"Rewrote {len(hosts)} Host record(s) and {len(profiles)} compiled profile(s) "
     f"for {new_panel} / {new_reality}."
@@ -2333,7 +2342,7 @@ import json
 import sys
 
 from modules.api_client import (
-    GoWaveClient, read_admin_credentials, verify_domain_change,
+    GoWaveAPIError, GoWaveClient, read_admin_credentials, verify_domain_change,
 )
 
 state_path, credentials_path, identity_path, new_panel, new_reality = sys.argv[1:6]
@@ -2347,11 +2356,14 @@ if not credentials["username"] or not credentials["password"]:
         "the credentials file holds no administrative login; the persisted identity "
         "cannot be read back."
     )
-client = GoWaveClient("http://127.0.0.1:3000")
-client.login(credentials["username"], credentials["password"])
-report = verify_domain_change(
-    client, identity, state, new_panel, new_reality, credentials_path,
-)
+try:
+    client = GoWaveClient("http://127.0.0.1:3000")
+    client.login(credentials["username"], credentials["password"])
+    report = verify_domain_change(
+        client, identity, state, new_panel, new_reality, credentials_path,
+    )
+except GoWaveAPIError as error:
+    raise SystemExit(f"Error: {error}")
 print(f"Verified the persisted identity: {new_panel} / {new_reality}.")
 if report["nodes"]:
     print("Node entries that agree: " + ", ".join(report["nodes"]))
