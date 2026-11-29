@@ -1,0 +1,6 @@
+# Tasks
+
+## 1. Bilingual quick start
+
+- [x] 1.1 Add `Quick start` and `Быстрый старт` immediately before the respective tables of contents in `README.md` and `README.ru.md`. Put the same three-command chain in both Bash blocks: `git clone --branch main https://github.com/satanmaker/gowave-auto-nginx.git &&`, then `cd gowave-auto-nginx &&`, then `sudo ./gowave-auto.sh`. Use `main` explicitly because the repository defaults to `develop`; stop the chain on clone or directory failure. State that the block runs in an SSH terminal on the Panel VPS with Git and sudo access, link to `#domains` for DNS and `#installation` if Git is missing, and tell the reader to choose a language and the installation action. Verify both localized sections are above the contents and keep the detailed installation section unchanged.
+- [x] 1.2 Extend `tests/test_readme.py` to assert that both quick-start sections are above their contents and contain the expected command chain. Run `python3 -m unittest discover -s tests -p test_readme.py` with the project's test dependencies installed; the existing checks must also pass for example parity, Bash syntax, and link targets. Do not run the privileged installer for this documentation-only change.
