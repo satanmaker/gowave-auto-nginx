@@ -9724,6 +9724,44 @@ class TestWorkerResumeAndComposedMixedCase(unittest.TestCase):
             subprocess.run(["kill", "-TERM", "--", f"-{pid}"], check=False)
             process.communicate(timeout=60)
 
+    def test_a_second_launch_does_not_read_the_first_launch_pid(self):
+        # Measured in run podman-multi-node-20261129T221843-c3b62f19: the trapped
+        # signal probe polled the directory the real retry had already written,
+        # took that dead pid for its own, signalled nothing, and the case failed
+        # with "the trapped-signal probe never exited". Each launch now owns a
+        # directory, and this proves a stale pid in one is not read from another.
+        with tempfile.TemporaryDirectory() as root:
+            retry_dir = Path(root) / "retry"
+            probe_dir = Path(root) / "probe"
+            retry_dir.mkdir()
+            probe_dir.mkdir()
+            first = self._launch(str(retry_dir), "exec sleep 30")
+            first_pid = self._recorded_pid(str(retry_dir))
+            subprocess.run(["kill", "-TERM", "--", f"-{first_pid}"], check=False)
+            first.communicate(timeout=60)
+            self.assertTrue((retry_dir / "pid").is_file(),
+                            "the stale pid file is the input this regression needs")
+
+            class _Podman:
+                def exec_bash(self, _container, _script, **_kwargs):
+                    try:
+                        text = (probe_dir / "pid").read_text(encoding="utf-8").strip()
+                    except OSError:
+                        text = ""
+                    return subprocess.CompletedProcess([], 0, text, "")
+
+            product = types.SimpleNamespace(podman=_Podman())
+            second = self._launch(str(probe_dir), "exec sleep 30")
+            second_pid = multi_node.wait_for_recorded_pid(
+                product, "target", multi_node.COMPOSED_MIXED_CASE_ID,
+                timeout=30, state_dir=str(probe_dir),
+            )
+            self.assertNotEqual(second_pid, first_pid,
+                                "the second launch read the first launch's dead pid")
+            self.assertEqual(self._process_group(second_pid), second_pid)
+            subprocess.run(["kill", "-TERM", "--", f"-{second_pid}"], check=False)
+            second.communicate(timeout=60)
+
 
 class TestNginxPinCase(unittest.TestCase):
     """NGX-PIN reads the pin back from the hosts, not from the installer's word.

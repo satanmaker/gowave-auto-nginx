@@ -8966,6 +8966,8 @@ def wait_before_interrupt(seconds: float) -> None:
 
 
 INTERRUPT_STATE_DIR = "/run/gowave-e2e-interrupt"
+INTERRUPT_RETRY_STATE_DIR = f"{INTERRUPT_STATE_DIR}/retry"
+INTERRUPT_PROBE_STATE_DIR = f"{INTERRUPT_STATE_DIR}/probe"
 INTERRUPT_PID_TIMEOUT_SECONDS = 90
 
 
@@ -9083,7 +9085,12 @@ def interruption_mutation_probe(
     retry, not a copy of it.
     """
     container = host.target_name
-    launcher_script = interruption_launcher_script(INTERRUPT_TRAPPED_RETRY)
+    # A state directory of its own: the real retry already wrote a pid here, and
+    # a reader that polled the shared directory could take that dead pid for
+    # this probe's and signal nothing.
+    launcher_script = interruption_launcher_script(
+        INTERRUPT_TRAPPED_RETRY, state_dir=INTERRUPT_PROBE_STATE_DIR,
+    )
     observed: Dict[str, Any] = {}
 
     def run() -> None:
@@ -9093,7 +9100,9 @@ def interruption_mutation_probe(
 
     thread = threading.Thread(target=run, daemon=True)
     thread.start()
-    pid = wait_for_recorded_pid(product, container, case_id)
+    pid = wait_for_recorded_pid(
+        product, container, case_id, state_dir=INTERRUPT_PROBE_STATE_DIR,
+    )
     signal_interrupted_product(product, container, pid)
     thread.join(timeout=120)
     if thread.is_alive():
@@ -9104,7 +9113,7 @@ def interruption_mutation_probe(
             "assertion could not be applied to it"
         )
     launcher = observed.get("result")
-    status = recorded_product_status(product, container)
+    status = recorded_product_status(product, container, INTERRUPT_PROBE_STATE_DIR)
     try:
         require_interrupted_product(case_id, launcher, status)
     except AssertionError as error:
@@ -9180,7 +9189,9 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
     # group the retry recorded for itself, and the assertion reads the status the
     # product exited with — the launcher's own exit says only that it waited.
     retry_script = node_reapply_script(host.worker_node_name)
-    launcher_script = interruption_launcher_script(f"exec env {retry_script.strip()}")
+    launcher_script = interruption_launcher_script(
+        f"exec env {retry_script.strip()}", state_dir=INTERRUPT_RETRY_STATE_DIR,
+    )
     interrupted: Dict[str, Any] = {}
 
     def run_retry() -> None:
@@ -9194,13 +9205,17 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
 
     thread = threading.Thread(target=run_retry, daemon=True)
     thread.start()
-    product_pid = wait_for_recorded_pid(product, host.target_name, case_id)
+    product_pid = wait_for_recorded_pid(
+        product, host.target_name, case_id, state_dir=INTERRUPT_RETRY_STATE_DIR,
+    )
     wait_before_interrupt(3)
     signal_interrupted_product(product, host.target_name, product_pid)
     thread.join(timeout=180)
     require(case_id, not thread.is_alive(), "the interrupted retry did not exit after SIGTERM")
     killed = interrupted.get("result")
-    product_status = recorded_product_status(product, host.target_name)
+    product_status = recorded_product_status(
+        product, host.target_name, INTERRUPT_RETRY_STATE_DIR,
+    )
     require_interrupted_product(case_id, killed, product_status)
     evidence["interrupted"] = {
         "product_exit": product_status,
