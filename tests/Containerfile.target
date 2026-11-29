@@ -22,13 +22,18 @@ RUN rm -f /usr/sbin/policy-rc.d
 # client transitively, so the cleanliness probe tracks neither of them.
 # Everything the product installs (NGINX, Certbot, UFW, Fail2ban, Python
 # bindings, ...) stays absent.
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends \
-        systemd \
-        systemd-sysv \
-        dbus \
-        openssh-server \
-    && rm -rf /var/lib/apt/lists/*
+# A mirror may answer an update with an empty index; retry before reddening CI.
+RUN set -eu; ok=0; \
+    for attempt in 1 2 3 4; do \
+        if apt-get update && apt-get install -y --no-install-recommends \
+            systemd \
+            systemd-sysv \
+            dbus \
+            openssh-server; then ok=1; break; fi; \
+        rm -rf /var/lib/apt/lists/*; sleep $((attempt * 10)); \
+    done; \
+    [ "$ok" -eq 1 ] || { echo "package installation failed after retries" >&2; exit 1; }; \
+    rm -rf /var/lib/apt/lists/*
 
 # A container has no udev, logind seat, or tty; masking these keeps PID 1 from
 # repeatedly failing units that can never work in this environment.
