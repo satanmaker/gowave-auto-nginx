@@ -4,6 +4,18 @@ FROM ${BASE_IMAGE}
 ENV DEBIAN_FRONTEND=noninteractive
 ENV container=docker
 
+# archive.ubuntu.com intermittently stops answering on hosted runners, which
+# leaves apt with an empty index; the Azure mirror is what GitHub's own images
+# use and stays reachable. Rewriting is Ubuntu-only, Debian keeps its own hosts.
+RUN if grep -qi '^ID=ubuntu' /etc/os-release; then \
+        sed -i \
+            -e 's|http://archive.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' \
+            -e 's|https://archive.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' \
+            -e 's|http://security.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' \
+            /etc/apt/sources.list /etc/apt/sources.list.d/*.sources \
+            /etc/apt/sources.list.d/*.list 2>/dev/null || true; \
+    fi
+
 # Ubuntu mirrors occasionally answer an update with an empty index, which turns
 # every package name into "Unable to locate"; the same fetch succeeds moments
 # later. Retrying keeps a mirror blip from reddening an acceptance matrix.

@@ -22,6 +22,18 @@ RUN rm -f /usr/sbin/policy-rc.d
 # client transitively, so the cleanliness probe tracks neither of them.
 # Everything the product installs (NGINX, Certbot, UFW, Fail2ban, Python
 # bindings, ...) stays absent.
+# archive.ubuntu.com intermittently stops answering on hosted runners, which
+# leaves apt with an empty index; the Azure mirror is what GitHub's own images
+# use and stays reachable. Rewriting is Ubuntu-only, Debian keeps its own hosts.
+RUN if grep -qi '^ID=ubuntu' /etc/os-release; then \
+        sed -i \
+            -e 's|http://archive.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' \
+            -e 's|https://archive.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' \
+            -e 's|http://security.ubuntu.com/ubuntu|http://azure.archive.ubuntu.com/ubuntu|g' \
+            /etc/apt/sources.list /etc/apt/sources.list.d/*.sources \
+            /etc/apt/sources.list.d/*.list 2>/dev/null || true; \
+    fi
+
 # A mirror may answer an update with an empty index; retry before reddening CI.
 RUN set -eu; ok=0; \
     for attempt in 1 2 3 4; do \
