@@ -6732,7 +6732,7 @@ def _subscription_edge_facts(product: AioProduct, case_id: str) -> Dict[str, Any
     ca_file = f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}"
     facts = panel_probe(
         product, case_id, "edge-contract",
-        f"--edge-base https://{host.panel_domain} --ca {ca_file} --panel-path {product.dashboard_path()}",
+        f"--edge-base https://{host.panel_domain} --ca {ca_file}",
     )
     edge = facts.get("edge") or {}
     require(case_id, int(edge.get("short_uuid_length") or 0) > 0,
