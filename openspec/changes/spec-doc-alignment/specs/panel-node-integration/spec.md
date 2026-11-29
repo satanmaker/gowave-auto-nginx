@@ -1,0 +1,53 @@
+# Panel–node integration delta
+
+## MODIFIED Requirements
+
+### Requirement: Exact Node Config Profile and Inbound Association Payload
+
+The system SHALL link Config Profiles and active inbounds to GoWave nodes using the exact API structure required by GoWave backend (`activeConfigProfileUuid` and `activeInbounds`), enforcing that all active inbounds assigned to the Node belong to that single active Config Profile.
+
+#### Scenario: Successful node profile association
+
+- **GIVEN** an active GoWave Node and a provisioned unified Config Profile containing that Profile's inbounds — four without a Vision inbound and five with it enabled
+- **WHEN** `POST /api/nodes` or `PATCH /api/nodes/{uuid}` is sent with `configProfile.activeConfigProfileUuid` and array `configProfile.activeInbounds` containing every UUID belonging to that profile
+- **THEN** GoWave responds with HTTP 200/201 confirming `activeConfigProfileUuid` and `activeInbounds` are bound to the node, and the node receives the compiled Xray config.
+
+#### Scenario: Rejection of inbounds from differing config profiles (negative test)
+
+- **GIVEN** an active GoWave Node with an assigned active Config Profile
+- **WHEN** an update is dispatched attempting to add an inbound UUID that belongs to a different Config Profile
+- **THEN** GoWave rejects the transaction with an error indicating the inbound does not belong to the active config profile, and leaves the Node's active profile and inbounds unmutated.
+
+#### Scenario: Algorithmic idempotency and state reconciliation via state.json
+
+- **GIVEN** an existing deployment where resources have previously been provisioned
+- **WHEN** the installer runs subsequent provisioning or reconciliation cycles
+- **THEN** it reads `/var/lib/gowave-auto-nginx/state.json`, queries GoWave API to verify resource existence by name and remark, adopts existing UUIDs without creating duplicate entries, and atomically updates `state.json`.
+
+#### Scenario: Verification checklist for compiled Xray config
+
+- **GIVEN** a provisioned unified Config Profile in GoWave Panel
+- **WHEN** the installer queries `GET /api/config-profiles/{uuid}/computed-config`
+- **THEN** GoWave responds with HTTP 200, `response.config` is valid parseable JSON containing exactly the profile's inbounds — four without Vision and five with an enabled Vision inbound — with populated `streamSettings.security` fields, REALITY settings with valid keys on port 8443, and zero top-level error fields.
+
+#### Scenario: Internal squad inbound union update via PATCH /api/internal-squads
+
+- **GIVEN** an existing Internal Squad (`Default MVP Squad`)
+- **WHEN** additional worker inbounds are associated during worker node onboarding
+- **THEN** the orchestrator dispatches `PATCH /api/internal-squads` with `uuid`, `name`, and the full union array of master and worker inbound UUIDs in the request body (calling `UpdateInternalSquadCommand`), avoiding 405 Method Not Allowed errors on `/api/internal-squads/{uuid}`, and GoWave updates the squad membership.
+
+### Requirement: Multi-Node Distributed Edge Podman Verification Gate
+
+The verification harness SHALL provide the automated dual-container Podman testbed (`./tests/podman_testbed.sh multi-node`) and SHALL execute the multi-node data-plane cases in the container gate with their independently enabled Vision inbounds. Exit code 77 SHALL NOT be the outcome for those cases.
+
+#### Scenario: Multi-node Podman testbed scaffold status
+
+- **GIVEN** the isolated Podman bridge network scaffold in `tests/podman_testbed.sh`
+- **WHEN** `./tests/podman_testbed.sh multi-node` is executed
+- **THEN** it executes the catalog's multi-node data-plane cases and reports their verdicts, and exit code 77 is not accepted as the result of those cases
+
+#### Scenario: Multi-node discovery and node address uniqueness
+
+- **GIVEN** a panel managing `local-node` on address `127.0.0.1`
+- **WHEN** an operator provisions an additional worker node
+- **THEN** GoWave enforces address uniqueness (`UNIQUE(address)`), requiring distinct network addressing for the worker, and subsequent queries to `GET /api/nodes` return both `local-node` and the worker node with their respective profiles and inbounds.

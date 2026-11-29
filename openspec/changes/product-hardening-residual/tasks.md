@@ -1,0 +1,50 @@
+# Tasks
+
+## 1. Validated access on every node path (1)
+
+- [ ] 1.1 B05-04 `gowave-auto.sh:1821` — the `node rollback`/`node remove` branch takes `ssh_user` straight from `positional_args[3]` with none of the username-regex, port and IP validation that `node add` and `node reapply` enforce, so a `-oProxyCommand=…` value is interpolated into the `ssh … "${ssh_user}@${host}"` invocation as an option instead of being refused +2 more. Acceptance: a test that runs the rollback argument parser with `-oProxyCommand=…` as the user and with a non-numeric port exits non-zero with the invalid-username/invalid-port message before any ssh process starts, red on the current tree with exit 0.
+
+## 2. CLI fails on unknown input (1)
+
+- [ ] 2.1 B05-05 `gowave-auto.sh:2546` — the `user` and `recover` arms of the CLI router have no `else`, so an unknown second word or flag falls through to the end of the script with exit 0 and no usage text +1 more. Acceptance: `gowave-auto.sh recover --bootfiles` and `gowave-auto.sh user bogus` each exit non-zero and print Usage, while `user links` and `recover --boot-files` still succeed.
+
+## 3. Host remark is unique at every write (1)
+
+- [ ] 3.1 B07-01 `modules/api_client.py:916` — `provision_hosts` runs the duplicate-remark guard only inside `if chosen is None:`, so the PATCH path over a Host found by `_owned_host` can assign a remark that another unowned Host already carries, producing the two indistinguishable entries its own docstring calls unrecoverable +2 more. Acceptance: a `tests/test_api_client.py` case with a state-recorded Host UUID and a foreign Host holding the same remark expects `GoWaveHostConflict` on the PATCH and fails today by observing a successful update.
+
+## 4. Unknown public IP refuses the DNS preflight (1)
+
+- [ ] 4.1 B07-02 `modules/address.sh:68` — `resolve_panel_ipv4` swallows both echo-service failures with `|| true` and returns 0 with empty stdout, after which the `[[ -n "$srv_ip" ]]` guard on the domain-change path skips the DNS-to-server comparison instead of refusing +1 more. Acceptance: with both echo services stubbed to fail, the domain-change preflight exits non-zero naming the undetermined public IP and never reaches ACME, red today by continuing with `srv_ip=""`.
+
+## 5. One state directory for the security report (1)
+
+- [ ] 5.1 B10-01 `modules/security.sh:457` — the refresh through `write_security_report` reaches `managed.py`'s hard-coded `REPORT_PATH=/var/lib/gowave-auto-nginx/security-report.json` while `aggregate_worker_security_reports` reads `${GOWAVE_STATE_DIR}/security-report.json`, so under a non-default state dir the refreshed report lands where the combine never looks, and the stub at `tests/test_security_report.py:768` writes to the reader's path and masks it +2 more. Acceptance: a `tests/test_security_report.py` case with `GOWAVE_STATE_DIR` set to a temporary directory runs the real `managed.py` refresh and sees `--aggregate` pass on the refreshed report, red today with `StaleReport` and rc 1.
+
+## 6. Unsupported report schema is incompatible (1)
+
+- [ ] 6.1 B10-04 `modules/resume_reconcile.py:473` — `_security` compares `schema != SUPPORTED_SECURITY_SCHEMA` only after `readiness(live_security)` has already folded a foreign schema into the `security_invalid` state, so the dedicated `INCOMPATIBLE`/`security_schema_unsupported` branch is unreachable and a `schema_version=2` report is classified AMBIGUOUS +1 more. Acceptance: a resume case over a security report with `schema_version=2` yields `INCOMPATIBLE` with `security_schema_unsupported` and the read-the-host-with-a-compatible-release guidance, red today with `AMBIGUOUS`/`security_invalid`.
+
+## 7. Side effects are checked (2)
+
+- [ ] 7.1 B11-03 `modules/ssh_bootstrap.sh:470` — `ssh_bootstrap_start_agent` ends on `ssh-add "$GOWAVE_SSH_KEY" >/dev/null 2>&1` with no status check, so a failed key load still returns 0 and later BatchMode stages fail without a named start_agent failure. Acceptance: a `tests/test_ssh_bootstrap.py` case whose `ssh-add` stub exits non-zero gets a non-zero return from `ssh_bootstrap_start_agent` and a message naming the start_agent stage, red today as a silent 0.
+
+- [ ] 7.2 B11-04 `modules/ssh_bootstrap.sh:157` — the heartbeat counter is never reset at a stage switch and emission stops at `heartbeats < 59`, so the longest stage loses its only liveness line after 59 minutes even though the deployment budget is 60. Acceptance: a test that simulates 70 minute-long read timeouts keeps observing a heartbeat line past the 60th minute and prints one again after a stage change, red today with silent output after the 59th.
+
+## 8. Strict mode everywhere (1)
+
+- [ ] 8.1 B12-02 `modules/xray_core.sh:9` — the module's `set -Eeuo pipefail` is glued onto the last header comment as `# checked against.set -Eeuo pipefail`, so the module sourced on its own runs without errexit and a failed `mktemp -d` leaves `scratch` empty instead of aborting. Acceptance: a strict-mode test over every `modules/*.sh` asserts the first non-comment line is exactly `set -Eeuo pipefail`, red today on `modules/xray_core.sh`.
+
+## 9. Diagnostics verify host keys (1)
+
+- [ ] 9.1 B12-03 `modules/wizard.sh:2176` — `_retry_diagnostics` probes `root@$host` with `StrictHostKeyChecking=no` and accepts any presented host key, while `wizard_check_ssh_reachable` in the same file refuses on a `GOWAVE_SSH_FINGERPRINT` mismatch. Acceptance: a diagnostics run against a fixture whose presented key differs from `GOWAVE_SSH_FINGERPRINT` refuses with the mismatch reason and writes no `known_hosts` entry, red today by printing "vps has managed state".
+
+## 10. Honest counts and wrapper alignment (2)
+
+- [ ] 10.1 B24-01 `tests/test_migration.py:210` — the inspection key `recorded.host_uuids` counts nodes carrying a `hostUuids` list instead of the UUIDs inside it, so a node with `["host-1", "host-2"]` prints 1 and the pinned `recorded.host_uuids=1` assertion locks the undercount +2 more. Acceptance: the same legacy state prints `recorded.host_uuids=2` and `tests/test_migration.py` asserts it, red today with `recorded.host_uuids=1`.
+
+- [ ] 10.2 B44-02 `tools/live_vps/mtls.py:44` — `verify_worker_mtls` derives `worker_http_health_pass` from the substring `"200 OK" in out` instead of the verifier's `authenticated`/`mtls_only`/`failed` verdict, so the `401 Unauthorized` the verifier calls healthy becomes a FAIL of the whole run +1 more. Acceptance: a unit test feeding the wrapper an `mtls_only` 401 output, a `failed` output containing an unrelated `200 OK`, and an `authenticated` output passes only the last, red today with all three matching the substring.
+
+## 11. Acceptance (2)
+
+- [ ] 11.1 Run the nonroot suite and the affected Podman cells; record the run directory and commit.
+- [ ] 11.2 Record, per finding, the failing assertion observed before the fix.

@@ -1,0 +1,32 @@
+# Tasks
+
+## 1. Health reflects every managed listener (1)
+
+- [ ] 1.1 B05-02 `gowave-auto.sh:226` — `cmd_health` sets `ok=false` only in the Panel branch, so a down local Node listener on 127.0.0.1:3002 only warns on stderr while the summary still prints `Overall health status: HEALTHY` and the command exits 0 +1 more. Acceptance: a test that makes the local Node probe fail (stubbed port check or a disposable cell) asserts a non-zero exit and a summary that names the node, red today with exit 0 and HEALTHY.
+
+## 2. State is authoritative (2)
+
+- [ ] 2.1 B08-01 `modules/install_args.sh:84` — `installation_mode_from_state` turns an unreadable or unparsable `state.json` into the literal `all-in-one` through both the heredoc's `|| echo "all-in-one"` and its inner `except Exception: mode = "all-in-one"`, and `cmd_domain_change` feeds that invented mode to `generate_stream_config` +2 more. Acceptance: a corrupted `state.json` makes the domain change refuse with a named state error and leaves the stream config untouched, red today as a generated config pointing reality and default traffic at 127.0.0.1:8443.
+
+- [ ] 2.2 B08-02 `modules/migration.sh:322` — `migration_confirm_existing` returns 0 as soon as the inspection exits 0, so on a host with an intact ownership record the `Drift:`/`rendered.conflict` text captured in `report=$(migration_inspect_state …)` never reaches the operator and the run continues with `action=none` +3 more. Acceptance: a reissued `-0001` lineage on a host with an intact ownership record prints the drift report and stops for an explicit operator choice instead of a success status, red today with silent success.
+
+## 3. One DoT reporting contract (1)
+
+- [ ] 3.1 B10-03 `modules/security_report.py:119` — `schema()` rejects any control with `policy == 'off'` and a status other than `skipped`, while `assets/security/managed.py` writes `dot = {policy: 'off', status: 'failed'}` on a failed `verify_dns` under `GOWAVE_DOT_POLICY=off`, so a report its own producer reduces to ready is refused by every later consumer +1 more. Acceptance: a producer-to-validator round-trip of a report written under `GOWAVE_DOT_POLICY=off` with a failed verification validates, aggregates and survives resume reconciliation as `failed`, red today with `StateError('disabled control must be skipped')`.
+
+## 4. Stage budgets are measured (1)
+
+- [ ] 4.1 B11-01 `modules/ssh_bootstrap.sh:551` — `_ssh_phase` calls `ssh_bootstrap_phase_notice`, which records the new stage start, immediately before `_ssh_bootstrap_check_stage_timeouts`, whose `: > "$time_file"` erases it in the same transition, and captured runs bypass `phase_notice` for worker stages, so the `wizard.phase.timeout` notice can never fire +3 more. Acceptance: driving `_ssh_phase` through a shell stage that exceeds its budget prints the documented `Stage %s on %s exceeded its budget` notice naming the stage and host, and a captured run leaves worker stage starts in the time file, red today with an empty file.
+
+## 5. Verification fails closed (1)
+
+- [ ] 5.1 B11-02 `modules/verify_node_mtls.py:284` — the verifier prints `mTLS 1.3 control plane verification PASSED.` and exits 0 for `401 Unauthorized` while a JWT-signing or client-identity failure is swallowed by `except Exception: pass`, so an authorization path that was never exercised is reported as verified +2 more. Acceptance: a signing failure and a 401-without-token response both exit non-zero and print `unverified` (as `failed` and `mtls_only`), while an authenticated 200 still exits 0, red today with PASSED and exit 0 for the 401.
+
+## 6. Incomplete inspection is not a mismatch (1)
+
+- [ ] 6.1 B12-01 `modules/wizard.sh:1866` — `_wizard_recheck_verified_node` leaves `reason` at `identity` for every non-2 failure of the association pipeline, so an unreachable Panel, a missing `STATE_FILE` or a `SystemExit(1)` inside the python branch is reported to the operator as a registration-identity mismatch +1 more. Acceptance: a recheck whose Panel inventory call fails reports `unreadable` and only a genuinely different UUID reports `identity`, red today with `identity` in both cases.
+
+## 7. Acceptance (2)
+
+- [ ] 7.1 Run the nonroot suite and the affected Podman/live cells; record the run directory and commit.
+- [ ] 7.2 For each finding above, record the failing assertion observed before the fix and the passing assertion after it.
