@@ -53,3 +53,7 @@
 
 - [ ] 5.1 `openspec validate spec-doc-alignment --strict`, `python3 tests/run_ci.py --check-completeness`, and the nonroot suite pass.
 - [ ] 5.2 Each corrected spec statement is covered by a test that fails on the old text where the text is machine-checkable (counts, ports, identifiers), and every counter guard this change adds asserts a non-empty match set so an empty `findall` cannot pass.
+
+## Coordination
+
+- `node-onboarding-identity` adds acceptance cases, which moves the catalog totals and the counts quoted by the pages repaired here. Either order works: whichever lands second updates the quoted totals, and the guards added here derive them from `tests/cases/catalog.yaml` where they can.

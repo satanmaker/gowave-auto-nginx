@@ -34,3 +34,7 @@
 
 - Open a pull request into `develop` once the nonroot suite and both Podman cells are green, and record the merge commit here.
 - Archive the change after the merge, then confirm `openspec validate --specs` is green on the merged capabilities.
+
+## Coordination
+
+- `node-onboarding-identity` plans against this change's result: the node display name moves into onboarding and a reachability probe is added before it, using `_wizard_onboard_record` and the inventory reader whose signatures this change settles. Land this change first; the other one rebases on these signatures and extends the add-node refusal case rather than rewriting it.

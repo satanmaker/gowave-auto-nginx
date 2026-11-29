@@ -30,3 +30,7 @@
 
 - [ ] 7.1 Run the nonroot suite and the affected Podman/live cells; record the run directory and commit.
 - [ ] 7.2 For each finding above, record the failing assertion observed before the fix and the passing assertion after it.
+
+## Coordination
+
+- `node-onboarding-identity` adds a reachability phase to `ssh_bootstrap_onboard_one` and the local-node branch, using the per-stage timing B11-01 repairs. Land this change first; the other one routes the new phase through the same stage tracking and re-runs `tests/test_ssh_bootstrap.py`.

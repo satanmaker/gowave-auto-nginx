@@ -25,3 +25,7 @@
   - `artifacts/podman-e2e-evidence/podman-multi-node-20261129T230155-550e2da9` — commit `ca74336`, tree clean, overall PASS 5/5 in 3623 s of 6300 s: `MN-INSTALL` 1053 s, `WRK-04` 1420 s, `MN-MIGRATE` 577 s, `MN-WORKER-RESUME` 1.8 s, `MN-COMPOSED-MIXED` 558 s with `interrupted = {product_exit: 143, launcher_exit: 0, signal_target: "-13576"}` and the recorded mutation probe.
   - The two later commits only add the probe and its tests; the product branch `ca74336` proves is unchanged in `708adc8`, which is why both directories are cited rather than a third run.
 - [x] 4.2 Confirm no credential value appears in the captured artifacts of that run. — Both runs report their own audit: `redaction_audit = {files: 6, offences: [], skipped_non_utf8: []}` for the AIO cell and `{files: 10, offences: [], skipped_non_utf8: []}` for the Multi-Node cell. `SUB-SERVED` additionally asserts `secret_needles = 3` (the administrator password, the Panel signing key and the Node key are each readable on the host) with zero `secret_hits` in every served representation, so the scan had something to find before its count meant anything.
+
+## Coordination
+
+- `node-onboarding-identity` adds acceptance assertions after this rule exists. Either order works; its new assertions are written to fail when the claimed property is removed, and each one is listed in that change.

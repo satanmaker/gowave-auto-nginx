@@ -19,3 +19,7 @@
 
 - [ ] 4.1 State in both READMEs what a saved plan is keyed to and what the three options on a mismatch do, including the draft path. Acceptance: `python3 -m unittest discover -s tests -p test_readme.py` green.
 - [ ] 4.2 Run `python3 tests/run_ci.py --suite nonroot` and record the run; no Podman cell is required because no host behaviour changes. Acceptance: the suite's own `Ran N tests ... OK` line is recorded in the change, plus `COMPLETENESS: PASS`.
+
+## Coordination
+
+- `node-onboarding-identity` moves the draft `schema_version` and removes the node display-name fields from a saved plan, while fixtures and tests here describe today's plan shape. Land this change first; the other one keeps the legacy-identity rule above intact while it changes the schema, and re-runs `tests/test_deployment_state.py` and `tests/test_wizard.py`.

@@ -1,0 +1,59 @@
+# Tasks
+
+## 1. Coordination with in-flight changes
+
+- [ ] 1.1 Land `remove-remote-panel-path` first and rebase this change on it. Verify: the three precondition tasks below pass against its result, and `grep -rn "panel_is_local" --include=*.sh modules gowave-auto.sh` returns nothing.
+- [ ] 1.2 Land `product-hardening-residual` first and keep its B07-01 duplicate-remark guard and B11-03 `ssh-add` abort intact while `provision_hosts` labels and the onboarding phase are rewritten. Verify: `python3 -m unittest tests.test_api_client` still covers remark uniqueness on `PATCH`, and a test keeps an `ssh-add` failure aborting that node before the probe.
+- [ ] 1.3 Land `operator-verdict-fidelity` first, then make the new reachability phase use its repaired per-stage timing. Verify: `tests/test_ssh_bootstrap.py` shows the probe phase recording its own start time and its timeout notice firing.
+- [ ] 1.4 Land `harness-hygiene` first, then re-point every line citation it records for `tests/test_api_client.py`, `tests/test_podman_subscriptions.py` and `tests/test_wizard.py` to the rewritten files. Verify: `grep -rn "test_api_client.py:[0-9]" openspec/changes/harness-hygiene/tasks.md` resolves to the cited line's subject, and its catalog divergence guard still passes with the added cases.
+- [ ] 1.5 Land `draft-installer-identity` first, then move the draft schema version and drop the label fields without weakening its legacy-identity rule. Verify: a draft carrying a legacy identity value still resumes after the schema change, and a draft carrying label fields is refused for its shape with the reason stated.
+- [ ] 1.6 Rebase on whichever of `spec-doc-alignment` and `acceptance-evidence-integrity` has landed, and state in this change which quoted totals were updated and that every new assertion is falsifiable. Verify: the catalog counts quoted by the pages equal `tests/cases/catalog.yaml`, and each new assertion is shown red when its property is removed.
+- [ ] 1.7 Re-check the Independent changes (`secret-and-destructive-paths`, `release-integrity`, `transactional-install-rollback`) after rebase for accidental overlap. Verify: `git diff --name-only` against their branches lists no file this change does not own.
+
+## 2. Preconditions
+
+- [ ] 2.1 Record the post-`remove-remote-panel-path` signatures of `wizard_read_panel_worker_name`, `_wizard_onboard_record` and `wizard_panel_inventory_names`, and plan the call sites against them. Verify: the three signatures are quoted in this task and every call site in the change matches them.
+- [ ] 2.2 Confirm the Panel version this project pins answers `GET /api/nodes` with `countryCode` and accepts it on `POST /api/nodes` and `PATCH /api/nodes/{uuid}`. Verify: a probe against the container Panel records the field in both directions, or the task is blocked and the mismatch is reported.
+
+## 3. Node identity in the Panel
+
+- [ ] 3.1 Replace `PROFILE_LABELS` with the transport tokens `VLESS-REALITY`, `VLESS-XTLS`, `VLESS-XHTTP`, `VLESS-WS`, `TROJAN-GRPC` and change `host_label` to `<flag> <node name> <token>`. Verify: `tests/test_api_client.py::TestHostLabels` states the five labels literally, its damage proof fails when a token or the flag is dropped, and `python3 -m unittest tests.test_api_client` is green.
+- [ ] 3.2 Add `country_code` to `associate_node` and send it on create and update; keep the country argument on `host_projection`/`provision_hosts` as the only label source, preserving the B07-01 uniqueness guard on `PATCH`. Verify: tests assert the request body carries `countryCode`, that no name submitted contains a flag, that the label still carries it, and that a `PATCH` colliding with another node's remarks is still refused; `python3 -m unittest tests.test_api_client tests.test_install_mode` green.
+- [ ] 3.3 On a repeated run, fill `countryCode` for a registered node from `state.json` or the confirmed answer without touching name, address, port, profile or Host identity. Verify: a test seeds `nodes[].country = DE`, runs the rerun path and asserts one `PATCH` carrying `countryCode` DE and no change to the other fields.
+
+## 4. Name reader
+
+- [ ] 4.1 Relax `wizard_validate_label` to non-blank after trimming, no control characters, and a maximum taken from the Panel's stored length. Verify: `tests/test_wizard.py` accepts `NL 1`, refuses blank and control characters, and `bash -n modules/wizard.sh` plus `shellcheck --severity=error modules/wizard.sh` are clean.
+- [ ] 4.2 Compute the default `<ISO code> <N>` as one more than the highest trailing number among matching names in the Panel inventory and the pending plan, and offer the same computation on a collision so `Enter` accepts the proposal. Verify: tests cover first node `NL 1`, second `NL 2`, a typed duplicate answered with the next number, `Enter` accepting it, and a fully rewritten name stored as typed.
+- [ ] 4.3 Strip a leading regional-indicator pair from a typed name and use it as the country when none is known, so a pasted `🇳🇱 NL 1` cannot produce two flags. Verify: a test types a flagged name and asserts the stored name is plain and `countryCode` is NL.
+- [ ] 4.4 Print the occupied names on demand from the same name prompt, filtered by country from `countryCode` and by address, and state when the Panel inventory could not be read. Verify: a test drives the list request, the country filter and the unreadable-inventory message, and asserts the number is computed from the pending plan in that last case.
+
+## 5. One onboarding order
+
+- [ ] 5.1 Remove node display names from the plan: collection, summary, review fields and draft persistence, and bump the draft schema version so an older draft is refused with its reason while the legacy-identity rule still resumes. Verify: `tests/test_wizard.py` shows a plan that asks no names, a draft file containing no label key, and an older-version draft refused; `grep -rn "GOWAVE_PLAN_NODE_LABELS\|local_node_label" gowave-auto.sh modules` matches only the onboarding path.
+- [ ] 5.2 Run the reachability check per node with one consent and one users' country per run, offering continue, skip or stop on an unreachable address. Verify: tests prove two nodes produce one consent question, one country question and two probes; `declined`, `GOWAVE_REACHABILITY=never` and a non-terminal run each produce zero probes.
+- [ ] 5.3 In remote onboarding, place the probe after the address is resolved and before any key is authorised, then the country over the open session, then the name, then `node add`. Verify: `tests/test_ssh_bootstrap.py` asserts that order from the phase markers, that an unreachable address authorises no key, and that `node add` receives the name answered after the country.
+- [ ] 5.4 Put the local node through the same order, using the Panel's own address for the probe and reading the name after the country: `GOWAVE_LOCAL_NODE_NAME` is produced by that reader, not by the plan. Verify: `tests/test_install_mode.py` asserts the probe precedes the local node's registration, that the country prompt precedes the name prompt, and that the two empty-fallback behaviours ("country unknown", "name empty") do not abort the install.
+- [ ] 5.5 Give the interactive add-node menu the same order: address, probe, onboarding, country, name, registration. Verify: `tests/test_wizard.py` drives the menu and asserts no name question appears before the probe, and that a skipped node registers nothing.
+
+## 6. Text, labels and documents
+
+- [ ] 6.1 Replace the removed label and plan-name keys and add the new prompts in both `modules/i18n.sh` blocks. Verify: the EN/RU parity check in `tests/test_wizard.py` is green and `grep -c "wizard.name.node_label" modules/i18n.sh` reports the expected count.
+- [ ] 6.2 Rewrite "What a client sees" in `docs/SETUP_WIZARD.md` for the new label, the flag rendered from `countryCode`, and the one-time client reselect; state the per-node reachability and one-consent rule in `README.md` and `README.ru.md`. Verify: `python3 -m unittest tests.test_podman_docs tests.test_readme` green and the quoted label in the page matches `host_label` output.
+
+## 7. Acceptance coverage
+
+- [ ] 7.1 Add the multi-node acceptance case for a default name, its increment on a collision and `countryCode` on the Panel record, and declare it in the catalog and traceability tables. Verify: `python3 -m unittest tests.test_podman_multi_node tests.test_podman_catalog tests.test_podman_behaviors` green.
+- [ ] 7.2 Add the panel-only and all-in-one cases for the unreachable-address decision, starting in the container suite, and update the subscription fixtures to the five new labels. Verify: `python3 -m unittest tests.test_podman_subscriptions tests.test_podman_panel_only tests.test_podman_aio` green, with the fixture labels compared against `host_projection` rather than hand-copied.
+- [ ] 7.3 Update every total these additions move in the pages that quote them, and make each new assertion fail when the property it claims is removed. Verify: the quoted counts equal the catalog, and each new assertion is shown red on a damaged build.
+
+## 8. Integration verification
+
+- [ ] 8.1 Run `python3 tests/run_ci.py --suite nonroot` and quote its own `Ran N tests … OK` line in this change. Verify: the quoted line names the run and the suite exits 0.
+- [ ] 8.2 Run the aio, multi-node and panel-only Podman cells and record each run directory with its commit and verdict. Verify: the recorded commit is an ancestor of the reviewed tree, and each cell's verdict is read from its own `result.json`.
+- [ ] 8.3 Run `openspec validate node-onboarding-identity --strict` after every artifact edit in the apply phase. Verify: `summary.totals.failed` is 0.
+
+## Workflow follow-up
+
+- Archive this change after the project's review requirements are satisfied.
+- Re-check the quoted test and acceptance totals after archive, since merging deltas moves the tree-wide counts.

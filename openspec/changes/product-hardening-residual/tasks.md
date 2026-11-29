@@ -48,3 +48,7 @@
 
 - [ ] 11.1 Run the nonroot suite and the affected Podman cells; record the run directory and commit.
 - [ ] 11.2 Record, per finding, the failing assertion observed before the fix.
+
+## Coordination
+
+- `node-onboarding-identity` rewrites the labels `provision_hosts` sends and inserts a reachability phase into `ssh_bootstrap_onboard_one` — the two places B07-01 and B11-03 repair. Land this change first; the other one keeps both fixes when it rewrites those paths and re-runs their tests.

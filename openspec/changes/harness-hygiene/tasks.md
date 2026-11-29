@@ -110,3 +110,7 @@
 - [ ] 7.1 For every case touched above, apply the `acceptance-evidence-integrity` falsifiability probe and record the mutation and its failure in the case evidence.
 - [ ] 7.2 Run `python3 tests/run_ci.py --check-completeness`, the nonroot suite and the affected Podman cells; record the run directory and commit.
 - [ ] 7.3 Re-run the anchor verification of the review report against the resulting tree and confirm no cited line of a fixed finding still matches the review text.
+
+## Coordination
+
+- `node-onboarding-identity` rewrites the label expectations in `tests/test_api_client.py`, `tests/test_podman_subscriptions.py` and `tests/test_wizard.py`, and adds cases that move the catalog counts. Land this change first; the other one re-points every line citation here that the rewrite shifts and re-checks the catalog divergence guard with the added cases.
