@@ -4765,10 +4765,10 @@ class TestTlsSurfaceCase(unittest.TestCase):
         return product
 
     def contract(self, calls):
-        def record(host, case_id, role, domain, expected_status, container=""):
+        def record(host, case_id, role, domain, expected_status, container="", path="/"):
             calls.append({
                 "host": host, "case_id": case_id, "role": role, "domain": domain,
-                "status": expected_status, "container": container,
+                "status": expected_status, "container": container, "path": path,
             })
             return {"role": role, "domain": domain}
         return record
@@ -4799,7 +4799,7 @@ class TestTlsSurfaceCase(unittest.TestCase):
     def test_a_worker_finding_names_the_worker_and_the_reason(self):
         product = self.product()
 
-        def refuse(host, case_id, role, domain, expected_status, container=""):
+        def refuse(host, case_id, role, domain, expected_status, container="", path="/"):
             if role == "the Worker":
                 aio.require(case_id, False, f"{role}: the certificate names "
                             f"{domain!r} instead of {domain!r}")
