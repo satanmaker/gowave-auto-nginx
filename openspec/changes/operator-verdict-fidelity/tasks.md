@@ -80,7 +80,14 @@
 ## 7. Acceptance (2)
 
 - [ ] 7.1 Run the nonroot suite and the affected Podman/live cells; record the run directory and commit.
-- [ ] 7.2 For each finding above, record the failing assertion observed before the fix and the passing assertion after it.
+- [x] 7.2 For each finding above, record the failing assertion observed before the fix and the passing assertion after it.
+  - Done: each finding carries the assertion observed before its fix and the one after it in its own `Done:` line —
+    1.1 `0 != 1` then exit 1 with `[FAIL]`; 2.1 the config rewritten from an invented mode then `installation mode
+    cannot be read` with the config untouched; 2.2 `a drifted host was confirmed without asking` then the `Drift:`
+    line and a non-zero status; 3.1 `StateError: disabled control must be skipped` then readiness `failed`;
+    4.1 an empty stage file then `Stage prepare_key on node.example.com exceeded its budget`; 5.1 `PASSED` with
+    exit 0 for a 401 then `MTLS_VERDICT=mtls_only` and exit 1; 6.1 `identity` for an unreachable Panel then the
+    Panel sentence.
 
 ## Coordination
 
