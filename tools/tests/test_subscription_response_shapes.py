@@ -41,7 +41,7 @@ class TestSubscriptionResponseShapes(unittest.TestCase):
     def _assert_mihomo_rejected(self, body: str, expected_error: str):
         with patch(
             "live_vps.subscriptions.urllib.request.urlopen",
-            return_value=self._urlopen_response(body, headers={}),
+            return_value=self._urlopen_response(body, headers={"Cache-Control": "no-store"}),
         ):
             ok, result = fetch_and_validate_mihomo_subscription(
                 "panel.example.test", "opaque", ssl.create_default_context()
@@ -124,7 +124,7 @@ class TestSubscriptionResponseShapes(unittest.TestCase):
     def test_mihomo_rejects_invalid_vision_count_consistently(self):
         with patch(
             "live_vps.subscriptions.urllib.request.urlopen",
-            return_value=self._urlopen_response("proxies: []", headers={}),
+            return_value=self._urlopen_response("proxies: []", headers={"Cache-Control": "no-store"}),
         ):
             ok, result = fetch_and_validate_mihomo_subscription(
                 "panel.example.test", "opaque", ssl.create_default_context(),
