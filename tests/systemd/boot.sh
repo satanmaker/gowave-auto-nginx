@@ -12,6 +12,11 @@ SUPPORTED_DISTROS=(
     "docker.io/library/debian:13"
 )
 
+#: The directory name one distribution's artifacts live under.
+distro_slug() {
+    printf '%s' "${1//[^A-Za-z0-9._-]/-}"
+}
+
 boot_single_distro() {
     local target_distro="$1"
     local work_dir="${2:-}"
@@ -178,8 +183,15 @@ WORK_DIR="${WORK_DIR:-}"
 case "$TARGET" in
     all)
         echo "Executing QEMU Cold Boot Acceptance Matrix across all 4 supported distributions..."
+        # Each distribution gets its own work directory: one shared WORK_DIR kept
+        # the first `rootfs.tar`, so the other three reran that distribution's
+        # guest and the matrix still reported four passes.
         for d in "${SUPPORTED_DISTROS[@]}"; do
-            boot_single_distro "$d" "$WORK_DIR"
+            if [[ -n "$WORK_DIR" ]]; then
+                boot_single_distro "$d" "${WORK_DIR%/}/$(distro_slug "$d")"
+            else
+                boot_single_distro "$d" ""
+            fi
         done
         echo "ALL 4 DISTRIBUTIONS PASSED QEMU COLD BOOT ACCEPTANCE."
         ;;

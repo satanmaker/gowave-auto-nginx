@@ -282,7 +282,13 @@
     a self-signed certificate and `TestEchoFixtureReportsTheSni` (registered) makes one HTTPS request with SNI
     `example.test` and reads `tls.sni == "example.test"` from the JSON. Reinstating a thread-local plus a `None`
     field turns the case red. `tests.test_fixture_echo`: `Ran 14 … OK`.
-- [ ] 5.3 B21-01 `tests/systemd/boot.sh:34` — The rootfs build is skipped whenever `rootfs.tar` is non-empty, so `boot.sh all` with a WORK_DIR boots the first distribution four times and still prints "ALL 4 DISTRIBUTIONS PASSED" +2 more. Acceptance: `boot.sh all` boots each supported distribution from its own rootfs, shown by the per-distribution banner in the run output.
+- [x] 5.3 B21-01 `tests/systemd/boot.sh:34` — The rootfs build is skipped whenever `rootfs.tar` is non-empty, so `boot.sh all` with a WORK_DIR boots the first distribution four times and still prints "ALL 4 DISTRIBUTIONS PASSED" +2 more. Acceptance: `boot.sh all` boots each supported distribution from its own rootfs, shown by the per-distribution banner in the run output.
+  - Done: `boot.sh all` gives every distribution its own directory under `WORK_DIR` (`distro_slug`), so the second
+    guest no longer finds the first guest's `rootfs.tar` and reruns it.
+    `TestBootMatrixUsesOneRootfsPerDistribution` (registered) runs `boot.sh all` over the stubbed engine and reads
+    four banners and four directories; with the shared `WORK_DIR` it is red with
+    `'docker.io-library-ubuntu-26.04'] : the matrix did not keep one directory per distribution`.
+    `tests.test_systemd_boot`: `Ran 4 … OK`.
 - [ ] 5.4 B21-03 `tests/install_client_artifact.py:99` — `if expect not in version:` accepts a substring, so `v1.19.34-beta` or `Xray 26.11.9.1` passes a pin the docstring calls exact. Acceptance: a version string that merely contains the pinned token fails the check, proven by a unit test feeding both.
 - [ ] 5.5 B22-02 `tests/test_ci_isolation.py:36` — Every isolation gate globs `WORKFLOWS.glob("*.yml")`, so a new `*.yaml` workflow escapes the secret, ssh, schedule and live-VPS checks +2 more. Acceptance: a temporary `workflows/probe.yaml` reading a secret turns the gate red.
 - [ ] 5.6 B32-01 `tests/test_podman_harness_timeouts.py:156` — `_bound_names` keeps only the first binding via `bound.setdefault(...)` and `_lookup` returns the outer scope first, so a rebound or shadowed step-command variable hides a Worker step from the timeout budget check +2 more. Acceptance: a fixture carrying a rebound or shadowed step command is reported by the lint, asserted in that file.
