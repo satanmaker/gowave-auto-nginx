@@ -703,6 +703,42 @@ class TestPanelOnlyHealthAndStatus(unittest.TestCase):
             self.assertRegex(finished.stdout, rf"Port {port}\s+: FREE")
 
 
+class TestRouterRefusesUnknownInput(unittest.TestCase):
+    """An unmatched word in a routed arm is a usage error, not a silent success.
+
+    `user` and `recover` had no `else`, so `user bogus` and `recover --bootfiles`
+    reached the end of the script and exited 0 having done nothing.
+    """
+
+    def run_cli(self, *argv):
+        return subprocess.run(
+            ["bash", str(GOWAVE_AUTO), *argv],
+            capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+        )
+
+    def test_an_unknown_user_word_prints_usage_and_fails(self):
+        finished = self.run_cli("user", "bogus")
+        self.assertEqual(finished.returncode, 1, finished.stdout + finished.stderr)
+        self.assertIn("Usage: gowave-auto.sh user links", finished.stderr)
+
+    def test_an_unknown_recover_flag_prints_usage_and_fails(self):
+        finished = self.run_cli("recover", "--bootfiles")
+        self.assertEqual(finished.returncode, 1, finished.stdout + finished.stderr)
+        self.assertIn("Usage: gowave-auto.sh recover", finished.stderr)
+
+    def test_the_documented_forms_still_run(self):
+        # `user links` prints the subscription commands for the default user.
+        finished = self.run_cli("user", "links")
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertIn("mihomo", finished.stdout)
+        # `recover --boot-files` is a real action: as a non-root caller it
+        # refuses with the root sentence rather than a usage message.
+        if os.geteuid() != 0:
+            refused = self.run_cli("recover", "--boot-files")
+            self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
+            self.assertIn("needs root privileges", refused.stderr)
+            self.assertNotIn("Usage: gowave-auto.sh recover", refused.stderr)
+
 class TestNodeRollbackArgumentContract(unittest.TestCase):
     """`node rollback`/`node remove` refuse a bad target before any ssh.
 

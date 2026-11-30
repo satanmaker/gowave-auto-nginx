@@ -2774,18 +2774,30 @@ else
         restore) shift; "$SCRIPT_DIR/assets/backup/gowave-backup.sh" restore "$@" ;;
         uninstall) shift; cmd_uninstall "$@" ;;
         user)
-            if [[ "${2:-}" == "links" ]]; then
-                cmd_user_links "${3:-default-user}"
+            # An unmatched second word used to fall through to the end of the
+            # script, so `user bogus` exited 0 having done nothing at all.
+            if [[ "${2:-}" != "links" ]]; then
+                echo "Usage: gowave-auto.sh user links <id>" >&2
+                exit 1
             fi
+            cmd_user_links "${3:-default-user}"
             ;;
         recover)
-            if [[ "${2:-}" == "--boot-files" ]]; then
-                require_root "gowave-auto.sh recover --boot-files" || exit 1
-                recover_boot_files
-            elif [[ "${2:-}" == "--boot-provision" ]]; then
-                require_root "gowave-auto.sh recover --boot-provision" || exit 1
-                recover_boot_provision
-            fi
+            case "${2:-}" in
+                --boot-files)
+                    require_root "gowave-auto.sh recover --boot-files" || exit 1
+                    recover_boot_files
+                    ;;
+                --boot-provision)
+                    require_root "gowave-auto.sh recover --boot-provision" || exit 1
+                    recover_boot_provision
+                    ;;
+                *)
+                    # The same silence: an unknown flag read as a successful run.
+                    echo "Usage: gowave-auto.sh recover {--boot-files|--boot-provision}" >&2
+                    exit 1
+                    ;;
+            esac
             ;;
         *)
             echo "Usage: gowave-auto.sh {status|health|install|node|channel|domain-change|backup|restore|uninstall|user links <id>|recover}"
