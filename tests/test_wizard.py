@@ -903,11 +903,11 @@ class TestInteractiveMenu(unittest.TestCase):
         for language, pause, fragments in (
             ("en", "Press Enter to return to the menu", (
                 "registered and verified in the Panel", "could not confirm Worker security",
-                "a Panel on another host cannot confirm it", "failed (phase: revoke",
+                "the Panel did not answer its node list", "failed (phase: revoke",
             )),
             ("ru", "Нажмите Enter, чтобы вернуться в меню", (
                 "зарегистрирован и подтверждён панелью", "Не удалось подтвердить настройки безопасности",
-                "удалённая панель отсюда не может это подтвердить", "неудача (phase: revoke",
+                "панель не отдала список узлов", "неудача (phase: revoke",
             )),
         ):
             with self.subTest(language=language):
@@ -1618,7 +1618,7 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("RC=2", result.stdout)
         self.assertIn(
-            "  worker-ok: registered; a Panel on another host cannot confirm it from here",
+            "  worker-ok: the Panel did not answer its node list, so this Node could not be rechecked",
             result.stdout,
         )
         self.assertIn("Registered and verified in the Panel: 0 of 2.", result.stdout)
@@ -2120,6 +2120,38 @@ class TestResumedOnboarding(unittest.TestCase):
         self.assertIn("Registered and verified in the Panel: 2 of 2.", result.stdout)
         self.assertIn("checkpoint=node-1:verified", result.stdout)
 
+    def test_a_recheck_that_cannot_read_the_panel_says_unreadable(self):
+        """`identity` is a disagreement, not a failure to ask.
+
+        Every non-`2` failure of the association pipeline was reported as an
+        identity mismatch, so an unreachable Panel told the operator their node had
+        been re-registered under another UUID.
+        """
+        self.seed({"node-1": f"verified complete 1 {self.OK_UUID}",
+                   "node-2": "pending registration 0"})
+        result = self.batch(
+            "wizard_verify_node_registration() {\n"
+            "  printf 'VERIFY:%s:%s\\n' \"$1\" \"$2\" >> \"$GOWAVE_DRAFT_LOG\"\n"
+            "  return 2\n"
+            "}\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("checkpoint=node-1:indeterminate", result.stdout)
+        self.assertIn("the Panel did not answer its node list", result.stdout,
+                      "a Panel that could not be read was reported as an identity mismatch")
+
+    def test_a_readback_with_another_uuid_is_an_identity_mismatch(self):
+        self.seed({"node-1": f"verified complete 1 {self.OK_UUID}",
+                   "node-2": "pending registration 0"})
+        result = self.batch(
+            "wizard_verify_node_registration() {\n"
+            "  printf 'VERIFY:%s:%s\\n' \"$1\" \"$2\" >> \"$GOWAVE_DRAFT_LOG\"\n"
+            "  printf '%s' \"$BAD_UUID\"\n"
+            "}\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("identity", result.stdout)
+
     def test_a_missing_recorded_node_does_not_block_its_pending_sibling(self):
         self.seed({"node-1": f"verified complete 1 {self.OK_UUID}",
                    "node-2": "pending registration 0"})
@@ -2158,7 +2190,8 @@ class TestResumedOnboarding(unittest.TestCase):
         self.assertIn("checkpoint=node-1:indeterminate", result.stdout,
                       "an unreadable Panel overwrote the record it could not check")
         self.assertIn(
-            "ok.example.com: registered; a Panel on another host cannot confirm it from here",
+            "ok.example.com: the Panel did not answer its node list, so this Node could not "
+            "be rechecked",
             result.stdout,
         )
 
