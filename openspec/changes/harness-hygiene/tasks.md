@@ -368,7 +368,11 @@
     `INCOMPLETE` carrying `xray_client_detail()` and the exit status, and the log is removed with the config. Two
     cases in `tests/test_live_vps_negative.py` read the detail from a log with a cause and name the empty and
     missing cases. `Ran 16 … OK`.
-- [ ] 5.17 B46-04 `tools/live_vps/ssh.py:210` — `SSHClient.run` folds local spawn exceptions into `SSHResult(returncode=1, ...)`, indistinguishable from a remote command exiting 1. Acceptance: a missing ssh binary is reported as an environment failure distinct from a remote exit 1, covered by a test.
+- [x] 5.17 B46-04 `tools/live_vps/ssh.py:210` — `SSHClient.run` folds local spawn exceptions into `SSHResult(returncode=1, ...)`, indistinguishable from a remote command exiting 1. Acceptance: a missing ssh binary is reported as an environment failure distinct from a remote exit 1, covered by a test.
+  - Done: `SSHResult` carries `environment_error`, `ok` is false when it is set, and `transport_failed` names the
+    case; a spawn that raised fills it while a remote exit 1 leaves it empty. Two cases in
+    `tests/test_live_vps_negative.py` run the shipped client with `PATH` emptied (missing `ssh`) and construct a
+    remote exit 1; folding the spawn result back into a plain returncode turns the first red. `Ran 18 … OK`.
 - [ ] 5.18 B49-02 `tools/podman_e2e/client_image.py:120` — `re.search(r'--version-arg\s+"?-', code)` misses the single-quoted `--version-arg '-v'` form. Acceptance: a Containerfile using `--version-arg '-v'` is rejected, asserted for all three quotings.
 - [ ] 5.19 B50-01 `tools/podman_e2e/dot_policy.py:277` — `_open_chain` runs before the `try:` whose `finally` calls `_close_chain`, so a partially applied `set -Eeuo pipefail` rule script leaves the port-853 REJECT rules on the shared host's OUTPUT chain +2 more. Acceptance: a failing `_open_chain` leaves no 853 rule, shown by the host's ruleset after the case and in the run directory.
 - [ ] 5.20 B50-02 `tools/podman_e2e/dot_policy.py:135` — `_dot_step` appends `2>/dev/null` while its `require` message prints `result.stderr`, so a refused `--prepare-dns` step reports an always-empty stderr +1 more. Acceptance: the failure message of a refused step carries the product's stderr.

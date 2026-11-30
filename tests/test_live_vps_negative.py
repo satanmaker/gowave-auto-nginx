@@ -7,6 +7,7 @@ down makes "kept active" unobservable: the conjunction is false either way, so
 the unobservable premise used to be reported as a product FAIL. These cases
 drive the shipped probes against a host whose Panel is down.
 """
+import os
 import sys
 import socket
 import threading
@@ -21,7 +22,9 @@ from types import SimpleNamespace
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from tools.live_vps import firewall, negative, preflight, subscriptions, traffic, versions  # noqa: E402
+from tools.live_vps import (
+    firewall, negative, preflight, ssh, subscriptions, traffic, versions,
+)  # noqa: E402
 
 
 class _Reply:
@@ -167,6 +170,32 @@ class TestNegativeProbesRefuseUnobservablePremises(unittest.TestCase):
         self.assertTrue(subscriptions.serves_no_store("public, No-Store, max-age=0"))
         self.assertFalse(subscriptions.serves_no_store(""))
         self.assertFalse(subscriptions.serves_no_store("x-no-store-cache"))
+
+    def test_a_missing_ssh_binary_is_an_environment_failure_not_a_remote_exit(self):
+        # With `ssh` absent the spawn raises, and folding that into a plain
+        # `returncode=1` made it indistinguishable from a command that ran and
+        # exited 1 on the host.
+        with tempfile.TemporaryDirectory() as directory:
+            empty_path = directory
+            original = os.environ.get("PATH")
+            os.environ["PATH"] = empty_path
+            try:
+                client = ssh.SSHClient("127.0.0.1", port=22, user="root",
+                                       key_path="/nonexistent/key")
+                result = client.run("true")
+            finally:
+                if original is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = original
+        self.assertTrue(result.transport_failed, result)
+        self.assertFalse(result.ok)
+        self.assertIn("ssh", result.environment_error)
+
+    def test_a_remote_exit_one_is_not_a_transport_failure(self):
+        result = ssh.SSHResult(returncode=1, stdout="", stderr="permission denied")
+        self.assertFalse(result.ok)
+        self.assertFalse(result.transport_failed)
 
     def test_a_client_that_never_bound_reports_its_own_words(self):
         # The client was spawned with both streams on DEVNULL, so a bind failure
