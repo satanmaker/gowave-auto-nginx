@@ -20,7 +20,14 @@
     and the config unchanged; restoring the `|| echo "all-in-one"` heredoc fails it. `tests.test_panel_deployment`
     and `tests.test_install_mode`: `Ran 72 … OK`.
 
-- [ ] 2.2 B08-02 `modules/migration.sh:322` — `migration_confirm_existing` returns 0 as soon as the inspection exits 0, so on a host with an intact ownership record the `Drift:`/`rendered.conflict` text captured in `report=$(migration_inspect_state …)` never reaches the operator and the run continues with `action=none` +3 more. Acceptance: a reissued `-0001` lineage on a host with an intact ownership record prints the drift report and stops for an explicit operator choice instead of a success status, red today with silent success.
+- [x] 2.2 B08-02 `modules/migration.sh:322` — `migration_confirm_existing` returns 0 as soon as the inspection exits 0, so on a host with an intact ownership record the `Drift:`/`rendered.conflict` text captured in `report=$(migration_inspect_state …)` never reaches the operator and the run continues with `action=none` +3 more. Acceptance: a reissued `-0001` lineage on a host with an intact ownership record prints the drift report and stops for an explicit operator choice instead of a success status, red today with silent success.
+  - Done: `migration_confirm_existing` no longer returns 0 the moment the inspection exits 0; it parses the report
+    first and returns a silent success only when `rendered.conflict` is empty, so a drifted listener reaches the
+    operator as the `Drift:` line and the run stops for an explicit choice. `ambiguity` alone stays a silent pass —
+    an explicit host whose decoy names no apex of its own is the normal shape.
+    `TestMigrationConfirmation.test_an_intact_record_with_a_drifted_listener_is_not_a_silent_success` renders a
+    Panel vhost on another lineage, reads the `Drift:` sentence and a non-zero status; removing the guard makes it
+    fail with `a drifted host was confirmed without asking`. `tests.test_migration`: `Ran 33 … OK`.
 
 ## 3. One DoT reporting contract (1)
 

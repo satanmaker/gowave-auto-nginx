@@ -321,9 +321,10 @@ migration_confirm_existing() {
     if (( rc == 1 )); then
         return 1
     fi
-    if (( rc == 0 )); then
-        return 0
-    fi
+    # An inspection that exits 0 still carries the drift it found: `action=none`
+    # means "nothing to adopt", not "the rendered config agrees with the record".
+    # The conflict is read from the report below and stops the run for the
+    # operator, instead of returning success over a drifted host.
 
     local key value action="" reason="" candidate="" alias="" ambiguity="" conflict=""
     local panel="" reality="" vision="" role="" nodes="0" node_uuids="0" host_uuids="0"
@@ -355,6 +356,12 @@ migration_confirm_existing() {
 
     # A legacy record keeps its transport names outside the ownership block; the
     # preview names what this host actually serves, from whichever field holds it.
+    # Only the drift stops an otherwise clean run: an explicit host whose decoy
+    # names no apex of its own is the normal shape and must stay a silent pass.
+    if (( rc == 0 )) && [[ -z "$conflict" ]]; then
+        return 0
+    fi
+
     [[ "$panel" != "-" ]] || panel="$legacy_panel"
     [[ "$reality" != "-" ]] || reality="$legacy_reality"
     [[ "$vision" != "-" ]] || vision="$legacy_vision"
