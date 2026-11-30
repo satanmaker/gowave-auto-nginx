@@ -116,6 +116,48 @@ REQUIRED_FAILED = verdict("failed_rolled_back", "verified", "required")
 REQUIRED_BLOCKED = report("failed", "failed", "verified", "required")
 
 
+class FailingChainPodman(FakePodman):
+    """Fails the rule script after the chain is already in the OUTPUT chain.
+
+    The first two rules land, the third fails under `set -Eeuo pipefail`: the
+    shape a partially applied chain leaves behind.
+    """
+
+    def exec_bash(self, name, script, check=True, input_text=None, timeout=60):
+        self.calls.append(script)
+        if f"iptables -N {dot_policy._CHAIN}" in script:
+            return subprocess.CompletedProcess(
+                ["bash", "-lc", script], 1, "", "iptables: No chain/target/match by that name")
+        for needle, answers in self.answers.items():
+            if needle in script:
+                answer = answers.pop(0) if len(answers) > 1 else answers[0]
+                if isinstance(answer, Exception):
+                    raise answer
+                return subprocess.CompletedProcess(["bash", "-lc", script], 0, answer, "")
+        return subprocess.CompletedProcess(["bash", "-lc", script], 0, "", "")
+
+
+class TestChainIsClosedWhenOpeningFails(unittest.TestCase):
+    """A failure between opening and the try used to leave the REJECT rules on."""
+
+    def test_a_failed_open_still_removes_the_chain(self):
+        podman = FailingChainPodman(host_answers(
+            best=[BEST_FAILED], required=[REQUIRED_FAILED],
+        ))
+        product = FakeProduct(podman)
+        with self.assertRaises(AssertionError):
+            dot_policy.case_blocked_encrypted_path(product)
+        opened = [index for index, call in enumerate(podman.calls)
+                  if f"iptables -N {dot_policy._CHAIN}" in call]
+        closed = [index for index, call in enumerate(podman.calls)
+                  if f"iptables -X {dot_policy._CHAIN}" in call]
+        self.assertTrue(opened, "the case never tried to open the chain")
+        self.assertTrue(
+            any(index > opened[0] for index in closed),
+            "the chain opened before a failure was never removed",
+        )
+
+
 class TestBlockedEncryptedPath(unittest.TestCase):
     def test_a_blocked_path_degrades_the_optional_policy_without_claiming_it(self):
         product = FakeProduct(FakePodman(host_answers(

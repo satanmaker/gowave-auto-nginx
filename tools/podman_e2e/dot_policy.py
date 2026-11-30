@@ -274,8 +274,11 @@ def case_blocked_encrypted_path(product: Any) -> Dict[str, Any]:
     port = _node_port(product, container, case_id)
     before = _normalised_rules(product, container, case_id, "before the case")
     _close_chain(product, container)
-    _open_chain(product, container, case_id)
+    # The chain is opened inside the `try` whose `finally` closes it: a partial
+    # `set -Eeuo pipefail` run left the port-853 REJECT rules on the shared
+    # host's OUTPUT chain, and nothing ever took them off.
     try:
+        _open_chain(product, container, case_id)
         optional = _dot_step(product, container, case_id, "best-effort")
         require(case_id,
                 optional.get('status') == 'failed_rolled_back' and optional.get('recovery') == 'verified',
@@ -354,9 +357,12 @@ def case_unverifiable_restoration(product: Any) -> Dict[str, Any]:
     before = _normalised_rules(product, container, case_id, "before the case")
     _close_chain(product, container)
     _remove_getent_shim(product, container)
-    _install_getent_shim(product, container, case_id)
-    _open_chain(product, container, case_id)
+    # Both the shim and the chain are created inside the `try` that removes them:
+    # a case that fails between the two used to leave the REJECT rules and the
+    # shim on a host every later case shares.
     try:
+        _install_getent_shim(product, container, case_id)
+        _open_chain(product, container, case_id)
         for policy in ("best-effort", "required"):
             # Each arm starts its own count: the wrapper lets the first call
             # through and refuses the proof after it, and an arm that inherited
