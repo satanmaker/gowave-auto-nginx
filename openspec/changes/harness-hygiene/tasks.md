@@ -407,7 +407,11 @@
     of a traceback. `TestARegistryAnsweringBadJSONIsAnError` (registered) feeds `_registry_token` an HTML body and
     an empty one; restoring the bare `json.loads` raises `JSONDecodeError` out of the case. `tests.test_podman_images`:
     `Ran 18 … OK`.
-- [ ] 5.24 B59-03 `tools/podman_e2e/staging_trust.py:489` — `case_staging_and_public_chains_are_trusted` rebinds its `context` parameter to an ssl context, shadowing the RunContext the suite passes +1 more. Acceptance: the RunContext stays reachable after the ssl context is built (a renamed local), shown by a test reading it below line 489.
+- [x] 5.24 B59-03 `tools/podman_e2e/staging_trust.py:489` — `case_staging_and_public_chains_are_trusted` rebinds its `context` parameter to an ssl context, shadowing the RunContext the suite passes +1 more. Acceptance: the RunContext stays reachable after the ssl context is built (a renamed local), shown by a test reading it below line 489.
+  - Done: the ssl context lives in `staging_context`, so the `context` parameter stays the RunContext; the case now
+    publishes `run_id` read from it after that line, and `tests/cases/catalog.yaml` lists `run_id` for DP-09 on both
+    contours. `test_the_run_context_survives_the_ssl_context` reads `podman-aio-dp09-00000000` back; rebinding
+    `context` again makes it red. `tests.test_podman_staging_trust`: `Ran 21 … OK`.
 - [ ] 5.25 B61-01 `tools/podman_e2e/traffic_probe.py:62` — The Mihomo tuple is selected by one PUT to the built-in `GLOBAL` group, which a `mode: rule` document ignores, so the payload can leave through another outbound than the tested one +3 more. Acceptance: the probe selects inside the document's own select group (or asserts `mode: global` in the served config) and egress attribution still matches the case's tuple.
 - [ ] 5.26 B61-03 `tools/podman_e2e/trust_bundle.py:124` — `case_production_bundle_excludes_staging(product, context)` reassigns `context = create_ssl_context(production)`, shadowing the case-context parameter +1 more. Acceptance: the parameter stays a RunContext (renamed local) and the case still fails when a staging anchor is accepted.
 - [ ] 5.27 B64-01 `tools/tests/test_section6.py:115` — The bucket test feeds `fetch_and_validate_mihomo_subscription` a mock response with no headers and expects `ok=True`, pinning the missing no-store validation +1 more. Acceptance: a mock answered without `Cache-Control: no-store` makes the test expect a failure.

@@ -3344,6 +3344,7 @@ cases:
       - public_certificates
       - public_root_subject
       - public_root_trusted
+      - run_id
       - staging_bytes
       - staging_root_trusted
       - staging_roots_in_bundle
@@ -3361,6 +3362,7 @@ cases:
       - public_certificates
       - public_root_subject
       - public_root_trusted
+      - run_id
       - staging_bytes
       - staging_root_trusted
       - staging_roots_in_bundle
