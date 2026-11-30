@@ -182,7 +182,14 @@
     `Address already in use` (the child's stderr now travels into the error), and a held first UDP candidate
     yields `attempts == 2` on another port. `START_ATTEMPTS = 1` turns the new case red with the child's own
     traceback. `tests.test_podman_dns`: `Ran 25 … OK`.
-- [ ] 2.3 B57-02 `tools/podman_e2e/panel_surface.py:967` — `wait_for_new_history_row` returns None on timeout without marking the row seen, so the next iteration attributes a late row of the previous request to the current header and can call a forged header clean +2 more. Acceptance: a run whose panel writes one history row more than 5 s late attributes each row to its own request and never decides the last `PANEL_CLIENT_IP_HEADERS` header from another request's row.
+- [x] 2.3 B57-02 `tools/podman_e2e/panel_surface.py:967` — `wait_for_new_history_row` returns None on timeout without marking the row seen, so the next iteration attributes a late row of the previous request to the current header and can call a forged header clean +2 more. Acceptance: a run whose panel writes one history row more than 5 s late attributes each row to its own request and never decides the last `PANEL_CLIENT_IP_HEADERS` header from another request's row.
+  - Done: `drain_history` folds every existing row in before each request, so a row the writer inserted after a
+    timeout is consumed by the request that follows it rather than read as that request's own; a header is
+    attributed only when exactly one row is new (`attributed`), and an unattributed header publishes an empty
+    `recorded_ip` instead of another request's. `case_ngx_hygiene` requires `peer_attributed` and every
+    `attributed`, so a missing reading is named as such, not decided. The fake panel gained `defer_first_forged`,
+    and `test_a_late_row_is_not_attributed_to_the_next_request` fails when the drain and the single-row rule are
+    removed. `tests.test_podman_aio`: `Ran 438 … OK`.
 - [ ] 2.4 B60-02 `tools/podman_e2e/topology.py:324` — `free_loopback_port` closes its socket before Pebble publishes `-p 127.0.0.1:PORT`, so another process can take the number in the gap +1 more. Acceptance: with the first candidate held the next free port is chosen and the chosen port is recorded in the run directory.
 
 ## 3. Order coupling and shared state (2)

@@ -973,6 +973,21 @@ def wait_for_new_history_row(
     return result
 
 
+def drain_history(panel: Panel, user_id: Any, seen: Set[Any]) -> None:
+    """Fold every history row that exists now into ``seen``.
+
+    A row the Panel's writer inserts *after* a wait timed out arrives during the
+    next request, and reading the history for that request then found it fresh:
+    the late row of one request was attributed to the next, so a forged header
+    could be called clean on another request's evidence. Draining the history
+    before each request is sent is what keeps the two apart.
+    """
+    for row in _subscription_history(panel, user_id):
+        ident = row.get("id")
+        if ident is not None:
+            seen.add(ident)
+
+
 def local_source_address(base_url: str) -> str:
     """The source address this process's own request to ``base_url`` will carry.
 
@@ -1063,6 +1078,7 @@ def panel_vhost_hygiene(
     # under.
     facts["probe_source_ip"] = local_source_address(edge_base)
     seen = {row.get("id") for row in _subscription_history(panel, user["id"])}
+    drain_history(panel, user["id"], seen)
     control = request(edge_base, f"/api/sub/{short_uuid}", MOBILE_USER_AGENT, ca_file=ca_file)
     peer = ""
     row = wait_for_new_history_row(panel, user["id"], seen) if control["status"] == 200 else None
@@ -1070,10 +1086,12 @@ def panel_vhost_hygiene(
         peer = str(row.get("requestIp") or "")
         seen.add(row.get("id"))
     facts["peer_recorded_ip"] = peer
+    facts["peer_attributed"] = row is not None
 
     # Every header the Panel reads before the socket address, forged one at a
     # time so a listener that clears all but one is reported by name.
     for header in PANEL_CLIENT_IP_HEADERS:
+        drain_history(panel, user["id"], seen)
         answer = request(
             edge_base, f"/api/sub/{short_uuid}", MOBILE_USER_AGENT,
             ca_file=ca_file, headers=((header, FORGED_CLIENT_IP),),
@@ -1082,9 +1100,20 @@ def panel_vhost_hygiene(
         recorded = ""
         if row is not None:
             recorded = str(row.get("requestIp") or "")
-            seen.add(row.get("id"))
+        # Exactly one row has to be new, or none can be attributed: a row the
+        # writer inserted late carries a higher id than this request's own, so
+        # "the newest unseen row" may be the previous request's. Reading such a
+        # header against it is how a forged address was called clean.
+        fresh = [item for item in _subscription_history(panel, user["id"])
+                 if item.get("id") not in seen]
+        attributed = row is not None and len(fresh) == 1
+        for item in fresh:
+            seen.add(item.get("id"))
+        if not attributed:
+            recorded = ""
         facts["client_ip"][header] = {
             "status": answer["status"],
+            "attributed": attributed,
             "recorded_ip": recorded,
             "forged_was_recorded": recorded == FORGED_CLIENT_IP,
             "recorded_is_peer": bool(recorded) and recorded == peer,

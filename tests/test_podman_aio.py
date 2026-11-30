@@ -5141,9 +5141,10 @@ def hygiene_block(overrides=None, mutate=None):
             "status": 414, "server": "nginx", "version_in_body": False, "bytes": 176,
         },
         "peer_recorded_ip": HYGIENE_PEER_IP,
+        "peer_attributed": True,
         "probe_source_ip": HYGIENE_PEER_IP,
         "client_ip": {
-            header: {"status": 200, "recorded_ip": HYGIENE_PEER_IP,
+            header: {"status": 200, "attributed": True, "recorded_ip": HYGIENE_PEER_IP,
                      "forged_was_recorded": False, "recorded_is_peer": True}
             for header in panel_surface.PANEL_CLIENT_IP_HEADERS
         },
@@ -5267,6 +5268,20 @@ class TestHygieneCase(unittest.TestCase):
             "client_ip.X-Remnawave-Real-IP.recorded_ip": panel_surface.FORGED_CLIENT_IP,
             "client_ip.X-Remnawave-Real-IP.recorded_is_peer": False,
         })
+
+    def test_a_header_without_its_own_row_is_not_decided(self):
+        # An unattributed row is reported as a missing reading, not as "the
+        # recorded address is not the peer": the second phrasing would call a
+        # forged header clean on an empty string.
+        header = panel_surface.PANEL_CLIENT_IP_HEADERS[0]
+        self.reject_hygiene("never showed its own history row", {
+            f"client_ip.{header}": {"status": 200, "attributed": False, "recorded_ip": "",
+                                    "forged_was_recorded": False, "recorded_is_peer": False},
+        })
+
+    def test_a_control_without_its_own_row_is_not_decided(self):
+        self.reject_hygiene("never showed the control request's own row",
+                            {"peer_attributed": False})
 
     def test_hygiene_case_rejects_a_header_that_was_not_served(self):
         self.reject_hygiene("rather than served", {"client_ip.X-Client-IP.status": 403})
@@ -5511,10 +5526,35 @@ HYGIENE_USER_ID = "user-uuid"
 
 
 class FakeHygienePanel:
-    """The Panel's two reads the hygiene probe makes, over rows it keeps itself."""
+    """The Panel's two reads the hygiene probe makes, over rows it keeps itself.
 
-    def __init__(self):
+    ``defer_first_forged`` models the writer that inserts one request's row only
+    after the probe has stopped waiting for it: the row arrives during the next
+    request, which is exactly the case a probe reading "the newest unseen row"
+    would mis-attribute.
+    """
+
+    def __init__(self, defer_first_forged=False):
         self.rows: list = []
+        self._next_id = 1
+        self._deferred = None
+        self._defer_pending = defer_first_forged
+
+    def _append(self, address):
+        row = {"id": self._next_id, "requestIp": address}
+        self._next_id += 1
+        self.rows.append(row)
+
+    def served(self, address, forged=False):
+        if forged and self._defer_pending:
+            self._defer_pending = False
+            self._deferred = {"id": self._next_id, "requestIp": address}
+            self._next_id += 1
+            return
+        if self._deferred is not None:
+            self.rows.append(self._deferred)
+            self._deferred = None
+        self._append(address)
 
     def call(self, method, path):
         if path == f"/api/users/by-username/{panel_surface.DEFAULT_USER}":
@@ -5524,10 +5564,6 @@ class FakeHygienePanel:
         if path == f"/api/users/{HYGIENE_USER_ID}/subscription-request-history":
             return 200, {"response": {"records": list(reversed(self.rows))}}
         raise AssertionError(f"the probe asked for {path}")
-
-    def served(self, address):
-        self.rows.append({"id": len(self.rows) + 1, "requestIp": address})
-
 
 class TestVhostHygieneProbe(unittest.TestCase):
     """The probe forges every header and attributes each record to the request that caused it.
@@ -5540,8 +5576,9 @@ class TestVhostHygieneProbe(unittest.TestCase):
     report a listener correct that had believed a forged address.
     """
 
-    def probe(self, trusted=(), page_body=b"", scanner_answer=None, routes=None):
-        panel = FakeHygienePanel()
+    def probe(self, trusted=(), page_body=b"", scanner_answer=None, routes=None,
+              defer_first_forged=False):
+        panel = FakeHygienePanel(defer_first_forged=defer_first_forged)
         statuses = dict(HYGIENE_ROUTE_STATUSES, **{"login": 400, "web-ui": 200})
         statuses.update(routes or {})
         page_body = page_body or b"<html><head><title>414 Request-URI Too Large</title></head></html>"
@@ -5558,7 +5595,7 @@ class TestVhostHygieneProbe(unittest.TestCase):
                 return dict(answer, status=0, closed=True)
             if path.startswith("/api/sub/"):
                 forged = [value for name, value in headers if name in trusted]
-                panel.served(forged[0] if forged else "172.30.0.2")
+                panel.served(forged[0] if forged else "172.30.0.2", forged=bool(headers))
                 return dict(answer, body=b"proxy-payload")
             if path == "/api/system/health":
                 return dict(answer, status=200, body=b'{"response":{}}')
@@ -5582,6 +5619,22 @@ class TestVhostHygieneProbe(unittest.TestCase):
                 panel, f"https://{aio.PANEL_DOMAIN}", ca_file=None,
             )
         return panel, facts
+
+    def test_a_late_row_is_not_attributed_to_the_next_request(self):
+        # The writer inserts the first forged request's row only after the probe
+        # stopped waiting for it. The probe drains the history before the next
+        # request, so that late row is never read as the next header's evidence.
+        _, facts = self.probe(defer_first_forged=True)
+        first, second = panel_surface.PANEL_CLIENT_IP_HEADERS[0], panel_surface.PANEL_CLIENT_IP_HEADERS[1]
+        self.assertFalse(facts["client_ip"][first]["attributed"],
+                         "the probe claimed a row it never saw")
+        self.assertEqual(facts["client_ip"][first]["recorded_ip"], "")
+        # The late row arrives during the next request, so two rows are new
+        # there: neither belongs to that request demonstrably, and the header is
+        # left undecided rather than read against the other request's address.
+        self.assertFalse(facts["client_ip"][second]["attributed"])
+        self.assertFalse(facts["client_ip"][second]["recorded_is_peer"])
+        self.assertEqual(facts["client_ip"][second]["recorded_ip"], "")
 
     def test_the_probe_reads_the_source_its_own_request_carries(self):
         _, facts = self.probe()
