@@ -913,15 +913,22 @@ class GoWaveClient:
             )
         if chosen is None and matches:
             chosen = matches[0]
-        if chosen is None:
-            taken = [h for h in existing_hosts if h.get("remark") == payload["remark"]]
-            if taken:
-                held_by = sorted(str(h.get("uuid")) for h in taken)
-                raise GoWaveHostConflict(
-                    f"The remark {payload['remark']!r} is held by Host "
-                    f"{', '.join(held_by)}, which this run cannot prove it manages; "
-                    "rename or remove that Host before retrying."
-                )
+        # The guard runs on both paths: a PATCH over the Host this run claims can
+        # just as easily carry a remark another unmanaged Host already holds, and
+        # two entries with one label are the state the docstring calls
+        # unrecoverable. A Host that is the chosen one may hold its own remark.
+        taken = [
+            h for h in existing_hosts
+            if h.get("remark") == payload["remark"]
+            and (chosen is None or str(h.get("uuid")) != str(chosen.get("uuid")))
+        ]
+        if taken:
+            held_by = sorted(str(h.get("uuid")) for h in taken)
+            raise GoWaveHostConflict(
+                f"The remark {payload['remark']!r} is held by Host "
+                f"{', '.join(held_by)}, which this run cannot prove it manages; "
+                "rename or remove that Host before retrying."
+            )
         return chosen
 
     def provision_user(self, username, squad_uuid, expire_at="2099-01-01T00:00:00.000Z"):
