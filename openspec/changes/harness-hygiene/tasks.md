@@ -101,7 +101,11 @@
     listener lines, and `check_disposable_gate` disqualifies a target that carries neither tool. Three cases in
     `tests/test_live_vps_negative.py` cover absent, present and the recorded field; dropping the branch turns the
     first red. `Ran 5 tests … OK`.
-- [ ] 1.23 B47-02 `tools/podman_e2e/aio.py:9943` — VERIFIED-ARTIFACT-FETCH and PANEL-ASSET-VERIFICATION publish hard-coded fields (`"tests_passed": 6`, `"fall_through_404": True`, `"mismatch_aborts": True`) as measured results +1 more. Acceptance: each published field is derived from the case output and a mutation of the checked behaviour changes it.
+- [x] 1.23 B47-02 `tools/podman_e2e/aio.py:9943` — VERIFIED-ARTIFACT-FETCH and PANEL-ASSET-VERIFICATION publish hard-coded fields (`"tests_passed": 6`, `"fall_through_404": True`, `"mismatch_aborts": True`) as measured results +1 more. Acceptance: each published field is derived from the case output and a mutation of the checked behaviour changes it.
+  - Done: both cases record each group as it completes and publish `_group_facts(groups, passed)`, so
+    `tests_passed` is the count that ran and each field is membership in that list; the literal `6` and the `True`s
+    are gone. `TestPublishedGroupFacts` (registered) shows a partial run publishing one passed group and the rest
+    false. `tests.test_podman_aio`: `Ran 435 tests … OK`.
 - [x] 1.24 B48-02 `tools/podman_e2e/budget.py:64` — `cases = report.get("cases") or [{}]` substitutes a fake case for an empty list, so the `case_count == 1` guard cannot fail on a report without cases +1 more. Acceptance: a report carrying `"cases": []` makes the case red, proven by a unit test.
   - Done: `_reported_cases` returns what the document carries (no `[{}]` placeholder), the count guard runs before
     the status guard, and two cases cover the reader and a case-less report being refused; restoring the
