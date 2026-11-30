@@ -364,6 +364,24 @@ class TestMigrationConfirmation(unittest.TestCase):
         self.assertIn("Panel certificate:     /etc/letsencrypt/live/panel.example.com", result.stdout)
         self.assertIn("Registered identity:   1 node(s), 1 with a UUID, 2 with Host records", result.stdout)
 
+    def test_an_intact_record_with_a_drifted_listener_is_not_a_silent_success(self):
+        """`action=none` means nothing to adopt, not that nothing drifted.
+
+        The confirmation returned 0 the moment the inspection exited 0, so the
+        `Drift:` line it had already computed never reached the operator.
+        """
+        drifted_panel = PANEL_VHOST.replace(
+            "/etc/letsencrypt/live/panel.example.com/fullchain.pem",
+            "/etc/letsencrypt/live/other.example.com/fullchain.pem",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            state = write_state(directory, EXPLICIT_STATE)
+            conf = write_conf_dir(directory, panel=drifted_panel)
+            result = run("migration_confirm_existing", state, conf, stdin="n\n")
+        self.assertIn("Drift:", result.stdout)
+        self.assertIn("the Panel listener serves /etc/letsencrypt/live/other.example.com", result.stdout)
+        self.assertNotEqual(result.returncode, 0, "a drifted host was confirmed without asking")
+
     def test_the_cover_is_adopted_only_for_a_legacy_host(self):
         with tempfile.TemporaryDirectory() as directory:
             legacy = write_state(directory, LEGACY_STATE)
