@@ -78,7 +78,14 @@
 
 ## 8. Strict mode everywhere (1)
 
-- [ ] 8.1 B12-02 `modules/xray_core.sh:9` — the module's `set -Eeuo pipefail` is glued onto the last header comment as `# checked against.set -Eeuo pipefail`, so the module sourced on its own runs without errexit and a failed `mktemp -d` leaves `scratch` empty instead of aborting. Acceptance: a strict-mode test over every `modules/*.sh` asserts the first non-comment line is exactly `set -Eeuo pipefail`, red today on `modules/xray_core.sh`.
+- [x] 8.1 B12-02 `modules/xray_core.sh:9` — the module's `set -Eeuo pipefail` is glued onto the last header comment as `# checked against.set -Eeuo pipefail`, so the module sourced on its own runs without errexit and a failed `mktemp -d` leaves `scratch` empty instead of aborting. Acceptance: a strict-mode test over every `modules/*.sh` asserts the first non-comment line is exactly `set -Eeuo pipefail`, red today on `modules/xray_core.sh`.
+  - Done: `modules/xray_core.sh` opens with a comment and then exactly `set -Eeuo pipefail`; the line is no longer
+    glued to the header, so the module runs with errexit when sourced alone (`bash -c 'set -Eeuo pipefail; source
+    modules/xray_core.sh'` → `SOURCED`, `bash -n` clean). `_assert_strict_mode` in `tests/test_nonroot_lint.py` now
+    requires the first non-comment, non-blank line to be exactly the strict line, and
+    `test_the_strict_mode_check_rejects_a_line_glued_onto_a_comment` shows the glued form refused; restoring the
+    glued line in the module turns the module scan red with `xray_core.sh must open with …`.
+    `tests.test_nonroot_lint`: `Ran 14 … OK`.
 
 ## 9. Diagnostics verify host keys (1)
 
