@@ -597,7 +597,7 @@ with open(trace_path, "r", errors="replace") as f:
             if in_str:
                 if escape:
                     escape = False
-                elif ch == "\\\\":
+                elif ch == "\\":
                     escape = True
                 elif ch == '"':
                     in_str = False

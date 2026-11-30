@@ -339,7 +339,12 @@
     `asyncio.create_subprocess_exec/shell`); the timeout rule reads it. `test_an_imported_run_without_a_timeout_is_reported`
     reads `[(3, 'blocking')]` for `from subprocess import run` and covers `subprocess.check_call`; dropping the
     imported-name branch makes it red. `tests.test_podman_readiness`: `Ran 14 … OK`.
-- [ ] 5.12 B44-01 `tools/live_vps/deployment.py:600` — The streamed strace argv parser compares `ch == "\\\\"` inside a raw string, so the escape branch is unreachable and an escaped quote closes `in_str` early +1 more. Acceptance: the remote parser and the local `parse_strace_argv_output` return the same argv for an escaped-quote sample, checked by a test.
+- [x] 5.12 B44-01 `tools/live_vps/deployment.py:600` — The streamed strace argv parser compares `ch == "\\\\"` inside a raw string, so the escape branch is unreachable and an escaped quote closes `in_str` early +1 more. Acceptance: the remote parser and the local `parse_strace_argv_output` return the same argv for an escaped-quote sample, checked by a test.
+  - Done: the streamed comparison is a single backslash in the raw string, so the text the Master runs compares
+    one character with one. `tests/test_live_vps_strace.py` (registered) extracts the script from the `parse_script`
+    literal, runs it over a trace whose secret sits in the argument after an escaped quote, and compares the verdict
+    with `parse_strace_argv_output`; a second case anchors the emitted comparison to exactly one backslash.
+    Doubling the escape again makes the behavioural case fail. `Ran 2 … OK`.
 - [ ] 5.13 B44-03 `tools/live_vps/firewall.py:29` — `probe_tcp_port` returns `REFUSED` for an empty read after a successful connect and for reset or broken-pipe errors, and the firewall verifiers count REFUSED as externally blocked +1 more. Acceptance: a port that accepts and then closes is reported as reachable rather than blocked, asserted on a stub listener.
 - [ ] 5.14 B46-01 `tools/live_vps/subscriptions.py:217` — Only the Xray fetcher checks `"no-store" not in cache_control`, while `fetch_and_validate_mihomo_subscription` reads no response header, so a mihomo subscription without no-store passes +1 more. Acceptance: a mihomo response without `Cache-Control: no-store` fails validation, asserted for both representations.
 - [ ] 5.15 B46-02 `tools/live_vps/versions.py:43` — The token pattern's boundaries are `[A-Za-z0-9]` only, so the pin `26.11` matches inside `26.11.99` although the docstring promises exact-token comparison +1 more. Acceptance: `output_matches_expected_version("26.11.99", "26.11")` is False, covered by a unit test.
