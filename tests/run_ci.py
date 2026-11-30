@@ -82,6 +82,7 @@ SUITES = {
         "test_install_mode.TestNodeSquadProvisioning",
         "test_install_mode.TestSquadReuse",
         "test_install_mode.TestPanelOnlyHealthAndStatus",
+        "test_podman_vision.TestVisionUnitArtifacts",
         "test_podman_subscriptions.TestStubPanelOwnsItsDirectory",
         "test_podman_multi_node.TestSuiteOrderRoots",
         "test_node_integration.TestFloatingInstallerTempFile",

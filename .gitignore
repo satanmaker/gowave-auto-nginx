@@ -35,3 +35,5 @@ artifacts/live-vps/
 
 # Podman E2E run artifacts (per-run evidence, result.json, junit.xml)
 artifacts/podman-e2e/
+# Unit suites write run records too; a unit run must not dirty the tree.
+artifacts/unit/
