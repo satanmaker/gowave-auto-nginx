@@ -496,8 +496,24 @@ def run_neg_11_backup_corrupted_tar(
             or "truncated header" in output
         )
         live_data_unchanged = db_before is not None and db_before == db_after
-        service_kept = service_before and service_after
         journal_untouched = journal_before is not None and journal_before == journal_after
+        # An inactive service before the probe makes "kept active" unobservable:
+        # `False and x` is False, so the premise used to read as a product FAIL.
+        if not service_before:
+            return {
+                "scenario": "NEG-11",
+                "name": name,
+                "status": "INCOMPLETE",
+                "message": "gowave.service was inactive before the probe, so keeping it active "
+                           "cannot be observed",
+                "rejected": rejected,
+                "live_data_unchanged": live_data_unchanged,
+                "service_kept_active": False,
+                "journal_untouched": journal_untouched,
+                "lease_presented": bool(staged),
+            }
+
+        service_kept = service_before and service_after
         passed = rejected and live_data_unchanged and service_kept and journal_untouched
 
         if passed:
@@ -623,6 +639,21 @@ PY"""
             or "Pre-restore check failed" in output
         )
         live_data_unchanged = db_before is not None and db_before == db_after
+        # An inactive service before the probe makes "kept active" unobservable:
+        # `False and x` is False, so the premise used to read as a product FAIL.
+        if not service_before:
+            return {
+                "scenario": "NEG-12",
+                "name": name,
+                "status": "INCOMPLETE",
+                "message": "gowave.service was inactive before the probe, so keeping it active "
+                           "cannot be observed",
+                "rejected": rejected,
+                "live_data_unchanged": live_data_unchanged,
+                "service_kept_active": False,
+                "journal_untouched": journal_before is not None and journal_before == journal_after,
+                "lease_presented": bool(staged),
+            }
         service_kept = service_before and service_after
         journal_untouched = journal_before is not None and journal_before == journal_after
         passed = rejected and live_data_unchanged and service_kept and journal_untouched

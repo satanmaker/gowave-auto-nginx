@@ -91,7 +91,11 @@
   - Done: the allow-list guard and the third-script case now share one `catalog_callers(paths)`; the temp script is
     fed to it and must be found, a clean script must not, and it must not appear on the shipped list. Breaking the
     regex turns the case red. `tests.test_wizard`: `Ran 189 tests … OK`.
-- [ ] 1.21 B45-01 `tools/live_vps/negative.py:499` — NEG-11 and NEG-12 compute `service_kept = service_before and service_after` but carry no INCOMPLETE branch for `service_before=False`, so an unobservable premise becomes a product FAIL +3 more. Acceptance: with gowave.service inactive before the probe the case reports INCOMPLETE, proven by a test that drives that branch red on today's FAIL.
+- [x] 1.21 B45-01 `tools/live_vps/negative.py:499` — NEG-11 and NEG-12 compute `service_kept = service_before and service_after` but carry no INCOMPLETE branch for `service_before=False`, so an unobservable premise becomes a product FAIL +3 more. Acceptance: with gowave.service inactive before the probe the case reports INCOMPLETE, proven by a test that drives that branch red on today's FAIL.
+  - Done: NEG-11 and NEG-12 now return INCOMPLETE with their own sentence when `gowave.service` was inactive before
+    the probe, instead of folding an unobservable premise into FAIL; `tests/test_live_vps_negative.py` drives both
+    shipped probes against a fake Master whose Panel is down, and removing the branch turns NEG-11 red. The class is
+    registered in `--suite nonroot` and `--check-completeness` reports PASS.
 - [ ] 1.22 B45-02 `tools/live_vps/preflight.py:213` — The disposable port check treats an empty `ss ... || netstat ... || true` output as "no listeners", so a host carrying neither tool passes port hygiene with no evidence +1 more. Acceptance: with both tools absent the check reports INCOMPLETE or FAIL rather than clean, asserted by a parser test.
 - [ ] 1.23 B47-02 `tools/podman_e2e/aio.py:9943` — VERIFIED-ARTIFACT-FETCH and PANEL-ASSET-VERIFICATION publish hard-coded fields (`"tests_passed": 6`, `"fall_through_404": True`, `"mismatch_aborts": True`) as measured results +1 more. Acceptance: each published field is derived from the case output and a mutation of the checked behaviour changes it.
 - [ ] 1.24 B48-02 `tools/podman_e2e/budget.py:64` — `cases = report.get("cases") or [{}]` substitutes a fake case for an empty list, so the `case_count == 1` guard cannot fail on a report without cases +1 more. Acceptance: a report carrying `"cases": []` makes the case red, proven by a unit test.
