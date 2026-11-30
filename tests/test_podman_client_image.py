@@ -119,18 +119,47 @@ class TestClientImageContract(unittest.TestCase):
                 client_image.CONTAINERFILE = original
 
     def test_leading_dash_version_argument_must_use_the_equals_form(self):
+        # All three quotings reach argparse as a bare dash argument, so the rule
+        # cannot depend on which one the file uses.
+        for spelling in ("--version-arg -v", '--version-arg "-v"', "--version-arg '-v'"):
+            with self.subTest(spelling=spelling):
+                original = client_image.CONTAINERFILE
+                with tempfile.TemporaryDirectory() as tmp:
+                    broken = Path(tmp) / "Containerfile.client"
+                    broken.write_text(
+                        client_image.containerfile().replace(
+                            '--version-arg="-v"', spelling),
+                        encoding="utf-8",
+                    )
+                    client_image.CONTAINERFILE = broken
+                    try:
+                        with self.assertRaises(client_image.ClientImageError) as caught:
+                            client_image.containerfile()
+                        self.assertIn("--version-arg=<arg>", str(caught.exception))
+                    finally:
+                        client_image.CONTAINERFILE = original
+
+    def test_the_rule_reads_every_quoting_of_a_dash_argument(self):
+        pattern = client_image.VERSION_ARG_LEADING_DASH
+        for spelling in ('--version-arg -v', '--version-arg "-v"', "--version-arg '-v'",
+                         '--version-arg "--version"'):
+            with self.subTest(spelling=spelling):
+                self.assertTrue(pattern.search(spelling), spelling)
+        for accepted in ("--version-arg=-v", "--version-arg=--version", "--version-arg version"):
+            with self.subTest(spelling=accepted):
+                self.assertFalse(pattern.search(accepted), accepted)
+
+    def test_the_equals_form_is_accepted(self):
         original = client_image.CONTAINERFILE
         with tempfile.TemporaryDirectory() as tmp:
-            broken = Path(tmp) / "Containerfile.client"
-            broken.write_text(
-                client_image.containerfile().replace('--version-arg="-v"', "--version-arg -v"),
+            good = Path(tmp) / "Containerfile.client"
+            good.write_text(
+                client_image.containerfile().replace('--version-arg="-v"', "--version-arg=-v"),
                 encoding="utf-8",
             )
-            client_image.CONTAINERFILE = broken
+            client_image.CONTAINERFILE = good
             try:
-                with self.assertRaises(client_image.ClientImageError) as caught:
-                    client_image.containerfile()
-                self.assertIn("--version-arg=<arg>", str(caught.exception))
+                self.assertIn("--version-arg=-v", client_image.containerfile())
             finally:
                 client_image.CONTAINERFILE = original
 
