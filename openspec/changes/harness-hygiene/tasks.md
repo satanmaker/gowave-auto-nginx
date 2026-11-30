@@ -289,7 +289,13 @@
     four banners and four directories; with the shared `WORK_DIR` it is red with
     `'docker.io-library-ubuntu-26.04'] : the matrix did not keep one directory per distribution`.
     `tests.test_systemd_boot`: `Ran 4 … OK`.
-- [ ] 5.4 B21-03 `tests/install_client_artifact.py:99` — `if expect not in version:` accepts a substring, so `v1.19.34-beta` or `Xray 26.11.9.1` passes a pin the docstring calls exact. Acceptance: a version string that merely contains the pinned token fails the check, proven by a unit test feeding both.
+- [x] 5.4 B21-03 `tests/install_client_artifact.py:99` — `if expect not in version:` accepts a substring, so `v1.19.34-beta` or `Xray 26.11.9.1` passes a pin the docstring calls exact. Acceptance: a version string that merely contains the pinned token fails the check, proven by a unit test feeding both.
+  - Done: `pinned_version_matches` compares the version as one token (banner punctuation and a leading `v`
+    normalised) and, for a pin that names its product, requires that name in the report; `install()` uses it. The
+    installed-version message became "which is not the pinned", and the one test that quoted the old wording was
+    updated. `TestPinnedVersionIsExact` (registered) accepts `Mihomo Meta v1.19.34`, `Xray 26.11.9 (…)` and
+    `sing-box version 1.14.6`, and refuses `v1.19.34-beta`, `Xray 26.11.9.1`, `1.14.60`; the old substring rule
+    fails it with 4 failures. `tests.test_podman_client_image`: `Ran 22 … OK`.
 - [ ] 5.5 B22-02 `tests/test_ci_isolation.py:36` — Every isolation gate globs `WORKFLOWS.glob("*.yml")`, so a new `*.yaml` workflow escapes the secret, ssh, schedule and live-VPS checks +2 more. Acceptance: a temporary `workflows/probe.yaml` reading a secret turns the gate red.
 - [ ] 5.6 B32-01 `tests/test_podman_harness_timeouts.py:156` — `_bound_names` keeps only the first binding via `bound.setdefault(...)` and `_lookup` returns the outer scope first, so a rebound or shadowed step-command variable hides a Worker step from the timeout budget check +2 more. Acceptance: a fixture carrying a rebound or shadowed step command is reported by the lint, asserted in that file.
 - [ ] 5.7 B32-02 `tests/test_podman_ingress.py:197` — PKT-02's static proof recognises only `open()` with a constant string mode, so `Path.write_bytes`, `os.open` or a computed mode writes a capture file unseen +1 more. Acceptance: a probe using `Path(...).write_bytes(...)` makes the test fail.

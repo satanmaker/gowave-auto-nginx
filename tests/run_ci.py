@@ -82,6 +82,7 @@ SUITES = {
         "test_install_mode.TestNodeSquadProvisioning",
         "test_install_mode.TestSquadReuse",
         "test_install_mode.TestPanelOnlyHealthAndStatus",
+        "test_podman_client_image.TestPinnedVersionIsExact",
         "test_fixture_echo.TestEchoFixtureReportsTheSni",
         "test_fixture_dns.TestABadRecordValueDoesNotEndTheLoop",
         "test_podman_lock_cases.TestLockLossReleasesOnFailure",

@@ -176,6 +176,29 @@ class TestClientImageContract(unittest.TestCase):
         self.assertEqual(build["build_args"], client_image.build_args())
 
 
+class TestPinnedVersionIsExact(unittest.TestCase):
+    """The pin is a version, not a substring of one."""
+
+    def test_the_pinned_token_is_accepted_inside_a_banner(self):
+        self.assertTrue(install_client_artifact.pinned_version_matches(
+            "Mihomo Meta v1.19.34 linux amd64", "v1.19.34"))
+        self.assertTrue(install_client_artifact.pinned_version_matches(
+            "Xray 26.11.9 (Xray, Penetrates Everything.)", "Xray 26.11.9"))
+        self.assertTrue(install_client_artifact.pinned_version_matches(
+            "sing-box version 1.14.6", "1.14.6"))
+
+    def test_a_version_that_merely_contains_the_pin_is_refused(self):
+        for reported in ("v1.19.34-beta", "Xray 26.11.9.1", "1.14.60", "v1.19.340"):
+            with self.subTest(reported=reported):
+                self.assertFalse(install_client_artifact.pinned_version_matches(
+                    reported, "v1.19.34" if "19" in reported else "26.11.9"
+                    if "26" in reported else "1.14.6"))
+
+    def test_a_different_product_reporting_the_same_numbers_is_refused(self):
+        self.assertFalse(install_client_artifact.pinned_version_matches(
+            "Mihomo Meta v1.19.34", "Xray v1.19.34"))
+
+
 class TestClientArtifactInstaller(unittest.TestCase):
     def test_zip_artifact_is_verified_and_installed_by_basename(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -240,7 +263,7 @@ class TestClientArtifactInstaller(unittest.TestCase):
                     archive.as_uri(), sha256_of(archive), "zip", "xray",
                     root / "xray", "Xray 26.11.9", "version",
                 )
-            self.assertIn("does not contain the pinned", str(caught.exception))
+            self.assertIn("which is not the pinned", str(caught.exception))
 
     def test_engine_that_refuses_to_report_its_version_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

@@ -18,6 +18,7 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -76,6 +77,39 @@ def reported_version(binary: Path, argument: str) -> str:
     return (proc.stdout or proc.stderr).strip()
 
 
+#: What a version token may be wrapped in when a client prints a banner.
+_VERSION_TOKEN_SEPARATORS = " \t\n\r,;:()[]"
+
+
+def normalize_version(token: str) -> str:
+    """One version without its banner punctuation or its leading `v`."""
+    return token.strip(_VERSION_TOKEN_SEPARATORS).lstrip("vV")
+
+
+def pinned_version_matches(reported: str, expect: str) -> bool:
+    """Whether the reported banner names exactly the pinned version.
+
+    `expect not in reported` accepted `v1.19.34-beta` and `Xray 26.11.9.1` for a
+    pin the docstring calls exact: a substring is not the version, and a
+    prerelease of the pin is a different build.
+    """
+    parts = expect.split()
+    wanted = normalize_version(parts[-1] if parts else "")
+    if not wanted:
+        return False
+    if len(parts) > 1:
+        # A pin that names its product ("Xray 26.11.9") also names what must have
+        # answered: a different client reporting the same numbers is not the pin.
+        name = " ".join(parts[:-1]).casefold()
+        if name not in reported.casefold():
+            return False
+    return any(
+        normalize_version(token) == wanted
+        for token in re.split(r"[\s,;()\[\]]+", reported.strip())
+        if token
+    )
+
+
 def install(
     url: str,
     expected_sha256: str,
@@ -96,9 +130,9 @@ def install(
         extract(local, archive, member, destination)
 
     version = reported_version(destination, version_argument)
-    if expect not in version:
+    if not pinned_version_matches(version, expect):
         raise SystemExit(
-            f"{destination} reports {version!r}, which does not contain the pinned {expect!r}"
+            f"{destination} reports {version!r}, which is not the pinned {expect!r}"
         )
     return {
         "url": url,
