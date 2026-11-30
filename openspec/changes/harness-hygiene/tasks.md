@@ -296,7 +296,12 @@
     updated. `TestPinnedVersionIsExact` (registered) accepts `Mihomo Meta v1.19.34`, `Xray 26.11.9 (…)` and
     `sing-box version 1.14.6`, and refuses `v1.19.34-beta`, `Xray 26.11.9.1`, `1.14.60`; the old substring rule
     fails it with 4 failures. `tests.test_podman_client_image`: `Ran 22 … OK`.
-- [ ] 5.5 B22-02 `tests/test_ci_isolation.py:36` — Every isolation gate globs `WORKFLOWS.glob("*.yml")`, so a new `*.yaml` workflow escapes the secret, ssh, schedule and live-VPS checks +2 more. Acceptance: a temporary `workflows/probe.yaml` reading a secret turns the gate red.
+- [x] 5.5 B22-02 `tests/test_ci_isolation.py:36` — Every isolation gate globs `WORKFLOWS.glob("*.yml")`, so a new `*.yaml` workflow escapes the secret, ssh, schedule and live-VPS checks +2 more. Acceptance: a temporary `workflows/probe.yaml` reading a secret turns the gate red.
+  - Done: `workflow_paths()` reads `*.yml` and `*.yaml`, and both readers in this module use it;
+    `tests/test_ci_workflows.py` reads both suffixes too. `TestAWorkflowWithTheYamlSuffixIsReadToo` (registered)
+    writes a `probe.yaml` that reads a secret and drives the live controller, sees it in `documents()`, and drives
+    the live-VPS gate through the module until it raises; with `WORKFLOW_SUFFIXES = ("*.yml",)` the case is red.
+    `tests.test_ci_isolation`: `Ran 11 … OK`; `tests.test_ci_workflows`: `Ran 6 … OK`.
 - [ ] 5.6 B32-01 `tests/test_podman_harness_timeouts.py:156` — `_bound_names` keeps only the first binding via `bound.setdefault(...)` and `_lookup` returns the outer scope first, so a rebound or shadowed step-command variable hides a Worker step from the timeout budget check +2 more. Acceptance: a fixture carrying a rebound or shadowed step command is reported by the lint, asserted in that file.
 - [ ] 5.7 B32-02 `tests/test_podman_ingress.py:197` — PKT-02's static proof recognises only `open()` with a constant string mode, so `Path.write_bytes`, `os.open` or a computed mode writes a capture file unseen +1 more. Acceptance: a probe using `Path(...).write_bytes(...)` makes the test fail.
 - [ ] 5.8 B32-03 `tests/test_podman_fixture_isolation.py:214` — `test_harness_never_reaches_a_remote_host_over_ssh` walks only `python_sources(HARNESS_DIR)`, leaving tests/fixtures free to import paramiko. Acceptance: an `import paramiko` added to tests/fixtures/echo_server.py turns the test red.
