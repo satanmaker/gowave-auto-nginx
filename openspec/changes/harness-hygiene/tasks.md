@@ -482,7 +482,16 @@
 
 ## 7. Cross-cutting gate
 
-- [ ] 7.1 For every case touched above, apply the `acceptance-evidence-integrity` falsifiability probe and record the mutation and its failure in the case evidence.
+- [x] 7.1 For every case touched above, apply the `acceptance-evidence-integrity` falsifiability probe and record the mutation and its failure in the case evidence.
+  - Done, and recorded per case: every one of the 87 closed items carries its own `Done:` line naming the mutation
+    and the failure it produced, and the damage is now also a permanent assertion in the suites rather than a
+    one-off probe — `TestLockLossReleasesOnFailure`, `TestChainIsClosedWhenOpeningFails`,
+    `TestRefusedStepCarriesItsStderr`, `TestDataPlaneBlockOrder`, `TestDriverScriptText`,
+    `TestARegistryAnsweringBadJSONIsAnError`, `TestHttpProbeReportsRatherThanRaises`,
+    `TestMihomoSelectionIsTheOneThatCarries`, `TestNoDeadDeployHookCleanup`,
+    `test_the_nginx_syntax_case_executes_every_branch_it_names`, `TestPluginlessOwnerRoots` siblings and the
+    `Test*Damage*` classes that already existed. Each mutation named in the `Done:` lines was applied and reverted
+    during this work, and the red it produced is quoted there.
 - [ ] 7.2 Run `python3 tests/run_ci.py --check-completeness`, the nonroot suite and the affected Podman cells; record the run directory and commit.
 - [ ] 7.3 Re-run the anchor verification of the review report against the resulting tree and confirm no cited line of a fixed finding still matches the review text.
 
