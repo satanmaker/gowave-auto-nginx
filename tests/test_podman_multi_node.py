@@ -8047,28 +8047,10 @@ Choice: Retry skipped.
 GOWAVE_ONBOARD_EXIT=2
 """
 
-REFUSED_OUTPUT = f"""\
-No local Panel found on this host.
-Verifying Panel API at {aio.ADD_NODE_REFUSED_PANEL}...
-Panel API unreachable.
+REFUSED_OUTPUT = """\
+Nodes are added only from the Panel host: no Panel is installed on this host, so nothing was changed.
 GOWAVE_WIZARD_EXIT=1
 """
-
-
-def refused_resolution_report(resolution="", mode="remove"):
-    """What the resolution probe prints for the refusal case's own name.
-
-    The probe runs in ``remove`` mode and reports what ``getent`` answers; the
-    default is the premise the case needs — nothing answers the name.
-    """
-    return json.dumps({
-        "mode": mode,
-        "host": aio.ADD_NODE_REFUSED_PANEL,
-        "address": "",
-        "resolution": resolution,
-        "marker_count": 0,
-        "request": None,
-    })
 
 
 class _WizardCaseTarget:
@@ -8090,10 +8072,6 @@ class _WizardCasePodman:
 
     def exec_bash(self, name, script, check=True, input_text=None, timeout=300):
         self.scripts.append(script)
-        if aio.ADD_NODE_REFUSED_PROBE_MARKER in script:
-            return subprocess.CompletedProcess(
-                ["bash", "-lc", script], 0, refused_resolution_report(), "",
-            )
         return subprocess.CompletedProcess(
             ["bash", "-lc", script], self.returncode, self.stdout, self.stderr,
         )
@@ -8474,25 +8452,24 @@ class TestAddNodeRefusedCase(unittest.TestCase):
             raise AssertionError(f"the case ran {len(matches)} wizard scripts, not one")
         return matches[0]
 
-    def test_a_refused_attempt_reports_verification_and_leaves_the_panel_alone(self):
+    def test_a_refused_attempt_names_the_missing_panel_and_leaves_it_alone(self):
         facts, product = self.refused()
-        self.assertEqual(facts.get("panel_address"), aio.ADD_NODE_REFUSED_PANEL)
-        self.assertTrue(facts.get("verification_failure_reported"))
+        self.assertTrue(facts.get("refusal_reported"))
         self.assertEqual(facts.get("wizard_returncode"), 1)
         self.assertFalse(facts.get("mutation_boundary_reached"))
-        self.assertTrue(facts.get("verification_step_reached"))
         self.assertEqual(facts.get("panel_node_names_before"), ["worker-1"])
         self.assertEqual(facts.get("panel_node_names_after"), ["worker-1"])
         self.assertNotIn("node add", self.wizard_script(product))
 
-    def test_the_case_reads_the_resolution_before_it_drives_the_wizard(self):
+    def test_the_case_feeds_empty_input_and_stubs_only_the_detection(self):
         _facts, product = self.refused()
-        probes = [s for s in product.podman.scripts if aio.ADD_NODE_REFUSED_PROBE_MARKER in s]
-        self.assertEqual(len(probes), 1, "the premise is read once, before the wizard")
-        self.assertIn(aio.ADD_NODE_REFUSED_PANEL, probes[0])
-        self.assertLess(
-            product.podman.scripts.index(probes[0]),
-            product.podman.scripts.index(self.wizard_script(product)),
+        script = self.wizard_script(product)
+        self.assertIn("detect_local_panel() { return 1; }", script)
+        self.assertIn("< /dev/null", script,
+                      "the flow must be refused by its own sentence, not by a missing answer")
+        self.assertEqual(
+            len([s for s in product.podman.scripts if "wizard_add_node_to_panel" in s]), 1,
+            "the case ran a second probe instead of reading the refusal itself",
         )
 
     def test_a_reached_mutation_boundary_fails_the_case(self):
@@ -8500,10 +8477,15 @@ class TestAddNodeRefusedCase(unittest.TestCase):
             self.refused(stdout=REFUSED_OUTPUT + "GOWAVE_CMD_NODE_CALLED\n")
         self.assertIn("mutation began", str(caught.exception))
 
-    def test_a_refusal_without_a_verification_message_fails_the_case(self):
+    def test_a_refusal_without_its_sentence_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.refused(stdout="No local Panel found on this host.\n")
-        self.assertIn("verification failure", str(caught.exception))
+            self.refused(stdout="GOWAVE_WIZARD_EXIT=1\n")
+        self.assertIn("did not name the missing Panel", str(caught.exception))
+
+    def test_a_wizard_that_accepts_the_request_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.refused(returncode=0)
+        self.assertIn("accepted an add-node request where no Panel is managed", str(caught.exception))
 
     def test_a_changed_panel_node_list_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:

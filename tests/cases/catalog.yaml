@@ -9474,10 +9474,10 @@ cases:
 - id: MN-ADD-NODE-REFUSED
   requirement: Distributed Worker VPS Deployment Verification
   live_scenario: null
-  assertion: An add-node attempt against a Panel whose API identity or reachability verification fails
-    reports the failed verification and does not begin any remote node mutation; no Worker-side deployment
-    is attempted and no credentials are transmitted.
-  assertion_sha256: da36a931b31941e32946487559c7833be9cb29529b49c1390c2349220d8b5e7e
+  assertion: An add-node attempt started where this host's Panel is not answers with its refusal
+    sentence and does not begin any remote node mutation; no Worker-side deployment is attempted, no
+    credentials are transmitted, and the Panel's node list is unchanged.
+  assertion_sha256: 0d63b64566b78c9f3bd834658a79e89a52f15bb686862aa63094df74833841f8
   runs_in:
   - podman
   state: incubating
@@ -9493,22 +9493,18 @@ cases:
       evidence:
       - mutation_boundary_reached
       - output_tail
-      - panel_address
       - panel_node_names_after
       - panel_node_names_before
-      - verification_failure_reported
-      - verification_step_reached
+      - refusal_reported
       - wizard_returncode
     panel-only:
       driver: panel_only:case_add_node_refused
       evidence:
       - mutation_boundary_reached
       - output_tail
-      - panel_address
       - panel_node_names_after
       - panel_node_names_before
-      - verification_failure_reported
-      - verification_step_reached
+      - refusal_reported
       - wizard_returncode
   promotion_target: Distributed Worker VPS Deployment Verification
 - id: MN-WIZARD-FLOW

@@ -1036,7 +1036,7 @@ install_finish() {
         cmd_user_links default-user
         echo ""
         echo "Onboarding the planned remote nodes..."
-        wizard_onboard_nodes "https://$panel_domain" "127.0.0.1" "yes" || onboard_rc=$?
+        wizard_onboard_nodes "https://$panel_domain" "127.0.0.1" || onboard_rc=$?
         # A stopped component is not verified readiness even when every other
         # node in the batch was repaired, so the run keeps the partial-success
         # code instead of reporting a clean install over a stopped sibling.
@@ -1197,7 +1197,7 @@ resume_verify_panel() {
     fi
     # The credentials in this host's file are the ones the Panel accepts; a
     # Panel that refuses them has drifted from what the checkpoint recorded.
-    inventory=$(wizard_panel_inventory_names "127.0.0.1" "yes") || return 1
+    inventory=$(wizard_panel_inventory_names) || return 1
     if [[ "$install_mode" == "all-in-one" && -z "$inventory" ]]; then
         echo "Resume: the Panel answered its node list with no nodes." >&2
         return 1
@@ -1218,7 +1218,7 @@ resume_verify_panel() {
         fi
         recorded_uuid=$(draft_checkpoint_field local-node node_uuid)
         if [[ "$recorded_uuid" != "missing" && "$recorded_uuid" != "$local_uuid" ]] || \
-            ! wizard_panel_inventory_names "127.0.0.1" yes "$STATE_FILE" "$local_uuid"; then
+            ! wizard_panel_inventory_names "$STATE_FILE" "$local_uuid"; then
             echo "Resume: the planned local node's UUID, profile or Host associations could not be confirmed." >&2
             return 1
         fi
@@ -2546,9 +2546,9 @@ except Exception:
     return 1
 }
 
-# Interactive add-node flow with local Panel detection and verification.
+# Interactive add-node flow: this host's own Panel, detected and verified.
 wizard_add_node_to_panel() {
-    local panel_domain="" panel_is_local="no" confirm=""
+    local panel_domain=""
     local detected_rc=0
     local wname="" wip="" wdom="" rdom=""
 
@@ -2564,44 +2564,35 @@ wizard_add_node_to_panel() {
 
     case $detected_rc in
         0)
-            # Exactly one local Panel found
-            panel_is_local="yes"
+            # Exactly one local Panel found. The detection is a statement, not a
+            # question: with one possible Panel a "use it?" prompt has a single
+            # answer, and Ctrl+C is what leaves without a change.
             printf '%s\n' "$(tf wizard.add_node.local_detected "$panel_domain")"
-            read -r -p "$(t wizard.add_node.confirm_local)" confirm
-            if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
-                printf '%s\n' "$(t wizard.add_node.cancelled)"
-                return 1
-            fi
             ;;
         2)
-            # Panel service not active
-            printf '%s\n' "$(t wizard.add_node.no_local_service)"
+            # The Panel is installed here but its service is not running.
+            printf '%s\n' "$(t wizard.add_node.panel_stopped)" >&2
+            return 1
             ;;
         1|*)
-            # No local Panel or ambiguous
-            printf '%s\n' "$(t wizard.add_node.no_local)"
+            # No Panel is installed on this host, and none is managed elsewhere.
+            printf '%s\n' "$(t wizard.add_node.no_panel_here)" >&2
+            return 1
             ;;
     esac
 
-    # If we didn't confirm a local Panel, ask for Panel address
-    if [[ "$panel_is_local" != "yes" ]]; then
-        printf '%s\n' "$(t wizard.add_node.enter_panel)"
-        read -r -p "$(t wizard.add_node.panel_address)" panel_domain
-    fi
-
-    # Verify Panel API identity and reachability before collecting SSH credentials
+    # Verify the Panel API over the loopback before collecting SSH credentials
     # or mutating the Worker.
-    if ! wizard_verify_panel_api "$panel_domain" "$panel_is_local"; then
+    if ! wizard_verify_panel_api "$panel_domain"; then
         return 1
     fi
 
     # Now prompt for worker details. The name goes through the reader that holds
-    # the Panel's own inventory when the Panel is local, so it is trimmed,
-    # refused when blank, held to the rule the Panel enforces on registration,
-    # and refused when the Panel already has a node by that name — `node add`
-    # would otherwise reject it only after the SSH session and the temporary key
-    # were already set up.
-    wname=$(wizard_read_panel_worker_name "$panel_domain" "$panel_is_local") || return 1
+    # the Panel's own inventory, so it is trimmed, refused when blank, held to
+    # the rule the Panel enforces on registration, and refused when the Panel
+    # already has a node by that name — `node add` would otherwise reject it
+    # only after the SSH session and the temporary key were already set up.
+    wname=$(wizard_read_panel_worker_name "$panel_domain") || return 1
     read -r -p "$(t menu.prompt.worker_ip)" wip
     read -r -p "$(t menu.prompt.worker_domain)" wdom
     read -r -p "$(t menu.prompt.camouflage_domain)" rdom
@@ -2616,7 +2607,7 @@ wizard_add_node_to_panel() {
     # Panel will not confirm is reported as what it is, never as a success.
     local record="" state="" first="" second="" add_rc=0
     _wizard_onboard_record record "$wdom" "$rdom" "" "$wname" "$wip" \
-        "$panel_domain" "$panel_is_local" || add_rc=$?
+        "$panel_domain" || add_rc=$?
     state=""
     IFS=$'\t' read -r _ state first second <<< "$record"
     case "$state" in

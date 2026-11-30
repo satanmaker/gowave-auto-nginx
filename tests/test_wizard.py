@@ -1220,7 +1220,7 @@ class TestWizardEntry(unittest.TestCase):
         # The guard captures the onboarding status and hands it back unchanged:
         # the loop already distinguishes a clean run (0), a partial one (2) and
         # a failed one (1), and the install's exit status is that same code.
-        self.assertIn('wizard_onboard_nodes "https://$panel_domain" "127.0.0.1" "yes" || onboard_rc=$?', install_body)
+        self.assertIn('wizard_onboard_nodes "https://$panel_domain" "127.0.0.1" || onboard_rc=$?', install_body)
         self.assertIn('return "$onboard_rc"', install_body)
         self.assertLess(
             install_body.index('case "${GOWAVE_PLAN_VARIANT:-}" in'),
@@ -2043,7 +2043,9 @@ class TestResumedOnboarding(unittest.TestCase):
             + self.PLAN
             + "GOWAVE_DRAFT_RESUMED=1\n"
             + self.ONBOARD
-            + 'wizard_panel_inventory_names() { [[ $# == 4 ]]; }\n'
+            # An association check passes the state file and the uuid, and
+            # nothing else: the Panel is this host's own.
+            + 'wizard_panel_inventory_names() { [[ $# == 2 ]] || return 1; }\n'
             + 'verify_public_tls_sni() { return 0; }\n'
             + 'verify_worker_security_readback() { return 0; }\n'
             + verifier
@@ -2143,7 +2145,7 @@ class TestResumedOnboarding(unittest.TestCase):
                    "node-2": f"verified complete 1 {self.BAD_UUID}"})
         result = self.batch(
             self.VERIFIER
-            + 'wizard_panel_inventory_names() { [[ "$4" == "$BAD_UUID" ]]; }\n'
+            + 'wizard_panel_inventory_names() { [[ "$2" == "$BAD_UUID" ]]; }\n'
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(stored_values(result.stdout)["RC"], "2")
@@ -2238,8 +2240,8 @@ class TestResumePanelReuse(unittest.TestCase):
         "verify_public_tls_sni() { printf 'sni\\n' >> \"$GOWAVE_DRAFT_LOG\"; return 0; }\n"
         "extract_secret_key() { printf 'secret'; return 0; }\n"
         "verify_node_mtls_health() { printf 'mtls\\n' >> \"$GOWAVE_DRAFT_LOG\"; return 0; }\n"
-        "wizard_panel_inventory_names() { if [[ $# == 2 ]]; then"
-        " printf 'local-node\\t127.0.0.1\\t3002\\taaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\\n'; fi; }\n"
+        "wizard_panel_inventory_names() {"
+        " printf 'local-node\\t127.0.0.1\\t3002\\taaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa\\n'; }\n"
         "write_security_report() { printf 'report\\n' >> \"$GOWAVE_DRAFT_LOG\"; return 0; }\n"
     )
 
@@ -2847,9 +2849,8 @@ class TestNodeRegistrationReadback(unittest.TestCase):
     node, a Panel that answered without it, and a Panel nobody can read.
     """
 
-    def verify(self, inventory, name, address, port, panel_address, panel_is_local):
-        args = " ".join(shlex.quote(value) for value in
-                        (name, address, port, panel_address, panel_is_local))
+    def verify(self, inventory, name, address, port):
+        args = " ".join(shlex.quote(value) for value in (name, address, port))
         script = (
             SOURCE_WIZARD
             + f"wizard_panel_inventory_names() {{ {inventory}; }}\n"
@@ -2861,7 +2862,7 @@ class TestNodeRegistrationReadback(unittest.TestCase):
     def test_a_listed_node_at_the_registered_identity_is_verified(self):
         result = self.verify(
             "printf 'ams-01\\t203.0.113.7\\t3002\\tuuid-ams\\n'",
-            "ams-01", "203.0.113.7", "3002", "panel.example.com", "yes",
+            "ams-01", "203.0.113.7", "3002",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("RC=0", result.stdout)
@@ -2870,7 +2871,7 @@ class TestNodeRegistrationReadback(unittest.TestCase):
     def test_the_panel_name_comparison_ignores_case(self):
         result = self.verify(
             "printf 'AMS-01\\t203.0.113.7\\t3002\\tuuid-ams\\n'",
-            "ams-01", "203.0.113.7", "3002", "panel.example.com", "yes",
+            "ams-01", "203.0.113.7", "3002",
         )
         self.assertIn("RC=0", result.stdout)
         self.assertIn("OUT=uuid-ams", result.stdout)
@@ -2878,7 +2879,7 @@ class TestNodeRegistrationReadback(unittest.TestCase):
     def test_a_name_the_panel_does_not_list_is_missing(self):
         result = self.verify(
             "printf 'fra-01\\t203.0.113.9\\t3002\\tuuid-fra\\n'",
-            "ams-01", "203.0.113.7", "3002", "panel.example.com", "yes",
+            "ams-01", "203.0.113.7", "3002",
         )
         self.assertIn("RC=1", result.stdout)
         self.assertIn("OUT=missing", result.stdout)
@@ -2886,7 +2887,7 @@ class TestNodeRegistrationReadback(unittest.TestCase):
     def test_the_same_name_at_another_address_reports_the_held_identity(self):
         result = self.verify(
             "printf 'ams-01\\t198.51.100.4\\t3002\\tuuid-other\\n'",
-            "ams-01", "203.0.113.7", "3002", "panel.example.com", "yes",
+            "ams-01", "203.0.113.7", "3002",
         )
         self.assertIn("RC=1", result.stdout)
         self.assertIn("OUT=moved|198.51.100.4|3002", result.stdout)
@@ -2895,7 +2896,7 @@ class TestNodeRegistrationReadback(unittest.TestCase):
         for stub in ("return 2", "return 1"):
             with self.subTest(stub=stub):
                 result = self.verify(
-                    stub, "ams-01", "203.0.113.7", "3002", "panel.example.com", "yes",
+                    stub, "ams-01", "203.0.113.7", "3002",
                 )
                 self.assertIn("RC=2", result.stdout)
                 self.assertIn("OUT=", result.stdout)
@@ -2904,7 +2905,7 @@ class TestNodeRegistrationReadback(unittest.TestCase):
     def test_a_row_without_a_uuid_is_not_a_registration(self):
         result = self.verify(
             "printf 'ams-01\\t203.0.113.7\\t3002\\t-\\n'",
-            "ams-01", "203.0.113.7", "3002", "panel.example.com", "yes",
+            "ams-01", "203.0.113.7", "3002",
         )
         self.assertIn("RC=1", result.stdout)
         self.assertIn("OUT=missing", result.stdout)
@@ -3044,7 +3045,7 @@ class TestSelectiveRetry(unittest.TestCase):
             + "\n".join(rows)
             + "\n)\n"
             "set +e\n"
-            f"_offer_selective_retry node_results 127.0.0.1 yes {shlex.quote(self.PANEL_DISPLAY)}\n"
+            f"_offer_selective_retry node_results 127.0.0.1 {shlex.quote(self.PANEL_DISPLAY)}\n"
             "printf 'RC=%d\\n' \"$?\"\n"
             "printf 'ROWS:\\n%s\\n' \"$(printf '%s\\n' \"${node_results[@]}\" | tr '\\t' '|')\"\n"
             "printf 'STORED:\\n%s\\n' \"$(tr '\\t' '|' < \"$GOWAVE_STATE_DIR/wizard_node_results\")\"\n"
@@ -3861,131 +3862,61 @@ class TestSSHReachability(unittest.TestCase):
 
 
 class TestPanelApiVerification(unittest.TestCase):
-    """wizard_verify_panel_api talks to the address the Panel actually serves.
+    """wizard_verify_panel_api talks to this host's Panel over the loopback.
 
     The Panel answers plaintext HTTP on 3000 and NGINX terminates TLS on 443, so
     a probe that speaks TLS to 3000 can never succeed, and /api/health is not a
-    route the Panel answers. Both facts are observed here rather than read from
-    the source: the fake ``curl`` records the URL it was handed.
+    route the Panel answers. This host is the only Panel the installer manages,
+    so the probe has one target and the URL it hands ``curl`` is observed here
+    rather than read from the source.
     """
 
     CURL = """#!/bin/sh
 printf '%s\\n' "$*" >> "$FAKE_LOG/curl"
-n=0
-[ -f "$FAKE_LOG/curl.count" ] && n=$(cat "$FAKE_LOG/curl.count")
-n=$((n + 1))
-printf '%s\\n' "$n" > "$FAKE_LOG/curl.count"
-if [ "$n" -eq 1 ]; then exit "${FAKE_CURL_FIRST:-0}"; fi
-exit "${FAKE_CURL_REST:-0}"
+exit "${FAKE_CURL_RC:-0}"
 """
 
-    OPENSSL = """#!/bin/sh
-printf '%s\\n' "$*" >> "$FAKE_LOG/openssl"
-case "$*" in
-    *s_client*) printf '%s\\n' '-----BEGIN CERTIFICATE-----'; exit 0 ;;
-    *x509*)
-        n=0
-        [ -f "$FAKE_LOG/x509.count" ] && n=$(cat "$FAKE_LOG/x509.count")
-        n=$((n + 1))
-        printf '%s\\n' "$n" > "$FAKE_LOG/x509.count"
-        if [ "${FAKE_NO_CERT:-0}" = 1 ]; then exit 1; fi
-        if [ -n "${FAKE_SECOND_FINGERPRINT:-}" ] && [ "$n" -ge 2 ]; then
-            printf 'sha256 Fingerprint=%s\\n' "$FAKE_SECOND_FINGERPRINT"
-            exit 0
-        fi
-        printf 'sha256 Fingerprint=%s\\n' "${FAKE_FINGERPRINT:-AA:BB:CC}"
-        exit 0 ;;
-esac
-exit 0
-"""
-
-    def verify(self, address, local="no", stdin="", first=0, rest=0, env=None):
+    def verify(self, address, env=None):
         with tempfile.TemporaryDirectory() as directory:
             bin_dir = Path(directory) / "bin"
             log_dir = Path(directory) / "log"
             bin_dir.mkdir()
             log_dir.mkdir()
-            for name, body in (("curl", self.CURL), ("openssl", self.OPENSSL)):
-                path = bin_dir / name
-                path.write_text(body, encoding="utf-8")
-                path.chmod(0o755)
-            merged = {
-                "PATH": f"{bin_dir}:{os.environ['PATH']}",
-                "FAKE_LOG": str(log_dir),
-                "FAKE_CURL_FIRST": str(first),
-                "FAKE_CURL_REST": str(rest),
-            }
+            curl = bin_dir / "curl"
+            curl.write_text(self.CURL, encoding="utf-8")
+            curl.chmod(0o755)
+            merged = {"PATH": f"{bin_dir}:{os.environ['PATH']}", "FAKE_LOG": str(log_dir)}
             merged.update(env or {})
             result = bash(
                 SOURCE_WIZARD
-                + f"set +e\nwizard_verify_panel_api {shlex.quote(address)} {local}\nprintf 'RC=%d\\n' \"$?\"\n",
-                stdin=stdin,
+                + f"set +e\nwizard_verify_panel_api {shlex.quote(address)}\nprintf 'RC=%d\\n' \"$?\"\n",
                 env=merged,
             )
-            curls = (log_dir / "curl").read_text(encoding="utf-8").splitlines() if (log_dir / "curl").exists() else []
-            openssls = (
-                (log_dir / "openssl").read_text(encoding="utf-8").splitlines()
-                if (log_dir / "openssl").exists()
+            curls = (
+                (log_dir / "curl").read_text(encoding="utf-8").splitlines()
+                if (log_dir / "curl").exists()
                 else []
             )
-        return result, curls, openssls
+        return result, curls
 
-    def test_a_local_panel_is_verified_over_the_loopback_without_tls(self):
-        result, curls, openssls = self.verify("panel.example.com", local="yes")
+    def test_the_probe_names_the_loopback_health_route(self):
+        result, curls = self.verify("panel.example.com")
         self.assertIn("RC=0", result.stdout, result.stderr)
         self.assertIn("Panel API verified: panel.example.com", result.stdout)
         self.assertEqual(len(curls), 1, curls)
         self.assertEqual(curls[0].split()[-1], "http://127.0.0.1:3000/api/system/health")
-        self.assertEqual(openssls, [], "a loopback Panel needs no certificate check")
 
-    def test_a_remote_panel_is_verified_on_443_with_the_health_route(self):
-        result, curls, _openssls = self.verify("panel.example.com")
-        self.assertIn("RC=0", result.stdout, result.stderr)
-        self.assertEqual(curls[0].split()[-1], "https://panel.example.com/api/system/health")
-        self.assertNotIn(":3000", curls[0], "TLS was pointed at the plaintext Panel port")
+    def test_no_remote_target_is_probed(self):
+        _result, curls = self.verify("panel.example.com")
+        for line in curls:
+            self.assertNotIn("https://", line)
+            self.assertNotIn(":443", line)
 
-    def test_a_rejected_certificate_is_confirmed_then_accepted(self):
-        result, curls, _openssls = self.verify("panel.example.com", stdin="y\n", first=60, rest=0)
-        self.assertIn("RC=0", result.stdout, result.stderr)
-        self.assertIn("TLS certificate verification failed.", result.stdout)
-        self.assertIn("Certificate fingerprint: AA:BB:CC", result.stdout)
-        self.assertEqual(len(curls), 2, curls)
-        self.assertIn("-fsSk", curls[1], "the confirmed request was not repeated without validation")
-
-    def test_a_rejected_certificate_is_refused_without_an_answer(self):
-        result, curls, _openssls = self.verify("panel.example.com", stdin="n\n", first=60)
+    def test_an_unreachable_api_is_reported_and_refused(self):
+        result, _curls = self.verify("panel.example.com", env={"FAKE_CURL_RC": "7"})
         self.assertIn("RC=1", result.stdout, result.stderr)
-        self.assertIn("Panel verification cancelled.", result.stderr)
-        self.assertEqual(len(curls), 1, curls)
-
-    def test_a_certificate_that_changes_during_the_question_is_refused(self):
-        result, curls, _openssls = self.verify(
-            "panel.example.com", stdin="y\n", first=60, env={"FAKE_SECOND_FINGERPRINT": "DD:EE:FF"}
-        )
-        self.assertIn("RC=1", result.stdout, result.stderr)
-        self.assertIn("changed while the confirmation was open", result.stderr)
-        self.assertEqual(len(curls), 1, "the request ran despite the changed certificate")
-
-    def test_an_absent_certificate_refuses_before_any_question(self):
-        result, _curls, _openssls = self.verify(
-            "panel.example.com", stdin="y\n", first=60, env={"FAKE_NO_CERT": "1"}
-        )
-        self.assertIn("RC=1", result.stdout, result.stderr)
-        self.assertIn("Could not retrieve certificate.", result.stderr)
-        self.assertNotIn("Certificate fingerprint:", result.stdout)
-
-    def test_a_bare_address_is_refused_as_unverifiable(self):
-        result, curls, openssls = self.verify("10.1.2.3")
-        self.assertIn("RC=1", result.stdout, result.stderr)
-        self.assertIn("the address 10.1.2.3 cannot be verified", result.stderr)
-        self.assertEqual(curls, [], "a bare address was probed")
-        self.assertEqual(openssls, [], "a bare address was probed for a certificate")
-
-    def test_an_unreachable_api_is_not_reported_as_a_certificate_problem(self):
-        result, _curls, _openssls = self.verify("panel.example.com", first=7)
-        self.assertIn("RC=1", result.stdout, result.stderr)
-        self.assertIn("Panel API unreachable.", result.stderr)
-        self.assertNotIn("TLS certificate verification failed.", result.stdout)
+        self.assertIn("Panel API did not answer on the loopback", result.stderr)
+        self.assertNotIn("Panel API verified", result.stdout)
 
     def test_the_menu_add_node_runs_the_temporary_access_onboarding(self):
         # `node add` alone refuses a Worker whose host key is not already pinned
@@ -3994,7 +3925,7 @@ exit 0
         script = (
             f"source {shlex.quote(str(GOWAVE_AUTO))}\n"
             "detect_local_panel() { printf 'panel.example.com'; return 0; }\n"
-            "wizard_verify_panel_api() { printf 'VERIFY=%s/%s\\n' \"$1\" \"$2\"; return 0; }\n"
+            "wizard_verify_panel_api() { printf 'VERIFY=%s\\n' \"$1\"; return 0; }\n"
             "wizard_panel_inventory_names() {"
             " printf 'worker-old\\t10.9.9.9\\t3002\\tuuid-old\\n'; return 0; }\n"
             "ssh_bootstrap_onboard_one() {"
@@ -4011,10 +3942,10 @@ exit 0
         )
         result = bash(
             script,
-            stdin="y\nworker-one\n10.1.2.3\nnode.example.com\ncdn.example.com\n",
+            stdin="worker-one\n10.1.2.3\nnode.example.com\ncdn.example.com\n",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("VERIFY=panel.example.com/yes", result.stdout)
+        self.assertIn("VERIFY=panel.example.com", result.stdout)
         self.assertIn("The Panel lists 1 node(s)", result.stderr)
         self.assertIn(
             "ONBOARD host=node.example.com cam=cdn.example.com vision=[] name=worker-one ip=10.1.2.3",
@@ -4046,7 +3977,7 @@ exit 0
         )
         result = bash(
             script,
-            stdin="y\nworker-one\n10.1.2.3\nnode.example.com\ncdn.example.com\n",
+            stdin="worker-one\n10.1.2.3\nnode.example.com\ncdn.example.com\n",
         )
         self.assertIn(
             "Node worker-one was not added (phase: verify, reason: "
@@ -4056,14 +3987,15 @@ exit 0
         self.assertIn("RC=1", result.stdout)
         self.assertNotIn("was added to the Panel", result.stdout)
 
-    def test_a_remote_panel_leaves_the_add_node_result_unconfirmed(self):
+    def test_an_unreadable_inventory_leaves_the_add_node_result_unconfirmed(self):
         # Nothing about the node was disproved, so the menu does not call it a
         # failure — and does not call it verified either.
         script = (
             f"source {shlex.quote(str(GOWAVE_AUTO))}\n"
-            "detect_local_panel() { return 1; }\n"
+            "detect_local_panel() { printf 'panel.example.com'; return 0; }\n"
             "wizard_verify_panel_api() { return 0; }\n"
-            "wizard_panel_inventory_names() { return 2; }\n"
+            "wizard_panel_inventory_names() { return 1; }\n"
+            "wizard_read_panel_worker_name() { printf 'worker-one'; return 0; }\n"
             "ssh_bootstrap_onboard_one() {"
             " printf 'NODE-IDENTITY:%s\\t10.1.2.3\\t3002\\n' \"${4-}\" >&2; return 0; }\n"
             "wizard_verify_node_registration() { return 2; }\n"
@@ -4071,11 +4003,11 @@ exit 0
         )
         result = bash(
             script,
-            stdin="panel.example.com\nworker-one\n10.1.2.3\nnode.example.com\ncdn.example.com\n",
+            stdin="10.1.2.3\nnode.example.com\ncdn.example.com\n",
         )
         self.assertIn(
-            "Node worker-one was registered, but a Panel on another host cannot be read "
-            "from here. Check the Panel's node list before relying on it.",
+            "Node worker-one was registered, but this host's Panel did not answer its node "
+            "list, so the registration could not be read back.",
             result.stdout,
         )
         self.assertIn("RC=0", result.stdout)
@@ -4096,7 +4028,7 @@ exit 0
         )
         result = bash(
             script,
-            stdin="y\nworker-one\nworker-two\n10.1.2.3\nnode.example.com\ncdn.example.com\n",
+            stdin="worker-one\nworker-two\n10.1.2.3\nnode.example.com\ncdn.example.com\n",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(
@@ -4106,21 +4038,54 @@ exit 0
         self.assertIn("ONBOARD name=worker-two", result.stdout)
         self.assertIn("Node worker-two was added to the Panel and read back from it", result.stdout)
 
-    def test_the_menu_asks_for_a_panel_domain_when_nothing_runs_locally(self):
+    def test_the_menu_refuses_when_no_panel_is_installed_here(self):
+        # No local Panel: the flow states the reason and asks nothing. The
+        # address question and the remote verification are gone with the second
+        # Panel they served, so a refused run cannot reach the mutation boundary.
         script = (
             f"source {shlex.quote(str(GOWAVE_AUTO))}\n"
             "detect_local_panel() { return 1; }\n"
-            "wizard_verify_panel_api() { printf 'VERIFY=%s/%s\\n' \"$1\" \"$2\"; return 1; }\n"
+            "wizard_verify_panel_api() { printf 'VERIFY=%s\\n' \"$1\"; return 0; }\n"
+            "cmd_node() { printf 'CMD_NODE=%s\\n' \"$*\"; }\n"
             "set +e\n"
             "if wizard_add_node_to_panel; then printf 'RC=0\\n'; else printf 'RC=1\\n'; fi\n"
         )
-        # No local Panel: one line for the address, nothing else is reached
-        # because the verification refuses.
-        result = bash(script, stdin="panel.example.com\n")
+        result = bash(script, stdin="")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("VERIFY=panel.example.com/no", result.stdout)
+        self.assertIn("Nodes are added only from the Panel host", result.stderr)
         self.assertIn("RC=1", result.stdout)
+        self.assertNotIn("VERIFY=", result.stdout, "a Panel that is not here was verified")
+        self.assertNotIn("CMD_NODE=", result.stdout, "the refused flow reached the mutation boundary")
 
+    def test_the_menu_refuses_when_the_local_panel_service_is_stopped(self):
+        script = (
+            f"source {shlex.quote(str(GOWAVE_AUTO))}\n"
+            "detect_local_panel() { return 2; }\n"
+            "wizard_verify_panel_api() { printf 'VERIFY=%s\\n' \"$1\"; return 0; }\n"
+            "set +e\n"
+            "if wizard_add_node_to_panel; then printf 'RC=0\\n'; else printf 'RC=1\\n'; fi\n"
+        )
+        result = bash(script, stdin="")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("gowave.service is not active", result.stderr)
+        self.assertIn("RC=1", result.stdout)
+        self.assertNotIn("VERIFY=", result.stdout, "a stopped Panel was verified as if it answered")
+
+    def test_the_menu_confirms_the_detected_panel_without_asking(self):
+        # The detection is a statement: status 0 goes straight to verification on
+        # empty stdin, so a second "use this Panel?" question is gone.
+        script = (
+            f"source {shlex.quote(str(GOWAVE_AUTO))}\n"
+            "detect_local_panel() { printf 'panel.example.com'; return 0; }\n"
+            "wizard_verify_panel_api() { printf 'VERIFY=%s\\n' \"$1\"; return 1; }\n"
+            "set +e\n"
+            "if wizard_add_node_to_panel; then printf 'RC=0\\n'; else printf 'RC=1\\n'; fi\n"
+        )
+        result = bash(script, stdin="")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Local Panel detected: panel.example.com", result.stdout)
+        self.assertIn("VERIFY=panel.example.com", result.stdout)
+        self.assertIn("RC=1", result.stdout)
 
 class TestPanelWorkerName(unittest.TestCase):
     """The name question holds the Panel's inventory, not a guess.
@@ -4131,12 +4096,12 @@ class TestPanelWorkerName(unittest.TestCase):
     the two apart, so what it returns decides the question.
     """
 
-    def read(self, inventory, stdin="", address="panel.example.com", local="yes"):
+    def read(self, inventory, stdin="", address="panel.example.com"):
         script = (
             SOURCE_WIZARD
             + inventory
             + "set +e\n"
-            f"name=$(wizard_read_panel_worker_name {shlex.quote(address)} {local})\n"
+            f"name=$(wizard_read_panel_worker_name {shlex.quote(address)})\n"
             "rc=$?\n"
             "printf 'RC=%d NAME=[%s]\\n' \"$rc\" \"$name\"\n"
         )
@@ -4159,14 +4124,15 @@ class TestPanelWorkerName(unittest.TestCase):
         self.assertIn("RC=0 NAME=[ams-02]", result.stdout, result.stderr)
         self.assertIn("The Panel already has a node named ams-01 at 10.1.2.3", result.stderr)
 
-    def test_a_remote_panel_says_the_name_is_unverified_and_asks_for_it(self):
+    def test_an_unread_inventory_is_never_answered_as_a_free_name(self):
+        # A Panel that does not answer leaves the name unchecked, so the read is
+        # offered again rather than the question being answered blind.
         result = self.read(
             "wizard_panel_inventory_names() { return 2; }\n",
-            stdin="worker-one\n",
-            local="no",
+            stdin="n\n",
         )
-        self.assertIn("RC=0 NAME=[worker-one]", result.stdout, result.stderr)
-        self.assertIn("cannot be read from this host", result.stderr)
+        self.assertIn("RC=1 NAME=[]", result.stdout, result.stderr)
+        self.assertIn("Could not read the node list from the Panel", result.stderr)
         self.assertNotIn("The Panel lists", result.stderr, "an unread inventory claimed a count")
 
     def test_an_unreadable_local_panel_asks_before_giving_up(self):
@@ -4198,14 +4164,15 @@ class TestPanelWorkerName(unittest.TestCase):
         self.assertIn("The Panel lists 1 node(s)", result.stderr)
         self.assertIn("The Panel already has a node named worker-old at 10.9.9.9", result.stderr)
 
-    def test_the_panel_address_and_its_locality_reach_the_inventory_read(self):
+    def test_the_name_reader_asks_for_the_whole_inventory(self):
+        # An association check is the only reason this read takes arguments, and
+        # the name question is not one: it asks for the whole list.
         result = self.read(
-            "wizard_panel_inventory_names() { printf 'READ=%s/%s\\n' \"$1\" \"$2\" >&2; return 0; }\n",
+            "wizard_panel_inventory_names() { printf 'ARGS=[%s]\\n' \"$*\" >&2; return 0; }\n",
             stdin="worker-one\n",
-            address="panel.example.com",
-            local="no",
         )
-        self.assertIn("READ=panel.example.com/no", result.stderr)
+        self.assertIn("RC=0 NAME=[worker-one]", result.stdout, result.stderr)
+        self.assertIn("ARGS=[]", result.stderr)
 
 
 class TestPanelInventoryRead(unittest.TestCase):
@@ -4217,12 +4184,12 @@ class TestPanelInventoryRead(unittest.TestCase):
     reported as "the name is free".
     """
 
-    def read(self, address, local, credentials):
+    def read(self, credentials):
         script = (
             SOURCE_WIZARD
             + "set +e\n"
             f"CREDENTIALS_FILE={shlex.quote(credentials)}\n"
-            f"wizard_panel_inventory_names {shlex.quote(address)} {local}\n"
+            "wizard_panel_inventory_names\n"
             "printf 'RC=%d\\n' \"$?\"\n"
         )
         return bash(script)
@@ -4248,7 +4215,7 @@ class TestPanelInventoryRead(unittest.TestCase):
             + "set +e\n"
             f"_wizard_dir={shlex.quote(str(modules))}\n"
             f"CREDENTIALS_FILE={shlex.quote(str(creds))}\n"
-            "wizard_panel_inventory_names 127.0.0.1 yes\n"
+            "wizard_panel_inventory_names\n"
             "printf 'RC=%d\\n' \"$?\"\n"
         )
         result = bash(script, env={"FAKE_LOG": str(log), **(env or {})})
@@ -4286,16 +4253,20 @@ class TestPanelInventoryRead(unittest.TestCase):
         self.assertNotIn("worker-1", result.stdout, "a refused login still printed an inventory")
         self.assertNotIn("Traceback", result.stderr)
 
-    def test_a_remote_panel_inventory_is_unverifiable_here(self):
-        result = self.read("panel.example.com", "no", "/nonexistent/credentials")
-        self.assertIn("RC=2", result.stdout, result.stderr)
-        self.assertEqual(result.stdout.strip().splitlines()[-1], "RC=2", "an unverified inventory printed names")
-
-    def test_a_local_panel_without_a_credentials_file_is_a_failure_not_an_empty_list(self):
+    def test_the_read_needs_no_address_to_answer(self):
+        # The target is the loopback and the credentials file, so the call takes
+        # no address or locality flag: two arguments would be read as an
+        # association check and answer nothing.
         with tempfile.TemporaryDirectory() as directory:
-            result = self.read("127.0.0.1", "yes", str(Path(directory) / "absent.txt"))
+            result = self.read(str(Path(directory) / "absent.txt"))
         self.assertIn("RC=1", result.stdout, result.stderr)
         self.assertNotIn("Traceback", result.stderr)
+
+    def test_a_missing_credentials_file_is_a_failure_not_an_empty_list(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result = self.read(str(Path(directory) / "absent.txt"))
+        self.assertIn("RC=1", result.stdout, result.stderr)
+        self.assertNotIn("worker-1", result.stdout, "a failed read printed an inventory")
 
 
 if __name__ == "__main__":

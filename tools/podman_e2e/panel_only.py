@@ -856,28 +856,23 @@ def case_refused_payload(product: PanelOnlyProduct) -> Dict[str, Any]:
 
 
 def case_add_node_refused(product: PanelOnlyProduct) -> Dict[str, Any]:
-    """``MN-ADD-NODE-REFUSED``: the wizard refuses an unverifiable Panel before mutating.
+    """``MN-ADD-NODE-REFUSED``: the wizard refuses where no Panel is managed.
 
-    The scenario is the operator's second and third mistake in one flow: a Panel
-    address that does not answer a verified API, entered for a deployment that
-    already exists. The attempt must stop at the verification step, so the case
-    reads three independent facts — the verification message on the operator's
-    stream, the absence of the mutation sentinel and of the credential prompt,
-    and a Panel surface whose node list is byte-for-byte the one it had before.
+    The Panel-only host runs the Panel, and this installer manages exactly one:
+    the mistake under test is asking the wizard to onboard a Worker from a host
+    that does not run it. The attempt must stop before any Worker deployment, so
+    the case reads three independent facts — the refusal sentence on the
+    operator's stream, the absence of the mutation sentinel, and a Panel surface
+    whose node list is byte-for-byte the one it had before.
 
-    The Panel is named, not addressed: the wizard refuses a bare address before
-    it probes anything, so the case names one no resolver can answer and the flow
-    is refused at the API check itself.
+    The flow asks nothing on stdin: the probe feeds empty input, so a question
+    the refusal should have replaced would hang rather than pass as a refusal.
     """
     host = product.require_installed()
 
     before = aio.panel_probe(product, ADD_NODE_REFUSED_CASE_ID, "surface")
     nodes_before = (before.get("surface") or {}).get("nodes") or {}
 
-    resolution = aio.add_node_refused_resolution(
-        product.podman, host.target_name, ADD_NODE_REFUSED_CASE_ID,
-    )
-    aio.require_add_node_refused_premise(ADD_NODE_REFUSED_CASE_ID, resolution)
     script = aio.add_node_refusal_script()
     started = time.monotonic()
     proc = product.podman.exec_bash(
@@ -895,31 +890,21 @@ def case_add_node_refused(product: PanelOnlyProduct) -> Dict[str, Any]:
     require(
         ADD_NODE_REFUSED_CASE_ID,
         not outcome.ok,
-        f"the wizard accepted a Panel address that cannot be verified and exited "
+        f"the wizard accepted an add-node request where no Panel is managed and exited "
         f"{outcome.returncode}:\n{output[-4000:]}",
     )
-    reported = [marker for marker in aio.PANEL_VERIFICATION_FAILURES if marker in output]
+    refusal_reported = aio.ADD_NODE_NO_PANEL_REFUSAL in output
     require(
         ADD_NODE_REFUSED_CASE_ID,
-        bool(reported),
-        "the refusal named no verification failure, so it stopped for some other reason "
-        f"(expected one of {list(aio.PANEL_VERIFICATION_FAILURES)}):\n{output[-4000:]}",
+        refusal_reported,
+        "the refusal did not name the missing Panel, so it stopped for some other reason "
+        f"(expected {aio.ADD_NODE_NO_PANEL_REFUSAL!r}):\n{output[-4000:]}",
     )
     require(
         ADD_NODE_REFUSED_CASE_ID,
         "GOWAVE_CMD_NODE_CALLED" not in output,
         "the refused attempt reached the Worker deployment boundary, so a mutation began "
-        f"before the Panel was verified:\n{output[-4000:]}",
-    )
-    # `read -p` prints its prompt only when stdin is a terminal, so the absence of
-    # a credential prompt would prove nothing here. The sentinel above is the real
-    # reading: Worker credentials are collected before `cmd_node add` and handed to
-    # it, so a boundary that was never crossed received none of them.
-    require(
-        ADD_NODE_REFUSED_CASE_ID,
-        f"Verifying Panel API at {aio.ADD_NODE_REFUSED_PANEL}..." in output,
-        "the flow never reached the verification step for the address it was given, so the "
-        f"refusal below cannot be attributed to Panel verification:\n{output[-4000:]}",
+        f"before the flow refused:\n{output[-4000:]}",
     )
 
     after = aio.panel_probe(product, ADD_NODE_REFUSED_CASE_ID, "surface")
@@ -932,11 +917,9 @@ def case_add_node_refused(product: PanelOnlyProduct) -> Dict[str, Any]:
     )
 
     return {
-        "panel_address": aio.ADD_NODE_REFUSED_PANEL,
-        "verification_failure_reported": reported,
+        "refusal_reported": refusal_reported,
         "wizard_returncode": outcome.returncode,
         "mutation_boundary_reached": "GOWAVE_CMD_NODE_CALLED" in output,
-        "verification_step_reached": True,
         "panel_node_names_before": nodes_before.get("names"),
         "panel_node_names_after": nodes_after.get("names"),
         "output_tail": outcome.tail(2000),

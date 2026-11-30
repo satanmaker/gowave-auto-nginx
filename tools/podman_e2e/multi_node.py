@@ -3506,28 +3506,19 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
 
 
 def case_add_node_refused(product: MultiNodeProduct) -> Dict[str, Any]:
-    """``MN-ADD-NODE-REFUSED``: the wizard refuses an unverifiable Panel before mutating.
+    """MN-ADD-NODE-REFUSED: the add-node flow refuses where no Panel is managed.
 
-    The Master already runs a Panel, so the flow is pointed at an address that
-    cannot answer a verified API — the operator's mistake of naming the wrong
-    Panel for an existing deployment. The attempt has to stop inside the
-    verification step: no Worker deployment is reached, no Worker credentials are
-    collected for the unverified address, and the Panel's own node list is what
-    it was before.
-
-    The Panel is named, not addressed: the wizard refuses a bare address before
-    it probes anything, so the case names one no resolver can answer and the flow
-    is refused at the API check itself.
+    The Master already runs the Panel, and this installer manages exactly one:
+    the mistake under test is asking the wizard to onboard a Worker from a host
+    that does not run it. The attempt has to stop before any Worker deployment
+    or credential collection — the refusal sentence is printed, the mutation
+    sentinel is absent, and the Panel's own node list is what it was before.
     """
     product.require_installed()
     before = product.panel_surface(ADD_NODE_REFUSED_CASE_ID)
     nodes_before = (before.get("surface") or {}).get("nodes") or {}
 
     container = product.require_installed().target_name
-    resolution = aio.add_node_refused_resolution(
-        product.podman, container, ADD_NODE_REFUSED_CASE_ID,
-    )
-    aio.require_add_node_refused_premise(ADD_NODE_REFUSED_CASE_ID, resolution)
     script = aio.add_node_refusal_script()
     started = time.monotonic()
     proc = product.podman.exec_bash(
@@ -3545,31 +3536,21 @@ def case_add_node_refused(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         ADD_NODE_REFUSED_CASE_ID,
         not outcome.ok,
-        f"the wizard accepted a Panel address it could not verify and exited "
+        f"the wizard accepted an add-node request where no Panel is managed and exited "
         f"{outcome.returncode}:\n{output[-4000:]}",
     )
-    reported = [marker for marker in aio.PANEL_VERIFICATION_FAILURES if marker in output]
+    refusal_reported = aio.ADD_NODE_NO_PANEL_REFUSAL in output
     require(
         ADD_NODE_REFUSED_CASE_ID,
-        bool(reported),
-        "the refusal named no verification failure, so it stopped for some other reason "
-        f"(expected one of {list(aio.PANEL_VERIFICATION_FAILURES)}):\n{output[-4000:]}",
+        refusal_reported,
+        "the refusal did not name the missing Panel, so it stopped for some other reason "
+        f"(expected {aio.ADD_NODE_NO_PANEL_REFUSAL!r}):\n{output[-4000:]}",
     )
     require(
         ADD_NODE_REFUSED_CASE_ID,
         "GOWAVE_CMD_NODE_CALLED" not in output,
         "the refused attempt reached the Worker deployment boundary, so a mutation began "
-        f"before the Panel was verified:\n{output[-4000:]}",
-    )
-    # `read -p` prints its prompt only when stdin is a terminal, so the absence of
-    # a credential prompt would prove nothing here. The sentinel above is the real
-    # reading: Worker credentials are collected before `cmd_node add` and handed to
-    # it, so a boundary that was never crossed received none of them.
-    require(
-        ADD_NODE_REFUSED_CASE_ID,
-        f"Verifying Panel API at {aio.ADD_NODE_REFUSED_PANEL}..." in output,
-        "the flow never reached the verification step for the address it was given, so the "
-        f"refusal below cannot be attributed to Panel verification:\n{output[-4000:]}",
+        f"before the flow refused:\n{output[-4000:]}",
     )
 
     after = product.panel_surface(ADD_NODE_REFUSED_CASE_ID)
@@ -3582,11 +3563,9 @@ def case_add_node_refused(product: MultiNodeProduct) -> Dict[str, Any]:
     )
 
     return {
-        "panel_address": aio.ADD_NODE_REFUSED_PANEL,
-        "verification_failure_reported": reported,
+        "refusal_reported": refusal_reported,
         "wizard_returncode": outcome.returncode,
         "mutation_boundary_reached": "GOWAVE_CMD_NODE_CALLED" in output,
-        "verification_step_reached": True,
         "panel_node_names_before": nodes_before.get("names"),
         "panel_node_names_after": nodes_after.get("names"),
         "output_tail": outcome.tail(2000),

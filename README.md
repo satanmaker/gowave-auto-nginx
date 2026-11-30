@@ -454,12 +454,11 @@ keys or reinstalling immediately.
 
 ### Interactive temporary access
 
-**Execution host:** normally the existing Panel VPS, in its repository checkout. Start the menu and
-choose **Connect a remote server as a node to the existing Panel**. This is not an instruction to
-install a second Panel on the Worker. The flow detects/offers the local Panel and verifies the API
-before collecting Worker credentials. A remote Panel domain can also be checked, but the local
-credentials needed for authoritative registration readback are not available there; prefer running
-on the actual Panel host.
+**Execution host:** the Panel VPS, in its repository checkout. Start the menu and choose
+**Connect a remote server as a node to the existing Panel**. This is not an instruction to install a
+second Panel on the Worker. The flow detects the Panel this host runs, verifies its API over the
+loopback before collecting Worker credentials, and refuses when no Panel is installed here: there is
+no second Panel to name, and one installer manages one Panel.
 
 Before onboarding, prepare the Worker's supported OS, unique domains, DNS, SSH/root access and provider
 firewall rules. Through the provider console or another **already trusted** Worker session, obtain
