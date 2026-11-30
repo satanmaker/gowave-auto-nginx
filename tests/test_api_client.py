@@ -1719,6 +1719,35 @@ class TestHostReconciliation(unittest.TestCase):
         self.assertEqual(MockGoWaveServer.hosts, {"host-stranger": snapshot})
         self.assertEqual(len(snapshot["nodes"]), 1)
 
+    def test_a_claimed_host_cannot_take_a_remark_another_host_holds(self):
+        """The PATCH path refuses a label a foreign Host already carries.
+
+        The guard used to run only where no Host matched, so relabelling the
+        record this run claims could produce the two indistinguishable entries the
+        docstring calls unrecoverable.
+        """
+        claimed = self.legacy_reality_host(
+            uuid="host-ours",
+            remark="VLESS-REALITY-Vision@old-01",
+            node="node-ams",
+        )
+        stranger = self.legacy_reality_host(
+            uuid="host-stranger",
+            remark=host_label("vless-reality", "ams-01"),
+            node="node-other",
+        )
+        ours_before = json.loads(json.dumps(claimed))
+        stranger_before = json.loads(json.dumps(stranger))
+
+        with self.assertRaises(api_client.GoWaveHostConflict) as caught:
+            self.provision(node_name="ams-01", known=["host-ours"])
+
+        self.assertIn("host-stranger", str(caught.exception))
+        self.assertIn("cannot prove it manages", str(caught.exception))
+        self.assertEqual(MockGoWaveServer.hosts["host-ours"]["remark"], ours_before["remark"])
+        self.assertEqual(
+            MockGoWaveServer.hosts["host-stranger"]["remark"], stranger_before["remark"])
+
     def test_ambiguous_ownership_is_refused_and_nothing_is_written(self):
         self.legacy_reality_host(uuid="host-a", remark="VLESS-REALITY-Vision@ams-01")
         self.legacy_reality_host(uuid="host-b", remark="VLESS-REALITY-Vision@ams-01")

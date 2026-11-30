@@ -21,7 +21,13 @@
 
 ## 3. Host remark is unique at every write (1)
 
-- [ ] 3.1 B07-01 `modules/api_client.py:916` — `provision_hosts` runs the duplicate-remark guard only inside `if chosen is None:`, so the PATCH path over a Host found by `_owned_host` can assign a remark that another unowned Host already carries, producing the two indistinguishable entries its own docstring calls unrecoverable +2 more. Acceptance: a `tests/test_api_client.py` case with a state-recorded Host UUID and a foreign Host holding the same remark expects `GoWaveHostConflict` on the PATCH and fails today by observing a successful update.
+- [x] 3.1 B07-01 `modules/api_client.py:916` — `provision_hosts` runs the duplicate-remark guard only inside `if chosen is None:`, so the PATCH path over a Host found by `_owned_host` can assign a remark that another unowned Host already carries, producing the two indistinguishable entries its own docstring calls unrecoverable +2 more. Acceptance: a `tests/test_api_client.py` case with a state-recorded Host UUID and a foreign Host holding the same remark expects `GoWaveHostConflict` on the PATCH and fails today by observing a successful update.
+  - Done: the remark guard in `_owned_host` runs on both paths — a Host this run claims may keep its own remark, and
+    any *other* Host holding it is refused — so the PATCH path cannot create the two-label state the docstring calls
+    unrecoverable. `TestHostReconciliation.test_a_claimed_host_cannot_take_a_remark_another_host_holds` sets a
+    recorded UUID for one Host and a foreign Host holding the target label, expects `GoWaveHostConflict`, and reads
+    both remarks back unchanged; on the old guard it fails with `GoWaveHostConflict not raised`.
+    `tests.test_api_client`: `Ran 98 … OK`.
 
 ## 4. Unknown public IP refuses the DNS preflight (1)
 
