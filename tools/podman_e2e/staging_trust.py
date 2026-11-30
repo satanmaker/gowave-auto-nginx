@@ -486,12 +486,14 @@ def case_staging_and_public_chains_are_trusted(product: Any, context: Any) -> Di
             f"an authority no pinned root signs is trusted by the Staging bundle "
             f"({stranger_detail}), so the bundle is not a list of known roots",
         )
-        context = live_tls.create_ssl_context(staging)
+        # A separate name: rebinding `context` replaced the RunContext the suite
+        # passed, so anything the case needed from it afterwards was gone.
+        staging_context = live_tls.create_ssl_context(staging)
         require(
             DP09_CASE_ID,
-            context.verify_mode.name == "CERT_REQUIRED" and context.check_hostname,
-            f"the context built from the Staging bundle verifies mode {context.verify_mode!r} "
-            f"with check_hostname {context.check_hostname!r}",
+            staging_context.verify_mode.name == "CERT_REQUIRED" and staging_context.check_hostname,
+            f"the context built from the Staging bundle verifies mode "
+            f"{staging_context.verify_mode!r} with check_hostname {staging_context.check_hostname!r}",
         )
         xray_config = live_traffic.apply_xray_trust_anchors(_tls_outbound(), "staging")
         mihomo_config = client_trust.apply_mihomo_trust_anchors(
@@ -537,8 +539,9 @@ def case_staging_and_public_chains_are_trusted(product: Any, context: Any) -> Di
         "public_root_trusted": trusted_public,
         "untrusted_authority_trusted": trusted_stranger,
         "untrusted_refusal": stranger_detail,
-        "verify_mode": context.verify_mode.name,
-        "check_hostname": context.check_hostname,
+        "verify_mode": staging_context.verify_mode.name,
+        "check_hostname": staging_context.check_hostname,
+        "run_id": getattr(context, "run_id", ""),
         "system_bundle_unchanged": public_bundle.read_bytes() == public_before,
         "trust_environment_unchanged": environment_after == environment_before,
         "bypass_directives": 0,
