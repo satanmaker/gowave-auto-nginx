@@ -507,7 +507,13 @@ def case_partial_worker_install_leaves_no_committed_journal(
         and _flag(values, "journal_is_this_transaction")
         and journal_state.startswith("NODE_ADD_"),
         "journal_is_this_transaction": _flag(values, "journal_is_this_transaction"),
-        "transport_refused": values.get("refusal_line", "none") != "none",
+        # The refusal has to name the port the scenario dialled: a line about
+        # port 22 would describe a different connection than the one the case
+        # made, and "not none" accepted it.
+        "transport_refused": (
+            values.get("refusal_line", "none") != "none"
+            and f"port {WORKER_SSH_PORT}" in values.get("refusal_line", "")
+        ),
         "payload_not_deployed": _flag(values, "no_success_line"),
         "journal_never_committed": journal_state != "NODE_ADD_COMMITTED",
         "journal_requires_recovery": journal_state == "NODE_ADD_ROLLBACK_REQUIRED",
