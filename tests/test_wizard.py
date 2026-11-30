@@ -138,6 +138,9 @@ def write_ssh_keyscan_mock(directory, reachable=(), banner_for=()):
         )
         mock_pubkey = Path(str(key_path) + ".pub").read_text().strip()
 
+    # The key itself is left beside the mock so a test can compute the
+    # fingerprint the product would verify, instead of believing a constant.
+    (Path(directory) / "mock_host_key.pub").write_text(mock_pubkey + "\n", encoding="utf-8")
     path = Path(directory) / "ssh-keyscan"
     body = ["#!/bin/sh", "# Mock ssh-keyscan for testing"]
     body.append('# ssh-keyscan is called as: ssh-keyscan -T 10 -p PORT -t ed25519 HOST')
@@ -171,6 +174,15 @@ def write_ssh_keyscan_mock(directory, reachable=(), banner_for=()):
     path.write_text("\n".join(body) + "\n", encoding="utf-8")
     path.chmod(0o755)
     return str(path)
+
+
+def mock_host_fingerprint(directory):
+    """The SHA256 fingerprint of the key the keyscan mock hands out."""
+    listing = subprocess.run(
+        ["ssh-keygen", "-lf", str(Path(directory) / "mock_host_key.pub")],
+        capture_output=True, text=True, check=True,
+    )
+    return listing.stdout.split()[1]
 
 
 class TestWizardCatalog(unittest.TestCase):
@@ -3766,7 +3778,8 @@ class TestSSHReachability(unittest.TestCase):
         answers.append("n")
         return "\n".join(answers) + "\n"
 
-    def _run_ssh_check(self, plan_answers, failing=(), reachable=(), banner_for=(), env=None):
+    def _run_ssh_check(self, plan_answers, failing=(), reachable=(), banner_for=(), env=None,
+                       matching_fingerprint=False):
         """Run wizard_collect_plan then wizard_check_ssh_reachable with mocked ssh-keyscan."""
         with tempfile.TemporaryDirectory() as directory:
             resolver = write_resolver(directory, failing)
@@ -3776,6 +3789,8 @@ class TestSSHReachability(unittest.TestCase):
                 "GOWAVE_WIZARD_RESOLVER": resolver,
                 "PATH": f"{directory}:{os.environ['PATH']}",
             }
+            if matching_fingerprint:
+                merged_env["GOWAVE_SSH_FINGERPRINT"] = mock_host_fingerprint(directory)
             if env:
                 merged_env.update(env)
             result = bash(
@@ -3834,17 +3849,25 @@ class TestSSHReachability(unittest.TestCase):
         self.assertIn("refusing to proceed", result.stderr)
 
     def test_ssh_fingerprint_match_allows(self):
-        """A matching fingerprint allows the node."""
+        """A fingerprint that matches the host key the scan returned allows it."""
         plan = self._setup_plan_with_nodes(node_count=1)
-        # The mock key for node1.example.com has "mockkeyfornode1.example.com" in it
-        # The fingerprint would be SHA256:mockkeyfornode1.example.com (simplified)
-        # But ssh_bootstrap_fingerprint extracts the second field from ssh-keygen -lf
-        # Our mock key is "node1.example.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJmockkeyfornode1.example.com"
-        # The fingerprint would be based on the public key data
-        # For testing, we just verify no mismatch error when no fingerprint is provided
-        result = self._run_ssh_check(plan, failing=(), reachable=("node1.example.com",))
+        result = self._run_ssh_check(
+            plan, failing=(), reachable=("node1.example.com",), matching_fingerprint=True,
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("COLLECT_OK", result.stdout)
+        self.assertIn("SSH reachable: node1.example.com", result.stdout)
+        self.assertNotIn("does not match", result.stderr)
+        # The other half: the same run with a fingerprint one character off must
+        # refuse, so the positive path is shown to be verification and not a
+        # skipped check.
+        mismatch = self._run_ssh_check(
+            plan, failing=(), reachable=("node1.example.com",),
+            matching_fingerprint=True,
+            env={"GOWAVE_SSH_FINGERPRINT": "SHA256:notthefingerprint"},
+        )
+        self.assertEqual(mismatch.returncode, 1, mismatch.stderr)
+        self.assertIn("does not match", mismatch.stderr)
 
     def test_ssh_no_nodes_skips_check(self):
         """All-in-one variant with no remote nodes skips the check."""
