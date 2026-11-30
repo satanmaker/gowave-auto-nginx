@@ -82,6 +82,7 @@ SUITES = {
         "test_install_mode.TestNodeSquadProvisioning",
         "test_install_mode.TestSquadReuse",
         "test_install_mode.TestPanelOnlyHealthAndStatus",
+        "test_podman_traffic.TestRevokedLogs",
         "test_podman_panel_only.TestCredentialKeyCountScript",
         "test_podman_negative_journal.TestTransportRefusalTokens",
         "test_podman_aio.TestPublishedGroupFacts",
