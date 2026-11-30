@@ -145,7 +145,11 @@
     published field is computed from the captured output (`refusal_reported`, `mutation_boundary_reached`). The
     panel-only cases assert both directions: a marker in the output fails the case, a refusal without its sentence
     fails it too (`TestPanelOnlyAddNodeRefusedCase`).
-- [ ] 1.33 B58-01 `tools/podman_e2e/preflight_cases.py:896` — PRE-PROXY-CIDR-OVERRIDE, TLS-LINEAGE and TLS-LINEAGE-BAD return evidence built from constants (`"override_honoured": True`, `"refused_without_override": True`) +2 more. Acceptance: each field is derived from the case output and a mutation of the checked behaviour changes it.
+- [x] 1.33 B58-01 `tools/podman_e2e/preflight_cases.py:896` — PRE-PROXY-CIDR-OVERRIDE, TLS-LINEAGE and TLS-LINEAGE-BAD return evidence built from constants (`"override_honoured": True`, `"refused_without_override": True`) +2 more. Acceptance: each field is derived from the case output and a mutation of the checked behaviour changes it.
+  - Done: PRE-PROXY-CIDR-OVERRIDE publishes `override_honoured`/`refused_without_override` computed from the two
+    runs' exit codes and stderr; TLS-LINEAGE publishes the adoption line it found, the repeat comparison and
+    `not exact_live.exists()`; TLS-LINEAGE-BAD publishes its two refusals and the message each run carried. A
+    regression in any checked sentence now raises in the case. `tests.test_podman_preflight_cases`: `Ran 22 … OK`.
 - [ ] 1.34 B59-02 `tools/podman_e2e/signal_compensation.py:514` — TXN-01 reads `temp_files_are_cleaned`, `interruption_state_is_persisted` and both compensation verdicts only from `term.*` facts although the driver records them for HUP and INT too +3 more. Acceptance: HUP and INT facts feed the verdicts and breaking HUP cleanup in the driver makes the case red.
 - [ ] 1.35 B60-01 `tools/podman_e2e/tls_anchors.py:220` — The "config without anchor" check repeats the identical `_verify(unrelated, leaf)` call already made as `rejected`, since removing the certificate from the JSON config never reaches openssl +1 more. Acceptance: the second check drives the product's config path (or is removed) and the case fails when the anchor removal is what should invalidate the chain.
 - [ ] 1.36 B61-02 `tools/podman_e2e/traffic_probe.py:1110` — `revoked()` matches attempts only against `diagnostics["requests"]`, so a revoked payload recorded in the fixture's `denied` log stays invisible and the clean verdict rests on the fixture allowlist +3 more. Acceptance: a denied-log entry carrying a revoked request id fails the case.
