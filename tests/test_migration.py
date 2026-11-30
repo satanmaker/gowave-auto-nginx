@@ -207,7 +207,9 @@ class TestMigrationState(unittest.TestCase):
             result = run("migration_inspect_state", state, conf)
         self.assertIn("recorded.nodes=1", result.stdout)
         self.assertIn("recorded.node_uuids=1", result.stdout)
-        self.assertIn("recorded.host_uuids=1", result.stdout)
+        # The fixture's node carries two Host UUIDs, and the count is the UUIDs
+        # inside the list rather than the nodes that carry one.
+        self.assertIn("recorded.host_uuids=2", result.stdout)
 
 
 class TestCoverCandidate(unittest.TestCase):
@@ -360,7 +362,7 @@ class TestMigrationConfirmation(unittest.TestCase):
         self.assertIn("Recorded REALITY name: cdn.example.com", result.stdout)
         self.assertIn("Cover apex to adopt:   cover.example.com", result.stdout)
         self.assertIn("Panel certificate:     /etc/letsencrypt/live/panel.example.com", result.stdout)
-        self.assertIn("Registered identity:   1 node(s), 1 with a UUID, 1 with Host records", result.stdout)
+        self.assertIn("Registered identity:   1 node(s), 1 with a UUID, 2 with Host records", result.stdout)
 
     def test_the_cover_is_adopted_only_for_a_legacy_host(self):
         with tempfile.TemporaryDirectory() as directory:

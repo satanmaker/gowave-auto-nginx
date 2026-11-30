@@ -93,7 +93,12 @@
 
 ## 10. Honest counts and wrapper alignment (2)
 
-- [ ] 10.1 B24-01 `tests/test_migration.py:210` — the inspection key `recorded.host_uuids` counts nodes carrying a `hostUuids` list instead of the UUIDs inside it, so a node with `["host-1", "host-2"]` prints 1 and the pinned `recorded.host_uuids=1` assertion locks the undercount +2 more. Acceptance: the same legacy state prints `recorded.host_uuids=2` and `tests/test_migration.py` asserts it, red today with `recorded.host_uuids=1`.
+- [x] 10.1 B24-01 `tests/test_migration.py:210` — the inspection key `recorded.host_uuids` counts nodes carrying a `hostUuids` list instead of the UUIDs inside it, so a node with `["host-1", "host-2"]` prints 1 and the pinned `recorded.host_uuids=1` assertion locks the undercount +2 more. Acceptance: the same legacy state prints `recorded.host_uuids=2` and `tests/test_migration.py` asserts it, red today with `recorded.host_uuids=1`.
+  - Done: the inspector counts the UUIDs inside each `hostUuids` list (deduplicated, `-` excluded) instead of the
+    nodes carrying a list, so the legacy fixture with `["host-1", "host-2"]` prints `recorded.host_uuids=2` and the
+    preview says `2 with Host records`. Both assertions were updated to the true value; restoring the old formula
+    turns them red with `'recorded.host_uuids=2' not found … recorded.host_uuids=1`. `tests.test_migration`:
+    `Ran 32 … OK`.
 
 - [ ] 10.2 B44-02 `tools/live_vps/mtls.py:44` — `verify_worker_mtls` derives `worker_http_health_pass` from the substring `"200 OK" in out` instead of the verifier's `authenticated`/`mtls_only`/`failed` verdict, so the `401 Unauthorized` the verifier calls healthy becomes a FAIL of the whole run +1 more. Acceptance: a unit test feeding the wrapper an `mtls_only` 401 output, a `failed` output containing an unrelated `200 OK`, and an `authenticated` output passes only the last, red today with all three matching the substring.
 

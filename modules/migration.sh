@@ -88,9 +88,12 @@ nodes = state.get("nodes") if isinstance(state.get("nodes"), list) else []
 registered = [node for node in nodes if isinstance(node, dict)]
 print("recorded.nodes=%d" % len(registered))
 print("recorded.node_uuids=%d" % sum(1 for node in registered if text(node.get("uuid")) != "-"))
+# The UUIDs inside each `hostUuids` list, not the nodes that carry a list: a
+# node holding two Host records registered two, and the old count printed one.
 print("recorded.host_uuids=%d" % sum(
-    1 for node in registered
-    if isinstance(node.get("hostUuids"), list) and node["hostUuids"]
+    len({uuid for uuid in node.get("hostUuids") if text(uuid) != "-"})
+    for node in registered
+    if isinstance(node.get("hostUuids"), list)
 ))
 PY
 }
