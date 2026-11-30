@@ -192,14 +192,29 @@ class TestArtifactTreeHoldsNoSentinel(unittest.TestCase):
 class TestDiagnosticsNeverPrintValues(unittest.TestCase):
     """The failure bundle may read an environment file, but only for its keys."""
 
+    #: The value is consumed (`=.*`) and replaced by the captured name (`\1`).
+    KEY_ONLY_SED = "=.*/\\1/p'"
+
+    def _assert_env_read_for_keys(self, line):
+        # Requiring only `sed -n 's/^` accepted `sed -n 's/^TOKEN=/p'`, which
+        # leaves the captured value in place and prints every secret.
+        self.assertIn(
+            self.KEY_ONLY_SED, line,
+            "an environment file must be reduced to its key names, never dumped",
+        )
+
     def test_the_operator_probe_lists_environment_keys_only(self):
         operator = next(area for area in diagnostics.AREAS if area.name == "operator")
         for line in operator.script.splitlines():
             if ".env" in line:
-                self.assertIn(
-                    "sed -n 's/^", line,
-                    "an environment file must be read for its key names, never dumped",
-                )
+                with self.subTest(line=line.strip()):
+                    self._assert_env_read_for_keys(line)
+
+    def test_a_sed_that_keeps_the_value_is_rejected(self):
+        with self.assertRaises(AssertionError):
+            self._assert_env_read_for_keys("sed -n 's/^TOKEN=/p' /opt/gowave/.env")
+        self._assert_env_read_for_keys(
+            "sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' /opt/gowave/.env")
 
     def test_no_probe_dumps_a_key_material_path(self):
         for area in diagnostics.AREAS:
