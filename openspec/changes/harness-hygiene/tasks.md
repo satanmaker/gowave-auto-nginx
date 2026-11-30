@@ -29,7 +29,13 @@
   - Done: the worker case now runs both nodes without Vision and mutates `facts["worker"]`, asserting the message
     names the worker; a master-only mutation yields `master keeps Vision vhosts` and the worker case fails. A second
     test covers the master branch. `tests.test_podman_cluster`: `Ran 47 tests … OK`.
-- [ ] 1.8 B31-02 `tests/test_podman_docs.py:2024` — `test_the_readme_cites_the_requirements_and_scenarios_the_specs_hold` loops over `re.findall(pattern, readme)` with no check that the list is non-empty, so a README stripped of every counter passes with zero assertions +1 more. Acceptance: deleting the counters from README.md makes the test fail.
+- [x] 1.8 B31-02 `tests/test_podman_docs.py:2024` — `test_the_readme_cites_the_requirements_and_scenarios_the_specs_hold` loops over `re.findall(pattern, readme)` with no check that the list is non-empty, so a README stripped of every counter passes with zero assertions +1 more. Acceptance: deleting the counters from README.md makes the test fail.
+  - Done, with a corrected premise: neither README cites a requirement or scenario total today
+    (`grep -in "requirements\|требовани" README.md` finds only section headings), and the page says the maintained
+    index is the route "rather than relying on a prose scenario total". The dead comparison became
+    `test_the_readme_cites_no_prose_acceptance_total`, which asserts both pages cite none; adding
+    "27 requirements and 60 scenarios" to `README.md` turns it red, removing them turns it green.
+    `tests.test_podman_docs`: `Ran 89 tests … OK (skipped=5)`.
 - [ ] 1.9 B33-01 `tests/test_podman_local_ci.py:201` — The LOCAL-01 assertion compares `facts["credential_variables_inherited"]` with the same `os.environ` comprehension `local_ci.py` used to fill it, so both sides are one formula in one process +1 more. Acceptance: the expected names come from a source other than that comprehension (recorded run evidence or a subprocess dump) and a mutation of the harness field turns the case red.
 - [ ] 1.10 B35-01 `tests/test_podman_negative_journal.py:77` — The NEG-03 reference report hard-codes `"refusal_line": "ssh: connect to host 127.0.0.2 port 22: Connection refused"` while the scenario dials `WORKER_SSH_PORT=2222` +1 more. Acceptance: the reference line carries port 2222 and the case fails while the expected evidence still names port 22.
 - [ ] 1.11 B36-03 `tests/test_podman_redaction.py:198` — The `.env` redaction guard accepts any line containing `.env` plus a `sed` prefix, so `sed -n 's/^TOKEN=/p'`, which prints the secret with its value, passes. Acceptance: that sed form is rejected by the guard, asserted by a unit test.
