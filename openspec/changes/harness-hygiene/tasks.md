@@ -419,7 +419,11 @@
     `TestMihomoSelectionIsTheOneThatCarries` (registered) drives a fake controller for the accepted and refused
     paths, and `test_global_mode_is_set_before_the_first_selection` reads the call order; removing the call makes
     it red. `tests.test_podman_traffic`: `Ran 147 … OK`.
-- [ ] 5.26 B61-03 `tools/podman_e2e/trust_bundle.py:124` — `case_production_bundle_excludes_staging(product, context)` reassigns `context = create_ssl_context(production)`, shadowing the case-context parameter +1 more. Acceptance: the parameter stays a RunContext (renamed local) and the case still fails when a staging anchor is accepted.
+- [x] 5.26 B61-03 `tools/podman_e2e/trust_bundle.py:124` — `case_production_bundle_excludes_staging(product, context)` reassigns `context = create_ssl_context(production)`, shadowing the case-context parameter +1 more. Acceptance: the parameter stays a RunContext (renamed local) and the case still fails when a staging anchor is accepted.
+  - Done: the ssl context lives in `production_context`, the `context` parameter stays the RunContext, and the case
+    publishes `run_id` read from it after that line; `tests/cases/catalog.yaml` lists `run_id` for DP-12 on both
+    contours. `test_the_run_context_survives_the_ssl_context` reads `podman-aio-dp12-00000000` back and fails when
+    the parameter is rebound. `tests.test_podman_trust_bundle`: `Ran 13 … OK`.
 - [ ] 5.27 B64-01 `tools/tests/test_section6.py:115` — The bucket test feeds `fetch_and_validate_mihomo_subscription` a mock response with no headers and expects `ok=True`, pinning the missing no-store validation +1 more. Acceptance: a mock answered without `Cache-Control: no-store` makes the test expect a failure.
 
 ## 6. Dead code and duplicates (10)

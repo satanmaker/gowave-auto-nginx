@@ -3521,6 +3521,7 @@ cases:
       - public_bundle
       - public_root_subject
       - public_root_trusted
+      - run_id
       - staging_bytes
       - staging_marker_in_production
       - staging_refusal
@@ -3539,6 +3540,7 @@ cases:
       - public_bundle
       - public_root_subject
       - public_root_trusted
+      - run_id
       - staging_bytes
       - staging_marker_in_production
       - staging_refusal
