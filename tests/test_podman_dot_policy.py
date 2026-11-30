@@ -81,6 +81,9 @@ class FakePodman:
                 answer = answers.pop(0) if len(answers) > 1 else answers[0]
                 if isinstance(answer, Exception):
                     raise answer
+                if isinstance(answer, subprocess.CompletedProcess):
+                    # A whole result, for the cases that need a failed step.
+                    return answer
                 return subprocess.CompletedProcess(["bash", "-lc", script], 0, answer, "")
         return subprocess.CompletedProcess(["bash", "-lc", script], 0, "", "")
 
@@ -133,8 +136,35 @@ class FailingChainPodman(FakePodman):
                 answer = answers.pop(0) if len(answers) > 1 else answers[0]
                 if isinstance(answer, Exception):
                     raise answer
+                if isinstance(answer, subprocess.CompletedProcess):
+                    # A whole result, for the cases that need a failed step.
+                    return answer
                 return subprocess.CompletedProcess(["bash", "-lc", script], 0, answer, "")
         return subprocess.CompletedProcess(["bash", "-lc", script], 0, "", "")
+
+
+class TestRefusedStepCarriesItsStderr(unittest.TestCase):
+    """The step's own refusal is what the failure message has to quote."""
+
+    def test_a_refused_step_reports_the_products_stderr(self):
+        podman = FakePodman({})
+        podman.answers["--prepare-dns"] = [subprocess.CompletedProcess(
+            ["bash", "-lc", "step"], 1, "",
+            "Error: port 853 is unreachable from this host",
+        )]
+        product = FakeProduct(podman)
+        with self.assertRaises(AssertionError) as caught:
+            dot_policy._dot_step(product, "aio-cell", dot_policy.DOT_BLOCKED_CASE_ID,
+                                 "best-effort")
+        self.assertIn("port 853 is unreachable from this host", str(caught.exception))
+
+    def test_the_step_script_keeps_stderr(self):
+        podman = FakePodman({})
+        product = FakeProduct(podman)
+        with self.assertRaises(AssertionError):
+            dot_policy._dot_step(product, "aio-cell", dot_policy.DOT_BLOCKED_CASE_ID,
+                                 "best-effort")
+        self.assertNotIn("2>/dev/null", podman.calls[-1].split("--prepare-dns")[-1])
 
 
 class TestChainIsClosedWhenOpeningFails(unittest.TestCase):

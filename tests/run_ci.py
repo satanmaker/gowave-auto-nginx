@@ -82,6 +82,7 @@ SUITES = {
         "test_install_mode.TestNodeSquadProvisioning",
         "test_install_mode.TestSquadReuse",
         "test_install_mode.TestPanelOnlyHealthAndStatus",
+        "test_podman_dot_policy.TestRefusedStepCarriesItsStderr",
         "test_podman_dot_policy.TestChainIsClosedWhenOpeningFails",
         "test_live_vps_strace.TestStreamedParserAgreesWithTheLocalOne",
         "test_podman_multi_node.TestDataPlaneBlockOrder",
