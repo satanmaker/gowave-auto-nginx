@@ -350,6 +350,28 @@ class TestNegativeJournalScript(unittest.TestCase):
                                 f"{key} is read by the case and printed by nothing")
 
 
+class TestTransportRefusalTokens(unittest.TestCase):
+    """Only the ssh client's own sentence counts as a severed transport."""
+
+    def test_the_clients_sentences_are_recognised(self):
+        for line in (
+            "ssh: connect to host 10.0.0.2 port 2222: Connection refused",
+            "ssh: Could not resolve hostname node.example.com: Name or service not known",
+            "root@10.0.0.2: Permission denied (publickey).",
+            "Connection timed out during banner exchange",
+        ):
+            with self.subTest(line=line):
+                self.assertTrue(negative_journal.is_transport_refusal(line))
+
+    def test_a_local_refusal_is_not_a_transport_refusal(self):
+        for line in (
+            "cp: cannot create regular file '/var/lib/gowave-auto-nginx/state.json': Permission denied",
+            "Error: No route to host in the operator's notes",
+        ):
+            with self.subTest(line=line):
+                self.assertFalse(negative_journal.is_transport_refusal(line))
+
+
 class TestNegativeJournalCase(unittest.TestCase):
     """The case holds on both contours and reports the facts it decides."""
 
