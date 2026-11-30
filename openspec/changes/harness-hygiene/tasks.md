@@ -177,7 +177,11 @@
     on `Address already in use`; `test_a_port_taken_between_the_probe_and_the_bind_is_retried` holds the first
     candidate and reads `attempts == 2`. `START_ATTEMPTS = 1` turns it red with the fixture's own RuntimeError.
     `tests.test_fixture_echo`: `Ran 13 … OK`.
-- [ ] 2.2 B30-02 `tests/test_podman_dns.py:43` — `free_udp_port` binds and closes a socket before `Fixture.__init__` starts `dns_server` on the returned number, leaving a TOCTOU window nothing guards +1 more. Acceptance: with the first candidate held the fixture starts on another port and records how many attempts it took.
+- [x] 2.2 B30-02 `tests/test_podman_dns.py:43` — `free_udp_port` binds and closes a socket before `Fixture.__init__` starts `dns_server` on the returned number, leaving a TOCTOU window nothing guards +1 more. Acceptance: with the first candidate held the fixture starts on another port and records how many attempts it took.
+  - Done: the Podman DNS `Fixture` starts inside `START_ATTEMPTS`, records `attempts`, retries only on
+    `Address already in use` (the child's stderr now travels into the error), and a held first UDP candidate
+    yields `attempts == 2` on another port. `START_ATTEMPTS = 1` turns the new case red with the child's own
+    traceback. `tests.test_podman_dns`: `Ran 25 … OK`.
 - [ ] 2.3 B57-02 `tools/podman_e2e/panel_surface.py:967` — `wait_for_new_history_row` returns None on timeout without marking the row seen, so the next iteration attributes a late row of the previous request to the current header and can call a forged header clean +2 more. Acceptance: a run whose panel writes one history row more than 5 s late attributes each row to its own request and never decides the last `PANEL_CLIENT_IP_HEADERS` header from another request's row.
 - [ ] 2.4 B60-02 `tools/podman_e2e/topology.py:324` — `free_loopback_port` closes its socket before Pebble publishes `-p 127.0.0.1:PORT`, so another process can take the number in the gap +1 more. Acceptance: with the first candidate held the next free port is chosen and the chosen port is recorded in the run directory.
 

@@ -44,6 +44,12 @@ def free_udp_port() -> int:
         return sock.getsockname()[1]
 
 
+#: How many ports a start may try. `free_udp_port` closes the socket it bound,
+#: so another process can take the number before this fixture binds it; the
+#: retry is what turns that race into a start rather than a red suite.
+START_ATTEMPTS = 5
+
+
 class Fixture:
     """The real DNS fixture, started on loopback for the probe's own tests."""
 
@@ -60,24 +66,41 @@ class Fixture:
             if not self.zone_path.is_file():
                 raise RuntimeError(f"the zone file {self.zone_path} does not exist")
         self.log_path = Path(log_path) if log_path else root / "queries.jsonl"
-        self.port = free_udp_port()
-        self.process = subprocess.Popen(
-            [
-                sys.executable, str(DNS_SERVER),
-                "--listen", "127.0.0.1",
-                "--port", str(self.port),
-                "--zone", str(self.zone_path),
-                "--log", str(self.log_path),
-            ],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, text=True,
-        )
-        self._wait_ready()
+        for attempt in range(1, START_ATTEMPTS + 1):
+            self.attempts = attempt
+            self.port = free_udp_port()
+            self.process = subprocess.Popen(
+                [
+                    sys.executable, str(DNS_SERVER),
+                    "--listen", "127.0.0.1",
+                    "--port", str(self.port),
+                    "--zone", str(self.zone_path),
+                    "--log", str(self.log_path),
+                ],
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True,
+            )
+            try:
+                self._wait_ready()
+                return
+            except RuntimeError as error:
+                lost_the_port = "Address already in use" in str(error)
+                if self.process.poll() is None:
+                    self.process.kill()
+                self.process.wait(timeout=10)
+                if not lost_the_port or attempt == START_ATTEMPTS:
+                    raise
 
     def _wait_ready(self) -> None:
         deadline = time.monotonic() + 10
         while time.monotonic() < deadline:
             if self.process.poll() is not None:
-                raise RuntimeError(f"the DNS fixture exited with {self.process.returncode}")
+                try:
+                    tail = (self.process.stderr.read() or "")[-2000:]
+                except (OSError, ValueError):
+                    tail = ""
+                raise RuntimeError(
+                    f"the DNS fixture exited with {self.process.returncode}: {tail}"
+                )
             report = dns_probe.direct_query(
                 "127.0.0.1", self.port, "ready.testbed.internal", dns_probe.TYPE_A, 0.2,
             )
@@ -113,6 +136,23 @@ class TestDnsProbe(unittest.TestCase):
         fixture = Fixture(zone or BASE_ZONE)
         self.addCleanup(fixture.close)
         return fixture
+
+    def test_a_udp_port_taken_between_the_probe_and_the_bind_is_retried(self):
+        """The start survives the gap `free_udp_port` cannot close itself."""
+        taken = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        taken.bind(("127.0.0.1", 0))
+        self.addCleanup(taken.close)
+        occupied = taken.getsockname()[1]
+        ports = iter([occupied] + [free_udp_port() for _ in range(START_ATTEMPTS)])
+
+        with mock.patch.object(sys.modules[__name__], "free_udp_port", lambda: next(ports)):
+            fixture = self.fixture()
+        self.assertNotEqual(fixture.port, occupied)
+        self.assertEqual(fixture.attempts, 2, "the start did not retry a lost port")
+        answer = dns_probe.direct_query(
+            "127.0.0.1", fixture.port, "panel.testbed.internal", dns_probe.TYPE_A, 2.0,
+        )
+        self.assertEqual(answer["answers"], [TARGET_IP])
 
     def test_direct_scope_reports_the_authoritative_answer_and_ttl(self):
         zone = {
