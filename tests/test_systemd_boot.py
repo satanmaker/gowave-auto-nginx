@@ -127,6 +127,46 @@ class TestBootReportsAKilledGuest(unittest.TestCase):
         self.assertEqual(self.runs() - before, set(), "a killed run left its work directory")
 
 
+class TestBootMatrixUsesOneRootfsPerDistribution(TestBootReportsAKilledGuest):
+    """`all` boots each distribution from its own rootfs, not the first one twice."""
+
+    def run_all(self):
+        env = {
+            **os.environ,
+            "PATH": f"{self.bin}:{os.environ['PATH']}",
+            "REPO_DIR": str(self.repo),
+            "FAKE_KERNEL": str(self.kernel),
+            "FAKE_ROOTFS_TAR": str(self.rootfs_tar),
+            "FAKE_TIMEOUT_RC": "0",
+            "WORK_DIR": str(self.root / "matrix"),
+            "FAKE_GUEST_LOG": str(self.root / "guests.log"),
+        }
+        return subprocess.run(
+            ["bash", str(BOOT), "all"],
+            capture_output=True, text=True, timeout=300, env=env,
+        )
+
+    def test_each_distribution_gets_its_own_rootfs_and_banner(self):
+        (self.bin / "qemu-system-x86_64").write_text(
+            "#!/usr/bin/env bash\n"
+            "printf 'GOWAVE_SYSTEMD_TEST_PASS\\n'\n", encoding="utf-8",
+        )
+        (self.bin / "qemu-system-x86_64").chmod(0o755)
+        finished = self.run_all()
+        output = finished.stdout + finished.stderr
+        for distro in ("ubuntu:24.04", "ubuntu:26.04", "debian:12", "debian:13"):
+            self.assertIn(f"QEMU Cold Boot Acceptance: docker.io/library/{distro}", output)
+        self.assertIn("ALL 4 DISTRIBUTIONS PASSED", output)
+        matrix = self.root / "matrix"
+        roots = sorted(path.name for path in matrix.iterdir() if path.is_dir())
+        self.assertEqual(
+            roots,
+            ["docker.io-library-debian-12", "docker.io-library-debian-13",
+             "docker.io-library-ubuntu-24.04", "docker.io-library-ubuntu-26.04"],
+            "the matrix did not keep one directory per distribution",
+        )
+
+
 class TestBootSourceReportsTheKilledGuest(unittest.TestCase):
     """The pipeline's status is taken, not raised, before the diagnostic."""
 
