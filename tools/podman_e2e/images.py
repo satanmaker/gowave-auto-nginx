@@ -284,14 +284,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             lock["images"][alias]["digest"] = digest
             print(f"{alias}: {reference} -> {digest}")
         if args.dry_run:
-            if not validate_lock(lock):
-                print("IMAGES: DRY-RUN PASS")
+            errors = validate_lock(lock)
+            for error in errors:
+                print(f"ERROR: {error}", file=sys.stderr)
+            if errors:
+                return 1
+            print("IMAGES: DRY-RUN PASS")
             return 0
         _write_lock(lock)
         errors = validate_lock(load_lock())
         for error in errors:
             print(f"ERROR: {error}", file=sys.stderr)
         return 0 if not errors else 1
+
+    # A structurally broken lock has nothing to verify, and resolving an empty
+    # mapping printed "PASS (no upstream drift)": the document was never read.
+    errors = validate_lock(lock)
+    if errors:
+        for error in errors:
+            print(f"ERROR: {error}", file=sys.stderr)
+        return 1
 
     drift: List[str] = []
     for alias, entry in entries(lock).items():

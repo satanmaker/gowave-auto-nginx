@@ -111,8 +111,13 @@
     both `master-only` and `worker-only`) and reports a matrix configuration the catalog does not name; a swapped
     pair is reported by name. `TestDivergenceGuardSwappedCounts` (registered) passes and the old set comparison
     turns it red.
-- [ ] 1.26 B52-01 `tools/podman_e2e/images.py:88` — `verify` never calls `validate_lock` and `entries()` returns `{}` when the `images` key is missing, so a structurally broken lock prints `IMAGES: PASS (no upstream drift)` and exits 0 +2 more. Acceptance: `verify` against a lock file with the `images` key removed exits non-zero with an error.
-- [ ] 1.27 B52-02 `tools/podman_e2e/images.py:286` — The `refresh --dry-run` branch returns 0 silently when `validate_lock(lock)` fails, while the non-dry-run path prints each `ERROR:` and returns 1 +3 more. Acceptance: `refresh --dry-run` on an invalid lock exits 1 and prints the same errors as the non-dry-run path.
+- [x] 1.26 B52-01 `tools/podman_e2e/images.py:88` — `verify` never calls `validate_lock` and `entries()` returns `{}` when the `images` key is missing, so a structurally broken lock prints `IMAGES: PASS (no upstream drift)` and exits 0 +2 more. Acceptance: `verify` against a lock file with the `images` key removed exits non-zero with an error.
+  - Done: `verify` validates the lock before reading it, so a document without `images` exits 1 with the error
+    instead of printing `PASS (no upstream drift)`. `TestImageCommandsReadTheirLock` covers it; removing the
+    check turns it red. `tests.test_podman_images`: `Ran 16 tests … OK`.
+- [x] 1.27 B52-02 `tools/podman_e2e/images.py:286` — The `refresh --dry-run` branch returns 0 silently when `validate_lock(lock)` fails, while the non-dry-run path prints each `ERROR:` and returns 1 +3 more. Acceptance: `refresh --dry-run` on an invalid lock exits 1 and prints the same errors as the non-dry-run path.
+  - Done: `refresh --dry-run` prints every `ERROR:` and returns 1 on an invalid lock, matching the non-dry-run
+    path; both cases go red when the check is removed.
 - [ ] 1.28 B53-02 `tools/podman_e2e/lock_cases.py:1099` — `"post_lock_markers_absent": not reached` is built after the `require()` that rejects a marker, so the field is a constant True +1 more. Acceptance: the field is computed from the output captured before that require and a marker in the output makes it false.
 - [ ] 1.29 B55-01 `tools/podman_e2e/operator_access.py:609` — OP-01 rebinds `code = _interactive(_VALID_INPUTS, ...)` after the `_INVALID_INPUTS` loop, so `"invalid_exit_code"` publishes the valid run's status +1 more. Acceptance: the evidence field carries the parser's refusal code, shown by a stubbed run whose two inputs return different codes.
 - [ ] 1.30 B55-02 `tools/podman_e2e/negative_journal.py:70` — NEG-03 fills `refusal_line` from broad tokens (`"Permission denied"`, `"No route to host"`) found in any stderr line, so a local or rollback failure is credited as a transport refusal +1 more. Acceptance: stderr containing "Permission denied" without a refused transport leaves `transport_refused` false, asserted by a unit test.
