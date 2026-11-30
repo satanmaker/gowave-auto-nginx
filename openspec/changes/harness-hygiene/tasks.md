@@ -67,7 +67,10 @@
   - Done: the assertions moved into `_assert_guest_pid1`, which fails on any comm other than `systemd`; the live
     test skips only when this host does not run systemd, and `test_a_guest_whose_pid1_is_not_systemd_fails` shows
     `bash` raising. `tests.test_systemd_runner`: `Ran 9 tests … OK`.
-- [ ] 1.17 B42-02 `tests/test_security.py:283` — The only state.json assertions in `test_bbr_and_mtu_configuration` sit under `if state_file.exists():`, so the congestionControl, nodes/squadUuid and 0600 checks vanish when the file is gone. Acceptance: removing state.json makes the test fail instead of skipping the contract.
+- [x] 1.17 B42-02 `tests/test_security.py:283` — The only state.json assertions in `test_bbr_and_mtu_configuration` sit under `if state_file.exists():`, so the congestionControl, nodes/squadUuid and 0600 checks vanish when the file is gone. Acceptance: removing state.json makes the test fail instead of skipping the contract.
+  - Done: the four state assertions are now unconditional, so a missing file is the failure it is; disabling the
+    product's state write (`if false; then`) turns `test_bbr_and_mtu_configuration` red and restoring it turns it
+    green. `tests.test_security`: `Ran 13 tests … OK`.
 - [ ] 1.18 B43-01 `tests/test_wizard.py:730` — `self.assertEqual(lines[1], two)` compares the second menu line with the value unpacked from that same tuple, a tautology inside `test_each_scheme_names_where_the_panel_and_the_nodes_run` +1 more. Acceptance: the assertion compares against an independently written label and goes red when the menu text changes.
 - [ ] 1.19 B43-02 `tests/test_wizard.py:3830` — `test_ssh_fingerprint_match_allows` never supplies a matching `GOWAVE_SSH_FINGERPRINT` (its comment admits it only covers the absent-fingerprint case), so the positive verification path is never exercised +1 more. Acceptance: a run whose supplied fingerprint matches the host key asserts acceptance and a mismatching one asserts refusal.
 - [ ] 1.20 B43-03 `tests/test_wizard.py:301` — `test_a_third_script_with_catalog_lookup_is_still_rejected` asserts only that `CATALOG_CALL` matches the text it wrote itself, never that any script is rejected +1 more. Acceptance: the added script is fed to the product's catalog validation and the test fails when that validation stops rejecting it.
