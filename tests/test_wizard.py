@@ -3772,6 +3772,67 @@ class TestLocalNodeName(unittest.TestCase):
         self.assertEqual(self._planned_name(wizard=True, plan_label="ams-01"), "name=ams-01")
 
 
+class TestDiagnosticsRefuseAMismatchedHostKey(unittest.TestCase):
+    """The diagnostics probe never accepts a key the operator did not trust.
+
+    `_retry_diagnostics` ran `ssh -o StrictHostKeyChecking=no` and accepted any
+    presented key, writing it into known_hosts, while
+    `wizard_check_ssh_reachable` in the same file refuses a mismatch.
+    """
+
+    def run_diagnostics(self, directory, trusted):
+        write_ssh_keyscan_mock(directory, reachable=("node.example.com",))
+        ssh_log = Path(directory) / "ssh-calls"
+        marker = Path(directory) / "ssh"
+        marker.write_text(
+            "#!/bin/sh\n" f"touch {shlex.quote(str(ssh_log))}\n" "exit 0\n",
+            encoding="utf-8",
+        )
+        marker.chmod(0o755)
+        known_hosts = Path(directory) / "known_hosts"
+        known_hosts.write_text("", encoding="utf-8")
+        # The scan is a read of the network; this case is the decision the probe
+        # makes about the value it returns, so both are pinned here.
+        prototype = (
+            "ssh_bootstrap_scan() { printf 'node.example.com ssh-ed25519 AAAA\\n'; }\n"
+            "ssh_bootstrap_fingerprint() { printf 'SHA256:presented'; }\n"
+        )
+        script = (
+            SOURCE_WIZARD
+            + prototype
+            + f"GOWAVE_SSH_FINGERPRINT={shlex.quote(trusted)}\n"
+            + "GOWAVE_SSH_PORT=22\n"
+            + f"GOWAVE_STATE_FILE={shlex.quote(str(Path(directory) / 'state.json'))}\n"
+            + f"GOWAVE_JOURNAL_FILE={shlex.quote(str(Path(directory) / 'journal.json'))}\n"
+            + "_retry_diagnostics node.example.com\n"
+        )
+        result = bash(
+            script,
+            env={
+                "PATH": f"{directory}:{os.environ['PATH']}",
+                "GOWAVE_WIZARD_LANG": "en",
+                "SSH_KNOWN_HOSTS": str(known_hosts),
+            },
+        )
+        return result, ssh_log.exists(), known_hosts.read_text(encoding="utf-8")
+
+    def test_a_presented_key_that_differs_from_the_trusted_one_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            result, ssh_ran, known_hosts = self.run_diagnostics(
+                directory, trusted="SHA256:trustedvalue")
+        self.assertIn("does not match the trusted", result.stderr)
+        # The step's own label is printed either way; what must not appear is the
+        # answer a connection would have produced, so the connection is what this
+        # reads.
+        self.assertFalse(ssh_ran, "the probe connected to a host it had just refused")
+        self.assertEqual(known_hosts, "", "a known_hosts entry was written for a refused host")
+
+    def test_the_probe_keeps_known_hosts_clean_when_it_does_connect(self):
+        with tempfile.TemporaryDirectory() as directory:
+            _result, _ssh_ran, known_hosts = self.run_diagnostics(directory, trusted="")
+        self.assertEqual(known_hosts, "",
+                         "the probe must not write a trusted entry of its own")
+
 class TestSSHReachability(unittest.TestCase):
     """Tests for the SSH reachability check using ssh-keyscan."""
 

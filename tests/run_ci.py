@@ -111,6 +111,7 @@ SUITES = {
         "test_podman_catalog.TestDivergenceGuardSwappedCounts",
         "test_install_mode.TestRootPrecondition",
         "test_install_mode.TestNodeRollbackArgumentContract",
+        "test_wizard.TestDiagnosticsRefuseAMismatchedHostKey",
         "test_install_mode.TestRouterRefusesUnknownInput",
         "test_wizard.TestWizardCatalog",
         "test_wizard.TestVariantMenu",
