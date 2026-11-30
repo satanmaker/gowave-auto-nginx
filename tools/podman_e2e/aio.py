@@ -6798,11 +6798,20 @@ def case_ngx_hygiene(product: AioProduct) -> Dict[str, Any]:
     require(case, set(recorded) == set(panel_surface.PANEL_CLIENT_IP_HEADERS),
             f"the probe read {sorted(recorded)} instead of every header the Panel prefers over "
             f"the socket")
+    require(case, hygiene.get("peer_attributed"),
+            "the Panel's history never showed the control request's own row, so the peer this "
+            "case compares every header with was never recorded")
     for header in panel_surface.PANEL_CLIENT_IP_HEADERS:
         entry = recorded.get(header) or {}
         with_header = f"a request carrying {header}: {panel_surface.FORGED_CLIENT_IP}"
         require(case, entry.get("status") == 200,
                 f"{with_header} was answered {entry.get('status')!r} rather than served")
+        # A row the probe could not match to this request must be named as such:
+        # reading the header with an empty address and calling it "not the peer"
+        # would hide that the probe never saw this request's row.
+        require(case, entry.get("attributed"),
+                f"{with_header} never showed its own history row, so the header was read "
+                f"against {entry.get('recorded_ip')!r} from an earlier request")
         require(case, not entry.get("forged_was_recorded"),
                 f"the Panel recorded the address {with_header} supplied")
         require(case, entry.get("recorded_is_peer"),
