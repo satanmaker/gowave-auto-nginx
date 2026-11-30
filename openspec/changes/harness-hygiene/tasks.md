@@ -164,7 +164,11 @@
   - Done: `recorded_request_ids` reads both `requests` and `denied`, and `revoked()` uses it, so a revoked payload
     the fixture's allowlist denied is no longer invisible. `TestRevokedLogs` (registered) fails when only
     `requests` is read. `tests.test_podman_traffic`: `Ran 142 … OK`.
-- [ ] 1.37 B64-02 `tools/live_vps/subscriptions.py:335` — `xray_cli_ok` starts True and the CLI check runs only when `which xray` succeeds, so the published `"xray_cli_validated": true` (and its mihomo twin) claims a validation that never ran +2 more. Acceptance: with no xray binary the published field and the recorded report state that the CLI check did not run.
+- [x] 1.37 B64-02 `tools/live_vps/subscriptions.py:335` — `xray_cli_ok` starts True and the CLI check runs only when `which xray` succeeds, so the published `"xray_cli_validated": true` (and its mihomo twin) claims a validation that never ran +2 more. Acceptance: with no xray binary the published field and the recorded report state that the CLI check did not run.
+  - Done: both validators carry a `*_cli_checked` flag and publish `cli_validation(checked, ok)`, so an absent
+    binary yields `validated: false` with `checked: false` instead of a pass; the failure branch only fires when
+    the check ran. `tests/test_live_vps_negative.py` covers the rule and asserts both published fields call it.
+    `Ran 7 tests … OK`.
 
 ## 2. Races and port selection (4)
 

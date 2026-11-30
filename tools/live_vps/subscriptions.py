@@ -190,6 +190,16 @@ def verify_user_agent_policy(
     }
 
 
+def cli_validation(checked: bool, ok: bool) -> "Tuple[bool, bool]":
+    """``(validated, checked)`` for a client-CLI check.
+
+    A check that never ran is not a pass: the published field said ``true`` when
+    no `xray` or `mihomo` binary was installed, so the report claimed a
+    validation that never happened.
+    """
+    return (checked and ok, checked)
+
+
 def fetch_and_validate_xray_subscription(
     panel_domain: str,
     short_uuid: str,
@@ -284,9 +294,13 @@ def fetch_and_validate_xray_subscription(
                 "error": f"Outbound {outbound.get('tag')} has fingerprint '{fingerprint}', expected '{expected_fp}'"
             }
 
-    # Validate with real Xray CLI if installed
+    # Validate with real Xray CLI if installed. `xray_cli_ok` no longer starts
+    # True: an absent binary left the published field claiming a validation
+    # that never ran.
+    xray_cli_checked = False
     xray_cli_ok = True
     if subprocess.run(["which", "xray"], capture_output=True).returncode == 0:
+        xray_cli_checked = True
         env = os.environ.copy()
         if ca_bundle_path:
             env["SSL_CERT_FILE"] = str(ca_bundle_path)
@@ -324,7 +338,7 @@ def fetch_and_validate_xray_subscription(
                 if os.path.exists(tmp_config):
                     os.remove(tmp_config)
 
-    if not xray_cli_ok:
+    if xray_cli_checked and not xray_cli_ok:
         return False, {"error": "xray run -test failed on fetched subscription"}
 
     return True, {
@@ -332,7 +346,8 @@ def fetch_and_validate_xray_subscription(
         "proxy_outbounds_count": len(proxy_outbounds),
         "fingerprint": "firefox",
         "reality_fingerprint": reality_fingerprint,
-        "xray_cli_validated": xray_cli_ok,
+        "xray_cli_validated": cli_validation(xray_cli_checked, xray_cli_ok)[0],
+        "xray_cli_checked": cli_validation(xray_cli_checked, xray_cli_ok)[1],
     }
 
 
@@ -410,9 +425,12 @@ def fetch_and_validate_mihomo_subscription(
     if not has_geoip_rule:
         return False, {"error": "Missing mandatory GEOIP or MATCH rule in Mihomo subscription YAML"}
 
-    # Validate with real Mihomo CLI if installed
+    # Validate with real Mihomo CLI if installed, with the same tri-state: the
+    # field says whether the check ran, not just that nothing failed.
+    mihomo_cli_checked = False
     mihomo_cli_ok = True
     if subprocess.run(["which", "mihomo"], capture_output=True).returncode == 0:
+        mihomo_cli_checked = True
         with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as tf:
             tf.write(raw_body)
             tmp_config = tf.name
@@ -428,7 +446,7 @@ def fetch_and_validate_mihomo_subscription(
             if os.path.exists(tmp_config):
                 os.remove(tmp_config)
 
-    if not mihomo_cli_ok:
+    if mihomo_cli_checked and not mihomo_cli_ok:
         return False, {"error": "mihomo -t failed on fetched subscription"}
 
     return True, {
@@ -437,5 +455,6 @@ def fetch_and_validate_mihomo_subscription(
         "fingerprint": "firefox",
         "reality_fingerprint": reality_fingerprint,
         "has_geoip_rule": True,
-        "mihomo_cli_validated": mihomo_cli_ok,
+        "mihomo_cli_validated": cli_validation(mihomo_cli_checked, mihomo_cli_ok)[0],
+        "mihomo_cli_checked": cli_validation(mihomo_cli_checked, mihomo_cli_ok)[1],
     }

@@ -15,7 +15,7 @@ from types import SimpleNamespace
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from tools.live_vps import negative, preflight  # noqa: E402
+from tools.live_vps import negative, preflight, subscriptions  # noqa: E402
 
 
 class _Reply:
@@ -78,6 +78,20 @@ class TestNegativeProbesRefuseUnobservablePremises(unittest.TestCase):
         }
         disposable, reasons = preflight.check_disposable_gate(manifest)
         self.assertTrue(disposable, reasons)
+
+    def test_a_client_cli_check_that_never_ran_is_not_a_pass(self):
+        # Neither field may claim a validation: the binaries are optional on the
+        # Control Machine, and `xray_cli_ok` started True.
+        self.assertEqual(subscriptions.cli_validation(False, True), (False, False))
+        self.assertEqual(subscriptions.cli_validation(True, True), (True, True))
+        self.assertEqual(subscriptions.cli_validation(True, False), (False, True))
+
+    def test_both_subscription_validators_publish_the_checked_flag(self):
+        source = (REPO_ROOT / "tools" / "live_vps" / "subscriptions.py").read_text(encoding="utf-8")
+        for engine in ("xray", "mihomo"):
+            with self.subTest(engine=engine):
+                self.assertIn(f'"{engine}_cli_validated": cli_validation(', source)
+                self.assertIn(f'"{engine}_cli_checked": cli_validation(', source)
 
     def test_the_baseline_records_which_tool_answered(self):
         class _ToolSSH:
