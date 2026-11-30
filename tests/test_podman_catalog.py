@@ -961,6 +961,31 @@ class TestPromotionPath(unittest.TestCase):
         )
 
 
+class TestDivergenceGuardSwappedCounts(unittest.TestCase):
+    """A swap of two configurations' counts is a divergence, not a permutation."""
+
+    def test_counts_swapped_between_configurations_are_reported(self):
+        import tempfile
+
+        import yaml as _yaml
+
+        matrix = _yaml.safe_load(catalog.MATRIX_PATH.read_text(encoding="utf-8"))
+        counts = matrix["topologies"]["aio"]["positive_case_counts"]
+        counts["disabled"], counts["enabled"] = counts["enabled"], counts["disabled"]
+        with tempfile.TemporaryDirectory() as directory:
+            swapped = Path(directory) / "matrix.yaml"
+            swapped.write_text(_yaml.safe_dump(matrix, sort_keys=True), encoding="utf-8")
+            original = catalog.MATRIX_PATH
+            try:
+                catalog.MATRIX_PATH = swapped
+                errors = catalog.divergence_guard()
+            finally:
+                catalog.MATRIX_PATH = original
+        self.assertTrue(
+            any("Positive case count for aio/vision_disabled" in error for error in errors), errors
+        )
+
+
 class TestDivergenceGuard(unittest.TestCase):
     """A result proves which case ran; its digest proves what the case asserted."""
 

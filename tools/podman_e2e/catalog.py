@@ -2849,6 +2849,19 @@ def assertion_digests(path: Path = CATALOG_PATH) -> Dict[str, str]:
     }
 
 
+#: Catalog keys whose matrix counterpart is more than the stripped name.
+_MATRIX_ALIASES = {
+    "vision_one_node": ("master-only", "worker-only"),
+}
+
+
+def _matrix_configurations(catalog_key: str) -> tuple:
+    """The matrix configuration names one catalog count key stands for."""
+    if catalog_key in _MATRIX_ALIASES:
+        return _MATRIX_ALIASES[catalog_key]
+    return (catalog_key.removeprefix("vision_").replace("_", "-"),)
+
+
 def divergence_guard(
     catalog_path: Path = CATALOG_PATH,
     spec_path: Path = LIVE_SPEC,
@@ -2865,10 +2878,23 @@ def divergence_guard(
     matrix_expected = matrix.get("topologies", {})
     for topology, values in expected.items():
         matrix_counts = matrix_expected.get(topology, {}).get("positive_case_counts", {})
-        if set(values.values()) != set(matrix_counts.values()):
+        # Compared per configuration, not as two value sets: a swap between two
+        # configurations kept the same set and passed, and the count the matrix
+        # owns for a configuration was never read.
+        for catalog_key, count in values.items():
+            for matrix_key in _matrix_configurations(catalog_key):
+                if matrix_counts.get(matrix_key) != count:
+                    errors.append(
+                        f"Positive case count for {topology}/{catalog_key} is {count} in the "
+                        f"catalog and {matrix_counts.get(matrix_key)!r} in the matrix "
+                        f"({matrix_key})"
+                    )
+        known = {name for key in values for name in _matrix_configurations(key)}
+        undeclared = sorted(set(matrix_counts) - known)
+        if undeclared:
             errors.append(
-                f"Positive case counts diverge between catalog and matrix for {topology}: "
-                f"{sorted(values.values())} vs {sorted(matrix_counts.values())}"
+                f"the matrix declares positive-case configurations the catalog does not for "
+                f"{topology}: {undeclared}"
             )
 
     by_id = {case["id"]: case for case in catalog.get("cases", [])}
