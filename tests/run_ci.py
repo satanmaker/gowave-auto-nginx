@@ -50,6 +50,7 @@ SUITES = {
         "test_panel_deployment.TestCredentialRestore",
         "test_panel_deployment.TestDomainChangeSnapshot",
         "test_panel_deployment.TestDomainChangeWiring",
+        "test_panel_deployment.TestDomainChangeRefusesAnUndeterminedAddress",
         "test_reachability.TestReachabilityStages",
         "test_reachability.TestReachabilityClient",
         "test_reachability.TestReachabilityPrompt",

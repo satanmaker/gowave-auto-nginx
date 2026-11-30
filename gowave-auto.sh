@@ -2063,7 +2063,15 @@ PY
 
     local srv_ip
     srv_ip=$(resolve_panel_ipv4) || return 1
-    if [[ -n "$srv_ip" ]] && command -v getent >/dev/null 2>&1; then
+    if [[ -z "$srv_ip" ]]; then
+        # Both echo services failing used to leave this empty, and the guard below
+        # then skipped the comparison: the run continued to ACME without ever
+        # checking that the name points here.
+        echo "Error: the public IPv4 address of this server could not be determined, so" >&2
+        echo "       DNS for $new_panel_domain cannot be checked against it. Nothing was changed." >&2
+        return 1
+    fi
+    if command -v getent >/dev/null 2>&1; then
         local resolved_ip
         resolved_ip=$(getent ahostsv4 "$new_panel_domain" 2>/dev/null | awk 'NR==1 {print $1}' || true)
         if [[ -n "$resolved_ip" && "$resolved_ip" != "$srv_ip" ]]; then
