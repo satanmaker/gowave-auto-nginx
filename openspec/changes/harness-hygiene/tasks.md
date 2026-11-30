@@ -172,7 +172,11 @@
 
 ## 2. Races and port selection (4)
 
-- [ ] 2.1 B23-01 `tests/test_fixture_echo.py:31` — `self.port = free_port()` binds the EchoFixture port once with no retry, unlike the DNS fixture's `START_ATTEMPTS` loop that treats "Address already in use" as a lost race +1 more. Acceptance: with the first candidate port held by a sibling the fixture retries and starts, and the attempt count appears in the output.
+- [x] 2.1 B23-01 `tests/test_fixture_echo.py:31` — `self.port = free_port()` binds the EchoFixture port once with no retry, unlike the DNS fixture's `START_ATTEMPTS` loop that treats "Address already in use" as a lost race +1 more. Acceptance: with the first candidate port held by a sibling the fixture retries and starts, and the attempt count appears in the output.
+  - Done: `EchoFixture` starts inside the DNS fixture's `START_ATTEMPTS` loop, records `attempts`, and retries only
+    on `Address already in use`; `test_a_port_taken_between_the_probe_and_the_bind_is_retried` holds the first
+    candidate and reads `attempts == 2`. `START_ATTEMPTS = 1` turns it red with the fixture's own RuntimeError.
+    `tests.test_fixture_echo`: `Ran 13 … OK`.
 - [ ] 2.2 B30-02 `tests/test_podman_dns.py:43` — `free_udp_port` binds and closes a socket before `Fixture.__init__` starts `dns_server` on the returned number, leaving a TOCTOU window nothing guards +1 more. Acceptance: with the first candidate held the fixture starts on another port and records how many attempts it took.
 - [ ] 2.3 B57-02 `tools/podman_e2e/panel_surface.py:967` — `wait_for_new_history_row` returns None on timeout without marking the row seen, so the next iteration attributes a late row of the previous request to the current header and can call a forged header clean +2 more. Acceptance: a run whose panel writes one history row more than 5 s late attributes each row to its own request and never decides the last `PANEL_CLIENT_IP_HEADERS` header from another request's row.
 - [ ] 2.4 B60-02 `tools/podman_e2e/topology.py:324` — `free_loopback_port` closes its socket before Pebble publishes `-p 127.0.0.1:PORT`, so another process can take the number in the gap +1 more. Acceptance: with the first candidate held the next free port is chosen and the chosen port is recorded in the run directory.
