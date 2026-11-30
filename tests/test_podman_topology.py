@@ -451,6 +451,83 @@ class TestPodmanTopology(unittest.TestCase):
         self.assertEqual(podman.runs, [])
 
 
+class TestLoopbackPortPublish(unittest.TestCase):
+    """The ACME fixture survives a host port that left the bind-close gap."""
+
+    def test_a_taken_port_is_never_handed_out_again(self):
+        held = topology.free_loopback_port()
+        self.assertNotEqual(topology.free_loopback_port({held}), held)
+
+    def test_a_publish_conflict_is_recognised_and_a_real_cause_is_not(self):
+        self.assertTrue(topology.port_publish_conflict(
+            "Error: rootlessport cannot expose privileged port: bind: address already in use"))
+        self.assertTrue(topology.port_publish_conflict("port is already allocated"))
+        self.assertFalse(topology.port_publish_conflict(
+            "Pebble management API on 127.0.0.1:40000 did not become ready within 120s"))
+
+    def test_the_fixture_republishes_on_a_fresh_port_after_a_conflict(self):
+        ports = iter(range(41000, 41010))
+        starts = []
+
+        class _Fixture:
+            def __init__(self, _podman, _network, extra_args=(), management_host_port=None):
+                self.management_host_port = management_host_port
+                self.name = f"acme-{management_host_port}"
+
+            def start(self):
+                starts.append(self.management_host_port)
+                if len(starts) == 1:
+                    raise acme_fixture.AcmeFixtureError("bind: address already in use")
+
+            def wait_ready(self, timeout_seconds=120):
+                return None
+
+        class _Product:
+            podman = object()
+            network = "gw-net"
+            plan = type("Plan", (), {"pebble_ip": "10.89.1.2", "dns_ip": "10.89.1.3"})()
+            acme = None
+            started: list = []
+
+        product = _Product()
+        with mock.patch.object(topology, "free_loopback_port",
+                               lambda taken=frozenset(): next(ports)), \
+                mock.patch.object(acme_fixture, "AcmeFixture", _Fixture):
+            topology.AioTopology._start_acme(product)
+
+        self.assertEqual(starts, [41000, 41001], "the start did not take a fresh port")
+        self.assertEqual(product.acme.management_host_port, 41001)
+        self.assertEqual(product.started, ["acme-41001"])
+
+    def test_a_readiness_failure_for_another_cause_is_not_retried(self):
+        starts = []
+
+        class _Fixture:
+            def __init__(self, _podman, _network, extra_args=(), management_host_port=None):
+                self.management_host_port = management_host_port
+                self.name = f"acme-{management_host_port}"
+
+            def start(self):
+                starts.append(self.management_host_port)
+
+            def wait_ready(self, timeout_seconds=120):
+                raise acme_fixture.AcmeFixtureError("Pebble never answered")
+
+        class _Product:
+            podman = object()
+            network = "gw-net"
+            plan = type("Plan", (), {"pebble_ip": "10.89.1.2", "dns_ip": "10.89.1.3"})()
+            acme = None
+            started = []
+
+        product = _Product()
+        with mock.patch.object(topology, "free_loopback_port", lambda taken=frozenset(): 42000), \
+                mock.patch.object(acme_fixture, "AcmeFixture", _Fixture):
+            with self.assertRaises(acme_fixture.AcmeFixtureError):
+                topology.AioTopology._start_acme(product)
+        self.assertEqual(len(starts), 1, "a non-port failure was retried")
+
+
 class TestPanelOnlyTopology(unittest.TestCase):
     """The Panel-only drive: the operator's own flag, no Vision, and five declared cases.
 

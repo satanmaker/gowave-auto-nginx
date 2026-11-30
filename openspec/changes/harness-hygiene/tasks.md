@@ -190,7 +190,13 @@
     `attributed`, so a missing reading is named as such, not decided. The fake panel gained `defer_first_forged`,
     and `test_a_late_row_is_not_attributed_to_the_next_request` fails when the drain and the single-row rule are
     removed. `tests.test_podman_aio`: `Ran 438 … OK`.
-- [ ] 2.4 B60-02 `tools/podman_e2e/topology.py:324` — `free_loopback_port` closes its socket before Pebble publishes `-p 127.0.0.1:PORT`, so another process can take the number in the gap +1 more. Acceptance: with the first candidate held the next free port is chosen and the chosen port is recorded in the run directory.
+- [x] 2.4 B60-02 `tools/podman_e2e/topology.py:324` — `free_loopback_port` closes its socket before Pebble publishes `-p 127.0.0.1:PORT`, so another process can take the number in the gap +1 more. Acceptance: with the first candidate held the next free port is chosen and the chosen port is recorded in the run directory.
+  - Done: `free_loopback_port(taken)` skips every port the run already assigned and `_start_acme` republishes on a
+    fresh port when the engine reports `address already in use` / `port is already allocated`, retrying only on
+    that conflict; the port that worked is the one `run-setup.json` records under `acme.management_host_port`
+    (`topology.py:574`). `TestLoopbackPortPublish` (registered) shows the second port chosen and a non-port
+    readiness failure not retried; the single-attempt form turns the case red. `tests.test_podman_topology`:
+    `Ran 32 … OK`.
 
 ## 3. Order coupling and shared state (2)
 
