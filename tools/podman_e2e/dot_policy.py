@@ -131,8 +131,10 @@ def _dot_step(product: Any, container: str, case_id: str, policy: str,
               shimmed: bool = False) -> Dict[str, Any]:
     """Run the product's own DoT preparation and return its verdict."""
     prefix = f"PATH=/run/gowave-dot-case/bin:$PATH " if shimmed else ""
+    # The step's stderr is kept: `2>/dev/null` discarded the product's own refusal
+    # and the message that reports it printed an always-empty field.
     script = (f"{prefix}GOWAVE_DOT_POLICY={policy} python3 {_MANAGED} --prepare-dns "
-              f"</dev/null 2>/dev/null")
+              f"</dev/null")
     result = product.podman.exec_bash(container, script, check=False, timeout=420)
     try:
         facts = json.loads(result.stdout or "")

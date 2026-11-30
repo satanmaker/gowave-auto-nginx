@@ -385,7 +385,12 @@
     `TestChainIsClosedWhenOpeningFails` (registered) fails the rule script itself and reads a `iptables -X` after
     the failed `iptables -N`; with the old ordering it is red with `the chain opened before a failure was never
     removed`. `tests.test_podman_dot_policy`: `Ran 10 … OK`.
-- [ ] 5.20 B50-02 `tools/podman_e2e/dot_policy.py:135` — `_dot_step` appends `2>/dev/null` while its `require` message prints `result.stderr`, so a refused `--prepare-dns` step reports an always-empty stderr +1 more. Acceptance: the failure message of a refused step carries the product's stderr.
+- [x] 5.20 B50-02 `tools/podman_e2e/dot_policy.py:135` — `_dot_step` appends `2>/dev/null` while its `require` message prints `result.stderr`, so a refused `--prepare-dns` step reports an always-empty stderr +1 more. Acceptance: the failure message of a refused step carries the product's stderr.
+  - Done: the step script no longer redirects stderr, so the `require` that reports a step without a verdict quotes
+    the product's own refusal. `TestRefusedStepCarriesItsStderr` (registered) drives `_dot_step` with a failed
+    result carrying `Error: port 853 is unreachable…` and reads it back from the exception, and a second case reads
+    the rendered script for the redirect; restoring `2>/dev/null` makes the first red.
+    `tests.test_podman_dot_policy`: `Ran 12 … OK`.
 - [ ] 5.21 B51-01 `tools/podman_e2e/http_probe.py:252` — `main` catches `(ProbeError, OSError, ssl.SSLError)`, but `http.client.HTTPException` is not an OSError, so a truncated response prints a traceback instead of the documented JSON report. Acceptance: a target sending a malformed status line yields a JSON report on stdout and no traceback.
 - [ ] 5.22 B51-02 `tools/podman_e2e/gate.py:426` — `options = block.get(event)` treats a bare `pull_request:` (parsed as None) as a missing trigger, so a valid workflow is rejected. Acceptance: a workflow carrying a bare `pull_request:` produces no problem, asserted by a feed of that document.
 - [ ] 5.23 B52-03 `tools/podman_e2e/images.py:199` — `_registry_token` calls `json.loads` and `json.JSONDecodeError` is a ValueError outside the `(ImageLockError, urllib.error.URLError, OSError)` tuples in `main`, so a 200 with bad JSON prints a traceback +1 more. Acceptance: a registry answering 200 with invalid JSON yields the named `ERROR: <alias> (<reference>): …` line.
