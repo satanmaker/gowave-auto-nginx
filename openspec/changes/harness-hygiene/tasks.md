@@ -433,7 +433,12 @@
 
 ## 6. Dead code and duplicates (10)
 
-- [ ] 6.1 B06-04 `gowave-node-auto.sh:2131` — `cleanup_deploy_hook_manifest` is defined twice and called nowhere, so the ownership-manifest step its body promises never runs +1 more. Acceptance: `git grep -n cleanup_deploy_hook_manifest` returns nothing, or a single definition plus its rollback call site with a test showing the manifest is removed.
+- [x] 6.1 B06-04 `gowave-node-auto.sh:2131` — `cleanup_deploy_hook_manifest` is defined twice and called nowhere, so the ownership-manifest step its body promises never runs +1 more. Acceptance: `git grep -n cleanup_deploy_hook_manifest` returns nothing, or a single definition plus its rollback call site with a test showing the manifest is removed.
+  - Done: both byte-identical copies of `cleanup_deploy_hook_manifest` are removed, so
+    `grep -rn cleanup_deploy_hook_manifest --include=*.sh --include=*.py .` returns nothing outside `openspec`; the
+    removal that actually runs is `rollback_managed_deploy_hook` in `modules/nginx.sh`. `TestNoDeadDeployHookCleanup`
+    (registered) pins both halves, and `bash -n` plus ShellCheck 0.9.0 over `gowave-node-auto.sh` are clean
+    (`SHELLCHECK-EXIT=0`).
 - [ ] 6.2 B27-02 `tests/test_nonroot_lint.py:55` — `test_nginx_version_detected_syntax_compilation` builds `test_script` and sets `PANEL_HTTPS_CONF`/`REALITY_DECOY_CONF`, but only `legacy_script` and `modern_script` are executed +2 more. Acceptance: no unused script or env name remains and the `NGINX_HTTP2_DIRECTIVE="ssl http2"` override is covered by an executed script.
 - [ ] 6.3 B36-04 `tests/test_podman_preflight_cases.py:187` — `_case_can_bind_53` is never called, since the DNS-case skip is decided by `_namespace_command` (geteuid/unshare). Acceptance: `git grep -n _case_can_bind_53` returns nothing and the skip decision stays covered by the file's tests.
 - [ ] 6.4 B55-03 `tools/podman_e2e/ownership.py:235` — `run_locally` has no caller anywhere in the tree and is the module's only consumer of `import subprocess`. Acceptance: `git grep -n run_locally` returns nothing and the unused import is gone.

@@ -136,6 +136,25 @@ def run_rendered_finalizer(directory, transaction, lease_token, holder_token=Non
                                        recorded["stdout"], recorded["stderr"])
 
 
+class TestNoDeadDeployHookCleanup(unittest.TestCase):
+    """The manifest cleanup lives in `modules/nginx.sh`, where its rollback runs.
+
+    `gowave-node-auto.sh` carried two byte-identical copies of
+    `cleanup_deploy_hook_manifest`, one in the script and one inside the streamed
+    payload, and neither was called: a reader could believe the Worker removed a
+    hook manifest that nothing there ever touched.
+    """
+
+    def test_the_node_script_defines_no_such_function(self):
+        source = (REPO_ROOT / "gowave-node-auto.sh").read_text(encoding="utf-8")
+        self.assertEqual(source.count("cleanup_deploy_hook_manifest"), 0)
+
+    def test_the_manifest_is_removed_by_the_master_rollback(self):
+        nginx = (REPO_ROOT / "modules" / "nginx.sh").read_text(encoding="utf-8")
+        self.assertIn("rollback_managed_deploy_hook()", nginx)
+        self.assertIn('deploy-hook-manifest.json"', nginx)
+
+
 class TestFloatingInstallerTempFile(unittest.TestCase):
     """A failing floating install removes its temporary script.
 

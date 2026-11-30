@@ -2128,12 +2128,6 @@ PY
     return 0
 }
 
-cleanup_deploy_hook_manifest() {
-    local transaction_id="$1"
-    local recovery_root="${2:-/var/lib/gowave-auto-nginx/recovery}"
-    rm -f "${recovery_root}/${transaction_id}/deploy-hook-manifest.json"
-}
-
 # Function to pack cover-reality into base64 string
 pack_cover_reality() {
     local cover_dir="${1:-$SCRIPT_DIR/assets/cover-sites/cover-reality}"
@@ -4394,12 +4388,6 @@ PY
         return 1
     }
     return 0
-}
-
-cleanup_deploy_hook_manifest() {
-    local transaction_id="$1"
-    local recovery_root="${2:-/var/lib/gowave-auto-nginx/recovery}"
-    rm -f "${recovery_root}/${transaction_id}/deploy-hook-manifest.json"
 }
 
 setup_system_prereqs() {
