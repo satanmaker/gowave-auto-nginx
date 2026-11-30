@@ -155,7 +155,11 @@
     `tampered` run is the failing direction and is excluded), and `_REQUIRED` demands the per-run mode/journal/temp
     keys for every run. A new case runs the driver, sets `hup.temp_file_left=1` and sees the refusal; reading
     `term.*` again makes it red. `tests.test_podman_signal_compensation`: `Ran 23 … OK`.
-- [ ] 1.35 B60-01 `tools/podman_e2e/tls_anchors.py:220` — The "config without anchor" check repeats the identical `_verify(unrelated, leaf)` call already made as `rejected`, since removing the certificate from the JSON config never reaches openssl +1 more. Acceptance: the second check drives the product's config path (or is removed) and the case fails when the anchor removal is what should invalidate the chain.
+- [x] 1.35 B60-01 `tools/podman_e2e/tls_anchors.py:220` — The "config without anchor" check repeats the identical `_verify(unrelated, leaf)` call already made as `rejected`, since removing the certificate from the JSON config never reaches openssl +1 more. Acceptance: the second check drives the product's config path (or is removed) and the case fails when the anchor removal is what should invalidate the chain.
+  - Done: the repeated `_verify(unrelated, leaf)` and its `without_anchor_error` fact are gone; the stripped-config
+    claim is decided once by `unanchored_tls_outbounds(stripped)`, and the check three blocks above already proves
+    an unrelated CA rejects the leaf. The key is removed from `tests/cases/catalog.yaml` (both topologies) and from
+    the test's expected set. `tests.test_podman_tls_anchors`: `Ran 5 … OK`.
 - [ ] 1.36 B61-02 `tools/podman_e2e/traffic_probe.py:1110` — `revoked()` matches attempts only against `diagnostics["requests"]`, so a revoked payload recorded in the fixture's `denied` log stays invisible and the clean verdict rests on the fixture allowlist +3 more. Acceptance: a denied-log entry carrying a revoked request id fails the case.
 - [ ] 1.37 B64-02 `tools/live_vps/subscriptions.py:335` — `xray_cli_ok` starts True and the CLI check runs only when `which xray` succeeds, so the published `"xray_cli_validated": true` (and its mihomo twin) claims a validation that never ran +2 more. Acceptance: with no xray binary the published field and the recorded report state that the CLI check did not run.
 
