@@ -1868,6 +1868,50 @@ class TestSuiteOrderRoots(unittest.TestCase):
         self.assertEqual(after - before, set(), "an order case left its artifact root in /tmp")
 
 
+class TestHttpProbeReportsRatherThanRaises(unittest.TestCase):
+    """A malformed response is a JSON report, not a traceback.
+
+    `main` caught `ProbeError`, `OSError` and `ssl.SSLError`; `http.client`
+    raises `HTTPException` for a bad status line, which is not an `OSError`, so
+    the case that reads the probe's stdout saw a traceback.
+    """
+
+    def run_probe(self, raise_exc):
+        from tools.podman_e2e import http_probe
+
+        original = http_probe.fetch
+
+        def failing(*_args, **_kwargs):
+            raise raise_exc
+
+        http_probe.fetch = failing
+        try:
+            code = http_probe.main(["--url", "http://127.0.0.1:1/"])
+        finally:
+            http_probe.fetch = original
+        return code
+
+    def test_a_bad_status_line_is_reported_as_json(self):
+        import http.client
+
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = self.run_probe(http.client.BadStatusLine("garbage"))
+        self.assertEqual(code, 1)
+        report = json.loads(buffer.getvalue())
+        self.assertIn("BadStatusLine", report["error"])
+        self.assertEqual(report["url"], "http://127.0.0.1:1/")
+
+    def test_an_incomplete_read_is_reported_as_json(self):
+        import http.client
+
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = self.run_probe(http.client.IncompleteRead(b"partial"))
+        self.assertEqual(code, 1)
+        self.assertIn("IncompleteRead", json.loads(buffer.getvalue())["error"])
+
+
 class TestDataPlaneBlockOrder(unittest.TestCase):
     """An insertion that keeps the order passes; a swap does not."""
 

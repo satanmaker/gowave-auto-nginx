@@ -391,7 +391,11 @@
     result carrying `Error: port 853 is unreachable…` and reads it back from the exception, and a second case reads
     the rendered script for the redirect; restoring `2>/dev/null` makes the first red.
     `tests.test_podman_dot_policy`: `Ran 12 … OK`.
-- [ ] 5.21 B51-01 `tools/podman_e2e/http_probe.py:252` — `main` catches `(ProbeError, OSError, ssl.SSLError)`, but `http.client.HTTPException` is not an OSError, so a truncated response prints a traceback instead of the documented JSON report. Acceptance: a target sending a malformed status line yields a JSON report on stdout and no traceback.
+- [x] 5.21 B51-01 `tools/podman_e2e/http_probe.py:252` — `main` catches `(ProbeError, OSError, ssl.SSLError)`, but `http.client.HTTPException` is not an OSError, so a truncated response prints a traceback instead of the documented JSON report. Acceptance: a target sending a malformed status line yields a JSON report on stdout and no traceback.
+  - Done: `main` also catches `http.client.HTTPException`, so a truncated or malformed response prints the
+    documented JSON report. `TestHttpProbeReportsRatherThanRaises` (registered) drives the shipped `main` with
+    `BadStatusLine` and `IncompleteRead` and parses the stdout; dropping `HTTPException` makes the first raise.
+    `Ran 2 … OK`.
 - [ ] 5.22 B51-02 `tools/podman_e2e/gate.py:426` — `options = block.get(event)` treats a bare `pull_request:` (parsed as None) as a missing trigger, so a valid workflow is rejected. Acceptance: a workflow carrying a bare `pull_request:` produces no problem, asserted by a feed of that document.
 - [ ] 5.23 B52-03 `tools/podman_e2e/images.py:199` — `_registry_token` calls `json.loads` and `json.JSONDecodeError` is a ValueError outside the `(ImageLockError, urllib.error.URLError, OSError)` tuples in `main`, so a 200 with bad JSON prints a traceback +1 more. Acceptance: a registry answering 200 with invalid JSON yields the named `ERROR: <alias> (<reference>): …` line.
 - [ ] 5.24 B59-03 `tools/podman_e2e/staging_trust.py:489` — `case_staging_and_public_chains_are_trusted` rebinds its `context` parameter to an ssl context, shadowing the RunContext the suite passes +1 more. Acceptance: the RunContext stays reachable after the ssl context is built (a renamed local), shown by a test reading it below line 489.
