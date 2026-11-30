@@ -302,7 +302,12 @@
     writes a `probe.yaml` that reads a secret and drives the live controller, sees it in `documents()`, and drives
     the live-VPS gate through the module until it raises; with `WORKFLOW_SUFFIXES = ("*.yml",)` the case is red.
     `tests.test_ci_isolation`: `Ran 11 … OK`; `tests.test_ci_workflows`: `Ran 6 … OK`.
-- [ ] 5.6 B32-01 `tests/test_podman_harness_timeouts.py:156` — `_bound_names` keeps only the first binding via `bound.setdefault(...)` and `_lookup` returns the outer scope first, so a rebound or shadowed step-command variable hides a Worker step from the timeout budget check +2 more. Acceptance: a fixture carrying a rebound or shadowed step command is reported by the lint, asserted in that file.
+- [x] 5.6 B32-01 `tests/test_podman_harness_timeouts.py:156` — `_bound_names` keeps only the first binding via `bound.setdefault(...)` and `_lookup` returns the outer scope first, so a rebound or shadowed step-command variable hides a Worker step from the timeout budget check +2 more. Acceptance: a fixture carrying a rebound or shadowed step command is reported by the lint, asserted in that file.
+  - Done: `_bound_names` keeps every value a name is assigned (a rebinding is a second command, not a duplicate)
+    and `_lookup` searches the innermost scope first, returning all of that name's values; `_command_text` walks
+    each. Two cases in `TestTheLintIsNotFooled` cover a rebound command and an inner shadowing binding; with the
+    old first-binding/outermost-first resolver both are red (`FAILED (failures=2)`).
+    `tests.test_podman_harness_timeouts`: `Ran 20 … OK`.
 - [ ] 5.7 B32-02 `tests/test_podman_ingress.py:197` — PKT-02's static proof recognises only `open()` with a constant string mode, so `Path.write_bytes`, `os.open` or a computed mode writes a capture file unseen +1 more. Acceptance: a probe using `Path(...).write_bytes(...)` makes the test fail.
 - [ ] 5.8 B32-03 `tests/test_podman_fixture_isolation.py:214` — `test_harness_never_reaches_a_remote_host_over_ssh` walks only `python_sources(HARNESS_DIR)`, leaving tests/fixtures free to import paramiko. Acceptance: an `import paramiko` added to tests/fixtures/echo_server.py turns the test red.
 - [ ] 5.9 B34-01 `tests/test_podman_multi_node.py:1978` — `test_the_data_plane_cases_follow_the_worker_audit` pins order with `ids[start + 7]`, `ids[start + 8]` and `ids[start + 15]`, the offset form the file's own `assertSequence` docstring forbids +3 more. Acceptance: inserting an unrelated data-plane case that preserves every relative order still passes while swapping two data-plane cases still fails.
