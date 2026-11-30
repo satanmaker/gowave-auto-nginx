@@ -82,6 +82,7 @@ SUITES = {
         "test_install_mode.TestNodeSquadProvisioning",
         "test_install_mode.TestSquadReuse",
         "test_install_mode.TestPanelOnlyHealthAndStatus",
+        "test_install_mode.TestRootPrecondition",
         "test_wizard.TestWizardCatalog",
         "test_wizard.TestVariantMenu",
         "test_wizard.TestHostnameValidation",

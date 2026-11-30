@@ -700,5 +700,109 @@ class TestPanelOnlyHealthAndStatus(unittest.TestCase):
             self.assertRegex(finished.stdout, rf"Port {port}\s+: FREE")
 
 
+class TestRootPrecondition(unittest.TestCase):
+    """A mutating subcommand refuses a non-root caller before the first change.
+
+    The fake ``apt-get`` writes a marker, so a refusal that let the package
+    bootstrap run would be visible even though the shell still exited non-zero.
+    """
+
+    REFUSAL = "needs root privileges"
+
+    def setUp(self):
+        if os.geteuid() == 0:
+            self.skipTest("the refusal only happens below EUID 0; run --suite nonroot")
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.marker = self.root / "apt-called"
+        stubs = {
+            "apt-get": '#!/usr/bin/env bash\ntouch "$GOWAVE_APT_MARKER"\nexit 0\n',
+            "systemctl": "#!/usr/bin/env bash\necho inactive\nexit 1\n",
+            "ss": "#!/usr/bin/env bash\nexit 0\n",
+            "curl": "#!/usr/bin/env bash\nexit 0\n",
+        }
+        for name, body in stubs.items():
+            stub = self.bin / name
+            stub.write_text(body, encoding="utf-8")
+            stub.chmod(0o755)
+        self.state = self.root / "state.json"
+        self.state.write_text(
+            json.dumps({
+                "schemaVersion": 2,
+                "installationMode": "panel-only",
+                "panelDomain": "panel.example.com",
+                "realityDomain": "cdn.example.com",
+                "nodes": [],
+            }),
+            encoding="utf-8",
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_cli(self, *argv):
+        return subprocess.run(
+            ["bash", str(GOWAVE_AUTO), *argv],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            stdin=subprocess.DEVNULL,
+            env={
+                **os.environ,
+                "PATH": f"{self.bin}:{os.environ['PATH']}",
+                "GOWAVE_APT_MARKER": str(self.marker),
+                "GOWAVE_STATE_FILE": str(self.state),
+            },
+        )
+
+    def assert_refused(self, finished):
+        self.assertEqual(finished.returncode, 1, finished.stdout + finished.stderr)
+        self.assertIn(self.REFUSAL, finished.stderr)
+        for route in ("root", "sudo", "su -"):
+            self.assertIn(route, finished.stderr)
+        self.assertFalse(
+            self.marker.exists(),
+            "the refusal let a package manager invocation through before it fired",
+        )
+
+    def test_install_is_refused_before_the_package_manager_runs(self):
+        self.assert_refused(self.run_cli(
+            "install", "panel.example.com", "cover.example.com", "ops@example.com"
+        ))
+
+    def test_node_add_is_refused_before_the_lock_and_before_any_package(self):
+        finished = self.run_cli(
+            "node", "add", "worker-1", "203.0.113.20", "node1.example.net", "cover1.example.net"
+        )
+        self.assert_refused(finished)
+        self.assertNotIn("Another process currently holds the mutation lock", finished.stderr)
+
+    def test_the_argument_contract_still_answers_first(self):
+        finished = self.run_cli("install")
+        self.assertEqual(finished.returncode, 2, finished.stdout + finished.stderr)
+        self.assertIn("Usage: gowave-auto.sh install", finished.stderr)
+        self.assertNotIn(self.REFUSAL, finished.stderr)
+
+    def test_read_only_commands_run_without_the_refusal(self):
+        for argv, needle in (
+            (("status",), "GoWave Auto NGINX Service Status"),
+            (("health",), "Overall health status: HEALTHY"),
+            (("node", "list"), "No nodes are registered."),
+        ):
+            with self.subTest(argv=argv):
+                finished = self.run_cli(*argv)
+                self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+                self.assertIn(needle, finished.stdout)
+                self.assertNotIn(self.REFUSAL, finished.stderr)
+
+    def test_restore_fails_on_its_own_contract_not_the_guard(self):
+        finished = self.run_cli("restore")
+        self.assertNotEqual(finished.returncode, 0)
+        self.assertNotIn(self.REFUSAL, finished.stderr)
+        self.assertIn("Archive", finished.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

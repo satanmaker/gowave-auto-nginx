@@ -9,15 +9,18 @@ subscription into a compatible client and verify traffic—not just service stat
 
 ## Quick start
 
-Run this in an SSH terminal on the Panel VPS. You'll need Git, `sudo` access, and [DNS records pointing to the VPS](#domains).
+Run this in an SSH terminal on the Panel VPS as root. The first line installs Git and `ca-certificates`,
+which the clone needs; you also need [DNS records pointing to the VPS](#domains). A `sudo` user prefixes
+both commands with `sudo`; on a host without `sudo`, sign in with `su -` and run them as root.
 
 ```bash
-git clone --branch main https://github.com/satanmaker/gowave-auto-nginx.git &&
+apt-get update && apt-get install -y git ca-certificates &&
+  git clone --branch main https://github.com/satanmaker/gowave-auto-nginx.git &&
   cd gowave-auto-nginx &&
-  sudo ./gowave-auto.sh
+  ./gowave-auto.sh
 ```
 
-Choose a language, then select **Deploy a new Panel (and optional nodes)**. If Git is missing, see [Installation](#installation).
+Choose a language, then select **Deploy a new Panel (and optional nodes)**.
 
 **Before you deploy.** Check the VPS from the network your users are in, not only from the VPS itself: resolve the domain and try the port that already answers (`ssh` before installation), then after installation open the panel URL and connect one real client. A server that answers you is no proof that it answers your users.
 
@@ -138,13 +141,13 @@ Before starting, check **each** planned server:
 | --- | --- |
 | Supported OS | Ubuntu **24.04 / 26.04 LTS**, Debian **12 / 13**, with systemd and APT |
 | CPU architecture | `x86_64` → `amd64`; `aarch64`/`arm64` → `arm64`. Other architectures are refused |
-| Privilege | Root on the Panel VPS and root-capable access to each Worker; keep provider console/recovery access |
+| Privilege | Root, or `sudo`, on the Panel VPS and on every Worker host. A non-root call is refused before the first change; keep provider console/recovery access |
 | Clean host | Prefer a fresh dedicated VPS, without another Panel, proxy, web server or conflicting listener/configuration |
 | Resources | Budget RAM/CPU for the Panel plus actual node traffic; disk for release staging, database, logs, snapshots and off-host backups. This guide does not assert an unmeasured universal minimum |
 | Public network | Stable reachable public address; DNS records must reach the actual installation host. Publish IPv6 only when it really works |
 | Inbound access | Provider firewall/security group and host firewall must permit the roles in the port table below |
 | Outbound access | APT repositories, DNS/DoT, ACME, GitHub release/raw endpoints and their asset delivery hosts must be reachable |
-| Local tools | A terminal and Git to obtain the complete repository. The installer bootstraps missing runtime packages |
+| Local tools | A terminal; Git comes from the Quick start's first line, and the installer bootstraps the remaining runtime packages |
 
 Installation can change networking and system services. Take a provider snapshot/backup first when the
 host has anything valuable, and leave a second administrative session or provider console available.
@@ -313,15 +316,14 @@ the Certbot logs, the renewal configuration and the port 80 path first.
 host services/firewall; do not run it merely to inspect the menu on an unrelated production server.
 
 Obtain the **complete repository**: `gowave-auto.sh` sources sibling modules and uses assets. Downloading
-only that script is insufficient. If Git is missing, install it on the Panel VPS first:
+only that script is insufficient. The root-first block below installs Git and CA certificates, then clones
+the tree and starts the installer — the same commands as the Quick start:
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y git
-
-git clone https://github.com/satanmaker/gowave-auto-nginx.git
-cd gowave-auto-nginx
-sudo ./gowave-auto.sh
+apt-get update && apt-get install -y git ca-certificates &&
+  git clone --branch main https://github.com/satanmaker/gowave-auto-nginx.git &&
+  cd gowave-auto-nginx &&
+  ./gowave-auto.sh
 ```
 
 1. Select English or Russian, then the deployment action. An argument-less `install` on a terminal
