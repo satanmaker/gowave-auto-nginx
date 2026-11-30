@@ -2074,8 +2074,17 @@ except Exception as e:
     fi
 
     # 3. Check if VPS has managed state (basic connectivity)
+    #
+    # The probe refuses a host key that does not match the trusted value, the way
+    # `wizard_check_ssh_reachable` does: `StrictHostKeyChecking=no` accepted any
+    # key and wrote it into known_hosts, so a mismatched host answered "managed
+    # state" and left a trusted entry behind.
     printf '%s\n' "$(t wizard.diagnostics.vps_check)"
-    if ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no -p "$port" "root@$host" 'true' 2>/dev/null; then
+    local trusted_fingerprint="${GOWAVE_SSH_FINGERPRINT:-}"
+    if [[ -n "$trusted_fingerprint" && -n "$fingerprint" && "$fingerprint" != "$trusted_fingerprint" ]]; then
+        printf '%s\n' "$(tf wizard.diagnostics.ssh_mismatch "$host" "$trusted_fingerprint")" >&2
+    elif ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no \
+        -o UserKnownHostsFile=/dev/null -p "$port" "root@$host" 'true' 2>/dev/null; then
         printf '%s\n' "$(t wizard.diagnostics.vps_managed)"
     else
         printf '%s\n' "$(t wizard.diagnostics.vps_unmanaged)"

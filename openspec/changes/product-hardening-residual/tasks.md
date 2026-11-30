@@ -89,7 +89,12 @@
 
 ## 9. Diagnostics verify host keys (1)
 
-- [ ] 9.1 B12-03 `modules/wizard.sh:2176` — `_retry_diagnostics` probes `root@$host` with `StrictHostKeyChecking=no` and accepts any presented host key, while `wizard_check_ssh_reachable` in the same file refuses on a `GOWAVE_SSH_FINGERPRINT` mismatch. Acceptance: a diagnostics run against a fixture whose presented key differs from `GOWAVE_SSH_FINGERPRINT` refuses with the mismatch reason and writes no `known_hosts` entry, red today by printing "vps has managed state".
+- [x] 9.1 B12-03 `modules/wizard.sh:2176` — `_retry_diagnostics` probes `root@$host` with `StrictHostKeyChecking=no` and accepts any presented host key, while `wizard_check_ssh_reachable` in the same file refuses on a `GOWAVE_SSH_FINGERPRINT` mismatch. Acceptance: a diagnostics run against a fixture whose presented key differs from `GOWAVE_SSH_FINGERPRINT` refuses with the mismatch reason and writes no `known_hosts` entry, red today by printing "vps has managed state".
+  - Done: the step-3 probe refuses when the trusted `GOWAVE_SSH_FINGERPRINT` and the scanned one differ, printing
+    `wizard.diagnostics.ssh_mismatch` (EN and RU) and returning before any `ssh`; when it does connect it passes
+    `UserKnownHostsFile=/dev/null`, so it writes no trusted entry of its own. `TestDiagnosticsRefuseAMismatchedHostKey`
+    (registered) pins the scan and fingerprint, and reads the sentence, the absent marker file and an untouched
+    `known_hosts`; with the refusal removed the case fails. `tests.test_wizard`: `Ran 191 … OK`.
 
 ## 10. Honest counts and wrapper alignment (2)
 
