@@ -70,7 +70,12 @@ json.dump({"role": role,
            "ipv6": ipv6 == "true",
            "dot_recovery": recovery}, sys.stdout)' \
         "$role" "$node_port" "$master_sources" "$ipv6" "$dot_recovery") || return 1
-    if ! output=$(printf '%s' "$request" | python3 "$MANAGED_SECURITY_PY" --security-report); then
+    # The report belongs beside the rest of this install's state: the aggregate
+    # reads `${GOWAVE_STATE_DIR}/security-report.json`, so a refresh written to the
+    # helper's default would land where the combine never looks.
+    local report_path="${GOWAVE_STATE_DIR:-/var/lib/gowave-auto-nginx}/security-report.json"
+    if ! output=$(printf '%s' "$request" \
+        | python3 "$MANAGED_SECURITY_PY" --security-report --path "$report_path"); then
         rc=1
     fi
     printf '%s\n' "$output"
