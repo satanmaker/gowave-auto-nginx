@@ -1070,11 +1070,29 @@ printf 'REACHED_END\\n'
             env={**os.environ, "GOWAVE_STATE_FILE": str(directory / "state.json")},
         )
 
+    def test_an_unreadable_state_refuses_the_rename_before_any_config(self):
+        """A state this release cannot read is a refusal, not `all-in-one`.
+
+        The mode picked the stream config, and inventing one from a corrupt
+        document rewrote the reality fallback at 127.0.0.1:8443.
+        """
+        with tempfile.TemporaryDirectory() as tmpdir:
+            directory = Path(tmpdir)
+            (directory / "state.json").write_text("{not json", encoding="utf-8")
+            stream = directory / "gowave-stream.conf"
+            stream.write_text("existing stream config\n", encoding="utf-8")
+            finished = self.run_domain_change(directory)
+            self.assertNotEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+            self.assertIn("installation mode cannot be read", finished.stderr)
+            self.assertNotIn("REACHED_END", finished.stdout)
+            self.assertEqual(stream.read_text(encoding="utf-8"), "existing stream config\n")
+
     def test_an_undetermined_public_ip_refuses_before_acme(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             directory = Path(tmpdir)
             (directory / "state.json").write_text(
-                json.dumps({"schemaVersion": 2, "panelDomain": "old.example.com",
+                json.dumps({"schemaVersion": 2, "installationMode": "all-in-one",
+                            "panelDomain": "old.example.com",
                             "realityDomain": "oldcam.example.com"}),
                 encoding="utf-8",
             )

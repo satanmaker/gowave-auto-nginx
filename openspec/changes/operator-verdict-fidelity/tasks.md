@@ -11,7 +11,14 @@
 
 ## 2. State is authoritative (2)
 
-- [ ] 2.1 B08-01 `modules/install_args.sh:84` — `installation_mode_from_state` turns an unreadable or unparsable `state.json` into the literal `all-in-one` through both the heredoc's `|| echo "all-in-one"` and its inner `except Exception: mode = "all-in-one"`, and `cmd_domain_change` feeds that invented mode to `generate_stream_config` +2 more. Acceptance: a corrupted `state.json` makes the domain change refuse with a named state error and leaves the stream config untouched, red today as a generated config pointing reality and default traffic at 127.0.0.1:8443.
+- [x] 2.1 B08-01 `modules/install_args.sh:84` — `installation_mode_from_state` turns an unreadable or unparsable `state.json` into the literal `all-in-one` through both the heredoc's `|| echo "all-in-one"` and its inner `except Exception: mode = "all-in-one"`, and `cmd_domain_change` feeds that invented mode to `generate_stream_config` +2 more. Acceptance: a corrupted `state.json` makes the domain change refuse with a named state error and leaves the stream config untouched, red today as a generated config pointing reality and default traffic at 127.0.0.1:8443.
+  - Done: `installation_mode_from_state` answers `all-in-one` only for an *absent* file; a file that exists and
+    cannot be read, parsed or holds an unknown mode prints the reason on stderr and returns 1, and
+    `cmd_domain_change` turns that into `Error: the installation mode cannot be read from …`, refusing before the
+    stream config is touched. `TestDomainChangeRefusesAnUndeterminedAddress.test_an_unreadable_state_refuses_the_rename_before_any_config`
+    writes `{not json`, keeps an existing stream config, and reads exit non-zero, the sentence, no `REACHED_END`
+    and the config unchanged; restoring the `|| echo "all-in-one"` heredoc fails it. `tests.test_panel_deployment`
+    and `tests.test_install_mode`: `Ran 72 … OK`.
 
 - [ ] 2.2 B08-02 `modules/migration.sh:322` — `migration_confirm_existing` returns 0 as soon as the inspection exits 0, so on a host with an intact ownership record the `Drift:`/`rendered.conflict` text captured in `report=$(migration_inspect_state …)` never reaches the operator and the run continues with `action=none` +3 more. Acceptance: a reissued `-0001` lineage on a host with an intact ownership record prints the drift report and stops for an explicit operator choice instead of a success status, red today with silent success.
 
