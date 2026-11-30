@@ -270,7 +270,12 @@
 
 ## 5. Harness behaviour and fixtures (27)
 
-- [ ] 5.1 B20-01 `tests/fixtures/dns_server.py:247` — `serve_udp` catches only `(ValueError, struct.error)` while `encode_answer`'s `socket.inet_pton` raises OSError, so one non-address record value kills the thread that answers every UDP query +2 more. Acceptance: a zone carrying a hostname or wrong-family value in an A/AAAA record leaves the fixture answering UDP, asserted by a fixture test.
+- [x] 5.1 B20-01 `tests/fixtures/dns_server.py:247` — `serve_udp` catches only `(ValueError, struct.error)` while `encode_answer`'s `socket.inet_pton` raises OSError, so one non-address record value kills the thread that answers every UDP query +2 more. Acceptance: a zone carrying a hostname or wrong-family value in an A/AAAA record leaves the fixture answering UDP, asserted by a fixture test.
+  - Done: the UDP loop catches `UDP_LOOP_ERRORS = (ValueError, OSError, struct.error)` — the tuple is module state
+    so a test can read it — and a record value that is not an address is one diagnostics entry instead of a dead
+    thread. `TestABadRecordValueDoesNotEndTheLoop` (registered) starts the fixture over a zone with a hostname in
+    an `A` record, drops that query, then reads `panel.testbed.internal` on the same process; restoring the old
+    `(ValueError, struct.error)` tuple makes it error out. `tests.test_fixture_dns`: `Ran 16 … OK`.
 - [ ] 5.2 B20-02 `tests/fixtures/echo_server.py:160` — `"sni": getattr(SNI, "value", None)` reads a thread-local written by the servername callback in the accepting thread, so every echo report logs `"sni": null` +2 more. Acceptance: an HTTPS request with SNI `example.test` yields `tls.sni == "example.test"` in the fixture report.
 - [ ] 5.3 B21-01 `tests/systemd/boot.sh:34` — The rootfs build is skipped whenever `rootfs.tar` is non-empty, so `boot.sh all` with a WORK_DIR boots the first distribution four times and still prints "ALL 4 DISTRIBUTIONS PASSED" +2 more. Acceptance: `boot.sh all` boots each supported distribution from its own rootfs, shown by the per-distribution banner in the run output.
 - [ ] 5.4 B21-03 `tests/install_client_artifact.py:99` — `if expect not in version:` accepts a substring, so `v1.19.34-beta` or `Xray 26.11.9.1` passes a pin the docstring calls exact. Acceptance: a version string that merely contains the pinned token fails the check, proven by a unit test feeding both.
