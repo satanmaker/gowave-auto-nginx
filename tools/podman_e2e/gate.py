@@ -423,10 +423,14 @@ def _trigger_problems(
     problems: List[str] = []
     block = triggers(document)
     for event in ("push", "pull_request"):
-        options = block.get(event)
-        if options is None:
+        if event not in block:
             problems.append(f"{document.get('workflow')}: no {event} trigger, so the "
                             "required checks never run for it")
+            continue
+        options = block.get(event)
+        if options is None:
+            # A bare `pull_request:` parses to `{pull_request: None}`: the key is
+            # there, the trigger runs, and it simply carries no options.
             continue
         if not isinstance(options, dict):
             continue
