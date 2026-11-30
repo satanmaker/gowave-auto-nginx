@@ -898,9 +898,12 @@ def security_report(request, root=Path('/')):
         else:
             controls['dot'] = _control(policy, 'verified', 'DOT_APPLIED', 'not-needed')
 
+    # The installer hands this in; a caller that provides nothing is named as
+    # such rather than inventing a value of its own (`local` read as a revision
+    # and could never be compared with the one a plan was saved under).
     revision = (os.environ.get('GOWAVE_INSTALLER_REVISION') or '').strip()
     if not re.fullmatch(r'[a-zA-Z0-9._-]{1,64}', revision):
-        revision = 'local'
+        revision = 'unknown'
     report = {'schema_version': 1, 'host_id': report_host_id(root), 'role': role,
               'installer_revision': revision,
               'observed_at': report_time(), 'controls': controls}
