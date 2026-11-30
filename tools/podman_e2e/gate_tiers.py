@@ -666,7 +666,9 @@ def case_divergence_guard(product: Any, context: Any) -> Dict[str, Any]:
         shifted_path = root / "catalog.yaml"
         catalog_data.write_catalog(shifted, shifted_path)
         drift = catalog_data.divergence_guard(catalog_path=shifted_path)
-        drift_message = "Positive case counts diverge between catalog and matrix for aio: "
+        # The guard names the configuration it read, not only the topology: the
+        # sentence is per-count so a swap between two configurations is reported.
+        drift_message = "Positive case count for aio/"
         require(
             DIVERGENCE_CASE_ID,
             any(error.startswith(drift_message) for error in drift),
