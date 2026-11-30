@@ -21,7 +21,7 @@ from types import SimpleNamespace
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from tools.live_vps import firewall, negative, preflight, subscriptions, versions  # noqa: E402
+from tools.live_vps import firewall, negative, preflight, subscriptions, traffic, versions  # noqa: E402
 
 
 class _Reply:
@@ -167,6 +167,24 @@ class TestNegativeProbesRefuseUnobservablePremises(unittest.TestCase):
         self.assertTrue(subscriptions.serves_no_store("public, No-Store, max-age=0"))
         self.assertFalse(subscriptions.serves_no_store(""))
         self.assertFalse(subscriptions.serves_no_store("x-no-store-cache"))
+
+    def test_a_client_that_never_bound_reports_its_own_words(self):
+        # The client was spawned with both streams on DEVNULL, so a bind failure
+        # read as a bare FAIL with no cause kept.
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "client.log"
+            log.write_text("failed to listen TCP on 127.0.0.1:10808 > address already in use\n",
+                           encoding="utf-8")
+            detail = traffic.xray_client_detail(str(log))
+        self.assertIn("address already in use", detail)
+
+    def test_an_empty_or_missing_client_log_is_named(self):
+        self.assertEqual(traffic.xray_client_detail("/nonexistent/log"), 
+                         "(the client log could not be read: [Errno 2] No such file or directory: '/nonexistent/log')")
+        with tempfile.TemporaryDirectory() as directory:
+            empty = Path(directory) / "client.log"
+            empty.write_text("", encoding="utf-8")
+            self.assertEqual(traffic.xray_client_detail(str(empty)), "(the client wrote nothing)")
 
     def test_the_pinned_version_is_a_whole_token(self):
         # The boundaries were letters and digits only, so `26.11` matched inside
