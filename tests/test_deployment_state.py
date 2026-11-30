@@ -516,6 +516,21 @@ class TestDeploymentDraftCli(unittest.TestCase):
         self.assertEqual(verdict.status, 'drift')
         self.assertEqual(verdict.reason, 'security_not_ready')
 
+    def test_a_report_schema_this_release_cannot_read_is_incompatible(self):
+        """A foreign schema is INCOMPATIBLE, not an ambiguous invalid report.
+
+        `readiness` folds an unsupported `schema_version` into `security_invalid`,
+        so the dedicated branch behind it was unreachable and an operator was told
+        to retry a readback that could never succeed.
+        """
+        live = self.security_report()
+        live['schema_version'] = 2
+        security = {'recorded': self.security_report(), 'live': live}
+        verdict = resume_reconcile.classify(self.expectation(), self.live(), security)
+        self.assertEqual(verdict.status, 'incompatible')
+        self.assertEqual(verdict.reason, 'security_schema_unsupported')
+        self.assertIn('matching installer release', verdict.detail)
+
     def test_an_unreadable_host_identity_is_unreachable(self):
         security = {'recorded': self.security_report(), 'error': 'unreachable'}
         verdict = resume_reconcile.classify(self.expectation(), self.live(), security)

@@ -53,7 +53,12 @@
 
 ## 6. Unsupported report schema is incompatible (1)
 
-- [ ] 6.1 B10-04 `modules/resume_reconcile.py:473` — `_security` compares `schema != SUPPORTED_SECURITY_SCHEMA` only after `readiness(live_security)` has already folded a foreign schema into the `security_invalid` state, so the dedicated `INCOMPATIBLE`/`security_schema_unsupported` branch is unreachable and a `schema_version=2` report is classified AMBIGUOUS +1 more. Acceptance: a resume case over a security report with `schema_version=2` yields `INCOMPATIBLE` with `security_schema_unsupported` and the read-the-host-with-a-compatible-release guidance, red today with `AMBIGUOUS`/`security_invalid`.
+- [x] 6.1 B10-04 `modules/resume_reconcile.py:473` — `_security` compares `schema != SUPPORTED_SECURITY_SCHEMA` only after `readiness(live_security)` has already folded a foreign schema into the `security_invalid` state, so the dedicated `INCOMPATIBLE`/`security_schema_unsupported` branch is unreachable and a `schema_version=2` report is classified AMBIGUOUS +1 more. Acceptance: a resume case over a security report with `schema_version=2` yields `INCOMPATIBLE` with `security_schema_unsupported` and the read-the-host-with-a-compatible-release guidance, red today with `AMBIGUOUS`/`security_invalid`.
+  - Done: `_security` reads `schema_version` and refuses a foreign one with `INCOMPATIBLE` /
+    `security_schema_unsupported` before `readiness(live_security)` runs, so the branch is reachable and the
+    guidance names the matching installer release. `TestDeploymentDraftCli` gained
+    `test_a_report_schema_this_release_cannot_read_is_incompatible`: with the check back in its old place it reads
+    `'ambiguous' != 'incompatible'`; with the fix, `tests.test_deployment_state` is `Ran 42 … OK`.
 
 ## 7. Side effects are checked (2)
 
