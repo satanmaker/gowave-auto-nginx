@@ -148,22 +148,34 @@ def _module_symbols(tree):
 
 
 def _bound_names(node):
-    """What a function body binds, so a command held in a variable can be read."""
+    """Every value a function body binds to a name, in source order.
+
+    A name assigned more than once — a step command rebound for a second phase —
+    used to keep only its first value, so the second command was invisible to the
+    budget check.
+    """
     bound = {}
     for child in ast.walk(node):
         if isinstance(child, ast.Assign) and len(child.targets) == 1 \
                 and isinstance(child.targets[0], ast.Name):
-            bound.setdefault(child.targets[0].id, child.value)
+            bound.setdefault(child.targets[0].id, []).append(child.value)
         elif isinstance(child, ast.AnnAssign) and isinstance(child.target, ast.Name) \
                 and child.value:
-            bound.setdefault(child.target.id, child.value)
+            bound.setdefault(child.target.id, []).append(child.value)
     return bound
 
 
 def _lookup(name, scopes):
-    for scope in scopes:
+    """Every value bound to a name, from the innermost scope that has it.
+
+    The scopes are listed outermost first, so the search runs backwards: an
+    inner binding that shadows an outer one has to win, or the shadowed command
+    is what the check reads.
+    """
+    for scope in reversed(scopes):
         if name in scope:
-            return scope[name]
+            values = scope[name]
+            return values if isinstance(values, list) else [values]
     return None
 
 
@@ -175,8 +187,7 @@ def _command_text(expression, scopes, functions, depth=0):
         return "\n".join(parts)
     for node in ast.walk(expression):
         if isinstance(node, ast.Name):
-            bound = _lookup(node.id, scopes)
-            if bound is not None:
+            for bound in _lookup(node.id, scopes) or []:
                 parts.append(_command_text(bound, scopes, functions, depth + 1))
         elif isinstance(node, ast.Call) and isinstance(node.func, ast.Name):
             helper = functions.get(node.func.id)
@@ -505,6 +516,34 @@ class TestTheLintIsNotFooled(unittest.TestCase):
             return run_retry
         """)
         self.assertEqual(len(lint.missing_timeout()), 1, lint.missing_timeout())
+
+    def test_a_step_command_rebound_later_is_reported(self):
+        # The name is assigned twice: the second value is the command that runs,
+        # and keeping only the first binding hid it from the budget check.
+        lint = lint_synthetic("""
+            command = "bash /repo/gowave-auto.sh status"
+            command = "bash /repo/gowave-auto.sh node reapply w1"
+            podman.exec_bash("master", command, check=False)
+        """)
+        problems = lint.missing_timeout()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("node reapply", problems[0])
+
+    def test_an_inner_binding_that_shadows_the_outer_one_is_read(self):
+        # The outer name holds a harmless command; the function rebinds it to a
+        # Worker step. Searching outermost-first read the harmless one.
+        lint = lint_synthetic("""
+            command = "bash /repo/gowave-auto.sh status"
+
+            def run_step():
+                command = "bash /repo/gowave-auto.sh node reapply w1"
+                return podman.exec_bash("master", command, check=False)
+
+            return run_step
+        """)
+        problems = lint.missing_timeout()
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("node reapply", problems[0])
 
     def test_the_same_step_with_a_budget_is_left_alone(self):
         lint = lint_synthetic("""
