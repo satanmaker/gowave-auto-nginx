@@ -28,6 +28,9 @@ class StubPodman(Podman):
         self._started_epoch = int(time.time())
         self.listings = listings
         self.commands = []
+        # Identifiers whose removal podman refuses: the reclaimed list has to
+        # report what was removed, not what was attempted.
+        self.refused = set()
 
     def _run(self, args, check=True, input_text=None):
         self.commands.append(list(args))
@@ -38,7 +41,8 @@ class StubPodman(Podman):
             payload = self.listings.get("volumes", [])
         elif args[:2] == ["network", "ls"]:
             payload = self.listings.get("networks", [])
-        return subprocess.CompletedProcess(args, 0, json.dumps(payload), "")
+        returncode = 1 if "rm" in args and args[-1] in self.refused else 0
+        return subprocess.CompletedProcess(args, returncode, json.dumps(payload), "")
 
 
 def labelled(run_id, started):
@@ -107,6 +111,13 @@ class TestPodmanStaleRunRecovery(unittest.TestCase):
             removals,
             [["rm", "-f", "old-container"], ["volume", "rm", "-f", "old-volume"], ["network", "rm", "-f", "old-network"]],
         )
+
+    def test_a_refused_removal_is_not_reported_as_reclaimed(self):
+        now = 2_000_000_000
+        podman = self.stub(now)
+        podman.refused.add("old-volume")
+        removed = podman.remove_stale_runs(now=now)
+        self.assertEqual(removed, ["container:old-container", "network:old-network"])
 
     def test_recent_runs_are_never_reclaimed(self):
         now = 2_000_000_000
