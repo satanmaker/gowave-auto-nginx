@@ -230,7 +230,13 @@
     `TestBootSourceReportsTheKilledGuest` pins the captured status. Restoring the bare pipeline makes the first
     case red with `124 != 1`. Both classes are registered under `--suite systemd` (11 entries) and
     `--check-completeness` reports PASS.
-- [ ] 4.3 B30-01 `tests/test_podman_dns.py:87` — The DNS fixture constructs `Fixture(...)` before `self.addCleanup(fixture.close)`, so `_wait_ready`'s RuntimeError leaves both the dns_server process and its temp directory behind +1 more. Acceptance: a fixture that never answers leaves no dns_server process and no temp directory, checked inside the same test.
+- [x] 4.3 B30-01 `tests/test_podman_dns.py:87` — The DNS fixture constructs `Fixture(...)` before `self.addCleanup(fixture.close)`, so `_wait_ready`'s RuntimeError leaves both the dns_server process and its temp directory behind +1 more. Acceptance: a fixture that never answers leaves no dns_server process and no temp directory, checked inside the same test.
+  - Done: a failed construction now removes its own temp directory before re-raising, and the start loop kills the
+    child on every path (a lost port continues with a fresh one; any other failure raises with the child reaped).
+    `test_a_fixture_that_never_answers_leaves_nothing_behind` patches `_wait_ready` to raise with the child still
+    running and finds no new `dns_server` process; against the pre-2.2 constructor it is red with
+    `'2012030' : a dns_server process survived a failed construction`. `tests.test_podman_dns`: `Ran 26 … OK`,
+    and no `dns_server` process remained after the run.
 - [ ] 4.4 B34-02 `tests/test_podman_multi_node.py:1598` — Three tests build `_StubPodman(Path(tempfile.mkdtemp()))` with no addCleanup and no TemporaryDirectory, unlike the class setUp's canonical pattern +2 more. Acceptance: no temp directory from those three tests survives a run, shown by cleanup registered in each test.
 - [ ] 4.5 B38-01 `tests/test_podman_subscriptions.py:518` — `StubPanel` creates `tempfile.mkdtemp(prefix="gowave-subscription-panel-")` holding a 0600 credentials file and removes nothing, since only the HTTP server is shut down. Acceptance: no `/tmp/gowave-subscription-panel-*` directory holding a credentials file remains after the suite.
 - [ ] 4.6 B40-03 `tests/test_podman_vision.py:31` — The Vision unit tests point `artifact_root` at `REPO_ROOT/artifacts/unit/vision` and never call `run_cleanup`, while .gitignore covers only artifacts/live-vps/ and artifacts/podman-e2e/ +1 more. Acceptance: `git status --porcelain` is clean after the suite and no artifacts/unit run directory survives.
