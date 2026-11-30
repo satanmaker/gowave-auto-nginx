@@ -160,7 +160,10 @@
     claim is decided once by `unanchored_tls_outbounds(stripped)`, and the check three blocks above already proves
     an unrelated CA rejects the leaf. The key is removed from `tests/cases/catalog.yaml` (both topologies) and from
     the test's expected set. `tests.test_podman_tls_anchors`: `Ran 5 … OK`.
-- [ ] 1.36 B61-02 `tools/podman_e2e/traffic_probe.py:1110` — `revoked()` matches attempts only against `diagnostics["requests"]`, so a revoked payload recorded in the fixture's `denied` log stays invisible and the clean verdict rests on the fixture allowlist +3 more. Acceptance: a denied-log entry carrying a revoked request id fails the case.
+- [x] 1.36 B61-02 `tools/podman_e2e/traffic_probe.py:1110` — `revoked()` matches attempts only against `diagnostics["requests"]`, so a revoked payload recorded in the fixture's `denied` log stays invisible and the clean verdict rests on the fixture allowlist +3 more. Acceptance: a denied-log entry carrying a revoked request id fails the case.
+  - Done: `recorded_request_ids` reads both `requests` and `denied`, and `revoked()` uses it, so a revoked payload
+    the fixture's allowlist denied is no longer invisible. `TestRevokedLogs` (registered) fails when only
+    `requests` is read. `tests.test_podman_traffic`: `Ran 142 … OK`.
 - [ ] 1.37 B64-02 `tools/live_vps/subscriptions.py:335` — `xray_cli_ok` starts True and the CLI check runs only when `which xray` succeeds, so the published `"xray_cli_validated": true` (and its mihomo twin) claims a validation that never ran +2 more. Acceptance: with no xray binary the published field and the recorded report state that the CLI check did not run.
 
 ## 2. Races and port selection (4)

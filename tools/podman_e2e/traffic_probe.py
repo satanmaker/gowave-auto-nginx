@@ -553,6 +553,21 @@ def refusal(
     }
 
 
+def recorded_request_ids(diagnostics: Dict[str, Any]) -> set:
+    """Every request id the endpoint logged, from either of its two logs.
+
+    ``requests`` holds what the fixture's allowlist let through and ``denied``
+    holds what it refused; a revoked payload that reached the endpoint is
+    recorded in the second when the allowlist had already stopped it.
+    """
+    return {
+        str(event.get("request_id") or "")
+        for log in ("requests", "denied")
+        for event in diagnostics.get(log) or []
+        if isinstance(event, dict)
+    }
+
+
 def echo_diagnostics(destination: str, timeout: int = REQUEST_TIMEOUT_SECONDS) -> Dict[str, Any]:
     """Read the endpoint's own record of what it received, without going through a proxy."""
     host, _, port = destination.partition(":")
@@ -1107,11 +1122,11 @@ def revoked(
         )
 
     diagnostics = echo_diagnostics(destination)
-    recorded = {
-        str(event.get("request_id") or "")
-        for event in diagnostics.get("requests") or []
-        if isinstance(event, dict)
-    }
+    # Both of the endpoint's logs count: a request the fixture's allowlist
+    # refused is recorded under `denied`, and reading only `requests` made a
+    # revoked payload that reached the endpoint invisible unless the allowlist
+    # had also let it through.
+    recorded = recorded_request_ids(diagnostics)
     leaked = sorted(item["request_id"] for item in attempts if item["request_id"] in recorded)
     if leaked:
         raise SystemExit(

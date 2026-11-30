@@ -144,6 +144,25 @@ def traffic_facts():
     }
 
 
+class TestRevokedLogs(unittest.TestCase):
+    """A revoked request the endpoint denied is still a request it saw."""
+
+    def test_the_denied_log_counts_as_a_recorded_request(self):
+        ids = traffic_probe.recorded_request_ids(
+            {"requests": [], "denied": [{"request_id": "rev-1", "source_ip": "10.0.0.9"}]}
+        )
+        self.assertIn("rev-1", ids)
+
+    def test_both_logs_are_read_and_non_dicts_ignored(self):
+        ids = traffic_probe.recorded_request_ids(
+            {"requests": [{"request_id": "ok-1"}], "denied": ["junk", {"request_id": "rev-2"}]}
+        )
+        self.assertEqual(ids, {"ok-1", "rev-2"})
+
+    def test_a_report_without_logs_yields_nothing(self):
+        self.assertEqual(traffic_probe.recorded_request_ids({}), set())
+
+
 class TestTrafficProbeHelpers(unittest.TestCase):
     """What the probe reads out of a served profile, without a network."""
 
