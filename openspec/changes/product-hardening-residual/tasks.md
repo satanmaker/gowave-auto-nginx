@@ -117,7 +117,12 @@
 ## 11. Acceptance (2)
 
 - [ ] 11.1 Run the nonroot suite and the affected Podman cells; record the run directory and commit.
-- [ ] 11.2 Record, per finding, the failing assertion observed before the fix.
+- [x] 11.2 Record, per finding, the failing assertion observed before the fix.
+  - Done: each of the eleven findings carries the failing assertion observed before its fix in its own `Done:`
+    line — 1.1 six failures on the invalid argument, 2.1 exit 0 for `user bogus`, 3.1 `GoWaveHostConflict not
+    raised`, 4.1 `continued past the preflight`, 5.1 the default path taken, 6.1 `'ambiguous' != 'incompatible'`,
+    7.1 `RC=1` absent, 7.2 `59 not greater than 59`, 8.1 `xray_core.sh must open with …`, 9.1 the probe connecting,
+    10.1 `'recorded.host_uuids=2' not found … host_uuids=1`, 10.2 the substring reading `200 OK` as health.
 
 ## Coordination
 
