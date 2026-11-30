@@ -446,8 +446,13 @@
     the product, so the override the old docstring implied does not exist and is no longer claimed.
     `test_the_nginx_syntax_case_executes_every_branch_it_names` pins both the removal and the two executed
     branches. `tests.test_nonroot_lint`: `Ran 13 … OK`.
-- [ ] 6.3 B36-04 `tests/test_podman_preflight_cases.py:187` — `_case_can_bind_53` is never called, since the DNS-case skip is decided by `_namespace_command` (geteuid/unshare). Acceptance: `git grep -n _case_can_bind_53` returns nothing and the skip decision stays covered by the file's tests.
-- [ ] 6.4 B55-03 `tools/podman_e2e/ownership.py:235` — `run_locally` has no caller anywhere in the tree and is the module's only consumer of `import subprocess`. Acceptance: `git grep -n run_locally` returns nothing and the unused import is gone.
+- [x] 6.3 B36-04 `tests/test_podman_preflight_cases.py:187` — `_case_can_bind_53` is never called, since the DNS-case skip is decided by `_namespace_command` (geteuid/unshare). Acceptance: `git grep -n _case_can_bind_53` returns nothing and the skip decision stays covered by the file's tests.
+  - Done: `_case_can_bind_53` is removed (`grep -rn _case_can_bind_53` is empty outside `openspec`) and the skip
+    decision is still `_namespace_command(...)` at `tests/test_podman_preflight_cases.py:335`. The suite that owns
+    the decision stays green: `tests.test_podman_preflight_cases` `Ran 22 … OK`.
+- [x] 6.4 B55-03 `tools/podman_e2e/ownership.py:235` — `run_locally` has no caller anywhere in the tree and is the module's only consumer of `import subprocess`. Acceptance: `git grep -n run_locally` returns nothing and the unused import is gone.
+  - Done: `run_locally` is removed with its `import subprocess` (`grep -rn run_locally` is empty outside
+    `openspec`), and `tests.test_podman_ownership` — the module whose cases drive `run` — stays green: `Ran 13 … OK`.
 - [ ] 6.5 B55-04 `tools/podman_e2e/mutation_baseline.py:79` — `_SCENARIOS = r"""\` starts with a stray backslash that lands as its own line in the script `driver_script()` produces. Acceptance: the generated script's first line is `report() {`, asserted by a test over `driver_script()` output.
 - [ ] 6.6 B58-02 `tools/podman_e2e/rollback_sides.py:153` — `driver_script()` returns only `_DRIVER` although its docstring promises the finalizer sourced from the scratch tree and its three runs +1 more. Acceptance: either the finalizer body is included and the docstring matches, or the function is gone with `git grep -n driver_script` empty.
 - [ ] 6.7 B63-01 `tools/tests/test_config.py:92` — Three reality_fingerprint tests call `.replace("198.51.100.1", …).replace("198.51.100.2", …)` on a fixture already holding 93.184.216.34 and .35, so both replacements are no-ops +2 more. Acceptance: the fixture carries the addresses the tests substitute (or the replaces are removed) and the tests still cover the IP form they name.
