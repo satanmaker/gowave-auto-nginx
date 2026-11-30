@@ -464,10 +464,21 @@
     because `_run` is the only driver and it writes the finalizer to `$workdir/lib.sh`, which `_DRIVER` sources. The
     docstring's promise that the body was included was the only thing wrong with it.
     `tests.test_podman_rollback_sides`: `Ran 19 … OK`.
-- [ ] 6.7 B63-01 `tools/tests/test_config.py:92` — Three reality_fingerprint tests call `.replace("198.51.100.1", …).replace("198.51.100.2", …)` on a fixture already holding 93.184.216.34 and .35, so both replacements are no-ops +2 more. Acceptance: the fixture carries the addresses the tests substitute (or the replaces are removed) and the tests still cover the IP form they name.
-- [ ] 6.8 B63-02 `tools/tests/test_cli_runner.py:182` — `assertEqual(res["skipped_count"], 15)` duplicates `tools/tests/test_negative.py:468-477`, so the constant 15 must be kept in step in two places +1 more. Acceptance: one test remains with the count derived from the suite's own scenario list and the duplicate is deleted.
-- [ ] 6.9 B64-03 `tools/tests/test_teardown_and_reporting.py:9` — `import subprocess` appears twice, on lines 7 and 9. Acceptance: the module imports subprocess once (`grep -c '^import subprocess$'` reports 1) and its tests still pass.
-- [ ] 6.10 B64-04 `tools/tests/test_teardown_and_reporting.py:54` — `test_validate_restore_hook_rejects_symlinks` and `test_validate_restore_hook_rejects_symlink_and_non_regular_paths` exercise the same symlink refusal +1 more. Acceptance: the surviving test asserts both the symlink and the non-regular-path shapes and the duplicate is deleted.
+- [x] 6.7 B63-01 `tools/tests/test_config.py:92` — Three reality_fingerprint tests call `.replace("198.51.100.1", …).replace("198.51.100.2", …)` on a fixture already holding 93.184.216.34 and .35, so both replacements are no-ops +2 more. Acceptance: the fixture carries the addresses the tests substitute (or the replaces are removed) and the tests still cover the IP form they name.
+  - Done: the fixture already carried `93.184.216.34`/`.35`, so the three pairs of `198.51.100.x` replaces were
+    no-ops; they are replaced by an explicit `assertIn` on each address, which is the IP form the cases name.
+    `tools.tests.test_config`: `Ran 28 … OK`.
+- [x] 6.8 B63-02 `tools/tests/test_cli_runner.py:182` — `assertEqual(res["skipped_count"], 15)` duplicates `tools/tests/test_negative.py:468-477`, so the constant 15 must be kept in step in two places +1 more. Acceptance: one test remains with the count derived from the suite's own scenario list and the duplicate is deleted.
+  - Done: the `skipped_count == 15` copy in `tools/tests/test_cli_runner.py` now reads
+    `len(res["scenarios"])`, so the number lives only in `tools/tests/test_negative.py`, which pins it against the
+    scenario list it also asserts. `tools.tests.test_cli_runner` + `tools.tests.test_negative`: `Ran 47 … OK`.
+- [x] 6.9 B64-03 `tools/tests/test_teardown_and_reporting.py:9` — `import subprocess` appears twice, on lines 7 and 9. Acceptance: the module imports subprocess once (`grep -c '^import subprocess$'` reports 1) and its tests still pass.
+  - Done: `grep -c '^import subprocess$' tools/tests/test_teardown_and_reporting.py` reports `1`, and the module's
+    15 tests pass.
+- [x] 6.10 B64-04 `tools/tests/test_teardown_and_reporting.py:54` — `test_validate_restore_hook_rejects_symlinks` and `test_validate_restore_hook_rejects_symlink_and_non_regular_paths` exercise the same symlink refusal +1 more. Acceptance: the surviving test asserts both the symlink and the non-regular-path shapes and the duplicate is deleted.
+  - Done: the two symlink cases are one, which asserts the symlink sentence, the directory refusal and a FIFO
+    (`os.mkfifo`), so the survivor covers both shapes the pair covered. `tools.tests.test_teardown_and_reporting`:
+    `Ran 15 … OK`.
 
 ## 7. Cross-cutting gate
 
