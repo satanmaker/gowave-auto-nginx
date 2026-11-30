@@ -466,6 +466,52 @@ class TestPasswordHandling(unittest.TestCase):
             self.assertNotIn(str(password_file), argv)
 
 
+class TestStartAgentChecksItsOwnLoad(unittest.TestCase):
+    """A key that did not load fails the stage and names it.
+
+    The function ended on `ssh-add ... >/dev/null 2>&1` with no status check, so a
+    refused key load returned 0 and every BatchMode step afterwards failed without
+    naming the stage that broke.
+    """
+
+    def run_start_agent(self, ssh_add_rc, workdir):
+        stub = Path(workdir) / "ssh-add"
+        stub.write_text(
+            f"#!/usr/bin/env bash\nexit {ssh_add_rc}\n", encoding="utf-8",
+        )
+        stub.chmod(0o755)
+        key = Path(workdir) / "temp-key"
+        # The module sets `GOWAVE_SSH_KEY=""` at the top, so the key is assigned
+        # after it is sourced; `set +e` keeps the failing call from ending the
+        # script before its status is read.
+        script = (
+            SOURCE
+            + "set +e\n"
+            + f'GOWAVE_SSH_KEY={shlex.quote(str(key))}\n'
+            + "ssh_bootstrap_start_agent\n"
+            + "rc=$?\nprintf 'RC=%d\\n' \"$rc\"\n"
+        )
+        return bash(
+            script,
+            env={
+                "PATH": f"{workdir}:{os.environ['PATH']}",
+                "GOWAVE_SSH_LANG": "en",
+            },
+        )
+
+    def test_a_failed_key_load_returns_non_zero_and_names_the_stage(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            (Path(workdir) / "temp-key").write_text("key\n", encoding="utf-8")
+            result = self.run_start_agent(1, workdir)
+        self.assertIn("RC=1", result.stdout, result.stderr)
+        self.assertIn("did not load into the agent", result.stderr)
+
+    def test_a_successful_load_returns_zero(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            (Path(workdir) / "temp-key").write_text("key\n", encoding="utf-8")
+            result = self.run_start_agent(0, workdir)
+        self.assertIn("RC=0", result.stdout, result.stderr)
+
 class TestTimerGate(unittest.TestCase):
     def test_a_failing_timer_aborts_before_any_key_is_authorised(self):
         with tempfile.TemporaryDirectory() as directory:

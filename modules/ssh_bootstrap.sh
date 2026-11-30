@@ -467,7 +467,14 @@ ssh_bootstrap_start_agent() {
     eval "$output" >/dev/null 2>&1
     GOWAVE_SSH_AGENT_PID="${SSH_AGENT_PID:-}"
     GOWAVE_SSH_AGENT_SOCK="${SSH_AUTH_SOCK:-}"
-    ssh-add "$GOWAVE_SSH_KEY" >/dev/null 2>&1
+    # A key that did not load is a failed stage, not a successful one: every later
+    # BatchMode step then fails without naming the step that broke.
+    if ! ssh-add "$GOWAVE_SSH_KEY" >/dev/null 2>&1; then
+        printf '%s\n' "$(tf wizard.ssh.start_agent_failed "$GOWAVE_SSH_KEY")" >&2
+        ssh_bootstrap_stop_agent
+        return 1
+    fi
+    return 0
 }
 
 ssh_bootstrap_stop_agent() {
