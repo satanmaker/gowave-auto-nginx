@@ -244,6 +244,25 @@ class TestAPIClient(unittest.TestCase):
         cls.server.shutdown()
         cls.server.server_close()
 
+    #: The handler keeps its state on the class, so one test's registrations and
+    #: tokens were visible to the next: the five tests that log in as `admin`
+    #: passed only because `test_full_api_provisioning_flow` had registered that
+    #: account earlier in the same run.
+    ADMIN_USERNAME = "admin"
+    ADMIN_PASSWORD = "admin-pass-12345"
+    SHARED_STATE = (
+        "registered_users", "tokens", "profiles", "nodes", "squads", "hosts", "users",
+    )
+
+    def setUp(self):
+        for attribute in self.SHARED_STATE:
+            setattr(MockGoWaveServer, attribute, {})
+        MockGoWaveServer.registered_users[self.ADMIN_USERNAME] = self.ADMIN_PASSWORD
+
+    def tearDown(self):
+        for attribute in self.SHARED_STATE:
+            setattr(MockGoWaveServer, attribute, {})
+
     def test_post_network_failure_is_not_retried(self):
         client = GoWaveClient("http://panel.example.test")
         with mock.patch(
@@ -366,9 +385,17 @@ class TestAPIClient(unittest.TestCase):
 
             calls = []
 
-            def fake_run(args, check):
+            def fake_run(args, **kwargs):
+                # The preflight check now runs under the service account too and
+                # reads its own stderr, so the fake has to answer the whole
+                # call rather than the two keywords this test used to expect.
                 calls.append(args)
-                if args[0] == "runuser":
+                # The preflight call carries the database alone and answers its
+                # own integrity check; the backup call carries a destination as
+                # well, and that is the one the copy has to happen in.
+                if args[0] == "runuser" and len(args) == 8:
+                    return mock.Mock(returncode=0, stdout="ok", stderr="")
+                if args[0] == "runuser" and len(args) >= 9:
                     self.assertNotIn("bash", args)
                     self.assertEqual(args[4:6], ["python3", "-c"])
                     source = sqlite3.connect(args[-2])
@@ -378,7 +405,7 @@ class TestAPIClient(unittest.TestCase):
                     finally:
                         destination.close()
                         source.close()
-                return mock.Mock(returncode=0)
+                return mock.Mock(returncode=0, stdout="ok", stderr="")
 
             with mock.patch("modules.recovery.os.geteuid", return_value=0), \
                  mock.patch("modules.recovery.subprocess.run", side_effect=fake_run):
