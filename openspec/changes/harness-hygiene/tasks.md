@@ -379,7 +379,12 @@
     spellings, `test_the_rule_reads_every_quoting_of_a_dash_argument` pins the rule itself, and
     `test_the_equals_form_is_accepted` keeps `--version-arg=-v` valid. The previous rule sees
     `--version-arg '-v'` as `False` where the current one sees `True`. `tests.test_podman_client_image`: `Ran 24 … OK`.
-- [ ] 5.19 B50-01 `tools/podman_e2e/dot_policy.py:277` — `_open_chain` runs before the `try:` whose `finally` calls `_close_chain`, so a partially applied `set -Eeuo pipefail` rule script leaves the port-853 REJECT rules on the shared host's OUTPUT chain +2 more. Acceptance: a failing `_open_chain` leaves no 853 rule, shown by the host's ruleset after the case and in the run directory.
+- [x] 5.19 B50-01 `tools/podman_e2e/dot_policy.py:277` — `_open_chain` runs before the `try:` whose `finally` calls `_close_chain`, so a partially applied `set -Eeuo pipefail` rule script leaves the port-853 REJECT rules on the shared host's OUTPUT chain +2 more. Acceptance: a failing `_open_chain` leaves no 853 rule, shown by the host's ruleset after the case and in the run directory.
+  - Done: both cases create their resources inside the `try` whose `finally` removes them — the REJECT chain in
+    `case_blocked_encrypted_path`, and the chain plus the getent shim in the unverifiable-restoration case.
+    `TestChainIsClosedWhenOpeningFails` (registered) fails the rule script itself and reads a `iptables -X` after
+    the failed `iptables -N`; with the old ordering it is red with `the chain opened before a failure was never
+    removed`. `tests.test_podman_dot_policy`: `Ran 10 … OK`.
 - [ ] 5.20 B50-02 `tools/podman_e2e/dot_policy.py:135` — `_dot_step` appends `2>/dev/null` while its `require` message prints `result.stderr`, so a refused `--prepare-dns` step reports an always-empty stderr +1 more. Acceptance: the failure message of a refused step carries the product's stderr.
 - [ ] 5.21 B51-01 `tools/podman_e2e/http_probe.py:252` — `main` catches `(ProbeError, OSError, ssl.SSLError)`, but `http.client.HTTPException` is not an OSError, so a truncated response prints a traceback instead of the documented JSON report. Acceptance: a target sending a malformed status line yields a JSON report on stdout and no traceback.
 - [ ] 5.22 B51-02 `tools/podman_e2e/gate.py:426` — `options = block.get(event)` treats a bare `pull_request:` (parsed as None) as a missing trigger, so a valid workflow is rejected. Acceptance: a workflow carrying a bare `pull_request:` produces no problem, asserted by a feed of that document.
