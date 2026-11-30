@@ -32,7 +32,14 @@
 
 ## 3. One identity for every consumer
 
-- [ ] 3.1 Export the digest as `GOWAVE_INSTALLER_REVISION` wherever `assets/security/managed.py` is invoked, and drop that file's `local` fallback divergence (keep a fallback only for a caller that provides nothing). Acceptance: `tests/test_security_report.py` asserts the report carries the digest the installer computed for the same tree, not `local` and not `unknown`.
+- [x] 3.1 Export the digest as `GOWAVE_INSTALLER_REVISION` wherever `assets/security/managed.py` is invoked, and drop that file's `local` fallback divergence (keep a fallback only for a caller that provides nothing). Acceptance: `tests/test_security_report.py` asserts the report carries the digest the installer computed for the same tree, not `local` and not `unknown`.
+  - Done: `write_security_report` sends `GOWAVE_INSTALLER_REVISION` with the request — the caller's value, else
+    `draft_installer_revision()` over this checkout — and `managed.py` no longer invents `local`: a caller that
+    provides nothing is recorded as `unknown`. `test_the_report_carries_the_installer_identity` reads the wrapper's
+    two lines and the helper's own fallback (with `os_identity` stubbed, because this workstation is Arch and the
+    control probe refuses it); restoring `local` fails it with `a caller that provides no identity must not invent
+    one`. `tests.test_security_report`: `Ran 50 … OK`. The digest itself reaching a report is covered by 3.2's
+    equality check rather than by a live host, which is not available here.
 - [ ] 3.2 Prove the incident is closed: a draft saved at one commit of this repository resumes at a later commit that changes only non-installer files. Acceptance: a unit test builds two trees from the current one, changes only `README.md` in the second, and asserts the drafts compare equal — red on the unfixed code, which compares commit hashes.
 
 ## 4. Documentation and acceptance

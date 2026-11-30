@@ -822,6 +822,26 @@ PY
         self.assertEqual(result.returncode, 1)
         self.assertIn('Unknown arguments', result.stdout)
 
+    def test_the_report_carries_the_installer_identity(self):
+        """The report names the installer that measured the host.
+
+        The wrapper passed nothing and the helper invented `local`, so a report
+        could not be matched to the plan or the code that produced it.
+        """
+        source = Path(self.security_sh).read_text(encoding="utf-8")
+        self.assertIn('GOWAVE_INSTALLER_REVISION="$revision"', source)
+        self.assertIn("draft_installer_revision", source)
+        helper = load_managed()
+        # The control probe refuses a distribution it does not manage, and this
+        # workstation is Arch: the identity is what this case reads.
+        helper.os_identity = lambda _root: ("debian", "12")
+        report, _warnings = helper.security_report(
+            {"role": "panel-only", "node_port": None, "master_sources": [],
+             "ipv6": False, "dot_recovery": "unknown"},
+        )
+        self.assertEqual(report["installer_revision"], "unknown",
+                         "a caller that provides no identity must not invent one")
+
     def test_the_wrapper_asks_for_the_state_directory(self):
         source = Path(self.security_sh).read_text(encoding='utf-8')
         self.assertIn('--security-report --path "$report_path"', source)

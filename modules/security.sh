@@ -74,8 +74,16 @@ json.dump({"role": role,
     # reads `${GOWAVE_STATE_DIR}/security-report.json`, so a refresh written to the
     # helper's default would land where the combine never looks.
     local report_path="${GOWAVE_STATE_DIR:-/var/lib/gowave-auto-nginx}/security-report.json"
+    # The report names the installer that measured the host, and it is the same
+    # identity a saved plan is keyed to: a caller that provides one keeps it,
+    # otherwise the digest over this checkout is used.
+    local revision="${GOWAVE_INSTALLER_REVISION:-}"
+    if [[ -z "$revision" ]] && declare -F draft_installer_revision >/dev/null 2>&1; then
+        revision=$(draft_installer_revision)
+    fi
     if ! output=$(printf '%s' "$request" \
-        | python3 "$MANAGED_SECURITY_PY" --security-report --path "$report_path"); then
+        | GOWAVE_INSTALLER_REVISION="$revision" \
+            python3 "$MANAGED_SECURITY_PY" --security-report --path "$report_path"); then
         rc=1
     fi
     printf '%s\n' "$output"
