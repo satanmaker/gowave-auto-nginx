@@ -146,15 +146,21 @@ _ssh_bootstrap_check_stage_timeouts() {
     : > "$time_file"
 }
 
+# Args: node name, optional read timeout in seconds (default 60)
 ssh_bootstrap_worker_progress() {
-    local node="$1" line chunk status pending="" stage=deployment heartbeats=0
+    local node="$1" read_timeout="${2:-60}"
+    local line chunk status pending="" stage=deployment heartbeats=0
     local -A seen=()
     while true; do
         status=0
-        IFS= read -r -t 60 chunk || status=$?
+        IFS= read -r -t "$read_timeout" chunk || status=$?
         pending+="$chunk"
         if (( status > 128 )); then
-            if [[ -n "$node" && "$GOWAVE_SSH_NOTICE_OUT" != /dev/null ]] && (( heartbeats < 59 )); then
+            # A heartbeat is emitted for every timed-out read, so a stage longer
+            # than the deployment budget keeps its liveness line: the counter used
+            # to stop at 59 and the longest stage went silent. It is reset at a
+            # stage switch, because a new stage is a new wait.
+            if [[ -n "$node" && "$GOWAVE_SSH_NOTICE_OUT" != /dev/null ]]; then
                 heartbeats=$((heartbeats + 1))
                 printf '%s\n' "$(tf wizard.phase.waiting "$node" "$stage")" > "$GOWAVE_SSH_NOTICE_OUT" 2>/dev/null || true
             fi
@@ -173,6 +179,7 @@ ssh_bootstrap_worker_progress() {
                         _ssh_bootstrap_check_stage_timeouts "$node"
                     fi
                     stage="$new_stage"
+                    heartbeats=0
                     if [[ "$GOWAVE_SSH_NOTICE_OUT" == /dev/null ]]; then
                         printf '%s\n' "$line" >&2
                     else

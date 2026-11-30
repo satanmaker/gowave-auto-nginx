@@ -69,7 +69,12 @@
     plus the sentence, then `RC=0`; the unchecked call makes the first case fail. `tests.test_ssh_bootstrap`:
     `Ran 63 … OK`.
 
-- [ ] 7.2 B11-04 `modules/ssh_bootstrap.sh:157` — the heartbeat counter is never reset at a stage switch and emission stops at `heartbeats < 59`, so the longest stage loses its only liveness line after 59 minutes even though the deployment budget is 60. Acceptance: a test that simulates 70 minute-long read timeouts keeps observing a heartbeat line past the 60th minute and prints one again after a stage change, red today with silent output after the 59th.
+- [x] 7.2 B11-04 `modules/ssh_bootstrap.sh:157` — the heartbeat counter is never reset at a stage switch and emission stops at `heartbeats < 59`, so the longest stage loses its only liveness line after 59 minutes even though the deployment budget is 60. Acceptance: a test that simulates 70 minute-long read timeouts keeps observing a heartbeat line past the 60th minute and prints one again after a stage change, red today with silent output after the 59th.
+  - Done: the `heartbeats < 59` ceiling is gone and the counter is reset at every `GOWAVE-WORKER-STAGE:` switch;
+    the read timeout is the function's second argument (default 60) so the loop can be driven in a test.
+    `TestHeartbeatsDoNotExpire` (registered) feeds the loop from a kept-open producer with a 0.01 s read timeout: 90
+    beats land in the first stage (the ceiling stopped at exactly 59 — `59 not greater than 59`), and the stage
+    after the switch beats another 20+. `tests.test_ssh_bootstrap`: `Ran 64 … OK`.
 
 ## 8. Strict mode everywhere (1)
 
