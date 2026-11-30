@@ -466,6 +466,60 @@ class TestPasswordHandling(unittest.TestCase):
             self.assertNotIn(str(password_file), argv)
 
 
+class TestStageBudgetsAreMeasured(unittest.TestCase):
+    """The transition judges the stage that ended before it records the next."""
+
+    def run_transition(self, workdir, stage, elapsed):
+        time_file = Path(workdir) / "stage-time"
+        notice = Path(workdir) / "notice"
+        notice.write_text("", encoding="utf-8")
+        start = int(time.time()) - elapsed
+        time_file.write_text(f"{stage}\t{start}\n", encoding="utf-8")
+        script = (
+            SOURCE
+            + f"export GOWAVE_SSH_NOTICE_OUT={shlex.quote(str(notice))}\n"
+            + f"export GOWAVE_SSH_STAGE_TIME_FILE={shlex.quote(str(time_file))}\n"
+            + f"GOWAVE_SSH_LANG=en\n"
+            + f"ssh_bootstrap_phase_transition {stage} node.example.com\n"
+        )
+        finished = bash(script)
+        return finished, notice.read_text(encoding="utf-8"), time_file.read_text(encoding="utf-8")
+
+    def test_a_stage_that_exceeded_its_budget_is_named(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            _finished, notice, _time_file = self.run_transition(workdir, "prepare_key", 200)
+        self.assertIn("Stage prepare_key on node.example.com exceeded its budget", notice)
+        self.assertIn("200 seconds elapsed", notice)
+
+    def test_a_stage_inside_its_budget_is_silent(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            _finished, notice, _time_file = self.run_transition(workdir, "prepare_key", 5)
+        self.assertNotIn("exceeded its budget", notice)
+
+    def test_the_new_stage_is_recorded_after_the_previous_one_is_judged(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            _finished, _notice, time_file = self.run_transition(workdir, "prepare_key", 5)
+        self.assertIn("prepare_key\t", time_file,
+                      "the transition left no start for the stage it entered")
+
+    def test_a_captured_worker_run_records_its_stage_start(self):
+        # A captured run prints the marker instead of asking the catalog, which
+        # skipped the recording entirely and left the 60-minute stage untimed.
+        with tempfile.TemporaryDirectory() as workdir:
+            time_file = Path(workdir) / "stage-time"
+            script = (
+                SOURCE
+                + "export GOWAVE_SSH_NOTICE_OUT=/dev/null\n"
+                + f"export GOWAVE_SSH_STAGE_TIME_FILE={shlex.quote(str(time_file))}\n"
+                + "GOWAVE_SSH_LANG=en\n"
+                + "printf 'GOWAVE-WORKER-STAGE:hardening\\n' | ssh_bootstrap_worker_progress worker-1 0.01\n"
+            )
+            finished = bash(script)
+            recorded = time_file.read_text(encoding="utf-8") if time_file.exists() else ""
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertIn("hardening\t", recorded,
+                      "a captured run recorded no stage start")
+
 class TestHeartbeatsDoNotExpire(unittest.TestCase):
     """A long stage keeps its liveness line, and a new stage starts counting again.
 
@@ -876,7 +930,7 @@ echo RC=0
             )
             self.assertEqual(process.returncode, 0, seen)
             # Format: "Stage <node> on <stage> exceeded its budget: <elapsed> seconds elapsed (budget: <budget> minutes)."
-            self.assertIn(b"Stage worker.example.com on hardening exceeded its budget", seen)
+            self.assertIn(b"Stage hardening on worker.example.com exceeded its budget", seen)
             # Accept 7200 or 7201 due to 1-second timing variance between writing the file and reading it
             self.assertTrue(
                 b"7200" in seen or b"7201" in seen,

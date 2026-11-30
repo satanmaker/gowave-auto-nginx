@@ -42,7 +42,17 @@
 
 ## 4. Stage budgets are measured (1)
 
-- [ ] 4.1 B11-01 `modules/ssh_bootstrap.sh:551` — `_ssh_phase` calls `ssh_bootstrap_phase_notice`, which records the new stage start, immediately before `_ssh_bootstrap_check_stage_timeouts`, whose `: > "$time_file"` erases it in the same transition, and captured runs bypass `phase_notice` for worker stages, so the `wizard.phase.timeout` notice can never fire +3 more. Acceptance: driving `_ssh_phase` through a shell stage that exceeds its budget prints the documented `Stage %s on %s exceeded its budget` notice naming the stage and host, and a captured run leaves worker stage starts in the time file, red today with an empty file.
+- [x] 4.1 B11-01 `modules/ssh_bootstrap.sh:551` — `_ssh_phase` calls `ssh_bootstrap_phase_notice`, which records the new stage start, immediately before `_ssh_bootstrap_check_stage_timeouts`, whose `: > "$time_file"` erases it in the same transition, and captured runs bypass `phase_notice` for worker stages, so the `wizard.phase.timeout` notice can never fire +3 more. Acceptance: driving `_ssh_phase` through a shell stage that exceeds its budget prints the documented `Stage %s on %s exceeded its budget` notice naming the stage and host, and a captured run leaves worker stage starts in the time file, red today with an empty file.
+  - Done: `_ssh_phase` now delegates to `ssh_bootstrap_phase_transition`, which judges the stage that just ended
+    *before* recording the new one, so `_ssh_bootstrap_check_stage_timeouts` no longer truncates the start it was
+    meant to judge; the loop variables of that check are `local` (the `read` was overwriting the caller's `id`,
+    which left the announcement empty); the timeout line passes `id` then `node`, as the catalog's `Stage %s on %s`
+    reads; a timeout survives the routine stage line that follows it; and a captured run records its worker stage
+    starts and keeps them, since it has no operator to notify.
+    `TestStageBudgetsAreMeasured` proves a 200-second `prepare_key` prints `Stage prepare_key on node.example.com
+    exceeded its budget`, a stage inside budget stays silent, the entered stage is recorded, and a captured
+    `hardening` marker lands in the time file. Restoring the old order fails the first case; the older assertion that
+    pinned the swapped wording now reads the documented order. `tests.test_ssh_bootstrap`: `Ran 45 … OK`.
 
 ## 5. Verification fails closed (1)
 

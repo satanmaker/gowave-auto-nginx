@@ -106,6 +106,24 @@ declare -A _SSH_BOOTSTRAP_STAGE_BUDGETS=(
 )
 
 # Record the start time of a stage for timeout tracking.
+# Move to a new stage: judge the one that just ended, then record this one.
+#
+# The order is the contract: `_ssh_bootstrap_check_stage_timeouts` erases the
+# file it reads, so recording the new start first left nothing to judge and the
+# `wizard.phase.timeout` notice could never fire.
+# Args: phase id, host
+ssh_bootstrap_phase_transition() {
+    local id="$1" node="$2"
+    printf 'PHASE:%s\n' "$id" >&2
+    _SSH_BOOTSTRAP_TIMEOUT_EMITTED=0
+    _ssh_bootstrap_check_stage_timeouts "$node"
+    # The routine stage line would overwrite a timeout the operator needs to see.
+    if (( _SSH_BOOTSTRAP_TIMEOUT_EMITTED == 0 )); then
+        ssh_bootstrap_phase_notice "$id" "$node"
+    fi
+    _SSH_BOOTSTRAP_TIMEOUT_EMITTED=0
+}
+
 _ssh_bootstrap_record_stage_start() {
     local id="$1"
     local budget="${_SSH_BOOTSTRAP_STAGE_BUDGETS[$id]:-0}"
@@ -123,8 +141,11 @@ _ssh_bootstrap_emit_stage_timeout() {
         local text
         text="$(t "wizard.phase.timeout")"
         if [[ "$text" != "wizard.phase.timeout" ]]; then
+            # The catalog's format is `Stage %s on %s`: the stage first, then the
+            # host. Passing the node first printed the pair the wrong way round.
             # shellcheck disable=SC2059
-            printf "$text\n" "$node" "$id" "$elapsed" "$budget" > "$GOWAVE_SSH_NOTICE_OUT" 2>/dev/null || true
+            printf "$text\n" "$id" "$node" "$elapsed" "$budget" > "$GOWAVE_SSH_NOTICE_OUT" 2>/dev/null || true
+            _SSH_BOOTSTRAP_TIMEOUT_EMITTED=1
         fi
     fi
 }
@@ -135,11 +156,13 @@ _ssh_bootstrap_check_stage_timeouts() {
     local node="$1"
     local time_file="${GOWAVE_SSH_STAGE_TIME_FILE:-}"
     [[ -f "$time_file" ]] || return 0
-    local now
+    local now id start elapsed
     now=$(date +%s)
+    # The loop variables are local: without this the `read` overwrote the
+    # caller's `id`, so the stage the transition then announced was empty.
     while IFS=$'\t' read -r id start; do
         [[ -n "$id" && -n "$start" ]] || continue
-        local elapsed=$((now - start))
+        elapsed=$((now - start))
         _ssh_bootstrap_emit_stage_timeout "$id" "$node" "$elapsed"
     done < "$time_file"
     # Clear the file after reporting so timeouts are not re-reported.
@@ -182,6 +205,9 @@ ssh_bootstrap_worker_progress() {
                     heartbeats=0
                     if [[ "$GOWAVE_SSH_NOTICE_OUT" == /dev/null ]]; then
                         printf '%s\n' "$line" >&2
+                        # A captured run has no terminal, but the stage is still
+                        # timed: without this the deployment budget had no start.
+                        _ssh_bootstrap_record_stage_start "${line#*:}"
                     else
                         ssh_bootstrap_phase_notice "${line#*:}" "$node"
                     fi
@@ -191,8 +217,11 @@ ssh_bootstrap_worker_progress() {
             *) printf '%s\n' "$line" ;;
         esac
     done
-    # Final timeout check when SSH session ends
-    _ssh_bootstrap_check_stage_timeouts "$node"
+    # Final timeout check when the session ends. A captured run has no operator
+    # to notify, so its file is left as the record of which stages ran.
+    if [[ "$GOWAVE_SSH_NOTICE_OUT" != /dev/null ]]; then
+        _ssh_bootstrap_check_stage_timeouts "$node"
+    fi
 }
 
 ssh_bootstrap_fingerprint() {
@@ -561,10 +590,7 @@ ssh_bootstrap_onboard_one() {
     # Phase tracking: print phase markers to stderr for the caller to capture
     _ssh_phase() {
         phase="$1"
-        printf 'PHASE:%s\n' "$phase" >&2
-        ssh_bootstrap_phase_notice "$phase" "$host"
-        # Check for timeouts of previous stages after each phase transition
-        _ssh_bootstrap_check_stage_timeouts "$host"
+        ssh_bootstrap_phase_transition "$phase" "$host"
     }
 
     _ssh_phase "prepare_key"
