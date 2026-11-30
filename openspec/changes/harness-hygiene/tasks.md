@@ -459,7 +459,11 @@
     finds no bare-backslash line and no `\n\
 ` in the generated script; restoring the backslash makes all three
     cases fail. `tests.test_podman_mutation_baseline`: `Ran 20 … OK`.
-- [ ] 6.6 B58-02 `tools/podman_e2e/rollback_sides.py:153` — `driver_script()` returns only `_DRIVER` although its docstring promises the finalizer sourced from the scratch tree and its three runs +1 more. Acceptance: either the finalizer body is included and the docstring matches, or the function is gone with `git grep -n driver_script` empty.
+- [x] 6.6 B58-02 `tools/podman_e2e/rollback_sides.py:153` — `driver_script()` returns only `_DRIVER` although its docstring promises the finalizer sourced from the scratch tree and its three runs +1 more. Acceptance: either the finalizer body is included and the docstring matches, or the function is gone with `git grep -n driver_script` empty.
+  - Done: `driver_script()` is removed — `grep -rn driver_script tools/podman_e2e/rollback_sides.py` is empty —
+    because `_run` is the only driver and it writes the finalizer to `$workdir/lib.sh`, which `_DRIVER` sources. The
+    docstring's promise that the body was included was the only thing wrong with it.
+    `tests.test_podman_rollback_sides`: `Ran 19 … OK`.
 - [ ] 6.7 B63-01 `tools/tests/test_config.py:92` — Three reality_fingerprint tests call `.replace("198.51.100.1", …).replace("198.51.100.2", …)` on a fixture already holding 93.184.216.34 and .35, so both replacements are no-ops +2 more. Acceptance: the fixture carries the addresses the tests substitute (or the replaces are removed) and the tests still cover the IP form they name.
 - [ ] 6.8 B63-02 `tools/tests/test_cli_runner.py:182` — `assertEqual(res["skipped_count"], 15)` duplicates `tools/tests/test_negative.py:468-477`, so the constant 15 must be kept in step in two places +1 more. Acceptance: one test remains with the count derived from the suite's own scenario list and the duplicate is deleted.
 - [ ] 6.9 B64-03 `tools/tests/test_teardown_and_reporting.py:9` — `import subprocess` appears twice, on lines 7 and 9. Acceptance: the module imports subprocess once (`grep -c '^import subprocess$'` reports 1) and its tests still pass.

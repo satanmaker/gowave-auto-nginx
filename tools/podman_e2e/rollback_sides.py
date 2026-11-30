@@ -149,15 +149,6 @@ def function_body(path: Path = None) -> str:
     return _function_body(path or AUTO_SCRIPT, _FUNCTION_SIGNATURE)
 
 
-def driver_script(path: Path = None) -> str:
-    """The shipped finalizer, sourced from the scratch tree, and its three runs."""
-    body = function_body(path)
-    if body.count(_FUNCTION_SIGNATURE) != 1:
-        raise AssertionError(
-            f"{_FUNCTION_SIGNATURE!r} occurs {body.count(_FUNCTION_SIGNATURE)} times")
-    return _DRIVER
-
-
 def _write_scenario(workdir: Path, name: str, state: str, worker_exit: int) -> None:
     directory = workdir / name
     directory.mkdir(parents=True)
