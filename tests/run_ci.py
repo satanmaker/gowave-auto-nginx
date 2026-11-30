@@ -82,6 +82,7 @@ SUITES = {
         "test_install_mode.TestNodeSquadProvisioning",
         "test_install_mode.TestSquadReuse",
         "test_install_mode.TestPanelOnlyHealthAndStatus",
+        "test_node_integration.TestFloatingInstallerTempFile",
         "test_podman_topology.TestLoopbackPortPublish",
         "test_podman_traffic.TestRevokedLogs",
         "test_podman_panel_only.TestCredentialKeyCountScript",

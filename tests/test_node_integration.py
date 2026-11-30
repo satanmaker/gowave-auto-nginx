@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import base64
+import glob
 import hashlib
 import json
 import os
@@ -133,6 +134,85 @@ def run_rendered_finalizer(directory, transaction, lease_token, holder_token=Non
     recorded = json.loads(result_path.read_text(encoding="utf-8"))
     return subprocess.CompletedProcess(command, recorded["returncode"],
                                        recorded["stdout"], recorded["stderr"])
+
+
+class TestFloatingInstallerTempFile(unittest.TestCase):
+    """A failing floating install removes its temporary script.
+
+    The branch runs the fetched installer with `bash "$tmp_inst"` under errexit
+    inside a subshell: before this case the removal never ran on the one path
+    that matters — the failing install — and a script with the Worker secret in
+    it stayed in /tmp.
+    """
+
+    MODULE = (REPO_ROOT / "modules" / "node.sh").read_text(encoding="utf-8")
+
+    def branch(self):
+        """The floating-install subshell, opening `(` through closing `)`."""
+        body = self.MODULE[self.MODULE.index("install_local_node() {"):]
+        echo = body.index('echo "Fetching upstream gowave-node installer..."')
+        start = body.index("(\n", echo)
+        end = body.index("\n            )\n", start) + len("\n            )")
+        return body[start:end] + "\n"
+
+    def leftovers(self):
+        return set(glob.glob("/tmp/gowave-node-install-*.sh"))
+
+    def run_branch(self, installer_body):
+        with tempfile.TemporaryDirectory() as directory:
+            bin_dir = Path(directory) / "bin"
+            bin_dir.mkdir()
+            curl = bin_dir / "curl"
+            # `-o <path>` is the only argument the branch uses to write the file.
+            curl.write_text(
+                "#!/usr/bin/env bash\n"
+                "while [[ $# -gt 0 ]]; do\n"
+                '  if [[ "$1" == "-o" ]]; then shift; printf %s "$FAKE_INSTALLER" > "$1"; fi\n'
+                "  shift\n"
+                "done\n",
+                encoding="utf-8",
+            )
+            curl.chmod(0o755)
+            # The branch is a subshell inside a function: `local` is legal only
+            # there, and the errexit behaviour under test is the subshell's.
+            script = (
+                "set -Eeuo pipefail\n"
+                "run_probe() {\n"
+                "secret_key=test-secret\n"
+                "node_port=3002\n"
+                "normalized_node_ver=latest\n"
+                + self.branch()
+                + "}\nrun_probe\n"
+            )
+            return subprocess.run(
+                ["bash", "-c", script],
+                capture_output=True, text=True, timeout=120,
+                env={
+                    **os.environ,
+                    "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                    "FAKE_INSTALLER": installer_body,
+                },
+            )
+
+    def test_a_failing_installer_leaves_no_script_behind(self):
+        before = self.leftovers()
+        finished = self.run_branch("echo 'installer exploded' >&2\nexit 3\n")
+        self.assertEqual(finished.returncode, 3, finished.stderr)
+        self.assertEqual(self.leftovers() - before, set(), "a temp installer survived the failure")
+
+    def test_a_successful_installer_leaves_no_script_behind(self):
+        before = self.leftovers()
+        finished = self.run_branch("exit 0\n")
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertEqual(self.leftovers() - before, set())
+
+    def test_a_passing_branch_under_errexit_does_not_need_the_script_to_stay(self):
+        # The failure is the path that used to break: with errexit the subshell
+        # left before `rm`, so this is the case that must hold.
+        before = self.leftovers()
+        finished = self.run_branch("exit 1\n")
+        self.assertNotEqual(finished.returncode, 0)
+        self.assertEqual(self.leftovers() - before, set())
 
 
 class TestNodeIntegration(unittest.TestCase):
