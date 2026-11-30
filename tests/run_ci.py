@@ -109,6 +109,7 @@ SUITES = {
         "test_podman_lock_cases.TestPostLockMarkerField",
         "test_podman_catalog.TestDivergenceGuardSwappedCounts",
         "test_install_mode.TestRootPrecondition",
+        "test_install_mode.TestNodeRollbackArgumentContract",
         "test_wizard.TestWizardCatalog",
         "test_wizard.TestVariantMenu",
         "test_wizard.TestHostnameValidation",

@@ -1821,6 +1821,26 @@ else:
                 echo "Usage: gowave-auto.sh node rollback [--vision-domain <domain>] <worker-ip> <worker-domain> <reality-domain> [ssh-user] [ssh-port]" >&2
                 return 1
             fi
+            # The contract `node add` enforces, for the same reason: a value that
+            # starts with a dash is interpolated into `ssh "${ssh_user}@${host}"`,
+            # where OpenSSH reads it as an option (`-oProxyCommand=...`) instead
+            # of a user name.
+            if [[ ! "$ssh_port" =~ ^[0-9]+$ ]] || (( ssh_port < 1 || ssh_port > 65535 )); then
+                echo "Error: SSH port must be between 1 and 65535." >&2
+                return 2
+            fi
+            if [[ ! "$ssh_user" =~ ^[A-Za-z_][A-Za-z0-9._-]{0,31}$ ]]; then
+                echo "Error: invalid SSH username." >&2
+                return 2
+            fi
+            if ! python3 -c 'import ipaddress,sys
+try:
+    ipaddress.ip_address(sys.argv[1])
+except ValueError:
+    sys.exit(1)' "$ip"; then
+                echo "Error: invalid worker IP address." >&2
+                return 2
+            fi
             require_root "gowave-auto.sh node $subcmd" || return 1
             acquire_lock
             local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"

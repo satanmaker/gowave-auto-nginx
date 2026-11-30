@@ -2,7 +2,12 @@
 
 ## 1. Validated access on every node path (1)
 
-- [ ] 1.1 B05-04 `gowave-auto.sh:1821` — the `node rollback`/`node remove` branch takes `ssh_user` straight from `positional_args[3]` with none of the username-regex, port and IP validation that `node add` and `node reapply` enforce, so a `-oProxyCommand=…` value is interpolated into the `ssh … "${ssh_user}@${host}"` invocation as an option instead of being refused +2 more. Acceptance: a test that runs the rollback argument parser with `-oProxyCommand=…` as the user and with a non-numeric port exits non-zero with the invalid-username/invalid-port message before any ssh process starts, red on the current tree with exit 0.
+- [x] 1.1 B05-04 `gowave-auto.sh:1821` — the `node rollback`/`node remove` branch takes `ssh_user` straight from `positional_args[3]` with none of the username-regex, port and IP validation that `node add` and `node reapply` enforce, so a `-oProxyCommand=…` value is interpolated into the `ssh … "${ssh_user}@${host}"` invocation as an option instead of being refused +2 more. Acceptance: a test that runs the rollback argument parser with `-oProxyCommand=…` as the user and with a non-numeric port exits non-zero with the invalid-username/invalid-port message before any ssh process starts, red on the current tree with exit 0.
+  - Done: the `rollback|remove` branch validates the port, the user name and the worker IP before
+    `require_root`, the lock and any ssh, with the same messages `node add` uses. `TestNodeRollbackArgumentContract`
+    (registered in `--suite nonroot`) drives both subcommands with `-oProxyCommand=payload`, `not-a-port` and
+    `70000`, reads exit 2 and the refusal, and finds no `ssh` marker file. With the validation block removed the case
+    is red with six failures; with it, `Ran 1 … OK`. `bash -n gowave-auto.sh` is clean.
 
 ## 2. CLI fails on unknown input (1)
 
