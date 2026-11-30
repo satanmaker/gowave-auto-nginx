@@ -340,6 +340,9 @@ rules:
                     "Payload cryptographic verification PASSED\n"
                     "Handshake SUCCESS: TLSv1.3 negotiated\n"
                     "Node response: HTTP/1.1 200 OK\n"
+                    # The verifier's own verdict, which the wrapper now reads
+                    # instead of a substring of the output.
+                    "mTLS 1.3 control plane verification PASSED.\n"
                 ),
                 returncode=0,
             ),
@@ -368,6 +371,9 @@ rules:
                     "Payload cryptographic verification PASSED\n"
                     "Handshake SUCCESS: TLSv1.3 negotiated\n"
                     "Node response: HTTP/1.1 200 OK\n"
+                    # The verifier's own verdict, which the wrapper now reads
+                    # instead of a substring of the output.
+                    "mTLS 1.3 control plane verification PASSED.\n"
                 ),
                 returncode=0,
             ),
