@@ -117,6 +117,13 @@
 ## 11. Acceptance (2)
 
 - [ ] 11.1 Run the nonroot suite and the affected Podman cells; record the run directory and commit.
+  - Partial, still open: on `585cf3b`, `python3 tests/run_ci.py --suite nonroot` ends with
+    `Ran 3940 tests in 4008.208s` / `OK (skipped=6)` and `suite_exit=0`, and the run before it (21 failures) was
+    what exposed the two follow-ups this change had caused: the 34 `modules/api_client.py` citations on the
+    discovery page had to move by the seven lines the remark guard added (`585cf3b`), and the section-6 mTLS
+    fixtures needed the verifier's own verdict line that the wrapper now reads. **The Podman cells did not run:**
+    they need a rootful Podman store and this session's `sudo` is locked out, so the AIO/MN install cells that
+    exercise `provision_hosts` through `node add` are unmeasured here. The box stays open until they run.
 - [x] 11.2 Record, per finding, the failing assertion observed before the fix.
   - Done: each of the eleven findings carries the failing assertion observed before its fix in its own `Done:`
     line — 1.1 six failures on the invalid argument, 2.1 exit 0 for `user bogus`, 3.1 `GoWaveHostConflict not
