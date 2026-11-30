@@ -23,7 +23,7 @@ from __future__ import annotations
 import json
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from tools.podman_e2e import matrix
 from tools.podman_e2e.runner import (
@@ -61,14 +61,25 @@ def probe(topology: str) -> Dict[str, Any]:
         runner.add(Case(PROBE_CASE_ID, topology, lambda _context: {}))
         status = runner.execute()
         report = json.loads((context.artifact_dir / "result.json").read_text(encoding="utf-8"))
-        cases = report.get("cases") or [{}]
+        cases = _reported_cases(report)
+        first = cases[0] if cases else {}
         return {
             "exit_status": status,
             "overall": report.get("overall"),
-            "case_status": cases[0].get("status"),
-            "case_message": cases[0].get("message") or "",
+            "case_status": first.get("status"),
+            "case_message": first.get("message") or "",
             "case_count": len(cases),
         }
+
+
+def _reported_cases(report: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """The cases a result document carries, without inventing one.
+
+    ``report.get("cases") or [{}]`` made ``case_count`` always 1, so the count
+    guard below could not fail on a report that dropped its cases.
+    """
+    cases = report.get("cases")
+    return cases if isinstance(cases, list) else []
 
 
 def case_budget(context: RunContext) -> Dict[str, Any]:
@@ -97,12 +108,12 @@ def case_budget(context: RunContext) -> Dict[str, Any]:
     assert observed["overall"] == INCOMPLETE, (
         f"the exhausted probe reports overall {observed['overall']!r}, not {INCOMPLETE!r}"
     )
-    assert observed["case_status"] == INCOMPLETE, (
-        f"the unexecuted case reports {observed['case_status']!r}, not {INCOMPLETE!r}"
-    )
     assert observed["case_count"] == 1, (
         f"the exhausted probe reported {observed['case_count']} cases: a case dropped "
         "from the report is the truncated pass this case exists to refuse"
+    )
+    assert observed["case_status"] == INCOMPLETE, (
+        f"the unexecuted case reports {observed['case_status']!r}, not {INCOMPLETE!r}"
     )
     assert UNEXECUTED_PHRASE in observed["case_message"], (
         f"the unexecuted case says {observed['case_message']!r}, which does not name "
