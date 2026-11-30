@@ -169,6 +169,13 @@ class TestProductionBundleCase(unittest.TestCase):
                 self.assertIsNone(refusal)
                 self.assertTrue(facts)
 
+    def test_the_run_context_survives_the_ssl_context(self):
+        # The case rebound its `context` parameter to the ssl context, so the
+        # RunContext the suite passes was gone after that line.
+        run_context = SimpleNamespace(topology="aio", run_id="podman-aio-dp12-00000000")
+        facts = trust_bundle.case_production_bundle_excludes_staging(object(), run_context)
+        self.assertEqual(facts["run_id"], "podman-aio-dp12-00000000")
+
     def test_the_evidence_is_exactly_what_the_catalog_records(self):
         facts, _ = run_case()
         registry = catalog.driver_registry()
