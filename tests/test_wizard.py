@@ -1805,34 +1805,49 @@ class TestDeploymentDraftPersistence(unittest.TestCase):
         # uninstall: nothing here removes anything but the draft.
         self.assertIn("still_planned=multi-node", abandoned.stdout)
 
-    def test_a_draft_from_another_installer_revision_is_refused_rather_than_used(self):
-        # A resume after an upgrade that changed the plan vocabulary cannot mean
-        # what the saved answers meant. The store refuses to rewrite the draft,
-        # so the resume has to refuse to restore it: accepting answers it could
-        # never save would lose them silently at the end of the collection.
-        saved = self.run_wizard(
-            self.PLAN + "GOWAVE_INSTALLER_REVISION=rev-a draft_save_plan\n"
-        )
-        self.assertEqual(saved.returncode, 0, saved.stderr)
+    def test_a_draft_from_another_installer_revision_is_a_choice(self):
+        """A mismatch is somebody's plan, so it is a question, not a refusal.
 
-        moved = self.run_wizard(
-            "GOWAVE_INSTALLER_REVISION=rev-b\n"
-            + self.PLAN
-            + "if draft_save_plan >/dev/null 2>&1; then printf 'SAVED\\n'; else printf 'REFUSED\\n'; fi\n"
-            "rc=0\n"
-            "wizard_collect_plan >/dev/null || rc=$?\n"
-            "printf 'COLLECT_RC=%d\\n' \"$rc\"\n"
-        )
-        self.assertEqual(moved.returncode, 0, moved.stderr)
-        self.assertIn("REFUSED", moved.stdout)
-        self.assertIn("rev-a", moved.stderr)
-        self.assertIn("Use the original installer revision", moved.stderr)
-        self.assertIn("COLLECT_RC=1", moved.stdout)
-        self.assertNotIn("Select deployment scheme", moved.stderr)
-        self.assertNotIn("Saved plan restored", moved.stderr)
-        stored = self.run_wizard(DUMP_STORED_REVIEW)
-        self.assertEqual(stored_values(stored.stdout)["panel"], "panel.example.com",
-                         "a refused resume changed the plan the other revision saved")
+        The comparison sits behind the offer: answer 1 continues the saved plan
+        (adopting its identity so later saves match), 2 removes the file and
+        collects from scratch, 3 keeps the file and returns to the menu.
+        """
+        def resume(answer):
+            saved = self.run_wizard(
+                self.PLAN + "GOWAVE_INSTALLER_REVISION=rev-a draft_save_plan\n"
+            )
+            self.assertEqual(saved.returncode, 0, saved.stderr)
+            result = self.run_wizard(
+                "GOWAVE_INSTALLER_REVISION=rev-b\n"
+                "rc=0\n"
+                "draft_offer_resume || rc=$?\n"
+                "printf 'RC=%d\\n' \"$rc\"\n"
+                "[[ -f \"$GOWAVE_DRAFT_PATH\" ]] && printf 'FILE=present\\n'\n"
+                "printf 'ADOPTED=%s\\n' \"${GOWAVE_INSTALLER_REVISION:-}\"\n",
+                stdin=answer,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return result
+
+        continued = resume("1\n")
+        self.assertIn("The saved plan at", continued.stderr)
+        self.assertIn("rev-a", continued.stderr)
+        self.assertIn("RC=0", continued.stdout)
+        self.assertIn("Saved plan restored", continued.stdout)
+        self.assertIn("FILE=present", continued.stdout)
+        self.assertIn("ADOPTED=rev-a", continued.stdout,
+                      "continuing a plan must adopt the identity it was saved under")
+
+        restarted = resume("2\n")
+        self.assertIn("RC=1", restarted.stdout)
+        self.assertNotIn("FILE=present", restarted.stdout,
+                         "starting a new plan must remove the old file")
+
+        left = resume("3\n")
+        self.assertIn("RC=3", left.stdout)
+        self.assertIn("FILE=present", left.stdout,
+                      "leaving the menu must not touch the saved plan")
+        self.assertNotIn("Saved plan restored", left.stdout)
 
     def test_an_unsupported_draft_schema_is_preserved_and_stops_collection(self):
         self.assertEqual(self.run_wizard(self.PLAN + "draft_save_plan\n").returncode, 0)

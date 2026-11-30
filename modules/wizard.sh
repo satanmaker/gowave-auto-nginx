@@ -777,7 +777,11 @@ wizard_resume_panel_unverified() {
 # 1 — no draft, or the operator chose to start over: collect from scratch
 # 3 — the operator left the menu; nothing was changed, and the draft stays, so
 #     a later run can still continue it
-# 4 — the draft could not be read or belongs to a different installer revision
+# 4 — the draft could not be read
+#
+# A draft written by a different installer revision is not a dead end: the
+# operator is told which draft it is and given the same three answers, because
+# only they can decide whether the plan is still the one they want.
 #
 # Starting over abandons the draft without touching the deployment it
 # described: an abandoned plan is not an uninstall, a compensation or a rerun.
@@ -798,9 +802,14 @@ draft_offer_resume() {
     if ! saved_revision=$(printf '%s' "$document" | draft_document_revision); then
         saved_revision="unreadable"
     fi
+    local mismatch=0
     if [[ "$saved_revision" != "$(draft_installer_revision)" ]]; then
-        printf '%s\n' "$(tf wizard.draft.revision "$saved_revision" "$(draft_installer_revision)")" >&2
-        return 4
+        # The comparison sits behind the offer, not in front of it: a mismatch is
+        # a choice about somebody's plan, and refusing it silently left them with
+        # a file they could neither continue nor replace.
+        mismatch=1
+        printf '%s\n' "$(tf wizard.draft.revision "$saved_revision" \
+            "$(draft_installer_revision)" "${GOWAVE_DRAFT_PATH}")" >&2
     fi
     if ! draft_restore <<< "$document"; then
         printf '%s\n' "$(tf wizard.draft.unreadable 1)" >&2
@@ -814,6 +823,12 @@ draft_offer_resume() {
         answer=$(_wizard_prompt_read "> ") || return 3
         case "${answer,,}" in
             1 | continue | c)
+                if (( mismatch )); then
+                    # This run adopts the draft's identity, which is what
+                    # continuing the plan it describes means: every save then
+                    # matches the record instead of fighting it.
+                    GOWAVE_INSTALLER_REVISION="$saved_revision"
+                fi
                 printf '%s\n' "$(t wizard.draft.restored)"
                 return 0
                 ;;
