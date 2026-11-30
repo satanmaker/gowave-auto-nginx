@@ -2716,40 +2716,22 @@ def panel_probe(product: AioProduct, case_id: str, scope: str, extra: str = "") 
         return {}
 
 
-# The Panel the add-node refusal case names. A bare address never reaches the
-# probe the case is about — the wizard refuses it first, because a certificate
-# names a domain — and a name pointed at a loopback alias would not be refused
-# either: the product's own NGINX listens on 443 of every local address, so the
-# flow would meet that listener and report its certificate. The name is left to
-# resolve nowhere, which the ``.invalid`` TLD reserves: the API check then fails
-# on reachability, which is the step under test.
-ADD_NODE_REFUSED_PANEL = "panel-unverifiable.invalid"
-ADD_NODE_REFUSED_PROBE_MARKER = "gowave-e2e-add-node-refused-probe"
-# One resolution query in the container; the ceiling guards a stalled script,
-# not the expected cost.
-ADD_NODE_REFUSED_PROBE_TIMEOUT_SECONDS = 120
-
-# Every message ``wizard_verify_panel_api`` prints on a path that ends in
-# ``return 1``. The case accepts the set rather than one string: which step
-# fails depends on whether the address answers at all and whether what it
-# answers with is a certificate, and the claim under test is only that the flow
-# stops inside the verification step.
-PANEL_VERIFICATION_FAILURES = (
-    "TLS certificate verification failed.",
-    "Could not retrieve certificate.",
-    "Panel API unreachable.",
-    "Panel verification cancelled.",
-)
+# The add-node refusal case runs the operator's flow on a host that runs no
+# Panel. The wizard asks nothing on stdin: a prompt would hang instead of
+# refusing, so the empty input is part of the probe rather than a driver detail.
+# The sentence is read in English because the probe pins the language.
+ADD_NODE_NO_PANEL_REFUSAL = "Nodes are added only from the Panel host"
 
 
 def add_node_refusal_script() -> str:
-    """The operator's add-node wizard, run against a Panel it cannot verify.
+    """The operator's add-node wizard where the managed Panel is not.
 
     ``detect_local_panel`` is overridden because the host under test does run a
-    Panel: the mistake being refused is pointing the flow at some other address,
-    not failing to detect the local one. ``cmd_node`` is the mutation boundary,
-    so it is replaced by a printed sentinel — whether that line appears is the
-    fact that says the refused attempt never reached the Worker deployment.
+    Panel: the mistake being refused is running the flow somewhere the managed
+    Panel is not, and a second Panel is not something this installer offers.
+    ``cmd_node`` is the mutation boundary, so it is replaced by a printed
+    sentinel — whether that line appears is the fact that says the refused
+    attempt never reached the Worker deployment.
     """
     return "\n".join([
         "set -Eeuo pipefail",
@@ -2758,51 +2740,11 @@ def add_node_refusal_script() -> str:
         "set +e",
         "detect_local_panel() { return 1; }",
         "cmd_node() { printf 'GOWAVE_CMD_NODE_CALLED\\n'; }",
-        f"wizard_add_node_to_panel <<< '{ADD_NODE_REFUSED_PANEL}'",
+        "GOWAVE_WIZARD_LANG=en wizard_add_node_to_panel < /dev/null",
         "wizard_rc=$?",
         "printf 'GOWAVE_WIZARD_EXIT=%d\\n' \"$wizard_rc\"",
         "exit \"$wizard_rc\"",
     ])
-
-
-def add_node_refused_resolution(podman, container: str, case_id: str) -> Dict[str, Any]:
-    """Ask the container what the refusal case's Panel name resolves to.
-
-    The probe is the shared hosts-block script in ``remove`` mode: it drops any
-    entry this case wrote into a container that is reused across cases, then
-    reports what ``getent`` answers for the name with nothing steered. Its own
-    request reading is not asked for — a name that resolves at all is the
-    failure this probe exists to catch.
-    """
-    script = hosts_block_script(
-        "remove", ADD_NODE_REFUSED_PANEL, marker=ADD_NODE_REFUSED_PROBE_MARKER,
-    )
-    result = podman.exec_bash(
-        container, script, check=False, timeout=ADD_NODE_REFUSED_PROBE_TIMEOUT_SECONDS,
-    )
-    return probe_json(case_id, f"the resolution of {ADD_NODE_REFUSED_PANEL}", result)
-
-
-def require_add_node_refused_premise(case_id: str, report: Dict[str, Any]) -> None:
-    """Refuse the case when its Panel name resolves anywhere at all.
-
-    A name that answers is not the mistake under test: whatever it reaches holds
-    a certificate, so the verification the flow reports would be a refusal of
-    that certificate rather than of a Panel that cannot be found.
-    """
-    resolution = str(report.get("resolution") or "")
-    require(
-        case_id,
-        report.get("mode") == "remove",
-        f"the resolution probe reports {report.get('mode')!r}, so a steered entry may still "
-        f"be in force for {ADD_NODE_REFUSED_PANEL}",
-    )
-    require(
-        case_id,
-        not resolution,
-        f"{ADD_NODE_REFUSED_PANEL} resolves to {resolution!r}, so the flow could reach a "
-        "Panel that answers instead of a name nothing can verify",
-    )
 
 
 def case_panel_auth(product: AioProduct) -> Dict[str, Any]:

@@ -137,36 +137,25 @@ to the menu with the plan discarded: no lock is taken, and no install step runs.
 The "Connect a remote server as a node to the existing Panel" menu option onboards a new Worker to a
 Panel that is already deployed. The flow is:
 
-1. **Local Panel detection** — If a `gowave.service` is active on this host, its domain is read from
-   NGINX config, `state.json`, or `.env` and offered for confirmation.
-2. **Panel address entry** — If no local Panel is found or the operator declines it, the Panel
-   domain is prompted. An address is not accepted: the certificate the Panel serves names its
-   domain, so a bare IP offers nothing to verify.
-3. **Panel API verification** — Before any SSH credentials are collected or the Worker is mutated,
-   the Panel API is verified:
-   - For a Panel running on this host, and for `127.0.0.1`/`localhost`: plaintext HTTP to
-     `127.0.0.1:3000/api/system/health`. The Panel itself speaks plaintext on 3000; TLS is
-     terminated by the NGINX in front of it.
-   - For a remote domain: HTTPS to `https://<domain>/api/system/health` on 443, validated against
-     the system CA bundle. If validation fails, the certificate fingerprint (SHA-256) is displayed
-     and the operator must confirm it; the certificate is read again after the answer, and a
-     changed one refuses the request.
-   - A bare IP address is refused: the certificate names the Panel's domain, and the stream
-     demultiplexer answers a connection carrying no name from the decoy, so an address has no
-     identity to verify.
-   - A wrong target, an unverified certificate without confirmation, a bare address, and an
-     unreachable API are all rejected before any Worker access or credential transmission.
-4. **Worker details** — Worker name, IP, domain, and camouflage domain are prompted. The name is
+1. **Local Panel detection** — If a `gowave.service` is active on this host, its domain is read
+   from NGINX config, `state.json`, or `.env` and printed with a `Ctrl+C` hint; the flow continues
+   with that Panel without asking a question whose only answer is yes. A Panel that is installed
+   here but whose service is not active is a refusal that names `gowave.service`, and a host with
+   no Panel installed is refused too: this installer manages one Panel, adds Workers only from the
+   Panel host, and there is no second Panel to name.
+2. **Panel API verification** — Before any SSH credentials are collected or the Worker is mutated,
+   the Panel API this host runs is verified over the loopback: plaintext HTTP to
+   `127.0.0.1:3000/api/system/health`. The Panel itself speaks plaintext on 3000; TLS is
+   terminated by the NGINX in front of it. An unreachable API is rejected before any Worker access
+   or credential transmission.
+3. **Worker details** — Worker name, IP, domain, and camouflage domain are prompted. The name is
    read with the same rules as in a deployment plan: trimmed, never blank, and only the characters
    the Panel accepts, so a rejected name costs one question instead of a finished SSH session. The
    question also holds the Panel's own node list: a name the Panel already lists is refused there
    and answered with the address of the node that holds it, because registering it again would
-   rewrite that server's address and move its traffic. Only a Panel on this host is read — its API
-   token is in this host's credentials file, and a remote Panel's token is not this installer's to
-   hold. A remote Panel therefore prints that the name is checked when the node registers, and a
-   local Panel whose list cannot be read says so and offers to read it again before the question,
-   never treating an unread list as a free name.
-5. **Onboarding** — The Worker is registered via the Panel API and provisioned over SSH with
+   rewrite that server's address and move its traffic. A list that cannot be read says so and
+   offers to read it again before the question, never treating an unread list as a free name.
+4. **Onboarding** — The Worker is registered via the Panel API and provisioned over SSH with
    temporary key authorisation (same process as initial deployment). The registration repeats the
    name check against the live Panel, and a name held by a different address or port is refused
    before any profile, inbound or Host record exists, so a collision that appeared since the

@@ -691,114 +691,25 @@ wizard_check_ssh_reachable() {
     return 0
 }
 
-# A name is the only thing a certificate can be checked against. A bare
-# address is refused rather than probed: the Panel's certificate names its
-# domain, and the stream demultiplexer answers a connection with no SNI from
-# the decoy, so there is nothing on 443 an address could be verified with.
-wizard_panel_address_is_bare() {
-    local address="$1"
-    [[ -n "$address" ]] || return 1
-    case "$address" in
-        *:*) return 0 ;;        # IPv6 literal, with or without a port
-        *[!0-9.]*) return 1 ;;  # any other character makes it a name
-        *[0-9]*) return 0 ;;    # digits and dots only: an IPv4 literal
-        *) return 1 ;;
-    esac
-}
-
-# The SHA-256 fingerprint of the certificate the host serves on 443. Empty when
-# the handshake produces no certificate at all.
-wizard_panel_certificate_fingerprint() {
-    local address="$1"
-    openssl s_client -connect "$address:443" -servername "$address" </dev/null 2>/dev/null \
-        | openssl x509 -noout -fingerprint -sha256 2>/dev/null \
-        | cut -d= -f2
-}
-
-# Verify Panel API identity and reachability.
+# Verify the Panel API this host runs.
 #
 # The Panel answers plaintext HTTP on 3000 and NGINX terminates TLS on 443 in
-# front of it, so TLS has to be checked on 443 and the probe has to name the
-# Panel's own health route. Speaking TLS to 3000 could never succeed, and
-# /api/health is not a route the Panel answers, so an existing Panel could not
-# be verified at all.
-# Args: panel_address (domain or IP), panel_is_local (`yes` when the Panel
-# service runs on this host, in which case the loopback answers without TLS)
-# Returns 0 if verified, 1 otherwise.
+# front of it, so the probe names the Panel's own health route over the
+# loopback: speaking TLS to 3000 could never succeed, and /api/health is not a
+# route the Panel answers. This host is the only Panel the installer manages,
+# so there is no second address to fall back on.
+# Args: panel_address (the domain the Panel is served as, for the message)
+# Returns 0 if the loopback answers, 1 otherwise.
 wizard_verify_panel_api() {
-    local panel_address="$1" panel_is_local="${2:-no}"
-    local panel_url="" verify_mode="" fingerprint="" confirm="" rc=0
-    local health="/api/system/health"
+    local panel_address="${1:-127.0.0.1}"
+    local health="http://127.0.0.1:3000/api/system/health"
 
-    if [[ -z "$panel_address" ]]; then
-        printf '%s\n' "$(t wizard.add_node.enter_panel)" >&2
+    printf '%s\n' "$(tf wizard.add_node.panel_checking "$panel_address")"
+    if ! curl -fsS --max-time 10 -o /dev/null "$health" 2>/dev/null; then
+        printf '%s\n' "$(t wizard.add_node.panel_unreachable)" >&2
         return 1
     fi
-
-    if [[ "$panel_is_local" == "yes" || "$panel_address" == "127.0.0.1" || "$panel_address" == "localhost" ]]; then
-        panel_url="http://127.0.0.1:3000"
-        verify_mode="local"
-    elif wizard_panel_address_is_bare "$panel_address"; then
-        printf '%s\n' "$(tf wizard.panel_verify.needs_domain "$panel_address")" >&2
-        return 1
-    else
-        panel_url="https://$panel_address"
-        verify_mode="remote"
-    fi
-
-    printf '%s\n' "$(tf wizard.panel_verify.checking "$panel_address")"
-
-    if [[ "$verify_mode" == "local" ]]; then
-        if ! curl -fsS --max-time 10 -o /dev/null "$panel_url$health" 2>/dev/null; then
-            printf '%s\n' "$(t wizard.panel_verify.api_unreachable)" >&2
-            return 1
-        fi
-        printf '%s\n' "$(tf wizard.panel_verify.success "$panel_address")"
-        return 0
-    fi
-
-    # curl's own answer separates a certificate the trust store rejects (60, 51)
-    # from an API that does not answer at all; the first is the case the
-    # operator can settle by comparing a fingerprint.
-    curl -fsS --max-time 10 -o /dev/null "$panel_url$health" 2>/dev/null || rc=$?
-    if (( rc == 0 )); then
-        printf '%s\n' "$(t wizard.panel_verify.tls_ok)"
-        printf '%s\n' "$(tf wizard.panel_verify.success "$panel_address")"
-        return 0
-    fi
-    if (( rc != 60 && rc != 51 )); then
-        printf '%s\n' "$(t wizard.panel_verify.api_unreachable)" >&2
-        return 1
-    fi
-
-    printf '%s\n' "$(t wizard.panel_verify.tls_failed)"
-    fingerprint=$(wizard_panel_certificate_fingerprint "$panel_address")
-    if [[ -z "$fingerprint" ]]; then
-        printf '%s\n' "$(t wizard.panel_verify.no_cert)" >&2
-        return 1
-    fi
-
-    printf '%s\n' "$(tf wizard.panel_verify.fingerprint "$fingerprint")"
-    if ! read -r -p "$(t wizard.panel_verify.confirm_fingerprint)" confirm; then
-        printf '\n'
-        return 1
-    fi
-    if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
-        printf '%s\n' "$(t wizard.panel_verify.cancelled)" >&2
-        return 1
-    fi
-    # Read the certificate again after the answer: confirming one value must
-    # not authorise a request to whatever answers next.
-    if [[ "$(wizard_panel_certificate_fingerprint "$panel_address")" != "$fingerprint" ]]; then
-        printf '%s\n' "$(tf wizard.panel_verify.certificate_changed "$panel_address")" >&2
-        return 1
-    fi
-    if ! curl -fsSk --max-time 10 -o /dev/null "$panel_url$health" 2>/dev/null; then
-        printf '%s\n' "$(t wizard.panel_verify.api_unreachable)" >&2
-        return 1
-    fi
-
-    printf '%s\n' "$(tf wizard.panel_verify.success "$panel_address")"
+    printf '%s\n' "$(tf wizard.add_node.panel_verified "$panel_address")"
     return 0
 }
 
@@ -1434,22 +1345,20 @@ wizard_apply_plan() {
 # The nodes the Panel already holds, one "name<TAB>address<TAB>port<TAB>uuid"
 # per line.
 #
-# Only a Panel on this host can be read: the administrative credentials that
-# read it live in this host's credentials file, and a remote Panel's are not
-# this installer's to hold. The read authenticates the way the registration
-# does, with `ADMIN_USERNAME`/`ADMIN_PASSWORD`, because the scoped API token in
-# the same file is issued for external subscription consumers and carries no
+# The read is a capability of this host rather than a flag: the administrative
+# credentials that read the Panel live in this host's credentials file and
+# address it on the loopback, so an inventory exists exactly where this host
+# runs the Panel. The read authenticates the way the registration does, with
+# `ADMIN_USERNAME`/`ADMIN_PASSWORD`, because the scoped API token in the same
+# file is issued for external subscription consumers and carries no
 # `nodes:read`: a readback behind that token answers 403 and would report every
 # registered node as unconfirmed.
-# 0 is a read inventory, 1 a local Panel that did not answer, 2 a remote Panel
-# whose inventory is unverifiable here — never a "the name is free" answer.
+# 0 is a read inventory, 1 a Panel that did not answer — never a "the name is
+# free" answer.
+# Args: optional state file and node uuid, for an association check.
 wizard_panel_inventory_names() {
-    local panel_address="$1" panel_is_local="${2:-no}"
     local root
-    if [[ "$panel_is_local" != "yes" && "$panel_address" != "127.0.0.1" && "$panel_address" != "localhost" ]]; then
-        return 2
-    fi
-    local -a association_args=("${@:3}")
+    local -a association_args=("$@")
     root=$(cd "$_wizard_dir/.." && pwd)
     PYTHONPATH="$root${PYTHONPATH:+:$PYTHONPATH}" python3 - \
         "${CREDENTIALS_FILE:-/root/gowave-credentials.txt}" "${association_args[@]}" <<'PY'
@@ -1507,17 +1416,16 @@ PY
 #     registration used; prints that uuid.
 # 1 — the Panel answered and the node is not there as registered; prints
 #     `missing`, or `moved<TAB>address<TAB>port` for the identity it holds.
-# 2 — no readable inventory here (a remote Panel, or a local one that did not
-#     answer), so nothing about this node was disproved.
+# 2 — the Panel's list could not be read, so nothing about this node was
+#     disproved.
 #
 # The Panel is the authority on what it registered: `node add` exiting 0 is a
 # claim about a command, and only this read makes it a claim about the Panel.
 wizard_verify_node_registration() {
     local name="$1" address="${2:-}" port="${3:-}"
-    local panel_address="$4" panel_is_local="${5:-no}"
     local inventory="" rc=0 line held_address held_port held_uuid reason
 
-    inventory=$(wizard_panel_inventory_names "$panel_address" "$panel_is_local") || rc=$?
+    inventory=$(wizard_panel_inventory_names) || rc=$?
     if (( rc != 0 )); then
         return 2
     fi
@@ -1554,39 +1462,34 @@ wizard_verify_node_registration() {
 # Asks for the Worker name with the Panel's own inventory in hand.
 #
 # A collision is refused here, before the SSH session and before the remote
-# server is touched; an unreadable inventory is reported as unverified, so the
-# operator never hears that a name is free when nobody checked.
+# server is touched; an unreadable inventory is reported as a failed read that
+# the operator may repeat, so the question is never answered against a list
+# nobody checked.
 wizard_read_panel_worker_name() {
-    local panel_address="$1" panel_is_local="${2:-no}"
+    local panel_address="$1"
     local inventory="" count="" name taken rc=0
 
-    inventory=$(wizard_panel_inventory_names "$panel_address" "$panel_is_local") || rc=$?
-    if (( rc == 2 )); then
-        printf '%s\n' "$(t wizard.add_node.inventory_unverified)" >&2
-    else
-        while (( rc != 0 )); do
-            printf '%s\n' "$(tf wizard.add_node.inventory_unavailable "$panel_address")" >&2
-            if ! wizard_read_yes_no "$(t wizard.add_node.inventory_retry)" no; then
-                printf '%s\n' "$(t wizard.add_node.cancelled)" >&2
-                return 1
-            fi
-            rc=0
-            inventory=$(wizard_panel_inventory_names "$panel_address" "$panel_is_local") || rc=$?
-        done
-        count=0
-        [[ -n "$inventory" ]] && count=$(printf '%s\n' "$inventory" | wc -l)
-        printf '%s\n' "$(tf wizard.add_node.inventory_checked "$count")" >&2
-    fi
+    inventory=$(wizard_panel_inventory_names) || rc=$?
+    while (( rc != 0 )); do
+        printf '%s\n' "$(tf wizard.add_node.inventory_unavailable "$panel_address")" >&2
+        if ! wizard_read_yes_no "$(t wizard.add_node.inventory_retry)" no; then
+            printf '%s\n' "$(t wizard.add_node.cancelled)" >&2
+            return 1
+        fi
+        rc=0
+        inventory=$(wizard_panel_inventory_names) || rc=$?
+    done
+    count=0
+    [[ -n "$inventory" ]] && count=$(printf '%s\n' "$inventory" | wc -l)
+    printf '%s\n' "$(tf wizard.add_node.inventory_checked "$count")" >&2
 
     while true; do
         name=$(wizard_read_label "$(t menu.prompt.worker_name)") || return 1
-        if (( rc == 0 )); then
-            taken=$(printf '%s\n' "$inventory" | awk -F'\t' -v want="$name" \
-                'tolower($1) == tolower(want) { print $2; exit }')
-            if [[ -n "$taken" ]]; then
-                printf '%s\n' "$(tf wizard.add_node.name_taken "$name" "$taken")" >&2
-                continue
-            fi
+        taken=$(printf '%s\n' "$inventory" | awk -F'\t' -v want="$name" \
+            'tolower($1) == tolower(want) { print $2; exit }')
+        if [[ -n "$taken" ]]; then
+            printf '%s\n' "$(tf wizard.add_node.name_taken "$name" "$taken")" >&2
+            continue
         fi
         printf '%s' "$name"
         return 0
@@ -1649,7 +1552,7 @@ _onboard_tally() {
 # is not limited to a mixed batch: with every node failed the alternative would
 # be a second Panel deployment over a Panel that is already serving.
 #
-# Args: [panel display] [panel address] [panel is local]
+# Args: [panel display] [panel address]
 # Returns 0 when every planned node's registration and required cleanup were
 # verified, 2 when any node failed or could not be confirmed. 1 is the failed
 # Panel deployment, which ends the install before this function is reached.
@@ -1657,7 +1560,6 @@ _onboard_tally() {
 wizard_onboard_nodes() {
     local panel_display="${1:-}"
     local panel_address="${2:-127.0.0.1}"
-    local panel_is_local="${3:-yes}"
     local i host camouflage vision label
     local -a node_results=()
     local record=""
@@ -1675,14 +1577,14 @@ wizard_onboard_nodes() {
             case "$checkpoint_state" in
                 verified | indeterminate)
                     _wizard_recheck_verified_node record "$host" "$panel_address" \
-                        "$panel_is_local" "$identity_key" "${label:-$host}" "$camouflage" "$vision"
+                        "$identity_key" "${label:-$host}" "$camouflage" "$vision"
                     node_results+=("$record")
                     continue
                     ;;
             esac
         fi
         if ! _wizard_onboard_record record "$host" "$camouflage" "$vision" "$label" "" \
-            "$panel_address" "$panel_is_local" "$identity_key"; then
+            "$panel_address" "$identity_key"; then
             : # the record carries the outcome; the failing status is not needed here
         fi
         node_results+=("$record")
@@ -1697,7 +1599,7 @@ wizard_onboard_nodes() {
 
     _onboard_tally node_results
     if (( _ONBOARD_FAILED > 0 )); then
-        _offer_selective_retry node_results "$panel_address" "$panel_is_local" "$panel_display" || return 2
+        _offer_selective_retry node_results "$panel_address" "$panel_display" || return 2
         # The exit code is read from the records the retry wrote, not from the
         # first pass: a batch whose failures were all repaired ends clean, and
         # one that still has a failed node keeps the partial-success code.
@@ -1736,13 +1638,13 @@ wizard_onboard_nodes() {
 # Worker's lines, with the machine markers that carried the identity stripped.
 #
 # Args: result variable, node, camouflage, vision, label, address, panel
-# address, panel is local
+# address, checkpoint key
 # Returns 0 for VERIFIED and UNVERIFIED, 1 for FAILED.
 _wizard_onboard_record() {
     local -n record_out="$1"
     local host="$2" camouflage="$3" vision="${4:-}" label="${5:-}" node_ip="${6:-}"
-    local panel_address="${7:-127.0.0.1}" panel_is_local="${8:-yes}"
-    local identity_key="${9:-}"
+    local panel_address="${7:-127.0.0.1}"
+    local identity_key="${8:-}"
     local scratch stderr_file stdout_output stderr_output output result identity
     local node_name node_address node_port phase detail readback readback_rc
 
@@ -1798,7 +1700,7 @@ _wizard_onboard_record() {
                 fi
                 readback=""
                 if readback=$(wizard_verify_node_registration "$node_name" "$node_address" \
-                        "$node_port" "$panel_address" "$panel_is_local"); then
+                        "$node_port"); then
                     detail="$(tf wizard.summary.registered_before_failure "$readback" \
                         "${node_address}:${node_port}"); $detail"
                 fi
@@ -1819,8 +1721,8 @@ _wizard_onboard_record() {
     fi
     readback=""
     readback_rc=0
-    readback=$(wizard_verify_node_registration "$node_name" "$node_address" "$node_port" \
-        "$panel_address" "$panel_is_local") || readback_rc=$?
+    readback=$(wizard_verify_node_registration "$node_name" "$node_address" "$node_port") \
+        || readback_rc=$?
     case "$readback_rc" in
         0)
             record_out=$(printf '%s\t%s\t%s\t%s' "$host" "VERIFIED" "$readback" \
@@ -1857,13 +1759,13 @@ _wizard_onboard_record() {
 
 _wizard_recheck_verified_node() {
     local -n recheck_out="$1"
-    local host="$2" panel_address="$3" panel_is_local="$4" identity_key="$5" registered_name="$6"
-    local camouflage="$7" vision="$8" domain
+    local host="$2" panel_address="$3" identity_key="$4" registered_name="$5"
+    local camouflage="$6" vision="$7" domain
     local readback="" rc=0 expected_uuid reason="identity"
     expected_uuid=$(draft_checkpoint_field "$identity_key" node_uuid)
-    readback=$(wizard_verify_node_registration "$registered_name" "" "" "$panel_address" "$panel_is_local") || rc=$?
+    readback=$(wizard_verify_node_registration "$registered_name" "" "") || rc=$?
     if (( rc == 0 )) && [[ "$expected_uuid" != "missing" && "$readback" == "$expected_uuid" ]] \
-        && wizard_panel_inventory_names "$panel_address" "$panel_is_local" "${STATE_FILE:-}" "$expected_uuid"; then
+        && wizard_panel_inventory_names "${STATE_FILE:-}" "$expected_uuid"; then
         reason=""
         for domain in "$host" "$camouflage" ${vision:+"$vision"}; do
             if ! verify_public_tls_sni "$domain" "$host:443" 1; then
@@ -2006,11 +1908,11 @@ _store_node_results() {
 # it already holds, so an unreadable inventory falls back to the onboarding,
 # which meets that refusal rather than creating a duplicate.
 #
-# Args: host, panel address, panel is local
+# Args: host
 # Returns 0 and prints `uuid<TAB>address<TAB>port` when the Panel holds the
 # planned name; 1 when it does not hold it or cannot be read here.
 _retry_held_registration() {
-    local host="$1" panel_address="${2:-127.0.0.1}" panel_is_local="${3:-yes}"
+    local host="$1"
     local i name="" inventory rc=0 line held_name held_address held_port held_uuid
     for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         if [[ "${GOWAVE_PLAN_NODE_NAMES[$i]}" == "$host" ]]; then
@@ -2019,7 +1921,7 @@ _retry_held_registration() {
         fi
     done
     [[ -n "$name" ]] || name="$host"
-    inventory=$(wizard_panel_inventory_names "$panel_address" "$panel_is_local") || rc=$?
+    inventory=$(wizard_panel_inventory_names) || rc=$?
     (( rc == 0 )) || return 1
     line=$(printf '%s\n' "$inventory" | awk -F'\t' -v want="$name" \
         'tolower($1) == tolower(want) { print; exit }')
@@ -2038,10 +1940,10 @@ _retry_held_registration() {
 # retry keeps the registration instead of asking for a second node by the same
 # name, and the row stays failed because the cleanup is still unverified.
 #
-# Args: results array, host, panel address, panel is local
+# Args: results array, host, panel address
 _retry_single_node() {
     local -n retry_results="$1"
-    local host="$2" panel_address="${3:-127.0.0.1}" panel_is_local="${4:-yes}"
+    local host="$2" panel_address="${3:-127.0.0.1}"
     local i j state phase held held_uuid held_address held_port record
     for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         if [[ "${GOWAVE_PLAN_NODE_NAMES[$i]}" == "$host" ]]; then
@@ -2058,7 +1960,7 @@ _retry_single_node() {
             done
             case "$phase" in
                 add_node | revoke | stop_agent)
-                    if held=$(_retry_held_registration "$host" "$panel_address" "$panel_is_local"); then
+                    if held=$(_retry_held_registration "$host"); then
                         IFS=$'\t' read -r held_uuid held_address held_port <<< "$held"
                         printf '%s\n' "$(tf wizard.retry.held "$host" "$held_address" \
                             "$held_port" "$held_uuid")"
@@ -2069,7 +1971,7 @@ _retry_single_node() {
             record=""
             _wizard_onboard_record record "$host" "${GOWAVE_PLAN_NODE_CAMOUFLAGE[$i]}" \
                 "${GOWAVE_PLAN_NODE_VISION[$i]:-}" "${GOWAVE_PLAN_NODE_LABELS[$i]:-}" "" \
-                "$panel_address" "$panel_is_local" "node-$((i + 1))" || true
+                "$panel_address" "node-$((i + 1))" || true
             state=""
             IFS=$'\t' read -r _ state _ _ <<< "$record"
             for j in "${!retry_results[@]}"; do
@@ -2193,11 +2095,11 @@ except Exception as e:
 # is printed again after each attempt so the numbers below a reprinted summary
 # still name the nodes that are still failed.
 #
-# Args: array_name (reference to array of results), panel address, panel is
-# local, panel display
+# Args: array_name (reference to array of results), panel address, panel
+# display
 _offer_selective_retry() {
     local -n results="$1"
-    local panel_address="${2:-127.0.0.1}" panel_is_local="${3:-yes}" panel_display="${4:-}"
+    local panel_address="${2:-127.0.0.1}" panel_display="${3:-}"
     local -a failed_nodes=()
     local -a retryable=()
     local -a still_retryable=()
@@ -2255,7 +2157,7 @@ _offer_selective_retry() {
                 continue
             fi
             printf '%s\n' "$(tf wizard.retry.retrying "$retry_host")"
-            _retry_single_node "$results_name" "$retry_host" "$panel_address" "$panel_is_local" || true
+            _retry_single_node "$results_name" "$retry_host" "$panel_address" || true
             if ! _store_node_results "$results_name"; then
                 printf '%s\n' "$(t wizard.summary.persist_failed)" >&2
                 _print_onboarding_summary "$results_name" "$panel_display"
