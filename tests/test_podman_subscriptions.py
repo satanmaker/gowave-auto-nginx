@@ -474,6 +474,23 @@ def access_log_facts(overrides=None):
     return facts
 
 
+class TestStubPanelOwnsItsDirectory(unittest.TestCase):
+    """The stub's 0600 credentials file does not outlive the case."""
+
+    def test_building_the_stub_leaves_nothing_in_tmp(self):
+        before = set(Path(tempfile.gettempdir()).glob("gowave-subscription-panel-*"))
+        case = TestPanelSubscriptionProbe(
+            "test_subscriptions_writes_0600_payloads_and_reports_only_counts")
+        result = unittest.TestResult()
+        case.run(result)
+        self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+        self.assertEqual(
+            set(Path(tempfile.gettempdir()).glob("gowave-subscription-panel-*")) - before,
+            set(),
+            "a stub panel directory holding a credentials file survived the case",
+        )
+
+
 class StubPanel:
     """A Panel that answers the default-client lookup and every representation.
 
@@ -515,13 +532,21 @@ class StubPanel:
         # mistaken for a listener that never forwarded anything.
         self.route_counts = {"response": {"routes": [], "total": 0}}
         self.certificate = None
-        directory = Path(tempfile.mkdtemp(prefix="gowave-subscription-panel-"))
+        # The directory holds a 0600 credentials file and lived in /tmp forever:
+        # the stub shut its server down and removed nothing. It is owned here and
+        # released by `close`, which the cases register with their cleanup.
+        self.directory = tempfile.TemporaryDirectory(prefix="gowave-subscription-panel-")
+        directory = Path(self.directory.name)
         self.credentials = directory / "credentials"
         self.credentials.write_text(
             f"ADMIN_USERNAME=admin\nADMIN_PASSWORD={self.password}\n", encoding="utf-8"
         )
         self.credentials.chmod(0o600)
         self.server = self._start(secure, directory)
+
+    def close(self) -> None:
+        """Release the credentials directory this stub created."""
+        self.directory.cleanup()
 
     def _start(self, secure=False, directory=None):
         panel = self
@@ -639,6 +664,7 @@ class TestPanelSubscriptionProbe(unittest.TestCase):
         self.panel = StubPanel()
         self.addCleanup(self.panel.server.shutdown)
         self.addCleanup(self.panel.server.server_close)
+        self.addCleanup(self.panel.close)
 
     def test_subscriptions_writes_0600_payloads_and_reports_only_counts(self):
         facts, output = probe_output(self.panel, "subscriptions", str(self.payload_dir))
@@ -1038,6 +1064,7 @@ class TestChannelClientSurface(unittest.TestCase):
         self.panel = StubPanel()
         self.addCleanup(self.panel.server.shutdown)
         self.addCleanup(self.panel.server.server_close)
+        self.addCleanup(self.panel.close)
 
     def capture(self):
         facts, _output = probe_output(
