@@ -91,34 +91,64 @@ class TestRoot(unittest.TestCase):
             self.assertEqual(oct(st.st_mode & 0o777), "0o770")
 
     def test_zero_leak_secret_delivery(self):
-        """Verify delivery of node SECRET_KEY via stdin / mode 0600 temporary file without CLI argv exposure."""
-        dummy_secret = "dGVzdC1jZXJ0LXNlY3JldA=="
-        with tempfile.NamedTemporaryFile("w+", delete=False) as tf:
-            tf.write(dummy_secret)
-            tf.flush()
-            temp_path = tf.name
+        """The Worker secret reaches the remote side over stdin, never in argv.
 
-        try:
-            os.chmod(temp_path, 0o600)
-            st = os.stat(temp_path)
-            self.assertEqual(oct(st.st_mode & 0o777), "0o600")
-
-            # Execute reader via stdin without passing dummy_secret in argv
-            proc = subprocess.Popen(
-                ["bash", "-c", "cat"],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True
+        The product's own ``remote_payload`` is executed here with a fake ``ssh``
+        that records its argv and its stdin. The old test ran ``cat`` and then
+        checked the argv it had passed itself, so it could not fail on any
+        product behaviour.
+        """
+        secret = "dGVzdC1jZXJ0LXNlY3JldA=="
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            argv_log = root / "ssh-argv"
+            stdin_log = root / "ssh-stdin"
+            (bin_dir / "ssh").write_text(
+                "#!/usr/bin/env bash\n"
+                f"printf '%s\\n' \"$*\" >> '{argv_log}'\n"
+                f"cat >> '{stdin_log}'\n"
+                "exit 0\n",
+                encoding="utf-8",
             )
-            stdout, _ = proc.communicate(input=dummy_secret)
-            self.assertEqual(stdout, dummy_secret)
+            (bin_dir / "ssh-keygen").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            for stub in ("ssh", "ssh-keygen"):
+                (bin_dir / stub).chmod(0o755)
+            known_hosts = root / "known_hosts"
+            known_hosts.write_text(
+                "worker.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample\n",
+                encoding="utf-8",
+            )
+            env = {
+                **os.environ,
+                "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                "SECRET_KEY": secret,
+                "PANEL_IP": "10.0.0.1",
+                "NODE_PORT": "3002",
+                "SSH_KNOWN_HOSTS": str(known_hosts),
+                "GOWAVE_ACME_SERVER": "",
+                "GOWAVE_ACME_TEST_MODE": "0",
+            }
+            result = subprocess.run(
+                [
+                    "bash", str(REPO_ROOT / "gowave-node-auto.sh"), "remote_payload",
+                    "10.0.0.2", "22", "worker.example", "reality.example", "root",
+                ],
+                capture_output=True,
+                text=True,
+                env=env,
+                cwd=str(REPO_ROOT),
+                timeout=300,
+            )
+            ssh_argv = argv_log.read_text() if argv_log.exists() else ""
+            ssh_stdin = stdin_log.read_text() if stdin_log.exists() else ""
 
-            # Check /proc/<pid>/cmdline did not contain secret
-            self.assertNotIn(dummy_secret, " ".join(proc.args))
-        finally:
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(ssh_stdin, "the payload never reached ssh's stdin")
+        self.assertIn(f"_NODE_SECRET_KEY={secret}", ssh_stdin,
+                      "the secret did not travel on the stdin stream")
+        self.assertNotIn(secret, ssh_argv, "the Worker secret reached the ssh command line")
 
     def test_ipv6_disabled_stream(self):
         """When kernel IPv6 is disabled, generate_stream_config must NOT output [::]:443."""
