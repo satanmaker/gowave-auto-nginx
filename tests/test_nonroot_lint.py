@@ -165,16 +165,36 @@ class TestShellFailurePaths(unittest.TestCase):
     STRICT_LINE = "set -Eeuo pipefail"
 
     def _assert_strict_mode(self, text, name):
-        # The mode has to be *there*: the previous check only rejected the weak
-        # `set -euo pipefail` form, so a script with no strict line passed while
-        # the docstring promised this one.
-        self.assertIn(self.STRICT_LINE, text, f"{name} must open with `set -Eeuo pipefail`")
+        # The mode has to be the first statement: `assertIn` accepted the line even
+        # when it was glued onto a header comment (`# checked against.set -Eeuo
+        # pipefail`), where the module ran without errexit.
         self.assertNotIn("set -euo pipefail", text, f"{name} must use `set -Eeuo pipefail`")
+        first_statement = ""
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                continue
+            first_statement = stripped
+            break
+        self.assertEqual(
+            first_statement, self.STRICT_LINE,
+            f"{name} must open with `set -Eeuo pipefail`, not {first_statement!r}",
+        )
 
     def test_errtrace_is_part_of_strict_mode(self):
         """Every script carries `set -Eeuo pipefail`; plain `-e` silences ERR traps in functions."""
         for script in self._shell_scripts():
             self._assert_strict_mode(script.read_text(), script.name)
+
+    def test_the_strict_mode_check_rejects_a_line_glued_onto_a_comment(self):
+        # `modules/xray_core.sh` carried `# checked against.set -Eeuo pipefail`:
+        # present for a substring search, absent for the shell.
+        glued = "#!/usr/bin/env bash\n# header.set -Eeuo pipefail\necho hi\n"
+        with self.assertRaises(AssertionError) as caught:
+            self._assert_strict_mode(glued, "xray_core.sh")
+        self.assertIn("must open with", str(caught.exception))
+        self._assert_strict_mode(
+            "#!/usr/bin/env bash\n# header\nset -Eeuo pipefail\necho hi\n", "good.sh")
 
     def test_the_strict_mode_check_rejects_a_script_without_the_line(self):
         with tempfile.TemporaryDirectory() as tmp:
