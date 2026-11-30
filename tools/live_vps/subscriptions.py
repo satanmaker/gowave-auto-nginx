@@ -214,7 +214,7 @@ def fetch_and_validate_xray_subscription(
 
     if status_code != 200:
         return False, {"error": f"Unexpected status code: {status_code}"}
-    if "no-store" not in cache_control:
+    if not serves_no_store(cache_control):
         return False, {"error": f"Expected Cache-Control: no-store, got '{cache_control}'"}
 
     try:
@@ -358,12 +358,17 @@ def fetch_and_validate_mihomo_subscription(
     try:
         with urllib.request.urlopen(req, context=ssl_context, timeout=15) as resp:
             status_code = resp.status
+            # The same header the Xray fetcher reads: a subscription a proxy can
+            # keep is a credential a cache can serve to somebody else.
+            cache_control = resp.headers.get("Cache-Control", "")
             raw_body = resp.read().decode("utf-8")
     except Exception as e:
         return False, {"error": f"Failed to fetch Mihomo subscription: {e}"}
 
     if status_code != 200:
         return False, {"error": f"Unexpected status code: {status_code}"}
+    if not serves_no_store(cache_control):
+        return False, {"error": f"Expected Cache-Control: no-store, got '{cache_control}'"}
 
     try:
         sub_yaml = yaml.safe_load(raw_body)
@@ -447,6 +452,18 @@ def fetch_and_validate_mihomo_subscription(
         "has_geoip_rule": True,
         "mihomo_cli_validated": cli_validation(mihomo_cli_checked, mihomo_cli_ok)[0],
         "mihomo_cli_checked": cli_validation(mihomo_cli_checked, mihomo_cli_ok)[1],
+    }
+
+
+def serves_no_store(cache_control: str) -> bool:
+    """Whether a `Cache-Control` header carries `no-store` as a directive.
+
+    Read as a directive rather than a substring: `no-store` has to be one of the
+    comma-separated tokens, so `x-no-store-cache` is not the promise it looks
+    like. Both subscription representations are held to it.
+    """
+    return "no-store" in {
+        directive.strip().lower() for directive in (cache_control or "").split(",")
     }
 
 

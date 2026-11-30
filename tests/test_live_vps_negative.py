@@ -10,6 +10,10 @@ drive the shipped probes against a host whose Panel is down.
 import sys
 import socket
 import threading
+import http.server
+import ssl
+import tempfile
+import subprocess
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -44,6 +48,20 @@ class _PanelDownSSH:
 
 class TestNegativeProbesRefuseUnobservablePremises(unittest.TestCase):
     CONFIG = SimpleNamespace(restore_timeout=30, backup_timeout=30)
+
+    def setUp(self):
+        # One self-signed pair for every HTTPS response in this class.
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        directory = Path(self.tmp.name)
+        self.cert = directory / "panel.crt"
+        self.key = directory / "panel.key"
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+             "-keyout", str(self.key), "-out", str(self.cert), "-days", "1",
+             "-subj", "/CN=127.0.0.1"],
+            capture_output=True, check=True,
+        )
 
     def test_neg_11_reports_incomplete_when_the_panel_was_already_down(self):
         ssh = _PanelDownSSH()
@@ -80,6 +98,75 @@ class TestNegativeProbesRefuseUnobservablePremises(unittest.TestCase):
         }
         disposable, reasons = preflight.check_disposable_gate(manifest)
         self.assertTrue(disposable, reasons)
+
+    def serve(self, path, body, headers):
+        """One HTTPS response, so the fetchers read the header the case sets."""
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(certfile=str(self.cert), keyfile=str(self.key))
+        server = http.server.BaseHTTPRequestHandler
+        captured = {}
+
+        class Handler(server):
+            def log_message(self, *_args):
+                return
+
+            def do_GET(self):  # noqa: N802 - stdlib signature
+                captured["path"] = self.path
+                self.send_response(200)
+                for name, value in headers.items():
+                    self.send_header(name, value)
+                payload = body.encode("utf-8")
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                self.wfile.write(payload)
+
+        listener = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        listener.socket = context.wrap_socket(listener.socket, server_side=True)
+        thread = threading.Thread(target=listener.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(listener.server_close)
+        self.addCleanup(listener.shutdown)
+        client = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        client.check_hostname = False
+        client.verify_mode = ssl.CERT_NONE
+        return listener.server_address[1], client, captured
+
+    def fetch(self, text):
+        """Both representations against the response `prepare` describes."""
+        verdicts = {}
+        for name, fetch in (
+            ("xray", subscriptions.fetch_and_validate_xray_subscription),
+            ("mihomo", subscriptions.fetch_and_validate_mihomo_subscription),
+        ):
+            port, client, _captured = text()
+            ok, facts = fetch(f"127.0.0.1:{port}", "uuid", client)
+            verdicts[name] = (ok, facts)
+        return verdicts
+
+    def test_a_subscription_without_no_store_is_refused_in_both_representations(self):
+        def response():
+            return self.serve("/", "", {"Cache-Control": "public, max-age=60"})
+
+        for name, (ok, facts) in self.fetch(response).items():
+            with self.subTest(representation=name):
+                self.assertFalse(ok, f"{name} accepted a cacheable subscription")
+                self.assertIn("no-store", facts["error"])
+
+    def test_no_store_passes_the_header_and_the_body_is_read_next(self):
+        def response():
+            return self.serve("/", "not-a-document", {"Cache-Control": "no-store"})
+
+        for name, (ok, facts) in self.fetch(response).items():
+            with self.subTest(representation=name):
+                self.assertFalse(ok)
+                self.assertNotIn("no-store", facts["error"],
+                                 "a subscription that promised no-store was refused for it")
+
+    def test_the_probe_reads_no_store_as_a_directive(self):
+        self.assertTrue(subscriptions.serves_no_store("no-store"))
+        self.assertTrue(subscriptions.serves_no_store("public, No-Store, max-age=0"))
+        self.assertFalse(subscriptions.serves_no_store(""))
+        self.assertFalse(subscriptions.serves_no_store("x-no-store-cache"))
 
     def test_a_port_that_accepts_and_then_closes_is_reachable(self):
         # The handshake completed, so the port answered: counting that as

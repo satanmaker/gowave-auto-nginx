@@ -351,7 +351,12 @@
     of restating the tuple, so a reachable reason is FAIL rather than PASS. Two cases in `tests/test_live_vps_negative.py`
     drive the shipped probe against a stub listener that accepts and closes, and against a closed port; reverting
     both reachable branches to `REFUSED` turns the first red. `Ran 9 … OK`.
-- [ ] 5.14 B46-01 `tools/live_vps/subscriptions.py:217` — Only the Xray fetcher checks `"no-store" not in cache_control`, while `fetch_and_validate_mihomo_subscription` reads no response header, so a mihomo subscription without no-store passes +1 more. Acceptance: a mihomo response without `Cache-Control: no-store` fails validation, asserted for both representations.
+- [x] 5.14 B46-01 `tools/live_vps/subscriptions.py:217` — Only the Xray fetcher checks `"no-store" not in cache_control`, while `fetch_and_validate_mihomo_subscription` reads no response header, so a mihomo subscription without no-store passes +1 more. Acceptance: a mihomo response without `Cache-Control: no-store` fails validation, asserted for both representations.
+  - Done: both fetchers read `Cache-Control` and refuse a response without it through `serves_no_store`, which
+    reads the header as a comma-separated directive list (`x-no-store-cache` no longer passes as a promise).
+    `tests/test_live_vps_negative.py` serves both representations over HTTPS from a self-signed listener:
+    `max-age=60` is refused for `xray` and `mihomo`, `no-store` moves past the header, and the directive rule is
+    read directly. Removing the mihomo header check turns the first case red. `Ran 12 … OK`.
 - [ ] 5.15 B46-02 `tools/live_vps/versions.py:43` — The token pattern's boundaries are `[A-Za-z0-9]` only, so the pin `26.11` matches inside `26.11.99` although the docstring promises exact-token comparison +1 more. Acceptance: `output_matches_expected_version("26.11.99", "26.11")` is False, covered by a unit test.
 - [ ] 5.16 B46-03 `tools/live_vps/traffic.py:374` — The Xray client is spawned with `stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL` and its bind failure becomes a plain FAIL with no cause kept +1 more. Acceptance: a client that fails to bind yields INCOMPLETE or a FAIL carrying the captured stderr, visible in the run directory.
 - [ ] 5.17 B46-04 `tools/live_vps/ssh.py:210` — `SSHClient.run` folds local spawn exceptions into `SSHResult(returncode=1, ...)`, indistinguishable from a remote command exiting 1. Acceptance: a missing ssh binary is reported as an environment failure distinct from a remote exit 1, covered by a test.
