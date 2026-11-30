@@ -319,10 +319,40 @@ def egress_resolvers(
     return []
 
 
-def free_loopback_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+#: How many loopback ports the ACME fixture may try to publish on.
+PORT_PUBLISH_ATTEMPTS = 5
+
+#: What the engine says when the host side of a publish is gone.
+_PORT_CONFLICT_MARKERS = (
+    "address already in use",
+    "port is already allocated",
+    "bind: address already in use",
+)
+
+
+def port_publish_conflict(message: str) -> bool:
+    """Whether a failed publish lost its host port rather than failing for a cause."""
+    lowered = message.lower()
+    return any(marker in lowered for marker in _PORT_CONFLICT_MARKERS)
+
+
+def free_loopback_port(taken: Set[int] = frozenset()) -> int:
+    """A loopback port that is not one this run already assigned.
+
+    The kernel picks a number here and the socket is closed before the container
+    binds it, so the number can be gone by then. Nothing in this process can hold
+    it open, so the two things it can do are: never hand out a port the run
+    already uses (two fixtures on one number fail for a reason that looks like a
+    product defect), and report the number it chose, which the run directory
+    records so a later failure names the port that was actually published.
+    """
+    for _attempt in range(64):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = int(probe.getsockname()[1])
+        if port not in taken:
+            return port
+    raise SystemExit("no free loopback port was found for the run's fixtures")
 
 
 def zone(plan: NetworkPlan) -> Dict[str, Any]:
@@ -757,15 +787,42 @@ class AioTopology:
         return self.podman.exec(container, argv, check=False, timeout=timeout)
 
     def _start_acme(self) -> None:
-        self.acme = acme_fixture.AcmeFixture(
-            self.podman,
-            self.network,
-            extra_args=("--ip", self.plan.pebble_ip, "--dns", self.plan.dns_ip),
-            management_host_port=free_loopback_port(),
+        # `free_loopback_port` binds and closes, so the number can leave the gap
+        # before `podman run -p` claims it. The publish then fails with a
+        # conflict, which reads like a product defect: the start takes a fresh
+        # port instead, and the port that worked is the one run-setup.json holds.
+        taken: Set[int] = set()
+        last_error: Optional[BaseException] = None
+        for attempt in range(1, PORT_PUBLISH_ATTEMPTS + 1):
+            port = free_loopback_port(taken)
+            taken.add(port)
+            fixture = acme_fixture.AcmeFixture(
+                self.podman,
+                self.network,
+                extra_args=("--ip", self.plan.pebble_ip, "--dns", self.plan.dns_ip),
+                management_host_port=port,
+            )
+            try:
+                fixture.start()
+            except acme_fixture.AcmeFixtureError as error:
+                if not port_publish_conflict(str(error)) or attempt == PORT_PUBLISH_ATTEMPTS:
+                    raise
+                last_error = error
+                continue
+            self.acme = fixture
+            self.started.append(self.acme.name)
+            try:
+                self.acme.wait_ready(timeout_seconds=120)
+            except acme_fixture.AcmeFixtureError as error:
+                if not port_publish_conflict(str(error)) or attempt == PORT_PUBLISH_ATTEMPTS:
+                    raise
+                last_error = error
+                taken.add(port)
+                continue
+            return
+        raise acme_fixture.AcmeFixtureError(
+            f"no loopback port survived {PORT_PUBLISH_ATTEMPTS} publishes: {last_error}"
         )
-        self.acme.start()
-        self.started.append(self.acme.name)
-        self.acme.wait_ready(timeout_seconds=120)
 
     def _start_target(self) -> None:
         image_tag = target_image.build(self.podman, self.distribution)
