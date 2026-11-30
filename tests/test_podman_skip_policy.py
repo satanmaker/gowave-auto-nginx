@@ -42,6 +42,7 @@ EXPECTED_REFUSALS = {
     "decision-moved": "the runner no longer aggregates a SKIP phase into INCOMPLETE",
     "container-rewards-skip": "so the container contour would reward the skip the live sentence refuses",
     "runner-ignores-switch": "does not pass its own TEST_TRAFFIC_VERIFICATION to the traffic gate",
+    "switch-read-early": "does not pass its own TEST_TRAFFIC_VERIFICATION to the traffic gate",
     "junit-hides-the-skip": "so a CI reader would not see the case the sentence names",
 }
 
@@ -77,6 +78,34 @@ def _runner_without_the_skip_branch(workdir):
     return path
 
 
+SWITCH_ARGUMENT = (
+    "            traffic_status = evaluate_traffic_suite_status(\n"
+    "                test_traffic_verification=config.test_traffic_verification,"
+)
+
+
+def _runner_reading_the_switch_before_the_gate(workdir):
+    """The switch is read into a variable first, so the gate gets a copy.
+
+    This is the reordering `gate_at > 0` could not see: the text it matched was
+    still there and still after byte zero, but it was no longer the argument the
+    gate received.
+    """
+    text = skip_policy.RUNNER.read_text(encoding="utf-8")
+    if SWITCH_ARGUMENT not in text:
+        raise AssertionError("the argument the case quotes is not in the runner verbatim")
+    damaged = text.replace(
+        SWITCH_ARGUMENT,
+        "            early_switch = config.test_traffic_verification\n"
+        "            traffic_status = evaluate_traffic_suite_status(\n"
+        "                test_traffic_verification=early_switch,",
+        1,
+    )
+    path = workdir / "test_live_vps_switch_early.py"
+    path.write_text(damaged, encoding="utf-8")
+    return path
+
+
 def _damages(workdir):
     return {
         "switch-ignored": [
@@ -92,6 +121,10 @@ def _damages(workdir):
         ],
         "runner-ignores-switch": [
             mock.patch.object(preflight_cases, "_source_order", _descending),
+        ],
+        "switch-read-early": [
+            mock.patch.object(
+                skip_policy, "RUNNER", _runner_reading_the_switch_before_the_gate(workdir)),
         ],
         "junit-hides-the-skip": [
             mock.patch.object(skip_policy, "write_junit_report", _junit_without_the_skip),
@@ -191,6 +224,9 @@ class TestSkipPolicyDamage(unittest.TestCase):
 
     def test_a_runner_that_never_passes_its_switch_is_refused(self):
         self.assert_refused("runner-ignores-switch")
+
+    def test_a_switch_read_before_the_gate_is_refused(self):
+        self.assert_refused("switch-read-early")
 
     def test_a_junit_document_that_hides_the_skip_is_refused(self):
         self.assert_refused("junit-hides-the-skip")
