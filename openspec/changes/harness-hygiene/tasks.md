@@ -333,7 +333,12 @@
     alone; `test_a_fixture_module_carrying_while_one_fails_the_contract` runs the scanner over a temp module and
     reads `probe.py:2`. The old keyword-only test makes both red (`FAILED (failures=3)`).
     `tests.test_podman_readiness`: `Ran 13 … OK`.
-- [ ] 5.11 B36-02 `tests/test_podman_readiness.py:84` — The timeout and Popen rules fire only for attributes on a module named `subprocess`, so `from subprocess import run`, `subprocess.check_call` and asyncio variants are invisible. Acceptance: an imported `run(...)` call without `timeout` is reported, asserted by a fixture source in that file.
+- [x] 5.11 B36-02 `tests/test_podman_readiness.py:84` — The timeout and Popen rules fire only for attributes on a module named `subprocess`, so `from subprocess import run`, `subprocess.check_call` and asyncio variants are invisible. Acceptance: an imported `run(...)` call without `timeout` is reported, asserted by a fixture source in that file.
+  - Done: `subprocess_calls(tree)` resolves the module from an `ImportFrom` as well as the dotted attribute, names
+    the blocking calls (`run`, `check_output`, `check_call`, `call`) and the supervised ones (`Popen`,
+    `asyncio.create_subprocess_exec/shell`); the timeout rule reads it. `test_an_imported_run_without_a_timeout_is_reported`
+    reads `[(3, 'blocking')]` for `from subprocess import run` and covers `subprocess.check_call`; dropping the
+    imported-name branch makes it red. `tests.test_podman_readiness`: `Ran 14 … OK`.
 - [ ] 5.12 B44-01 `tools/live_vps/deployment.py:600` — The streamed strace argv parser compares `ch == "\\\\"` inside a raw string, so the escape branch is unreachable and an escaped quote closes `in_str` early +1 more. Acceptance: the remote parser and the local `parse_strace_argv_output` return the same argv for an escaped-quote sample, checked by a test.
 - [ ] 5.13 B44-03 `tools/live_vps/firewall.py:29` — `probe_tcp_port` returns `REFUSED` for an empty read after a successful connect and for reset or broken-pipe errors, and the firewall verifiers count REFUSED as externally blocked +1 more. Acceptance: a port that accepts and then closes is reported as reachable rather than blocked, asserted on a stub listener.
 - [ ] 5.14 B46-01 `tools/live_vps/subscriptions.py:217` — Only the Xray fetcher checks `"no-store" not in cache_control`, while `fetch_and_validate_mihomo_subscription` reads no response header, so a mihomo subscription without no-store passes +1 more. Acceptance: a mihomo response without `Cache-Control: no-store` fails validation, asserted for both representations.
