@@ -4,6 +4,7 @@ import hashlib
 import json
 import socket
 import subprocess
+import ssl
 import sys
 import tempfile
 import time
@@ -114,6 +115,78 @@ class EchoFixture:
         if self.process.stderr:
             self.process.stderr.close()
         self.tmp.cleanup()
+
+
+class TestEchoFixtureReportsTheSni(unittest.TestCase):
+    """An HTTPS request logs the name it was addressed to, not null.
+
+    The servername callback runs in the accepting thread and the request is
+    served in a worker, so a thread-local written by the callback was never
+    visible to the handler and every report carried `"sni": null`.
+    """
+
+    @staticmethod
+    def certificate(directory):
+        cert = Path(directory) / "echo.crt"
+        key = Path(directory) / "echo.key"
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
+             "-keyout", str(key), "-out", str(cert), "-days", "1",
+             "-subj", "/CN=example.test", "-addext", "subjectAltName=DNS:example.test"],
+            capture_output=True, check=True,
+        )
+        return cert, key
+
+    def test_an_https_request_carries_its_own_server_name(self):
+        with tempfile.TemporaryDirectory() as directory:
+            cert, key = self.certificate(directory)
+            https_port = free_port()
+            process = subprocess.Popen(
+                [
+                    sys.executable, str(ECHO_SERVER),
+                    "--listen", "127.0.0.1",
+                    "--http-port", str(free_port()),
+                    "--https-port", str(https_port),
+                    "--cert", str(cert),
+                    "--key", str(key),
+                    "--control", str(Path(directory) / "echo-control.json"),
+                    "--log", str(Path(directory) / "echo-requests.jsonl"),
+                ],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            self.addCleanup(process.wait, 10)
+            self.addCleanup(process.terminate)
+            self.addCleanup(lambda: process.stdout and process.stdout.close())
+            deadline = time.monotonic() + 15
+            while time.monotonic() < deadline:
+                try:
+                    with socket.create_connection(("127.0.0.1", https_port), timeout=0.5):
+                        break
+                except OSError:
+                    time.sleep(0.05)
+            else:
+                self.fail(process.stderr.read()[-2000:])
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+            context.check_hostname = False
+            context.verify_mode = ssl.CERT_NONE
+            with socket.create_connection(("127.0.0.1", https_port), timeout=5) as raw:
+                with context.wrap_socket(raw, server_hostname="example.test") as tls:
+                    tls.sendall(
+                        b"POST /traffic HTTP/1.1\r\nHost: example.test\r\n"
+                        b"Content-Length: 2\r\nConnection: close\r\n\r\n{}"
+                    )
+                    # The body arrives in its own TLS record, so one `recv` is the
+                    # headers alone.
+                    payload = b""
+                    while True:
+                        chunk = tls.recv(65536)
+                        if not chunk:
+                            break
+                        payload += chunk
+                    body = payload.split(b"\r\n\r\n", 1)[-1]
+        recorded = json.loads(body)
+        self.assertEqual(recorded["tls"]["sni"], "example.test")
+        self.assertIsNotNone(recorded["tls"]["version"])
 
 
 class TestEchoFixture(unittest.TestCase):
