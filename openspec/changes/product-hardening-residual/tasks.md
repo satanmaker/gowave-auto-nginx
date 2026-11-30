@@ -100,7 +100,14 @@
     turns them red with `'recorded.host_uuids=2' not found … recorded.host_uuids=1`. `tests.test_migration`:
     `Ran 32 … OK`.
 
-- [ ] 10.2 B44-02 `tools/live_vps/mtls.py:44` — `verify_worker_mtls` derives `worker_http_health_pass` from the substring `"200 OK" in out` instead of the verifier's `authenticated`/`mtls_only`/`failed` verdict, so the `401 Unauthorized` the verifier calls healthy becomes a FAIL of the whole run +1 more. Acceptance: a unit test feeding the wrapper an `mtls_only` 401 output, a `failed` output containing an unrelated `200 OK`, and an `authenticated` output passes only the last, red today with all three matching the substring.
+- [x] 10.2 B44-02 `tools/live_vps/mtls.py:44` — `verify_worker_mtls` derives `worker_http_health_pass` from the substring `"200 OK" in out` instead of the verifier's `authenticated`/`mtls_only`/`failed` verdict, so the `401 Unauthorized` the verifier calls healthy becomes a FAIL of the whole run +1 more. Acceptance: a unit test feeding the wrapper an `mtls_only` 401 output, a `failed` output containing an unrelated `200 OK`, and an `authenticated` output passes only the last, red today with all three matching the substring.
+  - Done: `mtls_http_verdict(output, ok)` reads the verifier's own words — `mTLS 1.3 control plane verification
+    PASSED` plus the `Node response:` status line — and answers `authenticated`, `mtls_only` or `failed`;
+    `worker_http_health_pass` is true only for `authenticated`, the run's status tolerates `mtls_only` and refuses
+    `failed`, and the verdict is published as `worker_http_verdict`. `tests/test_live_vps_negative.py` feeds the
+    three shapes and reads the three verdicts, so a `failed` run mentioning `200 OK` is no longer healthy and the
+    401 the verifier accepts no longer fails the run. `Ran 19 … OK`. Not run: the live Worker itself (the wrapper
+    needs a real Master/Worker pair), so this is the mapping read from fixtures, not a live control-plane pass.
 
 ## 11. Acceptance (2)
 

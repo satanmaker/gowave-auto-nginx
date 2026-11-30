@@ -23,7 +23,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools.live_vps import (
-    firewall, negative, preflight, ssh, subscriptions, traffic, versions,
+    firewall, mtls, negative, preflight, ssh, subscriptions, traffic, versions,
 )  # noqa: E402
 
 
@@ -228,6 +228,25 @@ class TestNegativeProbesRefuseUnobservablePremises(unittest.TestCase):
     def test_a_channel_pin_needs_only_a_version_at_all(self):
         self.assertTrue(versions.output_matches_expected_version("Xray 26.11.9", "latest"))
         self.assertFalse(versions.output_matches_expected_version("Xray", "latest"))
+
+    def test_the_worker_health_flag_follows_the_verifiers_verdict(self):
+        # A substring search read an unrelated `200 OK` in a failed run as health,
+        # and called the 401 the verifier accepts a failure.
+        authenticated = ("Handshake SUCCESS: TLSv1.3 negotiated.\n"
+                         "Node response: HTTP/1.1 200 OK\n"
+                         "mTLS 1.3 control plane verification PASSED.")
+        mtls_only = ("Handshake SUCCESS: TLSv1.3 negotiated.\n"
+                     "Node response: HTTP/1.1 401 Unauthorized\n"
+                     "mTLS 1.3 control plane verification PASSED.")
+        failed = ("Node response: HTTP/1.1 200 OK via a proxy\n"
+                  "Error: mTLS 1.3 handshake failed")
+        self.assertEqual(mtls.mtls_http_verdict(authenticated, True), "authenticated")
+        self.assertEqual(mtls.mtls_http_verdict(mtls_only, True), "mtls_only")
+        self.assertEqual(mtls.mtls_http_verdict(failed, False), "failed")
+        # Only the authenticated read counts as health; a `failed` run that
+        # mentions `200 OK` does not.
+        self.assertTrue(mtls.mtls_http_verdict(authenticated, True) == "authenticated")
+        self.assertFalse(mtls.mtls_http_verdict(failed, False) == "authenticated")
 
     def test_a_port_that_accepts_and_then_closes_is_reachable(self):
         # The handshake completed, so the port answered: counting that as
