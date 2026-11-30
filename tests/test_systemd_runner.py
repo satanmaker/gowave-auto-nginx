@@ -94,14 +94,30 @@ class TestSystemdRunner(unittest.TestCase):
         self.assertIn("/dev/kvm", boot_sh)
         self.assertIn("accel=tcg", boot_sh)
 
+    SYSTEM_RUNNING_STATES = ("running", "degraded", "initializing", "starting")
+
+    def _assert_guest_pid1(self, comm, running):
+        # A guest whose PID 1 is not systemd is exactly the boot this check is
+        # for; the old body asserted only inside `if comm == "systemd"`, so it
+        # passed on a boot that had failed.
+        self.assertEqual(comm, "systemd", "PID 1 inside the guest is not systemd")
+        self.assertIn(running, self.SYSTEM_RUNNING_STATES)
+
     def test_guest_genuine_pid1_when_in_vm(self):
-        """When running inside QEMU guest as root, assert PID 1 is systemd and system is running."""
+        """A booted systemd host answers with systemd as PID 1 and a live state."""
         comm_file = Path("/proc/1/comm")
-        if comm_file.exists() and os.geteuid() == 0:
-            comm = comm_file.read_text().strip()
-            if comm == "systemd":
-                res = subprocess.run(["systemctl", "is-system-running"], capture_output=True, text=True)
-                self.assertIn(res.stdout.strip(), ["running", "degraded", "initializing", "starting"])
+        if os.geteuid() != 0 or not comm_file.exists():
+            self.skipTest("Suite root and /proc/1/comm are needed to read the guest's init")
+        if not Path("/run/systemd/system").exists():
+            self.skipTest("this host does not run systemd, so its PID 1 says nothing about the guest")
+        running = subprocess.run(
+            ["systemctl", "is-system-running"], capture_output=True, text=True).stdout.strip()
+        self._assert_guest_pid1(comm_file.read_text().strip(), running)
+
+    def test_a_guest_whose_pid1_is_not_systemd_fails(self):
+        with self.assertRaises(AssertionError):
+            self._assert_guest_pid1("bash", "running")
+        self._assert_guest_pid1("systemd", "degraded")
 
 
 if __name__ == "__main__":
