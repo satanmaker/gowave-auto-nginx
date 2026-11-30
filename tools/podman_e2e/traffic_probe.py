@@ -874,29 +874,74 @@ def read_mihomo_config(path: Path, served: Dict[str, Any]) -> Dict[str, Any]:
     }
 
 
-def select_mihomo_proxy(
-    name: str, controller_port: int, timeout: int = REQUEST_TIMEOUT_SECONDS,
-) -> None:
-    """Select one proxy in Mihomo's global selector, the way a client UI does."""
+def set_mihomo_mode(
+    controller_port: int, mode: str = "global", timeout: int = REQUEST_TIMEOUT_SECONDS,
+) -> str:
+    """Put Mihomo in a mode where the GLOBAL selector decides the route.
+
+    A `mode: rule` document reads its own rules and ignores GLOBAL, so a proxy
+    selected there never carried the payload and the case measured whatever
+    outbound the rules chose. The mode is read back: a controller that accepted
+    the request and kept its own mode is not a selection either.
+    """
+    _mihomo_put(controller_port, "/configs", {"mode": mode}, timeout)
     connection = http.client.HTTPConnection("127.0.0.1", controller_port, timeout=timeout)
-    body = json.dumps({"name": name})
+    try:
+        connection.request("GET", "/configs")
+        response = connection.getresponse()
+        payload = response.read()
+        if response.status != 200:
+            raise SystemExit(f"Mihomo did not answer its config: HTTP {response.status}")
+        observed = json.loads(payload.decode("utf-8") or "{}").get("mode")
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        raise SystemExit(f"cannot read the Mihomo config: {exc}")
+    finally:
+        connection.close()
+    if observed != mode:
+        raise SystemExit(f"Mihomo kept mode {observed!r} instead of {mode!r}")
+    return observed
+
+
+def _mihomo_put(controller_port: int, path: str, body_value: Dict[str, Any],
+                timeout: int) -> None:
+    connection = http.client.HTTPConnection("127.0.0.1", controller_port, timeout=timeout)
+    body = json.dumps(body_value)
     try:
         connection.request(
-            "PUT",
-            f"/proxies/{MIHOMO_GLOBAL_GROUP}",
-            body=body,
+            "PUT", path, body=body,
             headers={"Content-Type": "application/json", "Content-Length": str(len(body))},
         )
         response = connection.getresponse()
         response.read()
         if response.status not in (200, 204):
-            raise SystemExit(
-                f"Mihomo refused to select {name!r} in {MIHOMO_GLOBAL_GROUP}: HTTP {response.status}"
-            )
+            raise SystemExit(f"Mihomo refused {path}: HTTP {response.status}")
     except (OSError, http.client.HTTPException) as exc:
         raise SystemExit(f"cannot reach the Mihomo controller: {exc}")
     finally:
         connection.close()
+
+
+def select_mihomo_proxy(
+    name: str, controller_port: int, timeout: int = REQUEST_TIMEOUT_SECONDS,
+) -> None:
+    """Select one proxy in Mihomo's global selector and read the choice back."""
+    _mihomo_put(controller_port, f"/proxies/{MIHOMO_GLOBAL_GROUP}", {"name": name}, timeout)
+    connection = http.client.HTTPConnection("127.0.0.1", controller_port, timeout=timeout)
+    try:
+        connection.request("GET", f"/proxies/{MIHOMO_GLOBAL_GROUP}")
+        response = connection.getresponse()
+        payload = response.read()
+        if response.status != 200:
+            raise SystemExit(
+                f"Mihomo did not report {MIHOMO_GLOBAL_GROUP}: HTTP {response.status}")
+        observed = json.loads(payload.decode("utf-8") or "{}").get("now")
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        raise SystemExit(f"cannot read the Mihomo selection: {exc}")
+    finally:
+        connection.close()
+    if observed != name:
+        raise SystemExit(
+            f"Mihomo reports {observed!r} selected in {MIHOMO_GLOBAL_GROUP}, not {name!r}")
 
 
 def mihomo_transfers(
@@ -962,6 +1007,10 @@ def mihomo_transfers(
                 controller_port, STARTUP_SECONDS, "the Mihomo controller",
                 workdir / "traffic-mihomo.log",
             )
+            # The document may declare `mode: rule`, where the GLOBAL selector is
+            # never consulted: the engine is put in global mode first, so the
+            # selected proxy is the one the payload leaves through.
+            set_mihomo_mode(controller_port)
             for proxy in proxies:
                 label = mihomo_label(proxy)
                 if not label["tag"]:

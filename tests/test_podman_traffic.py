@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import http.server
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -142,6 +143,73 @@ def traffic_facts():
         "echo_records": len(transfers),
         "missing_request_ids": 0,
     }
+
+
+class TestMihomoSelectionIsTheOneThatCarries(unittest.TestCase):
+    """The engine is put in global mode and the choice is read back."""
+
+    def controller(self, *, mode="global", now="node-a", refuse_mode=False,
+                   refuse_select=False):
+        state = {"mode": mode, "now": now}
+        recorded: List[tuple] = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                return
+
+            def _answer(self, payload):
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_PUT(self):  # noqa: N802 - stdlib signature
+                length = int(self.headers.get("Content-Length") or 0)
+                value = json.loads(self.rfile.read(length) or b"{}")
+                recorded.append((self.path, value))
+                if self.path == "/configs" and not refuse_mode:
+                    state["mode"] = value.get("mode", state["mode"])
+                if self.path.startswith("/proxies/") and not refuse_select:
+                    state["now"] = value.get("name", state["now"])
+                self._answer({})
+
+            def do_GET(self):  # noqa: N802 - stdlib signature
+                if self.path == "/configs":
+                    self._answer({"mode": state["mode"]})
+                else:
+                    self._answer({"now": state["now"], "type": "Selector"})
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server.server_address[1], state, recorded
+
+    def test_the_mode_is_set_and_read_back(self):
+        port, state, recorded = self.controller(mode="rule")
+        observed = traffic_probe.set_mihomo_mode(port)
+        self.assertEqual(observed, "global")
+        self.assertEqual(state["mode"], "global")
+        self.assertIn(("/configs", {"mode": "global"}), recorded)
+
+    def test_a_controller_that_keeps_its_mode_is_refused(self):
+        port, state, _ = self.controller(mode="rule", refuse_mode=True)
+        with self.assertRaises(SystemExit) as caught:
+            traffic_probe.set_mihomo_mode(port)
+        self.assertIn("kept mode", str(caught.exception))
+
+    def test_the_selection_is_read_back(self):
+        port, state, _ = self.controller(now="other")
+        traffic_probe.select_mihomo_proxy("node-a", port)
+        self.assertEqual(state["now"], "node-a")
+
+    def test_a_selection_the_engine_did_not_take_is_refused(self):
+        port, _state, _ = self.controller(now="other", refuse_select=True)
+        with self.assertRaises(SystemExit) as caught:
+            traffic_probe.select_mihomo_proxy("node-a", port)
+        self.assertIn("not 'node-a'", str(caught.exception))
 
 
 class TestRevokedLogs(unittest.TestCase):
@@ -1105,6 +1173,7 @@ class TestMihomoLaunch(unittest.TestCase):
     """The config Mihomo is started with is the one the preparation wrote."""
 
     def launched(self, served=SERVED_MIHOMO, destination="203.0.114.30:18080"):
+        self.calls: List[tuple] = []
         with tempfile.TemporaryDirectory() as directory:
             workdir = Path(directory)
             ca_file = workdir / "issued-root.pem"
@@ -1118,7 +1187,11 @@ class TestMihomoLaunch(unittest.TestCase):
                 stack.enter_context(mock.patch.object(
                     traffic_probe, "wait_port", lambda *args, **kwargs: None))
                 stack.enter_context(mock.patch.object(
-                    traffic_probe, "select_mihomo_proxy", lambda *args, **kwargs: None))
+                    traffic_probe, "select_mihomo_proxy",
+                    lambda name, port, **kwargs: self.calls.append(("select", name))))
+                stack.enter_context(mock.patch.object(
+                    traffic_probe, "set_mihomo_mode",
+                    lambda port, **kwargs: self.calls.append(("mode", port)) or "global"))
                 stack.enter_context(mock.patch.object(
                     traffic_probe, "transfer",
                     lambda port, target, label, engine, *args, **kwargs: {
@@ -1154,6 +1227,17 @@ class TestMihomoLaunch(unittest.TestCase):
                          "the engine is waited for on the port it actually bound")
         self.assertEqual(command[0], traffic_probe.MIHOMO_BINARY)
         self.assertIn("-f", command, "the engine is started on the prepared file")
+
+    def test_global_mode_is_set_before_the_first_selection(self):
+        # A `mode: rule` document ignores GLOBAL, so a selection made without the
+        # mode switch measured whatever outbound the rules chose.
+        self.launched()
+        kinds = [kind for kind, _value in self.calls]
+        self.assertIn("mode", kinds)
+        self.assertEqual(kinds[0], "mode", "the first controller call was a selection")
+        self.assertEqual(kinds.count("mode"), 1, "the mode was set more than once")
+        selected = [value for kind, value in self.calls if kind == "select"]
+        self.assertEqual(selected, ["vless-reality", "vless-ws"])
 
     def test_a_served_document_with_no_proxy_is_refused_before_anything_starts(self):
         with self.assertRaises(SystemExit) as caught:
