@@ -196,7 +196,15 @@ def _registry_token(challenge: str, repository: str) -> str:
     status, body, _ = _http(f"{realm}?{urllib.parse.urlencode(query)}", {"Accept": "application/json"})
     if status != 200:
         raise ImageLockError(f"token endpoint returned HTTP {status}")
-    payload = json.loads(body.decode("utf-8") or "{}")
+    try:
+        payload = json.loads(body.decode("utf-8") or "{}")
+    except (ValueError, UnicodeDecodeError) as error:
+        # A 200 with a body that is not JSON is a registry answering wrongly, and
+        # `JSONDecodeError` is a `ValueError` the callers do not catch: it escaped
+        # as a traceback where the command prints `ERROR:`.
+        raise ImageLockError(f"token endpoint returned unreadable JSON: {error}") from error
+    if not isinstance(payload, dict):
+        raise ImageLockError("token endpoint returned no JSON object")
     token = payload.get("token") or payload.get("access_token")
     if not token:
         raise ImageLockError("token endpoint returned no token")

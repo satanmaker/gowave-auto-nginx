@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -34,6 +35,32 @@ def synthetic_lock(**overrides):
     for image in lock["images"].values():
         image.update(overrides)
     return lock
+
+
+class TestARegistryAnsweringBadJSONIsAnError(unittest.TestCase):
+    """A 200 with a non-JSON body is reported, not raised."""
+
+    def test_the_token_endpoint_refuses_a_body_that_is_not_json(self):
+        def http(_url, _headers, method="GET"):
+            return 200, b"<html>not json</html>", {}
+
+        with unittest.mock.patch.object(images, "_http", http):
+            with self.assertRaises(images.ImageLockError) as caught:
+                images._registry_token(
+                    'Bearer realm="https://auth.test/token"', "library/ubuntu",
+                )
+        self.assertIn("unreadable JSON", str(caught.exception))
+
+    def test_the_token_endpoint_refuses_an_empty_body(self):
+        def http(_url, _headers, method="GET"):
+            return 200, b"", {}
+
+        with unittest.mock.patch.object(images, "_http", http):
+            with self.assertRaises(images.ImageLockError) as caught:
+                images._registry_token(
+                    'Bearer realm="https://auth.test/token"', "library/ubuntu",
+                )
+        self.assertIn("no token", str(caught.exception))
 
 
 class TestImageCommandsReadTheirLock(unittest.TestCase):

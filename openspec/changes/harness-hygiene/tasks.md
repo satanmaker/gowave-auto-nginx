@@ -401,7 +401,12 @@
     the trigger it is, since a bare `pull_request:` parses to `{pull_request: None}`. Two cases in
     `tests.test_podman_gate.py` feed a bare and an absent trigger; the old reader reports
     `no pull_request trigger` for the bare one and the case is red. `tests.test_podman_gate`: `Ran 39 … OK`.
-- [ ] 5.23 B52-03 `tools/podman_e2e/images.py:199` — `_registry_token` calls `json.loads` and `json.JSONDecodeError` is a ValueError outside the `(ImageLockError, urllib.error.URLError, OSError)` tuples in `main`, so a 200 with bad JSON prints a traceback +1 more. Acceptance: a registry answering 200 with invalid JSON yields the named `ERROR: <alias> (<reference>): …` line.
+- [x] 5.23 B52-03 `tools/podman_e2e/images.py:199` — `_registry_token` calls `json.loads` and `json.JSONDecodeError` is a ValueError outside the `(ImageLockError, urllib.error.URLError, OSError)` tuples in `main`, so a 200 with bad JSON prints a traceback +1 more. Acceptance: a registry answering 200 with invalid JSON yields the named `ERROR: <alias> (<reference>): …` line.
+  - Done: the token body is parsed inside a `try` that turns a `ValueError`/`UnicodeDecodeError` into an
+    `ImageLockError`, and a payload that is not an object is refused too, so both commands print `ERROR:` instead
+    of a traceback. `TestARegistryAnsweringBadJSONIsAnError` (registered) feeds `_registry_token` an HTML body and
+    an empty one; restoring the bare `json.loads` raises `JSONDecodeError` out of the case. `tests.test_podman_images`:
+    `Ran 18 … OK`.
 - [ ] 5.24 B59-03 `tools/podman_e2e/staging_trust.py:489` — `case_staging_and_public_chains_are_trusted` rebinds its `context` parameter to an ssl context, shadowing the RunContext the suite passes +1 more. Acceptance: the RunContext stays reachable after the ssl context is built (a renamed local), shown by a test reading it below line 489.
 - [ ] 5.25 B61-01 `tools/podman_e2e/traffic_probe.py:62` — The Mihomo tuple is selected by one PUT to the built-in `GLOBAL` group, which a `mode: rule` document ignores, so the payload can leave through another outbound than the tested one +3 more. Acceptance: the probe selects inside the document's own select group (or asserts `mode: global` in the served config) and egress attribution still matches the case's tuple.
 - [ ] 5.26 B61-03 `tools/podman_e2e/trust_bundle.py:124` — `case_production_bundle_excludes_staging(product, context)` reassigns `context = create_ssl_context(production)`, shadowing the case-context parameter +1 more. Acceptance: the parameter stays a RunContext (renamed local) and the case still fails when a staging anchor is accepted.
