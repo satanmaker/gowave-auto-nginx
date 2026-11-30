@@ -74,7 +74,7 @@ def healthy_report(topology="aio"):
         "journal_api_side": "ROLLED_BACK",
         "operator_reads_incomplete": "1",
         "no_success_line": "1",
-        "refusal_line": "ssh: connect to host 127.0.0.2 port 22: Connection refused",
+        "refusal_line": "ssh: connect to host 127.0.0.2 port 2222: Connection refused",
         "state_snapshot_usable": "1",
         "state_matches_snapshot": "1",
         "state_nodes_before": str(nodes),

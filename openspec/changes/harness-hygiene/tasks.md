@@ -41,7 +41,10 @@
     the prefixes passed as argv), not from the comprehension `local_ci.py` fills the field with;
     `test_a_mutated_credential_field_is_not_accepted` shows the comparison rejecting an altered value.
     `tests.test_podman_local_ci`: `Ran 14 tests … OK`.
-- [ ] 1.10 B35-01 `tests/test_podman_negative_journal.py:77` — The NEG-03 reference report hard-codes `"refusal_line": "ssh: connect to host 127.0.0.2 port 22: Connection refused"` while the scenario dials `WORKER_SSH_PORT=2222` +1 more. Acceptance: the reference line carries port 2222 and the case fails while the expected evidence still names port 22.
+- [x] 1.10 B35-01 `tests/test_podman_negative_journal.py:77` — The NEG-03 reference report hard-codes `"refusal_line": "ssh: connect to host 127.0.0.2 port 22: Connection refused"` while the scenario dials `WORKER_SSH_PORT=2222` +1 more. Acceptance: the reference line carries port 2222 and the case fails while the expected evidence still names port 22.
+  - Done: the reference line names `port 2222` (the port the scenario dials), and the case's
+    `transport_refused` now requires `port {WORKER_SSH_PORT}` in the line instead of merely `!= "none"`,
+    so a port-22 reference turns the case red. `tests.test_podman_negative_journal`: `Ran 40 tests … OK`.
 - [ ] 1.11 B36-03 `tests/test_podman_redaction.py:198` — The `.env` redaction guard accepts any line containing `.env` plus a `sed` prefix, so `sed -n 's/^TOKEN=/p'`, which prints the secret with its value, passes. Acceptance: that sed form is rejected by the guard, asserted by a unit test.
 - [ ] 1.12 B37-01 `tools/podman_e2e/skip_policy.py:230` — `gate_at > 0` is evaluated over a single-anchor `_source_order` result, so DP-14 only excludes byte offset 0 and cannot fail on any reordering inside `tools/test_live_vps.py` +3 more. Acceptance: reading the switch after the gate call turns DP-14 red and the single-anchor `gate_at > 0` form stops passing.
 - [ ] 1.13 B40-01 `tests/test_podman_traffic.py:517` — `EchoStub.do_POST` reports the constant `"source_ip": "203.0.114.10"` instead of the `self.client_address[0]` it computed, so egress attribution is proven with a value the test itself wrote +2 more. Acceptance: the reported `source_ip` follows the connecting address and the case fails when that address differs from the hard-coded one.
