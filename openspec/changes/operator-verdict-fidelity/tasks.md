@@ -68,7 +68,14 @@
 
 ## 6. Incomplete inspection is not a mismatch (1)
 
-- [ ] 6.1 B12-01 `modules/wizard.sh:1866` — `_wizard_recheck_verified_node` leaves `reason` at `identity` for every non-2 failure of the association pipeline, so an unreachable Panel, a missing `STATE_FILE` or a `SystemExit(1)` inside the python branch is reported to the operator as a registration-identity mismatch +1 more. Acceptance: a recheck whose Panel inventory call fails reports `unreadable` and only a genuinely different UUID reports `identity`, red today with `identity` in both cases.
+- [x] 6.1 B12-01 `modules/wizard.sh:1866` — `_wizard_recheck_verified_node` leaves `reason` at `identity` for every non-2 failure of the association pipeline, so an unreachable Panel, a missing `STATE_FILE` or a `SystemExit(1)` inside the python branch is reported to the operator as a registration-identity mismatch +1 more. Acceptance: a recheck whose Panel inventory call fails reports `unreadable` and only a genuinely different UUID reports `identity`, red today with `identity` in both cases.
+  - Done: `_wizard_recheck_verified_node` decides the verdict from the pipeline's own status — `0` passes to the
+    TLS/security checks, `2` (a Panel that did not answer) is `unreadable`, anything else is `identity` — and the
+    summary has a sentence for `unreadable` (EN and RU) that still counts the node as unverified, so the footer's
+    "check that the Panel is serving" stays. `TestResumedOnboarding.test_a_recheck_that_cannot_read_the_panel_says_unreadable`
+    reads the Panel sentence, `test_a_readback_with_another_uuid_is_an_identity_mismatch` keeps the mismatch, and
+    three stale copies of the retired remote-Panel sentence were replaced by the new one; collapsing the verdict
+    back to `identity` fails the first. `tests.test_wizard`: `Ran 193 … OK`.
 
 ## 7. Acceptance (2)
 

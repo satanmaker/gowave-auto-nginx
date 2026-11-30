@@ -1761,9 +1761,17 @@ _wizard_recheck_verified_node() {
     local -n recheck_out="$1"
     local host="$2" panel_address="$3" identity_key="$4" registered_name="$5"
     local camouflage="$6" vision="$7" domain
-    local readback="" rc=0 expected_uuid reason="identity"
+    local readback="" rc=0 expected_uuid reason=""
     expected_uuid=$(draft_checkpoint_field "$identity_key" node_uuid)
     readback=$(wizard_verify_node_registration "$registered_name" "" "") || rc=$?
+    # The verdict starts undecided: `2` is a Panel that did not answer and `1` is
+    # a readback that could not be taken, so neither is a disagreement about
+    # identity. Only a readback that answers with another UUID is one.
+    case "$rc" in
+        0) reason="" ;;
+        2) reason="unreadable" ;;
+        *) reason="identity" ;;
+    esac
     if (( rc == 0 )) && [[ "$expected_uuid" != "missing" && "$readback" == "$expected_uuid" ]] \
         && wizard_panel_inventory_names "${STATE_FILE:-}" "$expected_uuid"; then
         reason=""
@@ -1782,8 +1790,8 @@ _wizard_recheck_verified_node() {
             return 0
         fi
     fi
-    if (( rc == 2 )); then
-        reason="unreadable"
+    if [[ -z "$reason" ]]; then
+        reason="identity"
     fi
     recheck_out=$(printf '%s\t%s\t%s\t%s' "$host" "UNVERIFIED" "$reason" "${host}:-")
     draft_checkpoint "$identity_key" indeterminate verification 1 || true
@@ -1854,6 +1862,10 @@ _print_onboarding_summary() {
             UNVERIFIED)
                 case "$first" in
                     identity) printf '  %s: %s\n' "$host" "$(t wizard.summary.resume_identity)" ;;
+                    unreadable)
+                        unverified_registration=1
+                        printf '  %s: %s\n' "$host" "$(t wizard.summary.resume_unreadable)"
+                        ;;
                     tls) printf '  %s: %s\n' "$host" "$(t wizard.summary.resume_tls)" ;;
                     security) printf '  %s: %s\n' "$host" "$(t wizard.summary.resume_security)" ;;
                     *)
