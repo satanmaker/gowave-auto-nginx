@@ -2045,6 +2045,25 @@ class TestChannelCases(unittest.TestCase):
         self.assertEqual(record["topology"], ["aio"])
 
 
+class TestPublishedGroupFacts(unittest.TestCase):
+    """A published fact follows the groups that ran, not a literal."""
+
+    def test_a_partial_run_publishes_the_groups_it_carried(self):
+        facts = aio._group_facts(aio.ARTIFACT_FETCH_GROUPS, ["fall_through_404"])
+        self.assertEqual(facts["tests_passed"], 1)
+        self.assertTrue(facts["fall_through_404"])
+        self.assertFalse(facts["terminal_mismatch"])
+        self.assertEqual(
+            sorted(k for k, v in facts.items() if v is False),
+            sorted(set(aio.ARTIFACT_FETCH_GROUPS) - {"fall_through_404"}),
+        )
+
+    def test_a_complete_run_counts_every_group(self):
+        facts = aio._group_facts(aio.PANEL_ASSET_GROUPS, list(aio.PANEL_ASSET_GROUPS))
+        self.assertEqual(facts["tests_passed"], len(aio.PANEL_ASSET_GROUPS))
+        self.assertTrue(all(facts[name] for name in aio.PANEL_ASSET_GROUPS))
+
+
 class TestBackupStoreFullCase(unittest.TestCase):
     """AIO-FAULT-DISK: what counts as "the failed backup damaged nothing".
 

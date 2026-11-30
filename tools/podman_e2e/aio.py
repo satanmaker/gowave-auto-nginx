@@ -10256,6 +10256,33 @@ PANEL_ASSET_VERIFICATION_CASE_ID = "PANEL-ASSET-VERIFICATION"
 FAIL_STEP_CASE_ID = "FAIL-STEP"
 
 
+def _group_facts(groups: Sequence[str], passed: Sequence[str]) -> Dict[str, Any]:
+    """The published facts of a case that runs named checks.
+
+    Every field says whether its check group was observed to pass, and the count
+    is how many were: the literal `6` and the `True`s beside it were constants
+    that no failure could change.
+    """
+    return {"tests_passed": len(passed), **{name: name in passed for name in groups}}
+
+
+ARTIFACT_FETCH_GROUPS = (
+    "fall_through_404",
+    "terminal_mismatch",
+    "no_host_fails",
+    "atomic_replace",
+    "unusable_digest_refused",
+    "missing_host_list_refused",
+)
+
+PANEL_ASSET_GROUPS = (
+    "mismatch_aborts",
+    "binary_not_left",
+    "single_url_requested",
+    "no_release_api_fallback",
+)
+
+
 def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
     """``VERIFIED-ARTIFACT-FETCH``: the verified artifact chain fetches from ordered hosts,
     verifies the digest before atomic rename, and stops on mismatch without fall-through.
@@ -10316,6 +10343,8 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
         def url(self, path):
             return self.base + path
 
+    passed: List[str] = []
+
     # Test 1: fall-through on 404
     with tempfile.TemporaryDirectory() as tmpdir, FixtureServer({"/second": payload}) as server:
         dest = Path(tmpdir) / "artifact.bin"
@@ -10343,6 +10372,8 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
             server.requests == ["/first", "/second"],
             f"expected requests [/first, /second], got {server.requests}",
         )
+
+    passed.append("fall_through_404")
 
     # Test 2: terminal mismatch without fall-through
     mismatched = b"different bytes\n"
@@ -10378,6 +10409,8 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
             "error message must mention SHA256 mismatch",
         )
 
+    passed.append("terminal_mismatch")
+
     # Test 3: no host delivering leaves nothing
     with tempfile.TemporaryDirectory() as tmpdir, FixtureServer({}) as server:
         dest = Path(tmpdir) / "artifact.bin"
@@ -10406,6 +10439,8 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
             "no artifact should be left behind",
         )
 
+    passed.append("no_host_fails")
+
     # Test 4: atomic replace - destination is replaced only after verification
     with tempfile.TemporaryDirectory() as tmpdir, FixtureServer({"/only": payload}) as server:
         dest = Path(tmpdir) / "artifact.bin"
@@ -10430,6 +10465,8 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
             "destination must be replaced with verified content",
         )
 
+    passed.append("atomic_replace")
+
     # Test 5: unusable digest refused before any download
     with tempfile.TemporaryDirectory() as tmpdir, FixtureServer({"/only": payload}) as server:
         dest = Path(tmpdir) / "artifact.bin"
@@ -10453,6 +10490,8 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
             "no download for unusable digest",
         )
 
+    passed.append("unusable_digest_refused")
+
     # Test 6: missing host list refused
     with tempfile.TemporaryDirectory() as tmpdir:
         dest = Path(tmpdir) / "artifact.bin"
@@ -10475,15 +10514,9 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
             "error must mention missing host list",
         )
 
-    return {
-        "tests_passed": 6,
-        "fall_through_404": True,
-        "terminal_mismatch": True,
-        "no_host_fails": True,
-        "atomic_replace": True,
-        "unusable_digest_refused": True,
-        "missing_host_list_refused": True,
-    }
+    passed.append("missing_host_list_refused")
+
+    return _group_facts(ARTIFACT_FETCH_GROUPS, passed)
 
 
 def case_pinned_installer_hosts(product: AioProduct) -> Dict[str, Any]:
@@ -10548,6 +10581,8 @@ def case_panel_asset_verification(product: AioProduct) -> Dict[str, Any]:
     import shlex
     import subprocess
     from pathlib import Path
+
+    passed: List[str] = []
 
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
@@ -10615,6 +10650,9 @@ def case_panel_asset_verification(product: AioProduct) -> Dict[str, Any]:
             "binary must not be left behind after mismatch",
         )
 
+        passed.append("mismatch_aborts")
+        passed.append("binary_not_left")
+
         requested = log.read_text().splitlines()
         require(
             PANEL_ASSET_VERIFICATION_CASE_ID,
@@ -10631,18 +10669,15 @@ def case_panel_asset_verification(product: AioProduct) -> Dict[str, Any]:
             "gowave-frontend.tar.gz" not in requested[0],
             "frontend asset must not be requested in the same call",
         )
+        passed.append("single_url_requested")
         require(
             PANEL_ASSET_VERIFICATION_CASE_ID,
             not any("api.github.com" in url for url in requested),
             "a digest mismatch must not fall back to the release API",
         )
+        passed.append("no_release_api_fallback")
 
-    return {
-        "mismatch_aborts": True,
-        "binary_not_left": True,
-        "single_url_requested": True,
-        "no_release_api_fallback": True,
-    }
+    return _group_facts(PANEL_ASSET_GROUPS, passed)
 
 
 def case_fail_step(product: AioProduct) -> Dict[str, Any]:
