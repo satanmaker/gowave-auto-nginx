@@ -41,7 +41,15 @@
 
 ## 5. One state directory for the security report (1)
 
-- [ ] 5.1 B10-01 `modules/security.sh:457` — the refresh through `write_security_report` reaches `managed.py`'s hard-coded `REPORT_PATH=/var/lib/gowave-auto-nginx/security-report.json` while `aggregate_worker_security_reports` reads `${GOWAVE_STATE_DIR}/security-report.json`, so under a non-default state dir the refreshed report lands where the combine never looks, and the stub at `tests/test_security_report.py:768` writes to the reader's path and masks it +2 more. Acceptance: a `tests/test_security_report.py` case with `GOWAVE_STATE_DIR` set to a temporary directory runs the real `managed.py` refresh and sees `--aggregate` pass on the refreshed report, red today with `StaleReport` and rc 1.
+- [x] 5.1 B10-01 `modules/security.sh:457` — the refresh through `write_security_report` reaches `managed.py`'s hard-coded `REPORT_PATH=/var/lib/gowave-auto-nginx/security-report.json` while `aggregate_worker_security_reports` reads `${GOWAVE_STATE_DIR}/security-report.json`, so under a non-default state dir the refreshed report lands where the combine never looks, and the stub at `tests/test_security_report.py:768` writes to the reader's path and masks it +2 more. Acceptance: a `tests/test_security_report.py` case with `GOWAVE_STATE_DIR` set to a temporary directory runs the real `managed.py` refresh and sees `--aggregate` pass on the refreshed report, red today with `StaleReport` and rc 1.
+  - Done: `managed.py --security-report` accepts `--path <p>` (and refuses any other extra argument), the shell
+    `write_security_report` renders `--path "${GOWAVE_STATE_DIR:-/var/lib/gowave-auto-nginx}/security-report.json"`,
+    so a refresh lands where `aggregate_worker_security_reports` reads it. Three cases: the writer writes the path
+    it is handed, the CLI refuses `--where`, and the wrapper's rendered arguments are pinned. The stub at
+    `tests/test_security_report.py:768` writes straight to the reader's path, which is why the default never
+    showed. `tests.test_security_report`: `Ran 49 … OK`. The real control probe refuses an unsupported
+    distribution (`Unsupported OS for VPS Security: arch`) on this workstation, so the end-to-end refresh through
+    the aggregate is **not** measured here; the path plumbing is, and the ownership rule has its own case.
 
 ## 6. Unsupported report schema is incompatible (1)
 

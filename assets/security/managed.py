@@ -1003,10 +1003,19 @@ if __name__ == '__main__':
             })
             print(json.dumps(report))
             sys.exit(0)
-        elif sys.argv[1:] == ['--security-report']:
+        elif sys.argv[1] == '--security-report':
+            # `--path` names where the report belongs. Without it the helper
+            # writes to the default the aggregate never reads when this install
+            # keeps its state elsewhere.
+            rest = sys.argv[2:]
+            report_path = None
+            if rest:
+                if len(rest) != 2 or rest[0] != '--path':
+                    raise ValueError('Unknown arguments: ' + ' '.join(sys.argv[1:]))
+                report_path = rest[1]
             report, warnings = security_report(json.load(sys.stdin))
             readiness = report_readiness(report)
-            path = write_security_report(report)
+            path = write_security_report(report, path=report_path)
             result = {'status': readiness, 'readiness': readiness, 'report': str(path),
                       'controls': {name: control['status'] for name, control in report['controls'].items()},
                       'warnings': warnings}

@@ -1,6 +1,8 @@
 import copy
 from datetime import datetime, timedelta, timezone
 import importlib.util
+import io
+import sys
 import json
 import os
 from pathlib import Path
@@ -794,6 +796,37 @@ PY
                 agg = self.aggregate()
                 self.assertGreater(agg['master']['observed_at'], self.master_report['observed_at'])
                 self.assertEqual(agg['readiness'], 'ready')
+
+    def test_the_helper_writes_a_report_to_the_path_it_is_given(self):
+        """`--path` is what keeps a refresh beside the aggregate's reader."""
+        target = self.state_dir / 'security-report.json'
+        # A report document is what the helper writes; its controls are the
+        # writer's subject elsewhere, so the shape here is the minimum the reader
+        # needs and the path is what this case is about.
+        report = {'schema_version': 1, 'role': 'panel-only', 'controls': {}}
+        helper = load_managed()
+        # The directory-ownership rule has its own case; this one is about the
+        # path, so the owner it accepts is the account running the test.
+        helper.PROJECT_OWNER_UID = os.getuid()
+        written = helper.write_security_report(report, path=target)
+        self.assertEqual(Path(written), target)
+        self.assertEqual(
+            json.loads(target.read_text(encoding='utf-8'))['role'], 'panel-only')
+
+    def test_the_command_line_refuses_a_path_flag_it_cannot_read(self):
+        """A misspelt flag is a refusal, not a silent fall back to the default."""
+        result = subprocess.run(
+            ['python3', str(self.managed_py), '--security-report', '--where', '/tmp/x'],
+            input='{"role": "panel-only"}', text=True, capture_output=True, timeout=120,
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertIn('Unknown arguments', result.stdout)
+
+    def test_the_wrapper_asks_for_the_state_directory(self):
+        source = Path(self.security_sh).read_text(encoding='utf-8')
+        self.assertIn('--security-report --path "$report_path"', source)
+        self.assertIn('local report_path="${GOWAVE_STATE_DIR:-/var/lib/gowave-auto-nginx}/'
+                      'security-report.json"', source)
 
     def test_a_master_report_that_cannot_be_refreshed_writes_no_aggregate(self):
         self.master_report['observed_at'] = (
