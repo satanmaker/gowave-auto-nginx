@@ -514,7 +514,7 @@ class EchoStub(BaseHTTPRequestHandler):
             "request_id": request_id,
             "body_sha256": digest,
             "match": self.headers.get("X-Expect-SHA256") == digest,
-            "source_ip": "203.0.114.10",
+            "source_ip": source_ip,
         }
         recorded.update(type(self).response)
         body = type(self).body if type(self).body is not None else json.dumps(recorded)
@@ -558,10 +558,25 @@ class TestTrafficProbeTransfer(unittest.TestCase):
         self.assertEqual(report["status"], 200)
         self.assertTrue(report["request_id_match"])
         self.assertTrue(report["body_match"])
-        self.assertEqual(report["source_ip"], "203.0.114.10")
+        self.assertEqual(report["source_ip"], "127.0.0.1")
         self.assertEqual(report["engine"], "xray")
         self.assertEqual(report["network"], "ws")
         self.assertEqual(EchoStub.received, [("/traffic", report["request_id"])])
+
+    def test_the_reported_source_address_is_the_connecting_one(self):
+        # Bound to 127.0.0.3, so the answer can only be the address the request
+        # came from: the stub used to reply with a constant and the test then
+        # asserted the value the stub itself had written.
+        import http.client
+
+        host, port = self.destination.split(":")
+        connection = http.client.HTTPConnection(
+            host, int(port), timeout=5, source_address=("127.0.0.3", 0))
+        self.addCleanup(connection.close)
+        connection.request("POST", "/traffic", body=json.dumps({"probe": True}),
+                           headers={"Content-Type": "application/json"})
+        recorded = json.loads(connection.getresponse().read())
+        self.assertEqual(recorded["source_ip"], "127.0.0.3")
 
     def test_every_transfer_carries_its_own_request_id(self):
         first = traffic_probe.transfer(None, self.destination, self.label, "xray")
