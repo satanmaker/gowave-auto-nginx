@@ -36,6 +36,53 @@ def synthetic_lock(**overrides):
     return lock
 
 
+class TestImageCommandsReadTheirLock(unittest.TestCase):
+    """`verify` and `refresh --dry-run` judge the document, not an empty mapping."""
+
+    def write_lock(self, directory, lock):
+        path = Path(directory) / "images.lock.yaml"
+        import yaml
+
+        path.write_text(yaml.safe_dump(lock, sort_keys=True), encoding="utf-8")
+        return path
+
+    def test_verify_refuses_a_lock_without_images(self):
+        with tempfile.TemporaryDirectory() as directory:
+            broken = synthetic_lock()
+            del broken["images"]
+            path = self.write_lock(directory, broken)
+            code, out, err = self.run_main(["verify"], path)
+        self.assertNotEqual(code, 0)
+        self.assertIn("images must be a non-empty mapping", err)
+        self.assertNotIn("PASS", out)
+
+    def test_refresh_dry_run_refuses_an_invalid_lock_and_prints_the_errors(self):
+        with tempfile.TemporaryDirectory() as directory:
+            broken = synthetic_lock()
+            del broken["images"]
+            path = self.write_lock(directory, broken)
+            code, _out, err = self.run_main(["refresh", "--dry-run"], path)
+        self.assertEqual(code, 1)
+        self.assertIn("ERROR: images must be a non-empty mapping", err)
+
+    def run_main(self, argv, lock_path):
+        import io
+        from contextlib import redirect_stderr, redirect_stdout
+        from unittest import mock
+
+        # `load_lock` binds its default path when it is defined, so patching the
+        # module constant would leave the real lock in place.
+        lock = images.load_lock(lock_path)
+        out, err = io.StringIO(), io.StringIO()
+        with mock.patch.object(images, "load_lock", return_value=lock), \
+                redirect_stdout(out), redirect_stderr(err):
+            try:
+                code = images.main(argv)
+            except SystemExit as exit_signal:
+                code = exit_signal.code
+        return code, out.getvalue(), err.getvalue()
+
+
 class TestPodmanImagePinning(unittest.TestCase):
     def test_checked_in_lock_is_fully_pinned(self):
         errors = images.validate_lock()
