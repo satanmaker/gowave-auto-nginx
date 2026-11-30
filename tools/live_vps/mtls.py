@@ -23,6 +23,13 @@ def mtls_http_verdict(output: str, ok: bool) -> str:
     (mTLS only, no bearer). Anything else — including a run that merely contains
     the text `200 OK` somewhere — is a failure.
     """
+    # The verifier publishes its own verdict and exits non-zero for `mtls_only`,
+    # so the exit status cannot decide this: an mTLS-only answer is a passed
+    # control plane without the authenticated read.
+    for line in output.splitlines():
+        if line.startswith("MTLS_VERDICT="):
+            verdict = line.split("=", 1)[1].strip()
+            return verdict if verdict in MTLS_VERDICTS else "failed"
     if not ok or "mTLS 1.3 control plane verification PASSED" not in output:
         return "failed"
     for line in output.splitlines():
@@ -83,8 +90,10 @@ def verify_worker_mtls(
 
     # `mtls_only` is a passed control plane without a bearer token: it is not the
     # authenticated read, and it is not a failure of the Node either.
-    status = "PASS" if (res.ok and payload_crypto_pass and mtls_handshake_pass
-                        and verdict != "failed" and panel_worker_auth_pass) else "FAIL"
+    # `mtls_only` exits non-zero by design, so `res.ok` is not part of this: the
+    # verdict is.
+    status = "PASS" if (verdict != "failed" and payload_crypto_pass
+                        and mtls_handshake_pass and panel_worker_auth_pass) else "FAIL"
 
     return {
         "status": status,
