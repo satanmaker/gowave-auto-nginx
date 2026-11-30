@@ -2049,7 +2049,7 @@ class TestPublishedGroupFacts(unittest.TestCase):
     """A published fact follows the groups that ran, not a literal."""
 
     def test_a_partial_run_publishes_the_groups_it_carried(self):
-        facts = aio._group_facts(aio.ARTIFACT_FETCH_GROUPS, ["fall_through_404"])
+        facts = aio._artifact_fetch_facts(["fall_through_404"])
         self.assertEqual(facts["tests_passed"], 1)
         self.assertTrue(facts["fall_through_404"])
         self.assertFalse(facts["terminal_mismatch"])
@@ -2059,9 +2059,13 @@ class TestPublishedGroupFacts(unittest.TestCase):
         )
 
     def test_a_complete_run_counts_every_group(self):
-        facts = aio._group_facts(aio.PANEL_ASSET_GROUPS, list(aio.PANEL_ASSET_GROUPS))
-        self.assertEqual(facts["tests_passed"], len(aio.PANEL_ASSET_GROUPS))
-        self.assertTrue(all(facts[name] for name in aio.PANEL_ASSET_GROUPS))
+        # The asset case publishes one verdict per property and no count; the
+        # fetch case publishes both, and both are read here.
+        assets = aio._panel_asset_facts(list(aio.PANEL_ASSET_GROUPS))
+        self.assertTrue(all(assets[name] for name in aio.PANEL_ASSET_GROUPS))
+        fetch = aio._artifact_fetch_facts(list(aio.ARTIFACT_FETCH_GROUPS))
+        self.assertEqual(fetch["tests_passed"], len(aio.ARTIFACT_FETCH_GROUPS))
+        self.assertTrue(all(fetch[name] for name in aio.ARTIFACT_FETCH_GROUPS))
 
 
 class TestBackupStoreFullCase(unittest.TestCase):
