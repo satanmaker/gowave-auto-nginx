@@ -396,7 +396,11 @@
     documented JSON report. `TestHttpProbeReportsRatherThanRaises` (registered) drives the shipped `main` with
     `BadStatusLine` and `IncompleteRead` and parses the stdout; dropping `HTTPException` makes the first raise.
     `Ran 2 … OK`.
-- [ ] 5.22 B51-02 `tools/podman_e2e/gate.py:426` — `options = block.get(event)` treats a bare `pull_request:` (parsed as None) as a missing trigger, so a valid workflow is rejected. Acceptance: a workflow carrying a bare `pull_request:` produces no problem, asserted by a feed of that document.
+- [x] 5.22 B51-02 `tools/podman_e2e/gate.py:426` — `options = block.get(event)` treats a bare `pull_request:` (parsed as None) as a missing trigger, so a valid workflow is rejected. Acceptance: a workflow carrying a bare `pull_request:` produces no problem, asserted by a feed of that document.
+  - Done: the rule reads presence from the key (`event not in block`) and treats a present-but-`None` trigger as
+    the trigger it is, since a bare `pull_request:` parses to `{pull_request: None}`. Two cases in
+    `tests.test_podman_gate.py` feed a bare and an absent trigger; the old reader reports
+    `no pull_request trigger` for the bare one and the case is red. `tests.test_podman_gate`: `Ran 39 … OK`.
 - [ ] 5.23 B52-03 `tools/podman_e2e/images.py:199` — `_registry_token` calls `json.loads` and `json.JSONDecodeError` is a ValueError outside the `(ImageLockError, urllib.error.URLError, OSError)` tuples in `main`, so a 200 with bad JSON prints a traceback +1 more. Acceptance: a registry answering 200 with invalid JSON yields the named `ERROR: <alias> (<reference>): …` line.
 - [ ] 5.24 B59-03 `tools/podman_e2e/staging_trust.py:489` — `case_staging_and_public_chains_are_trusted` rebinds its `context` parameter to an ssl context, shadowing the RunContext the suite passes +1 more. Acceptance: the RunContext stays reachable after the ssl context is built (a renamed local), shown by a test reading it below line 489.
 - [ ] 5.25 B61-01 `tools/podman_e2e/traffic_probe.py:62` — The Mihomo tuple is selected by one PUT to the built-in `GLOBAL` group, which a `mode: rule` document ignores, so the payload can leave through another outbound than the tested one +3 more. Acceptance: the probe selects inside the document's own select group (or asserts `mode: global` in the served config) and egress attribution still matches the case's tuple.
