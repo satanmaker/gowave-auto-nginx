@@ -21,7 +21,7 @@ from types import SimpleNamespace
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from tools.live_vps import firewall, negative, preflight, subscriptions  # noqa: E402
+from tools.live_vps import firewall, negative, preflight, subscriptions, versions  # noqa: E402
 
 
 class _Reply:
@@ -167,6 +167,20 @@ class TestNegativeProbesRefuseUnobservablePremises(unittest.TestCase):
         self.assertTrue(subscriptions.serves_no_store("public, No-Store, max-age=0"))
         self.assertFalse(subscriptions.serves_no_store(""))
         self.assertFalse(subscriptions.serves_no_store("x-no-store-cache"))
+
+    def test_the_pinned_version_is_a_whole_token(self):
+        # The boundaries were letters and digits only, so `26.11` matched inside
+        # `26.11.99` although the docstring promises an exact token.
+        self.assertFalse(versions.output_matches_expected_version("26.11.99", "26.11"))
+        self.assertFalse(versions.output_matches_expected_version("26.118", "26.11"))
+        self.assertFalse(versions.output_matches_expected_version("v1.19.34-beta", "v1.19.34"))
+        self.assertTrue(versions.output_matches_expected_version("Xray 26.11.9 (Xray)", "26.11.9"))
+        self.assertTrue(versions.output_matches_expected_version("Mihomo Meta v1.19.34 linux", "1.19.34"))
+        self.assertTrue(versions.output_matches_expected_version("xray 26.11.9", "v26.11.9"))
+
+    def test_a_channel_pin_needs_only_a_version_at_all(self):
+        self.assertTrue(versions.output_matches_expected_version("Xray 26.11.9", "latest"))
+        self.assertFalse(versions.output_matches_expected_version("Xray", "latest"))
 
     def test_a_port_that_accepts_and_then_closes_is_reachable(self):
         # The handshake completed, so the port answered: counting that as

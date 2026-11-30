@@ -357,7 +357,12 @@
     `tests/test_live_vps_negative.py` serves both representations over HTTPS from a self-signed listener:
     `max-age=60` is refused for `xray` and `mihomo`, `no-store` moves past the header, and the directive rule is
     read directly. Removing the mihomo header check turns the first case red. `Ran 12 … OK`.
-- [ ] 5.15 B46-02 `tools/live_vps/versions.py:43` — The token pattern's boundaries are `[A-Za-z0-9]` only, so the pin `26.11` matches inside `26.11.99` although the docstring promises exact-token comparison +1 more. Acceptance: `output_matches_expected_version("26.11.99", "26.11")` is False, covered by a unit test.
+- [x] 5.15 B46-02 `tools/live_vps/versions.py:43` — The token pattern's boundaries are `[A-Za-z0-9]` only, so the pin `26.11` matches inside `26.11.99` although the docstring promises exact-token comparison +1 more. Acceptance: `output_matches_expected_version("26.11.99", "26.11")` is False, covered by a unit test.
+  - Done: the pin's boundaries are the version's own separators — `(?<![A-Za-z0-9.])` before and
+    `(?![A-Za-z0-9]|[.-](?=[0-9A-Za-z]))` after — so `26.11` no longer matches inside `26.11.99` and a prerelease
+    tail is a different build. `test_the_pinned_version_is_a_whole_token` and
+    `test_a_channel_pin_needs_only_a_version_at_all` cover both branches; restoring the old pattern turns the
+    first red. `tests.test_live_vps_negative`: `Ran 14 … OK`.
 - [ ] 5.16 B46-03 `tools/live_vps/traffic.py:374` — The Xray client is spawned with `stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL` and its bind failure becomes a plain FAIL with no cause kept +1 more. Acceptance: a client that fails to bind yields INCOMPLETE or a FAIL carrying the captured stderr, visible in the run directory.
 - [ ] 5.17 B46-04 `tools/live_vps/ssh.py:210` — `SSHClient.run` folds local spawn exceptions into `SSHResult(returncode=1, ...)`, indistinguishable from a remote command exiting 1. Acceptance: a missing ssh binary is reported as an environment failure distinct from a remote exit 1, covered by a test.
 - [ ] 5.18 B49-02 `tools/podman_e2e/client_image.py:120` — `re.search(r'--version-arg\s+"?-', code)` misses the single-quoted `--version-arg '-v'` form. Acceptance: a Containerfile using `--version-arg '-v'` is rejected, asserted for all three quotings.
