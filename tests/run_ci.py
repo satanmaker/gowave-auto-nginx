@@ -82,6 +82,7 @@ SUITES = {
         "test_install_mode.TestNodeSquadProvisioning",
         "test_install_mode.TestSquadReuse",
         "test_install_mode.TestPanelOnlyHealthAndStatus",
+        "test_podman_images.TestImageCommandsReadTheirLock",
         "test_podman_lock_cases.TestPostLockMarkerField",
         "test_podman_catalog.TestDivergenceGuardSwappedCounts",
         "test_install_mode.TestRootPrecondition",
