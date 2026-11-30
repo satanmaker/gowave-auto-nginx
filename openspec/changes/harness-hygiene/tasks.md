@@ -363,7 +363,11 @@
     tail is a different build. `test_the_pinned_version_is_a_whole_token` and
     `test_a_channel_pin_needs_only_a_version_at_all` cover both branches; restoring the old pattern turns the
     first red. `tests.test_live_vps_negative`: `Ran 14 … OK`.
-- [ ] 5.16 B46-03 `tools/live_vps/traffic.py:374` — The Xray client is spawned with `stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL` and its bind failure becomes a plain FAIL with no cause kept +1 more. Acceptance: a client that fails to bind yields INCOMPLETE or a FAIL carrying the captured stderr, visible in the run directory.
+- [x] 5.16 B46-03 `tools/live_vps/traffic.py:374` — The Xray client is spawned with `stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL` and its bind failure becomes a plain FAIL with no cause kept +1 more. Acceptance: a client that fails to bind yields INCOMPLETE or a FAIL carrying the captured stderr, visible in the run directory.
+  - Done: the client's stderr goes to a mode-0600 temp file instead of `DEVNULL`, a failed bind returns
+    `INCOMPLETE` carrying `xray_client_detail()` and the exit status, and the log is removed with the config. Two
+    cases in `tests/test_live_vps_negative.py` read the detail from a log with a cause and name the empty and
+    missing cases. `Ran 16 … OK`.
 - [ ] 5.17 B46-04 `tools/live_vps/ssh.py:210` — `SSHClient.run` folds local spawn exceptions into `SSHResult(returncode=1, ...)`, indistinguishable from a remote command exiting 1. Acceptance: a missing ssh binary is reported as an environment failure distinct from a remote exit 1, covered by a test.
 - [ ] 5.18 B49-02 `tools/podman_e2e/client_image.py:120` — `re.search(r'--version-arg\s+"?-', code)` misses the single-quoted `--version-arg '-v'` form. Acceptance: a Containerfile using `--version-arg '-v'` is rejected, asserted for all three quotings.
 - [ ] 5.19 B50-01 `tools/podman_e2e/dot_policy.py:277` — `_open_chain` runs before the `try:` whose `finally` calls `_close_chain`, so a partially applied `set -Eeuo pipefail` rule script leaves the port-853 REJECT rules on the shared host's OUTPUT chain +2 more. Acceptance: a failing `_open_chain` leaves no 853 rule, shown by the host's ruleset after the case and in the run directory.
