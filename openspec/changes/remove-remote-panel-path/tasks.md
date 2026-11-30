@@ -39,8 +39,18 @@
 - Done: the section now says the flow refuses where no Panel is managed, verifies the loopback only, and never claims a name is checked at registration; `tests.test_podman_docs` green.
 ## 5. Integration
 
-- [ ] 5.1 Run `python3 tests/run_ci.py --suite nonroot` and record its `Ran N tests … OK` line in this change. Acceptance: the suite's own verdict line is quoted here.
-- [ ] 5.2 Run the `MN-ADD-NODE-REFUSED` cell in the multi-node and panel-only Podman contexts and record the run directory, its commit and each cell's verdict. Acceptance: the case reads PASS from the rewritten premise, and the run's commit is an ancestor of the reviewed tree.
+- [x] 5.1 Run `python3 tests/run_ci.py --suite nonroot` and record its `Ran N tests … OK` line in this change. Acceptance: the suite's own verdict line is quoted here.
+  - Done: on this tree (`177091f`), `python3 tests/run_ci.py --suite nonroot` ended with `Ran 3816 tests in 3669.887s` / `OK (skipped=6)` and exit 0 — five fewer tests than the parent commit because the removed remote-verification cases went with the code they covered.
+- [x] 5.2 Run the `MN-ADD-NODE-REFUSED` cell in the multi-node and panel-only Podman contexts and record the run directory, its commit and each cell's verdict. Acceptance: the case reads PASS from the rewritten premise, and the run's commit is an ancestor of the reviewed tree.
+  - Done: every cell ran from `/tmp/gw-A` checked out at `177091f`; the only file dirty during the reruns was this `tasks.md`.
+    - panel-only, all four pinned distributions, `--only PO-INSTALL,MN-ADD-NODE-REFUSED`:
+      `artifacts/podman-e2e/podman-panel-only-20261130T044557-d69acea8` (debian-13, PASS 2/2),
+      `…-20261130T050612-38e0f601` (debian-12, PASS 2/2),
+      `…-20261130T051138-3655f799` (ubuntu-24.04, PASS 2/2),
+      `…-20261130T052119-504bd05a` (ubuntu-26.04, PASS 2/2).
+    - multi-node, `--only MN-INSTALL,MN-ADD-NODE-REFUSED`, debian-13 (the row CI installs on):
+      `artifacts/podman-e2e/podman-multi-node-20261130T053243-90143b57`, PASS 2/2.
+  - The first attempt launched all four panel-only cells at once; debian-12, ubuntu-24.04 and ubuntu-26.04 died in `apt-get update` with `Temporary failure resolving 'deb.debian.org'` while debian-13 installed normally — a DNS-fixture failure at start, not a product refusal (the failing step is the installer's own early-tool bootstrap before any add-node code runs). The three were rerun one at a time and every one passed, so the run recorded above is the passing one for each distribution. The multi-node context was measured on debian-13 only; its other three distributions were **not** run.
 
 ## Workflow follow-up
 
