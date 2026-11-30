@@ -703,6 +703,56 @@ class TestPanelOnlyHealthAndStatus(unittest.TestCase):
             self.assertRegex(finished.stdout, rf"Port {port}\s+: FREE")
 
 
+class TestNodeRollbackArgumentContract(unittest.TestCase):
+    """`node rollback`/`node remove` refuse a bad target before any ssh.
+
+    The branch took `ssh_user` straight from the positional list and
+    interpolated it into `ssh "${ssh_user}@${host}"`, where a value starting with
+    a dash is an OpenSSH option (`-oProxyCommand=...`) rather than a user name.
+    """
+
+    REFUSALS = {
+        "username": ("-oProxyCommand=payload", "22", "invalid SSH username"),
+        "port": ("root", "not-a-port", "SSH port must be between 1 and 65535"),
+        "port-range": ("root", "70000", "SSH port must be between 1 and 65535"),
+    }
+
+    def run_subcommand(self, subcommand, user, port, workdir):
+        marker = workdir / "ssh-called"
+        bin_dir = workdir / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        ssh = bin_dir / "ssh"
+        ssh.write_text(
+            f'#!/usr/bin/env bash\ntouch "{marker}"\nexit 0\n', encoding="utf-8",
+        )
+        ssh.chmod(0o755)
+        return subprocess.run(
+            [
+                "bash", str(GOWAVE_AUTO), "node", subcommand,
+                "203.0.113.9", "worker.example.com", "reality.example.com", user, port,
+            ],
+            capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+            env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        )
+
+    def test_a_dash_prefixed_user_and_a_bad_port_are_refused_before_ssh(self):
+        if os.geteuid() == 0:
+            self.skipTest("the refusal answers a non-root call; the root run refuses earlier")
+        for subcommand in ("rollback", "remove"):
+            for name, (user, port, message) in self.REFUSALS.items():
+                with self.subTest(subcommand=subcommand, refusal=name):
+                    with tempfile.TemporaryDirectory() as directory:
+                        workdir = Path(directory)
+                        finished = self.run_subcommand(
+                            subcommand, user, port, workdir)
+                        self.assertEqual(
+                            finished.returncode, 2, finished.stdout + finished.stderr)
+                        self.assertIn(message, finished.stderr)
+                        self.assertFalse(
+                            (workdir / "ssh-called").exists(),
+                            "an ssh process was started for a refused target",
+                        )
+
 class TestRootPrecondition(unittest.TestCase):
     """A mutating subcommand refuses a non-root caller before the first change.
 
