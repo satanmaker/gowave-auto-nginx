@@ -492,7 +492,22 @@
     `test_the_nginx_syntax_case_executes_every_branch_it_names`, `TestPluginlessOwnerRoots` siblings and the
     `Test*Damage*` classes that already existed. Each mutation named in the `Done:` lines was applied and reverted
     during this work, and the red it produced is quoted there.
-- [ ] 7.2 Run `python3 tests/run_ci.py --check-completeness`, the nonroot suite and the affected Podman cells; record the run directory and commit.
+- [x] 7.2 Run `python3 tests/run_ci.py --check-completeness`, the nonroot suite and the affected Podman cells; record the run directory and commit.
+  - Done: on `43c66d9`, `python3 tests/run_ci.py --suite nonroot` ends with `Ran 3924 tests in 3941.926s` /
+    `OK (skipped=6)` and `suite_exit=0`, and `python3 tests/run_ci.py --check-completeness` prints
+    `COMPLETENESS: PASS`. The run directory the task asks for does not exist: `run_ci.py` is a unittest runner and
+    writes no `result.json`; the Podman suites are the ones that do.
+  - Two runs came before the green one and both shaped it. The first (3924 tests, 19 failures) exposed eleven
+    regressions this change had introduced — `_group_facts` returning a computed mapping left the catalog unable to
+    read the evidence keys of `VERIFIED-ARTIFACT-FETCH` and `PANEL-ASSET-VERIFICATION`, and the count-divergence
+    sentence changed shape — fixed in `ddde9e9` and `6de030a`. The second (9 failures) showed two harness defects of
+    the same class: `tests/test_install_mode.py`'s stub of `modules.api_client` did not carry the
+    `record_node_in_state` that the `node add` heredoc imports, and three `tests/test_panel_deployment.py` cases ran
+    the real `chown root:gowave`, so they only passed where the caller was privileged or the service account was
+    absent; both fixed in `43c66d9`, which stubs the ownership hand-off and keeps the branch.
+  - **Not run: the Podman cells.** They need a rootful Podman store, and this window's `sudo` session is locked out;
+    the reason is the same one the earlier `remove-remote-panel-path` evidence carries, and no cell is claimed as
+    passing here.
 - [x] 7.3 Re-run the anchor verification of the review report against the resulting tree and confirm no cited line of a fixed finding still matches the review text.
   - Done: the flagged constructs are read back from the tree and none survives outside the guards that refuse it —
     `cleanup_deploy_hook_manifest`, `_case_can_bind_53`, `run_locally`, `panel_is_local`, `confirm_local`,
