@@ -727,7 +727,12 @@ class TestVariantMenu(unittest.TestCase):
         self.assertEqual(len(lines), 3, result.stderr)
         one, two, three = lines
         self.assertIn("this server", one)
-        self.assertEqual(lines[1], two)
+        # The second line is compared with the label written here, not with the
+        # value unpacked from the same list: `lines[1] == two` was a tautology.
+        self.assertTrue(
+            two.startswith("2) Panel here, nodes on separate servers"),
+            f"the second line is not the separate-servers scheme: {two!r}",
+        )
         self.assertIn("separate servers", two)
         self.assertIn("recommended", two)
         self.assertNotIn("not recommended", two.lower())
