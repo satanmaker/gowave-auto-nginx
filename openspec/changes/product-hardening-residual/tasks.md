@@ -62,7 +62,12 @@
 
 ## 7. Side effects are checked (2)
 
-- [ ] 7.1 B11-03 `modules/ssh_bootstrap.sh:470` — `ssh_bootstrap_start_agent` ends on `ssh-add "$GOWAVE_SSH_KEY" >/dev/null 2>&1` with no status check, so a failed key load still returns 0 and later BatchMode stages fail without a named start_agent failure. Acceptance: a `tests/test_ssh_bootstrap.py` case whose `ssh-add` stub exits non-zero gets a non-zero return from `ssh_bootstrap_start_agent` and a message naming the start_agent stage, red today as a silent 0.
+- [x] 7.1 B11-03 `modules/ssh_bootstrap.sh:470` — `ssh_bootstrap_start_agent` ends on `ssh-add "$GOWAVE_SSH_KEY" >/dev/null 2>&1` with no status check, so a failed key load still returns 0 and later BatchMode stages fail without a named start_agent failure. Acceptance: a `tests/test_ssh_bootstrap.py` case whose `ssh-add` stub exits non-zero gets a non-zero return from `ssh_bootstrap_start_agent` and a message naming the start_agent stage, red today as a silent 0.
+  - Done: `ssh_bootstrap_start_agent` checks `ssh-add`, and a refused load stops the agent, prints
+    `wizard.ssh.start_agent_failed` (EN and RU) and returns 1, so the caller's `_ssh_phase start_agent` branch runs
+    its revoke. `TestStartAgentChecksItsOwnLoad` (registered) stubs `ssh-add` with exit 1 and 0 and reads `RC=1`
+    plus the sentence, then `RC=0`; the unchecked call makes the first case fail. `tests.test_ssh_bootstrap`:
+    `Ran 63 … OK`.
 
 - [ ] 7.2 B11-04 `modules/ssh_bootstrap.sh:157` — the heartbeat counter is never reset at a stage switch and emission stops at `heartbeats < 59`, so the longest stage loses its only liveness line after 59 minutes even though the deployment budget is 60. Acceptance: a test that simulates 70 minute-long read timeouts keeps observing a heartbeat line past the 60th minute and prints one again after a stage change, red today with silent output after the 59th.
 
