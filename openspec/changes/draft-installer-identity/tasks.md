@@ -18,8 +18,17 @@
 
 ## 2. The mismatch is a choice
 
-- [ ] 2.1 Move the comparison in `modules/wizard.sh:887-895` behind the offer, and give the mismatch its own prompt: continue anyway, start a new plan (abandoning the draft without touching the deployment), or leave the draft and return to the menu. Acceptance: `tests/test_wizard.py` drives all three answers — continue restores the plan, start-new removes the draft file and reaches collection, leave keeps the file and returns 3.
-- [ ] 2.2 Name the draft path and the three options in both language blocks of `modules/i18n.sh` (`wizard.draft.revision`). Acceptance: the rendered message contains `GOWAVE_DRAFT_PATH` and no test asserts the old single-sentence wording.
+- [x] 2.1 Move the comparison in `modules/wizard.sh:887-895` behind the offer, and give the mismatch its own prompt: continue anyway, start a new plan (abandoning the draft without touching the deployment), or leave the draft and return to the menu. Acceptance: `tests/test_wizard.py` drives all three answers — continue restores the plan, start-new removes the draft file and reaches collection, leave keeps the file and returns 3.
+  - Done: the revision comparison no longer refuses: `draft_offer_resume` prints the mismatch line and offers the
+    same three answers — 1 continues the plan and adopts its identity (`GOWAVE_INSTALLER_REVISION` becomes the saved
+    value, so later saves match the record), 2 removes the draft and collects from scratch, 3 keeps the file and
+    returns 3. `test_a_draft_from_another_installer_revision_is_a_choice` drives all three and reads rc 0/1/3, the
+    restored plan, the removed file and the adopted identity; restoring the immediate `return 4` fails it with
+    `RC=0 not found in 'RC=4 …'`. `tests.test_wizard.TestDeploymentDraftPersistence`: `Ran 5 … OK`.
+- [x] 2.2 Name the draft path and the three options in both language blocks of `modules/i18n.sh` (`wizard.draft.revision`). Acceptance: the rendered message contains `GOWAVE_DRAFT_PATH` and no test asserts the old single-sentence wording.
+  - Done: `wizard.draft.revision` names `GOWAVE_DRAFT_PATH`, both identities and the three answers, in EN and RU;
+    the case asserts "The saved plan at" and `rev-a` in the message, and no test asserts the retired
+    "Use the original installer revision" sentence (`grep -c` over `tests/` is 0). `bash -n modules/i18n.sh` clean.
 
 ## 3. One identity for every consumer
 
