@@ -82,6 +82,7 @@ SUITES = {
         "test_install_mode.TestNodeSquadProvisioning",
         "test_install_mode.TestSquadReuse",
         "test_install_mode.TestPanelOnlyHealthAndStatus",
+        "test_fixture_dns.TestABadRecordValueDoesNotEndTheLoop",
         "test_podman_lock_cases.TestLockLossReleasesOnFailure",
         "test_podman_vision.TestVisionUnitArtifacts",
         "test_podman_subscriptions.TestStubPanelOwnsItsDirectory",
