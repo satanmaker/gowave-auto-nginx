@@ -82,6 +82,7 @@ SUITES = {
         "test_install_mode.TestNodeSquadProvisioning",
         "test_install_mode.TestSquadReuse",
         "test_install_mode.TestPanelOnlyHealthAndStatus",
+        "test_podman_mutation_baseline.TestDriverScriptText",
         "test_node_integration.TestNoDeadDeployHookCleanup",
         "test_podman_traffic.TestMihomoSelectionIsTheOneThatCarries",
         "test_podman_images.TestARegistryAnsweringBadJSONIsAnError",
