@@ -184,18 +184,6 @@ def run_case(case_id, topology, damage=None):
         return None, str(error)
 
 
-def _case_can_bind_53() -> bool:
-    import socket
-    probe = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        probe.bind(("127.0.0.1", 53))
-        return True
-    except OSError:
-        return False
-    finally:
-        probe.close()
-
-
 def _namespace_command(argv):
     """The argv that runs ``argv`` with a private loopback on port 53, or None."""
     if os.geteuid() == 0:
