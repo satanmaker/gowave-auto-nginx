@@ -66,13 +66,20 @@ CREDENTIALS = "/root/gowave-credentials.txt"
 #: of them is the ssh client's own sentence, so the case can name which happened
 #: instead of assuming the connection was refused.
 _REFUSAL_TOKENS = (
-    "Connection refused",
-    "Permission denied",
-    "ssh: connect",
-    "ssh: Could not resolve",
-    "No route to host",
-    "Connection timed out",
+    # Each is the ssh client's own sentence. The bare "Permission denied" and
+    # "No route to host" matched any local refusal — a failed `cp` or a missing
+    # file — and were published as evidence of a severed transport.
+    "ssh: connect to host",
+    "ssh: Could not resolve hostname",
+    "Permission denied (publickey",
+    "Connection timed out during banner exchange",
+    "ssh_exchange_identification:",
 )
+
+
+def is_transport_refusal(line: str) -> bool:
+    """Whether a line is the ssh client saying the transport never carried."""
+    return any(token in line for token in _REFUSAL_TOKENS)
 
 _SENTENCES = {
     "port_silent":
