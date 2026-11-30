@@ -72,6 +72,51 @@ def unbounded_loops(tree):
             if isinstance(node, ast.While) and _always_true(node.test)]
 
 
+#: Calls that block until the child exits and accept a `timeout`.
+BLOCKING_SUBPROCESS = frozenset({"run", "check_output", "check_call", "call"})
+
+#: Calls that hand back a running child and take their deadline elsewhere.
+SUPERVISED_SUBPROCESS = frozenset({
+    "Popen", "create_subprocess_exec", "create_subprocess_shell",
+})
+
+
+def subprocess_calls(tree):
+    """Every `(call, kind)` that starts a process, however the name is reached.
+
+    `from subprocess import run` binds the same call as `subprocess.run`, and
+    `asyncio.create_subprocess_exec` returns the child `Popen` does; a rule that
+    read only `subprocess.<name>` missed all of them.
+    """
+    imported = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            module = (node.module or "").split(".")[0]
+            for alias in node.names:
+                imported[alias.asname or alias.name] = module
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Attribute):
+            name = func.attr
+            owner = func.value.id if isinstance(func.value, ast.Name) else ""
+            if owner not in ("subprocess", "asyncio"):
+                continue
+        elif isinstance(func, ast.Name):
+            name = func.id
+            if imported.get(name) not in ("subprocess", "asyncio"):
+                continue
+        else:
+            continue
+        if name in BLOCKING_SUBPROCESS:
+            found.append((node, "blocking"))
+        elif name in SUPERVISED_SUBPROCESS:
+            found.append((node, "supervised"))
+    return found
+
+
 class TestNoUnboundedWaits(unittest.TestCase):
     def test_no_while_true_loops(self):
         for path, tree in _python_sources():
@@ -123,21 +168,33 @@ class TestNoUnboundedWaits(unittest.TestCase):
 
     def test_every_subprocess_call_has_a_timeout(self):
         for path, tree in _python_sources():
-            for node in ast.walk(tree):
-                if not isinstance(node, ast.Call):
-                    continue
-                func = node.func
-                name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            for node, kind in subprocess_calls(tree):
                 # ``Popen`` returns while the child is still running and takes no
                 # ``timeout`` of its own, so it is held by its own test below.
-                if name not in ("run", "check_output"):
-                    continue
-                if not isinstance(func, ast.Attribute) or not isinstance(func.value, ast.Name):
-                    continue
-                if func.value.id != "subprocess":
+                if kind != "blocking":
                     continue
                 keywords = {keyword.arg for keyword in node.keywords}
-                self.assertIn("timeout", keywords, f"{path.name}:{node.lineno} subprocess.{name} without timeout")
+                self.assertIn(
+                    "timeout", keywords,
+                    f"{path.name}:{node.lineno} a blocking subprocess call without timeout",
+                )
+
+    def test_an_imported_run_without_a_timeout_is_reported(self):
+        # `from subprocess import run` names the same blocking call as
+        # `subprocess.run`, and the rule used to read only the dotted form.
+        tree = ast.parse(
+            "from subprocess import run\n"
+            "def go(cmd):\n"
+            "    return run(cmd, capture_output=True)\n"
+        )
+        reported = [(node.lineno, kind) for node, kind in subprocess_calls(tree)
+                    if kind == "blocking"]
+        self.assertEqual(reported, [(3, "blocking")])
+        self.assertEqual(
+            [(node.lineno, kind) for node, kind in subprocess_calls(ast.parse(
+                "subprocess.check_call(['true'])"))],
+            [(1, "blocking")],
+        )
 
     def test_a_supervised_process_lives_in_a_spawn_helper_that_names_its_deadline(self):
         """``Popen`` is the one spawn that owes its bound to the caller.
