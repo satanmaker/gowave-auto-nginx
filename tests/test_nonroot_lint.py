@@ -152,12 +152,31 @@ class TestShellFailurePaths(unittest.TestCase):
             REPO_ROOT / "assets" / "backup" / "gowave-backup.sh",
         ] + sorted((REPO_ROOT / "modules").glob("*.sh"))
 
+    STRICT_LINE = "set -Eeuo pipefail"
+
+    def _assert_strict_mode(self, text, name):
+        # The mode has to be *there*: the previous check only rejected the weak
+        # `set -euo pipefail` form, so a script with no strict line passed while
+        # the docstring promised this one.
+        self.assertIn(self.STRICT_LINE, text, f"{name} must open with `set -Eeuo pipefail`")
+        self.assertNotIn("set -euo pipefail", text, f"{name} must use `set -Eeuo pipefail`")
+
     def test_errtrace_is_part_of_strict_mode(self):
-        """Every script opens with `set -Eeuo pipefail`; plain `-e` silences ERR traps in functions."""
+        """Every script carries `set -Eeuo pipefail`; plain `-e` silences ERR traps in functions."""
         for script in self._shell_scripts():
-            text = script.read_text()
-            self.assertNotIn("set -euo pipefail", text,
-                             f"{script.name} must use `set -Eeuo pipefail`")
+            self._assert_strict_mode(script.read_text(), script.name)
+
+    def test_the_strict_mode_check_rejects_a_script_without_the_line(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            missing = Path(tmp) / "missing.sh"
+            missing.write_text("#!/usr/bin/env bash\necho hi\n", encoding="utf-8")
+            with self.assertRaises(AssertionError):
+                self._assert_strict_mode(missing.read_text(), missing.name)
+            good = Path(tmp) / "good.sh"
+            good.write_text(
+                "#!/usr/bin/env bash\nset -Eeuo pipefail\necho hi\n", encoding="utf-8"
+            )
+            self._assert_strict_mode(good.read_text(), good.name)
 
     def test_cleanup_is_not_left_to_a_return_trap(self):
         """A RETURN trap never runs when errexit abandons a function, so it cannot clean up."""

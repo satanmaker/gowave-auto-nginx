@@ -2142,8 +2142,25 @@ class TestBackupStoreFullCase(unittest.TestCase):
         self.assertEqual(evidence["database_dump_digest_changed"], "true")
         self.assertEqual(evidence["representations_identical"], len(aio.REPRESENTATIONS))
         self.assertEqual(evidence["clients_served"], 1)
-        self.assertEqual(evidence["seconds_fault"] >= 0, True)
+        # A monotonic difference cannot be negative, so `>= 0` was a tautology
+        # that only failed on a missing key. The window has a documented ceiling:
+        # the budget the harness gives the fault, and a run that outlasted it
+        # cannot show the backup refused rather than hung.
+        self._assert_fault_window(evidence)
         self.assertEqual(evidence["archive_mode"], "600")
+
+    def _assert_fault_window(self, evidence):
+        self.assertLess(
+            evidence["seconds_fault"], aio.BACKUP_FAULT_TIMEOUT_SECONDS,
+            "the fault window outlasted the ceiling the harness gives it",
+        )
+
+    def test_a_fault_window_above_the_ceiling_fails_the_case(self):
+        with mock.patch.object(aio, "BACKUP_FAULT_TIMEOUT_SECONDS", 600):
+            self._assert_fault_window({"seconds_fault": 599.0})
+            with self.assertRaises(AssertionError) as caught:
+                self._assert_fault_window({"seconds_fault": 601.0})
+        self.assertIn("outlasted the ceiling", str(caught.exception))
 
     def test_a_failed_backup_that_lost_rows_fails_the_case(self):
         after = self.state(database={
