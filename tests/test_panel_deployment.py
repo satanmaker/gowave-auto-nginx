@@ -1041,6 +1041,49 @@ PY
             self.assertNotIn("new.example.com", state.read_text(encoding="utf-8"))
 
 
+class TestDomainChangeRefusesAnUndeterminedAddress(unittest.TestCase):
+    """Both echo services failing is a refusal, not a comparison that is skipped.
+
+    `resolve_panel_ipv4` swallowed the two `curl` failures, and the DNS check then
+    ran only `if [[ -n "$srv_ip" ]]`: an unanswerable address read as a name that
+    agreed with the server.
+    """
+
+    def run_domain_change(self, directory):
+        # `require_root` is stubbed: this case is about the address preflight,
+        # and the root contract has its own tests.
+        script = f"""set -Eeuo pipefail
+trap - ERR
+source "{REPO_ROOT / 'gowave-auto.sh'}"
+require_root() {{ return 0; }}
+acquire_lock() {{ :; }}
+resolve_panel_ipv4() {{ return 0; }}
+resolve_panel_ipv6() {{ return 0; }}
+check_acme_lineage() {{ touch "{directory}/acme-reached"; return 0; }}
+validate_acme_server() {{ return 0; }}
+cmd_domain_change "new.example.com" "newcam.example.com"
+printf 'REACHED_END\\n'
+"""
+        return subprocess.run(
+            ["bash", "-c", script], capture_output=True, text=True, timeout=120,
+            stdin=subprocess.DEVNULL,
+            env={**os.environ, "GOWAVE_STATE_FILE": str(directory / "state.json")},
+        )
+
+    def test_an_undetermined_public_ip_refuses_before_acme(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            directory = Path(tmpdir)
+            (directory / "state.json").write_text(
+                json.dumps({"schemaVersion": 2, "panelDomain": "old.example.com",
+                            "realityDomain": "oldcam.example.com"}),
+                encoding="utf-8",
+            )
+            finished = self.run_domain_change(directory)
+            self.assertNotEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+            self.assertIn("could not be determined", finished.stderr)
+            self.assertNotIn("REACHED_END", finished.stdout, "the change continued past the preflight")
+            self.assertFalse((directory / "acme-reached").exists(), "ACME was reached")
+
 class TestDomainChangeWiring(unittest.TestCase):
     """The command writes the Panel records, then state, then reads them back.
 

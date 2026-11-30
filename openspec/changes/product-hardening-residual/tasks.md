@@ -31,7 +31,13 @@
 
 ## 4. Unknown public IP refuses the DNS preflight (1)
 
-- [ ] 4.1 B07-02 `modules/address.sh:68` — `resolve_panel_ipv4` swallows both echo-service failures with `|| true` and returns 0 with empty stdout, after which the `[[ -n "$srv_ip" ]]` guard on the domain-change path skips the DNS-to-server comparison instead of refusing +1 more. Acceptance: with both echo services stubbed to fail, the domain-change preflight exits non-zero naming the undetermined public IP and never reaches ACME, red today by continuing with `srv_ip=""`.
+- [x] 4.1 B07-02 `modules/address.sh:68` — `resolve_panel_ipv4` swallows both echo-service failures with `|| true` and returns 0 with empty stdout, after which the `[[ -n "$srv_ip" ]]` guard on the domain-change path skips the DNS-to-server comparison instead of refusing +1 more. Acceptance: with both echo services stubbed to fail, the domain-change preflight exits non-zero naming the undetermined public IP and never reaches ACME, red today by continuing with `srv_ip=""`.
+  - Done: the domain-change preflight refuses an empty `srv_ip` with a sentence naming the undetermined public IPv4
+    and the name it could not be compared with, before `validate_acme_server` and both `check_acme_lineage` calls.
+    `TestDomainChangeRefusesAnUndeterminedAddress` (registered) runs the real `cmd_domain_change` with a stub
+    `resolve_panel_ipv4` that answers nothing and a `check_acme_lineage` that records being reached: exit is
+    non-zero, the sentence is on stderr, `REACHED_END` is absent and no ACME marker exists. Restoring the old
+    `if [[ -n "$srv_ip" ]]` guard fails the case (`continued past the preflight`). `Ran 1 … OK`.
 
 ## 5. One state directory for the security report (1)
 
