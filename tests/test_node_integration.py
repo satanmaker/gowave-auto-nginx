@@ -233,11 +233,17 @@ class TestNodeIntegration(unittest.TestCase):
             ["git", "-C", str(REPO_ROOT), "ls-files", "--", "sources/gowave-node/install.sh"],
             capture_output=True, text=True,
         )
-        if tracked.returncode == 0:
-            self.assertEqual(
-                tracked.stdout.strip(), "",
-                "the upstream Node installer must stay out of git; the commit pin is the authority",
+        # Outside a work tree git answers 128 and prints nothing, and the old
+        # `if tracked.returncode == 0:` guard turned that into a pass: no
+        # observation of the vendoring rule was made at all.
+        if tracked.returncode != 0:
+            self.skipTest(
+                f"git ls-files answered {tracked.returncode}; the vendoring rule was not observed"
             )
+        self.assertEqual(
+            tracked.stdout.strip(), "",
+            "the upstream Node installer must stay out of git; the commit pin is the authority",
+        )
         config = REPO_ROOT / "tools" / "live_vps_config.env.example"
         values = {}
         for line in config.read_text(encoding="utf-8").splitlines():
@@ -646,16 +652,27 @@ class TestNodeIntegration(unittest.TestCase):
                               env=env)
 
     def test_worker_payload_dot_runs_shipped_security_helper(self):
-        helper = "import json, sys\nprint(json.dumps({'status': 'configured'}))\nsys.exit(0)\n"
+        # The helper lives at a random /tmp path, so the absence of a fixed name
+        # proved nothing. The helper records its own argv[0], and that path is
+        # what the removal has to have taken away.
+        log_dir = Path(tempfile.mkdtemp(prefix="gowave-dot-helper-"))
+        self.addCleanup(shutil.rmtree, log_dir, ignore_errors=True)
+        path_log = log_dir / "helper-path"
+        helper = (
+            "import json, sys\n"
+            f"open({str(path_log)!r}, 'w').write(sys.argv[0])\n"
+            "print(json.dumps({'status': 'configured'}))\n"
+            "sys.exit(0)\n"
+        )
         exports = "export SECURITY_HELPER_B64=%s\n" % base64.b64encode(helper.encode()).decode()
-        temp_helper = Path("/tmp/gowave-managed-security.py")
-        try:
-            res = self._run_payload_function("configure_dot", "configure_dot\n", exports)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertIn('"status": "configured"', res.stdout)
-            self.assertFalse(temp_helper.exists(), "the streamed helper must not be left behind")
-        finally:
-            temp_helper.unlink(missing_ok=True)
+        exports += f"export HELPER_PATH_LOG={path_log}\n"
+        res = self._run_payload_function("configure_dot", "configure_dot\n", exports)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('"status": "configured"', res.stdout)
+        materialised = path_log.read_text(encoding="utf-8")
+        self.assertRegex(materialised, r"^/tmp/gowave-managed-security\.[A-Za-z0-9]+$")
+        self.assertFalse(Path(materialised).exists(),
+                         "the streamed helper must not be left behind")
 
     def test_worker_payload_dot_propagates_helper_failure(self):
         helper = "import json, sys\nprint(json.dumps({'status': 'failed'}))\nsys.exit(1)\n"
