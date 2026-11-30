@@ -207,7 +207,11 @@
     the class passes in its declared order (`Ran 97 … OK`) and reversed (`REVERSE: OK 54`). The same edit also
     fixed a stale fake in this class: `fake_run` did not accept the preflight's `capture_output`, so the SQLite
     backup test was red on `4b1fc4` as well.
-- [ ] 3.2 B24-02 `tests/test_integration.py:29` — `MockGoWaveServer.state` is a mutable class attribute with no setUp or tearDown reset, so TestIntegration accumulates hosts from earlier tests +1 more. Acceptance: each TestIntegration test passes alone and in reverse order, and a test creating one host observes exactly one.
+- [x] 3.2 B24-02 `tests/test_integration.py:29` — `MockGoWaveServer.state` is a mutable class attribute with no setUp or tearDown reset, so TestIntegration accumulates hosts from earlier tests +1 more. Acceptance: each TestIntegration test passes alone and in reverse order, and a test creating one host observes exactly one.
+  - Done: `TestIntegration.setUp` rebuilds `MockGoWaveServer.state` from `EMPTY_STATE` before each test, so the
+    document no longer accumulates hosts across tests. `test_one_created_host_is_exactly_one_host` creates one
+    host and sees one: without the reset, run after the five-host test, it fails with `5 != 1`. The class passes
+    alone, in its declared order (`Ran 7 … OK`) and reversed (`REVERSE: OK 7`).
 
 ## 4. Resource leaks (7)
 
