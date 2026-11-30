@@ -342,8 +342,21 @@ class TestDotFailureModes(DotHost, unittest.TestCase):
         self.assertEqual(reports.readiness(security_report(result)), 'ready')
         report = security_report(result)
         report['controls']['dot']['status'] = 'verified'
-        with self.assertRaisesRegex(StateError, 'disabled control must be skipped'):
+        with self.assertRaisesRegex(StateError, 'a disabled control cannot be verified'):
             reports.validate(report)
+
+    def test_a_failed_check_under_a_disabled_policy_round_trips(self):
+        """The producer writes `off`/`failed` and every later consumer refused it.
+
+        `verify_dns` runs even when the policy is `off`, so a host that still
+        answers on 853 records exactly that; the validator demanded `skipped`.
+        """
+        result, _ = self.prepare(FakeHost(tls_blocked=True), policy='off')
+        control = reports.dot_control(result)
+        self.assertEqual((control['policy'], control['status']), ('off', 'failed'))
+        report = security_report(result)
+        self.assertEqual(reports.validate(report)['controls']['dot']['status'], 'failed')
+        self.assertEqual(reports.readiness(report), 'failed')
 
     def test_an_unknown_helper_status_is_refused_instead_of_guessed(self):
         with self.assertRaisesRegex(StateError, 'unknown DNS-over-TLS helper status: failed'):

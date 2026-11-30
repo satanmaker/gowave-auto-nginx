@@ -31,7 +31,14 @@
 
 ## 3. One DoT reporting contract (1)
 
-- [ ] 3.1 B10-03 `modules/security_report.py:119` — `schema()` rejects any control with `policy == 'off'` and a status other than `skipped`, while `assets/security/managed.py` writes `dot = {policy: 'off', status: 'failed'}` on a failed `verify_dns` under `GOWAVE_DOT_POLICY=off`, so a report its own producer reduces to ready is refused by every later consumer +1 more. Acceptance: a producer-to-validator round-trip of a report written under `GOWAVE_DOT_POLICY=off` with a failed verification validates, aggregates and survives resume reconciliation as `failed`, red today with `StateError('disabled control must be skipped')`.
+- [x] 3.1 B10-03 `modules/security_report.py:119` — `schema()` rejects any control with `policy == 'off'` and a status other than `skipped`, while `assets/security/managed.py` writes `dot = {policy: 'off', status: 'failed'}` on a failed `verify_dns` under `GOWAVE_DOT_POLICY=off`, so a report its own producer reduces to ready is refused by every later consumer +1 more. Acceptance: a producer-to-validator round-trip of a report written under `GOWAVE_DOT_POLICY=off` with a failed verification validates, aggregates and survives resume reconciliation as `failed`, red today with `StateError('disabled control must be skipped')`.
+  - Done: the validator refuses only a *verified* control under `policy: off` (a disabled feature cannot be
+    verified) and accepts the `failed` status the producer writes when `verify_dns` finds port 853 still answering;
+    `reduction` now treats `off`/`failed` as a finding, so the round-trip reads `failed` instead of `ready`.
+    `TestDotPolicy.test_a_failed_check_under_a_disabled_policy_round_trips` drives the producer with a blocked
+    transport under `policy='off'`, validates the report and reads readiness `failed`; restoring the old
+    `status != 'skipped'` rule fails it with `StateError: disabled control must be skipped`. The old assertion that
+    pinned that sentence now names the new one. `tests.test_dot_policy` + `tests.test_security_report`: `Ran 80 … OK`.
 
 ## 4. Stage budgets are measured (1)
 

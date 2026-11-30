@@ -115,8 +115,12 @@ def schema(report):
             raise StateError('invalid control evidence')
         for code in control['evidence_codes']:
             _text(code, r'[A-Z][A-Z0-9_]*', 64)
-        if control['policy'] == 'off' and control['status'] != 'skipped':
-            raise StateError('disabled control must be skipped')
+        if control['policy'] == 'off' and control['status'] == 'verified':
+            # A disabled feature was not applied, so it cannot be verified; a
+            # `failed` status under `off` is the honest record of a check that
+            # found the feature still reachable, and `reduction` already refuses
+            # the report for it.
+            raise StateError('a disabled control cannot be verified')
         if control['status'] == 'verified' and control['recovery'] != 'not-needed':
             raise StateError('verified control cannot require recovery')
     return report
@@ -140,6 +144,10 @@ def reduction(report):
     warning = False
     for control in report['controls'].values():
         if control['policy'] == 'required' and control['status'] != 'verified':
+            return 'failed'
+        if control['policy'] == 'off' and control['status'] == 'failed':
+            # The operator turned the feature off and the check found it still
+            # there: that is a finding, not a disabled control.
             return 'failed'
         if control['recovery'] in {'failed', 'unknown'}:
             return 'failed'
