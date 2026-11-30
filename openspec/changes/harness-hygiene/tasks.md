@@ -493,7 +493,16 @@
     `Test*Damage*` classes that already existed. Each mutation named in the `Done:` lines was applied and reverted
     during this work, and the red it produced is quoted there.
 - [ ] 7.2 Run `python3 tests/run_ci.py --check-completeness`, the nonroot suite and the affected Podman cells; record the run directory and commit.
-- [ ] 7.3 Re-run the anchor verification of the review report against the resulting tree and confirm no cited line of a fixed finding still matches the review text.
+- [x] 7.3 Re-run the anchor verification of the review report against the resulting tree and confirm no cited line of a fixed finding still matches the review text.
+  - Done: the flagged constructs are read back from the tree and none survives outside the guards that refuse it —
+    `cleanup_deploy_hook_manifest`, `_case_can_bind_53`, `run_locally`, `panel_is_local`, `confirm_local`,
+    `wizard_panel_address_is_bare`, `wizard_panel_certificate_fingerprint`, `without_anchor_error`,
+    `verification_step_reached`, `inventory_unverified`: **0** occurrences outside `openspec/` and `docs/`;
+    `PANEL_HTTPS_CONF`, `REALITY_DECOY_CONF`, `NGINX_HTTP2_DIRECTIVE` and `cleanup_deploy_hook_manifest` remain only
+    as `assertNotIn`/`count(...) == 0` assertions in `tests/test_nonroot_lint.py` and
+    `tests/test_node_integration.py`. The source review report is no longer in the tree (`.qwen/reviews/` is
+    gitignored and absent), so the anchor was read from the findings' own citations in this file, not from that
+    document.
 
 ## Coordination
 
