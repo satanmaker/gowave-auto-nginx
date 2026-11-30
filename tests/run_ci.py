@@ -82,6 +82,7 @@ SUITES = {
         "test_install_mode.TestNodeSquadProvisioning",
         "test_install_mode.TestSquadReuse",
         "test_install_mode.TestPanelOnlyHealthAndStatus",
+        "test_live_vps_strace.TestStreamedParserAgreesWithTheLocalOne",
         "test_podman_multi_node.TestDataPlaneBlockOrder",
         "test_ci_isolation.TestAWorkflowWithTheYamlSuffixIsReadToo",
         "test_podman_client_image.TestPinnedVersionIsExact",
