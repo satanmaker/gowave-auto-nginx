@@ -249,7 +249,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             min_tls=args.min_tls,
             max_tls=args.max_tls,
         )
-    except (ProbeError, OSError, ssl.SSLError) as exc:
+    # `http.client.HTTPException` is not an `OSError`: a truncated or malformed
+    # response escaped as a traceback instead of the documented JSON report.
+    except (ProbeError, OSError, ssl.SSLError, http.client.HTTPException) as exc:
         print(json.dumps({
             "url": args.url,
             "tls_pins": {"min": args.min_tls, "max": args.max_tls},
