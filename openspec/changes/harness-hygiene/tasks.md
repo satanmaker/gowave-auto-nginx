@@ -308,7 +308,13 @@
     each. Two cases in `TestTheLintIsNotFooled` cover a rebound command and an inner shadowing binding; with the
     old first-binding/outermost-first resolver both are red (`FAILED (failures=2)`).
     `tests.test_podman_harness_timeouts`: `Ran 20 … OK`.
-- [ ] 5.7 B32-02 `tests/test_podman_ingress.py:197` — PKT-02's static proof recognises only `open()` with a constant string mode, so `Path.write_bytes`, `os.open` or a computed mode writes a capture file unseen +1 more. Acceptance: a probe using `Path(...).write_bytes(...)` makes the test fail.
+- [x] 5.7 B32-02 `tests/test_podman_ingress.py:197` — PKT-02's static proof recognises only `open()` with a constant string mode, so `Path.write_bytes`, `os.open` or a computed mode writes a capture file unseen +1 more. Acceptance: a probe using `Path(...).write_bytes(...)` makes the test fail.
+  - Done: the static proof is `probe_write_offences(tree)`, which reads `open`/`Path.open` with a positional or
+    keyword mode (computed modes refused), the write methods (`write_bytes`, `write_text`, `writelines`, `touch`,
+    `mkdir`) and the descriptor creators (`os.open`, `os.fdopen`, `mkstemp`, `mkdtemp`).
+    `test_a_write_the_old_reader_missed_is_reported` feeds `Path(...).write_bytes(player)`, `write_text`,
+    `path.open("wb")`, `os.open(..., O_WRONLY|O_CREAT)` and `open(path, mode)`; with the two new branches disabled
+    it fails twice. `tests.test_podman_ingress`: `Ran 35 … OK`.
 - [ ] 5.8 B32-03 `tests/test_podman_fixture_isolation.py:214` — `test_harness_never_reaches_a_remote_host_over_ssh` walks only `python_sources(HARNESS_DIR)`, leaving tests/fixtures free to import paramiko. Acceptance: an `import paramiko` added to tests/fixtures/echo_server.py turns the test red.
 - [ ] 5.9 B34-01 `tests/test_podman_multi_node.py:1978` — `test_the_data_plane_cases_follow_the_worker_audit` pins order with `ids[start + 7]`, `ids[start + 8]` and `ids[start + 15]`, the offset form the file's own `assertSequence` docstring forbids +3 more. Acceptance: inserting an unrelated data-plane case that preserves every relative order still passes while swapping two data-plane cases still fails.
 - [ ] 5.10 B36-01 `tests/test_podman_readiness.py:52` — The unbounded-loop scanner accepts only `ast.Constant` True, so `while 1:` passes the "no unbounded waits" contract. Acceptance: a fixture module carrying `while 1:` makes the test fail.
