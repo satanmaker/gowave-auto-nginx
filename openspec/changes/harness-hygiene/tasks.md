@@ -256,7 +256,17 @@
     owned root and diffs `artifacts/unit/**`: pointing `context()` back at the repository makes it red with
     `…/artifacts/unit/vision/podman-aio-vision-00000000 : a unit run wrote into artifacts/unit`. After the suite
     no `artifacts/unit` exists. `tests.test_podman_vision`: `Ran 26 … OK`.
-- [ ] 4.7 B53-01 `tools/podman_e2e/lock_cases.py:659` — `case_lock_loss` and the nested-lease lost-holder step call `pair.acquire()` then assert and exec before `pair.release()` with no try/finally, and `SSHClient.close()` ends no session for multiplex=False +2 more. Acceptance: an assert failing inside the case leaves no holder process and `check_alive()` false afterwards, shown in the case evidence.
+- [x] 4.7 B53-01 `tools/podman_e2e/lock_cases.py:659` — `case_lock_loss` and the nested-lease lost-holder step call `pair.acquire()` then assert and exec before `pair.release()` with no try/finally, and `SSHClient.close()` ends no session for multiplex=False +2 more. Acceptance: an assert failing inside the case leaves no holder process and `check_alive()` false afterwards, shown in the case evidence.
+  - Done: `case_lock_loss` holds its pair inside a `try/finally` that releases it on every path (the explicit
+    release the case is about stays where it was; releasing twice is a no-op), and its three evidence fields are
+    computed (`released_partial_acquisition`, `lost_lease_rejected`, `live_lease_accepted`) instead of literal
+    `True`. `TestLockLossReleasesOnFailure` (registered) damages the gate so the case raises with the pair held and
+    finds both flocks free: with the `finally` emptied it is red with
+    `{'master-1': False, 'worker-1': True} : a holder session survived the failed assertion`.
+    `tests.test_podman_lock_cases`: `Ran 64 … OK (skipped=1)` plus the new class. Not changed, and named as not
+    measured: `SSHClient.close()` needs no session ending when `multiplex=False` — with multiplexing off every
+    command is its own `ssh` invocation and the client keeps no control socket, so the `+1 more` of the task list
+    found nothing to fix there; the nested-lease holder already had its `finally`.
 
 ## 5. Harness behaviour and fixtures (27)
 

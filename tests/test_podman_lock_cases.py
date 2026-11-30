@@ -684,6 +684,32 @@ class CaseHarness:
         return None
 
 
+class TestLockLossReleasesOnFailure(CaseHarness, HolderCase, unittest.TestCase):
+    """A `require` that fires while the pair is held releases it."""
+
+    def test_a_failed_assertion_inside_the_case_leaves_no_holder(self):
+        # The damage makes the first gate check after the acquisition fail, which
+        # is exactly where the case used to leave both holder sessions running.
+        damage = mock.patch.object(
+            lock_cases, "pair_lock_gate",
+            lambda _lock, _phase: types.SimpleNamespace(ok=True, status="", error=""),
+        )
+        with damage:
+            with self.assertRaises(AssertionError):
+                lock_cases.case_lock_loss(self.product)
+        # The lease file keeps the last holder's pid whether or not its session is
+        # alive, so the evidence is the kernel lock itself: a surviving holder is
+        # still holding the flock on its host.
+        held = {
+            container: not lock_cases._flock_free(self.host, container)
+            for container in self.sandboxes
+        }
+        self.assertEqual(
+            held, {container: False for container in self.sandboxes},
+            f"a holder session survived the failed assertion: {held}",
+        )
+
+
 class TestLockDrivers(CaseHarness, HolderCase, unittest.TestCase):
     """The three drivers, run whole."""
 
