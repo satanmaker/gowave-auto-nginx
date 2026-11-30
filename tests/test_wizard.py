@@ -41,6 +41,24 @@ SHIPPING_SCRIPTS = [
 # that names one, in a command substitution or not.
 CATALOG_CALL = re.compile(r"\b(?:t|tf)\s+(?:wizard|menu)\.")
 
+
+def catalog_callers(paths):
+    """Every file that renders a catalog entry itself.
+
+    The one rule, used by the allow-list guard and by the case that feeds it a
+    script from outside the repository: a second copy of the search is a second
+    chance for the two to disagree.
+    """
+    callers = []
+    for path in paths:
+        if not CATALOG_CALL.search(path.read_text(encoding="utf-8")):
+            continue
+        try:
+            callers.append(path.relative_to(REPO_ROOT).as_posix())
+        except ValueError:
+            callers.append(str(path))
+    return sorted(callers)
+
 SOURCE_WIZARD = f"source {shlex.quote(str(WIZARD_SH))}\n"
 
 # The Panel client the inventory read resolves when a test substitutes the
@@ -301,17 +319,24 @@ class TestWizardCatalog(unittest.TestCase):
         self.assertRegex(result.stdout, "Show installation status")
 
     def test_a_third_script_with_catalog_lookup_is_still_rejected(self):
-        # Create a temporary script that uses a catalog lookup and verify
-        # the guard test would catch it
+        # The script is fed to the same collection the allow-list guard uses, so
+        # the refusal is observed rather than the regex asserted against the
+        # text this test had just written.
         with tempfile.TemporaryDirectory() as d:
             script = Path(d) / "third_script.sh"
-            script.write_text('#!/usr/bin/env bash\nsource modules/i18n.sh\nt menu.option.status\n', encoding="utf-8")
+            script.write_text(
+                '#!/usr/bin/env bash\nsource modules/i18n.sh\nt menu.option.status\n',
+                encoding="utf-8",
+            )
             script.chmod(0o755)
-            # The guard test only checks SHIPPING_SCRIPTS, so this external script
-            # is not checked. But we can verify the regex would match it.
-            text = script.read_text(encoding="utf-8")
-            self.assertTrue(CATALOG_CALL.search(text),
-                           "the extended regex should match menu.* keys in any script")
+            self.assertIn(str(script), catalog_callers([script]))
+            clean = Path(d) / "clean.sh"
+            clean.write_text("#!/usr/bin/env bash\necho hi\n", encoding="utf-8")
+            self.assertNotIn(str(clean), catalog_callers([clean]))
+            self.assertNotIn(
+                str(script), catalog_callers(SHIPPING_SCRIPTS),
+                "an external script cannot be on the shipped allow-list",
+            )
 
 
 class TestHostnameValidation(unittest.TestCase):
@@ -1250,11 +1275,7 @@ class TestWizardEntry(unittest.TestCase):
             self.assertTrue(prompt.isascii(), f"a positional prompt is translated: {prompt}")
 
     def test_the_catalog_is_reachable_only_from_the_wizard_and_its_ssh_helper(self):
-        callers = sorted(
-            path.relative_to(REPO_ROOT).as_posix()
-            for path in SHIPPING_SCRIPTS
-            if CATALOG_CALL.search(path.read_text(encoding="utf-8"))
-        )
+        callers = catalog_callers(SHIPPING_SCRIPTS)
         self.assertEqual(
             callers,
             [
