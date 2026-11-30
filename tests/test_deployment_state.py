@@ -270,6 +270,43 @@ class TestDeploymentDraftCli(unittest.TestCase):
         )
         return finished.stdout.strip()
 
+    def test_the_incident_a_new_commit_abandons_an_untouched_plan(self):
+        """A commit that changes only non-installer files must not move the identity.
+
+        The old identity was `git rev-parse --short HEAD`, so editing `README.md`
+        and committing gave a different value and the draft became unusable.
+        """
+        import subprocess as run
+
+        with tempfile.TemporaryDirectory() as workdir:
+            tree = Path(workdir) / "installer"
+            (tree / "modules").mkdir(parents=True)
+            (tree / "gowave-auto.sh").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+            (tree / "modules" / "a.sh").write_text("set -Eeuo pipefail\n", encoding="utf-8")
+            (tree / "README.md").write_text("first\n", encoding="utf-8")
+
+            def git(*args):
+                run.run(["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@t",
+                         *args], check=True, capture_output=True)
+
+            git("init", "-q")
+            git("add", "-A")
+            git("commit", "-qm", "first")
+            before = self.identity(tree)
+
+            (tree / "README.md").write_text("second\n", encoding="utf-8")
+            git("commit", "-qam", "docs only")
+            after = self.identity(tree)
+
+            self.assertEqual(before, after,
+                             "a commit touching only README.md changed the installer identity")
+
+            saved = self.plan_cli(dict(self.plan, installer_revision=before))
+            self.assertEqual(saved.returncode, state.EXIT_OK, saved.stderr)
+            resumed = self.plan_cli(dict(self.plan, installer_revision=after))
+        self.assertEqual(resumed.returncode, state.EXIT_OK,
+                         f"the plan saved before the docs commit was refused: {resumed.stderr}")
+
     def test_a_plan_saved_under_a_legacy_identity_takes_the_digest_on_the_next_save(self):
         """A value from before the scheme is not a different installer.
 

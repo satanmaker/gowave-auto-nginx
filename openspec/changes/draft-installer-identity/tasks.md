@@ -40,7 +40,12 @@
     control probe refuses it); restoring `local` fails it with `a caller that provides no identity must not invent
     one`. `tests.test_security_report`: `Ran 50 … OK`. The digest itself reaching a report is covered by 3.2's
     equality check rather than by a live host, which is not available here.
-- [ ] 3.2 Prove the incident is closed: a draft saved at one commit of this repository resumes at a later commit that changes only non-installer files. Acceptance: a unit test builds two trees from the current one, changes only `README.md` in the second, and asserts the drafts compare equal — red on the unfixed code, which compares commit hashes.
+- [x] 3.2 Prove the incident is closed: a draft saved at one commit of this repository resumes at a later commit that changes only non-installer files. Acceptance: a unit test builds two trees from the current one, changes only `README.md` in the second, and asserts the drafts compare equal — red on the unfixed code, which compares commit hashes.
+  - Done: `test_the_incident_a_new_commit_abandons_an_untouched_plan` builds a git tree, commits, edits only
+    `README.md`, commits again, and reads the same identity twice; a plan saved under the first value is then
+    accepted under the second (`EXIT_OK`, not the conflict the old commit-derived value produced). Restoring the
+    `git rev-parse` lookup fails it with `a commit touching only README.md changed the installer identity`.
+    `tests.test_deployment_state`: `Ran 45 … OK`.
 
 ## 4. Documentation and acceptance
 
