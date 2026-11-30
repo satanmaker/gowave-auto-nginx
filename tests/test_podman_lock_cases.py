@@ -773,6 +773,26 @@ def _check_alive_that_ignores_the_release(lock):
     return _REAL_CHECK_ALIVE(lock)
 
 
+class TestPostLockMarkerField(unittest.TestCase):
+    """The published field is computed from the captured output."""
+
+    ENTRIES = [
+        {"label": "status", "marker": "GoWave Auto NGINX Service Status"},
+        {"label": "install", "marker": "Starting installation"},
+    ]
+
+    def test_a_marker_in_the_output_turns_the_field_false(self):
+        outputs = {"status": "GoWave Auto NGINX Service Status", "install": "lock held"}
+        self.assertFalse(lock_cases.markers_absent(self.ENTRIES, outputs))
+
+    def test_no_marker_anywhere_is_true(self):
+        outputs = {"status": "lock held", "install": "lock held"}
+        self.assertTrue(lock_cases.markers_absent(self.ENTRIES, outputs))
+
+    def test_an_entry_point_that_produced_no_output_is_not_a_marker(self):
+        self.assertTrue(lock_cases.markers_absent(self.ENTRIES, {"status": "", "install": ""}))
+
+
 class TestCaseGuards(CaseHarness, HolderCase, unittest.TestCase):
     """Each guard, damaged on its own, refusing for its own reason."""
 
