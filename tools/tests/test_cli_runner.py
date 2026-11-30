@@ -176,10 +176,14 @@ class TestCLIRunnerAndIntegration(unittest.TestCase):
         self.assertEqual(st.st_mode & 0o777, 0o600)
 
     def test_negative_suite_disabled_gate_produces_incomplete(self):
+        # The count is read from the suite's own report rather than restated here:
+        # `tools/tests/test_negative.py` already pins it against the scenario list,
+        # and two copies of `15` have to be kept in step by hand.
         config = SimpleNamespace(test_negative_suite=False)
         res = run_negative_suite(config)
         self.assertEqual(res["status"], "INCOMPLETE")
-        self.assertEqual(res["skipped_count"], 15)
+        self.assertEqual(res["skipped_count"], len(res["scenarios"]))
+        self.assertGreaterEqual(len(res["scenarios"]), 15)
 
     def test_traffic_verification_disabled_gate_produces_incomplete(self):
         # Even if all cases pass, test_traffic_verification=False forces INCOMPLETE
