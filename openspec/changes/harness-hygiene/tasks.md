@@ -453,7 +453,12 @@
 - [x] 6.4 B55-03 `tools/podman_e2e/ownership.py:235` — `run_locally` has no caller anywhere in the tree and is the module's only consumer of `import subprocess`. Acceptance: `git grep -n run_locally` returns nothing and the unused import is gone.
   - Done: `run_locally` is removed with its `import subprocess` (`grep -rn run_locally` is empty outside
     `openspec`), and `tests.test_podman_ownership` — the module whose cases drive `run` — stays green: `Ran 13 … OK`.
-- [ ] 6.5 B55-04 `tools/podman_e2e/mutation_baseline.py:79` — `_SCENARIOS = r"""\` starts with a stray backslash that lands as its own line in the script `driver_script()` produces. Acceptance: the generated script's first line is `report() {`, asserted by a test over `driver_script()` output.
+- [x] 6.5 B55-04 `tools/podman_e2e/mutation_baseline.py:79` — `_SCENARIOS = r"""\` starts with a stray backslash that lands as its own line in the script `driver_script()` produces. Acceptance: the generated script's first line is `report() {`, asserted by a test over `driver_script()` output.
+  - Done: the stray backslash after `r"""` is gone, so `_SCENARIOS` opens with `report() {` and
+    `driver_script()` carries no blank continuation line. `TestDriverScriptText` reads the first scenario line,
+    finds no bare-backslash line and no `\n\
+` in the generated script; restoring the backslash makes all three
+    cases fail. `tests.test_podman_mutation_baseline`: `Ran 20 … OK`.
 - [ ] 6.6 B58-02 `tools/podman_e2e/rollback_sides.py:153` — `driver_script()` returns only `_DRIVER` although its docstring promises the finalizer sourced from the scratch tree and its three runs +1 more. Acceptance: either the finalizer body is included and the docstring matches, or the function is gone with `git grep -n driver_script` empty.
 - [ ] 6.7 B63-01 `tools/tests/test_config.py:92` — Three reality_fingerprint tests call `.replace("198.51.100.1", …).replace("198.51.100.2", …)` on a fixture already holding 93.184.216.34 and .35, so both replacements are no-ops +2 more. Acceptance: the fixture carries the addresses the tests substitute (or the replaces are removed) and the tests still cover the IP form they name.
 - [ ] 6.8 B63-02 `tools/tests/test_cli_runner.py:182` — `assertEqual(res["skipped_count"], 15)` duplicates `tools/tests/test_negative.py:468-477`, so the constant 15 must be kept in step in two places +1 more. Acceptance: one test remains with the count derived from the suite's own scenario list and the duplicate is deleted.

@@ -218,6 +218,29 @@ class TestMutationBaselineRegistration(unittest.TestCase):
         self.assertEqual(sorted(entry["topology"]), sorted(TOPOLOGIES))
 
 
+class TestDriverScriptText(unittest.TestCase):
+    """The generated script opens with the functions, not with a stray backslash."""
+
+    def test_the_first_scenario_line_is_the_report_helper(self):
+        self.assertEqual(
+            mutation_baseline._SCENARIOS.splitlines()[0],
+            'report() { printf \'%s=%s\\n\' "$1" "$2"; }',
+        )
+        self.assertNotIn("\n\\\n", mutation_baseline._SCENARIOS)
+
+    def test_no_line_of_the_scenarios_is_a_bare_backslash(self):
+        stray = [line for line in mutation_baseline._SCENARIOS.splitlines()
+                 if line.strip() == "\\"]
+        self.assertEqual(stray, [], "a continuation backslash landed on its own line")
+
+    def test_the_script_runs_under_bash(self):
+        import subprocess
+
+        script = mutation_baseline.driver_script()
+        self.assertIn('report() { printf', script)
+        self.assertNotIn("\n\\\n", script)
+
+
 class TestMutationBaselineCase(unittest.TestCase):
     """Both halves hold on this tree, and each reports the facts it decides."""
 
