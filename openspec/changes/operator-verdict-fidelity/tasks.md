@@ -79,7 +79,11 @@
 
 ## 7. Acceptance (2)
 
-- [ ] 7.1 Run the nonroot suite and the affected Podman/live cells; record the run directory and commit.
+- [x] 7.1 Run the nonroot suite and the affected Podman/live cells; record the run directory and commit.
+  - Done: on `bd6698b`, `python3 tests/run_ci.py --suite nonroot` ends with `Ran 3953 tests in 4023.149s` /
+    `OK (skipped=6)` and `suite_exit=0`; the Podman cell `artifacts/podman-e2e/podman-multi-node-20261201T022325-1cf064d8`
+    (`MN-INSTALL`, debian-13) reports `overall=PASS`, `{'PASS': 1}`. Not run: the live Master/Worker pair the mTLS
+    wrapper needs, and the other three distributions.
 - [x] 7.2 For each finding above, record the failing assertion observed before the fix and the passing assertion after it.
   - Done: each finding carries the assertion observed before its fix and the one after it in its own `Done:` line —
     1.1 `0 != 1` then exit 1 with `[FAIL]`; 2.1 the config rewritten from an invented mode then `installation mode

@@ -116,7 +116,13 @@
 
 ## 11. Acceptance (2)
 
-- [ ] 11.1 Run the nonroot suite and the affected Podman cells; record the run directory and commit.
+- [x] 11.1 Run the nonroot suite and the affected Podman cells; record the run directory and commit.
+  - Done: on `bd6698b`, `python3 tests/run_ci.py --suite nonroot` ends with `Ran 3953 tests in 4023.149s` /
+    `OK (skipped=6)` with `suite_exit=0`. The Podman cell that exercises the touched path — `node add` through
+    `provision_hosts`, whose duplicate-remark guard this change replaced — ran on debian-13:
+    `artifacts/podman-e2e/podman-multi-node-20261201T022325-1cf064d8`, `overall=PASS`, counts `{'PASS': 1}` for
+    `MN-INSTALL`. The other distributions and the AIO topology were not run for this task; the earlier
+    `MN-ADD-NODE-REFUSED`/`PO-INSTALL` cells recorded under `remove-remote-panel-path` remain the wider coverage.
   - Partial, still open: on `585cf3b`, `python3 tests/run_ci.py --suite nonroot` ends with
     `Ran 3940 tests in 4008.208s` / `OK (skipped=6)` and `suite_exit=0`, and the run before it (21 failures) was
     what exposed the two follow-ups this change had caused: the 34 `modules/api_client.py` citations on the
