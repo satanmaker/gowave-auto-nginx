@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import io
+import glob
 import json
 import socket
 import subprocess
@@ -88,7 +89,13 @@ class Fixture:
                     self.process.kill()
                 self.process.wait(timeout=10)
                 if not lost_the_port or attempt == START_ATTEMPTS:
+                    # A construction that raises leaves no `addCleanup` behind:
+                    # the caller never received the object, so the child and the
+                    # temp directory are this constructor's to remove.
+                    self.tmp.cleanup()
                     raise
+        self.tmp.cleanup()
+        raise RuntimeError(f"the DNS fixture did not start within {START_ATTEMPTS} attempts")
 
     def _wait_ready(self) -> None:
         deadline = time.monotonic() + 10
@@ -136,6 +143,35 @@ class TestDnsProbe(unittest.TestCase):
         fixture = Fixture(zone or BASE_ZONE)
         self.addCleanup(fixture.close)
         return fixture
+
+    def test_a_fixture_that_never_answers_leaves_nothing_behind(self):
+        """A constructor that raises before `addCleanup` must clean itself.
+
+        The child is left running on purpose: a fixture that answers nothing is
+        the case that used to leak it, because the caller never receives the
+        object and so never registers its cleanup.
+        """
+        processes_before = self.dns_children()
+        with mock.patch.object(
+            Fixture, "_wait_ready",
+            side_effect=RuntimeError("the DNS fixture did not answer within 10s"),
+        ):
+            with self.assertRaises(RuntimeError):
+                Fixture(zone=BASE_ZONE)
+        self.assertEqual(self.dns_children() - processes_before, set(),
+                         "a dns_server process survived a failed construction")
+
+    @staticmethod
+    def dns_children():
+        found = set()
+        for entry in Path("/proc").glob("[0-9]*"):
+            try:
+                cmdline = (entry / "cmdline").read_bytes().split(b"\0")
+            except OSError:
+                continue
+            if any(DNS_SERVER.name.encode() in part for part in cmdline):
+                found.add(entry.name)
+        return found
 
     def test_a_udp_port_taken_between_the_probe_and_the_bind_is_retried(self):
         """The start survives the gap `free_udp_port` cannot close itself."""
