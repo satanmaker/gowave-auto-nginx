@@ -429,7 +429,7 @@ emit `GEOIP,private,DIRECT,no-resolve`. Its Mihomo template carries
 (`internal/database/default_data.go:108`), which is the same intent — keep
 private destinations off the proxy — under the rule name that template uses.
 The live runner accepts either family, a GEOIP rule or a MATCH rule
-(`tools/live_vps/subscriptions.py:409`), and the container case asserts that a
+(`tools/live_vps/subscriptions.py:414`), and the container case asserts that a
 `MATCH` rule exists so a client would route something at all, because a
 representation the engine loads but never routes through is not a working
 subscription. Restating the live sentence's literal line would fail against the

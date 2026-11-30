@@ -493,6 +493,8 @@ SUITES = {
     ),
     "systemd": (
         "test_systemd_runner.TestSystemdRunner",
+        "test_systemd_boot.TestBootReportsAKilledGuest",
+        "test_systemd_boot.TestBootSourceReportsTheKilledGuest",
     ),
 }
 

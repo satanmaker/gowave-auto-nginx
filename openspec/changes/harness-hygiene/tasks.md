@@ -222,7 +222,14 @@
     and after: with the previous five lines the failing run leaves
     `/tmp/gowave-node-install-y2ss6Y.sh` and the case is red; with the change, all three cases pass.
     `bash -n modules/node.sh` and ShellCheck 0.9.0 (`SHELLCHECK-EXIT=0`) are clean.
-- [ ] 4.2 B21-02 `tests/systemd/boot.sh:140` — A `timeout 15m qemu ... | tee` pipeline returns 124 under `set -o pipefail`, so errexit leaves the script before the "Guest did not complete" diagnostic and the `rm -rf "$work_dir"` +1 more. Acceptance: a killed guest run prints the diagnostic, removes work_dir and exits non-zero with a message instead of bare 124.
+- [x] 4.2 B21-02 `tests/systemd/boot.sh:140` — A `timeout 15m qemu ... | tee` pipeline returns 124 under `set -o pipefail`, so errexit leaves the script before the "Guest did not complete" diagnostic and the `rm -rf "$work_dir"` +1 more. Acceptance: a killed guest run prints the diagnostic, removes work_dir and exits non-zero with a message instead of bare 124.
+  - Done: the pipeline's status is taken into `qemu_rc` (`|| qemu_rc=$?`) and a `124` prints `did not finish within
+    15m … (timeout killed it)`, the last 40 guest lines, removes a work directory this run created and returns 1.
+    `tests/test_systemd_boot.py` runs the shipped script with the engine, `/boot` lookup and timer stubbed:
+    `TestBootReportsAKilledGuest` reads exit 1, the diagnostic and an empty `/tmp/gowave-qemu-*` diff;
+    `TestBootSourceReportsTheKilledGuest` pins the captured status. Restoring the bare pipeline makes the first
+    case red with `124 != 1`. Both classes are registered under `--suite systemd` (11 entries) and
+    `--check-completeness` reports PASS.
 - [ ] 4.3 B30-01 `tests/test_podman_dns.py:87` — The DNS fixture constructs `Fixture(...)` before `self.addCleanup(fixture.close)`, so `_wait_ready`'s RuntimeError leaves both the dns_server process and its temp directory behind +1 more. Acceptance: a fixture that never answers leaves no dns_server process and no temp directory, checked inside the same test.
 - [ ] 4.4 B34-02 `tests/test_podman_multi_node.py:1598` — Three tests build `_StubPodman(Path(tempfile.mkdtemp()))` with no addCleanup and no TemporaryDirectory, unlike the class setUp's canonical pattern +2 more. Acceptance: no temp directory from those three tests survives a run, shown by cleanup registered in each test.
 - [ ] 4.5 B38-01 `tests/test_podman_subscriptions.py:518` — `StubPanel` creates `tempfile.mkdtemp(prefix="gowave-subscription-panel-")` holding a 0600 credentials file and removes nothing, since only the HTTP server is shut down. Acceptance: no `/tmp/gowave-subscription-panel-*` directory holding a credentials file remains after the suite.

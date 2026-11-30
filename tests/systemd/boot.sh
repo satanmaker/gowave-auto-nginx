@@ -137,11 +137,25 @@ UNIT
     fi
 
     echo "Booting QEMU guest with kernel $kernel (accel: ${accel_args[*]})..."
+    # `pipefail` makes the pipeline's status the timeout's 124 when it kills the
+    # guest, and errexit would then leave this function before the diagnostic
+    # and the work-dir cleanup. The status is taken instead of raised.
+    local qemu_rc=0
     timeout 15m qemu-system-x86_64 "${accel_args[@]}" -m 3072 -smp 2 -nodefaults \
         -no-reboot -display none -serial stdio -monitor none -nic none \
         -kernel "$kernel" -initrd "${work_dir}/rootfs.cpio.gz" \
         -append 'console=ttyS0 panic=1 quiet rdinit=/init systemd.show_status=false' \
-        | tee "${work_dir}/systemd.log"
+        | tee "${work_dir}/systemd.log" || qemu_rc=$?
+
+    if (( qemu_rc == 124 )); then
+        echo "ERROR: the QEMU guest did not finish within 15m for $target_distro (timeout killed it)." >&2
+        echo "ERROR: the last lines the guest wrote follow." >&2
+        tail -n 40 "${work_dir}/systemd.log" >&2 || true
+        if [[ "$clean_work_dir" -eq 1 ]]; then
+            rm -rf "$work_dir"
+        fi
+        return 1
+    fi
 
     if grep -q 'GOWAVE_SYSTEMD_TEST_PASS' "${work_dir}/systemd.log"; then
         echo "PASS: QEMU Cold Boot acceptance verified for $target_distro."

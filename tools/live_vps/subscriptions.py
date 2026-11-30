@@ -190,16 +190,6 @@ def verify_user_agent_policy(
     }
 
 
-def cli_validation(checked: bool, ok: bool) -> "Tuple[bool, bool]":
-    """``(validated, checked)`` for a client-CLI check.
-
-    A check that never ran is not a pass: the published field said ``true`` when
-    no `xray` or `mihomo` binary was installed, so the report claimed a
-    validation that never happened.
-    """
-    return (checked and ok, checked)
-
-
 def fetch_and_validate_xray_subscription(
     panel_domain: str,
     short_uuid: str,
@@ -458,3 +448,13 @@ def fetch_and_validate_mihomo_subscription(
         "mihomo_cli_validated": cli_validation(mihomo_cli_checked, mihomo_cli_ok)[0],
         "mihomo_cli_checked": cli_validation(mihomo_cli_checked, mihomo_cli_ok)[1],
     }
+
+
+def cli_validation(checked: bool, ok: bool) -> "Tuple[bool, bool]":
+    """``(validated, checked)`` for a client-CLI check.
+
+    A check that never ran is not a pass: the published field said ``true`` when
+    no `xray` or `mihomo` binary was installed, so the report claimed a
+    validation that never happened.
+    """
+    return (checked and ok, checked)
