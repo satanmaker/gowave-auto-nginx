@@ -200,7 +200,13 @@
 
 ## 3. Order coupling and shared state (2)
 
-- [ ] 3.1 B22-01 `tests/test_api_client.py:45` — `MockGoWaveServer.registered_users` is a class attribute filled only by `test_full_api_provisioning_flow`, so `test_optional_vision_provisioning_flow` can log in as `admin` only when that test ran first +2 more. Acceptance: `python3 -m unittest tests.test_api_client.TestAPIClient.test_optional_vision_provisioning_flow` passes when run alone and in reverse order.
+- [x] 3.1 B22-01 `tests/test_api_client.py:45` — `MockGoWaveServer.registered_users` is a class attribute filled only by `test_full_api_provisioning_flow`, so `test_optional_vision_provisioning_flow` can log in as `admin` only when that test ran first +2 more. Acceptance: `python3 -m unittest tests.test_api_client.TestAPIClient.test_optional_vision_provisioning_flow` passes when run alone and in reverse order.
+  - Done: `TestAPIClient` resets the handler's seven shared class dictionaries in `setUp` and `tearDown` and seeds
+    the initial admin there, so a test that logs in no longer depends on the one that registered the account.
+    With the reset removed, `test_optional_vision_provisioning_flow` alone fails; with it, the test passes alone,
+    the class passes in its declared order (`Ran 97 … OK`) and reversed (`REVERSE: OK 54`). The same edit also
+    fixed a stale fake in this class: `fake_run` did not accept the preflight's `capture_output`, so the SQLite
+    backup test was red on `4b1fc4` as well.
 - [ ] 3.2 B24-02 `tests/test_integration.py:29` — `MockGoWaveServer.state` is a mutable class attribute with no setUp or tearDown reset, so TestIntegration accumulates hosts from earlier tests +1 more. Acceptance: each TestIntegration test passes alone and in reverse order, and a test creating one host observes exactly one.
 
 ## 4. Resource leaks (7)
