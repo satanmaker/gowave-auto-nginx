@@ -249,7 +249,13 @@
     diffs `/tmp/gowave-subscription-panel-*`: with a bare `mkdtemp` it is red with
     `PosixPath('/tmp/gowave-subscription-panel-zlblqbwq')`, and after the suite the directory count is 0.
     `tests.test_podman_subscriptions`: `Ran 180 … OK`.
-- [ ] 4.6 B40-03 `tests/test_podman_vision.py:31` — The Vision unit tests point `artifact_root` at `REPO_ROOT/artifacts/unit/vision` and never call `run_cleanup`, while .gitignore covers only artifacts/live-vps/ and artifacts/podman-e2e/ +1 more. Acceptance: `git status --porcelain` is clean after the suite and no artifacts/unit run directory survives.
+- [x] 4.6 B40-03 `tests/test_podman_vision.py:31` — The Vision unit tests point `artifact_root` at `REPO_ROOT/artifacts/unit/vision` and never call `run_cleanup`, while .gitignore covers only artifacts/live-vps/ and artifacts/podman-e2e/ +1 more. Acceptance: `git status --porcelain` is clean after the suite and no artifacts/unit run directory survives.
+  - Done: the unit `context()` takes the case and builds its root as a `TemporaryDirectory` the case removes, so a
+    unit run writes nothing into the repository; `.gitignore` gained `artifacts/unit/` and the stale
+    `artifacts/unit/vision/` left by earlier runs was removed. `TestVisionUnitArtifacts` (registered) reads the
+    owned root and diffs `artifacts/unit/**`: pointing `context()` back at the repository makes it red with
+    `…/artifacts/unit/vision/podman-aio-vision-00000000 : a unit run wrote into artifacts/unit`. After the suite
+    no `artifacts/unit` exists. `tests.test_podman_vision`: `Ran 26 … OK`.
 - [ ] 4.7 B53-01 `tools/podman_e2e/lock_cases.py:659` — `case_lock_loss` and the nested-lease lost-holder step call `pair.acquire()` then assert and exec before `pair.release()` with no try/finally, and `SSHClient.close()` ends no session for multiplex=False +2 more. Acceptance: an assert failing inside the case leaves no holder process and `check_alive()` false afterwards, shown in the case evidence.
 
 ## 5. Harness behaviour and fixtures (27)
