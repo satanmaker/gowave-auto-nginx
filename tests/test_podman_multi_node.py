@@ -1596,7 +1596,7 @@ class TestSshHostKeyCase(unittest.TestCase):
         self.assertIn("still on the Worker", str(caught.exception))
 
     def test_the_suite_runs_the_trust_case_before_the_provisioning_path(self):
-        ids = [case.id for case in multi_node.cases(_StubPodman(Path(tempfile.mkdtemp())))]
+        ids = [case.id for case in stub_suite(self)]
         self.assertLess(ids.index(multi_node.SSH_KEY_CASE_ID),
                         ids.index(multi_node.NODE_ADD_CASE_ID))
 
@@ -1840,12 +1840,32 @@ class TestSshServiceDownCase(unittest.TestCase):
         self.assertIn("start", product.podman.state_calls)
 
     def test_the_suite_runs_the_fault_after_the_worker_it_faults(self):
-        ids = [case.id for case in multi_node.cases(_StubPodman(Path(tempfile.mkdtemp())))]
+        ids = [case.id for case in stub_suite(self)]
         self.assertLess(ids.index(multi_node.SSH_KEY_CASE_ID),
                         ids.index(multi_node.SSH_DOWN_CASE_ID))
         self.assertLess(ids.index(multi_node.NODE_ADD_CASE_ID),
                         ids.index(multi_node.SSH_DOWN_CASE_ID))
         self.assertLess(ids.index(multi_node.SSH_DOWN_CASE_ID), ids.index("SUB-SERVED"))
+
+
+class TestSuiteOrderRoots(unittest.TestCase):
+    """A suite-order assertion owns the artifact root it reads."""
+
+    def test_the_three_order_cases_leave_no_temporary_directory(self):
+        before = {path for path in Path(tempfile.gettempdir()).glob("tmp*")}
+        for name, test in (
+            ("ssh-key", TestSshHostKeyCase(
+                "test_the_suite_runs_the_trust_case_before_the_provisioning_path")),
+            ("ssh-down", TestSshServiceDownCase(
+                "test_the_suite_runs_the_fault_after_the_worker_it_faults")),
+            ("packet", TestPacketWrongHostCase("test_the_case_is_registered_after_the_matrix_case")),
+        ):
+            with self.subTest(case=name):
+                result = unittest.TestResult()
+                test.run(result)
+                self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+        after = {path for path in Path(tempfile.gettempdir()).glob("tmp*")}
+        self.assertEqual(after - before, set(), "an order case left its artifact root in /tmp")
 
 
 class TestMultiNodeSuite(unittest.TestCase):
@@ -7606,7 +7626,7 @@ class TestPacketWrongHostCase(unittest.TestCase):
         self.assertIn("would have been recorded as a pass", str(caught.exception))
 
     def test_the_case_is_registered_after_the_matrix_case(self):
-        suite = multi_node.cases(_StubPodman(Path(tempfile.mkdtemp())))
+        suite = stub_suite(self)
         cases = {case.id: case for case in suite}
         ids = [case.id for case in suite]
         self.assertIn(multi_node.PKT_WRONG_HOST_CASE_ID, cases)
@@ -8428,6 +8448,17 @@ class TestWizardFlowCase(unittest.TestCase):
         with self.assertRaises(AssertionError) as caught:
             self.flow(before=("local-node",))
         self.assertIn("is absent before the flow", str(caught.exception))
+
+
+def stub_suite(case):
+    """The suite the product builds, over an artifact root the case owns.
+
+    A bare `tempfile.mkdtemp()` here left one directory per test in /tmp: the
+    caller never learned the path, so nothing could remove it.
+    """
+    directory = tempfile.TemporaryDirectory()
+    case.addCleanup(directory.cleanup)
+    return multi_node.cases(_StubPodman(Path(directory.name)))
 
 
 class TestAddNodeRefusedCase(unittest.TestCase):
