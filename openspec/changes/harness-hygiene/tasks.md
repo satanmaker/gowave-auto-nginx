@@ -439,7 +439,13 @@
     removal that actually runs is `rollback_managed_deploy_hook` in `modules/nginx.sh`. `TestNoDeadDeployHookCleanup`
     (registered) pins both halves, and `bash -n` plus ShellCheck 0.9.0 over `gowave-node-auto.sh` are clean
     (`SHELLCHECK-EXIT=0`).
-- [ ] 6.2 B27-02 `tests/test_nonroot_lint.py:55` — `test_nginx_version_detected_syntax_compilation` builds `test_script` and sets `PANEL_HTTPS_CONF`/`REALITY_DECOY_CONF`, but only `legacy_script` and `modern_script` are executed +2 more. Acceptance: no unused script or env name remains and the `NGINX_HTTP2_DIRECTIVE="ssl http2"` override is covered by an executed script.
+- [x] 6.2 B27-02 `tests/test_nonroot_lint.py:55` — `test_nginx_version_detected_syntax_compilation` builds `test_script` and sets `PANEL_HTTPS_CONF`/`REALITY_DECOY_CONF`, but only `legacy_script` and `modern_script` are executed +2 more. Acceptance: no unused script or env name remains and the `NGINX_HTTP2_DIRECTIVE="ssl http2"` override is covered by an executed script.
+  - Done: the unused third script and the two environment names the modules never read (`PANEL_HTTPS_CONF`,
+    `REALITY_DECOY_CONF`) are removed; the two executed generators are the coverage, and the syntax is the answer
+    `render_nginx_listen_ssl_http2` derives from `OVERRIDE_NGINX_VERSION` — there is no `NGINX_HTTP2_DIRECTIVE` in
+    the product, so the override the old docstring implied does not exist and is no longer claimed.
+    `test_the_nginx_syntax_case_executes_every_branch_it_names` pins both the removal and the two executed
+    branches. `tests.test_nonroot_lint`: `Ran 13 … OK`.
 - [ ] 6.3 B36-04 `tests/test_podman_preflight_cases.py:187` — `_case_can_bind_53` is never called, since the DNS-case skip is decided by `_namespace_command` (geteuid/unshare). Acceptance: `git grep -n _case_can_bind_53` returns nothing and the skip decision stays covered by the file's tests.
 - [ ] 6.4 B55-03 `tools/podman_e2e/ownership.py:235` — `run_locally` has no caller anywhere in the tree and is the module's only consumer of `import subprocess`. Acceptance: `git grep -n run_locally` returns nothing and the unused import is gone.
 - [ ] 6.5 B55-04 `tools/podman_e2e/mutation_baseline.py:79` — `_SCENARIOS = r"""\` starts with a stray backslash that lands as its own line in the script `driver_script()` produces. Acceptance: the generated script's first line is `report() {`, asserted by a test over `driver_script()` output.

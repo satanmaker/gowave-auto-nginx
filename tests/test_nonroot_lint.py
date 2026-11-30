@@ -51,25 +51,20 @@ class TestNonrootLint(unittest.TestCase):
         self.assertEqual(res.returncode, 0, f"OpenSpec validation failed:\n{res.stdout}\n{res.stderr}")
 
     def test_nginx_version_detected_syntax_compilation(self):
-        """Verify NGINX config generation handles legacy (listen ... ssl http2;) vs modern (http2 on;) syntax."""
-        test_script = f"""
-source "{REPO_ROOT}/modules/os.sh"
-source "{REPO_ROOT}/modules/nginx.sh"
+        """Verify NGINX config generation handles legacy (listen ... ssl http2;) vs modern (http2 on;) syntax.
 
-export NGINX_HTTP2_DIRECTIVE="ssl http2"
-generate_panel_https_vhost "vpn.test.example"
-generate_decoy_vhost "decoy.test.example"
-
-cat /etc/nginx/conf.d/gowave-panel-https.conf
-cat /etc/nginx/conf.d/gowave-reality-decoy.conf
-"""
+        The syntax is decided by `render_nginx_listen_ssl_http2` from the version
+        `detect_nginx_version` reports, and `OVERRIDE_NGINX_VERSION` is the lever
+        the modules read. Both branches are therefore exercised by executing the
+        generator with that override; the previous version of this case built a
+        third script nobody ran and set two environment names the modules never
+        read.
+        """
         with tempfile.TemporaryDirectory() as tmp_dir:
             conf_d = Path(tmp_dir) / "etc" / "nginx" / "conf.d"
             conf_d.mkdir(parents=True)
             env = dict(os.environ)
-            env["PANEL_HTTPS_CONF"] = str(conf_d / "gowave-panel-https.conf")
-            env["REALITY_DECOY_CONF"] = str(conf_d / "gowave-reality-decoy.conf")
-            
+
             # Legacy test (< 1.25.1, e.g. Debian 12 1.22.1, Ubuntu 24.04 1.24.0)
             legacy_script = f"""
 source "{REPO_ROOT}/modules/os.sh"
@@ -97,6 +92,21 @@ generate_decoy_vhost "decoy.modern.example" "{conf_d}/modern-decoy.conf"
             modern_panel = (conf_d / "modern-panel.conf").read_text()
             self.assertIn("listen 127.0.0.1:7443 ssl proxy_protocol;", modern_panel)
             self.assertIn("http2 on;", modern_panel)
+
+    def test_the_nginx_syntax_case_executes_every_branch_it_names(self):
+        # Both spellings the docstring promises are read from files a script
+        # actually produced, and no environment name is set that the modules do
+        # not read.
+        source = Path(__file__).read_text(encoding="utf-8")
+        body = source[source.index("def test_nginx_version_detected_syntax_compilation"):]
+        body = body[: body.index("def test_malicious_archive_rejection")]
+        self.assertNotIn("test_script", body)
+        self.assertNotIn("PANEL_HTTPS_CONF", body)
+        self.assertNotIn("REALITY_DECOY_CONF", body)
+        self.assertNotIn("NGINX_HTTP2_DIRECTIVE", body)
+        self.assertEqual(body.count("subprocess.run"), 2, "one executed script per syntax")
+        self.assertIn('OVERRIDE_NGINX_VERSION="1.24.0"', body)
+        self.assertIn('OVERRIDE_NGINX_VERSION="1.26.3"', body)
 
     def test_malicious_archive_rejection(self):
         """Preflight archive validator must reject traversal, absolute paths, and dangerous files."""
