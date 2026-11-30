@@ -326,7 +326,13 @@
     `ids[start + n]` left. `TestDataPlaneBlockOrder` (registered) drives the guard through a patched
     `multi_node.cases`: an insertion at the head passes, and swapping the first two data-plane cases fails with
     `does not appear consecutively`. `tests.test_podman_multi_node`: `Ran 538 … OK`.
-- [ ] 5.10 B36-01 `tests/test_podman_readiness.py:52` — The unbounded-loop scanner accepts only `ast.Constant` True, so `while 1:` passes the "no unbounded waits" contract. Acceptance: a fixture module carrying `while 1:` makes the test fail.
+- [x] 5.10 B36-01 `tests/test_podman_readiness.py:52` — The unbounded-loop scanner accepts only `ast.Constant` True, so `while 1:` passes the "no unbounded waits" contract. Acceptance: a fixture module carrying `while 1:` makes the test fail.
+  - Done: `unbounded_loops(tree)` resolves a literal test through `_constant_value`, so `while 1:` and
+    `while -1:` are the unconditional loops they are; `test_no_while_true_loops` reports file and line.
+    `test_a_constant_true_in_another_spelling_is_reported` covers `1`, `-1`, `True` and leaves `while flag:`
+    alone; `test_a_fixture_module_carrying_while_one_fails_the_contract` runs the scanner over a temp module and
+    reads `probe.py:2`. The old keyword-only test makes both red (`FAILED (failures=3)`).
+    `tests.test_podman_readiness`: `Ran 13 … OK`.
 - [ ] 5.11 B36-02 `tests/test_podman_readiness.py:84` — The timeout and Popen rules fire only for attributes on a module named `subprocess`, so `from subprocess import run`, `subprocess.check_call` and asyncio variants are invisible. Acceptance: an imported `run(...)` call without `timeout` is reported, asserted by a fixture source in that file.
 - [ ] 5.12 B44-01 `tools/live_vps/deployment.py:600` — The streamed strace argv parser compares `ch == "\\\\"` inside a raw string, so the escape branch is unreachable and an escaped quote closes `in_str` early +1 more. Acceptance: the remote parser and the local `parse_strace_argv_output` return the same argv for an escaped-quote sample, checked by a test.
 - [ ] 5.13 B44-03 `tools/live_vps/firewall.py:29` — `probe_tcp_port` returns `REFUSED` for an empty read after a successful connect and for reset or broken-pipe errors, and the firewall verifiers count REFUSED as externally blocked +1 more. Acceptance: a port that accepts and then closes is reported as reachable rather than blocked, asserted on a stub listener.
