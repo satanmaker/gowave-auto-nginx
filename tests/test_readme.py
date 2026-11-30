@@ -91,9 +91,11 @@ class TestReadme(unittest.TestCase):
 
     def test_quick_start_precedes_contents_and_runs_release_installer(self):
         expected = [
+            "apt-get", "update", "&&",
+            "apt-get", "install", "-y", "git", "ca-certificates", "&&",
             "git", "clone", "--branch", "main",
             "https://github.com/satanmaker/gowave-auto-nginx.git", "&&",
-            "cd", "gowave-auto-nginx", "&&", "sudo", "./gowave-auto.sh",
+            "cd", "gowave-auto-nginx", "&&", "./gowave-auto.sh",
         ]
         headings = (("Quick start", "Contents"), ("Быстрый старт", "Содержание"))
         for page, (quick_start, contents) in zip(PAGES, headings):
@@ -103,6 +105,36 @@ class TestReadme(unittest.TestCase):
                 self.assertIsNotNone(section)
                 self.assertNotRegex(section[1], r"(?m)^## ")
                 self.assertEqual(executable_examples(section[1]), [expected])
+                # A minimal host ships neither git nor ca-certificates, so the
+                # block has to install both before it clones.
+                self.assertIn("ca-certificates", section[1])
+
+    def test_installation_fallback_repeats_the_quick_start_block(self):
+        # A reader who skips the Quick start meets the same commands in the
+        # installation section: one block, root-first, token for token.
+        headings = (("Quick start", "Contents"), ("Быстрый старт", "Содержание"))
+        sections = (
+            ("## 6. Installation", "## 7. First login and first client connection"),
+            ("## 6. Установка", "## 7. Первый вход и первое подключение"),
+        )
+        for page, (quick_start, contents), (start, end) in zip(PAGES, headings, sections):
+            with self.subTest(page=page.name):
+                text = page.read_text(encoding="utf-8")
+                quick = re.search(rf"^## {quick_start}\n(.*?)^## {contents}$", text, re.M | re.S)
+                self.assertIsNotNone(quick)
+                quick_start_tokens = executable_examples(quick[1])
+                self.assertEqual(len(quick_start_tokens), 1)
+                installation = re.search(
+                    rf"^{re.escape(start)}\n(.*?)^{re.escape(end)}$", text, re.M | re.S
+                )
+                self.assertIsNotNone(installation)
+                fallback = executable_examples(installation[1])
+                self.assertIn(quick_start_tokens[0], fallback)
+                for block in fallback:
+                    self.assertNotEqual(
+                        block[:2], ["sudo", "apt-get"],
+                        "obtaining Git must not begin with sudo: a root login has no sudo route",
+                    )
 
     def test_reachability_and_legal_notice_precede_contents(self):
         # Prose is not compared by any other check, so a block that lands on one

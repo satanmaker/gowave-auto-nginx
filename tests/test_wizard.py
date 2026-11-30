@@ -2258,6 +2258,9 @@ class TestResumePanelReuse(unittest.TestCase):
             # a checkpoint is written only for a plan: the variable is what
             # makes the store a participant rather than a no-op.
             "GOWAVE_PLAN_VARIANT=multi-node\n"
+            # These cases drive the resume ordering below the privilege
+            # precondition, which TestRootPrecondition covers on its own.
+            "require_root() { return 0; }\n"
             + script,
             env={"GOWAVE_DRAFT_PATH": self.path, "GOWAVE_DRAFT_LOG": self.log,
                  # A draft written by another revision is not resumed, so the
@@ -3693,7 +3696,12 @@ class TestLocalNodeName(unittest.TestCase):
 
     # cmd_install's locals are visible inside the functions it calls: bash scopes
     # them dynamically, so `acquire_lock` can report what provisioning would use.
-    PROBE = "acquire_lock() { printf 'name=%s\\n' \"$local_node_name\"; exit 0; }\n"
+    # The privilege guard is the subject of TestRootPrecondition; this probe is
+    # about the name the install carries, so the caller is made root here.
+    PROBE = (
+        "require_root() { return 0; }\n"
+        "acquire_lock() { printf 'name=%s\\n' \"$local_node_name\"; exit 0; }\n"
+    )
 
     def _planned_name(self, wizard=False, plan_label=""):
         collect = (

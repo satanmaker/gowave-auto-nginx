@@ -198,6 +198,26 @@ preflight_require_inputs() {
 }
 
 # ---------------------------------------------------------------------------
+# Root precondition
+#
+# A mutating action needs root for apt, systemctl and /run/lock. Naming that
+# before the mutation lock replaces the permission error a bare host used to
+# raise at its first package installation, and it keeps a non-root call from
+# changing anything. Read-only actions and the backup script keep their own
+# handling.
+# ---------------------------------------------------------------------------
+require_root() {
+    local action="${1:-this action}"
+    if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+        return 0
+    fi
+    printf "Error: '%s' needs root privileges and made no change.\n" "$action" >&2
+    printf 'Run it as root, or prefix it with sudo.\n' >&2
+    printf "On a host without sudo, sign in with 'su -' first.\n" >&2
+    return 1
+}
+
+# ---------------------------------------------------------------------------
 # Cloudflare proxy refusal
 #
 # HTTP-01 cannot complete when the name answers from a Cloudflare proxy range,

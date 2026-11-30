@@ -4,6 +4,9 @@ set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${SCRIPT_DIR}/modules/lock.sh"
+# The privilege refusal is defined beside the preflight contract so a fixture
+# that sources this module alone still refuses a non-root channel switch.
+source "${SCRIPT_DIR}/modules/preflight.sh"
 RECOVERY_PY="${SCRIPT_DIR}/modules/recovery.py"
 RECOVERY_DIR="${RECOVERY_DIR:-/var/lib/gowave-auto-nginx/recovery}"
 JOURNAL_FILE="${JOURNAL_FILE:-${RECOVERY_DIR}/journal.json}"
@@ -512,6 +515,7 @@ sys.exit(0 if ok else 1)
 }
 
 switch_channel() {
+    require_root "gowave-auto.sh channel" || return 1
     acquire_mutation_lock || return 1
     local target_channel="$1"
     local force="${2:-false}"

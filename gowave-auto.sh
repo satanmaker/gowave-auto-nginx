@@ -286,6 +286,10 @@ cmd_install() {
             return 2
         fi
     fi
+    # The argument and terminal contract above answers first; the privilege
+    # refusal then lands before the mutation lock, the package bootstrap and
+    # the first managed-path write.
+    require_root "gowave-auto.sh install" || return 1
     # The local node keeps the operator's own word for this server on a wizard
     # run; an installation that never collected a plan keeps the historical
     # name so its state, tags and remarks stay what earlier versions produced.
@@ -1383,7 +1387,6 @@ cmd_node() {
 
     case "$subcmd" in
         add)
-            acquire_lock
             local vision_domain="${VISION_DOMAIN:-}"
             local positional_args=()
             while (( $# > 0 )); do
@@ -1414,6 +1417,10 @@ cmd_node() {
                 echo "Every input may also come from GOWAVE_NODE_NAME, GOWAVE_NODE_IP, GOWAVE_WORKER_DOMAIN, GOWAVE_REALITY_DOMAIN, GOWAVE_SSH_USER, GOWAVE_SSH_PORT and GOWAVE_VISION_DOMAIN." >&2
                 return 1
             fi
+            # The usage hint above answers a zero-argument call; the privilege
+            # refusal then lands before the lock and before any registration.
+            require_root "gowave-auto.sh node add" || return 1
+            acquire_lock
             resolve_node_inputs \
                 "${positional_args[0]:-}" "${positional_args[1]:-}" "${positional_args[2]:-}" \
                 "${positional_args[3]:-}" "${positional_args[4]:-}" "${positional_args[5]:-}" \
@@ -1791,7 +1798,6 @@ else:
             fi
             ;;
         rollback|remove)
-            acquire_lock
             local vision_domain="${VISION_DOMAIN:-}"
             local positional_args=()
             while (( $# > 0 )); do
@@ -1825,6 +1831,8 @@ else:
                 echo "Usage: gowave-auto.sh node rollback [--vision-domain <domain>] <worker-ip> <worker-domain> <reality-domain> [ssh-user] [ssh-port]" >&2
                 return 1
             fi
+            require_root "gowave-auto.sh node $subcmd" || return 1
+            acquire_lock
             local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
             local panel_ip panel_ipv6
             panel_ip=$(resolve_panel_ipv4) || return 1
@@ -1836,7 +1844,6 @@ else:
                 "$SCRIPT_DIR/gowave-node-auto.sh" remote_rollback "$ip" "$ssh_port" "$worker_domain" "$reality_domain" "$ssh_user"
             ;;
         reapply)
-            acquire_lock
             local name="${1:-}"
             local ssh_user="${2:-root}"
             local ssh_port="${3:-22}"
@@ -1857,6 +1864,8 @@ else:
                 echo "Error: invalid SSH username." >&2
                 return 2
             fi
+            require_root "gowave-auto.sh node reapply" || return 1
+            acquire_lock
 
             # The host is already registered with the Panel, so a re-apply
             # converges it with the identity the operator added instead of
@@ -1986,6 +1995,7 @@ PY
 }
 
 cmd_domain_change() {
+    require_root "gowave-auto.sh domain-change" || return 1
     acquire_lock
     local install_mode
     install_mode=$(installation_mode_from_state)
@@ -2391,6 +2401,7 @@ PY
 }
 
 cmd_uninstall() {
+    require_root "gowave-auto.sh uninstall" || return 1
     acquire_lock
     local confirm="${1:-}"
 
@@ -2768,8 +2779,10 @@ else
             ;;
         recover)
             if [[ "${2:-}" == "--boot-files" ]]; then
+                require_root "gowave-auto.sh recover --boot-files" || exit 1
                 recover_boot_files
             elif [[ "${2:-}" == "--boot-provision" ]]; then
+                require_root "gowave-auto.sh recover --boot-provision" || exit 1
                 recover_boot_provision
             fi
             ;;
