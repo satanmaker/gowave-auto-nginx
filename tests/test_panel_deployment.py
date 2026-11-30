@@ -763,6 +763,12 @@ class TestCredentialRestore(unittest.TestCase):
             script = f"""set -Eeuo pipefail
 source "{REPO_ROOT / 'modules' / 'recovery.sh'}"
 take_preflight_db_snapshot() {{ :; }}
+# The rollback hands the restored files to root:gowave, which only a privileged
+# caller may do. The ownership itself is the container's to check; this case is
+# about what the files contain, so the hand-off is stubbed rather than skipped:
+# the branch still runs, and the case stops depending on who launched it.
+id() {{ if [[ "${{1:-}}" == "-u" && "${{2:-}}" == "gowave" ]]; then printf '949\\n'; return 0; fi; command id "$@"; }}
+chown() {{ :; }}
 systemctl() {{ :; }}
 snap=$(prepare_update_snapshot "test")
 if [[ ! -f "$snap/credentials.txt" ]]; then echo SNAP_MISSING; exit 9; fi
@@ -845,6 +851,12 @@ class TestDomainChangeSnapshot(unittest.TestCase):
             script = f"""set -Eeuo pipefail
 source "{REPO_ROOT / 'modules' / 'recovery.sh'}"
 take_preflight_db_snapshot() {{ :; }}
+# The rollback hands the restored files to root:gowave, which only a privileged
+# caller may do. The ownership itself is the container's to check; this case is
+# about what the files contain, so the hand-off is stubbed rather than skipped:
+# the branch still runs, and the case stops depending on who launched it.
+id() {{ if [[ "${{1:-}}" == "-u" && "${{2:-}}" == "gowave" ]]; then printf '949\\n'; return 0; fi; command id "$@"; }}
+chown() {{ :; }}
 snap=$(prepare_update_snapshot "domain-change")
 if [[ ! -f "$snap/identity.json" ]]; then echo NO_IDENTITY; exit 9; fi
 cat "$snap/identity.json"
@@ -875,6 +887,12 @@ cat "$snap/identity.json"
             script = f"""set -Eeuo pipefail
 source "{REPO_ROOT / 'modules' / 'recovery.sh'}"
 take_preflight_db_snapshot() {{ :; }}
+# The rollback hands the restored files to root:gowave, which only a privileged
+# caller may do. The ownership itself is the container's to check; this case is
+# about what the files contain, so the hand-off is stubbed rather than skipped:
+# the branch still runs, and the case stops depending on who launched it.
+id() {{ if [[ "${{1:-}}" == "-u" && "${{2:-}}" == "gowave" ]]; then printf '949\\n'; return 0; fi; command id "$@"; }}
+chown() {{ :; }}
 snap=$(prepare_update_snapshot "stable")
 if [[ -f "$snap/identity.json" ]]; then echo HAS_IDENTITY; exit 9; fi
 echo ABSENT
@@ -891,6 +909,12 @@ echo ABSENT
             script = f"""set -Eeuo pipefail
 source "{REPO_ROOT / 'modules' / 'recovery.sh'}"
 take_preflight_db_snapshot() {{ :; }}
+# The rollback hands the restored files to root:gowave, which only a privileged
+# caller may do. The ownership itself is the container's to check; this case is
+# about what the files contain, so the hand-off is stubbed rather than skipped:
+# the branch still runs, and the case stops depending on who launched it.
+id() {{ if [[ "${{1:-}}" == "-u" && "${{2:-}}" == "gowave" ]]; then printf '949\\n'; return 0; fi; command id "$@"; }}
+chown() {{ :; }}
 systemctl() {{ :; }}
 snap=$(prepare_update_snapshot "domain-change")
 PYTHONPATH="{REPO_ROOT}" python3 - "$STATE_FILE" "$snap/identity.json" <<'PY'
@@ -974,6 +998,12 @@ cat "$STATE_FILE"
             script = f"""set -Eeuo pipefail
 source "{REPO_ROOT / 'modules' / 'recovery.sh'}"
 take_preflight_db_snapshot() {{ :; }}
+# The rollback hands the restored files to root:gowave, which only a privileged
+# caller may do. The ownership itself is the container's to check; this case is
+# about what the files contain, so the hand-off is stubbed rather than skipped:
+# the branch still runs, and the case stops depending on who launched it.
+id() {{ if [[ "${{1:-}}" == "-u" && "${{2:-}}" == "gowave" ]]; then printf '949\\n'; return 0; fi; command id "$@"; }}
+chown() {{ :; }}
 systemctl() {{ :; }}
 acquire_mutation_lock() {{ :; }}
 snap=$(prepare_update_snapshot "domain-change")

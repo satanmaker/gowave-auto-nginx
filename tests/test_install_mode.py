@@ -178,6 +178,9 @@ def _prepare_stub_tree(root):
         "_shipped = _importlib_util.module_from_spec(_spec)\n"
         "_spec.loader.exec_module(_shipped)\n"
         "confirmed_country = _shipped.confirmed_country\n"
+        # The state writer the `node add` heredoc imports: a stub that mirrors the
+        # module's API has to carry every name that heredoc asks for.
+        "record_node_in_state = _shipped.record_node_in_state\n"
     )
     (modules / "api_client.py").write_text(
         "from json import dumps as _dumps\n" + reexport + STUB_CLIENT, encoding="utf-8"
