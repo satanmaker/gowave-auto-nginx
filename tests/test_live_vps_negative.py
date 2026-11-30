@@ -8,6 +8,8 @@ the unobservable premise used to be reported as a product FAIL. These cases
 drive the shipped probes against a host whose Panel is down.
 """
 import sys
+import socket
+import threading
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -15,7 +17,7 @@ from types import SimpleNamespace
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from tools.live_vps import negative, preflight, subscriptions  # noqa: E402
+from tools.live_vps import firewall, negative, preflight, subscriptions  # noqa: E402
 
 
 class _Reply:
@@ -78,6 +80,40 @@ class TestNegativeProbesRefuseUnobservablePremises(unittest.TestCase):
         }
         disposable, reasons = preflight.check_disposable_gate(manifest)
         self.assertTrue(disposable, reasons)
+
+    def test_a_port_that_accepts_and_then_closes_is_reachable(self):
+        # The handshake completed, so the port answered: counting that as
+        # REFUSED made an open port read as externally blocked.
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        self.addCleanup(listener.close)
+        port = listener.getsockname()[1]
+
+        def answer_once():
+            connection, _ = listener.accept()
+            connection.close()
+
+        thread = threading.Thread(target=answer_once, daemon=True)
+        thread.start()
+        ok, reason = firewall.probe_tcp_port("127.0.0.1", port, timeout=3.0)
+        thread.join(timeout=5)
+        self.assertFalse(ok)
+        self.assertEqual(reason, "CONNECTED_NO_DATA")
+        self.assertTrue(firewall.reachable(reason))
+        self.assertFalse(firewall.blocked(reason))
+
+    def test_a_closed_port_is_blocked(self):
+        probe = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+        probe.close()
+        ok, reason = firewall.probe_tcp_port("127.0.0.1", port, timeout=2.0)
+        self.assertFalse(ok)
+        self.assertEqual(reason, "REFUSED")
+        self.assertTrue(firewall.blocked(reason))
+        self.assertFalse(firewall.reachable(reason))
 
     def test_a_client_cli_check_that_never_ran_is_not_a_pass(self):
         # Neither field may claim a validation: the binaries are optional on the
