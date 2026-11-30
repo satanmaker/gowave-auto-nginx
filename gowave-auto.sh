@@ -1550,7 +1550,8 @@ if not admin_password:
     raise SystemExit("Panel admin password is missing; refusing node registration.")
 
 sys.path.insert(0, script_dir)
-from modules.api_client import GoWaveClient, GoWaveNodeNameTaken, atomic_write_state, confirmed_country
+from modules.api_client import (GoWaveClient, GoWaveNodeNameTaken, atomic_write_state,
+                                confirmed_country, record_node_in_state)
 from modules.recovery import write_journal_atomically
 
 state_data = json.loads(open(state_path, encoding="utf-8").read())
@@ -1680,18 +1681,7 @@ if node_country:
     node_entry["country"] = node_country
 if host_uuids:
     node_entry["hostUuids"] = list(host_uuids)
-# A retry of a node this file already registers updates that record. Appending a
-# second entry for one identity would make every later read of `nodes` ambiguous
-# about which record is the node, and would lose whatever the retry did not
-# restate.
-if existing_index is not None:
-    merged = {**nodes[existing_index], **node_entry}
-    if "visionDomain" not in node_entry:
-        merged.pop("visionDomain", None)
-    nodes[existing_index] = merged
-else:
-    nodes.append(node_entry)
-state_data["nodes"] = nodes
+record_node_in_state(state_data, node_entry, existing_index)
 atomic_write_state(state_data, state_path)
 
 # Record that the local state and API entities are committed before remote dispatch.

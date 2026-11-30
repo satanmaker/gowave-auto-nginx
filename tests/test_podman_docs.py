@@ -1906,9 +1906,15 @@ class TestContourBoundary(unittest.TestCase):
         security = (REPO_ROOT / "modules" / "security.sh").read_text(encoding="utf-8")
         self.assertIn("Before=systemd-sysctl.service", security)
         suite = SYSTEMD_SUITE.read_text(encoding="utf-8")
-        self.assertEqual(len(re.findall(r"^    def test_", suite, re.MULTILINE)), 8,
-                         "the systemd suite changed length; the page still says eight tests")
-        self.assertIn("eight tests", page)
+        stated = re.search(r"That suite is (\w+) tests", page)
+        self.assertIsNotNone(stated, "the page no longer states the systemd suite's length")
+        words = {"five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11}
+        self.assertEqual(
+            len(re.findall(r"^    def test_", suite, re.MULTILINE)),
+            words[stated.group(1)],
+            "the systemd suite and the count the page states disagree",
+        )
+        self.assertIn(f"{stated.group(1)} tests", page)
         self.assertIn("`gowave-auto.sh`", page,
                       "the page no longer names the file the install and uninstall tests read")
 

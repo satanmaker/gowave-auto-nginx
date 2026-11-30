@@ -58,7 +58,14 @@
   - Done: the stub answers with `self.client_address[0]`; the probe test asserts `127.0.0.1` (the address it
     connected from) and a new test speaks from `127.0.0.3` via `HTTPConnection(source_address=...)` and reads that
     back, which the constant could never satisfy. `tests.test_podman_traffic`: `Ran 139 tests … OK`.
-- [ ] 1.14 B41-01 `tests/test_root.py:170` — The three TestRoot tests assert only their own fixture operations (a written constant, a literal dict append, a chmod echo) and never touch product code +2 more. Acceptance: each test exercises its shipped path (the GOMEMLIMIT drop-in writer, the node-add state writer, the gowave:gowave directory creation) and fails when that behaviour is removed.
+- [x] 1.14 B41-01 `tests/test_root.py:170` — The three TestRoot tests assert only their own fixture operations (a written constant, a literal dict append, a chmod echo) and never touch product code +2 more. Acceptance: each test exercises its shipped path (the GOMEMLIMIT drop-in writer, the node-add state writer, the gowave:gowave directory creation) and fails when that behaviour is removed.
+  - Done: three behaviours were extracted so the tests read them instead of restating them —
+    `write_gomemlimit_dropins <root>` (both drop-ins, read back from a temp systemd root), `record_node_in_state`
+    (append and retry-merge, called by the `node add` heredoc), `secure_panel_directory <dir>` (1770 and the
+    `root:gowave` hand-off). Each product change turns its test red: 251MiB, `if False` on the merge branch, and
+    `chmod 0770`. `tests.test_root.TestRoot`: `Ran 11 tests … OK`; `tests.test_podman_docs`: `Ran 89 … OK`.
+    `tests.test_panel_deployment.TestCredentialRestore` fails on this workstation with or without these edits
+    (`chown … Operation not permitted`, no `gowave` group here), so that class was not used as evidence.
 - [x] 1.15 B41-02 `tests/test_root.py:118` — `test_zero_leak_secret_delivery` checks `assertNotIn(dummy_secret, " ".join(proc.args))` against the literal `["bash", "-c", "cat"]` it passed itself, so it cannot fail on any product behaviour. Acceptance: the test drives the product's secret-passing path and goes red when the secret reaches argv.
   - Done: the test now runs the shipped `remote_payload` with a fake `ssh` that records argv and stdin; the secret
     appears as `_NODE_SECRET_KEY=` on the stdin stream and never in the ssh command line. Injecting

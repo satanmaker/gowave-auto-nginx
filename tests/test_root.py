@@ -17,6 +17,7 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 from modules.recovery import load_journal_file, validate_journal, JournalValidationError
+from modules.api_client import record_node_in_state
 
 
 class TestRoot(unittest.TestCase):
@@ -81,14 +82,30 @@ class TestRoot(unittest.TestCase):
         self.assertEqual(os.geteuid(), 0)
 
     def test_user_group_and_sticky_bit(self):
-        """Test user/group gowave creation and sticky bit 1770 on target directory."""
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            target_dir = Path(tmp_dir) / "gowave"
-            target_dir.mkdir(mode=0o1770)
-            os.chmod(target_dir, 0o1770)
-            st = target_dir.stat()
+        """The shipped directory writer leaves the Panel directory at 1770.
+
+        ``chown`` and user creation are stubbed out for the probe: this case is
+        about the mode the product sets, and creating the service account on the
+        machine running the suite is not part of it.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "gowave"
+            target.mkdir()
+            result = subprocess.run(
+                ["bash", "-c",
+                 'chown() { :; }; ensure_gowave_user() { :; }; '
+                 f'source "{REPO_ROOT}/modules/panel.sh"; '
+                 f'secure_panel_directory "{target}"'],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            st = target.stat()
             self.assertTrue(bool(st.st_mode & 0o1000), "Sticky bit not set on directory")
             self.assertEqual(oct(st.st_mode & 0o777), "0o770")
+        # The group the product hands the directory to is part of the contract
+        # even when chown itself is stubbed.
+        source = (REPO_ROOT / "modules" / "panel.sh").read_text(encoding="utf-8")
+        self.assertIn('chown -R root:gowave "$target_dir"', source)
 
     def test_zero_leak_secret_delivery(self):
         """The Worker secret reaches the remote side over stdin, never in argv.
@@ -186,21 +203,22 @@ generate_stream_config "panel.example.com" "reality.example.com" "{out_stream}" 
             self.assertEqual(mode, "0o600")
 
     def test_gomemlimit_applied(self):
-        """Verify systemd drop-in file format for GOMEMLIMIT."""
-        dropin_content = """[Service]
-Environment="GOMEMLIMIT=250MiB"
-"""
-        with tempfile.NamedTemporaryFile("w+", delete=False) as tf:
-            tf.write(dropin_content)
-            tf.flush()
-            path = tf.name
-
-        try:
-            content = Path(path).read_text()
-            self.assertIn("GOMEMLIMIT=250MiB", content)
-        finally:
-            if os.path.exists(path):
-                os.remove(path)
+        """The shipped drop-in writer, read back from a temporary systemd root."""
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                ["bash", "-c",
+                 f'source "{REPO_ROOT}/modules/security.sh"; write_gomemlimit_dropins "{tmp}"'],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for unit in ("gowave.service", "gowave-node.service"):
+                dropin = Path(tmp) / "etc" / "systemd" / "system" / f"{unit}.d" / "20-gomemlimit.conf"
+                self.assertTrue(dropin.is_file(), f"{unit} drop-in was not written")
+                self.assertEqual(
+                    dropin.read_text(),
+                    '[Service]\nEnvironment="GOMEMLIMIT=250MiB"\n',
+                    f"{unit} drop-in does not carry the ceiling",
+                )
 
     def test_journal_schema_validation(self):
         """Strict JSON Schema validation for journal.json before recovery actions."""
@@ -255,22 +273,35 @@ Environment="GOMEMLIMIT=250MiB"
             validate_journal(invalid_entity_journal)
 
     def test_sequential_multi_node_add(self):
-        """Sequential worker node addition to state.json schemaVersion 2."""
+        """The shipped state writer appends new nodes and merges a retry."""
         state = {
             "schemaVersion": 2,
             "installationMode": "all-in-one",
             "nodes": [
                 {"name": "local-node", "address": "127.0.0.1", "port": 3002, "uuid": "node-1"}
-            ]
+            ],
         }
-        # Add worker 1
-        state["nodes"].append({"name": "worker-1", "address": "10.89.0.20", "port": 3002, "uuid": "node-2"})
-        # Add worker 2
-        state["nodes"].append({"name": "worker-2", "address": "10.89.0.21", "port": 3002, "uuid": "node-3"})
-
+        record_node_in_state(
+            state,
+            {"name": "worker-1", "address": "10.89.0.20", "port": 3002, "uuid": "node-2"},
+        )
+        record_node_in_state(
+            state,
+            {"name": "worker-2", "address": "10.89.0.21", "port": 3002, "uuid": "node-3"},
+        )
+        self.assertEqual(
+            [node["name"] for node in state["nodes"]],
+            ["local-node", "worker-1", "worker-2"],
+        )
+        # A retry of worker-1 updates its record instead of adding a second one.
+        record_node_in_state(
+            state,
+            {"name": "worker-1", "address": "10.89.0.20", "port": 3002,
+             "uuid": "node-2", "country": "NL"},
+            existing_index=1,
+        )
         self.assertEqual(len(state["nodes"]), 3)
-        self.assertEqual(state["nodes"][1]["name"], "worker-1")
-        self.assertEqual(state["nodes"][2]["name"], "worker-2")
+        self.assertEqual(state["nodes"][1]["country"], "NL")
 
 
 class TestFail2banJailOnAHost(unittest.TestCase):
