@@ -353,6 +353,7 @@ SUITES = {
         "test_podman_budget.TestOperationCeilings",
         "test_podman_status.TestStatusCase",
         "test_podman_live_status.TestLiveStatus",
+        "test_live_vps_negative.TestNegativeProbesRefuseUnobservablePremises",
         "test_podman_harness_timeouts.TestHarnessTimeouts",
         "test_podman_harness_timeouts.TestTheLintIsNotFooled",
         "test_podman_run_options.TestSummaryArtifact",
