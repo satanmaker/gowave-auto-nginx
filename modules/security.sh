@@ -272,15 +272,7 @@ configure_swap() {
     fi
 
     # Configure GOMEMLIMIT=250MiB systemd drop-ins.
-    mkdir -p /etc/systemd/system/gowave.service.d /etc/systemd/system/gowave-node.service.d
-    cat > /etc/systemd/system/gowave.service.d/20-gomemlimit.conf <<'EOF'
-[Service]
-Environment="GOMEMLIMIT=250MiB"
-EOF
-    cat > /etc/systemd/system/gowave-node.service.d/20-gomemlimit.conf <<'EOF'
-[Service]
-Environment="GOMEMLIMIT=250MiB"
-EOF
+    write_gomemlimit_dropins
     if [[ "$(id -u)" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
         systemctl daemon-reload --no-ask-password
     fi
@@ -559,4 +551,22 @@ print(shlex.join(["python3", "-", "--worker-security-readback", port, v4, v6, po
     fi
     echo "Security report aggregate written to $aggregate_path"
     return 0
+}
+
+# Write the GOMEMLIMIT drop-ins under a systemd root.
+#
+# The root is a parameter so a test reads the exact files this host would
+# receive without writing to /etc: the previous test wrote its own constant and
+# read that back, so the product's drop-in was never observed.
+write_gomemlimit_dropins() {
+    local root="${1:-/}"
+    local unit
+    root="${root%/}"
+    for unit in gowave.service gowave-node.service; do
+        mkdir -p "${root}/etc/systemd/system/${unit}.d"
+        cat > "${root}/etc/systemd/system/${unit}.d/20-gomemlimit.conf" <<'EOF'
+[Service]
+Environment="GOMEMLIMIT=250MiB"
+EOF
+    done
 }

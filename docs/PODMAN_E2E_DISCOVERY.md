@@ -930,12 +930,14 @@ units the product writes survive a real cold boot under a genuine systemd PID 1.
 `tests/systemd/boot.sh` builds a rootfs from `tests/Containerfile.testbed` for
 all four base images, boots it with QEMU (KVM when available, TCG otherwise),
 and the guest's own `gowave-ci.service` runs `python3 tests/run_ci.py --suite
-systemd`. That suite is eight tests and installs nothing: seven of them read
+systemd`. That suite is nine tests and installs nothing: seven of them read
 files — the unit templates in `modules/panel.sh` and `modules/security.sh`, the
 install and uninstall blocks that arm and remove the Panel's update helper in
 `gowave-auto.sh`, and `tests/systemd/boot.sh` itself for executability and the
-four-image/KVM matrix — and `test_guest_genuine_pid1_when_in_vm` reads
-`/proc/1/comm` and `systemctl is-system-running` from inside the guest. No
+four-image/KVM matrix — while `test_guest_genuine_pid1_when_in_vm` reads
+`/proc/1/comm` and `systemctl is-system-running` from inside the guest, and
+`test_a_guest_whose_pid1_is_not_systemd_fails` feeds the same check a `bash`
+PID 1 so the refusal is seen to hold. No
 `gowave-auto.sh install` runs there, no traffic flows, no subscription is
 fetched, and the contour carries no catalog case id at all: it is a check that
 the units are accepted, not a scenario of the product. What it cannot answer is

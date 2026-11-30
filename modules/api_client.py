@@ -2239,3 +2239,24 @@ def restore_domain_change_records(path, credentials_path="/root/gowave-credentia
 
 if __name__ == "__main__":
     print("GoWave API client module loaded successfully.")
+
+
+def record_node_in_state(state_data, node_entry, existing_index=None):
+    """Insert or merge one node record in a state document.
+
+    A retry of a node this file already registers updates that record: a second
+    entry for one identity would make every later read of ``nodes`` ambiguous
+    about which record is the node, and would lose whatever the retry did not
+    restate. ``existing_index`` is the index of the record that identity owns.
+    """
+    nodes = state_data.get("nodes")
+    nodes = nodes if isinstance(nodes, list) else []
+    if existing_index is not None:
+        merged = {**nodes[existing_index], **node_entry}
+        if "visionDomain" not in node_entry:
+            merged.pop("visionDomain", None)
+        nodes[existing_index] = merged
+    else:
+        nodes.append(node_entry)
+    state_data["nodes"] = nodes
+    return state_data

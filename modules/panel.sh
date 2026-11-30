@@ -258,12 +258,7 @@ except Exception:
     fi
 
     # Set ownership if root
-    ensure_gowave_user
-    if [[ "$(id -u)" -eq 0 ]]; then
-        chown -R root:gowave "$target_dir"
-        retain_panel_data_ownership "$target_dir"
-    fi
-    chmod 1770 "$target_dir" 2>/dev/null || chmod 0770 "$target_dir" || true
+    secure_panel_directory "$target_dir"
     echo "GoWave Panel binaries installed successfully in $target_dir."
     release_temp_dir "$tmp_dir"
 }
@@ -553,4 +548,19 @@ verify_panel_startup() {
         journalctl -u gowave -n 25 --no-pager >&2 || true
     fi
     return 1
+}
+
+# Hand the Panel directory to the service account and close it to everyone else.
+#
+# Extracted so the mode this host ends up with is read from the shipped writer
+# rather than restated by a test: the previous case chmod'ed its own directory
+# and asserted the echo of that call.
+secure_panel_directory() {
+    local target_dir="${1:?secure_panel_directory needs a directory}"
+    ensure_gowave_user
+    if [[ "$(id -u)" -eq 0 ]]; then
+        chown -R root:gowave "$target_dir"
+        retain_panel_data_ownership "$target_dir"
+    fi
+    chmod 1770 "$target_dir" 2>/dev/null || chmod 0770 "$target_dir" || true
 }
