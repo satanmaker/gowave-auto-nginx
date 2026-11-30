@@ -2,7 +2,12 @@
 
 ## 1. Health reflects every managed listener (1)
 
-- [ ] 1.1 B05-02 `gowave-auto.sh:226` — `cmd_health` sets `ok=false` only in the Panel branch, so a down local Node listener on 127.0.0.1:3002 only warns on stderr while the summary still prints `Overall health status: HEALTHY` and the command exits 0 +1 more. Acceptance: a test that makes the local Node probe fail (stubbed port check or a disposable cell) asserts a non-zero exit and a summary that names the node, red today with exit 0 and HEALTHY.
+- [x] 1.1 B05-02 `gowave-auto.sh:226` — `cmd_health` sets `ok=false` only in the Panel branch, so a down local Node listener on 127.0.0.1:3002 only warns on stderr while the summary still prints `Overall health status: HEALTHY` and the command exits 0 +1 more. Acceptance: a test that makes the local Node probe fail (stubbed port check or a disposable cell) asserts a non-zero exit and a summary that names the node, red today with exit 0 and HEALTHY.
+  - Done: `cmd_health` marks the run unhealthy when a mode that runs a Node finds 127.0.0.1:3002 silent — the
+    line is `[FAIL]` and `ok=false` — while Panel-only keeps its `[WARN]` and HEALTHY.
+    `TestPanelOnlyHealthAndStatus.test_a_silent_node_in_a_node_mode_is_unhealthy` reads exit 1, the `[FAIL]` line
+    and `Overall health status: UNHEALTHY`; the warning-only branch fails it with `0 != 1`. `tests.test_install_mode`:
+    `Ran 32 … OK`.
 
 ## 2. State is authoritative (2)
 

@@ -695,6 +695,25 @@ class TestPanelOnlyHealthAndStatus(unittest.TestCase):
         self.assertIn("intentionally absent in Panel-only mode", finished.stderr)
         self.assertIn("Overall health status: HEALTHY", finished.stdout)
 
+    def test_a_silent_node_in_a_node_mode_is_unhealthy(self):
+        # The Node branch only warned, so a mode that runs a Node still printed
+        # HEALTHY and exited 0 with the listener down.
+        self.state.write_text(
+            json.dumps({
+                "schemaVersion": 2,
+                "installationMode": "all-in-one",
+                "panelDomain": "panel.example.com",
+                "realityDomain": "cdn.example.com",
+                "nodes": [],
+            }),
+            encoding="utf-8",
+        )
+        finished = self.run_command("health")
+        self.assertEqual(finished.returncode, 1, finished.stdout + finished.stderr)
+        self.assertIn("[FAIL] GoWave Node listener (127.0.0.1:3002) is not listening", finished.stderr)
+        self.assertIn("Overall health status: UNHEALTHY", finished.stderr)
+        self.assertNotIn("HEALTHY\n", finished.stdout.replace("UNHEALTHY", ""))
+
     def test_status_names_the_absent_node_and_free_ports(self):
         finished = self.run_command("status")
         self.assertEqual(finished.returncode, 0, finished.stderr)

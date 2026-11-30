@@ -223,7 +223,10 @@ cmd_health() {
         if [[ "$install_mode" == "panel-only" ]]; then
             echo "[WARN] GoWave Node listener (127.0.0.1:3002) is intentionally absent in Panel-only mode." >&2
         else
-            echo "[WARN] GoWave Node listener (127.0.0.1:3002) is not listening." >&2
+            # A mode that runs a Node and finds it silent is unhealthy: the
+            # summary used to print HEALTHY while this line went to stderr.
+            echo "[FAIL] GoWave Node listener (127.0.0.1:3002) is not listening." >&2
+            ok=false
         fi
     else
         echo "[PASS] GoWave Node listener (127.0.0.1:3002) is active."
