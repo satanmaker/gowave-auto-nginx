@@ -2011,7 +2011,14 @@ cmd_domain_change() {
     require_root "gowave-auto.sh domain-change" || return 1
     acquire_lock
     local install_mode
-    install_mode=$(installation_mode_from_state)
+    if ! install_mode=$(installation_mode_from_state); then
+        # A state this release cannot read is a refusal, not a default: the mode
+        # picks which stream config is written, and a guessed one rewrote the
+        # reality fallback at 127.0.0.1:8443 on a host that never ran that way.
+        echo "Error: the installation mode cannot be read from ${STATE_FILE:-/var/lib/gowave-auto-nginx/state.json}," >&2
+        echo "       so the stream configuration was not touched. Repair or restore state.json first." >&2
+        return 1
+    fi
     local new_panel_domain="${1:-}"
     local new_reality_domain="${2:-}"
     if [[ -z "$new_panel_domain" || -z "$new_reality_domain" ]]; then
