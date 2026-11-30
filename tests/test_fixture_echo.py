@@ -11,6 +11,7 @@ import unittest
 import urllib.error
 import urllib.request
 from pathlib import Path
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 ECHO_SERVER = REPO_ROOT / "tests" / "fixtures" / "echo_server.py"
@@ -22,26 +23,43 @@ def free_port() -> int:
         return sock.getsockname()[1]
 
 
+#: How many ports a start may try. `free_port` closes the socket it bound, so
+#: another process can take the number before this fixture binds it; the retry
+#: is what turns that race into a start rather than a red suite.
+START_ATTEMPTS = 5
+
+
 class EchoFixture:
     def __init__(self, allow_sources=()) -> None:
         self.tmp = tempfile.TemporaryDirectory()
         root = Path(self.tmp.name)
         self.control_path = root / "echo-control.json"
         self.log_path = root / "echo-requests.jsonl"
-        self.port = free_port()
-        self.process = subprocess.Popen(
-            [
-                sys.executable, str(ECHO_SERVER),
-                "--listen", "127.0.0.1",
-                "--http-port", str(self.port),
-                "--control", str(self.control_path),
-                "--log", str(self.log_path),
-                *[option for source in allow_sources
-                  for option in ("--allow-source", source)],
-            ],
-            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-        )
-        self._wait_ready()
+        for attempt in range(1, START_ATTEMPTS + 1):
+            self.attempts = attempt
+            self.port = free_port()
+            self.process = subprocess.Popen(
+                [
+                    sys.executable, str(ECHO_SERVER),
+                    "--listen", "127.0.0.1",
+                    "--http-port", str(self.port),
+                    "--control", str(self.control_path),
+                    "--log", str(self.log_path),
+                    *[option for source in allow_sources
+                      for option in ("--allow-source", source)],
+                ],
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+            )
+            try:
+                self._wait_ready()
+                return
+            except RuntimeError as error:
+                lost_the_port = "Address already in use" in str(error)
+                if self.process.poll() is None:
+                    self.process.kill()
+                self.process.wait(timeout=10)
+                if not lost_the_port or attempt == START_ATTEMPTS:
+                    raise
 
     def _wait_ready(self) -> None:
         deadline = time.monotonic() + 10
@@ -103,6 +121,23 @@ class TestEchoFixture(unittest.TestCase):
         fixture = EchoFixture(**kwargs)
         self.addCleanup(fixture.close)
         return fixture
+
+    def test_a_port_taken_between_the_probe_and_the_bind_is_retried(self):
+        """The start survives the race `free_port` cannot close itself."""
+        taken = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        taken.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        taken.bind(("127.0.0.1", 0))
+        taken.listen(1)
+        self.addCleanup(taken.close)
+        occupied = taken.getsockname()[1]
+        ports = iter([occupied] + [free_port() for _ in range(START_ATTEMPTS)])
+
+        with mock.patch.object(sys.modules[__name__], "free_port", lambda: next(ports)):
+            fixture = self.fixture()
+        self.assertNotEqual(fixture.port, occupied)
+        self.assertEqual(fixture.attempts, 2, "the start did not retry a lost port")
+        status, _headers, _body = fixture.request("/healthz")
+        self.assertEqual(status, 200)
 
     def test_every_response_has_a_unique_request_id_and_source(self):
         fixture = self.fixture()
