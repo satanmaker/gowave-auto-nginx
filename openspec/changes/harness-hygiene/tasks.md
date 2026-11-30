@@ -243,7 +243,12 @@
     diffs `/tmp/tmp*`; with the previous `tempfile.mkdtemp()` call it is red with
     `PosixPath('/tmp/tmp4h1r1apj') : an order case left its artifact root in /tmp`. `tests.test_podman_multi_node`:
     `Ran 535 … OK` before the new case, `Ran 1 … OK` for it afterwards.
-- [ ] 4.5 B38-01 `tests/test_podman_subscriptions.py:518` — `StubPanel` creates `tempfile.mkdtemp(prefix="gowave-subscription-panel-")` holding a 0600 credentials file and removes nothing, since only the HTTP server is shut down. Acceptance: no `/tmp/gowave-subscription-panel-*` directory holding a credentials file remains after the suite.
+- [x] 4.5 B38-01 `tests/test_podman_subscriptions.py:518` — `StubPanel` creates `tempfile.mkdtemp(prefix="gowave-subscription-panel-")` holding a 0600 credentials file and removes nothing, since only the HTTP server is shut down. Acceptance: no `/tmp/gowave-subscription-panel-*` directory holding a credentials file remains after the suite.
+  - Done: `StubPanel` keeps its directory as a `TemporaryDirectory` and exposes `close()`; both classes that build
+    it register `panel.close` with their cleanup. `TestStubPanelOwnsItsDirectory` (registered) runs one case and
+    diffs `/tmp/gowave-subscription-panel-*`: with a bare `mkdtemp` it is red with
+    `PosixPath('/tmp/gowave-subscription-panel-zlblqbwq')`, and after the suite the directory count is 0.
+    `tests.test_podman_subscriptions`: `Ran 180 … OK`.
 - [ ] 4.6 B40-03 `tests/test_podman_vision.py:31` — The Vision unit tests point `artifact_root` at `REPO_ROOT/artifacts/unit/vision` and never call `run_cleanup`, while .gitignore covers only artifacts/live-vps/ and artifacts/podman-e2e/ +1 more. Acceptance: `git status --porcelain` is clean after the suite and no artifacts/unit run directory survives.
 - [ ] 4.7 B53-01 `tools/podman_e2e/lock_cases.py:659` — `case_lock_loss` and the nested-lease lost-holder step call `pair.acquire()` then assert and exec before `pair.release()` with no try/finally, and `SSHClient.close()` ends no session for multiplex=False +2 more. Acceptance: an assert failing inside the case leaves no holder process and `check_alive()` false afterwards, shown in the case evidence.
 
