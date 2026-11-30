@@ -96,7 +96,11 @@
     the probe, instead of folding an unobservable premise into FAIL; `tests/test_live_vps_negative.py` drives both
     shipped probes against a fake Master whose Panel is down, and removing the branch turns NEG-11 red. The class is
     registered in `--suite nonroot` and `--check-completeness` reports PASS.
-- [ ] 1.22 B45-02 `tools/live_vps/preflight.py:213` — The disposable port check treats an empty `ss ... || netstat ... || true` output as "no listeners", so a host carrying neither tool passes port hygiene with no evidence +1 more. Acceptance: with both tools absent the check reports INCOMPLETE or FAIL rather than clean, asserted by a parser test.
+- [x] 1.22 B45-02 `tools/live_vps/preflight.py:213` — The disposable port check treats an empty `ss ... || netstat ... || true` output as "no listeners", so a host carrying neither tool passes port hygiene with no evidence +1 more. Acceptance: with both tools absent the check reports INCOMPLETE or FAIL rather than clean, asserted by a parser test.
+  - Done: the baseline asks which tool answered (`TOOL=ss|netstat|absent`), records `listener_tool`, parses only the
+    listener lines, and `check_disposable_gate` disqualifies a target that carries neither tool. Three cases in
+    `tests/test_live_vps_negative.py` cover absent, present and the recorded field; dropping the branch turns the
+    first red. `Ran 5 tests … OK`.
 - [ ] 1.23 B47-02 `tools/podman_e2e/aio.py:9943` — VERIFIED-ARTIFACT-FETCH and PANEL-ASSET-VERIFICATION publish hard-coded fields (`"tests_passed": 6`, `"fall_through_404": True`, `"mismatch_aborts": True`) as measured results +1 more. Acceptance: each published field is derived from the case output and a mutation of the checked behaviour changes it.
 - [ ] 1.24 B48-02 `tools/podman_e2e/budget.py:64` — `cases = report.get("cases") or [{}]` substitutes a fake case for an empty list, so the `case_count == 1` guard cannot fail on a report without cases +1 more. Acceptance: a report carrying `"cases": []` makes the case red, proven by a unit test.
 - [ ] 1.25 B49-01 `tools/podman_e2e/catalog.py:2854` — `divergence_guard` compares `set(values.values())` with `set(matrix_counts.values())`, discarding which configuration owns which count, so a divergence preserving the value set passes +1 more. Acceptance: a matrix whose counts are swapped between two configurations trips the guard.
