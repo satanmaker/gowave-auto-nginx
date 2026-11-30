@@ -25,7 +25,7 @@ import shlex
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from tools.live_vps.preflight import RemotePairLock
 from tools.live_vps.runstate import MUTATING_PHASES, pair_lock_gate
@@ -950,6 +950,16 @@ def case_lock_path(product: Any) -> Dict[str, Any]:
     }
 
 
+def markers_absent(entries: Sequence[Dict[str, Any]], outputs: Dict[str, str]) -> bool:
+    """True when no entry point printed the sentence that follows its lock.
+
+    A helper rather than an inline `not reached`: the list was built beside the
+    `require` that refuses a marker, so the published field was that require's
+    negation and could only ever be True.
+    """
+    return not any(entry["marker"] in outputs.get(entry["label"], "") for entry in entries)
+
+
 def case_cli_entry_points(product: Any) -> Dict[str, Any]:
     """MLOCK-01: every management entry point refuses while a run owns the host.
 
@@ -988,12 +998,14 @@ def case_cli_entry_points(product: Any) -> Dict[str, Any]:
                 locks_before = _lock_files(host, master_container)
                 refusals: Dict[str, str] = {}
                 exit_codes: Dict[str, int] = {}
-                reached: List[str] = []
+                outputs: Dict[str, str] = {}
                 for entry in _entry_points(channel):
                     result = _run_cli(host, master_container, entry["argv"])
                     output = _combined(result)
-                    if entry["marker"] in output:
-                        reached.append(entry["label"])
+                    # Recorded before the refusal below: the field that reports
+                    # it has to be computed from the captured output, and a
+                    # marker here is exactly what turns it false.
+                    outputs[entry["label"]] = output
                     require(
                         CLI_CASE_ID,
                         entry["marker"] not in output,
@@ -1096,7 +1108,7 @@ def case_cli_entry_points(product: Any) -> Dict[str, Any]:
         "entry_points": len(refusals),
         "refusals": json.dumps(refusals, sort_keys=True),
         "exit_codes": json.dumps(exit_codes, sort_keys=True),
-        "post_lock_markers_absent": not reached,
+        "post_lock_markers_absent": markers_absent(_entry_points(channel), outputs),
         "channel_target": channel or "",
         "host_unchanged": after == before,
         "lock_files": ",".join(Path(path).name for path in expected_locks),
