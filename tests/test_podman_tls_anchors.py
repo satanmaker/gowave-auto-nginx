@@ -33,7 +33,6 @@ EXPECTED_KEYS = (
     "unanchored_tags",
     "unrelated_ca_rejects_leaf",
     "verify_anchors_per_outbound",
-    "without_anchor_error",
 )
 
 

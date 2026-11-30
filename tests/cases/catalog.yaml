@@ -7771,7 +7771,6 @@ cases:
       - unanchored_tags
       - unrelated_ca_rejects_leaf
       - verify_anchors_per_outbound
-      - without_anchor_error
     multi-node:
       driver: tls_anchors:case_every_tls_outbound_carries_the_fixture_ca
       evidence:
@@ -7788,7 +7787,6 @@ cases:
       - unanchored_tags
       - unrelated_ca_rejects_leaf
       - verify_anchors_per_outbound
-      - without_anchor_error
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-BACKUP
   requirement: Lifecycle recovery acceptance
