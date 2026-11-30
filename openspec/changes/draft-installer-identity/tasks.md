@@ -2,8 +2,19 @@
 
 ## 1. Content-derived identity
 
-- [ ] 1.1 Replace the repository-history lookup in `modules/draft.sh:35-44` with a digest over `gowave-auto.sh` and every regular file under `modules/`, sorted, printed as `d-<12 hex>`, and keep `GOWAVE_INSTALLER_REVISION` as the caller override. Acceptance: `bash -n` and ShellCheck clean; a unit test computing the digest twice over one tree returns one value, and a copy of the tree with one module byte changed returns another.
-- [ ] 1.2 Apply the legacy rule on both sides: `modules/wizard.sh` and `modules/deployment_state.py:293` accept a stored value that does not match `^d-[0-9a-f]{12}$`, and the next successful save writes the digest. Acceptance: `tests/test_deployment_state.py` keeps a plan saved under a legacy value and reads the digest back after one save; red on the unfixed code.
+- [x] 1.1 Replace the repository-history lookup in `modules/draft.sh:35-44` with a digest over `gowave-auto.sh` and every regular file under `modules/`, sorted, printed as `d-<12 hex>`, and keep `GOWAVE_INSTALLER_REVISION` as the caller override. Acceptance: `bash -n` and ShellCheck clean; a unit test computing the digest twice over one tree returns one value, and a copy of the tree with one module byte changed returns another.
+  - Done: `draft_installer_revision` hashes `gowave-auto.sh` plus every regular file under `modules/`, sorted by
+    name, into `d-<12 hex>`; `GOWAVE_INSTALLER_REVISION` still wins, and the function takes an optional tree root so a
+    test can ask it about another copy. Two runs over one tree print one value (`d-e18c3e5c1dd3` here), and
+    `test_the_identity_is_the_same_for_the_same_installer_content` shows a different `README.md` keeping the value and
+    one changed module changing it; restoring the `git rev-parse` lookup fails that case. `bash -n modules/draft.sh`
+    and ShellCheck 0.9.0 (`SHELLCHECK-EXIT=0`) are clean; `tests.test_deployment_state`: `Ran 44 … OK`.
+- [x] 1.2 Apply the legacy rule on both sides: `modules/wizard.sh` and `modules/deployment_state.py:293` accept a stored value that does not match `^d-[0-9a-f]{12}$`, and the next successful save writes the digest. Acceptance: `tests/test_deployment_state.py` keeps a plan saved under a legacy value and reads the digest back after one save; red on the unfixed code.
+  - Done: the store compares identities only when the stored value matches `^d-[0-9a-f]{12}$`, so a legacy value is
+    kept until the next save writes the digest. `test_a_plan_saved_under_a_legacy_identity_takes_the_digest_on_the_next_save`
+    saves under `v1.2.3`, re-saves, and reads `d-aaaaaaaaaaaa` back; the old comparison fails it with
+    `4 != 0 : deployment_state: draft belongs to another installer revision`. The store's fixture revisions moved to
+    digests so the conflict case still names two identities.
 
 ## 2. The mismatch is a choice
 

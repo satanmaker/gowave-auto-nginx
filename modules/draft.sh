@@ -32,15 +32,36 @@ GOWAVE_DRAFT_RESUMED=0
 GOWAVE_DRAFT_OPERATION=""
 GOWAVE_DRAFT_REVIEWED="no"
 
+# The identity of *this installer's content*, not of the commit it sits on.
+#
+# A saved plan is invalidated when the code that would run it changes. A checkout
+# that only moved on — a `README.md` edit, a commit from another change — runs the
+# same installer, so the identity is a digest over the scripts that decide what a
+# run does: `gowave-auto.sh` and every regular file under `modules/`, sorted by
+# name and hashed in that order. `GOWAVE_INSTALLER_REVISION` stays the caller's
+# override for a build that knows its own identity.
+# Args: optional tree root (defaults to this checkout)
 draft_installer_revision() {
-    local root revision
+    local root="${1:-}" digest
     if [[ -n "${GOWAVE_INSTALLER_REVISION:-}" ]]; then
         printf '%s' "$GOWAVE_INSTALLER_REVISION"
         return 0
     fi
-    root=$(cd "$_draft_dir/.." && pwd)
-    revision=$(git -C "$root" rev-parse --short HEAD 2>/dev/null </dev/null || true)
-    printf '%s' "${revision:-unknown}"
+    if [[ -n "$root" ]]; then
+        root=$(cd "$root" && pwd)
+    else
+        root=$(cd "$_draft_dir/.." && pwd)
+    fi
+    digest=$(cd "$root" && {
+        {
+            printf '%s\n' "gowave-auto.sh"
+            find modules -type f -print
+        } | LC_ALL=C sort | while IFS= read -r path; do
+            printf '%s\n' "$path"
+            cat "$path"
+        done | sha256sum | cut -c1-12
+    } 2>/dev/null) || digest=""
+    printf 'd-%s' "${digest:-000000000000}"
 }
 
 _draft_available() {

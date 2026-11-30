@@ -37,6 +37,11 @@ EXIT_INVALID = 1
 EXIT_ABSENT = 3
 EXIT_CONFLICT = 4
 MAX_DOCUMENT = 1024 * 1024
+#: The installer-identity scheme this release writes: `d-` and twelve hex digits.
+#: Anything else is either a caller's override or a value from before the scheme,
+#: and neither may be compared as if it were a digest.
+_REVISION_DIGEST = re.compile(r'^d-[0-9a-f]{12}$')
+
 PLAN_FIELDS = {'kind', 'topology', 'language', 'answers', 'nodes', 'installer_revision'}
 ANSWER_FIELDS = {
     'name', 'address', 'ssh_user', 'ssh_port', 'node_port', 'primary_domain',
@@ -290,7 +295,11 @@ def _plan_fields(document, stored):
     # the operation identity belongs to the draft, and a plan that arrives
     # under another installer revision is not the plan this draft recorded.
     _fields(document, PLAN_FIELDS, ('operation_id',))
-    if stored and stored['installer_revision'] != document['installer_revision']:
+    # A stored value that is not this scheme's digest is a plan written before the
+    # identity was derived from the installer's content: it is accepted and the
+    # next save records the digest, so a legacy draft is not stranded.
+    if (stored and _REVISION_DIGEST.match(stored['installer_revision'])
+            and stored['installer_revision'] != document['installer_revision']):
         raise StateConflict('draft belongs to another installer revision')
     operation_id = document.get('operation_id') or (stored['operation_id'] if stored else secrets.token_hex(16))
     _text(operation_id, r'[a-zA-Z0-9_-]+', 64)

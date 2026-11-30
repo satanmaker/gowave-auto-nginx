@@ -13,6 +13,8 @@ from unittest import mock
 from modules import deployment_state as state
 from modules import resume_reconcile
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
 
 class TestDeploymentState(unittest.TestCase):
     def setUp(self):
@@ -21,7 +23,7 @@ class TestDeploymentState(unittest.TestCase):
         self.path = Path(self.temporary.name) / 'deployment' / 'active.json'
         self.store = state.DeploymentStore(self.path, owner_uid=os.getuid())
         self.document = {
-            'schema_version': 1, 'revision': 1, 'installer_revision': 'test-1',
+            'schema_version': 1, 'revision': 1, 'installer_revision': 'd-aaaaaaaaaaaa',
             'operation_id': 'operation-1', 'kind': 'install', 'topology': 'aio',
             'language': 'ru', 'answers': {'primary_domain': 'panel.example.com'},
             'nodes': {'worker-1': {'name': 'Worker 1', 'ssh_port': 2222}},
@@ -176,7 +178,7 @@ class TestDeploymentDraftCli(unittest.TestCase):
         self.path = Path(self.temporary.name) / 'deployment' / 'active.json'
         self.plan = {
             'kind': 'install', 'topology': 'aio', 'language': 'ru',
-            'installer_revision': 'test-1',
+            'installer_revision': 'd-aaaaaaaaaaaa',
             'answers': {'primary_domain': 'panel.example.com', 'node_port': 3002},
             'nodes': {'node-1': {'name': 'Worker 1', 'ssh_port': 2222}},
         }
@@ -228,9 +230,59 @@ class TestDeploymentDraftCli(unittest.TestCase):
 
     def test_a_plan_from_another_installer_revision_is_refused(self):
         self.assertEqual(self.plan_cli(self.plan).returncode, state.EXIT_OK)
-        result = self.plan_cli(dict(self.plan, installer_revision='test-2'))
+        result = self.plan_cli(dict(self.plan, installer_revision='d-bbbbbbbbbbbb'))
         self.assertEqual(result.returncode, state.EXIT_CONFLICT)
         self.assertIn('installer revision', result.stderr)
+
+    def test_the_identity_is_the_same_for_the_same_installer_content(self):
+        """Two copies of one installer content share an identity; one byte differs."""
+        import shutil
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as workdir:
+            first = Path(workdir) / "one"
+            second = Path(workdir) / "two"
+            for target in (first, second):
+                (target / "modules").mkdir(parents=True)
+                (target / "gowave-auto.sh").write_text("#!/usr/bin/env bash\n", encoding="utf-8")
+                (target / "modules" / "a.sh").write_text("set -Eeuo pipefail\n", encoding="utf-8")
+            (second / "README.md").write_text("a different readme\n", encoding="utf-8")
+            same = [self.identity(target) for target in (first, second)]
+            self.assertEqual(same[0], same[1],
+                             "an unrelated file changed the installer identity")
+
+            (second / "modules" / "a.sh").write_text("set -Eeuo pipefail\n# one byte\n",
+                                                     encoding="utf-8")
+            changed = self.identity(second)
+        self.assertRegex(changed, r"^d-[0-9a-f]{12}$")
+        self.assertNotEqual(changed, same[0], "a changed module kept the same identity")
+
+    @staticmethod
+    def identity(root):
+        # The shipped function, asked about another tree: the digest is the
+        # product's own, not a copy of the algorithm in the test.
+        finished = subprocess.run(
+            ["bash", "-c",
+             f'source "{REPO_ROOT / "modules" / "draft.sh"}"; '
+             f'draft_installer_revision "{root}"'],
+            capture_output=True, text=True, timeout=60,
+            env={**os.environ, "GOWAVE_INSTALLER_REVISION": ""},
+        )
+        return finished.stdout.strip()
+
+    def test_a_plan_saved_under_a_legacy_identity_takes_the_digest_on_the_next_save(self):
+        """A value from before the scheme is not a different installer.
+
+        The store compared every stored string with the incoming one, so a draft
+        written by an older release could only be replaced by itself.
+        """
+        legacy = self.plan_cli(dict(self.plan, installer_revision='v1.2.3'))
+        self.assertEqual(legacy.returncode, state.EXIT_OK, legacy.stderr)
+        self.assertEqual(json.loads(self.path.read_text())['installer_revision'], 'v1.2.3')
+        saved = self.plan_cli(self.plan)
+        self.assertEqual(saved.returncode, state.EXIT_OK, saved.stderr)
+        self.assertEqual(json.loads(self.path.read_text())['installer_revision'],
+                         'd-aaaaaaaaaaaa')
 
     def test_checkpoint_without_a_draft_is_reported_as_absent(self):
         result = self.run_cli('--checkpoint', 'panel', stdin=json.dumps({'state': 'running', 'stage': 'preflight', 'attempt': 1}))
@@ -294,7 +346,7 @@ class TestDeploymentDraftCli(unittest.TestCase):
         self.assertEqual(recorded['profile_uuid'], '3d5c9a71-0000-4000-8000-000000000001')
         self.assertEqual(recorded['host_uuids'], ['3d5c9a71-0000-4000-8000-000000000002'])
         self.assertEqual(recorded['node_name'], 'Worker 1')
-        self.assertEqual(recorded['installer_revision'], 'test-1')
+        self.assertEqual(recorded['installer_revision'], 'd-aaaaaaaaaaaa')
         self.assertEqual(recorded['state'], 'verified')
         self.assertEqual(recorded['attempt'], 1)
 
@@ -336,14 +388,14 @@ class TestDeploymentDraftCli(unittest.TestCase):
             'inbound_uuids': ['inb-ok'], 'host_uuids': [self.OK_HOST],
             'node_name': 'ok-01',
             'host_domains': ['ok.example.com', 'cam-ok.example.com'],
-            'installer_revision': 'test-1',
+            'installer_revision': 'd-aaaaaaaaaaaa',
         }
         base.update(recorded)
         return {'component': 'node-1', 'kind': 'node', 'recorded': base}
 
     def live(self, **overrides):
         document = {
-            'reachable': True, 'schema_version': 2, 'installer_revision': 'test-1',
+            'reachable': True, 'schema_version': 2, 'installer_revision': 'd-aaaaaaaaaaaa',
             'nodes': [{
                 'uuid': self.OK_NODE, 'name': 'ok-01',
                 'configProfile': {
@@ -379,7 +431,7 @@ class TestDeploymentDraftCli(unittest.TestCase):
             'schema_version': 1,
             'host_id': host_id,
             'role': role,
-            'installer_revision': 'test-1',
+            'installer_revision': 'd-aaaaaaaaaaaa',
             'observed_at': datetime.now(timezone.utc).isoformat(),
             'controls': controls,
         }
