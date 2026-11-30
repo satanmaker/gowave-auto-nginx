@@ -44,13 +44,66 @@ def _function_parameters(tree):
     return mapping
 
 
+def _constant_value(test):
+    """``(True, value)`` when the expression is a literal, however it is signed."""
+    if isinstance(test, ast.Constant):
+        return True, test.value
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, (ast.USub, ast.UAdd)):
+        known, value = _constant_value(test.operand)
+        if known and isinstance(value, (int, float)) and not isinstance(value, bool):
+            return True, (-value if isinstance(test.op, ast.USub) else value)
+    return False, None
+
+
+def _always_true(test):
+    """Whether a `while` condition is a constant that never becomes false.
+
+    Python reads `while 1:` exactly as `while True:`, and a scanner that accepted
+    only the keyword passed a loop with no exit. `while -1:` is the same loop
+    behind a unary minus, so a signed literal is resolved rather than skipped.
+    """
+    known, value = _constant_value(test)
+    return known and bool(value) is True
+
+
+def unbounded_loops(tree):
+    """Every `while` whose condition is a constant that never becomes false."""
+    return [node for node in ast.walk(tree)
+            if isinstance(node, ast.While) and _always_true(node.test)]
+
+
 class TestNoUnboundedWaits(unittest.TestCase):
     def test_no_while_true_loops(self):
         for path, tree in _python_sources():
-            for node in ast.walk(tree):
-                if isinstance(node, ast.While):
-                    is_true = isinstance(node.test, ast.Constant) and node.test.value is True
-                    self.assertFalse(is_true, f"{path.name}: unbounded 'while True' loop")
+            for node in unbounded_loops(tree):
+                self.fail(f"{path.name}:{node.lineno}: unbounded 'while True' loop")
+
+    def test_a_constant_true_in_another_spelling_is_reported(self):
+        # `while 1:` is `while True:` to the interpreter, and to this contract.
+        for source in ("while 1:\n    pass", "while -1:\n    pass",
+                       "while True:\n    pass"):
+            with self.subTest(source=source):
+                self.assertTrue(unbounded_loops(ast.parse(source)),
+                                "an unconditional loop escaped the contract")
+        self.assertFalse(unbounded_loops(ast.parse("while flag:\n    pass")))
+
+    def test_a_fixture_module_carrying_while_one_fails_the_contract(self):
+        import tempfile
+        from unittest import mock as _mock
+
+        with tempfile.TemporaryDirectory() as directory:
+            module = Path(directory) / "probe.py"
+            module.write_text(
+                "def poll():\n    while 1:\n        pass\n", encoding="utf-8",
+            )
+            tree = ast.parse(module.read_text(encoding="utf-8"), filename=str(module))
+            with _mock.patch.object(
+                sys.modules[__name__], "_python_sources", lambda: iter([(module, tree)]),
+            ):
+                with self.assertRaises(AssertionError) as caught:
+                    TestNoUnboundedWaits().test_no_while_true_loops()
+        self.assertIn("probe.py:2", str(caught.exception))
+        self.assertIn("unbounded", str(caught.exception))
 
     def test_sleeps_live_inside_bounded_wait_helpers(self):
         for path, tree in _python_sources():
