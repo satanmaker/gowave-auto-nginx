@@ -10545,7 +10545,11 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
 
     passed.append("missing_host_list_refused")
 
-    return _artifact_fetch_facts(passed)
+    # The observed groups are handed to a helper that returns a literal mapping:
+    # the catalog reads a driver's evidence keys through exactly this shape (one
+    # `evidence =` assignment that a helper builds, returned as `evidence`).
+    evidence = _artifact_fetch_facts(passed)
+    return evidence
 
 
 def case_pinned_installer_hosts(product: AioProduct) -> Dict[str, Any]:
@@ -10706,7 +10710,8 @@ def case_panel_asset_verification(product: AioProduct) -> Dict[str, Any]:
         )
         passed.append("no_release_api_fallback")
 
-    return _panel_asset_facts(passed)
+    evidence = _panel_asset_facts(passed)
+    return evidence
 
 
 def case_fail_step(product: AioProduct) -> Dict[str, Any]:
