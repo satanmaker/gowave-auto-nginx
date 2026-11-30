@@ -315,7 +315,11 @@
     `test_a_write_the_old_reader_missed_is_reported` feeds `Path(...).write_bytes(player)`, `write_text`,
     `path.open("wb")`, `os.open(..., O_WRONLY|O_CREAT)` and `open(path, mode)`; with the two new branches disabled
     it fails twice. `tests.test_podman_ingress`: `Ran 35 … OK`.
-- [ ] 5.8 B32-03 `tests/test_podman_fixture_isolation.py:214` — `test_harness_never_reaches_a_remote_host_over_ssh` walks only `python_sources(HARNESS_DIR)`, leaving tests/fixtures free to import paramiko. Acceptance: an `import paramiko` added to tests/fixtures/echo_server.py turns the test red.
+- [x] 5.8 B32-03 `tests/test_podman_fixture_isolation.py:214` — `test_harness_never_reaches_a_remote_host_over_ssh` walks only `python_sources(HARNESS_DIR)`, leaving tests/fixtures free to import paramiko. Acceptance: an `import paramiko` added to tests/fixtures/echo_server.py turns the test red.
+  - Done: `SCANNED_DIRS = (tools/podman_e2e, tests/fixtures)` behind `scanned_sources()`, and the SSH rule walks
+    both. `test_the_scan_reaches_the_fixture_directory` reads `tests/fixtures/echo_server.py` and `dns_server.py`
+    back from the scan; with the fixtures dropped from the tuple it fails with
+    `'tests/fixtures/echo_server.py' not found in {...}`. `tests.test_podman_fixture_isolation`: `Ran 13 … OK`.
 - [ ] 5.9 B34-01 `tests/test_podman_multi_node.py:1978` — `test_the_data_plane_cases_follow_the_worker_audit` pins order with `ids[start + 7]`, `ids[start + 8]` and `ids[start + 15]`, the offset form the file's own `assertSequence` docstring forbids +3 more. Acceptance: inserting an unrelated data-plane case that preserves every relative order still passes while swapping two data-plane cases still fails.
 - [ ] 5.10 B36-01 `tests/test_podman_readiness.py:52` — The unbounded-loop scanner accepts only `ast.Constant` True, so `while 1:` passes the "no unbounded waits" contract. Acceptance: a fixture module carrying `while 1:` makes the test fail.
 - [ ] 5.11 B36-02 `tests/test_podman_readiness.py:84` — The timeout and Popen rules fire only for attributes on a module named `subprocess`, so `from subprocess import run`, `subprocess.check_call` and asyncio variants are invisible. Acceptance: an imported `run(...)` call without `timeout` is reported, asserted by a fixture source in that file.
