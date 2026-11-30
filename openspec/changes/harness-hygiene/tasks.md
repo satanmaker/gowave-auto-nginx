@@ -237,7 +237,12 @@
     running and finds no new `dns_server` process; against the pre-2.2 constructor it is red with
     `'2012030' : a dns_server process survived a failed construction`. `tests.test_podman_dns`: `Ran 26 … OK`,
     and no `dns_server` process remained after the run.
-- [ ] 4.4 B34-02 `tests/test_podman_multi_node.py:1598` — Three tests build `_StubPodman(Path(tempfile.mkdtemp()))` with no addCleanup and no TemporaryDirectory, unlike the class setUp's canonical pattern +2 more. Acceptance: no temp directory from those three tests survives a run, shown by cleanup registered in each test.
+- [x] 4.4 B34-02 `tests/test_podman_multi_node.py:1598` — Three tests build `_StubPodman(Path(tempfile.mkdtemp()))` with no addCleanup and no TemporaryDirectory, unlike the class setUp's canonical pattern +2 more. Acceptance: no temp directory from those three tests survives a run, shown by cleanup registered in each test.
+  - Done: the three order assertions go through `stub_suite(case)`, which owns the artifact root as a
+    `TemporaryDirectory` registered with the case's cleanup. `TestSuiteOrderRoots` (registered) runs all three and
+    diffs `/tmp/tmp*`; with the previous `tempfile.mkdtemp()` call it is red with
+    `PosixPath('/tmp/tmp4h1r1apj') : an order case left its artifact root in /tmp`. `tests.test_podman_multi_node`:
+    `Ran 535 … OK` before the new case, `Ran 1 … OK` for it afterwards.
 - [ ] 4.5 B38-01 `tests/test_podman_subscriptions.py:518` — `StubPanel` creates `tempfile.mkdtemp(prefix="gowave-subscription-panel-")` holding a 0600 credentials file and removes nothing, since only the HTTP server is shut down. Acceptance: no `/tmp/gowave-subscription-panel-*` directory holding a credentials file remains after the suite.
 - [ ] 4.6 B40-03 `tests/test_podman_vision.py:31` — The Vision unit tests point `artifact_root` at `REPO_ROOT/artifacts/unit/vision` and never call `run_cleanup`, while .gitignore covers only artifacts/live-vps/ and artifacts/podman-e2e/ +1 more. Acceptance: `git status --porcelain` is clean after the suite and no artifacts/unit run directory survives.
 - [ ] 4.7 B53-01 `tools/podman_e2e/lock_cases.py:659` — `case_lock_loss` and the nested-lease lost-holder step call `pair.acquire()` then assert and exec before `pair.release()` with no try/finally, and `SSHClient.close()` ends no session for multiplex=False +2 more. Acceptance: an assert failing inside the case leaves no holder process and `check_alive()` false afterwards, shown in the case evidence.
