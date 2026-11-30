@@ -320,7 +320,12 @@
     both. `test_the_scan_reaches_the_fixture_directory` reads `tests/fixtures/echo_server.py` and `dns_server.py`
     back from the scan; with the fixtures dropped from the tuple it fails with
     `'tests/fixtures/echo_server.py' not found in {...}`. `tests.test_podman_fixture_isolation`: `Ran 13 … OK`.
-- [ ] 5.9 B34-01 `tests/test_podman_multi_node.py:1978` — `test_the_data_plane_cases_follow_the_worker_audit` pins order with `ids[start + 7]`, `ids[start + 8]` and `ids[start + 15]`, the offset form the file's own `assertSequence` docstring forbids +3 more. Acceptance: inserting an unrelated data-plane case that preserves every relative order still passes while swapping two data-plane cases still fails.
+- [x] 5.9 B34-01 `tests/test_podman_multi_node.py:1978` — `test_the_data_plane_cases_follow_the_worker_audit` pins order with `ids[start + 7]`, `ids[start + 8]` and `ids[start + 15]`, the offset form the file's own `assertSequence` docstring forbids +3 more. Acceptance: inserting an unrelated data-plane case that preserves every relative order still passes while swapping two data-plane cases still fails.
+  - Done: the guard names the block from the matrix — `data_plane_ids()` walks master's tuples then the worker's
+    through `matrix.tuples`/`matrix.case_id` — and asserts it appears consecutively after `MN-VISION`, with no
+    `ids[start + n]` left. `TestDataPlaneBlockOrder` (registered) drives the guard through a patched
+    `multi_node.cases`: an insertion at the head passes, and swapping the first two data-plane cases fails with
+    `does not appear consecutively`. `tests.test_podman_multi_node`: `Ran 538 … OK`.
 - [ ] 5.10 B36-01 `tests/test_podman_readiness.py:52` — The unbounded-loop scanner accepts only `ast.Constant` True, so `while 1:` passes the "no unbounded waits" contract. Acceptance: a fixture module carrying `while 1:` makes the test fail.
 - [ ] 5.11 B36-02 `tests/test_podman_readiness.py:84` — The timeout and Popen rules fire only for attributes on a module named `subprocess`, so `from subprocess import run`, `subprocess.check_call` and asyncio variants are invisible. Acceptance: an imported `run(...)` call without `timeout` is reported, asserted by a fixture source in that file.
 - [ ] 5.12 B44-01 `tools/live_vps/deployment.py:600` — The streamed strace argv parser compares `ch == "\\\\"` inside a raw string, so the escape branch is unreachable and an escaped quote closes `in_str` early +1 more. Acceptance: the remote parser and the local `parse_strace_argv_output` return the same argv for an escaped-quote sample, checked by a test.

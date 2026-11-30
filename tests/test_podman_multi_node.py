@@ -1868,6 +1868,48 @@ class TestSuiteOrderRoots(unittest.TestCase):
         self.assertEqual(after - before, set(), "an order case left its artifact root in /tmp")
 
 
+class TestDataPlaneBlockOrder(unittest.TestCase):
+    """An insertion that keeps the order passes; a swap does not."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.case = TestMultiNodeSuite(
+            "test_the_data_plane_cases_follow_the_worker_audit")
+        # The guard reads the suite the case's own setUp builds, so that setUp has
+        # to run here too.
+        self.case.setUp()
+        self.addCleanup(self.case.doCleanups)
+
+    def guard(self, transform):
+        original = multi_node.cases
+
+        def patched(podman):
+            return transform(list(original(podman)))
+
+        with unittest.mock.patch.object(multi_node, "cases", patched):
+            self.case.test_the_data_plane_cases_follow_the_worker_audit()
+
+    def test_an_unrelated_insertion_that_keeps_the_order_passes(self):
+        def insert(cases):
+            cases.insert(0, cases[0])
+            return cases
+
+        self.guard(insert)
+
+    def test_a_swap_of_two_data_plane_cases_fails(self):
+        def swap(cases):
+            positions = [index for index, case in enumerate(cases)
+                         if case.id.startswith("MN-DP-")]
+            first, second = positions[0], positions[1]
+            cases[first], cases[second] = cases[second], cases[first]
+            return cases
+
+        with self.assertRaises(AssertionError) as caught:
+            self.guard(swap)
+        self.assertIn("does not appear consecutively", str(caught.exception))
+
+
 class TestMultiNodeSuite(unittest.TestCase):
     """The declared suite is what the runner executes, and its ids are stable."""
 
@@ -1991,13 +2033,26 @@ class TestMultiNodeSuite(unittest.TestCase):
 
     def test_the_data_plane_cases_follow_the_worker_audit(self):
         # 5.7: a payload has to traverse the Worker too, so the matrix tuples of
-        # both nodes run once the Worker's own config is applied.
+        # both nodes run once the Worker's own config is applied. The block is
+        # named from the matrix — master's tuples, then the worker's, in the
+        # order the matrix declares them — rather than counted with `ids[start +
+        # 7]`, which shifted under every insertion and could not see a swap.
         ids = [case.id for case in multi_node.cases(self.podman)]
-        start = ids.index("MN-DP-master-REALITY-xray")
-        self.assertEqual(ids[start - 1], multi_node.VISION_CASE_ID)
-        self.assertEqual(ids[start + 7], "MN-DP-master-TROJAN-GRPC-mihomo")
-        self.assertEqual(ids[start + 8], "MN-DP-worker-REALITY-xray")
-        self.assertEqual(ids[start + 15], "MN-DP-worker-TROJAN-GRPC-mihomo")
+        expected = [multi_node.VISION_CASE_ID] + self.data_plane_ids(vision=False,
+                                                                     worker_vision=False)
+        self.assertSequence(ids, expected)
+
+    def data_plane_ids(self, vision=False, worker_vision=False):
+        """Every data-plane case id, derived from the matrix rather than the suite."""
+        data = matrix.load()
+        ids = []
+        for node, node_vision in (("master", vision), ("worker", worker_vision)):
+            for inbound, client in matrix.tuples(data, node_vision):
+                ids.append(matrix.case_id(
+                    data, multi_node.matrix_data.MULTI_NODE, str(inbound["id"]),
+                    client, node=node,
+                ))
+        return ids
 
     def test_the_budget_case_is_declared_last(self):
         # It reads this topology's deadline and the clock two hosts spent, so no
