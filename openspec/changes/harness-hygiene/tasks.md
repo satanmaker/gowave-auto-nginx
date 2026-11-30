@@ -424,7 +424,12 @@
     publishes `run_id` read from it after that line; `tests/cases/catalog.yaml` lists `run_id` for DP-12 on both
     contours. `test_the_run_context_survives_the_ssl_context` reads `podman-aio-dp12-00000000` back and fails when
     the parameter is rebound. `tests.test_podman_trust_bundle`: `Ran 13 … OK`.
-- [ ] 5.27 B64-01 `tools/tests/test_section6.py:115` — The bucket test feeds `fetch_and_validate_mihomo_subscription` a mock response with no headers and expects `ok=True`, pinning the missing no-store validation +1 more. Acceptance: a mock answered without `Cache-Control: no-store` makes the test expect a failure.
+- [x] 5.27 B64-01 `tools/tests/test_section6.py:115` — The bucket test feeds `fetch_and_validate_mihomo_subscription` a mock response with no headers and expects `ok=True`, pinning the missing no-store validation +1 more. Acceptance: a mock answered without `Cache-Control: no-store` makes the test expect a failure.
+  - Done: the section-6 mihomo mocks now carry `Cache-Control: no-store` (four of them had no headers at all, so they
+    pinned the missing validation), the shape tests in `tools/tests/test_subscription_response_shapes.py` do the
+    same so they still exercise the body they name, and a new case feeds a mihomo response with no header and reads
+    the `no-store` refusal. `python3 -m unittest tools.tests.test_section6 tools.tests.test_subscription_response_shapes`:
+    `Ran 22 … OK`.
 
 ## 6. Dead code and duplicates (10)
 
