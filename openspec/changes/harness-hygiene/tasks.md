@@ -276,7 +276,12 @@
     thread. `TestABadRecordValueDoesNotEndTheLoop` (registered) starts the fixture over a zone with a hostname in
     an `A` record, drops that query, then reads `panel.testbed.internal` on the same process; restoring the old
     `(ValueError, struct.error)` tuple makes it error out. `tests.test_fixture_dns`: `Ran 16 … OK`.
-- [ ] 5.2 B20-02 `tests/fixtures/echo_server.py:160` — `"sni": getattr(SNI, "value", None)` reads a thread-local written by the servername callback in the accepting thread, so every echo report logs `"sni": null` +2 more. Acceptance: an HTTPS request with SNI `example.test` yields `tls.sni == "example.test"` in the fixture report.
+- [x] 5.2 B20-02 `tests/fixtures/echo_server.py:160` — `"sni": getattr(SNI, "value", None)` reads a thread-local written by the servername callback in the accepting thread, so every echo report logs `"sni": null` +2 more. Acceptance: an HTTPS request with SNI `example.test` yields `tls.sni == "example.test"` in the fixture report.
+  - Done: the servername callback stores the name on the connection it receives (`ssl_socket.gowave_sni`) and the
+    handler reads `getattr(self.connection, "gowave_sni", None)`; the thread-local is gone. The fixture starts over
+    a self-signed certificate and `TestEchoFixtureReportsTheSni` (registered) makes one HTTPS request with SNI
+    `example.test` and reads `tls.sni == "example.test"` from the JSON. Reinstating a thread-local plus a `None`
+    field turns the case red. `tests.test_fixture_echo`: `Ran 14 … OK`.
 - [ ] 5.3 B21-01 `tests/systemd/boot.sh:34` — The rootfs build is skipped whenever `rootfs.tar` is non-empty, so `boot.sh all` with a WORK_DIR boots the first distribution four times and still prints "ALL 4 DISTRIBUTIONS PASSED" +2 more. Acceptance: `boot.sh all` boots each supported distribution from its own rootfs, shown by the per-distribution banner in the run output.
 - [ ] 5.4 B21-03 `tests/install_client_artifact.py:99` — `if expect not in version:` accepts a substring, so `v1.19.34-beta` or `Xray 26.11.9.1` passes a pin the docstring calls exact. Acceptance: a version string that merely contains the pinned token fails the check, proven by a unit test feeding both.
 - [ ] 5.5 B22-02 `tests/test_ci_isolation.py:36` — Every isolation gate globs `WORKFLOWS.glob("*.yml")`, so a new `*.yaml` workflow escapes the secret, ssh, schedule and live-VPS checks +2 more. Acceptance: a temporary `workflows/probe.yaml` reading a secret turns the gate red.
