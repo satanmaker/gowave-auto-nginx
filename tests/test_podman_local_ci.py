@@ -10,8 +10,10 @@ Each half is then damaged on its own — a workflow that interpolates a secret, 
 workflow that asks for write access, a discovery that fails, a dependency file
 that names a credential — so the assertion behind each one is seen to hold.
 """
+import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -197,12 +199,35 @@ class TestLocalCiCase(unittest.TestCase):
         self.assertRegex(facts["suite_summary"], r"^Ran \d+ tests")
         # The workstation may hold a forwarded agent socket; the run is asserted
         # to have been given none, and the evidence names what the parent had.
-        self.assertEqual(
-            facts["credential_variables_inherited"],
-            ",".join(sorted(
-                name for name in os.environ
-                if name.startswith(local_ci.CREDENTIAL_PREFIXES))),
+        # The expected names come from a separate interpreter's own view of the
+        # environment: reading them with the comprehension local_ci uses made
+        # both sides one formula in one process.
+        self._assert_credential_inventory(
+            facts, self._credential_names_from_a_subprocess())
+
+    @staticmethod
+    def _credential_names_from_a_subprocess():
+        code = (
+            "import json, os, sys\n"
+            "prefixes = tuple(sys.argv[1:])\n"
+            "print(json.dumps(sorted(n for n in os.environ if n.startswith(prefixes))))\n"
         )
+        finished = subprocess.run(
+            [sys.executable, "-c", code, *local_ci.CREDENTIAL_PREFIXES],
+            capture_output=True, text=True, check=True,
+        )
+        return ",".join(json.loads(finished.stdout))
+
+    def _assert_credential_inventory(self, facts, expected):
+        self.assertEqual(facts["credential_variables_inherited"], expected)
+
+    def test_a_mutated_credential_field_is_not_accepted(self):
+        facts, _ = run_case()
+        expected = self._credential_names_from_a_subprocess()
+        self._assert_credential_inventory(facts, expected)
+        facts["credential_variables_inherited"] = "GOWAVE_MUTATED"
+        with self.assertRaises(AssertionError):
+            self._assert_credential_inventory(facts, expected)
 
 
 class TestLocalCiDamage(unittest.TestCase):

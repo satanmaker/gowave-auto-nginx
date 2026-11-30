@@ -36,7 +36,11 @@
     `test_the_readme_cites_no_prose_acceptance_total`, which asserts both pages cite none; adding
     "27 requirements and 60 scenarios" to `README.md` turns it red, removing them turns it green.
     `tests.test_podman_docs`: `Ran 89 tests … OK (skipped=5)`.
-- [ ] 1.9 B33-01 `tests/test_podman_local_ci.py:201` — The LOCAL-01 assertion compares `facts["credential_variables_inherited"]` with the same `os.environ` comprehension `local_ci.py` used to fill it, so both sides are one formula in one process +1 more. Acceptance: the expected names come from a source other than that comprehension (recorded run evidence or a subprocess dump) and a mutation of the harness field turns the case red.
+- [x] 1.9 B33-01 `tests/test_podman_local_ci.py:201` — The LOCAL-01 assertion compares `facts["credential_variables_inherited"]` with the same `os.environ` comprehension `local_ci.py` used to fill it, so both sides are one formula in one process +1 more. Acceptance: the expected names come from a source other than that comprehension (recorded run evidence or a subprocess dump) and a mutation of the harness field turns the case red.
+  - Done: the expected names come from a second interpreter (``python -c`` reading its own `os.environ` and
+    the prefixes passed as argv), not from the comprehension `local_ci.py` fills the field with;
+    `test_a_mutated_credential_field_is_not_accepted` shows the comparison rejecting an altered value.
+    `tests.test_podman_local_ci`: `Ran 14 tests … OK`.
 - [ ] 1.10 B35-01 `tests/test_podman_negative_journal.py:77` — The NEG-03 reference report hard-codes `"refusal_line": "ssh: connect to host 127.0.0.2 port 22: Connection refused"` while the scenario dials `WORKER_SSH_PORT=2222` +1 more. Acceptance: the reference line carries port 2222 and the case fails while the expected evidence still names port 22.
 - [ ] 1.11 B36-03 `tests/test_podman_redaction.py:198` — The `.env` redaction guard accepts any line containing `.env` plus a `sed` prefix, so `sed -n 's/^TOKEN=/p'`, which prints the secret with its value, passes. Acceptance: that sed form is rejected by the guard, asserted by a unit test.
 - [ ] 1.12 B37-01 `tools/podman_e2e/skip_policy.py:230` — `gate_at > 0` is evaluated over a single-anchor `_source_order` result, so DP-14 only excludes byte offset 0 and cannot fail on any reordering inside `tools/test_live_vps.py` +3 more. Acceptance: reading the switch after the gate call turns DP-14 red and the single-anchor `gate_at > 0` form stops passing.
