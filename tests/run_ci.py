@@ -85,6 +85,7 @@ SUITES = {
         "test_install_mode.TestPanelOnlyHealthAndStatus",
         "test_podman_mutation_baseline.TestDriverScriptText",
         "test_node_integration.TestNoDeadDeployHookCleanup",
+        "test_node_integration.TestMtlsVerifierPublishesItsVerdict",
         "test_podman_traffic.TestMihomoSelectionIsTheOneThatCarries",
         "test_podman_images.TestARegistryAnsweringBadJSONIsAnError",
         "test_podman_multi_node.TestHttpProbeReportsRatherThanRaises",

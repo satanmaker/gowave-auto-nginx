@@ -56,7 +56,15 @@
 
 ## 5. Verification fails closed (1)
 
-- [ ] 5.1 B11-02 `modules/verify_node_mtls.py:284` — the verifier prints `mTLS 1.3 control plane verification PASSED.` and exits 0 for `401 Unauthorized` while a JWT-signing or client-identity failure is swallowed by `except Exception: pass`, so an authorization path that was never exercised is reported as verified +2 more. Acceptance: a signing failure and a 401-without-token response both exit non-zero and print `unverified` (as `failed` and `mtls_only`), while an authenticated 200 still exits 0, red today with PASSED and exit 0 for the 401.
+- [x] 5.1 B11-02 `modules/verify_node_mtls.py:284` — the verifier prints `mTLS 1.3 control plane verification PASSED.` and exits 0 for `401 Unauthorized` while a JWT-signing or client-identity failure is swallowed by `except Exception: pass`, so an authorization path that was never exercised is reported as verified +2 more. Acceptance: a signing failure and a 401-without-token response both exit non-zero and print `unverified` (as `failed` and `mtls_only`), while an authenticated 200 still exits 0, red today with PASSED and exit 0 for the 401.
+  - Done: `verify_node_mtls` publishes `MTLS_VERDICT=authenticated|mtls_only|failed` on every exit path, returns 0
+    only for a 200, calls a 401 `unverified` (naming an absent or unsignable bearer), no longer swallows the signing
+    error, and refuses a run whose client identity could not be read instead of falling back to the node certificate.
+    `tools/live_vps/mtls.py` reads the published verdict first (a `mtls_only` run exits non-zero by design, so the
+    exit status no longer decides). `TestMtlsVerifierPublishesItsVerdict` (registered) pins the three verdicts, the
+    absence of the 200-or-401 pass and the signing-error reporting; restoring the old branch fails all three.
+    `tests.test_node_integration`, `tests.test_live_vps_negative` and `tools.tests.test_section6`: `Ran 15 … OK` and
+    the live wrapper's verdict mapping `Ran 19 … OK`. Not run: a live Master/Worker pair.
 
 ## 6. Incomplete inspection is not a mismatch (1)
 

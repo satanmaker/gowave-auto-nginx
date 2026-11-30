@@ -136,6 +136,34 @@ def run_rendered_finalizer(directory, transaction, lease_token, holder_token=Non
                                        recorded["stdout"], recorded["stderr"])
 
 
+class TestMtlsVerifierPublishesItsVerdict(unittest.TestCase):
+    """`verify_node_mtls` names what it proved and never calls a 401 a pass."""
+
+    VERIFIER = REPO_ROOT / "modules" / "verify_node_mtls.py"
+    VERDICTS = ("authenticated", "mtls_only", "failed")
+
+    def source(self):
+        return self.VERIFIER.read_text(encoding="utf-8")
+
+    def test_only_the_authenticated_read_returns_success(self):
+        text = self.source()
+        self.assertIn('if "200 OK" in res["status_line"]:\n            print("MTLS_VERDICT=authenticated")', text)
+        self.assertIn('print("MTLS_VERDICT=mtls_only")', text)
+        self.assertNotIn('or "401 Unauthorized" in res["status_line"]:\n            print("mTLS 1.3 '
+                         'control plane verification PASSED.")', text)
+
+    def test_a_signing_failure_is_reported_rather_than_swallowed(self):
+        text = self.source()
+        self.assertNotIn("        except Exception:\n            pass\n", text)
+        self.assertIn("jwt_signing_failed = str(error)", text)
+        self.assertIn("the request carried no bearer token ({jwt_signing_failed})", text)
+
+    def test_every_exit_path_publishes_a_verdict(self):
+        text = self.source()
+        for verdict in self.VERDICTS:
+            with self.subTest(verdict=verdict):
+                self.assertIn(f"MTLS_VERDICT={verdict}", text)
+
 class TestNoDeadDeployHookCleanup(unittest.TestCase):
     """The manifest cleanup lives in `modules/nginx.sh`, where its rollback runs.
 
