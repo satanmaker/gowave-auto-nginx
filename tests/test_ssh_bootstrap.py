@@ -466,6 +466,47 @@ class TestPasswordHandling(unittest.TestCase):
             self.assertNotIn(str(password_file), argv)
 
 
+class TestHeartbeatsDoNotExpire(unittest.TestCase):
+    """A long stage keeps its liveness line, and a new stage starts counting again.
+
+    The counter stopped at 59 reads and was never reset at a stage switch, so the
+    stage that outlasts the deployment budget went silent.
+    """
+
+    def run_progress(self, workdir, stage_after, tail, read_timeout=0.01):
+        notice = Path(workdir) / "notices"
+        notice.write_text("", encoding="utf-8")
+        log = Path(workdir) / "heartbeats"
+        log.write_text("", encoding="utf-8")
+        # The notice file is rewritten by every beat, so the count comes from the
+        # formatter: the stub appends the stage each time the loop asks for it.
+        script = (
+            SOURCE
+            + f"export GOWAVE_SSH_NOTICE_OUT={shlex.quote(str(notice))}\n"
+            + f"export HEARTBEAT_LOG={shlex.quote(str(log))}\n"
+            + "tf() { if [[ \"$1\" == wizard.phase.waiting ]]; then "
+            + "printf '%s\\n' \"$3\" >> \"$HEARTBEAT_LOG\"; fi; printf ''; }\n"
+            + "ssh_bootstrap_worker_progress worker-1 "
+            + f"{read_timeout} < <(sleep {stage_after}; "
+            + "printf 'GOWAVE-WORKER-STAGE:hardening\\n'; "
+            + f"sleep {tail})\n"
+        )
+        return bash(script), log.read_text(encoding="utf-8").splitlines()
+
+    def test_a_stage_outlasting_the_budget_keeps_beating_and_a_switch_resets(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            finished, lines = self.run_progress(workdir, stage_after=0.9, tail=0.5)
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        before = [line for line in lines if line == "deployment"]
+        after = [line for line in lines if line == "hardening"]
+        # 0.9s at 0.01s per read is ~90 beats in one stage: more than the 59 the
+        # old ceiling allowed, and the ceiling stopped the first stage at 59.
+        self.assertGreater(len(before), 59, f"only {len(before)} beats in the first stage")
+        self.assertTrue(after, "the post-switch stage never beat")
+        # A reset means the new stage counts from zero rather than inheriting the
+        # ceiling of the previous one.
+        self.assertGreater(len(after), 20)
+
 class TestStartAgentChecksItsOwnLoad(unittest.TestCase):
     """A key that did not load fails the stage and names it.
 
