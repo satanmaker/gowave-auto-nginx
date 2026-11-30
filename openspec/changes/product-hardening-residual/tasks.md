@@ -11,7 +11,13 @@
 
 ## 2. CLI fails on unknown input (1)
 
-- [ ] 2.1 B05-05 `gowave-auto.sh:2546` — the `user` and `recover` arms of the CLI router have no `else`, so an unknown second word or flag falls through to the end of the script with exit 0 and no usage text +1 more. Acceptance: `gowave-auto.sh recover --bootfiles` and `gowave-auto.sh user bogus` each exit non-zero and print Usage, while `user links` and `recover --boot-files` still succeed.
+- [x] 2.1 B05-05 `gowave-auto.sh:2546` — the `user` and `recover` arms of the CLI router have no `else`, so an unknown second word or flag falls through to the end of the script with exit 0 and no usage text +1 more. Acceptance: `gowave-auto.sh recover --bootfiles` and `gowave-auto.sh user bogus` each exit non-zero and print Usage, while `user links` and `recover --boot-files` still succeed.
+  - Done: `user` prints `Usage: gowave-auto.sh user links <id>` and exits 1 for any second word but `links`, and
+    `recover` is a `case` whose `*` prints `Usage: gowave-auto.sh recover {--boot-files|--boot-provision}` and exits
+    1. `TestRouterRefusesUnknownInput` (registered) reads `user bogus` and `recover --bootfiles` as exit 1 with the
+    usage text, and keeps `user links` at exit 0 with the subscription commands and `recover --boot-files` answering
+    the root refusal rather than a usage one. With the old arms restored the case fails twice; with the fix,
+    `Ran 3 … OK`.
 
 ## 3. Host remark is unique at every write (1)
 
