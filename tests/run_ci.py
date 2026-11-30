@@ -145,6 +145,7 @@ SUITES = {
         "test_ssh_bootstrap.TestPasswordHandling",
         "test_ssh_bootstrap.TestTimerGate",
         "test_ssh_bootstrap.TestStartAgentChecksItsOwnLoad",
+        "test_ssh_bootstrap.TestStageBudgetsAreMeasured",
         "test_ssh_bootstrap.TestHeartbeatsDoNotExpire",
         "test_ssh_bootstrap.TestOnboardingLifecycle",
         "test_ssh_bootstrap.TestPromptStreams",
