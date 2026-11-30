@@ -106,7 +106,11 @@
   - Done: `_reported_cases` returns what the document carries (no `[{}]` placeholder), the count guard runs before
     the status guard, and two cases cover the reader and a case-less report being refused; restoring the
     placeholder turns the reader case red. `tests.test_podman_budget`: `Ran 25 tests … OK`.
-- [ ] 1.25 B49-01 `tools/podman_e2e/catalog.py:2854` — `divergence_guard` compares `set(values.values())` with `set(matrix_counts.values())`, discarding which configuration owns which count, so a divergence preserving the value set passes +1 more. Acceptance: a matrix whose counts are swapped between two configurations trips the guard.
+- [x] 1.25 B49-01 `tools/podman_e2e/catalog.py:2854` — `divergence_guard` compares `set(values.values())` with `set(matrix_counts.values())`, discarding which configuration owns which count, so a divergence preserving the value set passes +1 more. Acceptance: a matrix whose counts are swapped between two configurations trips the guard.
+  - Done: the guard compares per configuration through `_matrix_configurations` (with `vision_one_node` mapping to
+    both `master-only` and `worker-only`) and reports a matrix configuration the catalog does not name; a swapped
+    pair is reported by name. `TestDivergenceGuardSwappedCounts` (registered) passes and the old set comparison
+    turns it red.
 - [ ] 1.26 B52-01 `tools/podman_e2e/images.py:88` — `verify` never calls `validate_lock` and `entries()` returns `{}` when the `images` key is missing, so a structurally broken lock prints `IMAGES: PASS (no upstream drift)` and exits 0 +2 more. Acceptance: `verify` against a lock file with the `images` key removed exits non-zero with an error.
 - [ ] 1.27 B52-02 `tools/podman_e2e/images.py:286` — The `refresh --dry-run` branch returns 0 silently when `validate_lock(lock)` fails, while the non-dry-run path prints each `ERROR:` and returns 1 +3 more. Acceptance: `refresh --dry-run` on an invalid lock exits 1 and prints the same errors as the non-dry-run path.
 - [ ] 1.28 B53-02 `tools/podman_e2e/lock_cases.py:1099` — `"post_lock_markers_absent": not reached` is built after the `require()` that rejects a marker, so the field is a constant True +1 more. Acceptance: the field is computed from the output captured before that require and a marker in the output makes it false.
