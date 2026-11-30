@@ -15,7 +15,7 @@ from types import SimpleNamespace
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from tools.live_vps import negative  # noqa: E402
+from tools.live_vps import negative, preflight  # noqa: E402
 
 
 class _Reply:
@@ -53,6 +53,48 @@ class TestNegativeProbesRefuseUnobservablePremises(unittest.TestCase):
             any("systemctl is-active" in command for command in ssh.commands),
             "the probe never read the service state",
         )
+
+    def test_a_target_without_a_listener_tool_fails_port_hygiene(self):
+        # Neither ss nor netstat: the empty listener list is not evidence, and
+        # the gate used to read it as a host carrying no listeners.
+        manifest = {
+            "listener_tool": "absent",
+            "listening_ports": [],
+            "running_services": [],
+            "required_tools": {"tcpdump": "ok", "timeout": "ok"},
+        }
+        disposable, reasons = preflight.check_disposable_gate(manifest)
+        self.assertFalse(disposable)
+        self.assertTrue(
+            any("port hygiene cannot be observed" in reason for reason in reasons), reasons
+        )
+
+    def test_a_target_with_a_listener_tool_and_no_conflicts_passes_port_hygiene(self):
+        manifest = {
+            "listener_tool": "ss",
+            "listening_ports": [],
+            "running_services": [],
+            "required_tools": {"tcpdump": "ok", "timeout": "ok"},
+        }
+        disposable, reasons = preflight.check_disposable_gate(manifest)
+        self.assertTrue(disposable, reasons)
+
+    def test_the_baseline_records_which_tool_answered(self):
+        class _ToolSSH:
+            def __init__(self, reply):
+                self.reply = reply
+
+            def run(self, command, **_kwargs):
+                if "command -v ss" in command:
+                    return _Reply(True, self.reply)
+                return _Reply(True, "")
+
+        manifest = preflight.collect_remote_baseline(_ToolSSH("TOOL=absent\n"))
+        self.assertEqual(manifest["listener_tool"], "absent")
+        self.assertEqual(manifest["listening_ports"], [])
+        manifest = preflight.collect_remote_baseline(_ToolSSH("TOOL=ss\nLISTEN 0 4096 0.0.0.0:443 0.0.0.0:*\n"))
+        self.assertEqual(manifest["listener_tool"], "ss")
+        self.assertEqual(manifest["listening_ports"], [443])
 
     def test_neg_12_reports_incomplete_when_the_panel_was_already_down(self):
         ssh = _PanelDownSSH()
