@@ -312,12 +312,23 @@ install_local_node() {
                 export SECRET_KEY="$secret_key"
                 export NODE_PORT="$node_port"
                 export GOWAVE_NODE_VERSION="$normalized_node_ver"
-                local tmp_inst
-                tmp_inst=$(mktemp "/tmp/gowave-node-install-XXXXXX.sh")
-                curl -fsSL https://raw.githubusercontent.com/aaaSaZaN/gowave-node/main/install.sh -o "$tmp_inst"
-                chmod 0700 "$tmp_inst"
-                bash "$tmp_inst" </dev/null
+                local tmp_inst installer_rc=0
+                if ! tmp_inst=$(mktemp "/tmp/gowave-node-install-XXXXXX.sh"); then
+                    echo "Fatal: could not create a temporary file for the installer." >&2
+                    exit 1
+                fi
+                # The removal is on every path: a failing installer is exactly
+                # the run whose exec is not the end of this subshell, and the
+                # `|| rc` keeps errexit from leaving before the file is gone.
+                if curl -fsSL https://raw.githubusercontent.com/aaaSaZaN/gowave-node/main/install.sh -o "$tmp_inst" \
+                    && chmod 0700 "$tmp_inst" \
+                    && bash "$tmp_inst" </dev/null; then
+                    installer_rc=0
+                else
+                    installer_rc=$?
+                fi
                 rm -f "$tmp_inst"
+                exit "$installer_rc"
             )
         fi
     fi

@@ -215,7 +215,13 @@
 
 ## 4. Resource leaks (7)
 
-- [ ] 4.1 B09-03 `modules/node.sh:319` — The floating-installer branch runs `bash "$tmp_inst"` and then `rm -f "$tmp_inst"` in a subshell under errexit with no `track_temp_dir`, so a failing install leaves the script in /tmp +1 more. Acceptance: a failing floating install leaves no `/tmp/gowave-node-install-*.sh`, asserted from the run's own /tmp listing.
+- [x] 4.1 B09-03 `modules/node.sh:319` — The floating-installer branch runs `bash "$tmp_inst"` and then `rm -f "$tmp_inst"` in a subshell under errexit with no `track_temp_dir`, so a failing install leaves the script in /tmp +1 more. Acceptance: a failing floating install leaves no `/tmp/gowave-node-install-*.sh`, asserted from the run's own /tmp listing.
+  - Done: the floating branch assigns `installer_rc` inside the sub-`if` and removes the script before `exit`, so
+    errexit no longer leaves the subshell between `bash "$tmp_inst"` and `rm`. `TestFloatingInstallerTempFile`
+    (registered) runs the extracted subshell with a fake `curl` and diffs `/tmp/gowave-node-install-*.sh` before
+    and after: with the previous five lines the failing run leaves
+    `/tmp/gowave-node-install-y2ss6Y.sh` and the case is red; with the change, all three cases pass.
+    `bash -n modules/node.sh` and ShellCheck 0.9.0 (`SHELLCHECK-EXIT=0`) are clean.
 - [ ] 4.2 B21-02 `tests/systemd/boot.sh:140` — A `timeout 15m qemu ... | tee` pipeline returns 124 under `set -o pipefail`, so errexit leaves the script before the "Guest did not complete" diagnostic and the `rm -rf "$work_dir"` +1 more. Acceptance: a killed guest run prints the diagnostic, removes work_dir and exits non-zero with a message instead of bare 124.
 - [ ] 4.3 B30-01 `tests/test_podman_dns.py:87` — The DNS fixture constructs `Fixture(...)` before `self.addCleanup(fixture.close)`, so `_wait_ready`'s RuntimeError leaves both the dns_server process and its temp directory behind +1 more. Acceptance: a fixture that never answers leaves no dns_server process and no temp directory, checked inside the same test.
 - [ ] 4.4 B34-02 `tests/test_podman_multi_node.py:1598` — Three tests build `_StubPodman(Path(tempfile.mkdtemp()))` with no addCleanup and no TemporaryDirectory, unlike the class setUp's canonical pattern +2 more. Acceptance: no temp directory from those three tests survives a run, shown by cleanup registered in each test.
