@@ -52,6 +52,19 @@ TRAFFIC_PORTS = ("8443", "8444")
 # Read on the host: the units, the sockets, the binaries that should not exist,
 # the rendered configuration. Nothing here writes, so the case runs before the
 # registration adds API state to the same host.
+def credential_key_count_script(path: str = "/root/gowave-credentials.txt") -> str:
+    """One line holding how many of the three documented keys the file carries.
+
+    `grep -c … || echo 0` printed twice — grep's own `0` and the fallback — and
+    the section parser read three lines where the shape check expects two.
+    """
+    return (
+        f"count=$(grep -cE '^(ADMIN_USERNAME|ADMIN_PASSWORD|SCOPED_API_TOKEN)=' "
+        f"{path} 2>/dev/null || true)\n"
+        "printf '%s\\n' \"${count:-0}\"\n"
+    )
+
+
 HOST_SHAPE_SCRIPT = (
     "systemctl is-active gowave.service nginx.service fail2ban.service || true\n"
     "echo '==unit'\n"
@@ -65,9 +78,8 @@ HOST_SHAPE_SCRIPT = (
     + "".join(f"test -e {path} && echo {path}\n" for path in WORKER_BINARIES)
     + "echo '==credentials'\n"
     "stat -c '%a %U %G' /root/gowave-credentials.txt 2>/dev/null || echo 'absent'\n"
-    "grep -cE '^(ADMIN_USERNAME|ADMIN_PASSWORD|SCOPED_API_TOKEN)=' "
-    "/root/gowave-credentials.txt 2>/dev/null || echo 0\n"
-    "echo '==lineages'\n"
+    + credential_key_count_script()
+    + "echo '==lineages'\n"
     "certbot certificates 2>/dev/null | sed -n 's/.*Certificate Name: //p' | sort\n"
     "echo '==nginx'\n"
     "nginx -t 2>&1; echo \"nginx_t=$?\"\n"

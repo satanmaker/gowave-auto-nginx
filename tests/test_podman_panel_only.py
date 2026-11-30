@@ -810,6 +810,40 @@ def wizard_script(podman):
     return matches[0]
 
 
+class TestCredentialKeyCountScript(unittest.TestCase):
+    """One line, always: grep's own 0 and the fallback used to be two."""
+
+    def run_count(self, path):
+        import subprocess
+
+        script = panel_only.credential_key_count_script(str(path))
+        finished = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+        return finished
+
+    def test_a_file_with_two_keys_reports_two_lines_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            credentials = Path(directory) / "credentials"
+            credentials.write_text(
+                "ADMIN_USERNAME=admin\nADMIN_PASSWORD=secret\nSCOPED_API_TOKEN=token\n",
+                encoding="utf-8",
+            )
+            finished = self.run_count(credentials)
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertEqual(finished.stdout, "3\n")
+
+    def test_a_file_with_no_keys_reports_a_single_zero(self):
+        with tempfile.TemporaryDirectory() as directory:
+            credentials = Path(directory) / "credentials"
+            credentials.write_text("UNRELATED=1\n", encoding="utf-8")
+            finished = self.run_count(credentials)
+        self.assertEqual(finished.stdout, "0\n", "the count printed twice")
+
+    def test_a_missing_file_reports_a_single_zero(self):
+        with tempfile.TemporaryDirectory() as directory:
+            finished = self.run_count(Path(directory) / "absent")
+        self.assertEqual(finished.stdout, "0\n")
+
+
 class TestPanelOnlyAddNodeRefusedCase(unittest.TestCase):
     """PO-ADD-NODE-REFUSED (MN-ADD-NODE-REFUSED): refused before any Worker mutation."""
 
