@@ -345,7 +345,12 @@
     literal, runs it over a trace whose secret sits in the argument after an escaped quote, and compares the verdict
     with `parse_strace_argv_output`; a second case anchors the emitted comparison to exactly one backslash.
     Doubling the escape again makes the behavioural case fail. `Ran 2 … OK`.
-- [ ] 5.13 B44-03 `tools/live_vps/firewall.py:29` — `probe_tcp_port` returns `REFUSED` for an empty read after a successful connect and for reset or broken-pipe errors, and the firewall verifiers count REFUSED as externally blocked +1 more. Acceptance: a port that accepts and then closes is reported as reachable rather than blocked, asserted on a stub listener.
+- [x] 5.13 B44-03 `tools/live_vps/firewall.py:29` — `probe_tcp_port` returns `REFUSED` for an empty read after a successful connect and for reset or broken-pipe errors, and the firewall verifiers count REFUSED as externally blocked +1 more. Acceptance: a port that accepts and then closes is reported as reachable rather than blocked, asserted on a stub listener.
+  - Done: an accepted connection that answers nothing (EOF or reset after the handshake) is `CONNECTED_NO_DATA`,
+    `REFUSED` is only a connection nobody accepted, and the three verifiers read `blocked()`/`reachable()` instead
+    of restating the tuple, so a reachable reason is FAIL rather than PASS. Two cases in `tests/test_live_vps_negative.py`
+    drive the shipped probe against a stub listener that accepts and closes, and against a closed port; reverting
+    both reachable branches to `REFUSED` turns the first red. `Ran 9 … OK`.
 - [ ] 5.14 B46-01 `tools/live_vps/subscriptions.py:217` — Only the Xray fetcher checks `"no-store" not in cache_control`, while `fetch_and_validate_mihomo_subscription` reads no response header, so a mihomo subscription without no-store passes +1 more. Acceptance: a mihomo response without `Cache-Control: no-store` fails validation, asserted for both representations.
 - [ ] 5.15 B46-02 `tools/live_vps/versions.py:43` — The token pattern's boundaries are `[A-Za-z0-9]` only, so the pin `26.11` matches inside `26.11.99` although the docstring promises exact-token comparison +1 more. Acceptance: `output_matches_expected_version("26.11.99", "26.11")` is False, covered by a unit test.
 - [ ] 5.16 B46-03 `tools/live_vps/traffic.py:374` — The Xray client is spawned with `stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL` and its bind failure becomes a plain FAIL with no cause kept +1 more. Acceptance: a client that fails to bind yields INCOMPLETE or a FAIL carrying the captured stderr, visible in the run directory.
