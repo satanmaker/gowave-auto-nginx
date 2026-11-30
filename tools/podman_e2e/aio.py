@@ -10265,16 +10265,7 @@ PANEL_ASSET_VERIFICATION_CASE_ID = "PANEL-ASSET-VERIFICATION"
 FAIL_STEP_CASE_ID = "FAIL-STEP"
 
 
-def _group_facts(groups: Sequence[str], passed: Sequence[str]) -> Dict[str, Any]:
-    """The published facts of a case that runs named checks.
-
-    Every field says whether its check group was observed to pass, and the count
-    is how many were: the literal `6` and the `True`s beside it were constants
-    that no failure could change.
-    """
-    return {"tests_passed": len(passed), **{name: name in passed for name in groups}}
-
-
+#: The checks VERIFIED-ARTIFACT-FETCH runs, in the order it runs them.
 ARTIFACT_FETCH_GROUPS = (
     "fall_through_404",
     "terminal_mismatch",
@@ -10284,12 +10275,41 @@ ARTIFACT_FETCH_GROUPS = (
     "missing_host_list_refused",
 )
 
+#: The properties PANEL-ASSET-VERIFICATION observes.
 PANEL_ASSET_GROUPS = (
     "mismatch_aborts",
     "binary_not_left",
     "single_url_requested",
     "no_release_api_fallback",
 )
+
+
+def _artifact_fetch_facts(passed: Sequence[str]) -> Dict[str, Any]:
+    """The verdicts VERIFIED-ARTIFACT-FETCH publishes, from the groups that ran.
+
+    A literal mapping: the catalog reads a driver's evidence keys from the source,
+    so a computed one would publish six facts the entry could not name. Each value
+    is membership in `passed`, and the count is how many groups that is.
+    """
+    return {
+        "tests_passed": len(passed),
+        "fall_through_404": "fall_through_404" in passed,
+        "terminal_mismatch": "terminal_mismatch" in passed,
+        "no_host_fails": "no_host_fails" in passed,
+        "atomic_replace": "atomic_replace" in passed,
+        "unusable_digest_refused": "unusable_digest_refused" in passed,
+        "missing_host_list_refused": "missing_host_list_refused" in passed,
+    }
+
+
+def _panel_asset_facts(passed: Sequence[str]) -> Dict[str, Any]:
+    """The verdicts PANEL-ASSET-VERIFICATION publishes, from the groups that ran."""
+    return {
+        "mismatch_aborts": "mismatch_aborts" in passed,
+        "binary_not_left": "binary_not_left" in passed,
+        "single_url_requested": "single_url_requested" in passed,
+        "no_release_api_fallback": "no_release_api_fallback" in passed,
+    }
 
 
 def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
@@ -10525,7 +10545,7 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
 
     passed.append("missing_host_list_refused")
 
-    return _group_facts(ARTIFACT_FETCH_GROUPS, passed)
+    return _artifact_fetch_facts(passed)
 
 
 def case_pinned_installer_hosts(product: AioProduct) -> Dict[str, Any]:
@@ -10686,7 +10706,7 @@ def case_panel_asset_verification(product: AioProduct) -> Dict[str, Any]:
         )
         passed.append("no_release_api_fallback")
 
-    return _group_facts(PANEL_ASSET_GROUPS, passed)
+    return _panel_asset_facts(passed)
 
 
 def case_fail_step(product: AioProduct) -> Dict[str, Any]:
