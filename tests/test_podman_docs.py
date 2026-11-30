@@ -2009,21 +2009,26 @@ class TestPodmanE2EDocumentation(unittest.TestCase):
                 self.assertIn("docs/PODMAN_E2E.md", readme)
                 self.assertIn("openspec/specs", readme)
 
-    def test_the_readme_cites_the_requirements_and_scenarios_the_specs_hold(self):
-        requirements = scenarios = 0
-        for spec in sorted((REPO_ROOT / "openspec" / "specs").glob("*/spec.md")):
-            text = spec.read_text(encoding="utf-8")
-            requirements += len(REQUIREMENT.findall(text))
-            scenarios += len(SCENARIO.findall(text))
-        for name in ("README.md", "README.ru.md"):
-            readme = " ".join((REPO_ROOT / name).read_text(encoding="utf-8").split())
-            for pattern, expected in (
-                (r"(\d+)\s+(?:requirements|требовани[йя])", requirements),
-                (r"(\d+)\s+(?:GIVEN-WHEN-THEN acceptance scenarios|сценари(?:ев|я))", scenarios),
+    def test_the_readme_cites_no_prose_acceptance_total(self):
+        # The test this replaces "checked the cited counts" by comparing the
+        # numbers it found — and the READMEs cite none, so its body never ran.
+        # The documented route is the maintained behavior index and traceability
+        # guide, not a prose total, so the guard is that no page goes back to
+        # quoting a number that nothing reconciles.
+        with open(REPO_ROOT / "README.md", encoding="utf-8") as handle:
+            readme = " ".join(handle.read().split())
+        with open(REPO_ROOT / "README.ru.md", encoding="utf-8") as handle:
+            readme_ru = " ".join(handle.read().split())
+        for name, text in (("README.md", readme), ("README.ru.md", readme_ru)):
+            for pattern in (
+                r"\d+\s+(?:requirements|требовани[йя])",
+                r"\d+\s+(?:GIVEN-WHEN-THEN acceptance scenarios|сценари(?:ев|я))",
             ):
-                for value in re.findall(pattern, readme):
-                    with self.subTest(page=name, pattern=pattern):
-                        self.assertEqual(int(value), expected)
+                with self.subTest(page=name, pattern=pattern):
+                    self.assertEqual(
+                        re.findall(pattern, text), [],
+                        f"{name} went back to quoting a prose acceptance total",
+                    )
 
 
 if __name__ == "__main__":
