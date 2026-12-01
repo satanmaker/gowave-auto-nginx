@@ -344,24 +344,68 @@ wizard_node_name_owner() {
     return 0
 }
 
+# Split a pasted name into a leading flag and the name after it.
+#
+# A regional-indicator pair is four UTF-8 bytes per letter, `F0 9F 87 A6` to
+# `F0 9F 87 BF`, the last byte being the letter's index in the alphabet. Reading
+# bytes instead of characters keeps this independent of the locale the wizard
+# runs under, and the pair is removed as the exact string it matched.
+#
+# Args: typed name. Prints the code (empty when none) and the name on two lines.
+wizard_split_name_flag() {
+    local name first second code=""
+    local -a bytes=()
+    name=$(wizard_normalize_label "$1")
+    read -r -a bytes <<< "$(printf '%s' "$name" | head -c 8 | od -An -tu1 -v)"
+    if (( ${#bytes[@]} >= 8 )) \
+        && [[ "${bytes[0]}" == 240 && "${bytes[1]}" == 159 && "${bytes[2]}" == 135 ]] \
+        && [[ "${bytes[4]}" == 240 && "${bytes[5]}" == 159 && "${bytes[6]}" == 135 ]] \
+        && (( bytes[3] >= 166 && bytes[3] <= 191 && bytes[7] >= 166 && bytes[7] <= 191 )); then
+        first=$(printf "\\$(printf '%03o' $(( 65 + bytes[3] - 166 )))")
+        second=$(printf "\\$(printf '%03o' $(( 65 + bytes[7] - 166 )))")
+        code="$first$second"
+        if country_is_assigned "$code"; then
+            name="${name#"$(country_flag "$code")"}"
+            name=$(wizard_normalize_label "$name")
+        else
+            code=""
+        fi
+    fi
+    printf '%s\n%s' "$code" "$name"
+}
+
 # One node's display name, asked once its exit country is confirmed.
 #
 # The default is the next free `<country> <N>`; an occupied name is answered
 # with the next free number for the typed name as a new suggestion, and Enter
-# accepts it. A wholly rewritten name is stored as typed, with no code added.
+# accepts it. A wholly rewritten name is stored as typed, with no code added. A
+# pasted flag is removed from the name and, when no country is known yet, is the
+# country: one flag in the label, never two.
 #
-# Args: country code. Prints the accepted name.
+# Args: country code (may be empty). Prints the accepted name and leaves the
+# country the name implies in `GOWAVE_NODE_NAME_COUNTRY`.
 wizard_read_node_name() {
-    local country="$1" inventory="" rc=0 suggestion answer owner
+    local country="$1" inventory="" rc=0 suggestion answer owner flag_country
+    GOWAVE_NODE_NAME_COUNTRY="$country"
     inventory=$(wizard_panel_inventory_names) || rc=$?
     if (( rc != 0 )); then
         inventory=""
     fi
-    suggestion=$(wizard_node_name_suggestion "$country" "$inventory")
+    suggestion=""
+    [[ -n "$country" ]] && suggestion=$(wizard_node_name_suggestion "$country" "$inventory")
     while true; do
-        answer=$(_wizard_prompt_read "$(tf wizard.name.node_prompt "$suggestion")") || return 1
+        if [[ -n "$suggestion" ]]; then
+            answer=$(_wizard_prompt_read "$(tf wizard.name.node_prompt "$suggestion")") || return 1
+        else
+            answer=$(_wizard_prompt_read "$(t wizard.name.node_prompt_plain)") || return 1
+        fi
         answer=$(wizard_normalize_label "$answer")
         [[ -n "$answer" ]] || answer="$suggestion"
+        { IFS= read -r flag_country; IFS= read -r answer; } <<< "$(wizard_split_name_flag "$answer")"
+        if [[ -z "$GOWAVE_NODE_NAME_COUNTRY" && -n "$flag_country" ]]; then
+            GOWAVE_NODE_NAME_COUNTRY="$flag_country"
+            suggestion=$(wizard_node_name_suggestion "$flag_country" "$inventory")
+        fi
         if ! wizard_validate_label "$answer"; then
             printf '%s\n' "$(t wizard.name.label_charset)" >&2
             continue
