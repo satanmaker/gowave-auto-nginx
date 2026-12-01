@@ -312,6 +312,10 @@ back, so a refused relabel leaves the Panel as it was.
 The remark of a Host record is the name a subscription shows, so the country and the node name are
 in the client's proxy list: one line per enabled profile, in the same order on every node.
 
+The flag comes from the node record's `countryCode`, the field the Panel also draws its own cards and
+tables from; the node name is stored plain, without the emoji. The remark renders the same code, so
+one field produces one flag everywhere, and a name rewritten in the Panel does not move the country.
+
 ```
 🇳🇱 ams-01 VLESS-REALITY
 🇳🇱 ams-01 VLESS-XTLS

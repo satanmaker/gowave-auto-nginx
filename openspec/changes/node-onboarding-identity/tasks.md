@@ -242,8 +242,30 @@
 
 ## 6. Text, labels and documents
 
-- [ ] 6.1 Replace the removed label and plan-name keys and add the new prompts in both `modules/i18n.sh` blocks. Verify: the EN/RU parity check in `tests/test_wizard.py` is green and `grep -c "wizard.name.node_label" modules/i18n.sh` reports the expected count.
-- [ ] 6.2 Rewrite "What a client sees" in `docs/SETUP_WIZARD.md` for the new label, the flag rendered from `countryCode`, and the one-time client reselect; state the per-node reachability and one-consent rule in `README.md` and `README.ru.md`. Verify: `python3 -m unittest tests.test_podman_docs tests.test_readme` green and the quoted label in the page matches `host_label` output.
+- [x] 6.1 Replace the removed label and plan-name keys and add the new prompts in both `modules/i18n.sh` blocks. Verify: the EN/RU parity check in `tests/test_wizard.py` is green and `grep -c "wizard.name.node_label" modules/i18n.sh` reports the expected count.
+  - Done: the four plan-name keys (`wizard.name.local_node_label`, `wizard.name.node_label`,
+    `plan_review.field.local_node_label`, `plan_review.field.node_label`) are gone from both blocks, so
+    `grep -c "wizard.name.node_label" modules/i18n.sh` → `0` and
+    `grep -c "wizard.name.local_node_label\|plan_review.field.node_label" modules/i18n.sh` → `0`. The new
+    prompts exist in both blocks: `wizard.name.node_prompt`, `wizard.name.node_prompt_plain`,
+    `wizard.name.list_heading`, `wizard.name.inventory_unreadable`, `wizard.reachability.consent_plan`,
+    `wizard.reachability.unreachable`, `.continue`, `.skip`, `.stop`, `.invalid`, `wizard.ssh.skipped`,
+    `wizard.ssh.stopped`, `wizard.summary.skipped`, `wizard.summary.stopped`,
+    `wizard.add_node.result_skipped`, `wizard.phase.reachability`, `wizard.phase.name`. Every remaining
+    name-related key is still referenced: `label_empty` (1), `owner.node_label` (1), `label_duplicate` (2),
+    `plan.country_pending` (1).
+    `python3 -m unittest tests.test_wizard.TestWizardCatalog` → `test_both_catalogs_declare_the_same_keys`
+    and `test_menu_catalog_has_ru_en_parity` both `ok`.
+- [x] 6.2 Rewrite "What a client sees" in `docs/SETUP_WIZARD.md` for the new label, the flag rendered from `countryCode`, and the one-time client reselect; state the per-node reachability and one-consent rule in `README.md` and `README.ru.md`. Verify: `python3 -m unittest tests.test_podman_docs tests.test_readme` green and the quoted label in the page matches `host_label` output.
+  - Done: the page's `### What a client sees` block keeps the five tokens and now states that the flag comes
+    from the node record's `countryCode`, that the name is stored plain, that the remark renders the
+    same code, and that a client may need to reselect its proxy once after the labels change. Both READMEs
+    state the one-consent-per-run rule, that each planned node's address is probed without a second
+    question, and the continue/skip/stop answer to an address no probe reached.
+    `python3 -m unittest tests.test_podman_docs tests.test_readme` → `Ran 107 tests in 28.651s …
+    OK (skipped=5)`; the page-versus-`host_label` claim is
+    `tests.test_api_client.TestHostLabels.test_the_operator_page_shows_the_names_a_client_reads`, which
+    asserts each of the five `host_label` outputs appears on the page.
 
 ## 7. Acceptance coverage
 
