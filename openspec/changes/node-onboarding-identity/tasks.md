@@ -96,7 +96,18 @@
     `TestNodeSquadProvisioning.test_a_name_with_a_space_is_registered_as_typed` red.
     `python3 -m unittest tests.test_wizard tests.test_install_mode` → `Ran 236 tests in 100.085s … OK`;
     `bash -n` and `shellcheck --severity=error` clean on `modules/wizard.sh` and `gowave-auto.sh`.
-- [ ] 4.2 Compute the default `<ISO code> <N>` as one more than the highest trailing number among matching names in the Panel inventory and the pending plan, and offer the same computation on a collision so `Enter` accepts the proposal. Verify: tests cover first node `NL 1`, second `NL 2`, a typed duplicate answered with the next number, `Enter` accepting it, and a fully rewritten name stored as typed.
+- [x] 4.2 Compute the default `<ISO code> <N>` as one more than the highest trailing number among matching names in the Panel inventory and the pending plan, and offer the same computation on a collision so `Enter` accepts the proposal. Verify: tests cover first node `NL 1`, second `NL 2`, a typed duplicate answered with the next number, `Enter` accepting it, and a fully rewritten name stored as typed.
+  - Done: `wizard_node_name_suggestion <base> <inventory>` counts names reading `<base> N` case-insensitively
+    across `_wizard_known_node_names` (the Panel inventory plus `_wizard_label_pairs`), and
+    `wizard_read_node_name <country>` asks once with that suggestion as the Enter default, re-suggests
+    `wizard_node_name_suggestion <typed name>` on a collision, and returns the typed name untouched
+    otherwise. `wizard_node_name_owner` names the plan holder or the Panel. `TestNodeNameReader` (7 cases)
+    covers `NL 1`, `NL 2` from the inventory, `NL 2` from a name accepted this run, a typed duplicate
+    answered `ams-01 1` and accepted with Enter, the Panel named as the holder, `Hague edge` stored as
+    typed, and `NL 4` when the highest recorded number is 3. Ignoring the inventory turns 2 cases red;
+    not re-suggesting on a collision turns 2 cases red.
+    `python3 -m unittest tests.test_wizard` → `Ran 203 tests in 95.347s … OK` (EN/RU catalogue parity
+    included); `bash -n` and `shellcheck --severity=error modules/wizard.sh` clean.
 - [ ] 4.3 Strip a leading regional-indicator pair from a typed name and use it as the country when none is known, so a pasted `🇳🇱 NL 1` cannot produce two flags. Verify: a test types a flagged name and asserts the stored name is plain and `countryCode` is NL.
 - [ ] 4.4 Print the occupied names on demand from the same name prompt, filtered by country from `countryCode` and by address, and state when the Panel inventory could not be read. Verify: a test drives the list request, the country filter and the unreadable-inventory message, and asserts the number is computed from the pending plan in that last case.
 
