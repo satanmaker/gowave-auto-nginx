@@ -106,5 +106,36 @@
 
 ## 7. Acceptance (2 tasks)
 
-- [ ] 7.1 Run the nonroot suite and the affected Podman/live cells; record the run directory and commit.
-- [ ] 7.2 Record, per finding, the failing assertion observed before the fix.
+- [x] 7.1 Run the nonroot suite and the affected Podman/live cells; record the run directory and commit.
+  - Done: on `c237756` (the merge of this branch into `spec/review-remediation`), which is the tree these
+    runs mounted:
+    `python3 tests/run_ci.py --suite nonroot` → `Ran 4043 tests in 3829.299s`, `OK (skipped=6)`, `rc=0`
+    (log `/tmp/nonroot-suite-4.log`) — 22 tests more than the pre-merge tree, all new ones here;
+    `artifacts/podman-e2e/podman-aio-20261202T004152-e5c30698` — `overall: PASS`, 124 cases, including
+    `SUB-SERVED` (the short-password scan and the `secret_skipped` fact), `PINNED-INSTALLER-HOSTS` (the
+    hosts-block report) and `AIO-UNREACHABLE`;
+    `artifacts/podman-e2e/podman-multi-node-20261202T011455-77fda0c4` — `overall: PASS`, 136 cases,
+    including `MN-ARGV-OBSERVER` (the encoded secret forms) and `MN-NODE-NAME`.
+    Panel-only was not re-run: this branch edits no case or product file that topology exercises.
+  - Not run: the live-VPS cells. The live runner is interactive-only (it prompts for the pair's addresses and
+    confirmations), and the change's live-relevant edit — `write_redacted_text` — is covered by
+    `tests.test_redacted_writer_link`; a live pair is the operator's contour, not this session's.
+- [x] 7.2 Record, per finding, the failing assertion observed before the fix.
+  - Red forms observed, in the order the tasks were closed:
+    B05-03 — `tests.test_cleanup_guard` on the pre-guard script: `Ran 7 … FAILED (failures=6)`, with
+    `GOWAVE_DIR=/srv/data` reaching `rm -rf` and a foreign tree's marker surviving only because the shim
+    intercepted it.
+    B03-02 — `tests.test_backup_path_injection`: both cases red, one showing the rendered
+    `sqlite_online_backup('/tmp/…/panel'+open('…/PWNED','w')…` call, the other
+    `SyntaxError: unterminated string literal`.
+    B51-03 — `tests.test_hosts_block_json`: `ERROR` on both cases — `probe_json` cannot parse the report,
+    which is exactly how the case lost its evidence.
+    B57-01 — `tests.test_secret_scan_coverage`: 2 `FAIL` + 2 `ERROR`; `server_secret_values("abc123")`
+    returned `[]` and the scan reported zero hits for a payload carrying it.
+    B48-01 — `tests.test_argv_probe_short_secret`: the base64 and unpadded-base64url cases both `FAIL` with
+    `secret_found` false for a fifteen-byte secret.
+    B40-02 — `TestTrafficTopology.test_the_endpoint_leaf_is_issued_by_the_fixture_ca`:
+    `AssertionError: 420 != 384 : echo.key carries mode 0o644; the fixture's private key must not be
+    readable by anyone but its owner`.
+    B45-03 — `tests.test_redacted_writer_link`: the symlink case `FAIL` — the content was written through
+    the planted link and the link was published as the destination.
