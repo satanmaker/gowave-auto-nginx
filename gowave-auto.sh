@@ -363,7 +363,7 @@ cmd_install() {
     # Opt-in, before the first mutation: the operator learns whether users in a
     # chosen country can reach the address at all, and nothing is sent unless
     # they consent.
-    reachability_offer pre "$panel_domain" || true
+    reachability_offer pre "$panel_domain" "${GOWAVE_PLAN_NODE_NAMES[@]}" || true
     bootstrap_early_tools || return 1
 
     validate_acme_server "${GOWAVE_ACME_SERVER:-}" || return 1
