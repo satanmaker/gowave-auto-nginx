@@ -3108,7 +3108,6 @@ WIZARD_FLOW_PANEL_NAME = "panel.invalid"
 WIZARD_FLOW_CAMOUFLAGE_NAME = "cdn.invalid"
 WIZARD_FLOW_NODE_NAMES: Tuple[str, str] = ("worker-1.invalid", "worker-2.invalid")
 WIZARD_FLOW_NODE_COVERS: Tuple[str, str] = ("cdn1.invalid", "cdn2.invalid")
-WIZARD_FLOW_LOCAL_LABEL = "local-01"
 WIZARD_FLOW_EMAIL = "admin@example.invalid"
 WIZARD_FLOW_CERTIFICATES = "6"
 
@@ -3140,19 +3139,16 @@ def wizard_flow_script(worker_name: str, worker_address: str, worker_port: int =
         WIZARD_FLOW_PANEL_NAME,
         WIZARD_FLOW_CAMOUFLAGE_NAME,
         "n",
-        WIZARD_FLOW_LOCAL_LABEL,
         WIZARD_FLOW_EMAIL,
         "2",
         node1,
         cover1,
         "n",
-        worker_name,
         node2,
         node2,
         cover1,
         cover2,
         "n",
-        "worker-2",
         "n",
     ]
     return "\n".join([
@@ -3187,13 +3183,11 @@ def wizard_flow_script(worker_name: str, worker_address: str, worker_port: int =
         "plan_rc=$?",
         "printf '\\nPLAN-END rc=%d\\n' \"$plan_rc\"",
         "printf 'PLAN-VARIANT\\t%s\\n' \"${GOWAVE_PLAN_VARIANT:-}\"",
-        "printf 'PLAN-PANEL\\t%s\\t%s\\t%s\\t%s\\n' \"${GOWAVE_PLAN_PANEL_NAME:-}\" "
-        "\"${GOWAVE_PLAN_CAMOUFLAGE_NAME:-}\" \"${GOWAVE_PLAN_LOCAL_LABEL:-}\" "
-        "\"${GOWAVE_PLAN_EMAIL:-}\"",
+        "printf 'PLAN-PANEL\\t%s\\t%s\\t%s\\n' \"${GOWAVE_PLAN_PANEL_NAME:-}\" "
+        "\"${GOWAVE_PLAN_CAMOUFLAGE_NAME:-}\" \"${GOWAVE_PLAN_EMAIL:-}\"",
         "printf 'PLAN-COUNT\\t%s\\n' \"${GOWAVE_PLAN_NODE_COUNT:-}\"",
         "printf 'PLAN-NODES\\t%s\\n' \"${GOWAVE_PLAN_NODE_NAMES[*]-}\"",
         "printf 'PLAN-COVERS\\t%s\\n' \"${GOWAVE_PLAN_NODE_CAMOUFLAGE[*]-}\"",
-        "printf 'PLAN-LABELS\\t%s\\n' \"${GOWAVE_PLAN_NODE_LABELS[*]-}\"",
         "",
         # The diagnostics ask a failed node's host key over SSH; the answer is
         # the shape the real scan produces, computed by the shipped fingerprint
@@ -3361,13 +3355,11 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
     plan_expectations = {
         "PLAN-VARIANT": "multi-node",
         "PLAN-PANEL": "\t".join([
-            WIZARD_FLOW_PANEL_NAME, WIZARD_FLOW_CAMOUFLAGE_NAME,
-            WIZARD_FLOW_LOCAL_LABEL, WIZARD_FLOW_EMAIL,
+            WIZARD_FLOW_PANEL_NAME, WIZARD_FLOW_CAMOUFLAGE_NAME, WIZARD_FLOW_EMAIL,
         ]),
         "PLAN-COUNT": "2",
         "PLAN-NODES": " ".join(WIZARD_FLOW_NODE_NAMES),
         "PLAN-COVERS": " ".join(WIZARD_FLOW_NODE_COVERS),
-        "PLAN-LABELS": f"{topology.WORKER_NODE_NAME} worker-2",
     }
     for key, value in plan_expectations.items():
         require(
@@ -3375,6 +3367,12 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
             f"{key}\t{value}" in stdout,
             f"the plan did not hold {key} = {value!r}:\n{stdout[-4000:]}",
         )
+    require(
+        WIZARD_FLOW_CASE_ID,
+        "name in the Panel and subscriptions" not in stderr,
+        f"the plan asked for a node name; the name belongs to onboarding and must come after the "
+        f"country:\n{stderr[-4000:]}",
+    )
     require(
         WIZARD_FLOW_CASE_ID,
         f"Certificates this plan spends: {WIZARD_FLOW_CERTIFICATES}" in stdout,
@@ -3385,7 +3383,7 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
     # a second Panel runs on that host.
     for ordinal in (1, 2):
         row = next(
-            (line for line in stdout.splitlines() if line.startswith(f"  node {ordinal} (")),
+            (line for line in stdout.splitlines() if line.startswith(f"  node {ordinal}: ")),
             "",
         )
         require(
