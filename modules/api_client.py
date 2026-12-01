@@ -69,12 +69,16 @@ def reality_fingerprint():
     return value
 
 
+#: The transport a profile runs, as one token a client can recognise at a glance.
+#: The label is `<flag> <node name> <token>`, so the token carries the transport
+#: and nothing else: the node name says which server, the token says how it
+#: connects.
 PROFILE_LABELS = {
-    "vless-reality": "VLESS · REALITY · Vision",
-    "vless-vision": "VLESS · TLS · Vision",
-    "vless-xhttp": "VLESS · XHTTP · TLS",
-    "vless-ws": "VLESS · WebSocket · TLS",
-    "trojan-grpc": "Trojan · gRPC · TLS",
+    "vless-reality": "VLESS-REALITY",
+    "vless-vision": "VLESS-XTLS",
+    "vless-xhttp": "VLESS-XHTTP",
+    "vless-ws": "VLESS-WS",
+    "trojan-grpc": "TROJAN-GRPC",
 }
 
 
@@ -95,13 +99,13 @@ def country_flag(code):
 def host_label(profile_key, node_name, country=""):
     """The label a client sees for one enabled profile of one node.
 
-    ``🇳🇱 VLESS · REALITY · Vision — ams-01``. A node whose exit country was
-    never confirmed renders without the flag rather than with a guess, and the
-    node name keeps two nodes in one country apart.
+    ``🇳🇱 ams-01 VLESS-REALITY``: the flag a client sorts by, the node the client
+    picked, then the transport token. A node whose exit country was never
+    confirmed renders without the flag rather than with a guess.
     """
     flag = country_flag(country)
     prefix = f"{flag} " if flag else ""
-    return f"{prefix}{PROFILE_LABELS[profile_key]} — {node_name}"
+    return f"{prefix}{node_name} {PROFILE_LABELS[profile_key]}"
 
 
 def host_projection(panel_domain, reality_domain, node_name="local-node", vision_domain=None,

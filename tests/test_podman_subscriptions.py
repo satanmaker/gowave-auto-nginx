@@ -133,10 +133,10 @@ TROJAN_OUTBOUND = {
 # name in both representations, and a proxy group repeats it. No country is
 # confirmed in a Podman install, so these are the flagless forms.
 SERVED_LABELS = {
-    "reality": "VLESS · REALITY · Vision — local-node",
-    "xhttp": "VLESS · XHTTP · TLS — local-node",
-    "ws": "VLESS · WebSocket · TLS — local-node",
-    "trojan": "Trojan · gRPC · TLS — local-node",
+    "reality": "local-node VLESS-REALITY",
+    "xhttp": "local-node VLESS-XHTTP",
+    "ws": "local-node VLESS-WS",
+    "trojan": "local-node TROJAN-GRPC",
 }
 
 
@@ -165,7 +165,7 @@ dns:
   nameserver:
     - 1.1.1.1
 proxies:
-  - name: "VLESS · REALITY · Vision — local-node"
+  - name: "local-node VLESS-REALITY"
     type: vless
     server: panel.testbed.internal
     network: tcp
@@ -175,7 +175,7 @@ proxies:
       public-key: Cb8_gedNWrtQ3bHsW8WBb1NugpsXIw-Tu-mu_Eyevjg
       short-id: 654854cb2af21ceb
     client-fingerprint: firefox
-  - name: "VLESS · XHTTP · TLS — local-node"
+  - name: "local-node VLESS-XHTTP"
     type: vless
     server: panel.testbed.internal
     network: xhttp
@@ -186,7 +186,7 @@ proxies:
     xhttp-opts:
       path: /xhttp-down/
       mode: stream-up
-  - name: "VLESS · WebSocket · TLS — local-node"
+  - name: "local-node VLESS-WS"
     type: vless
     server: panel.testbed.internal
     network: ws
@@ -196,7 +196,7 @@ proxies:
     ws-opts:
       path: /ws
       headers: {}
-  - name: "Trojan · gRPC · TLS — local-node"
+  - name: "local-node TROJAN-GRPC"
     type: trojan
     server: panel.testbed.internal
     alpn:
@@ -207,10 +207,10 @@ proxy-groups:
   - name: GoWave
     type: select
     proxies:
-      - "VLESS · REALITY · Vision — local-node"
-      - "VLESS · XHTTP · TLS — local-node"
-      - "VLESS · WebSocket · TLS — local-node"
-      - "Trojan · gRPC · TLS — local-node"
+      - "local-node VLESS-REALITY"
+      - "local-node VLESS-XHTTP"
+      - "local-node VLESS-WS"
+      - "local-node TROJAN-GRPC"
 rules:
   - MATCH,GoWave
 """
@@ -278,16 +278,16 @@ def served_facts(overrides=None):
         "hosts": {
             "status": 200,
             "records": [
-                {"remark": "VLESS · REALITY · Vision — local-node", "address": "panel.testbed.internal",
+                {"remark": "local-node VLESS-REALITY", "address": "panel.testbed.internal",
                  "port": "443", "sni": "reality.testbed.internal", "path": "",
                  "security_layer": "DEFAULT", "alpn": "h2,http/1.1", "disabled": False},
-                {"remark": "VLESS · XHTTP · TLS — local-node", "address": "panel.testbed.internal",
+                {"remark": "local-node VLESS-XHTTP", "address": "panel.testbed.internal",
                  "port": "443", "sni": "panel.testbed.internal", "path": "/xhttp",
                  "security_layer": "TLS", "alpn": "h2,http/1.1", "disabled": False},
-                {"remark": "VLESS · WebSocket · TLS — local-node", "address": "panel.testbed.internal",
+                {"remark": "local-node VLESS-WS", "address": "panel.testbed.internal",
                  "port": "443", "sni": "panel.testbed.internal", "path": "/ws",
                  "security_layer": "TLS", "alpn": "http/1.1", "disabled": False},
-                {"remark": "Trojan · gRPC · TLS — local-node", "address": "panel.testbed.internal",
+                {"remark": "local-node TROJAN-GRPC", "address": "panel.testbed.internal",
                  "port": "443", "sni": "panel.testbed.internal", "path": "grpc",
                  "security_layer": "TLS", "alpn": "h2", "disabled": False},
             ],
@@ -355,14 +355,14 @@ def engine_representations(overrides=None):
                    "group_members": 4, "missing_group_references": [],
                    "client_fingerprints": ["firefox"], "private_keys": 0,
                    "proxy_endpoints": [
-                       {"name": "VLESS · REALITY · Vision — local-node", "type": "vless",
+                       {"name": "local-node VLESS-REALITY", "type": "vless",
                         "server": "panel.testbed.internal", "network": "tcp", "tls": "true",
                         "servername": "reality.testbed.internal"},
-                       {"name": "VLESS · XHTTP · TLS — local-node", "type": "vless",
+                       {"name": "local-node VLESS-XHTTP", "type": "vless",
                         "server": "panel.testbed.internal", "network": "xhttp", "tls": "true"},
-                       {"name": "VLESS · WebSocket · TLS — local-node", "type": "vless",
+                       {"name": "local-node VLESS-WS", "type": "vless",
                         "server": "panel.testbed.internal", "network": "ws", "tls": "true"},
-                       {"name": "Trojan · gRPC · TLS — local-node", "type": "trojan",
+                       {"name": "local-node TROJAN-GRPC", "type": "trojan",
                         "server": "panel.testbed.internal", "network": "tcp", "tls": "true"},
                    ]},
         "clash": {"proxies": 1, "proxy_types": ["trojan"], "groups": 1, "rules": 1,
@@ -511,16 +511,16 @@ class StubPanel:
         # is derived from, and the one the subscription has to agree with. The
         # four records are the install's own projection for the four inbounds.
         self.hosts = [
-            {"remark": "VLESS · REALITY · Vision — local-node", "address": "panel.testbed.internal",
+            {"remark": "local-node VLESS-REALITY", "address": "panel.testbed.internal",
              "port": 443, "sni": "reality.testbed.internal", "path": None,
              "securityLayer": "DEFAULT", "alpn": "h2,http/1.1", "isDisabled": False},
-            {"remark": "VLESS · XHTTP · TLS — local-node", "address": "panel.testbed.internal",
+            {"remark": "local-node VLESS-XHTTP", "address": "panel.testbed.internal",
              "port": 443, "sni": "panel.testbed.internal", "path": "/xhttp",
              "securityLayer": "TLS", "alpn": "h2,http/1.1", "isDisabled": False},
-            {"remark": "VLESS · WebSocket · TLS — local-node", "address": "panel.testbed.internal",
+            {"remark": "local-node VLESS-WS", "address": "panel.testbed.internal",
              "port": 443, "sni": "panel.testbed.internal", "path": "/ws",
              "securityLayer": "TLS", "alpn": "http/1.1", "isDisabled": False},
-            {"remark": "Trojan · gRPC · TLS — local-node", "address": "panel.testbed.internal",
+            {"remark": "local-node TROJAN-GRPC", "address": "panel.testbed.internal",
              "port": 443, "sni": "panel.testbed.internal", "path": "grpc",
              "securityLayer": "TLS", "alpn": "h2", "isDisabled": False},
         ]
@@ -891,8 +891,8 @@ class TestPanelSubscriptionProbe(unittest.TestCase):
         hosts = facts["subscriptions"]["hosts"]
         self.assertEqual(hosts["status"], 200)
         self.assertEqual([record["remark"] for record in hosts["records"]],
-                         ["VLESS · REALITY · Vision — local-node", "VLESS · XHTTP · TLS — local-node",
-                          "VLESS · WebSocket · TLS — local-node", "Trojan · gRPC · TLS — local-node"])
+                         ["local-node VLESS-REALITY", "local-node VLESS-XHTTP",
+                          "local-node VLESS-WS", "local-node TROJAN-GRPC"])
         self.assertEqual(hosts["records"][0]["sni"], "reality.testbed.internal")
         self.assertEqual(hosts["records"][0]["path"], "")
         self.assertEqual(hosts["records"][1]["path"], "/xhttp")
@@ -1335,13 +1335,13 @@ class TestSubscriptionClientProbe(unittest.TestCase):
 
     def test_scan_mihomo_reports_a_group_member_no_proxy_defines(self):
         text = MIHOMO_YAML.replace(
-            '      - "Trojan · gRPC · TLS — local-node"',
-            '      - "Trojan · gRPC · TLS — ams-99"',
+            '      - "local-node TROJAN-GRPC"',
+            '      - "ams-99 TROJAN-GRPC"',
         )
         facts = subscription_probe.scan_mihomo(text)
         self.assertEqual(facts["proxies"], 4)
         self.assertEqual(facts["group_members"], 4)
-        self.assertEqual(facts["missing_group_references"], ["Trojan · gRPC · TLS — ams-99"])
+        self.assertEqual(facts["missing_group_references"], ["ams-99 TROJAN-GRPC"])
         self.assertEqual(subscription_probe.scan_mihomo(MIHOMO_YAML)["missing_group_references"], [])
 
     def test_scan_mihomo_does_not_invent_a_match_rule(self):
@@ -2564,7 +2564,7 @@ class TestSubscriptionProbeCredentials(unittest.TestCase):
             self.assertNotIn(value, rendered)
         loaded = json.loads(rendered)
         names = [entry["name"] for entry in loaded["mihomo"]["proxy_endpoints"]]
-        self.assertIn("VLESS · REALITY · Vision — local-node", names)
+        self.assertIn("local-node VLESS-REALITY", names)
         self.assertEqual(loaded["mihomo"]["proxy_servers"], ["panel.testbed.internal"])
         self.assertEqual(loaded["mihomo"]["proxy_transports"], ["tcp", "ws", "xhttp"])
 

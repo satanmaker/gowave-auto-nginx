@@ -257,7 +257,7 @@ class TestProbeStdoutHoldsNoSentinel(unittest.TestCase):
         from tools.podman_e2e import subscription_probe
 
         endpoint = subscription_probe._proxy_endpoint({
-            "name": "VLESS · REALITY · Vision — local-node",
+            "name": "local-node VLESS-REALITY",
             "type": "vless",
             "server": "panel.testbed.internal",
             "port": "443",
