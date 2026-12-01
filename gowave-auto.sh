@@ -1522,8 +1522,8 @@ import time
  journal_path, state_path, vision_domain) = sys.argv[1:]
 admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
 
-if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", name):
-    raise SystemExit("Invalid node name; use 1-64 ASCII letters, digits, dot, underscore or hyphen.")
+if not name.strip() or len(name) > 64 or any(not character.isprintable() for character in name):
+    raise SystemExit("Invalid node name; use a non-blank name of up to 64 characters without control characters.")
 try:
     ipaddress.ip_address(address)
 except ValueError as exc:

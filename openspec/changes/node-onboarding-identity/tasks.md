@@ -83,7 +83,19 @@
 
 ## 4. Name reader
 
-- [ ] 4.1 Relax `wizard_validate_label` to non-blank after trimming, no control characters, and a maximum taken from the Panel's stored length. Verify: `tests/test_wizard.py` accepts `NL 1`, refuses blank and control characters, and `bash -n modules/wizard.sh` plus `shellcheck --severity=error modules/wizard.sh` are clean.
+- [x] 4.1 Relax `wizard_validate_label` to non-blank after trimming, no control characters, and a maximum taken from the Panel's stored length. Verify: `tests/test_wizard.py` accepts `NL 1`, refuses blank and control characters, and `bash -n modules/wizard.sh` plus `shellcheck --severity=error modules/wizard.sh` are clean.
+  - Done: the maximum is read from the Panel's own model — `internal/database/models.go:161`
+    `Name string gorm:"uniqueIndex;type:varchar(64)"` in `aaaSaZaN/gowave` at `b7ff06c` — so
+    `WIZARD_LABEL_MAX=64` and the validator trims, refuses blank, refuses `[[:cntrl:]]` and counts
+    characters (64 Cyrillic letters fit, 65 do not). The registration guard in the `node add` heredoc
+    (`gowave-auto.sh`) applies the same rule, so a name the wizard accepts is not refused an SSH session
+    later; `wizard.name.label_charset` says it in both catalogs and `docs/SETUP_WIZARD.md` matches.
+    `TestNodeNameValidation` (3 cases) accepts `NL 1`, `DE 12`, `ams 01`, `The Hague edge`, `узел` and
+    64 chars, refuses six blank/control/over-long inputs; restoring the old identifier regex turns 6
+    subtests red, and restoring the old registration regex turns
+    `TestNodeSquadProvisioning.test_a_name_with_a_space_is_registered_as_typed` red.
+    `python3 -m unittest tests.test_wizard tests.test_install_mode` → `Ran 236 tests in 100.085s … OK`;
+    `bash -n` and `shellcheck --severity=error` clean on `modules/wizard.sh` and `gowave-auto.sh`.
 - [ ] 4.2 Compute the default `<ISO code> <N>` as one more than the highest trailing number among matching names in the Panel inventory and the pending plan, and offer the same computation on a collision so `Enter` accepts the proposal. Verify: tests cover first node `NL 1`, second `NL 2`, a typed duplicate answered with the next number, `Enter` accepting it, and a fully rewritten name stored as typed.
 - [ ] 4.3 Strip a leading regional-indicator pair from a typed name and use it as the country when none is known, so a pasted `🇳🇱 NL 1` cannot produce two flags. Verify: a test types a flagged name and asserts the stored name is plain and `countryCode` is NL.
 - [ ] 4.4 Print the occupied names on demand from the same name prompt, filtered by country from `countryCode` and by address, and state when the Panel inventory could not be read. Verify: a test drives the list request, the country filter and the unreadable-inventory message, and asserts the number is computed from the pending plan in that last case.

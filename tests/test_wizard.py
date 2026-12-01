@@ -393,6 +393,57 @@ class TestHostnameValidation(unittest.TestCase):
         self.assertIn("bad@admin@example.com bad", result.stdout)
 
 
+class TestNodeNameValidation(unittest.TestCase):
+    """A node name is the operator's words: non-blank, no control character, 64 long.
+
+    The Panel stores the name in `nodes.name` as `varchar(64)` and the change's
+    default is `NL 1`, so the identifier regex that preceded this rule refused
+    the very name the wizard now proposes.
+    """
+
+    def _verdicts(self, candidates):
+        result = bash(
+            SOURCE_WIZARD
+            + "while IFS= read -r candidate; do\n"
+            "  if wizard_validate_label \"$candidate\"; then printf '%s\\tok\\n' \"$candidate\";"
+            " else printf '%s\\tbad\\n' \"$candidate\"; fi\n"
+            "done\n",
+            stdin="\n".join(candidates) + "\n",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return dict(line.split("\t") for line in result.stdout.splitlines() if "\t" in line)
+
+    def test_the_default_name_and_operator_words_are_accepted(self):
+        names = ["NL 1", "DE 12", "AMS-01", "ams 01", "The Hague edge", "узел", "a" * 64]
+        verdicts = self._verdicts(names)
+        for name in names:
+            with self.subTest(name=name):
+                self.assertEqual(verdicts[name], "ok", name)
+
+    def test_a_blank_name_or_a_control_character_is_refused(self):
+        result = bash(
+            SOURCE_WIZARD
+            + "long=$(printf 'a%.0s' {1..65})\n"
+            "for candidate in '' ' ' '   ' $'ams\\001one' $'ams\\tone' \"$long\"; do\n"
+            "  if wizard_validate_label \"$candidate\"; then echo ACCEPTED; else echo REFUSED; fi\n"
+            "done\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.split(), ["REFUSED"] * 6, result.stdout)
+
+    def test_a_name_of_the_panels_stored_length_is_the_limit(self):
+        """`varchar(64)` counts characters, so 64 multi-byte letters still fit."""
+        result = bash(
+            SOURCE_WIZARD
+            + "short=$(printf 'узей%.0s' {1..16})\n"
+            "if wizard_validate_label \"$short\"; then echo SIXTY_FOUR_OK; else echo SIXTY_FOUR_BAD; fi\n"
+            "if wizard_validate_label \"${short}я\"; then echo SIXTY_FIVE_OK; else echo SIXTY_FIVE_BAD; fi\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("SIXTY_FOUR_OK", result.stdout)
+        self.assertIn("SIXTY_FIVE_BAD", result.stdout)
+
+
 class TestPlanRegistration(unittest.TestCase):
     def test_a_duplicate_camouflage_name_is_refused_without_mutating_the_plan(self):
         result = bash(

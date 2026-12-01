@@ -238,13 +238,19 @@ wizard_plan_label_owner() {
     return 0
 }
 
-# The name reaches profile tags, Host remarks and the `node add` positional, and
-# the Panel refuses a worker name it cannot register. This is that same rule
-# (see the node-registration guard in cmd_install), so a name the wizard accepts
-# is a name the Panel accepts, and the refusal states it instead of the operator
-# discovering it after the SSH session opened.
+# The Panel stores a node name in `nodes.name` as `varchar(64)`, and the name
+# also reaches profile tags, Host remarks and the `node add` positional. Any
+# non-blank name within that length is accepted — the operator's own words,
+# spaces included — and a control character is the one shape a display name
+# never needs. The identifier rule this replaced refused the `NL 1` default.
+WIZARD_LABEL_MAX=64
+
 wizard_validate_label() {
-    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]
+    local label
+    label=$(wizard_normalize_label "$1")
+    [[ -n "$label" ]] || return 1
+    [[ "$label" != *[[:cntrl:]]* ]] || return 1
+    (( ${#label} <= WIZARD_LABEL_MAX ))
 }
 
 # A display name: trimmed, non-blank, unique in the plan. A refusal names the

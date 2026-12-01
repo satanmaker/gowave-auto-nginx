@@ -68,9 +68,10 @@ adding a node to an existing Panel:
 
 - surrounding spaces are removed, so a pasted name is accepted as typed;
 - a blank name is refused and only that question is repeated;
-- letters, digits, dot, underscore and hyphen are allowed, and the first character is a letter or a
-  digit. This is the rule the Panel enforces on registration, so a name the wizard accepts is a name
-  `node add` accepts instead of failing after the SSH session opened;
+- any non-blank name is accepted, spaces included, up to the 64 characters the Panel stores in the
+  node record; a control character is refused. The wizard and the registration share the rule, so a
+  name the wizard accepts is a name `node add` registers instead of failing after the SSH session
+  opened;
 - two servers cannot share a name, and a difference in case alone is a shared name. The refusal names
   the server that already holds it.
 

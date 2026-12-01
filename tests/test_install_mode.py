@@ -522,7 +522,7 @@ class TestInstallProvisioning(unittest.TestCase):
 
 
 class TestNodeSquadProvisioning(unittest.TestCase):
-    def run_node_add(self, state_document, squad):
+    def run_node_add(self, state_document, squad, name="worker-1"):
         body = _heredoc_after(NODE_ADD_HEREDOC_MARKER)
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -538,11 +538,30 @@ class TestNodeSquadProvisioning(unittest.TestCase):
             command = (
                 f'CALL_LOG={shlex.quote(str(log))} STUB_SQUAD={shlex.quote(squad)} '
                 f'python3 {shlex.quote(str(script))} '
-                f'{_quote(script_dir, "worker-1", "203.0.113.10", "w1.example.com", "w1-cdn.example.com", "3002", "admin", journal, state, "")} '
+                f'{_quote(script_dir, name, "203.0.113.10", "w1.example.com", "w1-cdn.example.com", "3002", "admin", journal, state, "")} '
                 f"3<<<'admin-password'"
             )
             finished = _run_bash(command)
             return finished, _call_log(log), state.read_text(encoding="utf-8")
+
+    def test_a_name_with_a_space_is_registered_as_typed(self):
+        """The wizard accepts any non-blank name; the registration must too."""
+        finished, _calls, state = self.run_node_add(
+            {"schemaVersion": 2, "installationMode": "panel-only", "nodes": []},
+            "squad-new", name="NL 1",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertEqual(json.loads(state)["nodes"][0]["name"], "NL 1")
+
+    def test_a_blank_or_control_character_name_is_refused_before_any_write(self):
+        for name in ("", "   ", "ams\x01one"):
+            with self.subTest(name=name):
+                original = {"schemaVersion": 2, "installationMode": "panel-only", "nodes": []}
+                finished, calls, state = self.run_node_add(original, "squad-new", name=name)
+                self.assertNotEqual(finished.returncode, 0)
+                self.assertIn("Invalid node name", finished.stderr)
+                self.assertEqual(json.loads(state), original)
+                self.assertEqual(calls, [], "a refused name still reached the Panel")
 
     def test_the_first_worker_after_a_panel_only_install_carries_the_new_squad(self):
         finished, calls, state = self.run_node_add(
