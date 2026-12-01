@@ -2419,38 +2419,93 @@ reachability_country() {
     printf '%s\n' "$code"
 }
 
-# reachability_offer <pre|post> <panel domain>
-reachability_offer() {
-    local stage="$1" domain="$2" mode answer country ip
+# The run-wide consent and country for the external reachability check.
+#
+# Args: every address the run will probe, for the consent text. Sets
+# `GOWAVE_REACHABILITY_STATE` (`on`/`off`) and `GOWAVE_REACHABILITY_COUNTRY`,
+# and asks at most once per run: a later node reuses both rather than asking a
+# second consent or a second country. A refusal, `GOWAVE_REACHABILITY=never`,
+# and a run without a terminal send nothing at all.
+reachability_prepare() {
+    local mode answer country
+    [[ "${GOWAVE_REACHABILITY_PREPARED:-0}" == "1" ]] && return 0
+    GOWAVE_REACHABILITY_PREPARED=1
+    GOWAVE_REACHABILITY_STATE=off
     mode=$(reachability_mode)
     [[ "$mode" == "never" ]] && return 0
-
     if [[ "$mode" != "yes" ]]; then
-        if [[ ! -t 0 ]]; then
-            # No terminal means no consent, and consent is the gate for sending
-            # anything to a third party.
-            return 0
-        fi
-        ip=$(resolve_panel_ipv4 2>/dev/null) || ip=""
-        [[ -n "$ip" ]] || return 0
-        printf '%s\n' "$(tf wizard.reachability.consent "$domain" "$ip")"
+        # No terminal means no consent, and consent is the gate for sending
+        # anything to a third party.
+        [[ -t 0 ]] || return 0
+        printf '%s\n' "$(tf wizard.reachability.consent_plan "$*")"
         read -r answer || answer=""
         case "$answer" in
             [yY]*) ;;
             *)
-                printf '%s\n' "$(tf wizard.reachability.skipped)"
+                printf '%s\n' "$(t wizard.reachability.skipped)"
                 return 0
                 ;;
         esac
     fi
-
-    ip=${ip:-$(resolve_panel_ipv4 2>/dev/null || true)}
-    [[ -n "$ip" ]] || ip=$(getent ahostsv4 "$domain" | awk 'NR==1{print $1}')
-    [[ -n "$ip" ]] || return 0
-
     country=$(reachability_country) || return 0
+    GOWAVE_REACHABILITY_STATE=on
+    GOWAVE_REACHABILITY_COUNTRY="$country"
+}
+
+# One address, probed only when the run consented.
+#
+# Args: stage, domain, address (resolved when omitted). Returns 0 when nothing
+# was sent, 4 when every probe answered and none reached the address, and the
+# client's own code otherwise.
+reachability_probe() {
+    local stage="$1" domain="$2" ip="${3:-}"
     local root="${SCRIPT_DIR:-$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)}"
+    [[ "${GOWAVE_REACHABILITY_STATE:-off}" == "on" ]] || return 0
+    [[ -n "$ip" ]] || ip=$(resolve_panel_ipv4 "$domain" 2>/dev/null) || ip=""
+    [[ -n "$ip" ]] || return 0
     python3 "$root/modules/reachability.py" \
-        --country "$country" --host "$domain" --ip "$ip" --stage "$stage" || true
+        --country "$GOWAVE_REACHABILITY_COUNTRY" --host "$domain" --ip "$ip" --stage "$stage"
+}
+
+# What to do about an address the probes did not reach.
+#
+# Args: domain, country. Returns 0 to keep the node, 2 to skip it, 3 to stop the
+# run. A run without a terminal keeps it: nobody is there to answer, and this
+# check never blocks an unattended install.
+reachability_decide() {
+    local domain="$1" country="$2" answer
+    [[ -t 0 ]] || return 0
+    printf '%s\n' "$(tf wizard.reachability.unreachable "$domain" "$country")" >&2
+    printf '%s\n' "$(t wizard.reachability.continue)" >&2
+    printf '%s\n' "$(t wizard.reachability.skip)" >&2
+    printf '%s\n' "$(t wizard.reachability.stop)" >&2
+    while true; do
+        answer=$(_wizard_prompt_read "> ") || return 3
+        case "${answer,,}" in
+            1 | continue | keep | c) return 0 ;;
+            2 | skip | s) return 2 ;;
+            3 | stop | quit | q) return 3 ;;
+            *) printf '%s\n' "$(t wizard.reachability.invalid)" >&2 ;;
+        esac
+    done
+}
+
+# The Panel's own address, checked once before and once after its deployment.
+#
+# Args: stage, domain, the planned node names (optional). The consent names every
+# host this run may send, so one answer covers the whole plan; the nodes
+# themselves are probed when their own onboarding resolves them.
+reachability_offer() {
+    local stage="$1" domain="$2"
+    shift 2
+    local ip="" name
+    local -a planned=()
+    ip=$(resolve_panel_ipv4 "$domain" 2>/dev/null) || ip=""
+    planned=("$domain${ip:+ ($ip)}")
+    for name in "$@"; do
+        [[ -n "$name" ]] && planned+=("$name")
+    done
+    reachability_prepare "${planned[@]}"
+    reachability_probe "$stage" "$domain" "$ip" || true
     return 0
 }

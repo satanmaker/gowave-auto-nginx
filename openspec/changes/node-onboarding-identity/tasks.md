@@ -160,7 +160,26 @@
     `tests.test_node_integration tests.test_podman_docs tests.test_readme tests.test_geoip` →
     `Ran 276 tests in 40.351s … OK (skipped=5)`; `bash -n` and `shellcheck --severity=error` clean on
     `modules/wizard.sh`, `modules/draft.sh` and `gowave-auto.sh`.
-- [ ] 5.2 Run the reachability check per node with one consent and one users' country per run, offering continue, skip or stop on an unreachable address. Verify: tests prove two nodes produce one consent question, one country question and two probes; `declined`, `GOWAVE_REACHABILITY=never` and a non-terminal run each produce zero probes.
+- [x] 5.2 Run the reachability check per node with one consent and one users' country per run, offering continue, skip or stop on an unreachable address. Verify: tests prove two nodes produce one consent question, one country question and two probes; `declined`, `GOWAVE_REACHABILITY=never` and a non-terminal run each produce zero probes.
+  - Done: `reachability_prepare` asks the consent (naming every host the run may send) and the users' country
+    once, guarded by `GOWAVE_REACHABILITY_PREPARED`, and stores `GOWAVE_REACHABILITY_STATE`/`_COUNTRY`;
+    `reachability_probe <stage> <domain> <ip>` sends one client call per node only when that state is `on`;
+    `reachability_decide` prints the three-way menu and returns 0/2/3, and keeps the node without a terminal.
+    `reachability_offer` now prepares with the Panel domain plus the planned node names and then probes, so
+    the install's two Panel checks and every node share one consent. `modules/reachability.py` gained
+    `EXIT_UNREACHABLE=4` and `_reached`: a DNS answer does not count as reachability, a ping that lost every
+    packet does not, and an HTTPS probe without a status code does not.
+    `TestReachabilityPrompt` drives a real pty (`_run_terminal`), because `[[ -t 0 ]]` makes a piped run
+    refuse by construction: two `prepare` calls (the Panel and two nodes) produce one consent line, one
+    country prompt and exactly two `--country DE` client calls; a declined answer, `never` and a run
+    without a terminal produce none, with `never` also printing no consent at all. Removing the
+    `GOWAVE_REACHABILITY_PREPARED` guard turns the once-per-run case red (it asks twice and waits on a
+    prompt nobody answers); removing the `never` guard turns the `never` case red because the consent
+    text reappears. Three client cases pin `EXIT_UNREACHABLE` on full packet loss, on a DNS answer beside
+    lost pings, and `EXIT_MEASURED` on a partial loss.
+    `python3 -m unittest tests.test_reachability` → `Ran 21 tests in 10.176s … OK`;
+    `tests.test_install_mode tests.test_wizard tests.test_ssh_bootstrap` → `Ran 293 tests in 100.709s … OK`;
+    `bash -n` and `shellcheck --severity=error` clean on `modules/wizard.sh` and `gowave-auto.sh`.
 - [ ] 5.3 In remote onboarding, place the probe after the address is resolved and before any key is authorised, then the country over the open session, then the name, then `node add`. Verify: `tests/test_ssh_bootstrap.py` asserts that order from the phase markers, that an unreachable address authorises no key, and that `node add` receives the name answered after the country.
 - [ ] 5.4 Put the local node through the same order, using the Panel's own address for the probe and reading the name after the country: `GOWAVE_LOCAL_NODE_NAME` is produced by that reader, not by the plan. Verify: `tests/test_install_mode.py` asserts the probe precedes the local node's registration, that the country prompt precedes the name prompt, and that the two empty-fallback behaviours ("country unknown", "name empty") do not abort the install.
 - [ ] 5.5 Give the interactive add-node menu the same order: address, probe, onboarding, country, name, registration. Verify: `tests/test_wizard.py` drives the menu and asserts no name question appears before the probe, and that a skipped node registers nothing.
