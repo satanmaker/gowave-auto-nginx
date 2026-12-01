@@ -344,6 +344,33 @@ wizard_node_name_owner() {
     return 0
 }
 
+# The occupied names the operator can act on, one per line.
+#
+# A Panel row is listed when its `countryCode` is this node's country or its
+# address is this node's address, so the answer to "what is called what here"
+# is not every node of a large Panel. The names this run already accepted are
+# listed too: they are this node's own neighbours, and the operator cannot see
+# them anywhere else before the plan is applied.
+#
+# Args: country (may be empty), address (may be empty), inventory text.
+wizard_node_name_list() {
+    local country="$1" address="$2" inventory="${3:-}"
+    local name row_address _port _uuid row_country
+    if [[ -n "$inventory" ]]; then
+        while IFS=$'\t' read -r name row_address _port _uuid row_country; do
+            [[ -n "$name" ]] || continue
+            if [[ -z "$country" && -z "$address" ]] \
+                || [[ -n "$country" && "${row_country^^}" == "${country^^}" ]] \
+                || [[ -n "$address" && "$row_address" == "$address" ]]; then
+                printf '%s\n' "$name"
+            fi
+        done <<< "$inventory"
+    fi
+    while IFS=$'\t' read -r _ name; do
+        [[ -n "$name" ]] && printf '%s\n' "$name"
+    done < <(_wizard_label_pairs)
+}
+
 # Split a pasted name into a leading flag and the name after it.
 #
 # A regional-indicator pair is four UTF-8 bytes per letter, `F0 9F 87 A6` to
@@ -382,14 +409,17 @@ wizard_split_name_flag() {
 # pasted flag is removed from the name and, when no country is known yet, is the
 # country: one flag in the label, never two.
 #
-# Args: country code (may be empty). Prints the accepted name and leaves the
-# country the name implies in `GOWAVE_NODE_NAME_COUNTRY`.
+# Args: country code (may be empty), the node's address (may be empty). Prints
+# the accepted name and leaves the country the name implies in
+# `GOWAVE_NODE_NAME_COUNTRY`. `list` or `?` prints the occupied names and asks
+# again.
 wizard_read_node_name() {
-    local country="$1" inventory="" rc=0 suggestion answer owner flag_country
+    local country="$1" address="${2:-}" inventory="" rc=0 suggestion answer owner flag_country
     GOWAVE_NODE_NAME_COUNTRY="$country"
     inventory=$(wizard_panel_inventory_names) || rc=$?
     if (( rc != 0 )); then
         inventory=""
+        printf '%s\n' "$(t wizard.name.inventory_unreadable)" >&2
     fi
     suggestion=""
     [[ -n "$country" ]] && suggestion=$(wizard_node_name_suggestion "$country" "$inventory")
@@ -400,6 +430,13 @@ wizard_read_node_name() {
             answer=$(_wizard_prompt_read "$(t wizard.name.node_prompt_plain)") || return 1
         fi
         answer=$(wizard_normalize_label "$answer")
+        case "${answer,,}" in
+            list|\?)
+                printf '%s\n' "$(t wizard.name.list_heading)" >&2
+                wizard_node_name_list "$GOWAVE_NODE_NAME_COUNTRY" "$address" "$inventory" >&2
+                continue
+                ;;
+        esac
         [[ -n "$answer" ]] || answer="$suggestion"
         { IFS= read -r flag_country; IFS= read -r answer; } <<< "$(wizard_split_name_flag "$answer")"
         if [[ -z "$GOWAVE_NODE_NAME_COUNTRY" && -n "$flag_country" ]]; then
@@ -1505,8 +1542,8 @@ wizard_apply_plan() {
     return 0
 }
 
-# The nodes the Panel already holds, one "name<TAB>address<TAB>port<TAB>uuid"
-# per line.
+# The nodes the Panel already holds, one
+# "name<TAB>address<TAB>port<TAB>uuid<TAB>countryCode" per line.
 #
 # The read is a capability of this host rather than a flag: the administrative
 # credentials that read the Panel live in this host's credentials file and
@@ -1564,11 +1601,12 @@ except (GoWaveAPIError, OSError, ValueError, KeyError, AttributeError, TypeError
     raise SystemExit(1)
 for node in nodes:
     if isinstance(node, dict) and node.get("name"):
-        print("%s\t%s\t%s\t%s" % (
+        print("%s\t%s\t%s\t%s\t%s" % (
             node["name"],
             node.get("address") or "-",
             node.get("port") or "-",
             node.get("uuid") or "-",
+            node.get("countryCode") or "-",
         ))
 PY
 }
@@ -1586,7 +1624,7 @@ PY
 # claim about a command, and only this read makes it a claim about the Panel.
 wizard_verify_node_registration() {
     local name="$1" address="${2:-}" port="${3:-}"
-    local inventory="" rc=0 line held_address held_port held_uuid reason
+    local inventory="" rc=0 line held_address held_port held_uuid _country reason
 
     inventory=$(wizard_panel_inventory_names) || rc=$?
     if (( rc != 0 )); then
@@ -1602,7 +1640,7 @@ wizard_verify_node_registration() {
         printf 'missing'
         return 1
     fi
-    IFS=$'\t' read -r _ held_address held_port held_uuid <<< "$line"
+    IFS=$'\t' read -r _ held_address held_port held_uuid _country <<< "$line"
     reason=""
     if [[ -n "$address" && "$held_address" != "-" && "$held_address" != "$address" ]]; then
         reason="moved"
@@ -2088,7 +2126,7 @@ _store_node_results() {
 # planned name; 1 when it does not hold it or cannot be read here.
 _retry_held_registration() {
     local host="$1"
-    local i name="" inventory rc=0 line held_name held_address held_port held_uuid
+    local i name="" inventory rc=0 line held_name held_address held_port held_uuid _country
     for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         if [[ "${GOWAVE_PLAN_NODE_NAMES[$i]}" == "$host" ]]; then
             name="${GOWAVE_PLAN_NODE_LABELS[$i]:-$host}"
@@ -2101,7 +2139,7 @@ _retry_held_registration() {
     line=$(printf '%s\n' "$inventory" | awk -F'\t' -v want="$name" \
         'tolower($1) == tolower(want) { print; exit }')
     [[ -n "$line" ]] || return 1
-    IFS=$'\t' read -r held_name held_address held_port held_uuid <<< "$line"
+    IFS=$'\t' read -r held_name held_address held_port held_uuid _country <<< "$line"
     [[ -n "$held_uuid" && "$held_uuid" != "-" ]] || return 1
     printf '%s\t%s\t%s' "$held_uuid" "$held_address" "$held_port"
 }
