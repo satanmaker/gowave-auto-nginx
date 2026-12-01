@@ -54,7 +54,12 @@
     git commit), the draft path (`/var/lib/gowave-auto-nginx/deployment/active.json`) and the three answers with
     their effect, including that starting over never touches the deployment. `python3 -m unittest discover -s tests
     -p test_readme.py`: `Ran 18 … OK`.
-- [ ] 4.2 Run `python3 tests/run_ci.py --suite nonroot` and record the run; no Podman cell is required because no host behaviour changes. Acceptance: the suite's own `Ran N tests ... OK` line is recorded in the change, plus `COMPLETENESS: PASS`.
+- [x] 4.2 Run `python3 tests/run_ci.py --suite nonroot` and record the run; no Podman cell is required because no host behaviour changes. Acceptance: the suite's own `Ran N tests ... OK` line is recorded in the change, plus `COMPLETENESS: PASS`.
+  - Done: on `ab9e343`, `python3 tests/run_ci.py --suite nonroot` ends with `Ran 3957 tests in 3967.909s` /
+    `OK (skipped=6)` and `suite_exit=0`; `python3 tests/run_ci.py --check-completeness` prints
+    `COMPLETENESS: PASS` and `openspec validate draft-installer-identity --strict` reports the change valid. No
+    Podman cell was run, as the task says is acceptable: no host behaviour changed, and the identity, the store rule
+    and the three answers are all read by unit cases.
 
 ## Coordination
 
