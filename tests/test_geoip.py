@@ -337,6 +337,9 @@ ONBOARD_STUBS = (
     "ssh() { printf 'SSH %s\\n' \"$*\" >> \"$STUB_LOG\";"
     " cat > \"$STUB_PAYLOAD\"; printf '%s\\n' \"${WORKER_ANSWER:-}\"; }\n"
     "wizard_resolve_ipv4() { echo 203.0.113.7; }\n"
+    "reachability_probe() { return 0; }\n"
+    # The name is asked after the country; the country tests do not drive it.
+    "wizard_read_node_name() { printf 'NL 1'; }\n"
     "cmd_node() { printf 'NODE country=[%s] args=%s\\n' \"${GOWAVE_NODE_COUNTRY:-}\" \"$*\""
     " >> \"$STUB_LOG\"; return 0; }\n"
 )
@@ -477,17 +480,19 @@ class TestCountryScope(unittest.TestCase):
     def test_the_local_node_is_asked_only_where_it_serves(self):
         source = GOWAVE_AUTO.read_text(encoding="utf-8")
         install = source[source.index("cmd_install() {"):source.index("\ncmd_node() {")]
-        self.assertEqual(install.count("wizard_local_exit_country"), 1,
+        self.assertEqual(install.count("wizard_local_node_identity"), 1,
                          "a Panel-only host runs no local node, so it must not ask")
         start = install.index('if [[ "$install_mode" == "all-in-one" ]]')
-        branch = install[start:install.index("    else\n", start)]
-        self.assertIn("wizard_local_exit_country", branch)
+        # The leading newline keeps the search from matching an inner `fi` that
+        # happens to end a more deeply indented `if`.
+        branch = install[start:install.index("\n    else\n", start)]
+        self.assertIn("wizard_local_node_identity", branch)
         self.assertLess(branch.index("verify_node_mtls_health"),
-                        branch.index("wizard_local_exit_country"),
+                        branch.index("wizard_local_node_identity"),
                         "the country is asked only once the node serves")
         self.assertIn("configure_ufw false \"\" 3002", branch)
-        panel_only = install[start:install.index("    fi\n", start)]
-        self.assertNotIn("wizard_local_exit_country", panel_only.split("    else\n", 1)[1])
+        panel_only = install[start:install.index("\n    fi\n", start)]
+        self.assertNotIn("wizard_local_node_identity", panel_only.split("\n    else\n", 1)[1])
 
     def test_only_the_two_interactive_entrypoints_ask(self):
         source = GOWAVE_AUTO.read_text(encoding="utf-8")
