@@ -600,6 +600,40 @@ ssh_bootstrap_onboard_one() {
         return 1
     fi
 
+    # The address comes before anything that touches the node: it is what the
+    # reachability check names, and a node that cannot be reached is not worth
+    # a host-key question or an authorised key.
+    _ssh_phase "resolve_ip"
+    if [[ -n "$node_ip" ]]; then
+        ip="$node_ip"
+    elif ! ip=$(wizard_resolve_ipv4 "$host"); then
+        printf '%s\n' "$(tf wizard.dns.failed "$host")" >&2
+        _release_ssh_temp "$host"
+        return 1
+    fi
+
+    # One consent covers the run; the probe itself is this node's own address.
+    # Only `unreachable` asks the operator, and stopping here has authorised no
+    # key and contacted no node.
+    _ssh_phase "reachability"
+    local probe_rc=0 decision=0
+    reachability_probe pre "$host" "$ip" >&2 || probe_rc=$?
+    if (( probe_rc == 4 )); then
+        reachability_decide "$host" "${GOWAVE_REACHABILITY_COUNTRY:-}" || decision=$?
+        case "$decision" in
+            2)
+                printf '%s\n' "$(tf wizard.ssh.skipped "$host")" >&2
+                _release_ssh_temp "$host"
+                return 2
+                ;;
+            3)
+                printf '%s\n' "$(tf wizard.ssh.stopped "$host")" >&2
+                _release_ssh_temp "$host"
+                return 3
+                ;;
+        esac
+    fi
+
     _ssh_phase "scan"
     if ! scanned=$(ssh_bootstrap_scan "$target" "$port"); then
         printf '%s\n' "$(tf wizard.ssh.scan_failed "$host")" >&2
@@ -619,15 +653,6 @@ ssh_bootstrap_onboard_one() {
         return 1
     fi
 
-    _ssh_phase "resolve_ip"
-    if [[ -n "$node_ip" ]]; then
-        ip="$node_ip"
-    elif ! ip=$(wizard_resolve_ipv4 "$host"); then
-        printf '%s\n' "$(tf wizard.dns.failed "$host")" >&2
-        _release_ssh_temp "$host"
-        return 1
-    fi
-
     _ssh_phase "pin_host_key"
     ssh_bootstrap_pin_host_key "$scanned" "$ip" "$port"
 
@@ -642,7 +667,6 @@ ssh_bootstrap_onboard_one() {
         _release_ssh_temp "$host"
         return 1
     fi
-
     _ssh_phase "start_agent"
     if ! ssh_bootstrap_start_agent; then
         ssh_bootstrap_revoke "$target" "$port" "$password_file" || true
@@ -658,6 +682,17 @@ ssh_bootstrap_onboard_one() {
         _ssh_phase "country"
         node_country=$(ssh_bootstrap_country "$target" "$port" "${node_name:-$host}") \
             || node_country=""
+    fi
+
+    # The name is asked here, after the country and before the registration: it
+    # is the one answer the plan cannot hold, and `node add` needs it now. A
+    # resumed run already knows the name the Panel issued and is not asked
+    # again.
+    if [[ -z "$node_name" ]]; then
+        _ssh_phase "name"
+        node_name=$(wizard_read_node_name "$node_country" "$ip" \
+            2>"${GOWAVE_SSH_PROMPT_OUT:-/dev/stderr}") || return 1
+        node_country="${GOWAVE_NODE_NAME_COUNTRY:-$node_country}"
     fi
 
     _ssh_phase "add_node"

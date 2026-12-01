@@ -634,6 +634,112 @@ class TestTimerGate(unittest.TestCase):
             self.assertIn("no key was authorised", result.stderr)
 
 
+class TestOnboardingOrder(unittest.TestCase):
+    """The one order: address, probe, country, name, registration.
+
+    The probe runs after the address is resolved and before any key is
+    authorised, so an unreachable node costs no host-key question and leaves no
+    key on the Worker. The name is the last answer, asked after the country and
+    handed straight to `node add`.
+    """
+
+    STUB = (
+        "ssh_bootstrap_prepare_key() { GOWAVE_SSH_TEMP_ROOT=$STUB_ROOT;"
+        " GOWAVE_SSH_KEY=$STUB_ROOT/id; : > \"$GOWAVE_SSH_KEY.pub\";"
+        " GOWAVE_SSH_KNOWN_HOSTS=$STUB_ROOT/known_hosts; : > \"$GOWAVE_SSH_KNOWN_HOSTS\"; }\n"
+        "ssh_bootstrap_scan() { echo 'worker.example.com ssh-ed25519 AAAA'; }\n"
+        "ssh_bootstrap_fingerprint() { echo 'SHA256:test'; }\n"
+        "ssh_bootstrap_confirm_fingerprint() { return 0; }\n"
+        "ssh_bootstrap_prepare_password() { echo \"$STUB_PASSWORD\"; }\n"
+        "ssh_bootstrap_authorise() { printf 'AUTHORISE\\n' >> \"$STUB_LOG\"; return 0; }\n"
+        "ssh_bootstrap_revoke() { printf 'REVOKE\\n' >> \"$STUB_LOG\"; return 0; }\n"
+        "ssh_bootstrap_start_agent() { GOWAVE_SSH_AGENT_SOCK=stub; return 0; }\n"
+        "ssh_bootstrap_stop_agent() { printf 'AGENT_STOP\\n' >> \"$STUB_LOG\"; }\n"
+        "wizard_resolve_ipv4() { echo 203.0.113.7; }\n"
+        "cmd_node() { printf 'NODE %s\\n' \"$*\" >> \"$STUB_LOG\"; return 0; }\n"
+        "reachability_probe() { printf 'PROBE:%s:%s\\n' \"$2\" \"$3\" >> \"$STUB_LOG\";"
+        " return \"${PROBE_RC:-0}\"; }\n"
+        "reachability_decide() { return \"${DECISION:-0}\"; }\n"
+        "country_asking() { return 0; }\n"
+        "ssh_bootstrap_country() { echo DE; }\n"
+        "wizard_read_node_name() { printf 'NAME:%s:%s\\n' \"$1\" \"$2\" >> \"$STUB_LOG\";"
+        " printf 'NL 9'; }\n"
+    )
+
+    def run_onboard(self, name="", env=None):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "stub.log"
+            password = Path(directory) / "password"
+            password.write_text("s3cret\n", encoding="utf-8")
+            password.chmod(0o600)
+            name_arg = f" {shlex.quote(name)}" if name else ""
+            result = bash(
+                SOURCE
+                + self.STUB
+                + "rc=0\n"
+                + "ssh_bootstrap_onboard_one worker.example.com cdn.example.com"
+                + " vision.example.com" + name_arg + " || rc=$?\n"
+                + 'printf "RC=%s\\n" "$rc"\n',
+                env={
+                    "STUB_ROOT": directory,
+                    "STUB_LOG": str(log),
+                    "STUB_PASSWORD": str(password),
+                    **(env or {}),
+                },
+            )
+            return result, (log.read_text(encoding="utf-8") if log.exists() else "")
+
+    def test_the_address_is_probed_before_any_key_is_authorised(self):
+        result, log = self.run_onboard()
+        self.assertIn("RC=0", result.stdout, result.stderr)
+        phases = [line for line in result.stderr.splitlines() if line.startswith("PHASE:")]
+        expected = ["PHASE:prompt_target", "PHASE:prepare_key", "PHASE:resolve_ip",
+                    "PHASE:reachability", "PHASE:scan", "PHASE:fingerprint",
+                    "PHASE:confirm_fingerprint", "PHASE:pin_host_key",
+                    "PHASE:prepare_password", "PHASE:authorise", "PHASE:start_agent",
+                    "PHASE:country", "PHASE:name", "PHASE:add_node", "PHASE:revoke",
+                    "PHASE:stop_agent"]
+        seen = [phase for phase in phases if phase in expected]
+        self.assertEqual(seen, [phase for phase in expected if phase in seen],
+                         f"the phases ran out of order: {phases}")
+        for phase in ("resolve_ip", "reachability", "scan", "country", "name", "add_node"):
+            self.assertIn(f"PHASE:{phase}", phases)
+        self.assertLess(log.index("PROBE:worker.example.com:203.0.113.7"),
+                        log.index("AUTHORISE"))
+        self.assertLess(result.stderr.index("PHASE:country"),
+                        result.stderr.index("PHASE:name"))
+        self.assertLess(result.stderr.index("PHASE:name"),
+                        result.stderr.index("PHASE:add_node"))
+
+    def test_the_name_is_asked_after_the_country_and_registers(self):
+        result, log = self.run_onboard()
+        self.assertIn("RC=0", result.stdout, result.stderr)
+        self.assertIn("NAME:DE:203.0.113.7", log,
+                      "the name was asked without the country that precedes it")
+        self.assertIn("NODE add --vision-domain vision.example.com NL 9 203.0.113.7", log)
+
+    def test_a_known_name_is_not_asked_again(self):
+        result, log = self.run_onboard(name="ok-01")
+        self.assertIn("RC=0", result.stdout, result.stderr)
+        self.assertNotIn("NAME:", log)
+        self.assertIn("NODE add --vision-domain vision.example.com ok-01 203.0.113.7", log)
+        self.assertNotIn("PHASE:name", result.stderr)
+
+    def test_an_unreachable_address_authorises_no_key_when_stopped(self):
+        result, log = self.run_onboard(env={"PROBE_RC": "4", "DECISION": "3"})
+        self.assertIn("RC=3", result.stdout, result.stderr)
+        self.assertIn("stopping the installation", result.stderr)
+        self.assertNotIn("AUTHORISE", log)
+        self.assertNotIn("NODE add", log)
+        self.assertNotIn("PHASE:scan", result.stderr,
+                         "an unreachable address was still contacted")
+
+    def test_an_unreachable_address_can_be_skipped(self):
+        result, log = self.run_onboard(env={"PROBE_RC": "4", "DECISION": "2"})
+        self.assertIn("RC=2", result.stdout, result.stderr)
+        self.assertIn("was skipped", result.stderr)
+        self.assertNotIn("AUTHORISE", log)
+        self.assertNotIn("NODE add", log)
 class TestOnboardingLifecycle(unittest.TestCase):
     STUB = (
         "ssh_bootstrap_prepare_key() { GOWAVE_SSH_TEMP_ROOT=$STUB_ROOT;"
@@ -648,6 +754,8 @@ class TestOnboardingLifecycle(unittest.TestCase):
         "ssh_bootstrap_start_agent() { GOWAVE_SSH_AGENT_SOCK=stub; return 0; }\n"
         "ssh_bootstrap_stop_agent() { printf 'AGENT_STOP\\n' >> \"$STUB_LOG\"; }\n"
         "wizard_resolve_ipv4() { echo 203.0.113.7; }\n"
+        "reachability_probe() { return 0; }\n"
+        "wizard_read_node_name() { printf 'NL 1'; }\n"
         "cmd_node() { printf 'NODE %s known_hosts=%s\\n' \"$*\" \"$SSH_KNOWN_HOSTS\" >> \"$STUB_LOG\";"
         " cat \"$GOWAVE_SSH_KNOWN_HOSTS\" >> \"$STUB_LOG\"; return \"${NODE_RC:-0}\"; }\n"
     )
@@ -680,7 +788,7 @@ class TestOnboardingLifecycle(unittest.TestCase):
         self.assertIn("RESULT_OK", result.stdout)
         self.assertIn("AUTHORISE", log)
         self.assertIn(
-            "NODE add --vision-domain vision.example.com worker.example.com 203.0.113.7"
+            "NODE add --vision-domain vision.example.com NL 1 203.0.113.7"
             " worker.example.com cdn.example.com",
             log,
         )
@@ -704,7 +812,7 @@ class TestOnboardingLifecycle(unittest.TestCase):
     def test_without_vision_the_node_add_carries_no_vision_flag(self):
         result, log = self._onboard(0, vision="")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("NODE add worker.example.com", log)
+        self.assertIn("NODE add NL 1 203.0.113.7", log)
         self.assertNotIn("--vision-domain", log)
 
     def test_an_explicit_name_and_address_are_used_instead_of_the_domain(self):
@@ -756,6 +864,8 @@ class TestStageNotices(unittest.TestCase):
         "ssh_bootstrap_prepare_key() { GOWAVE_SSH_TEMP_ROOT=$STUB_ROOT;"
         " GOWAVE_SSH_KEY=$STUB_ROOT/id; : > \"$GOWAVE_SSH_KEY.pub\";"
         " GOWAVE_SSH_KNOWN_HOSTS=$STUB_ROOT/known_hosts; : > \"$GOWAVE_SSH_KNOWN_HOSTS\"; }\n"
+        "wizard_resolve_ipv4() { echo 203.0.113.7; }\n"
+        "reachability_probe() { return 0; }\n"
     )
 
     @staticmethod

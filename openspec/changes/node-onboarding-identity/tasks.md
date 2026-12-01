@@ -180,7 +180,26 @@
     `python3 -m unittest tests.test_reachability` → `Ran 21 tests in 10.176s … OK`;
     `tests.test_install_mode tests.test_wizard tests.test_ssh_bootstrap` → `Ran 293 tests in 100.709s … OK`;
     `bash -n` and `shellcheck --severity=error` clean on `modules/wizard.sh` and `gowave-auto.sh`.
-- [ ] 5.3 In remote onboarding, place the probe after the address is resolved and before any key is authorised, then the country over the open session, then the name, then `node add`. Verify: `tests/test_ssh_bootstrap.py` asserts that order from the phase markers, that an unreachable address authorises no key, and that `node add` receives the name answered after the country.
+- [x] 5.3 In remote onboarding, place the probe after the address is resolved and before any key is authorised, then the country over the open session, then the name, then `node add`. Verify: `tests/test_ssh_bootstrap.py` asserts that order from the phase markers, that an unreachable address authorises no key, and that `node add` receives the name answered after the country.
+  - Done: `ssh_bootstrap_onboard_one` now runs `prepare_key → resolve_ip → reachability → scan → … →
+    authorise → start_agent → country → name → add_node → revoke → stop_agent`; the address moved ahead of
+    the node contact, the reachability probe sits between them (only `EXIT_UNREACHABLE` asks the operator,
+    and `skip` returns 2 / `stop` returns 3 before any key or host-key question), and the name is read with
+    `wizard_read_node_name <country> <ip>` after the country, with `GOWAVE_NODE_NAME_COUNTRY` feeding the
+    adopted code back. A resumed run that already holds the registered name is not asked again.
+    `_wizard_onboard_record` maps skip to a `SKIPPED` row (no checkpoint, no retry) and stop to a `STOPPED`
+    row plus `GOWAVE_ONBOARD_STOP`, which ends the batch before the retry offer; the tally keeps a skipped
+    node out of the success path and the summary prints both rows. `wizard.phase.reachability` and
+    `wizard.phase.name` exist in both catalogs.
+    `TestOnboardingOrder` (5 cases) reads the `PHASE:` markers and asserts the order, that
+    `PROBE:worker.example.com:203.0.113.7` precedes `AUTHORISE`, that a stop and a skip each leave no
+    `AUTHORISE` and no `NODE add` (and a stop never reaches `scan`), that the reader is called as
+    `NAME:DE:203.0.113.7`, and that `NODE add … NL 9 203.0.113.7` carries the answered name. Making the
+    name step unreachable turns 2 cases red; moving the probe below `authorise` turns 3 red.
+    `python3 -m unittest tests.test_ssh_bootstrap` → `Ran 50 tests in 4.211s … OK`;
+    `tests.test_wizard tests.test_install_mode tests.test_reachability` → `Ran 269 tests in 109.313s … OK`;
+    `bash -n` and `shellcheck --severity=error` clean on `modules/ssh_bootstrap.sh`, `modules/wizard.sh`
+    and `modules/i18n.sh`.
 - [ ] 5.4 Put the local node through the same order, using the Panel's own address for the probe and reading the name after the country: `GOWAVE_LOCAL_NODE_NAME` is produced by that reader, not by the plan. Verify: `tests/test_install_mode.py` asserts the probe precedes the local node's registration, that the country prompt precedes the name prompt, and that the two empty-fallback behaviours ("country unknown", "name empty") do not abort the install.
 - [ ] 5.5 Give the interactive add-node menu the same order: address, probe, onboarding, country, name, registration. Verify: `tests/test_wizard.py` drives the menu and asserts no name question appears before the probe, and that a skipped node registers nothing.
 
