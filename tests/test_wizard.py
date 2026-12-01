@@ -3953,11 +3953,11 @@ class TestPlanReview(unittest.TestCase):
 
 
 class TestLocalNodeName(unittest.TestCase):
-    """The accepted local name is what provisioning registers, not a constant.
+    """The local node's name is the one its onboarding asked for.
 
-    A positional or scripted install collects no plan, and its state, profile
-    tags and Host remarks must stay what earlier versions wrote — otherwise a
-    repeated install would leave the node it registered last time behind.
+    The plan holds no display name, so a positional or scripted install keeps
+    the historical one, and the name the run answers is carried into the
+    registration through `GOWAVE_LOCAL_NODE_NAME`.
     """
 
     # cmd_install's locals are visible inside the functions it calls: bash scopes
@@ -3969,14 +3969,12 @@ class TestLocalNodeName(unittest.TestCase):
         "acquire_lock() { printf 'name=%s\\n' \"$local_node_name\"; exit 0; }\n"
     )
 
-    def _planned_name(self, wizard=False, plan_label=""):
+    def _planned_name(self, wizard=False, plan_label="", env=None):
         collect = (
             "wizard_should_run() { return 0; }\n"
             f"wizard_collect_plan() {{ GOWAVE_PLAN_LOCAL_LABEL={shlex.quote(plan_label)}; return 0; }}\n"
             "wizard_review_plan() { return 0; }\n"
             "wizard_check_ssh_reachable() { return 0; }\n"
-            # The plan is what fills the positional list on this path; without it
-            # the non-terminal gate refuses before anything is collected.
             "wizard_apply_plan() { GOWAVE_INSTALL_MODE=all-in-one;"
             " GOWAVE_INSTALL_POSITIONAL=(panel.example.com cdn.example.com admin@example.com '');"
             " return 0; }\n"
@@ -3988,6 +3986,7 @@ class TestLocalNodeName(unittest.TestCase):
             + collect
             + self.PROBE
             + "cmd_install panel.example.com cdn.example.com admin@example.com\n",
+            env=env,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout.strip()
@@ -3995,8 +3994,16 @@ class TestLocalNodeName(unittest.TestCase):
     def test_a_plan_without_a_collected_name_keeps_the_historical_one(self):
         self.assertEqual(self._planned_name(), "name=local-node")
 
-    def test_the_collected_name_is_what_provisioning_registers(self):
-        self.assertEqual(self._planned_name(wizard=True, plan_label="ams-01"), "name=ams-01")
+    def test_the_plan_label_no_longer_names_the_local_node(self):
+        """The label is gone from the plan; the question is asked at onboarding."""
+        self.assertEqual(self._planned_name(wizard=True, plan_label="ams-01"),
+                         "name=local-node")
+
+    def test_the_name_the_run_carries_is_what_provisioning_registers(self):
+        self.assertEqual(
+            self._planned_name(wizard=True, env={"GOWAVE_LOCAL_NODE_NAME": "NL 1"}),
+            "name=NL 1",
+        )
 
 
 class TestDiagnosticsRefuseAMismatchedHostKey(unittest.TestCase):

@@ -1681,6 +1681,41 @@ wizard_local_exit_country() {
     country_confirm "$label" "$suggestion"
 }
 
+# The local node's exit country and display name, asked in that order.
+#
+# The address is the Panel's own, and its probe already ran before the first
+# mutation, so this step is the node answering (the caller installs and verifies
+# it first), then its country, then its name — the same order a Worker takes.
+# Both answers are optional: a failed lookup and an empty answer leave the
+# historical name rather than aborting an install past its mutation point.
+#
+# Args: node address, the name a previous run registered (optional). Prints
+# `<country><TAB><name>`. A registered node keeps its name: the name is asked
+# only when this run has no name for it yet.
+wizard_local_node_identity() {
+    local address="$1" known_name="${2:-}"
+    local country="" name="${known_name:-${local_node_name:-local-node}}" name_file=""
+    country=$(wizard_local_exit_country "$name") || country=""
+    if [[ -z "$known_name" ]] && wizard_should_run; then
+        # The reader runs in this shell, with its name on a file rather than in
+        # a command substitution: the country it adopts from a pasted flag is a
+        # variable of the shell, and a subshell would drop it.
+        name_file=$(mktemp "${TMPDIR:-/tmp}/gowave-local-name.XXXXXX")
+        if declare -F track_temp_dir >/dev/null 2>&1; then
+            track_temp_dir "$name_file"
+        fi
+        if wizard_read_node_name "$country" "$address" > "$name_file"; then
+            name=$(cat "$name_file")
+            country="${GOWAVE_NODE_NAME_COUNTRY:-$country}"
+        else
+            name=""
+        fi
+        rm -f -- "$name_file"
+    fi
+    [[ -n "$name" ]] || name="local-node"
+    printf '%s\t%s' "$country" "$name"
+}
+
 # Count a result list by state into the three counters the exit code reads.
 #
 # VERIFIED is a registration the Panel confirmed, UNVERIFIED one it could not

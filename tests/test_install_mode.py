@@ -374,6 +374,80 @@ class TestInstallSourceContract(unittest.TestCase):
         )
 
 
+class TestLocalNodeOrder(unittest.TestCase):
+    """The local node asks its country, then its name, and neither answer aborts.
+
+    The address is the Panel's own and its probe runs before the first mutation,
+    so this is the step after the node serves. A failed country lookup and an
+    empty name are answers, not failures: the install is past its mutation point
+    and the historical name is better than an abort.
+    """
+
+    def identity(self, country_ok=1, name_ok=1, interactive=1, name_country="",
+                 known_name=""):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "calls.log"
+            script = (
+                f"source {shlex.quote(str(REPO_ROOT / 'modules' / 'i18n.sh'))}\n"
+                f"source {shlex.quote(str(REPO_ROOT / 'modules' / 'geoip.sh'))}\n"
+                f"source {shlex.quote(str(REPO_ROOT / 'modules' / 'wizard.sh'))}\n"
+                f"LOG={shlex.quote(str(log))}\n"
+                f"COUNTRY_OK={country_ok} NAME_OK={name_ok} INTERACTIVE={interactive}\n"
+                f"NAME_COUNTRY={shlex.quote(name_country)}\n"
+                "wizard_should_run() { (( INTERACTIVE == 1 )); }\n"
+                "wizard_local_exit_country() { printf 'COUNTRY\\n' >> \"$LOG\";"
+                " if (( COUNTRY_OK == 1 )); then printf 'DE'; return 0; fi; return 1; }\n"
+                "wizard_read_node_name() { printf 'NAME:%s:%s\\n' \"$1\" \"$2\" >> \"$LOG\";"
+                " GOWAVE_NODE_NAME_COUNTRY=\"$NAME_COUNTRY\";"
+                " if (( NAME_OK == 1 )); then printf 'NL 1'; return 0; fi; return 1; }\n"
+                "rc=0\n"
+                "wizard_local_node_identity 127.0.0.1" + (f" {shlex.quote(known_name)}" if known_name else "") + " || rc=$?\n"
+                'printf \'\\nRC=%s\\n\' "$rc"\n'
+            )
+            result = subprocess.run(["bash", "-c", script], capture_output=True,
+                                    text=True, check=False, timeout=60)
+            calls = log.read_text() if log.exists() else ""
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual(len(lines), 2, result.stdout)
+        country, name = lines[0].split("\t")
+        self.assertEqual(lines[1], "RC=0")
+        return country, name, calls, result.stderr
+
+    def test_the_country_is_asked_before_the_name(self):
+        country, name, calls, _ = self.identity()
+        self.assertEqual((country, name), ("DE", "NL 1"))
+        self.assertLess(calls.index("COUNTRY"), calls.index("NAME:"))
+        self.assertIn("NAME:DE:127.0.0.1", calls,
+                      "the name was asked without the country that precedes it")
+
+    def test_an_unknown_country_does_not_abort_and_the_name_is_still_asked(self):
+        country, name, calls, _ = self.identity(country_ok=0)
+        self.assertEqual(country, "")
+        self.assertEqual(name, "NL 1")
+        self.assertIn("NAME::127.0.0.1", calls)
+
+    def test_an_empty_name_keeps_the_historical_one(self):
+        country, name, _calls, _ = self.identity(name_ok=0)
+        self.assertEqual(country, "DE")
+        self.assertEqual(name, "local-node")
+
+    def test_a_non_interactive_run_asks_only_the_country(self):
+        country, name, calls, _ = self.identity(interactive=0)
+        self.assertEqual((country, name), ("DE", "local-node"))
+        self.assertIn("COUNTRY", calls)
+        self.assertNotIn("NAME:", calls)
+
+    def test_a_pasted_flag_country_is_adopted_when_the_lookup_found_none(self):
+        country, name, _calls, _ = self.identity(country_ok=0, name_country="NL")
+        self.assertEqual((country, name), ("NL", "NL 1"))
+
+    def test_a_registered_name_is_not_asked_again(self):
+        country, name, calls, _ = self.identity(known_name="ams-01")
+        self.assertEqual((country, name), ("DE", "ams-01"))
+        self.assertNotIn("NAME:", calls)
+
+
 class TestInstallProvisioning(unittest.TestCase):
     def run_install_heredoc(self, mode, vision="", env="", state_seed=None):
         body = _heredoc_after(INSTALL_HEREDOC_MARKER)
@@ -480,6 +554,16 @@ class TestInstallProvisioning(unittest.TestCase):
         associated = next(call for call in calls if call["name"] == "associate_node")
         self.assertNotIn("\U0001F1F3\U0001F1F1", " ".join(associated["args"]),
                          "the node name was made to carry the flag")
+
+    def test_the_local_node_registers_the_name_and_country_the_run_resolved(self):
+        """The registration reads the two answers, not the plan."""
+        finished, _calls, state, _credentials = self.run_install_heredoc(
+            "all-in-one", env="GOWAVE_LOCAL_NODE_NAME='NL 1' GOWAVE_LOCAL_COUNTRY=DE ",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        entry = json.loads(state)["nodes"][0]
+        self.assertEqual(entry["name"], "NL 1")
+        self.assertEqual(entry["country"], "DE")
 
     def test_a_recorded_country_fills_the_record_when_the_rerun_asks_nothing(self):
         # A rerun that never reached the country prompt keeps the answer
@@ -966,3 +1050,27 @@ class TestRootPrecondition(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class TestLocalNodeStepOrder(unittest.TestCase):
+    """The local node takes the same order, with the Panel's own address.
+
+    The probe of that address already ran before the first mutation, the node
+    answers by serving, and the country and name are asked before the
+    registration that consumes them.
+    """
+
+    def test_the_probe_precedes_the_node_and_the_registration_comes_last(self):
+        source = GOWAVE_AUTO.read_text(encoding="utf-8")
+        body = source[source.index("cmd_install() {"):]
+        probe = body.index('reachability_offer pre "$panel_domain"')
+        node = body.index("install_local_node \"$secret_key\" 3002")
+        identity = body.index("wizard_local_node_identity 127.0.0.1")
+        registration = body.index('GOWAVE_LOCAL_NODE_NAME="$local_node_name"')
+        self.assertLess(probe, node, "the address was not probed before the node")
+        self.assertLess(node, identity, "the country was asked before the node answered")
+        self.assertLess(identity, registration,
+                        "the name or country was resolved after the registration")
+
+    def test_the_plan_no_longer_names_the_local_node(self):
+        source = GOWAVE_AUTO.read_text(encoding="utf-8")
+        self.assertNotIn('local_node_name="${GOWAVE_PLAN_LOCAL_LABEL', source)

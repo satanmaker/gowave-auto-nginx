@@ -690,8 +690,15 @@ ssh_bootstrap_onboard_one() {
     # again.
     if [[ -z "$node_name" ]]; then
         _ssh_phase "name"
-        node_name=$(wizard_read_node_name "$node_country" "$ip" \
-            2>"${GOWAVE_SSH_PROMPT_OUT:-/dev/stderr}") || return 1
+        # The reader runs in this shell, with its name on a file rather than in a
+        # command substitution: the country it adopts from a pasted flag is a
+        # variable of the shell, and a subshell would drop it.
+        local name_file="$GOWAVE_SSH_TEMP_ROOT/node-name"
+        if ! wizard_read_node_name "$node_country" "$ip" > "$name_file" \
+            2>"${GOWAVE_SSH_PROMPT_OUT:-/dev/stderr}"; then
+            return 1
+        fi
+        node_name=$(cat "$name_file")
         node_country="${GOWAVE_NODE_NAME_COUNTRY:-$node_country}"
     fi
 
