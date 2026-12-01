@@ -30,6 +30,11 @@ fi
 if [[ -f "$SCRIPT_DIR/modules/security.sh" ]]; then
     source "$SCRIPT_DIR/modules/security.sh"
 fi
+# The installer pin is read from its one table, never restated in this script.
+# shellcheck source=modules/node_installer_pin.sh
+if [[ -f "$SCRIPT_DIR/modules/node_installer_pin.sh" ]]; then
+    source "$SCRIPT_DIR/modules/node_installer_pin.sh"
+fi
 
 # The local ACME fixture is a test-only trust anchor. Its endpoint is pinned so
 # enabling test mode never turns GOWAVE_ACME_SERVER into an arbitrary-URL option.
@@ -2165,8 +2170,12 @@ remote_payload() {
         log_err "Obtain the host key over a trusted channel, compare its fingerprint out-of-band, then add it to known_hosts."
         return 1
     fi
-    local installer_commit="${GOWAVE_NODE_INSTALLER_COMMIT:-7b3514d1ab8c674050597820d52d55525d4bece7}"
-    local installer_sha256="${GOWAVE_NODE_INSTALLER_SHA256:-9a524f1383d3a6a8be42ac370699b0ec6725678ece4abe5b5bc61e8c2af682d0}"
+    local installer_commit="${GOWAVE_NODE_INSTALLER_COMMIT:-${GOWAVE_NODE_INSTALLER_PIN_COMMIT:-}}"
+    local installer_sha256="${GOWAVE_NODE_INSTALLER_SHA256:-${GOWAVE_NODE_INSTALLER_PIN_SHA256:-}}"
+    if [[ -z "$installer_commit" || -z "$installer_sha256" ]]; then
+        log_err "the authoritative installer pin is unavailable: $SCRIPT_DIR/modules/node_installer_pin.sh is missing and no pin was supplied."
+        return 1
+    fi
     if [[ ! "$installer_commit" =~ ^[0-9a-fA-F]{40}$ ]]; then
         log_err "GOWAVE_NODE_INSTALLER_COMMIT must be a 40-character hex commit SHA."
         return 1

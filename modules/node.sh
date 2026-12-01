@@ -8,6 +8,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/modules/tempdir.sh"
 source "$SCRIPT_DIR/modules/artifact.sh"
 source "$SCRIPT_DIR/modules/xray_core.sh"
+# The installer pin is read from its one table, and is never restated here.
+source "$SCRIPT_DIR/modules/node_installer_pin.sh"
 GOWAVE_NODE_INSTALL_DIR="/opt/gowave-node"
 DEFAULT_NODE_PORT=3002
 
@@ -130,6 +132,18 @@ local_node_is_serving() {
     timeout 20 "$node_bin" status --wait-ready >/dev/null 2>&1
 }
 
+# The installer this project installs is a named commit whose bytes are checked
+# against a digest. The default path fetches that pin; the mutable branch below
+# is reachable only through the operator's explicit opt-out. The defaults use
+# `-` rather than `:-` so a caller that sets an empty pin asks for no pin and is
+# refused, instead of silently inheriting the table it did not name.
+GOWAVE_NODE_INSTALLER_COMMIT="${GOWAVE_NODE_INSTALLER_COMMIT-$GOWAVE_NODE_INSTALLER_PIN_COMMIT}"
+GOWAVE_NODE_INSTALLER_SHA256="${GOWAVE_NODE_INSTALLER_SHA256-$GOWAVE_NODE_INSTALLER_PIN_SHA256}"
+# The floating source is named once, so the warning and the fetch cannot point at
+# two different branches.
+GOWAVE_NODE_FLOATING_INSTALLER_BRANCH="main"
+GOWAVE_NODE_FLOATING_INSTALLER_URL="https://raw.githubusercontent.com/aaaSaZaN/gowave-node/${GOWAVE_NODE_FLOATING_INSTALLER_BRANCH}/install.sh"
+
 pinned_node_installer_url() {
     printf '%s\n' "https://raw.githubusercontent.com/aaaSaZaN/gowave-node/${GOWAVE_NODE_INSTALLER_COMMIT}/install.sh"
 }
@@ -158,7 +172,8 @@ validate_node_installer_pin() {
 verify_node_installer_digest() {
     local installer="$1"
     if [[ -z "${GOWAVE_NODE_INSTALLER_SHA256:-}" ]]; then
-        return 0
+        echo "Error: no pinned SHA-256 digest is available to verify $installer against." >&2
+        return 1
     fi
     local actual_sha256
     actual_sha256=$(sha256sum "$installer" | awk '{print $1}')
@@ -241,9 +256,25 @@ install_local_node() {
     local upstream_installer="${3:-}"
     local bundled_installer="$SCRIPT_DIR/sources/gowave-node/install.sh"
     local fetched_installer=""
-    # E2E runs require a pinned, digest-verified installer and never the floating
-    # `main` download; GOWAVE_NODE_REQUIRE_BUNDLED_INSTALLER is its legacy name.
-    local require_pinned_installer="${GOWAVE_NODE_REQUIRE_PINNED_INSTALLER:-${GOWAVE_NODE_REQUIRE_BUNDLED_INSTALLER:-0}}"
+    # The digest-verified pin is the install path, not an option: a floating
+    # fetch of the mutable branch executes an unverified root script, so it is
+    # reachable only through the operator's explicit opt-out. The manager never
+    # sets that switch; GOWAVE_NODE_REQUIRE_PINNED_INSTALLER and its legacy name
+    # stay accepted because a caller that pinned the installer still gets one.
+    local allow_floating_installer="${GOWAVE_NODE_ALLOW_FLOATING_INSTALLER:-0}"
+    case "$allow_floating_installer" in
+        0|1) ;;
+        *)
+            echo "Error: GOWAVE_NODE_ALLOW_FLOATING_INSTALLER must be 0 or 1, got '$allow_floating_installer'." >&2
+            return 1
+            ;;
+    esac
+    local require_pinned_installer=1
+    if [[ "$allow_floating_installer" == "1" ]]; then
+        require_pinned_installer=0
+        echo "Warning: GOWAVE_NODE_ALLOW_FLOATING_INSTALLER=1 — the GoWave Node installer is taken from the mutable '$GOWAVE_NODE_FLOATING_INSTALLER_BRANCH' branch ($GOWAVE_NODE_FLOATING_INSTALLER_URL) and is not digest-verified." >&2
+        echo "Recorded: GOWAVE_NODE_INSTALLER_OVERRIDE=floating branch=$GOWAVE_NODE_FLOATING_INSTALLER_BRANCH url=$GOWAVE_NODE_FLOATING_INSTALLER_URL" >&2
+    fi
 
     echo "Orchestrating local GoWave Node installation (port $node_port)..."
 
@@ -320,7 +351,7 @@ install_local_node() {
                 # The removal is on every path: a failing installer is exactly
                 # the run whose exec is not the end of this subshell, and the
                 # `|| rc` keeps errexit from leaving before the file is gone.
-                if curl -fsSL https://raw.githubusercontent.com/aaaSaZaN/gowave-node/main/install.sh -o "$tmp_inst" \
+                if curl -fsSL "$GOWAVE_NODE_FLOATING_INSTALLER_URL" -o "$tmp_inst" \
                     && chmod 0700 "$tmp_inst" \
                     && bash "$tmp_inst" </dev/null; then
                     installer_rc=0
