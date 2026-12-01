@@ -1436,6 +1436,13 @@ cmd_node() {
                 esac
             done
 
+            # The pair-wide lock is the entry contract of a mutating command: it
+            # is taken before this branch answers anything, so a call made while
+            # another mutation owns the pair is refused by the lock and never
+            # reaches the usage hint or a registration. The privilege refusal
+            # stays ahead of it: a caller who cannot mutate takes no lock.
+            require_root "gowave-auto.sh node add" || return 1
+            acquire_lock
             # A zero-argument invocation keeps its usage hint; when inputs were
             # supplied, the contract below is what names a missing field.
             if (( ${#positional_args[@]} == 0 )) && [[ -z "${GOWAVE_NODE_NAME:-}${GOWAVE_NODE_IP:-}${GOWAVE_WORKER_DOMAIN:-}${GOWAVE_REALITY_DOMAIN:-}" ]]; then
@@ -1443,10 +1450,6 @@ cmd_node() {
                 echo "Every input may also come from GOWAVE_NODE_NAME, GOWAVE_NODE_IP, GOWAVE_WORKER_DOMAIN, GOWAVE_REALITY_DOMAIN, GOWAVE_SSH_USER, GOWAVE_SSH_PORT and GOWAVE_VISION_DOMAIN." >&2
                 return 1
             fi
-            # The usage hint above answers a zero-argument call; the privilege
-            # refusal then lands before the lock and before any registration.
-            require_root "gowave-auto.sh node add" || return 1
-            acquire_lock
             resolve_node_inputs \
                 "${positional_args[0]:-}" "${positional_args[1]:-}" "${positional_args[2]:-}" \
                 "${positional_args[3]:-}" "${positional_args[4]:-}" "${positional_args[5]:-}" \
@@ -1844,6 +1847,12 @@ else:
             local ssh_user="${positional_args[3]:-root}"
             local ssh_port="${positional_args[4]:-22}"
 
+            # The lock comes before the zero-argument answer, as it does for
+            # `node add`: a command run while another mutation owns the pair is
+            # refused by the lock, never by a usage hint. The argument and
+            # privilege checks follow, so a non-root caller still learns what is
+            # wrong with a value that would otherwise reach `ssh`.
+            acquire_lock
             if [[ -z "$ip" || -z "$worker_domain" || -z "$reality_domain" ]]; then
                 echo "Usage: gowave-auto.sh node rollback [--vision-domain <domain>] <worker-ip> <worker-domain> <reality-domain> [ssh-user] [ssh-port]" >&2
                 return 1
@@ -1869,7 +1878,6 @@ except ValueError:
                 return 2
             fi
             require_root "gowave-auto.sh node $subcmd" || return 1
-            acquire_lock
             local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
             local panel_ip panel_ipv6
             panel_ip=$(resolve_panel_ipv4) || return 1
@@ -1885,6 +1893,8 @@ except ValueError:
             local ssh_user="${2:-root}"
             local ssh_port="${3:-22}"
 
+            require_root "gowave-auto.sh node reapply" || return 1
+            acquire_lock
             if [[ -z "$name" ]]; then
                 echo "Usage: gowave-auto.sh node reapply <worker-name> [ssh-user] [ssh-port]" >&2
                 return 1
@@ -1901,9 +1911,6 @@ except ValueError:
                 echo "Error: invalid SSH username." >&2
                 return 2
             fi
-            require_root "gowave-auto.sh node reapply" || return 1
-            acquire_lock
-
             # The host is already registered with the Panel, so a re-apply
             # converges it with the identity the operator added instead of
             # registering a second node: every argument is read back from

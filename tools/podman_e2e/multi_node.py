@@ -519,14 +519,10 @@ work=$(mktemp -d)
 export GOWAVE_STATE_DIR="$work/state"
 mkdir -p "$GOWAVE_STATE_DIR"
 # The reader asks the Panel for its inventory, so the credentials the deployment
-# wrote are the ones it uses. Each run is a fresh reader, not a re-entry.
-first=$(printf '\n' | wizard_read_node_name 'COUNTRY_PLACEHOLDER' 'ADDRESS_PLACEHOLDER' 2>"$work/first.err")
-second=$(printf '\n' | wizard_read_node_name 'COUNTRY_PLACEHOLDER' 'ADDRESS_PLACEHOLDER' 2>"$work/second.err")
-third=$(printf 'COLLIDE_PLACEHOLDER\n\n' | wizard_read_node_name 'COUNTRY_PLACEHOLDER' 'ADDRESS_PLACEHOLDER' 2>"$work/third.err")
-printf 'FIRST\t%s\n' "$first"
-printf 'SECOND\t%s\n' "$second"
-printf 'THIRD\t%s\n' "$third"
-printf 'HOLDER\t%s\n' "$(grep -o 'already used by [^.]*' "$work/third.err" || true)"
+# wrote are the ones it uses. One invocation answers one prompt sequence.
+answer=$(printf 'ANSWERS_PLACEHOLDER' | wizard_read_node_name 'COUNTRY_PLACEHOLDER' 'ADDRESS_PLACEHOLDER' 2>"$work/err")
+printf 'NAME\t%s\n' "$answer"
+printf 'HOLDER\t%s\n' "$(grep -o 'already used by [^.]*' "$work/err" || true)"
 rm -rf -- "$work"
 """
 NODE_NAME_FIXTURE = r"""python3 - 'MODE_PLACEHOLDER' <<'PY'
@@ -568,7 +564,7 @@ profile = record.get("configProfile") or {}
 inbounds = [entry.get("uuid") for entry in profile.get("activeInbounds") or []]
 mode = sys.argv[1]
 
-if mode == "prepare":
+if mode == "create":
     # The name the reader has to count from. A previous aborted run may have left
     # it behind, so it is adopted rather than duplicated.
     existing = next((node for node in client.list_nodes()
@@ -589,7 +585,7 @@ if mode == "prepare":
         "worker_uuid": record.get("uuid"),
         "worker_country": country_of(client, record.get("uuid")),
     }))
-else:
+elif mode == "finish":
     def write(code):
         # The same call a repeated onboarding makes: an unchanged node fills only
         # the country, which is the field this case is about.
@@ -602,13 +598,17 @@ else:
 
     after = write(COUNTRY)
     restored = write(RESTORE)
+    print(json.dumps({"after": after, "restored": restored}))
+else:
+    # The throwaway record leaves the inventory even when the case failed above:
+    # every later case reads the Panel's node list.
     fixture = next((node for node in client.list_nodes()
                     if node.get("name") == "COUNTRY_PLACEHOLDER 1"), None)
     deleted = False
     if fixture is not None:
         client.delete_node(fixture["uuid"])
         deleted = True
-    print(json.dumps({"after": after, "restored": restored, "deleted": deleted}))
+    print(json.dumps({"deleted": deleted}))
 PY
 """
 
@@ -4016,17 +4016,17 @@ def case_duplicate_add(product: MultiNodeProduct) -> Dict[str, Any]:
 def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
     """``MN-NODE-NAME``: the proposed name counts the Panel, and the record keeps the country.
 
-    The reader is the product's own, run against the live inventory. The first
-    run finds no node of this country and proposes ``NL 1``; a throwaway record is
-    then created so the second run has one to count and proposes ``NL 2``; a
-    typed ``NL 1`` is refused with the Panel named as its holder and re-proposed
-    on its own base. The country is then written through the shipped client —
-    the same call a repeated onboarding makes — read back from ``GET /api/nodes``
-    and restored, so the case leaves the pair as it found it.
+    The reader is the product's own, asked three times against the live
+    inventory: with nothing of this country it proposes ``NL 1``; once a
+    throwaway record exists it proposes ``NL 2``; and a typed ``NL 1`` is
+    refused with the Panel named as its holder and re-proposed as ``NL 1 1``.
+    The country is then written through the shipped client — the same call a
+    repeated onboarding makes — read back from ``GET /api/nodes`` and restored.
 
     Nothing here is compared with a value the case typed: the proposals are what
-    the reader printed, the country is what the Panel answered, and the fixture
-    is removed before the case returns.
+    the reader printed and the country is what the Panel answered. The throwaway
+    record is removed in a ``finally``, so a failed assertion cannot leave it in
+    the inventory for the cases that read the Panel afterwards.
     """
     case_id = NODE_NAME_CASE_ID
     host = product.require_installed()
@@ -4034,9 +4034,17 @@ def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
     master = host.target_name
     country = NODE_NAME_COUNTRY
     fixture_name = f"{country} 1"
-    expected = [fixture_name, f"{country} 2"]
 
-    def fixture_script(mode: str) -> str:
+    def reader_command(answers: str) -> str:
+        return (
+            NODE_NAME_READER
+            .replace("REPO_PLACEHOLDER", topology.REPO_IN_CONTAINER)
+            .replace("ANSWERS_PLACEHOLDER", answers)
+            .replace("COUNTRY_PLACEHOLDER", country)
+            .replace("ADDRESS_PLACEHOLDER", str(worker.plan.worker_ip))
+        )
+
+    def fixture_command(mode: str) -> str:
         return (
             NODE_NAME_FIXTURE
             .replace("REPO_PLACEHOLDER", topology.REPO_IN_CONTAINER)
@@ -4046,9 +4054,26 @@ def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
             .replace("RESTORE_PLACEHOLDER", "XX")
         )
 
+    def reader(answers: str, label: str) -> Dict[str, str]:
+        started = product.podman.exec_bash(master, reader_command(answers),
+                                           check=False, timeout=120)
+        output = (started.stdout or "") + (started.stderr or "")
+        require(
+            case_id,
+            started.returncode == 0,
+            f"the shipped name reader failed {label}:\n{output[-4000:]}",
+        )
+        fields: Dict[str, str] = {}
+        for line in (started.stdout or "").splitlines():
+            key, _, value = line.partition("\t")
+            if key in {"NAME", "HOLDER"}:
+                fields[key] = value.strip()
+        return fields
+
+    first = reader("\n", "with no node of this country")
     prepared = aio.probe_json(
-        case_id, "the Panel before the reader",
-        product.podman.exec_bash(master, fixture_script("prepare"), check=False, timeout=120),
+        case_id, "the Panel before the second read",
+        product.podman.exec_bash(master, fixture_command("create"), check=False, timeout=120),
     )
     require(
         case_id,
@@ -4056,59 +4081,49 @@ def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
         f"the fixture prepared for {prepared.get('worker_name')!r} rather than the deployed "
         f"Worker {topology.WORKER_NODE_NAME!r}",
     )
-    reader_script = (
-        NODE_NAME_READER
-        .replace("REPO_PLACEHOLDER", topology.REPO_IN_CONTAINER)
-        .replace("COUNTRY_PLACEHOLDER", country)
-        .replace("ADDRESS_PLACEHOLDER", str(worker.plan.worker_ip))
-        .replace("COLLIDE_PLACEHOLDER", fixture_name)
-    )
-    started = product.podman.exec_bash(master, reader_script, check=False, timeout=120)
-    output = (started.stdout or "") + (started.stderr or "")
-    require(
-        case_id,
-        started.returncode == 0,
-        f"the shipped name reader failed under a real inventory:\n{output[-4000:]}",
-    )
-    fields: Dict[str, str] = {}
-    for line in (started.stdout or "").splitlines():
-        key, _, value = line.partition("\t")
-        if key in {"FIRST", "SECOND", "THIRD", "HOLDER"}:
-            fields[key] = value.strip()
-    proposals = [fields.get("FIRST", ""), fields.get("SECOND", "")]
-    require(
-        case_id,
-        proposals == expected,
-        f"the reader proposed {proposals!r} instead of {expected!r}: the first run has nothing to "
-        f"count and the second has {fixture_name!r} in the inventory",
-    )
-    require(
-        case_id,
-        fields.get("THIRD") == f"{fixture_name} 1",
-        f"typing the taken name {fixture_name!r} was answered with "
-        f"{fields.get('THIRD')!r} instead of the next number on its own base",
-    )
-    require(
-        case_id,
-        "the Panel" in fields.get("HOLDER", ""),
-        f"the collision did not name the Panel as the holder: {fields.get('HOLDER')!r}",
-    )
-
-    finished = aio.probe_json(
-        case_id, "the Panel after the country was written",
-        product.podman.exec_bash(master, fixture_script("finish"), check=False, timeout=180),
-    )
-    require(
-        case_id,
-        finished.get("after") == country,
-        f"the country written through the client was read back as {finished.get('after')!r} "
-        f"rather than {country!r}",
-    )
-    require(
-        case_id,
-        finished.get("restored") == "XX",
-        f"the country was not restored to the record's own value: {finished.get('restored')!r}",
-    )
+    try:
+        second = reader("\n", "with one node of this country")
+        collision = reader(f"{fixture_name}\\n\\n", "after typing the taken name")
+        require(
+            case_id,
+            [first.get("NAME"), second.get("NAME")] == [fixture_name, f"{country} 2"],
+            f"the reader proposed {[first.get('NAME'), second.get('NAME')]!r} instead of "
+            f"{[fixture_name, f'{country} 2']!r}: the first read has nothing to count and the "
+            f"second has {fixture_name!r} in the inventory",
+        )
+        require(
+            case_id,
+            collision.get("NAME") == f"{fixture_name} 1",
+            f"typing the taken name {fixture_name!r} was answered with "
+            f"{collision.get('NAME')!r} instead of the next number on its own base",
+        )
+        require(
+            case_id,
+            "the Panel" in collision.get("HOLDER", ""),
+            f"the collision did not name the Panel as the holder: "
+            f"{collision.get('HOLDER')!r}",
+        )
+        finished = aio.probe_json(
+            case_id, "the Panel after the country was written",
+            product.podman.exec_bash(master, fixture_command("finish"),
+                                     check=False, timeout=180),
+        )
+        require(
+            case_id,
+            finished.get("after") == country,
+            f"the country written through the client was read back as "
+            f"{finished.get('after')!r} rather than {country!r}",
+        )
+        require(
+            case_id,
+            finished.get("restored") == "XX",
+            f"the country was not restored to the record's own value: "
+            f"{finished.get('restored')!r}",
+        )
+    finally:
+        # The inventory the later cases read is the deployment's own: the
+        # throwaway record leaves it even when an assertion above raised.
+        product.podman.exec_bash(master, fixture_command("delete"), check=False, timeout=120)
     nodes = ((product.panel_surface(case_id).get("surface") or {}).get("nodes") or {})
     require(
         case_id,
@@ -4117,9 +4132,9 @@ def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
         f"{nodes.get('names')!r}",
     )
     return {
-        "proposals": proposals,
-        "collision_reply": fields.get("THIRD"),
-        "holder": fields.get("HOLDER"),
+        "proposals": [first.get("NAME"), second.get("NAME")],
+        "collision_reply": collision.get("NAME"),
+        "holder": collision.get("HOLDER"),
         "country_written": country,
         "country_read_back": finished.get("after"),
         "country_restored": finished.get("restored"),

@@ -1,0 +1,49 @@
+# Tasks
+
+## 1. Pin the sing-box 1.14.6 acceptance client
+
+- [ ] 1.1 Add `singbox_client_version: "1.14.6"` under `product` and a `clients.singbox` row to `tests/cases/matrix.yaml` with the release URL `https://github.com/SagerNet/sing-box/releases/download/v1.14.6/sing-box-1.14.6-linux-amd64.tar.gz`, SHA-256 `273e16c1c7881bee94d71e2e38f5bbb5e14971995fd8dd4e145394bf6d23311b`, `archive: tar.gz`, member `sing-box-1.14.6-linux-amd64/sing-box`, and `version_check` containing `sing-box version 1.14.6`; verify `python3 -m unittest tests.test_podman_matrix` passes and the matrix reports three clients.
+- [ ] 1.2 Add `tar.gz` to `ARCHIVES` in `tools/podman_e2e/client_image.py` and to the `--archive` choices plus a `tarfile` extraction branch in `tests/install_client_artifact.py`; verify `python3 -m unittest tests.test_podman_client_image` and a local `install_client_artifact.py` run on the 1.14.6 tarball prints the expected version.
+- [ ] 1.3 Add `SINGBOX_URL`, `SINGBOX_SHA256` and `SINGBOX_EXPECT` arguments and the install RUN to `tests/Containerfile.client`, and extend the Containerfile contract in `tools/podman_e2e/client_image.py` to require `SINGBOX_SHA256`; verify `python3 -m unittest tests.test_podman_client_image`.
+- [ ] 1.4 Change `SINGBOX_USER_AGENT` to `sing-box/1.14.6` in `tools/podman_e2e/panel_surface.py`, update the `sing-box 1.10.0` assertion in `tests/test_nginx_routing.py` and the `singbox` row in `docs/PODMAN_E2E_DISCOVERY.md`; verify `python3 -m unittest tests.test_nginx_routing tests.test_podman_docs`.
+- [ ] 1.5 Add `singbox_test` to `tools/podman_e2e/subscription_probe.py` (write the served body, run `sing-box check`, record the binary version and exit) and require it in the `SUB-SERVED` case in `tools/podman_e2e/aio.py`; verify `python3 -m unittest tests.test_podman_subscriptions` and the targeted `SUB-SERVED` case.
+- [ ] 1.6 Update `tests/test_podman_matrix.py`, `tests/test_podman_docs.py` and `tests/cases/catalog.yaml` assertions from two clients and `none pinned` to three clients and `singbox 1.14.6`; verify the affected unittests pass.
+- [ ] 1.7 Run the Podman AIO case set that includes `SUB-SERVED` and record evidence that `sing-box check` exits 0 with `sing-box version 1.14.6`; verify `artifacts/podman-e2e/<run>/result.json` names the case PASS and carries the version.
+
+## 2. Fetch and validate the preset templates
+
+- [ ] 2.1 Add `modules/subscription_presets.py` with the source URL map for the four split files and the full-tunnel and strict-ads variants, a fetch that computes SHA-256 over the applied bytes and records `{url, sha256}`, and no expected digest; add `tests/test_subscription_presets.py` cases for a successful fetch and an HTTP failure that changes nothing.
+- [ ] 2.2 Implement the family contract checks (Xray `outbounds` plus a `proxy` reference and no `geosite:`/`geoip:`; Mihomo and Stash `proxies:` plus `proxy-groups`; sing-box `outbounds`, `route` and a selector/urltest) and refuse a malformed body before any apply; verify unit tests cover one valid and one invalid shape per family.
+- [ ] 2.3 Implement the variant matrix (`none`, full tunnel, split RU bundle, split plus strict ads) and the Xray self-contained rule; verify unit tests refuse `simple-without-ru` and `category-ads-all` for Xray and show the full-tunnel choice covering Mihomo only.
+- [ ] 2.4 Add the `routingPreset` and `routingTemplates` records to the state and evidence writer; verify unit tests assert the shape and that no expected digest or secret is stored.
+- [ ] 2.5 Add an attribution note to `THIRD_PARTY_NOTICES.md` that the installer fetches the unlicensed legiz-ru templates from upstream `main` at the operator's request and does not redistribute them; verify the docs guard test passes.
+
+## 3. Apply and roll back the Default template rows
+
+- [ ] 3.1 Add `get_subscription_templates` and `update_subscription_template` to `modules/api_client.py`, using `templateJson` for Xray and sing-box and base64 `encodedTemplateYaml` for Mihomo and Stash; verify unit tests assert both PATCH body shapes.
+- [ ] 3.2 Add the `template` entity to `_record_transaction_entity` and to the rollback dispatch; verify a unit test records a template and restores it with `PATCH` on rollback.
+- [ ] 3.3 Implement apply by reading the four `Default` rows, comparing the desired content, and PATCHing only changed rows; verify unit tests cover a no-op, a changed row and a missing `Default` row that fails closed.
+- [ ] 3.4 Implement all-or-nothing apply: record every row before the first PATCH, restore all on a later failure, and leave `CLASH` byte-identical; verify unit tests cover a mid-apply failure and the Clash row.
+- [ ] 3.5 Register the new template tests in the nonroot suite and verify `python3 tests/run_ci.py --suite nonroot` includes them and `--check-completeness` passes.
+
+## 4. Wizard consent, state, plan and summary
+
+- [ ] 4.1 Add the numbered routing question to `modules/wizard.sh` after the variant and before plan review, defaulting to no change, with EN and RU keys in `modules/i18n.sh`; verify unit tests cover the default, an invalid answer that repeats only this question, and a positional install that never asks.
+- [ ] 4.2 Add `GOWAVE_PLAN_ROUTING_PRESET` and the plan lines naming the chosen preset and the per-family effect; verify the plan-review unit tests.
+- [ ] 4.3 Add `routingPreset` and `routingTemplates` to `state.json` and to the status output; verify the state tests and a status run on a fixture state.
+- [ ] 4.4 Wire the preset step into `gowave-auto.sh` after Panel authentication and before the completion summary, preserving the recorded choice on a re-run without a choice; verify unit or integration tests for apply, no-op and preserve.
+- [ ] 4.5 Print the Xray JSON import caveat and the unchanged families in the completion summary; verify the summary test.
+- [ ] 4.6 Document the choices, the per-family matrix, the `main`/SHA policy, the no-runetfreedom rule and the `/v2ray-json` full-config caveat in `README.md` and `README.ru.md`; verify the README documentation tests.
+
+## 5. Integration acceptance
+
+- [ ] 5.1 Run `python3 tests/run_ci.py --suite nonroot` and `--check-completeness`; record the totals and the new test counts.
+- [ ] 5.2 Run a Podman AIO install with the split preset and assert the served Xray JSON, Mihomo, sing-box and Stash bodies carry the preset routing; record `result.json`.
+- [ ] 5.3 Run a positional install and assert no preset question, no upstream preset fetch and no `PATCH /api/subscription-templates`; record the evidence.
+- [ ] 5.4 Run a rollback scenario that fails after the first template update and assert all four `Default` rows are restored; record the journal and the row contents.
+- [ ] 5.5 Run the multi-node suite with the split preset and assert the served bodies on each node's subscription; record `result.json`.
+
+## Workflow follow-up
+
+- Archive the change after the project's review requirements are satisfied.
+- Verify the archived specs and the updated `podman-e2e` requirement.
