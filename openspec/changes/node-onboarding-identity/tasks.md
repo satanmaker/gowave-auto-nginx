@@ -108,7 +108,16 @@
     not re-suggesting on a collision turns 2 cases red.
     `python3 -m unittest tests.test_wizard` → `Ran 203 tests in 95.347s … OK` (EN/RU catalogue parity
     included); `bash -n` and `shellcheck --severity=error modules/wizard.sh` clean.
-- [ ] 4.3 Strip a leading regional-indicator pair from a typed name and use it as the country when none is known, so a pasted `🇳🇱 NL 1` cannot produce two flags. Verify: a test types a flagged name and asserts the stored name is plain and `countryCode` is NL.
+- [x] 4.3 Strip a leading regional-indicator pair from a typed name and use it as the country when none is known, so a pasted `🇳🇱 NL 1` cannot produce two flags. Verify: a test types a flagged name and asserts the stored name is plain and `countryCode` is NL.
+  - Done: `wizard_split_name_flag` decodes the pair from its UTF-8 bytes (`F0 9F 87 A6`-`BF` per letter,
+    locale-independent), removes that exact pair and returns the assigned code; `wizard_read_node_name`
+    keeps the confirmed country and adopts the pair's code only when none is known, leaving it in
+    `GOWAVE_NODE_NAME_COUNTRY` for the caller that writes `countryCode`. `TestNodeNameReader` grew three
+    cases: a pasted `🇳🇱 NL 1` with no country yields the name `NL 1` and the country NL, the same paste
+    with DE confirmed keeps DE, and an unflagged name is untouched. Never adopting the pair's code turns
+    1 case red; not stripping the pair turns 2 red.
+    `python3 -m unittest tests.test_wizard` → `Ran 206 tests in 92.780s … OK`;
+    `bash -n` and `shellcheck --severity=error modules/wizard.sh` clean.
 - [ ] 4.4 Print the occupied names on demand from the same name prompt, filtered by country from `countryCode` and by address, and state when the Panel inventory could not be read. Verify: a test drives the list request, the country filter and the unreadable-inventory message, and asserts the number is computed from the pending plan in that last case.
 
 ## 5. One onboarding order
