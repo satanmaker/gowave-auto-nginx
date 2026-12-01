@@ -277,6 +277,104 @@ wizard_read_label() {
     done
 }
 
+# Every node name the Panel inventory and the pending plan hold, one per line.
+#
+# Args: inventory text (may be empty). The plan half names the answers this run
+# already accepted, so a node named earlier is never suggested again.
+_wizard_known_node_names() {
+    local inventory="${1:-}" name
+    if [[ -n "$inventory" ]]; then
+        while IFS=$'\t' read -r name _; do
+            [[ -n "$name" ]] && printf '%s\n' "$name"
+        done <<< "$inventory"
+    fi
+    while IFS=$'\t' read -r _ name; do
+        [[ -n "$name" ]] && printf '%s\n' "$name"
+    done < <(_wizard_label_pairs)
+}
+
+# The next free `<base> <N>`, counting the names the Panel and the plan hold.
+#
+# One more than the highest trailing number among names that read `<base> N`,
+# case-insensitively, or `1` when none does. `NL` and a typed `ams-01` are both
+# bases the reader can run this against, which is what makes a collision an
+# offered name rather than a discarded answer.
+#
+# Args: base, inventory text (may be empty). Prints the suggestion.
+wizard_node_name_suggestion() {
+    local base="$1" inventory="${2:-}" name lower_name lower_base tail highest=0 number
+    lower_base="${base,,}"
+    while IFS= read -r name; do
+        [[ -n "$name" ]] || continue
+        lower_name="${name,,}"
+        [[ "$lower_name" == "$lower_base "* ]] || continue
+        tail="${lower_name#"$lower_base "}"
+        [[ "$tail" =~ ^[0-9]+$ ]] || continue
+        number=$((10#$tail))
+        (( number > highest )) && highest=$number
+    done < <(_wizard_known_node_names "$inventory")
+    printf '%s %d' "$base" "$((highest + 1))"
+}
+
+# Whether a name is already held, and by whom.
+#
+# The plan is checked first because it can name the owner; the Panel inventory
+# answers for every registered node. Case alone is not a difference.
+#
+# Args: name, inventory text (may be empty). Prints the owner and returns 1 when
+# the name is taken; prints nothing and returns 0 when it is free.
+wizard_node_name_owner() {
+    local candidate owner label inventory="${2:-}"
+    candidate=$(wizard_normalize_label "$1")
+    if owner=$(wizard_plan_label_owner "$candidate"); then
+        :
+    else
+        printf '%s' "$owner"
+        return 1
+    fi
+    if [[ -n "$inventory" ]]; then
+        while IFS=$'\t' read -r label _; do
+            [[ -n "$label" ]] || continue
+            if [[ "${label,,}" == "${candidate,,}" ]]; then
+                printf '%s' "$(t wizard.owner.panel_node)"
+                return 1
+            fi
+        done <<< "$inventory"
+    fi
+    return 0
+}
+
+# One node's display name, asked once its exit country is confirmed.
+#
+# The default is the next free `<country> <N>`; an occupied name is answered
+# with the next free number for the typed name as a new suggestion, and Enter
+# accepts it. A wholly rewritten name is stored as typed, with no code added.
+#
+# Args: country code. Prints the accepted name.
+wizard_read_node_name() {
+    local country="$1" inventory="" rc=0 suggestion answer owner
+    inventory=$(wizard_panel_inventory_names) || rc=$?
+    if (( rc != 0 )); then
+        inventory=""
+    fi
+    suggestion=$(wizard_node_name_suggestion "$country" "$inventory")
+    while true; do
+        answer=$(_wizard_prompt_read "$(tf wizard.name.node_prompt "$suggestion")") || return 1
+        answer=$(wizard_normalize_label "$answer")
+        [[ -n "$answer" ]] || answer="$suggestion"
+        if ! wizard_validate_label "$answer"; then
+            printf '%s\n' "$(t wizard.name.label_charset)" >&2
+            continue
+        fi
+        if owner=$(wizard_node_name_owner "$answer" "$inventory"); then
+            printf '%s' "$answer"
+            return 0
+        fi
+        printf '%s\n' "$(tf wizard.name.label_duplicate "$answer" "$owner")" >&2
+        suggestion=$(wizard_node_name_suggestion "$answer" "$inventory")
+    done
+}
+
 # Records a display name next to the host it belongs to.
 wizard_register_label() {
     local role="$1" label="$2"

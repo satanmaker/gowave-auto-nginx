@@ -444,6 +444,68 @@ class TestNodeNameValidation(unittest.TestCase):
         self.assertIn("SIXTY_FIVE_BAD", result.stdout)
 
 
+class TestNodeNameReader(unittest.TestCase):
+    """The name is proposed, not demanded: `<code> <N>`, then the next free one.
+
+    The suggestion is computed from the Panel inventory and the names this run
+    already accepted, so a second node in one country is `NL 2` without the
+    operator counting. A collision proposes the next number for what was typed,
+    and a wholly rewritten name is stored as typed.
+    """
+
+    def read(self, stdin, country="NL", inventory="", plan_local="", plan_nodes=()):
+        stub = "wizard_panel_inventory_names() { "
+        if inventory:
+            stub += f"printf '%s\\n' {shlex.quote(inventory)}; "
+        stub += "return 0; }\n"
+        plan = "GOWAVE_PLAN_NODE_LABELS=(" + " ".join(
+            shlex.quote(name) for name in plan_nodes) + ")\n"
+        script = (
+            SOURCE_WIZARD
+            + stub
+            + f"GOWAVE_PLAN_LOCAL_LABEL={shlex.quote(plan_local)}\n"
+            + plan
+            + f"wizard_read_node_name {shlex.quote(country)}\n"
+        )
+        result = bash(script, stdin=stdin)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return result.stdout.strip(), result.stderr
+
+    def test_the_first_node_of_a_country_is_the_code_and_one(self):
+        name, stderr = self.read("\n")
+        self.assertEqual(name, "NL 1")
+        self.assertIn("NL 1", stderr, "the suggestion was not shown")
+
+    def test_the_next_node_counts_the_panel_inventory(self):
+        name, _ = self.read("\n", inventory="NL 1\t203.0.113.7\t3002\tuuid-1\n")
+        self.assertEqual(name, "NL 2")
+
+    def test_the_next_node_counts_the_names_this_run_accepted(self):
+        name, _ = self.read("\n", plan_nodes=("NL 1",))
+        self.assertEqual(name, "NL 2")
+
+    def test_an_occupied_name_is_answered_with_the_next_free_number(self):
+        name, stderr = self.read("ams-01\n\n", plan_local="ams-01")
+        self.assertEqual(name, "ams-01 1", "Enter did not accept the proposal")
+        self.assertIn("ams-01", stderr)
+        self.assertIn("already used by the local node name", stderr)
+
+    def test_an_occupied_panel_name_names_the_panel_as_the_holder(self):
+        name, stderr = self.read(
+            "ams-01\n\n", inventory="AMS-01\t203.0.113.9\t3002\tuuid-2\n")
+        self.assertEqual(name, "ams-01 1")
+        self.assertIn("already used by the Panel", stderr)
+
+    def test_a_wholly_rewritten_name_is_stored_as_typed(self):
+        name, _ = self.read("Hague edge\n")
+        self.assertEqual(name, "Hague edge")
+        self.assertNotIn("NL", name)
+
+    def test_the_suggestion_starts_at_one_when_the_numbers_have_a_gap(self):
+        name, _ = self.read("\n", inventory="NL 3\t203.0.113.7\t3002\tuuid-1\n")
+        self.assertEqual(name, "NL 4")
+
+
 class TestPlanRegistration(unittest.TestCase):
     def test_a_duplicate_camouflage_name_is_refused_without_mutating_the_plan(self):
         result = bash(
