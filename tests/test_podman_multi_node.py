@@ -8450,7 +8450,7 @@ class TestNodeNameCase(unittest.TestCase):
         '{"created": true, "fixture_uuid": "uuid-fixture", "worker_name": "worker-1", '
         '"worker_uuid": "uuid-worker", "worker_country": "XX"}'
     )
-    FINISH = '{"after": "NL", "restored": "XX"}'
+    FINISH = '{"after": "NL", "restored": "XX", "deleted": true}'
     DELETE = '{"deleted": true}'
     FIRST = "NAME\tNL 1\nHOLDER\t\n"
     SECOND = "NAME\tNL 2\nHOLDER\t\n"
