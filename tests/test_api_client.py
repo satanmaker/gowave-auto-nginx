@@ -1526,11 +1526,11 @@ class TestHostLabels(unittest.TestCase):
     """
 
     EXPECTED = {
-        "vless-reality": "\U0001F1F3\U0001F1F1 VLESS · REALITY · Vision — ams-01",
-        "vless-vision": "\U0001F1F3\U0001F1F1 VLESS · TLS · Vision — ams-01",
-        "vless-xhttp": "\U0001F1F3\U0001F1F1 VLESS · XHTTP · TLS — ams-01",
-        "vless-ws": "\U0001F1F3\U0001F1F1 VLESS · WebSocket · TLS — ams-01",
-        "trojan-grpc": "\U0001F1F3\U0001F1F1 Trojan · gRPC · TLS — ams-01",
+        "vless-reality": "\U0001F1F3\U0001F1F1 ams-01 VLESS-REALITY",
+        "vless-vision": "\U0001F1F3\U0001F1F1 ams-01 VLESS-XTLS",
+        "vless-xhttp": "\U0001F1F3\U0001F1F1 ams-01 VLESS-XHTTP",
+        "vless-ws": "\U0001F1F3\U0001F1F1 ams-01 VLESS-WS",
+        "trojan-grpc": "\U0001F1F3\U0001F1F1 ams-01 TROJAN-GRPC",
     }
 
     def test_the_five_profiles_render_the_documented_forms(self):
@@ -1546,9 +1546,9 @@ class TestHostLabels(unittest.TestCase):
 
     def test_a_node_without_a_confirmed_country_carries_no_flag(self):
         self.assertEqual(host_label("vless-reality", "local-node"),
-                         "VLESS · REALITY · Vision — local-node")
+                         "local-node VLESS-REALITY")
         self.assertEqual(host_projection("panel.example.com", "cdn.example.com")["vless-ws"]["remark"],
-                         "VLESS · WebSocket · TLS — local-node")
+                         "local-node VLESS-WS")
 
     def test_the_code_is_case_and_space_insensitive_and_junk_renders_nothing(self):
         self.assertEqual(country_flag("nl"), "\U0001F1F3\U0001F1F1")
@@ -1557,12 +1557,35 @@ class TestHostLabels(unittest.TestCase):
             with self.subTest(code=junk):
                 self.assertEqual(country_flag(junk), "")
 
+    def test_the_five_tokens_are_literal_and_transport_only(self):
+        """The label is `<flag> <node name> <token>`, and the token is the transport.
+
+        The damage this pins: a label built from the old prose form, or one that
+        drops the name between the flag and the token, reads like a transport
+        without saying which node it belongs to.
+        """
+        self.assertEqual(
+            PROFILE_LABELS,
+            {
+                "vless-reality": "VLESS-REALITY",
+                "vless-vision": "VLESS-XTLS",
+                "vless-xhttp": "VLESS-XHTTP",
+                "vless-ws": "VLESS-WS",
+                "trojan-grpc": "TROJAN-GRPC",
+            },
+        )
+        self.assertEqual(host_label("vless-reality", "ams-01", "NL"),
+                         "\U0001F1F3\U0001F1F1 ams-01 VLESS-REALITY")
+        self.assertEqual(host_label("vless-reality", "ams-01"), "ams-01 VLESS-REALITY")
+
     def test_two_nodes_in_one_country_are_told_apart_by_their_names(self):
         left = host_label("vless-xhttp", "ams-01", "NL")
         right = host_label("vless-xhttp", "ams-02", "NL")
         self.assertNotEqual(left, right)
         self.assertTrue(left.startswith("\U0001F1F3\U0001F1F1 "))
-        self.assertTrue(right.endswith(" — ams-02"))
+        # The name sits between the flag and the token, so two nodes in one
+        # country differ in the middle of the label.
+        self.assertIn("ams-02 ", right)
 
     def test_a_country_changes_the_label_and_nothing_a_client_dials(self):
         plain = host_projection("panel.example.com", "cdn.example.com", "ams-01")
@@ -1579,7 +1602,7 @@ class TestHostLabels(unittest.TestCase):
         labels = [host_label(key, "ams-01", "NL") for key in PROFILE_LABELS]
         self.assertEqual(json.loads(json.dumps(labels)), labels)
         self.assertEqual(json.loads(json.dumps(labels))[0],
-                         "\U0001F1F3\U0001F1F1 VLESS · REALITY · Vision — ams-01")
+                         "\U0001F1F3\U0001F1F1 ams-01 VLESS-REALITY")
 
     def test_the_operator_page_shows_the_names_a_client_reads(self):
         """The page is where an operator learns what the subscription will show."""
@@ -1676,15 +1699,15 @@ class TestHostReconciliation(unittest.TestCase):
         self.assertEqual(len(first), 4)
         self.assertEqual(len(MockGoWaveServer.hosts), 4)
         before = {uuid: dict(record) for uuid, record in MockGoWaveServer.hosts.items()}
-        self.assertEqual(before[first[0]]["remark"], "\U0001F1F3\U0001F1F1 VLESS · REALITY · Vision — ams-01")
+        self.assertEqual(before[first[0]]["remark"], "\U0001F1F3\U0001F1F1 ams-01 VLESS-REALITY")
 
         second = self.provision(node_name="ams-eu", country="DE")
 
         self.assertEqual(second, first, "a relabel must return the identities it updated")
         self.assertEqual(len(MockGoWaveServer.hosts), 4, "a relabel must not add records")
         remarks = {uuid: record["remark"] for uuid, record in MockGoWaveServer.hosts.items()}
-        self.assertEqual(remarks[first[0]], "\U0001F1E9\U0001F1EA VLESS · REALITY · Vision — ams-eu")
-        self.assertEqual(remarks[first[3]], "\U0001F1E9\U0001F1EA Trojan · gRPC · TLS — ams-eu")
+        self.assertEqual(remarks[first[0]], "\U0001F1E9\U0001F1EA ams-eu VLESS-REALITY")
+        self.assertEqual(remarks[first[3]], "\U0001F1E9\U0001F1EA ams-eu TROJAN-GRPC")
         for uuid, record in before.items():
             self.assertEqual(MockGoWaveServer.hosts[uuid]["inbound"], record["inbound"])
             self.assertEqual(MockGoWaveServer.hosts[uuid]["nodes"], record["nodes"])

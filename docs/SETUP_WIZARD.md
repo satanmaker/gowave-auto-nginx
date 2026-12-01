@@ -312,11 +312,11 @@ The remark of a Host record is the name a subscription shows, so the country and
 in the client's proxy list: one line per enabled profile, in the same order on every node.
 
 ```
-🇳🇱 VLESS · REALITY · Vision — ams-01
-🇳🇱 VLESS · TLS · Vision — ams-01
-🇳🇱 VLESS · XHTTP · TLS — ams-01
-🇳🇱 VLESS · WebSocket · TLS — ams-01
-🇳🇱 Trojan · gRPC · TLS — ams-01
+🇳🇱 ams-01 VLESS-REALITY
+🇳🇱 ams-01 VLESS-XTLS
+🇳🇱 ams-01 VLESS-XHTTP
+🇳🇱 ams-01 VLESS-WS
+🇳🇱 ams-01 TROJAN-GRPC
 ```
 
 The Vision line is the optional profile: a deployment that was not given a third domain publishes
