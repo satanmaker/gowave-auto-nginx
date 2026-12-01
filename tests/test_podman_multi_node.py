@@ -8413,6 +8413,101 @@ MENU-END rc=0
 """
 
 
+class _NodeNamePodman:
+    """Answers each script the case runs with its own prepared bytes."""
+
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.scripts = []
+
+    def exec_bash(self, name, script, check=True, input_text=None, timeout=300):
+        self.scripts.append(script)
+        stdout, returncode = self.answers.pop(0)
+        return subprocess.CompletedProcess(
+            ["bash", "-lc", script], returncode, stdout, "",
+        )
+
+
+class _NodeNameProduct:
+    def __init__(self, answers, names=()):
+        self.podman = _NodeNamePodman(answers)
+        self.names = list(names)
+
+    def require_installed(self):
+        return _WizardCaseTarget()
+
+    def require_worker(self):
+        return _WizardCaseTarget()
+
+    def panel_surface(self, case_id):
+        return {"surface": {"nodes": {"names": list(self.names)}}}
+
+
+class TestNodeNameCase(unittest.TestCase):
+    """MN-NODE-NAME: the proposal counts the Panel, the record keeps the country."""
+
+    PREPARE = (
+        '{"created": true, "fixture_uuid": "uuid-fixture", "worker_name": "worker-1", '
+        '"worker_uuid": "uuid-worker", "worker_country": "XX"}'
+    )
+    READER = "FIRST\tNL 1\nSECOND\tNL 2\nTHIRD\tNL 1 1\nHOLDER\talready used by the Panel\n"
+    FINISH = '{"after": "NL", "restored": "XX", "deleted": true}'
+
+    def case(self, *, prepare=PREPARE, reader=READER, finish=FINISH,
+             names=("worker-1",), reader_rc=0):
+        product = _NodeNameProduct(
+            [(prepare, 0), (reader, reader_rc), (finish, 0)], names=names,
+        )
+        return multi_node.case_node_name(product), product
+
+    def test_the_reader_counts_the_panel_and_the_country_is_read_back(self):
+        facts, product = self.case()
+        self.assertEqual(facts["proposals"], ["NL 1", "NL 2"])
+        self.assertEqual(facts["collision_reply"], "NL 1 1")
+        self.assertIn("the Panel", facts["holder"])
+        self.assertEqual(facts["country_written"], "NL")
+        self.assertEqual(facts["country_read_back"], "NL")
+        self.assertEqual(facts["country_restored"], "XX")
+        self.assertTrue(facts["fixture_removed"])
+        reader_script = product.podman.scripts[1]
+        self.assertIn("wizard_read_node_name", reader_script)
+        self.assertIn("'NL'", reader_script)
+        self.assertNotIn("MN-NODE-NAME", reader_script,
+                         "the case quoted its own id inside the script it ran")
+
+    def test_a_proposal_that_ignores_the_inventory_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(reader="FIRST\tNL 1\nSECOND\tNL 1\nTHIRD\tNL 1 1\n"
+                             "HOLDER\talready used by the Panel\n")
+        self.assertIn("proposed ['NL 1', 'NL 1']", str(caught.exception))
+
+    def test_a_collision_that_does_not_name_the_panel_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(reader="FIRST\tNL 1\nSECOND\tNL 2\nTHIRD\tNL 1 1\nHOLDER\t\n")
+        self.assertIn("did not name the Panel", str(caught.exception))
+
+    def test_a_collision_that_is_not_reproposed_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(reader="FIRST\tNL 1\nSECOND\tNL 2\nTHIRD\tNL 2\n"
+                             "HOLDER\talready used by the Panel\n")
+        self.assertIn("instead of the next number", str(caught.exception))
+
+    def test_a_country_that_was_not_read_back_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(finish='{"after": "XX", "restored": "XX", "deleted": true}')
+        self.assertIn("read back as 'XX'", str(caught.exception))
+
+    def test_a_fixture_left_in_the_inventory_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(names=("worker-1", "NL 1"))
+        self.assertIn("still in the Panel inventory", str(caught.exception))
+
+    def test_a_reader_that_failed_is_not_read_as_a_proposal(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(reader="Traceback (most recent call last):\n", reader_rc=1)
+        self.assertIn("name reader failed", str(caught.exception))
+
+
 class TestWizardFlowCase(unittest.TestCase):
     """MN-WIZARD-FLOW: one plan card, a mixed batch, one retry, the menu."""
 

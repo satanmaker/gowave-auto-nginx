@@ -193,6 +193,27 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "All-in-One Master VPS Installation Verification",
     },
     {
+        "id": "PO-UNREACHABLE",
+        "requirement": "Independent Panel-only acceptance topology",
+        "assertion": "On a Panel host that offers the add-node menu, an address no probe reaches is put to the operator as continue, skip or stop, and answering skip reports the node as skipped without contacting it, asking for a host key, or changing the Panel's inventory.",
+        "topology": ["panel-only"],
+        "promotion_target": "Independent Panel-only acceptance topology",
+    },
+    {
+        "id": "AIO-UNREACHABLE",
+        "requirement": "Independent All-in-One acceptance topology",
+        "assertion": "On an All-in-One host that offers the add-node menu, an address no probe reaches is put to the operator as continue, skip or stop, and answering skip reports the node as skipped without contacting it, asking for a host key, or changing the Panel's inventory.",
+        "topology": ["aio"],
+        "promotion_target": "Independent All-in-One acceptance topology",
+    },
+    {
+        "id": "MN-NODE-NAME",
+        "requirement": "Distributed Worker VPS Deployment Verification",
+        "assertion": "The shipped name reader proposes `<code> 1` when the Panel holds no node of that country, proposes `<code> 2` once one does, refuses a typed taken name by naming the Panel as its holder and re-proposing it on its own base, and the country written through the shipped client is read back from `GET /api/nodes` and restored.",
+        "topology": ["multi-node"],
+        "promotion_target": "Distributed Worker VPS Deployment Verification",
+    },
+    {
         "id": "MN-INSTALL",
         "requirement": "Distributed Worker VPS Deployment Verification",
         "assertion": "The real operator runs its documented All-in-One install on a clean Master host while a second clean supported systemd host sits beside it untouched, and the Worker stays unprovisioned until the operator registers it.",

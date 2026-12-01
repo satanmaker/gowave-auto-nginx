@@ -87,8 +87,10 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 
 | Requirement | Cases |
 | --- | --- |
+| Independent Panel-only acceptance topology | `PO-UNREACHABLE` |
 | Real Panel subscription lifecycle | `AIO-AUTH` |
 | Panel subscription representations | `SUB-EDGE`, `SUB-EDGE-BAD` |
+| Independent All-in-One acceptance topology | `AIO-UNREACHABLE` |
 | Independent All-in-One acceptance topology | `NGX-HYGIENE`, `NGX-SCANNER` |
 | Independent All-in-One acceptance topology | `PRE-INPUTS`, `PRE-INPUTS-BAD` |
 | Independent All-in-One acceptance topology | `PRE-PROXY-CIDR`, `PRE-PROXY-CIDR-OVERRIDE` |
@@ -120,7 +122,7 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 | Live scenario parity | `REV-01`, `REV-02`, `BOOT-02` |
 | Live scenario parity | `NEG-01`, `NEG-04` |
 | Live scenario parity | `AIO-AUTH-NEG`, `MN-DUP-ADD`, `RED-01`, `RED-02`, `APIC-01` |
-| Independent Multi-Node acceptance topology | `MN-ENV-CONTRACT` |
+| Independent Multi-Node acceptance topology | `MN-ENV-CONTRACT`, `MN-NODE-NAME` |
 | Independent All-in-One acceptance topology | `VERIFIED-ARTIFACT-FETCH` |
 | Independent All-in-One acceptance topology | `PINNED-INSTALLER-HOSTS` |
 | Independent All-in-One acceptance topology | `PANEL-ASSET-VERIFICATION` |

@@ -19,6 +19,7 @@ from tools.podman_e2e import (  # noqa: E402
     matrix,
     panel_only,
     topology,
+    unreachable as podman_unreachable,
 )
 from tools.podman_e2e.runner import CaseBlocked, RunContext  # noqa: E402
 
@@ -295,6 +296,87 @@ def installed(context, results=(), host=None):
     return product, host, product.podman
 
 
+class _UnreachablePodman:
+    """Answers the inventory read and the menu run; the case reads nothing else."""
+
+    def __init__(self, inventories, menu_output, menu_rc=0):
+        self.inventories = list(inventories)
+        self.menu_output = menu_output
+        self.menu_rc = menu_rc
+        self.scripts = []
+
+    def exec_bash(self, name, script, check=True, input_text=None, timeout=300):
+        self.scripts.append(script)
+        if "urllib.request" in script:
+            inventory = self.inventories.pop(0)
+            return subprocess.CompletedProcess(
+                ["bash", "-lc", script], 0, json.dumps(inventory), "",
+            )
+        return subprocess.CompletedProcess(
+            ["bash", "-lc", script], self.menu_rc, self.menu_output, "",
+        )
+
+
+class _UnreachableProduct:
+    def __init__(self, podman):
+        self.podman = podman
+        self.target_name = "panel-only-test"
+
+    def require_installed(self):
+        return self
+
+
+class TestUnreachableDecisionCase(unittest.TestCase):
+    """PO-UNREACHABLE / AIO-UNREACHABLE: skipping an unreachable address touches nothing."""
+
+    OUTPUT = (
+        "unreachable.invalid did not answer probes from DE.\n"
+        "1) onboard this node anyway\n"
+        "2) skip this node\n"
+        "3) stop the installation\n"
+        "unreachable.invalid was skipped; nothing was authorised or registered for it.\n"
+        "Nothing was registered for unreachable.invalid: its address was skipped.\n"
+        "RC=0\nSCAN=NEVER\nFINGERPRINT=NEVER\n"
+        "PROBE-UNREACHABLE\n"
+    )
+
+    def case(self, *, inventories=(["worker-1"], ["worker-1"]), output=OUTPUT):
+        product = _UnreachableProduct(_UnreachablePodman(list(inventories), output))
+        return podman_unreachable.case_unreachable_decision(
+            product, podman_unreachable.CASE_ID), product
+
+    def test_a_skip_reports_the_node_and_leaves_the_inventory_alone(self):
+        facts, product = self.case()
+        self.assertEqual(facts["probe"], "unreachable")
+        self.assertEqual(facts["answer"], "skip")
+        self.assertEqual(facts["scan"], "never")
+        self.assertEqual(facts["fingerprint"], "never")
+        self.assertTrue(facts["inventory_unchanged"])
+        self.assertEqual(len(product.podman.scripts), 3)
+        runner = product.podman.scripts[1]
+        self.assertIn("reachability_probe", runner)
+        self.assertIn("pty.openpty", runner)
+
+    def test_a_menu_without_the_three_answers_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(output=self.OUTPUT.replace("3) stop the installation\n", ""))
+        self.assertIn("three answers", str(caught.exception))
+
+    def test_a_decision_that_contacted_the_node_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(output=self.OUTPUT.replace("SCAN=NEVER", "SCAN=SCANNED"))
+        self.assertIn("scan ran after an unreachable address", str(caught.exception))
+
+    def test_a_host_key_question_after_the_decision_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(output=self.OUTPUT.replace("FINGERPRINT=NEVER", "FINGERPRINT=CONFIRMED"))
+        self.assertIn("asked for a host key", str(caught.exception))
+
+    def test_an_inventory_that_changed_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(inventories=(["worker-1"], ["worker-1", "unreachable.invalid"]))
+        self.assertIn("changed the Panel inventory", str(caught.exception))
+
 class TestPanelOnlySuite(unittest.TestCase):
     """The suite is the declaration: five ids, one install, one registration."""
 
@@ -307,7 +389,7 @@ class TestPanelOnlySuite(unittest.TestCase):
         suite = panel_only.cases(FakePodman(self.context))
         self.assertEqual(
             [case.id for case in suite],
-            ["PO-INSTALL", "PO-HOST", "PO-FIREWALL", "PO-API", "PO-SQUAD",
+            ["PO-INSTALL", "PO-HOST", "PO-UNREACHABLE", "PO-FIREWALL", "PO-API", "PO-SQUAD",
              "PO-SQUAD-REFUSED", "MN-ADD-NODE-REFUSED"],
         )
         self.assertEqual({case.topology for case in suite}, {"panel-only"})

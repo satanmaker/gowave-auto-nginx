@@ -609,6 +609,16 @@ requirements:
         jobs: [All-in-One Podman Acceptance]
 
 cases_by_requirement:
+  - requirement: Independent Panel-only acceptance topology
+    cases: [PO-UNREACHABLE]
+    reason: >-
+      the requirement's scenarios state the Panel-only install and the
+      registration that follows it, and no scenario states the add-node menu
+      that host offers: the address is probed under the run's single consent,
+      and an address no probe reaches is put to the operator as continue, skip
+      or stop. Skipping leaves the node untouched - no scan, no host-key
+      question, no authorised key, no registration - and the Panel's inventory
+      as it was
   - requirement: Real Panel subscription lifecycle
     cases: [AIO-AUTH]
     reason: >-
@@ -624,6 +634,16 @@ cases_by_requirement:
       a preview crawler with an empty 204, close a raw target no client would
       send, and keep the credential out of its access log. No scenario of the
       requirement states the edge contract
+  - requirement: Independent All-in-One acceptance topology
+    cases: [AIO-UNREACHABLE]
+    reason: >-
+      the requirement's scenarios state what the All-in-One install leaves
+      running and what a client is served, and no scenario states the add-node
+      menu the installed Panel host also offers: the address is probed under the
+      run's single consent, and an address no probe reaches is put to the
+      operator as continue, skip or stop. Skipping has to leave the node
+      untouched - no scan, no host-key question, no authorised key, no
+      registration - and the Panel's inventory as it was
   - requirement: Independent All-in-One acceptance topology
     cases: [NGX-HYGIENE, NGX-SCANNER]
     reason: >-
@@ -1388,7 +1408,7 @@ cases_by_requirement:
       `allowInsecure` or a disabled hostname check added to either makes the
       other clauses describe a client nobody ships
   - requirement: Independent Multi-Node acceptance topology
-    cases: [MN-ENV-CONTRACT]
+    cases: [MN-ENV-CONTRACT, MN-NODE-NAME]
     reason: >-
       the requirement states what the Worker registration leaves running and
       what a client is served, and no scenario states the environment contract:
@@ -1397,7 +1417,12 @@ cases_by_requirement:
       Panel, and the Panel reports the correct endpoint and connected state. The
       case serves that parity sentence by driving `node add` with the seven
       environment variables and verifying the Panel's node, endpoint and host
-      inventory.
+      inventory. MN-NODE-NAME serves it for the two answers that are not in the
+      plan: the shipped reader proposes `<code> 1` from an inventory with no node
+      of that country and `<code> 2` once one exists, refuses a typed taken name
+      by naming the Panel and re-proposes it on its own base, and the country
+      written through the shipped client is read back from `GET /api/nodes` and
+      restored, with the throwaway record removed before the case returns.
   - requirement: Independent All-in-One acceptance topology
     cases: [VERIFIED-ARTIFACT-FETCH]
     reason: >-

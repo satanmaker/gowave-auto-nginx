@@ -36,6 +36,7 @@ from . import (
     hook_ownership,
     ingress,
     ingress_matrix,
+    unreachable,
     matrix,
     operator_access,
     ownership,
@@ -10834,6 +10835,12 @@ def cases(
     suite = [
         Case(INSTALL_CASE_ID, "aio", lambda context: product.install(),
              timeout_seconds=INSTALL_TIMEOUT_SECONDS),
+        # The unreachable-address decision on the Panel host the menu offers:
+        # the probe's verdict is replaced, the decision is the product's, and a
+        # skip authorises no key and registers nothing.
+        Case(unreachable.AIO_CASE_ID, "aio",
+             lambda context: unreachable.case_unreachable_decision(product, unreachable.AIO_CASE_ID),
+             timeout_seconds=unreachable.TIMEOUT_SECONDS),
         Case("AIO-PACKAGES", "aio", lambda context: case_packages(product), timeout_seconds=300),
         Case("AIO-04", "aio", lambda context: case_services(product), timeout_seconds=300),
         Case("AIO-01", "aio", lambda context: case_panel_ready(product), timeout_seconds=300),
