@@ -588,13 +588,13 @@ class TestPanelOnlyTopology(unittest.TestCase):
         self.assertEqual(record["install_command"], instance.install_script())
         self.assertEqual(record["vision_domain"], "")
 
-    def test_the_topology_declares_the_seven_panel_only_cases(self):
+    def test_the_topology_declares_the_eight_panel_only_cases(self):
         suite = panel_only.cases(FakePodman())
         self.assertEqual(
             [case.id for case in suite],
             [
-                "PO-INSTALL", "PO-HOST", "PO-FIREWALL", "PO-API", "PO-SQUAD",
-                "PO-SQUAD-REFUSED",
+                "PO-INSTALL", "PO-HOST", "PO-UNREACHABLE", "PO-FIREWALL", "PO-API",
+                "PO-SQUAD", "PO-SQUAD-REFUSED",
                 # The add-node refusal needs a Panel and no Worker, so both
                 # topologies run it: Panel-only is where the mutation boundary it
                 # asserts stays crossed by construction.
@@ -631,8 +631,8 @@ class TestPanelOnlyTopology(unittest.TestCase):
         self.assertEqual(
             [case.id for case in suite],
             [
-                "PO-INSTALL", "PO-HOST", "PO-FIREWALL", "PO-API", "PO-SQUAD",
-                "PO-SQUAD-REFUSED", "MN-ADD-NODE-REFUSED",
+                "PO-INSTALL", "PO-HOST", "PO-UNREACHABLE", "PO-FIREWALL", "PO-API",
+                "PO-SQUAD", "PO-SQUAD-REFUSED", "MN-ADD-NODE-REFUSED",
             ],
         )
         self.assertEqual(run_podman_e2e.TOPOLOGIES, ("aio", "multi-node", "panel-only"))
