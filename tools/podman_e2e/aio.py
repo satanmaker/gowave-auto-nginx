@@ -6223,6 +6223,10 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
     # signing key and, on an All-in-One host, the Node's key — are each readable
     # on the host the probe ran on, so the probe has to have found more than the
     # one value it could always fall back on before its counts mean anything.
+    require("SUB-SERVED", int(facts.get("secret_skipped") or 0) == 0,
+            f"{facts.get('secret_skipped')!r} value(s) in the product's environment files were "
+            "too short to scan, so the needle count below covers fewer secrets than the host "
+            "holds and a zero hit count is not evidence")
     require("SUB-SERVED", int(facts.get("secret_needles") or 0) >= 2,
             f"the secret scan looked for {facts.get('secret_needles')!r} value(s), so a zero hit "
             "count is not evidence: the administrator's password and the keys in the product's "

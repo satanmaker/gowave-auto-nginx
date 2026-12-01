@@ -917,10 +917,17 @@ class AioTopology:
         leaf = acme_fixture.generate_leaf(
             self.acme.ca.directory, "echo", ("DNS:" + ECHO_HOST,),
         )
-        for source, name in ((leaf["cert"], ECHO_CERT_NAME), (leaf["key"], ECHO_KEY_NAME)):
+        # The certificate is public and the key is not: the key's copy used to be
+        # world-readable, which put a usable private key beside a certificate the
+        # probe hands to a container. The directory is 0700, so 0600 on the key is
+        # the same access for the harness and none for anyone else.
+        for source, name, mode in (
+            (leaf["cert"], ECHO_CERT_NAME, 0o644),
+            (leaf["key"], ECHO_KEY_NAME, 0o600),
+        ):
             destination = self._ca_dir / name
             destination.write_bytes(source.read_bytes())
-            destination.chmod(0o644)
+            destination.chmod(mode)
         directory = self.context.secret_dir / "echo"
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.echo_dir = directory
