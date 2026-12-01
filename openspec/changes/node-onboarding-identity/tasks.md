@@ -200,7 +200,27 @@
     `tests.test_wizard tests.test_install_mode tests.test_reachability` → `Ran 269 tests in 109.313s … OK`;
     `bash -n` and `shellcheck --severity=error` clean on `modules/ssh_bootstrap.sh`, `modules/wizard.sh`
     and `modules/i18n.sh`.
-- [ ] 5.4 Put the local node through the same order, using the Panel's own address for the probe and reading the name after the country: `GOWAVE_LOCAL_NODE_NAME` is produced by that reader, not by the plan. Verify: `tests/test_install_mode.py` asserts the probe precedes the local node's registration, that the country prompt precedes the name prompt, and that the two empty-fallback behaviours ("country unknown", "name empty") do not abort the install.
+- [x] 5.4 Put the local node through the same order, using the Panel's own address for the probe and reading the name after the country: `GOWAVE_LOCAL_NODE_NAME` is produced by that reader, not by the plan. Verify: `tests/test_install_mode.py` asserts the probe precedes the local node's registration, that the country prompt precedes the name prompt, and that the two empty-fallback behaviours ("country unknown", "name empty") do not abort the install.
+  - Done: `wizard_local_node_identity <address> [known-name]` asks the exit country and then the name, prints
+    `<country><TAB><name>`, and `cmd_install` reads it after the node serves and before the registration
+    heredoc, which consumes `GOWAVE_LOCAL_NODE_NAME`/`GOWAVE_LOCAL_COUNTRY`; `local_node_name` now starts
+    from `GOWAVE_LOCAL_NODE_NAME` with no plan-label fallback. The Panel's own address is probed by the
+    pre-mutation `reachability_offer pre` that already ran there, which is the documented asymmetry.
+    A failed country lookup keeps `country=""` and the name is still asked; an empty name falls back to
+    `local-node`; both return 0. A name `state.json` recorded for `127.0.0.1` is passed in and not asked
+    again, because a second name would be a second node. The reader runs in this shell with its name on a
+    temporary file rather than in a command substitution, so the country a pasted flag supplies is not
+    lost with the subshell.
+    `TestLocalNodeOrder` (6 cases) drives the function with stubs: country before name (and the name asked
+    with `DE`), an unknown country that still asks and does not abort, an empty name that keeps
+    `local-node`, a non-interactive run that asks only the country, a pasted flag that supplies the
+    country, and a recorded name that is not asked again. `TestLocalNodeStepOrder` asserts in
+    `cmd_install` that the probe precedes `install_local_node`, which precedes the identity step, which
+    precedes the registration. Asking the name first turns 2 cases red; making an unknown country abort
+    turns 2 cases red with errors.
+    `python3 -m unittest tests.test_install_mode tests.test_wizard tests.test_ssh_bootstrap
+    tests.test_reachability` → `Ran 329 tests in 114.724s … OK`; `bash -n` and
+    `shellcheck --severity=error` clean on `modules/wizard.sh` and `gowave-auto.sh`.
 - [ ] 5.5 Give the interactive add-node menu the same order: address, probe, onboarding, country, name, registration. Verify: `tests/test_wizard.py` drives the menu and asserts no name question appears before the probe, and that a skipped node registers nothing.
 
 ## 6. Text, labels and documents

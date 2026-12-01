@@ -296,7 +296,7 @@ cmd_install() {
     # The local node keeps the operator's own word for this server on a wizard
     # run; an installation that never collected a plan keeps the historical
     # name so its state, tags and remarks stay what earlier versions produced.
-    local local_node_name="${GOWAVE_PLAN_LOCAL_LABEL:-local-node}"
+    local local_node_name="${GOWAVE_LOCAL_NODE_NAME:-local-node}"
     acquire_lock
     local panel_domain="${GOWAVE_INSTALL_POSITIONAL[0]:-}"
     local reality_domain="${GOWAVE_INSTALL_POSITIONAL[1]:-}"
@@ -665,18 +665,40 @@ cmd_install() {
     CURRENT_STEP="install: local node"
     local local_country=""
     if [[ "$install_mode" == "all-in-one" ]]; then
-        local secret_key
+        local secret_key identity
         secret_key=$(extract_secret_key "$GOWAVE_DIR")
         draft_checkpoint local-node running deployment 1 || true
         install_local_node "$secret_key" 3002
         verify_node_mtls_health "$secret_key" 3002
+        # The answer is about the route this node's traffic leaves from, and it
+        # is asked once the node serves. The name follows it, in the same order a
+        # Worker takes, and both are read before the registration below.
+        # A rerun keeps the name the deployment recorded: a second name would be
+        # a second node, and the Panel refuses a second node by the same name.
+        local recorded_name=""
+        recorded_name=$(python3 - "$STATE_FILE" <<'PY' || true
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        state = json.load(handle)
+except (OSError, ValueError):
+    raise SystemExit(0)
+for node in state.get("nodes") or []:
+    if isinstance(node, dict) and node.get("address") == "127.0.0.1" and node.get("name"):
+        print(node["name"])
+        break
+PY
+        )
+        identity=$(wizard_local_node_identity 127.0.0.1 "$recorded_name") || identity=""
+        if [[ -n "$identity" ]]; then
+            IFS=$'\t' read -r local_country local_node_name <<< "$identity"
+        fi
         # The handshake that just completed is the local node's evidence: the
-        # checkpoint records the verdict, and a resumed run re-runs this same
-        # handshake instead of reinstalling the node.
+        # checkpoint records the verdict and the name it registered, and a
+        # resumed run re-runs this same handshake instead of reinstalling.
         draft_checkpoint local-node verified complete 1 "" "$local_node_name" || true
-        # Asked only once this node serves: the answer is about the route its
-        # traffic leaves from, and a node that never came up has no such route.
-        local_country=$(wizard_local_exit_country "$local_node_name") || local_country=""
         configure_ufw false "" 3002
     else
         configure_ufw false ""
