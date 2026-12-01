@@ -898,22 +898,10 @@ wizard_verify_panel_api() {
     return 0
 }
 
-# The display name is the operator's own word for the server, so it is shown
-# beside the role rather than inside the catalog sentence: a translated
-# sentence cannot decide where the name reads best, and the name is data.
-_wizard_plan_role_label() {
-    local role="$1" name="${2:-}"
-    if [[ -n "$name" ]]; then
-        printf '%s (%s)' "$role" "$name"
-    else
-        printf '%s' "$role"
-    fi
-}
-
 wizard_plan_summary() {
     local i vision
     printf '%s\n' "$(t wizard.plan.summary)"
-    printf '%s\n' "$(tf wizard.plan.panel_host "$(_wizard_plan_role_label "Panel" "$GOWAVE_PLAN_LOCAL_LABEL")" "$GOWAVE_PLAN_PANEL_NAME" "$GOWAVE_PLAN_CAMOUFLAGE_NAME" "${GOWAVE_PLAN_VISION_NAME:-none}")"
+    printf '%s\n' "$(tf wizard.plan.panel_host "Panel" "$GOWAVE_PLAN_PANEL_NAME" "$GOWAVE_PLAN_CAMOUFLAGE_NAME" "${GOWAVE_PLAN_VISION_NAME:-none}")"
     # The cover apex is its own owned name, so the plan states whether one was
     # selected instead of showing a suffix-derived guess as if it were chosen.
     if [[ -n "$GOWAVE_PLAN_COVER_NAME" ]]; then
@@ -930,13 +918,14 @@ wizard_plan_summary() {
         # A Worker's first name is its transport plus static cover, never a
         # Panel: the summary labels it by what the name serves, so an operator
         # reading the plan cannot mistake the Worker for a second Panel.
-        printf '%s\n' "$(tf wizard.plan.worker_host "$(_wizard_plan_role_label "node $((i + 1))" "${GOWAVE_PLAN_NODE_LABELS[$i]:-}")" "${GOWAVE_PLAN_NODE_NAMES[$i]}" "${GOWAVE_PLAN_NODE_CAMOUFLAGE[$i]}" "${vision:-none}")"
+        printf '%s\n' "$(tf wizard.plan.worker_host "node $((i + 1))" "${GOWAVE_PLAN_NODE_NAMES[$i]}" "${GOWAVE_PLAN_NODE_CAMOUFLAGE[$i]}" "${vision:-none}")"
     done
     printf '%s\n' "$(tf wizard.plan.certificates "$(wizard_plan_certificate_count)")"
     # The exit country is a fact about a node's own outbound route, and that
     # route only exists once the node does. Review therefore marks it as still to
     # come instead of opening SSH to a server the operator has not agreed to yet.
     printf '%s\n' "$(t wizard.plan.country_pending)"
+    printf '%s\n' "$(t wizard.plan.names_pending)"
     if [[ "$GOWAVE_PLAN_SHARED_DOMAIN" == "yes" ]]; then
         printf '%s\n' "$(t wizard.plan.shared)"
     else
@@ -975,6 +964,16 @@ draft_offer_resume() {
     document=$(draft_load 2>/dev/null) || rc=$?
     if (( rc == 3 )); then
         # No draft: every install that never reached review meets this.
+        return 1
+    elif (( rc == 5 )); then
+        # The stored plan is in an older schema's vocabulary: it cannot be
+        # restored, and offering to continue it would end at the first save the
+        # store refuses. The refusal names what it held so the domains can be
+        # re-entered, then a new plan is collected. The deployment is untouched.
+        printf '%s\n' "$(tf wizard.draft.outdated "$GOWAVE_DRAFT_PATH")" >&2
+        draft_legacy_summary "$GOWAVE_DRAFT_PATH" >&2 || true
+        wizard_reset_plan
+        draft_abandon
         return 1
     elif (( rc != 0 )); then
         printf '%s\n' "$(tf wizard.draft.unreadable "$rc")" >&2
@@ -1037,7 +1036,7 @@ draft_offer_resume() {
 }
 
 wizard_collect_plan() {
-    local panel camouflage vision local_label i resume_rc=0
+    local panel camouflage vision i resume_rc=0
 
     wizard_reset_plan
     # A saved plan replaces the questions it already answers. With no draft
@@ -1075,13 +1074,6 @@ wizard_collect_plan() {
         wizard_register_host panel "$panel" "$camouflage" "$vision" || return 1
         draft_save_plan || true
     fi
-    # A Panel-only host runs no local node, so there is no local node to name.
-    if [[ "$GOWAVE_PLAN_VARIANT" != "panel-only" && -z "$GOWAVE_PLAN_LOCAL_LABEL" ]]; then
-        local_label=$(wizard_read_label "$(t wizard.name.local_node_label)") || return 1
-        wizard_register_label panel "$local_label"
-        draft_save_plan || true
-    fi
-
     if [[ -z "$GOWAVE_PLAN_EMAIL" ]]; then
         GOWAVE_PLAN_EMAIL=$(wizard_read_email) || return 1
         draft_save_plan || true
@@ -1095,7 +1087,7 @@ wizard_collect_plan() {
             draft_save_plan || true
         fi
         for ((i = 1; i <= GOWAVE_PLAN_NODE_COUNT; i++)); do
-            local node_name node_camouflage node_vision="" node_label
+            local node_name node_camouflage node_vision=""
             # A node the draft already holds is not asked again; a node the
             # interruption never reached is asked whole. The two answers of one
             # card are saved together, so the saved count is the whole card.
@@ -1110,10 +1102,6 @@ wizard_collect_plan() {
                 if ! wizard_register_host worker "$node_name" "$node_camouflage" "$node_vision"; then
                     return 1
                 fi
-            fi
-            if (( ${#GOWAVE_PLAN_NODE_LABELS[@]} < i )); then
-                node_label=$(wizard_read_label "$(tf wizard.name.node_label "$i")") || return 1
-                wizard_register_label worker "$node_label"
             fi
             draft_save_plan || true
         done
@@ -1154,8 +1142,6 @@ _wizard_review_value() {
         node_name_*) printf '%s' "${GOWAVE_PLAN_NODE_NAMES[${field#node_name_}]}" ;;
         node_camouflage_*) printf '%s' "${GOWAVE_PLAN_NODE_CAMOUFLAGE[${field#node_camouflage_}]}" ;;
         node_vision_*) printf '%s' "${GOWAVE_PLAN_NODE_VISION[${field#node_vision_}]:-}" ;;
-        local_node_label) printf '%s' "$GOWAVE_PLAN_LOCAL_LABEL" ;;
-        node_label_*) printf '%s' "${GOWAVE_PLAN_NODE_LABELS[${field#node_label_}]:-}" ;;
     esac
 }
 
@@ -1163,7 +1149,7 @@ _wizard_review_value() {
 _wizard_review_label() {
     local field="$1" index=0
     case "$field" in
-        node_name_*|node_camouflage_*|node_vision_*|node_label_*)
+        node_name_*|node_camouflage_*|node_vision_*)
             index=$(( ${field##*_} + 1 ))
             ;;
     esac
@@ -1180,8 +1166,6 @@ _wizard_review_label() {
         node_name_*) tf plan_review.field.node_name "$index" ;;
         node_camouflage_*) tf plan_review.field.node_camouflage "$index" ;;
         node_vision_*) tf plan_review.field.node_vision "$index" ;;
-        local_node_label) t plan_review.field.local_node_label ;;
-        node_label_*) tf plan_review.field.node_label "$index" ;;
     esac
 }
 
@@ -1192,9 +1176,9 @@ _wizard_review_apply() {
     local field="$1" new_value="$2" node_idx taken owner checkpoint="" state
     if (( GOWAVE_DRAFT_RESUMED == 1 )); then
         case "$field" in
-            variant | panel_domain | camouflage_domain | vision_domain | cover_domain | cover_www | local_node_label)
+            variant | panel_domain | camouflage_domain | vision_domain | cover_domain | cover_www)
                 checkpoint=panel ;;
-            node_name_* | node_camouflage_* | node_vision_* | node_label_*)
+            node_name_* | node_camouflage_* | node_vision_*)
                 checkpoint="node-$(( ${field##*_} + 1 ))" ;;
         esac
         if [[ -n "$checkpoint" ]]; then
@@ -1388,25 +1372,6 @@ _wizard_review_apply() {
             fi
             GOWAVE_PLAN_NODE_VISION[$node_idx]="$new_value"
             ;;
-        local_node_label|node_label_*)
-            new_value=$(wizard_normalize_label "$new_value")
-            if [[ -z "$new_value" ]]; then
-                printf '%s
-' "$(t wizard.name.label_empty)" >&2
-                return 1
-            fi
-            if [[ "$new_value" != "$(_wizard_review_value "$field")" ]] \
-                && ! owner=$(wizard_plan_label_owner "$new_value"); then
-                printf '%s\n' "$(tf wizard.name.label_duplicate "$new_value" "$owner")" >&2
-                return 1
-            fi
-            if [[ "$field" == "local_node_label" ]]; then
-                GOWAVE_PLAN_LOCAL_LABEL="$new_value"
-            else
-                node_idx="${field#node_label_}"
-                GOWAVE_PLAN_NODE_LABELS[$node_idx]="$new_value"
-            fi
-            ;;
     esac
     return 0
 }
@@ -1469,9 +1434,6 @@ _wizard_review_edit_group() {
 wizard_review_plan() {
     local choice index
     local -a panel_keys=(variant panel_domain camouflage_domain vision_domain)
-    if [[ "$GOWAVE_PLAN_VARIANT" != "panel-only" ]]; then
-        panel_keys+=(local_node_label)
-    fi
     panel_keys+=(email shared_domain node_count cover_domain cover_www)
     while true; do
         printf '\n%s\n' "$(t plan_review.title)"
@@ -1509,8 +1471,7 @@ wizard_review_plan() {
                 if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 3 && choice - 3 < GOWAVE_PLAN_NODE_COUNT )); then
                     index=$((choice - 3))
                     _wizard_review_edit_group "$(tf plan_review.node_title "$((index + 1))")" \
-                        "node_name_$index" "node_camouflage_$index" "node_vision_$index" \
-                        "node_label_$index" || return 1
+                        "node_name_$index" "node_camouflage_$index" "node_vision_$index" || return 1
                     draft_save_plan || true
                 else
                     printf '%s\n' "$(t plan_review.invalid_choice)" >&2
@@ -1773,6 +1734,13 @@ wizard_onboard_nodes() {
 
         record=""
         local identity_key="node-$((i + 1))" checkpoint_state
+        # The plan holds no display name; a resumed run reads the one the Panel
+        # registered from the checkpoint that recorded it, and only a node that
+        # never reached a verdict falls back to its transport name.
+        if [[ -z "$label" ]]; then
+            label=$(draft_checkpoint_field "$identity_key" node_name)
+            [[ "$label" == "missing" ]] && label=""
+        fi
         if (( GOWAVE_DRAFT_RESUMED == 1 )); then
             checkpoint_state=$(draft_checkpoint_state "$identity_key")
             case "$checkpoint_state" in
@@ -1929,7 +1897,7 @@ _wizard_onboard_record() {
             record_out=$(printf '%s\t%s\t%s\t%s' "$host" "VERIFIED" "$readback" \
                 "${node_address}:${node_port}")
             if [[ -n "$identity_key" ]]; then
-                draft_checkpoint "$identity_key" verified complete 1 "$readback" || true
+                draft_checkpoint "$identity_key" verified complete 1 "$readback" "$node_name" || true
             fi
             return 0
             ;;
@@ -1987,7 +1955,7 @@ _wizard_recheck_verified_node() {
         fi
         if [[ -z "$reason" ]]; then
             recheck_out=$(printf '%s\t%s\t%s\t%s' "$host" "VERIFIED" "$readback" "${host}:-")
-            draft_checkpoint "$identity_key" verified complete 1 || true
+            draft_checkpoint "$identity_key" verified complete 1 "" "$registered_name" || true
             return 0
         fi
     fi
