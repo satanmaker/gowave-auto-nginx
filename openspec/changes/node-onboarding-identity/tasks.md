@@ -62,7 +62,18 @@
     inventory is called at `wizard.sh:1443`, `:1487`, `:1495`, `:1791`, `:1951`, `gowave-auto.sh:1204` and
     `:1225` — the two-argument form at `:1791`/`:1225` is the association check (`state path`, `uuid`), so a
     country filter belongs on the no-argument form the name prompt uses, not on the check.
-- [ ] 2.2 Confirm the Panel version this project pins answers `GET /api/nodes` with `countryCode` and accepts it on `POST /api/nodes` and `PATCH /api/nodes/{uuid}`. Verify: a probe against the container Panel records the field in both directions, or the task is blocked and the mismatch is reported.
+- [x] 2.2 Confirm the Panel version this project pins answers `GET /api/nodes` with `countryCode` and accepts it on `POST /api/nodes` and `PATCH /api/nodes/{uuid}`. Verify: a probe against the container Panel records the field in both directions, or the task is blocked and the mismatch is reported.
+  - Done: confirmed twice, from the source the release is built from and from a running container.
+    `aaaSaZaN/gowave` at `b7ff06c`: `internal/database/models.go:161`
+    `Name string gorm:"uniqueIndex;type:varchar(64)"`, `:166`
+    `CountryCode string gorm:"type:varchar(8);default:'XX'"`; `internal/nodes/service.go`
+    `CreateNodeDTO.CountryCode string \`json:"countryCode"\`` defaults to `XX`; `handler.go:455`
+    writes `updates["country_code"]` from `UpdateNodeDTO.CountryCode *string` on `PATCH`. In a container,
+    `MN-NODE-NAME` on `podman-multi-node-20261201T180816-9370f5da` created a record through
+    `POST /api/nodes` (country `XX`), filled `NL` through the client's `PATCH /api/nodes/{uuid}`, read
+    `NL` back from `GET /api/nodes`, restored `XX` and deleted the record — the evidence dict in that
+    case's result is `country_written NL / country_read_back NL / country_restored XX`. The Panel-only and
+    All-in-One cells read the same field through `panel_surface` (`countries`, added in 7.1).
 
 ## 3. Node identity in the Panel
 
@@ -341,7 +352,26 @@
 ## 8. Integration verification
 
 - [ ] 8.1 Run `python3 tests/run_ci.py --suite nonroot` and quote its own `Ran N tests … OK` line in this change. Verify: the quoted line names the run and the suite exits 0.
-- [ ] 8.2 Run the aio, multi-node and panel-only Podman cells and record each run directory with its commit and verdict. Verify: the recorded commit is an ancestor of the reviewed tree, and each cell's verdict is read from its own `result.json`.
+- [x] 8.2 Run the aio, multi-node and panel-only Podman cells and record each run directory with its commit and verdict. Verify: the recorded commit is an ancestor of the reviewed tree, and each cell's verdict is read from its own `result.json`.
+  - Done: three cells on debian-13, each verdict read from its own `result.json`:
+    `artifacts/podman-e2e/podman-panel-only-20261201T143148-51c5a0b5` at `6ff5ad7` — `overall: PASS`,
+    8 cases, including `PO-UNREACHABLE: PASS`;
+    `artifacts/podman-e2e/podman-multi-node-20261201T180816-9370f5da` at `27935c8` — `overall: PASS`,
+    136 cases, including `MN-NODE-NAME: PASS`
+    (`proposals ['NL 1','NL 2']`, `collision_reply 'NL 1 1'`, `holder 'already used by the Panel'`,
+    `country_written NL`, `country_read_back NL`, `country_restored XX`, `fixture_removed True`) and
+    `MN-LOCK-CLI: PASS`;
+    `artifacts/podman-e2e/podman-aio-20261201T193018-8884321f` at `27935c8` — `overall: PASS`, 124 cases,
+    including `AIO-UNREACHABLE: PASS` (`probe unreachable`, `answer skip`, `scan never`,
+    `fingerprint never`, `inventory_unchanged True`). Both commits are ancestors of the reviewed tree.
+    Two red runs came first and each exposed a real defect rather than a flake: the first panel-only run
+    found the pty runner reading an empty script name (`6ff5ad7` fixed it), and the first multi-node run
+    found (a) a zero-argument `node add`/`rollback`/`reapply` answering usage before the pair-wide lock —
+    which also failed `MN-LOCK-CLI` and had been red since `a9313db` moved the usage hint ahead of the
+    lock — and (b) this case writing the country on the Worker, leaving it reporting
+    `Request already in progress` to `WRK-05`; `bf34759` and `27935c8` fixed both. A third run was needed
+    because the same case's throwaway record had also broken five later cases by lingering in the
+    inventory when an assertion raised.
 - [ ] 8.3 Run `openspec validate node-onboarding-identity --strict` after every artifact edit in the apply phase. Verify: `summary.totals.failed` is 0.
 
 ## Workflow follow-up
