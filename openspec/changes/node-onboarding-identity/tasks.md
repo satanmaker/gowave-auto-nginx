@@ -46,7 +46,23 @@
     `TestDeploymentState.test_a_plan_answer_cannot_carry_a_display_name` raises `StateError` and now also
     asserts the reason `unexpected state fields`. `python3 -m unittest tests.test_deployment_state
     tests.test_wizard.TestDeploymentDraftPersistence` → part of `Ran 70 tests in 14.238s … OK` above.
-- [ ] 1.6 Rebase on whichever of `spec-doc-alignment` and `acceptance-evidence-integrity` has landed, and state in this change which quoted totals were updated and that every new assertion is falsifiable. Verify: the catalog counts quoted by the pages equal `tests/cases/catalog.yaml`, and each new assertion is shown red when its property is removed.
+- [x] 1.6 Rebase on whichever of `spec-doc-alignment` and `acceptance-evidence-integrity` has landed, and state in this change which quoted totals were updated and that every new assertion is falsifiable. Verify: the catalog counts quoted by the pages equal `tests/cases/catalog.yaml`, and each new assertion is shown red when its property is removed.
+  - Done: `acceptance-evidence-integrity` is the one that landed (11/11, archived); `spec-doc-alignment` is still at
+    0/39, so this change needs no rebase and sits on `spec/review-remediation` on top of it. Totals updated
+    and re-rendered from the catalog in 7.3: 266 → 269 entries, `container` 252 → 255, Podman-first
+    141 → 144, and the traceability declared-count fixture 7 → 8 panel-only cases.
+    `tests.test_podman_docs` asserts those numbers against `tests/cases/catalog.yaml` and is green
+    (`Ran 89 … OK (skipped=5)`), and `python3 -m tools.podman_e2e.catalog check` prints `CATALOG: PASS`.
+    Every assertion this change adds has a documented red form: the client cases were shown red by
+    removing the `countryCode` write (3 of 5) and the rerun fill (2); the shell cases by restoring the old
+    identifier regex (6 subtests), the old registration guard (1), the inventory-ignoring suggestion (2),
+    the missing collision re-suggestion (2), the removed flag adoption (1), the unfiltered name list (2) and
+    the dropped unreadable message (1); the draft cases by reverting `SCHEMA_VERSION`, disabling the
+    outdated branch and removing the all-in-one topology mapping; the probe case by disabling the
+    `rc == 5` branch and the budget entry; and the three Podman cases by their own damage fixtures
+    (a proposal ignoring the inventory, a collision naming no holder, a country not read back, a leftover
+    fixture, a failed reader, a two-answer menu, a scan after the decision, a host-key question, a changed
+    inventory).
 - [ ] 1.7 Re-check the Independent changes (`secret-and-destructive-paths`, `release-integrity`, `transactional-install-rollback`) after rebase for accidental overlap. Verify: `git diff --name-only` against their branches lists no file this change does not own.
 
 ## 2. Preconditions
@@ -351,7 +367,16 @@
 
 ## 8. Integration verification
 
-- [ ] 8.1 Run `python3 tests/run_ci.py --suite nonroot` and quote its own `Ran N tests … OK` line in this change. Verify: the quoted line names the run and the suite exits 0.
+- [x] 8.1 Run `python3 tests/run_ci.py --suite nonroot` and quote its own `Ran N tests … OK` line in this change. Verify: the quoted line names the run and the suite exits 0.
+  - Done: `python3 tests/run_ci.py --suite nonroot` → `Ran 4021 tests in 3764.066s`, `OK (skipped=6)`, `rc=0`
+    (log `/tmp/nonroot-suite-3.log`). The run started at `0069c19` with one uncommitted, already-written
+    one-line fixture change in `tests/test_podman_multi_node.py`; that content is `7fc3550`, so the tree
+    measured equals HEAD. Two earlier attempts were red for reasons this change owns and fixed: the first
+    run failed the two Podman-catalog count fixtures (fixed in `937f42f`) and the second failed
+    `TestStageBudgetsAreMeasured.test_the_reachability_stage_has_its_own_budget_and_notice` on
+    `401 seconds elapsed` against an exact `400` — a test-side race, repaired in `0069c19` by asserting the
+    reported seconds is at least the seeded elapsed instead of a literal. No other failure appeared in the
+    final run.
 - [x] 8.2 Run the aio, multi-node and panel-only Podman cells and record each run directory with its commit and verdict. Verify: the recorded commit is an ancestor of the reviewed tree, and each cell's verdict is read from its own `result.json`.
   - Done: three cells on debian-13, each verdict read from its own `result.json`:
     `artifacts/podman-e2e/podman-panel-only-20261201T143148-51c5a0b5` at `6ff5ad7` — `overall: PASS`,
@@ -372,7 +397,10 @@
     `Request already in progress` to `WRK-05`; `bf34759` and `27935c8` fixed both. A third run was needed
     because the same case's throwaway record had also broken five later cases by lingering in the
     inventory when an assertion raised.
-- [ ] 8.3 Run `openspec validate node-onboarding-identity --strict` after every artifact edit in the apply phase. Verify: `summary.totals.failed` is 0.
+- [x] 8.3 Run `openspec validate node-onboarding-identity --strict` after every artifact edit in the apply phase. Verify: `summary.totals.failed` is 0.
+  - Done: run after each `tasks.md` edit and after the last one; the JSON summary is
+    `{"totals": {"items": 1, "passed": 1, "failed": 0}, "byType": {"change": {"items": 1, "passed": 1,
+    "failed": 0}}}`, and the text form prints `Change 'node-onboarding-identity' is valid`.
 
 ## Workflow follow-up
 
