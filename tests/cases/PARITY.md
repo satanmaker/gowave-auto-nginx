@@ -197,6 +197,9 @@ be published.
 ## Podman-first cases awaiting live promotion
 
 - **AIO-INSTALL** — promotion target: All-in-One Master VPS Installation Verification
+- **PO-UNREACHABLE** — promotion target: Independent Panel-only acceptance topology
+- **AIO-UNREACHABLE** — promotion target: Independent All-in-One acceptance topology
+- **MN-NODE-NAME** — promotion target: Distributed Worker VPS Deployment Verification
 - **MN-INSTALL** — promotion target: Distributed Worker VPS Deployment Verification
 - **AIO-PACKAGES** — promotion target: All-in-One Master VPS Installation Verification
 - **AIO-AUTH** — promotion target: All-in-One Master VPS Installation Verification

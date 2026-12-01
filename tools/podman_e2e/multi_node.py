@@ -504,6 +504,114 @@ DUPLICATE_ADD_TIMEOUT_SECONDS = 300
 DUPLICATE_ADD_CASE_TIMEOUT_SECONDS = 900
 DUPLICATE_ADD_REFUSAL = "state.json already registers the name"
 
+# The name a node carries and the country the record stores are two answers of
+# one onboarding, and both are proven against the live Panel rather than against
+# a value the case typed. ``MN-NODE-NAME`` drives the shipped reader against the
+# live inventory, then writes the country through the shipped client and reads
+# it back from ``GET /api/nodes`` before restoring it.
+NODE_NAME_CASE_ID = "MN-NODE-NAME"
+NODE_NAME_COUNTRY = "NL"
+NODE_NAME_CASE_TIMEOUT_SECONDS = 300
+NODE_NAME_READER = r"""set -Eeuo pipefail
+source REPO_PLACEHOLDER/gowave-auto.sh
+trap - ERR
+work=$(mktemp -d)
+export GOWAVE_STATE_DIR="$work/state"
+mkdir -p "$GOWAVE_STATE_DIR"
+# The reader asks the Panel for its inventory, so the credentials the deployment
+# wrote are the ones it uses. Each run is a fresh reader, not a re-entry.
+first=$(printf '\n' | wizard_read_node_name 'COUNTRY_PLACEHOLDER' 'ADDRESS_PLACEHOLDER' 2>"$work/first.err")
+second=$(printf '\n' | wizard_read_node_name 'COUNTRY_PLACEHOLDER' 'ADDRESS_PLACEHOLDER' 2>"$work/second.err")
+third=$(printf 'COLLIDE_PLACEHOLDER\n\n' | wizard_read_node_name 'COUNTRY_PLACEHOLDER' 'ADDRESS_PLACEHOLDER' 2>"$work/third.err")
+printf 'FIRST\t%s\n' "$first"
+printf 'SECOND\t%s\n' "$second"
+printf 'THIRD\t%s\n' "$third"
+printf 'HOLDER\t%s\n' "$(grep -o 'already used by [^.]*' "$work/third.err" || true)"
+rm -rf -- "$work"
+"""
+NODE_NAME_FIXTURE = r"""python3 - 'MODE_PLACEHOLDER' <<'PY'
+import json
+import sys
+
+REPO = "REPO_PLACEHOLDER"
+CREDENTIALS = "/root/gowave-credentials.txt"
+NAME = "NAME_PLACEHOLDER"
+COUNTRY = "COUNTRY_PLACEHOLDER"
+RESTORE = "RESTORE_PLACEHOLDER"
+
+sys.path.insert(0, REPO)
+from modules.api_client import GoWaveClient
+
+
+def credentials():
+    values = {}
+    try:
+        with open(CREDENTIALS, encoding="utf-8") as handle:
+            for line in handle:
+                key, separator, value = line.partition("=")
+                if separator and not key.lstrip().startswith("#"):
+                    values[key.strip()] = value.strip()
+    except OSError:
+        pass
+    return values.get("ADMIN_USERNAME", ""), values.get("ADMIN_PASSWORD", "")
+
+
+def country_of(client, node_uuid):
+    return next((str(node.get("countryCode") or "") for node in client.list_nodes()
+                 if node.get("uuid") == node_uuid), "")
+
+
+client = GoWaveClient("http://127.0.0.1:3000")
+client.login(*credentials())
+record = next(node for node in client.list_nodes() if node.get("name") == NAME)
+profile = record.get("configProfile") or {}
+inbounds = [entry.get("uuid") for entry in profile.get("activeInbounds") or []]
+mode = sys.argv[1]
+
+if mode == "prepare":
+    # The name the reader has to count from. A previous aborted run may have left
+    # it behind, so it is adopted rather than duplicated.
+    existing = next((node for node in client.list_nodes()
+                     if node.get("name") == "COUNTRY_PLACEHOLDER 1"), None)
+    created = existing is None
+    if created:
+        client.associate_node(
+            "COUNTRY_PLACEHOLDER 1", "198.51.100.250", 3002,
+            profile.get("activeConfigProfileUuid"), inbounds,
+            country_code=COUNTRY,
+        )
+        existing = next(node for node in client.list_nodes()
+                        if node.get("name") == "COUNTRY_PLACEHOLDER 1")
+    print(json.dumps({
+        "created": created,
+        "fixture_uuid": existing.get("uuid"),
+        "worker_name": NAME,
+        "worker_uuid": record.get("uuid"),
+        "worker_country": country_of(client, record.get("uuid")),
+    }))
+else:
+    def write(code):
+        # The same call a repeated onboarding makes: an unchanged node fills only
+        # the country, which is the field this case is about.
+        client.associate_node(
+            record["name"], record["address"], record["port"],
+            profile.get("activeConfigProfileUuid"), inbounds,
+            existing_node_uuid=record["uuid"], country_code=code,
+        )
+        return country_of(client, record["uuid"])
+
+    after = write(COUNTRY)
+    restored = write(RESTORE)
+    fixture = next((node for node in client.list_nodes()
+                    if node.get("name") == "COUNTRY_PLACEHOLDER 1"), None)
+    deleted = False
+    if fixture is not None:
+        client.delete_node(fixture["uuid"])
+        deleted = True
+    print(json.dumps({"after": after, "restored": restored, "deleted": deleted}))
+PY
+"""
+
 # The two wizard-orchestration cases below run no Worker deployment: one stubs
 # the SSH onboarding at that boundary and the other points the flow at an
 # address nothing answers on. The ceiling is a hang guard, not a deployment
@@ -3902,6 +4010,120 @@ def case_duplicate_add(product: MultiNodeProduct) -> Dict[str, Any]:
         "state_unchanged": True,
         "journal_unchanged": True,
         "inventory_unchanged": True,
+    }
+
+
+def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
+    """``MN-NODE-NAME``: the proposed name counts the Panel, and the record keeps the country.
+
+    The reader is the product's own, run against the live inventory. The first
+    run finds no node of this country and proposes ``NL 1``; a throwaway record is
+    then created so the second run has one to count and proposes ``NL 2``; a
+    typed ``NL 1`` is refused with the Panel named as its holder and re-proposed
+    on its own base. The country is then written through the shipped client —
+    the same call a repeated onboarding makes — read back from ``GET /api/nodes``
+    and restored, so the case leaves the pair as it found it.
+
+    Nothing here is compared with a value the case typed: the proposals are what
+    the reader printed, the country is what the Panel answered, and the fixture
+    is removed before the case returns.
+    """
+    case_id = NODE_NAME_CASE_ID
+    host = product.require_installed()
+    worker = product.require_worker()
+    master = host.target_name
+    country = NODE_NAME_COUNTRY
+    fixture_name = f"{country} 1"
+    expected = [fixture_name, f"{country} 2"]
+
+    def fixture_script(mode: str) -> str:
+        return (
+            NODE_NAME_FIXTURE
+            .replace("REPO_PLACEHOLDER", topology.REPO_IN_CONTAINER)
+            .replace("MODE_PLACEHOLDER", mode)
+            .replace("NAME_PLACEHOLDER", topology.WORKER_NODE_NAME)
+            .replace("COUNTRY_PLACEHOLDER", country)
+            .replace("RESTORE_PLACEHOLDER", "XX")
+        )
+
+    prepared = aio.probe_json(
+        case_id, "the Panel before the reader",
+        product.podman.exec_bash(master, fixture_script("prepare"), check=False, timeout=120),
+    )
+    require(
+        case_id,
+        prepared.get("worker_name") == topology.WORKER_NODE_NAME,
+        f"the fixture prepared for {prepared.get('worker_name')!r} rather than the deployed "
+        f"Worker {topology.WORKER_NODE_NAME!r}",
+    )
+    reader_script = (
+        NODE_NAME_READER
+        .replace("REPO_PLACEHOLDER", topology.REPO_IN_CONTAINER)
+        .replace("COUNTRY_PLACEHOLDER", country)
+        .replace("ADDRESS_PLACEHOLDER", str(worker.plan.worker_ip))
+        .replace("COLLIDE_PLACEHOLDER", fixture_name)
+    )
+    started = product.podman.exec_bash(master, reader_script, check=False, timeout=120)
+    output = (started.stdout or "") + (started.stderr or "")
+    require(
+        case_id,
+        started.returncode == 0,
+        f"the shipped name reader failed under a real inventory:\n{output[-4000:]}",
+    )
+    fields: Dict[str, str] = {}
+    for line in (started.stdout or "").splitlines():
+        key, _, value = line.partition("\t")
+        if key in {"FIRST", "SECOND", "THIRD", "HOLDER"}:
+            fields[key] = value.strip()
+    proposals = [fields.get("FIRST", ""), fields.get("SECOND", "")]
+    require(
+        case_id,
+        proposals == expected,
+        f"the reader proposed {proposals!r} instead of {expected!r}: the first run has nothing to "
+        f"count and the second has {fixture_name!r} in the inventory",
+    )
+    require(
+        case_id,
+        fields.get("THIRD") == f"{fixture_name} 1",
+        f"typing the taken name {fixture_name!r} was answered with "
+        f"{fields.get('THIRD')!r} instead of the next number on its own base",
+    )
+    require(
+        case_id,
+        "the Panel" in fields.get("HOLDER", ""),
+        f"the collision did not name the Panel as the holder: {fields.get('HOLDER')!r}",
+    )
+
+    finished = aio.probe_json(
+        case_id, "the Panel after the country was written",
+        product.podman.exec_bash(master, fixture_script("finish"), check=False, timeout=180),
+    )
+    require(
+        case_id,
+        finished.get("after") == country,
+        f"the country written through the client was read back as {finished.get('after')!r} "
+        f"rather than {country!r}",
+    )
+    require(
+        case_id,
+        finished.get("restored") == "XX",
+        f"the country was not restored to the record's own value: {finished.get('restored')!r}",
+    )
+    nodes = ((product.panel_surface(case_id).get("surface") or {}).get("nodes") or {})
+    require(
+        case_id,
+        fixture_name not in (nodes.get("names") or []),
+        f"the throwaway record {fixture_name!r} is still in the Panel inventory: "
+        f"{nodes.get('names')!r}",
+    )
+    return {
+        "proposals": proposals,
+        "collision_reply": fields.get("THIRD"),
+        "holder": fields.get("HOLDER"),
+        "country_written": country,
+        "country_read_back": finished.get("after"),
+        "country_restored": finished.get("restored"),
+        "fixture_removed": fixture_name not in (nodes.get("names") or []),
     }
 
 
@@ -11898,6 +12120,11 @@ def cases(
         # rewrites the journal, so "unchanged" is read against a healthy pair.
         Case(DUPLICATE_ADD_CASE_ID, "multi-node", lambda context: case_duplicate_add(product),
              timeout_seconds=DUPLICATE_ADD_CASE_TIMEOUT_SECONDS),
+        # The name a node is given and the country its record keeps. The reader
+        # counts the live inventory, so the throwaway record this case creates is
+        # removed before it returns and the country it writes is restored.
+        Case(NODE_NAME_CASE_ID, "multi-node", lambda context: case_node_name(product),
+             timeout_seconds=NODE_NAME_CASE_TIMEOUT_SECONDS),
         Case(MASTER_ADDRESS_CASE_ID, "multi-node", lambda context: case_master_address(product),
              timeout_seconds=300),
         # The pair-wide lock every mutating command on these two hosts competes

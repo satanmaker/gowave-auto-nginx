@@ -7,8 +7,8 @@ counts:
   container: 111
   partial: 12
   live_only: 2
-  podman_first: 141
-  total: 266
+  podman_first: 144
+  total: 269
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -6402,6 +6402,88 @@ cases:
       driver: aio:AioProduct.install
       evidence: []
   promotion_target: All-in-One Master VPS Installation Verification
+- id: PO-UNREACHABLE
+  requirement: Independent Panel-only acceptance topology
+  live_scenario: null
+  assertion: On a Panel host that offers the add-node menu, an address no probe reaches is put to the
+    operator as continue, skip or stop, and answering skip reports the node as skipped without contacting
+    it, asking for a host key, or changing the Panel's inventory.
+  assertion_sha256: cde067128310f4687f40b7db62ace7cb6fcd4952f93960f3fd5e22d2b56164f2
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - panel-only
+  gate: pr
+  driver_status: implemented
+  drivers:
+    panel-only:
+      driver: unreachable:case_unreachable_decision
+      evidence:
+      - answer
+      - fingerprint
+      - inventory_unchanged
+      - menu_answers
+      - probe
+      - returncode
+      - scan
+  promotion_target: Independent Panel-only acceptance topology
+- id: AIO-UNREACHABLE
+  requirement: Independent All-in-One acceptance topology
+  live_scenario: null
+  assertion: On an All-in-One host that offers the add-node menu, an address no probe reaches is put to
+    the operator as continue, skip or stop, and answering skip reports the node as skipped without contacting
+    it, asking for a host key, or changing the Panel's inventory.
+  assertion_sha256: fb911b26b399e51cd639b4da635d3343b61d72f832693013bb8353e27efa0b7e
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: unreachable:case_unreachable_decision
+      evidence:
+      - answer
+      - fingerprint
+      - inventory_unchanged
+      - menu_answers
+      - probe
+      - returncode
+      - scan
+  promotion_target: Independent All-in-One acceptance topology
+- id: MN-NODE-NAME
+  requirement: Distributed Worker VPS Deployment Verification
+  live_scenario: null
+  assertion: The shipped name reader proposes `<code> 1` when the Panel holds no node of that country,
+    proposes `<code> 2` once one does, refuses a typed taken name by naming the Panel as its holder and
+    re-proposing it on its own base, and the country written through the shipped client is read back from
+    `GET /api/nodes` and restored.
+  assertion_sha256: 0ebef043b232334f20373d72bb46fecaf00cf877a39eac231a5d701d613a121f
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    multi-node:
+      driver: multi_node:case_node_name
+      evidence:
+      - collision_reply
+      - country_read_back
+      - country_restored
+      - country_written
+      - fixture_removed
+      - holder
+      - proposals
+  promotion_target: Distributed Worker VPS Deployment Verification
 - id: MN-INSTALL
   requirement: Distributed Worker VPS Deployment Verification
   live_scenario: null
@@ -9476,10 +9558,10 @@ cases:
 - id: MN-ADD-NODE-REFUSED
   requirement: Distributed Worker VPS Deployment Verification
   live_scenario: null
-  assertion: An add-node attempt started where this host's Panel is not answers with its refusal
-    sentence and does not begin any remote node mutation; no Worker-side deployment is attempted, no
-    credentials are transmitted, and the Panel's node list is unchanged.
-  assertion_sha256: 0d63b64566b78c9f3bd834658a79e89a52f15bb686862aa63094df74833841f8
+  assertion: An add-node attempt against a Panel whose API identity or reachability verification fails
+    reports the failed verification and does not begin any remote node mutation; no Worker-side deployment
+    is attempted and no credentials are transmitted.
+  assertion_sha256: da36a931b31941e32946487559c7833be9cb29529b49c1390c2349220d8b5e7e
   runs_in:
   - podman
   state: incubating

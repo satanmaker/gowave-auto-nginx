@@ -13,12 +13,12 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 46 across 9 areas, naming 266 of 266 catalog cases.
+Behaviours: 46 across 9 areas, naming 269 of 269 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
-| installation | 11 | 29 | 13 |
-| provisioning | 8 | 28 | 19 |
+| installation | 11 | 29 | 15 |
+| provisioning | 8 | 29 | 19 |
 | subscription-representations | 2 | 7 | 4 |
 | data-plane | 5 | 45 | 11 |
 | decoy | 2 | 8 | 2 |
@@ -32,11 +32,11 @@ Behaviours: 46 across 9 areas, naming 266 of 266 catalog cases.
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
 | A disposable host is accepted or refused before it is touched | aio, multi-node | pre-push | `ENV-01`, `VIS-GATE` | `ENV-02` |
-| The documented All-in-One install provisions the Panel and its node | aio | pre-push | `AIO-INSTALL`, `AIO-PACKAGES` | `AIO-NEG-PORT` |
+| The documented All-in-One install provisions the Panel and its node | aio | pre-push | `AIO-INSTALL`, `AIO-PACKAGES` | `AIO-NEG-PORT`, `AIO-UNREACHABLE` |
 | The installed host keeps serving across a restart and a repeated install | aio, multi-node | pre-push | `AIO-01`, `AIO-02`, `AIO-03`, `AIO-04`, `AIO-05`, `AIO-RESTART`, `AIO-IDEMPOTENT` | `AIO-NEG-DEP` |
 | The Panel API answers its documented caller and refuses the rest | aio, multi-node | pre-push | `AIO-AUTH`, `AIO-CLIENT`, `APIC-01`, `AIO-AUTH-NEG` | `NEG-06` |
 | Every installed component reports its exact pinned version | aio, multi-node | pre-push | `VER-01`, `VER-03` | `VER-02`, `AIO-NEG-PIN` |
-| The Panel-only mode installs a Panel and a decoy and no traffic plane | panel-only | pr | `PO-INSTALL`, `PO-HOST`, `PO-FIREWALL`, `PO-API`, `PO-SQUAD` | `PO-SQUAD-REFUSED`, `MN-ADD-NODE-REFUSED` |
+| The Panel-only mode installs a Panel and a decoy and no traffic plane | panel-only | pr | `PO-INSTALL`, `PO-HOST`, `PO-FIREWALL`, `PO-API`, `PO-SQUAD` | `PO-SQUAD-REFUSED`, `MN-ADD-NODE-REFUSED`, `PO-UNREACHABLE` |
 | The public edge hides its build and hands the Panel only the peer address | aio | pre-push | `NGX-HYGIENE` | `NGX-SCANNER` |
 | An incomplete install request is refused before the installed host is touched | aio | pre-push | `PRE-INPUTS` | `PRE-INPUTS-BAD` |
 | A Cloudflare-proxied name is refused before any certificate request | aio | pre-push | `PRE-PROXY-CIDR` | `PRE-PROXY-CIDR-OVERRIDE` |
@@ -54,7 +54,7 @@ Behaviours: 46 across 9 areas, naming 266 of 266 catalog cases.
 | Temporary access is bounded by an armed remote expiry | aio, multi-node | pre-push | `TSSH-01`, `BOOT-02` | `TSSH-02` |
 | Target credentials stay on the control machine and are revoked | aio, multi-node | pre-push | `LOCAL-01`, `LOCAL-02`, `REV-01` | `REV-02` |
 | Each Vision domain is provisioned per node or refuses the host | aio, multi-node | pre-push | `VIS-01`, `VIS-02`, `VIS-03`, `VIS-07`, `VIS-08`, `MN-VISION` | `VIS-04`, `VIS-CONFIG`, `VIS-05`, `VIS-06` |
-| A Worker is deployed without a secret and registered as it runs | multi-node | pre-push | `MN-INSTALL`, `NGX-PIN`, `MN-ARGV-OBSERVER`, `WRK-01`, `WRK-04`, `WRK-05`, `WRK-06`, `CLUS-01`, `CLUS-02`, `CLUS-03` | `WRK-02`, `WRK-03`, `PODNET-MASTER-ADDR`, `MN-PARTIAL-SUCCESS`, `MN-WIZARD-FLOW`, `MN-MIGRATE` |
+| A Worker is deployed without a secret and registered as it runs | multi-node | pre-push | `MN-INSTALL`, `NGX-PIN`, `MN-ARGV-OBSERVER`, `WRK-01`, `WRK-04`, `WRK-05`, `WRK-06`, `MN-NODE-NAME`, `CLUS-01`, `CLUS-02`, `CLUS-03` | `WRK-02`, `WRK-03`, `PODNET-MASTER-ADDR`, `MN-PARTIAL-SUCCESS`, `MN-WIZARD-FLOW`, `MN-MIGRATE` |
 
 ## subscription-representations
 

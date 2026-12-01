@@ -48,7 +48,7 @@ behaviors:
     topology: [aio]
     gate: pre-push
     cases: [AIO-INSTALL, AIO-PACKAGES]
-    error_paths: [AIO-NEG-PORT]
+    error_paths: [AIO-NEG-PORT, AIO-UNREACHABLE]
 
   - name: The installed host keeps serving across a restart and a repeated install
     area: installation
@@ -110,7 +110,7 @@ behaviors:
     topology: [panel-only]
     gate: pr
     cases: [PO-INSTALL, PO-HOST, PO-FIREWALL, PO-API, PO-SQUAD]
-    error_paths: [PO-SQUAD-REFUSED, MN-ADD-NODE-REFUSED]
+    error_paths: [PO-SQUAD-REFUSED, MN-ADD-NODE-REFUSED, PO-UNREACHABLE]
 
   - name: The public edge hides its build and hands the Panel only the peer address
     area: installation
@@ -277,14 +277,18 @@ behaviors:
       Master address is refused. A multi-node deployment where one Worker fails
       continues the Panel and the successful sibling, records the failed node
       with its phase and diagnostic, exits with the partial-success code, and
-      prints a per-node summary. Re-provisioning a Worker that already serves a
+      prints a per-node summary. A node's display name is proposed from the
+      Panel's own inventory - the next number for its exit country - and the
+      country it was confirmed in is the record's countryCode, written by the
+      same repeated-onboarding call and read back from the Panel.
+      Re-provisioning a Worker that already serves a
       different edge identity is a migration: without a confirmation the
       operator's own re-apply prints the preview and streams nothing, and the
       confirmed run adopts the product's edge while the Panel keeps the same
       node and Host records.
     topology: [multi-node]
     gate: pre-push
-    cases: [MN-INSTALL, NGX-PIN, MN-ARGV-OBSERVER, WRK-01, WRK-04, WRK-05, WRK-06, CLUS-01, CLUS-02, CLUS-03]
+    cases: [MN-INSTALL, NGX-PIN, MN-ARGV-OBSERVER, WRK-01, WRK-04, WRK-05, WRK-06, MN-NODE-NAME, CLUS-01, CLUS-02, CLUS-03]
     error_paths: [WRK-02, WRK-03, PODNET-MASTER-ADDR, MN-PARTIAL-SUCCESS, MN-WIZARD-FLOW, MN-MIGRATE]
 
   # ------------------------------------------------ subscription representations

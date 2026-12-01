@@ -296,9 +296,47 @@
 
 ## 7. Acceptance coverage
 
-- [ ] 7.1 Add the multi-node acceptance case for a default name, its increment on a collision and `countryCode` on the Panel record, and declare it in the catalog and traceability tables. Verify: `python3 -m unittest tests.test_podman_multi_node tests.test_podman_catalog tests.test_podman_behaviors` green.
-- [ ] 7.2 Add the panel-only and all-in-one cases for the unreachable-address decision, starting in the container suite, and update the subscription fixtures to the five new labels. Verify: `python3 -m unittest tests.test_podman_subscriptions tests.test_podman_panel_only tests.test_podman_aio` green, with the fixture labels compared against `host_projection` rather than hand-copied.
-- [ ] 7.3 Update every total these additions move in the pages that quote them, and make each new assertion fail when the property it claims is removed. Verify: the quoted counts equal the catalog, and each new assertion is shown red on a damaged build.
+- [x] 7.1 Add the multi-node acceptance case for a default name, its increment on a collision and `countryCode` on the Panel record, and declare it in the catalog and traceability tables. Verify: `python3 -m unittest tests.test_podman_multi_node tests.test_podman_catalog tests.test_podman_behaviors` green.
+  - Done: `MN-NODE-NAME` is declared in `multi_node.cases()` and driven by `case_node_name`: the shipped
+    reader runs against the live inventory (`NL 1`, then `NL 2` once the throwaway record exists), a typed
+    taken name is refused with the Panel named and re-proposed as `NL 1 1`, and the country is written
+    through `GoWaveClient.associate_node` — the repeated-onboarding fill — read back from `GET /api/nodes`
+    and restored to `XX`, with the throwaway record deleted and its absence asserted on a fresh Panel
+    read. `tests.test_podman_multi_node.TestNodeNameCase` (7 cases) pins the evidence and every refusal:
+    a proposal that ignores the inventory, a collision that does not name the Panel, one that is not
+    re-proposed, a country not read back, a fixture left in the inventory, and a failed reader each raise.
+    `catalog generate`/`check` and `trace --strict` accept the new entry (`CATALOG: PASS`,
+    `67 scenarios, 67 rows, 0 gaps`); `tests.test_podman_multi_node` → `Ran 547 … OK`,
+    `tests.test_podman_behaviors` → part of `Ran 472 … OK`. No container run of MN-NODE-NAME yet: its
+    execution evidence is 8.2.
+- [x] 7.2 Add the panel-only and all-in-one cases for the unreachable-address decision, starting in the container suite, and update the subscription fixtures to the five new labels. Verify: `python3 -m unittest tests.test_podman_subscriptions tests.test_podman_panel_only tests.test_podman_aio` green, with the fixture labels compared against `host_projection` rather than hand-copied.
+  - Done: `tools/podman_e2e/unreachable.py` holds one driver declared as `PO-UNREACHABLE` (panel-only) and
+    `AIO-UNREACHABLE` (aio). It runs the shipped add-node menu on a real pty — the decision is gated on
+    `[[ -t 0 ]]`, so a pipe would refuse by construction — with only the measurement's verdict replaced
+    (`reachability_probe` returns `EXIT_UNREACHABLE`), answers `2) skip this node`, and reads back
+    `PROBE-UNREACHABLE`, all three answers, the skip line, `SCAN=NEVER`, `FINGERPRINT=NEVER`, `RC=0` and an
+    unchanged Panel inventory. `tests.test_podman_panel_only.TestUnreachableDecisionCase` (5 cases) pins
+    that evidence and refuses a menu without three answers, a decision that contacted the node, a host-key
+    question after it, and a changed inventory. Both entries are declared in the catalog and mapped in
+    `behaviors.yaml` (`error_paths` of the panel-only and All-in-One install behaviours, whose gates the
+    matrix dictates) and in `traceability.yaml` under each requirement. The five-label subscription
+    fixtures were already compared against `host_projection` in 3.1 and are green here.
+    `tests.test_podman_panel_only` → `Ran 70 … OK`; `tests.test_podman_aio tests.test_podman_behaviors` →
+    `Ran 472 … OK`; `tests.test_podman_subscriptions tests.test_podman_redaction` → `Ran 200 … OK`. No
+    container run yet; 8.2 owns that evidence.
+- [x] 7.3 Update every total these additions move in the pages that quote them, and make each new assertion fail when the property it claims is removed. Verify: the quoted counts equal the catalog, and each new assertion is shown red on a damaged build.
+  - Done: the three new cases move the catalog from 266 to 269 entries and `container` from 252 to 255;
+    `docs/PODMAN_E2E_DISCOVERY.md` states 269, 255 and 144 Podman-first, and
+    `tests.test_podman_docs.TestContourBoundary` pins the total and the environment split (both were
+    updated in the same change, and `catalog check` re-renders PARITY and the behaviours page).
+    `tests.test_podman_traceability`'s declared-count fixture moved from 7 to 8 cases now that
+    `PO-UNREACHABLE` is declared. Every new assertion is shown red by its own damage case: the
+    `MN-NODE-NAME` static cases feed a proposal that ignores the inventory, a collision naming no holder,
+    a reply that is not the next number, a country not read back, a leftover fixture and a failed reader;
+    the unreachable case feeds a two-answer menu, a scan, a fingerprint question and a changed inventory.
+    `python3 -m unittest tests.test_podman_docs` → `Ran 89 … OK (skipped=5)`;
+    `tests.test_podman_traceability` → `Ran 62 … OK`; `python3 -m tools.podman_e2e.catalog check` →
+    `CATALOG: PASS`.
 
 ## 8. Integration verification
 

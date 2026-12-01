@@ -377,6 +377,13 @@ def surface(panel: Panel) -> Dict[str, Any]:
         "uuids": {
             str(node.get("name", "")): str(node.get("uuid") or "") for node in nodes
         },
+        # The country the record holds. The label renders it and the Panel draws
+        # it, so a case comparing a written country with a read one compares the
+        # record's own field rather than a value it passed in.
+        "countries": {
+            str(node.get("name", "")): str(node.get("countryCode") or "")
+            for node in nodes
+        },
     }
 
     status, body = panel.call("GET", "/api/config-profiles")

@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from tools.live_vps.versions import output_matches_expected_version, version_token
 
-from . import aio, ingress_matrix, topology
+from . import aio, ingress_matrix, topology, unreachable
 from . import matrix as matrix_data
 from .runner import Case, CaseBlocked, require
 
@@ -966,6 +966,11 @@ def cases(
         # API rule and no listener on either the installed port or a port the
         # product never uses, the operator's SSH ports still public, and the
         # same answer after the unit a reboot runs re-applies the files.
+        # The unreachable-address decision: the menu's own question, answered with
+        # skip, before any key is authorised or the node is contacted.
+        Case(unreachable.CASE_ID, "panel-only",
+             lambda context: unreachable.case_unreachable_decision(product, unreachable.CASE_ID),
+             timeout_seconds=unreachable.TIMEOUT_SECONDS),
         Case(ingress_matrix.PANEL_ONLY_CASE_ID, "panel-only",
              lambda context: ingress_matrix.case_panel_only_ingress(product, context),
              timeout_seconds=2 * ingress_matrix.POLICY_TIMEOUT_SECONDS
