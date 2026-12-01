@@ -489,14 +489,22 @@ class TestStageBudgetsAreMeasured(unittest.TestCase):
         with tempfile.TemporaryDirectory() as workdir:
             _finished, notice, _time_file = self.run_transition(workdir, "prepare_key", 200)
         self.assertIn("Stage prepare_key on node.example.com exceeded its budget", notice)
-        self.assertIn("200 seconds elapsed", notice)
+        # The notice's own clock ticks once more between the seeded start and the
+        # judgement, so the number is a lower bound, not the seeded value: an
+        # exact match reddens a healthy build whenever that tick crosses a second.
+        elapsed = re.search(r"(\d+) seconds elapsed", notice)
+        self.assertIsNotNone(elapsed, notice)
+        self.assertGreaterEqual(int(elapsed.group(1)), 200, notice)
 
     def test_the_reachability_stage_has_its_own_budget_and_notice(self):
         with tempfile.TemporaryDirectory() as workdir:
             _finished, notice, _time_file = self.run_transition(
                 workdir, "reachability", 400)
         self.assertIn("Stage reachability on node.example.com exceeded its budget", notice)
-        self.assertIn("400 seconds elapsed", notice)
+        self.assertIn("(budget: 5 minutes)", notice)
+        elapsed = re.search(r"(\d+) seconds elapsed", notice)
+        self.assertIsNotNone(elapsed, notice)
+        self.assertGreaterEqual(int(elapsed.group(1)), 400, notice)
 
     def test_entering_the_reachability_stage_records_its_start(self):
         # Seeded with the stage that just ended, so only a real record by the
