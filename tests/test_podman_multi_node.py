@@ -8446,17 +8446,22 @@ class _NodeNameProduct:
 class TestNodeNameCase(unittest.TestCase):
     """MN-NODE-NAME: the proposal counts the Panel, the record keeps the country."""
 
-    PREPARE = (
+    CREATE = (
         '{"created": true, "fixture_uuid": "uuid-fixture", "worker_name": "worker-1", '
         '"worker_uuid": "uuid-worker", "worker_country": "XX"}'
     )
-    READER = "FIRST\tNL 1\nSECOND\tNL 2\nTHIRD\tNL 1 1\nHOLDER\talready used by the Panel\n"
-    FINISH = '{"after": "NL", "restored": "XX", "deleted": true}'
+    FINISH = '{"after": "NL", "restored": "XX"}'
+    DELETE = '{"deleted": true}'
+    FIRST = "NAME\tNL 1\nHOLDER\t\n"
+    SECOND = "NAME\tNL 2\nHOLDER\t\n"
+    COLLISION = "NAME\tNL 1 1\nHOLDER\talready used by the Panel\n"
 
-    def case(self, *, prepare=PREPARE, reader=READER, finish=FINISH,
-             names=("worker-1",), reader_rc=0):
+    def case(self, *, first=FIRST, second=SECOND, collision=COLLISION,
+             finish=FINISH, names=("worker-1",), reader_rc=0):
         product = _NodeNameProduct(
-            [(prepare, 0), (reader, reader_rc), (finish, 0)], names=names,
+            [(first, reader_rc), (self.CREATE, 0), (second, 0), (collision, 0),
+             (finish, 0), (self.DELETE, 0)],
+            names=names,
         )
         return multi_node.case_node_name(product), product
 
@@ -8469,7 +8474,7 @@ class TestNodeNameCase(unittest.TestCase):
         self.assertEqual(facts["country_read_back"], "NL")
         self.assertEqual(facts["country_restored"], "XX")
         self.assertTrue(facts["fixture_removed"])
-        reader_script = product.podman.scripts[1]
+        reader_script = product.podman.scripts[0]
         self.assertIn("wizard_read_node_name", reader_script)
         self.assertIn("'NL'", reader_script)
         self.assertNotIn("MN-NODE-NAME", reader_script,
@@ -8477,24 +8482,22 @@ class TestNodeNameCase(unittest.TestCase):
 
     def test_a_proposal_that_ignores_the_inventory_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.case(reader="FIRST\tNL 1\nSECOND\tNL 1\nTHIRD\tNL 1 1\n"
-                             "HOLDER\talready used by the Panel\n")
+            self.case(second="NAME\tNL 1\nHOLDER\t\n")
         self.assertIn("proposed ['NL 1', 'NL 1']", str(caught.exception))
 
     def test_a_collision_that_does_not_name_the_panel_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.case(reader="FIRST\tNL 1\nSECOND\tNL 2\nTHIRD\tNL 1 1\nHOLDER\t\n")
+            self.case(collision="NAME\tNL 1 1\nHOLDER\t\n")
         self.assertIn("did not name the Panel", str(caught.exception))
 
     def test_a_collision_that_is_not_reproposed_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.case(reader="FIRST\tNL 1\nSECOND\tNL 2\nTHIRD\tNL 2\n"
-                             "HOLDER\talready used by the Panel\n")
+            self.case(collision="NAME\tNL 2\nHOLDER\talready used by the Panel\n")
         self.assertIn("instead of the next number", str(caught.exception))
 
     def test_a_country_that_was_not_read_back_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.case(finish='{"after": "XX", "restored": "XX", "deleted": true}')
+            self.case(finish='{"after": "XX", "restored": "XX"}')
         self.assertIn("read back as 'XX'", str(caught.exception))
 
     def test_a_fixture_left_in_the_inventory_fails_the_case(self):
@@ -8504,8 +8507,19 @@ class TestNodeNameCase(unittest.TestCase):
 
     def test_a_reader_that_failed_is_not_read_as_a_proposal(self):
         with self.assertRaises(AssertionError) as caught:
-            self.case(reader="Traceback (most recent call last):\n", reader_rc=1)
+            self.case(first="Traceback (most recent call last):\n", reader_rc=1)
         self.assertIn("name reader failed", str(caught.exception))
+
+    def test_a_failed_assertion_still_removes_the_throwaway_record(self):
+        product = _NodeNameProduct(
+            [(self.FIRST, 0), (self.CREATE, 0), ("NAME\tNL 9\nHOLDER\t\n", 0),
+             (self.COLLISION, 0), (self.FINISH, 0), (self.DELETE, 0)],
+            names=("worker-1",),
+        )
+        with self.assertRaises(AssertionError):
+            multi_node.case_node_name(product)
+        self.assertIn("'delete'", product.podman.scripts[-1],
+                      "the case did not run its cleanup after a failed assertion")
 
 
 class TestWizardFlowCase(unittest.TestCase):
