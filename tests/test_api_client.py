@@ -1612,6 +1612,108 @@ class TestHostLabels(unittest.TestCase):
                 self.assertIn(label, page)
 
 
+class TestNodeCountryIsARecordedField(unittest.TestCase):
+    """A node's country is the record's `countryCode`, never part of its name.
+
+    The Panel draws the code as a flag immediately before the node name in its
+    cards, table and search, and the subscription label renders the same code
+    itself. A name that also carried the emoji would show two flags on the Panel
+    and would put the country back inside a string the operator can rewrite.
+    """
+
+    PLAIN_NAME = "ams-01"
+    NL_FLAG = "\U0001F1F3\U0001F1F1"
+
+    def recording_client(self, nodes=()):
+        client = GoWaveClient("http://panel.example.test")
+        calls = []
+
+        def fake_request(method, endpoint, data=None, headers=None, authenticate=True):
+            calls.append((method, endpoint, data))
+            if method == "GET" and endpoint == "/api/nodes":
+                return {"response": {"nodes": list(nodes)}}
+            if method == "POST" and endpoint == "/api/nodes":
+                return {"response": {"uuid": "node-new"}}
+            if method == "PATCH":
+                return {"response": {}}
+            raise AssertionError(f"unexpected request {method} {endpoint}")
+
+        client.request = fake_request
+        return client, calls
+
+    @staticmethod
+    def node_record(country="XX"):
+        return {
+            "uuid": "node-1",
+            "name": "ams-01",
+            "address": "10.1.2.3",
+            "port": 3002,
+            "countryCode": country,
+            "configProfile": {
+                "activeConfigProfileUuid": "profile-1",
+                "activeInbounds": [{"uuid": "inbound-1"}],
+            },
+        }
+
+    def test_a_created_node_is_sent_the_country_beside_a_plain_name(self):
+        client, calls = self.recording_client()
+        node_uuid = client.associate_node(
+            self.PLAIN_NAME, "10.1.2.3", 3002, "profile-1", ["inbound-1"],
+            country_code="NL",
+        )
+        self.assertEqual(node_uuid, "node-new")
+        body = next(data for method, _, data in calls if method == "POST")
+        self.assertEqual(body["name"], self.PLAIN_NAME)
+        self.assertNotIn(self.NL_FLAG, body["name"], "the name was made to carry the flag")
+        self.assertEqual(body["countryCode"], "NL")
+
+    def test_the_label_takes_the_flag_the_name_does_not(self):
+        client, calls = self.recording_client()
+        client.associate_node(
+            self.PLAIN_NAME, "10.1.2.3", 3002, "profile-1", ["inbound-1"],
+            country_code="NL",
+        )
+        body = next(data for method, _, data in calls if method == "POST")
+        projection = host_projection(
+            "panel.example.com", "cdn.example.com", body["name"],
+            country=body["countryCode"],
+        )
+        self.assertEqual(projection["vless-reality"]["remark"],
+                         f"{self.NL_FLAG} ams-01 VLESS-REALITY")
+
+    def test_a_rewritten_node_is_sent_the_country_and_rollback_restores_it(self):
+        # The PATCH writes the country, and the journal must be able to put the
+        # record back the way it was found.
+        client, calls = self.recording_client([self.node_record()])
+        client.associate_node(
+            self.PLAIN_NAME, "10.1.2.3", 3002, "profile-2", ["inbound-1"],
+            country_code="de",
+        )
+        body = next(data for method, _, data in calls if method == "PATCH")
+        self.assertEqual(body["countryCode"], "DE")
+        self.assertEqual(body["name"], self.PLAIN_NAME)
+        self.assertEqual(client.transaction_entities[0]["before"]["countryCode"], "XX")
+
+    def test_an_unconfirmed_country_writes_nothing_and_invents_no_flag(self):
+        client, calls = self.recording_client()
+        client.associate_node(
+            self.PLAIN_NAME, "10.1.2.3", 3002, "profile-1", ["inbound-1"],
+            country_code="",
+        )
+        body = next(data for method, _, data in calls if method == "POST")
+        self.assertNotIn("countryCode", body, "an unconfirmed country was written")
+        self.assertEqual(host_label("vless-reality", self.PLAIN_NAME), "ams-01 VLESS-REALITY")
+
+    def test_a_junk_country_is_not_sent_as_a_code(self):
+        client, calls = self.recording_client()
+        client.associate_node(
+            self.PLAIN_NAME, "10.1.2.3", 3002, "profile-1", ["inbound-1"],
+            country_code="N1",
+        )
+        body = next(data for method, _, data in calls if method == "POST")
+        self.assertNotIn("countryCode", body, "a malformed code reached the Panel")
+
+
 class TestHostReconciliation(unittest.TestCase):
     """A relabelled node keeps the Hosts it already published.
 

@@ -32,7 +32,21 @@
     `tests.test_podman_subscriptions`+`tests.test_podman_redaction` `Ran 200 … OK`, `tests.test_podman_docs`
     `Ran 89 … OK (skipped=5)` (the 34 `api_client.py` citations were recomputed from the calls they name and
     two stale rows corrected), `tests.test_install_mode`+`tests.test_wizard` `Ran 229 … OK`.
-- [ ] 3.2 Add `country_code` to `associate_node` and send it on create and update; keep the country argument on `host_projection`/`provision_hosts` as the only label source, preserving the B07-01 uniqueness guard on `PATCH`. Verify: tests assert the request body carries `countryCode`, that no name submitted contains a flag, that the label still carries it, and that a `PATCH` colliding with another node's remarks is still refused; `python3 -m unittest tests.test_api_client tests.test_install_mode` green.
+- [x] 3.2 Add `country_code` to `associate_node` and send it on create and update; keep the country argument on `host_projection`/`provision_hosts` as the only label source, preserving the B07-01 uniqueness guard on `PATCH`. Verify: tests assert the request body carries `countryCode`, that no name submitted contains a flag, that the label still carries it, and that a `PATCH` colliding with another node's remarks is still refused; `python3 -m unittest tests.test_api_client tests.test_install_mode` green.
+  - Done: `associate_node(..., country_code="")` sends `countryCode` on `POST` and on both `PATCH` paths
+    (explicit uuid and name reconciliation) and adds it to the rollback snapshot when the record holds it;
+    an unconfirmed or malformed code writes nothing, so the Panel keeps its own unset value.
+    `TestNodeCountryIsARecordedField` (5 cases) pins the body, the plain name, the flag in the label and
+    the rollback value; removing the write turns 3 of its 5 red. The shell now passes the confirmed code —
+    `GOWAVE_LOCAL_COUNTRY` in the local registration and `node_country` in `node add` — and
+    `tests/test_install_mode.py::TestInstallProvisioning.test_the_confirmed_country_reaches_the_node_record_not_its_name`
+    goes red when that argument is dropped. The B07-01 guard on `PATCH` is still
+    `TestHostReconciliation.test_a_claimed_host_cannot_take_a_remark_another_host_holds` (green).
+    `python3 -m unittest tests.test_api_client tests.test_install_mode` → `Ran 141 tests in 21.409s … OK`;
+    `tests.test_podman_docs` → `Ran 89 … OK (skipped=5)` after recomputing all 26 `api_client.py` citations
+    from the call each row names and correcting two rows that pointed at a different function's call;
+    `tests.test_podman_subscriptions tests.test_podman_redaction tests.test_podman_matrix` → `Ran 218 … OK`;
+    `bash -n gowave-auto.sh` and `shellcheck --severity=error gowave-auto.sh` clean.
 - [ ] 3.3 On a repeated run, fill `countryCode` for a registered node from `state.json` or the confirmed answer without touching name, address, port, profile or Host identity. Verify: a test seeds `nodes[].country = DE`, runs the rerun path and asserts one `PATCH` carrying `countryCode` DE and no change to the other fields.
 
 ## 4. Name reader
