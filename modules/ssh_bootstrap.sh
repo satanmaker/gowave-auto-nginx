@@ -90,6 +90,7 @@ declare -A _SSH_BOOTSTRAP_STAGE_BUDGETS=(
     [fingerprint]=1
     [confirm_fingerprint]=5
     [resolve_ip]=2
+    [reachability]=5
     [pin_host_key]=1
     [prepare_password]=3
     [authorise]=3

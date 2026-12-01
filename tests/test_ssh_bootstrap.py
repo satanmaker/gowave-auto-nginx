@@ -469,7 +469,7 @@ class TestPasswordHandling(unittest.TestCase):
 class TestStageBudgetsAreMeasured(unittest.TestCase):
     """The transition judges the stage that ended before it records the next."""
 
-    def run_transition(self, workdir, stage, elapsed):
+    def run_transition(self, workdir, stage, elapsed, entering=None):
         time_file = Path(workdir) / "stage-time"
         notice = Path(workdir) / "notice"
         notice.write_text("", encoding="utf-8")
@@ -480,7 +480,7 @@ class TestStageBudgetsAreMeasured(unittest.TestCase):
             + f"export GOWAVE_SSH_NOTICE_OUT={shlex.quote(str(notice))}\n"
             + f"export GOWAVE_SSH_STAGE_TIME_FILE={shlex.quote(str(time_file))}\n"
             + f"GOWAVE_SSH_LANG=en\n"
-            + f"ssh_bootstrap_phase_transition {stage} node.example.com\n"
+            + f"ssh_bootstrap_phase_transition {entering or stage} node.example.com\n"
         )
         finished = bash(script)
         return finished, notice.read_text(encoding="utf-8"), time_file.read_text(encoding="utf-8")
@@ -490,6 +490,23 @@ class TestStageBudgetsAreMeasured(unittest.TestCase):
             _finished, notice, _time_file = self.run_transition(workdir, "prepare_key", 200)
         self.assertIn("Stage prepare_key on node.example.com exceeded its budget", notice)
         self.assertIn("200 seconds elapsed", notice)
+
+    def test_the_reachability_stage_has_its_own_budget_and_notice(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            _finished, notice, _time_file = self.run_transition(
+                workdir, "reachability", 400)
+        self.assertIn("Stage reachability on node.example.com exceeded its budget", notice)
+        self.assertIn("400 seconds elapsed", notice)
+
+    def test_entering_the_reachability_stage_records_its_start(self):
+        # Seeded with the stage that just ended, so only a real record by the
+        # new phase can put `reachability` into the file.
+        with tempfile.TemporaryDirectory() as workdir:
+            _finished, notice, time_file = self.run_transition(
+                workdir, "resolve_ip", 5, entering="reachability")
+        self.assertNotIn("exceeded its budget", notice)
+        self.assertIn("reachability\t", time_file,
+                      "the probe stage left no start of its own")
 
     def test_a_stage_inside_its_budget_is_silent(self):
         with tempfile.TemporaryDirectory() as workdir:
