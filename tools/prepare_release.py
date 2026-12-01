@@ -1,9 +1,19 @@
 #!/usr/bin/env python3
-"""Prepare reproducible release archive and installer assets with SHA256 sidecars.
-Adheres to Task 13.4.
+"""Build the release archive from a named, clean commit, reproducibly.
+
+The archive is the tree ``git archive <commit>`` exports — never the working
+tree — so what ships is what was reviewed, and the commit and its tree identity
+are recorded in the artifact name and beside the digest. Every member carries
+normalised metadata (commit time or ``SOURCE_DATE_EPOCH``, uid/gid 0, ``root``)
+and the gzip header carries no build time, so two builds of one commit are
+byte-identical and can be compared by SHA-256.
+
+    python3 tools/prepare_release.py v1.0.0 <40-hex commit> dist/
 """
 import argparse
+import gzip
 import hashlib
+import io
 import os
 from pathlib import Path
 import re
@@ -13,9 +23,97 @@ import tarfile
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
+#: The tar format the writer emits. Naming it keeps a Python upgrade from
+#: silently changing the bytes a rebuild produces.
+TAR_FORMAT = tarfile.GNU_FORMAT
 
-def git(*args):
-    return subprocess.check_output(["git", *args], cwd=str(REPO_ROOT), stderr=subprocess.PIPE).decode().strip()
+
+class ReleaseRefused(Exception):
+    """The request cannot produce the archive it names, and nothing is written."""
+
+
+def git(*args: str) -> str:
+    return subprocess.check_output(
+        ["git", *args], cwd=str(REPO_ROOT), stderr=subprocess.PIPE
+    ).decode().strip()
+
+
+def git_bytes(*args: str) -> bytes:
+    return subprocess.check_output(["git", *args], cwd=str(REPO_ROOT), stderr=subprocess.PIPE)
+
+
+def working_tree_changes() -> list[str]:
+    """The paths a dirty tree would put beside the archive it does not build from."""
+    # Read the raw porcelain output: `git()` strips the leading status column of
+    # the first line, which would cut the first character off that path.
+    listed = git_bytes("status", "--porcelain").decode()
+    return [line[3:].strip() for line in listed.splitlines() if len(line) > 3]
+
+
+def resolve_commit(commit: str) -> str:
+    """The commit the request names, refused unless this repository holds it."""
+    try:
+        resolved = git("rev-parse", "--verify", f"{commit}^{{commit}}")
+    except subprocess.CalledProcessError:
+        raise ReleaseRefused(f"this repository has no commit {commit}") from None
+    if not re.fullmatch(r"[0-9a-f]{40}", resolved):
+        raise ReleaseRefused(f"git resolved {commit} to {resolved!r}, which is not a commit id")
+    return resolved
+
+
+def source_date_epoch(commit: str) -> int:
+    """The build time: the caller's SOURCE_DATE_EPOCH, else the commit's own."""
+    declared = os.environ.get("SOURCE_DATE_EPOCH", "")
+    if declared:
+        if not re.fullmatch(r"[0-9]+", declared):
+            raise ReleaseRefused(f"SOURCE_DATE_EPOCH must be whole seconds, got: {declared}")
+        return int(declared)
+    return int(git("show", "-s", "--format=%ct", commit))
+
+
+def exported_tree(commit: str) -> tuple[bytes, str]:
+    """The commit's tree as ``git archive`` writes it, plus the tree's own id."""
+    return git_bytes("archive", "--format=tar", commit), git("rev-parse", f"{commit}^{{tree}}")
+
+
+def normalise(info: tarfile.TarInfo, epoch: int) -> tarfile.TarInfo:
+    """One member with the metadata a rebuild must not be able to change."""
+    info.mtime = epoch
+    info.uid = info.gid = 0
+    info.uname = info.gname = "root"
+    info.pax_headers = {}
+    return info
+
+
+def write_archive(archive_path: Path, tree_tar: bytes, epoch: int) -> None:
+    """Write ``archive_path`` byte-for-byte reproducibly from the exported tree."""
+    with tarfile.open(fileobj=io.BytesIO(tree_tar), mode="r:") as source:
+        members = sorted(source.getmembers(), key=lambda member: member.name)
+        payloads = {
+            member.name: source.extractfile(member).read() if member.isfile() else None
+            for member in members
+        }
+
+    temporary = archive_path.with_name(archive_path.name + ".tmp")
+    with open(temporary, "wb") as raw:
+        # ``mtime=0`` and an empty name: a gzip header that carries neither the
+        # build time nor the path of the machine that produced it.
+        with gzip.GzipFile(filename="", mode="wb", fileobj=raw, mtime=0, compresslevel=9) as compressed:
+            with tarfile.open(fileobj=compressed, mode="w", format=TAR_FORMAT) as target:
+                for member in members:
+                    payload = payloads[member.name]
+                    target.addfile(
+                        normalise(member, epoch),
+                        io.BytesIO(payload) if payload is not None else None,
+                    )
+        raw.flush()
+        os.fsync(raw.fileno())
+    os.replace(temporary, archive_path)
+    directory = os.open(archive_path.parent, os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def prepare_release(tag, commit, output_dir):
@@ -25,40 +123,50 @@ def prepare_release(tag, commit, output_dir):
     if not re.fullmatch(r"[0-9a-f]{40}", commit):
         raise ValueError(f"Expected an exact 40-character lowercase hex commit SHA, got: {commit}")
 
+    # A release is built from a commit, so a tree that carries changes the commit
+    # does not have is refused rather than quietly left out of the archive.
+    changes = working_tree_changes()
+    if changes:
+        raise ReleaseRefused(
+            "the working tree has uncommitted changes, so no commit describes what is here: "
+            + ", ".join(changes)
+            + "; commit or discard them before building a release"
+        )
+
+    resolved = resolve_commit(commit)
+    epoch = source_date_epoch(resolved)
+    tree_tar, tree_id = exported_tree(resolved)
+
     out = Path(output_dir)
     out.mkdir(parents=True, exist_ok=True)
     os.chmod(str(out), 0o755)
 
-    archive_name = f"gowave-auto-nginx-{tag}.tar.gz"
+    archive_name = f"gowave-auto-nginx-{tag}-{resolved[:12]}.tar.gz"
     archive_path = out / archive_name
 
-    print(f"Creating reproducible release archive: {archive_name} from commit {commit}...")
+    print(f"Creating reproducible release archive: {archive_name} from commit {resolved}...")
 
-    # Create tarball of repository assets
-    with tarfile.open(archive_path, "w:gz") as tar:
-        for root_dir in ["modules", "assets", "config"]:
-            dir_path = REPO_ROOT / root_dir
-            if dir_path.is_dir():
-                tar.add(str(dir_path), arcname=root_dir)
+    write_archive(archive_path, tree_tar, epoch)
 
-        for script in ["gowave-auto.sh", "gowave-node-auto.sh", "LICENSE", "THIRD_PARTY_NOTICES.md"]:
-            file_path = REPO_ROOT / script
-            if file_path.is_file():
-                tar.add(str(file_path), arcname=script)
-
-    # Compute SHA256
     sha256 = hashlib.sha256(archive_path.read_bytes()).hexdigest()
     checksum_file = out / f"{archive_name}.sha256"
-    checksum_file.write_text(f"{sha256}  {archive_name}\n")
+    checksum_file.write_text(
+        f"{sha256}  {archive_name}\n"
+        f"# commit {resolved}\n"
+        f"# tree {tree_id}\n",
+        encoding="utf-8",
+    )
 
     print(f"Release Archive:  {archive_path}")
+    print(f"Commit:           {resolved}")
+    print(f"Tree:             {tree_id}")
     print(f"SHA-256 Checksum: {sha256}")
     print(f"Checksum Sidecar: {checksum_file}")
     return sha256
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("tag", help="Release tag (e.g. v1.0.0)")
     parser.add_argument("commit", help="40-hex commit SHA")
     parser.add_argument("output", help="Output directory for release assets")
