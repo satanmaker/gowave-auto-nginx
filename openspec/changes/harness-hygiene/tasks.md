@@ -78,16 +78,16 @@
   - Done: the four state assertions are now unconditional, so a missing file is the failure it is; disabling the
     product's state write (`if false; then`) turns `test_bbr_and_mtu_configuration` red and restoring it turns it
     green. `tests.test_security`: `Ran 13 tests … OK`.
-- [x] 1.18 B43-01 `tests/test_wizard.py:730` — `self.assertEqual(lines[1], two)` compares the second menu line with the value unpacked from that same tuple, a tautology inside `test_each_scheme_names_where_the_panel_and_the_nodes_run` +1 more. Acceptance: the assertion compares against an independently written label and goes red when the menu text changes.
+- [x] 1.18 B43-01 `tests/test_wizard.py:769` — `self.assertEqual(lines[1], two)` compares the second menu line with the value unpacked from that same tuple, a tautology inside `test_each_scheme_names_where_the_panel_and_the_nodes_run` +1 more. Acceptance: the assertion compares against an independently written label and goes red when the menu text changes.
   - Done: the second menu line is compared with a label written in the test (`2) Panel here, nodes on separate
     servers`), not with the value unpacked from the list; renaming the option in `modules/i18n.sh` turns it red.
     `tests.test_wizard.TestVariantMenu`: `Ran 5 tests … OK`.
-- [x] 1.19 B43-02 `tests/test_wizard.py:3830` — `test_ssh_fingerprint_match_allows` never supplies a matching `GOWAVE_SSH_FINGERPRINT` (its comment admits it only covers the absent-fingerprint case), so the positive verification path is never exercised +1 more. Acceptance: a run whose supplied fingerprint matches the host key asserts acceptance and a mismatching one asserts refusal.
+- [x] 1.19 B43-02 `tests/test_wizard.py:3981` — `test_ssh_fingerprint_match_allows` never supplies a matching `GOWAVE_SSH_FINGERPRINT` (its comment admits it only covers the absent-fingerprint case), so the positive verification path is never exercised +1 more. Acceptance: a run whose supplied fingerprint matches the host key asserts acceptance and a mismatching one asserts refusal.
   - Done: the keyscan mock leaves its generated public key beside itself, `mock_host_fingerprint` reads the
     SHA256 from `ssh-keygen -lf`, and the case now supplies that value (`matching_fingerprint=True`), asserts the
     node is reached and adds a mismatch control that refuses. Returning a wrong fingerprint from the helper turns
     the case red. `tests.test_wizard`: `Ran 189 tests … OK`.
-- [x] 1.20 B43-03 `tests/test_wizard.py:301` — `test_a_third_script_with_catalog_lookup_is_still_rejected` asserts only that `CATALOG_CALL` matches the text it wrote itself, never that any script is rejected +1 more. Acceptance: the added script is fed to the product's catalog validation and the test fails when that validation stops rejecting it.
+- [x] 1.20 B43-03 `tests/test_wizard.py:321` — `test_a_third_script_with_catalog_lookup_is_still_rejected` asserts only that `CATALOG_CALL` matches the text it wrote itself, never that any script is rejected +1 more. Acceptance: the added script is fed to the product's catalog validation and the test fails when that validation stops rejecting it.
   - Done: the allow-list guard and the third-script case now share one `catalog_callers(paths)`; the temp script is
     fed to it and must be found, a clean script must not, and it must not appear on the shipped list. Breaking the
     regex turns the case red. `tests.test_wizard`: `Ran 189 tests … OK`.
@@ -200,7 +200,7 @@
 
 ## 3. Order coupling and shared state (2)
 
-- [x] 3.1 B22-01 `tests/test_api_client.py:45` — `MockGoWaveServer.registered_users` is a class attribute filled only by `test_full_api_provisioning_flow`, so `test_optional_vision_provisioning_flow` can log in as `admin` only when that test ran first +2 more. Acceptance: `python3 -m unittest tests.test_api_client.TestAPIClient.test_optional_vision_provisioning_flow` passes when run alone and in reverse order.
+- [x] 3.1 B22-01 `tests/test_api_client.py:54` — `MockGoWaveServer.registered_users` is a class attribute filled only by `test_full_api_provisioning_flow`, so `test_optional_vision_provisioning_flow` can log in as `admin` only when that test ran first +2 more. Acceptance: `python3 -m unittest tests.test_api_client.TestAPIClient.test_optional_vision_provisioning_flow` passes when run alone and in reverse order.
   - Done: `TestAPIClient` resets the handler's seven shared class dictionaries in `setUp` and `tearDown` and seeds
     the initial admin there, so a test that logs in no longer depends on the one that registered the account.
     With the reset removed, `test_optional_vision_provisioning_flow` alone fails; with it, the test passes alone,
@@ -243,7 +243,7 @@
     diffs `/tmp/tmp*`; with the previous `tempfile.mkdtemp()` call it is red with
     `PosixPath('/tmp/tmp4h1r1apj') : an order case left its artifact root in /tmp`. `tests.test_podman_multi_node`:
     `Ran 535 … OK` before the new case, `Ran 1 … OK` for it afterwards.
-- [x] 4.5 B38-01 `tests/test_podman_subscriptions.py:518` — `StubPanel` creates `tempfile.mkdtemp(prefix="gowave-subscription-panel-")` holding a 0600 credentials file and removes nothing, since only the HTTP server is shut down. Acceptance: no `/tmp/gowave-subscription-panel-*` directory holding a credentials file remains after the suite.
+- [x] 4.5 B38-01 `tests/test_podman_subscriptions.py:538` — `StubPanel` creates `tempfile.mkdtemp(prefix="gowave-subscription-panel-")` holding a 0600 credentials file and removes nothing, since only the HTTP server is shut down. Acceptance: no `/tmp/gowave-subscription-panel-*` directory holding a credentials file remains after the suite.
   - Done: `StubPanel` keeps its directory as a `TemporaryDirectory` and exposes `close()`; both classes that build
     it register `panel.close` with their cleanup. `TestStubPanelOwnsItsDirectory` (registered) runs one case and
     diffs `/tmp/gowave-subscription-panel-*`: with a bare `mkdtemp` it is red with
