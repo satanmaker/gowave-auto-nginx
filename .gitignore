@@ -37,3 +37,5 @@ artifacts/live-vps/
 artifacts/podman-e2e/
 # Unit suites write run records too; a unit run must not dirty the tree.
 artifacts/unit/
+# The pre-push gate's own record (commit, tree, dirty paths, any override).
+artifacts/pre-push/
