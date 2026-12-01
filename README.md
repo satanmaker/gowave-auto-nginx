@@ -26,7 +26,7 @@ Choose a language, then select **Deploy a new Panel (and optional nodes)**.
 
 **No warranty; lawful use only.** The project is provided for evaluation and self-directed use, as is, without warranties to the extent the law allows. Proxy and privacy tooling may be restricted where you live, so check applicable law and your provider's terms before deploying. Licensing terms are in [LICENSE](LICENSE).
 
-The installer can also check reachability from the country your users are in. It asks first and, only if you agree, sends your public address and domain to `api.globalping.io`, whose measurement data — targets and output — is public by design and retained under its privacy policy: choose `RU`, `CN`, `IR` or any ISO 3166-1 code. You get individual probes, not country-wide coverage; declining sends nothing, and `GOWAVE_REACHABILITY=never` disables the prompt.
+The installer can also check reachability from the country your users are in. It asks first and, only if you agree, sends your public address and domain to `api.globalping.io`, whose measurement data — targets and output — is public by design and retained under its privacy policy: choose `RU`, `CN`, `IR` or any ISO 3166-1 code. You get individual probes, not country-wide coverage; declining sends nothing, and `GOWAVE_REACHABILITY=never` disables the prompt. The consent is asked once per run and names every host it covers: each planned node's own address is then probed without a second question, and an address no probe reaches is put to you as continue, skip that node, or stop the run.
 
 ## Contents
 
