@@ -83,8 +83,10 @@ class GoWaveClient:
             ],
         }
 
-    def associate_node(self, *args):
+    def associate_node(self, *args, **kwargs):
         _log("associate_node", *args)
+        if kwargs.get("country_code"):
+            _log("associate_node_country", kwargs["country_code"])
         return "node-stub"
 
     def list_nodes(self):
@@ -465,6 +467,19 @@ class TestInstallProvisioning(unittest.TestCase):
         self.assertEqual(len(labelled), 1, "the Host labels are rendered from the confirmed code")
         self.assertEqual(labelled[0]["args"], ["'NL'"])
         self.assertEqual(json.loads(state)["nodes"][0]["country"], "NL")
+
+    def test_the_confirmed_country_reaches_the_node_record_not_its_name(self):
+        """The Panel draws the flag from `countryCode`; the name stays plain."""
+        finished, calls, _state, _credentials = self.run_install_heredoc(
+            "all-in-one", env="GOWAVE_LOCAL_COUNTRY=NL ",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        recorded = [call for call in calls if call["name"] == "associate_node_country"]
+        self.assertEqual([call["args"] for call in recorded], [["'NL'"]],
+                         "the node record was not sent the confirmed country")
+        associated = next(call for call in calls if call["name"] == "associate_node")
+        self.assertNotIn("\U0001F1F3\U0001F1F1", " ".join(associated["args"]),
+                         "the node name was made to carry the flag")
 
     def test_panel_only_stops_after_admin_token_and_default_user(self):
         finished, calls, state, credentials = self.run_install_heredoc("panel-only")

@@ -715,7 +715,8 @@ class GoWaveClient:
             matched_inbounds.add(inbound_uuid)
         return found == recorded and matched_inbounds == set(active_ids)
 
-    def associate_node(self, node_name, node_address, node_port, profile_uuid, inbound_uuids, existing_node_uuid=None):
+    def associate_node(self, node_name, node_address, node_port, profile_uuid, inbound_uuids,
+                       existing_node_uuid=None, country_code=""):
         payload = {
             "name": node_name,
             "address": node_address,
@@ -725,6 +726,14 @@ class GoWaveClient:
                 "activeInbounds": inbound_uuids,
             },
         }
+        # The country is a field of the record, not a part of the name: the Panel
+        # draws the flag from `countryCode` in its own cards and the subscription
+        # label renders the same code. An unconfirmed or malformed answer writes
+        # nothing, so the record keeps the Panel's own unset value instead of a
+        # guess.
+        code = confirmed_country(country_code)
+        if code:
+            payload["countryCode"] = code
 
         if existing_node_uuid:
             nodes_res = self.request("GET", "/api/nodes")
@@ -734,6 +743,8 @@ class GoWaveClient:
             if not isinstance(existing_node, dict) or not all(k in existing_node for k in required_before):
                 raise GoWaveAPIError(f"Cannot safely update node {existing_node_uuid}: rollback snapshot is incomplete")
             before = {k: existing_node[k] for k in required_before}
+            if "countryCode" in payload and "countryCode" in existing_node:
+                before["countryCode"] = existing_node["countryCode"]
             self._record_transaction_entity("node", existing_node_uuid, "updated", before)
             self.request("PATCH", f"/api/nodes/{existing_node_uuid}", payload)
             node_uuid = existing_node_uuid
@@ -773,6 +784,8 @@ class GoWaveClient:
                 if not all(k in existing_node for k in required_before):
                     raise GoWaveAPIError(f"Cannot safely update node {found_uuid}: rollback snapshot is incomplete")
                 before = {k: existing_node[k] for k in required_before}
+                if "countryCode" in payload and "countryCode" in existing_node:
+                    before["countryCode"] = existing_node["countryCode"]
                 self._record_transaction_entity("node", found_uuid, "updated", before)
                 res = self.request("PATCH", f"/api/nodes/{found_uuid}", payload)
                 node_uuid = found_uuid
@@ -1239,6 +1252,7 @@ def reapply_node_identity(credentials_path, state_path, node_uuid, profile_uuid=
         client.associate_node(
             name, address, port, profile_uuid, inbound_uuids,
             existing_node_uuid=node_uuid,
+            country_code=str(entry.get("country") or ""),
         )
         host_uuids = []
         if entry.get("hostUuids"):

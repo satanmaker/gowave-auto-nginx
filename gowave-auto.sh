@@ -877,7 +877,8 @@ inbound_uuids = [item["uuid"] for item in inbounds]
 journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
 
-node_uuid = client.associate_node(local_node_name, "127.0.0.1", 3002, profile_uuid, inbound_uuids)
+node_uuid = client.associate_node(local_node_name, "127.0.0.1", 3002, profile_uuid, inbound_uuids,
+                                  country_code=local_country)
 journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
 
@@ -1638,7 +1639,8 @@ write_journal_atomically(journal_path, journal)
 # between the two is still the client's refusal, and the nonzero exit is what
 # makes the shell roll the profile back instead of leaving it behind.
 try:
-    node_uuid = client.associate_node(name, address, int(port), profile_uuid, inbound_uuids)
+    node_uuid = client.associate_node(name, address, int(port), profile_uuid, inbound_uuids,
+                                      country_code=node_country)
 except GoWaveNodeNameTaken as error:
     raise SystemExit(f"Error: {error}. Choose another name or delete that node first.")
 journal["entities"] = client.transaction_entities
