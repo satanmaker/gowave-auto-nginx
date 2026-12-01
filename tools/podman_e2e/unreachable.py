@@ -61,14 +61,14 @@ rm -rf -- "$work"
 
 #: Runs the saved harness on a pty and feeds one answer per prompt. The last
 #: answer is the decision: ``2) skip this node``.
-PTY_RUNNER = r"""python3 - "$1" <<'PY'
+PTY_RUNNER = r"""python3 - <<'PY'
 import os
 import pty
 import subprocess
 import sys
 import time
 
-path = sys.argv[1]
+path = "/tmp/gowave-unreachable.sh"
 answers = [
     "NODE_ADDRESS_PLACEHOLDER\n",
     "NODE_DOMAIN_PLACEHOLDER\n",
