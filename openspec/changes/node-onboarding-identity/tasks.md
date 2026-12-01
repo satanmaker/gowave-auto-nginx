@@ -6,8 +6,27 @@
   - Done: `remove-remote-panel-path` landed at `531bf31` and this change is built on it;
     `grep -rn "panel_is_local" --include=*.sh modules gowave-auto.sh` prints **0** matches, so every precondition
     below is written against the two-exit flow (no Panel here / service stopped) rather than a locality flag.
-- [ ] 1.2 Land `product-hardening-residual` first and keep its B07-01 duplicate-remark guard and B11-03 `ssh-add` abort intact while `provision_hosts` labels and the onboarding phase are rewritten. Verify: `python3 -m unittest tests.test_api_client` still covers remark uniqueness on `PATCH`, and a test keeps an `ssh-add` failure aborting that node before the probe.
-- [ ] 1.3 Land `operator-verdict-fidelity` first, then make the new reachability phase use its repaired per-stage timing. Verify: `tests/test_ssh_bootstrap.py` shows the probe phase recording its own start time and its timeout notice firing.
+- [x] 1.2 Land `product-hardening-residual` first and keep its B07-01 duplicate-remark guard and B11-03 `ssh-add` abort intact while `provision_hosts` labels and the onboarding phase are rewritten. Verify: `python3 -m unittest tests.test_api_client` still covers remark uniqueness on `PATCH`, and a test keeps an `ssh-add` failure aborting that node before the probe.
+  - Done: the B07-01 guard on the `PATCH` path is still
+    `TestHostReconciliation.test_a_claimed_host_cannot_take_a_remark_another_host_holds` and
+    `…test_a_stranger_holding_our_label_is_refused_rather_than_adopted`, both green after the label rewrite.
+    The B11-03 abort is still `TestStartAgentChecksItsOwnLoad`: a refused `ssh-add` names `start_agent` and
+    returns 1, so `ssh_bootstrap_onboard_one` returns before `node add`. Since 5.3 the probe runs *before*
+    the agent rather than after it, so the abort now lands after the probe and still before any
+    registration — the property the task protects (no key, no node on a failed load) is unchanged.
+    `python3 -m unittest tests.test_api_client.TestHostReconciliation
+    tests.test_ssh_bootstrap.TestStartAgentChecksItsOwnLoad tests.test_deployment_state
+    tests.test_wizard.TestDeploymentDraftPersistence` → `Ran 70 tests in 14.238s … OK`.
+- [x] 1.3 Land `operator-verdict-fidelity` first, then make the new reachability phase use its repaired per-stage timing. Verify: `tests/test_ssh_bootstrap.py` shows the probe phase recording its own start time and its timeout notice firing.
+  - Done: the `reachability` phase goes through `_ssh_phase` → `ssh_bootstrap_phase_transition`, and the stage
+    now has its own five-minute budget in `_SSH_BOOTSTRAP_STAGE_BUDGETS`; without an entry the budget array
+    is the allowlist and the stage would have been silently untimed. `TestStageBudgetsAreMeasured` grew two
+    cases: `test_the_reachability_stage_has_its_own_budget_and_notice` fires
+    `Stage reachability on node.example.com exceeded its budget … 400 seconds elapsed`, and
+    `test_entering_the_reachability_stage_records_its_start` seeds the *previous* stage so only a real
+    record by the new phase puts `reachability<TAB><start>` in the file. Removing the budget entry turns
+    both red. `python3 -m unittest tests.test_ssh_bootstrap.TestStageBudgetsAreMeasured` → `Ran 6 tests in
+    0.184s … OK`.
 - [x] 1.4 Land `harness-hygiene` first, then re-point every line citation it records for `tests/test_api_client.py`, `tests/test_podman_subscriptions.py` and `tests/test_wizard.py` to the rewritten files. Verify: `grep -rn "test_api_client.py:[0-9]" openspec/changes/harness-hygiene/tasks.md` resolves to the cited line's subject, and its catalog divergence guard still passes with the added cases.
   - Done: `harness-hygiene` landed (90/90). Its five stale citations were re-pointed to the line that now holds
     the subject: B43-01 `tests/test_wizard.py:730`→`:769` (the `self.assertTrue` that replaced the `lines[1]
@@ -18,7 +37,15 @@
     Each new number was read back and prints the subject above. The divergence guard
     `python3 -m unittest tests.test_podman_gate_tiers` → `Ran 12 tests in 161.636s … OK`, and
     `openspec validate harness-hygiene --strict` is still valid at 90/90.
-- [ ] 1.5 Land `draft-installer-identity` first, then move the draft schema version and drop the label fields without weakening its legacy-identity rule. Verify: a draft carrying a legacy identity value still resumes after the schema change, and a draft carrying label fields is refused for its shape with the reason stated.
+- [x] 1.5 Land `draft-installer-identity` first, then move the draft schema version and drop the label fields without weakening its legacy-identity rule. Verify: a draft carrying a legacy identity value still resumes after the schema change, and a draft carrying label fields is refused for its shape with the reason stated.
+  - Done: `SCHEMA_VERSION` moved to 2 and the plan lost `name`, while the revision rule keeps comparing
+    only `d-` digests. `TestDeploymentDraftPersistence.test_a_draft_from_another_installer_revision_is_a_choice`
+    saves under `rev-a` (not a digest) and still offers continue/restart/keep under `rev-b`, adopting
+    `rev-a` when the operator continues — so a legacy identity still resumes after the schema change.
+    A draft carrying a label field is refused for its shape:
+    `TestDeploymentState.test_a_plan_answer_cannot_carry_a_display_name` raises `StateError` and now also
+    asserts the reason `unexpected state fields`. `python3 -m unittest tests.test_deployment_state
+    tests.test_wizard.TestDeploymentDraftPersistence` → part of `Ran 70 tests in 14.238s … OK` above.
 - [ ] 1.6 Rebase on whichever of `spec-doc-alignment` and `acceptance-evidence-integrity` has landed, and state in this change which quoted totals were updated and that every new assertion is falsifiable. Verify: the catalog counts quoted by the pages equal `tests/cases/catalog.yaml`, and each new assertion is shown red when its property is removed.
 - [ ] 1.7 Re-check the Independent changes (`secret-and-destructive-paths`, `release-integrity`, `transactional-install-rollback`) after rebase for accidental overlap. Verify: `git diff --name-only` against their branches lists no file this change does not own.
 

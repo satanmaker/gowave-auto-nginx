@@ -106,8 +106,9 @@ class TestDeploymentState(unittest.TestCase):
     def test_a_plan_answer_cannot_carry_a_display_name(self):
         """The name is asked during onboarding, so the plan's vocabulary has none."""
         self.document['answers']['name'] = 'NL 1'
-        with self.assertRaises(state.StateError):
+        with self.assertRaises(state.StateError) as raised:
             state.validate(self.document)
+        self.assertIn('unexpected state fields', str(raised.exception))
 
     def test_a_checkpoint_records_the_registered_name(self):
         self.document['checkpoints']['worker-1'] = {
