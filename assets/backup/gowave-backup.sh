@@ -312,14 +312,20 @@ create_panel_backup() {
     # 1. Database backup via SQLite Online Backup
     if [[ -f "$gowave_dir/gowave.db" ]]; then
         echo "Staging SQLite Online Backup for $gowave_dir/gowave.db..."
-        python3 -c "
+        # The database path is an operator override (the CLI's third positional,
+        # or GOWAVE_DIR). Passed as argv it can hold a quote or a newline without
+        # closing a Python literal and running the rest as code.
+        python3 - "$SCRIPT_DIR" "$gowave_dir/gowave.db" \
+            "$tmp_staging/files/opt/gowave/gowave.db" <<'PY'
 import sys
-for p in ['$SCRIPT_DIR', '/opt/gowave-auto-nginx']:
-    if p not in sys.path:
-        sys.path.insert(0, p)
+
+script_dir, source, target = sys.argv[1:4]
+for candidate in (script_dir, '/opt/gowave-auto-nginx'):
+    if candidate not in sys.path:
+        sys.path.insert(0, candidate)
 from modules.recovery import sqlite_online_backup
-sqlite_online_backup('$gowave_dir/gowave.db', '$tmp_staging/files/opt/gowave/gowave.db')
-"
+sqlite_online_backup(source, target)
+PY
         local db_sha
         db_sha=$(sha256sum "$tmp_staging/files/opt/gowave/gowave.db" | awk '{print $1}')
         files_meta+=("{\"path\": \"opt/gowave/gowave.db\", \"sha256\": \"$db_sha\", \"mode\": \"0640\", \"owner\": \"gowave\", \"group\": \"gowave\"}")
@@ -460,10 +466,10 @@ cmd_restore() {
         [[ -s "$staging_dir/files/opt/gowave/gowave.db" ]] || die "Panel archive does not contain a non-empty gowave.db"
         echo "Verifying staged SQLite database integrity..."
         local integrity_ok
-        integrity_ok=$(python3 -c "
+        integrity_ok=$(python3 - "$staging_dir/files/opt/gowave/gowave.db" <<'PY'
 import sqlite3, sys
 try:
-    conn = sqlite3.connect('$staging_dir/files/opt/gowave/gowave.db')
+    conn = sqlite3.connect(sys.argv[1])
     res = conn.execute('PRAGMA integrity_check;').fetchall()
     conn.close()
     if res and res[0][0] == 'ok':
@@ -474,7 +480,8 @@ try:
 except Exception as e:
     print(f'error: {e}')
     sys.exit(1)
-" 2>/dev/null || echo "failed")
+PY
+) || integrity_ok="failed"
         if [[ "$integrity_ok" != "ok" ]]; then
             die "Pre-restore check failed: staged database integrity check returned: $integrity_ok"
         fi
@@ -581,14 +588,16 @@ PY
     fi
 
     # Prune recovery snapshots
-    python3 -c "
+    python3 - "$SCRIPT_DIR" "$RECOVERY_STORE" <<'PY' 2>/dev/null || true
 import sys
-for p in ['$SCRIPT_DIR', '/opt/gowave-auto-nginx']:
-    if p not in sys.path:
-        sys.path.insert(0, p)
+
+script_dir, store = sys.argv[1:3]
+for candidate in (script_dir, '/opt/gowave-auto-nginx'):
+    if candidate not in sys.path:
+        sys.path.insert(0, candidate)
 from modules.recovery import prune_snapshots
-prune_snapshots('$RECOVERY_STORE')
-" 2>/dev/null || true
+prune_snapshots(store)
+PY
 
     # Rollback function on failure
     rollback_restore() {

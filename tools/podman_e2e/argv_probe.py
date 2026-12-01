@@ -295,15 +295,23 @@ def parse_records(text: str) -> Dict[str, Any]:
 
 
 def secret_forms(secret: str) -> List[str]:
-    """The raw secret plus the encodings an argv could carry it in."""
+    """The raw secret plus the encodings an argv could carry it in.
+
+    Every encoding is built whatever the secret's length. A floor here only
+    decides which leaks are invisible, and a short secret is exactly the kind a
+    caller would assume the scan already covers: a false hit is a case that
+    fails loudly, a missed one is a clean report about a leak.
+    """
     if not secret:
         return []
-    forms = [secret]
     encoded = secret.encode("utf-8", "surrogateescape")
-    if len(encoded) >= 16:
-        standard = base64.b64encode(encoded).decode("ascii")
-        urlsafe = base64.urlsafe_b64encode(encoded).decode("ascii")
-        forms.extend((standard, standard.rstrip("="), urlsafe, urlsafe.rstrip("=")))
+    standard = base64.b64encode(encoded).decode("ascii")
+    urlsafe = base64.urlsafe_b64encode(encoded).decode("ascii")
+    forms = [
+        secret,
+        standard, standard.rstrip("="),
+        urlsafe, urlsafe.rstrip("="),
+    ]
     return [form for form in forms if form]
 
 

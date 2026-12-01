@@ -44,7 +44,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from uuid import uuid4
 
 CREDENTIALS_FILE = "/root/gowave-credentials.txt"
@@ -682,17 +682,25 @@ def media_type(value: str) -> str:
     return (value or "").split(";", 1)[0].strip().lower()
 
 
-def server_secret_values(
+def server_secret_values_and_skips(
     password: str, env_files: Sequence[str] = PRODUCT_ENV_FILES
-) -> List[str]:
-    """The server-side values a subscription must never carry, read without echoing.
+) -> Tuple[List[str], int]:
+    """The server-side values a scan looks for, and how many it had to leave out.
 
     The Panel's signing key, the Node's key and the administrator's password are
     what a leak would hand an attacker; a client needs none of them. They are
     read here only to be compared, and every fact this module reports about them
     is a count.
+
+    The administrator's password is a secret at any length: it is chosen by the
+    operator, not generated here, and a six-character one is still the login to
+    the Panel. Only the values read out of the product's environment files meet
+    the length floor, because a short string there is ordinary prose; whatever
+    that floor drops is counted, so a narrower scan is reported instead of
+    passing as a complete one.
     """
     values: List[str] = [password] if password else []
+    skipped = 0
     for env_file in env_files:
         path = Path(env_file)
         if not path.is_file():
@@ -701,14 +709,25 @@ def server_secret_values(
             name, separator, value = line.partition("=")
             if not separator or name.strip() not in SERVER_SECRET_KEYS:
                 continue
-            values.append(value.strip().strip("'\""))
+            candidate = value.strip().strip("'\"")
+            if not candidate:
+                continue
+            if len(candidate) < MIN_SCANNED_SECRET_LENGTH:
+                skipped += 1
+                continue
+            values.append(candidate)
     unique: List[str] = []
     for value in values:
-        # A short value matches ordinary prose, so it could not distinguish a
-        # leak from a coincidence; the floor is the one the redaction filter uses.
-        if len(value) >= MIN_SCANNED_SECRET_LENGTH and value not in unique:
+        if value not in unique:
             unique.append(value)
-    return unique
+    return unique, skipped
+
+
+def server_secret_values(
+    password: str, env_files: Sequence[str] = PRODUCT_ENV_FILES
+) -> List[str]:
+    """The values themselves, for a caller that has no place to report the skips."""
+    return server_secret_values_and_skips(password, env_files)[0]
 
 
 def secret_forms(value: str) -> List[bytes]:
@@ -754,6 +773,7 @@ def subscriptions(
     edge_base: str = "",
     ca_file: Optional[str] = None,
     secrets_to_scan: Sequence[str] = (),
+    secrets_skipped: int = 0,
 ) -> Dict[str, Any]:
     """Fetch every served representation once and store its payload for the clients.
 
@@ -775,6 +795,9 @@ def subscriptions(
         "short_uuid_length": len(short_uuid),
         "representations": {},
         "secret_needles": len(secrets_to_scan),
+        # Values the scan could not look for. A zero here is what makes the
+        # needle count describe every secret the host holds.
+        "secret_skipped": secrets_skipped,
     }
     for name, template, user_agent in REPRESENTATIONS:
         path = template.format(short_uuid=short_uuid)
@@ -1973,6 +1996,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
 
     username, password = read_credentials(Path(args.credentials))
+    secret_values, secret_skips = server_secret_values_and_skips(password)
     panel = Panel(args.panel_url)
     facts = {"login": login(panel, username, password)}
     if args.scope in ("surface", "all"):
@@ -1985,7 +2009,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         payload_dir = Path(args.payload_dir) if args.payload_dir else None
         facts["subscriptions"] = subscriptions(
             panel, payload_dir, edge_base=args.edge_base, ca_file=args.ca or None,
-            secrets_to_scan=server_secret_values(password),
+            secrets_to_scan=secret_values,
+            secrets_skipped=secret_skips,
         )
     if args.scope == "ua-absent":
         facts["policy"] = user_agent_policy(panel, None, "absent")

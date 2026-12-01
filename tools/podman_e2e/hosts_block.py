@@ -68,7 +68,18 @@ set_host_entry() {
 }
 
 json_string() {
-    printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g' -e 's/\t/\\t/g'
+    # A field of the report is one JSON string: the backslash first, then the
+    # quote, then the whitespace a shell can put inside a value. A newline left
+    # as a raw byte ends the report's line and makes the whole document
+    # unparsable, which is how a quoted address used to disappear from the
+    # harness's evidence instead of failing loudly.
+    local value="$1"
+    value=${value//\\/\\\\}
+    value=${value//\"/\\\"}
+    value=${value//$'\t'/\\t}
+    value=${value//$'\n'/\\n}
+    value=${value//$'\r'/\\r}
+    printf '%s' "$value"
 }
 
 address="$ADDRESS"
@@ -98,7 +109,7 @@ if [ -n "$address" ]; then
 fi
 
 printf '{"mode": "%s", "host": "%s", "address": "%s", "resolution": "%s", "marker_count": %s, "request": %s}\n' \
-    "$MODE" "$(json_string "$HOST")" "$address" "$(json_string "$resolution")" \
+    "$MODE" "$(json_string "$HOST")" "$(json_string "$address")" "$(json_string "$resolution")" \
     "$marker_count" "$request"
 """
 

@@ -3,6 +3,7 @@ Ensures zero-leak credential requirements in logs and diagnostic artifacts.
 """
 from __future__ import annotations
 
+import os
 import re
 from pathlib import Path
 from typing import Set
@@ -58,14 +59,50 @@ def redact(text: str) -> str:
 
 
 def write_redacted_text(path: str | Path, text: str, mode: int = 0o600) -> None:
-    """Write text to file with all secrets redacted and enforced mode."""
+    """Write redacted text atomically, at its final mode and never through a link.
+
+    The sibling name is predictable, so a writer that creates it with
+    ``write_text`` follows whatever stands there: a symlink planted at that path
+    receives the content, and the mode is applied only after the bytes are
+    already on disk. The file is created with ``O_CREAT | O_EXCL | O_NOFOLLOW``
+    at the caller's mode, written through that descriptor, synced, and only then
+    renamed over the destination.
+    """
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     redacted_content = redact(text)
     tmp_path = p.with_name(f".{p.name}.tmp")
-    tmp_path.write_text(redacted_content, encoding="utf-8")
-    tmp_path.chmod(mode)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL
+    flags |= getattr(os, "O_NOFOLLOW", 0)
+    flags |= getattr(os, "O_CLOEXEC", 0)
+    try:
+        descriptor = os.open(str(tmp_path), flags, mode)
+    except FileExistsError:
+        if tmp_path.is_symlink():
+            raise OSError(
+                f"refusing to write through {tmp_path}: it is a symlink"
+            ) from None
+        # A regular leftover from an interrupted run is stale, not a target.
+        tmp_path.unlink()
+        descriptor = os.open(str(tmp_path), flags, mode)
+    try:
+        os.fchmod(descriptor, mode)
+        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
+            handle.write(redacted_content)
+            handle.flush()
+            os.fsync(handle.fileno())
+    except BaseException:
+        try:
+            tmp_path.unlink()
+        except FileNotFoundError:
+            pass
+        raise
     os_replace(tmp_path, p)
+    directory = os.open(str(p.parent), os.O_RDONLY | getattr(os, "O_DIRECTORY", 0))
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
 
 
 def os_replace(src: Path, dst: Path) -> None:

@@ -2167,15 +2167,23 @@ class TestTrafficTopology(unittest.TestCase):
         )
 
     def test_the_endpoint_leaf_is_issued_by_the_fixture_ca(self):
-        for leaf_name, copied_name in (
-            ("cert", topology.ECHO_CERT_NAME),
-            ("key", topology.ECHO_KEY_NAME),
+        for leaf_name, copied_name, mode in (
+            ("cert", topology.ECHO_CERT_NAME, 0o644),
+            ("key", topology.ECHO_KEY_NAME, 0o600),
         ):
             path = self.instance._ca_dir / copied_name
             self.assertTrue(path.exists())
             self.assertEqual(path.read_text(encoding="utf-8"),
                              self.leaf[leaf_name].read_text(encoding="utf-8"))
-            self.assertEqual(path.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(
+                path.stat().st_mode & 0o777, mode,
+                f"{copied_name} carries mode {oct(path.stat().st_mode & 0o777)}; the fixture's "
+                f"private key must not be readable by anyone but its owner",
+            )
+        self.assertEqual(
+            self.instance._ca_dir.stat().st_mode & 0o777, 0o700,
+            "the directory holding the fixture key is not private",
+        )
 
     def test_the_endpoint_accepts_payloads_only_from_the_node_egress_identity(self):
         echo = run_for(self.podman.runs, self.instance.echo_name)
