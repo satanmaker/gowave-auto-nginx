@@ -2,7 +2,10 @@
 
 ## 1. Coordination with in-flight changes
 
-- [ ] 1.1 Land `remove-remote-panel-path` first and rebase this change on it. Verify: the three precondition tasks below pass against its result, and `grep -rn "panel_is_local" --include=*.sh modules gowave-auto.sh` returns nothing.
+- [x] 1.1 Land `remove-remote-panel-path` first and rebase this change on it. Verify: the three precondition tasks below pass against its result, and `grep -rn "panel_is_local" --include=*.sh modules gowave-auto.sh` returns nothing.
+  - Done: `remove-remote-panel-path` landed at `531bf31` and this change is built on it;
+    `grep -rn "panel_is_local" --include=*.sh modules gowave-auto.sh` prints **0** matches, so every precondition
+    below is written against the two-exit flow (no Panel here / service stopped) rather than a locality flag.
 - [ ] 1.2 Land `product-hardening-residual` first and keep its B07-01 duplicate-remark guard and B11-03 `ssh-add` abort intact while `provision_hosts` labels and the onboarding phase are rewritten. Verify: `python3 -m unittest tests.test_api_client` still covers remark uniqueness on `PATCH`, and a test keeps an `ssh-add` failure aborting that node before the probe.
 - [ ] 1.3 Land `operator-verdict-fidelity` first, then make the new reachability phase use its repaired per-stage timing. Verify: `tests/test_ssh_bootstrap.py` shows the probe phase recording its own start time and its timeout notice firing.
 - [ ] 1.4 Land `harness-hygiene` first, then re-point every line citation it records for `tests/test_api_client.py`, `tests/test_podman_subscriptions.py` and `tests/test_wizard.py` to the rewritten files. Verify: `grep -rn "test_api_client.py:[0-9]" openspec/changes/harness-hygiene/tasks.md` resolves to the cited line's subject, and its catalog divergence guard still passes with the added cases.
