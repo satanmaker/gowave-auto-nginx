@@ -118,7 +118,19 @@
     1 case red; not stripping the pair turns 2 red.
     `python3 -m unittest tests.test_wizard` → `Ran 206 tests in 92.780s … OK`;
     `bash -n` and `shellcheck --severity=error modules/wizard.sh` clean.
-- [ ] 4.4 Print the occupied names on demand from the same name prompt, filtered by country from `countryCode` and by address, and state when the Panel inventory could not be read. Verify: a test drives the list request, the country filter and the unreadable-inventory message, and asserts the number is computed from the pending plan in that last case.
+- [x] 4.4 Print the occupied names on demand from the same name prompt, filtered by country from `countryCode` and by address, and state when the Panel inventory could not be read. Verify: a test drives the list request, the country filter and the unreadable-inventory message, and asserts the number is computed from the pending plan in that last case.
+  - Done: the inventory row now carries the node's `countryCode` as a fifth column (its three readers were
+    widened to keep the uuid whole — `wizard_verify_node_registration`, `_retry_held_registration` and the
+    resume check in `gowave-auto.sh`). `wizard_read_node_name <country> <address>` accepts `list` or `?`,
+    prints `wizard_node_name_list` (Panel rows whose country or address matches, plus the names this run
+    accepted) and asks again; an unreadable inventory prints
+    `wizard.name.inventory_unreadable` once and the suggestion is then counted from the plan alone.
+    `TestNodeNameReader` is 14 cases: the filtered list (NL 1 and DE 1 shown, FR 1 not), the `?` alias, the
+    names accepted this run, and an unreadable inventory that states itself while still proposing `NL 2`
+    from the plan. Removing the filters turns 2 cases red; dropping the unreadable message turns 1 red.
+    `python3 -m unittest tests.test_wizard tests.test_install_mode` → `Ran 250 tests in 100.474s … OK`;
+    `tests.test_geoip tests.test_node_integration` → `Ran 169 tests in 11.121s … OK`;
+    `bash -n` and `shellcheck --severity=error` clean on `modules/wizard.sh` and `gowave-auto.sh`.
 
 ## 5. One onboarding order
 

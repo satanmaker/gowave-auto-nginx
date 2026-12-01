@@ -1181,7 +1181,7 @@ resume_reconcile_panel_identity() {
 # Args: panel domain, install mode, local node name
 resume_verify_panel() {
     local panel_domain="$1" install_mode="$2"
-    local secret_key="" inventory="" name address port uuid local_uuid="" recorded_uuid local_count=0
+    local secret_key="" inventory="" name address port uuid _country local_uuid="" recorded_uuid local_count=0
     local expected_name="${GOWAVE_PLAN_LOCAL_LABEL:-local-node}"
 
     CURRENT_STEP="resume: Panel verification"
@@ -1207,7 +1207,7 @@ resume_verify_panel() {
         return 1
     fi
     if [[ "$install_mode" == "all-in-one" ]]; then
-        while IFS=$'\t' read -r name address port uuid; do
+        while IFS=$'\t' read -r name address port uuid _country; do
             [[ "${name,,}" == "${expected_name,,}" ]] || continue
             if [[ "$address" != "127.0.0.1" || "$port" != "3002" || ! "$uuid" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
                 echo "Resume: the planned local node has an unexpected address, port or UUID." >&2

@@ -453,11 +453,12 @@ class TestNodeNameReader(unittest.TestCase):
     and a wholly rewritten name is stored as typed.
     """
 
-    def read(self, stdin, country="NL", inventory="", plan_local="", plan_nodes=()):
+    def read(self, stdin, country="NL", inventory="", plan_local="", plan_nodes=(),
+             address="", inventory_rc=0):
         stub = "wizard_panel_inventory_names() { "
         if inventory:
             stub += f"printf '%s\\n' {shlex.quote(inventory)}; "
-        stub += "return 0; }\n"
+        stub += f"return {inventory_rc}; }}\n"
         plan = "GOWAVE_PLAN_NODE_LABELS=(" + " ".join(
             shlex.quote(name) for name in plan_nodes) + ")\n"
         script = (
@@ -465,7 +466,7 @@ class TestNodeNameReader(unittest.TestCase):
             + stub
             + f"GOWAVE_PLAN_LOCAL_LABEL={shlex.quote(plan_local)}\n"
             + plan
-            + f"wizard_read_node_name {shlex.quote(country)}\n"
+            + f"wizard_read_node_name {shlex.quote(country)} {shlex.quote(address)}\n"
             + 'printf \'\\nCOUNTRY=%s\\n\' "$GOWAVE_NODE_NAME_COUNTRY"\n'
         )
         result = bash(script, stdin=stdin)
@@ -528,6 +529,38 @@ class TestNodeNameReader(unittest.TestCase):
         name, country, _stderr = self.read("NL 1\n", country="NL")
         self.assertEqual(name, "NL 1")
         self.assertEqual(country, "NL")
+
+    INVENTORY = (
+        "NL 1\t203.0.113.7\t3002\tuuid-1\tNL\n"
+        "FR 1\t198.51.100.4\t3002\tuuid-2\tFR\n"
+        "DE 1\t203.0.113.7\t3002\tuuid-3\tDE\n"
+    )
+
+    def test_list_shows_the_names_of_this_country_and_this_address(self):
+        name, _country, stderr = self.read(
+            "list\n\n", inventory=self.INVENTORY, address="203.0.113.7")
+        self.assertEqual(name, "NL 2", "the list must not change the suggestion")
+        self.assertIn("Node names already used:", stderr)
+        self.assertIn("NL 1", stderr, "the node of this country is missing")
+        self.assertIn("DE 1", stderr, "the node on this address is missing")
+        self.assertNotIn("FR 1", stderr, "an unrelated country and address was listed")
+
+    def test_the_list_command_has_a_short_alias(self):
+        _name, _country, stderr = self.read(
+            "?\n\n", inventory=self.INVENTORY, address="203.0.113.7")
+        self.assertIn("NL 1", stderr)
+        self.assertNotIn("FR 1", stderr)
+
+    def test_an_unreadable_inventory_is_stated_and_the_plan_still_counts(self):
+        name, _country, stderr = self.read(
+            "\n", inventory_rc=1, plan_nodes=("NL 1",))
+        self.assertIn("Could not read the node list from the Panel", stderr)
+        self.assertEqual(name, "NL 2", "the suggestion ignored the names already accepted")
+
+    def test_the_list_carries_the_names_this_run_accepted(self):
+        _name, _country, stderr = self.read(
+            "list\n\n", inventory="", plan_nodes=("NL 1",))
+        self.assertIn("NL 1", stderr)
 
 
 class TestPlanRegistration(unittest.TestCase):
