@@ -1596,6 +1596,27 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
         self.assertNotIn("Some nodes failed", result.stdout)
         self.assertNotIn("installation again", result.stdout, "a complete run carried a retry line")
 
+    def test_a_stop_answer_ends_the_run_and_onboards_no_later_node(self):
+        """The menu's third answer is the whole run, not just the node asking."""
+        result, _survived = self.onboard(
+            {"worker-ok": False, "worker-bad": True},
+            callee=(
+                "ssh_bootstrap_onboard_one() {"
+                '  printf \'STOP:%s\\n\' "$1";'
+                '  if [[ "$1" == worker-ok ]]; then printf \'PHASE:reachability\\n\' >&2;'
+                ' printf \'stopping the installation\\n\' >&2; return 3; fi;'
+                '  return 0; }\n'
+            ),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("RC=3", result.stdout, result.stderr)
+        self.assertIn("STOP:worker-ok", result.stdout)
+        self.assertNotIn("STOP:worker-bad", result.stdout,
+                         "a node after the stop was still onboarded")
+        self.assertIn("stopped at your answer", result.stdout)
+        self.assertNotIn("Some nodes failed", result.stdout,
+                         "a stopped run offered a retry")
+
     def test_every_node_failing_is_partial_and_still_offers_the_batch(self):
         # The Panel is deployed and serving, so this is a partial run, not a
         # Panel failure: 1 belongs to a Panel that did not deploy. The retry is
@@ -4273,9 +4294,11 @@ exit "${FAKE_CURL_RC:-0}"
             "wizard_panel_inventory_names() {"
             " printf 'worker-old\\t10.9.9.9\\t3002\\tuuid-old\\n'; return 0; }\n"
             "ssh_bootstrap_onboard_one() {"
-            " printf 'ONBOARD host=%s cam=%s vision=[%s] name=%s ip=%s\\n'"
+            " printf 'ONBOARD host=%s cam=%s vision=[%s] name=[%s] ip=%s\\n'"
             " \"$1\" \"$2\" \"${3-}\" \"${4-}\" \"${5-}\";"
-            " printf 'NODE-IDENTITY:%s\\t10.1.2.3\\t3002\\n' \"${4-}\" >&2; return 0; }\n"
+            # The real onboarding asks the name after the country and writes it
+            # in this marker; the menu never asks it.
+            " printf 'NODE-IDENTITY:worker-one\\t10.1.2.3\\t3002\\n' >&2; return 0; }\n"
             "wizard_verify_node_registration() {"
             " printf 'VERIFIED_READBACK=%s/%s/%s' \"$1\" \"$2\" \"$3\"; return 0; }\n"
             "cmd_node() { printf 'CMD_NODE=%s\\n' \"$*\"; return 0; }\n"
@@ -4286,13 +4309,12 @@ exit "${FAKE_CURL_RC:-0}"
         )
         result = bash(
             script,
-            stdin="worker-one\n10.1.2.3\nnode.example.com\ncdn.example.com\n",
+            stdin="10.1.2.3\nnode.example.com\ncdn.example.com\n",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("VERIFY=panel.example.com", result.stdout)
-        self.assertIn("The Panel lists 1 node(s)", result.stderr)
         self.assertIn(
-            "ONBOARD host=node.example.com cam=cdn.example.com vision=[] name=worker-one ip=10.1.2.3",
+            "ONBOARD host=node.example.com cam=cdn.example.com vision=[] name=[] ip=10.1.2.3",
             result.stdout,
         )
         self.assertNotIn("CMD_NODE=", result.stdout, "the menu bypassed the temporary-access onboarding")
@@ -4315,13 +4337,13 @@ exit "${FAKE_CURL_RC:-0}"
             "wizard_panel_inventory_names() { return 0; }\n"
             "ssh_bootstrap_onboard_one() {"
             " printf 'Node registered.\\n';"
-            " printf 'NODE-IDENTITY:%s\\t10.1.2.3\\t3002\\n' \"${4-}\" >&2; return 0; }\n"
+            " printf 'NODE-IDENTITY:worker-one\\t10.1.2.3\\t3002\\n' >&2; return 0; }\n"
             "wizard_verify_node_registration() { printf 'missing'; return 1; }\n"
             "if wizard_add_node_to_panel; then printf 'RC=0\\n'; else printf 'RC=%d\\n' \"$?\"; fi\n"
         )
         result = bash(
             script,
-            stdin="worker-one\n10.1.2.3\nnode.example.com\ncdn.example.com\n",
+            stdin="10.1.2.3\nnode.example.com\ncdn.example.com\n",
         )
         self.assertIn(
             "Node worker-one was not added (phase: verify, reason: "
@@ -4339,9 +4361,8 @@ exit "${FAKE_CURL_RC:-0}"
             "detect_local_panel() { printf 'panel.example.com'; return 0; }\n"
             "wizard_verify_panel_api() { return 0; }\n"
             "wizard_panel_inventory_names() { return 1; }\n"
-            "wizard_read_panel_worker_name() { printf 'worker-one'; return 0; }\n"
             "ssh_bootstrap_onboard_one() {"
-            " printf 'NODE-IDENTITY:%s\\t10.1.2.3\\t3002\\n' \"${4-}\" >&2; return 0; }\n"
+            " printf 'NODE-IDENTITY:worker-one\\t10.1.2.3\\t3002\\n' >&2; return 0; }\n"
             "wizard_verify_node_registration() { return 2; }\n"
             "if wizard_add_node_to_panel; then printf 'RC=0\\n'; else printf 'RC=%d\\n' \"$?\"; fi\n"
         )
@@ -4356,31 +4377,47 @@ exit "${FAKE_CURL_RC:-0}"
         )
         self.assertIn("RC=0", result.stdout)
 
-    def test_the_menu_add_node_refuses_a_name_the_panel_already_holds(self):
-        # The menu has the Panel's inventory in hand before the SSH session
-        # opens, so a collision is refused there instead of after registration.
+    def test_the_menu_asks_no_name_before_the_onboarding(self):
+        """The name is asked after the country, inside the onboarding itself."""
         script = (
             f"source {shlex.quote(str(GOWAVE_AUTO))}\n"
             "detect_local_panel() { printf 'panel.example.com'; return 0; }\n"
             "wizard_verify_panel_api() { return 0; }\n"
-            "wizard_panel_inventory_names() {"
-            " printf 'worker-one\\t10.9.9.9\\t3002\\tuuid-one\\n'; return 0; }\n"
-            "ssh_bootstrap_onboard_one() { printf 'ONBOARD name=%s\\n' \"$4\";"
-            " printf 'NODE-IDENTITY:%s\\t10.1.2.3\\t3002\\n' \"${4-}\" >&2; return 0; }\n"
-            "wizard_verify_node_registration() { printf 'uuid-%s' \"$1\"; return 0; }\n"
+            "ssh_bootstrap_onboard_one() {"
+            " printf 'ONBOARD name=[%s] ip=%s\\n' \"${4-}\" \"${5-}\";"
+            " printf 'NODE-IDENTITY:NL 9\\t10.1.2.3\\t3002\\n' >&2; return 0; }\n"
+            "wizard_verify_node_registration() { printf 'uuid-NL9'; return 0; }\n"
             "if wizard_add_node_to_panel; then printf 'RC=0\\n'; else printf 'RC=%d\\n' \"$?\"; fi\n"
         )
         result = bash(
             script,
-            stdin="worker-one\nworker-two\n10.1.2.3\nnode.example.com\ncdn.example.com\n",
+            stdin="10.1.2.3\nnode.example.com\ncdn.example.com\n",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn(
-            "The Panel already has a node named worker-one at 10.9.9.9",
-            result.stderr,
+        self.assertIn("ONBOARD name=[] ip=10.1.2.3", result.stdout)
+        self.assertNotIn("name in the Panel and subscriptions", result.stderr,
+                         "the menu asked the name before the probe and the country")
+        self.assertIn("Node NL 9 was added to the Panel", result.stdout)
+
+    def test_a_skipped_address_registers_nothing_and_does_not_fail(self):
+        """The unreachable-address menu's skip leaves the Panel untouched."""
+        script = (
+            f"source {shlex.quote(str(GOWAVE_AUTO))}\n"
+            "detect_local_panel() { printf 'panel.example.com'; return 0; }\n"
+            "wizard_verify_panel_api() { return 0; }\n"
+            "wizard_verify_node_registration() { printf 'SHOULD_NOT_READ'; return 0; }\n"
+            "ssh_bootstrap_onboard_one() { return 2; }\n"
+            "if wizard_add_node_to_panel; then printf 'RC=0\\n'; else printf 'RC=%d\\n' \"$?\"; fi\n"
         )
-        self.assertIn("ONBOARD name=worker-two", result.stdout)
-        self.assertIn("Node worker-two was added to the Panel and read back from it", result.stdout)
+        result = bash(
+            script,
+            stdin="10.1.2.3\nnode.example.com\ncdn.example.com\n",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Nothing was registered for node.example.com", result.stdout)
+        self.assertIn("RC=0", result.stdout)
+        self.assertNotIn("SHOULD_NOT_READ", result.stdout)
+        self.assertNotIn("was added to the Panel", result.stdout)
 
     def test_the_menu_refuses_when_no_panel_is_installed_here(self):
         # No local Panel: the flow states the reason and asks nothing. The

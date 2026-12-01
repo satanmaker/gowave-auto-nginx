@@ -1884,6 +1884,13 @@ _wizard_onboard_record() {
     fi
 
     identity=$(printf '%s\n' "$stderr_output" | sed -n 's/^NODE-IDENTITY://p' | tail -1)
+    # The name the Panel registered. The onboarding asks it after the country, so
+    # a caller that did not know it (the add-node menu) reads it here instead of
+    # asking it before the country.
+    GOWAVE_ONBOARDED_NODE_NAME="${label:-}"
+    if [[ -n "$identity" ]]; then
+        IFS=$'\t' read -r GOWAVE_ONBOARDED_NODE_NAME _ _ <<< "$identity"
+    fi
     output=$(printf '%s\n%s' "$stdout_output" "$stderr_output" \
         | sed -e '/^PHASE:/d' -e '/^FAILED-PHASE:/d' -e '/^NODE-IDENTITY:/d')
     printf '%s\n' "$(_redact_secrets "$output")"

@@ -196,6 +196,9 @@
     `AUTHORISE` and no `NODE add` (and a stop never reaches `scan`), that the reader is called as
     `NAME:DE:203.0.113.7`, and that `NODE add … NL 9 203.0.113.7` carries the answered name. Making the
     name step unreachable turns 2 cases red; moving the probe below `authorise` turns 3 red.
+    `TestOnboardingOutcomes.test_a_stop_answer_ends_the_run_and_onboards_no_later_node` drives the same
+    stop at the batch level: `RC=3`, the first node logged, the second never onboarded, no retry offer;
+    removing the loop's stop branch turns it red.
     `python3 -m unittest tests.test_ssh_bootstrap` → `Ran 50 tests in 4.211s … OK`;
     `tests.test_wizard tests.test_install_mode tests.test_reachability` → `Ran 269 tests in 109.313s … OK`;
     `bash -n` and `shellcheck --severity=error` clean on `modules/ssh_bootstrap.sh`, `modules/wizard.sh`
@@ -221,7 +224,21 @@
     `python3 -m unittest tests.test_install_mode tests.test_wizard tests.test_ssh_bootstrap
     tests.test_reachability` → `Ran 329 tests in 114.724s … OK`; `bash -n` and
     `shellcheck --severity=error` clean on `modules/wizard.sh` and `gowave-auto.sh`.
-- [ ] 5.5 Give the interactive add-node menu the same order: address, probe, onboarding, country, name, registration. Verify: `tests/test_wizard.py` drives the menu and asserts no name question appears before the probe, and that a skipped node registers nothing.
+- [x] 5.5 Give the interactive add-node menu the same order: address, probe, onboarding, country, name, registration. Verify: `tests/test_wizard.py` drives the menu and asserts no name question appears before the probe, and that a skipped node registers nothing.
+  - Done: `wizard_add_node_to_panel` now collects the address, the node domain and the camouflage domain
+    and calls `_wizard_onboard_record` with no name, so the onboarding resolves and probes the address
+    before any key is authorised and asks the name after the country; `_wizard_onboard_record` publishes
+    the registered name in `GOWAVE_ONBOARDED_NODE_NAME` (read from the `NODE-IDENTITY` marker the
+    onboarding writes) and the menu reports it. A `SKIPPED` result prints
+    `wizard.add_node.result_skipped` and returns 0 without reading the Panel back; a `STOPPED` result
+    returns 3. `TestPanelApiVerification` drives the menu with three answers: the onboarding receives
+    `name=[] ip=10.1.2.3` (no name asked before the probe) and the Panel message names the name from the
+    marker (`NL 9`); the skip case prints `Nothing was registered for node.example.com`, reads back
+    nothing and exits 0. Restoring the name prompt before the address turns the first case red; dropping
+    the `SKIPPED` branch turns the second red.
+    `python3 -m unittest tests.test_wizard tests.test_geoip tests.test_install_mode
+    tests.test_ssh_bootstrap` → `Ran 334 tests in 103.020s … OK`; `bash -n` and
+    `shellcheck --severity=error` clean on `modules/wizard.sh`, `modules/i18n.sh` and `gowave-auto.sh`.
 
 ## 6. Text, labels and documents
 

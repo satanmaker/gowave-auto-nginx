@@ -2639,12 +2639,10 @@ wizard_add_node_to_panel() {
         return 1
     fi
 
-    # Now prompt for worker details. The name goes through the reader that holds
-    # the Panel's own inventory, so it is trimmed, refused when blank, held to
-    # the rule the Panel enforces on registration, and refused when the Panel
-    # already has a node by that name — `node add` would otherwise reject it
-    # only after the SSH session and the temporary key were already set up.
-    wname=$(wizard_read_panel_worker_name "$panel_domain") || return 1
+    # The address comes first, as it does in the install: the onboarding resolves
+    # it and probes it before any key is authorised, and the name is asked after
+    # the country, inside that onboarding. Asking the name here would put it
+    # before both.
     read -r -p "$(t menu.prompt.worker_ip)" wip
     read -r -p "$(t menu.prompt.worker_domain)" wdom
     read -r -p "$(t menu.prompt.camouflage_domain)" rdom
@@ -2657,20 +2655,30 @@ wizard_add_node_to_panel() {
     # The outcome is this node's, not the Panel's: the Panel was installed
     # before this action and its state is untouched here. A registration the
     # Panel will not confirm is reported as what it is, never as a success.
-    local record="" state="" first="" second="" add_rc=0
-    _wizard_onboard_record record "$wdom" "$rdom" "" "$wname" "$wip" \
+    local record="" state="" first="" second="" add_rc=0 node_name=""
+    _wizard_onboard_record record "$wdom" "$rdom" "" "" "$wip" \
         "$panel_domain" || add_rc=$?
+    # The name the onboarding asked for after the country; the domain only stands
+    # in when nothing was asked (a skipped node has no name to report).
+    node_name="${GOWAVE_ONBOARDED_NODE_NAME:-$wdom}"
     state=""
     IFS=$'\t' read -r _ state first second <<< "$record"
     case "$state" in
         VERIFIED)
-            printf '%s\n' "$(tf wizard.add_node.result_verified "$wname" "$first" "$second")"
+            printf '%s\n' "$(tf wizard.add_node.result_verified "$node_name" "$first" "$second")"
             ;;
         UNVERIFIED)
-            printf '%s\n' "$(tf wizard.add_node.result_unverified "$wname")"
+            printf '%s\n' "$(tf wizard.add_node.result_unverified "$node_name")"
+            ;;
+        SKIPPED)
+            printf '%s\n' "$(tf wizard.add_node.result_skipped "$wdom")"
+            return 0
+            ;;
+        STOPPED)
+            return 3
             ;;
         *)
-            printf '%s\n' "$(tf wizard.add_node.result_failed "$wname" \
+            printf '%s\n' "$(tf wizard.add_node.result_failed "$node_name" \
                 "${first:-unknown}" "$(_wizard_failure_reason "${first:-unknown}" "$second")")" >&2
             ;;
     esac
