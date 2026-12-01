@@ -481,6 +481,24 @@ class TestInstallProvisioning(unittest.TestCase):
         self.assertNotIn("\U0001F1F3\U0001F1F1", " ".join(associated["args"]),
                          "the node name was made to carry the flag")
 
+    def test_a_recorded_country_fills_the_record_when_the_rerun_asks_nothing(self):
+        # A rerun that never reached the country prompt keeps the answer
+        # state.json already holds; the record is still sent it, so a node
+        # registered before this field existed gains its flag on the next run.
+        seed = {
+            "schemaVersion": 2,
+            "installationMode": "all-in-one",
+            "nodes": [{"name": "local-node", "address": "127.0.0.1", "country": "DE"}],
+        }
+        finished, calls, state, _credentials = self.run_install_heredoc(
+            "all-in-one", state_seed=seed,
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        recorded = [call for call in calls if call["name"] == "associate_node_country"]
+        self.assertEqual([call["args"] for call in recorded], [["'DE'"]],
+                         "the recorded country never reached the node record")
+        self.assertEqual(json.loads(state)["nodes"][0]["country"], "DE")
+
     def test_panel_only_stops_after_admin_token_and_default_user(self):
         finished, calls, state, credentials = self.run_install_heredoc("panel-only")
         self.assertEqual(finished.returncode, 0, finished.stderr)

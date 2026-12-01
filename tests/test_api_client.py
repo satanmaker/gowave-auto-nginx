@@ -1713,6 +1713,29 @@ class TestNodeCountryIsARecordedField(unittest.TestCase):
         body = next(data for method, _, data in calls if method == "POST")
         self.assertNotIn("countryCode", body, "a malformed code reached the Panel")
 
+    def test_a_rerun_fills_the_country_without_rewriting_the_node(self):
+        # The node is unchanged, so the run must not re-send its name, address,
+        # port or profile — the Panel answers a node write by restarting Xray on
+        # it. The country is the one field this run is still adding.
+        client, calls = self.recording_client([self.node_record("XX")])
+        node_uuid = client.associate_node(
+            self.PLAIN_NAME, "10.1.2.3", 3002, "profile-1", ["inbound-1"],
+            country_code="DE",
+        )
+        self.assertEqual(node_uuid, "node-1")
+        writes = [data for method, _, data in calls if method == "PATCH"]
+        self.assertEqual(writes, [{"countryCode": "DE"}])
+        self.assertEqual(client.transaction_entities[0]["before"], {"countryCode": "XX"})
+
+    def test_a_rerun_that_confirms_the_stored_country_writes_nothing(self):
+        client, calls = self.recording_client([self.node_record("DE")])
+        client.associate_node(
+            self.PLAIN_NAME, "10.1.2.3", 3002, "profile-1", ["inbound-1"],
+            country_code="de",
+        )
+        self.assertEqual([call for call in calls if call[0] != "GET"], [],
+                         "an unchanged node was written again")
+
 
 class TestHostReconciliation(unittest.TestCase):
     """A relabelled node keeps the Hosts it already published.

@@ -47,7 +47,20 @@
     from the call each row names and correcting two rows that pointed at a different function's call;
     `tests.test_podman_subscriptions tests.test_podman_redaction tests.test_podman_matrix` → `Ran 218 … OK`;
     `bash -n gowave-auto.sh` and `shellcheck --severity=error gowave-auto.sh` clean.
-- [ ] 3.3 On a repeated run, fill `countryCode` for a registered node from `state.json` or the confirmed answer without touching name, address, port, profile or Host identity. Verify: a test seeds `nodes[].country = DE`, runs the rerun path and asserts one `PATCH` carrying `countryCode` DE and no change to the other fields.
+- [x] 3.3 On a repeated run, fill `countryCode` for a registered node from `state.json` or the confirmed answer without touching name, address, port, profile or Host identity. Verify: a test seeds `nodes[].country = DE`, runs the rerun path and asserts one `PATCH` carrying `countryCode` DE and no change to the other fields.
+  - Done: `associate_node` hands an unchanged node to `_fill_node_country`, which patches only
+    `{"countryCode": <code>}` when the stored code differs and journals the previous value; the name,
+    address, port and profile are not re-sent, so a rerun does not rewrite the node configuration.
+    `TestNodeCountryIsARecordedField.test_a_rerun_fills_the_country_without_rewriting_the_node` asserts
+    exactly that body and the rollback snapshot, and
+    `…test_a_rerun_that_confirms_the_stored_country_writes_nothing` keeps an unchanged country from
+    producing a write; removing the call turns the first red, removing the comparison turns the second
+    red. `TestInstallProvisioning.test_a_recorded_country_fills_the_record_when_the_rerun_asks_nothing`
+    seeds `nodes[].country = DE`, runs the install heredoc with no country in the environment, and sees
+    `associate_node(country_code='DE')` and DE kept in `state.json`.
+    `python3 -m unittest tests.test_api_client tests.test_install_mode` → `Ran 144 tests in 22.714s … OK`;
+    `tests.test_podman_docs` → `Ran 89 … OK (skipped=5)` (23 `api_client.py` citations recomputed again);
+    `bash -n gowave-auto.sh` and `shellcheck --severity=error gowave-auto.sh` clean (unchanged shell).
 
 ## 4. Name reader
 

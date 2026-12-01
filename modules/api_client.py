@@ -764,8 +764,11 @@ class GoWaveClient:
             if found_uuid:
                 # The Panel starts Xray on a node whenever its configuration is
                 # written, so an unchanged node is left alone rather than
-                # restarted on every repeated install.
+                # restarted on every repeated install. Its country is the one
+                # field this run may still be adding, and only that field is
+                # written.
                 if _same_node_configuration(existing_node, payload):
+                    self._fill_node_country(existing_node, payload, found_uuid)
                     return found_uuid
                 # Same name, different address or port: this is another server,
                 # and updating it would move its traffic endpoint. The retry of
@@ -797,6 +800,23 @@ class GoWaveClient:
                 self._complete_pending_create(pending, node_uuid)
 
         return node_uuid
+
+    def _fill_node_country(self, existing_node, payload, node_uuid):
+        """Write the confirmed country onto a node whose configuration is unchanged.
+
+        A repeated install meets its own node and must not re-send its name,
+        address, port or profile: the Panel answers a node write by restarting
+        Xray on it, and the label is not an identity. The country is the one field
+        such a run can still be adding, so the write carries that field alone.
+        """
+        code = payload.get("countryCode")
+        if not code:
+            return
+        stored = existing_node.get("countryCode")
+        if str(stored or "").strip().upper() == code:
+            return
+        self._record_transaction_entity("node", node_uuid, "updated", {"countryCode": stored})
+        self.request("PATCH", f"/api/nodes/{node_uuid}", {"countryCode": code})
 
     def provision_internal_squad(self, squad_name, inbound_uuids):
         # Check existing squad
