@@ -534,6 +534,7 @@ CREDENTIALS = "/root/gowave-credentials.txt"
 NAME = "NAME_PLACEHOLDER"
 COUNTRY = "COUNTRY_PLACEHOLDER"
 RESTORE = "RESTORE_PLACEHOLDER"
+FIXTURE = "COUNTRY_PLACEHOLDER 1"
 
 sys.path.insert(0, REPO)
 from modules.api_client import GoWaveClient
@@ -552,6 +553,10 @@ def credentials():
     return values.get("ADMIN_USERNAME", ""), values.get("ADMIN_PASSWORD", "")
 
 
+def find(client, name):
+    return next((node for node in client.list_nodes() if node.get("name") == name), None)
+
+
 def country_of(client, node_uuid):
     return next((str(node.get("countryCode") or "") for node in client.list_nodes()
                  if node.get("uuid") == node_uuid), "")
@@ -559,54 +564,57 @@ def country_of(client, node_uuid):
 
 client = GoWaveClient("http://127.0.0.1:3000")
 client.login(*credentials())
-record = next(node for node in client.list_nodes() if node.get("name") == NAME)
-profile = record.get("configProfile") or {}
+# The deployment's own Worker lends its profile and inbounds; it is never written
+# to, so nothing this case does can reach the node the later cases read.
+worker = find(client, NAME)
+profile = (worker or {}).get("configProfile") or {}
 inbounds = [entry.get("uuid") for entry in profile.get("activeInbounds") or []]
 mode = sys.argv[1]
 
 if mode == "create":
-    # The name the reader has to count from. A previous aborted run may have left
-    # it behind, so it is adopted rather than duplicated.
-    existing = next((node for node in client.list_nodes()
-                     if node.get("name") == "COUNTRY_PLACEHOLDER 1"), None)
-    created = existing is None
-    if created:
+    record = find(client, FIXTURE)
+    if record is None:
         client.associate_node(
-            "COUNTRY_PLACEHOLDER 1", "198.51.100.250", 3002,
+            FIXTURE, "198.51.100.250", 3002,
             profile.get("activeConfigProfileUuid"), inbounds,
-            country_code=COUNTRY,
+            country_code=RESTORE,
         )
-        existing = next(node for node in client.list_nodes()
-                        if node.get("name") == "COUNTRY_PLACEHOLDER 1")
+        record = find(client, FIXTURE)
     print(json.dumps({
-        "created": created,
-        "fixture_uuid": existing.get("uuid"),
-        "worker_name": NAME,
-        "worker_uuid": record.get("uuid"),
-        "worker_country": country_of(client, record.get("uuid")),
+        "fixture_uuid": (record or {}).get("uuid"),
+        "fixture_country": country_of(client, (record or {}).get("uuid")),
+        "worker_name": (worker or {}).get("name"),
+        "worker_country": country_of(client, (worker or {}).get("uuid")),
     }))
 elif mode == "finish":
+    record = find(client, FIXTURE)
+    if record is None:
+        print(json.dumps({"error": "the fixture record is gone"}))
+        raise SystemExit(1)
+    fixture_profile = record.get("configProfile") or {}
+    fixture_inbounds = [entry.get("uuid") for entry in fixture_profile.get("activeInbounds") or []]
+
     def write(code):
         # The same call a repeated onboarding makes: an unchanged node fills only
         # the country, which is the field this case is about.
         client.associate_node(
             record["name"], record["address"], record["port"],
-            profile.get("activeConfigProfileUuid"), inbounds,
+            fixture_profile.get("activeConfigProfileUuid"), fixture_inbounds,
             existing_node_uuid=record["uuid"], country_code=code,
         )
         return country_of(client, record["uuid"])
 
     after = write(COUNTRY)
     restored = write(RESTORE)
-    print(json.dumps({"after": after, "restored": restored}))
+    client.delete_node(record["uuid"])
+    print(json.dumps({"after": after, "restored": restored, "deleted": True}))
 else:
     # The throwaway record leaves the inventory even when the case failed above:
     # every later case reads the Panel's node list.
-    fixture = next((node for node in client.list_nodes()
-                    if node.get("name") == "COUNTRY_PLACEHOLDER 1"), None)
+    record = find(client, FIXTURE)
     deleted = False
-    if fixture is not None:
-        client.delete_node(fixture["uuid"])
+    if record is not None:
+        client.delete_node(record["uuid"])
         deleted = True
     print(json.dumps({"deleted": deleted}))
 PY
@@ -4023,10 +4031,14 @@ def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
     The country is then written through the shipped client — the same call a
     repeated onboarding makes — read back from ``GET /api/nodes`` and restored.
 
-    Nothing here is compared with a value the case typed: the proposals are what
-    the reader printed and the country is what the Panel answered. The throwaway
-    record is removed in a ``finally``, so a failed assertion cannot leave it in
-    the inventory for the cases that read the Panel afterwards.
+    Every write lands on the throwaway record, never on the deployment's Worker:
+    a config write makes the Panel push to the node, and a second write during
+    that push leaves the node reporting ``Request already in progress`` to the
+    cases that read its status afterwards. The Worker only lends its profile and
+    inbounds. Nothing is compared with a value the case typed: the proposals are
+    what the reader printed and the country is what the Panel answered, and the
+    record is removed in a ``finally`` so a failed assertion cannot leave it in
+    the inventory the later cases read.
     """
     case_id = NODE_NAME_CASE_ID
     host = product.require_installed()
