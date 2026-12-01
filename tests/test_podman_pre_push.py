@@ -11,6 +11,8 @@ the file, and nothing in the path knows a live host or a credential.
 """
 import contextlib
 import io
+import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -34,12 +36,14 @@ COMMIT = "6be5a9a0c9626933f068ceafe06d24d64cb0db10"
 class TestPrePushGate(unittest.TestCase):
     """What the gate runs, what it refuses, and what it writes."""
 
-    def run_gate(self, *arguments, codes=None, euid=0, tree="clean", clock=None):
+    def run_gate(self, *arguments, codes=None, euid=0, dirty=(), clock=None):
         """Invoke ``main`` with the suites replaced by the exit codes given.
 
         Returns the status, both streams and the commands that were run, so a
         test can say which topology was invoked, in which order, and with what
-        arguments rather than only that something exited non-zero.
+        arguments rather than only that something exited non-zero. ``dirty`` is
+        the list of uncommitted paths the gate is told the tree carries, and the
+        run record is always written into a throwaway directory.
         """
         calls = []
 
@@ -49,11 +53,19 @@ class TestPrePushGate(unittest.TestCase):
             code = (codes or {}).get(topology, 0)
             return subprocess.CompletedProcess(command, code, stdout="", stderr="")
 
+        records = tempfile.TemporaryDirectory()
+        self.addCleanup(records.cleanup)
+        self.last_records = Path(records.name)
+
         with contextlib.ExitStack() as stack:
             stack.enter_context(mock.patch.object(gate.os, "geteuid", return_value=euid))
             stack.enter_context(mock.patch.object(gate.subprocess, "run", side_effect=fake_run))
             stack.enter_context(
-                mock.patch.object(gate, "repository_state", return_value=(COMMIT, tree))
+                mock.patch.object(gate, "repository_state",
+                                  return_value=(COMMIT, list(dirty)))
+            )
+            stack.enter_context(
+                mock.patch.object(gate, "ARTIFACT_ROOT", Path(records.name))
             )
             if clock is not None:
                 stack.enter_context(mock.patch.object(gate.time, "monotonic", side_effect=clock))
@@ -129,9 +141,47 @@ class TestPrePushGate(unittest.TestCase):
         self.assertIn("sudo python3 -m tools.pre_push_e2e", err)
 
     def test_the_gate_names_the_commit_and_tree_it_judged(self):
-        _status, out, _err, _calls = self.run_gate(tree="dirty")
-        self.assertIn(f"judging {COMMIT} (tree: dirty)", out)
-        self.assertIn("tree: dirty", out, "a dirty tree is how a suite passes on unpushed code")
+        _status, out, _err, _calls = self.run_gate()
+        self.assertIn(f"judging {COMMIT} (tree: clean)", out)
+
+    def test_a_dirty_tree_stops_the_gate_and_names_the_paths(self):
+        status, out, err, calls = self.run_gate(dirty=["modules/node.sh", "tools/gate.py"])
+        self.assertEqual(status, 1)
+        self.assertEqual(calls, [], "no suite may judge code nobody is pushing")
+        self.assertIn("tree: dirty", out)
+        self.assertIn("uncommitted changes", err)
+        for path in ("modules/node.sh", "tools/gate.py"):
+            with self.subTest(path=path):
+                self.assertIn(path, err)
+        self.assertIn("--allow-dirty", err)
+        self.assertNotIn("every gated suite passed", out)
+
+    def test_the_override_runs_the_suites_and_records_itself(self):
+        status, out, err, calls = self.run_gate("--allow-dirty", dirty=["modules/node.sh"])
+        self.assertEqual(status, 0)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("--allow-dirty: judging 1 uncommitted path(s)", err)
+        self.assertIn("tree: dirty", out)
+        record = json.loads(self.record())
+        self.assertEqual(record["override"], "--allow-dirty")
+        self.assertEqual(record["dirty_paths"], ["modules/node.sh"])
+        self.assertEqual(record["tree"], "dirty")
+        self.assertEqual(record["verdict"], "passed")
+        self.assertEqual(record["commit"], COMMIT)
+
+    def test_the_record_names_the_commit_and_tree_of_a_clean_run(self):
+        self.run_gate()
+        record = json.loads(self.record())
+        self.assertEqual((record["commit"], record["tree"], record["dirty_paths"]),
+                         (COMMIT, "clean", []))
+        self.assertIsNone(record["override"])
+        self.assertEqual(record["topologies"], ["aio", "multi-node"])
+
+    def record(self) -> str:
+        """The one run record the gate wrote, as the artifact it is."""
+        records = sorted(self.last_records.glob("pre-push-*.json"))
+        self.assertEqual(len(records), 1, f"the gate wrote {records}")
+        return records[0].read_text(encoding="utf-8")
 
     def test_the_gate_lists_what_it_would_run_without_running_it(self):
         status, out, _err, calls = self.run_gate("--list", euid=1000)
@@ -192,6 +242,102 @@ class TestPrePushGate(unittest.TestCase):
         for token in ("live_vps", "paramiko", "sshpass", "known_hosts", "--host"):
             with self.subTest(token=token):
                 self.assertNotIn(token, source)
+
+
+class TestTheGateRefusesARealDirtyTree(unittest.TestCase):
+    """The refusal is read from `git status`, not from a patched predicate.
+
+    A throwaway repository carries a real committed file; the case edits it and
+    runs the gate with the suites replaced. What is real here is ``_git``, the
+    paths it reports and the refusal that names them.
+    """
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.directory = Path(self._tmp.name)
+        self.repo = self.directory / "repo"
+        self.repo.mkdir()
+        (self.repo / "modules").mkdir()
+        (self.repo / "modules" / "node.sh").write_text("#!/bin/sh\n", encoding="utf-8")
+        (self.repo / "README.md").write_text("# fixture\n", encoding="utf-8")
+        environment = {
+            "GIT_AUTHOR_NAME": "fixture", "GIT_AUTHOR_EMAIL": "fixture@example.invalid",
+            "GIT_COMMITTER_NAME": "fixture", "GIT_COMMITTER_EMAIL": "fixture@example.invalid",
+            "GIT_CONFIG_NOSYSTEM": "1", "GIT_CONFIG_GLOBAL": os.devnull,
+        }
+        self.saved = {key: os.environ.get(key) for key in environment}
+        os.environ.update(environment)
+        self.addCleanup(self.restore_environment)
+        self.real_run = subprocess.run
+        for command in (["init", "-q", "-b", "main"], ["add", "."], ["commit", "-qm", "fixture"]):
+            subprocess.run(["git", *command], cwd=self.repo, check=True, capture_output=True)
+        self.commit = subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.repo, check=True,
+                                     capture_output=True, text=True).stdout.strip()
+        self.records = self.directory / "records"
+
+    def restore_environment(self):
+        for key, value in self.saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    def run_gate(self, *arguments):
+        """Run the gate against the fixture repo, with only the suites replaced."""
+        calls = []
+
+        def delegating_run(command, **kwargs):
+            if command and str(command[0]) == "git":
+                return self.real_run(command, **kwargs)
+            calls.append(list(command))
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(mock.patch.object(gate, "REPO_ROOT", self.repo))
+            stack.enter_context(mock.patch.object(gate, "ARTIFACT_ROOT", self.records))
+            stack.enter_context(mock.patch.object(gate.os, "geteuid", return_value=0))
+            stack.enter_context(mock.patch.object(gate.subprocess, "run", side_effect=delegating_run))
+            out = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            err = stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
+            status = gate.main(arguments)
+        return status, out.getvalue(), err.getvalue(), calls
+
+    def record(self):
+        records = sorted(self.records.glob("pre-push-*.json"))
+        self.assertEqual(len(records), 1, f"the gate wrote {records}")
+        return json.loads(records[0].read_text(encoding="utf-8"))
+
+    def test_a_modified_tracked_file_stops_the_gate_and_is_named(self):
+        (self.repo / "modules" / "node.sh").write_text("#!/bin/sh\necho unpushed\n",
+                                                       encoding="utf-8")
+        status, out, err, calls = self.run_gate()
+
+        self.assertEqual(status, 1)
+        self.assertEqual(calls, [], "no suite may run on code nobody is pushing")
+        self.assertIn("modules/node.sh", err, "the refusal has to name the path")
+        self.assertIn("tree: dirty", out)
+        self.assertEqual(self.record()["verdict"], "blocked-dirty")
+        self.assertEqual(self.record()["dirty_paths"], ["modules/node.sh"])
+        self.assertEqual(self.record()["commit"], self.commit)
+
+    def test_the_override_records_itself_and_the_paths(self):
+        (self.repo / "modules" / "node.sh").write_text("#!/bin/sh\necho unpushed\n",
+                                                       encoding="utf-8")
+        status, _out, err, calls = self.run_gate("--allow-dirty")
+
+        self.assertEqual(status, 0, err)
+        self.assertEqual(len(calls), 2, "the override runs the gated suites anyway")
+        self.assertEqual(self.record()["override"], "--allow-dirty")
+        self.assertEqual(self.record()["dirty_paths"], ["modules/node.sh"])
+
+    def test_a_clean_tree_runs_without_an_override(self):
+        status, out, _err, calls = self.run_gate()
+
+        self.assertEqual(status, 0)
+        self.assertEqual(len(calls), 2)
+        self.assertIn("tree: clean", out)
+        self.assertIsNone(self.record()["override"])
 
 
 if __name__ == "__main__":

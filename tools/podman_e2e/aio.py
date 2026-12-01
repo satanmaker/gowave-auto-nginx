@@ -10553,21 +10553,49 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
     return evidence
 
 
+def installer_pin(product: AioProduct) -> Dict[str, str]:
+    """The installer pin the product itself resolves, read from its one table.
+
+    The case used to inject a commit literal of its own through
+    ``GOWAVE_NODE_INSTALLER_COMMIT`` and compare the URL against that same
+    literal, so a pin bumped in the product went unnoticed: the fixture answered
+    its own question. The expectation now comes from the table the product, the
+    streamed Worker script and this harness all read, so a product pin and the
+    harness cannot disagree.
+    """
+    import re
+    from pathlib import Path
+
+    table = Path(product.repo) / "modules" / "node_installer_pin.sh"
+    text = table.read_text(encoding="utf-8")
+    commit = re.search(r'^GOWAVE_NODE_INSTALLER_PIN_COMMIT="?([0-9a-f]{40})"?\s*$', text, re.MULTILINE)
+    digest = re.search(r'^GOWAVE_NODE_INSTALLER_PIN_SHA256="?([0-9a-f]{64})"?\s*$', text, re.MULTILINE)
+    require(
+        PINNED_INSTALLER_HOSTS_CASE_ID,
+        commit is not None and digest is not None,
+        f"the installer pin table names no commit and digest: {table}",
+    )
+    return {"commit": commit.group(1), "sha256": digest.group(1)}
+
+
 def case_pinned_installer_hosts(product: AioProduct) -> Dict[str, Any]:
     """``PINNED-INSTALLER-HOSTS``: the pinned Worker installer URL order is GitHub first,
     then jsDelivr.
 
-    The `pinned_node_installer_urls` function is sourced and its output is compared
-    against the expected order: raw.githubusercontent.com followed by cdn.jsdelivr.net.
+    The `pinned_node_installer_urls` function is sourced with no pin in the
+    environment — the product resolves its own default — and its output is
+    compared against the URLs of the commit the product's pin table names.
     """
     import os
     import shlex
     import subprocess
-    from pathlib import Path
 
-    commit = "7b3514d1ab8c674050597820d52d55525d4bece7"
+    commit = installer_pin(product)["commit"]
     env = os.environ.copy()
-    env["GOWAVE_NODE_INSTALLER_COMMIT"] = commit
+    # The product's own default must answer, so the case cannot hand it the
+    # value it later compares against.
+    env.pop("GOWAVE_NODE_INSTALLER_COMMIT", None)
+    env.pop("GOWAVE_NODE_INSTALLER_SHA256", None)
 
     command = f"source {shlex.quote(str(product.repo / 'modules' / 'node.sh'))} && pinned_node_installer_urls"
     result = subprocess.run(
