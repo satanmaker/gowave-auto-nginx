@@ -8,14 +8,33 @@
     below is written against the two-exit flow (no Panel here / service stopped) rather than a locality flag.
 - [ ] 1.2 Land `product-hardening-residual` first and keep its B07-01 duplicate-remark guard and B11-03 `ssh-add` abort intact while `provision_hosts` labels and the onboarding phase are rewritten. Verify: `python3 -m unittest tests.test_api_client` still covers remark uniqueness on `PATCH`, and a test keeps an `ssh-add` failure aborting that node before the probe.
 - [ ] 1.3 Land `operator-verdict-fidelity` first, then make the new reachability phase use its repaired per-stage timing. Verify: `tests/test_ssh_bootstrap.py` shows the probe phase recording its own start time and its timeout notice firing.
-- [ ] 1.4 Land `harness-hygiene` first, then re-point every line citation it records for `tests/test_api_client.py`, `tests/test_podman_subscriptions.py` and `tests/test_wizard.py` to the rewritten files. Verify: `grep -rn "test_api_client.py:[0-9]" openspec/changes/harness-hygiene/tasks.md` resolves to the cited line's subject, and its catalog divergence guard still passes with the added cases.
+- [x] 1.4 Land `harness-hygiene` first, then re-point every line citation it records for `tests/test_api_client.py`, `tests/test_podman_subscriptions.py` and `tests/test_wizard.py` to the rewritten files. Verify: `grep -rn "test_api_client.py:[0-9]" openspec/changes/harness-hygiene/tasks.md` resolves to the cited line's subject, and its catalog divergence guard still passes with the added cases.
+  - Done: `harness-hygiene` landed (90/90). Its five stale citations were re-pointed to the line that now holds
+    the subject: B43-01 `tests/test_wizard.py:730`→`:769` (the `self.assertTrue` that replaced the `lines[1]
+    == two` tautology), B43-02 `:3830`→`:3981` (`def test_ssh_fingerprint_match_allows`), B43-03
+    `:301`→`:321` (`def test_a_third_script_with_catalog_lookup_is_still_rejected`), B22-01
+    `tests/test_api_client.py:45`→`:54` (`registered_users = {}`), B38-01
+    `tests/test_podman_subscriptions.py:518`→`:538` (`tempfile.TemporaryDirectory(prefix="gowave-subscription-panel-")`).
+    Each new number was read back and prints the subject above. The divergence guard
+    `python3 -m unittest tests.test_podman_gate_tiers` → `Ran 12 tests in 161.636s … OK`, and
+    `openspec validate harness-hygiene --strict` is still valid at 90/90.
 - [ ] 1.5 Land `draft-installer-identity` first, then move the draft schema version and drop the label fields without weakening its legacy-identity rule. Verify: a draft carrying a legacy identity value still resumes after the schema change, and a draft carrying label fields is refused for its shape with the reason stated.
 - [ ] 1.6 Rebase on whichever of `spec-doc-alignment` and `acceptance-evidence-integrity` has landed, and state in this change which quoted totals were updated and that every new assertion is falsifiable. Verify: the catalog counts quoted by the pages equal `tests/cases/catalog.yaml`, and each new assertion is shown red when its property is removed.
 - [ ] 1.7 Re-check the Independent changes (`secret-and-destructive-paths`, `release-integrity`, `transactional-install-rollback`) after rebase for accidental overlap. Verify: `git diff --name-only` against their branches lists no file this change does not own.
 
 ## 2. Preconditions
 
-- [ ] 2.1 Record the post-`remove-remote-panel-path` signatures of `wizard_read_panel_worker_name`, `_wizard_onboard_record` and `wizard_panel_inventory_names`, and plan the call sites against them. Verify: the three signatures are quoted in this task and every call site in the change matches them.
+- [x] 2.1 Record the post-`remove-remote-panel-path` signatures of `wizard_read_panel_worker_name`, `_wizard_onboard_record` and `wizard_panel_inventory_names`, and plan the call sites against them. Verify: the three signatures are quoted in this task and every call site in the change matches them.
+  - Done: the three signatures as they stand at `531bf31` and now:
+    `wizard_panel_inventory_names()` — `"$@"` goes to `association_args`, prints one `name<TAB>uuid` row per
+    node (read by `awk -F'\t'` in `wizard_read_panel_worker_name`);
+    `wizard_read_panel_worker_name(panel_address)` — prints the validated name, nothing else;
+    `_wizard_onboard_record()` — `(record_out nameref, host, camouflage, vision, label, node_ip,
+    panel_address, identity_key)`. Call sites that this change will extend: `gowave-auto.sh:2625` reads the
+    add-node name, `:2639` and `wizard.sh:1601`/`:1999` call the record with eight arguments, and the
+    inventory is called at `wizard.sh:1443`, `:1487`, `:1495`, `:1791`, `:1951`, `gowave-auto.sh:1204` and
+    `:1225` — the two-argument form at `:1791`/`:1225` is the association check (`state path`, `uuid`), so a
+    country filter belongs on the no-argument form the name prompt uses, not on the check.
 - [ ] 2.2 Confirm the Panel version this project pins answers `GET /api/nodes` with `countryCode` and accepts it on `POST /api/nodes` and `PATCH /api/nodes/{uuid}`. Verify: a probe against the container Panel records the field in both directions, or the task is blocked and the mismatch is reported.
 
 ## 3. Node identity in the Panel
