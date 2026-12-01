@@ -49,7 +49,11 @@
 
 ## 4. Documentation and acceptance
 
-- [ ] 4.1 State in both READMEs what a saved plan is keyed to and what the three options on a mismatch do, including the draft path. Acceptance: `python3 -m unittest discover -s tests -p test_readme.py` green.
+- [x] 4.1 State in both READMEs what a saved plan is keyed to and what the three options on a mismatch do, including the draft path. Acceptance: `python3 -m unittest discover -s tests -p test_readme.py` green.
+  - Done: both READMEs state what a saved plan is keyed to (the digest over `gowave-auto.sh` and `modules/`, not the
+    git commit), the draft path (`/var/lib/gowave-auto-nginx/deployment/active.json`) and the three answers with
+    their effect, including that starting over never touches the deployment. `python3 -m unittest discover -s tests
+    -p test_readme.py`: `Ran 18 … OK`.
 - [ ] 4.2 Run `python3 tests/run_ci.py --suite nonroot` and record the run; no Podman cell is required because no host behaviour changes. Acceptance: the suite's own `Ran N tests ... OK` line is recorded in the change, plus `COMPLETENESS: PASS`.
 
 ## Coordination

@@ -589,8 +589,14 @@ Stage hardening on worker-1 exceeded its budget: 720 seconds elapsed (budget: 10
   older reports are rejected for readiness checks.
 - **Partial completion:** Exit code 2 means the Panel is ready. Inspect the per-Worker result before
   retrying; an existing registration with unfinished cleanup is not a reason to register again.
-- **Draft preservation:** The wizard saves accepted answers. On compatible draft, choose Continue,
-  Start over, or Leave without installing. Draft abandonment never uninstalls components.
+- **Draft preservation:** The wizard saves accepted answers to
+  `/var/lib/gowave-auto-nginx/deployment/active.json` and keys that file to the installer's own
+  content — a digest over `gowave-auto.sh` and `modules/`, not the git commit — so a plan survives
+  commits that change only documentation or tests. A draft written by a different installer is not
+  refused: the wizard names the file and both identities and offers three answers — **continue that
+  plan** (adopting its identity for this run), **start a new plan** (the saved file is removed; the
+  deployment it described is not touched), or **leave the file and return to the menu**. Abandoning
+  a draft never uninstalls components.
 
 ### Pinned Xray core
 
