@@ -576,6 +576,8 @@ class TestJustifiedExclusions(unittest.TestCase):
             {
                 "PO-INSTALL", "PO-HOST", "PO-FIREWALL", "PO-API", "PO-SQUAD",
                 "PO-SQUAD-REFUSED",
+                # The add-node menu's unreachable-address decision runs here.
+                "PO-UNREACHABLE",
                 # The add-node refusal runs in this topology too: the Panel exists
                 # here and the mutation boundary is crossed nowhere.
                 "MN-ADD-NODE-REFUSED",
@@ -705,7 +707,7 @@ class TestPodmanFirstPromotion(unittest.TestCase):
     def test_every_podman_first_case_names_an_owner_and_a_target_the_specs_state(self):
         vocabulary = self.vocabulary()
         self.assertEqual(len(self.extras), self.document["counts"]["podman_first"])
-        self.assertEqual(len(self.extras), 141)
+        self.assertEqual(len(self.extras), 144)
         for case in self.extras:
             self.assertEqual(case["runs_in"], ["podman"], case["id"])
             self.assertEqual(case["state"], "incubating", case["id"])
