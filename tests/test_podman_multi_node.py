@@ -8335,28 +8335,28 @@ Select language / Выберите язык [en/ru]: Select deployment scheme (w
 1) Panel and one node on this server — for evaluation and personal use. Losing this server loses the Panel and its only node.
 2) Panel here, nodes on separate servers — recommended for failure isolation. This server manages the nodes and carries no client traffic.
 3) Panel and one node here, more nodes elsewhere — not recommended: losing this server takes out the Panel and one of the nodes.
-> Panel domain (the address you open in a browser): Camouflage domain (a different host that answers probes to the Panel domain): Enable Vision for panel.invalid? [y/N]: Local node name in the Panel and subscriptions (e.g. local-01): Email for Let's Encrypt notices (not the Panel login): How many remote nodes should be onboarded? Node 1 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 1 camouflage domain (the REALITY SNI): Enable Vision for worker-1.invalid? [y/N]: Remote node 1 name in the Panel and subscriptions (e.g. ams-01): Node 2 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 2 camouflage domain (the REALITY SNI): worker-2.invalid is already used by an answer you already gave in this card in this plan.
+> Panel domain (the address you open in a browser): Camouflage domain (a different host that answers probes to the Panel domain): Enable Vision for panel.invalid? [y/N]: Email for Let's Encrypt notices (not the Panel login): How many remote nodes should be onboarded? Node 1 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 1 camouflage domain (the REALITY SNI): Enable Vision for worker-1.invalid? [y/N]: Node 2 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 2 camouflage domain (the REALITY SNI): worker-2.invalid is already used by an answer you already gave in this card in this plan.
 Node 2 camouflage domain (the REALITY SNI): cdn1.invalid is already used by node 1 camouflage domain in this plan.
-Node 2 camouflage domain (the REALITY SNI): Enable Vision for worker-2.invalid? [y/N]: Remote node 2 name in the Panel and subscriptions (e.g. ams-01): Do all hosts share one registered domain? [y/N]: Choice: Retry onboarding for worker-2.invalid now? [y/N]: Choice: Select option [0-9]: """
+Node 2 camouflage domain (the REALITY SNI): Enable Vision for worker-2.invalid? [y/N]: Do all hosts share one registered domain? [y/N]: Choice: Retry onboarding for worker-2.invalid now? [y/N]: Choice: Select option [0-9]: """
 
 WIZARD_FLOW_OUTPUT = f"""\
 PLAN-BEGIN
 Installation plan:
-  Panel (local-01): panel=panel.invalid camouflage=cdn.invalid vision=none
-  node 1 (worker-1): transport=worker-1.invalid camouflage=cdn1.invalid vision=none
-  node 2 (worker-2): transport=worker-2.invalid camouflage=cdn2.invalid vision=none
+  Panel: panel=panel.invalid camouflage=cdn.invalid vision=none
+  node 1: transport=worker-1.invalid camouflage=cdn1.invalid vision=none
+  node 2: transport=worker-2.invalid camouflage=cdn2.invalid vision=none
 Certificates this plan spends: 6
 Exit country: asked of each node after it serves, so nothing here contacts a country service
+Node names: asked of each node during its onboarding, after its exit country
 Registered domain: one per host
 Each host uses its own registered domain, so each host spends its own Let's Encrypt budget.
 
 PLAN-END rc=0
 PLAN-VARIANT\tmulti-node
-PLAN-PANEL\tpanel.invalid\tcdn.invalid\tlocal-01\tadmin@example.invalid
+PLAN-PANEL\tpanel.invalid\tcdn.invalid\tadmin@example.invalid
 PLAN-COUNT\t2
 PLAN-NODES\tworker-1.invalid worker-2.invalid
 PLAN-COVERS\tcdn1.invalid cdn2.invalid
-PLAN-LABELS\tworker-1 worker-2
 ONBOARD-BEGIN
 
 Could not read the SSH host key of worker-2.invalid.
