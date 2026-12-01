@@ -1695,12 +1695,14 @@ _onboard_tally() {
     _ONBOARD_VERIFIED=0
     _ONBOARD_UNVERIFIED=0
     _ONBOARD_FAILED=0
+    _ONBOARD_SKIPPED=0
     for result in "${tally_results[@]}"; do
         state=""
         IFS=$'\t' read -r _ state _ _ <<< "$result"
         case "$state" in
             VERIFIED) _ONBOARD_VERIFIED=$((_ONBOARD_VERIFIED + 1)) ;;
             UNVERIFIED) _ONBOARD_UNVERIFIED=$((_ONBOARD_UNVERIFIED + 1)) ;;
+            SKIPPED) _ONBOARD_SKIPPED=$((_ONBOARD_SKIPPED + 1)) ;;
             *) _ONBOARD_FAILED=$((_ONBOARD_FAILED + 1)) ;;
         esac
     done
@@ -1757,6 +1759,11 @@ wizard_onboard_nodes() {
             : # the record carries the outcome; the failing status is not needed here
         fi
         node_results+=("$record")
+        if (( ${GOWAVE_ONBOARD_STOP:-0} == 1 )); then
+            _store_node_results node_results || true
+            _print_onboarding_summary node_results "$panel_display"
+            return 3
+        fi
     done
 
     if ! _store_node_results node_results; then
@@ -1775,7 +1782,7 @@ wizard_onboard_nodes() {
         _onboard_tally node_results
     fi
 
-    if (( _ONBOARD_FAILED == 0 && _ONBOARD_UNVERIFIED == 0 )); then
+    if (( _ONBOARD_FAILED == 0 && _ONBOARD_UNVERIFIED == 0 && _ONBOARD_SKIPPED == 0 )); then
         return 0
     fi
     # A ready Panel with any failed or unconfirmed node is a partial run, even
@@ -1846,6 +1853,23 @@ _wizard_onboard_record() {
         | sed -e '/^PHASE:/d' -e '/^FAILED-PHASE:/d' -e '/^NODE-IDENTITY:/d')
     printf '%s\n' "$(_redact_secrets "$output")"
 
+    if (( result == 2 )); then
+        # The operator answered the unreachable-address check with "skip". No
+        # key was authorised and nothing was registered, so the node is a
+        # deliberate omission rather than a failure: it is not retried, and no
+        # checkpoint records work that did not happen.
+        record_out=$(printf '%s\t%s\t%s\t%s' "$host" "SKIPPED" "address" "${node_ip:-}:-")
+        printf '%s\n' "$(tf wizard.ssh.skipped "$host")" >&2
+        return 0
+    fi
+    if (( result == 3 )); then
+        # "stop": the run ends here, and the caller must not go on to the next
+        # node or offer a retry.
+        GOWAVE_ONBOARD_STOP=1
+        record_out=$(printf '%s\t%s\t%s\t%s' "$host" "STOPPED" "address" "${node_ip:-}:-")
+        printf '%s\n' "$(tf wizard.ssh.stopped "$host")" >&2
+        return 1
+    fi
     if (( result != 0 )); then
         phase=$(printf '%s\n' "$stderr_output" | sed -nE 's/^FAILED-PHASE:(add_node|revoke)$/\1/p' | tail -1)
         if [[ -z "$phase" ]]; then
@@ -2027,6 +2051,12 @@ _print_onboarding_summary() {
             VERIFIED)
                 verified=$((verified + 1))
                 printf '  %s: %s\n' "$host" "$(tf wizard.summary.success "$first")"
+                ;;
+            SKIPPED)
+                printf '  %s: %s\n' "$host" "$(t wizard.summary.skipped)"
+                ;;
+            STOPPED)
+                printf '  %s: %s\n' "$host" "$(t wizard.summary.stopped)"
                 ;;
             UNVERIFIED)
                 case "$first" in
