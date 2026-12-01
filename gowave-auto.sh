@@ -673,7 +673,7 @@ cmd_install() {
         # The handshake that just completed is the local node's evidence: the
         # checkpoint records the verdict, and a resumed run re-runs this same
         # handshake instead of reinstalling the node.
-        draft_checkpoint local-node verified complete 1 || true
+        draft_checkpoint local-node verified complete 1 "" "$local_node_name" || true
         # Asked only once this node serves: the answer is about the route its
         # traffic leaves from, and a node that never came up has no such route.
         local_country=$(wizard_local_exit_country "$local_node_name") || local_country=""

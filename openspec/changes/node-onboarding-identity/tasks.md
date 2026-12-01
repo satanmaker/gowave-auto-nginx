@@ -134,7 +134,32 @@
 
 ## 5. One onboarding order
 
-- [ ] 5.1 Remove node display names from the plan: collection, summary, review fields and draft persistence, and bump the draft schema version so an older draft is refused with its reason while the legacy-identity rule still resumes. Verify: `tests/test_wizard.py` shows a plan that asks no names, a draft file containing no label key, and an older-version draft refused; `grep -rn "GOWAVE_PLAN_NODE_LABELS\|local_node_label" gowave-auto.sh modules` matches only the onboarding path.
+- [x] 5.1 Remove node display names from the plan: collection, summary, review fields and draft persistence, and bump the draft schema version so an older draft is refused with its reason while the legacy-identity rule still resumes. Verify: `tests/test_wizard.py` shows a plan that asks no names, a draft file containing no label key, and an older-version draft refused; `grep -rn "GOWAVE_PLAN_NODE_LABELS\|local_node_label" gowave-auto.sh modules` matches only the onboarding path.
+  - Done: collection asks no name, the summary prints `Panel:`/`node N:` by role plus
+    `wizard.plan.names_pending`, and the review's panel group is nine rows with no name row; `name`
+    left `ANSWER_FIELDS`, so a draft carrying one is refused as an unexpected field. `SCHEMA_VERSION`
+    is 2, `StateOutdated` is raised before any other field check and the CLI answers `EXIT_OUTDATED=5`;
+    `draft_offer_resume` names the refused file, prints its domains through `draft_legacy_summary`,
+    abandons it and collects a new plan, while the `d-` revision rule still resumes a digest-signed
+    draft. The registered name moved to the checkpoint (`node_name`, any printable text ≤64), read back
+    by `wizard_onboard_nodes` for the recheck; `draft_checkpoint` JSON-encodes it.
+    The grep now matches only the onboarding path:
+    `modules/recovery.sh:1000,1005` (keeps the runtime label array aligned when a stopped node is
+    excluded), `modules/wizard.sh:49,71` (declaration/reset), `:222,223` (`_wizard_label_pairs`), `:465`
+    (`wizard_register_label`), `:1733` (onboarding loop), `:2100` (retry), `:2154` (rerun) — no plan,
+    review, summary, draft or install site.
+    A pre-existing draft defect was found and fixed here because this task owns draft persistence: the
+    menu word `all-in-one` is not the schema topology `aio`, so every all-in-one plan had been refused
+    as an invalid topology and no draft written; `draft_plan_document` and `draft_restore` now map both
+    ways. Removing that mapping turns `test_an_all_in_one_plan_is_saved_and_restored` red; reverting
+    `SCHEMA_VERSION` turns the draft-version assertion and the outdated-draft case red; disabling the
+    `rc == 5` branch turns the refusal red.
+    `python3 -m unittest tests.test_wizard tests.test_deployment_state tests.test_install_mode` →
+    `Ran 297 tests in 104.866s … OK`; `tests.test_wizard tests.test_deployment_state
+    tests.test_install_mode tests.test_root` → `Ran 319 tests in 101.827s … OK (skipped=23)`;
+    `tests.test_node_integration tests.test_podman_docs tests.test_readme tests.test_geoip` →
+    `Ran 276 tests in 40.351s … OK (skipped=5)`; `bash -n` and `shellcheck --severity=error` clean on
+    `modules/wizard.sh`, `modules/draft.sh` and `gowave-auto.sh`.
 - [ ] 5.2 Run the reachability check per node with one consent and one users' country per run, offering continue, skip or stop on an unreachable address. Verify: tests prove two nodes produce one consent question, one country question and two probes; `declined`, `GOWAVE_REACHABILITY=never` and a non-terminal run each produce zero probes.
 - [ ] 5.3 In remote onboarding, place the probe after the address is resolved and before any key is authorised, then the country over the open session, then the name, then `node add`. Verify: `tests/test_ssh_bootstrap.py` asserts that order from the phase markers, that an unreachable address authorises no key, and that `node add` receives the name answered after the country.
 - [ ] 5.4 Put the local node through the same order, using the Panel's own address for the probe and reading the name after the country: `GOWAVE_LOCAL_NODE_NAME` is produced by that reader, not by the plan. Verify: `tests/test_install_mode.py` asserts the probe precedes the local node's registration, that the country prompt precedes the name prompt, and that the two empty-fallback behaviours ("country unknown", "name empty") do not abort the install.

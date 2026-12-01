@@ -23,10 +23,10 @@ class TestDeploymentState(unittest.TestCase):
         self.path = Path(self.temporary.name) / 'deployment' / 'active.json'
         self.store = state.DeploymentStore(self.path, owner_uid=os.getuid())
         self.document = {
-            'schema_version': 1, 'revision': 1, 'installer_revision': 'd-aaaaaaaaaaaa',
+            'schema_version': 2, 'revision': 1, 'installer_revision': 'd-aaaaaaaaaaaa',
             'operation_id': 'operation-1', 'kind': 'install', 'topology': 'aio',
             'language': 'ru', 'answers': {'primary_domain': 'panel.example.com'},
-            'nodes': {'worker-1': {'name': 'Worker 1', 'ssh_port': 2222}},
+            'nodes': {'worker-1': {'primary_domain': 'worker-1.example.com', 'ssh_port': 2222}},
             'reviewed_digest': None, 'checkpoints': {},
         }
 
@@ -56,7 +56,7 @@ class TestDeploymentState(unittest.TestCase):
     def test_failed_replace_preserves_old_draft_and_removes_scratch(self):
         original = self.store.save(self.document, expected_revision=0)
         changed = copy.deepcopy(original)
-        changed['answers']['name'] = 'Changed'
+        changed['answers']['email'] = 'changed@example.com'
         with mock.patch.object(state.os, 'replace', side_effect=OSError('injected')):
             with self.assertRaises(OSError):
                 self.store.save(changed, expected_revision=1)
@@ -91,7 +91,7 @@ class TestDeploymentState(unittest.TestCase):
 
     def test_invalid_schema_values_rejected(self):
         for field, value in (
-            ('schema_version', True), ('schema_version', 2), ('revision', -1),
+            ('schema_version', True), ('schema_version', 1), ('schema_version', 3), ('revision', -1),
             ('topology', 'other'), ('language', 'xx'), ('kind', 'shell'),
         ):
             with self.subTest(field=field, value=value):
@@ -103,13 +103,34 @@ class TestDeploymentState(unittest.TestCase):
         with self.assertRaises(state.StateError):
             state.validate(self.document)
 
+    def test_a_plan_answer_cannot_carry_a_display_name(self):
+        """The name is asked during onboarding, so the plan's vocabulary has none."""
+        self.document['answers']['name'] = 'NL 1'
+        with self.assertRaises(state.StateError):
+            state.validate(self.document)
+
+    def test_a_checkpoint_records_the_registered_name(self):
+        self.document['checkpoints']['worker-1'] = {
+            'state': 'verified', 'stage': 'complete', 'attempt': 1, 'node_name': 'NL 1',
+        }
+        state.validate(self.document)
+        self.document['checkpoints']['worker-1']['node_name'] = 'NL\n1'
+        with self.assertRaises(state.StateError):
+            state.validate(self.document)
+
+    def test_an_older_schema_has_its_own_refusal(self):
+        self.document['schema_version'] = 1
+        with self.assertRaises(state.StateOutdated) as raised:
+            state.validate(self.document)
+        self.assertIn('unsupported deployment schema', str(raised.exception))
+
     def test_review_digest_invalidated_by_edit_not_checkpoint(self):
         self.document['reviewed_digest'] = state.plan_digest(self.document)
         self.document['checkpoints']['worker-1'] = {
             'state': 'running', 'stage': 'registration', 'attempt': 1,
         }
         state.validate(self.document)
-        self.document['nodes']['worker-1']['name'] = 'Different'
+        self.document['nodes']['worker-1']['primary_domain'] = 'different.example.com'
         with self.assertRaises(state.StateError):
             state.validate(self.document)
 
@@ -180,7 +201,7 @@ class TestDeploymentDraftCli(unittest.TestCase):
             'kind': 'install', 'topology': 'aio', 'language': 'ru',
             'installer_revision': 'd-aaaaaaaaaaaa',
             'answers': {'primary_domain': 'panel.example.com', 'node_port': 3002},
-            'nodes': {'node-1': {'name': 'Worker 1', 'ssh_port': 2222}},
+            'nodes': {'node-1': {'primary_domain': 'worker-1.example.com', 'ssh_port': 2222}},
         }
 
     def run_cli(self, *arguments, stdin=''):
@@ -192,6 +213,15 @@ class TestDeploymentDraftCli(unittest.TestCase):
 
     def plan_cli(self, plan, *arguments):
         return self.run_cli('--plan', *arguments, stdin=json.dumps(plan))
+
+    def test_an_older_draft_is_loaded_on_its_own_exit_code(self):
+        """The wizard tells an old format apart from a file it cannot read."""
+        self.path.parent.mkdir(mode=0o700)
+        self.path.write_text(json.dumps({'schema_version': 1}), encoding='utf-8')
+        self.path.chmod(0o600)
+        result = self.run_cli('--load')
+        self.assertEqual(result.returncode, state.EXIT_OUTDATED, result.stderr)
+        self.assertIn('unsupported deployment schema', result.stderr)
 
     def test_load_reports_an_absent_draft_without_a_traceback(self):
         result = self.run_cli('--load')
@@ -340,7 +370,7 @@ class TestDeploymentDraftCli(unittest.TestCase):
         self.assertEqual([entry.name for entry in self.path.parent.iterdir()], ['.lock'])
 
     def test_save_needs_the_revision_it_read(self):
-        result = self.run_cli('--save', stdin=json.dumps({'schema_version': 1}))
+        result = self.run_cli('--save', stdin=json.dumps({'schema_version': 2}))
         self.assertEqual(result.returncode, state.EXIT_INVALID)
         self.assertIn('--expected-revision', result.stderr)
 
@@ -371,6 +401,7 @@ class TestDeploymentDraftCli(unittest.TestCase):
             'node_uuid': '3d5c9a71-0000-4000-8000-000000000000',
             'profile_uuid': '3d5c9a71-0000-4000-8000-000000000001',
             'host_uuids': ['3d5c9a71-0000-4000-8000-000000000002'],
+            'node_name': 'NL 1',
         }))
         self.assertEqual(marked.returncode, state.EXIT_OK, marked.stderr)
         result = self.run_cli('--expectation', 'node-1')
@@ -382,7 +413,7 @@ class TestDeploymentDraftCli(unittest.TestCase):
         self.assertEqual(recorded['node_uuid'], '3d5c9a71-0000-4000-8000-000000000000')
         self.assertEqual(recorded['profile_uuid'], '3d5c9a71-0000-4000-8000-000000000001')
         self.assertEqual(recorded['host_uuids'], ['3d5c9a71-0000-4000-8000-000000000002'])
-        self.assertEqual(recorded['node_name'], 'Worker 1')
+        self.assertEqual(recorded['node_name'], 'NL 1')
         self.assertEqual(recorded['installer_revision'], 'd-aaaaaaaaaaaa')
         self.assertEqual(recorded['state'], 'verified')
         self.assertEqual(recorded['attempt'], 1)

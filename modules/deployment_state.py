@@ -36,6 +36,9 @@ EXIT_OK = 0
 EXIT_INVALID = 1
 EXIT_ABSENT = 3
 EXIT_CONFLICT = 4
+#: A draft in another schema's vocabulary is refused on its own code so the
+#: wizard can offer a new plan instead of calling the file unreadable.
+EXIT_OUTDATED = 5
 MAX_DOCUMENT = 1024 * 1024
 #: The installer-identity scheme this release writes: `d-` and twelve hex digits.
 #: Anything else is either a caller's override or a value from before the scheme,
@@ -43,15 +46,21 @@ MAX_DOCUMENT = 1024 * 1024
 _REVISION_DIGEST = re.compile(r'^d-[0-9a-f]{12}$')
 
 PLAN_FIELDS = {'kind', 'topology', 'language', 'answers', 'nodes', 'installer_revision'}
+#: The plan's own vocabulary. A node display name is not here: it is asked during
+#: onboarding, after review, and recorded on the checkpoint that used it.
 ANSWER_FIELDS = {
-    'name', 'address', 'ssh_user', 'ssh_port', 'node_port', 'primary_domain',
+    'address', 'ssh_user', 'ssh_port', 'node_port', 'primary_domain',
     'reality_domain', 'vision_domain', 'cover_domain', 'cover_www', 'country',
     'email', 'dot_policy',
 }
 CHECKPOINT_FIELDS = {
     'state', 'stage', 'attempt', 'node_uuid', 'profile_uuid', 'host_uuids',
     'registration', 'readiness', 'cleanup', 'recovery', 'reason_code',
+    'node_name',
 }
+#: What the Panel stores in `nodes.name`: a `varchar(64)`, any printable text.
+NODE_NAME_PATTERN = r'[^\x00-\x1f\x7f]{1,64}'
+SCHEMA_VERSION = 2
 STATES = {'pending', 'running', 'verified', 'failed', 'indeterminate', 'skipped'}
 STAGES = {
     'pending', 'preflight', 'registration', 'prerequisites', 'security', 'acme',
@@ -60,6 +69,10 @@ STAGES = {
 
 
 class StateError(ValueError):
+    pass
+
+
+class StateOutdated(StateError):
     pass
 
 
@@ -111,12 +124,18 @@ def plan_digest(document):
 
 
 def validate(document):
+    # The schema is read first: a document in another vocabulary is refused for
+    # that reason even when it also lacks fields this version added, and the
+    # wizard offers a new plan instead of calling the file unreadable.
+    if not isinstance(document, dict):
+        raise StateError('invalid state document')
+    if type(document.get('schema_version')) is not int \
+            or document['schema_version'] != SCHEMA_VERSION:
+        raise StateOutdated('unsupported deployment schema')
     _fields(document, {
         'schema_version', 'revision', 'installer_revision', 'operation_id', 'kind',
         'topology', 'language', 'answers', 'nodes', 'reviewed_digest', 'checkpoints',
     })
-    if type(document['schema_version']) is not int or document['schema_version'] != 1:
-        raise StateError('unsupported deployment schema')
     if type(document['revision']) is not int or document['revision'] < 1:
         raise StateError('invalid revision')
     _text(document['installer_revision'], r'[a-zA-Z0-9._-]+', 64)
@@ -158,6 +177,8 @@ def validate(document):
                     _text(uuid, r'[a-fA-F0-9-]{36}', 36)
             elif key == 'reason_code':
                 _text(value, r'[A-Z][A-Z0-9_]*', 64)
+            elif key == 'node_name':
+                _text(value, NODE_NAME_PATTERN)
     digest = document['reviewed_digest']
     if digest is not None and digest != plan_digest(document):
         raise StateError('reviewed plan has changed')
@@ -313,7 +334,7 @@ def _plan_fields(document, stored):
         if identity in {'panel', 'local-node'} | nodes.keys()
     }
     return {
-        'schema_version': 1,
+        'schema_version': SCHEMA_VERSION,
         'revision': stored['revision'] if stored else 0,
         'installer_revision': document['installer_revision'],
         'operation_id': operation_id,
@@ -344,13 +365,11 @@ def checkpoint_expectation(document, identity):
         raise StateError('checkpoint is absent')
     kind = 'panel' if identity == 'panel' else ('local-node' if identity == 'local-node' else 'node')
     recorded = {key: checkpoint[key] for key in ('state', 'stage', 'attempt')}
-    for key in ('node_uuid', 'profile_uuid', 'host_uuids', 'reason_code', 'recovery'):
+    for key in ('node_uuid', 'profile_uuid', 'host_uuids', 'reason_code', 'recovery', 'node_name'):
         if key in checkpoint:
             recorded[key] = checkpoint[key]
     recorded['installer_revision'] = document['installer_revision']
     answers = document['nodes'].get(identity, {}) if kind == 'node' else document['answers']
-    if answers.get('name'):
-        recorded['node_name'] = answers['name']
     domains = [
         answers[key] for key in ('primary_domain', 'reality_domain', 'vision_domain')
         if answers.get(key)
@@ -426,6 +445,9 @@ def main(argv=None):
     except StateConflict as exc:
         print(f'deployment_state: {exc}', file=sys.stderr)
         return EXIT_CONFLICT
+    except StateOutdated as exc:
+        print(f'deployment_state: {exc}', file=sys.stderr)
+        return EXIT_OUTDATED
     except StateError as exc:
         print(f'deployment_state: {exc}', file=sys.stderr)
         return EXIT_INVALID

@@ -623,14 +623,12 @@ DUMP_PLAN = (
     "printf 'cover_www=%s\\n' \"$GOWAVE_PLAN_COVER_WWW\"\n"
     "printf 'vision=%s\\n' \"$GOWAVE_PLAN_VISION_NAME\"\n"
     "printf 'email=%s\\n' \"$GOWAVE_PLAN_EMAIL\"\n"
-    "printf 'local_label=%s\\n' \"$GOWAVE_PLAN_LOCAL_LABEL\"\n"
     "printf 'shared=%s\\n' \"$GOWAVE_PLAN_SHARED_DOMAIN\"\n"
     "printf 'node_count=%s\\n' \"$GOWAVE_PLAN_NODE_COUNT\"\n"
     "printf 'cert_count=%s\\n' \"$(wizard_plan_certificate_count)\"\n"
     "for i in \"${!GOWAVE_PLAN_NODE_NAMES[@]}\"; do\n"
     "  printf 'node=%s|%s|%s\\n' \"${GOWAVE_PLAN_NODE_NAMES[$i]}\""
     " \"${GOWAVE_PLAN_NODE_CAMOUFLAGE[$i]}\" \"${GOWAVE_PLAN_NODE_VISION[$i]:-}\"\n"
-    "  printf 'node_label=%s\\n' \"${GOWAVE_PLAN_NODE_LABELS[$i]:-}\"\n"
     "done\n"
 )
 
@@ -659,11 +657,10 @@ class TestCollectPlan(unittest.TestCase):
     def test_all_in_one_collects_a_panel_host_with_vision(self):
         verdict, values, nodes, _ = self._collect(
             "en\n1\npanel.example.com\ncdn.example.com\ny\nvision.example.com\n"
-            "local-01\nadmin@example.com\nn\n"
+            "admin@example.com\nn\n"
         )
         self.assertEqual(verdict, "COLLECTED")
         self.assertEqual(values["variant"], "all-in-one")
-        self.assertEqual(values["local_label"], "local-01")
         self.assertEqual(values["panel"], "panel.example.com")
         self.assertEqual(values["camouflage"], "cdn.example.com")
         self.assertEqual(values["vision"], "vision.example.com")
@@ -677,12 +674,11 @@ class TestCollectPlan(unittest.TestCase):
         # traffic plane and the plan has to ask for them.
         verdict, values, nodes, _ = self._collect(
             "en\n2\npanel.example.com\ncdn.example.com\nadmin@example.com\n2\n"
-            "node1.example.com\ncdn1.example.com\nn\nams-01\n"
-            "node2.example.com\ncdn2.example.com\ny\nvision2.example.com\nfra-01\nn\n"
+            "node1.example.com\ncdn1.example.com\nn\n"
+            "node2.example.com\ncdn2.example.com\ny\nvision2.example.com\nn\n"
         )
         self.assertEqual(verdict, "COLLECTED")
         self.assertEqual(values["variant"], "panel-only")
-        self.assertEqual(values["local_label"], "")
         self.assertEqual(values["vision"], "")
         self.assertEqual(values["cert_count"], "7")
         self.assertEqual(
@@ -693,10 +689,9 @@ class TestCollectPlan(unittest.TestCase):
     def test_multi_node_collects_every_worker_and_its_optional_vision(self):
         verdict, values, nodes, _ = self._collect(
             "en\n3\npanel.example.com\ncdn.example.com\ny\nvision.example.com\n"
-            "local-01\nadmin@example.com\n2\n"
-            "node1.example.com\ncdn1.example.com\nn\nams-01\n"
-            "node2.example.com\ncdn2.example.com\ny\nvision2.example.com\n"
-            "fra-01\nn\n"
+            "admin@example.com\n2\n"
+            "node1.example.com\ncdn1.example.com\nn\n"
+            "node2.example.com\ncdn2.example.com\ny\nvision2.example.com\nn\n"
         )
         self.assertEqual(verdict, "COLLECTED")
         self.assertEqual(values["variant"], "multi-node")
@@ -708,7 +703,7 @@ class TestCollectPlan(unittest.TestCase):
 
     def test_a_plan_with_an_unresolvable_name_is_refused_before_collection_ends(self):
         verdict, values, nodes, stderr = self._collect(
-            "en\n1\npanel.example.com\nmissing.example.com\nn\nlocal-01\n"
+            "en\n1\npanel.example.com\nmissing.example.com\nn\n"
             "admin@example.com\nn\n",
             failing=("missing.example.com",),
         )
@@ -721,7 +716,7 @@ class TestCollectPlan(unittest.TestCase):
     def test_an_unresolvable_name_re_asks_only_its_own_field(self):
         """A name the resolver cannot answer sends the operator back to that field."""
         verdict, values, nodes, stderr = self._collect(
-            "en\n1\npanel.example.com\nmissing.example.com\nn\nlocal-01\n"
+            "en\n1\npanel.example.com\nmissing.example.com\nn\n"
             "admin@example.com\nn\n"
             # The failed check routes to the camouflage field alone.
             "cdn.example.com\n",
@@ -731,7 +726,6 @@ class TestCollectPlan(unittest.TestCase):
         self.assertEqual(values["panel"], "panel.example.com")
         self.assertEqual(values["camouflage"], "cdn.example.com")
         self.assertEqual(values["email"], "admin@example.com")
-        self.assertEqual(values["local_label"], "local-01")
         self.assertEqual(nodes, [])
         self.assertIn("missing.example.com", stderr)
         self.assertIn("Back to Panel camouflage domain (REALITY SNI)", stderr)
@@ -741,14 +735,14 @@ class TestCollectPlan(unittest.TestCase):
 
     def test_a_rejected_variant_answer_and_a_bad_node_count_repeat_the_question(self):
         verdict, values, _, _ = self._collect(
-            "en\n9\n1\npanel.example.com\ncdn.example.com\nn\nlocal-01\nadmin@example.com\nn\n"
+            "en\n9\n1\npanel.example.com\ncdn.example.com\nn\nadmin@example.com\nn\n"
         )
         self.assertEqual(verdict, "COLLECTED")
         self.assertEqual(values["variant"], "all-in-one")
 
         verdict, values, _, _ = self._collect(
-            "en\n3\npanel.example.com\ncdn.example.com\nn\nlocal-01\nadmin@example.com\n0\n1\n"
-            "node1.example.com\ncdn1.example.com\nn\nams-01\nn\n"
+            "en\n3\npanel.example.com\ncdn.example.com\nn\nadmin@example.com\n0\n1\n"
+            "node1.example.com\ncdn1.example.com\nn\nn\n"
         )
         self.assertEqual(verdict, "COLLECTED")
         self.assertEqual(values["cert_count"], "4")
@@ -756,10 +750,10 @@ class TestCollectPlan(unittest.TestCase):
     def test_a_duplicate_cover_domain_is_corrected_before_the_next_question(self):
         """The refused name is re-asked alone, so the Panel and node 1 survive it."""
         verdict, values, nodes, stderr = self._collect(
-            "en\n3\npanel.example.com\ncdn.example.com\nn\nlocal-01\nadmin@example.com\n2\n"
-            "node1.example.com\ncdn1.example.com\nn\nams-01\n"
+            "en\n3\npanel.example.com\ncdn.example.com\nn\nadmin@example.com\n2\n"
+            "node1.example.com\ncdn1.example.com\nn\n"
             # node 2's cover domain repeats node 1's, then is corrected in place.
-            "node2.example.com\ncdn1.example.com\ncdn2.example.com\nn\nfra-01\nn\n"
+            "node2.example.com\ncdn1.example.com\ncdn2.example.com\nn\nn\n"
         )
         self.assertEqual(verdict, "COLLECTED")
         self.assertEqual(
@@ -781,10 +775,10 @@ class TestCollectPlan(unittest.TestCase):
         verdict, values, nodes, stderr = self._collect(
             "3\n"
             # The Panel camouflage repeats the Panel domain of the same card.
-            "panel.example.com\npanel.example.com\ncdn.example.com\nn\nlocal-01\n"
+            "panel.example.com\npanel.example.com\ncdn.example.com\nn\n"
             "admin@example.com\n1\n"
             # The node's cover domain repeats the Panel camouflage of the plan.
-            "node1.example.com\ncdn.example.com\ncdn1.example.com\nn\nams-01\nn\n",
+            "node1.example.com\ncdn.example.com\ncdn1.example.com\nn\nn\n",
             lang="ru",
         )
         self.assertEqual(verdict, "COLLECTED")
@@ -795,70 +789,40 @@ class TestCollectPlan(unittest.TestCase):
         self.assertIn("домен прикрытия панели", stderr)
         self.assertNotIn("in this plan", stderr)
 
-    def test_a_blank_node_name_is_refused_and_the_question_repeats(self):
-        """A name nobody typed is not a name; only the field is asked again."""
-        verdict, values, _, stderr = self._collect(
-            "en\n1\npanel.example.com\ncdn.example.com\nn\n\nlocal-01\n"
+    def test_the_plan_asks_no_node_names(self):
+        """Names are asked during onboarding; the plan holds none of them."""
+        verdict, values, nodes, stderr = self._collect(
+            "en\n1\npanel.example.com\ncdn.example.com\nn\n"
             "admin@example.com\nn\n"
         )
         self.assertEqual(verdict, "COLLECTED")
-        self.assertEqual(values["local_label"], "local-01")
-        self.assertEqual(stderr.count("A node name is required."), 1)
-        # Every other answer survived the refusal.
         self.assertEqual(values["panel"], "panel.example.com")
         self.assertEqual(values["email"], "admin@example.com")
+        self.assertEqual(nodes, [])
+        self.assertNotIn("local_label", values)
+        self.assertNotIn("name in the Panel and subscriptions", stderr)
+        self.assertNotIn("A node name is required.", stderr)
 
-    def test_a_padded_node_name_is_stored_without_its_spaces(self):
-        """Surrounding whitespace is typing, not part of the name."""
-        verdict, values, nodes, stderr = self._collect(
-            "en\n3\npanel.example.com\ncdn.example.com\nn\n  local-01  \n"
-            "admin@example.com\n1\n"
-            "node1.example.com\ncdn1.example.com\nn\n  ams-01\t\nn\n"
-        )
-        self.assertEqual(verdict, "COLLECTED")
-        self.assertEqual(values["local_label"], "local-01")
-        self.assertEqual(values["node_label"], "ams-01")
-        self.assertEqual(nodes, ["node1.example.com|cdn1.example.com|"])
-        self.assertNotIn("already used", stderr)
-
-    def test_a_case_only_difference_is_the_same_name(self):
-        """AMS-01 and ams-01 are one server to the Panel, so they collide here."""
-        verdict, values, _, stderr = self._collect(
-            "en\n3\npanel.example.com\ncdn.example.com\nn\nlocal-01\n"
-            "admin@example.com\n2\n"
-            "node1.example.com\ncdn1.example.com\nn\nams-01\n"
-            "node2.example.com\ncdn2.example.com\nn\nAMS-01\nfra-01\nn\n"
-        )
-        self.assertEqual(verdict, "COLLECTED")
-        self.assertEqual(values["node_label"], "fra-01")
-        self.assertIn("Node name AMS-01 is already used by node 1.", stderr)
-        # The correction costs one question, not the earlier cards.
-        self.assertEqual(stderr.count("Node 1 primary domain"), 1)
-        self.assertEqual(stderr.count("Panel domain ("), 1)
-
-    def test_the_summary_shows_each_servers_own_name(self):
-        """Two nodes keep two different names all the way to the confirmation."""
+    def test_the_summary_names_servers_by_role_and_says_names_come_later(self):
+        """The summary cannot show a name the plan does not hold."""
         with tempfile.TemporaryDirectory() as directory:
             result = bash(
                 SOURCE_WIZARD
                 + "wizard_collect_plan >/dev/null || exit 1\n"
                 + "wizard_plan_summary\n",
                 stdin=(
-                    "en\n3\npanel.example.com\ncdn.example.com\nn\nlocal-01\n"
+                    "en\n3\npanel.example.com\ncdn.example.com\nn\n"
                     "admin@example.com\n2\n"
-                    "node1.example.com\ncdn1.example.com\nn\nams-01\n"
-                    "node2.example.com\ncdn2.example.com\nn\nfra-01\nn\n"
+                    "node1.example.com\ncdn1.example.com\nn\n"
+                    "node2.example.com\ncdn2.example.com\nn\nn\n"
                 ),
                 env={"GOWAVE_WIZARD_RESOLVER": write_resolver(directory)},
             )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Panel (local-01): panel=panel.example.com", result.stdout)
-        self.assertIn("node 1 (ams-01): transport=node1.example.com", result.stdout)
-        self.assertIn("node 2 (fra-01): transport=node2.example.com", result.stdout)
-        self.assertEqual(result.stdout.count("(ams-01)"), 1)
-        self.assertEqual(result.stdout.count("(fra-01)"), 1)
-        # A Worker's first name is its transport, never a Panel: the summary has
-        # to keep the role the operator saw when the question was asked.
+        self.assertIn("  Panel: panel=panel.example.com", result.stdout)
+        self.assertIn("  node 1: transport=node1.example.com", result.stdout)
+        self.assertIn("  node 2: transport=node2.example.com", result.stdout)
+        self.assertIn("Node names: asked of each node during its onboarding", result.stdout)
         for line in result.stdout.splitlines():
             if line.startswith(("  node 1", "  node 2")):
                 self.assertNotIn("panel=", line)
@@ -1880,12 +1844,10 @@ class TestDeploymentDraftPersistence(unittest.TestCase):
         "GOWAVE_PLAN_PANEL_NAME=panel.example.com\n"
         "GOWAVE_PLAN_CAMOUFLAGE_NAME=cdn.example.com\n"
         "GOWAVE_PLAN_EMAIL=admin@example.com\n"
-        "GOWAVE_PLAN_LOCAL_LABEL=local-01\n"
         "GOWAVE_PLAN_NODE_COUNT=2\n"
         "GOWAVE_PLAN_NODE_NAMES=('worker-a.example.com' 'worker-b.example.com')\n"
         "GOWAVE_PLAN_NODE_CAMOUFLAGE=('cam-a.example.com' 'cam-b.example.com')\n"
         "GOWAVE_PLAN_NODE_VISION=('' 'vision-b.example.com')\n"
-        "GOWAVE_PLAN_NODE_LABELS=('ams-01' 'fra-01')\n"
     )
 
     def setUp(self):
@@ -1899,7 +1861,11 @@ class TestDeploymentDraftPersistence(unittest.TestCase):
         return bash(
             SOURCE_WIZARD + script,
             stdin=stdin,
-            env={"GOWAVE_DRAFT_PATH": self.path, "GOWAVE_WIZARD_LANG": "en"},
+            env={
+                "GOWAVE_DRAFT_PATH": self.path,
+                "GOWAVE_WIZARD_LANG": "en",
+                "GOWAVE_WIZARD_RESOLVER": write_resolver(self.directory),
+            },
         )
 
     def test_a_new_process_restores_the_answers_and_the_review(self):
@@ -1918,8 +1884,8 @@ class TestDeploymentDraftPersistence(unittest.TestCase):
         self.assertEqual(values["panel"], "panel.example.com")
         self.assertEqual(values["camouflage"], "cdn.example.com")
         self.assertEqual(values["email"], "admin@example.com")
-        self.assertEqual(values["local_label"], "local-01")
         self.assertEqual(values["node_count"], "2")
+        self.assertNotIn("local_label", values, "the draft restored a plan name")
         self.assertIn("worker-a.example.com|cam-a.example.com|", restored.stdout)
         self.assertIn("worker-b.example.com|cam-b.example.com|vision-b.example.com", restored.stdout)
         self.assertEqual(values["reviewed"], "yes",
@@ -2019,18 +1985,62 @@ class TestDeploymentDraftPersistence(unittest.TestCase):
                       "leaving the menu must not touch the saved plan")
         self.assertNotIn("Saved plan restored", left.stdout)
 
-    def test_an_unsupported_draft_schema_is_preserved_and_stops_collection(self):
+    def test_an_all_in_one_plan_is_saved_and_restored(self):
+        """The menu word and the schema's topology are one plan, both ways."""
+        saved = self.run_wizard(
+            "GOWAVE_PLAN_VARIANT=all-in-one\n"
+            "GOWAVE_PLAN_PANEL_NAME=panel.example.com\n"
+            "GOWAVE_PLAN_EMAIL=admin@example.com\n"
+            "draft_save_plan || exit 1\n"
+        )
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        document = json.loads(Path(self.path).read_text(encoding="utf-8"))
+        self.assertEqual(document["topology"], "aio")
+        restored = self.run_wizard(
+            "draft_restore_saved || exit 1\n"
+            "printf 'variant=%s\n' \"$GOWAVE_PLAN_VARIANT\"\n"
+        )
+        self.assertEqual(restored.returncode, 0, restored.stderr)
+        self.assertEqual(stored_values(restored.stdout)["variant"], "all-in-one")
+
+    def test_a_saved_plan_holds_no_display_name(self):
+        """The plan stores domains; a name never reaches the file."""
+        saved = self.run_wizard(
+            self.PLAN
+            + "GOWAVE_PLAN_NODE_LABELS=('ams-01' 'fra-01')\n"
+            + "GOWAVE_PLAN_LOCAL_LABEL=local-01\n"
+            + "draft_save_plan\n"
+        )
+        self.assertEqual(saved.returncode, 0, saved.stderr)
+        stored = Path(self.path).read_text(encoding="utf-8")
+        self.assertNotIn("ams-01", stored)
+        self.assertNotIn("fra-01", stored)
+        self.assertNotIn("local-01", stored)
+        document = json.loads(stored)
+        self.assertNotIn("name", document["answers"])
+        for node in document["nodes"].values():
+            self.assertNotIn("name", node)
+
+    def test_an_older_draft_is_refused_by_name_and_a_new_plan_is_collected(self):
+        """The old format cannot be restored, so it is named and replaced."""
         self.assertEqual(self.run_wizard(self.PLAN + "draft_save_plan\n").returncode, 0)
         path = Path(self.path)
         draft = path.read_text(encoding="utf-8")
-        self.assertIn('"schema_version": 1', draft)
-        unsupported = draft.replace('"schema_version": 1', '"schema_version": 99')
-        path.write_text(unsupported, encoding="utf-8")
-        result = self.run_wizard("wizard_collect_plan\n", stdin="2\n3\n")
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("check its permissions and schema", result.stderr)
-        self.assertNotIn("Select deployment scheme", result.stderr)
-        self.assertEqual(path.read_text(encoding="utf-8"), unsupported)
+        self.assertIn('"schema_version": 2', draft)
+        outdated = draft.replace('"schema_version": 2', '"schema_version": 1')
+        path.write_text(outdated, encoding="utf-8")
+        result = self.run_wizard(
+            "wizard_collect_plan\n",
+            stdin=("3\nnew.example.com\nnew-cdn.example.com\nn\n"
+                   "new@example.com\n1\nnode.example.com\nnode-cdn.example.com\nn\nn\n"),
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("older draft format", result.stderr)
+        self.assertIn("panel.example.com", result.stderr,
+                      "the refusal did not name what the old draft held")
+        self.assertIn("Select deployment scheme", result.stderr,
+                      "the refusal did not offer a new plan")
+        self.assertNotIn('"schema_version": 1', path.read_text(encoding="utf-8"))
 
 
 class TestResumedCollection(unittest.TestCase):
@@ -2090,13 +2100,11 @@ class TestResumedCollection(unittest.TestCase):
         self.seed(self.PANEL)
         result = self.collect(
             "1\n"                       # continue the saved plan
-            "local-01\n"                # the label the draft never reached
             "admin@example.com\n"       # the contact the draft never reached
             "1\n"                       # the node count the draft never reached
             "worker-a.example.com\n"
             "cam-a.example.com\n"
             "n\n"                       # this node gets no Vision
-            "ams-01\n"
             "n\n"                       # separate certificate names
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -2107,7 +2115,6 @@ class TestResumedCollection(unittest.TestCase):
                          "the restored Panel answer was asked again and replaced")
         self.assertEqual(values["camouflage"], "cdn.example.com")
         self.assertEqual(values["email"], "admin@example.com")
-        self.assertEqual(values["local_label"], "local-01")
         self.assertIn("worker-a.example.com|cam-a.example.com|", result.stdout)
         self.assertEqual(values["restored"], "yes",
                          "the operator was not told the saved plan was being continued")
@@ -2127,13 +2134,11 @@ class TestResumedCollection(unittest.TestCase):
             "new-panel.example.com\n"
             "new-cdn.example.com\n"
             "n\n"
-            "local-02\n"
             "new@example.com\n"
             "1\n"
             "new-node.example.com\n"
             "new-cam.example.com\n"
             "n\n"
-            "new-01\n"
             "n\n"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -2141,7 +2146,6 @@ class TestResumedCollection(unittest.TestCase):
         self.assertEqual(values["RC"], "0")
         self.assertEqual(values["panel"], "new-panel.example.com",
                          "starting over kept an answer from the abandoned plan")
-        self.assertEqual(values["local_label"], "local-02")
         self.assertIn("new-node.example.com|new-cam.example.com|", result.stdout)
         self.assertIn("Select deployment scheme", result.stderr,
                       "starting over did not ask from the beginning")
@@ -2203,7 +2207,6 @@ class TestResumedOnboarding(unittest.TestCase):
         "GOWAVE_PLAN_NODE_NAMES=('ok.example.com' 'bad.example.com')\n"
         "GOWAVE_PLAN_NODE_CAMOUFLAGE=('cam-ok.example.com' 'cam-bad.example.com')\n"
         "GOWAVE_PLAN_NODE_VISION=('' '')\n"
-        "GOWAVE_PLAN_NODE_LABELS=('ok-01' 'bad-01')\n"
     )
     # The Panel issues canonical UUIDs and the draft schema stores nothing less,
     # so the stubs answer with the shape a real registration produces.
@@ -2250,12 +2253,27 @@ class TestResumedOnboarding(unittest.TestCase):
             },
         )
 
-    def seed(self, checkpoints):
-        """Write the plan and the verdicts an interrupted run left behind."""
+    def seed(self, checkpoints, names=None):
+        """Write the plan and the verdicts an interrupted run left behind.
+
+        The name goes on the checkpoint: the plan no longer holds display names,
+        and the resume reads the one the Panel registered from that record.
+        """
+        names = names or {"node-1": "ok-01", "node-2": "bad-01"}
         lines = [self.PLAN, "draft_save_plan\n"]
         for identity, record in checkpoints.items():
-            arguments = " ".join(shlex.quote(field) for field in record.split())
-            lines.append(f"draft_checkpoint {identity} {arguments}\n")
+            fields = record.split()
+            state_value, stage = fields[0], fields[1]
+            attempt = fields[2] if len(fields) > 2 else "0"
+            node_uuid = fields[3] if len(fields) > 3 else ""
+            node_name = names.get(identity, "")
+            lines.append(
+                "draft_checkpoint %s %s %s %s %s %s\n" % (
+                    identity, state_value, stage, attempt,
+                    shlex.quote(node_uuid) if node_uuid else '""',
+                    shlex.quote(node_name) if node_name else '""',
+                )
+            )
         result = self.run_wizard("".join(lines))
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -2385,15 +2403,16 @@ class TestResumedOnboarding(unittest.TestCase):
         result = self.run_wizard(
             self.PLAN
             + 'GOWAVE_DRAFT_RESUMED=1\nGOWAVE_PLAN_NODE_COUNT=2\n'
-              'for edit in "panel_domain new.example.com" "node_label_1 new-label" "node_count 1"; do\n'
+              'for edit in "panel_domain new.example.com" "node_camouflage_1 new-cam" "node_count 1"; do\n'
               '    read -r field value <<< "$edit"\n'
               '    if _wizard_review_apply "$field" "$value"; then exit 9; fi\n'
               'done\n'
-              '_wizard_review_apply node_label_0 pending-label\n'
-              'printf "%s:%s:%s:%s\\n" "$GOWAVE_PLAN_PANEL_NAME" "${GOWAVE_PLAN_NODE_LABELS[@]}" "$GOWAVE_PLAN_NODE_COUNT"\n'
+              '_wizard_review_apply node_camouflage_0 pending-cam.example.com\n'
+              'printf "%s:%s:%s:%s\\n" "$GOWAVE_PLAN_PANEL_NAME" "${GOWAVE_PLAN_NODE_CAMOUFLAGE[*]}" "${GOWAVE_PLAN_NODE_NAMES[*]}" "$GOWAVE_PLAN_NODE_COUNT"\n'
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("panel.example.com:pending-label:bad-01:2", result.stdout)
+        self.assertIn("panel.example.com:pending-cam.example.com cam-bad.example.com:"
+                      "ok.example.com bad.example.com:2", result.stdout)
         self.assertEqual(result.stderr.count("already recorded by deployment"), 3)
 
     def test_matching_uuid_does_not_hide_changed_host_associations(self):
@@ -2803,7 +2822,6 @@ class TestResumePanelReuse(unittest.TestCase):
         "GOWAVE_PLAN_NODE_NAMES=('ok.example.com' 'bad.example.com')\n"
         "GOWAVE_PLAN_NODE_CAMOUFLAGE=('cam-ok.example.com' 'cam-bad.example.com')\n"
         "GOWAVE_PLAN_NODE_VISION=('' '')\n"
-        "GOWAVE_PLAN_NODE_LABELS=('ok-01' 'bad-01')\n"
     )
 
     def write_json(self, name, document):
@@ -2815,8 +2833,8 @@ class TestResumePanelReuse(unittest.TestCase):
         result = self.run_install(
             self.NODE_PLAN
             + "draft_save_plan\n"
-            + f"draft_checkpoint node-1 verified complete 1 {self.OK_UUID}\n"
-            + f"draft_checkpoint node-2 verified complete 1 {self.BAD_UUID}\n"
+            + f"draft_checkpoint node-1 verified complete 1 {self.OK_UUID} ok-01\n"
+            + f"draft_checkpoint node-2 verified complete 1 {self.BAD_UUID} bad-01\n"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
@@ -2945,7 +2963,14 @@ class TestResumePanelReuse(unittest.TestCase):
         self.assertNotIn("node-1 stopped", result.stderr)
         # The batch receives the completed sibling and not the stopped node.
         self.assertEqual(values["names"], "ok.example.com")
-        self.assertEqual(values["labels"], "ok-01")
+        # The name the Panel registered travels on the checkpoint; the plan's
+        # label array is empty now and grows during onboarding.
+        stored = self.run_install(
+            "draft_load | python3 -c 'import json, sys\n"
+            'print(json.load(sys.stdin)["checkpoints"]["node-1"].get("node_name", ""))\n'
+            "'\n"
+        )
+        self.assertEqual(stored.stdout.strip(), "ok-01")
 
     def test_an_unreachable_panel_leaves_the_draft_resumable(self):
         self.seed_resume_plan()
@@ -3560,20 +3585,20 @@ class TestPlanReview(unittest.TestCase):
     proves a cancelled plan never reaches the lock or the mutation steps.
     """
 
-    # Collection order: scheme, Panel card, local node name, email, node count,
-    # node cards (each followed by its own name), shared domain.
+    # Collection order: scheme, Panel card, email, node count, node cards,
+    # shared domain. Node names are asked during onboarding, after the plan.
     ALL_IN_ONE = (
         "en\n1\npanel.example.com\ncdn.example.com\ny\nvision.example.com\n"
-        "local-01\nadmin@example.com\nn\n"
+        "admin@example.com\nn\n"
     )
     ONE_NODE = (
-        "en\n3\npanel.example.com\ncdn.example.com\nn\nlocal-01\nadmin@example.com\n1\n"
-        "node1.example.com\ncdn1.example.com\nn\nams-01\nn\n"
+        "en\n3\npanel.example.com\ncdn.example.com\nn\nadmin@example.com\n1\n"
+        "node1.example.com\ncdn1.example.com\nn\nn\n"
     )
     TWO_NODES = (
-        "en\n3\npanel.example.com\ncdn.example.com\nn\nlocal-01\nadmin@example.com\n2\n"
-        "node1.example.com\ncdn1.example.com\nn\nams-01\n"
-        "node2.example.com\ncdn2.example.com\nn\nfra-01\nn\n"
+        "en\n3\npanel.example.com\ncdn.example.com\nn\nadmin@example.com\n2\n"
+        "node1.example.com\ncdn1.example.com\nn\n"
+        "node2.example.com\ncdn2.example.com\nn\nn\n"
     )
 
     # Review actions: 1 starts, 2 edits the Panel and plan settings, 3 + index
@@ -3615,9 +3640,9 @@ class TestPlanReview(unittest.TestCase):
     def test_review_plan_can_change_email_and_preserves_other_fields(self):
         """Changing the email preserves all other fields."""
         values, nodes, _ = self._review(
-            "en\n1\npanel.example.com\ncdn.example.com\nn\nlocal-01\n"
+            "en\n1\npanel.example.com\ncdn.example.com\nn\n"
             "old@example.com\nn\n",
-            "2\n6\nnew@example.com\n0\n1\n",
+            "2\n5\nnew@example.com\n0\n1\n",
         )
         self.assertEqual(values["email"], "new@example.com")
         self.assertEqual(values["panel"], "panel.example.com")
@@ -3647,17 +3672,16 @@ class TestPlanReview(unittest.TestCase):
         """Raising the node count asks for the new node's whole card."""
         values, nodes, _ = self._review(
             self.ONE_NODE,
-            "2\n8\n2\nnode2.example.com\ncdn2.example.com\nn\nbcn-01\n0\n1\n",
+            "2\n7\n2\nnode2.example.com\ncdn2.example.com\nn\n0\n1\n",
         )
         self.assertEqual(values["node_count"], "2")
         self.assertEqual(len(nodes), 2)
-        self.assertEqual(values["node_label"], "bcn-01")
         self.assertIn("node1.example.com|cdn1.example.com|", nodes)
         self.assertIn("node2.example.com|cdn2.example.com|", nodes)
 
     def test_review_plan_can_decrease_node_count(self):
         """Lowering the node count truncates the node arrays."""
-        values, nodes, _ = self._review(self.TWO_NODES, "2\n8\n1\n0\n1\n")
+        values, nodes, _ = self._review(self.TWO_NODES, "2\n7\n1\n0\n1\n")
         self.assertEqual(values["node_count"], "1")
         self.assertEqual(len(nodes), 1)
         self.assertIn("node1.example.com|cdn1.example.com|", nodes)
@@ -3684,7 +3708,6 @@ class TestPlanReview(unittest.TestCase):
             "Panel domain (browser address; API and subscriptions)",
             "Panel camouflage domain (REALITY SNI)",
             "Panel Vision domain",
-            "Local node name",
             "Let's Encrypt email",
             "Shared registered domain",
             "Number of remote nodes",
@@ -3693,7 +3716,7 @@ class TestPlanReview(unittest.TestCase):
         ):
             self.assertIn(f"{label} [", result.stdout)
         rows = [line for line in result.stdout.splitlines() if re.match(r"^\s+\d+\) .+ \[.*\]$", line)]
-        self.assertEqual(len(rows), 10, rows)
+        self.assertEqual(len(rows), 9, rows)
 
     def test_the_node_group_names_the_transport_and_the_reality_sni(self):
         """A Worker's rows say what each name serves, and never call it a Panel."""
@@ -3714,42 +3737,28 @@ class TestPlanReview(unittest.TestCase):
         self.assertNotIn("Node 1 Panel", result.stdout)
         self.assertNotIn("Node 1 is a Panel", result.stdout)
 
-    def test_review_plan_can_rename_the_local_node_and_a_worker(self):
-        """Both name rows are editable and the plan keeps what was accepted."""
-        values, nodes, _ = self._review(
-            self.TWO_NODES,
-            # Panel group, local node name; then node 2, its name; back, start.
-            "2\n5\nlocal-02\n0\n4\n4\nfra-02\n0\n1\n",
-        )
-        self.assertEqual(values["local_label"], "local-02")
-        self.assertEqual(values["node_label"], "fra-02")
-        self.assertEqual(values["panel"], "panel.example.com")
-        self.assertEqual(
-            nodes,
-            ["node1.example.com|cdn1.example.com|", "node2.example.com|cdn2.example.com|"],
-        )
-
-    def test_review_plan_refuses_a_name_another_server_already_has(self):
-        """The review reuses the collection rule instead of trusting the editor."""
-        values, nodes, stderr = self._review(
-            self.TWO_NODES,
-            "2\n5\nfra-01\n5\nlocal-02\n0\n1\n",
-        )
-        self.assertEqual(values["local_label"], "local-02")
-        self.assertIn("Node name fra-01 is already used by node 2.", stderr)
-
-    def test_review_plan_refuses_a_blank_name_instead_of_keeping_it(self):
-        """Blank means "nothing typed", so the empty answer is refused, not kept."""
-        values, _, stderr = self._review(self.ONE_NODE, "3\n4\n   \n4\nams-02\n0\n1\n")
-        self.assertEqual(values["node_label"], "ams-02")
-        self.assertIn("A node name is required.", stderr)
+    def test_the_review_offers_no_node_name_rows(self):
+        """Names are asked during onboarding, after this plan is applied."""
+        with tempfile.TemporaryDirectory() as directory:
+            result = bash(
+                SOURCE_WIZARD
+                + "wizard_collect_plan >/dev/null\n"
+                + "wizard_review_plan || true\n",
+                # Panel group, back, node 1 group, back, cancel.
+                stdin=self.ONE_NODE + "2\n0\n3\n0\n0\n",
+                env={"GOWAVE_WIZARD_RESOLVER": write_resolver(directory)},
+            )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("Local node name", result.stdout)
+        self.assertNotIn("Node 1 name", result.stdout)
+        self.assertNotIn("A node name is required.", result.stderr)
 
     def test_review_plan_selects_a_cover_apex_and_its_alias(self):
         """The cover apex is a plan field, not a value inferred from the Panel."""
         values, _, _ = self._review(
             self.ONE_NODE,
             # Panel group, cover apex, then its www alias, back, start.
-            "2\n9\ncover.example.com\n10\ny\n0\n1\n",
+            "2\n8\ncover.example.com\n9\ny\n0\n1\n",
         )
         self.assertEqual(values["cover"], "cover.example.com")
         self.assertEqual(values["cover_www"], "yes")
@@ -3762,21 +3771,21 @@ class TestPlanReview(unittest.TestCase):
         self.assertEqual(values["cover_www"], "no")
 
     def test_review_refuses_the_www_alias_without_an_apex(self):
-        values, _, stderr = self._review(self.ONE_NODE, "2\n10\ny\n0\n1\n")
+        values, _, stderr = self._review(self.ONE_NODE, "2\n9\ny\n0\n1\n")
         self.assertEqual(values["cover_www"], "no")
         self.assertIn("Select a cover apex", stderr)
 
     def test_an_empty_answer_removes_a_selected_cover_apex(self):
         values, _, _ = self._review(
             self.ONE_NODE,
-            "2\n9\ncover.example.com\n10\ny\n0\n"
-            "2\n9\n\n0\n1\n",
+            "2\n8\ncover.example.com\n9\ny\n0\n"
+            "2\n8\n\n0\n1\n",
         )
         self.assertEqual(values["cover"], "")
         self.assertEqual(values["cover_www"], "no")
 
     def test_review_refuses_a_cover_apex_another_host_already_owns(self):
-        values, _, stderr = self._review(self.ONE_NODE, "2\n9\nnode1.example.com\n0\n1\n")
+        values, _, stderr = self._review(self.ONE_NODE, "2\n8\nnode1.example.com\n0\n1\n")
         self.assertEqual(values["cover"], "")
         self.assertIn("already used by node 1", stderr)
 
@@ -3847,7 +3856,7 @@ class TestPlanReview(unittest.TestCase):
         values, nodes, stderr = self._review(
             self.ALL_IN_ONE,
             # Shared domain yes, one consent answer, back, start.
-            "2\n7\ny\ny\n0\n1\n",
+            "2\n6\ny\ny\n0\n1\n",
         )
         self.assertEqual(values["shared"], "yes")
         self.assertNotIn("exceed the ceiling", stderr)
@@ -3873,17 +3882,17 @@ class TestPlanReview(unittest.TestCase):
     def test_review_plan_rejects_shared_domain_over_ceiling(self):
         """An over-ceiling shared domain is refused, and start routes to the node count."""
         plan = (
-            "en\n3\npanel.example.com\ncdn.example.com\nn\nlocal-01\nadmin@example.com\n25\n"
+            "en\n3\npanel.example.com\ncdn.example.com\nn\nadmin@example.com\n25\n"
             + "\n".join(
-                f"node{i}.example.com\ncdn{i}.example.com\nn\nnode-{i:02d}" for i in range(1, 26)
+                f"node{i}.example.com\ncdn{i}.example.com\nn\n" for i in range(1, 26)
             )
-            + "\nn\n"
+            + "n\n"
         )
         # Two refusals — one while editing, one at start — and the start refusal
         # names the node count rather than sending the operator back through the
         # whole plan. Lowering it to the ceiling meets the budget, so the shared
         # consent is asked; declining keeps the plan and returns to the menu.
-        values, nodes, stderr = self._review(plan, "2\n7\ny\n0\n1\n24\nn\n0\n")
+        values, nodes, stderr = self._review(plan, "2\n6\ny\n0\n1\n24\nn\n0\n")
         self.assertEqual(stderr.count("exceed the ceiling"), 2)
         self.assertIn("Reduce the number of Workers to at most 24", stderr)
         self.assertEqual(values["node_count"], "24")
