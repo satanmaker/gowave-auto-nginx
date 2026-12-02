@@ -1,7 +1,7 @@
 version: 1
 schema: gowave-case-catalog/v1
 live_spec: openspec/specs/live-vps-e2e/spec.md
-live_spec_sha256: eac9de45434a3a0eb02a4e3dfc0bb707af9a42fde14b02f73a933b8f96c69e7a
+live_spec_sha256: 39062c5908f500c988ab94cdb2889aede028e6cdb37be8e9b715b0599d2fec75
 counts:
   live_total: 125
   container: 111
@@ -5933,14 +5933,15 @@ cases:
 - id: OP-01
   requirement: Local interactive operator entrypoint
   live_scenario: Five-domain input is validated before network access
-  assertion: '**WHEN** the operator enters the two target addresses and five domain names
+  assertion: '**WHEN** the operator enters the two target addresses and the domain names (five when both
+    Vision domains are enabled, four when neither is)
 
     **THEN** the controller validates all values with the strict configuration parser before opening either
     SSH connection
 
     **AND** invalid IPs, duplicate domains, invalid FQDNs, or unsupported SSH accounts abort without contacting
     either VPS'
-  assertion_sha256: d60e9ef55306dc2d312472a7a98b21b220f818118e1d6d37bfafe946c16f8fa6
+  assertion_sha256: cb9d141152a7adb47135c3adf5fc377f83ef53c7c2f392c389c86b79efedd1d8
   runs_in:
   - podman
   - live

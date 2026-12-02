@@ -2,11 +2,38 @@
 
 ## 1. Correct the main-spec contradictions (5)
 
-- [ ] 1.1 B17-01 `openspec/specs/live-vps-e2e/spec.md:1059` — `Local interactive operator entrypoint` makes Master Vision a third required Master domain, while `Independent Optional Vision Domains` in the same spec and `tools/live_vps/operator.py` treat Vision as optional per host and the eight-endpoint topology as valid (+3 more). Acceptance: after the delta applies `grep -c 'three required Master domains' openspec/specs/live-vps-e2e/spec.md` returns 0, the requirement demands two Master and two Worker domains with Vision independently optional, and `openspec validate --specs --strict` passes.
-- [ ] 1.2 B18-01 `openspec/specs/podman-e2e/spec.md:459` — `Live scenario parity` quotes the plan-time split 115 container / 8 partial / 2 live-only while the enforced inventory `tests/cases/PARITY.md` and the counts in `tools/podman_e2e/catalog.py` hold 111/12/2, so the requirement is a second source of truth for a number it does not own (+1 more). Acceptance: `grep -c '115 are container-reproducible' openspec/specs/podman-e2e/spec.md` returns 0, a test in `tests/test_podman_docs.py` fails when the requirement quotes any classification count, and `python3 -m tools.podman_e2e.catalog check` reports `CATALOG: PASS`.
-- [ ] 1.3 B18-02 `openspec/specs/panel-node-integration/spec.md:107` — `Exact Node Config Profile and Inbound Association Payload` pairs a GIVEN of a profile holding all five MVP inbounds with a THEN of four UUIDs and a compiled-config checklist of exactly four inbounds, so no Vision deployment can satisfy the requirement (+2 more). Acceptance: `grep -c 'exactly 4 inbounds' openspec/specs/panel-node-integration/spec.md` returns 0, both the association and the checklist require every inbound belonging to the profile (four without Vision, five with it), and `openspec validate --specs --strict` passes.
-- [ ] 1.4 B18-04 `openspec/specs/panel-node-integration/spec.md:140` — `Multi-Node Distributed Edge Podman Verification Gate` still returns exit 77 until full multi-node client tunneling exists, while `openspec/specs/podman-e2e/spec.md` requires the 16/18/20 MN-DP cases in the pre-push gate and the catalog lists them as container cases (+2 more). Acceptance: `grep -n 'exit code 77' openspec/specs/panel-node-integration/spec.md` returns no hit, the testbed requirement runs the catalog's multi-node data-plane cases, and `python3 -m tools.podman_e2e.catalog check` reports `CATALOG: PASS`.
-- [ ] 1.5 B18-03 `openspec/specs/vps-security/spec.md:87` — `Optional Swap Space Management` forbids `fallocate` on XFS in its statement while its own scenario allows `others via fallocate/dd` and `modules/security.sh:226` takes `fallocate` on every non-Btrfs root including XFS (+1 more). Acceptance: the applied requirement and scenario both name `dd` on XFS, `modules/security.sh` no longer reaches `fallocate` on an XFS root, and a guard test in `tests/test_root.py` for that branch is red on today's code and green after the fix, with `openspec validate --specs --strict` passing.
+- [x] 1.1 B17-01 `openspec/specs/live-vps-e2e/spec.md:1059` — `Local interactive operator entrypoint` makes Master Vision a third required Master domain, while `Independent Optional Vision Domains` in the same spec and `tools/live_vps/operator.py` treat Vision as optional per host and the eight-endpoint topology as valid (+3 more). Acceptance: after the delta applies `grep -c 'three required Master domains' openspec/specs/live-vps-e2e/spec.md` returns 0, the requirement demands two Master and two Worker domains with Vision independently optional, and `openspec validate --specs --strict` passes.
+  - Done: `openspec/specs/live-vps-e2e/spec.md` now carries the delta's requirement: exactly two Master and two
+    Worker domains, each host's Vision domain independently optional and adding only its own inbound.
+    `grep -c 'three required Master domains'` → `0`; the rule sentence appears once; the two delta scenarios
+    without a container case were folded into that sentence, so `python3 -m tools.podman_e2e.catalog check`
+    stays `CATALOG: PASS`; `openspec validate --specs --strict` → `Totals: 12 passed, 0 failed`.
+- [x] 1.2 B18-01 `openspec/specs/podman-e2e/spec.md:459` — `Live scenario parity` quotes the plan-time split 115 container / 8 partial / 2 live-only while the enforced inventory `tests/cases/PARITY.md` and the counts in `tools/podman_e2e/catalog.py` hold 111/12/2, so the requirement is a second source of truth for a number it does not own (+1 more). Acceptance: `grep -c '115 are container-reproducible' openspec/specs/podman-e2e/spec.md` returns 0, a test in `tests/test_podman_docs.py` fails when the requirement quotes any classification count, and `python3 -m tools.podman_e2e.catalog check` reports `CATALOG: PASS`.
+  - Done: the delta's `Live scenario parity` requirement is applied — the checked-in inventory is the only
+    record of counts and the requirement `MUST NOT restate a count`.
+    `grep -c '115 are container-reproducible' openspec/specs/podman-e2e/spec.md` → `0`, and
+    `tests/test_spec_statements.py::…test_live_scenario_parity_restates_no_classification_count` refuses any
+    `N container|partial|live-only` in the block; `catalog check` → `CATALOG: PASS`.
+- [x] 1.3 B18-02 `openspec/specs/panel-node-integration/spec.md:107` — `Exact Node Config Profile and Inbound Association Payload` pairs a GIVEN of a profile holding all five MVP inbounds with a THEN of four UUIDs and a compiled-config checklist of exactly four inbounds, so no Vision deployment can satisfy the requirement (+2 more). Acceptance: `grep -c 'exactly 4 inbounds' openspec/specs/panel-node-integration/spec.md` returns 0, both the association and the checklist require every inbound belonging to the profile (four without Vision, five with it), and `openspec validate --specs --strict` passes.
+  - Done: the association requirement now demands that every active inbound assigned to the node belongs to the
+    single active profile (four without Vision, five with it), and the compiled-config checklist follows the
+    same rule. `grep -c 'exactly 4 inbounds'` → `0`; the guard is
+    `tests/test_spec_statements.py::…test_the_association_requires_every_inbound_of_the_profile`;
+    `openspec validate --specs --strict` passes.
+- [x] 1.4 B18-04 `openspec/specs/panel-node-integration/spec.md:140` — `Multi-Node Distributed Edge Podman Verification Gate` still returns exit 77 until full multi-node client tunneling exists, while `openspec/specs/podman-e2e/spec.md` requires the 16/18/20 MN-DP cases in the pre-push gate and the catalog lists them as container cases (+2 more). Acceptance: `grep -n 'exit code 77' openspec/specs/panel-node-integration/spec.md` returns no hit, the testbed requirement runs the catalog's multi-node data-plane cases, and `python3 -m tools.podman_e2e.catalog check` reports `CATALOG: PASS`.
+  - Done: the testbed gate requires the catalog's multi-node data-plane cases and refuses a scaffold's answer
+    without naming an exit code. `grep -n 'exit code 77' openspec/specs/panel-node-integration/spec.md` → no
+    hit; the guard is `tests/test_spec_statements.py::…test_the_testbed_gate_names_no_scaffold_exit_code`;
+    `catalog check` → `CATALOG: PASS`.
+- [x] 1.5 B18-03 `openspec/specs/vps-security/spec.md:87` — `Optional Swap Space Management` forbids `fallocate` on XFS in its statement while its own scenario allows `others via fallocate/dd` and `modules/security.sh:226` takes `fallocate` on every non-Btrfs root including XFS (+1 more). Acceptance: the applied requirement and scenario both name `dd` on XFS, `modules/security.sh` no longer reaches `fallocate` on an XFS root, and a guard test in `tests/test_root.py` for that branch is red on today's code and green after the fix, with `openspec validate --specs --strict` passing.
+  - Done: the requirement states `dd if=/dev/zero` on XFS, `btrfs filesystem mkswapfile` on Btrfs and
+    `fallocate` with a `dd` fallback elsewhere; `modules/security.sh` takes `dd` on an XFS root and keeps
+    `fallocate` only on other filesystems. `grep -c 'strictly avoiding'` → `0`;
+    `tests/test_root.py::TestSwapAvoidsFallocateOnXfs` drives the shipped `configure_swap` with `findmnt`
+    reporting `xfs` and asserts `fallocate` never ran while `dd` and `mkswap` did, and that `ext4` keeps the
+    fast path — red on the pre-fix module (`'fallocate' unexpectedly found in 'fallocate -l 1G …'`), green
+    after. `bash -n` and `shellcheck --severity=error modules/security.sh` clean;
+    `openspec validate --specs --strict` passes.
 
 ## 2. Correct the durable documents (10)
 

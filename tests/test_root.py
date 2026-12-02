@@ -722,5 +722,80 @@ class TestDotPolicyOnAHost(unittest.TestCase):
         self.assertEqual(self.resolv.read_text(encoding="utf-8"), 'nameserver 192.0.2.53\n')
 
 
+class TestSwapAvoidsFallocateOnXfs(unittest.TestCase):
+    """An XFS root gets its swapfile from dd, never from fallocate.
+
+    `fallocate` writes unwritten extents: the file has no blocks until they are
+    written, and `swapon` refuses such a swapfile on XFS. The module used
+    `fallocate` on every non-Btrfs root and only fell back to `dd` when the call
+    failed, which it does not — the failure surfaces later, at activation.
+    """
+
+    SOURCE = f'source "{REPO_ROOT / "modules" / "security.sh"}"\n'
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.meminfo = self.root / "meminfo"
+        self.meminfo.write_text("MemTotal:         524288 kB\n", encoding="utf-8")
+        self.swapfile = self.root / "swapfile"
+        self.fstab = self.root / "fstab"
+        self.fstab.write_text("# fixture fstab\n", encoding="utf-8")
+        self.log = self.root / "calls.log"
+        binary = self.root / "bin"
+        binary.mkdir()
+        shims = {
+            "systemd-detect-virt": "exit 1\n",
+            "swapon": "exit 0\n",
+            "findmnt": 'echo "${FS_TYPE:-xfs}"\n',
+            "fallocate": 'printf \'fallocate %s\\n\' \"$*\" >> \"$CALL_LOG\"\n'
+                         f'head -c 16 /dev/zero > "{self.swapfile}"\n',
+            "dd": 'printf \'dd %s\\n\' \"$*\" >> \"$CALL_LOG\"\n'
+                  f'head -c 16 /dev/zero > "{self.swapfile}"\n',
+            "mkswap": 'printf \'mkswap %s\\n\' \"$*\" >> \"$CALL_LOG\"\n',
+            # The function ends by writing a systemd drop-in for the swap unit;
+            # that path is not the subject here, so it is neutralised.
+            "mkdir": 'for a in "$@"; do case "$a" in /etc/*) exit 0;; esac; done\n'
+                     'exec /usr/bin/mkdir "$@"\n',
+            "systemctl": "exit 0\n",
+        }
+        for name, body in shims.items():
+            path = binary / name
+            path.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
+            path.chmod(0o755)
+        self.binary = binary
+
+    def swap(self, fs_type):
+        return subprocess.run(
+            ["bash", "-c",
+             self.SOURCE
+             + f'CALL_LOG={self.log}\n'
+             + f'configure_swap "{self.meminfo}" "{self.swapfile}" "{self.fstab}"\n'
+             + 'printf "RC=%s\\n" "$?"\n'],
+            capture_output=True, text=True, timeout=120,
+            env={**os.environ, "PATH": f"{self.binary}:{os.environ['PATH']}",
+                 "CALL_LOG": str(self.log), "FS_TYPE": fs_type},
+        )
+
+    def calls(self):
+        return self.log.read_text(encoding="utf-8") if self.log.exists() else ""
+
+    def test_an_xfs_root_never_calls_fallocate(self):
+        # The function ends by writing a unit drop-in under /etc, which a
+        # non-root run cannot do; the allocation sequence is the subject, and it
+        # completes before that write.
+        self.swap("xfs")
+        self.assertNotIn("fallocate", self.calls(), "fallocate ran on an XFS root")
+        self.assertIn("dd if=/dev/zero", self.calls())
+        self.assertIn("mkswap", self.calls())
+        self.assertTrue(self.swapfile.exists())
+
+    def test_another_filesystem_keeps_the_fast_path(self):
+        self.swap("ext4")
+        self.assertIn("fallocate -l 1G", self.calls())
+        self.assertIn("mkswap", self.calls())
+
+
 if __name__ == "__main__":
     unittest.main()
