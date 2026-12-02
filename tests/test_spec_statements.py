@@ -84,6 +84,62 @@ class TestCorrectedSpecStatements(unittest.TestCase):
         self.assertNotIn("DNS and TCP", archived)
         self.assertIn("DNS, ICMP and HTTPS", archived)
 
+    def test_each_modified_delta_matches_the_spec_it_amends(self):
+        """A delta is what `openspec archive` applies, so it must equal the spec.
+
+        The main spec is corrected first and the delta is copied from it; a block
+        that drifts from the spec would be applied over it at archive time and
+        undo the correction.
+        """
+        delta_root = REPO_ROOT / "openspec" / "changes" / "spec-doc-alignment" / "specs"
+        blocks = 0
+        for path in sorted(delta_root.glob("*/spec.md")):
+            capability = path.parent.name
+            delta_text = path.read_text(encoding="utf-8")
+            main_text = self.spec(capability)
+            for heading in re.findall(r"^### Requirement: .+$", delta_text, re.MULTILINE):
+                blocks += 1
+                with self.subTest(capability=capability, requirement=heading):
+                    self.assertEqual(
+                        requirement(delta_text, heading).rstrip("\n"),
+                        requirement(main_text, heading).rstrip("\n"),
+                        f"the {capability} delta and the spec disagree on {heading}",
+                    )
+        self.assertGreaterEqual(blocks, 1, "the change holds no modified requirement, so this proves nothing")
+
+    def test_the_managed_profile_name_carries_the_node_suffix(self):
+        """The archived blueprint matched the profile by its bare name.
+
+        The shipped `PROFILE_NAME` always appends the node suffix, so a spec that
+        names the bare profile describes a profile the product never creates.
+        """
+        block = requirement(
+            self.spec("panel-node-integration"),
+            "### Requirement: Exact Node Config Profile and Inbound Association Payload",
+        )
+        self.assertIn("`GoWave MVP Unified Profile - <node name>`", block)
+        script = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
+        self.assertEqual(
+            script.count('PROFILE_NAME = f"GoWave MVP Unified Profile - {local_node_name}"'), 1,
+            "the shipped profile name no longer carries the node suffix",
+        )
+
+    def test_the_registered_node_port_is_the_shipped_one(self):
+        """The archived blueprint posted the node on 3000, the Panel's own port.
+
+        The node's control port is the one the product passes, and the spec has
+        to state that one rather than the Panel's.
+        """
+        stated = set(re.findall(r"`NODE_PORT=(\d+)`", self.spec("panel-node-integration")))
+        self.assertTrue(stated, "the spec no longer states the node port it passes")
+        script = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
+        self.assertIn('NODE_PORT="$node_port"', script,
+                      "gowave-auto.sh no longer passes NODE_PORT to the node")
+        shipped = re.search(r"^\s*(?:local )?node_port=(\d+)\s*$", script, re.MULTILINE)
+        self.assertIsNotNone(shipped, "gowave-auto.sh no longer sets node_port")
+        self.assertEqual(stated, {shipped.group(1)},
+                         "the spec states a node port the product does not use")
+
 
 if __name__ == "__main__":
     unittest.main()

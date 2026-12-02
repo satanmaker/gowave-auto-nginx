@@ -134,7 +134,7 @@ The framework MUST use the actual GoWave Panel endpoint and the version-pinned c
 
 ### Requirement: Panel subscription representations
 
-The framework MUST consume every representation the Panel serves and MUST NOT treat one as a substitute for another. Base64 share links at `/api/sub/<shortUuid>` are what Xray-family clients import; `/v2ray-json` is served as one config object or as a list of complete per-profile configs; `/mihomo` and `/clash` serve the Mihomo YAML.
+The framework MUST consume every representation the Panel serves with a pinned client and MUST NOT treat one as a substitute for another. Base64 share links at `/api/sub/<shortUuid>` are what Xray-family clients import; `/v2ray-json` is served as one config object or as a list of complete per-profile configs; `/mihomo` and `/clash` serve the Mihomo YAML. The sing-box representation is inventoried and not consumed, because no sing-box client is pinned in `tests/cases/matrix.yaml`.
 
 #### Scenario: Base64 share-link list matches the profile inventory
 

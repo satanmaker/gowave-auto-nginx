@@ -204,3 +204,33 @@ they do not, the entry becomes a documented manual recipe and no code.
 Panel token, a second runtime and an external image whose API contract is
 unverified — a net increase in attack surface for a presentation feature, and the
 largest maintenance cost of the four issue-7 items.
+
+---
+
+## 10. Give the live runner a phase that performs the `Panel API Cluster Structure Audit`
+
+**Measured on 2026-12-02.** `tools/live_vps` snapshots nodes, config profiles,
+Internal Squads and Host records only inside `NEG-14`, where it reads them to
+prove a duplicate claim mutated nothing. No phase of the live run performs that
+requirement of `openspec/specs/live-vps-e2e/spec.md`: it compares node count,
+inbound count, config-profile correctness, Internal Squad membership by set
+equality and every Host record field, on a clean pair, against the real Panel. The
+container contour proves all three scenarios (`CLUS-01`, `CLUS-02`, `CLUS-03`),
+which is why the requirement is `container` rather than `partial` in
+`tests/cases/PARITY.md`, and why nothing goes red today.
+
+**What the spec already says.** The requirement is the live capability's own, and
+the archived `2026-11-12-live-vps-e2e-testing` task 6.2 recorded the live runner
+as verifying "exact 4/5 inbounds and hosts per node and matching UUID
+associations" — a claim the code has never carried.
+
+**Done when** a `verify` phase reads `GET /api/nodes`, `GET /api/config-profiles`,
+`GET /api/internal-squads` and `GET /api/hosts` on a freshly installed pair,
+compares them with the configuration the run was given, and reports a failure that
+names the object and the field, with `CLUS-01`..`CLUS-03` reclassified `partial`
+in `tests/cases/PARITY.md` once the live half exists.
+
+**Why it is deferred.** The audit needs a live pair whose Vision combination the
+run controls, which is the wizard's decision rather than the runner's, and the
+container contour already answers the same three questions on a pair it builds
+itself.

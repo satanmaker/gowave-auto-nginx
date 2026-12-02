@@ -1,7 +1,7 @@
 version: 1
 schema: gowave-case-catalog/v1
 live_spec: openspec/specs/live-vps-e2e/spec.md
-live_spec_sha256: 39062c5908f500c988ab94cdb2889aede028e6cdb37be8e9b715b0599d2fec75
+live_spec_sha256: 4d39c1daecf6bfc8d8e865932ae17b64158ff036f497f638edbac9ce8a131f8d
 counts:
   live_total: 125
   container: 111
@@ -2052,15 +2052,16 @@ cases:
 - id: CLUS-02
   requirement: Panel API Cluster Structure Audit
   live_scenario: Internal Squad contains all provisioned inbound UUIDs
-  assertion: '**GIVEN** both nodes are registered with four (or five) inbounds each
+  assertion: '**GIVEN** both nodes are registered with four inbounds each, and five on a host that carries
+    a Vision domain
 
     **WHEN** runner queries `GET /api/internal-squads` for `Default MVP Squad`
 
-    **THEN** the squad''s inbound list contains exactly the eight (or ten) UUIDs (four or five from Master
-    profile, four or five from
+    **THEN** the squad''s inbound list contains exactly eight, nine or ten UUIDs — four from each profile
+    plus one
 
-    Worker profile) with no duplicates — verified by set equality'
-  assertion_sha256: 9beec7b1fa67d5e133ee93d7161117a30257bc8ce0e035b17b79a71f97d7c36f
+    for every Vision domain the pair enables — with no duplicates, verified by set equality'
+  assertion_sha256: dc8a6b30a830f7a3d34866ad15a5640824322945e9c419e4beb78ea2dcccf881
   runs_in:
   - podman
   - live
@@ -3711,8 +3712,9 @@ cases:
     | **NEG-03**  | Preflight DNS    | Domain resolves to wrong IP address | Terminate before remote modification
     |
 
-    | **NEG-04**  | Preflight DNS    | Missing AAAA record when `ENABLE_IPV6=true` | Preflight failure
-    before execution |
+    | **NEG-04**  | Preflight DNS    | Missing, incorrect or extra AAAA when `ENABLE_IPV6=true`, or any
+    published AAAA when `ENABLE_IPV6=false` | Preflight terminates before remote execution; no remote
+    mutation |
 
     | **NEG-05**  | ACME Install     | Certbot challenge failure (NXDOMAIN / blocked 80) | Installation
     aborts; services not marked healthy |
@@ -3746,7 +3748,7 @@ cases:
 
     | **NEG-15**  | Panel API Auth   | API request with expired or forged JWT | Panel returns 401 Unauthorized
     |'
-  assertion_sha256: e70c9fe034cefa51b1231ddc17b9117e3a9eab61d7dd3f20e67aee2e611d56f5
+  assertion_sha256: 6a9a774796ce089dda8b74879da0e0d47a7a7405d6c062ce8dfadddbd5312a4b
   runs_in:
   - podman
   - live
