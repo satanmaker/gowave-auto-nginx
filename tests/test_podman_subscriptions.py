@@ -977,7 +977,10 @@ class TestPanelSubscriptionProbe(unittest.TestCase):
         key in the product — or moving an install directory — fails here instead of
         silently making the secret scan look for a value that is nowhere on the host.
         """
-        heredoc = re.compile(r'cat > "\$env_file" <<EOF\n(.*?)\nEOF', re.S)
+        # The Panel now writes its bytes to a sibling and renames them into
+        # place (B09-02), so the heredoc's target is either name; both are the
+        # product's own environment file.
+        heredoc = re.compile(r'cat > "\$env_(?:file|tmp)" <<EOF\n(.*?)\nEOF', re.S)
         writers = {
             "modules/panel.sh": "GOWAVE_INSTALL_DIR",
             "modules/node.sh": "GOWAVE_NODE_INSTALL_DIR",
