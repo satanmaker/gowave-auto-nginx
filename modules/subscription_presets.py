@@ -17,6 +17,7 @@ fetched on the operator's request at install time and never redistributed.
 """
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import urllib.error
@@ -212,3 +213,144 @@ def prepare(choice: str, timeout: float = 60.0) -> List[Dict[str, Any]]:
             "body": body,
         })
     return records
+
+
+def _before_image(row: Dict[str, Any]) -> Dict[str, str]:
+    """What a template row carried, in the shape the PATCH that restores it needs."""
+    return {
+        "templateType": str(row.get("templateType") or ""),
+        "templateJson": str(row.get("templateJson") or ""),
+        "encodedTemplateYaml": str(row.get("encodedTemplateYaml") or ""),
+    }
+
+
+def _already_carries(row: Dict[str, Any], record: Dict[str, Any]) -> bool:
+    """Whether the row already holds exactly what the preset would write."""
+    if record["family"] in ("xray-json", "singbox"):
+        current = (row.get("templateJson") or "").strip()
+        try:
+            return json.loads(current) == json.loads(record["body"].decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            return False
+    current = (row.get("encodedTemplateYaml") or "").strip()
+    try:
+        return base64.b64decode(current, validate=False) == record["body"]
+    except (ValueError, TypeError):
+        return False
+
+
+def default_rows(templates: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]]:
+    """The `Default` row of each type, keyed by the Panel's template type."""
+    rows: Dict[str, Dict[str, Any]] = {}
+    for row in templates or []:
+        if str(row.get("name") or "") != DEFAULT_TEMPLATE_NAME:
+            continue
+        template_type = str(row.get("templateType") or "")
+        if template_type and template_type not in rows:
+            rows[template_type] = row
+    return rows
+
+
+def apply_preset(client: Any, records: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Replace the `Default` row of every covered family, all or nothing.
+
+    Every row the preset will touch is read and its before-image recorded before
+    the first PATCH; a PATCH that fails restores the rows already written and
+    re-raises, so a mid-apply failure leaves all four rows as they were. A row
+    that already carries the desired content is skipped, which makes a repeated
+    install a no-op. A missing `Default` row fails closed: writing a second row
+    would never be selected by a subscription.
+    """
+    if not records:
+        return []
+    rows = default_rows(client.get_subscription_templates())
+    missing = [record["template_type"] for record in records
+               if record["template_type"] not in rows]
+    if missing:
+        raise PresetError(
+            "the Panel has no Default subscription template for: " + ", ".join(sorted(missing)))
+    planned: List[Dict[str, Any]] = []
+    for record in records:
+        row = rows[record["template_type"]]
+        if _already_carries(row, record):
+            continue
+        planned.append({
+            "family": record["family"],
+            "template_type": record["template_type"],
+            "uuid": str(row.get("uuid") or ""),
+            "sha256": record["sha256"],
+            "before": _before_image(row),
+            "record": record,
+        })
+    if not planned:
+        return []
+    applied: List[Dict[str, Any]] = []
+    try:
+        for entry in planned:
+            record = entry["record"]
+            if record["family"] in ("xray-json", "singbox"):
+                client.update_subscription_template(
+                    entry["uuid"], entry["template_type"],
+                    template_json=record["body"].decode("utf-8"),
+                    before=entry["before"],
+                )
+            else:
+                client.update_subscription_template(
+                    entry["uuid"], entry["template_type"],
+                    template_yaml=record["body"],
+                    before=entry["before"],
+                )
+            applied.append(entry)
+    except Exception:
+        restore_templates(client, applied)
+        raise
+    return [{"family": entry["family"], "template_type": entry["template_type"],
+             "uuid": entry["uuid"], "sha256": entry["sha256"],
+             "url": entry["record"]["url"], "file": entry["record"]["file"]}
+            for entry in applied]
+
+
+def restore_templates(client: Any, entries: List[Dict[str, Any]]) -> None:
+    """Put back the rows an interrupted apply had already written."""
+    for entry in reversed(entries):
+        client.request("PATCH", "/api/subscription-templates",
+                       {"uuid": entry["uuid"], **entry["before"]})
+
+
+def state_records(choice: str, applied: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """The two keys a completed preset writes into state and the install evidence.
+
+    The digest is of the bytes this install applied, not a digest it compared
+    against: the upstream rules grow daily and the operator rejected pinning. A
+    secret never appears here — a template body is public client configuration.
+    """
+    if choice not in PRESETS:
+        raise PresetError(f"unknown routing preset {choice!r}")
+    return {
+        "routingPreset": choice,
+        "routingTemplates": [
+            {
+                "family": entry["family"],
+                "templateType": entry["template_type"],
+                "file": entry.get("file", ""),
+                "url": entry.get("url", ""),
+                "sha256": entry["sha256"],
+            }
+            for entry in applied
+        ],
+    }
+
+
+def record_in_state(state: Dict[str, Any], choice: str,
+                    applied: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Write the preset records into a state document and return it."""
+    if not isinstance(state, dict):
+        raise PresetError("the deployment state is not an object")
+    state.update(state_records(choice, applied))
+    return state
+
+
+def recorded_choice(state: Dict[str, Any]) -> str:
+    """The preset an earlier install recorded, or `none` when it recorded nothing."""
+    choice = str((state or {}).get("routingPreset") or "none")
+    return choice if choice in PRESETS else "none"

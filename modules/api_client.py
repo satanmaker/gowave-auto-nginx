@@ -603,6 +603,38 @@ class GoWaveClient:
         }
         return json.dumps(raw_xray, indent=2)
 
+    def get_subscription_templates(self):
+        """Every subscription-template row the Panel holds.
+
+        A subscription without an external-squad override reads the row named
+        `Default` for its type, so the caller addresses a row by name and type
+        rather than by position.
+        """
+        answer = self.request("GET", "/api/subscription-templates")
+        return _extract_list(answer, "templates")
+
+    def update_subscription_template(self, uuid, template_type, template_json=None,
+                                     template_yaml=None, before=None):
+        """Replace one subscription-template row, journaling its before-image.
+
+        The Panel stores an Xray or sing-box template as a JSON string in
+        `templateJson` and a Mihomo or Stash template as base64 YAML in
+        `encodedTemplateYaml`; a PATCH carries the one the row's type uses.
+        """
+        if not uuid:
+            raise GoWaveAPIError("Cannot update a subscription template without its UUID")
+        if template_json is None and template_yaml is None:
+            raise GoWaveAPIError(f"Refusing to update template {uuid} with no content")
+        payload = {"uuid": uuid, "templateType": template_type}
+        if template_json is not None:
+            payload["templateJson"] = template_json
+        if template_yaml is not None:
+            if isinstance(template_yaml, str):
+                template_yaml = template_yaml.encode("utf-8")
+            payload["encodedTemplateYaml"] = base64.b64encode(template_yaml).decode("ascii")
+        self._record_transaction_entity("template", uuid, "updated", before)
+        return self.request("PATCH", "/api/subscription-templates", payload)
+
     def provision_config_profile(self, profile_name, raw_config_json):
         # Check existing profiles
         existing_profiles = self.request("GET", "/api/config-profiles")
@@ -1625,6 +1657,9 @@ def rollback_provisioning(journal_path="/var/lib/gowave-auto-nginx/recovery/jour
                         client.request("PATCH", "/api/hosts", {"uuid": uuid, **before})
                     elif etype == "user":
                         client.request("PATCH", f"/api/users/{uuid}", before)
+                    elif etype == "template":
+                        client.request("PATCH", "/api/subscription-templates",
+                                       {"uuid": uuid, **before})
                     else:
                         raise GoWaveAPIError(f"Unsupported updated entity type: {etype}")
                 elif action == "created":

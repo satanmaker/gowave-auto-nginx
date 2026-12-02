@@ -53,6 +53,12 @@ GoWave Auto NGINX interacts with separately obtained and deployed upstream compo
 - **License**: GNU General Public License v3.0 (GNU GPL-3.0)
 - **Attribution**: Copyright (C) MHSanaei and contributors.
 
+### legiz-ru subscription templates (fetched, never redistributed)
+
+- **Upstream**: [remnawave/templates](https://github.com/remnawave/templates), directory `by-legiz/subscription-templates/` on branch `main`
+- **License**: none declared by the upstream project at the time of writing
+- **Use**: the installer fetches a chosen template from the upstream `main` branch at the operator's request and applies it to the Panel's own `Default` subscription template. Nothing is vendored in this repository, no copy is redistributed, and the SHA-256 of the bytes applied is recorded in the installation state and evidence. The compiled-in seed is never modified.
+
 ### Adapted guidance (no source copied)
 
 The failure-path, deletion-guard, bulk-edit-anchoring and acceptance-evidence

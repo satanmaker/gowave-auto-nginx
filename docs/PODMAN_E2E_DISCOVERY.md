@@ -296,6 +296,8 @@ the base64 list an Xray-family client imports.
 | subscription | `GET /api/sub/{shortUuid}` | `internal/server/server.go:522` | `tools/podman_e2e/panel_surface.py:175` `base64` |
 | subscription | `GET /api/sub/{shortUuid}/info` | `internal/server/server.go:523` | none — coverage gap |
 | subscription | `GET /api/sub/{shortUuid}/{clientType}` | `internal/server/server.go:524` | `tools/podman_e2e/panel_surface.py:176` `xray-json` |
+| subscription templates | `GET /api/subscription-templates` | `internal/server/server.go` `handleGetSubscriptionTemplates` (the vendored tree was not present in this run, so no line is cited) | `modules/api_client.py:606` `get_subscription_templates` |
+| subscription templates | `PATCH /api/subscription-templates` | `internal/server/server.go` `handleUpdateSubscriptionTemplate` (not line-cited for the same reason) | `modules/api_client.py:616` `update_subscription_template` |
 
 The path segment is not free-form: `handleOverrideClientType`
 (`internal/subscription/srr.go:165`) switches on `stash`, `singbox`, `mihomo`,
