@@ -114,7 +114,20 @@
 
 ## 7. Acceptance
 
-- [ ] 7.1 Run the nonroot suite and the affected Podman Multi-Node lifecycle cell; record the run directory and commit.
+- [x] 7.1 Run the nonroot suite and the affected Podman Multi-Node lifecycle cell; record the run directory and commit.
+  - Done: on `1157f78`, the commit that carries every task of this change:
+    `python3 tests/run_ci.py --suite nonroot` → `Ran 4092 tests in 4028.815s`, `OK (skipped=6)`, `rc=0`
+    (log `/tmp/nonroot-suite-9.log`);
+    `artifacts/podman-e2e/podman-multi-node-20261202T094416-bd1a514b` → `overall: PASS`, 136 cases, no case
+    outside PASS, including `MN-COMPOSED-MIXED`, `NGX-WORKER-ACME80` and `VIS-06` — the three that the first
+    multi-node run of this change (`…081715-13fdde20`) failed when the reconcile refused a retry behind a
+    crashed transaction whose package baseline existed; that run is kept as the evidence for the correction
+    described in 2.1, and the guard was changed to name the stages and release the journal instead of
+    refusing.
+  - Two harness fixtures moved with the code and are part of this change: the mutation-baseline damage probe
+    now rewrites the `elif` form of the rollback guard (`tests/test_podman_mutation_baseline.py`), and the
+    subscription scan accepts the Panel's sibling-then-rename writer
+    (`tests/test_podman_subscriptions.py`).
 - [x] 7.2 Record, per finding, the failing assertion observed before the fix.
   - Red forms, each observed on the pre-fix tree with the new case in place:
     B06-01 — `tests.test_worker_rollback_intent`: the vhost is not removed
