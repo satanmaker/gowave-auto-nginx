@@ -334,9 +334,32 @@ for candidate in (script_dir, '/opt/gowave-auto-nginx'):
 from modules.recovery import sqlite_online_backup
 sqlite_online_backup(source, target)
 PY
-        local db_sha
-        db_sha=$(sha256sum "$tmp_staging/files/opt/gowave/gowave.db" | awk '{print $1}')
-        files_meta+=("{\"path\": \"opt/gowave/gowave.db\", \"sha256\": \"$db_sha\", \"mode\": \"0640\", \"owner\": \"gowave\", \"group\": \"gowave\"}")
+        local db_metadata
+        db_metadata=$(python3 - "$tmp_staging/files/opt/gowave/gowave.db" <<'PY'
+import grp
+import hashlib
+import json
+from pathlib import Path
+import pwd
+import stat
+import sys
+
+path = Path(sys.argv[1])
+metadata = path.stat()
+digest = hashlib.sha256()
+with path.open('rb') as database:
+    for chunk in iter(lambda: database.read(65536), b''):
+        digest.update(chunk)
+print(json.dumps({
+    'path': 'opt/gowave/gowave.db',
+    'sha256': digest.hexdigest(),
+    'mode': f'{stat.S_IMODE(metadata.st_mode):04o}',
+    'owner': pwd.getpwuid(metadata.st_uid).pw_name,
+    'group': grp.getgrgid(metadata.st_gid).gr_name,
+}))
+PY
+        ) || return 1
+        files_meta+=("$db_metadata")
     fi
 
     # 2. .env file
@@ -693,15 +716,18 @@ PY
         # Restore gowave.db
         if [[ -f "$staging_dir/files/opt/gowave/gowave.db" ]]; then
             mkdir -p "$DEFAULT_GOWAVE_DIR"
-            cp "$staging_dir/files/opt/gowave/gowave.db" "$DEFAULT_GOWAVE_DIR/gowave.db.restoring"
-            sync -d "$DEFAULT_GOWAVE_DIR/gowave.db.restoring" 2>/dev/null || sync "$DEFAULT_GOWAVE_DIR/gowave.db.restoring" 2>/dev/null || true
-            rm -f "$DEFAULT_GOWAVE_DIR/gowave.db-wal" "$DEFAULT_GOWAVE_DIR/gowave.db-shm"
-            mv -f "$DEFAULT_GOWAVE_DIR/gowave.db.restoring" "$DEFAULT_GOWAVE_DIR/gowave.db"
-            chmod 0640 "$DEFAULT_GOWAVE_DIR/gowave.db"
-            if [[ "$(id -u)" -eq 0 ]] && id -u gowave >/dev/null 2>&1; then
-                chown gowave:gowave "$DEFAULT_GOWAVE_DIR/gowave.db"
+            local restoring_db
+            restoring_db=$(mktemp "$DEFAULT_GOWAVE_DIR/gowave.db.restoring.XXXXXX") || rollback_restore "Could not stage restored database"
+            if ! cp -- "$staging_dir/files/opt/gowave/gowave.db" "$restoring_db" ||
+               ! chmod 0600 "$restoring_db" ||
+               { [[ "$(id -u)" -eq 0 ]] && ! chown gowave:gowave "$restoring_db"; } ||
+               ! sync "$restoring_db" ||
+               ! rm -f -- "$DEFAULT_GOWAVE_DIR/gowave.db-wal" "$DEFAULT_GOWAVE_DIR/gowave.db-shm" ||
+               ! mv -fT -- "$restoring_db" "$DEFAULT_GOWAVE_DIR/gowave.db"; then
+                rm -f -- "$restoring_db" || true
+                rollback_restore "Could not publish restored database"
             fi
-            sync "$DEFAULT_GOWAVE_DIR" 2>/dev/null || true
+            sync "$DEFAULT_GOWAVE_DIR" || rollback_restore "Could not sync restored database directory"
         fi
 
         # Restore .env

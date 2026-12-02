@@ -24,6 +24,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools import test_live_vps  # noqa: E402
+from tools.live_vps import deployment  # noqa: E402
 from tools.live_vps.runstate import ResumeVerdict  # noqa: E402
 
 COMMIT = "4f8f6b1a2c3d4e5f60718293a4b5c6d7e8f90123"
@@ -306,6 +307,26 @@ class TestSubscriptionFetchRaisesRatherThanEmptying(unittest.TestCase):
 
 
 class TestPrerequisiteExitStatus(unittest.TestCase):
+    def test_master_policy_failure_stops_both_live_topologies(self):
+        for topology in ("all-in-one", "multi-node"):
+            with self.subTest(topology=topology), tempfile.TemporaryDirectory() as directory:
+                bundle = Path(directory) / "fixture.crt"
+                bundle.touch()
+                passed = SimpleNamespace(ok=True, stdout="", stderr="")
+                failed = SimpleNamespace(ok=False, stdout="", stderr="ReadWritePaths: missing")
+                ssh = mock.Mock()
+                ssh.run.side_effect = [passed, passed, passed, passed, failed]
+                config = fake_config(install_mode=topology)
+                with mock.patch.object(deployment, "build_runtime_ca_bundle", return_value=bundle), \
+                     mock.patch.object(deployment, "master_install_command", return_value=("install", {})):
+                    ok, details = deployment.install_master(ssh, config)
+                self.assertFalse(ok)
+                self.assertEqual(details["stderr"], "ReadWritePaths: missing")
+                self.assertEqual(ssh.run.call_args.args, ("bash -s",))
+                payload = ssh.run.call_args.kwargs["input_data"]
+                self.assertIn("verify_panel_install_policy /opt/gowave", payload)
+                self.assertNotIn("update apply", payload)
+
     """The one rule both gates use, stated as a table."""
 
     def test_a_failure_is_one_and_a_missing_verdict_is_two(self):

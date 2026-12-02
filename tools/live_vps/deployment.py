@@ -243,6 +243,28 @@ def master_install_command(
     return install_cmd, env_values
 
 
+def panel_policy_command(repository: str) -> str:
+    return (
+        'set -Eeuo pipefail\n'
+        f'source {shlex.quote(repository + "/modules/panel.sh")}\n'
+        'verify_panel_install_policy /opt/gowave\n'
+        'dropin=/etc/systemd/system/gowave.service.d/90-unprivileged.conf\n'
+        'if [[ -e "$dropin" || -L "$dropin" ]]; then\n'
+        '    printf "Unexpected upstream Panel drop-in: %s\\n" "$dropin" >&2\n'
+        '    exit 1\n'
+        'fi\n'
+        'curl --fail --silent --show-error --max-time 10 --output /dev/null '
+        '--write-out "HealthHTTP=%{http_code}\\n" http://127.0.0.1:3000/api/system/health\n'
+        'systemctl show gowave.service -p ActiveState -p InvocationID -p MainPID '
+        '-p ProtectSystem -p ProtectHome -p PrivateDevices -p PrivateTmp -p NoNewPrivileges '
+        '-p MemoryDenyWriteExecute -p ProtectKernelTunables -p ProtectKernelModules '
+        '-p ProtectControlGroups -p RestrictSUIDSGID -p LockPersonality -p UMask '
+        '-p CapabilityBoundingSet -p AmbientCapabilities -p DynamicUser -p ReadWritePaths\n'
+        'stat -c "Database=%a %U:%G" /opt/gowave/gowave.db\n'
+        'printf "UpstreamDropIn=absent\\n"\n'
+    )
+
+
 def install_master(
     master_ssh: SSHClient,
     config: LiveVPSConfig,
@@ -278,6 +300,10 @@ def install_master(
 
     if config.install_mode == "panel-only":
         return _verify_panel_only_master(master_ssh, config, target_dir)
+
+    policy = master_ssh.run("bash -s", input_data=panel_policy_command(target_dir), timeout=30)
+    if not policy.ok:
+        return False, {"error": "Master Panel policy verification failed", "stderr": policy.stderr}
 
     # Verify services
     services = ["gowave.service", "gowave-node.service", "nginx.service", "fail2ban.service"]
@@ -334,6 +360,7 @@ def install_master(
         "panel_version_output": panel_ver_r.stdout.strip(),
         "node_version_output": node_ver_r.stdout.strip(),
         "xray_server_version_output": xray_ver_r.stdout.strip(),
+        "panel_policy": dict(line.split("=", 1) for line in policy.stdout.splitlines()),
     }
     return True, details
 

@@ -75,6 +75,7 @@ from .runner import (
 # One version rule for both contours: the live runner interrogates the same three
 # binaries over SSH, and a second copy would let the two disagree about what a
 # pin means.
+from tools.live_vps.deployment import panel_policy_command
 from tools.live_vps.versions import output_matches_expected_version, version_token
 # The redaction contract is one filter, so both contours register into the same
 # registry: a secret the case registered is redacted from every artifact the run
@@ -2437,6 +2438,15 @@ def case_services(product: AioProduct) -> Dict[str, Any]:
             "unprivileged_dropin": dropin_stat,
         },
     }
+
+
+def case_panel_policy(product: AioProduct) -> Dict[str, Any]:
+    result = product.host_script(panel_policy_command("/repo"), timeout=30)
+    require("AIO-06", result.returncode == 0, f"Panel policy probe failed: {result.stderr.strip()}")
+    panel_policy = dict(line.split("=", 1) for line in result.stdout.splitlines())
+    require("AIO-06", panel_policy.get("HealthHTTP") == "200" and bool(panel_policy.get("InvocationID")),
+            "Panel policy probe did not identify a healthy invocation")
+    return {"panel_policy": panel_policy}
 
 
 def case_panel_ready(product: AioProduct) -> Dict[str, Any]:
@@ -10889,6 +10899,7 @@ def cases(
              timeout_seconds=unreachable.TIMEOUT_SECONDS),
         Case("AIO-PACKAGES", "aio", lambda context: case_packages(product), timeout_seconds=300),
         Case("AIO-04", "aio", lambda context: case_services(product), timeout_seconds=300),
+        Case("AIO-06", "aio", lambda context: case_panel_policy(product), timeout_seconds=45),
         Case("AIO-01", "aio", lambda context: case_panel_ready(product), timeout_seconds=300),
         Case("AIO-03", "aio", lambda context: case_credentials(product), timeout_seconds=300),
         Case("AIO-05", "aio", lambda context: case_tls_and_identity(product), timeout_seconds=300),

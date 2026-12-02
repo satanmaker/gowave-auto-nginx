@@ -50,6 +50,31 @@ class TestBackupFormatV1(unittest.TestCase):
             self.assertEqual(res_verify.returncode, 0, res_verify.stderr)
             self.assertIn("15-point preflight archive validation PASSED", res_verify.stdout)
 
+    def test_database_manifest_describes_the_archive_member_not_the_source(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            db = tmp / "gowave.db"
+            with sqlite3.connect(db) as connection:
+                connection.execute("CREATE TABLE fixture (id INTEGER)")
+            connection.close()
+            (tmp / ".env").write_text("APP_PORT=3000\n")
+            for source_mode in (0o600, 0o640):
+                with self.subTest(source_mode=oct(source_mode)):
+                    db.chmod(source_mode)
+                    archive = tmp / f"panel-{source_mode:o}.tar.gz"
+                    result = subprocess.run(
+                        ["bash", str(BACKUP_SH), "backup", "--type", "panel", str(archive), str(tmp)],
+                        capture_output=True, text=True, timeout=20,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    with tarfile.open(archive, "r:gz") as package:
+                        meta = json.load(package.extractfile("meta.json"))
+                        entry = next(item for item in meta["files"] if item["path"] == "opt/gowave/gowave.db")
+                        member = package.getmember("files/" + entry["path"])
+                        self.assertEqual(member.mode, 0o600)
+                        self.assertEqual(entry["mode"], "0600")
+                        self.assertEqual((entry["owner"], entry["group"]), (member.uname, member.gname))
+
     def test_a_store_that_cannot_hold_the_archive_publishes_nothing(self):
         # A store that fills up mid-write must not leave a file whose name says
         # "backup": the next restore would offer it, and the operator would learn
@@ -285,6 +310,33 @@ class TestBackupFormatV1(unittest.TestCase):
             cmd_restore = f'GOWAVE_DIR="{gowave_dir}" RECOVERY_STORE="{recovery_dir}" "{BACKUP_SH}" restore "{out_archive}" panel'
             res = subprocess.run(["bash", "-c", cmd_restore], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
+
+            self.assertEqual(db_file.stat().st_mode & 0o777, 0o600)
+
+            legacy_archive = tmp / "legacy.tar.gz"
+            with tarfile.open(out_archive, "r:gz") as current, tarfile.open(legacy_archive, "w:gz") as legacy:
+                for member in current:
+                    if member.name == "meta.json":
+                        metadata = json.load(current.extractfile(member))
+                        entry = next(item for item in metadata["files"] if item["path"] == "opt/gowave/gowave.db")
+                        entry["mode"] = "0640"
+                        payload = json.dumps(metadata).encode()
+                        member.size = len(payload)
+                        legacy.addfile(member, io_bytes(payload))
+                    elif member.isfile():
+                        if member.name == "files/opt/gowave/gowave.db":
+                            member.mode = 0o640
+                        legacy.addfile(member, current.extractfile(member))
+                    else:
+                        legacy.addfile(member)
+            db_file.chmod(0o640)
+            result = subprocess.run(
+                ["bash", str(BACKUP_SH), "restore", str(legacy_archive), "panel"],
+                env={**os.environ, "GOWAVE_DIR": str(gowave_dir), "RECOVERY_STORE": str(recovery_dir)},
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(db_file.stat().st_mode & 0o777, 0o600)
 
             # Check DB was restored
             conn = sqlite3.connect(str(db_file))

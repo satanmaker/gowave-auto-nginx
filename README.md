@@ -725,6 +725,12 @@ vhosts and the lineages — and waits for you. Nothing mutates before that confi
   rather than leaving half of the new identity live, and a rollback it reports as incomplete keeps its
   journal for you to inspect instead of being retried blindly.
 
+To apply the Panel service policy to an existing installation, start a new install run with the
+existing deployment settings and confirm migration if prompted. Plan for a Panel restart if its
+startup inputs or running policy change. Repairing only the SQLite file permissions does not
+require a restart. Resuming an interrupted draft checks policy without restarting the Panel;
+if that check fails, the draft is left in place for you to inspect.
+
 ### Backup, verify and restore
 
 **Execution host:** the host whose state is being saved/restored. Panel backups are not full disk images
@@ -732,6 +738,9 @@ and do not back up every Worker. Format v1 Panel archives contain a SQLite Onlin
 managed NGINX snippets, state and the included Let's Encrypt archive/live/renewal tree. Node archives
 contain the Worker's `.env`, not its binaries or the full traffic configuration. Keep the repository,
 compatible upstream releases and a host/DNS inventory available for rebuilding services.
+
+The manifest describes the SQLite snapshot inside the archive. Restore publishes the live
+Panel database as `0600 gowave:gowave` before startup, including when restoring an older v1 archive.
 
 **Archives are unencrypted and secret-bearing**, including credentials/database/private TLS material.
 They are published mode **0600**; permissions are not encryption. Encrypt and store an off-host copy

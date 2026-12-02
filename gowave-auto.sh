@@ -666,6 +666,10 @@ cmd_install() {
 
     # Step 6: GoWave Panel Native Installation
     CURRENT_STEP="install: panel"
+    local panel_inputs_before="" panel_inputs_after=""
+    if systemctl is-active --quiet gowave.service; then
+        panel_inputs_before=$(panel_startup_fingerprint "$GOWAVE_DIR" 2>/dev/null) || panel_inputs_before=""
+    fi
     download_panel_release "$GOWAVE_DIR" "${GOWAVE_PANEL_VERSION:-$GOWAVE_DEFAULT_VERSION}"
     generate_panel_env "$GOWAVE_DIR" "$panel_domain" "$panel_domain/api/sub"
     # The dashboard prefix lives in the Panel's own configuration. A release that
@@ -679,14 +683,17 @@ cmd_install() {
     fi
     panel_login_url=$(panel_login_url "$panel_domain" "$panel_base_path")
     configure_panel_systemd "$GOWAVE_DIR"
-    if [[ "$(id -u)" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
-        systemctl restart --no-ask-password gowave.service
-        systemctl is-active --quiet gowave.service
-        # The path unit is armed only now, once the restart has created
-        # /run/gowave, so the watch never starts against a missing directory.
-        systemctl start --no-ask-password gowave-update.path
+    panel_inputs_after=$(panel_startup_fingerprint "$GOWAVE_DIR") || return 1
+    if ! systemctl is-active --quiet gowave.service; then
+        systemctl start --no-ask-password gowave.service || return 1
+    elif [[ "$panel_inputs_before" != "$panel_inputs_after" ]] ||
+         ! verify_panel_install_policy "$GOWAVE_DIR" 2>/dev/null; then
+        systemctl restart --no-ask-password gowave.service || return 1
     fi
-    verify_panel_startup 127.0.0.1 3000 30
+    systemctl is-active --quiet gowave.service || return 1
+    systemctl start --no-ask-password gowave-update.path || return 1
+    verify_panel_startup 127.0.0.1 3000 30 || return 1
+    verify_panel_install_policy "$GOWAVE_DIR" || return 1
     verify_panel_prefix_mount 3000 "$panel_base_path"
     verify_public_tls_sni "$panel_domain"
 
@@ -1265,6 +1272,10 @@ resume_verify_panel() {
         fi
     fi
     verify_panel_startup 127.0.0.1 3000 30 || return 1
+    if ! verify_panel_install_policy "$GOWAVE_DIR"; then
+        echo "Resume: Panel policy not confirmed; the draft is unchanged. Start a new install run and confirm migration to apply the policy." >&2
+        return 1
+    fi
     verify_public_tls_sni "$panel_domain" || return 1
     if [[ "$install_mode" == "all-in-one" ]]; then
         secret_key=$(extract_secret_key "$GOWAVE_DIR") || return 1
