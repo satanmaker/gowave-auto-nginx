@@ -113,6 +113,7 @@ SUITES = {
         "test_node_integration.TestDefaultInstallerIsDigestVerified",
         "test_worker_rollback_intent.TestIntentRecordLetsCompensationRemoveACreatedPath",
         "test_worker_journal_reconcile.TestReconcileRefusesAnUncoveredTransaction",
+        "test_deploy_hook_sibling.TestDeployHookSiblingIsNeverExecutable",
         "test_node_integration.TestInstallerPinTable",
         "test_podman_topology.TestLoopbackPortPublish",
         "test_podman_traffic.TestRevokedLogs",
