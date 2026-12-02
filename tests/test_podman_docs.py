@@ -603,6 +603,37 @@ class TestSubscriptionFamilyInventory(unittest.TestCase):
                     self.assertIn("nothing executes", row["proves"],
                                   "a representation no pinned client consumes must not claim execution")
 
+    def test_the_spec_names_the_representation_no_pinned_client_consumes(self):
+        """The requirement said the framework consumes every representation.
+
+        The manifest pins no sing-box client, so that one is inventoried and
+        not consumed. A requirement that claims it is consumed is the sentence a
+        reader would check the harness against and find false.
+        """
+        consumed = {
+            representation
+            for client in self.manifest["clients"]
+            for representation in client["consumes"]
+        }
+        unconsumed = sorted(set(self.manifest["representations"]) - consumed)
+        self.assertGreaterEqual(
+            len(unconsumed), 1,
+            "every representation is consumed, so the exception sentence is stale",
+        )
+        text = (REPO_ROOT / "openspec" / "specs" / "podman-e2e" / "spec.md").read_text(encoding="utf-8")
+        start = text.index("### Requirement: Panel subscription representations")
+        try:
+            end = text.index("\n### Requirement:", start + 1)
+        except ValueError:
+            end = len(text)
+        block = text[start:end]
+        self.assertNotIn("MUST consume every representation the Panel serves and", block)
+        self.assertIn("inventoried and not consumed", block)
+        squashed = block.replace("-", "").lower()
+        for name in unconsumed:
+            with self.subTest(representation=name):
+                self.assertIn(name.lower(), squashed, "the spec does not name the exception")
+
     def test_each_row_cites_a_case_the_catalogue_holds(self):
         ids = catalog_ids()
         for row in self.rows:

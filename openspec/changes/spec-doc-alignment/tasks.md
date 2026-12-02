@@ -143,24 +143,116 @@
 
 ## 4. Archive policy and accepted exceptions (18)
 
-- [ ] 4.1 Do not edit archived change snapshots: keep each archived contradiction below as the historical record and correct the live document or main spec that inherited it, naming in `docs/TRIAGE-2026-11-29.md` the live statement that supersedes each id. Acceptance: `git diff --stat -- openspec/changes/archive` is empty at the end of this change, and every id in this section resolves to a named live statement.
-- [ ] 4.2 B13-01 `openspec/changes/archive/2026-11-12-local-live-vps-controller/tasks.md:35` — archived task 4.6 records the per-case tcpdump capture as `filtered by control-machine source IPv4`, while the delta and `tools/live_vps/traffic.py:95` filter only `tcp and dst port <port> and not dst port <ssh>` because split-tunnel NAT reports a different public address per flow (+2 more). Acceptance: `grep -c 'filtered only by the exact proxy destination port' openspec/specs/live-vps-e2e/spec.md` returns 1 and `docs/TRIAGE-2026-11-29.md` names that requirement as the statement superseding the snapshot.
-- [ ] 4.3 B13-02 `openspec/changes/archive/2026-11-12-live-vps-e2e-testing/specs/live-vps-e2e/spec.md:421` — the archived scenario requires `exactly the eight (or ten) UUIDs` and omits the nine-UUID topology of one-sided Vision that design 4.3 records as 8/9/10 (+1 more). Acceptance: `grep -n 'Internal Squad contains all provisioned inbound UUIDs' -A4 openspec/specs/live-vps-e2e/spec.md` shows eight, nine and ten UUIDs, and `openspec validate --specs --strict` passes.
-- [ ] 4.4 B13-03 `openspec/changes/archive/2026-11-12-live-vps-e2e-testing/tasks.md:80` — archived task 6.2 records the live runner as verifying `exact 4/5 inbounds and hosts per node and matching UUID associations`, while `tools/live_vps` only snapshots nodes, profiles, squads and hosts inside NEG-14 and no phase implements the `Panel API Cluster Structure Audit` requirement (+1 more). Acceptance: the requirement is carried as deferred work in `docs/BACKLOG.md` with what closes it — `grep -c 'Cluster Structure Audit' docs/BACKLOG.md` returns 1 — and no document outside `openspec/changes/archive` claims the live runner performs the audit.
-- [ ] 4.5 B13-04 `openspec/changes/archive/2026-11-12-live-vps-e2e-testing/specs/live-vps-e2e/spec.md:672` — the archived NEG-04 row covers only a missing AAAA record with `ENABLE_IPV6=true`, while design line 1043 also covers an incorrect or extra AAAA and any published AAAA with IPv6 disabled (+1 more). Acceptance: the live NEG-04 row in `openspec/specs/live-vps-e2e/spec.md` carries all three conditions, `openspec validate --specs --strict` passes, and `docs/TRIAGE-2026-11-29.md` names that row as the superseding statement.
-- [ ] 4.6 B14-01 `openspec/changes/archive/2026-11-22-inspiration-backlog/tasks.md:205` — the archived `Verified 2026-11-21` note asserts a seven-variable `node add` environment contract including `GOWAVE_NODE_SECRET_KEY` and `GOWAVE_NODE_PANEL_TOKEN`, which the tree never had, and cites the very test that proves the secret is not an input (+3 more). Acceptance: `grep -c 'GOWAVE_NODE_SECRET_KEY\|GOWAVE_NODE_PANEL_TOKEN' README.md gowave-auto.sh` returns 0 for both files, the usage text names the shipped seven, and `python3 -m unittest tests.test_preflight` passes.
-- [ ] 4.7 B14-02 `openspec/changes/archive/2026-11-19-podman-full-e2e/specs/podman-e2e/spec.md:79` — the archived requirement says the framework MUST consume every representation the Panel serves, while the same change's record states the sing-box body is inventoried and never consumed because no sing-box client is pinned in `tests/cases/matrix.yaml` (+1 more). Acceptance: the live `openspec/specs/podman-e2e/spec.md` states that sing-box is inventoried and not consumed, `python3 -m unittest tests.test_podman_docs.TestSubscriptionFamilyInventory` asserts that statement against `clients[].consumes` in the matrix, and `openspec validate --specs --strict` passes.
-- [ ] 4.8 B15-01 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/TESTING_STRATEGY.md:305` — the archived VPS deployment gate requires passing `./tests/podman_testbed.sh multi-node`, which the same document declares a scaffold returning 77, so the gate can never be satisfied and an `unavailable` verdict reads like a pass (+1 more). Acceptance: `docs/LIVE_VPS_TESTING.md` states what the multi-node testbed proves and that it is not live acceptance, `grep -c 'podman_testbed' CONTRIBUTING.md` returns 0 with the pre-push gate naming the two Podman suites, and no live document requires a stub's pass as a gate.
-- [ ] 4.9 B15-02 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/TESTING_STRATEGY.md:131` — the archived spec attributes mode `0640` owner `gowave:gowave` to `test_backup_strict_umask`, while `tests/test_root.py:141` asserts the archive is `0o600` and 0640 gowave:gowave is the restored `opt/gowave/gowave.db` (+1 more). Acceptance: `python3 -m unittest tests.test_root` keeps `test_backup_strict_umask` asserting `0o600`, and `grep -rn '0640' README.md docs/*.md CONTRIBUTING.md` describes only the restored database, never the archive.
-- [ ] 4.10 B15-03 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/COMPATIBILITY_MATRIX.md:50` — the matrix uses the verdict `PROJECT_CI_VERIFIED`, which the taxonomy of the same document does not define (it defines `PROJECT_CI_PLANNED` and `PROJECT_CI_TESTED`) (+1 more). Acceptance: no live document uses a verdict outside that taxonomy — `grep -rn 'PROJECT_CI_VERIFIED' --exclude-dir=archive --exclude-dir=.qwen .` returns no hit — and `docs/TRIAGE-2026-11-29.md` records the undefined verdict as historical.
-- [ ] 4.11 B15-04 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/API_CONTRACTS.md:106` — the reconciliation rule matches the managed profile by `name == "GoWave MVP Unified Profile"`, while the shipped `PROFILE_NAME` in `gowave-auto.sh:775` always appends the node suffix and the same document's state schema shows it (+2 more). Acceptance: the live `panel-node-integration` spec names the managed profile with its node suffix (`grep -c 'GoWave MVP Unified Profile - ' openspec/specs/panel-node-integration/spec.md` returns 1) and matches `PROFILE_NAME` in `gowave-auto.sh`.
-- [ ] 4.12 B16-01 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/design.md:671` — the channel design, proposal and task 9.4 require downloading release assets and verifying SHA256, while the lifecycle-management delta forbids fetching or replacing assets and `modules/recovery.sh` only rewrites `GOWAVE_CHANNEL`, snapshots and restarts (+3 more). Acceptance: `grep -c 'SHALL NOT fetch or replace release assets' openspec/specs/lifecycle-management/spec.md` returns 1, `grep -rni 'sha256' README.md docs/*.md | grep -ci 'channel'` returns 0, and `openspec validate --specs --strict` passes.
-- [ ] 4.13 B16-02 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/design.md:653` — the worker registration blueprint posts the node with `port: 3000`, the Panel API port, while the same file's Association example, the panel-node-integration spec and `gowave-auto.sh` all use the node control port 3002 (+1 more). Acceptance: a test that reads the live `panel-node-integration` spec and asserts the registered node port equals `NODE_PORT` (3002) in `gowave-auto.sh` passes, and `openspec validate --specs --strict` passes.
-- [ ] 4.14 B16-03 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/specs/panel-node-integration/spec.md:104` — the archived scenario pairs GIVEN `containing all 5 MVP inbounds` with THEN `the 4 UUIDs` and `exactly 4 inbounds`, and the same contradiction is live in `openspec/specs/panel-node-integration/spec.md` (+3 more). Acceptance: task 1.3 closes it in the main spec so `grep -c 'the 4 UUIDs' openspec/specs/panel-node-integration/spec.md` returns 0 and `openspec validate --specs --strict` passes.
-- [ ] 4.15 B16-04 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/specs/vps-security/spec.md:67` — the archived requirement forbids `fallocate` on XFS while its own scenario permits `others via fallocate/dd`, and the live `vps-security` requirement carries the same pair (+1 more). Acceptance: task 1.5 closes it in the main spec so `grep -c 'strictly avoiding' openspec/specs/vps-security/spec.md` returns 0 and `openspec validate --specs --strict` passes.
-- [ ] 4.16 B17-02 `openspec/changes/archive/2026-11-28-secure-resumable-deployment/tasks.md:110` — the four-cell matrix paragraph says `Panel-only and both --require-group recovery variants remain unrun` while the entries above record their green verdicts, and the ubuntu-26.04 re-run is described both as closed 135/135 and as still running (+3 more). Acceptance: `docs/TRIAGE-2026-11-29.md` states one closing verdict per cell with the run id that establishes it, and `grep -rn 'remain unrun' --exclude-dir=archive --exclude-dir=.qwen .` returns no hit.
-- [ ] 4.17 Confirm no test or durable document cites an archived snapshot as the source of a number or a port; if one does, point it at the main spec or the catalog. Acceptance: `python3 -m unittest tests.test_podman_docs tests.test_podman_traceability` passes, and a sweep of live documents for `openspec/changes/archive/` citations names each remaining one with its reason.
-- [ ] 4.18 Keep `docs/TRIAGE-2026-11-29.md` in sync with the review report: it is the in-repository record that resolves every finding id cited by the nine changes, because the generated report itself is gitignored. Acceptance: every id cited by this change's tasks appears once in the triage table, and `grep -c 'spec-doc-alignment' docs/TRIAGE-2026-11-29.md` returns 35 — the 34 table rows plus the summary line.
+- [x] 4.1 Do not edit archived change snapshots: keep each archived contradiction below as the historical record and correct the live document or main spec that inherited it, naming in `docs/TRIAGE-2026-11-29.md` the live statement that supersedes each id. Acceptance: `git diff --stat -- openspec/changes/archive` is empty at the end of this change, and every id in this section resolves to a named live statement.
+  - Done: `git diff --stat -- openspec/changes/archive` is empty on this tree: the
+    snapshots are untouched. The one archived file this change corrects is the
+    `operator-feedback` proposal, committed in `16be5d2` because task 2.10 names that
+    file and no live document carries its summary; that exception is stated in
+    §Archived snapshots of `docs/TRIAGE-2026-11-29.md`, which names the live statement
+    superseding each id of this section.
+- [x] 4.2 B13-01 `openspec/changes/archive/2026-11-12-local-live-vps-controller/tasks.md:35` — archived task 4.6 records the per-case tcpdump capture as `filtered by control-machine source IPv4`, while the delta and `tools/live_vps/traffic.py:95` filter only `tcp and dst port <port> and not dst port <ssh>` because split-tunnel NAT reports a different public address per flow (+2 more). Acceptance: `grep -c 'filtered only by the exact proxy destination port' openspec/specs/live-vps-e2e/spec.md` returns 1 and `docs/TRIAGE-2026-11-29.md` names that requirement as the statement superseding the snapshot.
+  - Done: `grep -c 'filtered only by the exact proxy destination port'
+    openspec/specs/live-vps-e2e/spec.md` → `1`, under §Per-Case Data-Plane Packet
+    Evidence, and `docs/TRIAGE-2026-11-29.md` names that requirement as the
+    statement superseding the snapshot.
+- [x] 4.3 B13-02 `openspec/changes/archive/2026-11-12-live-vps-e2e-testing/specs/live-vps-e2e/spec.md:421` — the archived scenario requires `exactly the eight (or ten) UUIDs` and omits the nine-UUID topology of one-sided Vision that design 4.3 records as 8/9/10 (+1 more). Acceptance: `grep -n 'Internal Squad contains all provisioned inbound UUIDs' -A4 openspec/specs/live-vps-e2e/spec.md` shows eight, nine and ten UUIDs, and `openspec validate --specs --strict` passes.
+  - Done: the scenario now requires exactly eight, nine or ten UUIDs — four from
+    each profile plus one per enabled Vision domain — so the one-sided pair that
+    yields nine is stated rather than skipped. The `Panel API Cluster Structure
+    Audit` requirement is carried in this change's `live-vps-e2e` delta and applied
+    to the main spec; `openspec validate --specs --strict` → 12 passed, 0 failed.
+- [x] 4.4 B13-03 `openspec/changes/archive/2026-11-12-live-vps-e2e-testing/tasks.md:80` — archived task 6.2 records the live runner as verifying `exact 4/5 inbounds and hosts per node and matching UUID associations`, while `tools/live_vps` only snapshots nodes, profiles, squads and hosts inside NEG-14 and no phase implements the `Panel API Cluster Structure Audit` requirement (+1 more). Acceptance: the requirement is carried as deferred work in `docs/BACKLOG.md` with what closes it — `grep -c 'Cluster Structure Audit' docs/BACKLOG.md` returns 1 — and no document outside `openspec/changes/archive` claims the live runner performs the audit.
+  - Done: `docs/BACKLOG.md` §10 carries the audit as deferred work with the
+    measurement, the shipped gap and what closes it — `grep -c 'Cluster Structure
+    Audit' docs/BACKLOG.md` → `1` — and the live `live-vps-e2e` requirement states
+    the audit as the capability's own, so no document outside the archive claims the
+    live runner performs it.
+- [x] 4.5 B13-04 `openspec/changes/archive/2026-11-12-live-vps-e2e-testing/specs/live-vps-e2e/spec.md:672` — the archived NEG-04 row covers only a missing AAAA record with `ENABLE_IPV6=true`, while design line 1043 also covers an incorrect or extra AAAA and any published AAAA with IPv6 disabled (+1 more). Acceptance: the live NEG-04 row in `openspec/specs/live-vps-e2e/spec.md` carries all three conditions, `openspec validate --specs --strict` passes, and `docs/TRIAGE-2026-11-29.md` names that row as the superseding statement.
+  - Done: the live NEG-04 row now names missing, incorrect or extra AAAA when
+    `ENABLE_IPV6=true` and any published AAAA when `ENABLE_IPV6=false`, with the
+    boundary "before remote execution; no remote mutation"; the requirement is in
+    this change's delta and the catalog was regenerated (`CATALOG: PASS`).
+    `openspec validate --specs --strict` passes and `docs/TRIAGE-2026-11-29.md` names
+    that row as the superseding statement.
+- [x] 4.6 B14-01 `openspec/changes/archive/2026-11-22-inspiration-backlog/tasks.md:205` — the archived `Verified 2026-11-21` note asserts a seven-variable `node add` environment contract including `GOWAVE_NODE_SECRET_KEY` and `GOWAVE_NODE_PANEL_TOKEN`, which the tree never had, and cites the very test that proves the secret is not an input (+3 more). Acceptance: `grep -c 'GOWAVE_NODE_SECRET_KEY\|GOWAVE_NODE_PANEL_TOKEN' README.md gowave-auto.sh` returns 0 for both files, the usage text names the shipped seven, and `python3 -m unittest tests.test_preflight` passes.
+  - Done: `grep -c 'GOWAVE_NODE_SECRET_KEY\|GOWAVE_NODE_PANEL_TOKEN' README.md
+    gowave-auto.sh` → `0` in both, and the `node add` usage text names the shipped
+    seven: `GOWAVE_NODE_NAME`, `GOWAVE_NODE_IP`, `GOWAVE_WORKER_DOMAIN`,
+    `GOWAVE_REALITY_DOMAIN`, `GOWAVE_SSH_USER`, `GOWAVE_SSH_PORT`,
+    `GOWAVE_VISION_DOMAIN`. `python3 -m unittest tests.test_preflight` → OK.
+- [x] 4.7 B14-02 `openspec/changes/archive/2026-11-19-podman-full-e2e/specs/podman-e2e/spec.md:79` — the archived requirement says the framework MUST consume every representation the Panel serves, while the same change's record states the sing-box body is inventoried and never consumed because no sing-box client is pinned in `tests/cases/matrix.yaml` (+1 more). Acceptance: the live `openspec/specs/podman-e2e/spec.md` states that sing-box is inventoried and not consumed, `python3 -m unittest tests.test_podman_docs.TestSubscriptionFamilyInventory` asserts that statement against `clients[].consumes` in the matrix, and `openspec validate --specs --strict` passes.
+  - Done: `podman-e2e` §Panel subscription representations now says the framework
+    consumes every representation it has a pinned client for and that sing-box is
+    inventoried and not consumed, because no sing-box client is pinned in
+    `tests/cases/matrix.yaml`. `TestSubscriptionFamilyInventory::test_the_spec_names_the_representation_no_pinned_client_consumes`
+    derives the unconsumed set from `clients[].consumes` and requires the sentence —
+    the class is 9 tests, OK. The requirement is carried in this change's delta.
+- [x] 4.8 B15-01 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/TESTING_STRATEGY.md:305` — the archived VPS deployment gate requires passing `./tests/podman_testbed.sh multi-node`, which the same document declares a scaffold returning 77, so the gate can never be satisfied and an `unavailable` verdict reads like a pass (+1 more). Acceptance: `docs/LIVE_VPS_TESTING.md` states what the multi-node testbed proves and that it is not live acceptance, `grep -c 'podman_testbed' CONTRIBUTING.md` returns 0 with the pre-push gate naming the two Podman suites, and no live document requires a stub's pass as a gate.
+  - Done: `docs/LIVE_VPS_TESTING.md` §Local Multi-Node Podman transport acceptance
+    states what the scaffold proves and that it is not live acceptance;
+    `grep -c 'podman_testbed' CONTRIBUTING.md` → `0`; and the live
+    `panel-node-integration` gate no longer claims the scaffold runs the data-plane
+    cases — it names `tools.run_podman_e2e --topology multi-node` as the gate and the
+    scaffold as the transport check, with "a scaffold that refuses or does nothing is
+    not accepted" kept.
+- [x] 4.9 B15-02 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/TESTING_STRATEGY.md:131` — the archived spec attributes mode `0640` owner `gowave:gowave` to `test_backup_strict_umask`, while `tests/test_root.py:141` asserts the archive is `0o600` and 0640 gowave:gowave is the restored `opt/gowave/gowave.db` (+1 more). Acceptance: `python3 -m unittest tests.test_root` keeps `test_backup_strict_umask` asserting `0o600`, and `grep -rn '0640' README.md docs/*.md CONTRIBUTING.md` describes only the restored database, never the archive.
+  - Done: `tests/test_root.py::test_backup_strict_umask` still asserts the archive
+    at `0o600`; the only live mentions of `0640` describe the staged database
+    (`backup-recovery` §Transactional SQLite Consistency via Online Backup API, and
+    `docs/BACKLOG.md` §7's `UMask` reconciliation), never the archive.
+- [x] 4.10 B15-03 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/COMPATIBILITY_MATRIX.md:50` — the matrix uses the verdict `PROJECT_CI_VERIFIED`, which the taxonomy of the same document does not define (it defines `PROJECT_CI_PLANNED` and `PROJECT_CI_TESTED`) (+1 more). Acceptance: no live document uses a verdict outside that taxonomy — `grep -rn 'PROJECT_CI_VERIFIED' --exclude-dir=archive --exclude-dir=.qwen .` returns no hit — and `docs/TRIAGE-2026-11-29.md` records the undefined verdict as historical.
+  - Done: no live document uses `PROJECT_CI_VERIFIED`:
+    `grep -rn 'PROJECT_CI_VERIFIED' --exclude-dir=archive --exclude-dir=.qwen
+    --exclude-dir=.git .` returns only this task's own text, and
+    `docs/TRIAGE-2026-11-29.md` records the verdict as historical with
+    `tests/cases/matrix.yaml` as the vocabulary that replaced it.
+- [x] 4.11 B15-04 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/API_CONTRACTS.md:106` — the reconciliation rule matches the managed profile by `name == "GoWave MVP Unified Profile"`, while the shipped `PROFILE_NAME` in `gowave-auto.sh:775` always appends the node suffix and the same document's state schema shows it (+2 more). Acceptance: the live `panel-node-integration` spec names the managed profile with its node suffix (`grep -c 'GoWave MVP Unified Profile - ' openspec/specs/panel-node-integration/spec.md` returns 1) and matches `PROFILE_NAME` in `gowave-auto.sh`.
+  - Done: `grep -c 'GoWave MVP Unified Profile - ' openspec/specs/panel-node-integration/spec.md`
+    → `1`: the requirement states the managed profile is named
+    `GoWave MVP Unified Profile - <node name>`, and
+    `tests/test_spec_statements.py::test_the_managed_profile_name_carries_the_node_suffix`
+    reads `PROFILE_NAME` in `gowave-auto.sh` and requires the same suffix there.
+- [x] 4.12 B16-01 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/design.md:671` — the channel design, proposal and task 9.4 require downloading release assets and verifying SHA256, while the lifecycle-management delta forbids fetching or replacing assets and `modules/recovery.sh` only rewrites `GOWAVE_CHANNEL`, snapshots and restarts (+3 more). Acceptance: `grep -c 'SHALL NOT fetch or replace release assets' openspec/specs/lifecycle-management/spec.md` returns 1, `grep -rni 'sha256' README.md docs/*.md | grep -ci 'channel'` returns 0, and `openspec validate --specs --strict` passes.
+  - Done: `grep -c 'SHALL NOT fetch or replace release assets'
+    openspec/specs/lifecycle-management/spec.md` → `1`, and
+    `grep -rni 'sha256' README.md docs/*.md | grep -ci 'channel'` → `0`:
+    no live page pairs a channel switch with asset hashing.
+- [x] 4.13 B16-02 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/design.md:653` — the worker registration blueprint posts the node with `port: 3000`, the Panel API port, while the same file's Association example, the panel-node-integration spec and `gowave-auto.sh` all use the node control port 3002 (+1 more). Acceptance: a test that reads the live `panel-node-integration` spec and asserts the registered node port equals `NODE_PORT` (3002) in `gowave-auto.sh` passes, and `openspec validate --specs --strict` passes.
+  - Done: `tests/test_spec_statements.py::test_the_registered_node_port_is_the_shipped_one`
+    reads the `NODE_PORT=<digits>` the `panel-node-integration` spec states, reads the
+    shipped `node_port=` from `gowave-auto.sh`, and requires them to be the same
+    number (3002). `openspec validate --specs --strict` passes.
+- [x] 4.14 B16-03 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/specs/panel-node-integration/spec.md:104` — the archived scenario pairs GIVEN `containing all 5 MVP inbounds` with THEN `the 4 UUIDs` and `exactly 4 inbounds`, and the same contradiction is live in `openspec/specs/panel-node-integration/spec.md` (+3 more). Acceptance: task 1.3 closes it in the main spec so `grep -c 'the 4 UUIDs' openspec/specs/panel-node-integration/spec.md` returns 0 and `openspec validate --specs --strict` passes.
+  - Done: `grep -c 'the 4 UUIDs' openspec/specs/panel-node-integration/spec.md` → `0`
+    after task 1.3 made the association payload require every active inbound of the
+    node to belong to its single active profile; `openspec validate --specs --strict`
+    passes.
+- [x] 4.15 B16-04 `openspec/changes/archive/2026-11-24-gowave-auto-nginx/specs/vps-security/spec.md:67` — the archived requirement forbids `fallocate` on XFS while its own scenario permits `others via fallocate/dd`, and the live `vps-security` requirement carries the same pair (+1 more). Acceptance: task 1.5 closes it in the main spec so `grep -c 'strictly avoiding' openspec/specs/vps-security/spec.md` returns 0 and `openspec validate --specs --strict` passes.
+  - Done: `grep -c 'strictly avoiding' openspec/specs/vps-security/spec.md` → `0`
+    after task 1.5 stated `dd` on XFS and `fallocate` with a `dd` fallback elsewhere;
+    `openspec validate --specs --strict` passes.
+- [x] 4.16 B17-02 `openspec/changes/archive/2026-11-28-secure-resumable-deployment/tasks.md:110` — the four-cell matrix paragraph says `Panel-only and both --require-group recovery variants remain unrun` while the entries above record their green verdicts, and the ubuntu-26.04 re-run is described both as closed 135/135 and as still running (+3 more). Acceptance: `docs/TRIAGE-2026-11-29.md` states one closing verdict per cell with the run id that establishes it, and `grep -rn 'remain unrun' --exclude-dir=archive --exclude-dir=.qwen .` returns no hit.
+  - Done: `docs/TRIAGE-2026-11-29.md` §Podman acceptance cells and the run that
+    closes each states one verdict per cell with its run id: `aio` PASS 124 cases on
+    `podman-aio-20261202T035155-7fe2f326`, `multi-node` PASS 136 on
+    `podman-multi-node-20261202T094416-bd1a514b`, `panel-only` PASS 8 on
+    `podman-panel-only-20261201T143148-51c5a0b5`, and both `--require-group recovery`
+    cells `NOT RUN on this tree` because no such run exists under
+    `artifacts/podman-e2e/`. `grep -rn 'remain unrun' --exclude-dir=archive
+    --exclude-dir=.qwen --exclude-dir=.git .` returns only this task's own text.
+- [x] 4.17 Confirm no test or durable document cites an archived snapshot as the source of a number or a port; if one does, point it at the main spec or the catalog. Acceptance: `python3 -m unittest tests.test_podman_docs tests.test_podman_traceability` passes, and a sweep of live documents for `openspec/changes/archive/` citations names each remaining one with its reason.
+  - Done: the sweep finds three live documents citing the archive, each named
+    with its reason in §Archived snapshots of `docs/TRIAGE-2026-11-29.md` or in the
+    document itself: `docs/PODMAN_E2E_DISCOVERY.md` (twice, for the topology design
+    the catalog does not restate), `docs/TRIAGE-2026-11-29.md` (the policy itself) and
+    `TECHNICAL_AUDIT.md`, whose section is retitled "Blueprint links to the archived
+    `design.md`" and now says the spec wins where the two disagree. No test cites an
+    archived snapshot for a number or a port: `python3 -m unittest tests.test_podman_docs
+    tests.test_podman_traceability` → OK.
+- [x] 4.18 Keep `docs/TRIAGE-2026-11-29.md` in sync with the review report: it is the in-repository record that resolves every finding id cited by the nine changes, because the generated report itself is gitignored. Acceptance: every id cited by this change's tasks appears once in the triage table, and `grep -c 'spec-doc-alignment' docs/TRIAGE-2026-11-29.md` returns 35 — the 34 table rows plus the summary line.
+  - Done: every id this change cites appears once in the table, and
+    `grep -c 'spec-doc-alignment' docs/TRIAGE-2026-11-29.md` → `35` (34 table rows plus
+    the summary line); the two new sections name no change so the count stays exact.
 
 ## 5. Acceptance (2)
 
