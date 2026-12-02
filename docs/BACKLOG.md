@@ -121,3 +121,86 @@ already does (`wait_tunnel_ready`), and a run that hits the window reports the
 wait it performed instead of reading a 503 as a product verdict — or the case
 proves that the Panel publishes the endpoint before the install returns, and the
 window is closed in the product instead.
+
+---
+
+## 7. A repository-owned Panel systemd sandbox (GitHub issue #7, item 1)
+
+**Measured on 2026-12-02.** `configure_panel_systemd` (`modules/panel.sh:447-478`)
+writes a base unit with no sandbox directive at all; `ProtectSystem`,
+`PrivateTmp`, `NoNewPrivileges` and `CapabilityBoundingSet` do not appear anywhere
+in the product code. The upstream `90-unprivileged.conf` is installed only by
+`gowave-server service install`, which this project deliberately does not run, so
+a fresh install serves the Panel unsandboxed and the first in-panel update turns
+the drop-in on. `AIO-04` (`tools/podman_e2e/aio.py:2428`) asserts the drop-in is
+absent and `tests/test_podman_aio.py:562` pins that refusal, so the current
+contract is the opposite of the one this entry wants.
+
+**What the sandbox does and does not buy.** The Panel already runs as the
+dedicated `gowave` user in a `1770 root:gowave` directory
+(`modules/panel.sh:592-598`). The upstream set adds post-exploitation limits
+(`NoNewPrivileges`, `ProtectSystem=strict`, `ProtectKernel*`, `RestrictSUIDSGID`,
+W^X). It does not close the dominant path — `ReadWritePaths=$install_dir` keeps
+the SQLite database writable and `127.0.0.1:3002` reachable — so a Panel RCE can
+still push a config to the local Node.
+
+**Done when** a fresh install, an upgrade, a rerun and a reboot all show the
+documented policy in `systemctl show`, negative checks prove the service cannot
+write root-owned executables or system configuration, and the effective verdict
+travels in the security report. `UMask=0077` must be reconciled with the `0640`
+database mode `backup-recovery` promises, and the drop-in name must state its
+precedence against upstream's `90-` (which upstream rewrites on every in-panel
+update).
+
+**Why it is deferred.** It contradicts a live `lifecycle-management` requirement
+and an acceptance assertion, so it needs a spec amendment, a new report control
+and a decision on precedence before any code. Taking it means mirroring the
+upstream policy rather than inventing a stricter one; a custom allowlist is what
+breaks after an upstream upgrade.
+
+---
+
+## 8. Decide whether an SNI/Host mismatch guard is needed (GitHub issue #7, item 3)
+
+**Measured on 2026-12-02.** No `421`/`Misdirected` handling exists anywhere in the
+tree. The stream map (`modules/nginx.sh:299-305`) sends the Panel name to
+`127.0.0.1:7443`, REALITY to `8443`, Vision to `8444`, cover aliases to `9443` and
+every unknown name to `9443`. The Panel vhost is the only server block on `7443`
+and the `9443` vhost serves a static cover site, so a client cannot present a
+cover SNI and reach the Panel through the decoy. What remains unmeasured is
+whether the Panel itself trusts the HTTP `Host` header (absolute links, base
+path, CORS).
+
+**Done when** a probe varies SNI and HTTP authority independently over real TLS
+for the Panel, cover, Vision and Worker endpoints on HTTP/1.1 and HTTP/2, and the
+result is either a reproduced mismatch effect closed by an explicit per-vhost
+allowlist, or a test that pins the mismatch as a non-issue. ACME HTTP-01,
+subscription aliases and the transport endpoints must keep working either way.
+
+**Why it is deferred.** The benefit is unproven and the failure mode is the
+traffic plane: a blanket `421` would break an alias or a client before it broke
+an attacker. The cheap step is the probe, not the guard.
+
+---
+
+## 9. Optional subscription portal (GitHub issue #7, item 4)
+
+**Measured on 2026-12-02.** No portal code exists. The prerequisites are half
+built: `modules/api_client.py:1035-1056` already issues a scoped token with
+exactly the upstream subpage scopes (`subscription-page-configs:list/get`,
+`subscriptions:subpage-config`, `system:metadata`, `users:by-username`) and stores
+it in `/root/gowave-credentials.txt`, and `SUB_PUBLIC_DOMAIN` is
+`<panel>/api/sub` (`modules/panel.sh:421`). The upstream extended installer runs
+`remnawave/subscription-page:8.0.1@sha256:ba8445…` under Docker Compose, bound to
+`127.0.0.1:3010`.
+
+**Done when** a spike has answered whether that image's data endpoints exist on a
+supported GoWave Panel. If they do, an opt-in change ships it with a dedicated
+subdomain preflight, a loopback-only backend, a pinned digest, token rotation and
+revocation, a full lifecycle, and no container runtime on the default path. If
+they do not, the entry becomes a documented manual recipe and no code.
+
+**Why it is deferred.** It adds an internet-facing component holding a long-lived
+Panel token, a second runtime and an external image whose API contract is
+unverified — a net increase in attack surface for a presentation feature, and the
+largest maintenance cost of the four issue-7 items.
