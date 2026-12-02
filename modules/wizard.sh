@@ -51,9 +51,14 @@ GOWAVE_PLAN_NODE_LABELS=()
 # this list instead of restarting collection, so a name that does not resolve
 # costs the operator the field that holds it and nothing else.
 GOWAVE_PLAN_UNRESOLVED=()
+# The client-routing preset the operator chose: `none` leaves every Panel
+# subscription template as it is. It is asked at review, so a resumed plan
+# and a positional install both start from `none`.
+GOWAVE_PLAN_ROUTING_PRESET=""
 
 wizard_reset_plan() {
     GOWAVE_PLAN_VARIANT=""
+    GOWAVE_PLAN_ROUTING_PRESET=""
     GOWAVE_PLAN_SHARED_DOMAIN="no"
     GOWAVE_PLAN_SHARED_CONFIRMED_COUNT=""
     GOWAVE_PLAN_PANEL_VISION="no"
@@ -534,6 +539,34 @@ wizard_read_node_count() {
     done
 }
 
+# The client-routing choice. A number rather than a name, because the answer
+# decides which Panel templates change and the operator should not have to spell
+# a file. An answer outside the list repeats only this question.
+wizard_read_routing_preset() {
+    local answer
+    printf '%s\n' "$(t wizard.routing.intro)" >&2
+    printf '%s\n' "$(t wizard.routing.option_none)" >&2
+    printf '%s\n' "$(t wizard.routing.option_full)" >&2
+    printf '%s\n' "$(t wizard.routing.option_split)" >&2
+    printf '%s\n' "$(t wizard.routing.option_strict)" >&2
+    while true; do
+        # End of input is the no-change answer: the default leaves every Panel
+        # template alone, so a scripted plan that never reaches this question
+        # behaves exactly as one that answered 1.
+        if ! answer=$(_wizard_prompt_read "$(t wizard.routing.prompt)"); then
+            printf '%s' "none"
+            return 0
+        fi
+        case "$answer" in
+            1|"") printf '%s' "none"; return 0 ;;
+            2) printf '%s' "full-tunnel"; return 0 ;;
+            3) printf '%s' "split-ru"; return 0 ;;
+            4) printf '%s' "split-ru-strict-ads"; return 0 ;;
+            *) printf '%s\n' "$(t wizard.routing.invalid)" >&2 ;;
+        esac
+    done
+}
+
 # Registers one host. Validates the whole set before assigning anything, so a
 # rejected camouflage name leaves the plan exactly as it was.
 wizard_register_host() {
@@ -931,6 +964,35 @@ wizard_plan_summary() {
     else
         printf '%s\n' "$(t wizard.plan.separate)"
     fi
+    printf '%s\n' "$(wizard_routing_plan_line)"
+}
+
+# What the chosen preset does per family, as one plan line.
+#
+# The Xray caveat is part of the line, not a footnote: `/v2ray-json` is an array
+# of complete configs, so a client imports it as a config rather than adding it
+# as a subscription link.
+# The routing line of the completion summary. It lives here, with the rest of
+# the wizard's vocabulary, because `cmd_install` renders no catalog entry of its
+# own.
+wizard_routing_notice() {
+    if [[ -n "${GOWAVE_PLAN_ROUTING_PRESET:-}" && "${GOWAVE_PLAN_ROUTING_PRESET}" != "none" ]]; then
+        printf 'Client Routing:      %s\n' "$(wizard_routing_plan_line)"
+        printf '%s\n' "$(t wizard.plan.routing_xray_note)"
+    fi
+}
+
+wizard_routing_plan_line() {
+    case "${GOWAVE_PLAN_ROUTING_PRESET:-none}" in
+        full-tunnel)
+            tf wizard.plan.routing_full "Mihomo" "Xray JSON, sing-box, Stash" ;;
+        split-ru)
+            tf wizard.plan.routing_split "Xray JSON, Mihomo, sing-box, Stash" ;;
+        split-ru-strict-ads)
+            tf wizard.plan.routing_strict "Xray JSON, Mihomo, sing-box, Stash" ;;
+        *)
+            t wizard.plan.routing_none ;;
+    esac
 }
 
 wizard_resume_require_recovery() {
@@ -1111,6 +1173,15 @@ wizard_collect_plan() {
         GOWAVE_PLAN_SHARED_DOMAIN="yes"
     else
         GOWAVE_PLAN_SHARED_DOMAIN="no"
+    fi
+
+    # Asked last, so the plan review shows the choice next to everything it
+    # changes. Only a terminal can answer it: the wizard is the only entrypoint
+    # that reads answers and it runs only when stdin is a terminal, so a plan
+    # fed from a pipe keeps the no-change default instead of hanging on a
+    # prompt nobody can see.
+    if [[ -t 0 ]]; then
+        GOWAVE_PLAN_ROUTING_PRESET=$(wizard_read_routing_preset) || return 1
     fi
 
     wizard_plan_summary

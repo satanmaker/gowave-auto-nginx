@@ -155,6 +155,31 @@ acquire_lock() {
     acquire_mutation_lock "$@"
 }
 
+# The routing a deployment recorded, one line per family it changed.
+#
+# A deployment that recorded nothing reads `none`: the Panel's own templates are
+# what it serves, and saying so is more useful than an empty section.
+routing_status_lines() {
+    python3 - "$STATE_FILE" <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        state = json.load(handle)
+except (OSError, ValueError):
+    state = {}
+choice = str(state.get("routingPreset") or "none")
+print(f"preset: {choice}")
+templates = state.get("routingTemplates") or []
+if not templates:
+    print("templates: unchanged (the Panel's own Default rows)")
+for entry in templates:
+    if isinstance(entry, dict):
+        print(f"  {entry.get('templateType', '?')}: {entry.get('file', '?')} sha256 {str(entry.get('sha256', ''))[:12]}")
+PY
+}
+
 cmd_status() {
     local install_mode
     install_mode=$(installation_mode_from_state)
@@ -186,6 +211,10 @@ cmd_status() {
             printf "Port %-5s : %s\n" "$port" "FREE"
         fi
     done
+
+    echo ""
+    echo "--- Client Routing ---"
+    printf '%s\n' "$(routing_status_lines)"
 
     echo ""
     echo "--- Certificate Lineages ---"
@@ -743,6 +772,7 @@ PY
         GOWAVE_LOCAL_NODE_NAME="$local_node_name" \
         GOWAVE_LOCAL_COUNTRY="$local_country" \
         GOWAVE_PANEL_LOGIN_URL="$panel_login_url" \
+        GOWAVE_ROUTING_PRESET="${GOWAVE_PLAN_ROUTING_PRESET:-}" \
         python3 - \
         "$SCRIPT_DIR" "$panel_domain" "$reality_domain" "$admin_user" \
         "$JOURNAL_FILE" "$STATE_FILE" "$CREDENTIALS_FILE" "$vision_domain" "$install_mode" 3<<< "$admin_pass" <<'PY'
@@ -786,6 +816,19 @@ def persist_transaction_entities(entities):
     write_journal_atomically(journal_path, journal)
 
 client.transaction_callback = persist_transaction_entities
+
+# The client-routing preset the operator chose at review, applied here: the
+# Panel answered a login, and nothing has been summarised yet. A preset that
+# cannot be fetched or checked raises before its first PATCH, and a PATCH that
+# fails restores the rows already written, so a failed apply leaves the Panel's
+# templates exactly as it found them.
+routing_choice = (os.environ.get("GOWAVE_ROUTING_PRESET") or "").strip() or "none"
+routing_records = {"routingPreset": routing_choice, "routingTemplates": []}
+if routing_choice != "none":
+    from modules import subscription_presets
+    applied_routing = subscription_presets.apply_preset(
+        client, subscription_presets.prepare(routing_choice))
+    routing_records = subscription_presets.state_records(routing_choice, applied_routing)
 
 
 def stored_credentials(path):
@@ -859,6 +902,7 @@ if mode == "panel-only":
         except (OSError, ValueError):
             state = {}
     state.update({
+        **routing_records,
         "schemaVersion": 2,
         "installationMode": "panel-only",
         "panelDomain": panel_domain,
@@ -953,6 +997,7 @@ if os.path.exists(state_path):
     except (OSError, ValueError):
         state = {}
 state.update({
+    **routing_records,
     "schemaVersion": 2,
     "installationMode": "all-in-one",
     "panelDomain": panel_domain,
@@ -1058,6 +1103,8 @@ install_finish() {
         echo "Panel Web UI:        $login_url"
         echo "Admin Username:      $admin_user"
         echo "Saved Credentials:   $CREDENTIALS_FILE (mode 0600)"
+        # What the subscriptions now carry, in the wizard's own vocabulary.
+        wizard_routing_notice
         echo ""
         cmd_user_links default-user
         echo ""
@@ -1092,6 +1139,8 @@ install_finish() {
         echo "Panel Web UI:        $login_url"
         echo "Admin Username:      $admin_user"
         echo "Saved Credentials:   $CREDENTIALS_FILE (mode 0600)"
+        # What the subscriptions now carry, in the wizard's own vocabulary.
+        wizard_routing_notice
         echo ""
         cmd_user_links default-user
     fi
