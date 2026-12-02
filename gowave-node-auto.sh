@@ -1719,6 +1719,17 @@ reconcile_worker_transaction_journals() {
             failed=1
             continue
         fi
+        # Residue no before-image covers. A transaction that got past the
+        # package baseline changed the package set, the sysctl/swap/fstab state,
+        # the DoT drop-in and the fail2ban jail; restoring the two images would
+        # put the inventoried paths back and leave all of that behind while
+        # reporting the Worker as reconciled. The journal is named and kept, so
+        # the operator finishes those stages before anything is built on it.
+        if [[ -f "$transaction_dir/packages-before.txt" ]]; then
+            echo "Error: Worker transaction $transaction reached stages no before-image covers (packages, host security); retaining $transaction_dir and refusing a new install. Compensate those stages by hand, then remove the directory." >&2
+            failed=1
+            continue
+        fi
         if [[ -d "$transaction_dir/worker-targets-before-image" ]] &&
             ! restore_worker_targets_before_image "$host_root" "$transaction_dir/worker-targets-before-image"; then
             echo "Error: Worker transaction $transaction could not be restored to its Worker before-image; refusing to start a new install and retaining $transaction_dir." >&2
@@ -3991,6 +4002,17 @@ reconcile_worker_transaction_journals() {
         fi
         if [[ "$state" != "started" ]]; then
             echo "Error: Worker transaction $transaction is '$state' and was never finalized; refusing to start a new install and retaining $transaction_dir. Finalize or roll it back first." >&2
+            failed=1
+            continue
+        fi
+        # Residue no before-image covers. A transaction that got past the
+        # package baseline changed the package set, the sysctl/swap/fstab state,
+        # the DoT drop-in and the fail2ban jail; restoring the two images would
+        # put the inventoried paths back and leave all of that behind while
+        # reporting the Worker as reconciled. The journal is named and kept, so
+        # the operator finishes those stages before anything is built on it.
+        if [[ -f "$transaction_dir/packages-before.txt" ]]; then
+            echo "Error: Worker transaction $transaction reached stages no before-image covers (packages, host security); retaining $transaction_dir and refusing a new install. Compensate those stages by hand, then remove the directory." >&2
             failed=1
             continue
         fi
@@ -7084,6 +7106,17 @@ reconcile_worker_transaction_journals() {
         fi
         if [[ "$state" != "started" ]]; then
             echo "Error: Worker transaction $transaction is '$state' and was never finalized; refusing to start a new install and retaining $transaction_dir. Finalize or roll it back first." >&2
+            failed=1
+            continue
+        fi
+        # Residue no before-image covers. A transaction that got past the
+        # package baseline changed the package set, the sysctl/swap/fstab state,
+        # the DoT drop-in and the fail2ban jail; restoring the two images would
+        # put the inventoried paths back and leave all of that behind while
+        # reporting the Worker as reconciled. The journal is named and kept, so
+        # the operator finishes those stages before anything is built on it.
+        if [[ -f "$transaction_dir/packages-before.txt" ]]; then
+            echo "Error: Worker transaction $transaction reached stages no before-image covers (packages, host security); retaining $transaction_dir and refusing a new install. Compensate those stages by hand, then remove the directory." >&2
             failed=1
             continue
         fi

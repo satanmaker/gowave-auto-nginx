@@ -23,7 +23,24 @@
 
 ## 2. Reconcile covers every stage or refuses
 
-- [ ] 2.1 B06-02 `gowave-node-auto.sh:1725` +2 more — `reconcile_worker_transaction_journals` closes a `started` transaction from the worker-targets and firewall before-images alone, although the journal is recorded before `setup_system_prereqs` and `configure_host_security` (packages, sysctl, swap/fstab, DoT drop-in, fail2ban), and then deletes the transaction directory with `packages-before.txt` while printing `Reconciled uncommitted Worker transaction … from its before-images`. Acceptance: a test with a journal interrupted before the firewall image either names the uncovered stages without the `Reconciled … from its before-images` line or compensates them explicitly, keeps `packages-before.txt`, and a fully imaged journal still reconciles and prunes — red before the fix, green after.
+- [x] 2.1 B06-02 `gowave-node-auto.sh:1725` +2 more — `reconcile_worker_transaction_journals` closes a `started` transaction from the worker-targets and firewall before-images alone, although the journal is recorded before `setup_system_prereqs` and `configure_host_security` (packages, sysctl, swap/fstab, DoT drop-in, fail2ban), and then deletes the transaction directory with `packages-before.txt` while printing `Reconciled uncommitted Worker transaction … from its before-images`. Acceptance: a test with a journal interrupted before the firewall image either names the uncovered stages without the `Reconciled … from its before-images` line or compensates them explicitly, keeps `packages-before.txt`, and a fully imaged journal still reconciles and prunes — red before the fix, green after.
+  - Done: `reconcile_worker_transaction_journals` now checks, before restoring anything, whether the
+    transaction directory carries `packages-before.txt` — the baseline written right after the journal, i.e.
+    the proof the run reached `setup_system_prereqs` and `configure_host_security`. Those stages changed the
+    package set, sysctl/swap/fstab, the DoT drop-in and the fail2ban jail, which no before-image covers, so
+    such a journal is named (`reached stages no before-image covers (packages, host security)`), its
+    directory is retained with the baseline inside it, and the new install is refused; the
+    `Reconciled … from its before-images` line is not printed. A journal with only its images reconciles and
+    prunes as before. The guard landed on all three copies of the reconcile (the same text exists three
+    times in the streamed payload; counted 3 before and after).
+    `tests/test_worker_journal_reconcile.py` (2 cases, suite nonroot) drives the shipped function against a
+    fixture state root: a journal beside `packages-before.txt` exits 1, names the stages, keeps the baseline
+    and the directory, and prints no reconcile line; a fully imaged journal (captured with
+    `worker_targets_image capture`) prints `Reconciled …` and prunes both the journal and the directory. On
+    the pre-fix script the first case is red (reconciled and pruned with the baseline deleted); green after.
+    `python3 -m unittest tests.test_node_integration tests.test_worker_rollback_intent
+    tests.test_worker_journal_reconcile` → `Ran 160 tests in 10.972s … OK`; `bash -n` and
+    `shellcheck --severity=error gowave-node-auto.sh` clean; `COMPLETENESS: PASS`.
 
 ## 3. Temporary deploy hooks are atomic and swept
 
