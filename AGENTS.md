@@ -23,15 +23,16 @@ The codebase adheres strictly to modular separation of concerns:
 ```
 ├── gowave-auto.sh             # Central lifecycle manager and CLI entrypoint
 ├── gowave-node-auto.sh        # Distributed Edge worker installer & orchestrator
+├── gowave-cleanup.sh          # Destructive-path cleanup entrypoint
 ├── assets/
 │   ├── backup/                # Backup & Restore Format v1 (gowave-backup.sh)
 │   ├── cover-sites/           # Static multi-asset camouflage sites (cover-reality)
 │   ├── security/              # Host hardening & non-destructive SSH (managed.py)
 │   └── xray/                  # Canonical raw inbound templates for MVP profiles
-├── modules/                   # Reusable Bash submodules (os, preflight, nginx, systemd, api, ufw)
-├── config/                    # Systemd units, logrotate, and NGINX templates
-├── tests/                     # 5-suite CI test architecture, runners, and fixtures
-└── tools/                     # Release automation and helper scripts (prepare_release.py)
+├── modules/                   # Reusable submodules, sourced or imported by both scripts
+├── tests/                     # Suite registry (run_ci.py), the two testbeds and the case catalog
+├── docs/                      # Operator and discovery pages, backlog, triage index
+└── tools/                     # Acceptance and release entrypoints (run_podman_e2e.py, prepare_release.py)
 ```
 
 ### Module Boundaries
