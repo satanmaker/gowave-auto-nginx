@@ -224,6 +224,37 @@ write_journal_atomically(path, data)
 PY
 }
 
+# Remove what a failed transaction created under a tree the snapshot covers.
+#
+# The snapshot is taken immediately before the change and the pair lock keeps
+# every other writer out, so a path present live and absent from the snapshot is
+# this transaction's work. Pre-existing files are in the snapshot and are left to
+# the overlay; each removal is reported, because a rollback that deletes silently
+# is indistinguishable from one that restored a tree it did not rebuild.
+remove_created_since_snapshot() {
+    local snapshot="$1" live="$2" label="$3"
+    local path relative removed=0
+    [[ -d "$snapshot" && -d "$live" ]] || return 0
+    while IFS= read -r path; do
+        [[ -n "$path" ]] || continue
+        relative="${path#"$live"/}"
+        [[ "$relative" != "$path" ]] || continue
+        if [[ -e "$snapshot/$relative" || -L "$snapshot/$relative" ]]; then
+            continue
+        fi
+        if ! rm -rf -- "$path"; then
+            echo "Rollback could not remove $path, which the failed transaction created." >&2
+            return 1
+        fi
+        echo "Rollback removed $label $path, which the failed transaction created." >&2
+        removed=$((removed + 1))
+    done < <(find "$live" -mindepth 1 -print 2>/dev/null | sort -r)
+    if (( removed > 0 )); then
+        echo "Rollback removed $removed $label path(s) the failed transaction created." >&2
+    fi
+    return 0
+}
+
 execute_file_rollback() {
     local snap_dir="$1"
     echo "Rolling back GoWave files from snapshot $snap_dir..." >&2
@@ -321,6 +352,7 @@ PY
     if [[ -d "$snap_dir/etc/letsencrypt" ]]; then
         [[ "$(id -u)" -eq 0 ]] || { echo "Root is required to restore ACME certificates." >&2; return 1; }
         if ! mkdir -p /etc/letsencrypt \
+           || ! remove_created_since_snapshot "$snap_dir/etc/letsencrypt" /etc/letsencrypt "ACME" \
            || ! cp -a "$snap_dir/etc/letsencrypt/." /etc/letsencrypt/; then
             echo "Rollback could not restore the ACME state." >&2
             return 1
@@ -328,7 +360,8 @@ PY
     fi
     if [[ -d "$snap_dir/etc/nginx" ]]; then
         [[ "$(id -u)" -eq 0 ]] || { echo "Root is required to restore NGINX configuration." >&2; return 1; }
-        if ! cp -a "$snap_dir/etc/nginx/." /etc/nginx/; then
+        if ! remove_created_since_snapshot "$snap_dir/etc/nginx" /etc/nginx "NGINX" \
+           || ! cp -a "$snap_dir/etc/nginx/." /etc/nginx/; then
             echo "Rollback could not restore the NGINX tree." >&2
             return 1
         fi

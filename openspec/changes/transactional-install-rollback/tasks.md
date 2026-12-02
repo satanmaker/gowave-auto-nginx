@@ -75,7 +75,19 @@
 
 ## 5. File rollback removes what it created
 
-- [ ] 5.1 B10-02 `modules/recovery.sh:284` +2 more — `execute_file_rollback` overlays `/etc/nginx` and `/etc/letsencrypt` with `cp -a src/. dest/` and never deletes files the interrupted transaction created, yet marks the journal `ROLLED_BACK` and prints `File rollback completed and services verified`. Acceptance: a failed domain change (certbot refuses) leaves no `00-bootstrap-acme.conf` and no partial ACME lineage after rollback, the report names what was removed, pre-existing files survive, and the test is red on the current tree and green after.
+- [x] 5.1 B10-02 `modules/recovery.sh:284` +2 more — `execute_file_rollback` overlays `/etc/nginx` and `/etc/letsencrypt` with `cp -a src/. dest/` and never deletes files the interrupted transaction created, yet marks the journal `ROLLED_BACK` and prints `File rollback completed and services verified`. Acceptance: a failed domain change (certbot refuses) leaves no `00-bootstrap-acme.conf` and no partial ACME lineage after rollback, the report names what was removed, pre-existing files survive, and the test is red on the current tree and green after.
+  - Done: `execute_file_rollback` calls a new `remove_created_since_snapshot` for both trees it overlays
+    (`/etc/letsencrypt` before the ACME restore, `/etc/nginx` before the NGINX restore): a path present live
+    and absent from the snapshot the change was taken against is that transaction's work — the pair lock
+    keeps every other writer out — so it is removed before the overlay and each removal is printed, with a
+    count at the end. Pre-existing files and lineages are in the snapshot and survive the overlay.
+    `tests/test_rollback_removes_created.py` (2 cases, suite nonroot) drives the shipped helper against
+    fixture trees: the created `00-bootstrap-acme.conf` and the partial `live/new.example.com` lineage are
+    gone and reported while `conf.d/keep.conf` and `live/old.example.com` survive; a snapshot directory that
+    does not exist leaves the live tree untouched. On the pre-fix module both cases are red (the helper does
+    not exist and the overlay alone leaves the created paths); green after.
+    `python3 -m unittest tests.test_rollback_removes_created` → `Ran 2 tests … OK`; `bash -n` and
+    `shellcheck --severity=error modules/recovery.sh` clean.
 
 ## 6. Backup completeness and restore scope
 
