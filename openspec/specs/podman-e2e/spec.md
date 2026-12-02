@@ -134,7 +134,7 @@ The framework MUST use the actual GoWave Panel endpoint and the version-pinned c
 
 ### Requirement: Panel subscription representations
 
-The framework MUST consume every representation the Panel serves with a pinned client and MUST NOT treat one as a substitute for another. Base64 share links at `/api/sub/<shortUuid>` are what Xray-family clients import; `/v2ray-json` is served as one config object or as a list of complete per-profile configs; `/mihomo` and `/clash` serve the Mihomo YAML. The sing-box representation is inventoried and not consumed, because no sing-box client is pinned in `tests/cases/matrix.yaml`.
+The framework MUST consume every representation the Panel serves and MUST NOT treat one as a substitute for another. Base64 share links at `/api/sub/<shortUuid>` are what Xray-family clients import; `/v2ray-json` is served as one config object or as a list of complete per-profile configs; `/mihomo` and `/clash` serve the Mihomo YAML; `/singbox` serves the sing-box JSON.
 
 #### Scenario: Base64 share-link list matches the profile inventory
 
@@ -151,9 +151,16 @@ The framework MUST consume every representation the Panel serves with a pinned c
 - **AND** only a bare outbound object is wrapped with a minimal runtime wrapper
 - **AND** no Panel-issued outbound field is replaced with a hand-built equivalent
 
+#### Scenario: Sing-box JSON is loaded by the pinned client
+
+- **GIVEN** the Panel serves a sing-box JSON body at `/api/sub/<shortUuid>/singbox`
+- **WHEN** the suite writes the served body and runs the pinned `sing-box check` on it
+- **THEN** the check exits zero without substituting a hand-built config
+- **AND** the evidence records the binary version that performed the check
+
 ### Requirement: Versioned protocol and client coverage matrix
 
-The framework MUST maintain a versioned, machine-readable protocol/client matrix derived from the authoritative product inventory and pinned generated configuration. Every applicable inbound on every installed node MUST be tested with both Xray and Mihomo using the corresponding Panel-issued representation.
+The framework MUST maintain a versioned, machine-readable protocol/client matrix derived from the authoritative product inventory and pinned generated configuration. Every applicable inbound on every installed node MUST be tested with both Xray and Mihomo using the corresponding Panel-issued representation. The `/singbox` representation MUST be validated by a pinned sing-box client of version 1.14.6 or newer.
 
 #### Scenario: Complete client and inbound matrix is executed
 
@@ -165,6 +172,12 @@ The framework MUST maintain a versioned, machine-readable protocol/client matrix
 - **AND** reports exactly 8 or 10 positive cases for All-in-One and 16, 18, or 20 for Multi-Node according to independently enabled Vision inbounds
 - **AND** fails on any unexplained count mismatch, missing client, missing node/inbound tuple, or silently skipped case
 
+#### Scenario: Sing-box client pin is 1.14.6 or newer
+
+- **GIVEN** the matrix declares `singbox_client_version`
+- **WHEN** the client image is built
+- **THEN** the artifact URL carries that version, its SHA-256 matches the downloaded bytes, and the binary reports `sing-box version 1.14.6`
+- **AND** the representation check uses that binary rather than a JSON parser
 ### Requirement: Real client data-plane verification
 
 The framework MUST use both actual supported client engines (Xray and Mihomo) and MUST verify payload delivery through the intended proxy path for every applicable node/inbound/client tuple in the authoritative support inventory.

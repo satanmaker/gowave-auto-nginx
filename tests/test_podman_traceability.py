@@ -474,12 +474,14 @@ class TestTraceabilityRules(unittest.TestCase):
         self.assertTrue(any("holds no finished run" in problem for problem in problems), problems)
 
     def test_the_audit_entrypoint_reads_the_checked_in_table(self):
+        stated = len(list(trace.parse_spec()))
+        self.assertGreaterEqual(stated, 60, "the spec states almost no scenario")
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             self.assertEqual(trace.main(["--check"]), 0)
-        self.assertIn("68 scenarios, 68 rows", printed.getvalue())
+        self.assertIn(f"{stated} scenarios, {stated} rows", printed.getvalue())
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             self.assertEqual(trace.main(["--strict"]), 0)
-        self.assertIn("68 scenarios, 68 rows, 0 gaps", printed.getvalue())
+        self.assertIn(f"{stated} scenarios, {stated} rows, 0 gaps", printed.getvalue())
 
     def test_the_audit_entrypoint_refuses_a_drifted_report(self):
         with tempfile.TemporaryDirectory() as directory:

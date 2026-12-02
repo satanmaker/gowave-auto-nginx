@@ -68,7 +68,10 @@ def gz_artifact(path: Path, binary: Path) -> Path:
 
 class TestClientImageContract(unittest.TestCase):
     def test_matrix_pins_every_client_engine(self):
-        self.assertEqual(client_image.versions(), {"xray": "26.11.9", "mihomo": "1.19.34"})
+        self.assertEqual(
+            client_image.versions(),
+            {"xray": "26.11.9", "mihomo": "1.19.34", "singbox": "1.14.6"},
+        )
         self.assertEqual(client_image.BASE_ALIAS, "client-base")
 
     def test_build_arguments_carry_the_pinned_url_digest_and_banner(self):
@@ -79,9 +82,12 @@ class TestClientImageContract(unittest.TestCase):
         self.assertIn("1.19.34", arguments["MIHOMO_URL"])
         self.assertEqual(len(arguments["MIHOMO_SHA256"]), 64)
         self.assertIn("1.19.34", arguments["MIHOMO_EXPECT"])
+        self.assertIn("1.14.6", arguments["SINGBOX_URL"])
+        self.assertEqual(len(arguments["SINGBOX_SHA256"]), 64)
+        self.assertIn("sing-box version 1.14.6", arguments["SINGBOX_EXPECT"])
 
     def test_tag_names_the_pinned_versions(self):
-        self.assertEqual(client_image.tag(), "gowave-e2e-client:1.19.34-26.11.9")
+        self.assertEqual(client_image.tag(), "gowave-e2e-client:1.14.6-1.19.34-26.11.9")
 
     def test_engine_list_reports_how_each_engine_proves_its_version(self):
         engines = {engine["id"]: engine for engine in client_image.engine_list()}

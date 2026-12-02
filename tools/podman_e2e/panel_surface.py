@@ -78,7 +78,7 @@ MOBILE_USER_AGENT = "v2rayNG/1.8.5"
 XRAY_USER_AGENT = "Xray/26.11.9"
 MIHOMO_USER_AGENT = "mihomo/1.19.34"
 CLASH_USER_AGENT = "clash.meta/1.19.34"
-SINGBOX_USER_AGENT = "sing-box/1.10.0"
+SINGBOX_USER_AGENT = "sing-box/1.14.6"
 
 # A header that names no client family at all. The Panel's rule is "non-empty
 # header", not "a header naming this format", so this is what proves the suite

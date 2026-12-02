@@ -2,12 +2,52 @@
 
 ## 1. Pin the sing-box 1.14.6 acceptance client
 
-- [ ] 1.1 Add `singbox_client_version: "1.14.6"` under `product` and a `clients.singbox` row to `tests/cases/matrix.yaml` with the release URL `https://github.com/SagerNet/sing-box/releases/download/v1.14.6/sing-box-1.14.6-linux-amd64.tar.gz`, SHA-256 `273e16c1c7881bee94d71e2e38f5bbb5e14971995fd8dd4e145394bf6d23311b`, `archive: tar.gz`, member `sing-box-1.14.6-linux-amd64/sing-box`, and `version_check` containing `sing-box version 1.14.6`; verify `python3 -m unittest tests.test_podman_matrix` passes and the matrix reports three clients.
-- [ ] 1.2 Add `tar.gz` to `ARCHIVES` in `tools/podman_e2e/client_image.py` and to the `--archive` choices plus a `tarfile` extraction branch in `tests/install_client_artifact.py`; verify `python3 -m unittest tests.test_podman_client_image` and a local `install_client_artifact.py` run on the 1.14.6 tarball prints the expected version.
-- [ ] 1.3 Add `SINGBOX_URL`, `SINGBOX_SHA256` and `SINGBOX_EXPECT` arguments and the install RUN to `tests/Containerfile.client`, and extend the Containerfile contract in `tools/podman_e2e/client_image.py` to require `SINGBOX_SHA256`; verify `python3 -m unittest tests.test_podman_client_image`.
-- [ ] 1.4 Change `SINGBOX_USER_AGENT` to `sing-box/1.14.6` in `tools/podman_e2e/panel_surface.py`, update the `sing-box 1.10.0` assertion in `tests/test_nginx_routing.py` and the `singbox` row in `docs/PODMAN_E2E_DISCOVERY.md`; verify `python3 -m unittest tests.test_nginx_routing tests.test_podman_docs`.
-- [ ] 1.5 Add `singbox_test` to `tools/podman_e2e/subscription_probe.py` (write the served body, run `sing-box check`, record the binary version and exit) and require it in the `SUB-SERVED` case in `tools/podman_e2e/aio.py`; verify `python3 -m unittest tests.test_podman_subscriptions` and the targeted `SUB-SERVED` case.
-- [ ] 1.6 Update `tests/test_podman_matrix.py`, `tests/test_podman_docs.py` and `tests/cases/catalog.yaml` assertions from two clients and `none pinned` to three clients and `singbox 1.14.6`; verify the affected unittests pass.
+- [x] 1.1 Add `singbox_client_version: "1.14.6"` under `product` and a `clients.singbox` row to `tests/cases/matrix.yaml` with the release URL `https://github.com/SagerNet/sing-box/releases/download/v1.14.6/sing-box-1.14.6-linux-amd64.tar.gz`, SHA-256 `273e16c1c7881bee94d71e2e38f5bbb5e14971995fd8dd4e145394bf6d23311b`, `archive: tar.gz`, member `sing-box-1.14.6-linux-amd64/sing-box`, and `version_check` containing `sing-box version 1.14.6`; verify `python3 -m unittest tests.test_podman_matrix` passes and the matrix reports three clients.
+  - Done: `singbox_client_version: "1.14.6"` and a `clients.singbox` row are in
+    `tests/cases/matrix.yaml` (tar.gz, digest `273e16c1…311b`, member
+    `sing-box-1.14.6-linux-amd64/sing-box`, banner `sing-box version 1.14.6`), and the
+    row carries `data_plane: false` because `/singbox` is one configuration for every
+    profile rather than a subscription a client imports. `matrix.clients()` grew a
+    `data_plane_only` filter and `matrix.tuples()` uses it, so the data-plane matrix
+    stays at ten tuples; `python3 -m unittest tests.test_podman_matrix` → 21 tests, OK,
+    and the matrix reports three clients.
+- [x] 1.2 Add `tar.gz` to `ARCHIVES` in `tools/podman_e2e/client_image.py` and to the `--archive` choices plus a `tarfile` extraction branch in `tests/install_client_artifact.py`; verify `python3 -m unittest tests.test_podman_client_image` and a local `install_client_artifact.py` run on the 1.14.6 tarball prints the expected version.
+  - Done: `tar.gz` is in `client_image.ARCHIVES` and in the installer's `--archive`
+    choices, with a `tarfile` branch that refuses a missing or non-regular member.
+    Verified against the real artifact:
+    `tests/install_client_artifact.py --archive tar.gz --member
+    sing-box-1.14.6-linux-amd64/sing-box … --expect "sing-box version 1.14.6"` printed
+    `{"version": "sing-box version 1.14.6", "sha256": "273e16c1…311b", …}`;
+    `python3 -m unittest tests.test_podman_client_image` → 24 tests, OK.
+- [x] 1.3 Add `SINGBOX_URL`, `SINGBOX_SHA256` and `SINGBOX_EXPECT` arguments and the install RUN to `tests/Containerfile.client`, and extend the Containerfile contract in `tools/podman_e2e/client_image.py` to require `SINGBOX_SHA256`; verify `python3 -m unittest tests.test_podman_client_image`.
+  - Done: `tests/Containerfile.client` declares `SINGBOX_URL`, `SINGBOX_SHA256` and
+    `SINGBOX_EXPECT` and installs the engine through the verifying installer with
+    `--archive tar.gz`; `client_image.containerfile()` now requires `SINGBOX_SHA256`,
+    and the contract test asserts the build arguments carry the pinned URL, digest and
+    banner — `python3 -m unittest tests.test_podman_client_image` → OK.
+- [x] 1.4 Change `SINGBOX_USER_AGENT` to `sing-box/1.14.6` in `tools/podman_e2e/panel_surface.py`, update the `sing-box 1.10.0` assertion in `tests/test_nginx_routing.py` and the `singbox` row in `docs/PODMAN_E2E_DISCOVERY.md`; verify `python3 -m unittest tests.test_nginx_routing tests.test_podman_docs`.
+  - Done: `SINGBOX_USER_AGENT` is `sing-box/1.14.6`, the assertion in
+    `tests/test_nginx_routing.py` names 1.14.6, and the `singbox` row of
+    `docs/PODMAN_E2E_DISCOVERY.md` names the pinned binary and the `sing-box check` that
+    reads the body. `python3 -m unittest tests.test_nginx_routing` → 55 tests, OK.
+- [x] 1.5 Add `singbox_test` to `tools/podman_e2e/subscription_probe.py` (write the served body, run `sing-box check`, record the binary version and exit) and require it in the `SUB-SERVED` case in `tools/podman_e2e/aio.py`; verify `python3 -m unittest tests.test_podman_subscriptions` and the targeted `SUB-SERVED` case.
+  - Done: `subscription_probe.singbox_test` writes the served body, runs
+    `sing-box check` on it and reads the banner from the binary it ran
+    (`engine_banner`), and `facts["singbox"]` carries `check_exit`, `binary` and
+    `version`; `SUB-SERVED` requires both the zero exit and the 1.14.6 banner and
+    records them as `singbox_check_exit` / `singbox_binary_version`. `ENGINE_LOADED`
+    now covers every representation. `python3 -m unittest tests.test_podman_subscriptions`
+    → 180 tests, OK.
+- [x] 1.6 Update `tests/test_podman_matrix.py`, `tests/test_podman_docs.py` and `tests/cases/catalog.yaml` assertions from two clients and `none pinned` to three clients and `singbox 1.14.6`; verify the affected unittests pass.
+  - Done: the matrix, docs and catalog assertions name three clients and
+    `singbox 1.14.6`: `tests/test_podman_matrix.py`, `tests/test_podman_client_image.py`,
+    `tests/test_podman_docs.py` (the exception sentence became
+    `test_every_representation_has_the_client_that_consumes_it`), the regenerated
+    `tests/cases/catalog.yaml` and `tests/cases/PARITY.md`, and two new traceability
+    rows (`Sing-box JSON is loaded by the pinned client`, `Sing-box client pin is 1.14.6
+    or newer`). `catalog check` → `CATALOG: PASS`; `trace --strict` → `70 scenarios, 70
+    rows, 0 gaps`; `python3 -m unittest tests.test_podman_matrix tests.test_podman_docs
+    tests.test_podman_client_image tests.test_podman_traceability` → OK.
 - [ ] 1.7 Run the Podman AIO case set that includes `SUB-SERVED` and record evidence that `sing-box check` exits 0 with `sing-box version 1.14.6`; verify `artifacts/podman-e2e/<run>/result.json` names the case PASS and carries the version.
 
 ## 2. Fetch and validate the preset templates

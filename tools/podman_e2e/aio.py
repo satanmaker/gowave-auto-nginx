@@ -185,9 +185,10 @@ REPRESENTATION_MEDIA_TYPES = {
     "clash": "text/yaml",
     "singbox": "application/json",
 }
-# Non-base64 representations are validated structurally; these two are loaded by
-# the real engine that consumes them.
-ENGINE_LOADED: Sequence[str] = ("base64", "xray-json", "mihomo", "clash")
+# Every representation is loaded by the real engine that consumes it: the
+# share-link list and the Xray JSON by `xray run -test`, the Mihomo and Clash
+# YAML by `mihomo -t`, and `/singbox` by `sing-box check` with the pinned 1.14.6.
+ENGINE_LOADED: Sequence[str] = ("base64", "xray-json", "mihomo", "clash", "singbox")
 
 # The product emits this uTLS fingerprint on REALITY and TLS transports, and the
 # matrix pins the same value; a subscription that lost it is not importable.
@@ -6424,6 +6425,13 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
     require("SUB-SERVED", singbox.get("parsed"), "the sing-box JSON did not parse")
     require("SUB-SERVED", int(singbox.get("outbounds") or 0) > 0,
             "the sing-box JSON carries no outbounds")
+    # The representation has a consumer: the pinned binary checks the served body
+    # itself, and the version is read back from that binary. A label alone would
+    # not notice that 1.10.0 rejects the legiz template's `dns.servers[0].type`.
+    require("SUB-SERVED", singbox.get("check_exit") == 0,
+            f"the pinned sing-box binary refused the served body: {singbox.get('check_exit')!r}")
+    require("SUB-SERVED", "sing-box version 1.14.6" in str(singbox.get("version") or ""),
+            f"the /singbox body was checked by {singbox.get('version')!r}, not the pinned 1.14.6")
 
     # The private half of REALITY never leaves the Panel: a client is issued
     # `publicKey` and has no reader for the other one, so a document that carries
@@ -6488,6 +6496,8 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
     evidence["base64_private_keys"] = base64.get("private_keys")
     evidence["singbox_outbounds"] = singbox.get("outbounds")
     evidence["singbox_private_keys"] = singbox.get("private_keys")
+    evidence["singbox_check_exit"] = singbox.get("check_exit")
+    evidence["singbox_binary_version"] = singbox.get("version")
     return evidence
 
 

@@ -2189,6 +2189,8 @@ cases:
       - mutation_outcome
       - mutation_probe
       - secret_needles
+      - singbox_binary_version
+      - singbox_check_exit
       - singbox_outbounds
       - singbox_private_keys
       - ua_foreign
@@ -2215,6 +2217,8 @@ cases:
       - mutation_outcome
       - mutation_probe
       - secret_needles
+      - singbox_binary_version
+      - singbox_check_exit
       - singbox_outbounds
       - singbox_private_keys
       - ua_foreign
@@ -2267,6 +2271,8 @@ cases:
       - mutation_outcome
       - mutation_probe
       - secret_needles
+      - singbox_binary_version
+      - singbox_check_exit
       - singbox_outbounds
       - singbox_private_keys
       - ua_foreign
@@ -2293,6 +2299,8 @@ cases:
       - mutation_outcome
       - mutation_probe
       - secret_needles
+      - singbox_binary_version
+      - singbox_check_exit
       - singbox_outbounds
       - singbox_private_keys
       - ua_foreign
@@ -2353,6 +2361,8 @@ cases:
       - mutation_outcome
       - mutation_probe
       - secret_needles
+      - singbox_binary_version
+      - singbox_check_exit
       - singbox_outbounds
       - singbox_private_keys
       - ua_foreign
@@ -2379,6 +2389,8 @@ cases:
       - mutation_outcome
       - mutation_probe
       - secret_needles
+      - singbox_binary_version
+      - singbox_check_exit
       - singbox_outbounds
       - singbox_private_keys
       - ua_foreign
@@ -6617,6 +6629,8 @@ cases:
       - mutation_outcome
       - mutation_probe
       - secret_needles
+      - singbox_binary_version
+      - singbox_check_exit
       - singbox_outbounds
       - singbox_private_keys
       - ua_foreign
@@ -6642,6 +6656,8 @@ cases:
       - mutation_outcome
       - mutation_probe
       - secret_needles
+      - singbox_binary_version
+      - singbox_check_exit
       - singbox_outbounds
       - singbox_private_keys
       - ua_foreign

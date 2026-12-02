@@ -26,7 +26,7 @@ BASE_ALIAS = "client-base"
 TAG_PREFIX = "gowave-e2e-client"
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-ARCHIVES = ("zip", "gz")
+ARCHIVES = ("zip", "gz", "tar.gz")
 
 
 class ClientImageError(RuntimeError):
@@ -113,7 +113,7 @@ def containerfile() -> str:
         raise ClientImageError("the client image must build from ${BASE_IMAGE}")
     if "install_client_artifact.py" not in code:
         raise ClientImageError("the client image must install its engines through the verifying installer")
-    for argument in ("XRAY_SHA256", "MIHOMO_SHA256"):
+    for argument in ("XRAY_SHA256", "MIHOMO_SHA256", "SINGBOX_SHA256"):
         if f'"${{{argument}}}"' not in code:
             raise ClientImageError(f"the client image must verify {argument}")
     for command in ("curl", "wget", "apt-get", "apk add"):
