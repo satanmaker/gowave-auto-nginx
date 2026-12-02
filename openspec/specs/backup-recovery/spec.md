@@ -65,3 +65,56 @@ The restore subsystem SHALL create a persistent recovery snapshot of current hos
 - **GIVEN** an archive passed to `gowave-backup.sh restore <archive>`
 - **WHEN** restore execution begins
 - **THEN** it validates archive integrity, runs `PRAGMA integrity_check` on the staged database before stopping services or modifying host files, stops `gowave.service` to prevent dirty WAL mutations, captures a pre-restore snapshot via `sqlite_online_backup`, transitions `journal.json` to `APPLYING`, atomically replaces files using temporary `.restoring` siblings and fsync, deletes obsolete WAL/SHM files, restores NGINX configs and Let's Encrypt certificates, sets permissions `0640 gowave:gowave`, transitions to `VERIFYING`, starts the service, and verifies health via HTTP probe; if health verification fails, it transitions to `ROLLBACK_REQUIRED`, restores files from the pre-restore snapshot, restarts the service, marks journal `ROLLED_BACK`, and exits non-zero.
+
+### Requirement: Operator-controlled values reach executed code as arguments
+
+A script SHALL pass values that came from arguments or the environment to an interpreter through positional arguments or the environment, and SHALL NOT interpolate them into the source of a `python3 -c`, `bash -c` or similar program.
+
+#### Scenario: A quote in a path is data, not code
+
+- **GIVEN** a backup target path containing a single quote and a newline
+- **WHEN** the backup runs
+- **THEN** the path is used as a value, the backup completes or fails on its own terms, and no part of the path is executed
+
+#### Scenario: An injection payload does not run
+
+- **GIVEN** a `GOWAVE_DIR` or `RECOVERY_STORE` value that contains a shell or Python payload
+- **WHEN** a backup or prune step runs
+- **THEN** the payload is treated as a literal path and the command does not execute it
+
+### Requirement: Backup refuses an archive missing a required member
+
+Backup creation SHALL verify the required-member list for its type before publishing an archive, SHALL exit non-zero and SHALL print no success line when a member is absent.
+
+#### Scenario: Panel backup without its database
+
+- **GIVEN** a panel backup whose `gowave.db` is absent
+- **WHEN** `gowave-backup.sh backup --type panel` runs
+- **THEN** it fails with a message naming the missing member, publishes no archive and prints no success line
+
+#### Scenario: Node backup without its environment file
+
+- **GIVEN** a node backup whose `/opt/gowave-node/.env` is absent
+- **WHEN** a node backup runs
+- **THEN** it fails with a message naming the missing member and publishes nothing
+
+#### Scenario: A complete backup still succeeds
+
+- **GIVEN** a panel or node backup whose required member exists
+- **WHEN** the backup completes
+- **THEN** the archive is published, mode `0600`, and a success line names it
+
+### Requirement: Restore changes only what the archive owns
+
+Restore SHALL replace only allowlisted archive members and SHALL NOT delete a managed file the archive cannot restore. When a file outside the allowlist is preserved or removed, the restore report SHALL name it.
+
+#### Scenario: Bootstrap vhost survives a restore
+
+- **GIVEN** a host carrying `/etc/nginx/conf.d/00-bootstrap-acme.conf` and a panel archive that cannot contain it
+- **WHEN** the archive is restored
+- **THEN** the bootstrap vhost is still present after the restore, the restore report names it as preserved, and NGINX reloads successfully
+
+#### Scenario: Restore reports the files it changed
+
+- **WHEN** a restore completes
+- **THEN** its report lists the members it replaced and every managed file it preserved or removed outside the archive

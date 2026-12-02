@@ -83,10 +83,10 @@ The test framework MUST provide distinct Control, Master/Panel, and Worker roles
 
 #### Scenario: Add-node refused by Panel API verification failure
 
-- **GIVEN** an existing Panel whose API identity or reachability verification fails
-- **WHEN** an add-node attempt is made against that Panel
-- **THEN** the attempt reports the failed verification and does not begin any remote node mutation
-- **AND** no Worker-side deployment is attempted and no credentials are transmitted
+- **GIVEN** a host where no GoWave Panel is installed, so the local health endpoint answers nothing
+- **WHEN** an add-node attempt is made
+- **THEN** the attempt reports the failed verification and that nodes are added only from the Panel host, and asks for no address
+- **AND** no Worker-side deployment is attempted, no credentials are transmitted, and no remote node mutation begins
 
 ### Requirement: Independent Panel-only acceptance topology
 
@@ -108,10 +108,10 @@ The test framework MUST provide an isolated Panel-only topology that installs th
 
 #### Scenario: Add-node refused by Panel API verification failure
 
-- **GIVEN** an existing Panel whose API identity or reachability verification fails
-- **WHEN** an add-node attempt is made against that Panel
-- **THEN** the attempt reports the failed verification and does not begin any remote node mutation
-- **AND** no Worker-side deployment is attempted and no credentials are transmitted
+- **GIVEN** a host where no GoWave Panel is installed, so the local health endpoint answers nothing
+- **WHEN** an add-node attempt is made
+- **THEN** the attempt reports the failed verification and that nodes are added only from the Panel host, and asks for no address
+- **AND** no Worker-side deployment is attempted, no credentials are transmitted, and no remote node mutation begins
 
 ### Requirement: Real Panel subscription lifecycle
 
@@ -178,6 +178,7 @@ The framework MUST maintain a versioned, machine-readable protocol/client matrix
 - **WHEN** the client image is built
 - **THEN** the artifact URL carries that version, its SHA-256 matches the downloaded bytes, and the binary reports `sing-box version 1.14.6`
 - **AND** the representation check uses that binary rather than a JSON parser
+
 ### Requirement: Real client data-plane verification
 
 The framework MUST use both actual supported client engines (Xray and Mihomo) and MUST verify payload delivery through the intended proxy path for every applicable node/inbound/client tuple in the authoritative support inventory.
@@ -254,6 +255,7 @@ Every installed host MUST serve the camouflage decoy. The Master's cover apex MU
 - **WHEN** the Worker is installed, restarted, or reconfigured
 - **THEN** its port 80 ACME vhost remains reachable for renewal, redirects its own primary, camouflage and Vision names to HTTPS, and refuses every other host
 - **AND** its decoy listener and SNI routes are unchanged unless the domain actually changed
+
 ### Requirement: Private test CA trust for both client engines
 
 Certificates issued by the local ACME fixture MUST be trusted by both client engines without changing global system trust. The Xray client MUST receive the fixture CA through explicit `tlsSettings.certificates` entries with `usage: verify`, because Xray ignores `SSL_CERT_FILE`; Mihomo, curl, and the Python clients MUST use the scoped bundle. A missing anchor MUST fail the case with a chain error rather than pass silently.
@@ -495,6 +497,7 @@ The Podman suite MUST provide a case for every live acceptance scenario whose be
 - **WHEN** the requirement text and the parity inventory are compared
 - **THEN** the requirement quotes no classification count
 - **AND** the audit compares the inventory with the catalog, and any disagreement fails there rather than being discovered by a reader
+
 ### Requirement: Trustworthy result and diagnostics
 
 Every case MUST produce structured evidence and sanitized diagnostics. Unexpected skips, blocked cases, or partial execution MUST NOT be reported as a successful acceptance run. A case that needs a successful installation MUST gate on it and MUST report BLOCKED when no installation succeeded, instead of asserting about a host that was never installed.
@@ -598,3 +601,134 @@ An acceptance run SHALL be able to prove that node installation needs no request
 - **GIVEN** a passing blocked-API run
 - **WHEN** its evidence is written
 - **THEN** it records the version read from the installed core inside the node's container, the archive digest the step verified, and the run's commit — three separate facts, because the pin names the release archive and the installed binary has no digest of its own
+
+### Requirement: Host payload construction escapes operator-supplied values
+
+A harness component that builds a Host or subscription payload SHALL serialize it with a JSON encoder and SHALL NOT concatenate an address or name into a JSON literal.
+
+#### Scenario: A value with a quote stays a value
+
+- **GIVEN** an address or name containing a quote or a newline
+- **WHEN** the hosts block is built
+- **THEN** the result is valid JSON, the value is transmitted verbatim, and no extra field or record appears
+
+#### Scenario: Serialized payload round-trips
+
+- **WHEN** the payload is parsed back
+- **THEN** it equals the structure that was serialized
+
+### Requirement: Credential scans cover every length and encoding they claim
+
+A credential scan SHALL derive its search forms from the actual secret, covering short values and the encodings an argv can carry, and SHALL NOT skip a form because the value is short. A result of `absent` SHALL mean the value was searched for.
+
+#### Scenario: A short password is still scanned
+
+- **GIVEN** an administrator password shorter than eight characters present in a trace
+- **WHEN** the scan runs
+- **THEN** it is found and the result is not `absent`
+
+#### Scenario: A short base64 form is still scanned
+
+- **GIVEN** a secret shorter than sixteen bytes encoded as base64 in argv
+- **WHEN** the scan runs
+- **THEN** the encoded form is searched and found
+
+#### Scenario: A clean trace still reports absent
+
+- **GIVEN** a trace containing none of the secret's forms
+- **WHEN** the scan runs
+- **THEN** it reports absent and names the forms it searched
+
+### Requirement: Fixtures hold no other-readable private material
+
+A test fixture that writes a private key or credential SHALL create it mode `0600` inside a mode `0700` directory and SHALL remove both in cleanup.
+
+#### Scenario: Fixture key mode is asserted
+
+- **WHEN** a fixture writes a private key
+- **THEN** the file mode is `0600`, its directory is `0700`, and the test asserts both
+
+#### Scenario: Fixture cleanup removes the material
+
+- **WHEN** the test finishes, including on failure
+- **THEN** the temporary directory and its key are gone
+
+### Requirement: Pre-push gate refuses a dirty worktree
+
+The pre-push acceptance gate SHALL run against the commit that would be pushed and SHALL refuse a working tree with uncommitted changes, naming them. A local override SHALL be explicit and recorded in the run artifact.
+
+#### Scenario: A modified tracked file stops the gate
+
+- **GIVEN** a tracked file with uncommitted changes
+- **WHEN** the pre-push gate runs
+- **THEN** it exits non-zero and names the modified paths
+
+#### Scenario: The override is recorded
+
+- **GIVEN** the local override for experiments
+- **WHEN** the gate runs on a dirty tree
+- **THEN** it proceeds, records that the override was used, and the artifact names the dirty paths
+
+### Requirement: Acceptance assertions are falsifiable
+
+Every acceptance assertion SHALL fail when the property it claims is removed, and its evidence SHALL be a measurement of the product rather than a constant, a fixture default or the harness wrapper. A check that cannot go red SHALL be treated as a defect, not as coverage.
+
+#### Scenario: An assertion made of constants is rejected
+
+- **GIVEN** a case whose evidence field is written from the same constant the fixture asserts, or whose guard compares a value with itself
+- **WHEN** the case is reviewed under this requirement
+- **THEN** the field is replaced by a measured value or removed, and the case is not accepted as evidence of product behaviour
+
+#### Scenario: Removing the property turns the case red
+
+- **GIVEN** a case that claims a product branch, guard or observable outcome
+- **WHEN** that branch or guard is removed from the product build used by the case
+- **THEN** the case fails, and the recorded evidence names the failure
+
+#### Scenario: A mutation probe is recorded
+
+- **WHEN** a touched or newly added case is accepted
+- **THEN** its evidence records the mutation that was applied and the failure it produced, or an explicit inapplicable rationale
+
+### Requirement: Interruption evidence attributes the product process
+
+A case that claims a signal terminated the product SHALL deliver the signal to the product process or its process group and SHALL record the product's own exit status. The exit status of a harness wrapper or shell SHALL NOT satisfy the assertion.
+
+#### Scenario: The product, not the wrapper, is signalled
+
+- **GIVEN** an interrupted retry launched through a shell wrapper
+- **WHEN** the case sends SIGTERM
+- **THEN** the signal targets the process identifier or group recorded for the product, and the case records the product's exit status
+
+#### Scenario: A wrapper death does not prove a kill
+
+- **GIVEN** a wrapper that exits from SIGTERM while the product keeps running
+- **WHEN** the case evaluates its evidence
+- **THEN** the assertion fails instead of accepting the wrapper's status as proof
+
+#### Scenario: A trapped signal is not a terminate
+
+- **GIVEN** a product that handles SIGTERM, compensates and exits 0
+- **WHEN** the interruption case finishes
+- **THEN** it reports that the product was not terminated rather than recording a successful kill
+
+### Requirement: Acceptance probes emit no credential values
+
+An acceptance probe that reads live subscription or provisioning payloads SHALL NOT print or persist credential values, including values it does not recognise in advance. It SHALL report counts, protocol families and non-secret endpoints, and SHALL mask by credential key before a value reaches its output.
+
+#### Scenario: Proxy credentials never reach probe output
+
+- **GIVEN** a Mihomo subscription whose proxies carry `password` and `uuid` values
+- **WHEN** the probe reads and prints its facts
+- **THEN** no value of those fields appears in stdout or in captured artifacts
+
+#### Scenario: An unknown credential field is masked by key
+
+- **GIVEN** a subscription field whose key names a credential and whose value the redaction registry has never seen
+- **WHEN** the probe builds its facts
+- **THEN** the value is masked because of its key, not because of a registry match
+
+#### Scenario: Redaction is asserted on probe output
+
+- **WHEN** the probe's test runs
+- **THEN** it searches the probe's own output for sentinel and unknown credential values and fails on any occurrence

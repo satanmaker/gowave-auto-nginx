@@ -36,8 +36,11 @@ removes the world-readable database; it does not invent a policy of our own.
 - The first in-panel update becomes a no-op for the effective policy: the
   upstream drop-in appears with the same values, and a case compares
   `systemctl show` before and after.
-- The backup manifest records each file's observed mode and ownership instead of
-  asserting `0640`, and `backup-recovery` states the observed rule.
+- The backup manifest records the staged database snapshot's actual mode and
+  ownership. Restore applies `0600 gowave:gowave` to the live database, including
+  when restoring an older Format v1 archive.
+- An install rerun applies the policy to a legacy Panel with one restart; an
+  already compliant Panel with unchanged startup inputs is not restarted.
 - No service drop-in is created by the installation; the existing statements that
   say so stay true.
 
@@ -51,16 +54,18 @@ None.
 
 - `lifecycle-management`: adds the requirement that the installation establishes
   and verifies the Panel service policy in the unit it authors.
-- `backup-recovery`: the Online Backup requirement records the mode it observes
-  instead of promising `0640`.
-- `live-vps-e2e`: adds the Master-side read-back of the effective service policy
-  as a scenario the acceptance case derives from.
+- `backup-recovery`: records observed metadata for the archived SQLite member
+  and applies owner-only permissions to the published restored database.
+- `live-vps-e2e`: adds a read-only Master probe after installation and describes
+  the equivalent acceptance coverage across deployment topologies.
 
 ## Impact
 
-`modules/panel.sh` (unit writer and a read-back step), `assets/backup/gowave-backup.sh`
-(manifest mode), `tools/podman_e2e/aio.py` (new case), `tests/cases/` (catalog,
-behaviours, traceability, regenerated parity counts), and focused unit tests.
+`gowave-auto.sh` and `modules/panel.sh` (unit, install-only proof and restart
+policy), `assets/backup/gowave-backup.sh` (manifest and restore), the Podman and
+live runners, `tests/cases/` (catalog, behaviours, traceability and parity), and
+focused tests. The real update proof uses an isolated Podman cell with a fixed
+release pair; it never triggers an update on a live VPS.
 
 **Coordination:** `spec-doc-alignment` (37/39) owns `MODIFIED` blocks in
 `live-vps-e2e`; this change only `ADD`s a requirement there, so the two do not
