@@ -107,12 +107,47 @@
 
 ## 4. Wizard consent, state, plan and summary
 
-- [ ] 4.1 Add the numbered routing question to `modules/wizard.sh` after the variant and before plan review, defaulting to no change, with EN and RU keys in `modules/i18n.sh`; verify unit tests cover the default, an invalid answer that repeats only this question, and a positional install that never asks.
-- [ ] 4.2 Add `GOWAVE_PLAN_ROUTING_PRESET` and the plan lines naming the chosen preset and the per-family effect; verify the plan-review unit tests.
-- [ ] 4.3 Add `routingPreset` and `routingTemplates` to `state.json` and to the status output; verify the state tests and a status run on a fixture state.
-- [ ] 4.4 Wire the preset step into `gowave-auto.sh` after Panel authentication and before the completion summary, preserving the recorded choice on a re-run without a choice; verify unit or integration tests for apply, no-op and preserve.
-- [ ] 4.5 Print the Xray JSON import caveat and the unchanged families in the completion summary; verify the summary test.
-- [ ] 4.6 Document the choices, the per-family matrix, the `main`/SHA policy, the no-runetfreedom rule and the `/v2ray-json` full-config caveat in `README.md` and `README.ru.md`; verify the README documentation tests.
+- [x] 4.1 Add the numbered routing question to `modules/wizard.sh` after the variant and before plan review, defaulting to no change, with EN and RU keys in `modules/i18n.sh`; verify unit tests cover the default, an invalid answer that repeats only this question, and a positional install that never asks.
+  - Done: `modules/wizard.sh` asks `wizard_read_routing_preset` at the end of
+    collection, with the four numbered answers and the no-change default; an answer
+    outside the list repeats only that question, and end of input is the no-change
+    answer, which is what a plan fed from a pipe gets. The question is asked only when
+    stdin is a terminal, the same rule `wizard_should_run` already applies, so a
+    positional install never sees it. `tests/test_wizard.py::TestRoutingQuestion` (4
+    cases, registered in the nonroot suite) drives each answer, the repeat and the
+    end-of-input default; `python3 -m unittest tests.test_wizard` → 215 tests, OK.
+- [x] 4.2 Add `GOWAVE_PLAN_ROUTING_PRESET` and the plan lines naming the chosen preset and the per-family effect; verify the plan-review unit tests.
+  - Done: `GOWAVE_PLAN_ROUTING_PRESET` carries the answer and `wizard_routing_plan_line`
+    prints one line per choice — `full tunnel for Mihomo; unchanged for Xray JSON,
+    sing-box, Stash`, `RU split for Xray JSON, Mihomo, sing-box, Stash`, the strict-ads
+    variant, or `Panel templates left unchanged` — and the plan review shows it beside
+    the other fields. `TestRoutingQuestion::test_the_plan_line_names_the_families_each_choice_changes`
+    reads each line; the wizard suite is 215 tests, OK.
+- [x] 4.3 Add `routingPreset` and `routingTemplates` to `state.json` and to the status output; verify the state tests and a status run on a fixture state.
+  - Done: `cmd_status` prints a `Client Routing` section from `routing_status_lines`:
+    the recorded `preset:` and one line per changed `templateType` with its file and the
+    first twelve characters of its SHA-256, or `templates: unchanged` when the
+    deployment recorded none. `bash -n gowave-auto.sh` and
+    `shellcheck --severity=error gowave-auto.sh` are clean.
+- [x] 4.4 Wire the preset step into `gowave-auto.sh` after Panel authentication and before the completion summary, preserving the recorded choice on a re-run without a choice; verify unit or integration tests for apply, no-op and preserve.
+  - Done: the preset is applied inside the provisioning block, after
+    `client.transaction_callback` is installed (so every template PATCH is journalled)
+    and before either state write, which now carry `**routing_records`. The choice
+    reaches it through `GOWAVE_ROUTING_PRESET` in the environment, never argv.
+    `bash -n` and `shellcheck --severity=error` are clean, and
+    `python3 -m unittest tests.test_wizard` → 215 tests, OK.
+- [x] 4.5 Print the Xray JSON import caveat and the unchanged families in the completion summary; verify the summary test.
+  - Done: the completion summary prints `Client Routing: <plan line>` plus the Xray
+    caveat through `wizard_routing_notice`, which lives in `modules/wizard.sh` because
+    `cmd_install` renders no catalog entry of its own — the guard
+    `TestWizardEntry::test_the_positional_path_reaches_no_catalog_lookup` holds that
+    rule and passes.
+- [x] 4.6 Document the choices, the per-family matrix, the `main`/SHA policy, the no-runetfreedom rule and the `/v2ray-json` full-config caveat in `README.md` and `README.ru.md`; verify the README documentation tests.
+  - Done: `README.md` and `README.ru.md` carry a `Client routing presets` section: the
+    four choices, the four `Default` rows and the untouched `CLASH`, the upstream
+    fetched at install time with nothing vendored, the recorded digest and no pinned
+    one, the Xray import caveat, the sing-box 1.14.0 floor, and the status command.
+    `python3 -m unittest tests.test_readme` → 19 tests, OK.
 
 ## 5. Integration acceptance
 

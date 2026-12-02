@@ -3598,6 +3598,60 @@ class TestWizardDocumentation(unittest.TestCase):
         self.assertIn("gowave_ssh_password_file", document)
 
 
+class TestRoutingQuestion(unittest.TestCase):
+    """The client-routing choice, and the plan line that carries it.
+
+    The question is asked only on a terminal, so the plan fixtures never reach
+    it; these cases drive the reader and the line directly.
+    """
+
+    def _read(self, stdin):
+        return bash(
+            SOURCE_WIZARD + "wizard_read_routing_preset; printf '\\n'\n",
+            stdin=stdin,
+        )
+
+    def test_each_number_selects_its_preset(self):
+        for answer, expected in (
+            ("1\n", "none"),
+            ("2\n", "full-tunnel"),
+            ("3\n", "split-ru"),
+            ("4\n", "split-ru-strict-ads"),
+            ("\n", "none"),
+        ):
+            with self.subTest(answer=answer):
+                result = self._read(answer)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.strip().splitlines()[-1], expected)
+
+    def test_an_invalid_answer_repeats_only_this_question(self):
+        result = self._read("9\n3\n")
+        self.assertEqual(result.stdout.strip().splitlines()[-1], "split-ru")
+        self.assertEqual(result.stderr.count("Enter 1, 2, 3 or 4."), 1)
+        self.assertEqual(result.stderr.count("Client routing for the subscriptions"), 1)
+
+    def test_end_of_input_is_the_no_change_answer(self):
+        result = self._read("")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip().splitlines()[-1], "none")
+
+    def test_the_plan_line_names_the_families_each_choice_changes(self):
+        for choice, expected in (
+            ("full-tunnel", "full tunnel for Mihomo"),
+            ("split-ru", "RU split for Xray JSON, Mihomo, sing-box, Stash"),
+            ("split-ru-strict-ads", "strict ad blocking"),
+            ("none", "Panel templates left unchanged"),
+        ):
+            with self.subTest(choice=choice):
+                result = bash(
+                    SOURCE_WIZARD
+                    + f'GOWAVE_PLAN_ROUTING_PRESET={choice}\n'
+                    + 'wizard_routing_plan_line; printf \'\\n\'\n',
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(expected, result.stdout)
+
+
 class TestPlanReview(unittest.TestCase):
     """The review screen: start, edit the Panel, edit one node, or cancel.
 

@@ -144,6 +144,7 @@ SUITES = {
         "test_wizard.TestWizardEntry",
         "test_wizard.TestInteractiveMenu",
         "test_wizard.TestMenuActionStrictness",
+        "test_wizard.TestRoutingQuestion",
         "test_wizard.TestPlanReview",
         "test_wizard.TestLocalNodeName",
         "test_wizard.TestNodeNameReader",
