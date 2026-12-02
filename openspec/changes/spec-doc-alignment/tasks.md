@@ -121,7 +121,22 @@
 
 ## 3. Pin the quoted numbers and identifiers (4)
 
-- [ ] 3.1 B19-01 `tests/cases/catalog.yaml:3692` — the catalog reuses the NEG-02..NEG-06 identifiers for cases that witness other matrix rows (NEG-02 witnesses NEG-14, NEG-03 NEG-13, NEG-05 NEG-11/12, NEG-06 NEG-15) while the real NEG-02 row — target SSH port closed — is witnessed only by the collective NEG-04 conjunction, so an auditor matching by id reads the wrong case (+2 more). Acceptance: every NEG case id names the matrix row it witnesses, `python3 -m tools.podman_e2e.catalog generate` leaves `tests/cases/catalog.yaml` unchanged, and `python3 -m tools.podman_e2e.catalog check` reports `CATALOG: PASS`.
+- [x] 3.1 B19-01 `tests/cases/catalog.yaml:3692` — the catalog reuses the NEG-02..NEG-06 identifiers for cases that witness other matrix rows (NEG-02 witnesses NEG-14, NEG-03 NEG-13, NEG-05 NEG-11/12, NEG-06 NEG-15) while the real NEG-02 row — target SSH port closed — is witnessed only by the collective NEG-04 conjunction, so an auditor matching by id reads the wrong case (+2 more). Acceptance: every NEG case id names the matrix row it witnesses, `python3 -m tools.podman_e2e.catalog generate` leaves `tests/cases/catalog.yaml` unchanged, and `python3 -m tools.podman_e2e.catalog check` reports `CATALOG: PASS`.
+  - Done: every negative case id now names the rows its scenario witnesses:
+    `NEG-01-15`, `NEG-14`, `NEG-13`, `NEG-01-10`, `NEG-11-12`, `NEG-15`, and the two
+    properties `NEG-ALL-PASS` and `NEG-NOT-SKIPPED`. `CASE_ID_OVERRIDES` in
+    `tools/podman_e2e/catalog.py` renames them where they are derived, and
+    `LIVE_PARITY_OBSERVERS`, `MATRIX_CASE_ID`, `TEN_CASE_ID`, `negative_journal.CASE_ID`,
+    row NEG-13's witness, `behaviors.yaml`, `traceability.yaml`,
+    `docs/PODMAN_E2E_DISCOVERY.md` and the two negative test modules follow.
+    `python3 -m tools.podman_e2e.catalog generate` is a no-op after the regenerated
+    commit and `catalog check` → `CATALOG: PASS`; `python3 -m tools.podman_e2e.trace
+    --strict` → `68 scenarios, 68 rows, 0 gaps`.
+    `tests/test_podman_negative_matrix.py::TestNegativeCaseIds` compares the rows an id
+    names with the rows its `live_scenario` names and refuses a case that reuses a
+    row's number — red on the old catalog (the two sets differ for five cases), green
+    after; `python3 -m unittest tests.test_podman_negative_matrix
+    tests.test_podman_negative_journal` → OK.
 - [x] 3.2 B20-03 `tests/cases/matrix.yaml:208` — the comment above panel-only claims `Its budget matches the Multi-Node one` while its `runtime_budget_seconds` is 4500 and the multi-node cell carries 6300 (+1 more). Acceptance: the comment states 4500 and why it differs, and a test that reads the panel-only block and compares the comment's number with `runtime_budget_seconds` is red on today's file.
   - Done: the comment above the panel-only block states 4500 s, why it is not the
     6300 s the Multi-Node cell carries, and the measured PASS cell

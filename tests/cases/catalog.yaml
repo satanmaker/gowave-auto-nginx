@@ -3688,7 +3688,7 @@ cases:
       - vision_runtime_cases
       case: GATE-STATUS
   promotion_target: null
-- id: NEG-01
+- id: NEG-01-15
   requirement: Negative Scenario and Fault Injection Tests
   live_scenario: Matrix of fifteen fault scenarios verified (NEG-01..NEG-15)
   assertion: '**GIVEN** a valid E2E config with isolated local preflight fixtures and a confirmed disposable
@@ -3790,7 +3790,7 @@ cases:
     terminate at their designated boundaries' is a property of the suite's case list rather than a verdict
     one run can produce, and `catalog gaps` with the divergence table is what audits it.
   promotion_target: null
-- id: NEG-02
+- id: NEG-14
   requirement: Negative Scenario and Fault Injection Tests
   live_scenario: A registered Worker name claimed for another address is rejected without mutation (NEG-14)
   assertion: '**GIVEN** `worker-1` is registered in Master `state.json` for one address, and all associated
@@ -3834,7 +3834,7 @@ cases:
       - state_unchanged
       case: MN-DUP-ADD
   promotion_target: null
-- id: NEG-03
+- id: NEG-13
   requirement: Negative Scenario and Fault Injection Tests
   live_scenario: Partial SSH deployment leaves no false COMMITTED journal state (NEG-13)
   assertion: '**GIVEN** SSH connection to Worker is interrupted mid-installation
@@ -3926,7 +3926,7 @@ cases:
       - state_mode_is_private
       - transport_refused
   promotion_target: null
-- id: NEG-04
+- id: NEG-01-10
   requirement: Negative Scenario and Fault Injection Tests
   live_scenario: Preflight, lifecycle, and protocol scenarios verified (NEG-01..NEG-10)
   assertion: '**GIVEN** isolated fixtures for NEG-01..NEG-04, an isolated ACME failure setup for NEG-05,
@@ -3981,7 +3981,7 @@ cases:
     `MN-OUTAGE` records as offline and control-plane seconds; the conjunction over the ten is a suite
     property, not a verdict a single case can read.
   promotion_target: null
-- id: NEG-05
+- id: NEG-11-12
   requirement: Negative Scenario and Fault Injection Tests
   live_scenario: Backup and restore negative scenarios verified (NEG-11, NEG-12)
   assertion: '**GIVEN** disposable VPS confirmed and negative test suite enabled
@@ -4013,7 +4013,7 @@ cases:
       - refused
       case: MN-BACKUP-BAD
   promotion_target: null
-- id: NEG-06
+- id: NEG-15
   requirement: Negative Scenario and Fault Injection Tests
   live_scenario: Forged or expired Panel JWT is rejected (NEG-15)
   assertion: '**GIVEN** the runner has an otherwise valid authenticated Panel API session
@@ -4053,7 +4053,7 @@ cases:
       - signing_key_present
       case: AIO-AUTH-NEG
   promotion_target: null
-- id: NEG-07
+- id: NEG-ALL-PASS
   requirement: Negative Scenario and Fault Injection Tests
   live_scenario: Negative suite PASS requires all fifteen scenarios to pass
   assertion: '**GIVEN** `TEST_NEGATIVE_SUITE=true`
@@ -4109,7 +4109,7 @@ cases:
     cases; the live `negative_tests` field, the `NOT_RUN` and `PARTIAL` states and a skip verdict of INCOMPLETE
     do not exist in this contour, whose aggregate turns a skipped declared case into FAIL.
   promotion_target: null
-- id: NEG-08
+- id: NEG-NOT-SKIPPED
   requirement: Negative Scenario and Fault Injection Tests
   live_scenario: Negative suite cannot be silently skipped for a passing run
   assertion: '**GIVEN** `TEST_NEGATIVE_SUITE=false`

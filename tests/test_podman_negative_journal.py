@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Suite nonroot: a Worker whose transport never answered is not registered.
 
-``NEG-03`` is §Negative Scenario and Fault Injection Tests in
+``NEG-13`` is §Negative Scenario and Fault Injection Tests in
 ``openspec/specs/podman-e2e/spec.md``: when the SSH
 connection to a Worker is interrupted mid-installation, the recovery journal on
 the Master is not ``COMMITTED``, the recorded rollback removes the partial Panel
@@ -448,7 +448,7 @@ class TestNegativeJournalDamage(unittest.TestCase):
 
     def assert_refused(self, damage):
         _, refusal = run_case(damage=damage)
-        self.assertIsNotNone(refusal, f"{damage} did not make NEG-03 refuse")
+        self.assertIsNotNone(refusal, f"{damage} did not make NEG-13 refuse")
         self.assertIn(EXPECTED_REFUSALS[damage], refusal)
 
     def test_a_port_with_a_listener_is_refused(self):

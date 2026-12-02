@@ -39,7 +39,7 @@ from typing import Any, Dict, List
 from tools.podman_e2e import topology
 from tools.podman_e2e.runner import CaseBlocked, require
 
-CASE_ID = "NEG-03"
+CASE_ID = "NEG-13"
 
 #: The Worker the case registers. It is never reached: the address has no sshd
 #: on the port the command is told to dial — the All-in-One host runs one on 22,
@@ -466,7 +466,7 @@ def _master_script(product: Any, script: str, timeout: int) -> Any:
 def case_partial_worker_install_leaves_no_committed_journal(
     product: Any, run: Any
 ) -> Dict[str, Any]:
-    """NEG-03: a Worker whose transport never answered is not a registered Worker."""
+    """NEG-13: a Worker whose transport never answered is not a registered Worker."""
     values = _parse(_master_script(product, driver_script(), timeout=900))
 
     # A journal this case cannot set aside, or a host that lost its state file

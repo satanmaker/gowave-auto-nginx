@@ -112,7 +112,7 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 | Live scenario parity | `TXN-01` |
 | Live scenario parity | `TXN-02` |
 | Live scenario parity | `TXN-03` |
-| Live scenario parity | `NEG-03` |
+| Live scenario parity | `NEG-13` |
 | Live scenario parity | `OWN-01` |
 | Live scenario parity | `OWN-02` |
 | Live scenario parity | `OWN-03` |
@@ -121,7 +121,7 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 | Live scenario parity | `HOOK-04` |
 | Live scenario parity | `HOOK-01` |
 | Live scenario parity | `REV-01`, `REV-02`, `BOOT-02` |
-| Live scenario parity | `NEG-01`, `NEG-04` |
+| Live scenario parity | `NEG-01-15`, `NEG-01-10` |
 | Live scenario parity | `AIO-AUTH-NEG`, `MN-DUP-ADD`, `RED-01`, `RED-02`, `APIC-01` |
 | Independent Multi-Node acceptance topology | `MN-ENV-CONTRACT`, `MN-NODE-NAME` |
 | Independent All-in-One acceptance topology | `VERIFIED-ARTIFACT-FETCH` |

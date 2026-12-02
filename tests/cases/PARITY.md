@@ -123,14 +123,14 @@ be published.
 | DP-13 | container | pre-push | Ingress evidence is ambiguous | Data Plane E2E Traffic Through All VPN Endpoints |
 | DP-14 | container | pre-push | Data Plane is explicitly disabled | Data Plane E2E Traffic Through All VPN Endpoints |
 | DP-15 | container | pre-push | One or more mandatory runtime cases fail | Data Plane E2E Traffic Through All VPN Endpoints |
-| NEG-01 | partial | pre-push | Matrix of fifteen fault scenarios verified (NEG-01..NEG-15) | Negative Scenario and Fault Injection Tests |
-| NEG-02 | container | pre-push | A registered Worker name claimed for another address is rejected without mutation (NEG-14) | Negative Scenario and Fault Injection Tests |
-| NEG-03 | container | pre-push | Partial SSH deployment leaves no false COMMITTED journal state (NEG-13) | Negative Scenario and Fault Injection Tests |
-| NEG-04 | partial | pre-push | Preflight, lifecycle, and protocol scenarios verified (NEG-01..NEG-10) | Negative Scenario and Fault Injection Tests |
-| NEG-05 | container | pre-push | Backup and restore negative scenarios verified (NEG-11, NEG-12) | Negative Scenario and Fault Injection Tests |
-| NEG-06 | container | pre-push | Forged or expired Panel JWT is rejected (NEG-15) | Negative Scenario and Fault Injection Tests |
-| NEG-07 | partial | pre-push | Negative suite PASS requires all fifteen scenarios to pass | Negative Scenario and Fault Injection Tests |
-| NEG-08 | partial | pre-push | Negative suite cannot be silently skipped for a passing run | Negative Scenario and Fault Injection Tests |
+| NEG-01-15 | partial | pre-push | Matrix of fifteen fault scenarios verified (NEG-01..NEG-15) | Negative Scenario and Fault Injection Tests |
+| NEG-14 | container | pre-push | A registered Worker name claimed for another address is rejected without mutation (NEG-14) | Negative Scenario and Fault Injection Tests |
+| NEG-13 | container | pre-push | Partial SSH deployment leaves no false COMMITTED journal state (NEG-13) | Negative Scenario and Fault Injection Tests |
+| NEG-01-10 | partial | pre-push | Preflight, lifecycle, and protocol scenarios verified (NEG-01..NEG-10) | Negative Scenario and Fault Injection Tests |
+| NEG-11-12 | container | pre-push | Backup and restore negative scenarios verified (NEG-11, NEG-12) | Negative Scenario and Fault Injection Tests |
+| NEG-15 | container | pre-push | Forged or expired Panel JWT is rejected (NEG-15) | Negative Scenario and Fault Injection Tests |
+| NEG-ALL-PASS | partial | pre-push | Negative suite PASS requires all fifteen scenarios to pass | Negative Scenario and Fault Injection Tests |
+| NEG-NOT-SKIPPED | partial | pre-push | Negative suite cannot be silently skipped for a passing run | Negative Scenario and Fault Injection Tests |
 | HOOK-01 | container | pre-push | Pre-existing global deploy hook blocks installation safely | Global Certbot Deploy Hook Ownership |
 | HOOK-02 | container | pre-push | Transaction-created hook is cleaned up only while still owned | Global Certbot Deploy Hook Ownership |
 | HOOK-03 | container | pre-push | Uncatchable Worker termination is recovered before the next mutation | Global Certbot Deploy Hook Ownership |
@@ -181,10 +181,10 @@ be published.
 - **DP-09** — Container proves explicit verify anchors and no global trust change; public Let's Encrypt issuance is live-only.
 - **DP-10** — Container proves the injected verify anchor is required; real Staging material is live-only.
 - **DP-11** — Container proves fixture CA pinning by digest; real Staging CA distribution is live-only.
-- **NEG-01** — Container witnesses the matrix one case per row, each at its own boundary; 'all 15 scenarios terminate at their designated boundaries' is a property of the suite's case list rather than a verdict one run can produce, and `catalog gaps` with the divergence table is what audits it.
-- **NEG-04** — Container witnesses the ten rows one case per sentence, including the timeout bounds `MN-OUTAGE` records as offline and control-plane seconds; the conjunction over the ten is a suite property, not a verdict a single case can read.
-- **NEG-07** — Container proves the aggregate refuses a run that recorded any non-PASS among its declared cases; the live `negative_tests` field, the `NOT_RUN` and `PARTIAL` states and a skip verdict of INCOMPLETE do not exist in this contour, whose aggregate turns a skipped declared case into FAIL.
-- **NEG-08** — Container proves a run cannot report PASS while a declared case is SKIP; the negative phase the sentence names, and its INCOMPLETE verdict, are live-only because this suite has no switch that disables a phase and aggregates a skip to FAIL.
+- **NEG-01-15** — Container witnesses the matrix one case per row, each at its own boundary; 'all 15 scenarios terminate at their designated boundaries' is a property of the suite's case list rather than a verdict one run can produce, and `catalog gaps` with the divergence table is what audits it.
+- **NEG-01-10** — Container witnesses the ten rows one case per sentence, including the timeout bounds `MN-OUTAGE` records as offline and control-plane seconds; the conjunction over the ten is a suite property, not a verdict a single case can read.
+- **NEG-ALL-PASS** — Container proves the aggregate refuses a run that recorded any non-PASS among its declared cases; the live `negative_tests` field, the `NOT_RUN` and `PARTIAL` states and a skip verdict of INCOMPLETE do not exist in this contour, whose aggregate turns a skipped declared case into FAIL.
+- **NEG-NOT-SKIPPED** — Container proves a run cannot report PASS while a declared case is SKIP; the negative phase the sentence names, and its INCOMPLETE verdict, are live-only because this suite has no switch that disables a phase and aggregates a skip to FAIL.
 - **TD-05** — Container proves lock ordering and hook protocol; provider snapshots are live-only.
 - **BOOT-01** — Container proves host identity precedes the password; the live controller's public-target path is live-only.
 - **BOOT-02** — Container proves bounded key lifetime and revocation; live account behaviour is live-only.

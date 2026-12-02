@@ -1042,9 +1042,9 @@ cases_by_requirement:
       the API rollback finalized a clean rollback itself, so the journal said
       ROLLED_BACK over a host that was never put back.
   - requirement: Live scenario parity
-    cases: [NEG-03]
+    cases: [NEG-13]
     reason: >-
-      NEG-03 is the container half of the live scenario "Partial SSH deployment
+      NEG-13 is the container half of the live scenario "Partial SSH deployment
       leaves no false COMMITTED journal state": what the Master records when the
       transport to a Worker it has already registered never answers. The
       operator's own `node add` runs on the installed Master, addressed to an
@@ -1334,19 +1334,19 @@ cases_by_requirement:
       transport is a seam and the host is a model: no SSH server answers, and
       none of the three claims one does.
   - requirement: Live scenario parity
-    cases: [NEG-01, NEG-04]
+    cases: [NEG-01-15, NEG-01-10]
     reason: >-
       both serve the parity sentence for the live negative suite's own matrix —
       the table about fault, component and the boundary the run has to stop at,
       which the delta spec states no scenario about. The table is a conjunction,
       so what the two cases read is the suite's case list rather than a verdict:
-      NEG-01 requires the live requirement's sentence to still print fifteen
+      NEG-01-15 requires the live requirement's sentence to still print fifteen
       rows, one per scenario id, each row's component cell still naming the
       component the case's table names, the live runner still defining one
       `run_neg_NN_*` function per row, and every witness a case this suite
       builds for the contour that row names — read from the catalog's own driver
       registry, so a witness removed from the code fails here instead of quietly
-      emptying a catalog entry. NEG-04 is the same audit over the first ten rows,
+      emptying a catalog entry. NEG-01-10 is the same audit over the first ten rows,
       whose sentence states its scope inline (`NEG-01 through NEG-10`) instead of
       printing the table. Their damages are a row unbolded, a row naming another
       component, a sentence that lost the ten-row scope, a runner missing one

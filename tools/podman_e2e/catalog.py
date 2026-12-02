@@ -1714,6 +1714,23 @@ def driver_registry() -> Dict[str, Dict[str, Dict[str, Any]]]:
 # make for us, so it is declared here — and pinned from both sides: the named case
 # must be one the code builds for that topology, and the evidence written into the
 # catalog entry is read out of that case rather than typed by hand.
+#: The negative requirement's scenarios are numbered by position, and those
+#: numbers collide with the rows of the matrix the first scenario prints: the
+#: case built for scenario two carried the id `NEG-02` while witnessing row
+#: `NEG-14`, so an auditor matching by id read "target SSH port closed" and found
+#: a duplicate-claim refusal. Each case is therefore named after the row it
+#: witnesses, and a conjunction after the rows it quantifies over.
+CASE_ID_OVERRIDES: Dict[str, str] = {
+    "NEG-01": "NEG-01-15",
+    "NEG-02": "NEG-14",
+    "NEG-03": "NEG-13",
+    "NEG-04": "NEG-01-10",
+    "NEG-05": "NEG-11-12",
+    "NEG-06": "NEG-15",
+    "NEG-07": "NEG-ALL-PASS",
+    "NEG-08": "NEG-NOT-SKIPPED",
+}
+
 LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     "DP-01": {"aio": "AIO-MATRIX", "multi-node": "MN-MATRIX"},
     # The live sentence is about the budget a single request's handshake gets
@@ -2028,7 +2045,7 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # that are copies of the real one and each fail exactly one clause, then
     # reads the same route with the real token before and after. The Panel is the
     # Master's on both contours, so one case answers for both.
-    "NEG-06": {"aio": "AIO-AUTH-NEG", "multi-node": "AIO-AUTH-NEG"},
+    "NEG-15": {"aio": "AIO-AUTH-NEG", "multi-node": "AIO-AUTH-NEG"},
     # The duplicate is refused from `state.json` before the Panel client exists,
     # which is a fact about the Master's own registration record: `MN-DUP-ADD`
     # runs the operator's verb a second time over a committed pair and reads the
@@ -2036,27 +2053,27 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # registration it duplicates is `node add`, which only a cluster performs —
     # the All-in-One install registers its local node inside the same transaction
     # and never exposes a second dispatch for a duplicate to collide with.
-    "NEG-02": {"multi-node": "MN-DUP-ADD"},
+    "NEG-14": {"multi-node": "MN-DUP-ADD"},
     # Two corruptions of one archive: a container that does not read and a
     # database that does not open. `MN-BACKUP-BAD` writes one broken archive per
     # promise and asks the product's restore to refuse each before it mutates a
     # live file; the database variant carries a manifest that names the digest of
     # what it actually ships, so the integrity check the product runs on its
     # staged copy is the only gate left.
-    "NEG-05": {"multi-node": "MN-BACKUP-BAD"},
+    "NEG-11-12": {"multi-node": "MN-BACKUP-BAD"},
     # The sentence is the aggregate: any declared scenario that did not reach PASS
     # leaves `negative_tests` not PASS. The container's aggregate is the one
     # `GATE-STATUS` builds — a run whose runtime cases fail reports FAIL and names
     # them, and a run whose runtime cases are all INCOMPLETE does not report PASS —
     # so the same case answers for both contours. The live field, `NOT_RUN` and
     # `PARTIAL` are the live runner's own vocabulary and stay live-only.
-    "NEG-07": {"aio": "GATE-STATUS", "multi-node": "GATE-STATUS"},
+    "NEG-ALL-PASS": {"aio": "GATE-STATUS", "multi-node": "GATE-STATUS"},
     # The switch the sentence names does not exist here: this suite has no phase
     # to disable, and a declared case that is skipped is a FAIL rather than an
     # INCOMPLETE. What the container can prove is the other half — that a skipped
     # declaration never becomes a PASS — which is the rule `DP-14` reads for the
     # data plane and `skip_policy` enforces for every declared case.
-    "NEG-08": {"aio": "DP-14", "multi-node": "DP-14"},
+    "NEG-NOT-SKIPPED": {"aio": "DP-14", "multi-node": "DP-14"},
     # The controller aborts before it asks for a password when the fingerprint it
     # was shown does not match the host's key. `SSHID-02` drives the product's own
     # bootstrap against a modelled transport and reads the authentication itself:
@@ -2209,7 +2226,8 @@ def build_catalog(
         if not prefix:
             raise ValueError(f"No stable ID prefix for requirement: {scenario.requirement!r}")
         counters[prefix] = counters.get(prefix, 0) + 1
-        case_id = f"{prefix}-{counters[prefix]:02d}"
+        positional = f"{prefix}-{counters[prefix]:02d}"
+        case_id = CASE_ID_OVERRIDES.get(positional, positional)
         environment, note = classify(scenario.requirement, scenario.title, environments)
         if environment == "live-only":
             runs_in = ["live"]

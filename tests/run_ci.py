@@ -435,6 +435,7 @@ SUITES = {
         "test_podman_negative_matrix.TestNegativeMatrixRegistration",
         "test_podman_negative_matrix.TestNegativeMatrixCases",
         "test_podman_negative_matrix.TestNegativeMatrixDamage",
+        "test_podman_negative_matrix.TestNegativeCaseIds",
         "test_podman_lock_cases.TestLockHolderProgram",
         "test_podman_lock_cases.TestPairLockOverLocalHolders",
         "test_podman_lock_cases.TestLeaseContract",
