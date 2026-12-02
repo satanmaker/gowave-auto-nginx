@@ -456,7 +456,7 @@ Both acceptance suites MUST share one case catalog. A new case MUST be implement
 
 ### Requirement: Live scenario parity
 
-The Podman suite MUST provide a case for every live acceptance scenario whose behavior is reproducible in containers. Of the current 125 live scenarios, 115 are container-reproducible, 8 are partially reproducible, and 2 are live-only. Partial cases MUST state which part the container proves and which part only the live run proves. The parity inventory MUST be checked in and MUST fail when a live scenario has neither a Podman case nor a justified classification.
+The Podman suite MUST provide a case for every live acceptance scenario whose behavior is reproducible in containers. Partial cases MUST state which part the container proves and which part only the live run proves. The checked-in parity inventory MUST be the only record of classification counts and MUST fail when a live scenario has neither a Podman case nor a justified classification. This requirement MUST NOT restate a count.
 
 #### Scenario: Parity inventory matches both suites
 
@@ -477,6 +477,11 @@ The Podman suite MUST provide a case for every live acceptance scenario whose be
 - **THEN** the catalog records its promotion target and owning live requirement
 - **AND** the case is still executed in the pre-push gate
 
+#### Scenario: The specification does not restate counts
+
+- **WHEN** the requirement text and the parity inventory are compared
+- **THEN** the requirement quotes no classification count
+- **AND** the audit compares the inventory with the catalog, and any disagreement fails there rather than being discovered by a reader
 ### Requirement: Trustworthy result and diagnostics
 
 Every case MUST produce structured evidence and sanitized diagnostics. Unexpected skips, blocked cases, or partial execution MUST NOT be reported as a successful acceptance run. A case that needs a successful installation MUST gate on it and MUST report BLOCKED when no installation succeeded, instead of asserting about a host that was never installed.

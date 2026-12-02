@@ -101,29 +101,35 @@ The installer SHALL provision `SECRET_KEY` to `gowave-node` strictly via standar
 - **THEN** the base64 payload is piped via stdin or read from a mode `0600` file that is immediately unlinked, and process inspection of both local `ssh` processes and remote runners via `/proc/<pid>/cmdline` or `ps aux` reveals zero credentials.
 
 ### Requirement: Exact Node Config Profile and Inbound Association Payload
+
 The system SHALL link Config Profiles and active inbounds to GoWave nodes using the exact API structure required by GoWave backend (`activeConfigProfileUuid` and `activeInbounds`), enforcing that all active inbounds assigned to the Node belong to that single active Config Profile.
 
 #### Scenario: Successful node profile association
-- **GIVEN** an active GoWave Node and a provisioned unified Config Profile containing all 5 MVP inbounds
-- **WHEN** `POST /api/nodes` or `PATCH /api/nodes/{uuid}` is sent with `configProfile.activeConfigProfileUuid` and array `configProfile.activeInbounds` containing the 4 UUIDs belonging to that profile
+
+- **GIVEN** an active GoWave Node and a provisioned unified Config Profile containing that Profile's inbounds — four without a Vision inbound and five with it enabled
+- **WHEN** `POST /api/nodes` or `PATCH /api/nodes/{uuid}` is sent with `configProfile.activeConfigProfileUuid` and array `configProfile.activeInbounds` containing every UUID belonging to that profile
 - **THEN** GoWave responds with HTTP 200/201 confirming `activeConfigProfileUuid` and `activeInbounds` are bound to the node, and the node receives the compiled Xray config.
 
 #### Scenario: Rejection of inbounds from differing config profiles (negative test)
+
 - **GIVEN** an active GoWave Node with an assigned active Config Profile
 - **WHEN** an update is dispatched attempting to add an inbound UUID that belongs to a different Config Profile
 - **THEN** GoWave rejects the transaction with an error indicating the inbound does not belong to the active config profile, and leaves the Node's active profile and inbounds unmutated.
 
 #### Scenario: Algorithmic idempotency and state reconciliation via state.json
+
 - **GIVEN** an existing deployment where resources have previously been provisioned
 - **WHEN** the installer runs subsequent provisioning or reconciliation cycles
 - **THEN** it reads `/var/lib/gowave-auto-nginx/state.json`, queries GoWave API to verify resource existence by name and remark, adopts existing UUIDs without creating duplicate entries, and atomically updates `state.json`.
 
 #### Scenario: Verification checklist for compiled Xray config
+
 - **GIVEN** a provisioned unified Config Profile in GoWave Panel
 - **WHEN** the installer queries `GET /api/config-profiles/{uuid}/computed-config`
-- **THEN** GoWave responds with HTTP 200, `response.config` is valid parseable JSON containing exactly 4 inbounds with populated `streamSettings.security` fields, REALITY settings with valid keys on port 8443, and zero top-level error fields.
+- **THEN** GoWave responds with HTTP 200, `response.config` is valid parseable JSON containing exactly the profile's inbounds — four without Vision and five with an enabled Vision inbound — with populated `streamSettings.security` fields, REALITY settings with valid keys on port 8443, and zero top-level error fields.
 
 #### Scenario: Internal squad inbound union update via PATCH /api/internal-squads
+
 - **GIVEN** an existing Internal Squad (`Default MVP Squad`)
 - **WHEN** additional worker inbounds are associated during worker node onboarding
 - **THEN** the orchestrator dispatches `PATCH /api/internal-squads` with `uuid`, `name`, and the full union array of master and worker inbound UUIDs in the request body (calling `UpdateInternalSquadCommand`), avoiding 405 Method Not Allowed errors on `/api/internal-squads/{uuid}`, and GoWave updates the squad membership.
@@ -137,18 +143,20 @@ The `gowave-node` daemon SHALL directly supervise the Xray core child process wi
 - **THEN** `gowave-node` detects process exit and automatically respawns Xray core.
 
 ### Requirement: Multi-Node Distributed Edge Podman Verification Gate
-The verification harness SHALL provide an automated dual-container Podman testbed (`./tests/podman_testbed.sh multi-node`) verifying deployment scaffolds, returning exit code 77 (unavailable/skipped) until full multi-node client tunneling is executed.
+
+The verification harness SHALL provide the automated dual-container Podman testbed (`./tests/podman_testbed.sh multi-node`) and SHALL execute the multi-node data-plane cases in the container gate with their independently enabled Vision inbounds. A scaffold that returns without running them SHALL NOT be accepted as their result.
 
 #### Scenario: Multi-node Podman testbed scaffold status
+
 - **GIVEN** the isolated Podman bridge network scaffold in `tests/podman_testbed.sh`
 - **WHEN** `./tests/podman_testbed.sh multi-node` is executed
-- **THEN** it explicitly returns exit code 77 (unavailable/skipped), documenting that full multi-node E2E client data tunneling is deferred to dedicated live multi-node VPS testing, preventing false positive verification claims.
+- **THEN** it executes the catalog's multi-node data-plane cases and reports their verdicts; a scaffold that refuses or does nothing is not accepted as the result of those cases
 
 #### Scenario: Multi-node discovery and node address uniqueness
+
 - **GIVEN** a panel managing `local-node` on address `127.0.0.1`
 - **WHEN** an operator provisions an additional worker node
 - **THEN** GoWave enforces address uniqueness (`UNIQUE(address)`), requiring distinct network addressing for the worker, and subsequent queries to `GET /api/nodes` return both `local-node` and the worker node with their respective profiles and inbounds.
-
 ### Requirement: Persisted node edge identity
 The deployment state SHALL record each host's role, node identity, explicit domain roles, certificate SAN ownership and selected lineage paths with a schema version. State SHALL remain secret-free for draft and report use, preserve existing UUID associations and be reconciled with Panel and host readback before adoption or resume.
 

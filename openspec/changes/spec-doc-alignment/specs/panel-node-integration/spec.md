@@ -38,13 +38,13 @@ The system SHALL link Config Profiles and active inbounds to GoWave nodes using 
 
 ### Requirement: Multi-Node Distributed Edge Podman Verification Gate
 
-The verification harness SHALL provide the automated dual-container Podman testbed (`./tests/podman_testbed.sh multi-node`) and SHALL execute the multi-node data-plane cases in the container gate with their independently enabled Vision inbounds. Exit code 77 SHALL NOT be the outcome for those cases.
+The verification harness SHALL provide the automated dual-container Podman testbed (`./tests/podman_testbed.sh multi-node`) and SHALL execute the multi-node data-plane cases in the container gate with their independently enabled Vision inbounds. A scaffold that returns without running them SHALL NOT be accepted as their result.
 
 #### Scenario: Multi-node Podman testbed scaffold status
 
 - **GIVEN** the isolated Podman bridge network scaffold in `tests/podman_testbed.sh`
 - **WHEN** `./tests/podman_testbed.sh multi-node` is executed
-- **THEN** it executes the catalog's multi-node data-plane cases and reports their verdicts, and exit code 77 is not accepted as the result of those cases
+- **THEN** it executes the catalog's multi-node data-plane cases and reports their verdicts; a scaffold that refuses or does nothing is not accepted as the result of those cases
 
 #### Scenario: Multi-node discovery and node address uniqueness
 

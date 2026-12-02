@@ -84,18 +84,20 @@ The security subsystem SHALL apply a role-specific deny-by-default inbound polic
 - **WHEN** a Panel-only host is configured
 - **THEN** only discovered SSH and TCP 80/443 are publicly allowed by the managed policy; no local Node API exception is created and absent Node listeners are reported as not applicable.
 ### Requirement: Optional Swap Space Management
-The security subsystem SHALL provide filesystem-aware swap allocation (1 GiB) using `dd if=/dev/zero` or `btrfs filesystem mkswapfile` (strictly avoiding `fallocate` holes on XFS/Btrfs), safely detecting existing swap and container virtualization limitations.
+
+The security subsystem SHALL provide filesystem-aware swap allocation (1 GiB): `dd if=/dev/zero` on XFS, `btrfs filesystem mkswapfile` on Btrfs, and `fallocate` with a `dd` fallback on other filesystems, safely detecting existing swap and container virtualization limitations.
 
 #### Scenario: Swap creation on low-memory VPS
+
 - **GIVEN** a KVM VPS with <= 1GB RAM and no active swap
 - **WHEN** swap configuration is evaluated
-- **THEN** it verifies that unmanaged `/swapfile` does not exist (refusing to overwrite), creates a 1GB swap file using filesystem-appropriate tools (handling Btrfs via `btrfs filesystem mkswapfile` and others via `fallocate`/`dd`), sets mode 0600, activates via `swapon`, and persists to `/etc/fstab` atomically only after successful activation.
+- **THEN** it verifies that unmanaged `/swapfile` does not exist (refusing to overwrite), creates a 1GB swap file using the filesystem-appropriate tool (Btrfs via `btrfs filesystem mkswapfile`, XFS via `dd`, others via `fallocate` with a `dd` fallback), sets mode 0600, activates via `swapon`, and persists to `/etc/fstab` atomically only after successful activation.
 
 #### Scenario: Skip swap on containerized environments
+
 - **GIVEN** an LXC or OpenVZ container where `swapon` is restricted
 - **WHEN** swap configuration is evaluated
 - **THEN** swap creation is skipped gracefully without raising a fatal error.
-
 ### Requirement: Automated Security Updates Without Auto-Reboot
 The security subsystem SHALL apply and verify unattended security updates during normal Master and Worker installation on supported Debian and Ubuntu releases. It SHALL ensure the required package, effective security origins, periodic execution and active persistent timers, with automatic reboot disabled. Existing administrator origins SHALL NOT be silently removed or reported as security-only.
 

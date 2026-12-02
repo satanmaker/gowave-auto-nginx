@@ -236,10 +236,21 @@ configure_swap() {
                     rm -f "$swapfile"
                 fi
             else
-                if fallocate -l 1G "$swapfile" 2>/dev/null || {
+                # XFS refuses a swapfile made with fallocate: the unwritten
+                # extents hold no blocks until written and swapon rejects the
+                # file. The zeros come from dd there; every other filesystem
+                # keeps the fast path and falls back to dd when it fails.
+                local swap_allocated=false
+                if [[ "$fs_type" == "xfs" ]]; then
                     rm -f "$swapfile"
-                    dd if=/dev/zero of="$swapfile" bs=1M count=1024 status=none
-                }; then
+                    dd if=/dev/zero of="$swapfile" bs=1M count=1024 status=none && swap_allocated=true
+                elif fallocate -l 1G "$swapfile" 2>/dev/null; then
+                    swap_allocated=true
+                else
+                    rm -f "$swapfile"
+                    dd if=/dev/zero of="$swapfile" bs=1M count=1024 status=none && swap_allocated=true
+                fi
+                if [[ "$swap_allocated" == "true" ]]; then
                     chmod 0600 "$swapfile"
                     if mkswap "$swapfile" >/dev/null; then
                         swap_created=true

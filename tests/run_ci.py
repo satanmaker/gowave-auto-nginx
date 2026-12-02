@@ -542,6 +542,8 @@ SUITES = {
     ),
     "root": (
         "test_root.TestRoot",
+        "test_root.TestSwapAvoidsFallocateOnXfs",
+        "test_spec_statements.TestCorrectedSpecStatements",
         "test_cleanup_guard_root.TestCleanupRemovesAnOwnedOverride",
         "test_root.TestFail2banJailOnAHost",
         "test_root.TestDotPolicyOnAHost",

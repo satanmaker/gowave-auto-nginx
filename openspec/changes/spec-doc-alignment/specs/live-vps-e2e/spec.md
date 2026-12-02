@@ -4,7 +4,7 @@
 
 ### Requirement: Local interactive operator entrypoint
 
-The system MUST provide a Linux local operator entrypoint that collects Master and Worker public IPv4 addresses, SSH ports and logins, hidden SSH passwords, Master Panel and REALITY domains, an optional Master Vision domain, Worker NGINX and REALITY domains, and ACME registration email. It MUST require exactly two Master domains and two Worker domains, and MUST treat Vision as independently optional on each host.
+The system MUST provide a Linux local operator entrypoint that collects both targets' public IPv4 addresses, SSH ports, logins and hidden SSH passwords, the Master Panel and REALITY domains, the Worker NGINX and REALITY domains, and the ACME registration email. Exactly two Master domains and two Worker domains are required; each host's Vision domain is independently optional and adds only its own inbound.
 
 #### Scenario: Five-domain input is validated before network access
 
@@ -17,15 +17,3 @@ The system MUST provide a Linux local operator entrypoint that collects Master a
 - **WHEN** the operator enters an SSH password
 - **THEN** the password is read through a hidden prompt and passed only to the in-memory SSH authentication call
 - **AND** the password MUST NOT appear in argv, environment variables, config files, logs, reports, or CI secrets
-
-#### Scenario: A topology without Vision is valid
-
-- **GIVEN** an operator who leaves the Master Vision domain empty
-- **WHEN** the plan is validated
-- **THEN** the plan is accepted with the four-inbound topology described elsewhere in this specification, without requiring a Worker Vision domain
-
-#### Scenario: Vision adds one domain and one inbound per host where enabled
-
-- **GIVEN** an operator who enters a Master Vision domain
-- **WHEN** the plan is validated
-- **THEN** the Master plan includes that Vision domain and its inbound, an empty Worker Vision remains valid, and a Worker Vision adds only its own domain and inbound

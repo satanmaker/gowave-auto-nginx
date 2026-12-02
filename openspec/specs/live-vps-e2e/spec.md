@@ -1056,11 +1056,11 @@ be INCOMPLETE; aggregate counters MUST NOT be a PASS fallback. PCAP files and pa
 
 ### Requirement: Local interactive operator entrypoint
 
-The system MUST provide a Linux local operator entrypoint that collects Master and Worker public IPv4 addresses, SSH ports and logins, hidden SSH passwords, Master Panel/REALITY/Vision domains, Worker NGINX/REALITY domains, and ACME registration email. The interactive topology MUST support exactly three required Master domains and two required Worker domains without requiring a Worker Vision domain.
+The system MUST provide a Linux local operator entrypoint that collects both targets' public IPv4 addresses, SSH ports, logins and hidden SSH passwords, the Master Panel and REALITY domains, the Worker NGINX and REALITY domains, and the ACME registration email. Exactly two Master domains and two Worker domains are required; each host's Vision domain is independently optional and adds only its own inbound.
 
 #### Scenario: Five-domain input is validated before network access
 
-- **WHEN** the operator enters the two target addresses and five domain names
+- **WHEN** the operator enters the two target addresses and the domain names (five when both Vision domains are enabled, four when neither is)
 - **THEN** the controller validates all values with the strict configuration parser before opening either SSH connection
 - **AND** invalid IPs, duplicate domains, invalid FQDNs, or unsupported SSH accounts abort without contacting either VPS
 
@@ -1069,7 +1069,6 @@ The system MUST provide a Linux local operator entrypoint that collects Master a
 - **WHEN** the operator enters an SSH password
 - **THEN** the password is read through a hidden prompt and passed only to the in-memory SSH authentication call
 - **AND** the password MUST NOT appear in argv, environment variables, config files, logs, reports, or CI secrets
-
 ### Requirement: Out-of-band SSH host identity verification
 
 The controller MUST verify each target's SSH host key before sending its password. It MUST display the SHA-256 fingerprint and require the operator to confirm the exact fingerprint obtained independently from the VPS provider's trusted console. It MUST NOT silently trust a key obtained only from the network.
