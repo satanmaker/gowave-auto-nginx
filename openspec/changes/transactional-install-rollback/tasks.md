@@ -91,8 +91,23 @@
 
 ## 6. Backup completeness and restore scope
 
-- [ ] 6.1 B03-01 `assets/backup/gowave-backup.sh:313` +3 more — `create_panel_backup` and `create_node_backup` skip a missing `gowave.db` or `.env` and still print `… created successfully` and publish the archive, which the `PANEL_REQUIRED_MEMBERS`/`NODE_REQUIRED_MEMBERS` preflight rejects only at restore time. Acceptance: panel and node backups missing their required member exit non-zero, print no success line and publish no archive; the test is red before the fix and green after.
-- [ ] 6.2 B03-03 `assets/backup/gowave-backup.sh:703` — The restore `APPLYING` phase removes `/etc/nginx/conf.d/00-bootstrap-acme.conf`, a file Format v1 can neither carry (outside the allowlist) nor restore, so a restore reported as completed and verified permanently stops HTTP-01 for the next certificate. Acceptance: a restore on a host carrying the bootstrap vhost leaves it in place and names it in the restore report as preserved, or removes it by design with a reporting line and a test that asserts it; red on the current code, green after.
+- [x] 6.1 B03-01 `assets/backup/gowave-backup.sh:313` +3 more — `create_panel_backup` and `create_node_backup` skip a missing `gowave.db` or `.env` and still print `… created successfully` and publish the archive, which the `PANEL_REQUIRED_MEMBERS`/`NODE_REQUIRED_MEMBERS` preflight rejects only at restore time. Acceptance: panel and node backups missing their required member exit non-zero, print no success line and publish no archive; the test is red before the fix and green after.
+  - Done: both creators refuse before staging when their required member is missing
+    (`PANEL_REQUIRED_MEMBERS` = `opt/gowave/gowave.db`, `NODE_REQUIRED_MEMBERS` = `opt/gowave-node/.env`), print
+    which file is missing and that nothing was published, and exit non-zero.
+    `tests/test_backup_required_members.py::TestBackupRefusesAMissingRequiredMember` (2 cases, suite nonroot)
+    runs the shipped CLI against fixture directories: a panel directory without `gowave.db` and a worker
+    directory without `.env` each exit non-zero, print no `created successfully` line and leave no archive.
+    On the pre-fix script both are red (the archive was published); green after.
+    `python3 -m unittest tests.test_backup_required_members` → `Ran 3 tests … OK`;
+    `bash -n` and `shellcheck --severity=error assets/backup/gowave-backup.sh` clean.
+- [x] 6.2 B03-03 `assets/backup/gowave-backup.sh:703` — The restore `APPLYING` phase removes `/etc/nginx/conf.d/00-bootstrap-acme.conf`, a file Format v1 can neither carry (outside the allowlist) nor restore, so a restore reported as completed and verified permanently stops HTTP-01 for the next certificate. Acceptance: a restore on a host carrying the bootstrap vhost leaves it in place and names it in the restore report as preserved, or removes it by design with a reporting line and a test that asserts it; red on the current code, green after.
+  - Done: the restore paths no longer `rm` `/etc/nginx/conf.d/00-bootstrap-acme.conf` — Format v1 can neither
+    carry nor restore it — and the snapshot restore prints
+    `Preserved /etc/nginx/conf.d/00-bootstrap-acme.conf: it serves HTTP-01 and Format v1 does not carry it.`
+    `tests/test_backup_required_members.py::TestRestoreKeepsTheBootstrapVhost` (suite nonroot) refuses the old
+    `rm` line in the restore section and requires the preservation sentence; red before the change, green
+    after.
 
 ## 7. Acceptance
 

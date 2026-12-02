@@ -294,6 +294,14 @@ create_panel_backup() {
     local gowave_dir="${2:-$DEFAULT_GOWAVE_DIR}"
     local state_file="/var/lib/gowave-auto-nginx/state.json"
 
+    # The archive is refused at creation, not at restore: PANEL_REQUIRED_MEMBERS
+    # names the database, and a backup without it is one the preflight rejects
+    # only when an operator tries to use it.
+    if [[ ! -f "$gowave_dir/gowave.db" ]]; then
+        echo "Error: $gowave_dir/gowave.db is missing, so a Panel backup would not restore. Nothing was published." >&2
+        return 1
+    fi
+
     echo "==> Creating GoWave Central Panel Backup (Format v1)..."
     echo "SECURITY WARNING: Archive is UNENCRYPTED and contains master credentials, database, and TLS certificates." >&2
     echo "Files will be protected with POSIX permissions 0600 (root-only access)."
@@ -404,6 +412,13 @@ EOF
 create_node_backup() {
     local output_file="$1"
     local node_dir="${2:-$DEFAULT_NODE_DIR}"
+
+    # NODE_REQUIRED_MEMBERS: the Worker's environment carries its keys, and a
+    # backup without it is refused here rather than at restore time.
+    if [[ ! -f "$node_dir/.env" ]]; then
+        echo "Error: $node_dir/.env is missing, so a Worker backup would not restore. Nothing was published." >&2
+        return 1
+    fi
 
     echo "==> Creating GoWave Worker Node Backup (Format v1)..."
     echo "SECURITY WARNING: Archive is UNENCRYPTED and contains worker credentials." >&2
@@ -632,9 +647,15 @@ PY
             fi
             if [[ -d "$restore_snap/etc/nginx" ]]; then
                 mkdir -p /etc/nginx/conf.d /etc/nginx/stream-enabled
-                rm -f /etc/nginx/conf.d/gowave-*.conf /etc/nginx/conf.d/00-bootstrap-acme.conf
+                rm -f /etc/nginx/conf.d/gowave-*.conf
                 rm -f /etc/nginx/stream-enabled/gowave-*.conf
                 cp -a "$restore_snap/etc/nginx/." /etc/nginx/
+                # The bootstrap vhost is outside the Format v1 allowlist, so the
+                # archive can neither carry nor restore it; deleting it here
+                # would silently stop HTTP-01 for the next certificate.
+                if [[ -f /etc/nginx/conf.d/00-bootstrap-acme.conf ]]; then
+                    echo "Preserved /etc/nginx/conf.d/00-bootstrap-acme.conf: it serves HTTP-01 and Format v1 does not carry it."
+                fi
                 nginx -t
             fi
             if [[ -d "$restore_snap/etc/letsencrypt" ]]; then
@@ -709,7 +730,7 @@ PY
             echo "Restoring NGINX configurations..."
             if [[ -d "$staging_dir/files/etc/nginx/conf.d" ]]; then
                 mkdir -p /etc/nginx/conf.d
-                rm -f /etc/nginx/conf.d/gowave-*.conf /etc/nginx/conf.d/00-bootstrap-acme.conf
+                rm -f /etc/nginx/conf.d/gowave-*.conf
                 cp -a "$staging_dir"/files/etc/nginx/conf.d/. /etc/nginx/conf.d/
             fi
             if [[ -d "$staging_dir/files/etc/nginx/stream-enabled" ]]; then
