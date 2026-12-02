@@ -76,7 +76,9 @@ DISCOVERY = REPO_ROOT / "docs" / "PODMAN_E2E_DISCOVERY.md"
 OPERATOR = REPO_ROOT / "gowave-auto.sh"
 CATALOG = REPO_ROOT / "tests" / "cases" / "catalog.yaml"
 MATRIX = REPO_ROOT / "tests" / "cases" / "matrix.yaml"
-CASE_ID = re.compile(r"\b(?:AIO|MN|NGX|SUB|ACME)-[A-Z0-9][A-Z0-9-]*")
+CASE_ID = re.compile(r"\b(?:AIO|MN|NGX|SUB|ACME|PO)-[A-Z0-9][A-Z0-9-]*")
+WORKFLOW = REPO_ROOT / ".github" / "workflows" / "podman-acceptance.yml"
+NUMBER_WORD = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine"}
 
 
 def discovered() -> str:
@@ -216,6 +218,112 @@ class TestDiscoveryInventory(unittest.TestCase):
 
     def test_the_guide_links_the_discovery_page(self):
         self.assertIn("docs/PODMAN_E2E_DISCOVERY.md", documented())
+
+    def test_the_panel_only_bullet_names_the_cases_that_run(self):
+        """The page said the topology had no product case while eight ran.
+
+        A reader who trusted that sentence skipped the whole Panel-only
+        contour, and the sentence was never measured against the catalog.
+        """
+        expected = sorted(
+            case["id"] for case in yaml.safe_load(CATALOG.read_text(encoding="utf-8"))["cases"]
+            if "panel-only" in (case.get("topology") or [])
+        )
+        self.assertGreaterEqual(len(expected), 1, "no case declares the panel-only topology")
+        text = discovered()
+        self.assertNotIn("The topology has no product case yet", text)
+        start = text.index("- **Panel-only**")
+        bullet = text[start : text.index("\n- **", start + 1)]
+        missing = [case_id for case_id in expected if f"`{case_id}`" not in bullet]
+        self.assertEqual(missing, [], "the panel-only bullet omits a case the catalog declares")
+        panel_jobs = sorted(
+            job for job in yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+            if job.startswith("panel-only")
+        )
+        self.assertGreaterEqual(len(panel_jobs), 1, "the workflow defines no panel-only job")
+        missing_jobs = [job for job in panel_jobs if f"`{job}`" not in bullet]
+        self.assertEqual(missing_jobs, [], "the panel-only bullet omits a job that runs or gates it")
+
+    def test_the_workflow_row_counts_the_jobs_the_workflow_defines(self):
+        """The row said four jobs while the workflow ran five suite jobs.
+
+        A suite job is one that fans out over the distribution matrix; the
+        `*-required` aggregators below them only fail a run that a suite job
+        already failed, so they are not counted. The list is derived from the
+        workflow file, so a sixth suite job cannot land without this row being
+        rewritten.
+        """
+        jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+        suite_jobs = sorted(
+            job for job, body in jobs.items()
+            if ((body.get("strategy") or {}).get("matrix") or {}).get("distribution")
+        )
+        self.assertGreaterEqual(len(suite_jobs), 2, "the workflow defines almost no suite job")
+        text = discovered()
+        row = next(
+            line for line in text.splitlines()
+            if line.startswith("| `.github/workflows/podman-acceptance.yml`")
+        )
+        missing = [job for job in suite_jobs if f"`{job}`" not in row]
+        self.assertEqual(missing, [], "the workflow row omits a job the workflow defines")
+        word = NUMBER_WORD.get(len(suite_jobs), str(len(suite_jobs)))
+        self.assertIn(f"{word} jobs", row, "the row does not state how many suite jobs run")
+
+
+DURABLE_PAGES = [
+    DOC,
+    DISCOVERY,
+    REPO_ROOT / "README.md",
+    REPO_ROOT / "README.ru.md",
+    REPO_ROOT / "CONTRIBUTING.md",
+    REPO_ROOT / "AGENTS.md",
+    REPO_ROOT / "docs" / "TRIAGE-2026-11-29.md",
+]
+CHANGE_PATH = re.compile(r"openspec/changes/[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+")
+
+
+class TestDurablePagesResolveWhatTheyCite(unittest.TestCase):
+    """A page that cites a path nobody has sends the reader to an empty page.
+
+    `docs/PODMAN_E2E_DISCOVERY.md` pointed twice at
+    `openspec/changes/podman-full-e2e/design.md`, a directory that only ever
+    existed as `openspec/changes/archive/2026-11-19-podman-full-e2e`, and a
+    hand-converted HTML page under `docs/` was referenced by no page, generator
+    or test at all. Both are resolved here rather than by a reader.
+    """
+
+    def test_every_cited_change_path_exists(self):
+        cited = {}
+        for page in DURABLE_PAGES:
+            for path in CHANGE_PATH.findall(page.read_text(encoding="utf-8")):
+                cited.setdefault(path, []).append(page.name)
+        self.assertGreaterEqual(len(cited), 1, "no durable page cites a change path, so this proves nothing")
+        missing = sorted(path for path in cited if not (REPO_ROOT / path).exists())
+        self.assertEqual(
+            missing, [],
+            "a durable page cites a change path that does not exist: "
+            + ", ".join(f"{path} ({', '.join(cited[path])})" for path in missing),
+        )
+
+    def test_no_html_page_under_docs_is_an_unreferenced_fragment(self):
+        pages = sorted((REPO_ROOT / "docs").glob("*.html"))
+        references = subprocess.run(
+            ["git", "grep", "-l", "-F", "PODMAN_E2E_DISCOVERY.md", "--", "docs"],
+            cwd=REPO_ROOT, capture_output=True, text=True, timeout=120,
+        )
+        self.assertTrue(references.stdout.strip(), "the reference scan finds no page at all, so it proves nothing")
+        orphans, fragments = [], []
+        for page in pages:
+            named = subprocess.run(
+                ["git", "grep", "-l", "-F", page.name, "--", "docs", "README.md", "README.ru.md", "tests", "tools"],
+                cwd=REPO_ROOT, capture_output=True, text=True, timeout=120,
+            )
+            if not named.stdout.strip():
+                orphans.append(page.name)
+            if not page.read_text(encoding="utf-8", errors="replace").lstrip().lower().startswith("<!doctype"):
+                fragments.append(page.name)
+        self.assertEqual(orphans, [], "a docs/ HTML page is referenced by nothing, so nobody regenerates it")
+        self.assertEqual(fragments, [], "a docs/ HTML page is a fragment, not a document")
 
 
 class TestPanelApiContract(unittest.TestCase):

@@ -1,11 +1,15 @@
 # Reference sources and documentation
 /sources/
 
-# Audit reports and reviews
-openspec_gowave_*.txt
-*audit*
-*review*
-REMEDIATION_REPORT.md
+# Audit reports and reviews. The names are anchored: an unanchored `*review*`
+# hides a module or a test whose name happens to contain the word, so a new
+# `tests/test_review_*.py` would never reach the tree or CI.
+/openspec_gowave_*.txt
+/REMEDIATION_REPORT.md
+/*audit*.md
+/*review*.md
+/artifacts/review-*.md
+/artifacts/*audit*.md
 
 # IDE and Editor files
 .idea/

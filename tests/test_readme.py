@@ -271,5 +271,38 @@ class TestReadme(unittest.TestCase):
             check_commands(text.replace("gowave-auto.sh status", "gowave-auto.sh state"), source)
 
 
+class TestTheResultSectionsStayPaired(unittest.TestCase):
+    """The Russian guide carries the whole result section, not a truncated one.
+
+    Its first bullet stopped at «Трафик» and the rest of the section sat under a
+    duplicated «Закреплённое ядро Xray» heading, so the reader lost two of the
+    three outcomes and the pin section appeared twice.
+    """
+
+    def section(self, page, heading):
+        text = (ROOT / page).read_text(encoding="utf-8")
+        start = text.index(heading)
+        try:
+            end = text.index("\n<a id=", start)
+        except ValueError:
+            end = text.index("\n### ", start)
+        body = text[start:end]
+        self.assertTrue(body.strip(), f"{heading} is empty in {page}")
+        return body, text
+
+    def test_the_russian_section_has_the_english_sections_shape(self):
+        english, _ = self.section("README.md", "### Read the final result and retry only the failed node")
+        russian, russian_text = self.section("README.ru.md", "### Читайте итог и повторяйте только упавший узел")
+        self.assertEqual(russian.count("\n- **"), english.count("\n- **"),
+                         "the Russian result section lost one of its outcomes")
+        self.assertEqual(
+            len([block for block in russian.split("\n\n") if block.strip()]),
+            len([block for block in english.split("\n\n") if block.strip()]),
+            "the Russian section lost one of its paragraphs",
+        )
+        self.assertEqual(russian_text.count("### Закреплённое ядро Xray"), 1,
+                         "the pin section appears more than once")
+
+
 if __name__ == "__main__":
     unittest.main()
