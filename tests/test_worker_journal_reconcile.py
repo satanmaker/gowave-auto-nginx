@@ -57,13 +57,16 @@ class TestReconcileRefusesAnUncoveredTransaction(unittest.TestCase):
         baseline.write_text("nginx amd64 1.24.0\n", encoding="utf-8")
         finished = self.reconcile()
         output = finished.stdout + finished.stderr
-        self.assertIn("RC=1", output, output[-4000:])
+        # A retry has to be able to proceed: the journal is released and the
+        # baseline stays, but nothing claims the Worker was reconciled.
+        self.assertIn("RC=0", output, output[-4000:])
         self.assertIn("stages no before-image covers (packages, host security)", output,
                       "the uncovered stages were not named")
         self.assertNotIn("Reconciled uncommitted Worker transaction", output,
                          "an uncovered transaction was reported as reconciled")
         self.assertTrue(baseline.exists(), "the package baseline was deleted")
-        self.assertTrue(self.transaction_dir.exists(), "the transaction directory was pruned")
+        self.assertFalse((self.transaction_dir / "transaction-journal.json").exists(),
+                         "the journal was not released, so a retry would be refused")
 
     def test_a_fully_imaged_transaction_is_reconciled_and_pruned(self):
         # A crash before the package baseline left only the journal and the

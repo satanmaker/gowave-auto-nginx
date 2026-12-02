@@ -30,8 +30,11 @@
     package set, sysctl/swap/fstab, the DoT drop-in and the fail2ban jail, which no before-image covers, so
     such a journal is named (`reached stages no before-image covers (packages, host security)`), its
     directory is retained with the baseline inside it, and the new install is refused; the
-    `Reconciled … from its before-images` line is not printed. A journal with only its images reconciles and
-    prunes as before. The guard landed on all three copies of the reconcile (the same text exists three
+    `Reconciled … from its before-images` line is not printed; the journal is released and the baseline is
+    kept, so a retry proceeds instead of being refused (the first form of this guard refused the retry and
+    `podman-multi-node-20261202T081715-13fdde20` failed `MN-COMPOSED-MIXED`, `NGX-WORKER-ACME80` and
+    `VIS-06` — the naming arm is the one that holds). A journal with only its images reconciles and prunes
+    as before. The guard landed on all three copies of the reconcile (the same text exists three
     times in the streamed payload; counted 3 before and after).
     `tests/test_worker_journal_reconcile.py` (2 cases, suite nonroot) drives the shipped function against a
     fixture state root: a journal beside `packages-before.txt` exits 1, names the stages, keeps the baseline
