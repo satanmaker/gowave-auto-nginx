@@ -369,7 +369,9 @@ def engine_representations(overrides=None):
                   "match_rule": True, "exit": 0,
                   "rule_names": ["MATCH"], "duplicate_names": 0,
                   "client_fingerprints": ["firefox"], "private_keys": 0},
-        "singbox": {"parsed": True, "outbounds": 4, "private_keys": 0},
+        "singbox": {"parsed": True, "outbounds": 4, "private_keys": 0,
+                    "check_exit": 0, "binary": "sing-box",
+                    "version": "sing-box version 1.14.6"},
     }
     return merge(engine, overrides)
 
@@ -1167,6 +1169,10 @@ class TestSubscriptionClientProbe(unittest.TestCase):
         patcher = mock.patch.object(subscription_probe, "run_engine", self.engines)
         patcher.start()
         self.addCleanup(patcher.stop)
+        banner = mock.patch.object(
+            subscription_probe, "engine_banner", lambda _binary: "sing-box version 1.14.6")
+        banner.start()
+        self.addCleanup(banner.stop)
 
     def write_payloads(self, xray_json=None):
         bodies = dict(BODIES)
@@ -1416,12 +1422,18 @@ class TestSubscriptionClientProbe(unittest.TestCase):
             self.assertEqual(facts[name]["duplicate_names"], 0)
             self.assertEqual(facts[name]["client_fingerprints"], ["firefox"])
             self.assertEqual(facts[name]["private_keys"], 0)
-        self.assertEqual(facts["singbox"], {"parsed": True, "outbounds": 4, "private_keys": 0})
+        self.assertEqual(
+            facts["singbox"],
+            {"parsed": True, "outbounds": 4, "private_keys": 0,
+             "check_exit": 0, "binary": "sing-box", "version": "sing-box version 1.14.6"},
+        )
         self.assertEqual(facts["base64"]["private_keys"], 0)
         self.assertEqual([path.name for path in self.workdir.iterdir()
                           if path.suffix in (".json", ".yaml")], [])
         self.assertEqual(set(self.engines.modes), {0o600})
-        self.assertEqual(len(self.engines.configs), 4)
+        # Four Xray documents — the share-link list and the three served
+        # profiles — plus the sing-box body `sing-box check` reads.
+        self.assertEqual(len(self.engines.configs), 5)
 
     def test_the_probe_counts_a_server_side_private_key(self):
         """A counter that always reported zero would pass a document leaking a key."""
@@ -2518,7 +2530,8 @@ class TestSubscriptionWiring(unittest.TestCase):
     def test_the_probe_and_the_cases_agree_on_the_representation_inventory(self):
         self.assertEqual(list(aio.REPRESENTATIONS),
                          [name for name, _template, _agent in panel_surface.REPRESENTATIONS])
-        self.assertEqual(set(aio.ENGINE_LOADED), set(aio.REPRESENTATIONS) - {"singbox"})
+        self.assertEqual(set(aio.ENGINE_LOADED), set(aio.REPRESENTATIONS),
+                         "every representation has the engine that consumes it")
         matrix = yaml.safe_load(
             (REPO_ROOT / "tests" / "cases" / "matrix.yaml").read_text(encoding="utf-8")
         )

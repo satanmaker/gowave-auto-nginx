@@ -42,6 +42,7 @@ from tools.podman_e2e import client_trust  # noqa: E402
 
 XRAY_BINARY = "xray"
 MIHOMO_BINARY = "mihomo"
+SINGBOX_BINARY = "sing-box"
 COMMAND_TIMEOUT_SECONDS = 180
 SOCKS_PORT = 10808
 SHARE_LINK_SCHEMES = ("vless", "trojan")
@@ -312,6 +313,19 @@ def run_engine(argv: Sequence[str], timeout: int = COMMAND_TIMEOUT_SECONDS) -> i
     return proc.returncode
 
 
+def engine_banner(binary: str) -> str:
+    """The first line a pinned engine prints for `version`.
+
+    The banner is read from the binary that actually ran, not from the manifest:
+    a label cannot notice that the client the case used is the wrong build.
+    """
+    proc = subprocess.run(
+        [binary, "version"], capture_output=True, text=True, timeout=COMMAND_TIMEOUT_SECONDS,
+    )
+    lines = (proc.stdout or proc.stderr or "").strip().splitlines()
+    return lines[0] if lines else ""
+
+
 def prepare_config(config: Dict[str, Any], ca_file: str) -> Tuple[Dict[str, Any], bool]:
     """Make a Panel-issued config runnable without replacing what the Panel issued.
 
@@ -353,6 +367,27 @@ def mihomo_test(text: str, workdir: Path, label: str) -> int:
     code = run_engine([MIHOMO_BINARY, "-t", "-f", str(path), "-d", str(home)])
     path.unlink()
     return code
+
+
+def singbox_test(text: str, workdir: Path, label: str) -> Dict[str, Any]:
+    """Check the served sing-box body with the pinned binary and record what ran.
+
+    `sing-box check` parses and validates a whole configuration without binding a
+    listener, so it is the consumer of the `/singbox` representation: the body is
+    one configuration for every profile rather than a subscription a client
+    imports. The version is read back from the binary instead of asserted from
+    the manifest, because 1.10.0 rejects the legiz template's
+    `dns.servers[0].type` object and a label would not have noticed.
+    """
+    path = workdir / f"{label}.json"
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o600)
+    version = engine_banner(SINGBOX_BINARY)
+    try:
+        code = run_engine([SINGBOX_BINARY, "check", "-c", str(path)])
+    finally:
+        path.unlink()
+    return {"check_exit": code, "binary": SINGBOX_BINARY, "version": version}
 
 
 def scan_mihomo(text: str) -> Dict[str, Any]:
@@ -523,6 +558,7 @@ def representations(payload_dir: str, ca_file: str, workdir: Path) -> Dict[str, 
         "outbounds": len(outbounds or []),
         "private_keys": private_key_markers(singbox),
     }
+    facts["singbox"].update(singbox_test(singbox, workdir, "singbox"))
     return facts
 
 

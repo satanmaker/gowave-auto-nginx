@@ -143,6 +143,13 @@ requirements:
         tests:
           - tests.test_podman_subscriptions.TestSubscriptionCases
         jobs: [All-in-One Podman Acceptance]
+      - scenario: Sing-box JSON is loaded by the pinned client
+        cases: [SUB-SERVED]
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_subscriptions.TestSubscriptionClientProbe
+          - tests.test_podman_subscriptions.TestSubscriptionCases
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
 
   - requirement: Versioned protocol and client coverage matrix
     scenarios:
@@ -154,6 +161,13 @@ requirements:
           - tests.test_podman_traffic.TestMatrixCase
           - tests.test_podman_multi_node.TestMultiNodeCounts
         jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Sing-box client pin is 1.14.6 or newer
+        cases: [SUB-SERVED]
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_client_image.TestClientImageContract
+          - tests.test_podman_docs.TestSubscriptionFamilyInventory
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
 
   - requirement: Real client data-plane verification
     scenarios:

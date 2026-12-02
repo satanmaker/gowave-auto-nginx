@@ -47,8 +47,8 @@ class TestProtocolMatrix(unittest.TestCase):
         self.assertEqual(len(matrix.tuples(self.data, vision=True)), 10)
         self.assertEqual(
             [client for _inbound, client in matrix.tuples(self.data, vision=True)[-2:]],
-            matrix.clients(self.data),
-            "the optional inbound is exercised by every client, not just one",
+            matrix.clients(self.data, data_plane_only=True),
+            "the optional inbound is exercised by every data-plane client, not just one",
         )
 
     def test_every_client_is_paired_with_every_selected_inbound(self):

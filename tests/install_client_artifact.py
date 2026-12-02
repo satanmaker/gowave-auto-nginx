@@ -22,6 +22,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
 import zipfile
@@ -62,6 +63,21 @@ def extract(archive: Path, kind: str, member: str, destination: Path) -> None:
     elif kind == "gz":
         with gzip.open(archive, "rb") as source, destination.open("wb") as target:
             shutil.copyfileobj(source, target, CHUNK)
+    elif kind == "tar.gz":
+        with tarfile.open(archive, "r:gz") as bundle:
+            names = bundle.getnames()
+            match = member if member in names else next(
+                (name for name in names if name.rsplit("/", 1)[-1] == member), None
+            )
+            if match is None:
+                raise SystemExit(
+                    f"{archive.name} carries no {member!r} entry; entries: {', '.join(sorted(names)[:10])}"
+                )
+            source = bundle.extractfile(match)
+            if source is None:
+                raise SystemExit(f"{archive.name}: {match!r} is not a regular file")
+            with source, destination.open("wb") as target:
+                shutil.copyfileobj(source, target, CHUNK)
     else:
         raise SystemExit(f"unsupported archive kind: {kind!r}")
     os.chmod(destination, 0o755)
@@ -146,7 +162,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Install one pinned client-engine artifact")
     parser.add_argument("--url", required=True)
     parser.add_argument("--sha256", required=True)
-    parser.add_argument("--archive", choices=("zip", "gz"), required=True)
+    parser.add_argument("--archive", choices=("zip", "gz", "tar.gz"), required=True)
     parser.add_argument("--member", default="")
     parser.add_argument("--dest", required=True, type=Path)
     parser.add_argument("--expect", required=True)

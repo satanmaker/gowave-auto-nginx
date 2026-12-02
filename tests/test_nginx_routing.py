@@ -392,7 +392,7 @@ class TestNginxRouting(unittest.TestCase):
                 "ClashforWindows/0.20.39",
                 "mihomo/1.18.0",
                 "v2rayN/6.31",
-                "sing-box 1.10.0",
+                "sing-box 1.14.6",
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0",
                 "GoWave/1.0",
             )
