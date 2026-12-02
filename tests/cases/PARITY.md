@@ -2,7 +2,7 @@
 
 Generated from `tests/cases/catalog.yaml`; do not edit by hand.
 
-Live scenarios: 125 — container 111, partial 12, live-only 2.
+Live scenarios: 130 — container 116, partial 12, live-only 2.
 
 | Live requirement group | Scenarios | Container | Partial | Live-only |
 |---|---:|---:|---:|---:|
@@ -13,6 +13,7 @@ Live scenarios: 125 — container 111, partial 12, live-only 2.
 | Independent Optional Vision Domains | 8 | 8 | 0 | 0 |
 | Pinned Version Fidelity | 3 | 3 | 0 | 0 |
 | All-in-One Master VPS Installation Verification | 5 | 5 | 0 | 0 |
+| Effective Panel service policy on the Master | 1 | 1 | 0 | 0 |
 | Distributed Worker VPS Deployment Verification | 5 | 5 | 0 | 0 |
 | Public mTLS Control Plane Verification (Master → Worker) | 8 | 8 | 0 | 0 |
 | TLS-aware Bounded Panel API Client | 1 | 1 | 0 | 0 |
@@ -37,6 +38,8 @@ Live scenarios: 125 — container 111, partial 12, live-only 2.
 | Temporary SSH access with remote expiry | 2 | 2 | 0 | 0 |
 | Immediate credential revocation gates overall status | 2 | 2 | 0 | 0 |
 | Local-only live VPS credential handling | 2 | 1 | 0 | 1 |
+| Redaction writes never follow symlinks | 2 | 2 | 0 | 0 |
+| Prerequisite and verification failures report their real status | 2 | 2 | 0 | 0 |
 
 ## Scenario inventory
 
@@ -79,6 +82,7 @@ be published.
 | AIO-03 | container | pre-push | Credentials file has correct permissions and content | All-in-One Master VPS Installation Verification |
 | AIO-04 | container | pre-push | Master services active and listeners correct | All-in-One Master VPS Installation Verification |
 | AIO-05 | container | pre-push | TLS certificate valid and shortUuid retrievable | All-in-One Master VPS Installation Verification |
+| AIO-06 | container | pre-push | Master reports the effective service policy | Effective Panel service policy on the Master |
 | WRK-01 | container | pre-push | SECRET_KEY is absent from a complete process argv trace | Distributed Worker VPS Deployment Verification |
 | WRK-02 | container | pre-push | Long argv string is not truncated | Distributed Worker VPS Deployment Verification |
 | WRK-03 | container | pre-push | Later argv elements are not abbreviated | Distributed Worker VPS Deployment Verification |
@@ -173,6 +177,10 @@ be published.
 | REV-02 | container | pre-push | Immediate revocation cannot be verified | Immediate credential revocation gates overall status |
 | LOCAL-01 | container | pre-push | GitHub CI runs without target credentials | Local-only live VPS credential handling |
 | LOCAL-02 | live-only | pre-push | Local operator starts a live run | Local-only live VPS credential handling |
+| REDWRITE-01 | container | pre-push | A planted symlink is not followed | Redaction writes never follow symlinks |
+| REDWRITE-02 | container | pre-push | Captured output is written atomically | Redaction writes never follow symlinks |
+| LIVESTATUS-01 | container | pre-push | A missing prerequisite is INCOMPLETE | Prerequisite and verification failures report their real status |
+| LIVESTATUS-02 | container | pre-push | A signature failure is not swallowed | Prerequisite and verification failures report their real status |
 
 ## Partial splits
 

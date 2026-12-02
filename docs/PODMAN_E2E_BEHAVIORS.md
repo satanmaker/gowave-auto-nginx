@@ -13,18 +13,18 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 46 across 9 areas, naming 269 of 269 catalog cases.
+Behaviours: 46 across 9 areas, naming 274 of 274 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
-| installation | 11 | 29 | 15 |
+| installation | 11 | 30 | 15 |
 | provisioning | 8 | 29 | 19 |
 | subscription-representations | 2 | 7 | 4 |
 | data-plane | 5 | 45 | 11 |
 | decoy | 2 | 8 | 2 |
 | tls-dns-acme | 6 | 8 | 10 |
 | network-policy | 2 | 10 | 6 |
-| lifecycle | 8 | 24 | 21 |
+| lifecycle | 8 | 28 | 21 |
 | failure-injection | 2 | 14 | 7 |
 
 ## installation
@@ -33,7 +33,7 @@ Behaviours: 46 across 9 areas, naming 269 of 269 catalog cases.
 |---|---|---|---|---|
 | A disposable host is accepted or refused before it is touched | aio, multi-node | pre-push | `ENV-01`, `VIS-GATE` | `ENV-02` |
 | The documented All-in-One install provisions the Panel and its node | aio | pre-push | `AIO-INSTALL`, `AIO-PACKAGES` | `AIO-NEG-PORT`, `AIO-UNREACHABLE` |
-| The installed host keeps serving across a restart and a repeated install | aio, multi-node | pre-push | `AIO-01`, `AIO-02`, `AIO-03`, `AIO-04`, `AIO-05`, `AIO-RESTART`, `AIO-IDEMPOTENT` | `AIO-NEG-DEP` |
+| The installed host keeps serving across a restart and a repeated install | aio, multi-node | pre-push | `AIO-01`, `AIO-02`, `AIO-03`, `AIO-04`, `AIO-05`, `AIO-06`, `AIO-RESTART`, `AIO-IDEMPOTENT` | `AIO-NEG-DEP` |
 | The Panel API answers its documented caller and refuses the rest | aio, multi-node | pre-push | `AIO-AUTH`, `AIO-CLIENT`, `APIC-01`, `AIO-AUTH-NEG` | `NEG-15` |
 | Every installed component reports its exact pinned version | aio, multi-node | pre-push | `VER-01`, `VER-03` | `VER-02`, `AIO-NEG-PIN` |
 | The Panel-only mode installs a Panel and a decoy and no traffic plane | panel-only | pr | `PO-INSTALL`, `PO-HOST`, `PO-FIREWALL`, `PO-API`, `PO-SQUAD` | `PO-SQUAD-REFUSED`, `MN-ADD-NODE-REFUSED`, `PO-UNREACHABLE` |
@@ -107,8 +107,8 @@ Behaviours: 46 across 9 areas, naming 269 of 269 catalog cases.
 | Panel and Worker archives restore on the roles that wrote them | multi-node | pre-push | `MN-BACKUP`, `MN-BACKUP-VOL`, `MN-RESTORE` | `MN-BACKUP-BAD` |
 | Teardown is a validated policy, not a side effect | aio, multi-node | pre-push | `TD-02`, `TD-03`, `TD-04`, `TD-05`, `TD-06`, `TD-07`, `GATE-TEARDOWN` | `TD-01`, `TD-08` |
 | A run holds both hosts exclusively for its whole duration | multi-node | pre-push | `MN-LOCK`, `MLOCK-02`, `MN-LOCK-NESTED` | `MN-LOCK-LOSS`, `MN-LOCK-PATH`, `MN-LOCK-CLI`, `LOCK-01`, `LOCK-02`, `MLOCK-01`, `MLOCK-03` |
-| Diagnostics land in a run-owned root with the secrets removed | aio, multi-node | pre-push | `RED-01`, `RED-02` | `STATE-01`, `STATE-02`, `RUNID-01`, `RESUME-01` |
-| An overall PASS is never reported for a run that lost a case | aio, multi-node | pre-push | `RES-03`, `GATE-STATUS` | `RES-01`, `RES-02`, `DP-15` |
+| Diagnostics land in a run-owned root with the secrets removed | aio, multi-node | pre-push | `RED-01`, `RED-02`, `REDWRITE-01`, `REDWRITE-02` | `STATE-01`, `STATE-02`, `RUNID-01`, `RESUME-01` |
+| An overall PASS is never reported for a run that lost a case | aio, multi-node | pre-push | `RES-03`, `GATE-STATUS`, `LIVESTATUS-01`, `LIVESTATUS-02` | `RES-01`, `RES-02`, `DP-15` |
 | The acceptance gate blocks a change it cannot prove | aio, multi-node | pre-push | `GATE-PREPUSH`, `GATE-BUDGET`, `GATE-COVERAGE`, `GATE-DIVERGENCE` | `NEG-ALL-PASS`, `NEG-NOT-SKIPPED` |
 
 ## failure-injection
