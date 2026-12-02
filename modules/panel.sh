@@ -389,10 +389,23 @@ generate_panel_env() {
     mkdir -p "$target_dir"
     ensure_gowave_user
 
+    # The live file is replaced, never truncated: a crash between those two
+    # states has to leave the previous APP_SECRET and PANEL_BASE_PATH readable,
+    # because every credential the Panel stored is encrypted under that secret.
+    # The new bytes go to a sibling, take their owner and mode there, and the
+    # rename publishes them.
+    local env_tmp="${env_file}.tmp.$$" env_leftover
+    # A sibling left by a killed run is ours by name; the live file was never
+    # touched by that run, so sweeping here cannot lose an operator's edit.
+    for env_leftover in "${env_file}".tmp.*; do
+        [[ -e "$env_leftover" || -L "$env_leftover" ]] || continue
+        rm -f -- "$env_leftover" || true
+    done
+
     # Generate mode 0640 .env with root:gowave ownership
     (
         umask 027
-        cat > "$env_file" <<EOF
+        cat > "$env_tmp" <<EOF
 # Managed by GoWave Auto NGINX
 APP_HOST=127.0.0.1
 APP_PORT=$app_port
@@ -407,14 +420,33 @@ PANEL_DOMAIN=$panel_domain
 SUB_PUBLIC_DOMAIN=$sub_domain
 EOF
         if [[ -n "$base_path" ]]; then
-            printf 'PANEL_BASE_PATH=%s\n' "$base_path" >> "$env_file"
+            printf 'PANEL_BASE_PATH=%s\n' "$base_path" >> "$env_tmp"
         fi
-    )
+    ) || {
+        rm -f -- "$env_tmp"
+        echo "Error: Could not write $env_file; the previous file is unchanged." >&2
+        return 1
+    }
 
     if [[ "$(id -u)" -eq 0 ]]; then
-        chown root:gowave "$env_file"
+        chown root:gowave "$env_tmp" || {
+            rm -f -- "$env_tmp"
+            echo "Error: Could not set the owner of $env_file; the previous file is unchanged." >&2
+            return 1
+        }
     fi
-    chmod 0640 "$env_file"
+    chmod 0640 "$env_tmp" || {
+        rm -f -- "$env_tmp"
+        echo "Error: Could not set the mode of $env_file; the previous file is unchanged." >&2
+        return 1
+    }
+    mv -f -- "$env_tmp" "$env_file" || {
+        rm -f -- "$env_tmp"
+        echo "Error: Could not publish $env_file; the previous file is unchanged." >&2
+        return 1
+    }
+    sync -- "$env_file" 2>/dev/null || sync
+    sync -- "$target_dir" 2>/dev/null || true
     echo "Generated $env_file with mode 0640."
 }
 

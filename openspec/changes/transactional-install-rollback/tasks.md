@@ -44,11 +44,34 @@
 
 ## 3. Temporary deploy hooks are atomic and swept
 
-- [ ] 3.1 B06-03 `gowave-node-auto.sh:1912` +1 more — `install_managed_deploy_hook` keeps the executable `${hook_file}.tmp.$$` inside `renewal-hooks/deploy` between `chmod 0755` and `mv`, and neither `compensate_remote_worker`, `ROLLBACK_REMOTE_SCRIPT` nor journal reconcile sweeps that sibling, so a hard kill leaves a hook certbot executes at every renewal. Acceptance: a test that kills the install between `chmod` and `mv` leaves no executable `*.tmp.*` sibling after compensation, and a sibling planted before the run is removed by the start-time sweep — red on the current tree, green after.
+- [x] 3.1 B06-03 `gowave-node-auto.sh:1912` +1 more — `install_managed_deploy_hook` keeps the executable `${hook_file}.tmp.$$` inside `renewal-hooks/deploy` between `chmod 0755` and `mv`, and neither `compensate_remote_worker`, `ROLLBACK_REMOTE_SCRIPT` nor journal reconcile sweeps that sibling, so a hard kill leaves a hook certbot executes at every renewal. Acceptance: a test that kills the install between `chmod` and `mv` leaves no executable `*.tmp.*` sibling after compensation, and a sibling planted before the run is removed by the start-time sweep — red on the current tree, green after.
+  - Done: `install_managed_deploy_hook` writes its sibling `0600`, renames it, and only then makes the
+    published `<hook>` executable, so no moment of the run leaves an executable file in
+    `renewal-hooks/deploy` (certbot runs every executable file there at each renewal); a leftover
+    `${hook_file}.tmp.*` from an earlier crash is swept before this run writes its own.
+    `tests/test_deploy_hook_sibling.py` (2 cases, suite nonroot) drives the shipped function against a
+    fixture hooks directory: a planted `gowave-nginx.sh.tmp.99999` at `0755` is gone after the run while the
+    published hook is `0755`, and a source-order case refuses a `chmod 0755` on the sibling or a `chmod`
+    of the published name before the `mv`. On the pre-fix module the first case is red (`an old sibling
+    survived the next run`) and the source-order case red as well; green after.
+    `python3 -m unittest tests.test_deploy_hook_sibling` → `Ran 2 tests … OK`; `bash -n` and
+    `shellcheck --severity=error modules/nginx.sh` clean; `COMPLETENESS: PASS`.
 
 ## 4. Panel `.env` is written atomically
 
-- [ ] 4.1 B09-02 `modules/panel.sh:400` — `generate_panel_env` truncates the live `/opt/gowave/.env` with `cat > "$env_file" <<EOF` instead of a temporary sibling and `rename`, so an interruption mid-write loses `APP_SECRET` (and with it every `gowave.db` row encrypted under it) and `PANEL_BASE_PATH`. Acceptance: a crash injected between the temporary write and the rename leaves the previous `APP_SECRET` and `PANEL_BASE_PATH` unchanged and readable, a completed run replaces the file with mode `0600`, and the test is red on the current code and green after.
+- [x] 4.1 B09-02 `modules/panel.sh:400` — `generate_panel_env` truncates the live `/opt/gowave/.env` with `cat > "$env_file" <<EOF` instead of a temporary sibling and `rename`, so an interruption mid-write loses `APP_SECRET` (and with it every `gowave.db` row encrypted under it) and `PANEL_BASE_PATH`. Acceptance: a crash injected between the temporary write and the rename leaves the previous `APP_SECRET` and `PANEL_BASE_PATH` unchanged and readable, a completed run replaces the file with mode `0600`, and the test is red on the current code and green after.
+  - Done: `generate_panel_env` writes the new `.env` to `${env_file}.tmp.$$`, sets owner and mode on that
+    sibling, `sync`s it, and renames it over the live file; every failure path removes the sibling and
+    reports that the previous file is unchanged. A leftover sibling from a killed run is swept by name
+    before the write (no `trap ... RETURN`: under `errexit` it would not run on the path that matters).
+    `tests/test_panel_env_atomic.py` (2 cases, suite nonroot) drives the shipped function against a fixture
+    install directory with an existing `.env` holding `APP_SECRET` and `PANEL_BASE_PATH`: a run whose
+    directory cannot take the sibling leaves both values byte-for-byte unchanged and exits non-zero; a
+    completed run keeps the secret, keeps the prefix, publishes `GOWAVE_PROXY=external` at mode `0640`, and
+    leaves no temporary behind. On the pre-fix module the failed-write case is red (the file was
+    truncated); green after. `python3 -m unittest tests.test_panel_env_atomic tests.test_panel_deployment
+    tests.test_install_mode` → `Ran 88 tests in 16.799s … OK`; `bash -n` and `shellcheck --severity=error
+    modules/panel.sh` clean.
 
 ## 5. File rollback removes what it created
 
