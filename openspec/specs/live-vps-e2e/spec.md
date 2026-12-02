@@ -423,10 +423,10 @@ default, overridable via `REALITY_FINGERPRINT`) and every TLS host carries `fing
 
 #### Scenario: Internal Squad contains all provisioned inbound UUIDs
 
-- **GIVEN** both nodes are registered with four (or five) inbounds each
+- **GIVEN** both nodes are registered with four inbounds each, and five on a host that carries a Vision domain
 - **WHEN** runner queries `GET /api/internal-squads` for `Default MVP Squad`
-- **THEN** the squad's inbound list contains exactly the eight (or ten) UUIDs (four or five from Master profile, four or five from
-  Worker profile) with no duplicates — verified by set equality
+- **THEN** the squad's inbound list contains exactly eight, nine or ten UUIDs — four from each profile plus one
+  for every Vision domain the pair enables — with no duplicates, verified by set equality
 
 #### Scenario: Two nodes and two config profiles with correct structure
 

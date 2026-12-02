@@ -2026,6 +2026,37 @@ class TestContourBoundary(unittest.TestCase):
         self.assertIn("`gowave-auto.sh`", page,
                       "the page no longer names the file the install and uninstall tests read")
 
+    def test_the_page_scope_counts_are_the_catalog_counts(self):
+        """The guard used to pin 213/203/8/2 — the archived design's snapshot.
+
+        The design is a historical record (task 4.1 keeps it untouched), so its
+        numbers must not be what the live claim is measured against. The counts
+        are derived from the catalog and compared with the page that carries
+        the claim.
+        """
+        counts = yaml.safe_load(CATALOG.read_text(encoding="utf-8"))["counts"]
+        self.assertEqual(
+            counts["live_total"],
+            counts["container"] + counts["partial"] + counts["live_only"],
+            "the catalog's live total disagrees with its own classification",
+        )
+        self.assertEqual(
+            counts["total"], counts["live_total"] + counts["podman_first"],
+            "the catalog's total disagrees with its own groups",
+        )
+        page = " ".join(discovered().split())
+        self.assertIn(
+            f"Of the {counts['live_total']} live scenarios projected into this catalog, "
+            f"{counts['container']} are container, {counts['partial']} are partial "
+            f"and {counts['live_only']} are live-only",
+            page,
+            "the page states a classification count the catalog does not hold",
+        )
+        self.assertIn(
+            f"the other {counts['podman_first']} entries are Podman-first cases", page,
+            "the page states a Podman-first count the catalog does not hold",
+        )
+
     def test_the_design_scope_names_the_same_three_contours(self):
         text = DESIGN.read_text(encoding="utf-8")
         start = text.index("## Scope boundary")
@@ -2035,10 +2066,6 @@ class TestContourBoundary(unittest.TestCase):
             "tests/systemd/boot.sh",
             "tests/run_ci.py --suite systemd",
             "tests/cases/PARITY.md",
-            "213 catalogued cases",
-            "203 are `container`",
-            "8 are `partial`",
-            "2 are `live-only`",
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, scope, "the design's scope boundary stopped matching the page")

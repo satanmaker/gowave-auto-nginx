@@ -113,9 +113,33 @@
 ## 3. Pin the quoted numbers and identifiers (4)
 
 - [ ] 3.1 B19-01 `tests/cases/catalog.yaml:3692` — the catalog reuses the NEG-02..NEG-06 identifiers for cases that witness other matrix rows (NEG-02 witnesses NEG-14, NEG-03 NEG-13, NEG-05 NEG-11/12, NEG-06 NEG-15) while the real NEG-02 row — target SSH port closed — is witnessed only by the collective NEG-04 conjunction, so an auditor matching by id reads the wrong case (+2 more). Acceptance: every NEG case id names the matrix row it witnesses, `python3 -m tools.podman_e2e.catalog generate` leaves `tests/cases/catalog.yaml` unchanged, and `python3 -m tools.podman_e2e.catalog check` reports `CATALOG: PASS`.
-- [ ] 3.2 B20-03 `tests/cases/matrix.yaml:208` — the comment above panel-only claims `Its budget matches the Multi-Node one` while its `runtime_budget_seconds` is 4500 and the multi-node cell carries 6300 (+1 more). Acceptance: the comment states 4500 and why it differs, and a test that reads the panel-only block and compares the comment's number with `runtime_budget_seconds` is red on today's file.
-- [ ] 3.3 B31-01 `tests/test_podman_docs.py:1924` — `TestContourBoundary` pins the archived `podman-full-e2e` design note's stale scope (`213 catalogued cases`, `203 container`, `8 partial`, `2 live-only`, `names the ten cases`) instead of deriving the numbers from the catalog, so it blocks the note's correction while the page and `tests/cases/catalog.yaml` hold 264 entries (250/12/2, fourteen) (+2 more). Acceptance: `grep -c '213 catalogued cases' tests/test_podman_docs.py` returns 0, the guard compares the page's 264/250/12/2 with the catalog it reads, `python3 -m unittest tests.test_podman_docs` passes, and `docs/TRIAGE-2026-11-29.md` records the note as the historical record it is.
-- [ ] 3.4 B39-01 `tests/test_podman_traceability.py:61` — the comment above `test_every_spec_scenario_has_exactly_one_row` explains the pinned number with arithmetic for 56 scenarios (`55` after `podman-ci-throughput` plus one from `clarify-deployment-wizard`), while the assertion pins 67 (+1 more). Acceptance: the comment's reasoning accounts for 67, the expected count is derived from the scenario headings of the spec the trace reads, and `python3 -m unittest tests.test_podman_traceability` passes with 67 scenarios and 67 rows.
+- [x] 3.2 B20-03 `tests/cases/matrix.yaml:208` — the comment above panel-only claims `Its budget matches the Multi-Node one` while its `runtime_budget_seconds` is 4500 and the multi-node cell carries 6300 (+1 more). Acceptance: the comment states 4500 and why it differs, and a test that reads the panel-only block and compares the comment's number with `runtime_budget_seconds` is red on today's file.
+  - Done: the comment above the panel-only block states 4500 s, why it is not the
+    6300 s the Multi-Node cell carries, and the measured PASS cell
+    (`podman-panel-only-20261201T143148-51c5a0b5`, 1079 s of 4500 s) it rests on.
+    `tests/test_podman_matrix.py::TestMatrixCatalog::test_the_panel_only_comment_states_the_budget_it_documents`
+    reads the comment above the block, requires the block's own
+    `runtime_budget_seconds` in it, and refuses "matches the Multi-Node one" while the
+    two budgets differ — red on the old comment (`4500 not found in [6300]`), green
+    after.
+- [x] 3.3 B31-01 `tests/test_podman_docs.py:1924` — `TestContourBoundary` pins the archived `podman-full-e2e` design note's stale scope (`213 catalogued cases`, `203 container`, `8 partial`, `2 live-only`, `names the ten cases`) instead of deriving the numbers from the catalog, so it blocks the note's correction while the page and `tests/cases/catalog.yaml` hold 264 entries (250/12/2, fourteen) (+2 more). Acceptance: `grep -c '213 catalogued cases' tests/test_podman_docs.py` returns 0, the guard compares the page's 264/250/12/2 with the catalog it reads, `python3 -m unittest tests.test_podman_docs` passes, and `docs/TRIAGE-2026-11-29.md` records the note as the historical record it is.
+  - Done: `grep -c '213 catalogued cases' tests/test_podman_docs.py` → `0`.
+    `TestContourBoundary::test_the_page_scope_counts_are_the_catalog_counts` reads
+    `counts` from `tests/cases/catalog.yaml` (269 entries: 125 live scenarios — 111
+    container, 12 partial, 2 live-only — and 144 Podman-first), requires the two
+    totals to agree with their groups, and compares the discovery page with them;
+    the contour test now checks only that the archived design still names the same
+    three contours, because the design is a snapshot. `python3 -m unittest
+    tests.test_podman_docs.TestContourBoundary` → 7 tests, OK. `docs/TRIAGE-2026-11-29.md`
+    records B31-01 as the historical snapshot it is.
+- [x] 3.4 B39-01 `tests/test_podman_traceability.py:61` — the comment above `test_every_spec_scenario_has_exactly_one_row` explains the pinned number with arithmetic for 56 scenarios (`55` after `podman-ci-throughput` plus one from `clarify-deployment-wizard`), while the assertion pins 67 (+1 more). Acceptance: the comment's reasoning accounts for 67, the expected count is derived from the scenario headings of the spec the trace reads, and `python3 -m unittest tests.test_podman_traceability` passes with 67 scenarios and 67 rows.
+  - Done: the arithmetic comment is gone: the expectation is now the spec's own
+    scenario headings, counted once and required to be unique, and the table is
+    required to hold one row per heading and no row the spec no longer states.
+    `python3 -m unittest
+    tests.test_podman_traceability.TestTraceabilityRules.test_every_spec_scenario_has_exactly_one_row`
+    → OK (68 headings, 68 rows); `docs/TRIAGE-2026-11-29.md` records that the number is
+    derived.
 
 ## 4. Archive policy and accepted exceptions (18)
 

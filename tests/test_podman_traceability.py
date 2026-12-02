@@ -61,13 +61,20 @@ class TestTraceabilityRules(unittest.TestCase):
         )
 
     def test_every_spec_scenario_has_exactly_one_row(self):
-        # 56 = the 55 the Podman spec stated after `podman-ci-throughput` plus the
-        # one `clarify-deployment-wizard` adds under *Independent Multi-Node
-        # acceptance topology*: the composed wizard correcting a duplicate cover
-        # domain and retrying one failed Worker.
-        self.assertEqual(len(self.spec), 68, "the spec states 68 scenarios")
-        self.assertEqual(len(trace.rows(self.table)), 68)
-        self.assertEqual(len({tuple(row) for row in self.spec}), 68)
+        # The number is counted, not remembered: the spec's own scenario headings
+        # are the expectation, so a scenario added to the spec and a row that is
+        # not is the failure this test names.
+        headings = list(trace.parse_spec())
+        self.assertGreaterEqual(len(headings), 60, "the spec states almost no scenario")
+        self.assertEqual(len(headings), len(set(headings)), "the spec states a scenario twice")
+        self.assertEqual(
+            len(trace.rows(self.table)), len(headings),
+            "the table does not hold one row per spec scenario",
+        )
+        self.assertEqual(
+            {tuple(row) for row in self.spec}, set(headings),
+            "a row is about a scenario the spec no longer states",
+        )
 
     def test_every_declared_case_is_mapped_or_serves_a_requirement(self):
         mapped = {
