@@ -66,6 +66,24 @@ class TestCorrectedSpecStatements(unittest.TestCase):
         self.assertIn("`dd if=/dev/zero` on XFS", block)
         self.assertIn("`fallocate` with a `dd` fallback", block)
 
+    def test_reachability_is_icmp_before_install_and_https_after(self):
+        """The archived proposal promised DNS and TCP diagnostics.
+
+        The provider offers DNS, ICMP and HTTP(S) but no raw TCP connect to an
+        arbitrary port, so the flow probes ICMP before installation and HTTPS on
+        443 afterwards. The proposal was the only place that still said TCP.
+        """
+        block = requirement(
+            self.spec("install-preflight"),
+            "### Requirement: External checks cover DNS and served ports only, from a selected country",
+        )
+        self.assertIn("Before installation it SHALL probe reachability with ICMP echo only", block)
+        self.assertIn("it SHALL probe HTTPS on 443", block)
+        archived = (REPO_ROOT / "openspec" / "changes" / "archive" /
+                    "2026-11-29-operator-feedback" / "proposal.md").read_text(encoding="utf-8")
+        self.assertNotIn("DNS and TCP", archived)
+        self.assertIn("DNS, ICMP and HTTPS", archived)
+
 
 if __name__ == "__main__":
     unittest.main()

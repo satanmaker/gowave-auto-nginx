@@ -59,8 +59,10 @@ entrypoint is unimportant.
 - **Panel-only** — `gowave-auto.sh install --panel-only` on one host installs
   the Panel and the static camouflage site and stops there: no GoWave Node, no
   Xray and no inbound listener, so the stream map sends `default` to the decoy
-  at `:9443`. The topology has no product case yet; until one lands the suite
-  refuses a `--topology panel-only` run instead of reporting an empty green.
+  at `:9443`. Eight cases run against that one host: `PO-INSTALL`, `PO-HOST`,
+  `PO-API`, `PO-SQUAD`, `PO-SQUAD-REFUSED`, `PO-FIREWALL`, `PO-UNREACHABLE` and
+  `MN-ADD-NODE-REFUSED`; `panel-only-podman-acceptance` runs them on all four
+  base images and `panel-only-required` gates the run.
 - **Channel switching** — a host installed on `stable` can move to `dev` and
   back; the product snapshots before it switches and rolls back a release that
   cannot start (`AIO-CHANNEL-DEV`, `AIO-CHANNEL-ROLLBACK`), and an operator
@@ -71,8 +73,8 @@ entrypoint is unimportant.
 ## Supported deployment topologies
 
 `tests/cases/matrix.yaml` declares the topologies the suite builds, and
-`openspec/changes/podman-full-e2e/design.md` (§Topologies) describes what each
-one represents. The suite accepts:
+`openspec/changes/archive/2026-11-19-podman-full-e2e/design.md` (§Topologies)
+describes what each one represents. The suite accepts:
 
 - `aio` — one disposable systemd host running the complete All-in-One product,
   with the fixtures and the client containers outside it.
@@ -862,7 +864,7 @@ more, what it must not be quoted as proving.
 | `tests/podman_testbed.sh` | eight stages per base image from `tests/Containerfile.testbed`, all inside a `--systemd=always --privileged` container: `check_os`, `detect_nginx_version`, `check_port_availability 80 443`, systemd readiness, `test_api_client.py`, `test_nginx_routing.py`, `test_services.py`, and a `modules/recovery.py --validate-journal` round trip | a product install: it sources `modules/*.sh` and runs unit modules in an image that already carries systemd, SSH and python3, and the product is never invoked |
 | `tests/multi_node_testbed.sh` | real SSH between three containers, TLS 1.3 mTLS on `rw-v1`, and TCP `:3002` reachable only from the source it allows | Panel or Node installation and subscription delivery — its own header says it "deliberately does not claim to install GoWave Panel/Node or validate subscriptions", and that sentence is the scope |
 | `tests/systemd/boot.sh` | `tests/run_ci.py --suite systemd` inside the guest, under a real systemd PID 1 on all four base images, booted from a `Containerfile.testbed` rootfs | an operator install; `qemu-cold-boot` never runs `gowave-auto.sh install`, which is the split §The OS matrix describes |
-| `.github/workflows/podman-acceptance.yml` | the product install, the traffic plane, the five representations and the recovery contract, as four jobs — two topologies × {plain, `--require-group recovery`} | the transport scaffold's claims, and any row other than `ubuntu-24.04` |
+| `.github/workflows/podman-acceptance.yml` | the product install, the traffic plane, the five representations and the recovery contract, as five jobs — `aio-podman-acceptance`, `multi-node-podman-acceptance`, `panel-only-podman-acceptance`, `aio-lifecycle-recovery` and `multi-node-lifecycle-recovery` | the transport scaffold's claims, and any row other than `ubuntu-24.04` |
 | `.github/workflows/systemd-acceptance.yml` | four jobs that are not an install: `services` and the static `systemd` unit contracts on the runner, `multi-node-podman` running the transport scaffold, and `qemu-cold-boot` booting all four images | a product install: none of the four invokes the installer, which is what `qemu-cold-boot` is checked against |
 | `.github/workflows/lint-and-nonroot.yml` | `--check-completeness` then `--suite nonroot` on a runner that installs nothing | acceptance: no container is started |
 | `.github/workflows/root-integration.yml` | `--suite root` with sudo, then `--suite integration` without | acceptance, for the same reason |
@@ -1085,7 +1087,8 @@ than a coverage claim.
 
 Acceptance boundaries that are not container cases are divided in §Where
 Podman stops, where QEMU starts, and what only a VPS can answer above, and
-restated in `openspec/changes/podman-full-e2e/design.md` (§Scope boundary): the
-QEMU cold-boot matrix and the live VPS capability answer questions a disposable
-container cannot, and neither is a substitute for the other. The operator-facing
-guide `docs/PODMAN_E2E.md` describes the invocations themselves.
+restated in `openspec/changes/archive/2026-11-19-podman-full-e2e/design.md`
+(§Scope boundary): the QEMU cold-boot matrix and the live VPS capability answer
+questions a disposable container cannot, and neither is a substitute for the
+other. The operator-facing guide `docs/PODMAN_E2E.md` describes the invocations
+themselves.

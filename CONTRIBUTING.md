@@ -98,4 +98,4 @@ production host.
 
 - Original code is licensed under **GNU GPL-3.0-only**.
 - Interactions with upstream GoWave components (licensed under AGPL-3.0) occur exclusively across external network and REST APIs.
-- Retain upstream attribution for `mozaroc`, `MHSanaei`, and `LibreSpeed` in `THIRD_PARTY_NOTICES.md`.
+- Retain upstream attribution for `mozaroc` and `MHSanaei` in `THIRD_PARTY_NOTICES.md`.

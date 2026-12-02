@@ -34,6 +34,6 @@ None.
 
 ## Impact
 
-`openspec/specs/{live-vps-e2e,podman-e2e,panel-node-integration,vps-security}/spec.md`, `AGENTS.md`, `.gitignore`, `README.ru.md`, `THIRD_PARTY_NOTICES.md`, `docs/PODMAN_E2E_DISCOVERY.md`, `docs/PODMAN_E2E_TRACEABILITY.md`, `docs/e2e-test-scenarios.html`, `tests/cases/{catalog.yaml,matrix.yaml,PARITY.md}`, `tests/test_podman_docs.py`, `tests/test_podman_traceability.py`, and the unarchived `openspec/changes/operator-feedback/proposal.md` wording.
+`openspec/specs/{live-vps-e2e,podman-e2e,panel-node-integration,vps-security}/spec.md`, `AGENTS.md`, `.gitignore`, `README.ru.md`, `THIRD_PARTY_NOTICES.md`, `docs/PODMAN_E2E_DISCOVERY.md`, `docs/PODMAN_E2E_TRACEABILITY.md`, `docs/TRIAGE-2026-11-29.md`, `tests/cases/{catalog.yaml,matrix.yaml,PARITY.md}`, `tests/test_podman_docs.py`, `tests/test_podman_traceability.py`, and the unarchived `openspec/changes/operator-feedback/proposal.md` wording.
 
 One finding (B18-03) cannot be settled by text alone: the `vps-security` requirement forbids `fallocate` on XFS, while its own scenario and `modules/security.sh:226` allow it. This change takes the requirement as canonical — a `fallocate`-created file carries unwritten extents, and whether `swapon` accepts them on XFS depends on the running kernel, with Debian 12 among the supported platforms — so it also repairs the swap branch in `modules/security.sh` and pins it with a test in `tests/test_root.py`. That is the only product behaviour change here; every other task edits documents or tests.

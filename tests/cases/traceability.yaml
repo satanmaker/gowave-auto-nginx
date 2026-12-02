@@ -503,6 +503,10 @@ requirements:
           - tests.test_podman_aio.TestAcmeRenewalCase.test_the_case_is_catalogued_as_an_incubating_podman_first_case
           - tests.test_podman_aio.TestAcmeOutageCase.test_the_case_is_catalogued_as_an_incubating_podman_first_case
         jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: The specification does not restate counts
+        tests:
+          - tests.test_spec_statements.TestCorrectedSpecStatements.test_live_scenario_parity_restates_no_classification_count
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
 
   - requirement: Trustworthy result and diagnostics
     scenarios:
@@ -1764,9 +1768,10 @@ shared_contracts:
       - "if that is 403, the runner records a pass"
     cases: [SUB-01, SUB-02, SUB-03, SUB-04]
     agreement: >-
-      Both suites fetch the payload from the real Panel and judge the status the
-      installed User-Agent policy returns, so a missing or blank header is an
-      outcome rather than a canned 403.
+      Both suites fetch the payload from the real Panel and compare the answer
+      with the status pinned as SUBSCRIPTION_UA_REFUSAL_STATUS = 403 in
+      tools/live_vps/subscriptions.py, so a missing or blank header must return
+      that 403 and not merely any refusal.
     counts:
       - observable: proxy-capable outbounds per subscription
         live: "exactly eight, nine, or ten according to the number of configured Vision domains"

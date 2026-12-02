@@ -53,12 +53,6 @@ GoWave Auto NGINX interacts with separately obtained and deployed upstream compo
 - **License**: GNU General Public License v3.0 (GNU GPL-3.0)
 - **Attribution**: Copyright (C) MHSanaei and contributors.
 
-### LibreSpeed
-- **Upstream Project**: [LibreSpeed](https://github.com/librespeed/speedtest)
-- **License**: GNU Lesser General Public License v3.0 (LGPL-3.0)
-- **Attribution**: Copyright (C) 2016-2022 Federico Dossena.
-- **Notice**: Embedded speedtest assets retain their original LGPL-3.0 licensing and author attribution headers.
-
 ### Adapted guidance (no source copied)
 
 The failure-path, deletion-guard, bulk-edit-anchoring and acceptance-evidence
