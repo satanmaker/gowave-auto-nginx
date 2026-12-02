@@ -37,7 +37,16 @@
 
 ## 2. Correct the durable documents (10)
 
-- [ ] 2.1 B01-01 `AGENTS.md:32` — the architecture map names a `config/` directory that neither git nor the tree holds (systemd units and logrotate files are heredocs inside the scripts) and lists `modules/systemd.sh`, `modules/api.sh` and `modules/ufw.sh`, which do not exist (+1 more). Acceptance: `grep -c 'config/ ' AGENTS.md` returns 0, every path in the map resolves on disk, and a test that walks the block is registered in the nonroot suite and passes under `python3 tests/run_ci.py --suite nonroot`.
+- [x] 2.1 B01-01 `AGENTS.md:32` — the architecture map names a `config/` directory that neither git nor the tree holds (systemd units and logrotate files are heredocs inside the scripts) and lists `modules/systemd.sh`, `modules/api.sh` and `modules/ufw.sh`, which do not exist (+1 more). Acceptance: `grep -c 'config/ ' AGENTS.md` returns 0, every path in the map resolves on disk, and a test that walks the block is registered in the nonroot suite and passes under `python3 tests/run_ci.py --suite nonroot`.
+  - Done: `grep -c 'config/ ' AGENTS.md` → `0`. The map now names `gowave-auto.sh`,
+    `gowave-node-auto.sh`, `gowave-cleanup.sh`, `assets/{backup,cover-sites,security,xray}`,
+    `modules/`, `tests/`, `docs/` and `tools/`, every one of which resolves on disk, and
+    it no longer lists `modules/systemd.sh`, `modules/api.sh` or `modules/ufw.sh`.
+    `tests/test_agents_map.py::TestAgentsArchitectureMap` (3 cases, registered in the
+    nonroot suite) rebuilds each path from its parent in the block and requires it to
+    exist, requires the three entrypoints, and refuses the four stale names — red on
+    the old map (`Lists differ: ['config'] != []`), green after.
+    `python3 tests/run_ci.py --check-completeness` → `COMPLETENESS: PASS`.
 - [x] 2.2 B01-02 `.gitignore:7` — the broad patterns `*review*` and `*audit*` hide any new file whose name contains those substrings, so `git check-ignore tests/test_review_helper.py` answers `.gitignore:7:*review*` and a new test or module is silently kept out of the tree and CI (+1 more). Acceptance: `git check-ignore tests/test_review_helper.py` exits 1 while `.qwen/reviews/` stays ignored, and every file the narrower rules newly expose is listed in this change with an explicit decision.
   - Done: the `.gitignore` rules are anchored (`/openspec_gowave_*.txt`, `/REMEDIATION_REPORT.md`,
     `/*audit*.md`, `/*review*.md`, `/artifacts/review-*.md`, `/artifacts/*audit*.md`) with the reason in a
