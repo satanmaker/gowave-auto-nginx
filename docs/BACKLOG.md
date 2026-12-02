@@ -124,15 +124,15 @@ window is closed in the product instead.
 
 ---
 
-## 7. A repository-owned Panel systemd sandbox (GitHub issue #7, item 1)
+## 7. Panel systemd hardening at installation (GitHub issue #7, item 1)
 
-**Measured on 2026-12-02.** `configure_panel_systemd` (`modules/panel.sh:447-478`)
+**Measured on 2026-12-02.** `configure_panel_systemd` (`modules/panel.sh:453-485`)
 writes a base unit with no sandbox directive at all; `ProtectSystem`,
 `PrivateTmp`, `NoNewPrivileges` and `CapabilityBoundingSet` do not appear anywhere
 in the product code. The upstream `90-unprivileged.conf` is installed only by
 `gowave-server service install`, which this project deliberately does not run, so
 a fresh install serves the Panel unsandboxed and the first in-panel update turns
-the drop-in on. `AIO-04` (`tools/podman_e2e/aio.py:2428`) asserts the drop-in is
+the drop-in on. `AIO-04` (`tools/podman_e2e/aio.py:2425`) asserts the drop-in is
 absent and `tests/test_podman_aio.py:562` pins that refusal, so the current
 contract is the opposite of the one this entry wants.
 
@@ -144,19 +144,24 @@ W^X). It does not close the dominant path — `ReadWritePaths=$install_dir` keep
 the SQLite database writable and `127.0.0.1:3002` reachable — so a Panel RCE can
 still push a config to the local Node.
 
-**Done when** a fresh install, an upgrade, a rerun and a reboot all show the
-documented policy in `systemctl show`, negative checks prove the service cannot
-write root-owned executables or system configuration, and the effective verdict
-travels in the security report. `UMask=0077` must be reconciled with the `0640`
-database mode `backup-recovery` promises, and the drop-in name must state its
-precedence against upstream's `90-` (which upstream rewrites on every in-panel
-update).
+**Probed on 2026-12-02** in `gowave-testbed:ubuntu-24.04` with the released
+`gowave v1.4.0` binary, same directory, one variable: without the policy the
+database is created `-rw-r--r--` (0644) and `systemd-analyze security` scores 9.2
+UNSAFE; with upstream's set the database is `-rw-------` (0600) and the score is
+4.9 OK. `/run/gowave` stays writable under `ProtectSystem=strict`, while `/etc`,
+`/usr/local/bin` and `/var/lib` become read-only, and the Panel's own
+`UpdateHelperInstalled()` — a `stat` of `/etc/systemd/system/gowave-update.path` —
+still reports the helper as installed. `MemoryDenyWriteExecute` is safe because
+the release binary is statically linked (`CGO_ENABLED=0`).
 
-**Why it is deferred.** It contradicts a live `lifecycle-management` requirement
-and an acceptance assertion, so it needs a spec amendment, a new report control
-and a decision on precedence before any code. Taking it means mirroring the
-upstream policy rather than inventing a stricter one; a custom allowlist is what
-breaks after an upstream upgrade.
+**Now planned** as `openspec/changes/panel-service-hardening`: upstream's exact
+directives go into the base unit this project authors, so every "no drop-in"
+statement stays true and a future upstream tightening still wins; `UMask=0077` is
+accepted rather than fought; and the backup manifest measures the mode instead of
+asserting `0640`. The security-report control was rejected — `CONTROLS` is a
+closed set, so a fifth entry costs a schema change and six test sites for a score
+`systemd-analyze security` already prints; the acceptance case reads
+`systemctl show` directly instead.
 
 ---
 
