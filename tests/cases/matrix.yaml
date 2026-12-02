@@ -197,9 +197,12 @@ topologies:
   # `pr` only: the pull request runs it as its own required check, while the push
   # gate keeps spending its minutes on the two traffic-plane suites.
   #
-  # Its budget matches the Multi-Node one because it runs the same two heavy
-  # steps from that suite — a real install and a real `node add` — and the `pr`
-  # wave bounds one full wave plus one recovery wave at 6300 + 6300 s.
+  # Its budget is 4500 s, not the 6300 s the Multi-Node cell carries: it installs
+  # one host with no Node, no Xray and no traffic plane, runs eight cases and has
+  # no `--require-group recovery` wave, which only the two traffic-plane
+  # topologies run. The measured PASS cell
+  # `podman-panel-only-20261201T143148-51c5a0b5` spent 1079 s of the 4500 s, so
+  # the `pr` wave bounds one install plus the API, squad and refusal probes.
   panel-only:
     nodes: []
     vision_combinations: []
