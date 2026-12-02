@@ -112,4 +112,20 @@
 ## 7. Acceptance
 
 - [ ] 7.1 Run the nonroot suite and the affected Podman Multi-Node lifecycle cell; record the run directory and commit.
-- [ ] 7.2 Record, per finding, the failing assertion observed before the fix.
+- [x] 7.2 Record, per finding, the failing assertion observed before the fix.
+  - Red forms, each observed on the pre-fix tree with the new case in place:
+    B06-01 — `tests.test_worker_rollback_intent`: the vhost is not removed
+    (`VHOST=present`, `RC=1` with `no ownership record proves this transaction wrote it`) and the record names
+    no absent path (2 of 3 red).
+    B06-02 — `tests.test_worker_journal_reconcile`: a journal beside `packages-before.txt` is
+    `Reconciled … from its before-images` and the directory pruned with the baseline inside it.
+    B06-03 — `tests.test_deploy_hook_sibling`: `an old sibling survived the next run` for a planted `0755`
+    `${hook}.tmp.99999`, and the source-order case finds `chmod 0755 -- "$tmp_file"` before the `mv`.
+    B09-02 — `tests.test_panel_env_atomic`: a failed write leaves the live `.env` truncated, so
+    `APP_SECRET` and `PANEL_BASE_PATH` are gone.
+    B10-02 — `tests.test_rollback_removes_created`: both cases red because the helper does not exist and the
+    overlay alone leaves `00-bootstrap-acme.conf` and the partial lineage.
+    B03-01 — `tests.test_backup_required_members`: both `backup --type …` cases publish an archive and print
+    `created successfully` for a directory missing its required member.
+    B03-03 — the same file's restore case finds the `rm … 00-bootstrap-acme.conf` line in the restore
+    section and no preservation sentence.

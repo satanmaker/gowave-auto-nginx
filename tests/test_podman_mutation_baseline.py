@@ -164,10 +164,10 @@ def _damage_source(damage):
     if damage == "restore-removes-a-changed-path":
         return _rewritten(
             source,
-            '    if not isinstance(entry, dict) or entry != current:\n'
+            '    elif not isinstance(entry, dict) or entry != current:\n'
             '        keep(path, "it changed after this transaction wrote it")\n'
             "        return\n",
-            '    if not isinstance(entry, dict):\n'
+            '    elif not isinstance(entry, dict):\n'
             '        keep(path, "it changed after this transaction wrote it")\n'
             "        return\n",
             BLOCK_COPIES,
