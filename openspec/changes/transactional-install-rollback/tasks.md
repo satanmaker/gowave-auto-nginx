@@ -2,7 +2,24 @@
 
 ## 1. Worker ownership is recorded before mutation
 
-- [ ] 1.1 B06-01 `gowave-node-auto.sh:1505` +1 more — The compensating rollback of a first install cannot delete any path it created, because the only ownership proof is `worker-install-ownership.json`, written by `record_worker_mutation_targets` after every mutation in `main()`, so each path the before-image marks `state: absent` reaches `keep(path, "no ownership record proves this transaction wrote it")` and the ACME bootstrap vhost of the failed run stays active. Acceptance: a test that aborts the install right after the bootstrap vhost is created and before the ownership record exists shows the vhost removed by compensation with pre-existing files intact — red on the current tree, green once the intent record is persisted before the first created path.
+- [x] 1.1 B06-01 `gowave-node-auto.sh:1505` +1 more — The compensating rollback of a first install cannot delete any path it created, because the only ownership proof is `worker-install-ownership.json`, written by `record_worker_mutation_targets` after every mutation in `main()`, so each path the before-image marks `state: absent` reaches `keep(path, "no ownership record proves this transaction wrote it")` and the ACME bootstrap vhost of the failed run stays active. Acceptance: a test that aborts the install right after the bootstrap vhost is created and before the ownership record exists shows the vhost removed by compensation with pre-existing files intact — red on the current tree, green once the intent record is persisted before the first created path.
+  - Done: `record_worker_mutation_targets` now names a target whose path is absent as
+    `{"kind": "absent_at_capture"}` instead of skipping it, and `main()` calls it right after the
+    before-image capture — before `setup_system_prereqs`, `configure_host_security` and every other
+    mutation — so the record of intent exists before the first created path. The post-image call at the
+    end still replaces it with the digests the run observed. `remove_created` in all three copies of the
+    rollback payload accepts that kind (it refuses a symlink at the path, which this install never
+    creates). The edit landed on both `record_worker_mutation_targets` copies and all three
+    `remove_created` copies — counted before and after (`absent_at_capture`: 2 record sites + 3 guards).
+    `tests/test_worker_rollback_intent.py` (3 cases, suite nonroot) drives the shipped
+    `worker_targets_image capture|restore` against a fixture root: a record written *before* the vhost
+    appears lets the restore remove `/etc/nginx/conf.d/00-bootstrap-worker-acme.conf` while an
+    operator-owned file keeps its bytes; without a record the vhost is preserved and the cleanup reports
+    `no ownership record proves this transaction wrote it`; and the record itself names the absent path.
+    On the pre-fix script 2 of the 3 are red (the removal and the recorded kind); green after.
+    `python3 -m unittest tests.test_node_integration tests.test_worker_rollback_intent` →
+    `Ran 158 tests in 9.287s … OK`; `bash -n` and `shellcheck --severity=error gowave-node-auto.sh` clean;
+    `COMPLETENESS: PASS`.
 
 ## 2. Reconcile covers every stage or refuses
 

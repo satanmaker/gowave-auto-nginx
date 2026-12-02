@@ -929,6 +929,7 @@ data = {"created_by_tx": True, "targets": {}}
 for target in targets:
     path = under(target)
     if not os.path.lexists(path):
+        data["targets"][target] = {"kind": "absent_at_capture"}
         continue
     if os.path.islink(path):
         data["targets"][target] = {"kind": "symlink", "target": os.readlink(path)}
@@ -1415,7 +1416,15 @@ def remove_created(path, entry):
     if current is None:
         keep(path, "its state cannot be read")
         return
-    if not isinstance(entry, dict) or entry != current:
+    if isinstance(entry, dict) and entry.get("kind") == "absent_at_capture":
+        # The ownership record written before the first mutation found this path
+        # absent, so whatever stands here now was created by this transaction. A
+        # symlink is still refused: this install creates none at an inventoried
+        # path, so one here belongs to somebody else.
+        if current["kind"] == "symlink":
+            keep(path, "it is a symlink this install did not create")
+            return
+    elif not isinstance(entry, dict) or entry != current:
         keep(path, "it changed after this transaction wrote it")
         return
     try:
@@ -3195,6 +3204,7 @@ data = {"created_by_tx": True, "targets": {}}
 for target in targets:
     path = under(target)
     if not os.path.lexists(path):
+        data["targets"][target] = {"kind": "absent_at_capture"}
         continue
     if os.path.islink(path):
         data["targets"][target] = {"kind": "symlink", "target": os.readlink(path)}
@@ -3681,7 +3691,15 @@ def remove_created(path, entry):
     if current is None:
         keep(path, "its state cannot be read")
         return
-    if not isinstance(entry, dict) or entry != current:
+    if isinstance(entry, dict) and entry.get("kind") == "absent_at_capture":
+        # The ownership record written before the first mutation found this path
+        # absent, so whatever stands here now was created by this transaction. A
+        # symlink is still refused: this install creates none at an inventoried
+        # path, so one here belongs to somebody else.
+        if current["kind"] == "symlink":
+            keep(path, "it is a symlink this install did not create")
+            return
+    elif not isinstance(entry, dict) or entry != current:
         keep(path, "it changed after this transaction wrote it")
         return
     try:
@@ -6024,6 +6042,11 @@ main() {
     # anything it cannot prove.
     record_worker_targets_before_image \
         "/" "$(worker_targets_before_image "/var/lib/gowave-auto-nginx" "$_ACME_TX_ID")" || return 1
+    # The intent record, written before the first mutation: it names every
+    # inventoried path this transaction may create, so a failure part-way through
+    # can still prove that a path the before-image found absent is this run's
+    # residue. The post-image at the end replaces it with the digests it observed.
+    record_worker_mutation_targets "/" || return 1
 
     # Whether this run found the node already serving, which is what tells a
     # re-apply from a first install when the compensation decides whether the
@@ -6761,7 +6784,15 @@ def remove_created(path, entry):
     if current is None:
         keep(path, "its state cannot be read")
         return
-    if not isinstance(entry, dict) or entry != current:
+    if isinstance(entry, dict) and entry.get("kind") == "absent_at_capture":
+        # The ownership record written before the first mutation found this path
+        # absent, so whatever stands here now was created by this transaction. A
+        # symlink is still refused: this install creates none at an inventoried
+        # path, so one here belongs to somebody else.
+        if current["kind"] == "symlink":
+            keep(path, "it is a symlink this install did not create")
+            return
+    elif not isinstance(entry, dict) or entry != current:
         keep(path, "it changed after this transaction wrote it")
         return
     try:
