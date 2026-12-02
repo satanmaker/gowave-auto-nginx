@@ -34,7 +34,7 @@ Behaviours: 46 across 9 areas, naming 269 of 269 catalog cases.
 | A disposable host is accepted or refused before it is touched | aio, multi-node | pre-push | `ENV-01`, `VIS-GATE` | `ENV-02` |
 | The documented All-in-One install provisions the Panel and its node | aio | pre-push | `AIO-INSTALL`, `AIO-PACKAGES` | `AIO-NEG-PORT`, `AIO-UNREACHABLE` |
 | The installed host keeps serving across a restart and a repeated install | aio, multi-node | pre-push | `AIO-01`, `AIO-02`, `AIO-03`, `AIO-04`, `AIO-05`, `AIO-RESTART`, `AIO-IDEMPOTENT` | `AIO-NEG-DEP` |
-| The Panel API answers its documented caller and refuses the rest | aio, multi-node | pre-push | `AIO-AUTH`, `AIO-CLIENT`, `APIC-01`, `AIO-AUTH-NEG` | `NEG-06` |
+| The Panel API answers its documented caller and refuses the rest | aio, multi-node | pre-push | `AIO-AUTH`, `AIO-CLIENT`, `APIC-01`, `AIO-AUTH-NEG` | `NEG-15` |
 | Every installed component reports its exact pinned version | aio, multi-node | pre-push | `VER-01`, `VER-03` | `VER-02`, `AIO-NEG-PIN` |
 | The Panel-only mode installs a Panel and a decoy and no traffic plane | panel-only | pr | `PO-INSTALL`, `PO-HOST`, `PO-FIREWALL`, `PO-API`, `PO-SQUAD` | `PO-SQUAD-REFUSED`, `MN-ADD-NODE-REFUSED`, `PO-UNREACHABLE` |
 | The public edge hides its build and hands the Panel only the peer address | aio | pre-push | `NGX-HYGIENE` | `NGX-SCANNER` |
@@ -109,11 +109,11 @@ Behaviours: 46 across 9 areas, naming 269 of 269 catalog cases.
 | A run holds both hosts exclusively for its whole duration | multi-node | pre-push | `MN-LOCK`, `MLOCK-02`, `MN-LOCK-NESTED` | `MN-LOCK-LOSS`, `MN-LOCK-PATH`, `MN-LOCK-CLI`, `LOCK-01`, `LOCK-02`, `MLOCK-01`, `MLOCK-03` |
 | Diagnostics land in a run-owned root with the secrets removed | aio, multi-node | pre-push | `RED-01`, `RED-02` | `STATE-01`, `STATE-02`, `RUNID-01`, `RESUME-01` |
 | An overall PASS is never reported for a run that lost a case | aio, multi-node | pre-push | `RES-03`, `GATE-STATUS` | `RES-01`, `RES-02`, `DP-15` |
-| The acceptance gate blocks a change it cannot prove | aio, multi-node | pre-push | `GATE-PREPUSH`, `GATE-BUDGET`, `GATE-COVERAGE`, `GATE-DIVERGENCE` | `NEG-07`, `NEG-08` |
+| The acceptance gate blocks a change it cannot prove | aio, multi-node | pre-push | `GATE-PREPUSH`, `GATE-BUDGET`, `GATE-COVERAGE`, `GATE-DIVERGENCE` | `NEG-ALL-PASS`, `NEG-NOT-SKIPPED` |
 
 ## failure-injection
 
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
-| Every injected fault is survived or reported without collateral damage | aio, multi-node | pre-push | `NEG-01`, `AIO-FAULT-DISK`, `AIO-FAULT-PANEL`, `AIO-FAULT-XRAY`, `AIO-FAULT-LATENCY`, `MN-OUTAGE`, `MN-RESTART`, `MN-SSH-DOWN`, `MN-DUP-ADD`, `MN-ENV-CONTRACT`, `MN-COMPOSED-MIXED`, `MN-WORKER-RESUME` | `NEG-02`, `NEG-03`, `NEG-04`, `NEG-05` |
+| Every injected fault is survived or reported without collateral damage | aio, multi-node | pre-push | `NEG-01-15`, `AIO-FAULT-DISK`, `AIO-FAULT-PANEL`, `AIO-FAULT-XRAY`, `AIO-FAULT-LATENCY`, `MN-OUTAGE`, `MN-RESTART`, `MN-SSH-DOWN`, `MN-DUP-ADD`, `MN-ENV-CONTRACT`, `MN-COMPOSED-MIXED`, `MN-WORKER-RESUME` | `NEG-14`, `NEG-13`, `NEG-01-10`, `NEG-11-12` |
 | An interrupted mutation stays recoverable and its compensation is honest | aio, multi-node | pre-push | `AIO-INTERRUPT`, `HOOK-03` | `TXN-01`, `TXN-02`, `TXN-03` |

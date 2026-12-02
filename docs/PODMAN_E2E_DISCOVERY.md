@@ -922,7 +922,7 @@ catalog renders to, so a scenario added without a row cannot pass as published.
 
 The fourteen entries that are not fully container-answerable are, by id:
 `PRE-04`, `FW-03`, `DP-09`, `DP-10`, `DP-11`, `TD-05`, `BOOT-01`, `BOOT-02`,
-`NEG-01`, `NEG-04`, `NEG-07`, `NEG-08` (partial) and `TD-06`, `LOCAL-02`
+`NEG-01-15`, `NEG-01-10`, `NEG-ALL-PASS`, `NEG-NOT-SKIPPED` (partial) and `TD-06`, `LOCAL-02`
 (live-only). Their reasons are not restated here: `tests/cases/PARITY.md` is
 regenerated from the catalog, and the guard on this page compares both lists, so
 an id that changes section in the catalog has to change here as well.
