@@ -4154,6 +4154,18 @@ def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
     }
 
 
+def case_panel_policy(product: MultiNodeProduct) -> Dict[str, Any]:
+    result = product.podman.exec_bash(
+        product.require_installed().target_name, aio.panel_policy_command("/repo"),
+        check=False, timeout=30,
+    )
+    require("AIO-06", result.returncode == 0, f"Panel policy probe failed: {result.stderr.strip()}")
+    panel_policy = dict(line.split("=", 1) for line in result.stdout.splitlines())
+    require("AIO-06", panel_policy.get("HealthHTTP") == "200" and bool(panel_policy.get("InvocationID")),
+            "Panel policy probe did not identify a healthy invocation")
+    return {"panel_policy": panel_policy}
+
+
 def case_master_address(product: MultiNodeProduct) -> Dict[str, Any]:
     """PODNET-MASTER-ADDR: the Worker's control plane runs over the Master's run address.
 
@@ -12118,6 +12130,7 @@ def cases(
     suite = [
         Case(INSTALL_CASE_ID, "multi-node", lambda context: product.install(),
              timeout_seconds=aio.INSTALL_TIMEOUT_SECONDS),
+        Case("AIO-06", "multi-node", lambda context: case_panel_policy(product), timeout_seconds=45),
         # The trust the provisioning path depends on is proven before that path
         # runs: a wrong pin and a rotated host key must both stop the controller.
         Case(SSH_KEY_CASE_ID, "multi-node", lambda context: case_ssh_host_key(product),

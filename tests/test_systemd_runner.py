@@ -5,6 +5,7 @@ These checks do not boot a VM; tests/systemd/boot.sh is a separate QEMU runner.
 import os
 from pathlib import Path
 import subprocess
+import tempfile
 import unittest
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -34,6 +35,130 @@ class TestSystemdRunner(unittest.TestCase):
         self.assertIn("After=gowave.service", source)
         self.assertIn("ExecStart=/usr/local/sbin/gowave-auto.sh recover --boot-provision", source)
 
+    def test_panel_base_unit_renders_upstream_policy(self):
+        import configparser
+
+        body = function_body(REPO_ROOT / "modules" / "panel.sh", "configure_panel_systemd")
+        self.assertEqual(body.count("/etc/systemd/system/"), 6)
+        with tempfile.TemporaryDirectory() as temp_dir:
+            writer = body.replace("/etc/systemd/system/", f"{temp_dir}/") + "\n}\n"
+            subprocess.run(
+                ["bash", "-c", 'set -Eeuo pipefail\nensure_gowave_user() { :; }\nid() { printf "1\\n"; }\n'
+                 + writer + '\nconfigure_panel_systemd "$1"', "bash", "/srv/gowave"],
+                check=True, capture_output=True, text=True, timeout=10,
+            )
+            parser = configparser.ConfigParser(interpolation=None)
+            with (Path(temp_dir) / "gowave.service").open() as unit:
+                parser.read_file(unit)
+            service = parser["Service"]
+            self.assertEqual(service["ReadWritePaths"], '"/srv/gowave"')
+            self.assertEqual(service["ProtectSystem"], "strict")
+            self.assertEqual(service["UMask"], "0077")
+            self.assertFalse(service.getboolean("DynamicUser"))
+            for key in ("ProtectHome", "PrivateDevices", "PrivateTmp", "NoNewPrivileges",
+                        "MemoryDenyWriteExecute", "ProtectKernelTunables", "ProtectKernelModules",
+                        "ProtectControlGroups", "RestrictSUIDSGID", "LockPersonality"):
+                with self.subTest(property=key):
+                    self.assertTrue(service.getboolean(key))
+            for key in ("CapabilityBoundingSet", "AmbientCapabilities"):
+                self.assertEqual(service[key], "CAP_NET_BIND_SERVICE")
+            self.assertEqual(service["RuntimeDirectory"], "gowave")
+            self.assertEqual(service["RuntimeDirectoryMode"], "0700")
+            self.assertEqual(service["RuntimeDirectoryPreserve"], "yes")
+            self.assertFalse((Path(temp_dir) / "gowave.service.d").exists())
+
+    def test_install_policy_requires_systemd_and_live_process_agreement(self):
+        expected = {
+            "ActiveState": "active", "MainPID": "123", "InvocationID": "1" * 32,
+            "DynamicUser": "no", "ProtectSystem": "strict", "UMask": "0077",
+            "CapabilityBoundingSet": "cap_net_bind_service",
+            "AmbientCapabilities": "cap_net_bind_service", "RuntimeDirectory": "gowave",
+            "RuntimeDirectoryMode": "0700", "RuntimeDirectoryPreserve": "yes",
+        }
+        expected.update(dict.fromkeys((
+            "ProtectHome", "PrivateDevices", "PrivateTmp", "NoNewPrivileges",
+            "MemoryDenyWriteExecute", "ProtectKernelTunables", "ProtectKernelModules",
+            "ProtectControlGroups", "RestrictSUIDSGID", "LockPersonality",
+        ), "yes"))
+        with tempfile.TemporaryDirectory() as temp_dir:
+            (Path(temp_dir) / "gowave.db").touch()
+            expected["ReadWritePaths"] = temp_dir
+            for key, value, error in (
+                ("", "", ""), ("ProtectSystem", "full", "ProtectSystem"),
+                ("ReadWritePaths", None, "ReadWritePaths"),
+                ("systemd", "fail", "cannot read"), ("process", "0022 0", "running Panel"),
+                ("mount", "rw,relatime", "mount namespace"),
+                ("db", "640 gowave:gowave", "database"),
+                ("invocation", "2" * 32, "invocation changed"),
+            ):
+                with self.subTest(key=key):
+                    properties = expected.copy()
+                    if key in properties:
+                        if value is None:
+                            del properties[key]
+                        else:
+                            properties[key] = value
+                    snapshot = "\n".join(f"{name}={item}" for name, item in properties.items())
+                    result = subprocess.run(
+                        ["bash", "-c", '''source "$1"
+                        argv=("$@")
+                        systemctl() {
+                            [[ "${4:-}" != --value ]] || { printf '%s\\n' "${argv[6]}"; return; }
+                            [[ "${argv[3]}" != systemd ]] || return 1
+                            printf '%s\\n' "${argv[2]}"
+                        }
+                        awk() { printf '%s\\n' "${argv[4]}"; }
+                        findmnt() { printf '%s\\n' "${argv[5]}"; }
+                        stat() { printf '%s\\n' "${argv[7]}"; }
+                        verify_panel_install_policy "$2"''', "bash",
+                         str(REPO_ROOT / "modules" / "panel.sh"), temp_dir, snapshot, key,
+                         value if key == "process" else "0077 1",
+                         value if key == "mount" else "ro,relatime",
+                         value if key == "invocation" else expected["InvocationID"],
+                         value if key == "db" else "600 gowave:gowave"],
+                        capture_output=True, text=True, timeout=10,
+                    )
+                    self.assertEqual(result.returncode, int(bool(error)), result.stderr)
+                    self.assertIn(error, result.stderr)
+
+    def test_policy_failure_stops_install_before_later_readbacks(self):
+        source = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
+        start = source.index("    verify_panel_startup", source.index("    configure_panel_systemd"))
+        end = source.index("    # Step 7:", start)
+        result = subprocess.run(
+            ["bash", "-c", "set -Eeuo pipefail\nGOWAVE_DIR=/opt/gowave\npanel_base_path=prefix\n"
+             "panel_domain=panel.example.com\nverify_panel_startup() { printf 'health\\n'; }\n"
+             "verify_panel_install_policy() { printf 'policy\\n'; return 1; }\n"
+             "verify_panel_prefix_mount() { printf 'prefix\\n'; }\n"
+             "verify_public_tls_sni() { printf 'tls\\n'; }\n"
+             + "install_step() {\n" + source[start:end] + "}\ninstall_step"],
+            capture_output=True, text=True, timeout=10,
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), ["health", "policy"])
+
+    def test_other_lifecycle_commands_do_not_require_install_policy(self):
+        scripts = REPO_ROOT / "modules" / "recovery.sh", REPO_ROOT / "gowave-auto.sh"
+        anchors = ('update_journal_state "VERIFYING"', "    verify_panel_startup")
+        stops = ('update_journal_state "COMMITTED"', "    # Every persisted reference")
+        for path, command, anchor, stop in zip(scripts, ("switch_channel", "cmd_domain_change"), anchors, stops):
+            with self.subTest(command=command):
+                source = path.read_text(encoding="utf-8")
+                start = source.index(anchor, source.index(f"\n{command}() {{"))
+                end = source.index(stop, start)
+                result = subprocess.run(
+                    ["bash", "-c", "set -Eeuo pipefail\nnew_panel_domain=panel.example.com\n"
+                     "update_journal_state() { :; }\ncurl() { printf 'health\\n'; }\n"
+                     "verify_panel_startup() { printf 'health\\n'; }\n"
+                     "panel_env_base_path() { printf 'prefix'; }\nsleep() { return 99; }\n"
+                     "verify_panel_prefix_mount() { :; }\nverify_public_tls_sni() { :; }\n"
+                     "verify_panel_install_policy() { return 99; }\n"
+                     + "health_step() {\n" + source[start:end] + "}\nhealth_step"],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), ["health"])
+
     def test_panel_update_helper_units(self):
         """Inspect the in-panel update helper emitted by configure_panel_systemd()."""
         body = function_body(REPO_ROOT / "modules" / "panel.sh", "configure_panel_systemd")
@@ -57,12 +182,61 @@ class TestSystemdRunner(unittest.TestCase):
         source = (REPO_ROOT / "modules" / "panel.sh").read_text(encoding="utf-8")
         self.assertNotIn("gowave-server service install", source)
 
-    def test_panel_update_path_starts_after_the_panel_restart(self):
-        """The path unit is armed only after the restart created /run/gowave."""
+    def test_install_restarts_only_when_needed_and_arms_the_update_path(self):
         source = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
-        restart = source.index("systemctl restart --no-ask-password gowave.service")
-        following = source[restart:source.index("verify_panel_startup 127.0.0.1 3000 30", restart)]
-        self.assertIn("systemctl start --no-ask-password gowave-update.path", following)
+        start = source.index('    local panel_inputs_before=')
+        end = source.index('    # Step 7:', start)
+        panel = REPO_ROOT / "modules" / "panel.sh"
+        for scenario, calls, rc in (
+            ("fresh", ["start:gowave.service"], 0),
+            ("changed", ["restart:gowave.service"], 0),
+            ("legacy", ["restart:gowave.service"], 0),
+            ("mode", [], 0), ("same", [], 0),
+            ("override", ["restart:gowave.service"], 1),
+        ):
+            with self.subTest(scenario=scenario), tempfile.TemporaryDirectory() as temp_dir:
+                for name in ("gowave.db", "gowave.db-wal", "gowave.db-shm"):
+                    file = Path(temp_dir) / name
+                    file.touch(mode=0o600 if scenario == "same" else 0o640)
+                result = subprocess.run(
+                    ["bash", "-c", '''source "$1"
+                     GOWAVE_DIR="$2"
+                     scenario="$3"
+                     panel_domain=panel.example.com
+                     active=true
+                     [[ "$scenario" != fresh ]] || active=false
+                     restarted=false
+                     installed=false
+                     panel_startup_fingerprint() {
+                         if [[ "$scenario" == changed && "$installed" == true ]]; then printf new; else printf same; fi
+                     }
+                     chown() { [[ "$1" == gowave:gowave ]]; }
+                     download_panel_release() { retain_panel_data_ownership "$1"; }
+                     generate_panel_env() { :; }
+                     panel_env_base_path() { :; }
+                     panel_login_url() { :; }
+                     configure_panel_systemd() { installed=true; }
+                     systemctl() {
+                         if [[ "$1" == is-active ]]; then "$active"; return; fi
+                         printf '%s:%s\\n' "$1" "${@: -1}"
+                         if [[ "${@: -1}" == gowave.service ]]; then active=true; restarted=true; fi
+                     }
+                     verify_panel_install_policy() {
+                         [[ "$scenario" != override ]] && [[ "$scenario" != legacy || "$restarted" == true ]] &&
+                             [[ "$(stat -c %a "$1/gowave.db")" == 600 ]]
+                     }
+                     verify_panel_startup() { printf 'health\\n'; }
+                     verify_panel_prefix_mount() { printf 'prefix\\n'; }
+                     verify_public_tls_sni() { :; }
+                     ''' + "install_step() {\n" + source[start:end] + "}\ninstall_step",
+                     "bash", str(panel), temp_dir, scenario],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode, rc, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), calls + ["start:gowave-update.path", "health"]
+                                 + ([] if rc else ["prefix"]))
+                for name in ("gowave.db", "gowave.db-wal", "gowave.db-shm"):
+                    self.assertEqual((Path(temp_dir) / name).stat().st_mode & 0o777, 0o600)
 
     def test_uninstall_removes_the_panel_update_helper(self):
         """uninstall owns the helper like the other managed units."""

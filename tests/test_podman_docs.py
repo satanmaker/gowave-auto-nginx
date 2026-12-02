@@ -1982,8 +1982,8 @@ class TestContourBoundary(unittest.TestCase):
         environments = {}
         for case in catalog["cases"]:
             environments[case["environment"]] = environments.get(case["environment"], 0) + 1
-        self.assertEqual(len(catalog["cases"]), 269, "the catalog changed size; the page quotes its total")
-        self.assertEqual(environments, {"container": 255, "partial": 12, "live-only": 2})
+        self.assertEqual(len(catalog["cases"]), 274, "the catalog changed size; the page quotes its total")
+        self.assertEqual(environments, {"container": 260, "partial": 12, "live-only": 2})
         self.assertIn(f"The catalog holds {len(catalog['cases'])} entries",
                       " ".join(boundary_section().split()),
                       "the page states a total the catalog does not have")
@@ -2073,7 +2073,8 @@ class TestContourBoundary(unittest.TestCase):
         suite = SYSTEMD_SUITE.read_text(encoding="utf-8")
         stated = re.search(r"That suite is (\w+) tests", page)
         self.assertIsNotNone(stated, "the page no longer states the systemd suite's length")
-        words = {"five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11}
+        words = {"five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+                 "eleven": 11, "twelve": 12, "thirteen": 13}
         self.assertEqual(
             len(re.findall(r"^    def test_", suite, re.MULTILINE)),
             words[stated.group(1)],

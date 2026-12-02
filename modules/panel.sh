@@ -461,7 +461,9 @@ configure_panel_systemd() {
     ensure_gowave_user
 
     # 1. Base unit /etc/systemd/system/gowave.service
-    cat > "$unit_file" <<EOF
+    local unit_tmp
+    unit_tmp=$(mktemp "${unit_file}.XXXXXX")
+    cat > "$unit_tmp" <<EOF
 [Unit]
 Description=GoWave Panel Server
 After=network-online.target
@@ -475,6 +477,23 @@ WorkingDirectory=$target_dir
 RuntimeDirectory=gowave
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
+# GoWave v1.4.0 (b7ff06c0f213e04833fffaae894c66700d8032b0), backend/internal/serviceunit/install.sh.
+DynamicUser=false
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+PrivateTmp=true
+NoNewPrivileges=true
+MemoryDenyWriteExecute=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+UMask=0077
+ReadWritePaths="$target_dir"
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 ExecStart=$target_dir/gowave-server
 Restart=always
 RestartSec=5
@@ -483,6 +502,10 @@ LimitNOFILE=65535
 [Install]
 WantedBy=multi-user.target
 EOF
+    chmod 0644 "$unit_tmp"
+    sync "$unit_tmp"
+    mv -fT -- "$unit_tmp" "$unit_file"
+    sync "${unit_file%/*}"
 
     # 2. Early-boot file recovery unit
     cat > "$recover_unit" <<'EOF'
@@ -555,6 +578,72 @@ EOF
     # The managed gowave.service unit above is authoritative. Do not invoke the
     # upstream "service install" command here: it may rewrite the hardened unit.
     echo "Managed Panel and recovery systemd units registered successfully."
+}
+
+panel_startup_fingerprint() {
+    local target_dir="$1"
+    (
+        cd "$target_dir" || exit 1
+        sha256sum -- gowave-server .env /etc/systemd/system/gowave.service || exit 1
+        tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -- frontend/dist | sha256sum
+    ) | sha256sum
+}
+
+verify_panel_install_policy() {
+    local target_dir="$1" snapshot key value expected pid invocation status mount_options
+    local -A policy=(
+        [ActiveState]=active [DynamicUser]=no [ProtectSystem]=strict [ProtectHome]=yes
+        [PrivateDevices]=yes [PrivateTmp]=yes [NoNewPrivileges]=yes
+        [MemoryDenyWriteExecute]=yes [ProtectKernelTunables]=yes [ProtectKernelModules]=yes
+        [ProtectControlGroups]=yes [RestrictSUIDSGID]=yes [LockPersonality]=yes
+        [UMask]=0077 [ReadWritePaths]="$target_dir" [CapabilityBoundingSet]=cap_net_bind_service
+        [AmbientCapabilities]=cap_net_bind_service [RuntimeDirectory]=gowave
+        [RuntimeDirectoryMode]=0700 [RuntimeDirectoryPreserve]=yes
+    ) observed=()
+    local -a properties=(--property=MainPID --property=InvocationID)
+    for key in "${!policy[@]}"; do
+        properties+=("--property=$key")
+    done
+    if ! snapshot=$(systemctl show gowave.service "${properties[@]}"); then
+        echo "Error: cannot read the loaded Panel service policy from systemd." >&2
+        return 1
+    fi
+    while IFS='=' read -r key value; do
+        [[ -n "$key" ]] || continue
+        observed["$key"]="$value"
+    done <<< "$snapshot"
+    for key in "${!policy[@]}"; do
+        expected="${policy[$key]}"
+        if [[ "${observed[$key]:-}" != "$expected" ]]; then
+            printf 'Error: Panel service policy %s: expected %s, got %s.\n' \
+                "$key" "$expected" "${observed[$key]:-missing}" >&2
+            return 1
+        fi
+    done
+    pid="${observed[MainPID]:-}"
+    invocation="${observed[InvocationID]:-}"
+    if [[ ! "$pid" =~ ^[1-9][0-9]*$ || ! "$invocation" =~ ^[0-9a-f]{32}$ || "$invocation" == 00000000000000000000000000000000 ]]; then
+        echo "Error: systemd did not identify a running Panel invocation." >&2
+        return 1
+    fi
+    # A daemon-reload can change the unit properties without changing the running process.
+    if ! status=$(awk '/^Umask:/{mask=$2} /^NoNewPrivs:/{nnp=$2} END{print mask, nnp}' "/proc/$pid/status") || [[ "$status" != '0077 1' ]]; then
+        echo "Error: the running Panel does not report Umask 0077 and NoNewPrivs 1." >&2
+        return 1
+    fi
+    if ! mount_options=$(findmnt --noheadings --raw --output VFS-OPTIONS --task "$pid" --target /etc) || [[ ",$mount_options," != *,ro,* ]]; then
+        echo "Error: /etc is not confirmed read-only in the running Panel's mount namespace." >&2
+        return 1
+    fi
+    if [[ -L "$target_dir/gowave.db" || ! -f "$target_dir/gowave.db" ]] ||
+       ! status=$(stat --format='%a %U:%G' -- "$target_dir/gowave.db") || [[ "$status" != '600 gowave:gowave' ]]; then
+        echo "Error: Panel database must be a regular file owned by gowave:gowave with mode 0600." >&2
+        return 1
+    fi
+    if ! status=$(systemctl show gowave.service --property=InvocationID --value) || [[ "$status" != "$invocation" ]]; then
+        echo "Error: Panel invocation changed during policy verification." >&2
+        return 1
+    fi
 }
 
 verify_panel_startup() {

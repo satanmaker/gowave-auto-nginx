@@ -2533,6 +2533,7 @@ class TestResumePanelReuse(unittest.TestCase):
         "preflight_require_direct_dns() { printf 'dns\\n' >> \"$GOWAVE_DRAFT_LOG\"; return 0; }\n"
         "bootstrap_early_tools() { return 0; }\n"
         "verify_panel_startup() { printf 'startup\\n' >> \"$GOWAVE_DRAFT_LOG\"; return 0; }\n"
+        "verify_panel_install_policy() { return 0; }\n"
         "verify_public_tls_sni() { printf 'sni\\n' >> \"$GOWAVE_DRAFT_LOG\"; return 0; }\n"
         "extract_secret_key() { printf 'secret'; return 0; }\n"
         "verify_node_mtls_health() { printf 'mtls\\n' >> \"$GOWAVE_DRAFT_LOG\"; return 0; }\n"
@@ -2618,6 +2619,23 @@ class TestResumePanelReuse(unittest.TestCase):
                          "a Panel that did not serve its own SNI was recorded as verified")
         self.assertEqual(self.calls(), ["dns", "startup", "sni"],
                          "the verification went on after a readback disagreed")
+
+    def test_missing_policy_blocks_resume_without_restart_or_checkpoint_write(self):
+        self.seed_panel()
+        original = Path(self.path).read_bytes()
+        result = self.run_install(
+            self.READBACKS
+            + "GOWAVE_DRAFT_RESUMED=1\n"
+            + "verify_panel_install_policy() { printf 'policy\\n' >> \"$GOWAVE_DRAFT_LOG\"; return 1; }\n"
+            + "systemctl() { printf 'systemctl:%s\\n' \"$1\" >> \"$GOWAVE_DRAFT_LOG\"; }\n"
+            + "install_finish() { printf 'finish\\n' >> \"$GOWAVE_DRAFT_LOG\"; }\n"
+            + "finish=-1\nresume_recorded_panel finish panel.example.com panel-only || exit 99\n"
+            + 'exit "$finish"\n'
+        )
+        self.assertEqual(result.returncode, 1, result.stderr)
+        self.assertIn("Panel policy not confirmed", result.stderr)
+        self.assertEqual(Path(self.path).read_bytes(), original)
+        self.assertEqual(self.calls(), ["dns", "startup", "policy"])
 
     def test_panel_only_accepts_an_authenticated_empty_inventory(self):
         self.seed_panel()

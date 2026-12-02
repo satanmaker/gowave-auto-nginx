@@ -524,6 +524,20 @@ class TestAioVerificationCases(unittest.TestCase):
             aio.case_packages(product)
         self.assertIn("fail2ban", str(caught.exception))
 
+    def test_panel_policy_case_records_the_serving_invocation(self):
+        output = "HealthHTTP=200\nInvocationID=0123456789abcdef0123456789abcdef\nDatabase=600 gowave:gowave\n"
+        product, _ = installed_product(self.context, [(output, 0)])
+        facts = aio.case_panel_policy(product)["panel_policy"]
+        self.assertEqual(facts["InvocationID"], "0123456789abcdef0123456789abcdef")
+        self.assertEqual(facts["Database"], "600 gowave:gowave")
+
+    def test_panel_policy_case_refuses_failed_or_incomplete_readback(self):
+        for output, code in (("", 1), ("HealthHTTP=200\n", 0)):
+            with self.subTest(code=code):
+                product, _ = installed_product(self.context, [(output, code)])
+                with self.assertRaises(AssertionError):
+                    aio.case_panel_policy(product)
+
     def test_service_case_requires_active_units_and_correct_listeners(self):
         output = "active\nactive\nactive\nactive\n---\n" + SOCKET_LISTING
         product, _ = installed_product(self.context, [(output, 0), (UPDATE_HELPER_PROBE, 0)])
