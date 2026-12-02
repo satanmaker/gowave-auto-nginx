@@ -116,6 +116,8 @@ SUITES = {
         "test_deploy_hook_sibling.TestDeployHookSiblingIsNeverExecutable",
         "test_panel_env_atomic.TestPanelEnvIsPublishedAtomically",
         "test_rollback_removes_created.TestRollbackRemovesWhatTheTransactionCreated",
+        "test_backup_required_members.TestBackupRefusesAMissingRequiredMember",
+        "test_backup_required_members.TestRestoreKeepsTheBootstrapVhost",
         "test_node_integration.TestInstallerPinTable",
         "test_podman_topology.TestLoopbackPortPublish",
         "test_podman_traffic.TestRevokedLogs",
