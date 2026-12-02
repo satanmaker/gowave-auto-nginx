@@ -15,9 +15,9 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 
 | Requirement | Scenario | Matrix rows | Cases | Tests | Job | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
-| Independent All-in-One acceptance topology | All-in-One clean installation | — | `AIO-INSTALL`, `AIO-PACKAGES`, `AIO-04`, `AIO-01`, `AIO-03`, `AIO-05`, `AIO-02`, `TLS-01`, `NGX-04` | `test_podman_aio.TestAioSuite`, `test_podman_aio.TestAioVerificationCases`, `test_podman_aio.TestTlsCaBundleCase`, `test_podman_aio.TestVisionRouteCase`, `test_podman_runner.TestPodmanRunnerContract` | All-in-One Podman Acceptance | — |
+| Independent All-in-One acceptance topology | All-in-One clean installation | — | `AIO-INSTALL`, `AIO-PACKAGES`, `AIO-04`, `AIO-06`, `AIO-01`, `AIO-03`, `AIO-05`, `AIO-02`, `TLS-01`, `NGX-04` | `test_podman_aio.TestAioSuite`, `test_podman_aio.TestAioVerificationCases`, `test_podman_aio.TestTlsCaBundleCase`, `test_podman_aio.TestVisionRouteCase`, `test_podman_runner.TestPodmanRunnerContract` | All-in-One Podman Acceptance | — |
 | Independent All-in-One acceptance topology | All-in-One repeated provisioning | — | `AIO-IDEMPOTENT`, `AIO-RESTART` | `test_podman_aio.TestIdempotentCase`, `test_podman_aio.TestRestartCase` | All-in-One Podman Acceptance | — |
-| Independent Multi-Node acceptance topology | Multi-Node clean installation and registration | — | `NGX-PIN`, `MN-INSTALL`, `WRK-04`, `WRK-05`, `CLUS-01`, `CLUS-02`, `CLUS-03` | `test_podman_multi_node.TestMultiNodeSuite`, `test_podman_multi_node.TestWorkerRegistrationCase`, `test_podman_multi_node.TestNginxPinCase`, `test_podman_cluster.TestClusterCases` | Multi-Node Podman Acceptance | — |
+| Independent Multi-Node acceptance topology | Multi-Node clean installation and registration | — | `NGX-PIN`, `MN-INSTALL`, `AIO-06`, `WRK-04`, `WRK-05`, `CLUS-01`, `CLUS-02`, `CLUS-03` | `test_podman_multi_node.TestMultiNodeSuite`, `test_podman_multi_node.TestWorkerRegistrationCase`, `test_podman_multi_node.TestNginxPinCase`, `test_podman_cluster.TestClusterCases` | Multi-Node Podman Acceptance | — |
 | Independent Multi-Node acceptance topology | Master and Worker optional domain configuration | — | `MN-VISION`, `NGX-04` | `test_podman_cluster.TestVisionCase`, `test_podman_multi_node.TestMultiNodeCounts`, `test_podman_multi_node.TestVisionRouteCase` | Multi-Node Podman Acceptance | — |
 | Independent Multi-Node acceptance topology | Worker dispatch is observed without the secret | — | `MN-ARGV-OBSERVER` | `test_podman_argv_observer.TestStraceParsing`, `test_podman_argv_observer.TestAcceptanceFixtures`, `test_podman_argv_observer.TestObserverWiring`, `test_podman_argv_observer.TestNodeAddIsTraced`, `test_podman_argv_observer.TestArgvObserverCase`, `test_podman_argv_observer.TestObserverDocumentation` | Multi-Node Podman Acceptance | — |
 | Independent Multi-Node acceptance topology | Multi-Node deployment with one failed node and partial success | — | `MN-PARTIAL-SUCCESS` | `test_podman_multi_node.TestPartialSuccessCase` | Multi-Node Podman Acceptance | — |
@@ -85,6 +85,24 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 | Node installation is proven without the GitHub API | A blocked API contour still installs the node | — | — | `test_podman_aio.TestAioSuite` | All-in-One Podman Acceptance | — |
 | Node installation is proven without the GitHub API | The opt-out control fails on the same contour | — | — | `test_podman_aio.TestAioSuite` | All-in-One Podman Acceptance | — |
 | Node installation is proven without the GitHub API | Evidence is read from the installed side | — | — | `test_podman_aio.TestAioSuite` | All-in-One Podman Acceptance | — |
+| Host payload construction escapes operator-supplied values | A value with a quote stays a value | — | — | `test_hosts_block_json.TestHostsBlockReportIsJSON` | Lint, Completeness, and Suite Nonroot | — |
+| Host payload construction escapes operator-supplied values | Serialized payload round-trips | — | — | `test_hosts_block_json.TestHostsBlockReportIsJSON` | Lint, Completeness, and Suite Nonroot | — |
+| Credential scans cover every length and encoding they claim | A short password is still scanned | — | — | `test_secret_scan_coverage.TestShortPasswordIsScanned` | Lint, Completeness, and Suite Nonroot | — |
+| Credential scans cover every length and encoding they claim | A short base64 form is still scanned | — | — | `test_argv_probe_short_secret.TestShortSecretEncodingsAreScanned` | Lint, Completeness, and Suite Nonroot | — |
+| Credential scans cover every length and encoding they claim | A clean trace still reports absent | — | — | `test_secret_scan_coverage.TestShortPasswordIsScanned` | Lint, Completeness, and Suite Nonroot | — |
+| Fixtures hold no other-readable private material | Fixture key mode is asserted | — | — | `test_podman_traffic.TestTrafficTopology` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
+| Fixtures hold no other-readable private material | Fixture cleanup removes the material | — | — | `test_podman_traffic.TestTrafficTopology` | All-in-One Podman Acceptance | — |
+| Pre-push gate refuses a dirty worktree | A modified tracked file stops the gate | — | — | `test_podman_pre_push.TestTheGateRefusesARealDirtyTree` | Lint, Completeness, and Suite Nonroot | — |
+| Pre-push gate refuses a dirty worktree | The override is recorded | — | — | `test_podman_pre_push.TestPrePushGate` | Lint, Completeness, and Suite Nonroot | — |
+| Acceptance assertions are falsifiable | An assertion made of constants is rejected | — | — | `test_podman_behaviors.TestBehaviorInventory` | Lint, Completeness, and Suite Nonroot | — |
+| Acceptance assertions are falsifiable | Removing the property turns the case red | — | — | `test_podman_mutation_baseline.TestMutationBaselineCase` | All-in-One Podman Acceptance | — |
+| Acceptance assertions are falsifiable | A mutation probe is recorded | — | — | `test_podman_mutation_baseline.TestMutationBaselineCase` | All-in-One Podman Acceptance | — |
+| Acceptance probes emit no credential values | Proxy credentials never reach probe output | — | — | `test_podman_redaction.TestProbeStdoutHoldsNoSentinel` | Lint, Completeness, and Suite Nonroot | — |
+| Acceptance probes emit no credential values | Redaction is asserted on probe output | — | — | `test_podman_redaction.TestProbeStdoutHoldsNoSentinel` | Lint, Completeness, and Suite Nonroot | — |
+| Acceptance probes emit no credential values | An unknown credential field is masked by key | — | — | `test_podman_subscriptions.TestLiveSubscriptionProbeCredentials` | Lint, Completeness, and Suite Nonroot | — |
+| Interruption evidence attributes the product process | The product, not the wrapper, is signalled | — | — | `test_podman_signal_compensation.TestSignalCompensationCase` | All-in-One Podman Acceptance | — |
+| Interruption evidence attributes the product process | A wrapper death does not prove a kill | — | — | `test_podman_signal_compensation.TestSignalCompensationDamage` | Lint, Completeness, and Suite Nonroot | — |
+| Interruption evidence attributes the product process | A trapped signal is not a terminate | — | — | `test_podman_signal_compensation.TestSignalCompensationCase` | All-in-One Podman Acceptance | — |
 
 ## Cases serving a requirement that states no scenario
 

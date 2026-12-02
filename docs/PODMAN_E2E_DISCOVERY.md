@@ -906,15 +906,15 @@ image.
 
 `tests/cases/catalog.yaml` defines each scenario once and stamps it with an
 `environment`, so the boundary between the contours is a checked field rather
-than a sentence in a document. The catalog holds 269 entries:
+than a sentence in a document. The catalog holds 274 entries:
 
 | Environment | Entries | Which contour answers it |
 | --- | ---: | --- |
-| `container` | 255 | A rootful Podman run on a pinned image, because nothing in the case needs a provider, a reboot or a public address. The run executes the subset its gates select, and an entry whose driver is still planned appears in no `result.json` case list — `python3 -m tools.podman_e2e.catalog gaps` keeps that visible rather than letting it read as a pass. |
+| `container` | 260 | A rootful Podman run on a pinned image, because nothing in the case needs a provider, a reboot or a public address. The run executes the subset its gates select, and an entry whose driver is still planned appears in no `result.json` case list — `python3 -m tools.podman_e2e.catalog gaps` keeps that visible rather than letting it read as a pass. |
 | `partial` | 12 | Both: the container half runs here against a fixture, and the live half stays in `live-vps-e2e`. The sentence that splits each one is generated from the catalog into `tests/cases/PARITY.md` (§Partial splits), not copied into this page. |
 | `live-only` | 2 | Only the live suite. Every Podman run prints both as justified exclusions and records them in `result.json` as `environment.justified_exclusions`, each carrying the catalog's own limitation; `tools/podman_e2e/catalog.py` refuses a catalog that lets one run here, or that leaves one without a written reason. |
 
-Of the 125 live scenarios projected into this catalog, 111 are container, 12 are
+Of the 130 live scenarios projected into this catalog, 116 are container, 12 are
 partial and 2 are live-only; the other 144 entries are Podman-first cases with a
 promotion target, which `tests/cases/PARITY.md` lists separately. That file also
 answers per scenario rather than per group: one row names the live scenario, the
@@ -934,7 +934,7 @@ units the product writes survive a real cold boot under a genuine systemd PID 1.
 `tests/systemd/boot.sh` builds a rootfs from `tests/Containerfile.testbed` for
 all four base images, boots it with QEMU (KVM when available, TCG otherwise),
 and the guest's own `gowave-ci.service` runs `python3 tests/run_ci.py --suite
-systemd`. That suite is nine tests and installs nothing: seven of them read
+systemd`. That suite is thirteen tests and installs nothing: eleven of them read
 files — the unit templates in `modules/panel.sh` and `modules/security.sh`, the
 install and uninstall blocks that arm and remove the Panel's update helper in
 `gowave-auto.sh`, and `tests/systemd/boot.sh` itself for executability and the

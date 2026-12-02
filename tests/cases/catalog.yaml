@@ -1,14 +1,14 @@
 version: 1
 schema: gowave-case-catalog/v1
 live_spec: openspec/specs/live-vps-e2e/spec.md
-live_spec_sha256: 4d39c1daecf6bfc8d8e865932ae17b64158ff036f497f638edbac9ce8a131f8d
+live_spec_sha256: 71c646607ac7d5b3ff31843670142af648ba1e89475498e813ccf837178c06f0
 counts:
-  live_total: 125
-  container: 111
+  live_total: 130
+  container: 116
   partial: 12
   live_only: 2
   podman_first: 144
-  total: 269
+  total: 274
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -1529,6 +1529,40 @@ cases:
       - lineages
       - short_uuid_length
       - short_uuid_source
+  promotion_target: null
+- id: AIO-06
+  requirement: Effective Panel service policy on the Master
+  live_scenario: Master reports the effective service policy
+  assertion: '**GIVEN** a fresh Master installation completed with exit code 0
+
+    **WHEN** the runner reads `systemctl show gowave.service` on Master and stats `/opt/gowave/gowave.db`
+
+    **THEN** the service is active, `ProtectSystem` is `strict`, `ProtectHome`, `PrivateDevices`, `PrivateTmp`,
+    `NoNewPrivileges`, `MemoryDenyWriteExecute`, `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectControlGroups`,
+    `RestrictSUIDSGID` and `LockPersonality` are `yes`, `UMask` is `0077`, `CapabilityBoundingSet` is
+    `cap_net_bind_service`, and `ReadWritePaths` includes `/opt/gowave` without a broader writable exception
+
+    **AND** no `gowave.service.d/90-unprivileged.conf` exists and the database is `0600 gowave:gowave`'
+  assertion_sha256: a5e08e8e9686551b5213c1a781be1bc3a1afa95272e442ffc9c7564ece033487
+  runs_in:
+  - podman
+  - live
+  state: live-parity
+  environment: container
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: aio:case_panel_policy
+      evidence:
+      - panel_policy
+    multi-node:
+      driver: multi_node:case_panel_policy
+      evidence:
+      - panel_policy
   promotion_target: null
 - id: WRK-01
   requirement: Distributed Worker VPS Deployment Verification
@@ -6397,6 +6431,89 @@ cases:
   drivers: {}
   live_only_reason: Starts the interactive operator against real disposable VPS instances; live infrastructure
     only.
+  promotion_target: null
+- id: REDWRITE-01
+  requirement: Redaction writes never follow symlinks
+  live_scenario: A planted symlink is not followed
+  assertion: '**GIVEN** a symlink placed at the temporary path a redaction writer would use
+
+    **WHEN** the writer runs
+
+    **THEN** it refuses or replaces the temporary path without writing through the link, and the link
+    target is unchanged'
+  assertion_sha256: 3c09094ce5d2b1eae1823d9f2dd07f6ceae94fac87a208067db83d93036384a7
+  runs_in:
+  - podman
+  - live
+  state: live-parity
+  environment: container
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: planned
+  drivers: {}
+  promotion_target: null
+- id: REDWRITE-02
+  requirement: Redaction writes never follow symlinks
+  live_scenario: Captured output is written atomically
+  assertion: '**WHEN** redaction completes
+
+    **THEN** the target holds the redacted text, its mode is `0600`, and no temporary sibling remains'
+  assertion_sha256: 29d2c1825eb23f60225f822f6acca4bff42b3bbad68796b3a792733a18543897
+  runs_in:
+  - podman
+  - live
+  state: live-parity
+  environment: container
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: planned
+  drivers: {}
+  promotion_target: null
+- id: LIVESTATUS-01
+  requirement: Prerequisite and verification failures report their real status
+  live_scenario: A missing prerequisite is INCOMPLETE
+  assertion: '**GIVEN** a run whose prerequisite (a tool, a host or a credential) is absent
+
+    **WHEN** the run ends
+
+    **THEN** the exit status and the artifact both say INCOMPLETE, not FAIL'
+  assertion_sha256: efb30a2121ec204669a55f1f55657fb7395e31d2e3cdbd698a78c1986724ffca
+  runs_in:
+  - podman
+  - live
+  state: live-parity
+  environment: container
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: planned
+  drivers: {}
+  promotion_target: null
+- id: LIVESTATUS-02
+  requirement: Prerequisite and verification failures report their real status
+  live_scenario: A signature failure is not swallowed
+  assertion: '**GIVEN** a case whose signature or integrity check raises
+
+    **WHEN** the runner records the case
+
+    **THEN** the run fails, the case is named, and no case silently disappears from the report'
+  assertion_sha256: 2142ab811db9faa85e4ffa05fa1f203ff0d7997191267197299aa4bb593995fa
+  runs_in:
+  - podman
+  - live
+  state: live-parity
+  environment: container
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: planned
+  drivers: {}
   promotion_target: null
 - id: AIO-INSTALL
   requirement: All-in-One Master VPS Installation Verification

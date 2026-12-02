@@ -21,7 +21,7 @@ requirements:
   - requirement: Independent All-in-One acceptance topology
     scenarios:
       - scenario: All-in-One clean installation
-        cases: [AIO-INSTALL, AIO-PACKAGES, AIO-04, AIO-01, AIO-03, AIO-05, AIO-02, TLS-01, NGX-04]
+        cases: [AIO-INSTALL, AIO-PACKAGES, AIO-04, AIO-06, AIO-01, AIO-03, AIO-05, AIO-02, TLS-01, NGX-04]
         topologies: [aio]
         tests:
           - tests.test_podman_aio.TestAioSuite
@@ -41,7 +41,7 @@ requirements:
   - requirement: Independent Multi-Node acceptance topology
     scenarios:
       - scenario: Multi-Node clean installation and registration
-        cases: [NGX-PIN, MN-INSTALL, WRK-04, WRK-05, CLUS-01, CLUS-02, CLUS-03]
+        cases: [NGX-PIN, MN-INSTALL, AIO-06, WRK-04, WRK-05, CLUS-01, CLUS-02, CLUS-03]
         topologies: [multi-node]
         tests:
           - tests.test_podman_multi_node.TestMultiNodeSuite
@@ -624,6 +624,81 @@ requirements:
         topologies: [aio]
         tests:
           - tests.test_podman_aio.TestAioSuite
+        jobs: [All-in-One Podman Acceptance]
+
+  - requirement: Host payload construction escapes operator-supplied values
+    scenarios:
+      - scenario: A value with a quote stays a value
+        tests: [tests.test_hosts_block_json.TestHostsBlockReportIsJSON]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: Serialized payload round-trips
+        tests: [tests.test_hosts_block_json.TestHostsBlockReportIsJSON]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+
+  - requirement: Credential scans cover every length and encoding they claim
+    scenarios:
+      - scenario: A short password is still scanned
+        tests: [tests.test_secret_scan_coverage.TestShortPasswordIsScanned]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: A short base64 form is still scanned
+        tests: [tests.test_argv_probe_short_secret.TestShortSecretEncodingsAreScanned]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: A clean trace still reports absent
+        tests: [tests.test_secret_scan_coverage.TestShortPasswordIsScanned]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+
+  - requirement: Fixtures hold no other-readable private material
+    scenarios:
+      - scenario: Fixture key mode is asserted
+        tests: [tests.test_podman_traffic.TestTrafficTopology]
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Fixture cleanup removes the material
+        tests: [tests.test_podman_traffic.TestTrafficTopology]
+        jobs: [All-in-One Podman Acceptance]
+
+  - requirement: Pre-push gate refuses a dirty worktree
+    scenarios:
+      - scenario: A modified tracked file stops the gate
+        tests: [tests.test_podman_pre_push.TestTheGateRefusesARealDirtyTree]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: The override is recorded
+        tests: [tests.test_podman_pre_push.TestPrePushGate]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+
+  - requirement: Acceptance assertions are falsifiable
+    scenarios:
+      - scenario: An assertion made of constants is rejected
+        tests: [tests.test_podman_behaviors.TestBehaviorInventory]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: Removing the property turns the case red
+        tests: [tests.test_podman_mutation_baseline.TestMutationBaselineCase]
+        jobs: [All-in-One Podman Acceptance]
+      - scenario: A mutation probe is recorded
+        tests: [tests.test_podman_mutation_baseline.TestMutationBaselineCase]
+        jobs: [All-in-One Podman Acceptance]
+
+  - requirement: Acceptance probes emit no credential values
+    scenarios:
+      - scenario: Proxy credentials never reach probe output
+        tests: [tests.test_podman_redaction.TestProbeStdoutHoldsNoSentinel]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: Redaction is asserted on probe output
+        tests: [tests.test_podman_redaction.TestProbeStdoutHoldsNoSentinel]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: An unknown credential field is masked by key
+        tests: [tests.test_podman_subscriptions.TestLiveSubscriptionProbeCredentials]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+
+  - requirement: Interruption evidence attributes the product process
+    scenarios:
+      - scenario: The product, not the wrapper, is signalled
+        tests: [tests.test_podman_signal_compensation.TestSignalCompensationCase]
+        jobs: [All-in-One Podman Acceptance]
+      - scenario: A wrapper death does not prove a kill
+        tests: [tests.test_podman_signal_compensation.TestSignalCompensationDamage]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: A trapped signal is not a terminate
+        tests: [tests.test_podman_signal_compensation.TestSignalCompensationCase]
         jobs: [All-in-One Podman Acceptance]
 
 cases_by_requirement:

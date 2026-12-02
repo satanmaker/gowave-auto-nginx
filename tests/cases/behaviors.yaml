@@ -62,7 +62,7 @@ behaviors:
       the first in-panel update.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [AIO-01, AIO-02, AIO-03, AIO-04, AIO-05, AIO-RESTART, AIO-IDEMPOTENT]
+    cases: [AIO-01, AIO-02, AIO-03, AIO-04, AIO-05, AIO-06, AIO-RESTART, AIO-IDEMPOTENT]
     error_paths: [AIO-NEG-DEP]
 
   - name: The Panel API answers its documented caller and refuses the rest
@@ -634,7 +634,7 @@ behaviors:
       neither a crafted run id nor a resumed partial mode can escape.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [RED-01, RED-02]
+    cases: [RED-01, RED-02, REDWRITE-01, REDWRITE-02]
     error_paths: [STATE-01, STATE-02, RUNID-01, RESUME-01]
 
   - name: An overall PASS is never reported for a run that lost a case
@@ -645,7 +645,7 @@ behaviors:
       FAIL or INCOMPLETE naming the case instead of PASS.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [RES-03, GATE-STATUS]
+    cases: [RES-03, GATE-STATUS, LIVESTATUS-01, LIVESTATUS-02]
     error_paths: [RES-01, RES-02, DP-15]
 
   - name: The acceptance gate blocks a change it cannot prove
