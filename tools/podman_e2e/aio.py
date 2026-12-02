@@ -7380,7 +7380,9 @@ def case_matrix(product: AioProduct) -> Dict[str, Any]:
     return {
         "vision": matrix.combination("aio", product.vision),
         "inbounds": product.inbound_count,
-        "clients": len(matrix.clients(data)),
+        # The clients the matrix makes traverse an inbound; sing-box reads the
+        # whole `/singbox` document and owes no per-inbound case.
+        "clients": len(matrix.clients(data, data_plane_only=True)),
         "expected_positive_cases": declared_count,
         "declared_cases": len(declared),
         "executed_cases": len(executed),
@@ -8259,7 +8261,9 @@ def case_vision_route(product: AioProduct) -> Dict[str, Any]:
             panel_probe(product, VISION_ROUTE_CASE_ID, "cluster"),
         ),
         (("master", None, product.inbound_count),),
-        len(matrix.clients(product.matrix)),
+        # Only a data-plane client owes a runtime case per endpoint: sing-box
+        # reads the whole `/singbox` document instead of traversing an inbound.
+        len(matrix.clients(product.matrix, data_plane_only=True)),
         matrix.positive_count(product.matrix, matrix.AIO, product.vision),
     ))
     return evidence

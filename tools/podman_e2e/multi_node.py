@@ -6157,7 +6157,11 @@ def case_matrix(product: MultiNodeProduct) -> Dict[str, Any]:
     """
     product.require_worker()
     data = product.matrix
-    clients = matrix_data.clients(data)
+    # A data-plane client is one that imports a subscription and proxies
+    # through an inbound; sing-box reads `/singbox` as a whole configuration and
+    # is checked by `sing-box check`, so it never traverses a node's inbound and
+    # must not be required to.
+    clients = matrix_data.clients(data, data_plane_only=True)
     expected_ids: List[str] = []
     per_node: Dict[str, Dict[str, Any]] = {}
     for node, node_vision in (("master", product.vision), ("worker", product.worker_vision)):
@@ -7514,7 +7518,7 @@ def case_vision_route(product: MultiNodeProduct) -> Dict[str, Any]:
             ("master", LOCAL_NODE_NAME, product.master_inbound_count),
             ("worker", topology.WORKER_NODE_NAME, product.worker_inbound_count),
         ),
-        len(matrix_data.clients(product.matrix)),
+        len(matrix_data.clients(product.matrix, data_plane_only=True)),
         product.positive_case_count,
     ))
     return evidence
