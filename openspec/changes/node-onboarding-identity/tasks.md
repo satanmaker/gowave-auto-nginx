@@ -63,7 +63,20 @@
     (a proposal ignoring the inventory, a collision naming no holder, a country not read back, a leftover
     fixture, a failed reader, a two-answer menu, a scan after the decision, a host-key question, a changed
     inventory).
-- [ ] 1.7 Re-check the Independent changes (`secret-and-destructive-paths`, `release-integrity`, `transactional-install-rollback`) after rebase for accidental overlap. Verify: `git diff --name-only` against their branches lists no file this change does not own.
+- [x] 1.7 Re-check the Independent changes (`secret-and-destructive-paths`, `release-integrity`, `transactional-install-rollback`) after rebase for accidental overlap. Verify: `git diff --name-only` against their branches lists no file this change does not own.- [x] 1.7 Re-check the Independent changes (`secret-and-destructive-paths`, `release-integrity`, `transactional-install-rollback`) after rebase for accidental overlap. Verify: `git diff --name-only` against their branches lists no file this change does not own.
+  - Done: all three branches exist now and every one of them is merged into `spec/review-remediation`
+    (`secret-and-destructive-paths` `3801d95`, `release-integrity` `467dff2`,
+    `transactional-install-rollback` `0bc474f`), so the comparison is a real one. Per branch:
+    `git diff --name-only 0069c19..secret-and-destructive-paths` touches 17 product paths and its
+    intersection with this change is `tools/podman_e2e/aio.py`, `tools/podman_e2e/panel_surface.py` and
+    `tests/run_ci.py` — this change's own files for 7.1/7.2 (the AIO/panel-only cases and their classes);
+    `…release-integrity` touches 14 and intersects on `gowave-auto.sh` (this change's local-node identity,
+    5.4), `tools/podman_e2e/aio.py` (7.1's pinned-installer case) and `tests/run_ci.py`;
+    `…transactional-install-rollback` intersects on `modules/recovery.sh` (this change's label-array
+    truncation in 5.1) and `tests/run_ci.py`. No file appears in any of the three diffs that this change
+    touches without a task of its own naming it, and the merges were clean apart from `aio.py`, where the
+    two changes edit different regions (the pinned-installer facts and the unreachable-address case) and
+    both survived.
 
 ## 2. Preconditions
 
