@@ -148,6 +148,7 @@ REQUIREMENT_PREFIX = {
     "Independent Optional Vision Domains": "VIS",
     "Pinned Version Fidelity": "VER",
     "All-in-One Master VPS Installation Verification": "AIO",
+    "Effective Panel service policy on the Master": "AIO",
     "Distributed Worker VPS Deployment Verification": "WRK",
     "Public mTLS Control Plane Verification (Master → Worker)": "MTLS",
     "TLS-aware Bounded Panel API Client": "APIC",
@@ -172,6 +173,8 @@ REQUIREMENT_PREFIX = {
     "Temporary SSH access with remote expiry": "TSSH",
     "Immediate credential revocation gates overall status": "REV",
     "Local-only live VPS credential handling": "LOCAL",
+    "Redaction writes never follow symlinks": "REDWRITE",
+    "Prerequisite and verification failures report their real status": "LIVESTATUS",
 }
 
 MULTI_NODE_ONLY = {
@@ -2397,8 +2400,8 @@ def validate_catalog(catalog: Dict[str, Any], spec_path: Path = LIVE_SPEC) -> Li
     # they are `partial` with the split written out, and the container count
     # says so instead of pinning a number the evidence no longer supports.
     expected = {
-        "live_total": 125,
-        "container": 111,
+        "live_total": 130,
+        "container": 116,
         "partial": 12,
         "live_only": 2,
     }
