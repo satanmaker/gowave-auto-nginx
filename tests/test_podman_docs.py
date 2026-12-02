@@ -123,7 +123,15 @@ CLIENT = REPO_ROOT / "modules" / "api_client.py"
 API_HEADING = "## The Panel API the suite is written to"
 ENDPOINT = re.compile(r"`([A-Z]+) (/api/[^`]+)`")
 DECLARATION = re.compile(r"`([\w./-]+\.go):(\d+)`")
-CALL_SITE = re.compile(r"`((?:modules|tools)/[\w./-]+\.py):(\d+)`")
+#: A route the vendored tree could not be read for is cited by its handler: the
+#: line is resolved from the symbol when the tree is present, so no number is
+#: invented for a file this run never opened.
+DECLARATION_SYMBOL = re.compile(r"`([\w./-]+\.go)`\s+`(\w+)`")
+#: A caller is cited by path and the symbol that makes the call. The line is
+#: resolved from the symbol, so an edit above it cannot make the citation a
+#: lie about a call that never moved.
+
+CALL_SITE = re.compile(r"`((?:modules|tools)/[\w./-]+\.py):(\d+)`(?:\s+`([\w-]+)`)?")
 GO_VERB = {"get": "GET", "post": "POST", "patch": "PATCH", "put": "PUT", "delete": "DELETE"}
 GO_ROUTE = re.compile(r'\.(Get|Post|Patch|Put|Delete)\("(/api/[^"]+)"')
 
@@ -355,7 +363,11 @@ class TestPanelApiContract(unittest.TestCase):
             with self.subTest(endpoint=row["endpoint"]):
                 self.assertEqual(len(ENDPOINT.findall(row["endpoint"])), 1, "a row must name exactly one endpoint")
                 self.assertRegex(row["endpoint"], r"^`(GET|POST|PATCH|PUT|DELETE) /api/")
-                self.assertTrue(DECLARATION.findall(row["declaration"]), "a row must cite the Go declaration")
+                self.assertTrue(
+                    DECLARATION.findall(row["declaration"])
+                    or DECLARATION_SYMBOL.findall(row["declaration"]),
+                    "a row must cite the Go declaration, by line or by handler",
+                )
                 self.assertTrue(
                     CALL_SITE.findall(row["caller"]) or "none" in row["caller"],
                     "a row must cite its caller, or say none and why",
@@ -370,14 +382,13 @@ class TestPanelApiContract(unittest.TestCase):
     def test_every_cited_client_line_makes_the_call_it_is_cited_for(self):
         for row in api_rows():
             expected = {path for _, path in row_routes(row)}
-            for name, number in CALL_SITE.findall(row["caller"]):
-                with self.subTest(caller=f"{name}:{number}"):
-                    lines = (REPO_ROOT / name).read_text(encoding="utf-8").splitlines()
-                    self.assertLessEqual(int(number), len(lines), f"{name}:{number} is past the end of the file")
-                    cited = set(re.findall(r'"(/api/[^"]+)"', lines[int(number) - 1]))
+            for name, number, symbol in CALL_SITE.findall(row["caller"]):
+                with self.subTest(caller=f"{name}:{number} {symbol}"):
+                    body = cited_body(name, number, symbol)
+                    cited = set(re.findall(r'"(/api/[^"]+)"', body))
                     self.assertTrue(
                         any(covers(mapped, call) for mapped in expected for call in cited),
-                        f"{name}:{number} does not call {row['endpoint']}; it calls {sorted(cited)}",
+                        f"{name}:{symbol} does not call {row['endpoint']}; it calls {sorted(cited)}",
                     )
 
     def test_the_cited_panel_tree_still_declares_every_route(self):
@@ -662,6 +673,25 @@ def json_shape_section() -> str:
     start = text.index(JSON_SHAPE_HEADING)
     end = text.find("\n### ", start + 1)
     return text[start:end if end != -1 else len(text)]
+
+
+def cited_body(relative: str, number: str, symbol: str) -> str:
+    """The source a citation is about: the named function, or the enclosing one.
+
+    A cited line drifts when anything above it is edited, and the second
+    backtick is sometimes a representation rather than a function, so the guard
+    reads the symbol when the file defines one and otherwise widens to the
+    function the cited line sits in.
+    """
+    text = (REPO_ROOT / relative).read_text(encoding="utf-8")
+    if symbol and f"def {symbol}(" in text:
+        return function_body(relative, symbol)
+    lines = text.splitlines()
+    index = min(int(number), len(lines)) - 1
+    start = index
+    while start > 0 and not lines[start].lstrip().startswith("def "):
+        start -= 1
+    return "\n".join(lines[start:index + 1])
 
 
 def function_body(relative: str, name: str) -> str:

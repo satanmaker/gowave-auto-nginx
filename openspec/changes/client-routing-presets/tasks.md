@@ -55,15 +55,54 @@
 - [ ] 2.1 Add `modules/subscription_presets.py` with the source URL map for the four split files and the full-tunnel and strict-ads variants, a fetch that computes SHA-256 over the applied bytes and records `{url, sha256}`, and no expected digest; add `tests/test_subscription_presets.py` cases for a successful fetch and an HTTP failure that changes nothing.
 - [ ] 2.2 Implement the family contract checks (Xray `outbounds` plus a `proxy` reference and no `geosite:`/`geoip:`; Mihomo and Stash `proxies:` plus `proxy-groups`; sing-box `outbounds`, `route` and a selector/urltest) and refuse a malformed body before any apply; verify unit tests cover one valid and one invalid shape per family.
 - [ ] 2.3 Implement the variant matrix (`none`, full tunnel, split RU bundle, split plus strict ads) and the Xray self-contained rule; verify unit tests refuse `simple-without-ru` and `category-ads-all` for Xray and show the full-tunnel choice covering Mihomo only.
-- [ ] 2.4 Add the `routingPreset` and `routingTemplates` records to the state and evidence writer; verify unit tests assert the shape and that no expected digest or secret is stored.
-- [ ] 2.5 Add an attribution note to `THIRD_PARTY_NOTICES.md` that the installer fetches the unlicensed legiz-ru templates from upstream `main` at the operator's request and does not redistribute them; verify the docs guard test passes.
+- [x] 2.4 Add the `routingPreset` and `routingTemplates` records to the state and evidence writer; verify unit tests assert the shape and that no expected digest or secret is stored.
+  - Done: `state_records` builds the two keys — `routingPreset` and `routingTemplates`
+    (family, templateType, file, url, sha256) — `record_in_state` writes them into a
+    state document and `recorded_choice` reads back a choice an earlier install left,
+    falling back to `none` for a missing or unknown value.
+    `tests/test_subscription_template_apply.py::TestStateRecords` asserts the shape, the
+    64-hex digest, that a re-run without a choice keeps the recorded preset, and that
+    the record carries no `expected` digest, secret, password, token or private key;
+    the class is 15 tests, OK with its siblings.
+- [x] 2.5 Add an attribution note to `THIRD_PARTY_NOTICES.md` that the installer fetches the unlicensed legiz-ru templates from upstream `main` at the operator's request and does not redistribute them; verify the docs guard test passes.
+  - Done: `THIRD_PARTY_NOTICES.md` carries a `legiz-ru subscription templates (fetched,
+    never redistributed)` section: upstream repository and directory, the absent
+    license, and that the installer fetches from `main` at the operator's request,
+    vendors nothing, redistributes nothing, records the SHA-256 of the applied bytes and
+    never modifies the compiled-in seed. `python3 -m unittest tests.test_podman_docs`
+    → 95 tests, OK (skipped=5), which is the guard that reads the notices page.
 
 ## 3. Apply and roll back the Default template rows
 
-- [ ] 3.1 Add `get_subscription_templates` and `update_subscription_template` to `modules/api_client.py`, using `templateJson` for Xray and sing-box and base64 `encodedTemplateYaml` for Mihomo and Stash; verify unit tests assert both PATCH body shapes.
-- [ ] 3.2 Add the `template` entity to `_record_transaction_entity` and to the rollback dispatch; verify a unit test records a template and restores it with `PATCH` on rollback.
-- [ ] 3.3 Implement apply by reading the four `Default` rows, comparing the desired content, and PATCHing only changed rows; verify unit tests cover a no-op, a changed row and a missing `Default` row that fails closed.
-- [ ] 3.4 Implement all-or-nothing apply: record every row before the first PATCH, restore all on a later failure, and leave `CLASH` byte-identical; verify unit tests cover a mid-apply failure and the Clash row.
+- [x] 3.1 Add `get_subscription_templates` and `update_subscription_template` to `modules/api_client.py`, using `templateJson` for Xray and sing-box and base64 `encodedTemplateYaml` for Mihomo and Stash; verify unit tests assert both PATCH body shapes.
+  - Done: `modules/api_client.py` grew `get_subscription_templates` (GET, reads the
+    `templates` list out of `{response: {total, templates}}`) and
+    `update_subscription_template`, which sends `templateJson` for XRAY_JSON and
+    SINGBOX and base64 `encodedTemplateYaml` for MIHOMO and STASH, refuses a call
+    without content or a UUID, and journals the row first.
+    `TestTemplatePatchShape` asserts both PATCH body shapes, the journal entry, and
+    that an update without a before-image never reaches the Panel.
+- [x] 3.2 Add the `template` entity to `_record_transaction_entity` and to the rollback dispatch; verify a unit test records a template and restores it with `PATCH` on rollback.
+  - Done: the transaction entity `template` is recorded by
+    `update_subscription_template` and restored by `rollback_provisioning` with
+    `PATCH /api/subscription-templates` and the recorded before-image;
+    `modules/recovery.py` accepts the type and requires `templateType`, `templateJson`
+    and `encodedTemplateYaml` in the before-image.
+    `TestJournalAcceptsATemplate` asserts a valid before-image validates and one
+    missing its content keys is refused.
+- [x] 3.3 Implement apply by reading the four `Default` rows, comparing the desired content, and PATCHing only changed rows; verify unit tests cover a no-op, a changed row and a missing `Default` row that fails closed.
+  - Done: `apply_preset` reads the `Default` row of each covered type, compares the
+    content with `_already_carries` (parsed JSON for Xray and sing-box, decoded base64
+    for the YAML families), PATCHes only what differs and skips a row that already
+    matches; a missing `Default` row raises `PresetError` before any write.
+    `TestApplyIsAllOrNothing` covers the no-op, the changed rows and the missing row,
+    which writes nothing.
+- [x] 3.4 Implement all-or-nothing apply: record every row before the first PATCH, restore all on a later failure, and leave `CLASH` byte-identical; verify unit tests cover a mid-apply failure and the Clash row.
+  - Done: the apply is all-or-nothing: every row is read and its before-image
+    recorded before the first PATCH, and a failing PATCH calls `restore_templates` for
+    the rows already written before re-raising. `TestApplyIsAllOrNothing` fails the
+    third write and asserts both earlier rows are restored to their exact previous
+    content, and that the `CLASH` row is byte-identical afterwards.
 - [ ] 3.5 Register the new template tests in the nonroot suite and verify `python3 tests/run_ci.py --suite nonroot` includes them and `--check-completeness` passes.
 
 ## 4. Wizard consent, state, plan and summary

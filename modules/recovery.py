@@ -88,7 +88,7 @@ def validate_journal(journal_data):
             for index, item in enumerate(entities):
                 if not isinstance(item, dict):
                     raise JournalValidationError(f"Invalid entity entry at index {index}")
-                if item.get("type") not in {"profile", "node", "squad", "host", "user", "token"}:
+                if item.get("type") not in {"profile", "node", "squad", "host", "user", "token", "template"}:
                     raise JournalValidationError(f"Unsupported entity type at index {index}")
                 if item.get("action") not in {"created", "updated", "adopted", "pending_create"}:
                     raise JournalValidationError(f"Unsupported entity action at index {index}")
@@ -114,6 +114,10 @@ def validate_journal(journal_data):
                             "path", "host", "alpn", "fingerprint", "securityLayer",
                             "internalSquads", "isDisabled",
                         },
+                        # A template row is restored by its type and the content it
+                        # carried; both content keys are recorded, empty when the row
+                        # does not use them, so the PATCH puts back the same shape.
+                        "template": {"templateType", "templateJson", "encodedTemplateYaml"},
                     }.get(item["type"])
                     if required_before is None or not required_before.issubset(before):
                         raise JournalValidationError(f"Incomplete rollback before-image for {item['type']} at index {index}")
