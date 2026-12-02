@@ -2,142 +2,51 @@
 
 ## Context
 
-See `proposal.md` — Why. The facts the approach rests on:
+`configure_panel_systemd` authors the base unit and update-helper units. The upstream updater later invokes `gowave-server service install`, which creates the upstream policy drop-in. The project still owns its base unit; installation must not create that drop-in or invoke the upstream service installer.
 
-- `configure_panel_systemd` (`modules/panel.sh:453-485`) writes the base unit; a
-  comment beside the unit registration (`:555-556`) already calls it "the
-  hardened unit" and forbids calling the upstream `service install` from here.
-- `verify_panel_startup` (`modules/panel.sh:559`) is where the installer reads the
-  running Panel; it is the natural place for a read-back.
-- Upstream's policy (`backend/internal/serviceunit/install.sh`) is 18 directives;
-  it reaches a host only through `gowave service install`
-  (`backend/internal/server/server.go:165`), which `applyRelease` re-executes at
-  step 90 (`backend/internal/system/selfupdate.go:124-125`).
-- `retain_panel_data_ownership` (`modules/panel.sh:266-276`) already writes `0600`
-  on the database, while `assets/backup/gowave-backup.sh:339` hardcodes `0640`
-  in the manifest and `:700` restores `0640`.
-
-Measured on 2026-12-02 in `gowave-testbed:ubuntu-24.04`, systemd 255, released
-`gowave v1.4.0` (sha256 verified), `/opt/gowave` `root:gowave 1770`:
-
-| Reading | Without the policy | With upstream's policy |
-|---|---|---|
-| `systemctl is-active` | active | active |
-| `GET /api/system/health` | 200 | 200 |
-| `gowave.db` | `-rw-r--r--` (0644) | `-rw-------` (0600) |
-| write `/run/gowave` | allowed | allowed |
-| write `/etc`, `/usr/local/bin`, `/var/lib` | allowed by ownership | `Read-only file system` |
-| `systemd-analyze security` | 9.2 UNSAFE | 4.9 OK |
-| `UpdateHelperInstalled()` | reports unavailable | reports available once the path unit exists |
-
-The last row matters: `updates.go:225` stats `/etc/systemd/system/gowave-update.path`,
-which `ProtectSystem=strict` leaves readable, and `updateRequestDir` is `/run/gowave`,
-which the same policy leaves writable.
+The 2026-12-02 probe used `gowave v1.4.0` and systemd 255 on Ubuntu 24.04 with a `root:gowave 1770` install directory. The full tested sandbox kept health at HTTP 200 and `/run/gowave` writable, reduced new SQLite files from `0644` to `0600`, and changed the `systemd-analyze security` exposure from 9.2 to 4.9. This is compatibility evidence for that combination only, not for the supported matrix or for a completed update.
 
 ## Goals / Non-Goals
 
-**Goals:**
-
-- One installed state: the same effective policy before and after the first
-  in-panel update.
-- Files the service creates are owner-only, and the manifest tells the truth about
-  them.
-- A host whose systemd did not apply the policy fails the installation instead of
-  reporting success.
-
-**Non-Goals:**
-
-- A policy stricter than upstream's. Divergence is what makes the first update a
-  change; identity is what makes it a no-op.
-- Closing the panel → node path. `ReadWritePaths=/opt/gowave` keeps the database
-  writable by design, and that path is a separate backlog entry.
-- A new control in the security report (see D5).
+- Fresh installs run under a verified policy; legacy installs can adopt it without needless restarts on subsequent unchanged runs.
+- The backup manifest truthfully describes the archived database, and a successful restore never widens the live database permissions.
+- No new security-report control, firewall policy, or Panel-to-Node isolation work. The managed Panel directory remains writable by the service account.
 
 ## Decisions
 
-### D1. The policy lives in the base unit, not in a drop-in
+### D1. One project-owned base policy and a reviewed upstream baseline
 
-Four artefacts today assert that the installation creates no
-`gowave.service.d/90-unprivileged.conf`: `lifecycle-management` (two scenarios),
-`live-vps-e2e` (the Master services scenario), `tools/podman_e2e/aio.py:2428` and
-`tests/test_podman_aio.py:562`. Writing our own drop-in would falsify all four.
+Keep policy in the base unit, never in a project-authored drop-in. Record the full directive set from the immutable upstream source revision associated with the selected baseline release, including `UMask=0077` and `ReadWritePaths` for the actual managed installation directory. Preserve the existing `RuntimeDirectory=gowave`, its mode and lifetime. Do not paper over `ProtectSystem=strict` with broader writable exceptions. The unit test must catch removal of the writable exception or another required directive from the rendered unit. Do not fetch a floating policy at install time.
 
-Putting the directives in the base unit keeps every one of them literally true and
-also makes the unit a **floor**: systemd reads drop-ins after the base unit, so a
-future upstream tightening still wins, while a host that never updates is still
-protected. Alternatives rejected:
+An upstream drop-in on an existing host stays upstream-owned. Compare normalized effective values, not the byte representation or ordering of systemd lists. An incompatible override is reported and the install does not report success; the installer does not silently delete it. Changes to the upstream baseline require review, not a local fallback that silently removes sandbox directives.
 
-- **Our own `95-…conf`** — permanently overrides upstream, including its future
-  improvements, and requires rewriting four assertions.
-- **Our own `90-unprivileged.conf`** — same filename as upstream's, so the two
-  writers fight over one file with no stated owner.
+### D2. Verify installation separately from common health checks
 
-### D2. Upstream's set verbatim, including `UMask=0077`
+Use an explicit install-only check after the correct invocation is running. Read the loaded properties from systemd, reject unavailable or mismatched evidence, and check health and live database owner/mode. Keep the shared `verify_panel_startup` health contract unchanged for `channel` and `domain-change`. Tie the policy evidence to the intended running invocation: reloading a unit alone does not apply its sandbox to an existing process. Acceptance also observes a successful Panel database write through the running service and, in the update cell, a request written by the Panel to `/run/gowave`.
 
-`UMask=0077` is the only directive that changes a documented contract: files the
-service creates become `0600`, which is what `retain_panel_data_ownership`
-already writes and what the probe measured. Choosing `0027` to keep `0640` would
-diverge from upstream, so the first in-panel update would flip the mode back — the
-exact non-determinism this change removes.
+A verified draft checkpoint does not waive this read-back on resume. Recheck the live invocation without rewriting the unit, changing database permissions or restarting the Panel. If the read-back fails, retain the checkpoint and direct the operator to an explicit installer rerun. Check the running process's umask and mount namespace as well as `systemctl show`: systemd can report a reloaded unit's settings while the old process still serves.
 
-`MemoryDenyWriteExecute` is safe here: the release binary is statically linked
-(`CGO_ENABLED=0`, `Dockerfile:34`) and the probe started it under the full set.
+### D3. Restart to apply changed startup inputs, not merely to repeat install
 
-### D3. The read-back compares `systemctl show`, and it is fatal
+Compare the unit/startup inputs, including release assets and environment without logging credentials. A running legacy service that needs a policy or startup-input change gets one restart; repair permissions on the database and existing SQLite sidecars independently. An already compliant healthy service with unchanged inputs keeps its invocation. A stopped service is started and verified. Do not treat successful `daemon-reload` or a pre-existing health response as proof that a changed sandbox is running. The CLI test observes invocation identity, not only helper return codes.
 
-`verify_panel_startup` already waits for the listener; the read-back joins it and
-compares each declared directive with what systemd reports, plus the database
-mode. The unit file states an intention, `systemctl show` states what was applied,
-and only the second one is the claim. A mismatch names the directive and fails the
-run before the host is reported installed.
+### D4. Archive metadata describes the staged database; restore owns destination mode
 
-### D4. The manifest measures, and the requirement stops promising a pair
+Read mode/owner/group from the final staged SQLite member after the backup helper's normalization to `0600`. Do not infer this metadata from the source database, and do not widen the staged member to match the source. Keep the existing Format v1 fields and mode representation; this change does not revise metadata for other members. Restore publishes the database with `0600 gowave:gowave` before the service starts, using the managed destination policy, not archive-provided mode or ownership. Preserve the current archive validation, integrity and rollback contracts, including compatibility with older Format v1 metadata.
 
-`stat -c '%a %U:%G'` replaces the two literals for the database; the `.env` entry
-keeps `0640` because the installer writes that mode explicitly and no service
-umask touches it. The requirement's "preserving database permissions (`0640 …`)"
-becomes "records the mode and ownership each file actually has", which is true on
-a fresh host, after an update and after a restore.
+### D5. Separate the installation probe from the real update
 
-### D5. Evidence is the acceptance case, not a report control
+`AIO-06` observes only fresh install state. Register equivalent drivers in both Podman suites, and wire a read-only probe into the live Master runner for both deployments. Keep `AIO-04`'s fresh-install drop-in assertion. The late or separate update acceptance is a dedicated disposable Podman cell, not a mutation of the ordinary AIO/Multi-Node cells. Use a fixed verified source/target pair for which the real Panel API and shipped helper offer and apply the target. During fixture preparation, validate availability and checksum verification for both releases and confirm their policy compatibility. If public discovery cannot reliably offer the fixed target, supply deterministic release metadata/assets to the isolated harness while exercising the shipped helper's verification and installation path. Do not use `latest`, substitute the helper, or accept a no-op.
 
-`CONTROLS` in `modules/security_report.py:23` is a closed set enforced by
-`_fields`, so a fifth control means a schema change, an aggregate change and six
-test sites — for a score that `systemd-analyze security` already reports. The
-acceptance case reads the effective policy and the database mode directly, which
-is the same evidence without a new contract.
-
-### D6. The case is new, and it derives from a new live scenario
-
-`AIO-04` asserts the *absence* of the drop-in and must keep doing so. Extending it
-would require a `MODIFIED` block in `live-vps-e2e`, which `spec-doc-alignment`
-(37/39) is editing; a new requirement and scenario avoid that collision. The case
-`AIO-06` reads `systemctl show` and the database mode, and a second half of the
-same case performs the in-panel update and compares the readings before and after
-— the convergence the repository currently only asserts in a comment
-(`tools/podman_e2e/aio.py:2391-2393`).
+Require the expected source build, absence of the upstream drop-in, a new completed helper invocation tied to this request, the expected target build serving, the upstream drop-in present, and equal before/after effective policy including writable paths and database permissions. Fail on missing evidence or an unavailable pair instead of reporting PASS. The live runner does not trigger an update.
 
 ## Risks / Trade-offs
 
-- **`MemoryDenyWriteExecute` breaks a future binary** → the AIO cell fails at the
-  first health check; the fallback is to drop that one directive and record why,
-  never to drop the set.
-- **A future upstream drop-in changes a value** → the convergence comparison turns
-  it into a red case instead of a silent change.
-- **An existing host keeps 0644 until something writes it** → a rerun reaches
-  `secure_panel_directory` → `retain_panel_data_ownership` (`modules/panel.sh:261`,
-  `:595`), which sets `0600`; the task states that an upgrade repairs the mode and
-  a test covers it.
-- **Case-count churn** → the new case moves `tests/cases/catalog.yaml` (269 → 270)
-  and the AIO group in `tests/cases/PARITY.md` (5 → 6); `catalog generate`
-  regenerates them, and the guards `spec-doc-alignment` just added compare the
-  page with the catalog rather than with a literal.
-- **Two changes adding a case at once** → `node-api-prestart-isolation` also adds
-  one; whichever lands second regenerates the catalog and the parity page.
+- Sandbox or property representation varies by distribution → normalize properties and prove the policy against all supported AIO images; compare security scores only with a same-image baseline if they are recorded.
+- An upstream release changes its policy → the pinned update proof detects divergence; review the new baseline before claiming compatibility.
+- Restored legacy archives carry older metadata → keep the format and apply the managed destination mode before publishing the database.
+- Another change edits the acceptance catalog → regenerate derived parity and inventory from the combined tree; avoid fixed case totals in this plan.
 
 ## Migration Plan
 
-No data migration. An installation rerun applies the policy and repairs the
-database mode; `uninstall` removes the unit it already removes. A host that
-updates from the Panel before rerunning gets the same policy from upstream's
-drop-in, so the effective values do not change under it.
+No schema or archive format migration. Fresh installations receive the policy immediately. Existing hosts adopt it on a deliberate installer rerun; an earlier in-panel update may already have installed the upstream drop-in, but does not normalize existing SQLite file permissions. Successful restores enforce the same owner-only database mode. Uninstall still removes the managed base unit through its existing path.

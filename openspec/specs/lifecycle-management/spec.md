@@ -106,31 +106,37 @@ staging and production reuse.
 
 ### Requirement: The unified menu can add nodes to an existing Panel
 
-The interactive entrypoint SHALL offer adding remote nodes to an existing Panel without requiring a new Panel installation, and SHALL verify the selected Panel/API before collecting or applying node changes. For a Panel that is not on the local host, it SHALL use HTTPS with certificate validation or an explicitly confirmed certificate fingerprint, and SHALL send credentials only after that identity check has passed.
+The interactive entrypoint SHALL offer adding remote nodes to the Panel installed on the host that runs it, and SHALL verify that Panel over the loopback before collecting or applying node changes. It SHALL NOT offer, verify or target a Panel on another host, and SHALL refuse the action when no Panel is installed here or its service is not active.
 
 #### Scenario: A local Panel is detected
 
 - **GIVEN** a local GoWave Panel is installed and its API is available
 - **WHEN** the operator chooses to add nodes
-- **THEN** the flow identifies the local Panel, confirms the target, and proceeds to node planning
+- **THEN** the flow names the local Panel, offers `Ctrl+C` as the only way out before any question, and proceeds to node planning
 
 #### Scenario: No local Panel or multiple candidates are found
 
-- **GIVEN** no usable local Panel is detected or the target is ambiguous
+- **GIVEN** no usable local Panel is detected on this host
 - **WHEN** the operator chooses to add nodes
-- **THEN** the flow asks for the Panel address, verifies connectivity and API identity over the verified channel, and proceeds only after the target is confirmed
+- **THEN** the flow reports that nodes are added only from the Panel host, asks for no address, and changes nothing
+
+#### Scenario: The Panel is installed but its service is not active
+
+- **GIVEN** a GoWave Panel is installed on this host while its service is stopped
+- **WHEN** the operator chooses to add nodes
+- **THEN** the flow reports the stopped service as the reason and changes nothing
 
 #### Scenario: The selected Panel cannot be verified
 
-- **GIVEN** the entered Panel address does not answer the expected API check
+- **GIVEN** the Panel on this host does not answer its own health endpoint
 - **WHEN** target validation runs
 - **THEN** the flow reports the failed verification and does not begin remote node mutations
 
 #### Scenario: An unverified certificate or a plaintext address is refused
 
-- **GIVEN** a remote Panel presents a certificate that does not match the expected name and is not an explicitly confirmed fingerprint, or answers only over plaintext HTTP
-- **WHEN** the operator tries to target it
-- **THEN** the flow refuses the target before any credential is sent and reports why the channel was rejected
+- **GIVEN** the operator supplies an address that is not the Panel on this host, whether it presents a certificate the trust store rejects or answers only over plaintext HTTP
+- **WHEN** the target is validated
+- **THEN** the flow refuses the target before any credential is sent and reports that nodes are added only to the Panel on this host
 
 ### Requirement: Installation layout accepted by the Panel updater
 
@@ -354,3 +360,235 @@ The verification harness SHALL provide `tests/podman_testbed.sh` executing conta
 - **GIVEN** container testbeds running Debian 12, Debian 13, Ubuntu 24.04, and Ubuntu 26.04
 - **WHEN** the testbed executes stage 1 (prerequisites) and stage 2 (NGINX syntax)
 - **THEN** it verifies that `systemd-resolved` is auto-installed on Debian 12, that NGINX legacy syntax (`listen ... ssl http2;`) is configured on Ubuntu 24.04 and Debian 12, and modern syntax (`http2 on;`) is configured on Ubuntu 26.04 and Debian 13.
+
+### Requirement: Node mutations validate access parameters
+
+Every `node` subcommand that opens an SSH session SHALL validate the SSH user, port and address with the same rules as `node add`, including rejecting a value that begins with `-`, before invoking `ssh`.
+
+#### Scenario: An option-shaped user is refused
+
+- **GIVEN** a recorded SSH user or port beginning with `-`
+- **WHEN** `node rollback` or `node remove` runs
+- **THEN** it refuses before invoking `ssh` and names the invalid value
+
+#### Scenario: Valid parameters proceed
+
+- **GIVEN** a valid user, port and address
+- **WHEN** any node mutation subcommand runs
+- **THEN** it proceeds exactly as `node add` would
+
+### Requirement: The CLI router fails on an unrecognized subcommand
+
+An unknown subcommand or flag SHALL print usage and exit non-zero. The router SHALL NOT exit 0 without performing the requested action.
+
+#### Scenario: Unknown user subcommand
+
+- **GIVEN** `gowave-auto.sh user foo`
+- **WHEN** the router runs
+- **THEN** it prints usage for `user` and exits non-zero
+
+#### Scenario: Unknown recover flag
+
+- **GIVEN** `gowave-auto.sh recover --unknown`
+- **WHEN** the router runs
+- **THEN** it prints usage for `recover` and exits non-zero
+
+### Requirement: An unknown public IP refuses the DNS preflight
+
+When the public address cannot be determined, the manager SHALL refuse the operation that depends on it instead of treating the absence as a reason to skip the check.
+
+#### Scenario: Both echo services unreachable
+
+- **GIVEN** a host where both public-IP echo services fail
+- **WHEN** a domain change starts
+- **THEN** it refuses before ACME with a message naming the unresolved address and the services tried
+
+#### Scenario: A resolved address still checks DNS
+
+- **GIVEN** a resolved public address
+- **WHEN** the preflight runs
+- **THEN** it compares the configured names against that address as before
+
+### Requirement: Every shell module enables strict mode
+
+Every sourced shell module SHALL execute under `set -Eeuo pipefail`, and a lint test SHALL fail when a module's strict-mode line is absent or commented out.
+
+#### Scenario: A commented strict-mode line fails lint
+
+- **GIVEN** a module whose `set -Eeuo pipefail` sits inside a comment
+- **WHEN** the lint test runs
+- **THEN** it fails and names the module
+
+#### Scenario: Every module passes
+
+- **WHEN** the lint test runs on the current modules
+- **THEN** every module's first non-comment statement is the strict-mode line
+
+### Requirement: Health verdict reflects every managed listener
+
+The `health` command SHALL derive its verdict and exit status from every managed listener it inspects, including the local GoWave Node and Xray when managed. An unreachable managed listener SHALL NOT yield HEALTHY or exit 0.
+
+#### Scenario: A dead local Node is not healthy
+
+- **GIVEN** an All-in-One host whose Panel answers but whose local Node listener on port 3002 is down
+- **WHEN** `gowave-auto.sh health` runs
+- **THEN** the summary names the unreachable listener, does not print `Overall health status: HEALTHY`, and the command exits non-zero
+
+#### Scenario: Healthy host stays healthy
+
+- **GIVEN** an All-in-One host whose Panel, local Node, Xray and NGINX listeners are all up
+- **WHEN** `gowave-auto.sh health` runs
+- **THEN** it prints HEALTHY and exits 0
+
+#### Scenario: Remote edges are reported separately
+
+- **GIVEN** a host with remote edge nodes
+- **WHEN** local health runs
+- **THEN** the local verdict covers only listeners on this host and remote edges are reported separately when known, without changing the local exit status
+
+### Requirement: Unreadable deployment state is refused instead of inferred
+
+A command that depends on the recorded installation mode SHALL refuse with a named error when `state.json` is missing, unreadable or not valid JSON, and SHALL NOT substitute a default mode.
+
+#### Scenario: Corrupt state blocks a domain change
+
+- **GIVEN** a host whose `state.json` cannot be parsed
+- **WHEN** `gowave-auto.sh domain-change` starts
+- **THEN** it refuses with an error naming the state file, generates no configuration and exits non-zero
+
+#### Scenario: A host without an installation is a distinct outcome
+
+- **GIVEN** a host that has never been installed and has no state file
+- **WHEN** a command that needs the installation mode starts
+- **THEN** it reports that no installation was found rather than a corrupt state
+
+### Requirement: Certificate identity drift is reported before a silent success
+
+When the certificate lineage or hostname served by a managed listener differs from the identity recorded in `state.json`, install, resume and domain-change SHALL report the drift and SHALL NOT finish with a success status until the operator chooses to continue.
+
+#### Scenario: A reissued lineage is named
+
+- **GIVEN** a Panel listener that serves `panel.example.com-0001` while state records `panel.example.com`
+- **WHEN** the manager inspects state before continuing an install or resume
+- **THEN** it prints the drift naming both identities and waits for an explicit operator choice
+
+#### Scenario: An intact ownership record does not hide drift
+
+- **GIVEN** a valid ownership record and a listener serving a different lineage than state records
+- **WHEN** the inspection completes
+- **THEN** the drift is still reported and the operation does not continue silently with a success status
+
+### Requirement: Destructive cleanup resolves and prints every path it deletes
+
+The cleanup script SHALL resolve every configured path before deletion, SHALL confine each resolved path strictly below an owned root, SHALL print the resolved list before asking for confirmation, and SHALL refuse a path that escapes or resolves to an unowned location.
+
+#### Scenario: An environment override outside the owned roots is refused
+
+- **GIVEN** `GOWAVE_DIR=/srv/data` exported in the operator's shell
+- **WHEN** `gowave-cleanup.sh` runs
+- **THEN** it prints the resolved path, refuses to delete it because it is outside the owned roots, and deletes nothing
+
+#### Scenario: The confirmation names the real paths
+
+- **GIVEN** cleanup with default or accepted override paths
+- **WHEN** the confirmation prompt is shown
+- **THEN** it lists the resolved absolute paths, not the defaults, and only a confirmed run deletes them
+
+#### Scenario: An accepted override below an owned root is deleted
+
+- **GIVEN** an override that resolves strictly below an owned root
+- **WHEN** the operator confirms
+- **THEN** that resolved path is removed and no other path is touched
+
+### Requirement: Panel environment file is replaced atomically
+
+`generate_panel_env` SHALL write `/opt/gowave/.env` through a mode `0600` temporary sibling, `fsync`, `rename` and a directory `fsync`. A failed or interrupted write SHALL leave the previous file intact.
+
+#### Scenario: An interrupted write keeps the previous secrets
+
+- **GIVEN** an existing Panel `.env` holding `APP_SECRET` and `PANEL_BASE_PATH`
+- **WHEN** a rewrite is interrupted before the rename
+- **THEN** the previous file is unchanged and the Panel still starts with the same `APP_SECRET`
+
+#### Scenario: A successful rewrite replaces the file
+
+- **WHEN** `generate_panel_env` completes
+- **THEN** the new content is in place, the file mode is `0600`, and no temporary sibling remains
+
+### Requirement: File rollback removes what the transaction created
+
+A file-level rollback SHALL restore the snapshot and then delete every path recorded as created after that snapshot, and SHALL report what it removed. Pre-existing files SHALL NOT be deleted.
+
+#### Scenario: A failed domain change leaves no bootstrap residue
+
+- **GIVEN** a domain change that created `00-bootstrap-acme.conf` and then failed before committing
+- **WHEN** file rollback runs
+- **THEN** the bootstrap vhost and the new partial lineage are removed, the rollback report names them, and the previous vhosts are restored
+
+#### Scenario: Pre-existing files survive
+
+- **GIVEN** a snapshot taken after the operator had placed a file in the managed directory
+- **WHEN** rollback runs
+- **THEN** that file is restored from the snapshot and not deleted as created by the transaction
+
+### Requirement: Mutating subcommands require root before the first mutation
+
+The management script SHALL refuse `install`, `node add`, `node rollback`, `node remove`, `node reapply`, `channel`, `domain-change`, `uninstall` and `recover` when the caller is not root, before the mutation lock, any package installation or any systemd change. The refusal SHALL exit 1 and name root, `sudo` and `su -` on standard error. `status`, `health` and `node list` SHALL stay available to a non-root caller.
+
+#### Scenario: A mutating command names the supported routes
+
+- **GIVEN** the management script runs as a user other than root and the command's inputs are complete
+- **WHEN** `install`, `channel`, `domain-change`, `uninstall` or a mutating `node` subcommand runs
+- **THEN** it exits 1 and standard error states that the action needs root privileges and names both `sudo` and `su -` as supported routes
+
+#### Scenario: The refusal happens before any host change
+
+- **GIVEN** a non-root caller and a host on which no package installation or service change may occur
+- **WHEN** a mutating command is refused
+- **THEN** no package manager invocation, mutation-lock acquisition, managed-path write or service action has taken place, and the failure is the privilege refusal rather than a permission error from a later step
+
+#### Scenario: The argument contract still answers first
+
+- **GIVEN** a non-root caller and an `install` invocation with no terminal and without arguments
+- **WHEN** the script runs
+- **THEN** it exits 2 naming the missing arguments and does not print the privilege refusal
+
+#### Scenario: Read-only commands stay available without root
+
+- **GIVEN** a non-root caller and a deployment whose state the caller may read
+- **WHEN** `status`, `health` or `node list` runs
+- **THEN** the command runs without a privilege refusal
+
+#### Scenario: Backup and restore keep their own privilege handling
+
+- **GIVEN** a non-root caller
+- **WHEN** `backup` or `restore` runs
+- **THEN** this guard prints no privilege refusal, and the existing requirements of the backup script decide the outcome
+
+### Requirement: Domain change rewrites every persisted reference before reporting success
+
+A panel or REALITY domain change SHALL rewrite the deployment's persisted identity — `state.json` domains, node entries bound to the renamed REALITY domain, owned Panel Host records and the compiled profile — and SHALL print success only after reading them back. An interrupted rename SHALL be completed or rolled back by recovery, never left silently partial.
+
+#### Scenario: Successful rename updates subscriptions and links
+
+- **GIVEN** an installed All-in-One host whose `state.json` records `panelDomain=old.example.com` and `realityDomain=oldcam.example.com`
+- **WHEN** `gowave-auto.sh domain-change new.example.com newcam.example.com` completes
+- **THEN** `state.json` records the new panel and REALITY domains, owned Host records and the compiled profile name the new domains, and `gowave-auto.sh user links` prints subscription links for `new.example.com`
+
+#### Scenario: A dependent record that cannot be rewritten aborts the rename
+
+- **GIVEN** a rename whose Panel API accepts certificates and vhosts but cannot update a Host record or the compiled profile
+- **WHEN** the command finishes its writes
+- **THEN** it exits non-zero without printing `Domain change completed and verified successfully`, and the rollback restores the previous domains in NGINX, `.env`, `state.json`, the Host records and the profile
+
+#### Scenario: An interrupted rename is not silently partial
+
+- **GIVEN** a rename interrupted after certificates were issued but before every persisted reference was written
+- **WHEN** recovery or the next manager invocation inspects the transaction journal
+- **THEN** it either completes the remaining identity writes idempotently or restores the previous identity, and in both cases reports what it did
+
+#### Scenario: Remote edges keep their own domains
+
+- **GIVEN** a Panel host with a remote edge node whose own REALITY domain differs from the Panel host's
+- **WHEN** the Panel host's domains are renamed
+- **THEN** that edge node's persisted domain is unchanged and the command output names it as left untouched

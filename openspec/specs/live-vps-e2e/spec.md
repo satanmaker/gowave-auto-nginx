@@ -33,7 +33,6 @@ first remote modification and report the disqualifying evidence.
 
 ---
 
-
 ### Requirement: Complete Mutation-Target Baseline and Resource Ownership
 
 The runner SHALL inventory every host resource that the exact pinned Master or Worker install, failure
@@ -72,7 +71,6 @@ or non-restorable pre-existing state SHALL fail the disposable gate before the f
 - **THEN** every transaction-created object is removed only while its identity/digest still match, every
   supported pre-existing object is restored to its recorded content and metadata, and any externally
   modified or unverifiable object is preserved with cleanup reported as incomplete
-
 
 ### Requirement: Preflight SSH Trust and DNS Verification
 
@@ -632,7 +630,6 @@ syntax checks do not count.
   no certificate is downloaded at runtime, and a missing or mismatched pin fails preflight before any
   remote modification
 
-
 #### Scenario: Production mode does not add Staging roots to trust
 
 - **GIVEN** `ACME_MODE=production`
@@ -774,7 +771,6 @@ while its recorded identity and digest still match. Unverifiable ownership requi
 - **WHEN** compensation or teardown completes under TEST_TEARDOWN_POLICY=PRESERVE
 - **THEN** the report records the package changes as retained residual state and distinguishes transaction compensation from restoration of the original OS baseline; the VPS is not eligible for another clean-baseline run until re-imaged or restored through the verified snapshot procedure
 
-
 ### Requirement: Signal-Safe and Verifiable Transaction Compensation
 
 Worker deployment and Master orchestration SHALL provide crash/signal-safe, transaction-scoped compensation.
@@ -801,7 +797,6 @@ the ownership journal and pre-install baseline.
 - **WHEN** Master finalizes the failed node add transaction
 - **THEN** it retains both recovery records, reports the overall operation as INCOMPLETE, and MUST NOT
   mark the transaction rolled back or committed until both sides are verified
-
 
 ### Requirement: Teardown Policy Enforcement
 
@@ -919,7 +914,6 @@ operator commands.
 - **WHEN** the runner acquires the pair-wide lock
 - **THEN** it fails closed before any remote modification and does not follow, replace or unlink the object
 
-
 ### Requirement: Durable Run State for Partial CLI Modes
 
 The runner SHALL persist an atomic mode-`0600` `run-state.json` under `artifacts/live-vps/<TEST_RUN_ID>/`
@@ -1008,7 +1002,6 @@ the declared teardown policy completed. `SKIP` and `NOT_RUN` are non-passing.
   `overall` is the status string. All version and digest values are required to satisfy Pinned Version Fidelity;
   no secret, raw shortUuid, subscription content or private key is included.
 
-
 ### Requirement: Local Operator Credential Bootstrap and Cleanup
 
 Live VPS acceptance SHALL use the local Linux operator controller. GitHub Actions MUST NOT store target VPS
@@ -1069,6 +1062,7 @@ The system MUST provide a Linux local operator entrypoint that collects both tar
 - **WHEN** the operator enters an SSH password
 - **THEN** the password is read through a hidden prompt and passed only to the in-memory SSH authentication call
 - **AND** the password MUST NOT appear in argv, environment variables, config files, logs, reports, or CI secrets
+
 ### Requirement: Out-of-band SSH host identity verification
 
 The controller MUST verify each target's SSH host key before sending its password. It MUST display the SHA-256 fingerprint and require the operator to confirm the exact fingerprint obtained independently from the VPS provider's trusted console. It MUST NOT silently trust a key obtained only from the network.
@@ -1129,3 +1123,34 @@ The live two-VPS E2E acceptance workflow MUST run from the operator's Linux cont
 
 - **WHEN** the operator launches the local controller
 - **THEN** target credentials remain on the local control machine and the existing E2E runner executes with temporary SSH keys and strict host-key verification
+
+### Requirement: Redaction writes never follow symlinks
+
+A redaction writer SHALL create its temporary file in the target directory with `O_CREAT|O_EXCL|O_NOFOLLOW`, mode `0600`, write, fsync and rename over the target, so a pre-planted symlink cannot redirect captured output.
+
+#### Scenario: A planted symlink is not followed
+
+- **GIVEN** a symlink placed at the temporary path a redaction writer would use
+- **WHEN** the writer runs
+- **THEN** it refuses or replaces the temporary path without writing through the link, and the link target is unchanged
+
+#### Scenario: Captured output is written atomically
+
+- **WHEN** redaction completes
+- **THEN** the target holds the redacted text, its mode is `0600`, and no temporary sibling remains
+
+### Requirement: Prerequisite and verification failures report their real status
+
+A live-run failure caused by an absent prerequisite SHALL be recorded and exited as INCOMPLETE, and a verification failure SHALL fail the run naming the case; neither SHALL be swallowed or converted into a skipped case.
+
+#### Scenario: A missing prerequisite is INCOMPLETE
+
+- **GIVEN** a run whose prerequisite (a tool, a host or a credential) is absent
+- **WHEN** the run ends
+- **THEN** the exit status and the artifact both say INCOMPLETE, not FAIL
+
+#### Scenario: A signature failure is not swallowed
+
+- **GIVEN** a case whose signature or integrity check raises
+- **WHEN** the runner records the case
+- **THEN** the run fails, the case is named, and no case silently disappears from the report
