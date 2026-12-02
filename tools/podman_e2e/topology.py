@@ -1354,6 +1354,21 @@ class AioTopology:
             "DEBIAN_FRONTEND": "noninteractive",
         }
 
+    @staticmethod
+    def routing_prefix() -> str:
+        """The preset this run asks the install to apply, as an environment prefix.
+
+        A positional install never asks the operator, so the choice reaches the
+        product through the same variable the wizard sets. It is an environment
+        assignment rather than an argv entry because the provisioning block reads
+        it from its own environment, and an empty value means the no-change
+        default the product already documents.
+        """
+        choice = os.environ.get("GOWAVE_E2E_ROUTING_PRESET", "").strip()
+        if not choice:
+            return ""
+        return f"GOWAVE_PLAN_ROUTING_PRESET={shlex.quote(choice)} "
+
     def install_script(self, vision_domain: Optional[str] = None) -> str:
         """The operator's install command, optionally asking for another Vision domain.
 
@@ -1365,7 +1380,7 @@ class AioTopology:
         if domain:
             arguments.append(domain)
         quoted = " ".join(f"'{value}'" for value in arguments)
-        return f"bash {REPO_IN_CONTAINER}/gowave-auto.sh install {quoted}"
+        return f"{self.routing_prefix()}bash {REPO_IN_CONTAINER}/gowave-auto.sh install {quoted}"
 
     def install(self) -> InstallOutcome:
         """Run the real operator install, unmodified, inside the target."""
@@ -2140,7 +2155,7 @@ class PanelOnlyTopology(MultiNodeTopology):
             )
         arguments = [self.panel_domain, self.reality_domain, self.admin_email]
         quoted = " ".join(f"'{value}'" for value in arguments)
-        return f"bash {REPO_IN_CONTAINER}/gowave-auto.sh install --panel-only {quoted}"
+        return f"{self.routing_prefix()}bash {REPO_IN_CONTAINER}/gowave-auto.sh install --panel-only {quoted}"
 
     def install(self) -> InstallOutcome:
         return self._install("panel-only-install")

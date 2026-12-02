@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -622,6 +623,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         type=Path,
         default=REPO_ROOT / "artifacts" / "podman-e2e",
     )
+    parser.add_argument(
+        "--routing-preset",
+        choices=("none", "full-tunnel", "split-ru", "split-ru-strict-ads"),
+        default=None,
+        help=(
+            "Install with this client-routing preset: the install applies it to the Panel's "
+            "Default subscription templates, and SUB-SERVED asserts the served bodies carry it. "
+            "Omitted, the install keeps the Panel's own templates"
+        ),
+    )
     parser.add_argument("--budget-seconds", type=int, default=None)
     parser.add_argument(
         "--only",
@@ -665,6 +676,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
+    if args.routing_preset and args.routing_preset != "none":
+        # The install reads this from its own environment, exactly as the wizard
+        # answers it; passing it through argv would put the choice nowhere the
+        # provisioning block looks.
+        os.environ["GOWAVE_E2E_ROUTING_PRESET"] = args.routing_preset
+    else:
+        os.environ.pop("GOWAVE_E2E_ROUTING_PRESET", None)
 
     # ``--only`` is parsed into a list of ids before anything runs: the ids are
     # what the suite has to declare, and the selection is part of the question a

@@ -3,6 +3,7 @@
 import contextlib
 import io
 import ipaddress
+import os
 import subprocess
 import sys
 import tempfile
@@ -386,6 +387,29 @@ class TestPodmanTopology(unittest.TestCase):
         )
         vision, _ = self.create(vision_domain="vision.testbed.internal")
         self.assertTrue(vision.install_script().endswith("'vision.testbed.internal'"))
+
+    def test_a_preset_reaches_the_install_through_its_environment(self):
+        """The choice is an environment assignment, not an argv entry.
+
+        A positional install never asks the operator, so the harness hands the
+        preset the way the wizard answers it: the provisioning block reads its
+        own environment. An unset variable leaves the command untouched, which
+        is the no-change default.
+        """
+        instance, _ = self.create()
+        baseline = instance.install_script()
+        with mock.patch.dict(os.environ, {"GOWAVE_E2E_ROUTING_PRESET": "split-ru"}):
+            with_preset = instance.install_script()
+        self.assertEqual(with_preset, "GOWAVE_PLAN_ROUTING_PRESET=split-ru " + baseline)
+        with mock.patch.dict(os.environ, {"GOWAVE_E2E_ROUTING_PRESET": ""}):
+            self.assertEqual(instance.install_script(), baseline)
+
+    def test_a_preset_whose_name_carries_a_shell_metacharacter_is_quoted(self):
+        instance, _ = self.create()
+        with mock.patch.dict(os.environ, {"GOWAVE_E2E_ROUTING_PRESET": "split; rm -rf /"}):
+            script = instance.install_script()
+        self.assertIn("'split; rm -rf /'", script)
+        self.assertNotIn("split; rm -rf / bash", script)
 
     def test_install_writes_evidence_and_reports_failure(self):
         instance, podman = self.create(install_returncode=1, install_output="Error: ACME failed")
