@@ -54,5 +54,33 @@
 
 ## 7. Acceptance (2 tasks)
 
-- [ ] 7.1 Run the nonroot suite and the release build twice; record both SHA-256 values and the commit.
-- [ ] 7.2 Record, per finding, the failing assertion observed before the fix.
+- [x] 7.1 Run the nonroot suite and the release build twice; record both SHA-256 values and the commit.
+  - Done: on `f018fde` (this branch merged into `spec/review-remediation`), the tree both runs describe:
+    `python3 tests/run_ci.py --suite nonroot` → `Ran 4078 tests in 3991.777s`, `OK (skipped=6)`, `rc=0`
+    (log `/tmp/nonroot-suite-5.log`).
+    The two builds were made in a clean detached worktree of that commit, because this checkout carries the
+    operator's untracked `artifacts/`, `docs/EXECUTION-PLAN.md` and `skills/` and the tool refuses a tree any
+    uncommitted path describes:
+    `git worktree add --detach /tmp/gowave-release f018fde && cd /tmp/gowave-release &&
+    python3 tools/prepare_release.py v0.0.1 $(git rev-parse HEAD) /tmp/release-a` (then `/tmp/release-b` two
+    seconds later) → both report `Tree: 58b1af0e1293b089bf2ffeba7075a58e27883928` and
+    `SHA-256 Checksum: 28d8d131d9628bec10b08a647cac082ccc395f95716662ee3daf3decd0948581`, and
+    `sha256sum` of both archives is that same digest. The artifact is
+    `gowave-auto-nginx-v0.0.1-f018fdebfde6.tar.gz`, its sidecar carries `# commit
+    f018fdebfde62fdc5fc7f4bc87d0fb8ac3b35ea8` and `# tree 58b1af0e1293b089bf2ffeba7075a58e27883928`.
+  - Not run: the Podman cells — this task names the suite and the builds; the aio cell is re-run after this
+    merge as part of the final acceptance.
+- [x] 7.2 Record, per finding, the failing assertion observed before the fix.
+  - Each finding's red form is recorded under its own task above, observed on the pre-fix code at `0069c19`:
+    B09-01 — `the default install fetched ['-fsSL', 'https://…/gowave-node/main/install.sh', …]` and the
+    unverified installer executed with exit 0; B47-01 — `AssertionError: False is not true : the installer pin
+    table is missing` (4/4), then `'7b3514d1…' unexpectedly found in '#!/usr/bin/env bash…'` for
+    `gowave-node-auto.sh` and `aio.py`; B62-01 — the CLI printed `Creating … from commit 70bb2d3…` and exited
+    0 with the archive on disk while `modules/run.sh` was modified, and the unit cases died on
+    `AttributeError: module 'tools.prepare_release' has no attribute 'ReleaseRefused'`;
+    B62-02 — `'570eb419…' != 'c46a7b9a…'` for one commit built twice, `1796156118 != 0` for the gzip mtime,
+    and unsorted member names; B62-03 — `AssertionError: 1 != 2 : INCOMPLETE is exit 2, which is what the
+    artifact says` and `Lists differ: [<FakeSSHClient …>] != []` for the credential read before the gate;
+    B62-04 — `'v2ray-json' not found in '{"status": "INCOMPLETE", "xray_results": []…}'`;
+    B62-05 — the gate printed `EXIT 0 | suites run: 2` on a tree with ` M modules/node.sh`. The last three
+    were re-run by me against the merged tree as part of this task.
