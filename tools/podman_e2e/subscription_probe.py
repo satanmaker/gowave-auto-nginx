@@ -403,6 +403,7 @@ def scan_mihomo(text: str) -> Dict[str, Any]:
     members: List[str] = []
     groups = 0
     rules = 0
+    rule_providers = 0
     match_rule = False
     rule_names: set = set()
     section = ""
@@ -418,6 +419,11 @@ def scan_mihomo(text: str) -> Dict[str, Any]:
             section = line.partition(":")[0].strip()
             item_prefix = None
             key_prefix = None
+            continue
+        if section == "rule-providers":
+            # A preset ships its own remote rule sets; the Panel's seed template
+            # carries none, so their absence is how a reader sees "unchanged".
+            rule_providers += 1
             continue
         if section not in ("proxies", "proxy-groups", "rules"):
             continue
@@ -470,6 +476,7 @@ def scan_mihomo(text: str) -> Dict[str, Any]:
         ),
         "groups": groups,
         "rules": rules,
+        "rule_providers": rule_providers,
         "rule_names": sorted(rule_names),
         "match_rule": match_rule,
     }
@@ -536,6 +543,10 @@ def representations(payload_dir: str, ca_file: str, workdir: Path) -> Dict[str, 
         # What the client dials, and whether the document also carries the
         # server's half of REALITY. The second is a count of key names, not a
         # guess about values, because a Trojan password is legitimate here.
+        "routing_rules": sorted({
+            len(((entry.get("routing") or {}).get("rules")) or [])
+            for entry in entries if isinstance(entry, dict)
+        }),
         "dials": [dial for dial in (outbound_dials(o) for o in proxy_outbounds(entries)) if dial],
         "private_keys": private_key_markers(raw),
     }
@@ -553,9 +564,12 @@ def representations(payload_dir: str, ca_file: str, workdir: Path) -> Dict[str, 
     except json.JSONDecodeError as exc:
         raise SystemExit(f"the Panel's sing-box JSON is not JSON: {exc}")
     outbounds = parsed_singbox.get("outbounds") if isinstance(parsed_singbox, dict) else None
+    route = parsed_singbox.get("route") if isinstance(parsed_singbox, dict) else None
     facts["singbox"] = {
         "parsed": outbounds is not None,
         "outbounds": len(outbounds or []),
+        "route_rules": len((route or {}).get("rules") or []),
+        "rule_sets": len((route or {}).get("rule_set") or []),
         "private_keys": private_key_markers(singbox),
     }
     facts["singbox"].update(singbox_test(singbox, workdir, "singbox"))
