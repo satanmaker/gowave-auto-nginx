@@ -67,6 +67,36 @@ class TestSystemdRunner(unittest.TestCase):
             self.assertEqual(service["RuntimeDirectoryPreserve"], "yes")
             self.assertFalse((Path(temp_dir) / "gowave.service.d").exists())
 
+    def test_database_repair_normalizes_mode_and_owner_and_refuses_a_symlink(self):
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = Path(temp_dir) / "gowave.db"
+            database.touch()
+            database.chmod(0o644)
+            sidecar = Path(temp_dir) / "gowave.db-wal"
+            sidecar.touch()
+            sidecar.chmod(0o600)
+            result = subprocess.run(
+                ["bash", "-c", 'source "$1"; chown() { printf \'%s %s\\n\' "$1" "$2"; }; '
+                 'secure_panel_database "$2"', "bash",
+                 str(REPO_ROOT / "modules" / "panel.sh"), temp_dir],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(database.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(sidecar.stat().st_mode & 0o777, 0o600)
+            self.assertEqual(result.stdout.splitlines(),
+                             ["gowave:gowave " + str(database), "gowave:gowave " + str(sidecar)])
+
+            database.unlink()
+            database.symlink_to(Path(temp_dir) / "linked.db")
+            refused = subprocess.run(
+                ["bash", "-c", 'source "$1"; chown() { :; }; secure_panel_database "$2"', "bash",
+                 str(REPO_ROOT / "modules" / "panel.sh"), temp_dir],
+                capture_output=True, text=True, timeout=10,
+            )
+            self.assertEqual(refused.returncode, 1)
+            self.assertIn("symlinked Panel database", refused.stderr)
+
     def test_install_policy_requires_systemd_and_live_process_agreement(self):
         expected = {
             "ActiveState": "active", "MainPID": "123", "InvocationID": "1" * 32,
