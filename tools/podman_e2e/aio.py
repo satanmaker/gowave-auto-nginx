@@ -1864,10 +1864,14 @@ class AioProduct:
                 host.target_name,
                 "timeout 3 bash -c 'echo > /dev/tcp/127.0.0.1/3002' 2>/dev/null", check=False,
             )
+            # Every instrument the host itself carries: UFW may have written the
+            # rule through iptables-nft or iptables-legacy, and `nft list ruleset`
+            # sees only the first. The count is of lines naming the port in any of
+            # them, which is what "the host's own tables carry the deny" means.
             tables = self.podman.exec_bash(
                 host.target_name,
-                "nft list ruleset 2>/dev/null | grep -c '3002' || "
-                "iptables -S 2>/dev/null | grep -c '3002' || true",
+                "{ ufw status 2>/dev/null; nft list ruleset 2>/dev/null; "
+                "iptables-save 2>/dev/null; iptables -S 2>/dev/null; } | grep -c '3002' || true",
                 check=False,
             )
         finally:
