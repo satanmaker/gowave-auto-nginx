@@ -1349,7 +1349,13 @@ class TestNodeIntegration(unittest.TestCase):
                     "esac\n"
                 ),
                 "nginx": "#!/bin/sh\nexit 0\n",
-                "ufw": "#!/bin/sh\nexit 0\n",
+                "ufw": (
+                    "#!/bin/sh\n"
+                    "case \"$1\" in\n"
+                    "  status) printf 'Status: active\\n3002/tcp DENY Anywhere\\n'; exit 0;;\n"
+                    "  *) exit 0;;\n"
+                    "esac\n"
+                ),
                 "sysctl": "#!/bin/sh\nexit 0\n",
                 "rm": "#!/bin/sh\nexit 0\n",
                 "rmdir": "#!/bin/sh\nexit 0\n",
@@ -1752,7 +1758,10 @@ exit 0
             # Case 1: an explicitly supplied installer that does not exist is never
             # silently replaced by a download.
             cmd_missing = f'source "{NODE_SH}" && GOWAVE_NODE_REQUIRE_PINNED_INSTALLER=1 GOWAVE_NODE_INSTALLER_SHA256="{real_sha}" install_local_node "secret" 3002 "{tmp}/nonexistent.sh"'
-            res_missing = subprocess.run(["bash", "-c", cmd_missing], capture_output=True, text=True)
+            res_missing = subprocess.run(
+                ["bash", "-c", cmd_missing], capture_output=True, text=True,
+                env={**os.environ, "PATH": f"{ufw_policy_stub(tmp)}:{os.environ['PATH']}"},
+            )
             self.assertNotEqual(res_missing.returncode, 0)
             self.assertIn("GoWave Node installer not found", res_missing.stderr)
 
@@ -1767,7 +1776,10 @@ exit 0
                         f'source "{isolated}" && GOWAVE_NODE_INSTALLER_COMMIT= '
                         f'GOWAVE_NODE_INSTALLER_SHA256= {flag}=1 install_local_node "secret" 3002'
                     )
-                    res_unpinned = subprocess.run(["bash", "-c", cmd_unpinned], capture_output=True, text=True)
+                    res_unpinned = subprocess.run(
+                        ["bash", "-c", cmd_unpinned], capture_output=True, text=True,
+                        env={**os.environ, "PATH": f"{ufw_policy_stub(tmp)}:{os.environ['PATH']}"},
+                    )
                     self.assertNotEqual(res_unpinned.returncode, 0)
                     self.assertIn(
                         "GOWAVE_NODE_INSTALLER_COMMIT must be a 40-character hex commit SHA",
@@ -1777,7 +1789,10 @@ exit 0
             # Case 3: bytes that do not match the pinned digest are rejected before
             # the installer is executed.
             cmd_badsha = f'source "{NODE_SH}" && GOWAVE_NODE_REQUIRE_PINNED_INSTALLER=1 GOWAVE_NODE_INSTALLER_SHA256="{"0" * 64}" install_local_node "secret" 3002 "{fake_installer}"'
-            res_badsha = subprocess.run(["bash", "-c", cmd_badsha], capture_output=True, text=True)
+            res_badsha = subprocess.run(
+                ["bash", "-c", cmd_badsha], capture_output=True, text=True,
+                env={**os.environ, "PATH": f"{ufw_policy_stub(tmp)}:{os.environ['PATH']}"},
+            )
             self.assertNotEqual(res_badsha.returncode, 0)
             self.assertIn("Node installer SHA256 mismatch", res_badsha.stderr)
 
@@ -2139,6 +2154,28 @@ class TestPinnedNodeInstaller(unittest.TestCase):
             self.assertFalse(dest.exists())
 
 
+def ufw_policy_stub(directory: Path) -> Path:
+    """A PATH entry whose `ufw` reports an applied role policy.
+
+    The Node step refuses to start unless the API port is denied by the running
+    ruleset, so a test that drives `install_local_node` directly has to present a
+    host where the policy is in force.
+    """
+    bin_dir = directory / "ufw-bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    ufw = bin_dir / "ufw"
+    ufw.write_text(
+        "#!/bin/sh\n"
+        "case \"$1\" in\n"
+        "  status) printf 'Status: active\\n3002/tcp DENY Anywhere\\n'; exit 0;;\n"
+        "  *) exit 0;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    ufw.chmod(0o755)
+    return bin_dir
+
+
 class TestDefaultInstallerIsDigestVerified(unittest.TestCase):
     """An ordinary install runs the pinned installer, never the mutable branch.
 
@@ -2195,7 +2232,16 @@ class TestDefaultInstallerIsDigestVerified(unittest.TestCase):
         )
         curl.chmod(0o755)
         ufw = bin_dir / "ufw"
-        ufw.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+        # The Node step asserts the port is denied by the running policy, so the
+        # stub has to answer `status` the way an applied role policy does.
+        ufw.write_text(
+            "#!/bin/sh\n"
+            "case \"$1\" in\n"
+            "  status) printf 'Status: active\\n3002/tcp DENY Anywhere\\n'; exit 0;;\n"
+            "  *) exit 0;;\n"
+            "esac\n",
+            encoding="utf-8",
+        )
         ufw.chmod(0o755)
         return bin_dir, urls_log
 

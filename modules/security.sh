@@ -189,10 +189,16 @@ configure_ufw() {
 
     firewall_apply_policy || return 1
 
-    ufw --force enable </dev/null || {
-        firewall_failed "ufw --force enable failed"
-        return 1
-    }
+    # One enable per run: the policy is applied once before the certificate step
+    # and read back at the end, and a second `--force enable` would be a second
+    # change to a firewall this run already owns.
+    if [[ "${_FIREWALL_POLICY_ENABLED:-0}" -ne 1 ]]; then
+        ufw --force enable </dev/null || {
+            firewall_failed "ufw --force enable failed"
+            return 1
+        }
+        _FIREWALL_POLICY_ENABLED=1
+    fi
     firewall_verify "$root" || {
         firewall_failed "the applied firewall policy does not read back from the running ruleset"
         return 1
