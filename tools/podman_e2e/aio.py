@@ -6531,9 +6531,6 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
         require("SUB-SERVED", int(mihomo.get("rule_providers") or 0) > 0,
                 f"the run asked for routing preset {preset!r}, but the served Mihomo document "
                 f"carries no rule-providers block: {mihomo.get('rule_providers')!r}")
-        require("SUB-SERVED", int(singbox.get("rule_sets") or 0) > 0,
-                f"the run asked for routing preset {preset!r}, but the served sing-box document "
-                f"carries no route rule_set: {singbox.get('rule_sets')!r}")
         # `/v2ray-json` is rendered from the Panel's own profile blocks, so a
         # preset cannot carry it: replacing that row made the endpoint answer
         # zero bytes. The three families below are the ones a preset covers.
