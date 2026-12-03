@@ -7202,6 +7202,25 @@ class TestDomainChangeCase(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "nothing was changed"):
             aio.case_domain_change_negative(product)
 
+    def test_a_reason_that_only_the_stream_head_carries_is_still_found(self):
+        """The report keeps a head and a tail, and the reason is the first line.
+
+        A rollback that names every path it removed is longer than the tail
+        window, so the reason scrolled out of it: measured on debian-12, where 28
+        removed paths filled the first 4000 characters and the case could not see
+        the reason at all. The transcript now joins both ends.
+        """
+        rollback = {
+            "returncode": 1, "stdout": "",
+            "stderr_head": "Domain change failed: Panel restart failed. "
+                           "Restoring previous files, NGINX and certificates...\n",
+            "stderr": "Rollback removed ACME ...cert1.pem, which the failed transaction "
+                      "created.\n" * 200,
+        }
+        product, _ = installed_product(self.context, self.negative_queue(rollback=rollback))
+        evidence = aio.case_domain_change_negative(product)
+        self.assertEqual(evidence["rollback_returncode"], 1)
+
     def test_a_failed_panel_named_by_the_next_check_is_accepted(self):
         """The same failed start surfaces one step later on a slower init.
 
