@@ -220,6 +220,7 @@
     not pass. `python3 -m unittest tests.test_subscription_template_apply` → 17 tests,
     OK.
 - [ ] 5.5 Run the multi-node suite with the split preset and assert the served bodies on each node's subscription; record `result.json`.
+- [ ] 5.6 Run the served Mihomo document in global mode inside the probe, and say why in the page: a data-plane tuple asserts one specific inbound, which needs the GLOBAL selector, while a routing-preset document decides the route by its own rules. Measured: mihomo 1.19.34 answers `204` to `PUT /configs {"mode":"global"}` and keeps `rule`, so the mode cannot be changed after launch; the copy the probe launches is pinned to `global` before `mihomo -f`, and `SUB-SERVED` is what asserts the preset's rules.
 
 ## Workflow follow-up
 

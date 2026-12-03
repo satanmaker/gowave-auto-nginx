@@ -944,6 +944,31 @@ def select_mihomo_proxy(
             f"Mihomo reports {observed!r} selected in {MIHOMO_GLOBAL_GROUP}, not {name!r}")
 
 
+def force_global_mode(text: str) -> str:
+    """Pin the copy of a served document the probe launches to global mode.
+
+    A data-plane tuple asserts that one specific inbound works, and that needs
+    the GLOBAL selector to decide the route. A served document may instead
+    decide the route by its own rules — a routing-preset row does — and mihomo
+    1.19.34 answers `204` to `PUT /configs {"mode":"global"}` while keeping
+    `rule`, so the mode cannot be changed after launch. The rules themselves are
+    asserted where they are visible (`SUB-SERVED` counts the preset's rule sets),
+    and the document the Panel serves is never rewritten.
+    """
+    kept: List[str] = []
+    replaced = False
+    for line in text.splitlines(keepends=True):
+        at_top = line[:1] not in (" ", "\t")
+        if at_top and line.split(":", 1)[0].strip() == "mode":
+            kept.append("mode: global\n")
+            replaced = True
+            continue
+        kept.append(line)
+    if not replaced:
+        kept.insert(0, "mode: global\n")
+    return "".join(kept)
+
+
 def mihomo_transfers(
     payload_dir: str,
     ca_file: str,
@@ -969,7 +994,7 @@ def mihomo_transfers(
             return []
     config = workdir / "traffic-mihomo.yaml"
     prepared, planned = mihomo_config(text, ca_file)
-    write_private(config, prepared)
+    write_private(config, force_global_mode(prepared))
     bound = read_mihomo_config(config, served)
     facts = {
         "mihomo_mixed_port": bound["mixed_port"],
