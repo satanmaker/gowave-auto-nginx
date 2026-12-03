@@ -9480,10 +9480,18 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
     # then left the Worker half-applied for every case after this one. The lock
     # itself is the only authoritative signal, so wait on it and on nothing
     # else: a `pgrep` here would match this very script's own command line.
+    #
+    # One free instant is not enough: a cancellation that spawns its compensating
+    # run hands the lock straight to it, so a single successful `flock -n` can
+    # land in the gap between the parent's death and that child's acquisition —
+    # measured on debian-13, where the retry was refused right after the wait had
+    # passed. The wait therefore requires the lock to stay free for a settle
+    # window, which no handover shorter than that window can satisfy.
     freed = product.podman.exec_bash(
         host.target_name,
-        "timeout 180 sh -c 'until flock -n /run/lock/gowave-managed-mutation.lock "
-        "-c true 2>/dev/null; do sleep 2; done'; echo rc=$?",
+        "timeout 180 sh -c 'free=0; while [ \"$free\" -lt 5 ]; do "
+        "if flock -n /run/lock/gowave-managed-mutation.lock -c true 2>/dev/null; "
+        "then free=$((free + 1)); else free=0; fi; sleep 1; done'; echo rc=$?",
         check=False, timeout=200,
     )
     require(case_id, "rc=0" in freed.stdout,

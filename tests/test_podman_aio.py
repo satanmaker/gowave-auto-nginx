@@ -7202,6 +7202,23 @@ class TestDomainChangeCase(unittest.TestCase):
         with self.assertRaisesRegex(AssertionError, "nothing was changed"):
             aio.case_domain_change_negative(product)
 
+    def test_a_failed_panel_named_by_the_next_check_is_accepted(self):
+        """The same failed start surfaces one step later on a slower init.
+
+        The rename restarts the Panel, asks `is-active`, then healthchecks it. A
+        service systemd accepted and that died immediately is reported by the
+        second check, not the first — measured on debian-12 — so the case requires
+        that one of the three names the failure rather than a particular one.
+        """
+        rollback = {
+            "returncode": 1, "stdout": "",
+            "stderr": "Domain change failed: Panel service is not active. "
+                      "Restoring previous files, NGINX and certificates...\n",
+        }
+        product, _ = installed_product(self.context, self.negative_queue(rollback=rollback))
+        evidence = aio.case_domain_change_negative(product)
+        self.assertEqual(evidence["rollback_returncode"], 1)
+
     def test_a_rollback_that_could_not_restore_the_records_fails_the_negative_case(self):
         rollback = {
             "returncode": 1, "stdout": "",
