@@ -17,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools import run_podman_e2e  # noqa: E402
-from tools.podman_e2e import acme_fixture, panel_only, target_image, topology  # noqa: E402
+from tools.podman_e2e import acme_fixture, matrix, panel_only, target_image, topology  # noqa: E402
 from tools.podman_e2e.runner import RunContext  # noqa: E402
 
 PEM = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
@@ -377,6 +377,13 @@ class TestPodmanTopology(unittest.TestCase):
         self.assertIn(PEM, text)
         issued = podman.context.secret_dir / "client-ca" / topology.ISSUED_ROOT_NAME
         self.assertEqual(issued.read_text(encoding="utf-8"), PEM)
+
+    def test_install_environment_honours_a_cell_pinned_panel_version(self):
+        pinned, _ = self.topology(panel_version="v1.3.2", egress_resolvers=["192.0.2.53"])
+        self.assertEqual(pinned.install_environment()["GOWAVE_PANEL_VERSION"], "v1.3.2")
+        matrix_pin = matrix.product(matrix.load())["panel_version"]
+        default, _ = self.create()
+        self.assertEqual(default.install_environment()["GOWAVE_PANEL_VERSION"], matrix_pin)
 
     def test_install_script_runs_the_real_operator_path(self):
         instance, _ = self.create()
