@@ -20,9 +20,10 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import time
 import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 SOURCE_ROOT = (
     "https://raw.githubusercontent.com/remnawave/templates/main/by-legiz/subscription-templates/"
@@ -99,16 +100,37 @@ def url_for(filename: str) -> str:
     return SOURCE_ROOT + filename
 
 
-def fetch(filename: str, timeout: float = 60.0) -> bytes:
-    """The bytes of one template, fetched from upstream `main`."""
+#: How many times one file is fetched before the install gives up on it. A
+#: single TLS reset inside a container aborted a whole install once, and the
+#: fetch is idempotent, so two retries cost nothing when the network is healthy.
+FETCH_ATTEMPTS = 3
+
+
+def fetch(filename: str, timeout: float = 60.0, attempts: int = FETCH_ATTEMPTS) -> bytes:
+    """The bytes of one template, fetched from upstream `main`.
+
+    A transport error is retried with a short backoff, because a container's
+    first TLS handshake to a CDN can be reset while the same request succeeds a
+    moment later. An HTTP status is not retried: a missing file stays missing.
+    """
     url = url_for(filename)
     request = urllib.request.Request(url, headers={"User-Agent": "gowave-auto-nginx"})
-    try:
-        with urllib.request.urlopen(request, timeout=timeout) as answer:
-            status = getattr(answer, "status", 200)
-            body = answer.read()
-    except urllib.error.URLError as error:
-        raise PresetError(f"{url}: {error}") from error
+    last_error: Optional[BaseException] = None
+    for attempt in range(1, max(1, attempts) + 1):
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as answer:
+                status = getattr(answer, "status", 200)
+                body = answer.read()
+            break
+        except urllib.error.HTTPError as error:
+            raise PresetError(f"{url}: HTTP {error.code}") from error
+        except (urllib.error.URLError, OSError) as error:
+            last_error = error
+            if attempt == attempts:
+                raise PresetError(f"{url}: {error}") from error
+            time.sleep(min(2 * attempt, 5))
+    else:  # pragma: no cover - the loop either breaks or raises
+        raise PresetError(f"{url}: {last_error}")
     if status != 200:
         raise PresetError(f"{url}: HTTP {status}")
     if not body.strip():
