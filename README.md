@@ -442,7 +442,7 @@ the same routing. The installer offers a preset at review and applies it to thos
 | --- | --- |
 | 1 — leave the templates alone (default) | Nothing; the Panel's own templates keep serving |
 | 2 — full tunnel | Mihomo only: all traffic through the exit node |
-| 3 — RU split | All four families: RU domains direct, everything else through the exit |
+| 3 — RU split | Mihomo, sing-box and Stash: RU domains direct, everything else through the exit |
 | 4 — RU split, strict ads | As 3, and sing-box and Stash get the OISD ad list |
 
 The bodies come from the [legiz-ru](https://github.com/remnawave/templates) collection on its `main`
@@ -451,9 +451,11 @@ the installer records the SHA-256 of exactly what it applied in `/var/lib/gowave
 and in the install evidence. There is no pinned digest, because the upstream rules grow daily — a
 changed file is applied and its digest recorded, not refused.
 
-Two caveats travel with the choice. **Xray JSON is a list of complete configs**, so an Xray client
-imports it as a configuration rather than adding it as a subscription link — the routing still applies,
-but the link will not auto-update. **sing-box needs 1.14.0 or newer** to read the template's
+Two caveats travel with the choice. **The Xray JSON row is never replaced.** `/v2ray-json` is rendered
+from the Panel's own profile blocks with their own outbound tags, so a preset applied there answered zero
+bytes on a real install, and a merged routing would point its rules at tags those configs do not have — the
+Xray row keeps the Panel's template, and an Xray client imports that JSON as a configuration rather than
+adding it as a subscription link. **sing-box needs 1.14.0 or newer** to read the template's
 `dns.servers[].type` object; older builds refuse it outright, which is why the acceptance matrix pins
 1.14.6 and checks the served body with that binary.
 

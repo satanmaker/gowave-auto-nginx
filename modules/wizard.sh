@@ -989,9 +989,9 @@ wizard_routing_plan_line() {
         full-tunnel)
             tf wizard.plan.routing_full "Mihomo" "Xray JSON, sing-box, Stash" ;;
         split-ru)
-            tf wizard.plan.routing_split "Xray JSON, Mihomo, sing-box, Stash" ;;
+            tf wizard.plan.routing_split "Mihomo, sing-box, Stash" ;;
         split-ru-strict-ads)
-            tf wizard.plan.routing_strict "Xray JSON, Mihomo, sing-box, Stash" ;;
+            tf wizard.plan.routing_strict "Mihomo, sing-box, Stash" ;;
         *)
             t wizard.plan.routing_none ;;
     esac
