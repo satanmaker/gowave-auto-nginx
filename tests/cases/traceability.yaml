@@ -21,7 +21,7 @@ requirements:
   - requirement: Independent All-in-One acceptance topology
     scenarios:
       - scenario: All-in-One clean installation
-        cases: [AIO-INSTALL, AIO-PACKAGES, AIO-04, AIO-06, AIO-01, AIO-03, AIO-05, AIO-02, TLS-01, NGX-04]
+        cases: [AIO-INSTALL, AIO-PACKAGES, AIO-PRESTART-WINDOW, AIO-04, AIO-06, AIO-01, AIO-03, AIO-05, AIO-02, TLS-01, NGX-04]
         topologies: [aio]
         tests:
           - tests.test_podman_aio.TestAioSuite

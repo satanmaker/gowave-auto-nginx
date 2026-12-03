@@ -255,6 +255,45 @@ class TestAioSuite(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_the_stall_dropin_holds_the_start_open(self):
+        """The window is created by the drop-in, so its shape is asserted here.
+
+        `ExecStartPost` runs after the unit is up, which is what leaves the Node
+        listening while `systemctl start` has not returned.
+        """
+        dropin = aio.prestart_dropin(30)
+        self.assertTrue(dropin.startswith("[Service]\n"), dropin)
+        self.assertIn("ExecStartPost=/bin/sleep 30", dropin)
+        self.assertTrue(dropin.endswith("\n"))
+
+    def test_the_window_fails_on_each_missing_condition(self):
+        self.assertEqual(aio.window_verdict(True, True, True), [])
+        foreign = aio.window_verdict(False, True, True)
+        self.assertEqual(len(foreign), 1)
+        self.assertIn("foreign container reached", foreign[0])
+        stopped = aio.window_verdict(True, False, True)
+        self.assertIn("did not answer on loopback", stopped[0])
+        tables = aio.window_verdict(True, True, False)
+        self.assertIn("no deny for the Node API port", tables[0])
+
+    def test_the_window_case_refuses_an_absent_measurement(self):
+        product = aio.AioProduct(FakePodman(self.context))
+        with self.assertRaises(AssertionError) as caught:
+            aio.case_prestart_window(product, self.context)
+        self.assertIn("no pre-start window", str(caught.exception))
+
+    def test_a_double_that_cannot_run_a_probe_still_installs(self):
+        product = aio.AioProduct(FakePodman(self.context))
+        calls = []
+        host = mock.Mock()
+        host.target_name = "aio"
+        host.install = lambda: calls.append("install") or mock.Mock(ok=True)
+        facts = product.measure_prestart_window(host)
+        self.assertEqual(calls, ["install"])
+        self.assertFalse(facts["dropin_written"])
+        self.assertIn("podman double", facts["reason"])
+        self.assertTrue(facts["outcome"].ok)
+
     def test_install_case_uses_the_real_operator_script(self):
         podman = FakePodman(self.context)
         product = aio.AioProduct(podman)

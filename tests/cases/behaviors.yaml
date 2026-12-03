@@ -43,11 +43,12 @@ behaviors:
     area: installation
     description: >-
       The operator's own command installs the Panel and the local node on a
-      clean host, installing every prerequisite it documents as its own, and
-      refuses a port a foreign process already holds.
+      clean host, installing every prerequisite it documents as its own, refuses
+      a port a foreign process already holds, and keeps the node's API port
+      denied from the moment the service starts rather than from step 9.
     topology: [aio]
     gate: pre-push
-    cases: [AIO-INSTALL, AIO-PACKAGES]
+    cases: [AIO-INSTALL, AIO-PACKAGES, AIO-PRESTART-WINDOW]
     error_paths: [AIO-NEG-PORT, AIO-UNREACHABLE]
 
   - name: The installed host keeps serving across a restart and a repeated install

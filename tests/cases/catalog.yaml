@@ -7,8 +7,8 @@ counts:
   container: 116
   partial: 12
   live_only: 2
-  podman_first: 144
-  total: 274
+  podman_first: 145
+  total: 275
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -7336,6 +7336,30 @@ cases:
       - short_digest
       - url_names_commit
   promotion_target: Pinned Version Fidelity
+- id: AIO-PRESTART-WINDOW
+  requirement: All-in-One Master VPS Installation Verification
+  live_scenario: null
+  assertion: With the Node's start held open after the unit is up and before the installer returns, a
+    foreign container on the host's own network is refused on the Node API port while loopback still accepts,
+    the host's own tables carry the deny, and the install finishes once the stall is removed.
+  assertion_sha256: 83d8db7348b1d1076ed6afb2ac3cc4e10bc0ed812af140e5d834a3fe1d567072
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: aio:case_prestart_window
+      evidence:
+      - deny_rows
+      - foreign_connection
+      - listener_bound
+      - loopback_connection
+  promotion_target: All-in-One Master VPS Installation Verification
 - id: AIO-CHANNEL-NOOP
   requirement: All-in-One Master VPS Installation Verification
   live_scenario: null

@@ -378,6 +378,13 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "Pinned Version Fidelity",
     },
     {
+        "id": "AIO-PRESTART-WINDOW",
+        "requirement": "All-in-One Master VPS Installation Verification",
+        "assertion": "With the Node's start held open after the unit is up and before the installer returns, a foreign container on the host's own network is refused on the Node API port while loopback still accepts, the host's own tables carry the deny, and the install finishes once the stall is removed.",
+        "topology": ["aio"],
+        "promotion_target": "All-in-One Master VPS Installation Verification",
+    },
+    {
         "id": "AIO-CHANNEL-NOOP",
         "requirement": "All-in-One Master VPS Installation Verification",
         "assertion": "The channel command invoked for the channel the host is already on reports that nothing changed, exits successfully, and takes no snapshot, rewrites no environment file or journal, and leaves the Panel process in place, so a repeated lifecycle call is a no-op rather than a restart.",

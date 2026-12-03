@@ -17,6 +17,7 @@ import json
 import os
 import re
 import shlex
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -39,6 +40,7 @@ from . import (
     ingress_matrix,
     unreachable,
     matrix,
+    target_image,
     operator_access,
     ownership,
     firewall_image,
@@ -88,6 +90,37 @@ INSTALL_CASE_ID = "AIO-INSTALL"
 # The real install downloads releases, resolves packages, and issues three
 # certificates; the ceiling is a hang guard, not an expectation.
 INSTALL_TIMEOUT_SECONDS = 5400
+
+# The Node's start is held open for this long so the window between "the service
+# listens" and "the installer returned" can be probed from a foreign container.
+# Long enough for the probe's own round trip, short enough not to dominate a cell.
+PRESTART_STALL_SECONDS = 45
+PRESTART_DROPIN = "/etc/systemd/system/gowave-node.service.d/50-prestart-stall.conf"
+
+
+def prestart_dropin(seconds: int = PRESTART_STALL_SECONDS) -> str:
+    """The drop-in that holds `systemctl start gowave-node` open after the unit is up."""
+    return (
+        "[Service]\n"
+        "# Acceptance only: the start is held open so the Node API port can be probed\n"
+        "# from a foreign container while the installer is still running.\n"
+        f"ExecStartPost=/bin/sleep {int(seconds)}\n"
+    )
+
+
+def window_verdict(foreign_refused: bool, loopback_open: bool, denied_in_tables: bool) -> List[str]:
+    """What the pre-start window must have shown, as the reasons it did not."""
+    problems: List[str] = []
+    if not foreign_refused:
+        problems.append(
+            "a foreign container reached the Node API port while the installer was still running")
+    if not loopback_open:
+        problems.append(
+            "the Node API port did not answer on loopback during the window, so the probe "
+            "measured a stopped service rather than the policy")
+    if not denied_in_tables:
+        problems.append("the host's own tables carried no deny for the Node API port during the window")
+    return problems
 
 # The artifact cases drive the shipped shell helpers from this checkout instead
 # of from the container, so the verdict is about the file the release ships.
@@ -1724,7 +1757,12 @@ class AioProduct:
             self.install_case_id, "the installed host",
             hosts_block_facts(self.podman, host.target_name, self.install_case_id),
         )
-        self.outcome = host.install()
+        # The windows this case measures is the installer's own start of the Node:
+        # the unit is held open after it is up, and a foreign container probes the
+        # API port while the installer has not returned yet.
+        window = self.measure_prestart_window(host)
+        self.outcome = window.pop("outcome")
+        self.prestart_window = window
         require(
             self.install_case_id,
             self.outcome.ok,
@@ -1733,6 +1771,9 @@ class AioProduct:
         )
         record = host.evidence(self.outcome)
         record["core_host_block"] = core_block
+        record["prestart_window"] = {
+            key: value for key, value in window.items() if key != "outcome"
+        }
         # The install is not complete until the binaries it deployed are asked
         # what they are: a host that answers health checks while running a version
         # nobody configured is the failure this case exists to report.
@@ -1742,6 +1783,109 @@ class AioProduct:
         # what the file is now.
         record.update(self.pinned_core_step())
         return record
+
+    def measure_prestart_window(self, host: Any) -> Dict[str, Any]:
+        """Install with the Node's start held open, and probe the API port meanwhile.
+
+        The upstream installer starts `gowave-node` and keeps working, so a
+        drop-in with `ExecStartPost=/bin/sleep N` holds that `systemctl start`
+        open and leaves the window between "the service listens" and "the
+        installer returned" observable from outside. The drop-in is removed as
+        soon as the probe has run, so the install finishes on its own.
+
+        A podman double that cannot run a container records the window as not
+        measured instead of failing the install: the measurement is an
+        acceptance step, not a condition of the install.
+        """
+        outcome: Dict[str, Any] = {}
+
+        def run_install() -> None:
+            outcome["install"] = host.install()
+
+        facts: Dict[str, Any] = {"dropin_written": False}
+        # A double that cannot remove a container cannot run the probe either; the
+        # real wrapper carries `_run`, a test double does not.
+        if not hasattr(self.podman, "_run"):
+            facts["reason"] = "the podman double cannot start the foreign probe container"
+            run_install()
+            facts["outcome"] = outcome.get("install")
+            return facts
+        write = self.podman.exec_bash(
+            host.target_name,
+            "install -d -m 0755 /etc/systemd/system/gowave-node.service.d && "
+            f"printf '%s' {shlex.quote(prestart_dropin())} > {PRESTART_DROPIN} && "
+            "systemctl daemon-reload",
+            check=False,
+        )
+        facts["dropin_written"] = write.returncode == 0
+        thread = threading.Thread(target=run_install, name="aio-install", daemon=True)
+        thread.start()
+        if facts["dropin_written"]:
+            facts.update(self._probe_while_stalled(host, thread))
+            self.podman.exec_bash(
+                host.target_name, f"rm -f {PRESTART_DROPIN} && systemctl daemon-reload",
+                check=False,
+            )
+        thread.join(INSTALL_TIMEOUT_SECONDS)
+        require(self.install_case_id, not thread.is_alive(),
+                "the install did not return after the stall was removed")
+        facts["outcome"] = outcome.get("install")
+        return facts
+
+    def _probe_while_stalled(self, host: Any, thread: Any) -> Dict[str, Any]:
+        """Wait for the Node to listen, then probe it from a foreign container."""
+        facts: Dict[str, Any] = {"listener_bound": False}
+        deadline = time.monotonic() + 900
+        while time.monotonic() < deadline and thread.is_alive():
+            listening = self.podman.exec_bash(
+                host.target_name, "ss -ltnH 2>/dev/null | grep -c ':3002 ' || true", check=False,
+            )
+            if (listening.stdout or "").strip() not in ("", "0"):
+                facts["listener_bound"] = True
+                break
+            time.sleep(3)
+        if not facts["listener_bound"]:
+            facts["reason"] = "the Node never listened during the stall, so the window was not observable"
+            return facts
+        probe = f"{host.target_name}-prestart-probe"
+        image = target_image.build(self.podman, self.distribution)
+        self.podman.run(
+            name=probe, image_alias=image, network=host.network,
+            privileged=False, read_only_repo=False, command=["sleep", "180"],
+        )
+        try:
+            address = host.plan.target_ip
+            foreign = self.podman.exec(
+                probe, ["bash", "-c",
+                        f"timeout 3 bash -c 'echo > /dev/tcp/{address}/3002' 2>/dev/null"],
+                check=False, timeout=60,
+            )
+            loopback = self.podman.exec_bash(
+                host.target_name,
+                "timeout 3 bash -c 'echo > /dev/tcp/127.0.0.1/3002' 2>/dev/null", check=False,
+            )
+            tables = self.podman.exec_bash(
+                host.target_name,
+                "nft list ruleset 2>/dev/null | grep -c '3002' || "
+                "iptables -S 2>/dev/null | grep -c '3002' || true",
+                check=False,
+            )
+        finally:
+            # The run's ownership labels would collect it too; removing it here
+            # keeps the network free for the cases that follow this install.
+            self.podman._run(["rm", "-f", probe], check=False)
+        denied_rows = (tables.stdout or "").strip()
+        facts.update({
+            "foreign_connection": "refused" if foreign.returncode != 0 else "connected",
+            "loopback_connection": "open" if loopback.returncode == 0 else "closed",
+            "deny_rows": int(denied_rows) if denied_rows.isdigit() else 0,
+        })
+        problems = window_verdict(
+            foreign.returncode != 0, loopback.returncode == 0,
+            facts["deny_rows"] > 0,
+        )
+        require(self.install_case_id, not problems, "; ".join(problems))
+        return facts
 
     def pinned_core_step(self) -> Dict[str, Any]:
         """The pinned-core step's success line, read from the install's output.
@@ -2430,6 +2574,9 @@ def case_services(product: AioProduct) -> Dict[str, Any]:
     return {
         "units": states,
         "listeners": sorted(addresses),
+        # What the install saw while the Node was starting, beside the final
+        # state above: the port is denied before the listener exists, not after.
+        "prestart_policy": getattr(product, "prestart_window", {}),
         "update_helper": {
             "runtime_owner": runtime_owner,
             "runtime_mode": runtime_mode,
@@ -4613,6 +4760,38 @@ def case_acme_fail_closed(product: AioProduct) -> Dict[str, Any]:
         "arbitrary_in_test_mode": values.get("arbitrary_in_test_mode"),
         "unpinned_ca": values.get("unpinned_ca"),
         "letsencrypt_production": values.get("letsencrypt_production"),
+    }
+
+
+def case_prestart_window(product: AioProduct, context: Any) -> Dict[str, Any]:
+    """AIO-PRESTART-WINDOW: the API port is denied while the Node is starting.
+
+    The measurement happens inside the install, because the window exists only
+    there: the unit's start is held open after it is up and before the installer
+    returns. This case asserts what the install recorded, so a run that removed
+    the measurement cannot pass by pointing at an absent fact.
+    """
+    facts = getattr(product, "prestart_window", None)
+    require(
+        "AIO-PRESTART-WINDOW", isinstance(facts, dict) and facts,
+        "the install recorded no pre-start window: the stall drop-in was not written or "
+        "the measurement never ran",
+    )
+    require("AIO-PRESTART-WINDOW", facts.get("dropin_written") is True,
+            f"the stall drop-in was not written: {facts.get('dropin_written')!r}")
+    require("AIO-PRESTART-WINDOW", facts.get("listener_bound") is True,
+            f"the Node never listened during the window: {facts.get('reason')!r}")
+    problems = window_verdict(
+        facts.get("foreign_connection") == "refused",
+        facts.get("loopback_connection") == "open",
+        int(facts.get("deny_rows") or 0) > 0,
+    )
+    require("AIO-PRESTART-WINDOW", not problems, "; ".join(problems))
+    return {
+        "listener_bound": facts.get("listener_bound"),
+        "foreign_connection": facts.get("foreign_connection"),
+        "loopback_connection": facts.get("loopback_connection"),
+        "deny_rows": facts.get("deny_rows"),
     }
 
 
@@ -10920,6 +11099,9 @@ def cases(
     suite = [
         Case(INSTALL_CASE_ID, "aio", lambda context: product.install(),
              timeout_seconds=INSTALL_TIMEOUT_SECONDS),
+        Case("AIO-PRESTART-WINDOW", "aio",
+             lambda context: case_prestart_window(product, context),
+             timeout_seconds=120),
         # The unreachable-address decision on the Panel host the menu offers:
         # the probe's verdict is replaced, the decision is the product's, and a
         # skip authorises no key and registers nothing.
