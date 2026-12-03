@@ -24,6 +24,6 @@
 
 ## 5. Integration and coordination
 
-- [ ] 5.1 Run `bash -n` and `shellcheck --severity=error` for each changed shell script. Run `python3 tests/run_ci.py --check-completeness` and `python3 tests/run_ci.py --suite nonroot`; record exact commands, exit codes and the suite's own verdict.
+- [x] 5.1 Run `bash -n` and `shellcheck --severity=error` for each changed shell script. Run `python3 tests/run_ci.py --check-completeness` and `python3 tests/run_ci.py --suite nonroot`; record exact commands, exit codes and the suite's own verdict.
 - [ ] 5.2 Run the first-install AIO probe on all four supported distributions and Multi-Node on a named distribution; cite each `result.json` with `AIO-06` PASS, the running invocation, database evidence and Panel health. Prove the live read-back on an authorized fresh Master run before claiming live acceptance; do not trigger a live update. Record the separate update cell verdict and do not infer coverage beyond the measured matrix.
-- [ ] 5.3 Run `openspec validate panel-service-hardening --strict`, check that the existing `live-vps-e2e` scenarios owned by `spec-doc-alignment` are preserved, and reconcile the acceptance inventory with `node-api-prestart-isolation` if both changes have landed. Verify strict traceability and distinct case identities against the reviewed combined tree, without fixed case totals.
+- [x] 5.3 Run `openspec validate panel-service-hardening --strict`, check that the existing `live-vps-e2e` scenarios owned by `spec-doc-alignment` are preserved, and reconcile the acceptance inventory with `node-api-prestart-isolation` if both changes have landed. Verify strict traceability and distinct case identities against the reviewed combined tree, without fixed case totals.
