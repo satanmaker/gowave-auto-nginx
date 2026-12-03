@@ -55,5 +55,6 @@
 
 ## 4. Integration evidence
 
-- [ ] 4.1 Run `bash -n` and `shellcheck --severity=error` over every changed script (`gowave-auto.sh`, `modules/node.sh`, `modules/security.sh`, `modules/firewall.sh`). Verify: both commands exit 0 and the task records the exact command lines.
+- [x] 4.1 Run `bash -n` and `shellcheck --severity=error` over every changed script (`gowave-auto.sh`, `modules/node.sh`, `modules/security.sh`, `modules/firewall.sh`). Verify: both commands exit 0 and the task records the exact command lines.
+  - Done: `bash -n gowave-auto.sh modules/node.sh modules/security.sh modules/firewall.sh` → exit 0; `shellcheck --severity=error gowave-auto.sh modules/node.sh modules/security.sh modules/firewall.sh` → exit 0.
 - [ ] 4.2 Run `python3 tests/run_ci.py --suite nonroot` to completion and record the verdict line, then run the All-in-One Podman cell and, for the ordering change, the four-distribution matrix. Verify: the run's own verdict line is quoted (`Ran … OK`), and each cell's `result.json` names the new case PASS.
