@@ -151,7 +151,8 @@
 
 ## 5. Integration acceptance
 
-- [ ] 5.1 Run `python3 tests/run_ci.py --suite nonroot` and `--check-completeness`; record the totals and the new test counts.
+- [x] 5.1 Run `python3 tests/run_ci.py --suite nonroot` and `--check-completeness`; record the totals and the new test counts.
+  - Done: `python3 tests/run_ci.py --suite nonroot` → `Ran 4117 tests in 3925.567s`, `OK (skipped=6)`, exit 0. `python3 tests/run_ci.py --check-completeness` → `COMPLETENESS: PASS`; the new classes are registered and ran: `test_subscription_presets` (13), `test_subscription_template_apply` (15), `test_wizard.TestRoutingQuestion` (4), plus the catalog, traceability and docs modules.
 - [ ] 5.2 Run a Podman AIO install with the split preset and assert the served Xray JSON, Mihomo, sing-box and Stash bodies carry the preset routing; record `result.json`.
 - [ ] 5.3 Run a positional install and assert no preset question, no upstream preset fetch and no `PATCH /api/subscription-templates`; record the evidence.
 - [ ] 5.4 Run a rollback scenario that fails after the first template update and assert all four `Default` rows are restored; record the journal and the row contents.

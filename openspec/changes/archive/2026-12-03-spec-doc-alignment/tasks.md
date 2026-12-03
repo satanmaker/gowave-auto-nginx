@@ -280,8 +280,10 @@
 
 ## 5. Acceptance (2)
 
-- [ ] 5.1 `openspec validate spec-doc-alignment --strict`, `python3 tests/run_ci.py --check-completeness`, and the nonroot suite pass.
-- [ ] 5.2 Each corrected spec statement is covered by a test that fails on the old text where the text is machine-checkable (counts, ports, identifiers), and every counter guard this change adds asserts a non-empty match set so an empty `findall` cannot pass.
+- [x] 5.1 `openspec validate spec-doc-alignment --strict`, `python3 tests/run_ci.py --check-completeness`, and the nonroot suite pass.
+  - Done: `python3 tests/run_ci.py --suite nonroot` → `Ran 4117 tests in 3925.567s`, `OK (skipped=6)`, exit 0. `openspec validate spec-doc-alignment --strict` → "Change 'spec-doc-alignment' is valid"; `openspec validate --specs --strict` → "Totals: 13 passed, 0 failed (13 items)"; `python3 tests/run_ci.py --check-completeness` → `COMPLETENESS: PASS`.
+- [x] 5.2 Each corrected spec statement is covered by a test that fails on the old text where the text is machine-checkable (counts, ports, identifiers), and every counter guard this change adds asserts a non-empty match set so an empty `findall` cannot pass.
+  - Done: every corrected statement carries a guard that reads the document it corrects, and each was run red on the text it replaces: the operator entrypoint, the parity count, the association payload, the testbed gate, the swap branch, the reachability probes and the delta-equals-spec check (`test_spec_statements`); the panel-only bullet, the workflow job count and the cited change paths (`TestDiscoveryInventory`, `TestDurablePagesResolveWhatTheyCite`); the 403 pin (`TestTraceabilityRules`); the page counts and the panel-only budget (`TestContourBoundary`, `TestMatrixCatalog`); the derived scenario count (`test_every_spec_scenario_has_exactly_one_row`); the negative ids (`TestNegativeCaseIds`); the sing-box consumer (`TestSubscriptionFamilyInventory`); the architecture map (`TestAgentsArchitectureMap`); the ignore rules (`TestIgnoreRulesAreNarrow`); the README parity (`TestTheResultSectionsStayPaired`). Every counter guard asserts a non-empty match set — a minimum count, a resolved path set, or an `assertIn` on a concrete sentence — so an empty `findall` fails instead of passing.
 
 ## Coordination
 
