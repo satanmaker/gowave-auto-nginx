@@ -2192,8 +2192,16 @@ class TestPodmanE2EDocumentation(unittest.TestCase):
 
     def test_the_documented_run_directory_is_the_gitignored_artifact_root(self):
         self.assertIn("artifacts/podman-e2e", documented())
-        ignored = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
-        self.assertIn("artifacts/podman-e2e/", ignored, "a retained run directory must never be committable")
+        # The property is "a retained run directory can never be committed", not
+        # the spelling of the rule that achieves it: the whole `artifacts/` tree
+        # is ignored now, and a guard that pinned the old line would refuse the
+        # stronger rule.
+        finished = subprocess.run(
+            ["git", "check-ignore", "-q", "artifacts/podman-e2e/run/result.json"],
+            cwd=REPO_ROOT, check=False,
+        )
+        self.assertEqual(finished.returncode, 0,
+                         "a retained run directory must never be committable")
 
     def test_documented_stale_run_age_is_the_constant_the_code_uses(self):
         from tools.podman_e2e.podman import STALE_AFTER_SECONDS
