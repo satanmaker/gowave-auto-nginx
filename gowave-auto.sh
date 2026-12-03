@@ -692,6 +692,11 @@ cmd_install() {
     fi
     systemctl is-active --quiet gowave.service || return 1
     systemctl start --no-ask-password gowave-update.path || return 1
+    # A database the install created before the service ran belongs to root; only
+    # the files the service creates itself inherit UMask. Repair what exists, so
+    # a fresh install ends owner-only instead of inheriting the mode of whichever
+    # step touched the file first.
+    secure_panel_database "$GOWAVE_DIR" || return 1
     verify_panel_startup 127.0.0.1 3000 30 || return 1
     verify_panel_install_policy "$GOWAVE_DIR" || return 1
     verify_panel_prefix_mount 3000 "$panel_base_path"

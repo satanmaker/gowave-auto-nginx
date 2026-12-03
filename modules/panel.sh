@@ -589,6 +589,20 @@ panel_startup_fingerprint() {
     ) | sha256sum
 }
 
+secure_panel_database() {
+    local target_dir="$1" file
+    for file in gowave.db gowave.db-wal gowave.db-shm; do
+        file="$target_dir/$file"
+        [[ -e "$file" || -L "$file" ]] || continue
+        if [[ -L "$file" ]]; then
+            echo "Error: refusing to chmod a symlinked Panel database path: $file" >&2
+            return 1
+        fi
+        chmod 0600 "$file" || return 1
+        chown gowave:gowave "$file" || return 1
+    done
+}
+
 verify_panel_install_policy() {
     local target_dir="$1" snapshot key value expected pid invocation status mount_options
     local -A policy=(
@@ -637,7 +651,7 @@ verify_panel_install_policy() {
     fi
     if [[ -L "$target_dir/gowave.db" || ! -f "$target_dir/gowave.db" ]] ||
        ! status=$(stat --format='%a %U:%G' -- "$target_dir/gowave.db") || [[ "$status" != '600 gowave:gowave' ]]; then
-        echo "Error: Panel database must be a regular file owned by gowave:gowave with mode 0600." >&2
+        echo "Error: Panel database must be a regular file owned by gowave:gowave with mode 0600; found ${status:-missing}." >&2
         return 1
     fi
     if ! status=$(systemctl show gowave.service --property=InvocationID --value) || [[ "$status" != "$invocation" ]]; then
