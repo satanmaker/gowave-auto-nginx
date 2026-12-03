@@ -9524,6 +9524,17 @@ DOMAIN_CHANGE_ROLLED_BACK = (
     sibling_domain(REALITY_DOMAIN, "reality-attempt"),
 )
 
+#: Every reason the rename prints when the Panel it restarted does not come back.
+#: The restart's own status, `is-active`, the healthcheck and the public SNI check
+#: run in that order and all observe the same fault, so which one reports it
+#: depends on how the init times the start rather than on what went wrong.
+DOMAIN_CHANGE_PANEL_FAILURES = (
+    "Panel restart failed",
+    "Panel service is not active",
+    "Panel healthcheck failed",
+    "Panel TLS/SNI verification failed",
+)
+
 
 DOMAIN_CHANGE_PROBE = r"""python3 - <<'PY'
 import json, os, subprocess, urllib.error, urllib.request
@@ -9990,8 +10001,13 @@ def case_domain_change_negative(product: AioProduct) -> Dict[str, Any]:
             "the failed rename printed its success sentence",
         )
         require(
-            case_id, "Panel restart failed" in rollback_transcript,
-            f"the rename did not name the failed restart: {rollback_transcript.strip()[-800:]}",
+            case_id, any(reason in rollback_transcript for reason in DOMAIN_CHANGE_PANEL_FAILURES),
+            "the rename did not name the failed Panel: "
+            + next(
+                (line.strip() for line in rollback_transcript.splitlines()
+                 if line.strip().startswith("Domain change failed:")),
+                rollback_transcript.strip()[-800:],
+            ),
         )
         require(
             case_id,
