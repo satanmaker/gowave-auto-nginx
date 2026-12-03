@@ -180,5 +180,51 @@ class TestVariantMatrix(unittest.TestCase):
             presets.files_for("split-ru-without-ru")
 
 
+class TestThePositionalInstallHasNoPresetStep(unittest.TestCase):
+    """Without a choice the install asks nothing, fetches nothing and PATCHes nothing.
+
+    The wizard is the only entrypoint that reads answers and it runs only on a
+    terminal, so a positional install reaches the provisioning block with an
+    empty `GOWAVE_ROUTING_PRESET`. The block maps that to `none` and the whole
+    preset step sits behind one guard, which is what this case reads.
+    """
+
+    def block(self):
+        text = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
+        start = text.index('routing_choice = (os.environ.get("GOWAVE_ROUTING_PRESET")')
+        end = text.index("**routing_records", start)
+        return text[start:end]
+
+    def test_an_absent_choice_becomes_the_no_change_answer(self):
+        block = self.block()
+        self.assertIn('routing_choice = (os.environ.get("GOWAVE_ROUTING_PRESET") or "").strip() or "none"',
+                      block)
+        self.assertIn('"routingPreset": routing_choice, "routingTemplates": []', block)
+
+    def test_every_preset_call_sits_behind_that_guard(self):
+        block = self.block()
+        guard = block.index('if routing_choice != "none":')
+        calls = [index for index, line in enumerate(block.splitlines())
+                 if "subscription_presets." in line]
+        self.assertGreaterEqual(len(calls), 2, "the block no longer calls the preset module")
+        lines = block.splitlines()
+        guard_line = next(index for index, line in enumerate(lines)
+                          if line.strip() == 'if routing_choice != "none":')
+        for index in calls:
+            with self.subTest(line=lines[index].strip()):
+                self.assertGreater(index, guard_line)
+                indent = len(lines[index]) - len(lines[index].lstrip())
+                self.assertGreater(indent, len(lines[guard_line]) - len(lines[guard_line].lstrip()),
+                                   "a preset call sits outside the guard")
+
+    def test_the_wizard_is_the_only_place_that_asks(self):
+        script = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
+        self.assertEqual(script.count("wizard_read_routing_preset"), 0,
+                         "the installer prompts for the preset outside the wizard module")
+        wizard = (REPO_ROOT / "modules" / "wizard.sh").read_text(encoding="utf-8")
+        self.assertEqual(wizard.count("wizard_read_routing_preset()"), 1)
+        self.assertIn('if [[ -t 0 ]]; then', wizard)
+
+
 if __name__ == "__main__":
     unittest.main()

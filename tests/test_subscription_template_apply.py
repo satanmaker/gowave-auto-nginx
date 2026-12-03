@@ -90,6 +90,15 @@ class FakePanel:
 
     def request(self, method, endpoint, data=None, **_):
         self.restores.append({"method": method, "endpoint": endpoint, "data": data})
+        # The rollback path PATCHes the row it recorded, so the fake applies the
+        # payload the way the Panel does; a fake that only recorded the call
+        # would let a failing restore pass as a success.
+        if method == "PATCH" and endpoint == "/api/subscription-templates" and isinstance(data, dict):
+            for row in self.rows:
+                if row["uuid"] == data.get("uuid"):
+                    for key in ("templateType", "templateJson", "encodedTemplateYaml"):
+                        if key in data:
+                            row[key] = data[key]
         return {}
 
 
@@ -163,6 +172,24 @@ class TestApplyIsAllOrNothing(unittest.TestCase):
                          "the rows written before the failure were not both restored")
         self.assertEqual(restored["xray_json-uuid"]["templateJson"], "{}")
         self.assertEqual(base64.b64decode(restored["mihomo-uuid"]["encodedTemplateYaml"]), b"old\n")
+
+    def test_a_failed_apply_leaves_every_row_exactly_as_it_was(self):
+        """The rows the failure reached are restored, the rest never moved."""
+        panel = FakePanel(failing_call=3)
+        before = [dict(row) for row in panel.rows]
+        with self.assertRaises(api_client.GoWaveAPIError):
+            presets.apply_preset(panel, records())
+        self.assertEqual(panel.rows, before,
+                         "a failed apply left the Panel's template rows changed")
+
+    def test_an_empty_choice_touches_the_panel_at_nothing(self):
+        """`none` is the empty record set: no read, no PATCH, no fetch."""
+        panel = FakePanel()
+        before = [dict(row) for row in panel.rows]
+        self.assertEqual(presets.apply_preset(panel, []), [])
+        self.assertEqual(panel.rows, before)
+        self.assertEqual(panel.writes, 0)
+        self.assertEqual(panel.restores, [])
 
     def test_every_row_is_read_before_the_first_write(self):
         panel = FakePanel(failing_call=1)

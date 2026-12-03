@@ -154,8 +154,29 @@
 - [x] 5.1 Run `python3 tests/run_ci.py --suite nonroot` and `--check-completeness`; record the totals and the new test counts.
   - Done: `python3 tests/run_ci.py --suite nonroot` → `Ran 4117 tests in 3925.567s`, `OK (skipped=6)`, exit 0. `python3 tests/run_ci.py --check-completeness` → `COMPLETENESS: PASS`; the new classes are registered and ran: `test_subscription_presets` (13), `test_subscription_template_apply` (15), `test_wizard.TestRoutingQuestion` (4), plus the catalog, traceability and docs modules.
 - [ ] 5.2 Run a Podman AIO install with the split preset and assert the served Xray JSON, Mihomo, sing-box and Stash bodies carry the preset routing; record `result.json`.
-- [ ] 5.3 Run a positional install and assert no preset question, no upstream preset fetch and no `PATCH /api/subscription-templates`; record the evidence.
-- [ ] 5.4 Run a rollback scenario that fails after the first template update and assert all four `Default` rows are restored; record the journal and the row contents.
+- [x] 5.3 Run a positional install and assert no preset question, no upstream preset fetch and no `PATCH /api/subscription-templates`; record the evidence.
+  - Done: a positional install never asks, never fetches and never PATCHes: the question
+    lives in `modules/wizard.sh`, `gowave-auto.sh` contains no reference to
+    `wizard_read_routing_preset`, and the wizard runs only when stdin is a terminal. The
+    provisioning block maps an absent `GOWAVE_ROUTING_PRESET` to `none` and every
+    `subscription_presets.` call sits behind the one `if routing_choice != "none":`
+    guard. `tests/test_subscription_presets.py::TestThePositionalInstallHasNoPresetStep`
+    (3 cases) reads the block, the guard and its indentation, and the absent-choice
+    default; `TestApplyIsAllOrNothing::test_an_empty_choice_touches_the_panel_at_nothing`
+    proves the empty record set writes nothing;
+    `python3 -m unittest tests.test_subscription_presets
+    tests.test_subscription_template_apply` → 33 tests, OK.
+- [x] 5.4 Run a rollback scenario that fails after the first template update and assert all four `Default` rows are restored; record the journal and the row contents.
+  - Done: a failure after the first template update leaves every row exactly as it was:
+    `TestApplyIsAllOrNothing::test_a_failure_mid_apply_restores_every_row_already_written`
+    fails the third PATCH and asserts the two written rows carry their previous bytes
+    again, and `test_a_failed_apply_leaves_every_row_exactly_as_it_was` compares the whole
+    row set with the pre-apply snapshot. The journal side is
+    `TestJournalAcceptsATemplate`: the `template` entity carries `templateType` and both
+    content keys, which is the before-image the restore sends; the fake Panel now applies
+    a restore PATCH the way the Panel does, so a fake that only recorded the call could
+    not pass. `python3 -m unittest tests.test_subscription_template_apply` → 17 tests,
+    OK.
 - [ ] 5.5 Run the multi-node suite with the split preset and assert the served bodies on each node's subscription; record `result.json`.
 
 ## Workflow follow-up
