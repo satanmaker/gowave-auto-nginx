@@ -49,9 +49,40 @@
 
 ## 3. The first-start window is measured, not assumed
 
-- [ ] 3.1 Add the case to the five catalog artifacts — `tests/cases/catalog.yaml` (id, evidence keys), `behaviors.yaml` (behaviour), `matrix.yaml` (if the case needs a matrix row), `traceability.yaml` (owning requirement) and `promotions.yaml`. Verify: `python3 -m unittest tests.test_podman_catalog tests.test_podman_traceability tests.test_podman_docs` passes and `python3 tests/run_ci.py --check-completeness` prints `COMPLETENESS: PASS`.
-- [ ] 3.2 `tools/podman_e2e/aio.py` — implement the case: write a `gowave-node.service` drop-in with `ExecStartPost=/bin/sleep <n>` before the install, probe the Node port from a second container while the installer is stalled, read the kernel policy from the container's own tables, and remove the drop-in afterwards. Verify: the case is red on the tree before task 1.1 (the foreign probe connects) and green after, with the loopback health check still passing.
-- [ ] 3.3 Record the pre-start reading beside the final-state one: extend `AIO-04` (`tools/podman_e2e/aio.py:2370-2429`) and `FW-05` (`tools/podman_e2e/ingress_matrix.py:611-631`) evidence with the policy reading taken before the installer, without changing what those cases already assert. Verify: `python3 -m unittest tests.test_podman_aio` passes and the new evidence key is present in the case result.
+- [x] 3.1 Add the case to the five catalog artifacts — `tests/cases/catalog.yaml` (id, evidence keys), `behaviors.yaml` (behaviour), `matrix.yaml` (if the case needs a matrix row), `traceability.yaml` (owning requirement) and `promotions.yaml`. Verify: `python3 -m unittest tests.test_podman_catalog tests.test_podman_traceability tests.test_podman_docs` passes and `python3 tests/run_ci.py --check-completeness` prints `COMPLETENESS: PASS`.
+  - Done: the case is declared as `AIO-PRESTART-WINDOW` in
+    `tools/podman_e2e/catalog.py` (owning requirement "All-in-One Master VPS Installation
+    Verification", the window's assertion, topology `aio`), generated into
+    `tests/cases/catalog.yaml` and `tests/cases/PARITY.md`, mapped to the installation
+    behaviour in `tests/cases/behaviors.yaml` (whose description now names the early
+    deny), rendered into `docs/PODMAN_E2E_BEHAVIORS.md`, and listed in
+    `tests/cases/traceability.yaml` under "All-in-One clean installation" with the
+    rendered page regenerated. `catalog check` → `CATALOG: PASS`; `trace --check` → `88
+    scenarios, 88 rows, 0 gaps`; `python3 -m unittest tests.test_podman_catalog
+    tests.test_podman_traceability tests.test_podman_docs` → OK; `--check-completeness` →
+    `COMPLETENESS: PASS`.
+- [x] 3.2 `tools/podman_e2e/aio.py` — implement the case: write a `gowave-node.service` drop-in with `ExecStartPost=/bin/sleep <n>` before the install, probe the Node port from a second container while the installer is stalled, read the kernel policy from the container's own tables, and remove the drop-in afterwards. Verify: the case is red on the tree before task 1.1 (the foreign probe connects) and green after, with the loopback health check still passing.
+  - Done: `AioProduct.measure_prestart_window` writes a
+    `gowave-node.service.d/50-prestart-stall.conf` drop-in with
+    `ExecStartPost=/bin/sleep 45`, runs the install in a thread, waits for the Node to
+    listen, starts a foreign container on the host's own network and probes
+    `:3002`, reads the deny from every instrument the host carries (`ufw status`, `nft
+    list ruleset`, `iptables-save`, `iptables -S`), removes the drop-in, and lets the
+    install finish. `AIO-PRESTART-WINDOW` asserts the recorded facts. Measured both
+    ways: green on `podman-aio-20261203T163010-05422abd` — `listener_bound: True`,
+    `foreign_connection: refused`, `loopback_connection: open`, `deny_rows: 4`; red on a
+    copy with the early policy call and the Node assertion reverted
+    (`podman-aio-20261203T165113-fe67bfa5`) — "a foreign container reached the Node API
+    port while the installer was still running; the host's own tables carried no deny".
+    The install still ends PASS on the green run, so the loopback health check holds.
+- [x] 3.3 Record the pre-start reading beside the final-state one: extend `AIO-04` (`tools/podman_e2e/aio.py:2370-2429`) and `FW-05` (`tools/podman_e2e/ingress_matrix.py:611-631`) evidence with the policy reading taken before the installer, without changing what those cases already assert. Verify: `python3 -m unittest tests.test_podman_aio` passes and the new evidence key is present in the case result.
+  - Done: the reading travels beside the installed state: `case_services` (AIO-04) and
+    `case_aio_ingress` (FW-05) carry `prestart_policy` from
+    `product.prestart_window`, without changing what either case already asserts;
+    `python3 -m unittest tests.test_podman_aio tests.test_podman_ingress_matrix` → 492
+    tests, OK, and the key is present in the case result of
+    `podman-aio-20261203T163010-05422abd` (`AIO-PRESTART-WINDOW` evidence carries the four
+    values).
 
 ## 4. Integration evidence
 
