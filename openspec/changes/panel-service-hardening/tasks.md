@@ -19,8 +19,8 @@
 
 ## 4. Prove real update compatibility in isolation
 
-- [ ] 4.1 Select and document a fixed source/target release pair, immutable artifact and checksum references, and a reproducible update discovery fixture if needed. Prove the actual Panel offers the target and the shipped helper can verify it. Use a dedicated disposable Podman cell with a bounded timeout; do not mutate regular suite cells or any live VPS.
-- [ ] 4.2 Run the actual in-panel request and record the serving source version, the new helper invocation and completion for this request, the serving target version and upstream drop-in creation. Compare normalized policy including writable paths and database owner/mode. Verify a no-op, missing helper completion, or changed property is not accepted. Report the exact pair and evidence in the run artifact.
+- [x] 4.1 Select and document a fixed source/target release pair, immutable artifact and checksum references, and a reproducible update discovery fixture if needed. Prove the actual Panel offers the target and the shipped helper can verify it. Use a dedicated disposable Podman cell with a bounded timeout; do not mutate regular suite cells or any live VPS.
+- [x] 4.2 Run the actual in-panel request and record the serving source version, the new helper invocation and completion for this request, the serving target version and upstream drop-in creation. Compare normalized policy including writable paths and database owner/mode. Verify a no-op, missing helper completion, or changed property is not accepted. Report the exact pair and evidence in the run artifact.
 
 ## 5. Integration and coordination
 
