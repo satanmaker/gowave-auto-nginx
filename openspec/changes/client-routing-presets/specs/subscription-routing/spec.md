@@ -32,17 +32,17 @@ The interactive wizard SHALL offer a client-routing preset choice whose default 
 
 - **GIVEN** the operator selected a preset
 - **WHEN** the plan is shown before mutation
-- **THEN** it names the chosen preset, which of `XRAY_JSON`, `MIHOMO`, `SINGBOX` and `STASH` change, which stay unchanged, and why Xray is never among them: its representation is rendered from the Panel's own profile blocks
+- **THEN** it names the chosen preset, which of `XRAY_JSON`, `MIHOMO`, `SINGBOX` and `STASH` change, which stay unchanged, and why Xray and sing-box are never among them: their representations are rendered from the Panel's own profile blocks
 
 ### Requirement: A preset replaces the Default row of each covered family
 
-When a preset is chosen, the system SHALL replace the content of the subscription-template row named `Default` for `XRAY_JSON`, `MIHOMO`, `SINGBOX` and `STASH` through `PATCH /api/subscription-templates`, SHALL leave `CLASH` and every other row unchanged, and SHALL NOT create a second row or alter the compiled-in seed.
+When a preset is chosen, the system SHALL replace the `Default` row of the families a preset can carry — `MIHOMO` and `STASH` — through `PATCH /api/subscription-templates`, SHALL leave `XRAY_JSON`, `SINGBOX`, `CLASH` and every other row unchanged, and SHALL NOT create a second row or alter the compiled-in seed. `/v2ray-json` and `/singbox` are rendered from the Panel's own profile blocks, so a replaced row made both answer zero bytes.
 
 #### Scenario: The three covered rows change and the others do not
 
-- **GIVEN** a chosen preset covers Mihomo, sing-box and Stash
+- **GIVEN** a chosen preset covers Mihomo and Stash
 - **WHEN** the preset is applied
-- **THEN** exactly those three `Default` rows carry the preset content, and the `XRAY_JSON` and `CLASH` rows are byte-identical to their pre-install content
+- **THEN** exactly those two `Default` rows carry the preset content, and the `XRAY_JSON`, `SINGBOX` and `CLASH` rows are byte-identical to their pre-install content
 - **AND** the reason is the one measured on an All-in-One host: `/api/sub/<shortUuid>/v2ray-json` is rendered from the Panel's own profile blocks, so replacing that row answered zero bytes
 
 #### Scenario: No duplicate Default row appears

@@ -8,7 +8,7 @@ The legiz-ru collection publishes curated, complete routing templates for Xray J
 
 ## What Changes
 
-- Add an optional client-routing preset choice to the interactive wizard: leave the Panel templates unchanged (default), full tunnel (Mihomo only), split RU bundle (all four families), split RU bundle with strict ad blocking (Mihomo, sing-box and Stash; Xray keeps the self-contained split preset).
+- Add an optional client-routing preset choice to the interactive wizard: leave the Panel templates unchanged (default), full tunnel (Mihomo only), or the split RU bundle (Mihomo and Stash). `/v2ray-json` and `/singbox` are rendered from the Panel's own profile blocks, so those two rows keep the Panel's templates; measured on an All-in-One host, a replaced row made both endpoints answer zero bytes.
 - Apply a chosen preset by replacing the content of the subscription-template row named `Default` for `XRAY_JSON`, `MIHOMO`, `SINGBOX` and `STASH` through `PATCH /api/subscription-templates`; leave `CLASH` and every other row untouched.
 - Fetch the chosen legiz-ru files from the upstream `main` branch at install time, never vendor or pin them, and record the SHA-256 of the bytes applied in `state.json` and the install evidence.
 - Offer only the self-contained Xray JSON preset (`ru-bundle`, lists inlined); do not offer templates that name `geosite:` or `geoip:` because the installer supplies no geodata and the geo source is not under our control.

@@ -43,29 +43,24 @@ TEMPLATE_TYPES: Dict[str, str] = {
 #: The row every subscription reads unless an external squad overrides it.
 DEFAULT_TEMPLATE_NAME = "Default"
 
-#: The matrix legiz actually publishes. The Xray family is never in it: the
-#: legiz Xray file is a whole client config whose outbounds carry their own tags,
-#: while `GET /api/sub/<shortUuid>/v2ray-json` is rendered from the Panel's own
-#: profile blocks. Replacing that row made the endpoint answer zero bytes, and
-#: merging the bundle's routing would point its rules at tags the rendered
-#: configs do not have, so Xray keeps the Panel's template.
+#: The matrix legiz actually publishes, narrowed to the families the Panel can
+#: render a preset into. A row is a template with an injection anchor: Mihomo and
+#: Stash are YAML documents the Panel fills at `proxies:`, so a bundle that keeps
+#: that block renders. `/v2ray-json` and `/singbox` are rendered from the Panel's
+#: own profile blocks, and replacing those rows with a whole client config made
+#: both endpoints answer zero bytes — measured on an All-in-One host — so those
+#: two rows keep the Panel's templates.
 PRESETS: Dict[str, Dict[str, str]] = {
     "none": {},
     "full-tunnel": {"mihomo": "mihomo-simple-without-ru.yaml"},
     "split-ru": {
         "mihomo": "mihomo-ru-bundle.yaml",
-        "singbox": "singbox-ru-bundle.json",
-        "stash": "stash-ru-bundle.yaml",
-    },
-    "split-ru-strict-ads": {
-        "mihomo": "mihomo-ru-bundle.yaml",
-        "singbox": "singbox-ru-bundle-oisd-big.json",
         "stash": "stash-ru-bundle.yaml",
     },
 }
 
 #: The choices the wizard offers, in the order it numbers them.
-CHOICES: Tuple[str, ...] = ("none", "full-tunnel", "split-ru", "split-ru-strict-ads")
+CHOICES: Tuple[str, ...] = ("none", "full-tunnel", "split-ru")
 
 #: What each choice does per family, for the plan and the completion summary.
 EFFECT: Dict[str, Dict[str, str]] = {
@@ -77,16 +72,10 @@ EFFECT: Dict[str, Dict[str, str]] = {
         "stash": "unchanged",
     },
     "split-ru": {
-        "xray-json": "unchanged — /v2ray-json is rendered from the Panel's own profiles",
+        "xray-json": "unchanged — rendered from the Panel's own profiles",
         "mihomo": "RU split bundle",
-        "singbox": "RU split bundle",
+        "singbox": "unchanged — rendered from the Panel's own profile blocks",
         "stash": "RU split bundle",
-    },
-    "split-ru-strict-ads": {
-        "xray-json": "unchanged — /v2ray-json is rendered from the Panel's own profiles",
-        "mihomo": "RU split bundle",
-        "singbox": "RU split bundle with strict ad blocking",
-        "stash": "RU split bundle with strict ad blocking",
     },
 }
 
