@@ -112,6 +112,42 @@ class TestFetchAndRecord(unittest.TestCase):
                 presets.prepare("split-ru")
 
 
+class TestTransportRetries(unittest.TestCase):
+    """A reset handshake is retried; a missing file is not.
+
+    The first All-in-One cell that applied a preset died on
+    `SSL: UNEXPECTED_EOF_WHILE_READING` for one file, and the same request
+    succeeds a moment later, so the fetch retries transport errors only.
+    """
+
+    def test_one_transport_failure_is_retried(self):
+        calls = {"n": 0}
+
+        def answer(request, timeout=None):
+            calls["n"] += 1
+            if calls["n"] == 1:
+                raise presets.urllib.error.URLError("SSL: UNEXPECTED_EOF_WHILE_READING")
+            return FakeAnswer(YAML_OK)
+
+        with mock.patch.object(presets.urllib.request, "urlopen", answer), \
+                mock.patch.object(presets.time, "sleep", lambda _seconds: None):
+            self.assertEqual(presets.fetch("mihomo-ru-bundle.yaml"), YAML_OK)
+        self.assertEqual(calls["n"], 2)
+
+    def test_a_missing_file_is_not_retried(self):
+        calls = {"n": 0}
+
+        def answer(request, timeout=None):
+            calls["n"] += 1
+            raise presets.urllib.error.HTTPError(request.full_url, 404, "not found", {}, None)
+
+        with mock.patch.object(presets.urllib.request, "urlopen", answer), \
+                mock.patch.object(presets.time, "sleep", lambda _seconds: None):
+            with self.assertRaises(presets.PresetError):
+                presets.fetch("missing.yaml")
+        self.assertEqual(calls["n"], 1, "a 404 was retried")
+
+
 class TestFamilyContracts(unittest.TestCase):
     def test_a_valid_body_per_family_is_accepted(self):
         for family, body in (
