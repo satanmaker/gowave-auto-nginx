@@ -83,12 +83,12 @@ class TestFetchAndRecord(unittest.TestCase):
     def test_a_successful_fetch_returns_the_bytes_and_their_digest(self):
         with transport():
             records = presets.prepare("split-ru")
-        self.assertEqual(len(records), 3)
-        singbox = [record for record in records if record["family"] == "singbox"][0]
-        self.assertEqual(singbox["body"], SINGBOX_OK)
-        self.assertEqual(singbox["sha256"], presets.digest(SINGBOX_OK))
-        self.assertEqual(singbox["template_type"], "SINGBOX")
-        self.assertTrue(singbox["url"].startswith(presets.SOURCE_ROOT))
+        self.assertEqual(len(records), 2)
+        stash = [record for record in records if record["family"] == "stash"][0]
+        self.assertEqual(stash["body"], YAML_OK)
+        self.assertEqual(stash["sha256"], presets.digest(YAML_OK))
+        self.assertEqual(stash["template_type"], "STASH")
+        self.assertTrue(stash["url"].startswith(presets.SOURCE_ROOT))
 
     def test_the_module_records_a_digest_rather_than_comparing_one(self):
         """No expected digest exists, because the upstream rules grow daily."""
@@ -139,7 +139,7 @@ class TestFamilyContracts(unittest.TestCase):
                     presets.CHECKERS[family](body, f"{family}.example")
 
     def test_a_malformed_body_stops_the_whole_choice_before_any_apply(self):
-        with transport({"singbox-ru-bundle.json": b"not json"}):
+        with transport({"stash-ru-bundle.yaml": b"proxies: []\n"}):
             with self.assertRaises(presets.PresetError):
                 presets.prepare("split-ru")
 
@@ -153,24 +153,27 @@ class TestVariantMatrix(unittest.TestCase):
         self.assertEqual(list(presets.files_for("full-tunnel")), ["mihomo"])
         self.assertEqual(presets.effect_for("full-tunnel")["xray-json"], "unchanged")
 
-    def test_the_split_choice_covers_the_three_families_a_preset_can_carry(self):
+    def test_the_split_choice_covers_the_two_families_a_preset_can_carry(self):
         """Xray is absent on purpose: its endpoint is rendered from the Panel's row.
 
         Replacing the Xray row made `/v2ray-json` answer zero bytes, measured on
         the first All-in-One cell that applied a preset.
         """
         covered = sorted(presets.files_for("split-ru"))
-        self.assertEqual(covered, ["mihomo", "singbox", "stash"])
-        self.assertNotIn("xray-json", covered)
+        self.assertEqual(covered, ["mihomo", "stash"])
+        for absent in ("xray-json", "singbox"):
+            self.assertNotIn(absent, covered)
         self.assertIn("unchanged", presets.effect_for("split-ru")["xray-json"])
 
-    def test_the_strict_ads_choice_swaps_only_the_singbox_file(self):
-        split = presets.files_for("split-ru")
-        strict = presets.files_for("split-ru-strict-ads")
-        self.assertEqual(split["singbox"], "singbox-ru-bundle.json")
-        self.assertEqual(strict["singbox"], "singbox-ru-bundle-oisd-big.json")
-        for family in ("mihomo", "stash"):
-            self.assertEqual(split[family], strict[family])
+    def test_the_split_choice_carries_the_two_yaml_families(self):
+        """Only the rows the Panel renders at `proxies:` can carry a preset.
+
+        `/v2ray-json` and `/singbox` are rendered from the Panel's own profile
+        blocks, and replacing those rows answered zero bytes on a real install.
+        """
+        files = presets.files_for("split-ru")
+        self.assertEqual(sorted(files), ["mihomo", "stash"])
+        self.assertEqual(files["mihomo"], "mihomo-ru-bundle.yaml")
 
     def test_xray_never_receives_a_template_that_needs_geodata(self):
         offered = {

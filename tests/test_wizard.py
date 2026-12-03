@@ -3634,7 +3634,6 @@ class TestRoutingQuestion(unittest.TestCase):
             ("1\n", "none"),
             ("2\n", "full-tunnel"),
             ("3\n", "split-ru"),
-            ("4\n", "split-ru-strict-ads"),
             ("\n", "none"),
         ):
             with self.subTest(answer=answer):
@@ -3671,8 +3670,7 @@ class TestRoutingQuestion(unittest.TestCase):
     def test_the_plan_line_names_the_families_each_choice_changes(self):
         for choice, expected in (
             ("full-tunnel", "full tunnel for Mihomo"),
-            ("split-ru", "RU split for Mihomo, sing-box, Stash"),
-            ("split-ru-strict-ads", "strict ad blocking"),
+            ("split-ru", "RU split for Mihomo, Stash"),
             ("none", "Panel templates left unchanged"),
         ):
             with self.subTest(choice=choice):

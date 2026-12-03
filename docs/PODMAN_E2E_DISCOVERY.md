@@ -934,7 +934,7 @@ units the product writes survive a real cold boot under a genuine systemd PID 1.
 `tests/systemd/boot.sh` builds a rootfs from `tests/Containerfile.testbed` for
 all four base images, boots it with QEMU (KVM when available, TCG otherwise),
 and the guest's own `gowave-ci.service` runs `python3 tests/run_ci.py --suite
-systemd`. That suite is thirteen tests and installs nothing: eleven of them read
+systemd`. That suite is fourteen tests and installs nothing: twelve of them read
 files — the unit templates in `modules/panel.sh` and `modules/security.sh`, the
 install and uninstall blocks that arm and remove the Panel's update helper in
 `gowave-auto.sh`, and `tests/systemd/boot.sh` itself for executability and the

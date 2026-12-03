@@ -44,7 +44,7 @@ raw.githubusercontent.com/remnawave/templates/main/by-legiz/subscription-templat
 raw.githubusercontent.com/remnawave/templates/main/by-legiz/subscription-templates/stash-ru-bundle.yaml
 ```
 
-The full-tunnel choice adds `mihomo-simple-without-ru.yaml`; the strict-ads choice swaps the sing-box file for `singbox-ru-bundle-oisd-big.json` and keeps the Xray split file. The installer fetches at install time, computes SHA-256 over the exact bytes it applies, and writes the source URL and digest to `state.json` and the install evidence. There is no expected digest, so `fetch_verified_artifact` in `modules/artifact.sh` is not the right primitive: its contract treats a digest mismatch as terminal. A separate fetch path records the hash instead of comparing it.
+The full-tunnel choice adds `mihomo-simple-without-ru.yaml`. Measured on an All-in-One host, only the YAML rows render a replaced template: `/v2ray-json` and `/singbox` answered zero bytes, so the split choice covers `MIHOMO` and `STASH` and the strict-ads choice is gone — the upstream publishes no strict variant for either of them. The installer fetches at install time, computes SHA-256 over the exact bytes it applies, and writes the source URL and digest to `state.json` and the install evidence. There is no expected digest, so `fetch_verified_artifact` in `modules/artifact.sh` is not the right primitive: its contract treats a digest mismatch as terminal. A separate fetch path records the hash instead of comparing it.
 
 *Alternatives considered:* vendor the files (the upstream declares no license); pin a commit (the operator rejected it because the rules grow daily). Both are recorded in the proposal's why.
 

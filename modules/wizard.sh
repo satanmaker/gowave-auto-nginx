@@ -550,7 +550,6 @@ wizard_read_routing_preset() {
     printf '%s\n' "$(t wizard.routing.option_none)" >&2
     printf '%s\n' "$(t wizard.routing.option_full)" >&2
     printf '%s\n' "$(t wizard.routing.option_split)" >&2
-    printf '%s\n' "$(t wizard.routing.option_strict)" >&2
     while true; do
         # End of input is the no-change answer: the default leaves every Panel
         # template alone, so a scripted plan that never reaches this question
@@ -563,7 +562,6 @@ wizard_read_routing_preset() {
             1|"") printf '%s' "none"; return 0 ;;
             2) printf '%s' "full-tunnel"; return 0 ;;
             3) printf '%s' "split-ru"; return 0 ;;
-            4) printf '%s' "split-ru-strict-ads"; return 0 ;;
             *) printf '%s\n' "$(t wizard.routing.invalid)" >&2 ;;
         esac
     done
@@ -989,9 +987,7 @@ wizard_routing_plan_line() {
         full-tunnel)
             tf wizard.plan.routing_full "Mihomo" "Xray JSON, sing-box, Stash" ;;
         split-ru)
-            tf wizard.plan.routing_split "Mihomo, sing-box, Stash" ;;
-        split-ru-strict-ads)
-            tf wizard.plan.routing_strict "Mihomo, sing-box, Stash" ;;
+            tf wizard.plan.routing_split "Mihomo, Stash" ;;
         *)
             t wizard.plan.routing_none ;;
     esac

@@ -2074,7 +2074,8 @@ class TestContourBoundary(unittest.TestCase):
         stated = re.search(r"That suite is (\w+) tests", page)
         self.assertIsNotNone(stated, "the page no longer states the systemd suite's length")
         words = {"five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
-                 "eleven": 11, "twelve": 12, "thirteen": 13}
+                 "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+                 "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18}
         self.assertEqual(
             len(re.findall(r"^    def test_", suite, re.MULTILINE)),
             words[stated.group(1)],
