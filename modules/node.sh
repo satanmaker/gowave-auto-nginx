@@ -250,6 +250,32 @@ run_node_installer_with_retry() {
     return "$rc"
 }
 
+# The Node API port must be denied by the running policy before anything starts
+# the Node. `ufw deny` written while UFW is inactive reports success and protects
+# nothing, so this asserts the host's own ruleset instead of writing a rule that
+# cannot act — the install applies the whole role policy before the certificate
+# step and this is the read-back that the Node step can rely on.
+assert_node_port_denied() {
+    local node_port="${1:-3002}"
+
+    if ! command -v ufw >/dev/null 2>&1; then
+        echo "Error: ufw is not installed, so the Node API port $node_port/tcp cannot be isolated." >&2
+        return 1
+    fi
+    local status
+    status=$(ufw status 2>/dev/null) || status=""
+    if [[ "$(head -n 1 <<< "$status")" != *active* ]]; then
+        echo "Error: UFW is not active, so a deny on $node_port/tcp would protect nothing; the role policy must be in force before the Node starts." >&2
+        return 1
+    fi
+    if ! grep -qE "^${node_port}/tcp[[:space:]]+DENY" <<< "$status"; then
+        echo "Error: the running policy carries no deny for $node_port/tcp." >&2
+        return 1
+    fi
+    return 0
+}
+
+
 install_local_node() {
     local secret_key="$1"
     local node_port="${2:-$DEFAULT_NODE_PORT}"
@@ -277,6 +303,10 @@ install_local_node() {
     fi
 
     echo "Orchestrating local GoWave Node installation (port $node_port)..."
+
+    # Fail closed before the installer runs: the port has to be denied by the
+    # running policy, not by a rule this step writes after the fact.
+    assert_node_port_denied "$node_port" || return 1
 
     if [[ -n "$upstream_installer" && ! -f "$upstream_installer" ]]; then
         echo "Error: GoWave Node installer not found: $upstream_installer" >&2
@@ -370,20 +400,6 @@ install_local_node() {
 
     # Install pinned Xray core version if explicitly configured and mismatched
     ensure_pinned_xray_core "$GOWAVE_NODE_INSTALL_DIR/gowave-node" "$GOWAVE_NODE_INSTALL_DIR/rw-core" || return 1
-
-    # Isolate local node from external network access. The Node starts serving
-    # before the role policy is applied and before the country prompt, so this
-    # rule cannot wait for that step; it is the same deny the policy carries,
-    # and a host that cannot write it stops here instead of serving the API.
-    if command -v ufw >/dev/null 2>&1; then
-        echo "UFW: Enforcing external isolation on port $node_port/tcp..."
-        if ! ufw deny "${node_port}/tcp" comment "GoWave Auto NGINX" </dev/null; then
-            if declare -F firewall_restore_once >/dev/null 2>&1; then
-                firewall_restore_once "denying the local Node API port failed" || true
-            fi
-            return 1
-        fi
-    fi
 
     if (( node_restart_required == 1 )) && [[ "$(id -u)" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
         systemctl restart --no-ask-password gowave-node.service || true
