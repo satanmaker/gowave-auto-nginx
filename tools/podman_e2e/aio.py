@@ -6534,9 +6534,12 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
         require("SUB-SERVED", int(singbox.get("rule_sets") or 0) > 0,
                 f"the run asked for routing preset {preset!r}, but the served sing-box document "
                 f"carries no route rule_set: {singbox.get('rule_sets')!r}")
-        require("SUB-SERVED", any(int(count) > 0 for count in (xray_json.get("routing_rules") or [])),
-                f"the run asked for routing preset {preset!r}, but no served Xray profile carries "
-                f"routing rules: {xray_json.get('routing_rules')!r}")
+        # `/v2ray-json` is rendered from the Panel's own profile blocks, so a
+        # preset cannot carry it: replacing that row made the endpoint answer
+        # zero bytes. The three families below are the ones a preset covers.
+        require("SUB-SERVED", int(clash.get("rule_providers") or 0) > 0,
+                f"the run asked for routing preset {preset!r}, but the served Clash document "
+                f"carries no rule-providers block: {clash.get('rule_providers')!r}")
     return evidence
 
 

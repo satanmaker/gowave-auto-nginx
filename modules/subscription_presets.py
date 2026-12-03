@@ -43,20 +43,21 @@ TEMPLATE_TYPES: Dict[str, str] = {
 #: The row every subscription reads unless an external squad overrides it.
 DEFAULT_TEMPLATE_NAME = "Default"
 
-#: The matrix legiz actually publishes. Xray keeps the self-contained split
-#: preset in every choice that touches it: the other Xray files name
-#: `geosite:`/`geoip:` and need geodata the installer cannot place on a client.
+#: The matrix legiz actually publishes. The Xray family is never in it: the
+#: legiz Xray file is a whole client config whose outbounds carry their own tags,
+#: while `GET /api/sub/<shortUuid>/v2ray-json` is rendered from the Panel's own
+#: profile blocks. Replacing that row made the endpoint answer zero bytes, and
+#: merging the bundle's routing would point its rules at tags the rendered
+#: configs do not have, so Xray keeps the Panel's template.
 PRESETS: Dict[str, Dict[str, str]] = {
     "none": {},
     "full-tunnel": {"mihomo": "mihomo-simple-without-ru.yaml"},
     "split-ru": {
-        "xray-json": "xray-json-ru-bundle.json",
         "mihomo": "mihomo-ru-bundle.yaml",
         "singbox": "singbox-ru-bundle.json",
         "stash": "stash-ru-bundle.yaml",
     },
     "split-ru-strict-ads": {
-        "xray-json": "xray-json-ru-bundle.json",
         "mihomo": "mihomo-ru-bundle.yaml",
         "singbox": "singbox-ru-bundle-oisd-big.json",
         "stash": "stash-ru-bundle.yaml",
@@ -75,9 +76,14 @@ EFFECT: Dict[str, Dict[str, str]] = {
         "singbox": "unchanged",
         "stash": "unchanged",
     },
-    "split-ru": {family: "RU split bundle" for family in FAMILIES},
+    "split-ru": {
+        "xray-json": "unchanged — /v2ray-json is rendered from the Panel's own profiles",
+        "mihomo": "RU split bundle",
+        "singbox": "RU split bundle",
+        "stash": "RU split bundle",
+    },
     "split-ru-strict-ads": {
-        "xray-json": "RU split bundle",
+        "xray-json": "unchanged — /v2ray-json is rendered from the Panel's own profiles",
         "mihomo": "RU split bundle",
         "singbox": "RU split bundle with strict ad blocking",
         "stash": "RU split bundle with strict ad blocking",
