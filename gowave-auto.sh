@@ -1144,6 +1144,12 @@ install_finish() {
         aggregate_worker_security_reports || echo "Warning: security report aggregation had issues; see above." >&2
     fi
 
+    # Node onboarding above writes the database through the Panel, after the
+    # service check, so the owner-only mode is re-applied once every writer has
+    # finished. A restart keeps it: the unit's UMask only governs files the
+    # service creates, so a file another step touched has to be repaired here.
+    secure_panel_database "$GOWAVE_DIR" || return 1
+    verify_panel_install_policy "$GOWAVE_DIR" || return 1
     echo "================================================================================"
     echo "                   GoWave Auto NGINX Installation Complete                      "
     echo "================================================================================"
