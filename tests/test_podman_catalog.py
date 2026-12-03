@@ -78,7 +78,8 @@ class TestImplementationRegistry(unittest.TestCase):
     def test_the_registry_names_the_driver_and_evidence_of_a_known_case(self):
         self.assertEqual(self.registry["AIO-04"]["aio"]["driver"], "aio:case_services")
         self.assertEqual(
-            self.registry["AIO-04"]["aio"]["evidence"], ["listeners", "units", "update_helper"],
+            self.registry["AIO-04"]["aio"]["evidence"],
+            ["listeners", "prestart_policy", "units", "update_helper"],
             "the in-panel update helper probe is its own evidence key, not a clause of `units`",
         )
         self.assertEqual(
@@ -707,7 +708,7 @@ class TestPodmanFirstPromotion(unittest.TestCase):
     def test_every_podman_first_case_names_an_owner_and_a_target_the_specs_state(self):
         vocabulary = self.vocabulary()
         self.assertEqual(len(self.extras), self.document["counts"]["podman_first"])
-        self.assertEqual(len(self.extras), 144)
+        self.assertEqual(len(self.extras), 145)
         for case in self.extras:
             self.assertEqual(case["runs_in"], ["podman"], case["id"])
             self.assertEqual(case["state"], "incubating", case["id"])

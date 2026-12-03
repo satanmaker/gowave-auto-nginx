@@ -1491,6 +1491,7 @@ cases:
       driver: aio:case_services
       evidence:
       - listeners
+      - prestart_policy
       - units
       - update_helper
   promotion_target: null
@@ -9492,6 +9493,7 @@ cases:
       - master_sources
       - node_port
       - non_default_port
+      - prestart_policy
       - role
       - ssh_ports
       - unit

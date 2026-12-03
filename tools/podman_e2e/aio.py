@@ -95,6 +95,8 @@ INSTALL_TIMEOUT_SECONDS = 5400
 # listens" and "the installer returned" can be probed from a foreign container.
 # Long enough for the probe's own round trip, short enough not to dominate a cell.
 PRESTART_STALL_SECONDS = 45
+#: The window is observed for this long; the stall above is shorter on purpose.
+PRESTART_WINDOW_SECONDS = 900
 PRESTART_DROPIN = "/etc/systemd/system/gowave-node.service.d/50-prestart-stall.conf"
 
 
@@ -106,6 +108,20 @@ def prestart_dropin(seconds: int = PRESTART_STALL_SECONDS) -> str:
         "# from a foreign container while the installer is still running.\n"
         f"ExecStartPost=/bin/sleep {int(seconds)}\n"
     )
+
+
+def wait_for_listener(listening: Any, thread: Any, timeout_seconds: int) -> bool:
+    """Poll until the Node listens, the installer returns, or the window times out.
+
+    A bounded helper rather than an inline loop: the stall is a fixed number of
+    seconds, so a poll that outlives it would be measuring a stopped service.
+    """
+    deadline = time.monotonic() + timeout_seconds
+    while time.monotonic() < deadline and thread.is_alive():
+        if listening():
+            return True
+        time.sleep(3)
+    return False
 
 
 def window_verdict(foreign_refused: bool, loopback_open: bool, denied_in_tables: bool) -> List[str]:
@@ -1835,15 +1851,14 @@ class AioProduct:
     def _probe_while_stalled(self, host: Any, thread: Any) -> Dict[str, Any]:
         """Wait for the Node to listen, then probe it from a foreign container."""
         facts: Dict[str, Any] = {"listener_bound": False}
-        deadline = time.monotonic() + 900
-        while time.monotonic() < deadline and thread.is_alive():
-            listening = self.podman.exec_bash(
+
+        def listening() -> bool:
+            result = self.podman.exec_bash(
                 host.target_name, "ss -ltnH 2>/dev/null | grep -c ':3002 ' || true", check=False,
             )
-            if (listening.stdout or "").strip() not in ("", "0"):
-                facts["listener_bound"] = True
-                break
-            time.sleep(3)
+            return (result.stdout or "").strip() not in ("", "0")
+
+        facts["listener_bound"] = wait_for_listener(listening, thread, PRESTART_WINDOW_SECONDS)
         if not facts["listener_bound"]:
             facts["reason"] = "the Node never listened during the stall, so the window was not observable"
             return facts

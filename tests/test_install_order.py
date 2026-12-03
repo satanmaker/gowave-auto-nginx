@@ -32,7 +32,7 @@ def install_block() -> str:
 class TestThePolicyIsLiveBeforeTheNode(unittest.TestCase):
     def test_the_policy_is_applied_before_the_certificate_step(self):
         block = install_block()
-        policy = block.index('configure_ufw false "" 3002')
+        policy = block.index('configure_ufw false "" "$policy_node_port"')
         certificates = block.index('CURRENT_STEP="install: certificates"')
         self.assertLess(policy, certificates,
                         "the policy is applied after the certificate step again")
@@ -40,13 +40,13 @@ class TestThePolicyIsLiveBeforeTheNode(unittest.TestCase):
     def test_the_policy_is_applied_after_the_baseline_is_captured(self):
         block = install_block()
         self.assertLess(block.index("firewall_begin_transaction"),
-                        block.index('configure_ufw false "" 3002'),
+                        block.index('configure_ufw false "" "$policy_node_port"'),
                         "a policy applied before the baseline cannot be rolled back")
 
     def test_the_early_call_fails_closed(self):
         block = install_block()
         line = next(row for row in block.splitlines()
-                    if row.strip().startswith('configure_ufw false "" 3002'))
+                    if row.strip().startswith('configure_ufw false ""'))
         self.assertIn("|| return 1", line,
                       "a policy that cannot be applied must stop the install")
 
@@ -70,12 +70,16 @@ class TestThePolicyIsLiveBeforeTheNode(unittest.TestCase):
 class TestThePanelOnlyPathCreatesNoNode(unittest.TestCase):
     def test_the_panel_only_branch_never_installs_a_local_node(self):
         block = install_block()
-        panel_only = block[block.index('if [[ "$install_mode" == "all-in-one" ]]; then'):]
-        panel_only = panel_only[:panel_only.index("\n    fi\n", panel_only.index("configure_ufw"))]
-        self.assertNotIn("install_local_node", panel_only,
+        self.assertEqual(block.count("install_local_node"), 1,
                          "the Panel-only host grew a local Node")
-        self.assertIn('configure_ufw false ""', panel_only,
-                      "the Panel-only policy does not carry its own role")
+        start = block.index('if [[ "$install_mode" == "all-in-one" ]]')
+        branch = block[start:block.index("\n    else\n", start)]
+        self.assertIn("install_local_node", branch,
+                      "the local Node is installed outside the All-in-One branch")
+        self.assertIn("all-in-one) policy_node_port=3002 ;;", block,
+                      "the policy port is not decided by the install mode")
+        self.assertIn('configure_ufw false "" "$policy_node_port" || return 1', block,
+                      "the early policy call does not fail closed")
 
 
 class TestTheWorkerAppliesItsPolicyFirst(unittest.TestCase):
