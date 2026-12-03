@@ -52,9 +52,11 @@ GOWAVE_PLAN_NODE_LABELS=()
 # costs the operator the field that holds it and nothing else.
 GOWAVE_PLAN_UNRESOLVED=()
 # The client-routing preset the operator chose: `none` leaves every Panel
-# subscription template as it is. It is asked at review, so a resumed plan
-# and a positional install both start from `none`.
-GOWAVE_PLAN_ROUTING_PRESET=""
+# subscription template as it is. It is asked at review, so a resumed plan and a
+# positional install both start from `none`. The default is `:-` because this
+# file is sourced by every entrypoint: a bare assignment would overwrite the
+# value an acceptance run hands in through the environment.
+GOWAVE_PLAN_ROUTING_PRESET="${GOWAVE_PLAN_ROUTING_PRESET:-}"
 
 wizard_reset_plan() {
     GOWAVE_PLAN_VARIANT=""
