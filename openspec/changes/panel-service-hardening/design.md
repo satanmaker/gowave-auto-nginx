@@ -40,6 +40,8 @@ Read mode/owner/group from the final staged SQLite member after the backup helpe
 
 Require the expected source build, absence of the upstream drop-in, a new completed helper invocation tied to this request, the expected target build serving, the upstream drop-in present, and equal before/after effective policy including writable paths and database permissions. Fail on missing evidence or an unavailable pair instead of reporting PASS. The live runner does not trigger an update.
 
+The selected pair is `v1.3.2` → `v1.4.0`. Both are immutable published releases of `aaaSaZaN/gowave` that ship their own `SHA256SUMS`, and `v1.3.2` predates `v1.4.0`, so a Panel on `v1.3.2` is offered the newer release through the same discovery path a real host uses. The cell pins both tags and the checksums it verified, and records the observed source build, the helper invocation and the serving target build; a run that cannot obtain the pair reports it as unavailable instead of passing.
+
 ## Risks / Trade-offs
 
 - Sandbox or property representation varies by distribution → normalize properties and prove the policy against all supported AIO images; compare security scores only with a same-image baseline if they are recorded.
