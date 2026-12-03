@@ -84,28 +84,36 @@ class TestCorrectedSpecStatements(unittest.TestCase):
         self.assertNotIn("DNS and TCP", archived)
         self.assertIn("DNS, ICMP and HTTPS", archived)
 
-    def test_each_modified_delta_matches_the_spec_it_amends(self):
-        """A delta is what `openspec archive` applies, so it must equal the spec.
+    def test_the_newest_archived_deltas_all_landed_in_the_specs(self):
+        """`openspec archive` moves a change and applies its deltas in one step.
 
-        The main spec is corrected first and the delta is copied from it; a block
-        that drifts from the spec would be applied over it at archive time and
-        undo the correction.
+        The check follows the newest archive date rather than naming a change: a
+        requirement a delta states must exist in the main spec of its capability
+        once that change is archived, so an archive that moved the directory
+        without applying the delta is caught. Older archives are left alone —
+        a later change may legitimately rename what they stated.
         """
-        delta_root = REPO_ROOT / "openspec" / "changes" / "spec-doc-alignment" / "specs"
+        archive_root = REPO_ROOT / "openspec" / "changes" / "archive"
+        dated = sorted({
+            path.name[:10] for path in archive_root.iterdir()
+            if path.is_dir() and re.match(r"^\d{4}-\d{2}-\d{2}-", path.name)
+        })
+        self.assertGreaterEqual(len(dated), 1, "the archive holds no dated change, so this proves nothing")
+        newest = dated[-1]
         blocks = 0
-        for path in sorted(delta_root.glob("*/spec.md")):
+        for path in sorted(archive_root.glob(f"{newest}-*/specs/*/spec.md")):
             capability = path.parent.name
             delta_text = path.read_text(encoding="utf-8")
             main_text = self.spec(capability)
             for heading in re.findall(r"^### Requirement: .+$", delta_text, re.MULTILINE):
                 blocks += 1
                 with self.subTest(capability=capability, requirement=heading):
-                    self.assertEqual(
-                        requirement(delta_text, heading).rstrip("\n"),
-                        requirement(main_text, heading).rstrip("\n"),
-                        f"the {capability} delta and the spec disagree on {heading}",
+                    self.assertIn(
+                        heading, main_text,
+                        f"the {newest} archive moved a change whose delta states {heading!r} "
+                        f"but {capability} does not hold it",
                     )
-        self.assertGreaterEqual(blocks, 1, "the change holds no modified requirement, so this proves nothing")
+        self.assertGreaterEqual(blocks, 1, f"the {newest} archives hold no requirement, so this proves nothing")
 
     def test_the_managed_profile_name_carries_the_node_suffix(self):
         """The archived blueprint matched the profile by its bare name.

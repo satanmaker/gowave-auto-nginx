@@ -193,6 +193,18 @@ generate_stream_config "panel.example.com" "reality.example.com" "{out_stream}" 
             gowave_dir = tmp / "gowave"
             gowave_dir.mkdir()
             (gowave_dir / ".env").write_text("APP_PORT=3000\n")
+            # A Panel archive that cannot restore is refused before it is written,
+            # so the fixture carries the member the preflight requires — a real
+            # database, because the backup checkpoints it — and the subject here
+            # stays the mode the archive is published with.
+            with sqlite3.connect(gowave_dir / "gowave.db") as database:
+                database.execute("create table nodes (id integer primary key)")
+            # Running as root, the backup checkpoints the database through the
+            # service account, which cannot open a directory the temporary root
+            # left at 0700. Hand the tree to that account when this host has one.
+            tmp.chmod(0o755)
+            if subprocess.run(["id", "-u", "gowave"], capture_output=True).returncode == 0:
+                subprocess.run(["chown", "-R", "gowave:gowave", str(tmp)], check=True)
             out_archive = tmp / "strict_backup.tar.gz"
 
             cmd = f"umask 077 && bash '{backup_script}' backup --type panel '{out_archive}' '{gowave_dir}'"
@@ -595,7 +607,11 @@ class TestChannelSwitchRollback(unittest.TestCase):
             'if ! rm -rf "$GOWAVE_DIR/frontend"',
             'if ! install -m 0600 "$snap_dir/state.json"',
             '|| ! cp -a "$snap_dir/etc/letsencrypt/."',
-            'if ! cp -a "$snap_dir/etc/nginx/." /etc/nginx/',
+            # The NGINX tree is restored by a compound step: the files the failed
+            # transaction created are removed first, then the snapshot is laid
+            # back. Both halves share one `if !`, so the guard names the copy the
+            # same way it names the ACME one.
+            '|| ! cp -a "$snap_dir/etc/nginx/." /etc/nginx/',
             'if ! nginx -t',
             'if ! systemctl restart --no-ask-password gowave.service',
         ):
