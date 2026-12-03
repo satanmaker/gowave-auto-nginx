@@ -14,6 +14,7 @@ product code on it.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
 import time
@@ -6508,6 +6509,34 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
     evidence["singbox_private_keys"] = singbox.get("private_keys")
     evidence["singbox_check_exit"] = singbox.get("check_exit")
     evidence["singbox_binary_version"] = singbox.get("version")
+
+    # A routing preset is a row replacement, so the served bodies are where it
+    # has to be visible: the legiz bundles ship their own remote rule sets, and
+    # the Panel's seed template carries none. The counts are recorded for a run
+    # without a preset too, so the two runs are comparable instead of one of
+    # them asserting nothing.
+    mihomo = loaded.get("mihomo") or {}
+    clash = loaded.get("clash") or {}
+    # Evidence is flattened to primitives by the runner, so each count is its own
+    # scalar and the Xray rule counts are joined in the order the profiles were
+    # served.
+    rule_counts = [int(count) for count in (xray_json.get("routing_rules") or [])]
+    evidence["routing_mihomo_rule_providers"] = int(mihomo.get("rule_providers") or 0)
+    evidence["routing_clash_rule_providers"] = int(clash.get("rule_providers") or 0)
+    evidence["routing_singbox_rule_sets"] = int(singbox.get("rule_sets") or 0)
+    evidence["routing_xray_rule_counts"] = ",".join(str(count) for count in rule_counts)
+    preset = (os.environ.get("GOWAVE_E2E_ROUTING_PRESET") or "").strip()
+    evidence["routing_preset"] = preset or "none"
+    if preset and preset != "none":
+        require("SUB-SERVED", int(mihomo.get("rule_providers") or 0) > 0,
+                f"the run asked for routing preset {preset!r}, but the served Mihomo document "
+                f"carries no rule-providers block: {mihomo.get('rule_providers')!r}")
+        require("SUB-SERVED", int(singbox.get("rule_sets") or 0) > 0,
+                f"the run asked for routing preset {preset!r}, but the served sing-box document "
+                f"carries no route rule_set: {singbox.get('rule_sets')!r}")
+        require("SUB-SERVED", any(int(count) > 0 for count in (xray_json.get("routing_rules") or [])),
+                f"the run asked for routing preset {preset!r}, but no served Xray profile carries "
+                f"routing rules: {xray_json.get('routing_rules')!r}")
     return evidence
 
 

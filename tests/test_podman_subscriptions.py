@@ -348,9 +348,10 @@ def engine_representations(overrides=None):
                            "sni": "panel.testbed.internal", "path": "", "service_name": "grpc",
                            "network": "grpc"},
                       ],
+                      "routing_rules": [1],
                       "private_keys": 0},
         "mihomo": {"proxies": 4, "proxy_types": ["trojan", "vless"], "groups": 1, "rules": 1,
-                   "match_rule": True, "exit": 0,
+                   "match_rule": True, "exit": 0, "rule_providers": 0,
                    "rule_names": ["MATCH"], "duplicate_names": 0,
                    "group_members": 4, "missing_group_references": [],
                    "client_fingerprints": ["firefox"], "private_keys": 0,
@@ -366,10 +367,11 @@ def engine_representations(overrides=None):
                         "server": "panel.testbed.internal", "network": "tcp", "tls": "true"},
                    ]},
         "clash": {"proxies": 1, "proxy_types": ["trojan"], "groups": 1, "rules": 1,
-                  "match_rule": True, "exit": 0,
+                  "match_rule": True, "exit": 0, "rule_providers": 0,
                   "rule_names": ["MATCH"], "duplicate_names": 0,
                   "client_fingerprints": ["firefox"], "private_keys": 0},
         "singbox": {"parsed": True, "outbounds": 4, "private_keys": 0,
+                    "route_rules": 0, "rule_sets": 0,
                     "check_exit": 0, "binary": "sing-box",
                     "version": "sing-box version 1.14.6"},
     }
@@ -1395,6 +1397,7 @@ class TestSubscriptionClientProbe(unittest.TestCase):
                           "transports": ["trojan/grpc/tls", "vless/tcp/reality",
                                          "vless/ws/tls", "vless/xhttp/tls"],
                           "fingerprints": ["firefox"], "sni_missing": 0,
+                          "routing_rules": [1],
                           "dials": [
                               {"tag": "reality", "protocol": "vless",
                                "address": "panel.testbed.internal", "port": "443",
@@ -1425,6 +1428,7 @@ class TestSubscriptionClientProbe(unittest.TestCase):
         self.assertEqual(
             facts["singbox"],
             {"parsed": True, "outbounds": 4, "private_keys": 0,
+             "route_rules": 0, "rule_sets": 0,
              "check_exit": 0, "binary": "sing-box", "version": "sing-box version 1.14.6"},
         )
         self.assertEqual(facts["base64"]["private_keys"], 0)
