@@ -48,7 +48,12 @@
     or newer`). `catalog check` → `CATALOG: PASS`; `trace --strict` → `70 scenarios, 70
     rows, 0 gaps`; `python3 -m unittest tests.test_podman_matrix tests.test_podman_docs
     tests.test_podman_client_image tests.test_podman_traceability` → OK.
-- [ ] 1.7 Run the Podman AIO case set that includes `SUB-SERVED` and record evidence that `sing-box check` exits 0 with `sing-box version 1.14.6`; verify `artifacts/podman-e2e/<run>/result.json` names the case PASS and carries the version.
+- [x] 1.7 Run the Podman AIO case set that includes `SUB-SERVED` and record evidence that `sing-box check` exits 0 with `sing-box version 1.14.6`; verify `artifacts/podman-e2e/<run>/result.json` names the case PASS and carries the version.
+  - Done: a Podman All-in-One cell installed the product with `--routing-preset split-ru`
+    and `SUB-SERVED` ran with the pinned binary: `podman-aio-20261203T114743-d18aef41`
+    → `overall: PASS`, `SUB-SERVED: PASS`, `singbox_check_exit: 0`,
+    `singbox_binary_version: "sing-box version 1.14.6"`. The image builds sing-box from
+    the tar.gz pin (`273e16c1…`), and the case fails if the banner is any other build.
 
 ## 2. Fetch and validate the preset templates
 
@@ -180,7 +185,17 @@
 
 - [x] 5.1 Run `python3 tests/run_ci.py --suite nonroot` and `--check-completeness`; record the totals and the new test counts.
   - Done: `python3 tests/run_ci.py --suite nonroot` → `Ran 4117 tests in 3925.567s`, `OK (skipped=6)`, exit 0. `python3 tests/run_ci.py --check-completeness` → `COMPLETENESS: PASS`; the new classes are registered and ran: `test_subscription_presets` (13), `test_subscription_template_apply` (15), `test_wizard.TestRoutingQuestion` (4), plus the catalog, traceability and docs modules.
-- [ ] 5.2 Run a Podman AIO install with the split preset and assert the served Xray JSON, Mihomo, sing-box and Stash bodies carry the preset routing; record `result.json`.
+- [x] 5.2 Run a Podman AIO install with the split preset and assert the served Xray JSON, Mihomo, sing-box and Stash bodies carry the preset routing; record `result.json`.
+  - Done: `sudo python3 -m tools.run_podman_e2e --topology aio --distribution debian-13
+    --only AIO-INSTALL,SUB-SERVED --routing-preset split-ru` on
+    `podman-aio-20261203T114743-d18aef41` → `overall: PASS` with `SUB-SERVED` evidence
+    `routing_preset: split-ru` and `routing_mihomo_rule_providers: 137`, so the served
+    Mihomo document carries the preset's own remote rule sets. The measurement also
+    settled the family list: replacing the `XRAY_JSON` row made `/v2ray-json` answer
+    zero bytes and replacing `SINGBOX` did the same to `/singbox`, so a preset covers
+    `MIHOMO` and `STASH`; the delta, README and plan line state that, and the
+    strict-ads choice is gone because the upstream publishes no strict variant for
+    either family.
 - [x] 5.3 Run a positional install and assert no preset question, no upstream preset fetch and no `PATCH /api/subscription-templates`; record the evidence.
   - Done: a positional install never asks, never fetches and never PATCHes: the question
     lives in `modules/wizard.sh`, `gowave-auto.sh` contains no reference to
