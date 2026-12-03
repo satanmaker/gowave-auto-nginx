@@ -552,6 +552,7 @@ SUITES = {
         "test_subscription_presets.TestFetchAndRecord",
         "test_subscription_presets.TestFamilyContracts",
         "test_subscription_presets.TestVariantMatrix",
+        "test_subscription_presets.TestThePositionalInstallHasNoPresetStep",
         "test_subscription_template_apply.TestTemplatePatchShape",
         "test_subscription_template_apply.TestApplyIsAllOrNothing",
         "test_subscription_template_apply.TestDefaultRowSelection",
