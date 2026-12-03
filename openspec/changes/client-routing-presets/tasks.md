@@ -219,8 +219,30 @@
     a restore PATCH the way the Panel does, so a fake that only recorded the call could
     not pass. `python3 -m unittest tests.test_subscription_template_apply` → 17 tests,
     OK.
-- [ ] 5.5 Run the multi-node suite with the split preset and assert the served bodies on each node's subscription; record `result.json`.
-- [ ] 5.6 Run the served Mihomo document in global mode inside the probe, and say why in the page: a data-plane tuple asserts one specific inbound, which needs the GLOBAL selector, while a routing-preset document decides the route by its own rules. Measured: mihomo 1.19.34 answers `204` to `PUT /configs {"mode":"global"}` and keeps `rule`, so the mode cannot be changed after launch; the copy the probe launches is pinned to `global` before `mihomo -f`, and `SUB-SERVED` is what asserts the preset's rules.
+- [x] 5.5 Run the multi-node suite with the split preset and assert the served bodies on each node's subscription; record `result.json`.
+  - Done: `sudo python3 -m tools.run_podman_e2e --topology multi-node --distribution
+    debian-13 --routing-preset split-ru` on `podman-multi-node-20261203T144913-8c2f3231` →
+    `SUB-SERVED: PASS` with `routing_preset: split-ru`, `routing_mihomo_rule_providers:
+    137`, `singbox_check_exit: 0` and `singbox_binary_version: "sing-box version
+    1.14.6"`, and all eight `MN-DP-*-mihomo` tuples PASS, so the document each node's
+    subscription serves carries the preset and still proxies. The cell's overall verdict
+    is FAIL on one case this change does not touch: `MN-COMPOSED-MIXED` refuses its
+    retry with "Another process currently holds the mutation lock
+    (/run/lock/gowave-managed-mutation.lock)" after the interrupt it induces, which is
+    the lock-release path of the parallel `panel-service-hardening` work, not a template
+    row; it failed before any subscription-template call and is recorded here rather
+    than attributed to this change.
+- [x] 5.6 Run the served Mihomo document in global mode inside the probe, and say why in the page: a data-plane tuple asserts one specific inbound, which needs the GLOBAL selector, while a routing-preset document decides the route by its own rules. Measured: mihomo 1.19.34 answers `204` to `PUT /configs {"mode":"global"}` and keeps `rule`, so the mode cannot be changed after launch; the copy the probe launches is pinned to `global` before `mihomo -f`, and `SUB-SERVED` is what asserts the preset's rules.
+  - Done: the probe pins the copy of the served document it launches to `mode: global`
+    (`force_global_mode`), because a tuple asserts one inbound and that needs the GLOBAL
+    selector while a preset document decides by its own rules. Measured on the pinned
+    binary (mihomo 1.19.34): `PUT /configs {"mode":"global"}` answers `204` and the
+    read-back stays `rule`, both with and without a `mode:` line in the file, so the mode
+    cannot be changed after launch. Three cases in
+    `tests/test_podman_traffic.py::TestTrafficTopology` pin the rewrite, the insertion
+    and that an indented `mode:` is left alone; `docs/PODMAN_E2E_DISCOVERY.md` states why
+    and where the rules are asserted (`SUB-SERVED`), and the eight mihomo tuples that
+    failed before this change pass on `podman-multi-node-20261203T144913-8c2f3231`.
 
 ## Workflow follow-up
 
