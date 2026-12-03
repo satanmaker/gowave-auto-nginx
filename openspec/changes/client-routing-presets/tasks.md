@@ -52,9 +52,30 @@
 
 ## 2. Fetch and validate the preset templates
 
-- [ ] 2.1 Add `modules/subscription_presets.py` with the source URL map for the four split files and the full-tunnel and strict-ads variants, a fetch that computes SHA-256 over the applied bytes and records `{url, sha256}`, and no expected digest; add `tests/test_subscription_presets.py` cases for a successful fetch and an HTTP failure that changes nothing.
-- [ ] 2.2 Implement the family contract checks (Xray `outbounds` plus a `proxy` reference and no `geosite:`/`geoip:`; Mihomo and Stash `proxies:` plus `proxy-groups`; sing-box `outbounds`, `route` and a selector/urltest) and refuse a malformed body before any apply; verify unit tests cover one valid and one invalid shape per family.
-- [ ] 2.3 Implement the variant matrix (`none`, full tunnel, split RU bundle, split plus strict ads) and the Xray self-contained rule; verify unit tests refuse `simple-without-ru` and `category-ads-all` for Xray and show the full-tunnel choice covering Mihomo only.
+- [x] 2.1 Add `modules/subscription_presets.py` with the source URL map for the four split files and the full-tunnel and strict-ads variants, a fetch that computes SHA-256 over the applied bytes and records `{url, sha256}`, and no expected digest; add `tests/test_subscription_presets.py` cases for a successful fetch and an HTTP failure that changes nothing.
+  - Done: `modules/subscription_presets.py` carries the source root and the file map for
+    the four split files plus the full-tunnel and strict-ads variants, `fetch()` over
+    `urllib`, and `prepare()` which records `{family, template_type, file, url, sha256,
+    body}` with the digest of exactly the bytes fetched and no expected digest to compare
+    against. `tests/test_subscription_presets.py::TestFetchAndRecord` covers a successful
+    fetch (bytes and digest returned, the Panel type named), an HTTP failure that raises
+    with nothing written, an empty body, and a case asserting no module constant pins a
+    digest — 17 tests, OK.
+- [x] 2.2 Implement the family contract checks (Xray `outbounds` plus a `proxy` reference and no `geosite:`/`geoip:`; Mihomo and Stash `proxies:` plus `proxy-groups`; sing-box `outbounds`, `route` and a selector/urltest) and refuse a malformed body before any apply; verify unit tests cover one valid and one invalid shape per family.
+  - Done: `CHECKERS` implements one contract per family: Xray needs `outbounds` and an
+    outbound tagged `proxy` and refuses any body naming `geosite:` or `geoip:`; Mihomo
+    and Stash need `proxies:` and `proxy-groups:`; sing-box needs `outbounds`, a `route`
+    with rules, a `selector`/`urltest` outbound and tagged outbounds.
+    `TestFamilyContracts` proves one valid and at least one invalid shape per family, and
+    `test_a_malformed_body_stops_the_whole_choice_before_any_apply` proves a failing
+    body raises before the first record — 17 tests, OK.
+- [x] 2.3 Implement the variant matrix (`none`, full tunnel, split RU bundle, split plus strict ads) and the Xray self-contained rule; verify unit tests refuse `simple-without-ru` and `category-ads-all` for Xray and show the full-tunnel choice covering Mihomo only.
+  - Done: `PRESETS` states the four choices; `test_the_full_tunnel_choice_covers_mihomo_only`
+    shows choice 2 touching one family, `test_the_strict_ads_choice_swaps_only_the_singbox_file`
+    shows choice 4 differing from 3 in the sing-box file alone, and
+    `test_xray_is_never_offered_a_geodata_or_full_tunnel_file` refuses
+    `simple-without-ru` and `category-ads-all` for Xray by name and by contract — 17
+    tests, OK.
 - [x] 2.4 Add the `routingPreset` and `routingTemplates` records to the state and evidence writer; verify unit tests assert the shape and that no expected digest or secret is stored.
   - Done: `state_records` builds the two keys — `routingPreset` and `routingTemplates`
     (family, templateType, file, url, sha256) — `record_in_state` writes them into a
@@ -103,7 +124,13 @@
     the rows already written before re-raising. `TestApplyIsAllOrNothing` fails the
     third write and asserts both earlier rows are restored to their exact previous
     content, and that the `CLASH` row is byte-identical afterwards.
-- [ ] 3.5 Register the new template tests in the nonroot suite and verify `python3 tests/run_ci.py --suite nonroot` includes them and `--check-completeness` passes.
+- [x] 3.5 Register the new template tests in the nonroot suite and verify `python3 tests/run_ci.py --suite nonroot` includes them and `--check-completeness` passes.
+  - Done: the new classes are registered in the nonroot suite —
+    `test_subscription_presets.{TestFetchAndRecord,TestFamilyContracts,TestVariantMatrix,TestThePositionalInstallHasNoPresetStep}`
+    and
+    `test_subscription_template_apply.{TestTemplatePatchShape,TestApplyIsAllOrNothing,TestDefaultRowSelection,TestStateRecords,TestJournalAcceptsATemplate}`
+    — `python3 tests/run_ci.py --check-completeness` → `COMPLETENESS: PASS`, and the
+    whole nonroot run that records 5.1 (`Ran 4117 tests … OK`) includes them.
 
 ## 4. Wizard consent, state, plan and summary
 

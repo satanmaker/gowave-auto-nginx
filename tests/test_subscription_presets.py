@@ -175,6 +175,26 @@ class TestVariantMatrix(unittest.TestCase):
         }
         self.assertEqual(set(offered.values()), {"xray-json-ru-bundle.json"})
 
+    def test_xray_is_never_offered_a_geodata_or_full_tunnel_file(self):
+        """The two files the Xray family cannot use, refused by name.
+
+        `mihomo-simple-without-ru.yaml` is a Mihomo document, and
+        `category-ads-all` names a `geosite:` list the installer cannot place on
+        a client; neither may reach the Xray row.
+        """
+        for choice in presets.CHOICES:
+            files = presets.files_for(choice)
+            with self.subTest(choice=choice):
+                self.assertNotIn("simple-without-ru", files.get("xray-json", ""))
+                self.assertNotIn("category-ads-all", " ".join(files.values()))
+        with self.assertRaises(presets.PresetError):
+            presets.CHECKERS["xray-json"](
+                b'{"outbounds": [{"tag": "proxy", "protocol": "vless"}], '
+                b'"routing": {"rules": [{"domain": ["geosite:category-ads-all"], '
+                b'"outboundTag": "proxy"}]}}',
+                "xray.json",
+            )
+
     def test_an_unknown_choice_is_refused(self):
         with self.assertRaises(presets.PresetError):
             presets.files_for("split-ru-without-ru")
