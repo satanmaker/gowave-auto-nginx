@@ -3648,6 +3648,21 @@ class TestRoutingQuestion(unittest.TestCase):
         self.assertEqual(result.stderr.count("Enter 1, 2, 3 or 4."), 1)
         self.assertEqual(result.stderr.count("Client routing for the subscriptions"), 1)
 
+    def test_sourcing_the_wizard_keeps_a_choice_handed_in_by_the_environment(self):
+        """The module is sourced by every entrypoint, so its default must not clobber.
+
+        A bare `GOWAVE_PLAN_ROUTING_PRESET=""` at the top of the module erased the
+        value an acceptance run passed in, and the install then applied nothing
+        while the run believed it had asked for a preset.
+        """
+        result = bash(
+            'GOWAVE_PLAN_ROUTING_PRESET=split-ru\n'
+            + SOURCE_WIZARD
+            + 'printf "%s\\n" "${GOWAVE_PLAN_ROUTING_PRESET:-unset}"\n',
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip().splitlines()[-1], "split-ru")
+
     def test_end_of_input_is_the_no_change_answer(self):
         result = self._read("")
         self.assertEqual(result.returncode, 0, result.stderr)
