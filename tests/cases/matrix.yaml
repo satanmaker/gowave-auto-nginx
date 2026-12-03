@@ -18,12 +18,15 @@ schema: gowave-podman-matrix/v1
 
 product:
   # The versions a deployment configures, which is what a case compares the
-  # installed binaries against. Panel and Node follow the shipped channel, as the
-  # live config's default does (`latest`); the Xray core is pinned, because the
-  # client core below is the same build and a server core that drifted from it
-  # is the mismatch Pinned Version Fidelity names.
-  panel_version: "latest"
-  node_version: "latest"
+  # installed binaries against. Every one is pinned: a suite that installs
+  # `latest` measures whatever upstream published overnight, and on 2026-12-03
+  # that happened — `gowave-node` moved from 1.1.6 to 1.1.7 between two runs of
+  # this suite, the applied config stopped appearing at /run/gowave-node/xray.json,
+  # and WRK-06 and MN-VISION failed on all four images with no change of ours.
+  # A pinned release is what the harness is written against; moving the pin is a
+  # deliberate commit that carries the cases with it.
+  panel_version: "1.4.1"
+  node_version: "1.1.6"
   xray_version: "26.11.9"
   xray_client_version: "26.11.9"
   mihomo_client_version: "1.19.34"

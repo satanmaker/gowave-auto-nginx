@@ -58,7 +58,6 @@ Re-ranked on 2026-12-03 against `95cf181` after four independent source reviews.
 **Done when.** Persist elapsed time, attempts and last unconfirmed transports on success and exhaustion. Bound each observation by the remaining budget, include it in the case budget, and distinguish product not ready from an unavailable measuring tool. Test delayed readiness and exhausted budget with controlled time. This does not change when the install command returns.
 
 ## 9a. Make the integration token purpose explicit
-
 **Current.** Panel-only and All-in-One both issue and store a [365-day scoped token](../modules/api_client.py#L1069) in the protected credentials file. No in-tree request uses it as a bearer token; reinstallation reuses its saved value. Standard subscription delivery does not require the integration token. External consumers are unknown, and default issuance is a [current requirement](../openspec/specs/protocol-profiles/spec.md#L159).
 
 **Done when.** Confirm the supported external use, then document and amend the issuance contract and associated acceptance cases together. If retained, make the purpose explicit and define minimum scopes, expiry, replacement and revocation. Do not silently revoke existing tokens or change their access. The optional portal (#9) remains out of scope.
@@ -82,6 +81,27 @@ Re-ranked on 2026-12-03 against `95cf181` after four independent source reviews.
 **Done when.** After [#4](#4-worker-resume-identity), overlap host-local setup on distinct Workers in one batch, starting with a limit of two. Keep all operator prompts sequential and names in per-node onboarding, not in the plan: address and reachability first, then bring up the node, determine or confirm its exit country, ask for a unique name, and register it. Check duplicate targets, DNS ownership and the batch certificate budget before scheduling remote installs; HTTP-01 remains supported and DNS-01 is not a dependency. Serialize changes to Panel records and shared state; use stable per-Worker checkpoints, isolated temporary SSH access and independently recoverable transactions. Do not remove the existing mutation guard to gain concurrency.
 
 **Acceptance.** On disposable hosts, show overlapping install intervals and report elapsed time against the same sequential batch. Verify both registered nodes and their served TLS/client traffic. Inject a failure on one Worker and interrupt a separate batch: a healthy sibling stays registered and serving, no temporary access is left usable beyond its allowed lifetime, and resume neither duplicates nor reinstalls an already verified node. Preserve the existing single-Worker path.
+
+## 19. Adapt the applied-config cases to `gowave-node` 1.1.7
+
+**Current.** The matrix pins `node_version: 1.1.6`, because the suite is written
+against that build: `WRK-06` and `MN-VISION` read the config a node applied from
+`/run/gowave-node/xray.json`. On 2026-12-03 upstream released `1.1.7`; between the
+14:49 and 23:13 runs of this suite the installed node moved from `1.1.6` to
+`1.1.7`, the applied config stopped appearing at that path, and all eight
+multi-node cells failed on `WRK-06` and `MN-VISION` with no change of ours. The
+pin was part of the review remediation, where the same class of drift had already
+broken the installer and the Xray core.
+
+**Done when.** Read the 1.1.7 node's own status and locate the config it applies,
+then either point the two cases at the new location or make the reader report
+that the node keeps it somewhere else (`INCOMPLETE`, naming the path it looked
+for) instead of failing as if the config were malformed. Move the pin to `1.1.7`
+in the same commit that carries the cases, and prove it on all four images.
+
+**Why it is deferred.** It needs the new build's layout, which is only visible on
+a host that has it — and until then a pinned release is what the harness can
+honestly claim to measure.
 
 ## Deferred: revisit only on evidence
 
