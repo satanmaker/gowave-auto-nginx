@@ -408,6 +408,7 @@ class TestAPIClient(unittest.TestCase):
                 return mock.Mock(returncode=0, stdout="ok", stderr="")
 
             with mock.patch("modules.recovery.os.geteuid", return_value=0), \
+                 mock.patch("modules.recovery._service_user_exists", return_value=True), \
                  mock.patch("modules.recovery.subprocess.run", side_effect=fake_run):
                 self.assertTrue(sqlite_online_backup(str(db_file), str(backup_file)))
 
