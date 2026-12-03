@@ -156,6 +156,29 @@ class TestApplyIsAllOrNothing(unittest.TestCase):
         self.assertEqual(again, [])
         self.assertEqual(panel.writes, 0, "a repeated install wrote a row it did not need to")
 
+    def test_a_json_row_the_panel_returns_as_an_object_is_read_and_replaced(self):
+        """The Panel answers `templateJson` as an object, not as text.
+
+        A caller that assumed text crashed on the first real Panel (`'dict'
+        object has no attribute 'strip'`), so both shapes are exercised here.
+        """
+        panel = FakePanel()
+        for row in panel.rows:
+            if row["templateType"] == "XRAY_JSON":
+                row["templateJson"] = {"outbounds": [{"tag": "old", "protocol": "freedom"}]}
+        applied = presets.apply_preset(panel, records()[:1])
+        self.assertEqual(len(applied), 1, "a changed object-shaped row was not replaced")
+        self.assertIsInstance(panel.calls[0]["before"]["templateJson"], str,
+                              "the before-image must be text the restore PATCH can send")
+
+    def test_an_object_row_that_already_matches_is_skipped(self):
+        panel = FakePanel()
+        for row in panel.rows:
+            if row["templateType"] == "XRAY_JSON":
+                row["templateJson"] = json.loads(XRAY_BODY)
+        self.assertEqual(presets.apply_preset(panel, records()[:1]), [])
+        self.assertEqual(panel.writes, 0)
+
     def test_a_missing_default_row_fails_closed(self):
         panel = FakePanel(drop=("STASH",))
         with self.assertRaises(presets.PresetError) as caught:

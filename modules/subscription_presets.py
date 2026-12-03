@@ -215,11 +215,23 @@ def prepare(choice: str, timeout: float = 60.0) -> List[Dict[str, Any]]:
     return records
 
 
+def _json_text(value: Any) -> str:
+    """A row's JSON field as text, whichever shape the Panel returned it in.
+
+    `GET /api/subscription-templates` answers `templateJson` as an object for a
+    row that carries one, and as an empty string for a row that does not, so a
+    caller that assumes text crashes on the object.
+    """
+    if isinstance(value, (dict, list)):
+        return json.dumps(value, separators=(",", ":"), sort_keys=True)
+    return str(value or "")
+
+
 def _before_image(row: Dict[str, Any]) -> Dict[str, str]:
     """What a template row carried, in the shape the PATCH that restores it needs."""
     return {
         "templateType": str(row.get("templateType") or ""),
-        "templateJson": str(row.get("templateJson") or ""),
+        "templateJson": _json_text(row.get("templateJson")),
         "encodedTemplateYaml": str(row.get("encodedTemplateYaml") or ""),
     }
 
@@ -227,9 +239,11 @@ def _before_image(row: Dict[str, Any]) -> Dict[str, str]:
 def _already_carries(row: Dict[str, Any], record: Dict[str, Any]) -> bool:
     """Whether the row already holds exactly what the preset would write."""
     if record["family"] in ("xray-json", "singbox"):
-        current = (row.get("templateJson") or "").strip()
+        current = row.get("templateJson")
         try:
-            return json.loads(current) == json.loads(record["body"].decode("utf-8"))
+            parsed_current = (current if isinstance(current, (dict, list))
+                              else json.loads(current or "{}"))
+            return parsed_current == json.loads(record["body"].decode("utf-8"))
         except (json.JSONDecodeError, UnicodeDecodeError):
             return False
     current = (row.get("encodedTemplateYaml") or "").strip()
