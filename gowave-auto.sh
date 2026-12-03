@@ -516,11 +516,11 @@ cmd_install() {
     # upstream Node installer, which opens its API port the moment it runs, and
     # a `ufw deny` written while UFW is inactive protects nothing. The later
     # call re-applies and re-verifies the same policy and does not enable twice.
-    if [[ "$install_mode" == "all-in-one" ]]; then
-        configure_ufw false "" 3002 || return 1
-    else
-        configure_ufw false "" || return 1
-    fi
+    local policy_node_port=""
+    case "$install_mode" in
+        all-in-one) policy_node_port=3002 ;;
+    esac
+    configure_ufw false "" "$policy_node_port" || return 1
 
     # Step 4: Webroot ACME TLS Acquisition
     CURRENT_STEP="install: certificates"
