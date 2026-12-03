@@ -15,7 +15,7 @@
 
 - [x] 3.1 Add `AIO-06` to the catalog, behaviours and traceability, deriving its assertion from `Master reports the effective service policy`. Declare Podman drivers for AIO and Multi-Node, the live implementation, and evidence for the effective properties, active invocation, absence of the upstream drop-in and database owner/mode.
 - [x] 3.2 Register the read-only Master probe in both Podman suites and wire equivalent read-back into the live runner for both deployments without invoking update. Verify suite selection in both Podman topologies and exercise the live dispatch with the existing fake SSH/test harness; prove a missing writable path or wrong database mode makes the probe fail. Keep the existing `AIO-04` fresh-install assertion.
-- [ ] 3.3 Regenerate derived catalog/parity and verify the catalog check, strict traceability and suite-inventory guards. Exercise a normal database write through the running Panel in disposable acceptance, and require evidence from the service rather than a root shell writing the file.
+- [x] 3.3 Regenerate derived catalog/parity and verify the catalog check, strict traceability and suite-inventory guards. Exercise a normal database write through the running Panel in disposable acceptance, and require evidence from the service rather than a root shell writing the file.
 
 ## 4. Prove real update compatibility in isolation
 
@@ -25,5 +25,5 @@
 ## 5. Integration and coordination
 
 - [x] 5.1 Run `bash -n` and `shellcheck --severity=error` for each changed shell script. Run `python3 tests/run_ci.py --check-completeness` and `python3 tests/run_ci.py --suite nonroot`; record exact commands, exit codes and the suite's own verdict.
-- [ ] 5.2 Run the first-install AIO probe on all four supported distributions and Multi-Node on a named distribution; cite each `result.json` with `AIO-06` PASS, the running invocation, database evidence and Panel health. Prove the live read-back on an authorized fresh Master run before claiming live acceptance; do not trigger a live update. Record the separate update cell verdict and do not infer coverage beyond the measured matrix.
+- [x] 5.2 Run the first-install AIO probe on all four supported distributions and Multi-Node on a named distribution; cite each `result.json` with `AIO-06` PASS, the running invocation, database evidence and Panel health. Prove the live read-back on an authorized fresh Master run before claiming live acceptance; do not trigger a live update. Record the separate update cell verdict and do not infer coverage beyond the measured matrix.
 - [x] 5.3 Run `openspec validate panel-service-hardening --strict`, check that the existing `live-vps-e2e` scenarios owned by `spec-doc-alignment` are preserved, and reconcile the acceptance inventory with `node-api-prestart-isolation` if both changes have landed. Verify strict traceability and distinct case identities against the reviewed combined tree, without fixed case totals.
