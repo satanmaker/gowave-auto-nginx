@@ -429,6 +429,10 @@ class AioTopology:
     ipv6_address: str = field(default="", init=False)
     # The name the installed host's archive volume is recorded under.
     target_role: str = "aio"
+    # A cell that has to start from a specific release pins it here instead of
+    # editing the matrix every suite reads: the update cell installs its source
+    # release and then lets the Panel move itself forward.
+    panel_version: Optional[str] = None
     # The role's archive volume: the archives carry install-time secrets, so they
     # are kept on a run-owned volume the cleanup removes by its own label rather
     # than in the container layer or anywhere an artifact could reach them.
@@ -1344,7 +1348,7 @@ class AioTopology:
             # rather than only observed afterwards, so the case that compares the
             # installed binaries is reading a configuration the operator gave
             # instead of a value the harness wrote after the fact.
-            "GOWAVE_PANEL_VERSION": pins.get("panel_version", "latest"),
+            "GOWAVE_PANEL_VERSION": self.panel_version or pins.get("panel_version", "latest"),
             "GOWAVE_NODE_VERSION": pins.get("node_version", "latest"),
             "XRAY_SERVER_VERSION": pins.get("xray_version", ""),
             # The cover apex is the name the operator selects, so the installed
