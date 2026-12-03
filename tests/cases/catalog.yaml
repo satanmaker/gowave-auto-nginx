@@ -2222,6 +2222,11 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - routing_clash_rule_providers
+      - routing_mihomo_rule_providers
+      - routing_preset
+      - routing_singbox_rule_sets
+      - routing_xray_rule_counts
       - secret_needles
       - singbox_binary_version
       - singbox_check_exit
@@ -2250,6 +2255,11 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - routing_clash_rule_providers
+      - routing_mihomo_rule_providers
+      - routing_preset
+      - routing_singbox_rule_sets
+      - routing_xray_rule_counts
       - secret_needles
       - singbox_binary_version
       - singbox_check_exit
@@ -2304,6 +2314,11 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - routing_clash_rule_providers
+      - routing_mihomo_rule_providers
+      - routing_preset
+      - routing_singbox_rule_sets
+      - routing_xray_rule_counts
       - secret_needles
       - singbox_binary_version
       - singbox_check_exit
@@ -2332,6 +2347,11 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - routing_clash_rule_providers
+      - routing_mihomo_rule_providers
+      - routing_preset
+      - routing_singbox_rule_sets
+      - routing_xray_rule_counts
       - secret_needles
       - singbox_binary_version
       - singbox_check_exit
@@ -2394,6 +2414,11 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - routing_clash_rule_providers
+      - routing_mihomo_rule_providers
+      - routing_preset
+      - routing_singbox_rule_sets
+      - routing_xray_rule_counts
       - secret_needles
       - singbox_binary_version
       - singbox_check_exit
@@ -2422,6 +2447,11 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - routing_clash_rule_providers
+      - routing_mihomo_rule_providers
+      - routing_preset
+      - routing_singbox_rule_sets
+      - routing_xray_rule_counts
       - secret_needles
       - singbox_binary_version
       - singbox_check_exit
@@ -6745,6 +6775,11 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - routing_clash_rule_providers
+      - routing_mihomo_rule_providers
+      - routing_preset
+      - routing_singbox_rule_sets
+      - routing_xray_rule_counts
       - secret_needles
       - singbox_binary_version
       - singbox_check_exit
@@ -6772,6 +6807,11 @@ cases:
       - mihomo_servers
       - mutation_outcome
       - mutation_probe
+      - routing_clash_rule_providers
+      - routing_mihomo_rule_providers
+      - routing_preset
+      - routing_singbox_rule_sets
+      - routing_xray_rule_counts
       - secret_needles
       - singbox_binary_version
       - singbox_check_exit
