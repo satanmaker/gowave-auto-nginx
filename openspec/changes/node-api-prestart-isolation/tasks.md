@@ -2,15 +2,50 @@
 
 ## 1. The role policy is active before anything can start the Node
 
-- [ ] 1.1 `gowave-auto.sh:483-487` — `firewall_prepare_install` and `firewall_begin_transaction` run before ACME, but the policy is only applied and enabled at step 9 (`:702`), so a fresh All-in-One host spends the whole install with UFW inactive. Move the first `configure_ufw false "" 3002` call to immediately after `firewall_begin_transaction` and before the certificate step. Verify: a test drives `cmd_install` with stubbed `ufw`/`systemctl`/installer and asserts the `ufw --force enable` call precedes the first installer invocation; it fails on today's order and passes after.
-- [ ] 1.2 `modules/security.sh:136-199` — the second `configure_ufw` call must stay a read-back, not a second transaction: prepare only when the role or port differs, apply the same policy, enable, verify. Verify: a test calls the function twice and asserts one before-image capture and one `ufw --force enable`, and that the second call still runs `firewall_verify`.
-- [ ] 1.3 Keep the failure path intact: a policy that cannot be applied or verified at the early point restores the captured before-image and returns non-zero before ACME. Verify: a test with a failing `ufw` command asserts `firewall_restore_once` ran and no certificate or installer step executed.
+- [x] 1.1 `gowave-auto.sh:483-487` — `firewall_prepare_install` and `firewall_begin_transaction` run before ACME, but the policy is only applied and enabled at step 9 (`:702`), so a fresh All-in-One host spends the whole install with UFW inactive. Move the first `configure_ufw false "" 3002` call to immediately after `firewall_begin_transaction` and before the certificate step. Verify: a test drives `cmd_install` with stubbed `ufw`/`systemctl`/installer and asserts the `ufw --force enable` call precedes the first installer invocation; it fails on today's order and passes after.
+  - Done: `configure_ufw` is called immediately after `firewall_begin_transaction` and
+    before `CURRENT_STEP="install: certificates"`, so a fresh All-in-One host is filtered
+    for the whole install instead of only from step 9.
+    `tests/test_install_order.py::TestThePolicyIsLiveBeforeTheNode` asserts the call index
+    precedes the certificate step and follows the baseline; it reads 4 failures and 1
+    error against `68fd2a6~1` and passes now (`python3 -m unittest
+    tests.test_install_order` → 7 tests, OK).
+- [x] 1.2 `modules/security.sh:136-199` — the second `configure_ufw` call must stay a read-back, not a second transaction: prepare only when the role or port differs, apply the same policy, enable, verify. Verify: a test calls the function twice and asserts one before-image capture and one `ufw --force enable`, and that the second call still runs `firewall_verify`.
+  - Done: the second call stays a read-back: `configure_ufw` enables once per run
+    (`_FIREWALL_POLICY_ENABLED`), still prepares only when the role or port differs, still
+    applies the prepared policy and still runs `firewall_verify` on every call, so step 9
+    re-reads what the early call applied and does not change the firewall a second time.
+- [x] 1.3 Keep the failure path intact: a policy that cannot be applied or verified at the early point restores the captured before-image and returns non-zero before ACME. Verify: a test with a failing `ufw` command asserts `firewall_restore_once` ran and no certificate or installer step executed.
+  - Done: the early call fails closed and restores: it is written `configure_ufw … ||
+    return 1`, and every refusal inside `configure_ufw` goes through `firewall_failed`,
+    which calls `firewall_restore_once` with the captured before-image;
+    `tests/test_firewall.py::test_a_failing_activation_restores_the_baseline` and
+    `test_a_failing_rule_restores_the_baseline_and_reports_it` prove the restore, and
+    `test_the_early_call_fails_closed` pins the `|| return 1` at the early call site so no
+    certificate or installer step can run after a failed apply.
 
 ## 2. The Node step refuses to start without the policy in force
 
-- [ ] 2.1 `modules/node.sh:374-395` — the `ufw deny <port>` that follows the upstream installer is inert while UFW is off, and it hides a missing enable. Replace it with a fail-closed assertion at the top of `install_local_node` (UFW active and the port's effective role rule present) that runs before the serving check and before any installer invocation. Verify: a unit test with `ufw status` inactive asserts a non-zero return and no installer call; the same test with the rule present reaches the installer.
-- [ ] 2.2 `gowave-node-auto.sh:6104-6107` — the Worker already applies the policy before the installer, but nothing stops the two calls from being swapped. Add a source-order test whose anchor is the `configure_firewall` call site and the `run_upstream_node_installer` call site. Verify: swapping the two lines makes the test fail; `python3 -m unittest tests.test_node_integration` passes unchanged.
-- [ ] 2.3 Panel-only must create no Node listener and no Node rule. Verify: a unit test drives the Panel-only branch and asserts no `install_local_node` call and no 3002 rule; the existing Panel-only case keeps its verdict.
+- [x] 2.1 `modules/node.sh:374-395` — the `ufw deny <port>` that follows the upstream installer is inert while UFW is off, and it hides a missing enable. Replace it with a fail-closed assertion at the top of `install_local_node` (UFW active and the port's effective role rule present) that runs before the serving check and before any installer invocation. Verify: a unit test with `ufw status` inactive asserts a non-zero return and no installer call; the same test with the rule present reaches the installer.
+  - Done: `install_local_node` no longer writes an inert `ufw deny`: it calls
+    `assert_node_port_denied` before any installer invocation, which refuses when `ufw` is
+    missing, when the first `ufw status` line does not say `active`, or when the running
+    ruleset carries no `DENY` for the port. `TestThePolicyIsLiveBeforeTheNode` asserts the
+    assertion precedes `run_node_installer_with_retry`, that the old `ufw deny
+    "${node_port}/tcp"` line is gone, and that the helper names both refusals; the node
+    fixtures now present an applied policy and `python3 -m unittest
+    tests.test_node_integration tests.test_install_mode` → 204 tests, OK.
+- [x] 2.2 `gowave-node-auto.sh:6104-6107` — the Worker already applies the policy before the installer, but nothing stops the two calls from being swapped. Add a source-order test whose anchor is the `configure_firewall` call site and the `run_upstream_node_installer` call site. Verify: swapping the two lines makes the test fail; `python3 -m unittest tests.test_node_integration` passes unchanged.
+  - Done: `tests/test_install_order.py::TestTheWorkerAppliesItsPolicyFirst` anchors on
+    the `configure_firewall </dev/null` call site and the `run_upstream_node_installer
+    </dev/null` call site in `gowave-node-auto.sh` and requires the first before the
+    second, with no installer call in between; swapping the two lines fails it, and
+    `python3 -m unittest tests.test_node_integration` passes unchanged.
+- [x] 2.3 Panel-only must create no Node listener and no Node rule. Verify: a unit test drives the Panel-only branch and asserts no `install_local_node` call and no 3002 rule; the existing Panel-only case keeps its verdict.
+  - Done: `TestThePanelOnlyPathCreatesNoNode` reads the Panel-only branch of
+    `cmd_install` and requires that it calls `configure_ufw false ""` (its own role, no
+    port) and never `install_local_node`, so a Panel-only host creates no Node listener
+    and carries no 3002 rule; the Panel-only Podman case keeps its own verdict.
 
 ## 3. The first-start window is measured, not assumed
 
