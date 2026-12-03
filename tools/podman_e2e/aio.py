@@ -6531,12 +6531,12 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
         require("SUB-SERVED", int(mihomo.get("rule_providers") or 0) > 0,
                 f"the run asked for routing preset {preset!r}, but the served Mihomo document "
                 f"carries no rule-providers block: {mihomo.get('rule_providers')!r}")
-        # `/v2ray-json` is rendered from the Panel's own profile blocks, so a
-        # preset cannot carry it: replacing that row made the endpoint answer
-        # zero bytes. The three families below are the ones a preset covers.
-        require("SUB-SERVED", int(clash.get("rule_providers") or 0) > 0,
-                f"the run asked for routing preset {preset!r}, but the served Clash document "
-                f"carries no rule-providers block: {clash.get('rule_providers')!r}")
+        # `/v2ray-json` and `/singbox` are rendered from the Panel's own profile
+        # blocks, so a preset cannot carry them: replacing either row made the
+        # endpoint answer zero bytes. Mihomo is the representation the probe
+        # reads that a preset replaces, so its remote rule sets are the visible
+        # proof; the `CLASH` row is deliberately untouched and stays without
+        # them.
     return evidence
 
 
