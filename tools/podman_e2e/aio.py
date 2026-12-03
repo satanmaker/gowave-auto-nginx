@@ -9687,10 +9687,25 @@ def read(path):
         return ""
 
 
+def read_head(path):
+    # The reason the rename gives is its first line, and a rollback that names
+    # every path it removed pushes that line past any tail window: with 28
+    # removed paths the first 4000 characters of stderr were entirely rollback
+    # output, so a case reading the tail alone could not see the reason at all.
+    # Both ends travel, so a reader sees what was said and how it ended.
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read(4000)
+    except OSError:
+        return ""
+
+
 print(json.dumps({
     "returncode": int(os.environ["RC"]),
     "stdout": read("/tmp/gowave-e2e-domain.out"),
     "stderr": read("/tmp/gowave-e2e-domain.err"),
+    "stdout_head": read_head("/tmp/gowave-e2e-domain.out"),
+    "stderr_head": read_head("/tmp/gowave-e2e-domain.err"),
 }, sort_keys=True))
 PY
 """
@@ -9988,7 +10003,13 @@ def case_domain_change_negative(product: AioProduct) -> Dict[str, Any]:
                 timeout=DOMAIN_CHANGE_TIMEOUT_SECONDS + 600,
             ),
         )
-        rollback_transcript = (rolled.get("stdout") or "") + (rolled.get("stderr") or "")
+        # Both ends of each stream: the report keeps a head and a tail, because the
+        # reason is printed first and the rollback that follows can be longer than
+        # any tail window.
+        rollback_transcript = "".join(
+            rolled.get(key) or ""
+            for key in ("stdout_head", "stdout", "stderr_head", "stderr")
+        )
         require(
             case_id, rolled.get("returncode") not in (None, 0),
             "the rename reported success although its restarted Panel never started: "
