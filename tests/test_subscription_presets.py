@@ -180,6 +180,39 @@ class TestFamilyContracts(unittest.TestCase):
                 presets.prepare("split-ru")
 
 
+class TestRuntimeKeysAreNotThePreset(unittest.TestCase):
+    """A preset carries routing, not the client's runtime.
+
+    `mode: rule` in a bundle made a Mihomo client keep rule mode after the probe
+    asked for global, and every multi-node data-plane case failed on it; `tun:`
+    needs a device the client image has not got, and `profile:` stores selection
+    on disk. All three are dropped from the applied bytes.
+    """
+
+    bundle = (
+        b"mode: rule\ntun:\n  enable: true\n  stack: system\n"
+        b"profile:\n  store-selected: true\n"
+        b"dns:\n  enable: true\nproxies:\n  - name: n\n    type: ss\n"
+        b"proxy-groups:\n  - name: proxy\n    type: select\n"
+        b"rules:\n  - MATCH,proxy\n"
+    )
+
+    def test_the_runtime_keys_are_dropped_and_routing_kept(self):
+        text = presets.strip_runtime_controls(self.bundle.decode())
+        self.assertNotIn("mode:", text)
+        self.assertNotIn("tun:", text)
+        self.assertNotIn("profile:", text)
+        for kept in ("dns:", "proxies:", "proxy-groups:", "rules:"):
+            self.assertIn(kept, text)
+
+    def test_the_digest_describes_the_bytes_that_are_applied(self):
+        with transport({"mihomo-ru-bundle.yaml": self.bundle}):
+            records = presets.prepare("split-ru")
+        mihomo = [record for record in records if record["family"] == "mihomo"][0]
+        self.assertNotIn(b"mode: rule", mihomo["body"])
+        self.assertEqual(mihomo["sha256"], presets.digest(mihomo["body"]))
+
+
 class TestVariantMatrix(unittest.TestCase):
     def test_leaving_the_templates_unchanged_applies_nothing(self):
         self.assertEqual(presets.files_for("none"), {})

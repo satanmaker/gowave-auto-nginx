@@ -149,6 +149,37 @@ def _as_json(body: bytes, filename: str) -> Any:
         raise PresetError(f"{filename}: not JSON: {error}") from error
 
 
+#: Top-level keys an upstream bundle may set that belong to the client's runtime,
+#: not to routing. `mode: rule` made a client keep rule mode after the probe asked
+#: for global, `tun:` needs a device the client image does not carry, and
+#: `profile:` stores selection state on disk — none of them is routing, so a
+#: preset drops them and keeps `dns`, `sniffer`, `proxies`, `proxy-groups`,
+#: `rule-providers` and `rules`.
+RUNTIME_KEYS = ("mode", "profile", "tun", "external-controller", "secret")
+
+#: The two YAML families, whose documents are line-oriented and carry no JSON.
+YAML_FAMILIES = ("mihomo", "stash")
+
+
+def strip_runtime_controls(text: str) -> str:
+    """Drop the runtime keys from a YAML document, keeping its routing.
+
+    The scan only looks at column zero, so an indented key of the same name
+    inside another block is left alone, and a blank line inside a dropped block
+    stays dropped until the next top-level key.
+    """
+    kept: List[str] = []
+    skipping = False
+    for line in text.splitlines(keepends=True):
+        at_top = line[:1] not in (" ", "\t")
+        stripped = line.strip()
+        if at_top and stripped and not stripped.startswith("#"):
+            skipping = stripped.split(":", 1)[0] in RUNTIME_KEYS
+        if not skipping:
+            kept.append(line)
+    return "".join(kept)
+
+
 def _yaml_text(body: bytes, filename: str) -> str:
     try:
         return body.decode("utf-8")
@@ -220,6 +251,10 @@ def prepare(choice: str, timeout: float = 60.0) -> List[Dict[str, Any]]:
     records: List[Dict[str, Any]] = []
     for family, filename in files_for(choice).items():
         body = fetch(filename, timeout=timeout)
+        if family in YAML_FAMILIES:
+            # The applied bytes, not the fetched ones: a client's runtime keys are
+            # the client's, and the digest has to describe what the Panel stores.
+            body = strip_runtime_controls(_yaml_text(body, filename)).encode("utf-8")
         CHECKERS[family](body, filename)
         records.append({
             "family": family,
