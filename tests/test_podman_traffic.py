@@ -187,6 +187,30 @@ class TestMihomoSelectionIsTheOneThatCarries(unittest.TestCase):
         self.addCleanup(server.shutdown)
         return server.server_address[1], state, recorded
 
+    def test_the_launched_copy_is_pinned_to_global(self):
+        """A served document that decides the route by rules cannot be switched.
+
+        mihomo 1.19.34 answers `204` to `PUT /configs {"mode":"global"}` and keeps
+        `rule`, measured on the pinned binary, so the copy the probe launches is
+        pinned before `mihomo -f`; the rules themselves are asserted by
+        `SUB-SERVED`.
+        """
+        served = "mode: rule\nproxies:\n  - name: n\nrules:\n  - MATCH,GLOBAL\n"
+        pinned = traffic_probe.force_global_mode(served)
+        self.assertTrue(pinned.startswith("mode: global\n"), pinned)
+        self.assertNotIn("mode: rule", pinned)
+        self.assertIn("proxies:", pinned)
+        self.assertIn("rules:", pinned)
+
+    def test_a_document_without_a_mode_gets_one(self):
+        pinned = traffic_probe.force_global_mode("proxies:\n  - name: n\n")
+        self.assertTrue(pinned.startswith("mode: global\n"), pinned)
+        self.assertIn("proxies:", pinned)
+
+    def test_an_indented_mode_is_left_alone(self):
+        served = "proxies:\n  - name: n\n    mode: something\n"
+        self.assertIn("    mode: something", traffic_probe.force_global_mode(served))
+
     def test_the_mode_is_set_and_read_back(self):
         port, state, recorded = self.controller(mode="rule")
         observed = traffic_probe.set_mihomo_mode(port)
