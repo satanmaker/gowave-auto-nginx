@@ -2994,7 +2994,7 @@ class TestResumePanelReuse(unittest.TestCase):
         return (
             "recovery_observe_worker_binding() {\n"
             '  case "${BINDING_MODE:-match}" in\n'
-            f"    match) case \"$1\" in ok.example.com) printf '{{\"version\":1,\"digest\":\"{'1' * 64}\"}}' ;;"
+            f"    match) case \"$1\" in ok.example.com|203.0.113.7) printf '{{\"version\":1,\"digest\":\"{'1' * 64}\"}}' ;;"
             f" *) printf '{{\"version\":1,\"digest\":\"{'2' * 64}\"}}' ;; esac ;;\n"
             f"    mismatch) printf '{{\"version\":1,\"digest\":\"{'f' * 64}\"}}' ;;\n"
             "    *) return 1 ;;\n"

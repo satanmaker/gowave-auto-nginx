@@ -913,7 +913,7 @@ recovery_reconcile_resume_nodes() {
     (( ${GOWAVE_DRAFT_RESUMED:-0} == 1 )) || return 0
     declare -F draft_load >/dev/null 2>&1 || return 0
     local document identities revision live verdict
-    local identity expectation profile attempt node_uuid host binding_state binding_rc=0
+    local identity expectation profile attempt node_uuid host binding_target binding_state binding_rc=0
     local klass action reason detail
     local -a identities_all=() expectations=() profiles=()
     document=$(draft_load 2>/dev/null) || return 0
@@ -958,8 +958,13 @@ for identity, checkpoint in sorted(document["checkpoints"].items()):
         # The machine is checked before the Panel answer is acted on: repairing
         # an association or scheduling recreation for a registration this
         # machine cannot claim is what a resume must not do.
+        # The pinned host key names the management address; a client hostname is
+        # only the fallback when the Panel answer carries no address at all.
+        binding_target=$(recovery_node_management_address \
+            "$live" "$(recovery_json_field "$expectation" recorded.node_uuid)")
+        [[ -n "$binding_target" ]] || binding_target=$(recovery_recorded_host "$expectation")
         binding_state=$(recovery_binding_verdict "$expectation" \
-            "$(recovery_recorded_host "$expectation")" "${GOWAVE_SSH_PORT:-22}") \
+            "$binding_target" "${GOWAVE_SSH_PORT:-22}") \
             || binding_rc=$?
         if (( binding_rc != 0 )); then
             case "$binding_state" in
@@ -1054,6 +1059,26 @@ recovery_observe_worker_binding() {
     declare -F ssh_bootstrap_machine_binding >/dev/null 2>&1 || return 1
     [[ -n "${GOWAVE_SSH_KNOWN_HOSTS:-}" && -f "${GOWAVE_SSH_KNOWN_HOSTS}" ]] || return 1
     ssh_bootstrap_machine_binding "$host" "$port"
+}
+
+# The management address the Panel records for one node.
+#
+# The trusted SSH target is the address the operator added the Worker by, not a
+# client hostname: the pinned host key on this host is written for that address,
+# and a domain would be checked against a different known-hosts entry.
+recovery_node_management_address() {
+    local live="$1" node_uuid="$2"
+    [[ -n "$node_uuid" ]] || return 1
+    printf '%s' "$live" | python3 -c '
+import json
+import sys
+
+answer = json.load(sys.stdin)
+for node in answer.get("nodes") or []:
+    if isinstance(node, dict) and node.get("uuid") == sys.argv[1]:
+        print(node.get("address") or "", end="")
+        break
+' "$node_uuid"
 }
 
 # Compare a recorded Worker binding with the machine answering now.

@@ -313,6 +313,7 @@ be published.
 - **DOT-RESTORE** — promotion target: Security and network isolation verification
 - **NGX-PIN** — promotion target: Independent Multi-Node acceptance topology
 - **MN-WORKER-RESUME** — promotion target: Distributed Worker VPS Deployment Verification
+- **MN-RESUME-IDENTITY** — promotion target: Distributed Worker VPS Deployment Verification
 - **MN-COMPOSED-MIXED** — promotion target: Distributed Worker VPS Deployment Verification
 - **AIO-DP-REALITY-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-REALITY-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints

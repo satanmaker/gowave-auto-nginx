@@ -1058,6 +1058,13 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "Distributed Worker VPS Deployment Verification",
     },
     {
+        "id": "MN-RESUME-IDENTITY",
+        "requirement": "Distributed Worker VPS Deployment Verification",
+        "assertion": "A resumed draft holds one planned Worker whose recorded machine does not answer and leaves another Worker bound to the machine this host observes. The held Worker stops as indeterminate before any Panel write, is never offered for a blind retry, and the surviving Worker keeps the checkpoint key it was reviewed under instead of being renumbered onto its sibling's key. Neither Worker is registered again or reinstalled: the Panel's node UUID and count and the Worker unit's MainPID and start time do not move.",
+        "topology": ["multi-node"],
+        "promotion_target": "Distributed Worker VPS Deployment Verification",
+    },
+    {
         "id": "MN-COMPOSED-MIXED",
         "requirement": "Distributed Worker VPS Deployment Verification",
         "assertion": "A full mixed-topology deployment (Panel + local Node + 1 remote Worker) runs through the real wizard flow with country entry, installs successfully, then simulates a Worker onboarding failure by breaking SSH connectivity, verifies the failure is clean, restores SSH and retries the Worker, sends SIGTERM to the process group the retry recorded for itself and requires the product's own exit status rather than the launcher's, applies that same assertion to a retry that traps SIGTERM and requires it to fail, restarts the Worker service, and finally verifies the Panel readback shows the Worker as connected with TLS verified, security report ready, and all identities (node name, credentials) preserved across the failure/retry/interrupt/restart cycle.",

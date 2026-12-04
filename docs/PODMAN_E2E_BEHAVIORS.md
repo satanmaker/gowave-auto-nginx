@@ -13,7 +13,7 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 46 across 9 areas, naming 275 of 275 catalog cases.
+Behaviours: 46 across 9 areas, naming 276 of 276 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
@@ -25,7 +25,7 @@ Behaviours: 46 across 9 areas, naming 275 of 275 catalog cases.
 | tls-dns-acme | 6 | 8 | 10 |
 | network-policy | 2 | 10 | 6 |
 | lifecycle | 8 | 28 | 21 |
-| failure-injection | 2 | 14 | 7 |
+| failure-injection | 2 | 15 | 7 |
 
 ## installation
 
@@ -115,5 +115,5 @@ Behaviours: 46 across 9 areas, naming 275 of 275 catalog cases.
 
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
-| Every injected fault is survived or reported without collateral damage | aio, multi-node | pre-push | `NEG-01-15`, `AIO-FAULT-DISK`, `AIO-FAULT-PANEL`, `AIO-FAULT-XRAY`, `AIO-FAULT-LATENCY`, `MN-OUTAGE`, `MN-RESTART`, `MN-SSH-DOWN`, `MN-DUP-ADD`, `MN-ENV-CONTRACT`, `MN-COMPOSED-MIXED`, `MN-WORKER-RESUME` | `NEG-14`, `NEG-13`, `NEG-01-10`, `NEG-11-12` |
+| Every injected fault is survived or reported without collateral damage | aio, multi-node | pre-push | `NEG-01-15`, `AIO-FAULT-DISK`, `AIO-FAULT-PANEL`, `AIO-FAULT-XRAY`, `AIO-FAULT-LATENCY`, `MN-OUTAGE`, `MN-RESTART`, `MN-SSH-DOWN`, `MN-DUP-ADD`, `MN-ENV-CONTRACT`, `MN-COMPOSED-MIXED`, `MN-WORKER-RESUME`, `MN-RESUME-IDENTITY` | `NEG-14`, `NEG-13`, `NEG-01-10`, `NEG-11-12` |
 | An interrupted mutation stays recoverable and its compensation is honest | aio, multi-node | pre-push | `AIO-INTERRUPT`, `HOOK-03` | `TXN-01`, `TXN-02`, `TXN-03` |
