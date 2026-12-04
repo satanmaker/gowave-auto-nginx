@@ -168,6 +168,7 @@ SUITES = {
         "test_ssh_bootstrap.TestFingerprintConfirmation",
         "test_ssh_bootstrap.TestHostKeyScan",
         "test_ssh_bootstrap.TestBootstrapPayloads",
+        "test_ssh_bootstrap.TestMachineBindingOnboarding",
         "test_ssh_bootstrap.TestPasswordHandling",
         "test_ssh_bootstrap.TestTimerGate",
         "test_ssh_bootstrap.TestStartAgentChecksItsOwnLoad",

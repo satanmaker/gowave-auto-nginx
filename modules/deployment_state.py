@@ -56,8 +56,14 @@ ANSWER_FIELDS = {
 CHECKPOINT_FIELDS = {
     'state', 'stage', 'attempt', 'node_uuid', 'profile_uuid', 'host_uuids',
     'registration', 'readiness', 'cleanup', 'recovery', 'reason_code',
-    'node_name',
+    'node_name', 'machine_binding',
 }
+#: The Worker machine binding a resume compares before it adopts a registration.
+#: The digest is derived from the machine identity observed over trusted SSH; the
+#: raw identity never enters the draft. A version is carried so a later binding
+#: scheme can be told apart instead of compared as if it were this one.
+BINDING_VERSION = 1
+BINDING_FIELDS = {'version', 'digest'}
 #: What the Panel stores in `nodes.name`: a `varchar(64)`, any printable text.
 NODE_NAME_PATTERN = r'[^\x00-\x1f\x7f]{1,64}'
 SCHEMA_VERSION = 2
@@ -65,6 +71,7 @@ STATES = {'pending', 'running', 'verified', 'failed', 'indeterminate', 'skipped'
 STAGES = {
     'pending', 'preflight', 'registration', 'prerequisites', 'security', 'acme',
     'deployment', 'verification', 'cleanup', 'recovery', 'complete',
+    'machine_binding',
 }
 
 
@@ -90,6 +97,22 @@ def _fields(value, required, optional=()):
 def _text(value, pattern, limit=253):
     if not isinstance(value, str) or len(value) > limit or not re.fullmatch(pattern, value):
         raise StateError('invalid state value')
+
+
+def _machine_binding(value, identity):
+    """A Worker's optional machine binding, kept out of every other component.
+
+    The Panel and the local Node are on this host, so a binding there would be
+    a second spelling of the same fact; only a planned remote Worker is bound.
+    """
+    if not identity.startswith('node-'):
+        raise StateError('machine binding on a non-node checkpoint')
+    if not isinstance(value, dict) or set(value) != BINDING_FIELDS:
+        raise StateError('invalid machine binding')
+    if type(value['version']) is not int or value['version'] != BINDING_VERSION:
+        raise StateError('unsupported machine binding version')
+    _text(value['digest'], r'[0-9a-f]{64}')
+    return value
 
 
 def _answers(answers):
@@ -179,6 +202,8 @@ def validate(document):
                 _text(value, r'[A-Z][A-Z0-9_]*', 64)
             elif key == 'node_name':
                 _text(value, NODE_NAME_PATTERN)
+            elif key == 'machine_binding':
+                _machine_binding(value, identity)
     digest = document['reviewed_digest']
     if digest is not None and digest != plan_digest(document):
         raise StateError('reviewed plan has changed')
@@ -365,7 +390,8 @@ def checkpoint_expectation(document, identity):
         raise StateError('checkpoint is absent')
     kind = 'panel' if identity == 'panel' else ('local-node' if identity == 'local-node' else 'node')
     recorded = {key: checkpoint[key] for key in ('state', 'stage', 'attempt')}
-    for key in ('node_uuid', 'profile_uuid', 'host_uuids', 'reason_code', 'recovery', 'node_name'):
+    for key in ('node_uuid', 'profile_uuid', 'host_uuids', 'reason_code', 'recovery',
+                'node_name', 'machine_binding'):
         if key in checkpoint:
             recorded[key] = checkpoint[key]
     recorded['installer_revision'] = document['installer_revision']

@@ -1105,6 +1105,12 @@ install_finish() {
             0)
                 if (( ${#RESUME_STOPPED_NODES[@]} > 0 )); then
                     resume_stopped=1
+                    # Read the held rows while the plan still holds every node,
+                    # so the summary names the Worker it was removed from.
+                    GOWAVE_HELD_NODES=()
+                    while IFS= read -r held_row; do
+                        [[ -n "$held_row" ]] && GOWAVE_HELD_NODES+=("$held_row")
+                    done < <(recovery_held_node_rows)
                     recovery_exclude_stopped_nodes
                     printf '\nResume: %d component(s) stopped and held out of this batch; every other component keeps its recorded status.\n' \
                         "${#RESUME_STOPPED_NODES[@]}" >&2

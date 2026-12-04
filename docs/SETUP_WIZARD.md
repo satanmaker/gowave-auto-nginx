@@ -415,6 +415,51 @@ the final check runs when the session ends so the operator always sees which sta
 финальная проверка запускается при завершении сессии, поэтому оператор всегда видит, какой этап
 превысил лимит.
 
+## Held Workers on resume / Удержанные Worker при возобновлении
+
+Before a planned Worker is registered, the wizard reads its machine identity over
+the already authorised SSH session and records only a versioned digest in the
+protected draft. A resume compares that record with the machine answering now
+before it accepts a saved registration, repairs its Panel association or marks
+it for recreation. A Worker the check cannot vouch for is held out of the batch,
+shown in the summary, and never offered for retry.
+
+The outcomes are separate. `not the one this Worker was registered from` means a
+different machine answers; `no recorded machine binding` means the draft predates
+the binding or never recorded one; `could not be read over trusted SSH` means the
+machine was not reachable under a pinned host key. An ambiguous Panel ownership
+is reported on its own. In every case the Worker's Panel records are left
+untouched and the rest of the deployment continues.
+
+Reconcile explicitly: check the original machine in the provider console, compare
+the Panel's node name, UUID, profile and Host associations, restore trusted access
+to the machine you intend to keep, and run the resume again. Do not approve a new
+host key without checking it out of band, do not keep temporary credentials or a
+temporary key for later, and do not delete Panel records merely to make the
+resume pass.
+
+До регистрации запланированного Worker мастер читает идентичность его машины по
+уже разрешённой сессии SSH и записывает в защищённый черновик только версию и
+дайджест. При возобновлении эта запись сверяется с машиной, которая отвечает
+сейчас, — до того как принять сохранённую регистрацию, исправить её привязку в
+панели или пометить узел на пересоздание. Worker, за которого проверка не
+ручается, удерживается вне пакета, показывается в итогах и не предлагается для
+повтора.
+
+Исходы различаются. `отвечающая машина — не та, что записана` означает другую
+машину; `нет записанной привязки к машине` — черновик старше этой записи или её
+никогда не было; `не удалось прочитать по доверенному SSH` — машина недоступна
+при закреплённом ключе хоста. Неоднозначная принадлежность записей в панели
+сообщается отдельно. Во всех случаях записи Worker в панели не меняются, а
+остальное развёртывание продолжается.
+
+Согласуйте вручную: проверьте исходную машину в консоли провайдера, сверьте имя
+узла, UUID, профиль и привязки Host в панели, восстановите доверенный доступ к
+той машине, которую хотите оставить, и повторите возобновление. Не подтверждайте
+новый ключ хоста без проверки по другому каналу, не сохраняйте временные учётные
+данные или временный ключ на будущее и не удаляйте записи панели только ради
+того, чтобы возобновление прошло.
+
 ## Deployment persistence and security-report formats / Форматы состояния и отчёта
 
 The security report is written by every role this installer hardens. An All-in-One or Panel-only
