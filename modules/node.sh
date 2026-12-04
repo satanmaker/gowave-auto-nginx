@@ -12,6 +12,15 @@ source "$SCRIPT_DIR/modules/xray_core.sh"
 source "$SCRIPT_DIR/modules/node_installer_pin.sh"
 GOWAVE_NODE_INSTALL_DIR="/opt/gowave-node"
 DEFAULT_NODE_PORT=3002
+# The Node release this tree is written against, pinned for the same reason the
+# Panel is: a deployment that follows `latest` changes under the operator between
+# two runs, and on 2026-12-03 that happened — 1.1.6 became 1.1.7 overnight and the
+# node stopped leaving the config the Panel sent at <runtime>/xray.json, handing it
+# to Xray over its runtime socket instead. The acceptance cases read that config
+# through the node's own /internal/get-config route for this release.
+# `GOWAVE_NODE_VERSION=latest` stays the explicit opt-out, and a release moves the
+# pin together with the matrix and the cases that depend on it.
+GOWAVE_NODE_DEFAULT_VERSION="1.1.7"
 
 extract_secret_key() {
     local gowave_dir="${1:-/opt/gowave}"
@@ -324,7 +333,7 @@ install_local_node() {
         validate_node_installer_pin || return 1
     fi
 
-    local normalized_node_ver="${GOWAVE_NODE_VERSION:-latest}"
+    local normalized_node_ver="${GOWAVE_NODE_VERSION:-${GOWAVE_NODE_DEFAULT_VERSION:-latest}}"
     if [[ "$normalized_node_ver" != "latest" && "$normalized_node_ver" != v* ]]; then
         normalized_node_ver="v$normalized_node_ver"
     fi

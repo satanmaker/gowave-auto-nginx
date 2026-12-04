@@ -62,7 +62,9 @@ def inbound_specs(node: str, vision: bool):
 
 
 NODE_VERSIONS = {
-    "node": "v1.0.5 (Go)",
+    # The release this run installs: a fixture that named another release
+    # would fail the very comparison it exists to support.
+    "node": "v" + str(matrix.load()["product"]["node_version"]) + " (Go)",
     "xray": "v26.11.9",
     "node_type": "go",
     "custom_core": False,
