@@ -95,8 +95,16 @@ INSTALL_TIMEOUT_SECONDS = 5400
 # listens" and "the installer returned" can be probed from a foreign container.
 # Long enough for the probe's own round trip, short enough not to dominate a cell.
 PRESTART_STALL_SECONDS = 45
-#: The window is observed for this long; the stall above is shorter on purpose.
-PRESTART_WINDOW_SECONDS = 900
+#: The window is watched for as long as the install it observes may run.
+#:
+#: The Node step comes late in the install — after packages, the Panel, the
+#: certificates and NGINX — so a fixed cap shorter than a slow install ends the
+#: watch before the unit is ever started. Measured on ubuntu-26.04 on 2026-12-04:
+#: the install spent 39 minutes on a degrading APT mirror, the Node started at
+#: the end, and a 900-second cap reported "the Node never listened" about a node
+#: that was listening by the time the run ended. The loop still ends as soon as
+#: the install thread returns, so this is a hang guard, not a wait.
+PRESTART_WINDOW_SECONDS = INSTALL_TIMEOUT_SECONDS
 PRESTART_DROPIN = "/etc/systemd/system/gowave-node.service.d/50-prestart-stall.conf"
 
 
@@ -110,18 +118,23 @@ def prestart_dropin(seconds: int = PRESTART_STALL_SECONDS) -> str:
     )
 
 
-def wait_for_listener(listening: Any, thread: Any, timeout_seconds: int) -> bool:
-    """Poll until the Node listens, the installer returns, or the window times out.
+def wait_for_listener(listening: Any, thread: Any, timeout_seconds: int) -> str:
+    """How the window ended: `bound`, `install-returned`, or `expired`.
 
-    A bounded helper rather than an inline loop: the stall is a fixed number of
-    seconds, so a poll that outlives it would be measuring a stopped service.
+    The three are not the same finding. `install-returned` says the product
+    finished its install without the Node ever listening, which is a defect;
+    `expired` says the watch ended while the install was still running, so
+    nothing about the Node was observed. Reporting the second as the first
+    invents a defect the evidence does not name.
     """
     deadline = time.monotonic() + timeout_seconds
-    while time.monotonic() < deadline and thread.is_alive():
+    while thread.is_alive():
         if listening():
-            return True
+            return "bound"
+        if time.monotonic() >= deadline:
+            return "expired"
         time.sleep(3)
-    return False
+    return "install-returned"
 
 
 def window_verdict(foreign_refused: bool, loopback_open: bool, denied_in_tables: bool) -> List[str]:
@@ -1867,9 +1880,14 @@ class AioProduct:
             )
             return (result.stdout or "").strip() not in ("", "0")
 
-        facts["listener_bound"] = wait_for_listener(listening, thread, PRESTART_WINDOW_SECONDS)
+        facts["window"] = wait_for_listener(listening, thread, PRESTART_WINDOW_SECONDS)
+        facts["listener_bound"] = facts["window"] == "bound"
         if not facts["listener_bound"]:
-            facts["reason"] = "the Node never listened during the stall, so the window was not observable"
+            facts["reason"] = {
+                "install-returned": "the install returned without the Node ever listening",
+                "expired": f"the watch ended after {PRESTART_WINDOW_SECONDS} s while the install "
+                           "was still running",
+            }.get(facts["window"], f"the window ended as {facts['window']!r}")
             return facts
         probe = f"{host.target_name}-prestart-probe"
         image = target_image.build(self.podman, self.distribution)
@@ -4807,6 +4825,14 @@ def case_prestart_window(product: AioProduct, context: Any) -> Dict[str, Any]:
     )
     require("AIO-PRESTART-WINDOW", facts.get("dropin_written") is True,
             f"the stall drop-in was not written: {facts.get('dropin_written')!r}")
+    if facts.get("window") == "expired":
+        # The watch ended before the install did, so the Node was never observed
+        # either way. Measured on ubuntu-26.04 on 2026-12-04, where a degrading
+        # APT mirror stretched the install past the old 900-second cap.
+        raise CaseIncomplete(
+            f"AIO-PRESTART-WINDOW: the watch ended after {PRESTART_WINDOW_SECONDS} s while the "
+            f"install was still running, so the Node was never observed: {facts.get('reason')!r}",
+        )
     require("AIO-PRESTART-WINDOW", facts.get("listener_bound") is True,
             f"the Node never listened during the window: {facts.get('reason')!r}")
     problems = window_verdict(
