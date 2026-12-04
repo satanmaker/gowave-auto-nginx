@@ -52,4 +52,9 @@
   `python3 -m tools.podman_e2e.trace --check` → `88 scenarios, 88 rows, 0 gaps`;
   `python3 -m tools.podman_e2e.catalog check` → `CATALOG: PASS`; full nonroot suite verdict recorded in
   the commit that carries it.
-- [ ] 5.3 Four-image acceptance run with the pins in place.
+- [x] 5.3 Four-image acceptance run with the pins in place.
+  Done: PR #8 run `47248246688` → 36/36 checks green after one rerun of three cells
+  that died on vendor egress (`azure.archive.ubuntu.com` unreachable, a partial
+  `systemd-resolved` dependency set, and a failed `SHA256SUMS` fetch from the
+  releases host); `WRK-06` and `MN-VISION` passed on the real 1.1.7 node in the
+  multi-node cells of debian-12, debian-13, ubuntu-24.04 and ubuntu-26.04.
