@@ -1,0 +1,18 @@
+# Tasks
+
+## 1. Stable Worker checkpoint routing
+
+- [ ] 1.1 Carry the reviewed plan key from `recovery_exclude_stopped_nodes` in `modules/recovery.sh` through batch execution, `_wizard_onboard_record` and `_retry_single_node` in `modules/wizard.sh`. In `tests/test_wizard.py`, exercise resume and selective retry with the first Worker stopped: the second must still use its original key, without reading or writing the first key on its behalf. Retain the reverse-order coverage.
+- [ ] 1.2 Maintain partial completion and correct per-Worker status when a Worker is held. Extend `TestOnboardingOutcomes` and `TestSelectiveRetry`: the held Worker is visible in the summary, cannot be selected for blind retry, and does not prevent a completed sibling from retaining its UUID and checkpoint.
+
+## 2. Trusted machine binding and reconciliation
+
+- [ ] 2.1 In `modules/deployment_state.py`, extend `CHECKPOINT_FIELDS`, validation and `checkpoint_expectation` for an optional, versioned Worker `machine_binding`. In `tests/test_deployment_state.py`, write through `--checkpoint` and read through `--expectation`, including after another checkpoint transition. Verify legacy draft reads, invalid binding rejection and unchanged review digest.
+- [ ] 2.2 In `ssh_bootstrap_onboard_one` (`modules/ssh_bootstrap.sh`), capture and durably record the binding over trusted SSH before the first Panel registration write. Test call order, unreadable or hostname-only evidence, failed checkpoint writes with no Panel registration, and temporary-access cleanup on refusal. Keep confirmed first onboarding working and assert that neither raw machine IDs nor bindings reach operator output or diagnostics.
+- [ ] 2.3 Gate `recovery_reconcile_resume_nodes`, resumed onboarding and `_retry_single_node` on fresh matching identity and unambiguous Panel ownership before accepting saved registration, repairing drift or scheduling recreation. Keep readiness separate from the binding. In `tests/test_wizard.py`, assert zero Panel writes for mismatch, legacy missing binding, bad SSH trust, unreadable evidence, ambiguous ownership and missing operation evidence even when Panel inventory is empty. Exercise the positive repair path, reuse without reinstall, proven first onboarding and a crash between recording the binding and recording the registration verdict.
+- [ ] 2.4 Document the separate operator outcomes and the safe manual reconciliation path for legacy or replacement Workers. Extend `TestWizardDocumentation` in `tests/test_wizard.py` to check that the instructions never suggest trusting a new key automatically, keeping temporary credentials or deleting registrations blindly.
+
+## 3. Integration verification
+
+- [ ] 3.1 Exercise real wizard resume on a disposable two-Worker Podman deployment; drive first-Worker refusal and verify that the healthy sibling retains its original key and Panel UUIDs, remains serving, and is not reinstalled or restarted. Check Panel readback and the refused Worker's unchanged records; verify revocation of any temporary access and register the case and its evidence in the acceptance catalog and traceability data.
+- [ ] 3.2 Run `bash -n` and `shellcheck --severity=error` for each changed shell script. Run `python3 -m unittest tests.test_wizard.TestResumedOnboarding tests.test_wizard.TestResumePanelReuse tests.test_wizard.TestOnboardingOutcomes tests.test_wizard.TestSelectiveRetry tests.test_wizard.TestWizardDocumentation tests.test_deployment_state tests.test_podman_matrix.TestMatrixCatalog tests.test_podman_traceability`, `python3 tests/run_ci.py --check-completeness` and `openspec validate worker-resume-identity --strict`. Record the acceptance revision, verdict and any checks not run.
