@@ -634,6 +634,147 @@ NODE_PORT = 3002
 # rather than a port the outside world can reach.
 NODE_API_INBOUND_TAG = "GOWAVE_NODE_API_INBOUND"
 
+# The configuration a node applied is not necessarily a file. From 1.1.7 the
+# node hands the Panel's config to Xray over its runtime socket and keeps no
+# copy on disk, but it publishes the socket and the token that reach it in
+# `<runtime>/connection.json` (mode 0600) and serves `GET /internal/get-config`
+# from that listener. The runtime file stays as the fallback for a release that
+# writes one, and every report names the side that answered, so a probe can
+# never be satisfied by a path the harness remembers.
+NODE_STATE_HELPERS = r'''
+import http.client
+import socket
+import urllib.parse
+
+RUNTIME_DIR = "/run/gowave-node"
+DISCOVERY_FILE = os.path.join(RUNTIME_DIR, "connection.json")
+CONFIG_FILE = os.path.join(RUNTIME_DIR, "xray.json")
+INTERNAL_CONFIG_PATH = "/internal/get-config"
+
+
+class UnixHTTPConnection(http.client.HTTPConnection):
+    """HTTP over a filesystem or abstract unix socket, which http.client lacks."""
+
+    def __init__(self, address, timeout=15):
+        super().__init__("localhost", timeout=timeout)
+        self._address = address
+
+    def connect(self):
+        target = self._address if self._address.startswith("/") else "\0" + self._address
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(self.timeout)
+        sock.connect(target.encode())
+        self.sock = sock
+
+
+def read_text(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def node_internal_config(address, token):
+    """The applied config from the node's own route, or the reason it is absent."""
+    connection = UnixHTTPConnection(address)
+    try:
+        connection.request(
+            "GET", INTERNAL_CONFIG_PATH + "?" + urllib.parse.urlencode({"token": token}),
+        )
+        response = connection.getresponse()
+        body = response.read()
+        status = response.status
+    except (OSError, http.client.HTTPException) as error:
+        return None, "%s: %s" % (type(error).__name__, error)
+    finally:
+        connection.close()
+    if status != 200:
+        return None, "GET %s answered %s: %s" % (
+            INTERNAL_CONFIG_PATH, status, body[:200].decode("utf-8", "replace"),
+        )
+    try:
+        config = json.loads(body.decode("utf-8", "replace"))
+    except json.JSONDecodeError as error:
+        return None, "the internal route answered non-JSON: %s" % error
+    if not isinstance(config, dict):
+        return None, "the internal route answered %s, not an object" % type(config).__name__
+    return config, ""
+
+
+def applied_config():
+    """What the node applied, read from the node, and which side answered."""
+    report = {"source": "", "config": None, "error": "", "discovery": {}}
+    raw = read_text(DISCOVERY_FILE)
+    if raw.strip():
+        try:
+            discovery = json.loads(raw)
+        except json.JSONDecodeError as error:
+            report["error"] = "connection.json is not JSON: %s" % error
+        else:
+            address = str(discovery.get("socket") or "")
+            token = str(discovery.get("token") or "")
+            report["discovery"] = {
+                "socket": address,
+                "token_present": bool(token),
+                "pid": discovery.get("pid"),
+            }
+            if address and token:
+                config, error = node_internal_config(address, token)
+                if config is not None:
+                    report.update({"source": "internal", "config": config})
+                    return report
+                report["error"] = error
+            else:
+                report["error"] = "connection.json names no socket and no token"
+    raw = read_text(CONFIG_FILE)
+    if raw.strip():
+        try:
+            config = json.loads(raw)
+        except json.JSONDecodeError as error:
+            report["error"] = "xray.json is not JSON: %s" % error
+        else:
+            if isinstance(config, dict):
+                report.update({"source": "file", "config": config, "error": ""})
+                return report
+            report["error"] = "xray.json is %s, not an object" % type(config).__name__
+    if not report["error"]:
+        report["error"] = "neither %s nor %s exists" % (DISCOVERY_FILE, CONFIG_FILE)
+    return report
+
+
+def inbound_facts(config):
+    """The inbounds, outbounds and API entry of one applied configuration."""
+    inbounds = []
+    for entry in config.get("inbounds") or []:
+        if not isinstance(entry, dict):
+            continue
+        stream = entry.get("streamSettings")
+        stream = stream if isinstance(stream, dict) else {}
+        inbounds.append({
+            "tag": str(entry.get("tag") or ""),
+            "type": str(entry.get("protocol") or ""),
+            "port": entry.get("port"),
+            "listen": str(entry.get("listen") or ""),
+            "network": str(stream.get("network") or "tcp"),
+            "security": str(stream.get("security") or "none"),
+        })
+    outbounds = config.get("outbounds")
+    api = config.get("api")
+    api = api if isinstance(api, dict) else {}
+    services = api.get("services")
+    return {
+        "inbounds": inbounds,
+        "outbound_count": len(outbounds) if isinstance(outbounds, list) else 0,
+        "api": {
+            "tag": str(api.get("tag") or ""),
+            "listen": str(api.get("listen") or ""),
+            "services": [str(service) for service in services] if isinstance(services, list) else [],
+        },
+    }
+'''
+
+
 # Everything the Worker can say about the Master it was told to trust. The
 # address arrives in the Worker's own firewall rule and in the peer of the live
 # control-plane connection, so the proof does not depend on a value the harness
@@ -668,16 +809,7 @@ import subprocess
 BINARY = "/opt/gowave-node/gowave-node"
 CORE = "/opt/gowave-node/rw-core"
 ENV_FILE = "/opt/gowave-node/.env"
-RUNTIME = "/run/gowave-node"
-CONFIG = os.path.join(RUNTIME, "xray.json")
-
-
-def text(path):
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            return handle.read()
-    except OSError:
-        return ""
+NODE_STATE_HELPERS_PLACEHOLDER
 
 
 def mode(path):
@@ -704,7 +836,7 @@ def options(path):
     # else in this file, the Panel secret above all, stays unread.
     wanted = {"NODE_PORT", "GOWAVE_NODE_RUNTIME_DIR"}
     found = {}
-    for line in text(path).splitlines():
+    for line in read_text(path).splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -715,59 +847,42 @@ def options(path):
     return found
 
 
-def applied(path):
-    raw = text(path)
-    try:
-        config = json.loads(raw) if raw.strip() else None
-    except json.JSONDecodeError:
-        return {"parsed": False, "inbounds": [], "outbound_count": 0, "api": {}}
-    if not isinstance(config, dict):
-        return {"parsed": False, "inbounds": [], "outbound_count": 0, "api": {}}
-    inbounds = []
-    for entry in config.get("inbounds") or []:
-        if not isinstance(entry, dict):
-            continue
-        stream = entry.get("streamSettings")
-        stream = stream if isinstance(stream, dict) else {}
-        inbounds.append({
-            "tag": str(entry.get("tag") or ""),
-            "type": str(entry.get("protocol") or ""),
-            "port": entry.get("port"),
-            "listen": str(entry.get("listen") or ""),
-            "network": str(stream.get("network") or "tcp"),
-            "security": str(stream.get("security") or "none"),
-        })
-    outbounds = config.get("outbounds")
-    api = config.get("api")
-    api = api if isinstance(api, dict) else {}
-    services = api.get("services")
-    return {
-        "parsed": True,
-        "inbounds": inbounds,
-        "outbound_count": len(outbounds) if isinstance(outbounds, list) else 0,
-        "api": {
-            "tag": str(api.get("tag") or ""),
-            "listen": str(api.get("listen") or ""),
-            "services": [str(service) for service in services] if isinstance(services, list) else [],
-        },
-    }
-
+state = applied_config()
+applied = {
+    "parsed": False,
+    "inbounds": [],
+    "outbound_count": 0,
+    "api": {},
+    "source": state["source"],
+    "error": state["error"],
+    "discovery": state["discovery"],
+}
+if isinstance(state.get("config"), dict):
+    applied.update(inbound_facts(state["config"]))
+    applied["parsed"] = True
 
 print(json.dumps({
     "binary": {"path": BINARY, "executable": os.access(BINARY, os.X_OK)},
     "version": run(BINARY, "version"),
     "status": run(BINARY, "status"),
     "paths": {
-        "runtime_dir": {"mode": mode(RUNTIME)},
-        "config": {"path": CONFIG, "mode": mode(CONFIG)},
+        "runtime_dir": {"mode": mode(RUNTIME_DIR)},
+        "config": {"path": CONFIG_FILE, "mode": mode(CONFIG_FILE)},
+        "discovery": {"path": DISCOVERY_FILE, "mode": mode(DISCOVERY_FILE)},
         "env": {"path": ENV_FILE, "mode": mode(ENV_FILE)},
         "core": {"path": CORE, "executable": os.access(CORE, os.X_OK)},
     },
     "options": options(ENV_FILE),
-    "applied": applied(CONFIG),
+    "applied": applied,
 }, sort_keys=True))
 PY
 """
+
+
+def worker_state_script() -> str:
+    """The Worker self-report with the shared applied-config reader spliced in."""
+    return WORKER_STATE_SCRIPT.replace("NODE_STATE_HELPERS_PLACEHOLDER", NODE_STATE_HELPERS)
+
 
 # What one node provisioned for one Vision domain, read from that node itself:
 # the certificate lineage the product asked the ACME fixture for, the NGINX
@@ -786,9 +901,9 @@ domain = sys.argv[1]
 port = int(sys.argv[2])
 LIVE = "/etc/letsencrypt/live"
 RENEWAL = "/etc/letsencrypt/renewal"
-CONFIG = "/run/gowave-node/xray.json"
 NGINX_STREAM = "/etc/nginx/stream-enabled"
 NGINX_CONF = "/etc/nginx/conf.d"
+NODE_STATE_HELPERS_PLACEHOLDER
 
 
 def openssl(*arguments):
@@ -874,28 +989,12 @@ def nginx():
 
 
 def applied():
-    try:
-        with open(CONFIG, "r", encoding="utf-8") as handle:
-            config = json.load(handle)
-    except (OSError, json.JSONDecodeError):
-        return {"parsed": False, "inbounds": []}
-    if not isinstance(config, dict):
-        return {"parsed": False, "inbounds": []}
-    inbounds = []
-    for entry in config.get("inbounds") or []:
-        if not isinstance(entry, dict):
-            continue
-        stream = entry.get("streamSettings")
-        stream = stream if isinstance(stream, dict) else {}
-        inbounds.append({
-            "tag": str(entry.get("tag") or ""),
-            "type": str(entry.get("protocol") or ""),
-            "port": entry.get("port"),
-            "listen": str(entry.get("listen") or ""),
-            "network": str(stream.get("network") or "tcp"),
-            "security": str(stream.get("security") or "none"),
-        })
-    return {"parsed": True, "inbounds": inbounds}
+    state = applied_config()
+    facts = {"parsed": False, "inbounds": [], "source": state["source"], "error": state["error"]}
+    if isinstance(state.get("config"), dict):
+        facts.update(inbound_facts(state["config"]))
+        facts["parsed"] = True
+    return facts
 
 
 print(json.dumps({
@@ -913,6 +1012,7 @@ def node_vision_script(domain: str, port: int) -> str:
     """The probe for one node and one Vision name, with both values quoted."""
     return (
         NODE_VISION_SCRIPT
+        .replace("NODE_STATE_HELPERS_PLACEHOLDER", NODE_STATE_HELPERS)
         .replace("VISION_DOMAIN_PLACEHOLDER", shlex.quote(domain))
         .replace("VISION_PORT_PLACEHOLDER", str(int(port)))
     )
@@ -1644,7 +1744,7 @@ class MultiNodeProduct:
         host = self.require_worker()
         if self.worker_state_cache is None:
             result = self.podman.exec_bash(
-                host.worker_name, WORKER_STATE_SCRIPT, check=False,
+                host.worker_name, worker_state_script(), check=False,
                 timeout=WORKER_STATE_TIMEOUT_SECONDS,
             )
             require(
@@ -5784,12 +5884,19 @@ def case_worker_config(product: MultiNodeProduct) -> Dict[str, Any]:
 
     facts = product.worker_state(WORKER_CONFIG_CASE_ID)
     paths = facts.get("paths") or {}
-    config_path = (paths.get("config") or {}).get("path") or "/run/gowave-node/xray.json"
     applied = facts.get("applied") or {}
+    source = str(applied.get("source") or "")
+    require(
+        WORKER_CONFIG_CASE_ID,
+        source in ("internal", "file"),
+        f"the Worker published no applied configuration: "
+        f"{(applied.get('error') or 'no reason reported')}",
+    )
     require(
         WORKER_CONFIG_CASE_ID,
         applied.get("parsed") is True,
-        f"the config the Worker applied at {config_path} is not a JSON object",
+        f"the config the Worker applied is not a JSON object, read from "
+        f"{source!r}: {applied.get('error') or 'no reason reported'}",
     )
     inbounds = [entry for entry in applied.get("inbounds") or [] if isinstance(entry, dict)]
     api_config = applied.get("api") or {}
@@ -5840,18 +5947,28 @@ def case_worker_config(product: MultiNodeProduct) -> Dict[str, Any]:
 
     runtime_mode = (paths.get("runtime_dir") or {}).get("mode")
     config_mode = (paths.get("config") or {}).get("mode")
+    discovery_mode = (paths.get("discovery") or {}).get("mode")
     env_mode = (paths.get("env") or {}).get("mode")
     require(
         WORKER_CONFIG_CASE_ID,
         runtime_mode == "0o700",
         f"the Worker's runtime directory is {runtime_mode!r} instead of 0700, so the "
-        f"config inside it is reachable by other local users",
+        f"configuration inside it is reachable by other local users",
+    )
+    # What carries the secret depends on the release, not on the claim: a config
+    # file holds the REALITY key material and the client credentials, and the
+    # discovery file holds the token that returns that config from the node. Each
+    # is private when it exists, and the side that answered is the one checked.
+    guarded = (
+        ("the applied config", config_mode)
+        if source == "file"
+        else ("the discovery file that exchanged for the config", discovery_mode)
     )
     require(
         WORKER_CONFIG_CASE_ID,
-        config_mode == "0o600",
-        f"the applied config is {config_mode!r} instead of 0600 although it carries the "
-        f"REALITY key material and client credentials",
+        guarded[1] == "0o600",
+        f"{guarded[0]} is {guarded[1]!r} instead of 0600 although it carries the "
+        f"REALITY key material, the client credentials or the token that returns them",
     )
     require(
         WORKER_CONFIG_CASE_ID,
@@ -5870,6 +5987,7 @@ def case_worker_config(product: MultiNodeProduct) -> Dict[str, Any]:
         "declared_inbound_count": len(declared),
         "worker_inbound_count": len(serving),
         "applied_inbound_count": len(inbounds),
+        "applied_source": source,
         "api_inbound_tag": api[0].get("tag") if api else "",
         "api_inbound_type": api[0].get("type") if api else "",
         "api_inbound_listen": api[0].get("listen") if api else "",
@@ -5880,6 +5998,7 @@ def case_worker_config(product: MultiNodeProduct) -> Dict[str, Any]:
         "node_port": options.get("NODE_PORT"),
         "runtime_mode": runtime_mode,
         "config_mode": config_mode,
+        "discovery_mode": discovery_mode,
         "env_mode": env_mode,
     }
 
@@ -5953,8 +6072,9 @@ def case_vision_independence(product: MultiNodeProduct) -> Dict[str, Any]:
         require(
             VISION_CASE_ID,
             applied.get("parsed") is True,
-            f"the {node} node has no parseable applied config at "
-            f"/run/gowave-node/xray.json, so the inbounds it serves cannot be observed",
+            f"the {node} node published no parseable applied config "
+            f"({applied.get('error') or 'no reason reported'}), so the inbounds it "
+            f"serves cannot be observed",
         )
         loaded = [entry for entry in applied.get("inbounds") or [] if isinstance(entry, dict)]
         loaded_vision = [entry for entry in loaded if vision_matches(entry, identity)]
@@ -5974,6 +6094,7 @@ def case_vision_independence(product: MultiNodeProduct) -> Dict[str, Any]:
         )
         evidence[f"{node}_vhosts"] = ",".join(vhosts)
         evidence[f"{node}_applied_inbounds"] = len(loaded)
+        evidence[f"{node}_applied_config_source"] = str(applied.get("source") or "")
         evidence[f"{node}_applied_vision_inbounds"] = len(loaded_vision)
 
         if enabled:

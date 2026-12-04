@@ -82,10 +82,9 @@ Re-ranked on 2026-12-03 against `95cf181` after four independent source reviews.
 
 **Acceptance.** On disposable hosts, show overlapping install intervals and report elapsed time against the same sequential batch. Verify both registered nodes and their served TLS/client traffic. Inject a failure on one Worker and interrupt a separate batch: a healthy sibling stays registered and serving, no temporary access is left usable beyond its allowed lifetime, and resume neither duplicates nor reinstalls an already verified node. Preserve the existing single-Worker path.
 
-## 19. Adapt the applied-config cases to `gowave-node` 1.1.7
+## 19. Adapt the applied-config cases to `gowave-node` 1.1.7 — closed
 
-**Current.** The matrix pins `node_version: 1.1.6`, because the suite is written
-against that build: `WRK-06` and `MN-VISION` read the config a node applied from
+**What happened.** The suite read the config a node applied from
 `/run/gowave-node/xray.json`. On 2026-12-03 upstream released `1.1.7`; between the
 14:49 and 23:13 runs of this suite the installed node moved from `1.1.6` to
 `1.1.7`, the applied config stopped appearing at that path, and all eight
@@ -93,15 +92,31 @@ multi-node cells failed on `WRK-06` and `MN-VISION` with no change of ours. The
 pin was part of the review remediation, where the same class of drift had already
 broken the installer and the Xray core.
 
-**Done when.** Read the 1.1.7 node's own status and locate the config it applies,
-then either point the two cases at the new location or make the reader report
-that the node keeps it somewhere else (`INCOMPLETE`, naming the path it looked
-for) instead of failing as if the config were malformed. Move the pin to `1.1.7`
-in the same commit that carries the cases, and prove it on all four images.
+**What the 1.1.7 node actually does.** With no custom s6 run script it hands the
+Panel's config to Xray over its runtime socket and keeps no copy on disk
+(`internal/xray/process.go`, `internal/xray/config.go`). It does publish the path
+to what it activated: `<runtime>/connection.json`, mode 0600, names the socket and
+the internal REST token, and `GET /internal/get-config?token=…` returns the config
+object the node handed to the core — the same object, including the API inbound,
+the `StatsService` entry and the Panel-sent inbounds with their users.
 
-**Why it is deferred.** It needs the new build's layout, which is only visible on
-a host that has it — and until then a pinned release is what the harness can
-honestly claim to measure.
+**What changed.** `WRK-06` and `MN-VISION` read the applied configuration through
+that route, name the side that answered in their evidence, and keep the runtime
+file as the fallback for a release that writes one; when neither exists the case
+fails naming both places it looked. The claims are the ones the cases already
+made — declared inbound set, API inbound, stats service, outbounds — and the
+private-state claim moved to the two files that exist on 1.1.7: the runtime
+directory at 0700 and the discovery record at 0600, which is exactly as sensitive
+as the config it can be exchanged for. The product and the matrix now pin the
+Panel at `1.4.1` and the Node at `1.1.7`, with `latest` as the explicit opt-out,
+and both READMEs say that the pin moves with a script release and that a manual
+version change is unsupported.
+
+**Evidence.** `tests/test_podman_worker_state.py` runs the probe's own reader
+against a stub that answers the way the node's internal listener does, and
+against the file fallback, the 403 and the neither-exists paths, so the read
+path is exercised without a node in the loop. The four-image acceptance run that
+carries the pin is the measurement for this entry.
 
 ## Deferred: revisit only on evidence
 

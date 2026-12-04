@@ -866,8 +866,8 @@ Use explicit `sudo NAME=value ...` assignments for the non-secret overrides you 
 | Identifier | Meaning/default and caution |
 | --- | --- |
 | `GOWAVE_WIZARD_LANG` | `en` or `ru`; otherwise terminal language selection |
-| `GOWAVE_PANEL_VERSION` | Panel release selector at install; default `latest`, with checksum verification |
-| `GOWAVE_NODE_VERSION` | Node release selector during deployment; default `latest`, separate from the pinned installer/core |
+| `GOWAVE_PANEL_VERSION` | Panel release selector at install; default `1.4.1`, with checksum verification. `latest` is the explicit opt-out |
+| `GOWAVE_NODE_VERSION` | Node release selector during deployment; default `1.1.7`, separate from the pinned installer/core. `latest` is the explicit opt-out |
 | `VISION_DOMAIN` | Legacy local-install optional Vision fallback; explicit fourth domain wins |
 | `GOWAVE_SSH_FINGERPRINT` | Independently verified Worker fingerprint for temporary-access bootstrap |
 | `GOWAVE_SSH_PASSWORD_FILE` | Private mode-0600 password file for bootstrap; not a password value |
@@ -882,6 +882,16 @@ Artifact-file, installer-commit/checksum, state-path and ACME/Podman-test overri
 and isolated testbeds. They are not required production settings; use the owning source/test guide
 before changing them. Never put `SECRET_KEY`, admin passwords, JWTs, private keys or subscription URLs
 in argv, issue attachments or diagnostic logs. Redact values, not just variable names.
+
+#### Pinned Panel and Node releases
+
+This release is written against GoWave Panel `1.4.1` and GoWave Node `1.1.7`, and the installers
+configure exactly those two releases when `GOWAVE_PANEL_VERSION` and `GOWAVE_NODE_VERSION` are unset.
+The pin moves with a script release: a newer Panel or Node arrives when a GoWave Auto NGINX release
+names it, together with the acceptance cases written against it. Pointing either variable at another
+release — `latest` included — is unsupported and carries no guarantee. The node API surface, the
+configuration the installer expects the node to keep and the subscription templates are all written
+for the pinned pair, and a deployment that follows upstream can change under you between two runs.
 
 <a id="security"></a>
 ## 11. Files, services and security model

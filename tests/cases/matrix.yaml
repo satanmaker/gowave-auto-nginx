@@ -21,12 +21,14 @@ product:
   # installed binaries against. Every one is pinned: a suite that installs
   # `latest` measures whatever upstream published overnight, and on 2026-12-03
   # that happened — `gowave-node` moved from 1.1.6 to 1.1.7 between two runs of
-  # this suite, the applied config stopped appearing at /run/gowave-node/xray.json,
-  # and WRK-06 and MN-VISION failed on all four images with no change of ours.
-  # A pinned release is what the harness is written against; moving the pin is a
-  # deliberate commit that carries the cases with it.
+  # this suite and stopped leaving the config the Panel sent at
+  # <runtime>/xray.json, so WRK-06 and MN-VISION failed on all four images with
+  # no change of ours. A pinned release is what the harness is written against;
+  # moving the pin is a deliberate commit that carries the cases with it, and the
+  # product defaults in `modules/panel.sh` and `modules/node.sh` carry the same
+  # numbers.
   panel_version: "1.4.1"
-  node_version: "1.1.6"
+  node_version: "1.1.7"
   xray_version: "26.11.9"
   xray_client_version: "26.11.9"
   mihomo_client_version: "1.19.34"

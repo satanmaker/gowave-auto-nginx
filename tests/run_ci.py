@@ -20,6 +20,7 @@ SUITES = {
         "test_preflight.TestPreflightProxyRefusal",
         "test_preflight.TestPreflightDocumentation",
         "test_readme.TestReadme",
+        "test_readme.TestThePinsAreTheDocumentedOnes",
         "test_agents_map.TestAgentsArchitectureMap",
         "test_readme.TestTheResultSectionsStayPaired",
         "test_failure_report.TestFailureReport",

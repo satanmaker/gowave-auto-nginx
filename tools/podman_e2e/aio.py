@@ -1082,8 +1082,13 @@ if MODE == "renew":
     started = time.monotonic()
     attempts = []
     renewal, log_text = None, ""
+    attempt_before = report["live"]
     for attempt in range(1, RENEWAL_ATTEMPTS + 1):
         attempt_dir = "%s-%d" % (LOG_DIR, attempt)
+        # The reading this attempt starts from. A retried attempt follows a
+        # success that installed a leaf of its own, so only the reading taken
+        # here can attribute what happens next to the attempt that is reported.
+        attempt_before = live()
         renewal = run(
             ("certbot", "renew", "--cert-name", DOMAIN, "--force-renewal",
              "--non-interactive", "--no-random-sleep-on-renew", "--logs-dir", attempt_dir),
@@ -1095,6 +1100,7 @@ if MODE == "renew":
             "attempt": attempt,
             "returncode": renewal["returncode"],
             "challenged": performed,
+            "serial_before": attempt_before.get("serial"),
         })
         # A failed attempt is the answer when an outage is installed, so only the
         # silent one — success with no challenge — is worth asking again.
@@ -1112,6 +1118,9 @@ if MODE == "renew":
             "attempts": attempts,
         },
         "certbot_log": log_text,
+        # What the reported attempt started from, which is the only reading a
+        # "the failure changed nothing" claim may compare against.
+        "live_before_renewal": attempt_before,
         "live_after": live(),
         "archive_after": archive(),
         "service_after": after_hook,
@@ -5776,8 +5785,16 @@ def require_failure_left_the_lineage_alone(
     Certbot only saves on success, so the archive growing without a new leaf — or
     the leaf changing without a served reload — would mean the certificate the
     host depends on was mutated by an attempt that never succeeded.
+
+    The comparison starts from the reading taken immediately before the attempt
+    whose verdict is being explained, not from the phase's opening one: a phase
+    that first produced a certificate without performing a challenge (the fixture
+    reusing a valid authorization) legitimately replaced the leaf, and blaming
+    that replacement on the attempt that then failed would report a fixture's
+    reuse as a product defect. The attempt list travels with the verdict so both
+    events stay visible.
     """
-    before = facts.get("live") or {}
+    before = facts.get("live_before_renewal") or facts.get("live") or {}
     after = facts.get("live_after") or {}
     require(case_id, before.get("present") and after.get("present"),
             f"{role}: the lineage for {domain} disappeared after a failed renewal "
@@ -5796,6 +5813,7 @@ def require_failure_left_the_lineage_alone(
         "serial": after.get("serial"),
         "not_before": after.get("not_before"),
         "archive": archive_after,
+        "attempts": (facts.get("renewal") or {}).get("attempts") or [],
     }
 
 
@@ -5809,7 +5827,8 @@ def require_failure_left_the_certificate_serving(
     renewal: the validator failing must not take the served certificate with it.
     """
     verified = require_client_certificate(case_id, role, domain, report, expected_status)
-    unchanged = (facts.get("live") or {}).get("not_before_epoch")
+    unchanged = (facts.get("live_before_renewal") or facts.get("live") or {}).get(
+        "not_before_epoch")
     require(case_id, isinstance(unchanged, int),
             f"{role}: the installed certificate for {domain} reports no parseable notBefore")
     served = verified.get("not_before")

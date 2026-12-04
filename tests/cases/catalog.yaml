@@ -8453,10 +8453,12 @@ cases:
 - id: WRK-06
   requirement: Distributed Worker VPS Deployment Verification
   live_scenario: null
-  assertion: 'The config the Worker node actually loaded is the one the Panel assigned to it: every declared
-    inbound matches on tag, protocol, port, transport, and security layer, the applied config declares
-    outbounds, and the runtime directory, applied config, and settings file are private.'
-  assertion_sha256: b8bfd93dfec6957016ad5e6b32cca21fd6260eb320cef19a0ee66ac2a78c8a2c
+  assertion: 'The config the Worker node actually applied is the one the Panel assigned to it, read from
+    the Node''s own internal get-config route or from the runtime file a release writes: every declared
+    inbound matches on tag, protocol, port, transport, and security layer, the applied config carries
+    the node''s own API inbound and StatsService and declares outbounds, the runtime directory is 0700,
+    whichever file carries the config or the token that returns it is 0600, and the settings file is private.'
+  assertion_sha256: d876186cd369d5c17b7158ad146e4b5ade565b135e69488b2b57a4e44252ba9a
   runs_in:
   - podman
   state: incubating
@@ -8474,8 +8476,10 @@ cases:
       - api_inbound_type
       - api_services
       - applied_inbound_count
+      - applied_source
       - config_mode
       - declared_inbound_count
+      - discovery_mode
       - env_mode
       - inbound_ports
       - inbound_tags

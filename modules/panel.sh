@@ -9,7 +9,12 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tempdir.sh"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/artifact.sh"
 
 GOWAVE_INSTALL_DIR="/opt/gowave"
-GOWAVE_DEFAULT_VERSION="latest"
+# The Panel release this installer is written against. It is pinned for the same
+# reason the Xray core is: a deployment that follows `latest` changes under the
+# operator between two runs, and on 2026-12-03 that happened to the Node — 1.1.6
+# became 1.1.7 overnight and the node stopped leaving its applied config where
+# this tree reads it. `GOWAVE_PANEL_VERSION=latest` remains the explicit opt-out.
+GOWAVE_DEFAULT_VERSION="1.4.1"
 GOWAVE_REPO="aaaSaZaN/gowave"
 
 ensure_gowave_user() {

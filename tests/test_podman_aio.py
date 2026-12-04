@@ -4277,6 +4277,40 @@ class TestAcmeRenewalProbe(unittest.TestCase):
                          [False, True])
         self.assertIn(f"http-01 challenge for {aio.PANEL_DOMAIN}", facts["certbot_log"])
 
+    def test_a_failed_attempt_after_a_silent_success_starts_from_the_new_leaf(self):
+        # The retry above can follow a genuine success: the fixture answered the
+        # first attempt with a certificate and installed it, and the second attempt
+        # is the one an outage denies. The phase's opening reading belongs to that
+        # success, so the probe also reports the reading the failing attempt started
+        # from — otherwise "the failure changed nothing" is measured against a leaf
+        # an earlier attempt legitimately replaced.
+        with tempfile.TemporaryDirectory() as tmpdir:
+            main_pid = self.spare_pid()
+            layout = self.build_target(Path(tmpdir), main_pid)
+            counter = layout["root"] / "certbot-calls"
+            self.rewrite_certbot(layout, (
+                "#!/bin/sh\n"
+                f'calls=$(cat {counter} 2>/dev/null || echo 0)\n'
+                f"printf '%s' $((calls + 1)) > {counter}\n"
+                'if [ "$calls" = 0 ]; then\n'
+                f"  printf 'new' > {layout['live_root']}/{aio.PANEL_DOMAIN}/fullchain.pem\n"
+                "  exit 0\n"
+                "fi\n"
+                f'printf "%s\\n" "http-01 challenge for {aio.PANEL_DOMAIN}" >&2\n'
+                'printf "%s\\n" "Some challenges have failed." >&2\n'
+                "exit 1\n"
+            ))
+            facts = self.run_probe("renew", layout, main_pid)
+            calls = counter.read_text(encoding="utf-8")
+        self.assertEqual(calls, "2")
+        self.assertEqual(facts["live"]["serial"], "0A1B")
+        self.assertEqual(facts["live_before_renewal"]["serial"], "0C2D")
+        self.assertEqual(facts["live_after"]["serial"], "0C2D")
+        self.assertEqual([item["serial_before"] for item in facts["renewal"]["attempts"]],
+                         ["0A1B", "0C2D"])
+        self.assertEqual([item["returncode"] for item in facts["renewal"]["attempts"]],
+                         [0, 1])
+
     def test_a_refused_renewal_is_not_asked_again(self):
         # A refusal is the answer, not a fixture coin flip: retrying it would spend
         # the outage's evidence and could turn one refusal into a reported success.
@@ -4508,6 +4542,50 @@ class TestAcmeOutageCase(unittest.TestCase):
 
     def test_a_failed_attempt_that_replaced_the_leaf_fails_the_case(self):
         attempt = acme_failed_attempt("challenge", issued_epoch=self.installed)
+        attempt["live_after"] = acme_certificate(
+            f"{aio.ACME_LINEAGE_DIR}/{aio.PANEL_DOMAIN}/fullchain.pem", "0E3F",
+            self.first_renewal,
+        )
+        self.reject("changed the installed certificate", challenge_attempt=attempt)
+
+    def test_a_silent_success_before_the_failed_attempt_is_not_blamed_on_it(self):
+        # The fixture answered the phase's first attempt with a certificate and no
+        # challenge, so that attempt legitimately installed a leaf and the retry is
+        # the one that met the closed webroot. The failure changed nothing from the
+        # reading it started from; the phase's opening reading belongs to the
+        # success, and attributing it to the failure is what turned this case red
+        # on one image and green on three.
+        silent = acme_moment(120)
+        attempt = acme_failed_attempt("challenge", issued_epoch=self.installed)
+        attempt["live_before_renewal"] = acme_certificate(
+            f"{aio.ACME_LINEAGE_DIR}/{aio.PANEL_DOMAIN}/fullchain.pem", "0C2D", silent,
+        )
+        attempt["live_after"] = dict(attempt["live_before_renewal"])
+        attempt["renewal"]["attempts"] = [
+            {"attempt": 1, "returncode": 0, "challenged": False, "serial_before": "0A1B"},
+            {"attempt": 2, "returncode": 1, "challenged": True, "serial_before": "0C2D"},
+        ]
+        plan = self.phases()
+        evidence, _podman = self.contract(
+            challenge_attempt=attempt,
+            served=[
+                acme_served_report(attempt),
+                acme_served_report(plan["challenge_recovered"]),
+                acme_served_report(plan["directory_attempt"]),
+                acme_served_report(plan["directory_renewed"]),
+            ],
+        )
+        lineage = evidence["challenge_outage"]["lineage"]
+        self.assertEqual(lineage["serial"], "0C2D")
+        self.assertEqual([item["returncode"] for item in lineage["attempts"]], [0, 1])
+        self.assertEqual([item["challenged"] for item in lineage["attempts"]], [False, True])
+
+    def test_the_failure_that_follows_a_silent_success_is_still_measured(self):
+        silent = acme_moment(120)
+        attempt = acme_failed_attempt("challenge", issued_epoch=self.installed)
+        attempt["live_before_renewal"] = acme_certificate(
+            f"{aio.ACME_LINEAGE_DIR}/{aio.PANEL_DOMAIN}/fullchain.pem", "0C2D", silent,
+        )
         attempt["live_after"] = acme_certificate(
             f"{aio.ACME_LINEAGE_DIR}/{aio.PANEL_DOMAIN}/fullchain.pem", "0E3F",
             self.first_renewal,

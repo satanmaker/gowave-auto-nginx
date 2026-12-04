@@ -632,7 +632,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "WRK-06",
         "requirement": "Distributed Worker VPS Deployment Verification",
-        "assertion": "The config the Worker node actually loaded is the one the Panel assigned to it: every declared inbound matches on tag, protocol, port, transport, and security layer, the applied config declares outbounds, and the runtime directory, applied config, and settings file are private.",
+        "assertion": "The config the Worker node actually applied is the one the Panel assigned to it, read from the Node's own internal get-config route or from the runtime file a release writes: every declared inbound matches on tag, protocol, port, transport, and security layer, the applied config carries the node's own API inbound and StatsService and declares outbounds, the runtime directory is 0700, whichever file carries the config or the token that returns it is 0600, and the settings file is private.",
         "topology": ["multi-node"],
         "promotion_target": "Distributed Worker VPS Deployment Verification",
     },

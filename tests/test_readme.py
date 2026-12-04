@@ -304,5 +304,60 @@ class TestTheResultSectionsStayPaired(unittest.TestCase):
                          "the pin section appears more than once")
 
 
+class TestThePinsAreTheDocumentedOnes(unittest.TestCase):
+    """One release per component: the product default, the matrix and the guides.
+
+    A deployment that follows `latest` changes under the operator between two
+    runs — on 2026-12-03 the Node moved from 1.1.6 to 1.1.7 overnight and the
+    applied-config cases failed on all four images. The places that name a
+    release are therefore compared to each other, so a pin can only move in a
+    commit that moves all of them.
+    """
+
+    def product_default(self, module: str, variable: str) -> str:
+        text = (ROOT / "modules" / module).read_text(encoding="utf-8")
+        match = re.search(rf'^{variable}="([^"]+)"', text, re.MULTILINE)
+        self.assertIsNotNone(match, f"{module} declares no {variable}")
+        return match.group(1)
+
+    def pinned(self) -> dict:
+        manifest = yaml.safe_load((ROOT / "tests/cases/matrix.yaml").read_text(encoding="utf-8"))
+        return {
+            "panel": (
+                self.product_default("panel.sh", "GOWAVE_DEFAULT_VERSION"),
+                str(manifest["product"]["panel_version"]),
+                "GOWAVE_PANEL_VERSION",
+            ),
+            "node": (
+                self.product_default("node.sh", "GOWAVE_NODE_DEFAULT_VERSION"),
+                str(manifest["product"]["node_version"]),
+                "GOWAVE_NODE_VERSION",
+            ),
+        }
+
+    def test_the_product_defaults_and_the_matrix_name_the_same_release(self):
+        for component, (product, matrix, _variable) in self.pinned().items():
+            with self.subTest(component=component):
+                self.assertNotEqual(product, "latest",
+                                    f"the {component} default follows upstream instead of a pin")
+                self.assertEqual(product, matrix,
+                                 f"the {component} pin and the matrix disagree")
+
+    def test_each_guide_names_the_pinned_release_and_the_opt_out(self):
+        for component, (product, _matrix, variable) in self.pinned().items():
+            for page in PAGES:
+                with self.subTest(component=component, page=page.name):
+                    row = next(
+                        (line for line in page.read_text(encoding="utf-8").splitlines()
+                         if line.startswith(f"| `{variable}` |")),
+                        "",
+                    )
+                    self.assertTrue(row, f"{page.name} documents no {variable}")
+                    self.assertIn(product, row,
+                                  f"{page.name} does not name the pinned {component} release")
+                    self.assertIn("latest", row,
+                                  f"{page.name} does not name the explicit opt-out")
+
+
 if __name__ == "__main__":
     unittest.main()
