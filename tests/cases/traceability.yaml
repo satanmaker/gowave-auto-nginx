@@ -219,6 +219,45 @@ requirements:
           - tests.test_podman_multi_node.TestAcme80Case
         jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
 
+  - requirement: Worker configuration is read through the Node's own interface
+    scenarios:
+      - scenario: The applied configuration is the one the Node activated
+        cases: [WRK-06]
+        topologies: [multi-node]
+        tests:
+          - tests.test_podman_worker_state.TestWorkerConfigCase
+          - tests.test_podman_worker_state.TestWorkerProbeContract
+        jobs: [Multi-Node Podman Acceptance]
+      - scenario: A release that keeps no configuration file is still measured
+        cases: [WRK-06, MN-VISION]
+        topologies: [multi-node]
+        tests:
+          - tests.test_podman_worker_state.TestWorkerProbeContract
+          - tests.test_podman_worker_state.TestWorkerConfigCase
+        jobs: [Multi-Node Podman Acceptance]
+      - scenario: Missing state fails loudly
+        cases: [WRK-06]
+        topologies: [multi-node]
+        tests:
+          - tests.test_podman_worker_state.TestWorkerConfigCase
+        jobs: [Multi-Node Podman Acceptance]
+
+  - requirement: A failure phase measures from the attempt it blames
+    scenarios:
+      - scenario: A silent success does not become the failure's effect
+        cases: [ACME-02]
+        topologies: [aio]
+        tests:
+          - tests.test_podman_aio.TestAcmeOutageCase
+          - tests.test_podman_aio.TestAcmeRenewalProbe
+        jobs: [All-in-One Podman Acceptance]
+      - scenario: A failing attempt that mutates is still caught
+        cases: [ACME-02]
+        topologies: [aio]
+        tests:
+          - tests.test_podman_aio.TestAcmeOutageCase
+        jobs: [All-in-One Podman Acceptance]
+
   - requirement: Camouflage decoy and certificate lineage
     scenarios:
       - scenario: Decoy renders for the apex each role owns
