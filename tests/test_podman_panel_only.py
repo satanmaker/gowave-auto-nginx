@@ -424,7 +424,8 @@ class TestPanelOnlySuite(unittest.TestCase):
         self.assertIn("install --panel-only", host.install_script())
         self.assertEqual(record["installation_mode"], "panel-only")
         self.assertEqual(record["install_returncode"], 0)
-        self.assertEqual(record["panel_version"], "1.0.0")
+        self.assertEqual(record["panel_version"],
+                         str(matrix.product(matrix.load())["panel_version"]))
         self.assertIs(product.require_installed(), host)
         with self.assertRaises(AssertionError) as caught:
             product.install()
@@ -474,8 +475,9 @@ class TestPanelOnlyInstallCase(unittest.TestCase):
     def test_the_install_records_the_panel_version_this_run_configured(self):
         product, host, _podman = installed(self.context)
         facts = product.require_panel_version()
-        self.assertEqual(facts["panel_version"], "1.0.0")
-        self.assertEqual(facts["panel_version_expected"], "latest")
+        pin = str(matrix.product(matrix.load())["panel_version"])
+        self.assertEqual(facts["panel_version"], pin)
+        self.assertEqual(facts["panel_version_expected"], pin)
         self.assertEqual(facts["panel_version_binary"], "/opt/gowave/gowave-server")
         self.assertEqual(host.install_attempts, 0, "the version probe must not install again")
 

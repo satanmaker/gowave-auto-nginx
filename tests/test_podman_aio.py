@@ -282,6 +282,36 @@ class TestAioSuite(unittest.TestCase):
             aio.case_prestart_window(product, self.context)
         self.assertIn("no pre-start window", str(caught.exception))
 
+    def test_the_window_names_which_condition_ended_it(self):
+        class Thread:
+            def __init__(self, alive):
+                self.alive = alive
+
+            def is_alive(self):
+                return self.alive
+
+        self.assertEqual(aio.wait_for_listener(lambda: True, Thread(True), 5), "bound")
+        self.assertEqual(aio.wait_for_listener(lambda: False, Thread(False), 5), "install-returned")
+        self.assertEqual(aio.wait_for_listener(lambda: False, Thread(True), 0), "expired")
+
+    def test_a_window_cut_short_is_incomplete_and_a_silent_node_fails(self):
+        product = aio.AioProduct(FakePodman(self.context))
+        product.prestart_window = {
+            "dropin_written": True, "window": "expired", "listener_bound": False,
+            "reason": "the watch ended after 5400 s while the install was still running",
+        }
+        with self.assertRaises(aio.CaseIncomplete) as caught:
+            aio.case_prestart_window(product, self.context)
+        self.assertIn("never observed", str(caught.exception))
+
+        product.prestart_window = {
+            "dropin_written": True, "window": "install-returned", "listener_bound": False,
+            "reason": "the install returned without the Node ever listening",
+        }
+        with self.assertRaises(AssertionError) as caught:
+            aio.case_prestart_window(product, self.context)
+        self.assertIn("never listened during the window", str(caught.exception))
+
     def test_a_double_that_cannot_run_a_probe_still_installs(self):
         product = aio.AioProduct(FakePodman(self.context))
         calls = []
@@ -1412,9 +1442,18 @@ class TestInstalledVersionCases(unittest.TestCase):
 
     def report(self, **components):
         """The probe's own shape: one object per component, keyed by its binary."""
+        # The pins this deployment configured, so a pin move is a one-line
+        # change of the manifest rather than a fixture that measures a release
+        # nothing installs.
         defaults = {
-            "panel": ("/opt/gowave/gowave-server", "GoWave Server v1.2.3\n"),
-            "node": ("/opt/gowave-node/gowave-node", "gowave-node v1.2.3\n"),
+            "panel": (
+                "/opt/gowave/gowave-server",
+                f"GoWave Server v{self.pins()['panel_version']}\n",
+            ),
+            "node": (
+                "/opt/gowave-node/gowave-node",
+                f"gowave-node v{self.pins()['node_version']}\n",
+            ),
             "xray_server": (
                 "/opt/gowave-node/rw-core",
                 f"Xray {self.pins()['xray_version']} (Xray, Penetrates Everything.)\n",
@@ -1436,8 +1475,8 @@ class TestInstalledVersionCases(unittest.TestCase):
     def test_the_three_components_are_recorded_against_their_pins(self):
         product = self.product_with(self.report())
         evidence = product.require_configured_versions()
-        self.assertEqual(evidence["panel_version"], "1.2.3")
-        self.assertEqual(evidence["node_version"], "1.2.3")
+        self.assertEqual(evidence["panel_version"], self.pins()["panel_version"])
+        self.assertEqual(evidence["node_version"], self.pins()["node_version"])
         self.assertEqual(evidence["xray_server_version"], self.pins()["xray_version"])
         self.assertEqual(evidence["xray_server_version_binary"], "/opt/gowave-node/rw-core")
         self.assertEqual(product.server_core_version, self.pins()["xray_version"])
@@ -1453,7 +1492,8 @@ class TestInstalledVersionCases(unittest.TestCase):
 
     def test_two_components_read_through_one_binary_fail_the_install(self):
         product = self.product_with(
-            self.report(node=("/opt/gowave/gowave-server", "gowave-node v1.2.3\n")),
+            self.report(node=("/opt/gowave/gowave-server",
+                              f"gowave-node v{self.pins()['node_version']}\n")),
         )
         with self.assertRaises(AssertionError) as caught:
             product.require_configured_versions()
@@ -1461,7 +1501,7 @@ class TestInstalledVersionCases(unittest.TestCase):
 
     def test_a_component_with_no_binary_fails_the_install(self):
         product = self.product_with(
-            self.report(node=("", "gowave-node v1.2.3\n")),
+            self.report(node=("", f"gowave-node v{self.pins()['node_version']}\n")),
         )
         with self.assertRaises(AssertionError) as caught:
             product.require_configured_versions()
