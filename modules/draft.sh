@@ -268,6 +268,7 @@ draft_restore() {
     GOWAVE_PLAN_NODE_NAMES=()
     GOWAVE_PLAN_NODE_CAMOUFLAGE=()
     GOWAVE_PLAN_NODE_VISION=()
+    GOWAVE_PLAN_NODE_KEYS=()
     while IFS= read -r line; do
         [[ -z "$line" ]] && continue
         fields=()
@@ -289,6 +290,10 @@ draft_restore() {
                 ;;
             node)
                 index=$((fields[1] - 1))
+                # The draft identity is the index it was stored under; restoring
+                # it here keeps a node's checkpoint key attached to that node
+                # even when a later resume holds a sibling out of the batch.
+                GOWAVE_PLAN_NODE_KEYS[index]="node-${fields[1]}"
                 GOWAVE_PLAN_NODE_NAMES[index]=$(_draft_blank "${fields[2]}")
                 GOWAVE_PLAN_NODE_CAMOUFLAGE[index]=$(_draft_blank "${fields[3]}")
                 GOWAVE_PLAN_NODE_VISION[index]=$(_draft_blank "${fields[4]}")
@@ -371,6 +376,31 @@ print(json.dumps(payload), end="")
 PY
     )
     printf '%s' "$payload" | _draft_cli --checkpoint "$identity" >/dev/null
+}
+
+# Merge one checkpoint document supplied whole by a caller that knows every
+# field. Returns non-zero when a plan exists and the store refused the write, so
+# a caller that must not continue on a lost record can stop.
+draft_checkpoint_record() {
+    local identity="$1" payload="$2"
+    [[ -n "${GOWAVE_PLAN_VARIANT:-}" ]] || return 0
+    _draft_available || return 0
+    printf '%s' "$payload" | _draft_cli --checkpoint "$identity" >/dev/null
+}
+
+# The recorded machine-binding digest of one checkpoint, or nothing. A resume
+# compares it with the machine answering now; an empty answer is a Worker this
+# draft never bound, not a match.
+draft_checkpoint_binding_digest() {
+    local identity="$1" document
+    document=$(draft_load 2>/dev/null) || return 1
+    printf '%s' "$document" | python3 -c '
+import json
+import sys
+
+checkpoint = json.load(sys.stdin)["checkpoints"].get(sys.argv[1], {})
+print(checkpoint.get("machine_binding", {}).get("digest", ""), end="")
+' "$identity"
 }
 
 # One component's recorded state, or `missing` when the draft has no such

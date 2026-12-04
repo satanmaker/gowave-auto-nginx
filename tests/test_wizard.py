@@ -1560,6 +1560,7 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
             + extra
             + "\n".join(stubs)
             + "\n"
+            + "_worker_binding_confirmed() { return 0; }\n"
             + verifier
             + "set +e\nwizard_onboard_nodes\nrc=$?\nprintf 'RC=%d\\n' \"$rc\"\n"
         )
@@ -1587,6 +1588,20 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
         self.assertNotIn("worker-ok", offer, "the retry offer named a node that succeeded")
         self.assertIn("worker-bad", offer)
         self.assertIn("Retry skipped.", offer)
+
+    def test_a_held_node_is_reported_and_never_offered_for_retry(self):
+        """A resume's held Worker is on the screen but not in the retry menu."""
+        result, _survived = self.onboard(
+            {"worker-ok": True, "worker-bad": True},
+            extra="GOWAVE_HELD_NODES=($'worker-held\\tHELD\\tAMBIGUOUS\\tnode-3')\n",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("worker-held: held out of this run:", result.stdout)
+        self.assertIn("Registered and verified in the Panel: 2 of 3.", result.stdout)
+        self.assertIn("RC=2", result.stdout, "a held Worker left the run reporting clean")
+        self.assertNotIn("Some nodes failed", result.stdout,
+                         "a held Worker was offered for a blind retry")
+        self.assertIn("A held Worker was not attempted", result.stdout)
 
     def test_every_node_succeeding_exits_zero_without_a_retry_offer(self):
         result, _survived = self.onboard({"worker-ok": True, "worker-bad": True})
@@ -2310,6 +2325,7 @@ class TestResumedOnboarding(unittest.TestCase):
             + 'wizard_panel_inventory_names() { [[ $# == 2 ]] || return 1; }\n'
             + 'verify_public_tls_sni() { return 0; }\n'
             + 'verify_worker_security_readback() { return 0; }\n'
+            + '_worker_binding_confirmed() { return 0; }\n'
             + verifier
             + "set +e\n"
             "wizard_onboard_nodes\n"
@@ -2343,6 +2359,20 @@ class TestResumedOnboarding(unittest.TestCase):
         )
         self.assertIn("Registered and verified in the Panel: 2 of 2.", result.stdout)
         self.assertIn("checkpoint=node-1:verified", result.stdout)
+
+    def test_a_recorded_node_whose_machine_is_unconfirmed_is_held_not_rechecked(self):
+        self.seed({"node-1": f"verified complete 1 {self.OK_UUID}",
+                   "node-2": "pending registration 0"})
+        result = self.batch(
+            "_worker_binding_confirmed() { return 1; }\n"
+            + self.VERIFIER
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(stored_values(result.stdout)["RC"], "2")
+        self.assertNotIn("VERIFY:ok-01::", self.calls(),
+                         "a Worker whose machine was unconfirmed was rechecked in the Panel")
+        self.assertIn("checkpoint=node-1:indeterminate", result.stdout)
+        self.assertIn("the machine answering is not the one recorded", result.stdout)
 
     def test_a_recheck_that_cannot_read_the_panel_says_unreadable(self):
         """`identity` is a disagreement, not a failure to ask.
@@ -2874,8 +2904,19 @@ class TestResumePanelReuse(unittest.TestCase):
             + "draft_save_plan\n"
             + f"draft_checkpoint node-1 verified complete 1 {self.OK_UUID} ok-01\n"
             + f"draft_checkpoint node-2 verified complete 1 {self.BAD_UUID} bad-01\n"
+            + self.bind("node-1", "1" * 64)
+            + self.bind("node-2", "2" * 64)
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def bind(self, identity, digest):
+        """Record a machine binding through the store, as a real run does."""
+        payload = '{"machine_binding":{"version":1,"digest":"%s"}}' % digest
+        return (
+            f"printf '%s' {shlex.quote(payload)} "
+            f"| PYTHONPATH={shlex.quote(str(REPO_ROOT))} python3 -m modules.deployment_state "
+            f"--path \"$GOWAVE_DRAFT_PATH\" --checkpoint {identity}\n"
+        )
 
     def resume_state(self):
         return {
@@ -2896,16 +2937,16 @@ class TestResumePanelReuse(unittest.TestCase):
             ],
         }
 
-    def live_document(self, ok_profile=None, bad_held=False):
+    def live_document(self, ok_profile=None, bad_held=False, ok_held=False):
         ok_profile = ok_profile or self.OK_PROFILE
         nodes = [{
-            "uuid": self.OK_UUID, "name": "ok-01",
+            "uuid": self.OTHER_UUID if ok_held else self.OK_UUID, "name": "ok-01",
             "configProfile": {
                 "activeConfigProfileUuid": ok_profile,
                 "activeInbounds": [{"uuid": self.OK_INBOUND}],
             },
         }]
-        hosts = [{
+        hosts = [] if ok_held else [{
             "uuid": self.OK_HOST, "address": "ok.example.com", "sni": "cam-ok.example.com",
             "inbound": {"configProfileUuid": self.OK_PROFILE,
                         "configProfileInboundUuid": self.OK_INBOUND},
@@ -2943,10 +2984,29 @@ class TestResumePanelReuse(unittest.TestCase):
             "nodes": nodes, "hosts": hosts, "profiles": profiles,
         }
 
+    def observer(self):
+        """The trusted-SSH binding readback a resume compares against.
+
+        The recorded digests are the ones `seed_resume_plan` writes, so the
+        default answer is a match; a case selects another answer by setting
+        `BINDING_MODE` in its own extra script.
+        """
+        return (
+            "recovery_observe_worker_binding() {\n"
+            '  case "${BINDING_MODE:-match}" in\n'
+            f"    match) case \"$1\" in ok.example.com) printf '{{\"version\":1,\"digest\":\"{'1' * 64}\"}}' ;;"
+            f" *) printf '{{\"version\":1,\"digest\":\"{'2' * 64}\"}}' ;; esac ;;\n"
+            f"    mismatch) printf '{{\"version\":1,\"digest\":\"{'f' * 64}\"}}' ;;\n"
+            "    *) return 1 ;;\n"
+            "  esac\n"
+            "}\n"
+        )
+
     def reconcile(self, extra):
         return self.run_install(
             self.NODE_PLAN
             + extra
+            + self.observer()
             + 'rc=0\n'
             + "recovery_reconcile_resume_nodes || rc=$?\n"
             + "printf 'RC=%d\\n' \"$rc\"\n"
@@ -2954,6 +3014,7 @@ class TestResumePanelReuse(unittest.TestCase):
             + 'printf "reapplied=%s\\n" "${RESUME_REAPPLIED_NODES[*]:-}"\n'
             + "recovery_exclude_stopped_nodes\n"
             + 'printf "names=%s\\n" "${GOWAVE_PLAN_NODE_NAMES[*]:-}"\n'
+            + 'printf "keys=%s\\n" "${GOWAVE_PLAN_NODE_KEYS[*]:-}"\n'
             + 'printf "labels=%s\\n" "${GOWAVE_PLAN_NODE_LABELS[*]:-}"\n'
             + DUMP_STORED_CHECKPOINTS
         )
@@ -2967,6 +3028,7 @@ class TestResumePanelReuse(unittest.TestCase):
             + "draft_save_plan\n"
             + f"draft_checkpoint node-1 verified complete 1 {self.OK_UUID}\n"
             + "draft_checkpoint node-2 pending registration 0\n"
+            + self.bind("node-1", "1" * 64)
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         state_path = self.write_json("state.json", self.resume_state())
@@ -3002,6 +3064,8 @@ class TestResumePanelReuse(unittest.TestCase):
         self.assertNotIn("node-1 stopped", result.stderr)
         # The batch receives the completed sibling and not the stopped node.
         self.assertEqual(values["names"], "ok.example.com")
+        self.assertEqual(values["keys"], "node-1",
+                         "excluding node-2 renumbered the surviving node")
         # The name the Panel registered travels on the checkpoint; the plan's
         # label array is empty now and grows during onboarding.
         stored = self.run_install(
@@ -3010,6 +3074,112 @@ class TestResumePanelReuse(unittest.TestCase):
             "'\n"
         )
         self.assertEqual(stored.stdout.strip(), "ok-01")
+
+    def test_stopping_the_first_worker_keeps_the_second_on_its_own_key(self):
+        """Removing node-1 must not hand node-2's onboarding node-1's key.
+
+        The old identity was the surviving position, so excluding the first
+        Worker made the second read and write the first Worker's checkpoint.
+        """
+        self.seed_resume_plan()
+        state_path = self.write_json("state.json", self.resume_state())
+        live_path = self.write_json("live.json", self.live_document(ok_held=True))
+        result = self.reconcile(
+            'GOWAVE_DRAFT_RESUMED=1\n'
+            f"STATE_FILE={shlex.quote(str(state_path))}\n"
+            f"recovery_panel_live_state() {{ cat {shlex.quote(str(live_path))}; }}\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        values = stored_values(result.stdout)
+        self.assertEqual(values["stopped"], "node-1")
+        self.assertEqual(values["names"], "bad.example.com")
+        self.assertEqual(values["keys"], "node-2",
+                         "the surviving Worker was renumbered onto its sibling's checkpoint")
+        self.assertIn("checkpoint=node-1:indeterminate", result.stdout)
+        self.assertIn("checkpoint=node-2:verified", result.stdout)
+
+    def test_a_stopped_first_worker_does_not_take_the_second_checkpoint(self):
+        """The batch writes the surviving Worker's verdict under its own key."""
+        seeded = self.run_install(
+            self.NODE_PLAN
+            + "draft_save_plan\n"
+            + f"draft_checkpoint node-1 verified complete 1 {self.OK_UUID} ok-01\n"
+            + "draft_checkpoint node-2 pending registration 0\n"
+        )
+        self.assertEqual(seeded.returncode, 0, seeded.stderr)
+        result = self.run_install(
+            'document=$(draft_load)\n'
+            'draft_restore <<< "$document"\n'
+            "GOWAVE_DRAFT_RESUMED=1\n"
+            "RESUME_STOPPED_NODES=(node-1)\n"
+            "recovery_exclude_stopped_nodes\n"
+            'printf "keys=%s\\n" "${GOWAVE_PLAN_NODE_KEYS[*]}"\n'
+            # A stage the checkpoint schema accepts, so the failed verdict is
+            # written where the batch put it.
+            "ssh_bootstrap_onboard_one() { printf 'PHASE:registration\\n' >&2; return 1; }\n"
+            "wizard_verify_node_registration() { return 1; }\n"
+            "wizard_onboard_nodes >/dev/null 2>&1 || true\n"
+            + DUMP_STORED_CHECKPOINTS
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(stored_values(result.stdout)["keys"], "node-2")
+        self.assertIn("checkpoint=node-1:verified", result.stdout,
+                      "the held Worker's completed checkpoint was overwritten")
+        self.assertIn("checkpoint=node-2:failed", result.stdout,
+                      "the surviving Worker's own checkpoint did not take its verdict")
+
+    def test_a_replaced_machine_is_held_before_the_panel_is_touched(self):
+        self.seed_resume_plan()
+        state_path = self.write_json("state.json", self.resume_state())
+        live_path = self.write_json("live.json", self.live_document(ok_profile="profile-other"))
+        result = self.reconcile(
+            'GOWAVE_DRAFT_RESUMED=1\n'
+            "BINDING_MODE=mismatch\n"
+            f"STATE_FILE={shlex.quote(str(state_path))}\n"
+            f"recovery_panel_live_state() {{ cat {shlex.quote(str(live_path))}; }}\n"
+            "recovery_reapply_node() { printf 'REAPPLY\\n' >> \"$GOWAVE_DRAFT_LOG\"; }\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        values = stored_values(result.stdout)
+        self.assertEqual(values["stopped"], "node-1 node-2")
+        self.assertEqual(values["reapplied"], "")
+        self.assertNotIn("REAPPLY", self.calls(),
+                         "a replaced machine's Panel association was repaired")
+        self.assertIn("checkpoint=node-1:indeterminate", result.stdout)
+        self.assertIn("not the one this Worker was registered from", result.stderr)
+
+    def test_a_worker_without_a_binding_is_held_without_adopting_it(self):
+        result = self.run_install(
+            self.NODE_PLAN
+            + "draft_save_plan\n"
+            + f"draft_checkpoint node-1 verified complete 1 {self.OK_UUID} ok-01\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        state_path = self.write_json("state.json", self.resume_state())
+        live_path = self.write_json("live.json", self.live_document())
+        result = self.reconcile(
+            'GOWAVE_DRAFT_RESUMED=1\n'
+            f"STATE_FILE={shlex.quote(str(state_path))}\n"
+            f"recovery_panel_live_state() {{ cat {shlex.quote(str(live_path))}; }}\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(stored_values(result.stdout)["stopped"], "node-1")
+        self.assertIn("checkpoint=node-1:indeterminate", result.stdout)
+        self.assertIn("no recorded machine binding", result.stderr)
+
+    def test_unreadable_identity_holds_the_worker_and_says_why(self):
+        self.seed_resume_plan()
+        state_path = self.write_json("state.json", self.resume_state())
+        live_path = self.write_json("live.json", self.live_document())
+        result = self.reconcile(
+            'GOWAVE_DRAFT_RESUMED=1\n'
+            "BINDING_MODE=unreadable\n"
+            f"STATE_FILE={shlex.quote(str(state_path))}\n"
+            f"recovery_panel_live_state() {{ cat {shlex.quote(str(live_path))}; }}\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(stored_values(result.stdout)["stopped"], "node-1 node-2")
+        self.assertIn("could not be read over trusted SSH", result.stderr)
 
     def test_an_unreachable_panel_leaves_the_draft_resumable(self):
         self.seed_resume_plan()
@@ -3080,6 +3250,7 @@ class TestResumePanelReuse(unittest.TestCase):
             + "aggregate_worker_security_reports() { return 0; }\n"
             + "wizard_onboard_nodes() {\n"
             + "  printf 'ONBOARD:%s\\n' \"${GOWAVE_PLAN_NODE_NAMES[*]}\" >> \"$GOWAVE_DRAFT_LOG\"\n"
+            + "  printf 'HELD:%s\\n' \"${GOWAVE_HELD_NODES[*]}\" >> \"$GOWAVE_DRAFT_LOG\"\n"
             + "  return 0\n"
             + "}\n"
             + "rc=0\ninstall_finish panel.example.com admin || rc=$?\n"
@@ -3088,7 +3259,8 @@ class TestResumePanelReuse(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(stored_values(result.stdout)["RC"], "2",
                          "a stopped node left the run reporting complete readiness")
-        self.assertEqual(self.calls(), ["ONBOARD:ok.example.com"])
+        self.assertEqual(self.calls(), ["ONBOARD:ok.example.com",
+                                        "HELD:bad.example.com\tHELD\tUNCONFIRMED\tnode-2"])
         self.assertIn("1 component(s) stopped and held out of this batch", result.stderr)
 
     def test_a_security_report_from_another_machine_stops_the_panel(self):
@@ -3297,7 +3469,7 @@ class TestSelectiveRetry(unittest.TestCase):
     PANEL_DISPLAY = "https://panel.example.com"
 
     def offer(self, stdin, retryable=("worker-bad",), record="VERIFIED", inspect=True,
-              extra_failed=False):
+              extra_failed=False, held=False, binding_ok=True):
         """Run ``_offer_selective_retry`` over one verified and one failed node.
 
         The onboarding itself is replaced by a stub that prints the node it was
@@ -3329,6 +3501,8 @@ class TestSelectiveRetry(unittest.TestCase):
             camouflage += " 'cam-bad2.example'"
             vision += " ''"
             labels += " ''"
+        if held:
+            rows.append("  $'worker-held\\tHELD\\tAMBIGUOUS\\tnode-3'")
         if inspect:
             cases = "\n".join(f"    {shlex.quote(host)}) return 0 ;;" for host in retryable)
             inspection = (
@@ -3355,6 +3529,8 @@ class TestSelectiveRetry(unittest.TestCase):
             f"GOWAVE_PLAN_NODE_VISION=({vision})\n"
             f"GOWAVE_PLAN_NODE_LABELS=({labels})\n"
             + inspection
+            + ("_worker_binding_confirmed() { return 0; }\n" if binding_ok
+               else "_worker_binding_confirmed() { return 1; }\n")
             + "_wizard_onboard_record() {\n"
             "  printf 'RECORD:%s\\n' \"$2\"\n"
             "  local -n out=\"$1\"\n"
@@ -3381,6 +3557,22 @@ class TestSelectiveRetry(unittest.TestCase):
         self.assertNotIn("worker-ok", offer, "the offer named a node that already succeeded")
         self.assertIn("Retry skipped.", result.stdout)
         self.assertNotIn("RECORD:", result.stdout, "skipping reran an onboarding")
+
+    def test_a_held_node_is_never_offered_even_though_it_is_not_verified(self):
+        result = self.offer("2\n", held=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        offer = result.stdout.split(
+            "Some nodes failed. Select a node to retry, or skip:", 1)[1].split("Choice: ", 1)[0]
+        self.assertNotIn("worker-held", offer,
+                         "a Worker the resume held was offered for a blind retry")
+        self.assertNotIn("RECORD:worker-held", result.stdout)
+
+    def test_an_unconfirmed_machine_blocks_the_retry(self):
+        result = self.offer("1\ny\n2\n", binding_ok=False)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Refusing to retry worker-bad", result.stderr)
+        self.assertNotIn("RECORD:worker-bad", result.stdout,
+                         "a Worker whose machine was not confirmed was onboarded again")
 
     def test_a_retry_is_confirmed_before_it_reruns(self):
         result = self.offer("1\nn\n2\n")
@@ -3512,6 +3704,24 @@ class TestWizardDocumentation(unittest.TestCase):
                     self.assertIn(action, section[1])
                 for outcome in outcomes:
                     self.assertIn(outcome, section[2])
+
+    def test_held_worker_guide_names_the_outcomes_and_refuses_unsafe_shortcuts(self):
+        document = (REPO_ROOT / "docs/SETUP_WIZARD.md").read_text(encoding="utf-8")
+        text = " ".join(document.split())
+        for fragment in (
+            "Held Workers on resume",
+            "records only a versioned digest in the protected draft",
+            "not the one this Worker was registered from",
+            "no recorded machine binding",
+            "could not be read over trusted SSH",
+            "Do not approve a new host key without checking it out of band",
+            "do not keep temporary credentials or a temporary key for later",
+            "do not delete Panel records merely to make the resume pass",
+            "Удержанные Worker при возобновлении",
+            "не сохраняйте временные учётные данные",
+            "не удаляйте записи панели",
+        ):
+            self.assertIn(fragment, text)
 
     def test_progress_guide_distinguishes_ssh_timeout_from_worker_rollback(self):
         document = (REPO_ROOT / "docs/SETUP_WIZARD.md").read_text(encoding="utf-8")

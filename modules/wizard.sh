@@ -43,6 +43,15 @@ GOWAVE_PLAN_NODE_COUNT=0
 GOWAVE_PLAN_NODE_NAMES=()
 GOWAVE_PLAN_NODE_CAMOUFLAGE=()
 GOWAVE_PLAN_NODE_VISION=()
+# The draft identity each planned node was reviewed under. It travels beside
+# the other node arrays because a node held out of a resumed batch compacts
+# them: a key derived from the remaining position would name a sibling.
+GOWAVE_PLAN_NODE_KEYS=()
+# Components a resumed reconciliation held out of the batch, as summary rows.
+# They are shown and stored with the batch they were removed from, but they are
+# not failures: offering a blind retry would mutate a Worker whose identity the
+# resume could not confirm.
+GOWAVE_HELD_NODES=()
 # Display names for the Panel and the subscriptions, independent of DNS: the
 # local node's name and one per remote node. Empty means "the product default".
 GOWAVE_PLAN_LOCAL_LABEL=""
@@ -74,6 +83,7 @@ wizard_reset_plan() {
     GOWAVE_PLAN_NODE_NAMES=()
     GOWAVE_PLAN_NODE_CAMOUFLAGE=()
     GOWAVE_PLAN_NODE_VISION=()
+    GOWAVE_PLAN_NODE_KEYS=()
     GOWAVE_PLAN_LOCAL_LABEL=""
     GOWAVE_PLAN_NODE_LABELS=()
     GOWAVE_PLAN_UNRESOLVED=()
@@ -615,6 +625,9 @@ wizard_register_host() {
             GOWAVE_PLAN_PANEL_VISION="no"
         fi
     else
+        # The key is the position this node is being planned at, captured before
+        # the append so a later compaction cannot renumber it.
+        GOWAVE_PLAN_NODE_KEYS+=("node-$(( ${#GOWAVE_PLAN_NODE_NAMES[@]} + 1 ))")
         GOWAVE_PLAN_NODE_NAMES+=("${names[0]}")
         GOWAVE_PLAN_NODE_CAMOUFLAGE+=("${names[1]}")
         GOWAVE_PLAN_NODE_VISION+=("${names[2]:-}")
@@ -1800,6 +1813,7 @@ _onboard_tally() {
     _ONBOARD_UNVERIFIED=0
     _ONBOARD_FAILED=0
     _ONBOARD_SKIPPED=0
+    _ONBOARD_HELD=0
     for result in "${tally_results[@]}"; do
         state=""
         IFS=$'\t' read -r _ state _ _ <<< "$result"
@@ -1807,6 +1821,7 @@ _onboard_tally() {
             VERIFIED) _ONBOARD_VERIFIED=$((_ONBOARD_VERIFIED + 1)) ;;
             UNVERIFIED) _ONBOARD_UNVERIFIED=$((_ONBOARD_UNVERIFIED + 1)) ;;
             SKIPPED) _ONBOARD_SKIPPED=$((_ONBOARD_SKIPPED + 1)) ;;
+            HELD) _ONBOARD_HELD=$((_ONBOARD_HELD + 1)) ;;
             *) _ONBOARD_FAILED=$((_ONBOARD_FAILED + 1)) ;;
         esac
     done
@@ -1832,6 +1847,13 @@ wizard_onboard_nodes() {
     local -a node_results=()
     local record=""
 
+    # A component the resume held out of the batch belongs on the same screen as
+    # the nodes that were attempted: it is why the run is partial, and leaving it
+    # out made the summary describe a smaller deployment than the plan.
+    if (( ${#GOWAVE_HELD_NODES[@]} > 0 )); then
+        node_results=("${GOWAVE_HELD_NODES[@]}")
+    fi
+
     for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         host="${GOWAVE_PLAN_NODE_NAMES[$i]}"
         camouflage="${GOWAVE_PLAN_NODE_CAMOUFLAGE[$i]}"
@@ -1839,7 +1861,7 @@ wizard_onboard_nodes() {
         label="${GOWAVE_PLAN_NODE_LABELS[$i]:-}"
 
         record=""
-        local identity_key="node-$((i + 1))" checkpoint_state
+        local identity_key="${GOWAVE_PLAN_NODE_KEYS[$i]:-node-$((i + 1))}" checkpoint_state
         # The plan holds no display name; a resumed run reads the one the Panel
         # registered from the checkpoint that recorded it, and only a node that
         # never reached a verdict falls back to its transport name.
@@ -1886,7 +1908,8 @@ wizard_onboard_nodes() {
         _onboard_tally node_results
     fi
 
-    if (( _ONBOARD_FAILED == 0 && _ONBOARD_UNVERIFIED == 0 && _ONBOARD_SKIPPED == 0 )); then
+    if (( _ONBOARD_FAILED == 0 && _ONBOARD_UNVERIFIED == 0 && _ONBOARD_SKIPPED == 0 \
+        && _ONBOARD_HELD == 0 )); then
         return 0
     fi
     # A ready Panel with any failed or unconfirmed node is a partial run, even
@@ -1943,7 +1966,7 @@ _wizard_onboard_record() {
     # hold this function in a `||` list.
     result=0
     stdout_output=$(ssh_bootstrap_onboard_one "$host" "$camouflage" "$vision" "$label" "$node_ip" \
-        2>"$stderr_file") || result=$?
+        "$identity_key" 2>"$stderr_file") || result=$?
     stderr_output=$(cat "$stderr_file" 2>/dev/null || true)
     : > "$stderr_file"
     if declare -F release_temp_dir >/dev/null 2>&1; then
@@ -1982,7 +2005,7 @@ _wizard_onboard_record() {
         return 1
     fi
     if (( result != 0 )); then
-        phase=$(printf '%s\n' "$stderr_output" | sed -nE 's/^FAILED-PHASE:(add_node|revoke)$/\1/p' | tail -1)
+        phase=$(printf '%s\n' "$stderr_output" | sed -nE 's/^FAILED-PHASE:(add_node|revoke|machine_binding)$/\1/p' | tail -1)
         if [[ -z "$phase" ]]; then
             phase=$(printf '%s\n' "$stderr_output" | sed -n 's/^PHASE://p' | tail -1)
         fi
@@ -2066,6 +2089,14 @@ _wizard_recheck_verified_node() {
     local host="$2" panel_address="$3" identity_key="$4" registered_name="$5"
     local camouflage="$6" vision="$7" domain
     local readback="" rc=0 expected_uuid reason=""
+    # The machine is checked before the Panel is read in this node's favour: a
+    # verification that adopted whatever answered would defeat the binding.
+    if ! _worker_binding_confirmed "$identity_key" "$host"; then
+        recheck_out=$(printf '%s\t%s\t%s\t%s' "$host" "UNVERIFIED" "machine" "${host}:-")
+        draft_checkpoint "$identity_key" indeterminate verification 1 || true
+        printf '%s\n' "$(tf wizard.summary.held_binding "$host")" >&2
+        return 1
+    fi
     expected_uuid=$(draft_checkpoint_field "$identity_key" node_uuid)
     readback=$(wizard_verify_node_registration "$registered_name" "" "") || rc=$?
     # The verdict starts undecided: `2` is a Panel that did not answer and `1` is
@@ -2145,11 +2176,22 @@ _redact_secrets() {
 # is the final screen of a run that stopped at a node.
 #
 # Args: array_name (reference to array of results), panel display
+# The operator-facing reason a resume held a component out of the batch. The
+# checkpoint records a schema reason code; the screen says what to inspect.
+_wizard_held_reason() {
+    case "$1" in
+        AMBIGUOUS | INCOMPATIBLE) printf '%s' "$(t wizard.summary.held_identity)" ;;
+        REAPPLY_FAILED) printf '%s' "$(t wizard.summary.held_reapply)" ;;
+        MISSING | MISSING_UUID | MISSING_EVIDENCE) printf '%s' "$(t wizard.summary.held_missing)" ;;
+        *) printf '%s' "$(t wizard.summary.held_unknown)" ;;
+    esac
+}
+
 _print_onboarding_summary() {
     local -n results="$1"
     local panel_display="${2:-}"
     local result host state first second reason
-    local verified=0 failed=0 total=0 unverified_registration=0
+    local verified=0 failed=0 total=0 unverified_registration=0 held=0
 
     printf '\n%s\n' "$(t wizard.summary.header)"
     if [[ -n "$panel_display" ]]; then
@@ -2169,6 +2211,11 @@ _print_onboarding_summary() {
             STOPPED)
                 printf '  %s: %s\n' "$host" "$(t wizard.summary.stopped)"
                 ;;
+            HELD)
+                held=$((held + 1))
+                printf '  %s: %s\n' "$host" \
+                    "$(tf wizard.summary.held "$(_wizard_held_reason "$first")")"
+                ;;
             UNVERIFIED)
                 case "$first" in
                     identity) printf '  %s: %s\n' "$host" "$(t wizard.summary.resume_identity)" ;;
@@ -2177,6 +2224,9 @@ _print_onboarding_summary() {
                         printf '  %s: %s\n' "$host" "$(t wizard.summary.resume_unreadable)"
                         ;;
                     tls) printf '  %s: %s\n' "$host" "$(t wizard.summary.resume_tls)" ;;
+                    machine)
+                        printf '  %s: %s\n' "$host" "$(t wizard.summary.resume_machine)"
+                        ;;
                     security) printf '  %s: %s\n' "$host" "$(t wizard.summary.resume_security)" ;;
                     *)
                         unverified_registration=1
@@ -2203,6 +2253,10 @@ _print_onboarding_summary() {
         # Nothing failed, but a registration this host could not confirm is not
         # readiness either: the exit code is nonzero, so the screen says why.
         printf '%s\n' "$(t wizard.summary.next_unverified)"
+    elif (( held > 0 )); then
+        # A held component was not attempted, so it is not offered for retry:
+        # the operator reconciles it explicitly before the next resume.
+        printf '%s\n' "$(t wizard.summary.next_held)"
     fi
 }
 
@@ -2253,6 +2307,26 @@ _retry_held_registration() {
     printf '%s\t%s\t%s' "$held_uuid" "$held_address" "$held_port"
 }
 
+# Whether a retry may touch this Worker: its checkpoint records a machine the
+# trusted readback still answers with. A missing or unreadable record is a
+# refusal — a retry mutates a host, and the wrong host is a second Worker.
+_worker_binding_confirmed() {
+    local identity="$1" host="$2" recorded observed digest
+    [[ -n "$identity" ]] || return 1
+    declare -F draft_checkpoint_binding_digest >/dev/null 2>&1 || return 1
+    declare -F recovery_observe_worker_binding >/dev/null 2>&1 || return 1
+    recorded=$(draft_checkpoint_binding_digest "$identity") || return 1
+    [[ -n "$recorded" ]] || return 1
+    observed=$(recovery_observe_worker_binding "$host" "${GOWAVE_SSH_PORT:-22}") || return 1
+    digest=$(printf '%s' "$observed" | python3 -c '
+import json
+import sys
+
+print(json.load(sys.stdin).get("digest", ""), end="")
+' 2>/dev/null) || digest=""
+    [[ "$digest" == "$recorded" ]]
+}
+
 # Retry a single failed node and put its new record back in the result list.
 #
 # Only the chosen node is onboarded again: the sibling's record, the Panel step
@@ -2291,9 +2365,16 @@ _retry_single_node() {
                     ;;
             esac
             record=""
+            if ! _worker_binding_confirmed \
+                "${GOWAVE_PLAN_NODE_KEYS[$i]:-node-$((i + 1))}" "$host"; then
+                # A retry mutates the Worker; without a recorded machine that
+                # still answers, the operator reconciles it explicitly.
+                printf '%s\n' "$(tf wizard.retry.held_binding "$host")" >&2
+                return 1
+            fi
             _wizard_onboard_record record "$host" "${GOWAVE_PLAN_NODE_CAMOUFLAGE[$i]}" \
                 "${GOWAVE_PLAN_NODE_VISION[$i]:-}" "${GOWAVE_PLAN_NODE_LABELS[$i]:-}" "" \
-                "$panel_address" "node-$((i + 1))" || true
+                "$panel_address" "${GOWAVE_PLAN_NODE_KEYS[$i]:-node-$((i + 1))}" || true
             state=""
             IFS=$'\t' read -r _ state _ _ <<< "$record"
             for j in "${!retry_results[@]}"; do

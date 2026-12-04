@@ -1143,5 +1143,119 @@ echo RC=0
         return Path(handle.name)
 
 
+class TestMachineBindingOnboarding(unittest.TestCase):
+    """The machine binding is written before the Panel hears about the Worker.
+
+    Every phase boundary of the onboarding is stubbed, so what is read here is
+    the shipped order and the shipped refusals: a binding that cannot be read or
+    recorded stops the run before `node add`, and the raw identity never reaches
+    the operator.
+    """
+
+    MACHINE_ID = "0123456789abcdef0123456789abcdef"
+
+    def run_onboarding(self, binding="ok", record_rc=0, identity_key="node-2"):
+        script = (
+            SOURCE
+            + 'GOWAVE_PLAN_VARIANT=multi-node\n'
+            + 'GOWAVE_SSH_TEMP_ROOT=/tmp/gowave-binding-test\n'
+            + 'log() { printf "%s\\n" "$*" >> "$CALL_LOG"; }\n'
+            + '_ssh_bootstrap_bind_terminal() { :; }\n'
+            + 'ssh_bootstrap_phase_transition() { log "PHASE:$1"; }\n'
+            + 'ssh_bootstrap_prepare_key() { :; }\n'
+            + 'wizard_resolve_ipv4() { printf "203.0.113.9"; }\n'
+            + 'reachability_probe() { return 0; }\n'
+            + 'country_asking() { return 1; }\n'
+            + 'ssh_bootstrap_scan() { printf "%s ssh-ed25519 AAAA\\n" "203.0.113.9"; }\n'
+            + 'ssh_bootstrap_fingerprint() { printf "SHA256:test"; }\n'
+            + 'ssh_bootstrap_confirm_fingerprint() { return 0; }\n'
+            + 'ssh_bootstrap_pin_host_key() { :; }\n'
+            + 'ssh_bootstrap_prepare_password() { printf "/nonexistent"; }\n'
+            + 'ssh_bootstrap_authorise() { :; }\n'
+            + 'ssh_bootstrap_start_agent() { :; }\n'
+            + 'ssh_bootstrap_revoke() { log "REVOKE"; return 0; }\n'
+            + 'ssh_bootstrap_stop_agent() { :; }\n'
+            + '_release_ssh_temp() { log "RELEASE"; }\n'
+            + 'cmd_node() { log "ADD_NODE"; return 0; }\n'
+            + 'draft_checkpoint_record() { log "BINDING:$2"; return "$RECORD_RC"; }\n'
+            + 'ssh_bootstrap_machine_binding() {\n'
+            + '  case "$BINDING_MODE" in\n'
+            + '    ok) printf \'{"version":1,"digest":"%s"}\' "' + "b" * 64 + '";;\n'
+            + '    hostname) printf "%s" "worker-1"; return 1;;\n'
+            + '    *) return 1 ;;\n'
+            + '  esac\n'
+            + '}\n'
+            + 'set +e\n'
+            + 'ssh_bootstrap_onboard_one worker.example.com cam.example.com "" "NL 1" "" '
+            + '"$IDENTITY_KEY"\n'
+            + 'printf "RC=%d\\n" "$?"\n'
+        )
+        with tempfile.TemporaryDirectory() as scratch:
+            log = Path(scratch) / "calls.log"
+            log.write_text("", encoding="utf-8")
+            result = bash(script, env={
+                "CALL_LOG": str(log),
+                "BINDING_MODE": binding,
+                "RECORD_RC": str(record_rc),
+                "IDENTITY_KEY": identity_key,
+            })
+            calls = log.read_text(encoding="utf-8").splitlines()
+        return result, calls
+
+    def test_the_binding_is_recorded_before_the_panel_registration(self):
+        result, calls = self.run_onboarding()
+        self.assertIn("RC=0", result.stdout, result.stderr)
+        binding = next(i for i, call in enumerate(calls) if call.startswith("BINDING:"))
+        self.assertLess(binding, calls.index("ADD_NODE"),
+                        f"the Panel was told before the binding was recorded: {calls}")
+        self.assertIn('"version":1', calls[binding])
+
+    def test_an_unreadable_machine_identity_registers_nothing(self):
+        result, calls = self.run_onboarding(binding="hostname")
+        self.assertIn("RC=1", result.stdout)
+        self.assertNotIn("ADD_NODE", calls, "a Worker was registered without machine evidence")
+        self.assertIn("RELEASE", calls, "the temporary access was not released on refusal")
+
+    def test_a_binding_the_store_refused_registers_nothing(self):
+        result, calls = self.run_onboarding(record_rc=1)
+        self.assertIn("RC=1", result.stdout)
+        self.assertNotIn("ADD_NODE", calls, "a Worker was registered without its binding")
+        self.assertIn("RELEASE", calls, "the temporary access was not released on refusal")
+
+    def test_a_positional_install_records_nothing_and_registers(self):
+        result, calls = self.run_onboarding(identity_key="")
+        self.assertIn("RC=0", result.stdout, result.stderr)
+        self.assertNotIn("BINDING", " ".join(calls))
+        self.assertIn("ADD_NODE", calls)
+
+    def test_the_raw_machine_identity_never_reaches_the_operator(self):
+        result, _calls = self.run_onboarding()
+        output = result.stdout + result.stderr
+        self.assertNotIn(self.MACHINE_ID, output)
+        self.assertNotIn("b" * 64, output, "the binding digest was printed")
+        self.assertNotIn("machine_binding", output)
+
+    def test_the_binding_is_a_digest_of_a_real_machine_id_only(self):
+        script = (
+            SOURCE
+            + 'GOWAVE_SSH_KNOWN_HOSTS=/dev/null\n'
+            + 'ssh() { printf "%s\\n" "$SSH_ANSWER"; return "$SSH_RC"; }\n'
+            + 'set +e\n'
+            + 'ssh_bootstrap_machine_binding worker.example.com 22\n'
+            + 'printf "\\nRC=%d\\n" "$?"\n'
+        )
+        result = bash(script, env={"SSH_ANSWER": self.MACHINE_ID, "SSH_RC": "0"})
+        digest = __import__("hashlib").sha256(
+            ("gowave-worker-binding-v1\n" + self.MACHINE_ID).encode()).hexdigest()
+        self.assertIn('{"version":1,"digest":"%s"}' % digest, result.stdout)
+
+        hostname = bash(script, env={"SSH_ANSWER": "worker-1", "SSH_RC": "0"})
+        self.assertIn("RC=1", hostname.stdout, "a hostname was accepted as machine evidence")
+        self.assertNotIn("worker-1", hostname.stdout.replace("RC=1", ""))
+
+        unreadable = bash(script, env={"SSH_ANSWER": "", "SSH_RC": "1"})
+        self.assertIn("RC=1", unreadable.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()

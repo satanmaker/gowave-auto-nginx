@@ -553,6 +553,35 @@ ssh_bootstrap_country() {
     printf '%s' "$code"
 }
 
+# The Worker's machine identity, observed over the session the temporary key was
+# just authorised for, as the versioned binding the draft records.
+#
+# `/etc/machine-id` and its older D-Bus location are the only evidence accepted:
+# a hostname is not a machine, and binding to one would accept whichever host
+# answers with the same name. The raw identity never leaves this function — the
+# caller passes on the digest only.
+#
+# Args: SSH target, SSH port. Prints the binding JSON, or returns 1.
+ssh_bootstrap_machine_binding() {
+    local target="$1" port="$2" machine_id="" digest
+    machine_id=$(ssh -T \
+        -o BatchMode=yes \
+        -o StrictHostKeyChecking=yes \
+        -o UserKnownHostsFile="$GOWAVE_SSH_KNOWN_HOSTS" \
+        -o ConnectTimeout=15 \
+        -o LogLevel=ERROR \
+        -o UpdateHostKeys=no \
+        -p "$port" "root@$target" \
+        'cat /etc/machine-id 2>/dev/null || cat /var/lib/dbus/machine-id 2>/dev/null' \
+        2>/dev/null) || return 1
+    machine_id=$(printf '%s' "$machine_id" | tr -d '[:space:]')
+    [[ "$machine_id" =~ ^[0-9a-f]{32}$ ]] || return 1
+    digest=$(printf 'gowave-worker-binding-v1\n%s' "$machine_id" \
+        | sha256sum | awk '{print $1}')
+    [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || return 1
+    printf '{"version":1,"digest":"%s"}' "$digest"
+}
+
 # Pins the host key the operator just confirmed and the address `node add`
 # checks, so that command finds a pre-pinned entry rather than trusting a
 # fresh one.
@@ -568,7 +597,7 @@ ssh_bootstrap_pin_host_key() {
 
 ssh_bootstrap_onboard_one() {
     local host="$1" camouflage="$2" vision="${3:-}"
-    local node_name="${4:-}" node_ip="${5:-}"
+    local node_name="${4:-}" node_ip="${5:-}" identity_key="${6:-}"
     local port="${GOWAVE_SSH_PORT:-22}"
     # The SSH target is the address when the caller knows it: a Worker that is
     # being added before its name resolves is reachable by address, and the host
@@ -701,6 +730,29 @@ ssh_bootstrap_onboard_one() {
         fi
         node_name=$(cat "$name_file")
         node_country="${GOWAVE_NODE_NAME_COUNTRY:-$node_country}"
+    fi
+
+    # The binding is recorded before the first Panel write: a registration the
+    # draft cannot tie to a machine is one a resume must not adopt on the word of
+    # whichever host answers next. A positional install has no draft, records
+    # nothing and does not stop here.
+    if [[ -n "$identity_key" ]]; then
+        _ssh_phase "machine_binding"
+        local binding=""
+        if ! binding=$(ssh_bootstrap_machine_binding "$target" "$port"); then
+            printf '%s\n' "$(tf wizard.ssh.binding_unreadable "$host")" >&2
+            printf 'FAILED-PHASE:machine_binding\n' >&2
+            _release_ssh_temp "$host"
+            return 1
+        fi
+        if declare -F draft_checkpoint_record >/dev/null 2>&1; then
+            if ! draft_checkpoint_record "$identity_key" "{\"machine_binding\":$binding}"; then
+                printf '%s\n' "$(tf wizard.ssh.binding_unrecorded "$host")" >&2
+                printf 'FAILED-PHASE:machine_binding\n' >&2
+                _release_ssh_temp "$host"
+                return 1
+            fi
+        fi
     fi
 
     _ssh_phase "add_node"

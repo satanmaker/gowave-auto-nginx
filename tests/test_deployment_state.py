@@ -440,6 +440,78 @@ class TestDeploymentDraftCli(unittest.TestCase):
         self.assertIn('checkpoint is absent', result.stderr)
         self.assertEqual(self.run_cli('--expectation', 'node-9').returncode, state.EXIT_INVALID)
 
+    # -- The Worker machine binding ------------------------------------------
+    #
+    # The binding is what a resume compares before it adopts a registration, so
+    # the store keeps it across later transitions and refuses a value it could
+    # not compare. It is not part of the plan, so the review digest ignores it.
+
+    BINDING = {'version': 1, 'digest': 'a' * 64}
+
+    def test_a_worker_binding_survives_a_later_checkpoint(self):
+        self.assertEqual(self.plan_cli(self.plan).returncode, state.EXIT_OK)
+        marked = self.run_cli('--checkpoint', 'node-1', stdin=json.dumps({
+            'state': 'pending', 'stage': 'registration', 'attempt': 0,
+            'machine_binding': self.BINDING,
+        }))
+        self.assertEqual(marked.returncode, state.EXIT_OK, marked.stderr)
+        moved = self.run_cli('--checkpoint', 'node-1', stdin=json.dumps({
+            'state': 'running', 'stage': 'deployment', 'attempt': 1,
+        }))
+        self.assertEqual(moved.returncode, state.EXIT_OK, moved.stderr)
+        expectation = json.loads(self.run_cli('--expectation', 'node-1').stdout)
+        self.assertEqual(expectation['recorded']['machine_binding'], self.BINDING,
+                         'a later checkpoint dropped the recorded machine binding')
+
+    def test_a_legacy_checkpoint_without_a_binding_still_reads(self):
+        self.assertEqual(self.plan_cli(self.plan).returncode, state.EXIT_OK)
+        self.assertEqual(self.run_cli('--checkpoint', 'node-1', stdin=json.dumps({
+            'state': 'verified', 'stage': 'complete', 'attempt': 1})).returncode, state.EXIT_OK)
+        expectation = json.loads(self.run_cli('--expectation', 'node-1').stdout)
+        self.assertNotIn('machine_binding', expectation['recorded'])
+
+    def test_an_invalid_worker_binding_is_refused(self):
+        self.assertEqual(self.plan_cli(self.plan).returncode, state.EXIT_OK)
+        invalid = (
+            {'version': 2, 'digest': 'a' * 64},
+            {'version': 1, 'digest': 'A' * 64},
+            {'version': 1, 'digest': 'a' * 64, 'extra': 1},
+            {'version': 1},
+        )
+        for binding in invalid:
+            with self.subTest(binding=binding):
+                result = self.run_cli('--checkpoint', 'node-1', stdin=json.dumps({
+                    'state': 'pending', 'stage': 'registration', 'attempt': 0,
+                    'machine_binding': binding,
+                }))
+                self.assertEqual(result.returncode, state.EXIT_INVALID, result.stderr)
+                self.assertTrue('machine binding' in result.stderr
+                                or 'invalid state value' in result.stderr,
+                                result.stderr)
+        refused = self.run_cli('--expectation', 'node-1')
+        self.assertEqual(refused.returncode, state.EXIT_INVALID,
+                         'a refused binding reached the stored checkpoint')
+
+    def test_a_binding_on_the_panel_is_refused(self):
+        self.assertEqual(self.plan_cli(self.plan).returncode, state.EXIT_OK)
+        result = self.run_cli('--checkpoint', 'panel', stdin=json.dumps({
+            'state': 'pending', 'stage': 'registration', 'attempt': 0,
+            'machine_binding': self.BINDING,
+        }))
+        self.assertEqual(result.returncode, state.EXIT_INVALID, result.stderr)
+        self.assertIn('non-node checkpoint', result.stderr)
+
+    def test_a_worker_binding_keeps_the_review_digest(self):
+        self.assertEqual(self.plan_cli(self.plan, '--reviewed').returncode, state.EXIT_OK)
+        before = json.loads(self.run_cli('--load').stdout)['reviewed_digest']
+        self.assertIsNotNone(before)
+        self.assertEqual(self.run_cli('--checkpoint', 'node-1', stdin=json.dumps({
+            'state': 'pending', 'stage': 'registration', 'attempt': 0,
+            'machine_binding': self.BINDING,
+        })).returncode, state.EXIT_OK)
+        after = json.loads(self.run_cli('--load').stdout)['reviewed_digest']
+        self.assertEqual(after, before, 'recording a binding invalidated the reviewed plan')
+
     # -- The resume classifier -----------------------------------------------
     #
     # `modules.resume_reconcile` is the single comparison a resumed component
