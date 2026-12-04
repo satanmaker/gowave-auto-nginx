@@ -30,6 +30,11 @@ fi
 if [[ -f "$SCRIPT_DIR/modules/security.sh" ]]; then
     source "$SCRIPT_DIR/modules/security.sh"
 fi
+# The installer pin is read from its one table, never restated in this script.
+# shellcheck source=modules/node_installer_pin.sh
+if [[ -f "$SCRIPT_DIR/modules/node_installer_pin.sh" ]]; then
+    source "$SCRIPT_DIR/modules/node_installer_pin.sh"
+fi
 
 # The local ACME fixture is a test-only trust anchor. Its endpoint is pinned so
 # enabling test mode never turns GOWAVE_ACME_SERVER into an arbitrary-URL option.
@@ -924,6 +929,7 @@ data = {"created_by_tx": True, "targets": {}}
 for target in targets:
     path = under(target)
     if not os.path.lexists(path):
+        data["targets"][target] = {"kind": "absent_at_capture"}
         continue
     if os.path.islink(path):
         data["targets"][target] = {"kind": "symlink", "target": os.readlink(path)}
@@ -1410,7 +1416,15 @@ def remove_created(path, entry):
     if current is None:
         keep(path, "its state cannot be read")
         return
-    if not isinstance(entry, dict) or entry != current:
+    if isinstance(entry, dict) and entry.get("kind") == "absent_at_capture":
+        # The ownership record written before the first mutation found this path
+        # absent, so whatever stands here now was created by this transaction. A
+        # symlink is still refused: this install creates none at an inventoried
+        # path, so one here belongs to somebody else.
+        if current["kind"] == "symlink":
+            keep(path, "it is a symlink this install did not create")
+            return
+    elif not isinstance(entry, dict) or entry != current:
         keep(path, "it changed after this transaction wrote it")
         return
     try:
@@ -1715,6 +1729,20 @@ reconcile_worker_transaction_journals() {
             ! restore_firewall_before_image "$host_root" "$transaction_dir/firewall-before-image"; then
             echo "Error: Worker transaction $transaction could not be restored to its firewall before-image; refusing to start a new install and retaining $transaction_dir." >&2
             failed=1
+            continue
+        fi
+        # A transaction that got past the package baseline changed the package
+        # set, the sysctl/swap/fstab state, the DoT drop-in and the fail2ban
+        # jail; no before-image covers those, so this is not reported as a
+        # reconcile. The journal is released so a retry can proceed, and the
+        # baseline stays beside it for the operator who compensates by hand.
+        if [[ -f "$transaction_dir/packages-before.txt" ]]; then
+            if ! rm -f -- "$journal"; then
+                echo "Error: Worker transaction $transaction reached stages no before-image covers, and its journal could not be released; retaining $transaction_dir." >&2
+                failed=1
+                continue
+            fi
+            echo "Notice: Worker transaction $transaction reached stages no before-image covers (packages, host security); its journal is released, $transaction_dir/packages-before.txt is kept, and those stages must be compensated by hand." >&2
             continue
         fi
         if ! worker_journal_action remove "$journal" "$transaction"; then
@@ -2128,12 +2156,6 @@ PY
     return 0
 }
 
-cleanup_deploy_hook_manifest() {
-    local transaction_id="$1"
-    local recovery_root="${2:-/var/lib/gowave-auto-nginx/recovery}"
-    rm -f "${recovery_root}/${transaction_id}/deploy-hook-manifest.json"
-}
-
 # Function to pack cover-reality into base64 string
 pack_cover_reality() {
     local cover_dir="${1:-$SCRIPT_DIR/assets/cover-sites/cover-reality}"
@@ -2171,8 +2193,12 @@ remote_payload() {
         log_err "Obtain the host key over a trusted channel, compare its fingerprint out-of-band, then add it to known_hosts."
         return 1
     fi
-    local installer_commit="${GOWAVE_NODE_INSTALLER_COMMIT:-7b3514d1ab8c674050597820d52d55525d4bece7}"
-    local installer_sha256="${GOWAVE_NODE_INSTALLER_SHA256:-9a524f1383d3a6a8be42ac370699b0ec6725678ece4abe5b5bc61e8c2af682d0}"
+    local installer_commit="${GOWAVE_NODE_INSTALLER_COMMIT:-${GOWAVE_NODE_INSTALLER_PIN_COMMIT:-}}"
+    local installer_sha256="${GOWAVE_NODE_INSTALLER_SHA256:-${GOWAVE_NODE_INSTALLER_PIN_SHA256:-}}"
+    if [[ -z "$installer_commit" || -z "$installer_sha256" ]]; then
+        log_err "the authoritative installer pin is unavailable: $SCRIPT_DIR/modules/node_installer_pin.sh is missing and no pin was supplied."
+        return 1
+    fi
     if [[ ! "$installer_commit" =~ ^[0-9a-fA-F]{40}$ ]]; then
         log_err "GOWAVE_NODE_INSTALLER_COMMIT must be a 40-character hex commit SHA."
         return 1
@@ -3192,6 +3218,7 @@ data = {"created_by_tx": True, "targets": {}}
 for target in targets:
     path = under(target)
     if not os.path.lexists(path):
+        data["targets"][target] = {"kind": "absent_at_capture"}
         continue
     if os.path.islink(path):
         data["targets"][target] = {"kind": "symlink", "target": os.readlink(path)}
@@ -3678,7 +3705,15 @@ def remove_created(path, entry):
     if current is None:
         keep(path, "its state cannot be read")
         return
-    if not isinstance(entry, dict) or entry != current:
+    if isinstance(entry, dict) and entry.get("kind") == "absent_at_capture":
+        # The ownership record written before the first mutation found this path
+        # absent, so whatever stands here now was created by this transaction. A
+        # symlink is still refused: this install creates none at an inventoried
+        # path, so one here belongs to somebody else.
+        if current["kind"] == "symlink":
+            keep(path, "it is a symlink this install did not create")
+            return
+    elif not isinstance(entry, dict) or entry != current:
         keep(path, "it changed after this transaction wrote it")
         return
     try:
@@ -3983,6 +4018,20 @@ reconcile_worker_transaction_journals() {
             ! restore_firewall_before_image "$host_root" "$transaction_dir/firewall-before-image"; then
             echo "Error: Worker transaction $transaction could not be restored to its firewall before-image; refusing to start a new install and retaining $transaction_dir." >&2
             failed=1
+            continue
+        fi
+        # A transaction that got past the package baseline changed the package
+        # set, the sysctl/swap/fstab state, the DoT drop-in and the fail2ban
+        # jail; no before-image covers those, so this is not reported as a
+        # reconcile. The journal is released so a retry can proceed, and the
+        # baseline stays beside it for the operator who compensates by hand.
+        if [[ -f "$transaction_dir/packages-before.txt" ]]; then
+            if ! rm -f -- "$journal"; then
+                echo "Error: Worker transaction $transaction reached stages no before-image covers, and its journal could not be released; retaining $transaction_dir." >&2
+                failed=1
+                continue
+            fi
+            echo "Notice: Worker transaction $transaction reached stages no before-image covers (packages, host security); its journal is released, $transaction_dir/packages-before.txt is kept, and those stages must be compensated by hand." >&2
             continue
         fi
         if ! worker_journal_action remove "$journal" "$transaction"; then
@@ -4394,12 +4443,6 @@ PY
         return 1
     }
     return 0
-}
-
-cleanup_deploy_hook_manifest() {
-    local transaction_id="$1"
-    local recovery_root="${2:-/var/lib/gowave-auto-nginx/recovery}"
-    rm -f "${recovery_root}/${transaction_id}/deploy-hook-manifest.json"
 }
 
 setup_system_prereqs() {
@@ -6027,6 +6070,11 @@ main() {
     # anything it cannot prove.
     record_worker_targets_before_image \
         "/" "$(worker_targets_before_image "/var/lib/gowave-auto-nginx" "$_ACME_TX_ID")" || return 1
+    # The intent record, written before the first mutation: it names every
+    # inventoried path this transaction may create, so a failure part-way through
+    # can still prove that a path the before-image found absent is this run's
+    # residue. The post-image at the end replaces it with the digests it observed.
+    record_worker_mutation_targets "/" || return 1
 
     # Whether this run found the node already serving, which is what tells a
     # re-apply from a first install when the compensation decides whether the
@@ -6764,7 +6812,15 @@ def remove_created(path, entry):
     if current is None:
         keep(path, "its state cannot be read")
         return
-    if not isinstance(entry, dict) or entry != current:
+    if isinstance(entry, dict) and entry.get("kind") == "absent_at_capture":
+        # The ownership record written before the first mutation found this path
+        # absent, so whatever stands here now was created by this transaction. A
+        # symlink is still refused: this install creates none at an inventoried
+        # path, so one here belongs to somebody else.
+        if current["kind"] == "symlink":
+            keep(path, "it is a symlink this install did not create")
+            return
+    elif not isinstance(entry, dict) or entry != current:
         keep(path, "it changed after this transaction wrote it")
         return
     try:
@@ -7069,6 +7125,20 @@ reconcile_worker_transaction_journals() {
             ! restore_firewall_before_image "$host_root" "$transaction_dir/firewall-before-image"; then
             echo "Error: Worker transaction $transaction could not be restored to its firewall before-image; refusing to start a new install and retaining $transaction_dir." >&2
             failed=1
+            continue
+        fi
+        # A transaction that got past the package baseline changed the package
+        # set, the sysctl/swap/fstab state, the DoT drop-in and the fail2ban
+        # jail; no before-image covers those, so this is not reported as a
+        # reconcile. The journal is released so a retry can proceed, and the
+        # baseline stays beside it for the operator who compensates by hand.
+        if [[ -f "$transaction_dir/packages-before.txt" ]]; then
+            if ! rm -f -- "$journal"; then
+                echo "Error: Worker transaction $transaction reached stages no before-image covers, and its journal could not be released; retaining $transaction_dir." >&2
+                failed=1
+                continue
+            fi
+            echo "Notice: Worker transaction $transaction reached stages no before-image covers (packages, host security); its journal is released, $transaction_dir/packages-before.txt is kept, and those stages must be compensated by hand." >&2
             continue
         fi
         if ! worker_journal_action remove "$journal" "$transaction"; then

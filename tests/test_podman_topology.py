@@ -3,6 +3,7 @@
 import contextlib
 import io
 import ipaddress
+import os
 import subprocess
 import sys
 import tempfile
@@ -16,7 +17,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools import run_podman_e2e  # noqa: E402
-from tools.podman_e2e import acme_fixture, panel_only, target_image, topology  # noqa: E402
+from tools.podman_e2e import acme_fixture, matrix, panel_only, target_image, topology  # noqa: E402
 from tools.podman_e2e.runner import RunContext  # noqa: E402
 
 PEM = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n"
@@ -377,6 +378,13 @@ class TestPodmanTopology(unittest.TestCase):
         issued = podman.context.secret_dir / "client-ca" / topology.ISSUED_ROOT_NAME
         self.assertEqual(issued.read_text(encoding="utf-8"), PEM)
 
+    def test_install_environment_honours_a_cell_pinned_panel_version(self):
+        pinned, _ = self.topology(panel_version="v1.3.2", egress_resolvers=["192.0.2.53"])
+        self.assertEqual(pinned.install_environment()["GOWAVE_PANEL_VERSION"], "v1.3.2")
+        matrix_pin = matrix.product(matrix.load())["panel_version"]
+        default, _ = self.create()
+        self.assertEqual(default.install_environment()["GOWAVE_PANEL_VERSION"], matrix_pin)
+
     def test_install_script_runs_the_real_operator_path(self):
         instance, _ = self.create()
         self.assertEqual(
@@ -386,6 +394,29 @@ class TestPodmanTopology(unittest.TestCase):
         )
         vision, _ = self.create(vision_domain="vision.testbed.internal")
         self.assertTrue(vision.install_script().endswith("'vision.testbed.internal'"))
+
+    def test_a_preset_reaches_the_install_through_its_environment(self):
+        """The choice is an environment assignment, not an argv entry.
+
+        A positional install never asks the operator, so the harness hands the
+        preset the way the wizard answers it: the provisioning block reads its
+        own environment. An unset variable leaves the command untouched, which
+        is the no-change default.
+        """
+        instance, _ = self.create()
+        baseline = instance.install_script()
+        with mock.patch.dict(os.environ, {"GOWAVE_E2E_ROUTING_PRESET": "split-ru"}):
+            with_preset = instance.install_script()
+        self.assertEqual(with_preset, "GOWAVE_PLAN_ROUTING_PRESET=split-ru " + baseline)
+        with mock.patch.dict(os.environ, {"GOWAVE_E2E_ROUTING_PRESET": ""}):
+            self.assertEqual(instance.install_script(), baseline)
+
+    def test_a_preset_whose_name_carries_a_shell_metacharacter_is_quoted(self):
+        instance, _ = self.create()
+        with mock.patch.dict(os.environ, {"GOWAVE_E2E_ROUTING_PRESET": "split; rm -rf /"}):
+            script = instance.install_script()
+        self.assertIn("'split; rm -rf /'", script)
+        self.assertNotIn("split; rm -rf / bash", script)
 
     def test_install_writes_evidence_and_reports_failure(self):
         instance, podman = self.create(install_returncode=1, install_output="Error: ACME failed")
@@ -451,6 +482,83 @@ class TestPodmanTopology(unittest.TestCase):
         self.assertEqual(podman.runs, [])
 
 
+class TestLoopbackPortPublish(unittest.TestCase):
+    """The ACME fixture survives a host port that left the bind-close gap."""
+
+    def test_a_taken_port_is_never_handed_out_again(self):
+        held = topology.free_loopback_port()
+        self.assertNotEqual(topology.free_loopback_port({held}), held)
+
+    def test_a_publish_conflict_is_recognised_and_a_real_cause_is_not(self):
+        self.assertTrue(topology.port_publish_conflict(
+            "Error: rootlessport cannot expose privileged port: bind: address already in use"))
+        self.assertTrue(topology.port_publish_conflict("port is already allocated"))
+        self.assertFalse(topology.port_publish_conflict(
+            "Pebble management API on 127.0.0.1:40000 did not become ready within 120s"))
+
+    def test_the_fixture_republishes_on_a_fresh_port_after_a_conflict(self):
+        ports = iter(range(41000, 41010))
+        starts = []
+
+        class _Fixture:
+            def __init__(self, _podman, _network, extra_args=(), management_host_port=None):
+                self.management_host_port = management_host_port
+                self.name = f"acme-{management_host_port}"
+
+            def start(self):
+                starts.append(self.management_host_port)
+                if len(starts) == 1:
+                    raise acme_fixture.AcmeFixtureError("bind: address already in use")
+
+            def wait_ready(self, timeout_seconds=120):
+                return None
+
+        class _Product:
+            podman = object()
+            network = "gw-net"
+            plan = type("Plan", (), {"pebble_ip": "10.89.1.2", "dns_ip": "10.89.1.3"})()
+            acme = None
+            started: list = []
+
+        product = _Product()
+        with mock.patch.object(topology, "free_loopback_port",
+                               lambda taken=frozenset(): next(ports)), \
+                mock.patch.object(acme_fixture, "AcmeFixture", _Fixture):
+            topology.AioTopology._start_acme(product)
+
+        self.assertEqual(starts, [41000, 41001], "the start did not take a fresh port")
+        self.assertEqual(product.acme.management_host_port, 41001)
+        self.assertEqual(product.started, ["acme-41001"])
+
+    def test_a_readiness_failure_for_another_cause_is_not_retried(self):
+        starts = []
+
+        class _Fixture:
+            def __init__(self, _podman, _network, extra_args=(), management_host_port=None):
+                self.management_host_port = management_host_port
+                self.name = f"acme-{management_host_port}"
+
+            def start(self):
+                starts.append(self.management_host_port)
+
+            def wait_ready(self, timeout_seconds=120):
+                raise acme_fixture.AcmeFixtureError("Pebble never answered")
+
+        class _Product:
+            podman = object()
+            network = "gw-net"
+            plan = type("Plan", (), {"pebble_ip": "10.89.1.2", "dns_ip": "10.89.1.3"})()
+            acme = None
+            started = []
+
+        product = _Product()
+        with mock.patch.object(topology, "free_loopback_port", lambda taken=frozenset(): 42000), \
+                mock.patch.object(acme_fixture, "AcmeFixture", _Fixture):
+            with self.assertRaises(acme_fixture.AcmeFixtureError):
+                topology.AioTopology._start_acme(product)
+        self.assertEqual(len(starts), 1, "a non-port failure was retried")
+
+
 class TestPanelOnlyTopology(unittest.TestCase):
     """The Panel-only drive: the operator's own flag, no Vision, and five declared cases.
 
@@ -511,13 +619,13 @@ class TestPanelOnlyTopology(unittest.TestCase):
         self.assertEqual(record["install_command"], instance.install_script())
         self.assertEqual(record["vision_domain"], "")
 
-    def test_the_topology_declares_the_seven_panel_only_cases(self):
+    def test_the_topology_declares_the_eight_panel_only_cases(self):
         suite = panel_only.cases(FakePodman())
         self.assertEqual(
             [case.id for case in suite],
             [
-                "PO-INSTALL", "PO-HOST", "PO-FIREWALL", "PO-API", "PO-SQUAD",
-                "PO-SQUAD-REFUSED",
+                "PO-INSTALL", "PO-HOST", "PO-UNREACHABLE", "PO-FIREWALL", "PO-API",
+                "PO-SQUAD", "PO-SQUAD-REFUSED",
                 # The add-node refusal needs a Panel and no Worker, so both
                 # topologies run it: Panel-only is where the mutation boundary it
                 # asserts stays crossed by construction.
@@ -554,8 +662,8 @@ class TestPanelOnlyTopology(unittest.TestCase):
         self.assertEqual(
             [case.id for case in suite],
             [
-                "PO-INSTALL", "PO-HOST", "PO-FIREWALL", "PO-API", "PO-SQUAD",
-                "PO-SQUAD-REFUSED", "MN-ADD-NODE-REFUSED",
+                "PO-INSTALL", "PO-HOST", "PO-UNREACHABLE", "PO-FIREWALL", "PO-API",
+                "PO-SQUAD", "PO-SQUAD-REFUSED", "MN-ADD-NODE-REFUSED",
             ],
         )
         self.assertEqual(run_podman_e2e.TOPOLOGIES, ("aio", "multi-node", "panel-only"))

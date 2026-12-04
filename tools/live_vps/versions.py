@@ -43,5 +43,11 @@ def output_matches_expected_version(output: str, expected: str) -> bool:
     pinned = normalized.lstrip("vV")
     if not pinned:
         return False
-    pattern = rf"(?<![A-Za-z0-9])v?{re.escape(pinned)}(?![A-Za-z0-9])"
+    # The token ends at a version's own separators too: `26.11` sat inside
+    # `26.11.99` because only letters and digits stopped the match, and a
+    # prerelease tail (`v1.19.34-beta`) is a different build as well.
+    pattern = (
+        rf"(?<![A-Za-z0-9.])v?{re.escape(pinned)}"
+        r"(?![A-Za-z0-9]|[.-](?=[0-9A-Za-z]))"
+    )
     return re.search(pattern, text, flags=re.IGNORECASE) is not None

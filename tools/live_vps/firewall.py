@@ -13,6 +13,25 @@ from typing import Any, Dict, Optional, Tuple
 from .ssh import SSHClient
 
 
+#: Reasons that mean nothing answered at that port: the isolation gates read
+#: these as "blocked".
+BLOCKED_REASONS = ("TIMEOUT", "REFUSED")
+
+#: Reasons that mean the port answered. A connection the host accepted and then
+#: closed is reachable, however little it said.
+REACHABLE_REASONS = ("CONNECTED", "CONNECTED_NO_DATA")
+
+
+def blocked(reason: str) -> bool:
+    """Whether a probe reason is evidence that the port does not answer."""
+    return reason in BLOCKED_REASONS
+
+
+def reachable(reason: str) -> bool:
+    """Whether a probe reason is evidence that the port answered."""
+    return reason in REACHABLE_REASONS
+
+
 def probe_tcp_port(host: str, port: int, timeout: float = 3.0) -> Tuple[bool, str]:
     """Probe TCP host:port from Control Machine, validating actual traffic delivery to guard against SYN-spoofing middleboxes."""
     try:
@@ -25,15 +44,18 @@ def probe_tcp_port(host: str, port: int, timeout: float = 3.0) -> Tuple[bool, st
             s.close()
             if data:
                 return True, "CONNECTED"
-            # If closed immediately with EOF without data
-            return False, "REFUSED"
+            # The handshake completed, so something is listening: an application
+            # that answers nothing is still a reachable port. Reporting this as
+            # REFUSED called an open port blocked.
+            return False, "CONNECTED_NO_DATA"
         except (socket.timeout, TimeoutError):
             # SYN was ACKed by local middlebox but no application packet answered
             s.close()
             return False, "TIMEOUT"
         except (ConnectionResetError, BrokenPipeError):
+            # The reset arrived after the handshake, so the port accepted.
             s.close()
-            return False, "REFUSED"
+            return False, "CONNECTED_NO_DATA"
     except socket.timeout:
         return False, "TIMEOUT"
     except ConnectionRefusedError:
@@ -80,7 +102,7 @@ def verify_master_firewall(
                 "listeners": [" ".join(parts) for parts in listener_lines],
             }
         ext_ok, ext_reason = probe_tcp_port(master_ip, 3002, timeout=3.0)
-        if ext_ok:
+        if reachable(ext_reason):
             return {
                 "status": "FAIL",
                 "local_node": False,
@@ -104,7 +126,7 @@ def verify_master_firewall(
                     "ipv6_probe_reason": ipv6_reason,
                 }
         return {
-            "status": "PASS" if ext_reason in ("TIMEOUT", "REFUSED") else "INCOMPLETE",
+            "status": "PASS" if blocked(ext_reason) else "INCOMPLETE",
             "local_node": False,
             "listener_absent": True,
             "external_blocked": not ext_ok,
@@ -155,11 +177,11 @@ def verify_master_firewall(
     else:
         ipv6_reason = "not enabled"
 
-    if ext_ok:
+    if reachable(ext_reason):
         status = "FAIL"
-    elif ext_reason not in ("TIMEOUT", "REFUSED"):
+    elif not blocked(ext_reason):
         status = "INCOMPLETE"
-    elif enable_ipv6 and ipv6_reason not in ("TIMEOUT", "REFUSED"):
+    elif enable_ipv6 and not blocked(ipv6_reason):
         status = "INCOMPLETE"
     elif not (local_only_bind or explicit_deny):
         status = "INCOMPLETE"
@@ -248,14 +270,14 @@ def verify_worker_firewall(
     allow_list_evidence = (ufw_allow_master or iptables_allow_master) and default_deny and not broad_allow
 
     ext_ok, ext_reason = probe_tcp_port(worker_ip, 3002, timeout=3.0)
-    if ext_ok:
+    if reachable(ext_reason):
         return {
             "status": "FAIL",
             "positive_control_ok": True,
             "control_machine_blocked": False,
             "error": "Worker TCP/3002 is reachable from the external Control Machine",
         }
-    if ext_reason not in ("TIMEOUT", "REFUSED"):
+    if not blocked(ext_reason):
         status = "INCOMPLETE"
     elif not allow_list_evidence:
         status = "INCOMPLETE"

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+set -Eeuo pipefail
 # modules/address.sh - Panel address resolution with an explicit Podman test-only override.
 
 # Podman E2E uses private container addresses that public IP echo services do

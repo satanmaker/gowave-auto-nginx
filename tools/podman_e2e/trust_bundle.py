@@ -208,12 +208,16 @@ def case_production_bundle_excludes_staging(product: Any, context: Any) -> Dict[
             f"the public root {public_subject!r} is not trusted by the production bundle: "
             f"{public_detail}",
         )
-        context = create_ssl_context(production)
+        # A separate name: rebinding `context` replaced the RunContext the suite
+        # passes, so the case could not read anything else from it afterwards.
+        production_context = create_ssl_context(production)
         require(
             DP12_CASE_ID,
-            context.verify_mode == ssl.CERT_REQUIRED and context.check_hostname,
+            production_context.verify_mode == ssl.CERT_REQUIRED
+            and production_context.check_hostname,
             f"the context built from the production bundle verifies mode "
-            f"{context.verify_mode!r} with check_hostname {context.check_hostname!r}",
+            f"{production_context.verify_mode!r} with check_hostname "
+            f"{production_context.check_hostname!r}",
         )
         refused = ""
         try:
@@ -241,7 +245,8 @@ def case_production_bundle_excludes_staging(product: Any, context: Any) -> Dict[
         "staging_refusal": production_detail,
         "public_root_subject": public_subject,
         "public_root_trusted": trusted_public,
-        "verify_mode": context.verify_mode.name,
-        "check_hostname": context.check_hostname,
+        "verify_mode": production_context.verify_mode.name,
+        "check_hostname": production_context.check_hostname,
+        "run_id": getattr(context, "run_id", ""),
         "unknown_mode_refusal": refused,
     }

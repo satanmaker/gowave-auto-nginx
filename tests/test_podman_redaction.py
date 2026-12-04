@@ -192,20 +192,85 @@ class TestArtifactTreeHoldsNoSentinel(unittest.TestCase):
 class TestDiagnosticsNeverPrintValues(unittest.TestCase):
     """The failure bundle may read an environment file, but only for its keys."""
 
+    #: The value is consumed (`=.*`) and replaced by the captured name (`\1`).
+    KEY_ONLY_SED = "=.*/\\1/p'"
+
+    def _assert_env_read_for_keys(self, line):
+        # Requiring only `sed -n 's/^` accepted `sed -n 's/^TOKEN=/p'`, which
+        # leaves the captured value in place and prints every secret.
+        self.assertIn(
+            self.KEY_ONLY_SED, line,
+            "an environment file must be reduced to its key names, never dumped",
+        )
+
     def test_the_operator_probe_lists_environment_keys_only(self):
         operator = next(area for area in diagnostics.AREAS if area.name == "operator")
         for line in operator.script.splitlines():
             if ".env" in line:
-                self.assertIn(
-                    "sed -n 's/^", line,
-                    "an environment file must be read for its key names, never dumped",
-                )
+                with self.subTest(line=line.strip()):
+                    self._assert_env_read_for_keys(line)
+
+    def test_a_sed_that_keeps_the_value_is_rejected(self):
+        with self.assertRaises(AssertionError):
+            self._assert_env_read_for_keys("sed -n 's/^TOKEN=/p' /opt/gowave/.env")
+        self._assert_env_read_for_keys(
+            "sed -n 's/^\\([A-Za-z_][A-Za-z0-9_]*\\)=.*/\\1/p' /opt/gowave/.env")
 
     def test_no_probe_dumps_a_key_material_path(self):
         for area in diagnostics.AREAS:
             for line in area.script.splitlines():
                 for marker in ("cat /etc/letsencrypt/live/", "cat /root/gowave-credentials.txt"):
                     self.assertNotIn(marker, line, f"{area.name} must not print key material")
+
+
+class TestProbeStdoutHoldsNoSentinel(unittest.TestCase):
+    """The probe's own stdout, read instead of trusting the exported report.
+
+    The artifact audit runs after a probe has already printed, so a probe that
+    emitted a credential was only protected by the filter that scrubbed the
+    file it landed in. These drive the serializer the probes print through and
+    read its output, with sentinels distinctive enough that a survivor cannot be
+    anything but the value itself.
+    """
+
+    def setUp(self):
+        clear_secrets()
+        self.addCleanup(clear_secrets)
+
+    def test_the_subscription_probe_never_prints_a_credential_value(self):
+        from tools.podman_e2e import subscription_probe
+
+        register_secret(PASSWORD)
+        sentinels = {
+            "uuid": f"{PASSWORD}-uuid",
+            "password": f"{PASSWORD}-trojan",
+            "shortIds": [f"{PASSWORD}-short"],
+            "client-secret": f"{PASSWORD}-unknown-key",
+        }
+        output = subscription_probe.render_facts({"mihomo": {"proxies": 1, **sentinels}})
+        for value in (PASSWORD, f"{PASSWORD}-uuid", f"{PASSWORD}-trojan", f"{PASSWORD}-short",
+                      f"{PASSWORD}-unknown-key"):
+            self.assertNotIn(value, output, "the probe printed a credential value")
+        self.assertIn("<masked>", output)
+
+    def test_a_proxy_endpoint_carries_no_credential_field(self):
+        from tools.podman_e2e import subscription_probe
+
+        endpoint = subscription_probe._proxy_endpoint({
+            "name": "local-node VLESS-REALITY",
+            "type": "vless",
+            "server": "panel.testbed.internal",
+            "port": "443",
+            "uuid": f"{PASSWORD}-uuid",
+            "password": f"{PASSWORD}-trojan",
+            "reality-opts": {"public-key": f"{PASSWORD}-pk"},
+        })
+        self.assertNotIn("uuid", endpoint)
+        self.assertNotIn("password", endpoint)
+        self.assertEqual(endpoint["reality-opts"], {"public-key": f"{PASSWORD}-pk"})
+        rendered = subscription_probe.render_facts({"proxy_endpoints": [endpoint]})
+        self.assertNotIn(PASSWORD, rendered,
+                         "the nested reality-opts key material reached the output")
 
 
 if __name__ == "__main__":

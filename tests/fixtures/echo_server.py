@@ -46,7 +46,6 @@ LOG_PATH: Optional[Path] = None
 # harness has to be able to ask the endpoint what it did *not* receive, and that
 # vantage is deliberately outside the node-egress network.
 ALLOWED_SOURCES: frozenset[str] = frozenset()
-SNI = threading.local()
 
 
 def source_allowed(source_ip: str) -> bool:
@@ -157,7 +156,7 @@ class EchoHandler(BaseHTTPRequestHandler):
         tls_info = None
         if isinstance(self.connection, ssl.SSLSocket):
             tls_info = {
-                "sni": getattr(SNI, "value", None),
+                "sni": getattr(self.connection, "gowave_sni", None),
                 "version": self.connection.version(),
                 "cipher": (self.connection.cipher() or ("",))[0],
             }
@@ -219,7 +218,11 @@ class DualStackServer:
             context.load_cert_chain(certfile=str(cert), keyfile=str(key))
 
             def remember_sni(ssl_socket, server_name, _context):
-                SNI.value = server_name
+                # The callback runs in the accepting thread and the request is
+                # served in a worker, so a thread-local here was never visible to
+                # the handler: every HTTPS report said `"sni": null`. The name is
+                # put on the connection the handler receives.
+                ssl_socket.gowave_sni = server_name
                 return None
 
             context.set_servername_callback(remember_sni)

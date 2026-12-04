@@ -553,6 +553,21 @@ def refusal(
     }
 
 
+def recorded_request_ids(diagnostics: Dict[str, Any]) -> set:
+    """Every request id the endpoint logged, from either of its two logs.
+
+    ``requests`` holds what the fixture's allowlist let through and ``denied``
+    holds what it refused; a revoked payload that reached the endpoint is
+    recorded in the second when the allowlist had already stopped it.
+    """
+    return {
+        str(event.get("request_id") or "")
+        for log in ("requests", "denied")
+        for event in diagnostics.get(log) or []
+        if isinstance(event, dict)
+    }
+
+
 def echo_diagnostics(destination: str, timeout: int = REQUEST_TIMEOUT_SECONDS) -> Dict[str, Any]:
     """Read the endpoint's own record of what it received, without going through a proxy."""
     host, _, port = destination.partition(":")
@@ -853,35 +868,105 @@ def read_mihomo_config(path: Path, served: Dict[str, Any]) -> Dict[str, Any]:
             prepared["proxies"] == served.get("proxies")
             and prepared["rules"] == served.get("rules")
             and prepared["groups"] == served.get("groups")
-            and [entry.get("name") for entry in prepared["proxy_details"]]
-            == [entry.get("name") for entry in served.get("proxy_details") or []]
+            and [entry.get("name") for entry in prepared["proxy_endpoints"]]
+            == [entry.get("name") for entry in served.get("proxy_endpoints") or []]
         ),
     }
 
 
-def select_mihomo_proxy(
-    name: str, controller_port: int, timeout: int = REQUEST_TIMEOUT_SECONDS,
-) -> None:
-    """Select one proxy in Mihomo's global selector, the way a client UI does."""
+def set_mihomo_mode(
+    controller_port: int, mode: str = "global", timeout: int = REQUEST_TIMEOUT_SECONDS,
+) -> str:
+    """Put Mihomo in a mode where the GLOBAL selector decides the route.
+
+    A `mode: rule` document reads its own rules and ignores GLOBAL, so a proxy
+    selected there never carried the payload and the case measured whatever
+    outbound the rules chose. The mode is read back: a controller that accepted
+    the request and kept its own mode is not a selection either.
+    """
+    _mihomo_put(controller_port, "/configs", {"mode": mode}, timeout)
     connection = http.client.HTTPConnection("127.0.0.1", controller_port, timeout=timeout)
-    body = json.dumps({"name": name})
+    try:
+        connection.request("GET", "/configs")
+        response = connection.getresponse()
+        payload = response.read()
+        if response.status != 200:
+            raise SystemExit(f"Mihomo did not answer its config: HTTP {response.status}")
+        observed = json.loads(payload.decode("utf-8") or "{}").get("mode")
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        raise SystemExit(f"cannot read the Mihomo config: {exc}")
+    finally:
+        connection.close()
+    if observed != mode:
+        raise SystemExit(f"Mihomo kept mode {observed!r} instead of {mode!r}")
+    return observed
+
+
+def _mihomo_put(controller_port: int, path: str, body_value: Dict[str, Any],
+                timeout: int) -> None:
+    connection = http.client.HTTPConnection("127.0.0.1", controller_port, timeout=timeout)
+    body = json.dumps(body_value)
     try:
         connection.request(
-            "PUT",
-            f"/proxies/{MIHOMO_GLOBAL_GROUP}",
-            body=body,
+            "PUT", path, body=body,
             headers={"Content-Type": "application/json", "Content-Length": str(len(body))},
         )
         response = connection.getresponse()
         response.read()
         if response.status not in (200, 204):
-            raise SystemExit(
-                f"Mihomo refused to select {name!r} in {MIHOMO_GLOBAL_GROUP}: HTTP {response.status}"
-            )
+            raise SystemExit(f"Mihomo refused {path}: HTTP {response.status}")
     except (OSError, http.client.HTTPException) as exc:
         raise SystemExit(f"cannot reach the Mihomo controller: {exc}")
     finally:
         connection.close()
+
+
+def select_mihomo_proxy(
+    name: str, controller_port: int, timeout: int = REQUEST_TIMEOUT_SECONDS,
+) -> None:
+    """Select one proxy in Mihomo's global selector and read the choice back."""
+    _mihomo_put(controller_port, f"/proxies/{MIHOMO_GLOBAL_GROUP}", {"name": name}, timeout)
+    connection = http.client.HTTPConnection("127.0.0.1", controller_port, timeout=timeout)
+    try:
+        connection.request("GET", f"/proxies/{MIHOMO_GLOBAL_GROUP}")
+        response = connection.getresponse()
+        payload = response.read()
+        if response.status != 200:
+            raise SystemExit(
+                f"Mihomo did not report {MIHOMO_GLOBAL_GROUP}: HTTP {response.status}")
+        observed = json.loads(payload.decode("utf-8") or "{}").get("now")
+    except (OSError, http.client.HTTPException, ValueError) as exc:
+        raise SystemExit(f"cannot read the Mihomo selection: {exc}")
+    finally:
+        connection.close()
+    if observed != name:
+        raise SystemExit(
+            f"Mihomo reports {observed!r} selected in {MIHOMO_GLOBAL_GROUP}, not {name!r}")
+
+
+def force_global_mode(text: str) -> str:
+    """Pin the copy of a served document the probe launches to global mode.
+
+    A data-plane tuple asserts that one specific inbound works, and that needs
+    the GLOBAL selector to decide the route. A served document may instead
+    decide the route by its own rules — a routing-preset row does — and mihomo
+    1.19.34 answers `204` to `PUT /configs {"mode":"global"}` while keeping
+    `rule`, so the mode cannot be changed after launch. The rules themselves are
+    asserted where they are visible (`SUB-SERVED` counts the preset's rule sets),
+    and the document the Panel serves is never rewritten.
+    """
+    kept: List[str] = []
+    replaced = False
+    for line in text.splitlines(keepends=True):
+        at_top = line[:1] not in (" ", "\t")
+        if at_top and line.split(":", 1)[0].strip() == "mode":
+            kept.append("mode: global\n")
+            replaced = True
+            continue
+        kept.append(line)
+    if not replaced:
+        kept.insert(0, "mode: global\n")
+    return "".join(kept)
 
 
 def mihomo_transfers(
@@ -900,7 +985,7 @@ def mihomo_transfers(
     """
     text = subscription_probe.read_payload(payload_dir, "mihomo")
     served = subscription_probe.scan_mihomo(text)
-    proxies = served.get("proxy_details") or []
+    proxies = served.get("proxy_endpoints") or []
     if not proxies:
         raise SystemExit("the served Mihomo YAML declares no proxy to send a payload through")
     if match is not None:
@@ -909,7 +994,7 @@ def mihomo_transfers(
             return []
     config = workdir / "traffic-mihomo.yaml"
     prepared, planned = mihomo_config(text, ca_file)
-    write_private(config, prepared)
+    write_private(config, force_global_mode(prepared))
     bound = read_mihomo_config(config, served)
     facts = {
         "mihomo_mixed_port": bound["mixed_port"],
@@ -947,6 +1032,10 @@ def mihomo_transfers(
                 controller_port, STARTUP_SECONDS, "the Mihomo controller",
                 workdir / "traffic-mihomo.log",
             )
+            # The document may declare `mode: rule`, where the GLOBAL selector is
+            # never consulted: the engine is put in global mode first, so the
+            # selected proxy is the one the payload leaves through.
+            set_mihomo_mode(controller_port)
             for proxy in proxies:
                 label = mihomo_label(proxy)
                 if not label["tag"]:
@@ -1107,11 +1196,11 @@ def revoked(
         )
 
     diagnostics = echo_diagnostics(destination)
-    recorded = {
-        str(event.get("request_id") or "")
-        for event in diagnostics.get("requests") or []
-        if isinstance(event, dict)
-    }
+    # Both of the endpoint's logs count: a request the fixture's allowlist
+    # refused is recorded under `denied`, and reading only `requests` made a
+    # revoked payload that reached the endpoint invisible unless the allowlist
+    # had also let it through.
+    recorded = recorded_request_ids(diagnostics)
     leaked = sorted(item["request_id"] for item in attempts if item["request_id"] in recorded)
     if leaked:
         raise SystemExit(

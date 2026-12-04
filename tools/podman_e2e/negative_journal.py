@@ -39,7 +39,7 @@ from typing import Any, Dict, List
 from tools.podman_e2e import topology
 from tools.podman_e2e.runner import CaseBlocked, require
 
-CASE_ID = "NEG-03"
+CASE_ID = "NEG-13"
 
 #: The Worker the case registers. It is never reached: the address has no sshd
 #: on the port the command is told to dial — the All-in-One host runs one on 22,
@@ -66,13 +66,20 @@ CREDENTIALS = "/root/gowave-credentials.txt"
 #: of them is the ssh client's own sentence, so the case can name which happened
 #: instead of assuming the connection was refused.
 _REFUSAL_TOKENS = (
-    "Connection refused",
-    "Permission denied",
-    "ssh: connect",
-    "ssh: Could not resolve",
-    "No route to host",
-    "Connection timed out",
+    # Each is the ssh client's own sentence. The bare "Permission denied" and
+    # "No route to host" matched any local refusal — a failed `cp` or a missing
+    # file — and were published as evidence of a severed transport.
+    "ssh: connect to host",
+    "ssh: Could not resolve hostname",
+    "Permission denied (publickey",
+    "Connection timed out during banner exchange",
+    "ssh_exchange_identification:",
 )
+
+
+def is_transport_refusal(line: str) -> bool:
+    """Whether a line is the ssh client saying the transport never carried."""
+    return any(token in line for token in _REFUSAL_TOKENS)
 
 _SENTENCES = {
     "port_silent":
@@ -459,7 +466,7 @@ def _master_script(product: Any, script: str, timeout: int) -> Any:
 def case_partial_worker_install_leaves_no_committed_journal(
     product: Any, run: Any
 ) -> Dict[str, Any]:
-    """NEG-03: a Worker whose transport never answered is not a registered Worker."""
+    """NEG-13: a Worker whose transport never answered is not a registered Worker."""
     values = _parse(_master_script(product, driver_script(), timeout=900))
 
     # A journal this case cannot set aside, or a host that lost its state file
@@ -507,7 +514,13 @@ def case_partial_worker_install_leaves_no_committed_journal(
         and _flag(values, "journal_is_this_transaction")
         and journal_state.startswith("NODE_ADD_"),
         "journal_is_this_transaction": _flag(values, "journal_is_this_transaction"),
-        "transport_refused": values.get("refusal_line", "none") != "none",
+        # The refusal has to name the port the scenario dialled: a line about
+        # port 22 would describe a different connection than the one the case
+        # made, and "not none" accepted it.
+        "transport_refused": (
+            values.get("refusal_line", "none") != "none"
+            and f"port {WORKER_SSH_PORT}" in values.get("refusal_line", "")
+        ),
         "payload_not_deployed": _flag(values, "no_success_line"),
         "journal_never_committed": journal_state != "NODE_ADD_COMMITTED",
         "journal_requires_recovery": journal_state == "NODE_ADD_ROLLBACK_REQUIRED",

@@ -133,10 +133,10 @@ TROJAN_OUTBOUND = {
 # name in both representations, and a proxy group repeats it. No country is
 # confirmed in a Podman install, so these are the flagless forms.
 SERVED_LABELS = {
-    "reality": "VLESS · REALITY · Vision — local-node",
-    "xhttp": "VLESS · XHTTP · TLS — local-node",
-    "ws": "VLESS · WebSocket · TLS — local-node",
-    "trojan": "Trojan · gRPC · TLS — local-node",
+    "reality": "local-node VLESS-REALITY",
+    "xhttp": "local-node VLESS-XHTTP",
+    "ws": "local-node VLESS-WS",
+    "trojan": "local-node TROJAN-GRPC",
 }
 
 
@@ -165,7 +165,7 @@ dns:
   nameserver:
     - 1.1.1.1
 proxies:
-  - name: "VLESS · REALITY · Vision — local-node"
+  - name: "local-node VLESS-REALITY"
     type: vless
     server: panel.testbed.internal
     network: tcp
@@ -175,7 +175,7 @@ proxies:
       public-key: Cb8_gedNWrtQ3bHsW8WBb1NugpsXIw-Tu-mu_Eyevjg
       short-id: 654854cb2af21ceb
     client-fingerprint: firefox
-  - name: "VLESS · XHTTP · TLS — local-node"
+  - name: "local-node VLESS-XHTTP"
     type: vless
     server: panel.testbed.internal
     network: xhttp
@@ -186,7 +186,7 @@ proxies:
     xhttp-opts:
       path: /xhttp-down/
       mode: stream-up
-  - name: "VLESS · WebSocket · TLS — local-node"
+  - name: "local-node VLESS-WS"
     type: vless
     server: panel.testbed.internal
     network: ws
@@ -196,7 +196,7 @@ proxies:
     ws-opts:
       path: /ws
       headers: {}
-  - name: "Trojan · gRPC · TLS — local-node"
+  - name: "local-node TROJAN-GRPC"
     type: trojan
     server: panel.testbed.internal
     alpn:
@@ -207,10 +207,10 @@ proxy-groups:
   - name: GoWave
     type: select
     proxies:
-      - "VLESS · REALITY · Vision — local-node"
-      - "VLESS · XHTTP · TLS — local-node"
-      - "VLESS · WebSocket · TLS — local-node"
-      - "Trojan · gRPC · TLS — local-node"
+      - "local-node VLESS-REALITY"
+      - "local-node VLESS-XHTTP"
+      - "local-node VLESS-WS"
+      - "local-node TROJAN-GRPC"
 rules:
   - MATCH,GoWave
 """
@@ -278,16 +278,16 @@ def served_facts(overrides=None):
         "hosts": {
             "status": 200,
             "records": [
-                {"remark": "VLESS · REALITY · Vision — local-node", "address": "panel.testbed.internal",
+                {"remark": "local-node VLESS-REALITY", "address": "panel.testbed.internal",
                  "port": "443", "sni": "reality.testbed.internal", "path": "",
                  "security_layer": "DEFAULT", "alpn": "h2,http/1.1", "disabled": False},
-                {"remark": "VLESS · XHTTP · TLS — local-node", "address": "panel.testbed.internal",
+                {"remark": "local-node VLESS-XHTTP", "address": "panel.testbed.internal",
                  "port": "443", "sni": "panel.testbed.internal", "path": "/xhttp",
                  "security_layer": "TLS", "alpn": "h2,http/1.1", "disabled": False},
-                {"remark": "VLESS · WebSocket · TLS — local-node", "address": "panel.testbed.internal",
+                {"remark": "local-node VLESS-WS", "address": "panel.testbed.internal",
                  "port": "443", "sni": "panel.testbed.internal", "path": "/ws",
                  "security_layer": "TLS", "alpn": "http/1.1", "disabled": False},
-                {"remark": "Trojan · gRPC · TLS — local-node", "address": "panel.testbed.internal",
+                {"remark": "local-node TROJAN-GRPC", "address": "panel.testbed.internal",
                  "port": "443", "sni": "panel.testbed.internal", "path": "grpc",
                  "security_layer": "TLS", "alpn": "h2", "disabled": False},
             ],
@@ -348,28 +348,32 @@ def engine_representations(overrides=None):
                            "sni": "panel.testbed.internal", "path": "", "service_name": "grpc",
                            "network": "grpc"},
                       ],
+                      "routing_rules": [1],
                       "private_keys": 0},
         "mihomo": {"proxies": 4, "proxy_types": ["trojan", "vless"], "groups": 1, "rules": 1,
-                   "match_rule": True, "exit": 0,
+                   "match_rule": True, "exit": 0, "rule_providers": 0,
                    "rule_names": ["MATCH"], "duplicate_names": 0,
                    "group_members": 4, "missing_group_references": [],
                    "client_fingerprints": ["firefox"], "private_keys": 0,
-                   "proxy_details": [
-                       {"name": "VLESS · REALITY · Vision — local-node", "type": "vless",
+                   "proxy_endpoints": [
+                       {"name": "local-node VLESS-REALITY", "type": "vless",
                         "server": "panel.testbed.internal", "network": "tcp", "tls": "true",
                         "servername": "reality.testbed.internal"},
-                       {"name": "VLESS · XHTTP · TLS — local-node", "type": "vless",
+                       {"name": "local-node VLESS-XHTTP", "type": "vless",
                         "server": "panel.testbed.internal", "network": "xhttp", "tls": "true"},
-                       {"name": "VLESS · WebSocket · TLS — local-node", "type": "vless",
+                       {"name": "local-node VLESS-WS", "type": "vless",
                         "server": "panel.testbed.internal", "network": "ws", "tls": "true"},
-                       {"name": "Trojan · gRPC · TLS — local-node", "type": "trojan",
+                       {"name": "local-node TROJAN-GRPC", "type": "trojan",
                         "server": "panel.testbed.internal", "network": "tcp", "tls": "true"},
                    ]},
         "clash": {"proxies": 1, "proxy_types": ["trojan"], "groups": 1, "rules": 1,
-                  "match_rule": True, "exit": 0,
+                  "match_rule": True, "exit": 0, "rule_providers": 0,
                   "rule_names": ["MATCH"], "duplicate_names": 0,
                   "client_fingerprints": ["firefox"], "private_keys": 0},
-        "singbox": {"parsed": True, "outbounds": 4, "private_keys": 0},
+        "singbox": {"parsed": True, "outbounds": 4, "private_keys": 0,
+                    "route_rules": 0, "rule_sets": 0,
+                    "check_exit": 0, "binary": "sing-box",
+                    "version": "sing-box version 1.14.6"},
     }
     return merge(engine, overrides)
 
@@ -474,6 +478,23 @@ def access_log_facts(overrides=None):
     return facts
 
 
+class TestStubPanelOwnsItsDirectory(unittest.TestCase):
+    """The stub's 0600 credentials file does not outlive the case."""
+
+    def test_building_the_stub_leaves_nothing_in_tmp(self):
+        before = set(Path(tempfile.gettempdir()).glob("gowave-subscription-panel-*"))
+        case = TestPanelSubscriptionProbe(
+            "test_subscriptions_writes_0600_payloads_and_reports_only_counts")
+        result = unittest.TestResult()
+        case.run(result)
+        self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+        self.assertEqual(
+            set(Path(tempfile.gettempdir()).glob("gowave-subscription-panel-*")) - before,
+            set(),
+            "a stub panel directory holding a credentials file survived the case",
+        )
+
+
 class StubPanel:
     """A Panel that answers the default-client lookup and every representation.
 
@@ -494,16 +515,16 @@ class StubPanel:
         # is derived from, and the one the subscription has to agree with. The
         # four records are the install's own projection for the four inbounds.
         self.hosts = [
-            {"remark": "VLESS · REALITY · Vision — local-node", "address": "panel.testbed.internal",
+            {"remark": "local-node VLESS-REALITY", "address": "panel.testbed.internal",
              "port": 443, "sni": "reality.testbed.internal", "path": None,
              "securityLayer": "DEFAULT", "alpn": "h2,http/1.1", "isDisabled": False},
-            {"remark": "VLESS · XHTTP · TLS — local-node", "address": "panel.testbed.internal",
+            {"remark": "local-node VLESS-XHTTP", "address": "panel.testbed.internal",
              "port": 443, "sni": "panel.testbed.internal", "path": "/xhttp",
              "securityLayer": "TLS", "alpn": "h2,http/1.1", "isDisabled": False},
-            {"remark": "VLESS · WebSocket · TLS — local-node", "address": "panel.testbed.internal",
+            {"remark": "local-node VLESS-WS", "address": "panel.testbed.internal",
              "port": 443, "sni": "panel.testbed.internal", "path": "/ws",
              "securityLayer": "TLS", "alpn": "http/1.1", "isDisabled": False},
-            {"remark": "Trojan · gRPC · TLS — local-node", "address": "panel.testbed.internal",
+            {"remark": "local-node TROJAN-GRPC", "address": "panel.testbed.internal",
              "port": 443, "sni": "panel.testbed.internal", "path": "grpc",
              "securityLayer": "TLS", "alpn": "h2", "isDisabled": False},
         ]
@@ -515,13 +536,21 @@ class StubPanel:
         # mistaken for a listener that never forwarded anything.
         self.route_counts = {"response": {"routes": [], "total": 0}}
         self.certificate = None
-        directory = Path(tempfile.mkdtemp(prefix="gowave-subscription-panel-"))
+        # The directory holds a 0600 credentials file and lived in /tmp forever:
+        # the stub shut its server down and removed nothing. It is owned here and
+        # released by `close`, which the cases register with their cleanup.
+        self.directory = tempfile.TemporaryDirectory(prefix="gowave-subscription-panel-")
+        directory = Path(self.directory.name)
         self.credentials = directory / "credentials"
         self.credentials.write_text(
             f"ADMIN_USERNAME=admin\nADMIN_PASSWORD={self.password}\n", encoding="utf-8"
         )
         self.credentials.chmod(0o600)
         self.server = self._start(secure, directory)
+
+    def close(self) -> None:
+        """Release the credentials directory this stub created."""
+        self.directory.cleanup()
 
     def _start(self, secure=False, directory=None):
         panel = self
@@ -639,6 +668,7 @@ class TestPanelSubscriptionProbe(unittest.TestCase):
         self.panel = StubPanel()
         self.addCleanup(self.panel.server.shutdown)
         self.addCleanup(self.panel.server.server_close)
+        self.addCleanup(self.panel.close)
 
     def test_subscriptions_writes_0600_payloads_and_reports_only_counts(self):
         facts, output = probe_output(self.panel, "subscriptions", str(self.payload_dir))
@@ -865,8 +895,8 @@ class TestPanelSubscriptionProbe(unittest.TestCase):
         hosts = facts["subscriptions"]["hosts"]
         self.assertEqual(hosts["status"], 200)
         self.assertEqual([record["remark"] for record in hosts["records"]],
-                         ["VLESS · REALITY · Vision — local-node", "VLESS · XHTTP · TLS — local-node",
-                          "VLESS · WebSocket · TLS — local-node", "Trojan · gRPC · TLS — local-node"])
+                         ["local-node VLESS-REALITY", "local-node VLESS-XHTTP",
+                          "local-node VLESS-WS", "local-node TROJAN-GRPC"])
         self.assertEqual(hosts["records"][0]["sni"], "reality.testbed.internal")
         self.assertEqual(hosts["records"][0]["path"], "")
         self.assertEqual(hosts["records"][1]["path"], "/xhttp")
@@ -899,7 +929,7 @@ class TestPanelSubscriptionProbe(unittest.TestCase):
         self.assertEqual(facts["duplicate_names"], 0)
         self.assertEqual(facts["group_members"], 4)
         self.assertEqual(facts["missing_group_references"], [])
-        self.assertEqual([entry["name"] for entry in facts["proxy_details"]],
+        self.assertEqual([entry["name"] for entry in facts["proxy_endpoints"]],
                          list(SERVED_LABELS.values()))
         self.assertEqual([entry["remarks"] for entry in json.loads(JSON_BODY)],
                          list(SERVED_LABELS.values()))
@@ -951,7 +981,10 @@ class TestPanelSubscriptionProbe(unittest.TestCase):
         key in the product — or moving an install directory — fails here instead of
         silently making the secret scan look for a value that is nowhere on the host.
         """
-        heredoc = re.compile(r'cat > "\$env_file" <<EOF\n(.*?)\nEOF', re.S)
+        # The Panel now writes its bytes to a sibling and renames them into
+        # place (B09-02), so the heredoc's target is either name; both are the
+        # product's own environment file.
+        heredoc = re.compile(r'cat > "\$env_(?:file|tmp)" <<EOF\n(.*?)\nEOF', re.S)
         writers = {
             "modules/panel.sh": "GOWAVE_INSTALL_DIR",
             "modules/node.sh": "GOWAVE_NODE_INSTALL_DIR",
@@ -1038,6 +1071,7 @@ class TestChannelClientSurface(unittest.TestCase):
         self.panel = StubPanel()
         self.addCleanup(self.panel.server.shutdown)
         self.addCleanup(self.panel.server.server_close)
+        self.addCleanup(self.panel.close)
 
     def capture(self):
         facts, _output = probe_output(
@@ -1137,6 +1171,10 @@ class TestSubscriptionClientProbe(unittest.TestCase):
         patcher = mock.patch.object(subscription_probe, "run_engine", self.engines)
         patcher.start()
         self.addCleanup(patcher.stop)
+        banner = mock.patch.object(
+            subscription_probe, "engine_banner", lambda _binary: "sing-box version 1.14.6")
+        banner.start()
+        self.addCleanup(banner.stop)
 
     def write_payloads(self, xray_json=None):
         bodies = dict(BODIES)
@@ -1308,13 +1346,13 @@ class TestSubscriptionClientProbe(unittest.TestCase):
 
     def test_scan_mihomo_reports_a_group_member_no_proxy_defines(self):
         text = MIHOMO_YAML.replace(
-            '      - "Trojan · gRPC · TLS — local-node"',
-            '      - "Trojan · gRPC · TLS — ams-99"',
+            '      - "local-node TROJAN-GRPC"',
+            '      - "ams-99 TROJAN-GRPC"',
         )
         facts = subscription_probe.scan_mihomo(text)
         self.assertEqual(facts["proxies"], 4)
         self.assertEqual(facts["group_members"], 4)
-        self.assertEqual(facts["missing_group_references"], ["Trojan · gRPC · TLS — ams-99"])
+        self.assertEqual(facts["missing_group_references"], ["ams-99 TROJAN-GRPC"])
         self.assertEqual(subscription_probe.scan_mihomo(MIHOMO_YAML)["missing_group_references"], [])
 
     def test_scan_mihomo_does_not_invent_a_match_rule(self):
@@ -1359,6 +1397,7 @@ class TestSubscriptionClientProbe(unittest.TestCase):
                           "transports": ["trojan/grpc/tls", "vless/tcp/reality",
                                          "vless/ws/tls", "vless/xhttp/tls"],
                           "fingerprints": ["firefox"], "sni_missing": 0,
+                          "routing_rules": [1],
                           "dials": [
                               {"tag": "reality", "protocol": "vless",
                                "address": "panel.testbed.internal", "port": "443",
@@ -1386,12 +1425,19 @@ class TestSubscriptionClientProbe(unittest.TestCase):
             self.assertEqual(facts[name]["duplicate_names"], 0)
             self.assertEqual(facts[name]["client_fingerprints"], ["firefox"])
             self.assertEqual(facts[name]["private_keys"], 0)
-        self.assertEqual(facts["singbox"], {"parsed": True, "outbounds": 4, "private_keys": 0})
+        self.assertEqual(
+            facts["singbox"],
+            {"parsed": True, "outbounds": 4, "private_keys": 0,
+             "route_rules": 0, "rule_sets": 0,
+             "check_exit": 0, "binary": "sing-box", "version": "sing-box version 1.14.6"},
+        )
         self.assertEqual(facts["base64"]["private_keys"], 0)
         self.assertEqual([path.name for path in self.workdir.iterdir()
                           if path.suffix in (".json", ".yaml")], [])
         self.assertEqual(set(self.engines.modes), {0o600})
-        self.assertEqual(len(self.engines.configs), 4)
+        # Four Xray documents — the share-link list and the three served
+        # profiles — plus the sing-box body `sing-box check` reads.
+        self.assertEqual(len(self.engines.configs), 5)
 
     def test_the_probe_counts_a_server_side_private_key(self):
         """A counter that always reported zero would pass a document leaking a key."""
@@ -1635,6 +1681,8 @@ class TestSubscriptionCases(unittest.TestCase):
         self.assertEqual(evidence["xray_json_entries"], 4)
         self.assertEqual(evidence["xray_json_wrapped"], 0)
         self.assertEqual(evidence["mihomo_proxies"], 4)
+        self.assertEqual(evidence["mutation_probe"], "the proxy allow-list drops `server`")
+        self.assertIn("but never", evidence["mutation_outcome"])
         self.assertEqual(evidence["mihomo_proxy_types"], "trojan,vless")
         self.assertEqual(evidence["clash_proxies"], 1)
         self.assertEqual(evidence["clash_proxy_types"], "trojan")
@@ -2486,7 +2534,8 @@ class TestSubscriptionWiring(unittest.TestCase):
     def test_the_probe_and_the_cases_agree_on_the_representation_inventory(self):
         self.assertEqual(list(aio.REPRESENTATIONS),
                          [name for name, _template, _agent in panel_surface.REPRESENTATIONS])
-        self.assertEqual(set(aio.ENGINE_LOADED), set(aio.REPRESENTATIONS) - {"singbox"})
+        self.assertEqual(set(aio.ENGINE_LOADED), set(aio.REPRESENTATIONS),
+                         "every representation has the engine that consumes it")
         matrix = yaml.safe_load(
             (REPO_ROOT / "tests" / "cases" / "matrix.yaml").read_text(encoding="utf-8")
         )
@@ -2501,6 +2550,144 @@ class TestSubscriptionWiring(unittest.TestCase):
             with self.subTest(script=name):
                 source = (REPO_ROOT / "tools" / "podman_e2e" / name).read_text(encoding="utf-8")
                 compile(source, name, "exec")
+
+
+class TestSubscriptionProbeCredentials(unittest.TestCase):
+    """The engine-side probe reports shape, never the material a client holds.
+
+    `scan_mihomo` used to copy every proxy field into `proxy_details` and the
+    probe printed the whole facts object, so a served subscription's `uuid`,
+    `password` and REALITY key material came back as evidence (B59-01). These
+    read the probe's own serializer, not the fixture: the fixture already knows
+    the values it wrote.
+    """
+
+    UNKNOWN = "mystery-sentinel-value"
+
+    def yaml_with_credentials(self) -> str:
+        source = (
+            "    uuid: 8f0d2c1a-4b3e-4f5a-9c7d-1e2f3a4b5c6d\n"
+            "    password: trojan-password-do-not-print\n"
+            f"    mystery-credential: {self.UNKNOWN}\n"
+        )
+        anchor = "    client-fingerprint: firefox\n"
+        self.assertEqual(MIHOMO_YAML.count(anchor), 1, "the fixture proxy shape changed")
+        return MIHOMO_YAML.replace(anchor, source + anchor)
+
+    def test_no_credential_value_appears_in_the_rendered_facts(self):
+        facts = subscription_probe.scan_mihomo(self.yaml_with_credentials())
+        rendered = subscription_probe.render_facts({"mihomo": facts})
+        for value in (
+            CLIENT_UUID, TROJAN_PASSWORD, self.UNKNOWN,
+            "Cb8_gedNWrtQ3bHsW8WBb1NugpsXIw-Tu-mu_Eyevjg", "654854cb2af21ceb",
+        ):
+            self.assertNotIn(value, rendered)
+        loaded = json.loads(rendered)
+        names = [entry["name"] for entry in loaded["mihomo"]["proxy_endpoints"]]
+        self.assertIn("local-node VLESS-REALITY", names)
+        self.assertEqual(loaded["mihomo"]["proxy_servers"], ["panel.testbed.internal"])
+        self.assertEqual(loaded["mihomo"]["proxy_transports"], ["tcp", "ws", "xhttp"])
+
+    def test_a_credential_key_the_module_has_never_seen_is_masked(self):
+        rendered = subscription_probe.render_facts({
+            "probe": {
+                "x-client-secret": self.UNKNOWN,
+                "api-key": self.UNKNOWN,
+                "proxy-credential": self.UNKNOWN,
+            },
+        })
+        self.assertNotIn(self.UNKNOWN, rendered)
+        self.assertIn("<masked>", rendered)
+
+    def test_a_count_survives_the_mask(self):
+        rendered = subscription_probe.render_facts({
+            "xray": {"private_keys": 1, "uuids": ["a-uuid-value"]},
+        })
+        loaded = json.loads(rendered)
+        self.assertEqual(loaded["xray"]["private_keys"], 1,
+                         "a count was replaced by a placeholder the case reads as an int")
+        self.assertEqual(loaded["xray"]["uuids"], ["<masked>"],
+                         "a uuid list kept the values a client holds")
+
+    def test_the_probe_prints_through_the_mask(self):
+        source = (REPO_ROOT / "tools" / "podman_e2e" / "subscription_probe.py").read_text(
+            encoding="utf-8",
+        )
+        self.assertIn("print(render_facts(facts))", source)
+        self.assertNotIn("print(json.dumps(facts", source)
+        self.assertNotIn('"proxy_details"', source)
+
+
+class TestLiveSubscriptionProbeCredentials(unittest.TestCase):
+    """The live-VPS probe returns counts and labels; the parsed material stays out.
+
+    The same rule as the engine probe: whatever the live validator writes into
+    its result — a pass or a refusal — carries no value from the subscription it
+    parsed, including a credential field it has never seen.
+    """
+
+    UNKNOWN = "mystery-sentinel-value"
+
+    def response(self, body: str):
+        class _Response:
+            status = 200
+
+            def read(self) -> bytes:
+                return body.encode("utf-8")
+
+            def __enter__(self) -> "_Response":
+                return self
+
+            def __exit__(self, *_exc) -> bool:
+                return False
+
+        return _Response()
+
+    def test_a_mihomo_subscription_does_not_leak_into_the_result(self):
+        from tools.live_vps import subscriptions as live
+
+        body = MIHOMO_YAML + (
+            "  - name: \"leaky\"\n"
+            "    type: trojan\n"
+            "    server: panel.testbed.internal\n"
+            "    port: 443\n"
+            f"    password: {self.UNKNOWN}\n"
+            f"    uuid: {CLIENT_UUID}\n"
+        )
+        with mock.patch.object(live.urllib.request, "urlopen", return_value=self.response(body)):
+            _ok, facts = live.fetch_and_validate_mihomo_subscription(
+                "panel.testbed.internal", "short-uuid-value",
+                ssl.create_default_context(), node_count=1,
+            )
+        rendered = json.dumps(facts)
+        self.assertNotIn(self.UNKNOWN, rendered)
+        self.assertNotIn(CLIENT_UUID, rendered)
+
+    def test_an_xray_subscription_does_not_leak_into_the_result(self):
+        from tools.live_vps import subscriptions as live
+
+        body = json.dumps({
+            "outbounds": [{
+                "tag": "proxy",
+                "protocol": "vless",
+                "settings": {"vnext": [{
+                    "address": "panel.testbed.internal",
+                    "port": 443,
+                    "users": [{"id": CLIENT_UUID, "flow": "", "encryption": "none"}],
+                }]},
+                "streamSettings": {
+                    "network": "tcp",
+                    "security": "reality",
+                    "realitySettings": {"serverName": "reality.testbed.internal"},
+                },
+            }],
+        })
+        with mock.patch.object(live.urllib.request, "urlopen", return_value=self.response(body)):
+            _ok, facts = live.fetch_and_validate_xray_subscription(
+                "panel.testbed.internal", "short-uuid-value",
+                ssl.create_default_context(), has_vision=False, node_count=1,
+            )
+        self.assertNotIn(CLIENT_UUID, json.dumps(facts))
 
 
 if __name__ == "__main__":

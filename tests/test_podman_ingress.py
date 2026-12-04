@@ -180,6 +180,85 @@ class TestListenerPort(unittest.TestCase):
         self.assertIn("declares listener '8443/tcp'", str(caught.exception))
 
 
+#: Calls that name a write in their own spelling, whatever the arguments say.
+WRITE_METHODS = frozenset({
+    "write_bytes", "write_text", "writelines", "write_text_bytes", "touch", "mkdir",
+})
+
+#: Calls whose first argument is a descriptor they create with flags of their own.
+DESCRIPTOR_CREATORS = frozenset({"os.open", "os.fdopen", "fdopen", "mkstemp", "mkdtemp"})
+
+#: `open(...)` reached through a name other than a bare `open`.
+OPEN_NAMES = frozenset({"open", "io.open", "codecs.open"})
+
+
+def _call_name(node):
+    """`open`, `os.open`, `Path.open`, `path.write_bytes` — as written."""
+    func = node.func
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return ""
+
+
+def _constant_mode(call):
+    """The mode expression of an `open` call, positional or keyword.
+
+    `open(path, mode)` carries it second; `Path.open(mode)` carries it first,
+    which is why reading only the second positional argument missed `wb`.
+    """
+    is_method = isinstance(call.func, ast.Attribute)
+    index = 0 if is_method else 1
+    mode = call.args[index] if len(call.args) > index else None
+    for keyword in call.keywords:
+        if keyword.arg == "mode":
+            mode = keyword.value
+    return mode
+
+
+def probe_write_offences(tree):
+    """Every way a source tree can put bytes in a file, as sentences.
+
+    The first version of this check looked only for `open()` with a constant
+    string mode, so `Path(...).write_bytes(...)`, `path.open("wb")` or an
+    `open(path, mode)` whose mode is computed wrote a capture file the proof
+    never saw.
+    """
+    offences = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        name = _call_name(node)
+        if name in WRITE_METHODS:
+            offences.append(f"line {node.lineno}: calls {name}(), which writes")
+            continue
+        if name in DESCRIPTOR_CREATORS:
+            offences.append(
+                f"line {node.lineno}: calls {name}(), whose write flags this proof cannot read"
+            )
+            continue
+        if name not in OPEN_NAMES and name != "open":
+            continue
+        mode = _constant_mode(node)
+        if mode is None:
+            if name == "open":
+                # No mode at all is the read default.
+                continue
+            offences.append(f"line {node.lineno}: calls {name}() without a mode this proof can read")
+            continue
+        if not isinstance(mode, ast.Constant):
+            offences.append(
+                f"line {node.lineno}: opens with a computed mode, so a write cannot be excluded"
+            )
+            continue
+        if set(str(mode.value)) & set("wax+"):
+            offences.append(
+                f"line {node.lineno}: opens a file for writing (mode {str(mode.value)!r})"
+            )
+    return offences
+
+
 class TestProbePersistsNothing(unittest.TestCase):
     """What PKT-02 promises: no PCAP and no payload ever reaches a file.
 
@@ -192,21 +271,22 @@ class TestProbePersistsNothing(unittest.TestCase):
         self.tree = ast.parse(PROBE.read_text(encoding="utf-8"))
 
     def test_no_write_mode_is_opened(self):
-        openings = []
-        for node in ast.walk(self.tree):
-            if isinstance(node, ast.Call) and getattr(node.func, "id", "") == "open":
-                openings.append(node)
-        for call in openings:
-            mode = ""
-            if len(call.args) > 1 and isinstance(call.args[1], ast.Constant):
-                mode = str(call.args[1].value)
-            for keyword in call.keywords:
-                if keyword.arg == "mode" and isinstance(keyword.value, ast.Constant):
-                    mode = str(keyword.value.value)
-            self.assertFalse(
-                set(mode) & set("wax+"),
-                f"ingress_probe.py opens a file for writing at line {call.lineno} (mode {mode!r})",
-            )
+        offences = probe_write_offences(self.tree)
+        self.assertEqual(offences, [], "\n".join(offences))
+
+    def test_a_write_the_old_reader_missed_is_reported(self):
+        # Each of these writes bytes without an `open(...)` call carrying a
+        # constant mode, which is all the first version of this check looked at.
+        for source in (
+            'Path("/tmp/capture.bin").write_bytes(packet)',
+            'Path("/tmp/capture.txt").write_text(packet)',
+            'with path.open("wb") as handle:\n    handle.write(packet)',
+            'descriptor = os.open("/tmp/capture.bin", os.O_WRONLY | os.O_CREAT)',
+            'with open(path, mode) as handle:\n    handle.write(packet)',
+        ):
+            with self.subTest(source=source):
+                offences = probe_write_offences(ast.parse(source))
+                self.assertTrue(offences, "a write escaped the probe's static proof")
 
     def test_the_probe_starts_no_other_process(self):
         imported = set()

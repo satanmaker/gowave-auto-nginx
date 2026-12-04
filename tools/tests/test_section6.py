@@ -60,9 +60,9 @@ class TestSection6Modules(unittest.TestCase):
         }
 
         mock_resp = MagicMock()
+        mock_resp.headers = {"Cache-Control": "no-store"}
         mock_resp.__enter__.return_value = mock_resp
         mock_resp.status = 200
-        mock_resp.headers = {"Cache-Control": "no-store"}
         mock_resp.read.return_value = json.dumps(valid_xray_payload).encode("utf-8")
 
         with patch("urllib.request.urlopen", return_value=mock_resp), \
@@ -72,6 +72,24 @@ class TestSection6Modules(unittest.TestCase):
             self.assertEqual(res["proxy_outbounds_count"], 8)
             self.assertEqual(res["fingerprint"], "firefox")
             self.assertEqual(res["reality_fingerprint"], "firefox")
+
+    def test_a_mihomo_subscription_without_no_store_is_refused(self):
+        # The bucket below pins `ok=True` on a mock that carries no headers at
+        # all: before the fetcher read Cache-Control, that passed for a
+        # subscription any cache could keep.
+        mock_resp = MagicMock()
+        mock_resp.__enter__.return_value = mock_resp
+        mock_resp.status = 200
+        mock_resp.headers = {}
+        mock_resp.read.return_value = b"proxies: []\nrules:\n  - MATCH,DIRECT\n"
+
+        with patch("urllib.request.urlopen", return_value=mock_resp), \
+             patch("subprocess.run", return_value=MagicMock(returncode=0)):
+            ok, res = fetch_and_validate_mihomo_subscription(
+                "panel.example.com", "uuid", ssl.create_default_context(),
+                has_vision=False)
+        self.assertFalse(ok)
+        self.assertIn("no-store", res["error"])
 
     def test_mihomo_subscription_parsing(self):
         ctx = ssl.create_default_context()
@@ -106,6 +124,7 @@ rules:
   - MATCH,DIRECT
 """
         mock_resp = MagicMock()
+        mock_resp.headers = {"Cache-Control": "no-store"}
         mock_resp.__enter__.return_value = mock_resp
         mock_resp.status = 200
         mock_resp.read.return_value = valid_yaml_text.encode("utf-8")
@@ -148,6 +167,7 @@ rules:
 
         for yaml_text, expected_ok in ((legacy, False), (modern, True)):
             mock_resp = MagicMock()
+            mock_resp.headers = {"Cache-Control": "no-store"}
             mock_resp.__enter__.return_value = mock_resp
             mock_resp.status = 200
             mock_resp.read.return_value = self._mihomo_subscription_with_reality(yaml_text).encode("utf-8")
@@ -168,6 +188,7 @@ rules:
             "      support-x25519mlkem768: true\n"
         )
         mock_resp = MagicMock()
+        mock_resp.headers = {"Cache-Control": "no-store"}
         mock_resp.__enter__.return_value = mock_resp
         mock_resp.status = 200
         mock_resp.read.return_value = self._mihomo_subscription_with_reality(
@@ -188,6 +209,7 @@ rules:
             "      support-x25519mlkem768: true\n"
         )
         mock_resp = MagicMock()
+        mock_resp.headers = {"Cache-Control": "no-store"}
         mock_resp.__enter__.return_value = mock_resp
         mock_resp.status = 200
         mock_resp.read.return_value = self._mihomo_subscription_with_reality(
@@ -318,6 +340,9 @@ rules:
                     "Payload cryptographic verification PASSED\n"
                     "Handshake SUCCESS: TLSv1.3 negotiated\n"
                     "Node response: HTTP/1.1 200 OK\n"
+                    # The verifier's own verdict, which the wrapper now reads
+                    # instead of a substring of the output.
+                    "mTLS 1.3 control plane verification PASSED.\n"
                 ),
                 returncode=0,
             ),
@@ -346,6 +371,9 @@ rules:
                     "Payload cryptographic verification PASSED\n"
                     "Handshake SUCCESS: TLSv1.3 negotiated\n"
                     "Node response: HTTP/1.1 200 OK\n"
+                    # The verifier's own verdict, which the wrapper now reads
+                    # instead of a substring of the output.
+                    "mTLS 1.3 control plane verification PASSED.\n"
                 ),
                 returncode=0,
             ),

@@ -16,6 +16,7 @@ import sys
 import tempfile
 import threading
 import time
+import http.server
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -144,6 +145,116 @@ def traffic_facts():
     }
 
 
+class TestMihomoSelectionIsTheOneThatCarries(unittest.TestCase):
+    """The engine is put in global mode and the choice is read back."""
+
+    def controller(self, *, mode="global", now="node-a", refuse_mode=False,
+                   refuse_select=False):
+        state = {"mode": mode, "now": now}
+        recorded: List[tuple] = []
+
+        class Handler(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *_args):
+                return
+
+            def _answer(self, payload):
+                body = json.dumps(payload).encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def do_PUT(self):  # noqa: N802 - stdlib signature
+                length = int(self.headers.get("Content-Length") or 0)
+                value = json.loads(self.rfile.read(length) or b"{}")
+                recorded.append((self.path, value))
+                if self.path == "/configs" and not refuse_mode:
+                    state["mode"] = value.get("mode", state["mode"])
+                if self.path.startswith("/proxies/") and not refuse_select:
+                    state["now"] = value.get("name", state["now"])
+                self._answer({})
+
+            def do_GET(self):  # noqa: N802 - stdlib signature
+                if self.path == "/configs":
+                    self._answer({"mode": state["mode"]})
+                else:
+                    self._answer({"now": state["now"], "type": "Selector"})
+
+        server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+        thread = threading.Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        return server.server_address[1], state, recorded
+
+    def test_the_launched_copy_is_pinned_to_global(self):
+        """A served document that decides the route by rules cannot be switched.
+
+        mihomo 1.19.34 answers `204` to `PUT /configs {"mode":"global"}` and keeps
+        `rule`, measured on the pinned binary, so the copy the probe launches is
+        pinned before `mihomo -f`; the rules themselves are asserted by
+        `SUB-SERVED`.
+        """
+        served = "mode: rule\nproxies:\n  - name: n\nrules:\n  - MATCH,GLOBAL\n"
+        pinned = traffic_probe.force_global_mode(served)
+        self.assertTrue(pinned.startswith("mode: global\n"), pinned)
+        self.assertNotIn("mode: rule", pinned)
+        self.assertIn("proxies:", pinned)
+        self.assertIn("rules:", pinned)
+
+    def test_a_document_without_a_mode_gets_one(self):
+        pinned = traffic_probe.force_global_mode("proxies:\n  - name: n\n")
+        self.assertTrue(pinned.startswith("mode: global\n"), pinned)
+        self.assertIn("proxies:", pinned)
+
+    def test_an_indented_mode_is_left_alone(self):
+        served = "proxies:\n  - name: n\n    mode: something\n"
+        self.assertIn("    mode: something", traffic_probe.force_global_mode(served))
+
+    def test_the_mode_is_set_and_read_back(self):
+        port, state, recorded = self.controller(mode="rule")
+        observed = traffic_probe.set_mihomo_mode(port)
+        self.assertEqual(observed, "global")
+        self.assertEqual(state["mode"], "global")
+        self.assertIn(("/configs", {"mode": "global"}), recorded)
+
+    def test_a_controller_that_keeps_its_mode_is_refused(self):
+        port, state, _ = self.controller(mode="rule", refuse_mode=True)
+        with self.assertRaises(SystemExit) as caught:
+            traffic_probe.set_mihomo_mode(port)
+        self.assertIn("kept mode", str(caught.exception))
+
+    def test_the_selection_is_read_back(self):
+        port, state, _ = self.controller(now="other")
+        traffic_probe.select_mihomo_proxy("node-a", port)
+        self.assertEqual(state["now"], "node-a")
+
+    def test_a_selection_the_engine_did_not_take_is_refused(self):
+        port, _state, _ = self.controller(now="other", refuse_select=True)
+        with self.assertRaises(SystemExit) as caught:
+            traffic_probe.select_mihomo_proxy("node-a", port)
+        self.assertIn("not 'node-a'", str(caught.exception))
+
+
+class TestRevokedLogs(unittest.TestCase):
+    """A revoked request the endpoint denied is still a request it saw."""
+
+    def test_the_denied_log_counts_as_a_recorded_request(self):
+        ids = traffic_probe.recorded_request_ids(
+            {"requests": [], "denied": [{"request_id": "rev-1", "source_ip": "10.0.0.9"}]}
+        )
+        self.assertIn("rev-1", ids)
+
+    def test_both_logs_are_read_and_non_dicts_ignored(self):
+        ids = traffic_probe.recorded_request_ids(
+            {"requests": [{"request_id": "ok-1"}], "denied": ["junk", {"request_id": "rev-2"}]}
+        )
+        self.assertEqual(ids, {"ok-1", "rev-2"})
+
+    def test_a_report_without_logs_yields_nothing(self):
+        self.assertEqual(traffic_probe.recorded_request_ids({}), set())
+
+
 class TestTrafficProbeHelpers(unittest.TestCase):
     """What the probe reads out of a served profile, without a network."""
 
@@ -192,7 +303,7 @@ class TestTrafficProbeHelpers(unittest.TestCase):
         self.assertEqual(label["sni"], topology.PANEL_DOMAIN)
 
     def test_the_mihomo_label_marks_reality_by_key_presence(self):
-        proxies = subscription_probe.scan_mihomo(SERVED_MIHOMO)["proxy_details"]
+        proxies = subscription_probe.scan_mihomo(SERVED_MIHOMO)["proxy_endpoints"]
         self.assertEqual(len(proxies), 2)
         reality = traffic_probe.mihomo_label(proxies[0])
         self.assertEqual(reality["tag"], "vless-reality")
@@ -514,7 +625,7 @@ class EchoStub(BaseHTTPRequestHandler):
             "request_id": request_id,
             "body_sha256": digest,
             "match": self.headers.get("X-Expect-SHA256") == digest,
-            "source_ip": "203.0.114.10",
+            "source_ip": source_ip,
         }
         recorded.update(type(self).response)
         body = type(self).body if type(self).body is not None else json.dumps(recorded)
@@ -558,10 +669,25 @@ class TestTrafficProbeTransfer(unittest.TestCase):
         self.assertEqual(report["status"], 200)
         self.assertTrue(report["request_id_match"])
         self.assertTrue(report["body_match"])
-        self.assertEqual(report["source_ip"], "203.0.114.10")
+        self.assertEqual(report["source_ip"], "127.0.0.1")
         self.assertEqual(report["engine"], "xray")
         self.assertEqual(report["network"], "ws")
         self.assertEqual(EchoStub.received, [("/traffic", report["request_id"])])
+
+    def test_the_reported_source_address_is_the_connecting_one(self):
+        # Bound to 127.0.0.3, so the answer can only be the address the request
+        # came from: the stub used to reply with a constant and the test then
+        # asserted the value the stub itself had written.
+        import http.client
+
+        host, port = self.destination.split(":")
+        connection = http.client.HTTPConnection(
+            host, int(port), timeout=5, source_address=("127.0.0.3", 0))
+        self.addCleanup(connection.close)
+        connection.request("POST", "/traffic", body=json.dumps({"probe": True}),
+                           headers={"Content-Type": "application/json"})
+        recorded = json.loads(connection.getresponse().read())
+        self.assertEqual(recorded["source_ip"], "127.0.0.3")
 
     def test_every_transfer_carries_its_own_request_id(self):
         first = traffic_probe.transfer(None, self.destination, self.label, "xray")
@@ -1071,6 +1197,7 @@ class TestMihomoLaunch(unittest.TestCase):
     """The config Mihomo is started with is the one the preparation wrote."""
 
     def launched(self, served=SERVED_MIHOMO, destination="203.0.114.30:18080"):
+        self.calls: List[tuple] = []
         with tempfile.TemporaryDirectory() as directory:
             workdir = Path(directory)
             ca_file = workdir / "issued-root.pem"
@@ -1084,7 +1211,11 @@ class TestMihomoLaunch(unittest.TestCase):
                 stack.enter_context(mock.patch.object(
                     traffic_probe, "wait_port", lambda *args, **kwargs: None))
                 stack.enter_context(mock.patch.object(
-                    traffic_probe, "select_mihomo_proxy", lambda *args, **kwargs: None))
+                    traffic_probe, "select_mihomo_proxy",
+                    lambda name, port, **kwargs: self.calls.append(("select", name))))
+                stack.enter_context(mock.patch.object(
+                    traffic_probe, "set_mihomo_mode",
+                    lambda port, **kwargs: self.calls.append(("mode", port)) or "global"))
                 stack.enter_context(mock.patch.object(
                     traffic_probe, "transfer",
                     lambda port, target, label, engine, *args, **kwargs: {
@@ -1120,6 +1251,17 @@ class TestMihomoLaunch(unittest.TestCase):
                          "the engine is waited for on the port it actually bound")
         self.assertEqual(command[0], traffic_probe.MIHOMO_BINARY)
         self.assertIn("-f", command, "the engine is started on the prepared file")
+
+    def test_global_mode_is_set_before_the_first_selection(self):
+        # A `mode: rule` document ignores GLOBAL, so a selection made without the
+        # mode switch measured whatever outbound the rules chose.
+        self.launched()
+        kinds = [kind for kind, _value in self.calls]
+        self.assertIn("mode", kinds)
+        self.assertEqual(kinds[0], "mode", "the first controller call was a selection")
+        self.assertEqual(kinds.count("mode"), 1, "the mode was set more than once")
+        selected = [value for kind, value in self.calls if kind == "select"]
+        self.assertEqual(selected, ["vless-reality", "vless-ws"])
 
     def test_a_served_document_with_no_proxy_is_refused_before_anything_starts(self):
         with self.assertRaises(SystemExit) as caught:
@@ -2049,15 +2191,23 @@ class TestTrafficTopology(unittest.TestCase):
         )
 
     def test_the_endpoint_leaf_is_issued_by_the_fixture_ca(self):
-        for leaf_name, copied_name in (
-            ("cert", topology.ECHO_CERT_NAME),
-            ("key", topology.ECHO_KEY_NAME),
+        for leaf_name, copied_name, mode in (
+            ("cert", topology.ECHO_CERT_NAME, 0o644),
+            ("key", topology.ECHO_KEY_NAME, 0o600),
         ):
             path = self.instance._ca_dir / copied_name
             self.assertTrue(path.exists())
             self.assertEqual(path.read_text(encoding="utf-8"),
                              self.leaf[leaf_name].read_text(encoding="utf-8"))
-            self.assertEqual(path.stat().st_mode & 0o777, 0o644)
+            self.assertEqual(
+                path.stat().st_mode & 0o777, mode,
+                f"{copied_name} carries mode {oct(path.stat().st_mode & 0o777)}; the fixture's "
+                f"private key must not be readable by anyone but its owner",
+            )
+        self.assertEqual(
+            self.instance._ca_dir.stat().st_mode & 0o777, 0o700,
+            "the directory holding the fixture key is not private",
+        )
 
     def test_the_endpoint_accepts_payloads_only_from_the_node_egress_identity(self):
         echo = run_for(self.podman.runs, self.instance.echo_name)

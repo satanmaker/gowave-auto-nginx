@@ -32,6 +32,15 @@ The message names the artifact that is missing:
 - `orphan case: … is mapped to no scenario` / `no row for the scenario` → 3.
 - `Unassigned TestCase classes` → 5.
 
+## Falsifiability
+
+A case that cannot go red is not coverage. Every assertion names the input that makes it fail, and every evidence field is a measurement:
+
+- name the product branch, guard or observable the assertion pins, and the mutation that removes it. If deleting that branch leaves the case green, the case is the defect — fix it before adding another.
+- write evidence from what was read on the side the claim is about — an observed status code, a parsed payload, a process's own exit status — never from a constant the fixture also asserts, or from a harness wrapper's status.
+- a claim that a signal ended the product names the process or process group it signalled and records that process's own status; a wrapper's death is not evidence the product died.
+- record the mutation probe in the case evidence: the mutation applied, and the failure it produced (or an explicit inapplicable rationale). A touched case without a probe is unfinished.
+
 ## Procedure
 
 1. **Decide where the case is born.** A case with a spec scenario starts as a scenario in `openspec/specs/live-vps-e2e/spec.md`. A Podman-first case (including every `AIO-DP-*` / `MN-DP-*`) is an entry in `PODMAN_FIRST_CASES` or `data_plane_cases()` in `tools/podman_e2e/catalog.py`. Then regenerate: this rewrites `catalog.yaml` and `PARITY.md`, so a hand edit to either is lost.

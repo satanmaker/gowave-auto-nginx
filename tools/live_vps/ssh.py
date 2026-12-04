@@ -22,10 +22,19 @@ class SSHResult:
     returncode: int
     stdout: str
     stderr: str
+    #: Set when the transport itself could not run: the local `ssh` binary is
+    #: missing, or the spawn failed. A remote command that exited 1 leaves this
+    #: empty, which is what makes the two distinguishable.
+    environment_error: str = ""
 
     @property
     def ok(self) -> bool:
-        return self.returncode == 0
+        return self.returncode == 0 and not self.environment_error
+
+    @property
+    def transport_failed(self) -> bool:
+        """Whether nothing reached the host at all."""
+        return bool(self.environment_error)
 
 
 #: A credential parameter written into an argument: a parameter name ending in one
@@ -207,7 +216,14 @@ class SSHClient:
                 stderr=stderr + f"\nCommand timed out after {timeout} seconds",
             )
         except Exception as e:
-            return SSHResult(returncode=1, stdout="", stderr=redact(str(e)))
+            # A spawn that never happened is not a remote exit 1: folding the two
+            # together made "ssh is not installed" read as "the command failed".
+            return SSHResult(
+                returncode=1,
+                stdout="",
+                stderr=redact(str(e)),
+                environment_error=redact(str(e)),
+            )
 
     def copy_to_remote(
         self,

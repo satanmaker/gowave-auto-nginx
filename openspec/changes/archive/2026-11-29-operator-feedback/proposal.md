@@ -9,7 +9,7 @@ Operators need clearer instructions for checking client reachability and trustin
 - Add bilingual README guidance for checking VPS reachability from the intended client network, and an as-is and lawful-use notice that does not amend the GPL.
 - Explain the independent fingerprint check in both languages at the point the wizard asks for input, for onboarding and for a retry. Preserve the existing trust checks.
 - Give new managed Panels a persistent random dashboard path using GoWave's native `PANEL_BASE_PATH`. Keep existing deployments and public API and subscription URLs unchanged, and make the completion output name the real login URL.
-- Deliver optional country-based DNS and TCP reachability diagnostics as a separate phase. Reuse the existing preflight consent, country helpers and non-blocking behavior; report individual vantage points, not country-wide availability.
+- Deliver optional country-based DNS, ICMP and HTTPS reachability diagnostics as a separate phase. Reuse the existing preflight consent, country helpers and non-blocking behavior; probe with ICMP before installation and with HTTPS on 443 once that listener serves, never with a raw TCP connect to an arbitrary port; report individual vantage points, not country-wide availability.
 
 ## Capabilities
 

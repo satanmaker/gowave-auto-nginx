@@ -162,6 +162,58 @@ def evaluate_preflight_eligibility(
     }
 
 
+#: A recorded status that is a failing run rather than an unfinished one.
+FAILED_STATUSES = ("FAIL", "ERROR", "TEARDOWN_FAILED")
+
+
+def prerequisite_exit_status(status: Any) -> int:
+    """The exit code a phase gate owes the prerequisite it just refused to pass.
+
+    A prerequisite that recorded a failure is a failing run (`1`); one that never
+    reached a verdict — INCOMPLETE, SKIP, UNKNOWN, or absent entirely — is an
+    incomplete run (`2`), which is also what the `finally` block writes to the
+    artifact. Returning `1` for both is what made the exit status disagree with
+    the report the same run left behind.
+    """
+    return 1 if status in FAILED_STATUSES else 2
+
+
+#: The case id the traffic phase records when the subscription that feeds every
+#: Xray case never answered. It is a name in the report, not a silent gap.
+V2RAY_JSON_FETCH_CASE = "XRAY-SUBSCRIPTION-FETCH"
+
+
+def fetch_v2ray_json_outbounds(panel_domain: str, short_uuid: str, ssl_ctx) -> List[Dict[str, Any]]:
+    """The ``v2ray-json`` subscription's outbounds, as the client receives them.
+
+    It raises rather than swallowing: the caller records the failure. A fetch
+    that returned an empty list made every Xray case drop out of the suite with
+    nothing in the artifact to say why.
+    """
+    sub_url = f"https://{panel_domain}/api/sub/{short_uuid}/v2ray-json"
+    request = urllib.request.Request(sub_url, headers={"User-Agent": "v2rayNG/1.8.5"})
+    with urllib.request.urlopen(request, context=ssl_ctx, timeout=10) as response:
+        parsed = json.loads(response.read().decode("utf-8"))
+    outbounds: List[Dict[str, Any]] = []
+    if isinstance(parsed, list):
+        for item in parsed:
+            if isinstance(item, dict):
+                outbounds.extend(item.get("outbounds", []))
+    elif isinstance(parsed, dict):
+        outbounds = list(parsed.get("outbounds", []))
+    return outbounds
+
+
+def describe_fetch_failure(error: BaseException) -> str:
+    """One line naming the fetch that failed and how."""
+    return f"v2ray-json subscription fetch failed: {type(error).__name__}: {error}"
+
+
+def xray_fetch_failure_record(message: str) -> Dict[str, Any]:
+    """The traffic-phase case that stands in for the outbounds that never arrived."""
+    return {"status": "INCOMPLETE", "tag": V2RAY_JSON_FETCH_CASE, "error": message}
+
+
 def build_config_fingerprint(config: LiveVPSConfig) -> str:
     """Hash every parsed non-secret configuration value for partial-run identity."""
     canonical = json.dumps(config.values, sort_keys=True, separators=(",", ":"), ensure_ascii=True)
@@ -490,9 +542,14 @@ def main() -> int:
 
         # Phase: Install
         if args.mode in ("full", "install"):
-            if state.get("results", {}).get("preflight", {}).get("status") != "PASS":
-                print("Prerequisite preflight is not PASS", file=sys.stderr)
-                return 1
+            preflight_record = state.get("results", {}).get("preflight", {})
+            if preflight_record.get("status") != "PASS":
+                print(
+                    "Prerequisite preflight is not PASS "
+                    f"(recorded: {preflight_record.get('status', 'missing')})",
+                    file=sys.stderr,
+                )
+                return prerequisite_exit_status(preflight_record.get("status"))
 
             if lock_lost("install"):
                 return 2
@@ -550,20 +607,36 @@ def main() -> int:
             ssl_context=ssl_ctx,
             timeout=config.api_timeout,
         )
-        panel_credentials = None
-        if args.mode in ("full", "verify", "traffic", "negative"):
-            panel_credentials = read_master_credentials(master_ssh)
-            register_secret(panel_credentials["ADMIN_PASSWORD"])
-            register_secret(panel_credentials["SCOPED_API_TOKEN"])
+        panel_credentials: Optional[Dict[str, str]] = None
+
+        def read_panel_credentials() -> Dict[str, str]:
+            """The Master's admin credential, read only after a phase gate passed.
+
+            The credential records the phases that reached the Panel. Reading it
+            before the gate made a run whose install never passed touch the one
+            thing its artifact is supposed to prove it did not need.
+            """
+            nonlocal panel_credentials
+            if panel_credentials is None:
+                panel_credentials = read_master_credentials(master_ssh)
+                register_secret(panel_credentials["ADMIN_PASSWORD"])
+                register_secret(panel_credentials["SCOPED_API_TOKEN"])
+            return panel_credentials
 
         # Phase: Verify
         if args.mode in ("full", "verify"):
-            if state.get("results", {}).get("install", {}).get("status") != "PASS":
-                print("Prerequisite install is not PASS", file=sys.stderr)
-                return 1
+            install_record = state.get("results", {}).get("install", {})
+            if install_record.get("status") != "PASS":
+                print(
+                    "Prerequisite install is not PASS "
+                    f"(recorded: {install_record.get('status', 'missing')})",
+                    file=sys.stderr,
+                )
+                return prerequisite_exit_status(install_record.get("status"))
 
+            credentials = read_panel_credentials()
             # Login to Panel
-            token = panel_client.login(panel_credentials["ADMIN_USERNAME"], panel_credentials["ADMIN_PASSWORD"])
+            token = panel_client.login(credentials["ADMIN_USERNAME"], credentials["ADMIN_PASSWORD"])
             register_secret(token)
 
             # mTLS verification
@@ -639,14 +712,20 @@ def main() -> int:
 
         # Phase: Traffic
         if args.mode in ("full", "traffic"):
-            if state.get("results", {}).get("verify", {}).get("status") != "PASS":
-                print("Prerequisite verify is not PASS", file=sys.stderr)
-                return 1
+            verify_record = state.get("results", {}).get("verify", {})
+            if verify_record.get("status") != "PASS":
+                print(
+                    "Prerequisite verify is not PASS "
+                    f"(recorded: {verify_record.get('status', 'missing')})",
+                    file=sys.stderr,
+                )
+                return prerequisite_exit_status(verify_record.get("status"))
 
             if lock_lost("traffic"):
                 return 2
 
-            token = panel_client.login(panel_credentials["ADMIN_USERNAME"], panel_credentials["ADMIN_PASSWORD"])
+            credentials = read_panel_credentials()
+            token = panel_client.login(credentials["ADMIN_USERNAME"], credentials["ADMIN_PASSWORD"])
             short_uuid = get_default_user_short_uuid(panel_client)
 
             # Drop capture files a previously interrupted case may have leaked; a live
@@ -667,20 +746,17 @@ def main() -> int:
                 mihomo_yaml_str = resp.read().decode("utf-8")
 
             # Sequential Xray cases
-            xray_raw_outbounds = []
+            # Every Xray case below needs this body. A fetch that fails leaves the
+            # suite with nothing to run, so the failure is recorded and named —
+            # a bare `except: pass` here reported an INCOMPLETE with no cause.
+            xray_raw_outbounds: List[Dict[str, Any]] = []
+            xray_fetch_error = ""
             try:
-                sub_url = f"https://{config.master_panel_domain}/api/sub/{short_uuid}/v2ray-json"
-                req_x = urllib.request.Request(sub_url, headers={"User-Agent": "v2rayNG/1.8.5"})
-                with urllib.request.urlopen(req_x, context=ssl_ctx, timeout=10) as resp_x:
-                    parsed_sub = json.loads(resp_x.read().decode("utf-8"))
-                    if isinstance(parsed_sub, list):
-                        for item in parsed_sub:
-                            if isinstance(item, dict):
-                                xray_raw_outbounds.extend(item.get("outbounds", []))
-                    elif isinstance(parsed_sub, dict):
-                        xray_raw_outbounds = parsed_sub.get("outbounds", [])
-            except Exception:
-                pass
+                xray_raw_outbounds = fetch_v2ray_json_outbounds(
+                    config.master_panel_domain, short_uuid, ssl_ctx
+                )
+            except Exception as error:  # noqa: BLE001 - the failure is named, not dropped
+                xray_fetch_error = describe_fetch_failure(error)
 
             # Attribute inbound test traffic to this control machine using the address the
             # targets themselves see on our SSH sessions; an external echo service answers
@@ -689,6 +765,9 @@ def main() -> int:
             if attribution_error:
                 print(f"Traffic attribution unavailable: {attribution_error}")
             xray_case_results = []
+            if xray_fetch_error:
+                print(xray_fetch_error, file=sys.stderr)
+                xray_case_results.append(xray_fetch_failure_record(xray_fetch_error))
             for ob in xray_raw_outbounds:
                 if ob.get("protocol") in ("vless", "trojan", "vmess", "shadowsocks"):
                     is_worker = classify_xray_outbound(ob, config)
@@ -749,16 +828,27 @@ def main() -> int:
                 "xray_results": xray_case_results,
                 "mihomo_results": mihomo_suite_res,
             }
+            if xray_fetch_error:
+                state["results"]["traffic"]["xray_subscription"] = {
+                    "status": "INCOMPLETE",
+                    "error": xray_fetch_error,
+                }
             save_run_state(artifact_dir, state)
 
         # Phase: Negative
         if args.mode in ("full", "negative"):
-            if args.mode == "negative" and state.get("results", {}).get("install", {}).get("status") != "PASS":
-                print("Prerequisite install is not PASS", file=sys.stderr)
-                return 1
+            install_record = state.get("results", {}).get("install", {})
+            if args.mode == "negative" and install_record.get("status") != "PASS":
+                print(
+                    "Prerequisite install is not PASS "
+                    f"(recorded: {install_record.get('status', 'missing')})",
+                    file=sys.stderr,
+                )
+                return prerequisite_exit_status(install_record.get("status"))
             if lock_lost("negative"):
                 return 2
-            token = panel_client.login(panel_credentials["ADMIN_USERNAME"], panel_credentials["ADMIN_PASSWORD"])
+            credentials = read_panel_credentials()
+            token = panel_client.login(credentials["ADMIN_USERNAME"], credentials["ADMIN_PASSWORD"])
             short_uuid = get_default_user_short_uuid(panel_client)
             neg_res = run_negative_suite(
                 config=config,
@@ -781,7 +871,7 @@ def main() -> int:
                 or not state.get("results", {}).get("preflight", {}).get("worker_baseline")
             ):
                 print("Prerequisite preflight baselines for both VPS are missing; refusing teardown", file=sys.stderr)
-                return 1
+                return prerequisite_exit_status("INCOMPLETE")
             if lock_lost("teardown"):
                 return 2
             # Collect diagnostics before teardown

@@ -6,7 +6,8 @@
 # finds no executable rw-core. Placing a digest-verified release there first is
 # what removes that request, so the pin is a table of published bytes rather than
 # a version string: each row names the archive and the SHA-256 the download is
-# checked against.set -Eeuo pipefail
+# checked against.
+set -Eeuo pipefail
 
 _GOWAVE_XRAY_CORE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # Sourced so this module can be exercised on its own; every module tolerates a

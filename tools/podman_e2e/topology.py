@@ -319,10 +319,40 @@ def egress_resolvers(
     return []
 
 
-def free_loopback_port() -> int:
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
-        sock.bind(("127.0.0.1", 0))
-        return sock.getsockname()[1]
+#: How many loopback ports the ACME fixture may try to publish on.
+PORT_PUBLISH_ATTEMPTS = 5
+
+#: What the engine says when the host side of a publish is gone.
+_PORT_CONFLICT_MARKERS = (
+    "address already in use",
+    "port is already allocated",
+    "bind: address already in use",
+)
+
+
+def port_publish_conflict(message: str) -> bool:
+    """Whether a failed publish lost its host port rather than failing for a cause."""
+    lowered = message.lower()
+    return any(marker in lowered for marker in _PORT_CONFLICT_MARKERS)
+
+
+def free_loopback_port(taken: Set[int] = frozenset()) -> int:
+    """A loopback port that is not one this run already assigned.
+
+    The kernel picks a number here and the socket is closed before the container
+    binds it, so the number can be gone by then. Nothing in this process can hold
+    it open, so the two things it can do are: never hand out a port the run
+    already uses (two fixtures on one number fail for a reason that looks like a
+    product defect), and report the number it chose, which the run directory
+    records so a later failure names the port that was actually published.
+    """
+    for _attempt in range(64):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = int(probe.getsockname()[1])
+        if port not in taken:
+            return port
+    raise SystemExit("no free loopback port was found for the run's fixtures")
 
 
 def zone(plan: NetworkPlan) -> Dict[str, Any]:
@@ -399,6 +429,10 @@ class AioTopology:
     ipv6_address: str = field(default="", init=False)
     # The name the installed host's archive volume is recorded under.
     target_role: str = "aio"
+    # A cell that has to start from a specific release pins it here instead of
+    # editing the matrix every suite reads: the update cell installs its source
+    # release and then lets the Panel move itself forward.
+    panel_version: Optional[str] = None
     # The role's archive volume: the archives carry install-time secrets, so they
     # are kept on a run-owned volume the cleanup removes by its own label rather
     # than in the container layer or anywhere an artifact could reach them.
@@ -757,15 +791,42 @@ class AioTopology:
         return self.podman.exec(container, argv, check=False, timeout=timeout)
 
     def _start_acme(self) -> None:
-        self.acme = acme_fixture.AcmeFixture(
-            self.podman,
-            self.network,
-            extra_args=("--ip", self.plan.pebble_ip, "--dns", self.plan.dns_ip),
-            management_host_port=free_loopback_port(),
+        # `free_loopback_port` binds and closes, so the number can leave the gap
+        # before `podman run -p` claims it. The publish then fails with a
+        # conflict, which reads like a product defect: the start takes a fresh
+        # port instead, and the port that worked is the one run-setup.json holds.
+        taken: Set[int] = set()
+        last_error: Optional[BaseException] = None
+        for attempt in range(1, PORT_PUBLISH_ATTEMPTS + 1):
+            port = free_loopback_port(taken)
+            taken.add(port)
+            fixture = acme_fixture.AcmeFixture(
+                self.podman,
+                self.network,
+                extra_args=("--ip", self.plan.pebble_ip, "--dns", self.plan.dns_ip),
+                management_host_port=port,
+            )
+            try:
+                fixture.start()
+            except acme_fixture.AcmeFixtureError as error:
+                if not port_publish_conflict(str(error)) or attempt == PORT_PUBLISH_ATTEMPTS:
+                    raise
+                last_error = error
+                continue
+            self.acme = fixture
+            self.started.append(self.acme.name)
+            try:
+                self.acme.wait_ready(timeout_seconds=120)
+            except acme_fixture.AcmeFixtureError as error:
+                if not port_publish_conflict(str(error)) or attempt == PORT_PUBLISH_ATTEMPTS:
+                    raise
+                last_error = error
+                taken.add(port)
+                continue
+            return
+        raise acme_fixture.AcmeFixtureError(
+            f"no loopback port survived {PORT_PUBLISH_ATTEMPTS} publishes: {last_error}"
         )
-        self.acme.start()
-        self.started.append(self.acme.name)
-        self.acme.wait_ready(timeout_seconds=120)
 
     def _start_target(self) -> None:
         image_tag = target_image.build(self.podman, self.distribution)
@@ -860,10 +921,17 @@ class AioTopology:
         leaf = acme_fixture.generate_leaf(
             self.acme.ca.directory, "echo", ("DNS:" + ECHO_HOST,),
         )
-        for source, name in ((leaf["cert"], ECHO_CERT_NAME), (leaf["key"], ECHO_KEY_NAME)):
+        # The certificate is public and the key is not: the key's copy used to be
+        # world-readable, which put a usable private key beside a certificate the
+        # probe hands to a container. The directory is 0700, so 0600 on the key is
+        # the same access for the harness and none for anyone else.
+        for source, name, mode in (
+            (leaf["cert"], ECHO_CERT_NAME, 0o644),
+            (leaf["key"], ECHO_KEY_NAME, 0o600),
+        ):
             destination = self._ca_dir / name
             destination.write_bytes(source.read_bytes())
-            destination.chmod(0o644)
+            destination.chmod(mode)
         directory = self.context.secret_dir / "echo"
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.echo_dir = directory
@@ -1280,7 +1348,7 @@ class AioTopology:
             # rather than only observed afterwards, so the case that compares the
             # installed binaries is reading a configuration the operator gave
             # instead of a value the harness wrote after the fact.
-            "GOWAVE_PANEL_VERSION": pins.get("panel_version", "latest"),
+            "GOWAVE_PANEL_VERSION": self.panel_version or pins.get("panel_version", "latest"),
             "GOWAVE_NODE_VERSION": pins.get("node_version", "latest"),
             "XRAY_SERVER_VERSION": pins.get("xray_version", ""),
             # The cover apex is the name the operator selects, so the installed
@@ -1289,6 +1357,21 @@ class AioTopology:
             "GOWAVE_COVER_WWW": "yes",
             "DEBIAN_FRONTEND": "noninteractive",
         }
+
+    @staticmethod
+    def routing_prefix() -> str:
+        """The preset this run asks the install to apply, as an environment prefix.
+
+        A positional install never asks the operator, so the choice reaches the
+        product through the same variable the wizard sets. It is an environment
+        assignment rather than an argv entry because the provisioning block reads
+        it from its own environment, and an empty value means the no-change
+        default the product already documents.
+        """
+        choice = os.environ.get("GOWAVE_E2E_ROUTING_PRESET", "").strip()
+        if not choice:
+            return ""
+        return f"GOWAVE_PLAN_ROUTING_PRESET={shlex.quote(choice)} "
 
     def install_script(self, vision_domain: Optional[str] = None) -> str:
         """The operator's install command, optionally asking for another Vision domain.
@@ -1301,7 +1384,7 @@ class AioTopology:
         if domain:
             arguments.append(domain)
         quoted = " ".join(f"'{value}'" for value in arguments)
-        return f"bash {REPO_IN_CONTAINER}/gowave-auto.sh install {quoted}"
+        return f"{self.routing_prefix()}bash {REPO_IN_CONTAINER}/gowave-auto.sh install {quoted}"
 
     def install(self) -> InstallOutcome:
         """Run the real operator install, unmodified, inside the target."""
@@ -2076,7 +2159,7 @@ class PanelOnlyTopology(MultiNodeTopology):
             )
         arguments = [self.panel_domain, self.reality_domain, self.admin_email]
         quoted = " ".join(f"'{value}'" for value in arguments)
-        return f"bash {REPO_IN_CONTAINER}/gowave-auto.sh install --panel-only {quoted}"
+        return f"{self.routing_prefix()}bash {REPO_IN_CONTAINER}/gowave-auto.sh install --panel-only {quoted}"
 
     def install(self) -> InstallOutcome:
         return self._install("panel-only-install")

@@ -462,6 +462,16 @@ def _security(component, recorded_security, live_security, error):
             component, AMBIGUOUS, 'security_malformed',
             'the host security answer is not a report object, so its identity cannot be '
             'attributed. Re-run the host readback before resuming.')
+    # The schema is read before the report is validated: `readiness` folds a
+    # foreign schema into `security_invalid`, so the dedicated INCOMPATIBLE branch
+    # below was unreachable and an unreadable-by-this-release host was reported as
+    # an ambiguous one.
+    schema = live_security.get('schema_version')
+    if schema != SUPPORTED_SECURITY_SCHEMA:
+        return _verdict(
+            component, INCOMPATIBLE, 'security_schema_unsupported',
+            f'the host security report is schema {schema!r}; this installer serves schema '
+            f'{SUPPORTED_SECURITY_SCHEMA}. Read the host with the matching installer release.')
     try:
         status = readiness(live_security)
     except (StateError, ValueError, TypeError) as exc:
@@ -469,12 +479,6 @@ def _security(component, recorded_security, live_security, error):
             component, AMBIGUOUS, 'security_invalid',
             f'the host security report cannot be validated ({exc}). Re-run the host readback '
             'before resuming.')
-    schema = live_security.get('schema_version')
-    if schema != SUPPORTED_SECURITY_SCHEMA:
-        return _verdict(
-            component, INCOMPATIBLE, 'security_schema_unsupported',
-            f'the host security report is schema {schema!r}; this installer serves schema '
-            f'{SUPPORTED_SECURITY_SCHEMA}. Read the host with the matching installer release.')
     if recorded_security:
         recorded_host = _text(recorded_security.get('host_id'))
         live_host = _text(live_security.get('host_id'))

@@ -25,7 +25,7 @@ import shlex
 import subprocess
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional, Tuple
+from typing import Any, Dict, Iterator, List, Optional, Sequence, Tuple
 
 from tools.live_vps.preflight import RemotePairLock
 from tools.live_vps.runstate import MUTATING_PHASES, pair_lock_gate
@@ -659,136 +659,150 @@ def case_lock_loss(product: Any) -> Dict[str, Any]:
             pair.acquire(),
             f"the mutating run could not take the pair-wide lock: {pair.last_error}",
         )
-        lost_tokens = dict(pair.lease_tokens)
-        # The pair is taken in address order, so the holder this case terminates is
-        # the first host of that order: that is what makes a partial acquisition
-        # observable on the second one.
-        first_address = min(_addresses(host))
-        first_container = _container_for(host, first_address)
-        lease = _lease(host, first_container)
-        require(
-            LOCK_LOSS_CASE_ID,
-            isinstance(lease.get("holder_pid"), int),
-            f"{first_container} published no holder pid, so the session could not be lost "
-            "the way a dropped connection loses it",
-        )
-        # The loss is the host's own: the session's process is terminated inside the
-        # container, exactly as a dropped SSH connection ends it, and the kernel
-        # releases the flock the moment that process is gone.
-        host.podman.exec(
-            first_container, ["kill", "-TERM", str(lease["holder_pid"])], check=False,
-        )
-        stopped = wait_until(
-            lambda: not pair.check_alive(),
-            HOLDER_STOP_TIMEOUT_SECONDS,
-            f"{LOCK_LOSS_CASE_ID}: the runner still reports both lock-holder sessions alive "
-            f"after {first_container} terminated its own",
-        )
-        require(
-            LOCK_LOSS_CASE_ID,
-            stopped,
-            f"the runner reports both lock-holder sessions alive after {first_container} "
-            "terminated one: a lost session would go unnoticed and the next mutating phase "
-            "would run with no exclusivity",
-        )
-
-        gate = pair_lock_gate(pair, "install")
-        reading = pair_lock_gate(pair, "verify")
-        require(
-            LOCK_LOSS_CASE_ID,
-            not gate.ok and gate.status == "INCOMPLETE",
-            f"a mutating phase after the loss was gated {gate.status!r} rather than INCOMPLETE",
-        )
-        require(
-            LOCK_LOSS_CASE_ID,
-            "install" in gate.error and "lock was lost" in gate.error,
-            f"the refusal reads {gate.error!r}, which neither names the phase it stopped nor "
-            "says the lock was lost",
-        )
-        require(
-            LOCK_LOSS_CASE_ID,
-            reading.ok and reading.status == "",
-            f"a read-only phase was gated {reading.status!r}: a run that lost its lock may "
-            "still report what it sees",
-        )
-        require(
-            LOCK_LOSS_CASE_ID,
-            set(MUTATING_PHASES) == {"install", "traffic", "negative", "teardown"},
-            f"the phases a lost lock stops are {sorted(MUTATING_PHASES)}, which is not the "
-            "set of phases that change a host",
-        )
-
-        # Taking neither: a contender that wins the freed host must release it when
-        # the other host refuses, or the pair would be half-held by a run that never
-        # started.
-        contender = RemotePairLock(master, worker, run_id="podman-lock-contender")
-        require(
-            LOCK_LOSS_CASE_ID,
-            not contender.acquire(),
-            "a contender acquired the pair after one of its holders was terminated, so the "
-            "surviving host was never protected",
-        )
-        require(
-            LOCK_LOSS_CASE_ID,
-            HELD_SENTENCE in contender.last_error,
-            f"the contender was refused with {contender.last_error!r}, which does not name "
-            "the lock it could not take",
-        )
-        require(
-            LOCK_LOSS_CASE_ID,
-            _flock_free(host, first_container),
-            f"the contender kept the lock on {first_container} after being refused on the "
-            "other host, so a run that never started owns half the pair",
-        )
-
-        # Resuming is not a matter of trying again: both locks are reacquired and the
-        # lost lease is dead, which is what makes the saved run state safe to reread.
-        # The release first has to be a release of *both* original sessions, the
-        # surviving holder included: reacquiring while one of this runner's own
-        # holders still owned its host would be a second lock on a host already held
-        # by this run, and the kernel would answer it as somebody else's.
-        pair.release()
-        released = not pair.check_alive()
-        released_free = {
-            name: _flock_free(host, name) for name in containers
-        }
-        require(
-            LOCK_LOSS_CASE_ID,
-            released,
-            "the released pair still reports a live lock-holder session, so the release "
-            "was not confirmed before reacquisition",
-        )
-        require(
-            LOCK_LOSS_CASE_ID,
-            all(released_free.values()),
-            f"a lock-holder session survived its release: {released_free}",
-        )
-        resumed = RemotePairLock(master, worker, run_id="podman-lock-resumed")
-        require(
-            LOCK_LOSS_CASE_ID,
-            resumed.acquire(),
-            f"the pair could not be reacquired after the loss: {resumed.last_error}",
-        )
+        # Everything below runs against a held pair, and a `require` that fires
+        # after the acquisition used to leave both holder sessions running, so a
+        # failed assertion read as a lock leak of the product's. The release is
+        # the case's on every path; the explicit one below is the behaviour the
+        # case is about, and releasing an already-released pair is a no-op.
         try:
-            fresh_tokens = dict(resumed.lease_tokens)
+            lost_tokens = dict(pair.lease_tokens)
+            # The pair is taken in address order, so the holder this case terminates is
+            # the first host of that order: that is what makes a partial acquisition
+            # observable on the second one.
+            first_address = min(_addresses(host))
+            first_container = _container_for(host, first_address)
+            lease = _lease(host, first_container)
             require(
                 LOCK_LOSS_CASE_ID,
-                fresh_tokens[first_address] != lost_tokens[first_address],
-                "the reacquired lock reused the lost holder's token, so a stale lease would "
-                "still authorize a mutation",
+                isinstance(lease.get("holder_pid"), int),
+                f"{first_container} published no holder pid, so the session could not be lost "
+                "the way a dropped connection loses it",
+            )
+            # The loss is the host's own: the session's process is terminated inside the
+            # container, exactly as a dropped SSH connection ends it, and the kernel
+            # releases the flock the moment that process is gone.
+            host.podman.exec(
+                first_container, ["kill", "-TERM", str(lease["holder_pid"])], check=False,
+            )
+            stopped = wait_until(
+                lambda: not pair.check_alive(),
+                HOLDER_STOP_TIMEOUT_SECONDS,
+                f"{LOCK_LOSS_CASE_ID}: the runner still reports both lock-holder sessions alive "
+                f"after {first_container} terminated its own",
             )
             require(
                 LOCK_LOSS_CASE_ID,
-                not _validate_lease(host, first_container, lost_tokens[first_address]),
-                "the product's own validator accepts the lease of the terminated holder",
+                stopped,
+                f"the runner reports both lock-holder sessions alive after {first_container} "
+                "terminated one: a lost session would go unnoticed and the next mutating phase "
+                "would run with no exclusivity",
+            )
+
+            gate = pair_lock_gate(pair, "install")
+            reading = pair_lock_gate(pair, "verify")
+            require(
+                LOCK_LOSS_CASE_ID,
+                not gate.ok and gate.status == "INCOMPLETE",
+                f"a mutating phase after the loss was gated {gate.status!r} rather than INCOMPLETE",
             )
             require(
                 LOCK_LOSS_CASE_ID,
-                _validate_lease(host, first_container, fresh_tokens[first_address]),
-                "the product's own validator refuses the reacquired holder's own lease",
+                "install" in gate.error and "lock was lost" in gate.error,
+                f"the refusal reads {gate.error!r}, which neither names the phase it stopped nor "
+                "says the lock was lost",
             )
+            require(
+                LOCK_LOSS_CASE_ID,
+                reading.ok and reading.status == "",
+                f"a read-only phase was gated {reading.status!r}: a run that lost its lock may "
+                "still report what it sees",
+            )
+            require(
+                LOCK_LOSS_CASE_ID,
+                set(MUTATING_PHASES) == {"install", "traffic", "negative", "teardown"},
+                f"the phases a lost lock stops are {sorted(MUTATING_PHASES)}, which is not the "
+                "set of phases that change a host",
+            )
+
+            # Taking neither: a contender that wins the freed host must release it when
+            # the other host refuses, or the pair would be half-held by a run that never
+            # started.
+            contender = RemotePairLock(master, worker, run_id="podman-lock-contender")
+            require(
+                LOCK_LOSS_CASE_ID,
+                not contender.acquire(),
+                "a contender acquired the pair after one of its holders was terminated, so the "
+                "surviving host was never protected",
+            )
+            require(
+                LOCK_LOSS_CASE_ID,
+                HELD_SENTENCE in contender.last_error,
+                f"the contender was refused with {contender.last_error!r}, which does not name "
+                "the lock it could not take",
+            )
+            contender_released = _flock_free(host, first_container)
+            require(
+                LOCK_LOSS_CASE_ID,
+                contender_released,
+                f"the contender kept the lock on {first_container} after being refused on the "
+                "other host, so a run that never started owns half the pair",
+            )
+
+            # Resuming is not a matter of trying again: both locks are reacquired and the
+            # lost lease is dead, which is what makes the saved run state safe to reread.
+            # The release first has to be a release of *both* original sessions, the
+            # surviving holder included: reacquiring while one of this runner's own
+            # holders still owned its host would be a second lock on a host already held
+            # by this run, and the kernel would answer it as somebody else's.
+            pair.release()
+            released = not pair.check_alive()
+            released_free = {
+                name: _flock_free(host, name) for name in containers
+            }
+            require(
+                LOCK_LOSS_CASE_ID,
+                released,
+                "the released pair still reports a live lock-holder session, so the release "
+                "was not confirmed before reacquisition",
+            )
+            require(
+                LOCK_LOSS_CASE_ID,
+                all(released_free.values()),
+                f"a lock-holder session survived its release: {released_free}",
+            )
+            resumed = RemotePairLock(master, worker, run_id="podman-lock-resumed")
+            require(
+                LOCK_LOSS_CASE_ID,
+                resumed.acquire(),
+                f"the pair could not be reacquired after the loss: {resumed.last_error}",
+            )
+            try:
+                fresh_tokens = dict(resumed.lease_tokens)
+                require(
+                    LOCK_LOSS_CASE_ID,
+                    fresh_tokens[first_address] != lost_tokens[first_address],
+                    "the reacquired lock reused the lost holder's token, so a stale lease would "
+                    "still authorize a mutation",
+                )
+                lost_rejected = not _validate_lease(
+                    host, first_container, lost_tokens[first_address])
+                require(
+                    LOCK_LOSS_CASE_ID,
+                    lost_rejected,
+                    "the product's own validator accepts the lease of the terminated holder",
+                )
+                live_accepted = _validate_lease(
+                    host, first_container, fresh_tokens[first_address])
+                require(
+                    LOCK_LOSS_CASE_ID,
+                    live_accepted,
+                    "the product's own validator refuses the reacquired holder's own lease",
+                )
+            finally:
+                resumed.release()
+
         finally:
-            resumed.release()
+            pair.release()
 
     return {
         "terminated_holder": first_container,
@@ -798,14 +812,14 @@ def case_lock_loss(product: Any) -> Dict[str, Any]:
         "mutating_gate_error": gate.error,
         "read_only_gate_ok": reading.ok,
         "contender_refusal": contender.last_error,
-        "released_partial_acquisition": True,
+        "released_partial_acquisition": contender_released,
         "released_sessions_confirmed": released,
         "hosts_free_after_release": ",".join(
             f"{name}:{'free' if free else 'held'}" for name, free in released_free.items()
         ),
         "reacquired_leases": len(fresh_tokens),
-        "lost_lease_rejected": True,
-        "live_lease_accepted": True,
+        "lost_lease_rejected": lost_rejected,
+        "live_lease_accepted": live_accepted,
     }
 
 
@@ -950,6 +964,16 @@ def case_lock_path(product: Any) -> Dict[str, Any]:
     }
 
 
+def markers_absent(entries: Sequence[Dict[str, Any]], outputs: Dict[str, str]) -> bool:
+    """True when no entry point printed the sentence that follows its lock.
+
+    A helper rather than an inline `not reached`: the list was built beside the
+    `require` that refuses a marker, so the published field was that require's
+    negation and could only ever be True.
+    """
+    return not any(entry["marker"] in outputs.get(entry["label"], "") for entry in entries)
+
+
 def case_cli_entry_points(product: Any) -> Dict[str, Any]:
     """MLOCK-01: every management entry point refuses while a run owns the host.
 
@@ -988,12 +1012,14 @@ def case_cli_entry_points(product: Any) -> Dict[str, Any]:
                 locks_before = _lock_files(host, master_container)
                 refusals: Dict[str, str] = {}
                 exit_codes: Dict[str, int] = {}
-                reached: List[str] = []
+                outputs: Dict[str, str] = {}
                 for entry in _entry_points(channel):
                     result = _run_cli(host, master_container, entry["argv"])
                     output = _combined(result)
-                    if entry["marker"] in output:
-                        reached.append(entry["label"])
+                    # Recorded before the refusal below: the field that reports
+                    # it has to be computed from the captured output, and a
+                    # marker here is exactly what turns it false.
+                    outputs[entry["label"]] = output
                     require(
                         CLI_CASE_ID,
                         entry["marker"] not in output,
@@ -1096,7 +1122,7 @@ def case_cli_entry_points(product: Any) -> Dict[str, Any]:
         "entry_points": len(refusals),
         "refusals": json.dumps(refusals, sort_keys=True),
         "exit_codes": json.dumps(exit_codes, sort_keys=True),
-        "post_lock_markers_absent": not reached,
+        "post_lock_markers_absent": markers_absent(_entry_points(channel), outputs),
         "channel_target": channel or "",
         "host_unchanged": after == before,
         "lock_files": ",".join(Path(path).name for path in expected_locks),

@@ -83,8 +83,10 @@ class GoWaveClient:
             ],
         }
 
-    def associate_node(self, *args):
+    def associate_node(self, *args, **kwargs):
         _log("associate_node", *args)
+        if kwargs.get("country_code"):
+            _log("associate_node_country", kwargs["country_code"])
         return "node-stub"
 
     def list_nodes(self):
@@ -178,6 +180,9 @@ def _prepare_stub_tree(root):
         "_shipped = _importlib_util.module_from_spec(_spec)\n"
         "_spec.loader.exec_module(_shipped)\n"
         "confirmed_country = _shipped.confirmed_country\n"
+        # The state writer the `node add` heredoc imports: a stub that mirrors the
+        # module's API has to carry every name that heredoc asks for.
+        "record_node_in_state = _shipped.record_node_in_state\n"
     )
     (modules / "api_client.py").write_text(
         "from json import dumps as _dumps\n" + reexport + STUB_CLIENT, encoding="utf-8"
@@ -369,6 +374,80 @@ class TestInstallSourceContract(unittest.TestCase):
         )
 
 
+class TestLocalNodeOrder(unittest.TestCase):
+    """The local node asks its country, then its name, and neither answer aborts.
+
+    The address is the Panel's own and its probe runs before the first mutation,
+    so this is the step after the node serves. A failed country lookup and an
+    empty name are answers, not failures: the install is past its mutation point
+    and the historical name is better than an abort.
+    """
+
+    def identity(self, country_ok=1, name_ok=1, interactive=1, name_country="",
+                 known_name=""):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "calls.log"
+            script = (
+                f"source {shlex.quote(str(REPO_ROOT / 'modules' / 'i18n.sh'))}\n"
+                f"source {shlex.quote(str(REPO_ROOT / 'modules' / 'geoip.sh'))}\n"
+                f"source {shlex.quote(str(REPO_ROOT / 'modules' / 'wizard.sh'))}\n"
+                f"LOG={shlex.quote(str(log))}\n"
+                f"COUNTRY_OK={country_ok} NAME_OK={name_ok} INTERACTIVE={interactive}\n"
+                f"NAME_COUNTRY={shlex.quote(name_country)}\n"
+                "wizard_should_run() { (( INTERACTIVE == 1 )); }\n"
+                "wizard_local_exit_country() { printf 'COUNTRY\\n' >> \"$LOG\";"
+                " if (( COUNTRY_OK == 1 )); then printf 'DE'; return 0; fi; return 1; }\n"
+                "wizard_read_node_name() { printf 'NAME:%s:%s\\n' \"$1\" \"$2\" >> \"$LOG\";"
+                " GOWAVE_NODE_NAME_COUNTRY=\"$NAME_COUNTRY\";"
+                " if (( NAME_OK == 1 )); then printf 'NL 1'; return 0; fi; return 1; }\n"
+                "rc=0\n"
+                "wizard_local_node_identity 127.0.0.1" + (f" {shlex.quote(known_name)}" if known_name else "") + " || rc=$?\n"
+                'printf \'\\nRC=%s\\n\' "$rc"\n'
+            )
+            result = subprocess.run(["bash", "-c", script], capture_output=True,
+                                    text=True, check=False, timeout=60)
+            calls = log.read_text() if log.exists() else ""
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertEqual(len(lines), 2, result.stdout)
+        country, name = lines[0].split("\t")
+        self.assertEqual(lines[1], "RC=0")
+        return country, name, calls, result.stderr
+
+    def test_the_country_is_asked_before_the_name(self):
+        country, name, calls, _ = self.identity()
+        self.assertEqual((country, name), ("DE", "NL 1"))
+        self.assertLess(calls.index("COUNTRY"), calls.index("NAME:"))
+        self.assertIn("NAME:DE:127.0.0.1", calls,
+                      "the name was asked without the country that precedes it")
+
+    def test_an_unknown_country_does_not_abort_and_the_name_is_still_asked(self):
+        country, name, calls, _ = self.identity(country_ok=0)
+        self.assertEqual(country, "")
+        self.assertEqual(name, "NL 1")
+        self.assertIn("NAME::127.0.0.1", calls)
+
+    def test_an_empty_name_keeps_the_historical_one(self):
+        country, name, _calls, _ = self.identity(name_ok=0)
+        self.assertEqual(country, "DE")
+        self.assertEqual(name, "local-node")
+
+    def test_a_non_interactive_run_asks_only_the_country(self):
+        country, name, calls, _ = self.identity(interactive=0)
+        self.assertEqual((country, name), ("DE", "local-node"))
+        self.assertIn("COUNTRY", calls)
+        self.assertNotIn("NAME:", calls)
+
+    def test_a_pasted_flag_country_is_adopted_when_the_lookup_found_none(self):
+        country, name, _calls, _ = self.identity(country_ok=0, name_country="NL")
+        self.assertEqual((country, name), ("NL", "NL 1"))
+
+    def test_a_registered_name_is_not_asked_again(self):
+        country, name, calls, _ = self.identity(known_name="ams-01")
+        self.assertEqual((country, name), ("DE", "ams-01"))
+        self.assertNotIn("NAME:", calls)
+
+
 class TestInstallProvisioning(unittest.TestCase):
     def run_install_heredoc(self, mode, vision="", env="", state_seed=None):
         body = _heredoc_after(INSTALL_HEREDOC_MARKER)
@@ -463,6 +542,47 @@ class TestInstallProvisioning(unittest.TestCase):
         self.assertEqual(labelled[0]["args"], ["'NL'"])
         self.assertEqual(json.loads(state)["nodes"][0]["country"], "NL")
 
+    def test_the_confirmed_country_reaches_the_node_record_not_its_name(self):
+        """The Panel draws the flag from `countryCode`; the name stays plain."""
+        finished, calls, _state, _credentials = self.run_install_heredoc(
+            "all-in-one", env="GOWAVE_LOCAL_COUNTRY=NL ",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        recorded = [call for call in calls if call["name"] == "associate_node_country"]
+        self.assertEqual([call["args"] for call in recorded], [["'NL'"]],
+                         "the node record was not sent the confirmed country")
+        associated = next(call for call in calls if call["name"] == "associate_node")
+        self.assertNotIn("\U0001F1F3\U0001F1F1", " ".join(associated["args"]),
+                         "the node name was made to carry the flag")
+
+    def test_the_local_node_registers_the_name_and_country_the_run_resolved(self):
+        """The registration reads the two answers, not the plan."""
+        finished, _calls, state, _credentials = self.run_install_heredoc(
+            "all-in-one", env="GOWAVE_LOCAL_NODE_NAME='NL 1' GOWAVE_LOCAL_COUNTRY=DE ",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        entry = json.loads(state)["nodes"][0]
+        self.assertEqual(entry["name"], "NL 1")
+        self.assertEqual(entry["country"], "DE")
+
+    def test_a_recorded_country_fills_the_record_when_the_rerun_asks_nothing(self):
+        # A rerun that never reached the country prompt keeps the answer
+        # state.json already holds; the record is still sent it, so a node
+        # registered before this field existed gains its flag on the next run.
+        seed = {
+            "schemaVersion": 2,
+            "installationMode": "all-in-one",
+            "nodes": [{"name": "local-node", "address": "127.0.0.1", "country": "DE"}],
+        }
+        finished, calls, state, _credentials = self.run_install_heredoc(
+            "all-in-one", state_seed=seed,
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        recorded = [call for call in calls if call["name"] == "associate_node_country"]
+        self.assertEqual([call["args"] for call in recorded], [["'DE'"]],
+                         "the recorded country never reached the node record")
+        self.assertEqual(json.loads(state)["nodes"][0]["country"], "DE")
+
     def test_panel_only_stops_after_admin_token_and_default_user(self):
         finished, calls, state, credentials = self.run_install_heredoc("panel-only")
         self.assertEqual(finished.returncode, 0, finished.stderr)
@@ -486,7 +606,7 @@ class TestInstallProvisioning(unittest.TestCase):
 
 
 class TestNodeSquadProvisioning(unittest.TestCase):
-    def run_node_add(self, state_document, squad):
+    def run_node_add(self, state_document, squad, name="worker-1"):
         body = _heredoc_after(NODE_ADD_HEREDOC_MARKER)
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -502,11 +622,30 @@ class TestNodeSquadProvisioning(unittest.TestCase):
             command = (
                 f'CALL_LOG={shlex.quote(str(log))} STUB_SQUAD={shlex.quote(squad)} '
                 f'python3 {shlex.quote(str(script))} '
-                f'{_quote(script_dir, "worker-1", "203.0.113.10", "w1.example.com", "w1-cdn.example.com", "3002", "admin", journal, state, "")} '
+                f'{_quote(script_dir, name, "203.0.113.10", "w1.example.com", "w1-cdn.example.com", "3002", "admin", journal, state, "")} '
                 f"3<<<'admin-password'"
             )
             finished = _run_bash(command)
             return finished, _call_log(log), state.read_text(encoding="utf-8")
+
+    def test_a_name_with_a_space_is_registered_as_typed(self):
+        """The wizard accepts any non-blank name; the registration must too."""
+        finished, _calls, state = self.run_node_add(
+            {"schemaVersion": 2, "installationMode": "panel-only", "nodes": []},
+            "squad-new", name="NL 1",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertEqual(json.loads(state)["nodes"][0]["name"], "NL 1")
+
+    def test_a_blank_or_control_character_name_is_refused_before_any_write(self):
+        for name in ("", "   ", "ams\x01one"):
+            with self.subTest(name=name):
+                original = {"schemaVersion": 2, "installationMode": "panel-only", "nodes": []}
+                finished, calls, state = self.run_node_add(original, "squad-new", name=name)
+                self.assertNotEqual(finished.returncode, 0)
+                self.assertIn("Invalid node name", finished.stderr)
+                self.assertEqual(json.loads(state), original)
+                self.assertEqual(calls, [], "a refused name still reached the Panel")
 
     def test_the_first_worker_after_a_panel_only_install_carries_the_new_squad(self):
         finished, calls, state = self.run_node_add(
@@ -692,6 +831,25 @@ class TestPanelOnlyHealthAndStatus(unittest.TestCase):
         self.assertIn("intentionally absent in Panel-only mode", finished.stderr)
         self.assertIn("Overall health status: HEALTHY", finished.stdout)
 
+    def test_a_silent_node_in_a_node_mode_is_unhealthy(self):
+        # The Node branch only warned, so a mode that runs a Node still printed
+        # HEALTHY and exited 0 with the listener down.
+        self.state.write_text(
+            json.dumps({
+                "schemaVersion": 2,
+                "installationMode": "all-in-one",
+                "panelDomain": "panel.example.com",
+                "realityDomain": "cdn.example.com",
+                "nodes": [],
+            }),
+            encoding="utf-8",
+        )
+        finished = self.run_command("health")
+        self.assertEqual(finished.returncode, 1, finished.stdout + finished.stderr)
+        self.assertIn("[FAIL] GoWave Node listener (127.0.0.1:3002) is not listening", finished.stderr)
+        self.assertIn("Overall health status: UNHEALTHY", finished.stderr)
+        self.assertNotIn("HEALTHY\n", finished.stdout.replace("UNHEALTHY", ""))
+
     def test_status_names_the_absent_node_and_free_ports(self):
         finished = self.run_command("status")
         self.assertEqual(finished.returncode, 0, finished.stderr)
@@ -700,5 +858,219 @@ class TestPanelOnlyHealthAndStatus(unittest.TestCase):
             self.assertRegex(finished.stdout, rf"Port {port}\s+: FREE")
 
 
+class TestRouterRefusesUnknownInput(unittest.TestCase):
+    """An unmatched word in a routed arm is a usage error, not a silent success.
+
+    `user` and `recover` had no `else`, so `user bogus` and `recover --bootfiles`
+    reached the end of the script and exited 0 having done nothing.
+    """
+
+    def run_cli(self, *argv):
+        return subprocess.run(
+            ["bash", str(GOWAVE_AUTO), *argv],
+            capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+        )
+
+    def test_an_unknown_user_word_prints_usage_and_fails(self):
+        finished = self.run_cli("user", "bogus")
+        self.assertEqual(finished.returncode, 1, finished.stdout + finished.stderr)
+        self.assertIn("Usage: gowave-auto.sh user links", finished.stderr)
+
+    def test_an_unknown_recover_flag_prints_usage_and_fails(self):
+        finished = self.run_cli("recover", "--bootfiles")
+        self.assertEqual(finished.returncode, 1, finished.stdout + finished.stderr)
+        self.assertIn("Usage: gowave-auto.sh recover", finished.stderr)
+
+    def test_the_documented_forms_still_run(self):
+        # `user links` prints the subscription commands for the default user.
+        finished = self.run_cli("user", "links")
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertIn("mihomo", finished.stdout)
+        # `recover --boot-files` is a real action: as a non-root caller it
+        # refuses with the root sentence rather than a usage message.
+        if os.geteuid() != 0:
+            refused = self.run_cli("recover", "--boot-files")
+            self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
+            self.assertIn("needs root privileges", refused.stderr)
+            self.assertNotIn("Usage: gowave-auto.sh recover", refused.stderr)
+
+class TestNodeRollbackArgumentContract(unittest.TestCase):
+    """`node rollback`/`node remove` refuse a bad target before any ssh.
+
+    The branch took `ssh_user` straight from the positional list and
+    interpolated it into `ssh "${ssh_user}@${host}"`, where a value starting with
+    a dash is an OpenSSH option (`-oProxyCommand=...`) rather than a user name.
+    """
+
+    REFUSALS = {
+        "username": ("-oProxyCommand=payload", "22", "invalid SSH username"),
+        "port": ("root", "not-a-port", "SSH port must be between 1 and 65535"),
+        "port-range": ("root", "70000", "SSH port must be between 1 and 65535"),
+    }
+
+    def run_subcommand(self, subcommand, user, port, workdir):
+        marker = workdir / "ssh-called"
+        bin_dir = workdir / "bin"
+        bin_dir.mkdir(exist_ok=True)
+        ssh = bin_dir / "ssh"
+        ssh.write_text(
+            f'#!/usr/bin/env bash\ntouch "{marker}"\nexit 0\n', encoding="utf-8",
+        )
+        ssh.chmod(0o755)
+        return subprocess.run(
+            [
+                "bash", str(GOWAVE_AUTO), "node", subcommand,
+                "203.0.113.9", "worker.example.com", "reality.example.com", user, port,
+            ],
+            capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
+            env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
+        )
+
+    def test_a_dash_prefixed_user_and_a_bad_port_are_refused_before_ssh(self):
+        if os.geteuid() == 0:
+            self.skipTest("the refusal answers a non-root call; the root run refuses earlier")
+        for subcommand in ("rollback", "remove"):
+            for name, (user, port, message) in self.REFUSALS.items():
+                with self.subTest(subcommand=subcommand, refusal=name):
+                    with tempfile.TemporaryDirectory() as directory:
+                        workdir = Path(directory)
+                        finished = self.run_subcommand(
+                            subcommand, user, port, workdir)
+                        self.assertEqual(
+                            finished.returncode, 2, finished.stdout + finished.stderr)
+                        self.assertIn(message, finished.stderr)
+                        self.assertFalse(
+                            (workdir / "ssh-called").exists(),
+                            "an ssh process was started for a refused target",
+                        )
+
+class TestRootPrecondition(unittest.TestCase):
+    """A mutating subcommand refuses a non-root caller before the first change.
+
+    The fake ``apt-get`` writes a marker, so a refusal that let the package
+    bootstrap run would be visible even though the shell still exited non-zero.
+    """
+
+    REFUSAL = "needs root privileges"
+
+    def setUp(self):
+        if os.geteuid() == 0:
+            self.skipTest("the refusal only happens below EUID 0; run --suite nonroot")
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        self.marker = self.root / "apt-called"
+        stubs = {
+            "apt-get": '#!/usr/bin/env bash\ntouch "$GOWAVE_APT_MARKER"\nexit 0\n',
+            "systemctl": "#!/usr/bin/env bash\necho inactive\nexit 1\n",
+            "ss": "#!/usr/bin/env bash\nexit 0\n",
+            "curl": "#!/usr/bin/env bash\nexit 0\n",
+        }
+        for name, body in stubs.items():
+            stub = self.bin / name
+            stub.write_text(body, encoding="utf-8")
+            stub.chmod(0o755)
+        self.state = self.root / "state.json"
+        self.state.write_text(
+            json.dumps({
+                "schemaVersion": 2,
+                "installationMode": "panel-only",
+                "panelDomain": "panel.example.com",
+                "realityDomain": "cdn.example.com",
+                "nodes": [],
+            }),
+            encoding="utf-8",
+        )
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def run_cli(self, *argv):
+        return subprocess.run(
+            ["bash", str(GOWAVE_AUTO), *argv],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            stdin=subprocess.DEVNULL,
+            env={
+                **os.environ,
+                "PATH": f"{self.bin}:{os.environ['PATH']}",
+                "GOWAVE_APT_MARKER": str(self.marker),
+                "GOWAVE_STATE_FILE": str(self.state),
+            },
+        )
+
+    def assert_refused(self, finished):
+        self.assertEqual(finished.returncode, 1, finished.stdout + finished.stderr)
+        self.assertIn(self.REFUSAL, finished.stderr)
+        for route in ("root", "sudo", "su -"):
+            self.assertIn(route, finished.stderr)
+        self.assertFalse(
+            self.marker.exists(),
+            "the refusal let a package manager invocation through before it fired",
+        )
+
+    def test_install_is_refused_before_the_package_manager_runs(self):
+        self.assert_refused(self.run_cli(
+            "install", "panel.example.com", "cover.example.com", "ops@example.com"
+        ))
+
+    def test_node_add_is_refused_before_the_lock_and_before_any_package(self):
+        finished = self.run_cli(
+            "node", "add", "worker-1", "203.0.113.20", "node1.example.net", "cover1.example.net"
+        )
+        self.assert_refused(finished)
+        self.assertNotIn("Another process currently holds the mutation lock", finished.stderr)
+
+    def test_the_argument_contract_still_answers_first(self):
+        finished = self.run_cli("install")
+        self.assertEqual(finished.returncode, 2, finished.stdout + finished.stderr)
+        self.assertIn("Usage: gowave-auto.sh install", finished.stderr)
+        self.assertNotIn(self.REFUSAL, finished.stderr)
+
+    def test_read_only_commands_run_without_the_refusal(self):
+        for argv, needle in (
+            (("status",), "GoWave Auto NGINX Service Status"),
+            (("health",), "Overall health status: HEALTHY"),
+            (("node", "list"), "No nodes are registered."),
+        ):
+            with self.subTest(argv=argv):
+                finished = self.run_cli(*argv)
+                self.assertEqual(finished.returncode, 0, finished.stdout + finished.stderr)
+                self.assertIn(needle, finished.stdout)
+                self.assertNotIn(self.REFUSAL, finished.stderr)
+
+    def test_restore_fails_on_its_own_contract_not_the_guard(self):
+        finished = self.run_cli("restore")
+        self.assertNotEqual(finished.returncode, 0)
+        self.assertNotIn(self.REFUSAL, finished.stderr)
+        self.assertIn("Archive", finished.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
+
+class TestLocalNodeStepOrder(unittest.TestCase):
+    """The local node takes the same order, with the Panel's own address.
+
+    The probe of that address already ran before the first mutation, the node
+    answers by serving, and the country and name are asked before the
+    registration that consumes them.
+    """
+
+    def test_the_probe_precedes_the_node_and_the_registration_comes_last(self):
+        source = GOWAVE_AUTO.read_text(encoding="utf-8")
+        body = source[source.index("cmd_install() {"):]
+        probe = body.index('reachability_offer pre "$panel_domain"')
+        node = body.index("install_local_node \"$secret_key\" 3002")
+        identity = body.index("wizard_local_node_identity 127.0.0.1")
+        registration = body.index('GOWAVE_LOCAL_NODE_NAME="$local_node_name"')
+        self.assertLess(probe, node, "the address was not probed before the node")
+        self.assertLess(node, identity, "the country was asked before the node answered")
+        self.assertLess(identity, registration,
+                        "the name or country was resolved after the registration")
+
+    def test_the_plan_no_longer_names_the_local_node(self):
+        source = GOWAVE_AUTO.read_text(encoding="utf-8")
+        self.assertNotIn('local_node_name="${GOWAVE_PLAN_LOCAL_LABEL', source)

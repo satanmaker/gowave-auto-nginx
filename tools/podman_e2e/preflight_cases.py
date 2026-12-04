@@ -860,7 +860,15 @@ def case_proxy_cidr_override(context: RunContext) -> Dict[str, Any]:
             ["bash", "-c", script], text=True, capture_output=True, env=env, timeout=120
         )
 
-        # Verify the override is honoured: exit code 0 and warning printed
+        # Verify the override is honoured: exit code 0 and warning printed.
+        # The published facts are these observations, not two literals beside
+        # the assertions.
+        override_honoured = (
+            result.returncode == 0
+            and "GOWAVE_PREFLIGHT_ALLOW_PROXIED=1" in result.stderr
+            and "Warning: a requested name answers from a proxy range" in result.stderr
+            and PROXIED_ADDRESS in result.stderr
+        )
         assert result.returncode == 0, (
             f"preflight_require_direct_dns failed with override: {result.stderr}"
         )
@@ -890,11 +898,14 @@ def case_proxy_cidr_override(context: RunContext) -> Dict[str, Any]:
         assert "Set GOWAVE_PREFLIGHT_ALLOW_PROXIED=1 to record a decision to continue anyway" in result_refused.stderr, (
             f"refusal should mention override option: {result_refused.stderr}"
         )
+        refused_without_override = (
+            result_refused.returncode == 1 and "Cloudflare proxy" in result_refused.stderr
+        )
 
     return {
         "proxied_address": PROXIED_ADDRESS,
-        "override_honoured": True,
-        "refused_without_override": True,
+        "override_honoured": override_honoured,
+        "refused_without_override": refused_without_override,
     }
 
 
@@ -1250,9 +1261,13 @@ def case_tls_lineage(context: RunContext) -> Dict[str, Any]:
         "panel_domain": panel_domain,
         "suffixed_lineage": lineage_name,
         "adopted_directory": str(live_dir),
-        "adoption_message": "Adopting the ACME lineage",
-        "deterministic_repeat": True,
-        "exact_lineage_absent": True,
+        "adoption_message": next(
+            (line.strip() for line in result.stderr.splitlines()
+             if "Adopting the ACME lineage" in line),
+            "",
+        ),
+        "deterministic_repeat": result2.stdout.strip() == adopted_dir,
+        "exact_lineage_absent": not exact_live.exists(),
     }
 
 
@@ -1385,10 +1400,17 @@ def case_tls_lineage_bad(context: RunContext) -> Dict[str, Any]:
             f"directory mismatch refusal message not printed: {result2.stderr}"
         )
 
+    expired_refusal = result.stdout.strip() == "" and "expired" in result.stderr
+    directory_mismatch_refusal = (
+        result2.stdout.strip() == "" and "was not issued by" in result2.stderr
+    )
+
     return {
-        "expired_refusal": True,
-        "directory_mismatch_refusal": True,
+        "expired_refusal": expired_refusal,
+        "directory_mismatch_refusal": directory_mismatch_refusal,
         "panel_domain": panel_domain,
-        "expired_message_contains": "expired",
-        "directory_mismatch_message_contains": "was not issued by",
+        "expired_message_contains": "expired" if "expired" in result.stderr else "",
+        "directory_mismatch_message_contains": (
+            "was not issued by" if "was not issued by" in result2.stderr else ""
+        ),
     }

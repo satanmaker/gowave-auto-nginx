@@ -27,7 +27,6 @@ refusal, not about what the kernel does with them.
 """
 from __future__ import annotations
 
-import subprocess
 from pathlib import Path
 from typing import Any, Dict, List
 
@@ -230,13 +229,6 @@ _SHARED_PROBES = (
     "absent_created",
     "absent_has_the_marker",
 )
-
-
-def run_locally(case_id: str, script: str, timeout: int = 300) -> Any:
-    """The same script the container runs, driven by bash on this machine."""
-    return subprocess.run(
-        ["bash", "-s"], input=script, capture_output=True, text=True, timeout=timeout,
-    )
 
 
 def case_panel_sysctl_is_not_adopted(product: Any, run: Any) -> Dict[str, Any]:

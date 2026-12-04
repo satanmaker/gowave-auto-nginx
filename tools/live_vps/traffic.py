@@ -368,11 +368,17 @@ def run_xray_endpoint_test(
     env["SSL_CERT_FILE"] = str(ca_bundle_path)
 
     proc: Optional[subprocess.Popen] = None
+    # The client's own account of a failed bind, kept in a file: pipes can fill
+    # and block the child, and DISCARDING them left every failure with the same
+    # cause-free sentence.
+    client_log_fd, client_log_path = tempfile.mkstemp(prefix="gowave-e2e-xray-log-")
+    os.chmod(client_log_path, 0o600)
+    client_log = os.fdopen(client_log_fd, "w", encoding="utf-8")
     try:
         proc = subprocess.Popen(
             ["xray", "run", "-config", tmp_config_path],
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
+            stderr=client_log,
             env=env,
         )
 
@@ -388,7 +394,15 @@ def run_xray_endpoint_test(
                 time.sleep(0.05)
 
         if not ready:
-            return {"status": "FAIL", "tag": tag, "error": "Xray client failed to bind SOCKS port"}
+            # INCOMPLETE, with the client's words: a client that never bound says
+            # nothing about the tunnel the case is about.
+            detail = xray_client_detail(client_log_path)
+            return {
+                "status": "INCOMPLETE",
+                "tag": tag,
+                "error": f"Xray client failed to bind SOCKS port: {detail}",
+                "client_exit": proc.poll(),
+            }
 
         if not source_ip:
             return {"status": "INCOMPLETE", "tag": tag,
@@ -436,11 +450,28 @@ def run_xray_endpoint_test(
                 proc.wait(timeout=2)
             except subprocess.TimeoutExpired:
                 proc.kill()
-        if os.path.exists(tmp_config_path):
-            try:
-                os.remove(tmp_config_path)
-            except Exception:
-                pass
+        try:
+            client_log.close()
+        except Exception:
+            pass
+        for path in (tmp_config_path, client_log_path):
+            if os.path.exists(path):
+                try:
+                    os.remove(path)
+                except Exception:
+                    pass
+
+
+def xray_client_detail(log_path: str, limit: int = 600) -> str:
+    """The last words the Xray client wrote, for a failure that has no cause yet."""
+    try:
+        with open(log_path, "r", encoding="utf-8", errors="replace") as handle:
+            text = handle.read().strip()
+    except OSError as error:
+        return f"(the client log could not be read: {error})"
+    if not text:
+        return "(the client wrote nothing)"
+    return text[-limit:]
 
 
 def run_mihomo_traffic_suite(

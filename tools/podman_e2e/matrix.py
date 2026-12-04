@@ -65,16 +65,29 @@ def inbound(data: Dict[str, Any], inbound_id: str) -> Dict[str, Any]:
     raise KeyError(f"the matrix declares no inbound {inbound_id!r}")
 
 
-def clients(data: Dict[str, Any]) -> List[str]:
-    return [str(client["id"]) for client in data.get("clients") or []]
+def clients(data: Dict[str, Any], data_plane_only: bool = False) -> List[str]:
+    """Every client the matrix pins, or only those that carry proxy traffic."""
+    rows = data.get("clients") or []
+    return [
+        str(client["id"])
+        for client in rows
+        if not data_plane_only or client.get("data_plane", True) is not False
+    ]
 
 
 def tuples(data: Dict[str, Any], vision: bool) -> List[Tuple[Dict[str, Any], str]]:
-    """Every (inbound, client) pair the selected configuration must exercise."""
+    """Every (inbound, client) pair the selected configuration must exercise.
+
+    The tuple runs the client's own subscription and proxies through it.
+    sing-box is pinned as a client of the `/singbox` representation only: its
+    body is a whole configuration for every profile rather than a subscription a
+    client can import, so it is checked with `sing-box check` instead of being
+    launched as a data-plane client, and it adds no tuple.
+    """
     return [
         (candidate, client)
         for candidate in inbounds(data, vision)
-        for client in clients(data)
+        for client in clients(data, data_plane_only=True)
     ]
 
 

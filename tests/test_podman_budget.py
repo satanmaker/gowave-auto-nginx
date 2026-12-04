@@ -132,6 +132,23 @@ class TestBudgetCase(unittest.TestCase):
         self.assertIn(budget.UNEXECUTED_PHRASE, evidence["probe_case_message"])
         self.assertNotEqual(evidence["aggregate_of_incomplete"], "PASS")
 
+    def test_the_report_reader_does_not_invent_a_case(self):
+        self.assertEqual(budget._reported_cases({"cases": []}), [])
+        self.assertEqual(budget._reported_cases({}), [])
+        self.assertEqual(budget._reported_cases({"cases": [{"status": "INCOMPLETE"}]}),
+                         [{"status": "INCOMPLETE"}])
+
+    def test_a_report_without_cases_is_refused(self):
+        # The probe's report is what the case reads; an empty list used to be
+        # replaced by `[{}]`, so the count guard always saw one case.
+        with mock.patch.object(budget, "probe", return_value={
+            "exit_status": 1, "overall": budget.INCOMPLETE, "case_status": None,
+            "case_message": "", "case_count": 0,
+        }):
+            with self.assertRaises(AssertionError) as caught:
+                budget.case_budget(self.context(declared_aio()))
+        self.assertIn("reported 0 cases", str(caught.exception))
+
     def test_the_case_refuses_a_run_that_already_spent_its_deadline(self):
         # The case closes the suite, so the clock it reads is the run's own: a run
         # that arrives past its deadline owes INCOMPLETE for what it lost, and its

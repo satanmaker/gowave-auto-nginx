@@ -155,6 +155,31 @@ acquire_lock() {
     acquire_mutation_lock "$@"
 }
 
+# The routing a deployment recorded, one line per family it changed.
+#
+# A deployment that recorded nothing reads `none`: the Panel's own templates are
+# what it serves, and saying so is more useful than an empty section.
+routing_status_lines() {
+    python3 - "$STATE_FILE" <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        state = json.load(handle)
+except (OSError, ValueError):
+    state = {}
+choice = str(state.get("routingPreset") or "none")
+print(f"preset: {choice}")
+templates = state.get("routingTemplates") or []
+if not templates:
+    print("templates: unchanged (the Panel's own Default rows)")
+for entry in templates:
+    if isinstance(entry, dict):
+        print(f"  {entry.get('templateType', '?')}: {entry.get('file', '?')} sha256 {str(entry.get('sha256', ''))[:12]}")
+PY
+}
+
 cmd_status() {
     local install_mode
     install_mode=$(installation_mode_from_state)
@@ -186,6 +211,10 @@ cmd_status() {
             printf "Port %-5s : %s\n" "$port" "FREE"
         fi
     done
+
+    echo ""
+    echo "--- Client Routing ---"
+    printf '%s\n' "$(routing_status_lines)"
 
     echo ""
     echo "--- Certificate Lineages ---"
@@ -223,7 +252,10 @@ cmd_health() {
         if [[ "$install_mode" == "panel-only" ]]; then
             echo "[WARN] GoWave Node listener (127.0.0.1:3002) is intentionally absent in Panel-only mode." >&2
         else
-            echo "[WARN] GoWave Node listener (127.0.0.1:3002) is not listening." >&2
+            # A mode that runs a Node and finds it silent is unhealthy: the
+            # summary used to print HEALTHY while this line went to stderr.
+            echo "[FAIL] GoWave Node listener (127.0.0.1:3002) is not listening." >&2
+            ok=false
         fi
     else
         echo "[PASS] GoWave Node listener (127.0.0.1:3002) is active."
@@ -286,10 +318,14 @@ cmd_install() {
             return 2
         fi
     fi
+    # The argument and terminal contract above answers first; the privilege
+    # refusal then lands before the mutation lock, the package bootstrap and
+    # the first managed-path write.
+    require_root "gowave-auto.sh install" || return 1
     # The local node keeps the operator's own word for this server on a wizard
     # run; an installation that never collected a plan keeps the historical
     # name so its state, tags and remarks stay what earlier versions produced.
-    local local_node_name="${GOWAVE_PLAN_LOCAL_LABEL:-local-node}"
+    local local_node_name="${GOWAVE_LOCAL_NODE_NAME:-local-node}"
     acquire_lock
     local panel_domain="${GOWAVE_INSTALL_POSITIONAL[0]:-}"
     local reality_domain="${GOWAVE_INSTALL_POSITIONAL[1]:-}"
@@ -356,7 +392,7 @@ cmd_install() {
     # Opt-in, before the first mutation: the operator learns whether users in a
     # chosen country can reach the address at all, and nothing is sent unless
     # they consent.
-    reachability_offer pre "$panel_domain" || true
+    reachability_offer pre "$panel_domain" "${GOWAVE_PLAN_NODE_NAMES[@]}" || true
     bootstrap_early_tools || return 1
 
     validate_acme_server "${GOWAVE_ACME_SERVER:-}" || return 1
@@ -475,6 +511,16 @@ cmd_install() {
     CURRENT_STEP="install: firewall baseline"
     firewall_prepare_install "$install_mode" 3002 || return 1
     firewall_begin_transaction || return 1
+
+    # The policy goes live here, before the certificate step: step 7 starts the
+    # upstream Node installer, which opens its API port the moment it runs, and
+    # a `ufw deny` written while UFW is inactive protects nothing. The later
+    # call re-applies and re-verifies the same policy and does not enable twice.
+    local policy_node_port=""
+    case "$install_mode" in
+        all-in-one) policy_node_port=3002 ;;
+    esac
+    configure_ufw false "" "$policy_node_port" || return 1
 
     # Step 4: Webroot ACME TLS Acquisition
     CURRENT_STEP="install: certificates"
@@ -630,6 +676,10 @@ cmd_install() {
 
     # Step 6: GoWave Panel Native Installation
     CURRENT_STEP="install: panel"
+    local panel_inputs_before="" panel_inputs_after=""
+    if systemctl is-active --quiet gowave.service; then
+        panel_inputs_before=$(panel_startup_fingerprint "$GOWAVE_DIR" 2>/dev/null) || panel_inputs_before=""
+    fi
     download_panel_release "$GOWAVE_DIR" "${GOWAVE_PANEL_VERSION:-$GOWAVE_DEFAULT_VERSION}"
     generate_panel_env "$GOWAVE_DIR" "$panel_domain" "$panel_domain/api/sub"
     # The dashboard prefix lives in the Panel's own configuration. A release that
@@ -643,14 +693,22 @@ cmd_install() {
     fi
     panel_login_url=$(panel_login_url "$panel_domain" "$panel_base_path")
     configure_panel_systemd "$GOWAVE_DIR"
-    if [[ "$(id -u)" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
-        systemctl restart --no-ask-password gowave.service
-        systemctl is-active --quiet gowave.service
-        # The path unit is armed only now, once the restart has created
-        # /run/gowave, so the watch never starts against a missing directory.
-        systemctl start --no-ask-password gowave-update.path
+    panel_inputs_after=$(panel_startup_fingerprint "$GOWAVE_DIR") || return 1
+    if ! systemctl is-active --quiet gowave.service; then
+        systemctl start --no-ask-password gowave.service || return 1
+    elif [[ "$panel_inputs_before" != "$panel_inputs_after" ]] ||
+         ! verify_panel_install_policy "$GOWAVE_DIR" 2>/dev/null; then
+        systemctl restart --no-ask-password gowave.service || return 1
     fi
-    verify_panel_startup 127.0.0.1 3000 30
+    systemctl is-active --quiet gowave.service || return 1
+    systemctl start --no-ask-password gowave-update.path || return 1
+    # A database the install created before the service ran belongs to root; only
+    # the files the service creates itself inherit UMask. Repair what exists, so
+    # a fresh install ends owner-only instead of inheriting the mode of whichever
+    # step touched the file first.
+    secure_panel_database "$GOWAVE_DIR" || return 1
+    verify_panel_startup 127.0.0.1 3000 30 || return 1
+    verify_panel_install_policy "$GOWAVE_DIR" || return 1
     verify_panel_prefix_mount 3000 "$panel_base_path"
     verify_public_tls_sni "$panel_domain"
 
@@ -658,18 +716,40 @@ cmd_install() {
     CURRENT_STEP="install: local node"
     local local_country=""
     if [[ "$install_mode" == "all-in-one" ]]; then
-        local secret_key
+        local secret_key identity
         secret_key=$(extract_secret_key "$GOWAVE_DIR")
         draft_checkpoint local-node running deployment 1 || true
         install_local_node "$secret_key" 3002
         verify_node_mtls_health "$secret_key" 3002
+        # The answer is about the route this node's traffic leaves from, and it
+        # is asked once the node serves. The name follows it, in the same order a
+        # Worker takes, and both are read before the registration below.
+        # A rerun keeps the name the deployment recorded: a second name would be
+        # a second node, and the Panel refuses a second node by the same name.
+        local recorded_name=""
+        recorded_name=$(python3 - "$STATE_FILE" <<'PY' || true
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        state = json.load(handle)
+except (OSError, ValueError):
+    raise SystemExit(0)
+for node in state.get("nodes") or []:
+    if isinstance(node, dict) and node.get("address") == "127.0.0.1" and node.get("name"):
+        print(node["name"])
+        break
+PY
+        )
+        identity=$(wizard_local_node_identity 127.0.0.1 "$recorded_name") || identity=""
+        if [[ -n "$identity" ]]; then
+            IFS=$'\t' read -r local_country local_node_name <<< "$identity"
+        fi
         # The handshake that just completed is the local node's evidence: the
-        # checkpoint records the verdict, and a resumed run re-runs this same
-        # handshake instead of reinstalling the node.
-        draft_checkpoint local-node verified complete 1 || true
-        # Asked only once this node serves: the answer is about the route its
-        # traffic leaves from, and a node that never came up has no such route.
-        local_country=$(wizard_local_exit_country "$local_node_name") || local_country=""
+        # checkpoint records the verdict and the name it registered, and a
+        # resumed run re-runs this same handshake instead of reinstalling.
+        draft_checkpoint local-node verified complete 1 "" "$local_node_name" || true
         configure_ufw false "" 3002
     else
         configure_ufw false ""
@@ -714,6 +794,7 @@ cmd_install() {
         GOWAVE_LOCAL_NODE_NAME="$local_node_name" \
         GOWAVE_LOCAL_COUNTRY="$local_country" \
         GOWAVE_PANEL_LOGIN_URL="$panel_login_url" \
+        GOWAVE_ROUTING_PRESET="${GOWAVE_PLAN_ROUTING_PRESET:-}" \
         python3 - \
         "$SCRIPT_DIR" "$panel_domain" "$reality_domain" "$admin_user" \
         "$JOURNAL_FILE" "$STATE_FILE" "$CREDENTIALS_FILE" "$vision_domain" "$install_mode" 3<<< "$admin_pass" <<'PY'
@@ -757,6 +838,19 @@ def persist_transaction_entities(entities):
     write_journal_atomically(journal_path, journal)
 
 client.transaction_callback = persist_transaction_entities
+
+# The client-routing preset the operator chose at review, applied here: the
+# Panel answered a login, and nothing has been summarised yet. A preset that
+# cannot be fetched or checked raises before its first PATCH, and a PATCH that
+# fails restores the rows already written, so a failed apply leaves the Panel's
+# templates exactly as it found them.
+routing_choice = (os.environ.get("GOWAVE_ROUTING_PRESET") or "").strip() or "none"
+routing_records = {"routingPreset": routing_choice, "routingTemplates": []}
+if routing_choice != "none":
+    from modules import subscription_presets
+    applied_routing = subscription_presets.apply_preset(
+        client, subscription_presets.prepare(routing_choice))
+    routing_records = subscription_presets.state_records(routing_choice, applied_routing)
 
 
 def stored_credentials(path):
@@ -830,6 +924,7 @@ if mode == "panel-only":
         except (OSError, ValueError):
             state = {}
     state.update({
+        **routing_records,
         "schemaVersion": 2,
         "installationMode": "panel-only",
         "panelDomain": panel_domain,
@@ -870,7 +965,8 @@ inbound_uuids = [item["uuid"] for item in inbounds]
 journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
 
-node_uuid = client.associate_node(local_node_name, "127.0.0.1", 3002, profile_uuid, inbound_uuids)
+node_uuid = client.associate_node(local_node_name, "127.0.0.1", 3002, profile_uuid, inbound_uuids,
+                                  country_code=local_country)
 journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
 
@@ -923,6 +1019,7 @@ if os.path.exists(state_path):
     except (OSError, ValueError):
         state = {}
 state.update({
+    **routing_records,
     "schemaVersion": 2,
     "installationMode": "all-in-one",
     "panelDomain": panel_domain,
@@ -1028,11 +1125,13 @@ install_finish() {
         echo "Panel Web UI:        $login_url"
         echo "Admin Username:      $admin_user"
         echo "Saved Credentials:   $CREDENTIALS_FILE (mode 0600)"
+        # What the subscriptions now carry, in the wizard's own vocabulary.
+        wizard_routing_notice
         echo ""
         cmd_user_links default-user
         echo ""
         echo "Onboarding the planned remote nodes..."
-        wizard_onboard_nodes "https://$panel_domain" "127.0.0.1" "yes" || onboard_rc=$?
+        wizard_onboard_nodes "https://$panel_domain" "127.0.0.1" || onboard_rc=$?
         # A stopped component is not verified readiness even when every other
         # node in the batch was repaired, so the run keeps the partial-success
         # code instead of reporting a clean install over a stopped sibling.
@@ -1055,6 +1154,12 @@ install_finish() {
         aggregate_worker_security_reports || echo "Warning: security report aggregation had issues; see above." >&2
     fi
 
+    # Node onboarding above writes the database through the Panel, after the
+    # service check, so the owner-only mode is re-applied once every writer has
+    # finished. A restart keeps it: the unit's UMask only governs files the
+    # service creates, so a file another step touched has to be repaired here.
+    secure_panel_database "$GOWAVE_DIR" || return 1
+    verify_panel_install_policy "$GOWAVE_DIR" || return 1
     echo "================================================================================"
     echo "                   GoWave Auto NGINX Installation Complete                      "
     echo "================================================================================"
@@ -1062,6 +1167,8 @@ install_finish() {
         echo "Panel Web UI:        $login_url"
         echo "Admin Username:      $admin_user"
         echo "Saved Credentials:   $CREDENTIALS_FILE (mode 0600)"
+        # What the subscriptions now carry, in the wizard's own vocabulary.
+        wizard_routing_notice
         echo ""
         cmd_user_links default-user
     fi
@@ -1173,7 +1280,7 @@ resume_reconcile_panel_identity() {
 # Args: panel domain, install mode, local node name
 resume_verify_panel() {
     local panel_domain="$1" install_mode="$2"
-    local secret_key="" inventory="" name address port uuid local_uuid="" recorded_uuid local_count=0
+    local secret_key="" inventory="" name address port uuid _country local_uuid="" recorded_uuid local_count=0
     local expected_name="${GOWAVE_PLAN_LOCAL_LABEL:-local-node}"
 
     CURRENT_STEP="resume: Panel verification"
@@ -1186,6 +1293,10 @@ resume_verify_panel() {
         fi
     fi
     verify_panel_startup 127.0.0.1 3000 30 || return 1
+    if ! verify_panel_install_policy "$GOWAVE_DIR"; then
+        echo "Resume: Panel policy not confirmed; the draft is unchanged. Start a new install run and confirm migration to apply the policy." >&2
+        return 1
+    fi
     verify_public_tls_sni "$panel_domain" || return 1
     if [[ "$install_mode" == "all-in-one" ]]; then
         secret_key=$(extract_secret_key "$GOWAVE_DIR") || return 1
@@ -1193,13 +1304,13 @@ resume_verify_panel() {
     fi
     # The credentials in this host's file are the ones the Panel accepts; a
     # Panel that refuses them has drifted from what the checkpoint recorded.
-    inventory=$(wizard_panel_inventory_names "127.0.0.1" "yes") || return 1
+    inventory=$(wizard_panel_inventory_names) || return 1
     if [[ "$install_mode" == "all-in-one" && -z "$inventory" ]]; then
         echo "Resume: the Panel answered its node list with no nodes." >&2
         return 1
     fi
     if [[ "$install_mode" == "all-in-one" ]]; then
-        while IFS=$'\t' read -r name address port uuid; do
+        while IFS=$'\t' read -r name address port uuid _country; do
             [[ "${name,,}" == "${expected_name,,}" ]] || continue
             if [[ "$address" != "127.0.0.1" || "$port" != "3002" || ! "$uuid" =~ ^[[:xdigit:]]{8}(-[[:xdigit:]]{4}){3}-[[:xdigit:]]{12}$ ]]; then
                 echo "Resume: the planned local node has an unexpected address, port or UUID." >&2
@@ -1214,7 +1325,7 @@ resume_verify_panel() {
         fi
         recorded_uuid=$(draft_checkpoint_field local-node node_uuid)
         if [[ "$recorded_uuid" != "missing" && "$recorded_uuid" != "$local_uuid" ]] || \
-            ! wizard_panel_inventory_names "127.0.0.1" yes "$STATE_FILE" "$local_uuid"; then
+            ! wizard_panel_inventory_names "$STATE_FILE" "$local_uuid"; then
             echo "Resume: the planned local node's UUID, profile or Host associations could not be confirmed." >&2
             return 1
         fi
@@ -1383,7 +1494,6 @@ cmd_node() {
 
     case "$subcmd" in
         add)
-            acquire_lock
             local vision_domain="${VISION_DOMAIN:-}"
             local positional_args=()
             while (( $# > 0 )); do
@@ -1407,6 +1517,13 @@ cmd_node() {
                 esac
             done
 
+            # The pair-wide lock is the entry contract of a mutating command: it
+            # is taken before this branch answers anything, so a call made while
+            # another mutation owns the pair is refused by the lock and never
+            # reaches the usage hint or a registration. The privilege refusal
+            # stays ahead of it: a caller who cannot mutate takes no lock.
+            require_root "gowave-auto.sh node add" || return 1
+            acquire_lock
             # A zero-argument invocation keeps its usage hint; when inputs were
             # supplied, the contract below is what names a missing field.
             if (( ${#positional_args[@]} == 0 )) && [[ -z "${GOWAVE_NODE_NAME:-}${GOWAVE_NODE_IP:-}${GOWAVE_WORKER_DOMAIN:-}${GOWAVE_REALITY_DOMAIN:-}" ]]; then
@@ -1511,8 +1628,8 @@ import time
  journal_path, state_path, vision_domain) = sys.argv[1:]
 admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
 
-if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}", name):
-    raise SystemExit("Invalid node name; use 1-64 ASCII letters, digits, dot, underscore or hyphen.")
+if not name.strip() or len(name) > 64 or any(not character.isprintable() for character in name):
+    raise SystemExit("Invalid node name; use a non-blank name of up to 64 characters without control characters.")
 try:
     ipaddress.ip_address(address)
 except ValueError as exc:
@@ -1543,7 +1660,8 @@ if not admin_password:
     raise SystemExit("Panel admin password is missing; refusing node registration.")
 
 sys.path.insert(0, script_dir)
-from modules.api_client import GoWaveClient, GoWaveNodeNameTaken, atomic_write_state, confirmed_country
+from modules.api_client import (GoWaveClient, GoWaveNodeNameTaken, atomic_write_state,
+                                confirmed_country, record_node_in_state)
 from modules.recovery import write_journal_atomically
 
 state_data = json.loads(open(state_path, encoding="utf-8").read())
@@ -1627,7 +1745,8 @@ write_journal_atomically(journal_path, journal)
 # between the two is still the client's refusal, and the nonzero exit is what
 # makes the shell roll the profile back instead of leaving it behind.
 try:
-    node_uuid = client.associate_node(name, address, int(port), profile_uuid, inbound_uuids)
+    node_uuid = client.associate_node(name, address, int(port), profile_uuid, inbound_uuids,
+                                      country_code=node_country)
 except GoWaveNodeNameTaken as error:
     raise SystemExit(f"Error: {error}. Choose another name or delete that node first.")
 journal["entities"] = client.transaction_entities
@@ -1673,18 +1792,7 @@ if node_country:
     node_entry["country"] = node_country
 if host_uuids:
     node_entry["hostUuids"] = list(host_uuids)
-# A retry of a node this file already registers updates that record. Appending a
-# second entry for one identity would make every later read of `nodes` ambiguous
-# about which record is the node, and would lose whatever the retry did not
-# restate.
-if existing_index is not None:
-    merged = {**nodes[existing_index], **node_entry}
-    if "visionDomain" not in node_entry:
-        merged.pop("visionDomain", None)
-    nodes[existing_index] = merged
-else:
-    nodes.append(node_entry)
-state_data["nodes"] = nodes
+record_node_in_state(state_data, node_entry, existing_index)
 atomic_write_state(state_data, state_path)
 
 # Record that the local state and API entities are committed before remote dispatch.
@@ -1724,7 +1832,7 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
                 interactive_deployment=1
             fi
             GOWAVE_WORKER_INTERACTIVE_DEPLOYMENT="$interactive_deployment" \
-                ACME_TX_ID="$acme_tx_id" PANEL_IP="$panel_ip" PANEL_IPV6="$panel_ipv6" NODE_PORT="$node_port" SECRET_KEY="$secret_key" GOWAVE_NODE_VERSION="${GOWAVE_NODE_VERSION:-latest}" \
+                ACME_TX_ID="$acme_tx_id" PANEL_IP="$panel_ip" PANEL_IPV6="$panel_ipv6" NODE_PORT="$node_port" SECRET_KEY="$secret_key" GOWAVE_NODE_VERSION="${GOWAVE_NODE_VERSION:-${GOWAVE_NODE_DEFAULT_VERSION:-latest}}" \
                 XRAY_SERVER_VERSION="${XRAY_SERVER_VERSION:-}" \
                 GOWAVE_ACME_SERVER="${GOWAVE_ACME_SERVER:-}" \
                 GOWAVE_ACME_TEST_MODE="${GOWAVE_ACME_TEST_MODE:-0}" \
@@ -1732,8 +1840,8 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
                 GOWAVE_ACME_TEST_CA_SHA256="${GOWAVE_ACME_TEST_CA_SHA256:-}" \
                 GOWAVE_ACME_TEST_CA_B64="$acme_test_ca_b64" \
                 GOWAVE_PODMAN_TEST_MODE="${GOWAVE_PODMAN_TEST_MODE:-0}" \
-                GOWAVE_NODE_INSTALLER_COMMIT="${GOWAVE_NODE_INSTALLER_COMMIT:-}" \
-                GOWAVE_NODE_INSTALLER_SHA256="${GOWAVE_NODE_INSTALLER_SHA256:-}" \
+                GOWAVE_NODE_INSTALLER_COMMIT="${GOWAVE_NODE_INSTALLER_COMMIT-$GOWAVE_NODE_INSTALLER_PIN_COMMIT}" \
+                GOWAVE_NODE_INSTALLER_SHA256="${GOWAVE_NODE_INSTALLER_SHA256-$GOWAVE_NODE_INSTALLER_PIN_SHA256}" \
                 VISION_DOMAIN="$vision_domain" \
                 GOWAVE_WORKER_LEASE_TOKEN="${GOWAVE_WORKER_LEASE_TOKEN:-}" \
                 SSH_KNOWN_HOSTS="$known_hosts" "$SCRIPT_DIR/gowave-node-auto.sh" remote_payload "$ip" "$ssh_port" "$worker_domain" "$reality_domain" "$ssh_user" \
@@ -1791,7 +1899,6 @@ else:
             fi
             ;;
         rollback|remove)
-            acquire_lock
             local vision_domain="${VISION_DOMAIN:-}"
             local positional_args=()
             while (( $# > 0 )); do
@@ -1821,10 +1928,37 @@ else:
             local ssh_user="${positional_args[3]:-root}"
             local ssh_port="${positional_args[4]:-22}"
 
+            # The lock comes before the zero-argument answer, as it does for
+            # `node add`: a command run while another mutation owns the pair is
+            # refused by the lock, never by a usage hint. The argument and
+            # privilege checks follow, so a non-root caller still learns what is
+            # wrong with a value that would otherwise reach `ssh`.
+            acquire_lock
             if [[ -z "$ip" || -z "$worker_domain" || -z "$reality_domain" ]]; then
                 echo "Usage: gowave-auto.sh node rollback [--vision-domain <domain>] <worker-ip> <worker-domain> <reality-domain> [ssh-user] [ssh-port]" >&2
                 return 1
             fi
+            # The contract `node add` enforces, for the same reason: a value that
+            # starts with a dash is interpolated into `ssh "${ssh_user}@${host}"`,
+            # where OpenSSH reads it as an option (`-oProxyCommand=...`) instead
+            # of a user name.
+            if [[ ! "$ssh_port" =~ ^[0-9]+$ ]] || (( ssh_port < 1 || ssh_port > 65535 )); then
+                echo "Error: SSH port must be between 1 and 65535." >&2
+                return 2
+            fi
+            if [[ ! "$ssh_user" =~ ^[A-Za-z_][A-Za-z0-9._-]{0,31}$ ]]; then
+                echo "Error: invalid SSH username." >&2
+                return 2
+            fi
+            if ! python3 -c 'import ipaddress,sys
+try:
+    ipaddress.ip_address(sys.argv[1])
+except ValueError:
+    sys.exit(1)' "$ip"; then
+                echo "Error: invalid worker IP address." >&2
+                return 2
+            fi
+            require_root "gowave-auto.sh node $subcmd" || return 1
             local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
             local panel_ip panel_ipv6
             panel_ip=$(resolve_panel_ipv4) || return 1
@@ -1836,11 +1970,12 @@ else:
                 "$SCRIPT_DIR/gowave-node-auto.sh" remote_rollback "$ip" "$ssh_port" "$worker_domain" "$reality_domain" "$ssh_user"
             ;;
         reapply)
-            acquire_lock
             local name="${1:-}"
             local ssh_user="${2:-root}"
             local ssh_port="${3:-22}"
 
+            require_root "gowave-auto.sh node reapply" || return 1
+            acquire_lock
             if [[ -z "$name" ]]; then
                 echo "Usage: gowave-auto.sh node reapply <worker-name> [ssh-user] [ssh-port]" >&2
                 return 1
@@ -1857,7 +1992,6 @@ else:
                 echo "Error: invalid SSH username." >&2
                 return 2
             fi
-
             # The host is already registered with the Panel, so a re-apply
             # converges it with the identity the operator added instead of
             # registering a second node: every argument is read back from
@@ -1955,7 +2089,7 @@ PY
             # that is already installed.
             local acme_tx_id="worker_install_reapply_$(date +%s)_${BASHPID}"
             echo "Re-applying the Worker payload to '$name' ($ip:$ssh_port)..."
-            if ! ACME_TX_ID="$acme_tx_id" PANEL_IP="$panel_ip" PANEL_IPV6="$panel_ipv6" NODE_PORT="$node_port" SECRET_KEY="$secret_key" GOWAVE_NODE_VERSION="${GOWAVE_NODE_VERSION:-latest}" \
+            if ! ACME_TX_ID="$acme_tx_id" PANEL_IP="$panel_ip" PANEL_IPV6="$panel_ipv6" NODE_PORT="$node_port" SECRET_KEY="$secret_key" GOWAVE_NODE_VERSION="${GOWAVE_NODE_VERSION:-${GOWAVE_NODE_DEFAULT_VERSION:-latest}}" \
                 XRAY_SERVER_VERSION="${XRAY_SERVER_VERSION:-}" \
                 GOWAVE_ACME_SERVER="${GOWAVE_ACME_SERVER:-}" \
                 GOWAVE_ACME_TEST_MODE="${GOWAVE_ACME_TEST_MODE:-0}" \
@@ -1963,8 +2097,8 @@ PY
                 GOWAVE_ACME_TEST_CA_SHA256="${GOWAVE_ACME_TEST_CA_SHA256:-}" \
                 GOWAVE_ACME_TEST_CA_B64="$acme_test_ca_b64" \
                 GOWAVE_PODMAN_TEST_MODE="${GOWAVE_PODMAN_TEST_MODE:-0}" \
-                GOWAVE_NODE_INSTALLER_COMMIT="${GOWAVE_NODE_INSTALLER_COMMIT:-}" \
-                GOWAVE_NODE_INSTALLER_SHA256="${GOWAVE_NODE_INSTALLER_SHA256:-}" \
+                GOWAVE_NODE_INSTALLER_COMMIT="${GOWAVE_NODE_INSTALLER_COMMIT-$GOWAVE_NODE_INSTALLER_PIN_COMMIT}" \
+                GOWAVE_NODE_INSTALLER_SHA256="${GOWAVE_NODE_INSTALLER_SHA256-$GOWAVE_NODE_INSTALLER_PIN_SHA256}" \
                 VISION_DOMAIN="$vision_domain" \
                 GOWAVE_MIGRATE_EXISTING=yes \
                 GOWAVE_WORKER_LEASE_TOKEN="${GOWAVE_WORKER_LEASE_TOKEN:-}" \
@@ -1986,14 +2120,47 @@ PY
 }
 
 cmd_domain_change() {
+    require_root "gowave-auto.sh domain-change" || return 1
     acquire_lock
     local install_mode
-    install_mode=$(installation_mode_from_state)
+    if ! install_mode=$(installation_mode_from_state); then
+        # A state this release cannot read is a refusal, not a default: the mode
+        # picks which stream config is written, and a guessed one rewrote the
+        # reality fallback at 127.0.0.1:8443 on a host that never ran that way.
+        echo "Error: the installation mode cannot be read from ${STATE_FILE:-/var/lib/gowave-auto-nginx/state.json}," >&2
+        echo "       so the stream configuration was not touched. Repair or restore state.json first." >&2
+        return 1
+    fi
     local new_panel_domain="${1:-}"
     local new_reality_domain="${2:-}"
     if [[ -z "$new_panel_domain" || -z "$new_reality_domain" ]]; then
         echo "Usage: gowave-auto.sh domain-change <panel-domain> <reality-domain>" >&2
         return 2
+    fi
+
+    # The identity this rename replaces is read from the document every other
+    # command reads. Without it there is nothing to rewrite and nothing to
+    # restore, so the command refuses instead of issuing certificates for a
+    # deployment whose persisted identity it cannot name.
+    local previous_panel_domain previous_reality_domain
+    read -r previous_panel_domain previous_reality_domain < <(
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$STATE_FILE" <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        state = json.load(handle)
+except (OSError, ValueError):
+    raise SystemExit(0)
+if isinstance(state, dict):
+    print(f"{state.get('panelDomain') or ''}\t{state.get('realityDomain') or ''}")
+PY
+    )
+    if [[ -z "$previous_panel_domain" || -z "$previous_reality_domain" ]]; then
+        echo "Error: $STATE_FILE records no panel/REALITY domain; refusing a rename" >&2
+        echo "whose previous identity cannot be read or restored." >&2
+        return 1
     fi
 
     if [[ "$new_panel_domain" == "$new_reality_domain" ]]; then
@@ -2018,7 +2185,15 @@ PY
 
     local srv_ip
     srv_ip=$(resolve_panel_ipv4) || return 1
-    if [[ -n "$srv_ip" ]] && command -v getent >/dev/null 2>&1; then
+    if [[ -z "$srv_ip" ]]; then
+        # Both echo services failing used to leave this empty, and the guard below
+        # then skipped the comparison: the run continued to ACME without ever
+        # checking that the name points here.
+        echo "Error: the public IPv4 address of this server could not be determined, so" >&2
+        echo "       DNS for $new_panel_domain cannot be checked against it. Nothing was changed." >&2
+        return 1
+    fi
+    if command -v getent >/dev/null 2>&1; then
         local resolved_ip
         resolved_ip=$(getent ahostsv4 "$new_panel_domain" 2>/dev/null | awk 'NR==1 {print $1}' || true)
         if [[ -n "$resolved_ip" && "$resolved_ip" != "$srv_ip" ]]; then
@@ -2059,7 +2234,32 @@ PY
     rollback_domain_change() {
         local reason="$1"
         echo "Domain change failed: $reason. Restoring previous files, NGINX and certificates..." >&2
+        local restored=0
         if execute_file_rollback "$snap_dir"; then
+            restored=1
+        else
+            echo "CRITICAL: the file rollback did not complete; journal remains recoverable." >&2
+        fi
+        # state.json and the identity record are files, but the Host records and
+        # the compiled profile live in the Panel. The file rollback has already
+        # restarted it, so the payloads captured before the first write go back
+        # through the API that is serving again — a rename that rewrote them and
+        # could not put them back has not rolled back.
+        if (( restored == 1 )) && [[ -f "$snap_dir/panel-records.json" ]] \
+            && ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+                "$snap_dir/panel-records.json" "$CREDENTIALS_FILE" <<'PY'
+import sys
+
+from modules.api_client import restore_domain_change_records
+
+restored = restore_domain_change_records(sys.argv[1], sys.argv[2])
+print(f"Restored {restored} Panel record(s) from the pre-change snapshot.")
+PY
+        then
+            echo "CRITICAL: the Panel records this rename rewrote were not restored." >&2
+            restored=0
+        fi
+        if (( restored == 1 )); then
             PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$JOURNAL_FILE" "$reason" <<'PY'
 import json, sys, time
 from pathlib import Path
@@ -2071,18 +2271,68 @@ data["error"] = sys.argv[2]
 from modules.recovery import write_journal_atomically
 write_journal_atomically(str(p), data)
 PY
-        else
-            echo "CRITICAL: rollback did not complete; journal remains recoverable." >&2
         fi
         return 1
     }
 
-    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$JOURNAL_FILE" <<'PY'
+    # The Host and profile payloads this rename may rewrite are recorded before
+    # it writes anything. A Panel that cannot answer here cannot be read back
+    # after the rewrite either, so the rename stops before it changes a host.
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$STATE_FILE" "$CREDENTIALS_FILE" "$snap_dir/panel-records.json" <<'PY'
+import json
+import sys
+
+from modules.api_client import (
+    GoWaveAPIError, GoWaveClient, capture_domain_change_records, domain_change_identity,
+    read_admin_credentials,
+)
+
+state_path, credentials_path, snapshot_path = sys.argv[1:4]
+with open(state_path, encoding="utf-8") as handle:
+    state = json.load(handle)
+if not isinstance(state, dict):
+    raise SystemExit("state.json is not an object; refusing a rename it cannot record.")
+identity = domain_change_identity(state)
+credentials = read_admin_credentials(credentials_path)
+if not credentials["username"] or not credentials["password"]:
+    raise SystemExit(
+        "the credentials file holds no administrative login; refusing a rename whose "
+        "Host records cannot be captured."
+    )
+try:
+    client = GoWaveClient("http://127.0.0.1:3000")
+    client.login(credentials["username"], credentials["password"])
+    captured = capture_domain_change_records(client, identity, snapshot_path)
+except GoWaveAPIError as error:
+    raise SystemExit(f"Error: {error}")
+print(
+    f"Captured {captured['hosts']} Host record(s) and {captured['profiles']} "
+    f"compiled profile(s) this rename may rewrite."
+)
+PY
+    then
+        echo "Error: the Panel records this rename must rewrite could not be captured; nothing was changed." >&2
+        return 1
+    fi
+
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$JOURNAL_FILE" "$snap_dir" "$previous_panel_domain" "$previous_reality_domain" \
+        "$new_panel_domain" "$new_reality_domain" <<'PY'
 import json, sys, time
 from pathlib import Path
-p=Path(sys.argv[1]); data=json.loads(p.read_text())
-data["state"]="APPLYING"
-data["timestamp"]=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+p = Path(sys.argv[1])
+data = json.loads(p.read_text())
+data["state"] = "APPLYING"
+data["snapshot_dir"] = sys.argv[2]
+# An interrupted rename is visible to `recover` only if the journal names what
+# it was replacing: the state file alone cannot tell an interrupted rename from
+# an interrupted update, and the message recovery prints is the difference.
+data["domain_change"] = {
+    "previous": {"panelDomain": sys.argv[3], "realityDomain": sys.argv[4]},
+    "target": {"panelDomain": sys.argv[5], "realityDomain": sys.argv[6]},
+}
+data["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 from modules.recovery import write_journal_atomically
 write_journal_atomically(str(p), data)
 PY
@@ -2127,6 +2377,79 @@ PY
     generate_production_http_vhost "$new_panel_domain" "$new_reality_domain" "/etc/nginx/conf.d/gowave-http.conf" "/proc/net/if_inet6" "" "$cover_domain"
     generate_panel_https_vhost "$new_panel_domain"
     generate_decoy_vhost "$new_reality_domain" "/etc/nginx/conf.d/gowave-decoy.conf" nginx "$COVER_REALITY_ROOT" "$cover_domain"
+
+    # The vhosts serve the new names; the Panel's own records are the other half
+    # of the same identity. They are written before state.json so a Panel that
+    # refuses the rewrite fails the rename while the old state still describes
+    # the host — and they are read back below, so a PATCH the Panel accepted but
+    # did not keep fails it too.
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$STATE_FILE" "$CREDENTIALS_FILE" "$snap_dir/identity.json" \
+        "$new_panel_domain" "$new_reality_domain" <<'PY'
+import json
+import sys
+
+from modules.api_client import (
+    GoWaveAPIError, GoWaveClient, read_admin_credentials, rename_host_domains,
+    rename_profile_domains,
+)
+
+state_path, credentials_path, identity_path, new_panel, new_reality = sys.argv[1:6]
+with open(identity_path, encoding="utf-8") as handle:
+    identity = json.load(handle)
+previous = identity["previous"]
+credentials = read_admin_credentials(credentials_path)
+if not credentials["username"] or not credentials["password"]:
+    raise SystemExit(
+        "the credentials file holds no administrative login; refusing a rename whose "
+        "Panel records cannot be rewritten."
+    )
+try:
+    client = GoWaveClient("http://127.0.0.1:3000")
+    client.login(credentials["username"], credentials["password"])
+    hosts = rename_host_domains(
+        client, identity, previous["panelDomain"], previous["realityDomain"],
+        new_panel, new_reality,
+    )
+    profiles = rename_profile_domains(
+        client, identity, previous["realityDomain"], new_reality,
+    )
+except GoWaveAPIError as error:
+    raise SystemExit(f"Error: {error}")
+print(
+    f"Rewrote {len(hosts)} Host record(s) and {len(profiles)} compiled profile(s) "
+    f"for {new_panel} / {new_reality}."
+)
+PY
+    then
+        rollback_domain_change "rewriting the Panel Host records and profile failed"; return 1
+    fi
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$STATE_FILE" "$snap_dir/identity.json" "$new_panel_domain" "$new_reality_domain" <<'PY'
+import json
+import sys
+
+from modules.api_client import atomic_write_state, rewrite_state_identity
+
+state_path, identity_path, new_panel, new_reality = sys.argv[1:5]
+with open(state_path, encoding="utf-8") as handle:
+    state = json.load(handle)
+with open(identity_path, encoding="utf-8") as handle:
+    identity = json.load(handle)
+previous = identity["previous"]
+report = rewrite_state_identity(
+    state, previous["panelDomain"], previous["realityDomain"], new_panel, new_reality,
+)
+atomic_write_state(state, state_path)
+print(f"state.json now records {new_panel} / {new_reality}.")
+if report["followed"]:
+    print("Node entries that followed the rename: " + ", ".join(report["followed"]))
+if report["untouched"]:
+    print("Node entries left untouched (their own domains): " + ", ".join(report["untouched"]))
+PY
+    then
+        rollback_domain_change "rewriting the state.json identity failed"; return 1
+    fi
     # The ownership record follows the rename: the same cover apex, the new
     # Panel and REALITY names. Vision is not part of this path and is not
     # claimed here either.
@@ -2158,6 +2481,52 @@ PY
     verify_panel_startup 127.0.0.1 3000 30 || { rollback_domain_change "Panel healthcheck failed"; return 1; }
     verify_public_tls_sni "$new_panel_domain" || { rollback_domain_change "Panel TLS/SNI verification failed"; return 1; }
 
+    # Every persisted reference is read back from the side that owns it: the
+    # state document, the Panel's Host list and the profile it compiled. The
+    # certificate proves the listener serves the new name; it says nothing about
+    # the address a subscription hands out or the SNI a REALITY inbound accepts.
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$STATE_FILE" "$CREDENTIALS_FILE" "$snap_dir/identity.json" \
+        "$new_panel_domain" "$new_reality_domain" <<'PY'
+import json
+import sys
+
+from modules.api_client import (
+    GoWaveAPIError, GoWaveClient, read_admin_credentials, verify_domain_change,
+)
+
+state_path, credentials_path, identity_path, new_panel, new_reality = sys.argv[1:6]
+with open(state_path, encoding="utf-8") as handle:
+    state = json.load(handle)
+with open(identity_path, encoding="utf-8") as handle:
+    identity = json.load(handle)
+credentials = read_admin_credentials(credentials_path)
+if not credentials["username"] or not credentials["password"]:
+    raise SystemExit(
+        "the credentials file holds no administrative login; the persisted identity "
+        "cannot be read back."
+    )
+try:
+    client = GoWaveClient("http://127.0.0.1:3000")
+    client.login(credentials["username"], credentials["password"])
+    report = verify_domain_change(
+        client, identity, state, new_panel, new_reality, credentials_path,
+    )
+except GoWaveAPIError as error:
+    raise SystemExit(f"Error: {error}")
+print(f"Verified the persisted identity: {new_panel} / {new_reality}.")
+if report["nodes"]:
+    print("Node entries that agree: " + ", ".join(report["nodes"]))
+print(f"Panel records read back: {len(report['hosts'])} Host(s), {len(report['profiles'])} profile(s).")
+if report["subscriptionBase"]:
+    print(f"Subscription links are now served from {report['subscriptionBase']}.")
+else:
+    print("This host holds no local subscription user; the Panel records are the endpoint.")
+PY
+    then
+        rollback_domain_change "reading back the persisted identity failed"; return 1
+    fi
+
     PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$JOURNAL_FILE" "$RECOVERY_DIR" <<'PY'
 import json, sys, time
 from pathlib import Path
@@ -2172,6 +2541,7 @@ PY
 }
 
 cmd_uninstall() {
+    require_root "gowave-auto.sh uninstall" || return 1
     acquire_lock
     local confirm="${1:-}"
 
@@ -2316,9 +2686,9 @@ except Exception:
     return 1
 }
 
-# Interactive add-node flow with local Panel detection and verification.
+# Interactive add-node flow: this host's own Panel, detected and verified.
 wizard_add_node_to_panel() {
-    local panel_domain="" panel_is_local="no" confirm=""
+    local panel_domain=""
     local detected_rc=0
     local wname="" wip="" wdom="" rdom=""
 
@@ -2334,44 +2704,33 @@ wizard_add_node_to_panel() {
 
     case $detected_rc in
         0)
-            # Exactly one local Panel found
-            panel_is_local="yes"
+            # Exactly one local Panel found. The detection is a statement, not a
+            # question: with one possible Panel a "use it?" prompt has a single
+            # answer, and Ctrl+C is what leaves without a change.
             printf '%s\n' "$(tf wizard.add_node.local_detected "$panel_domain")"
-            read -r -p "$(t wizard.add_node.confirm_local)" confirm
-            if [[ ! "$confirm" =~ ^[Yy]$ ]]; then
-                printf '%s\n' "$(t wizard.add_node.cancelled)"
-                return 1
-            fi
             ;;
         2)
-            # Panel service not active
-            printf '%s\n' "$(t wizard.add_node.no_local_service)"
+            # The Panel is installed here but its service is not running.
+            printf '%s\n' "$(t wizard.add_node.panel_stopped)" >&2
+            return 1
             ;;
         1|*)
-            # No local Panel or ambiguous
-            printf '%s\n' "$(t wizard.add_node.no_local)"
+            # No Panel is installed on this host, and none is managed elsewhere.
+            printf '%s\n' "$(t wizard.add_node.no_panel_here)" >&2
+            return 1
             ;;
     esac
 
-    # If we didn't confirm a local Panel, ask for Panel address
-    if [[ "$panel_is_local" != "yes" ]]; then
-        printf '%s\n' "$(t wizard.add_node.enter_panel)"
-        read -r -p "$(t wizard.add_node.panel_address)" panel_domain
-    fi
-
-    # Verify Panel API identity and reachability before collecting SSH credentials
+    # Verify the Panel API over the loopback before collecting SSH credentials
     # or mutating the Worker.
-    if ! wizard_verify_panel_api "$panel_domain" "$panel_is_local"; then
+    if ! wizard_verify_panel_api "$panel_domain"; then
         return 1
     fi
 
-    # Now prompt for worker details. The name goes through the reader that holds
-    # the Panel's own inventory when the Panel is local, so it is trimmed,
-    # refused when blank, held to the rule the Panel enforces on registration,
-    # and refused when the Panel already has a node by that name — `node add`
-    # would otherwise reject it only after the SSH session and the temporary key
-    # were already set up.
-    wname=$(wizard_read_panel_worker_name "$panel_domain" "$panel_is_local") || return 1
+    # The address comes first, as it does in the install: the onboarding resolves
+    # it and probes it before any key is authorised, and the name is asked after
+    # the country, inside that onboarding. Asking the name here would put it
+    # before both.
     read -r -p "$(t menu.prompt.worker_ip)" wip
     read -r -p "$(t menu.prompt.worker_domain)" wdom
     read -r -p "$(t menu.prompt.camouflage_domain)" rdom
@@ -2384,20 +2743,30 @@ wizard_add_node_to_panel() {
     # The outcome is this node's, not the Panel's: the Panel was installed
     # before this action and its state is untouched here. A registration the
     # Panel will not confirm is reported as what it is, never as a success.
-    local record="" state="" first="" second="" add_rc=0
-    _wizard_onboard_record record "$wdom" "$rdom" "" "$wname" "$wip" \
-        "$panel_domain" "$panel_is_local" || add_rc=$?
+    local record="" state="" first="" second="" add_rc=0 node_name=""
+    _wizard_onboard_record record "$wdom" "$rdom" "" "" "$wip" \
+        "$panel_domain" || add_rc=$?
+    # The name the onboarding asked for after the country; the domain only stands
+    # in when nothing was asked (a skipped node has no name to report).
+    node_name="${GOWAVE_ONBOARDED_NODE_NAME:-$wdom}"
     state=""
     IFS=$'\t' read -r _ state first second <<< "$record"
     case "$state" in
         VERIFIED)
-            printf '%s\n' "$(tf wizard.add_node.result_verified "$wname" "$first" "$second")"
+            printf '%s\n' "$(tf wizard.add_node.result_verified "$node_name" "$first" "$second")"
             ;;
         UNVERIFIED)
-            printf '%s\n' "$(tf wizard.add_node.result_unverified "$wname")"
+            printf '%s\n' "$(tf wizard.add_node.result_unverified "$node_name")"
+            ;;
+        SKIPPED)
+            printf '%s\n' "$(tf wizard.add_node.result_skipped "$wdom")"
+            return 0
+            ;;
+        STOPPED)
+            return 3
             ;;
         *)
-            printf '%s\n' "$(tf wizard.add_node.result_failed "$wname" \
+            printf '%s\n' "$(tf wizard.add_node.result_failed "$node_name" \
                 "${first:-unknown}" "$(_wizard_failure_reason "${first:-unknown}" "$second")")" >&2
             ;;
     esac
@@ -2543,16 +2912,30 @@ else
         restore) shift; "$SCRIPT_DIR/assets/backup/gowave-backup.sh" restore "$@" ;;
         uninstall) shift; cmd_uninstall "$@" ;;
         user)
-            if [[ "${2:-}" == "links" ]]; then
-                cmd_user_links "${3:-default-user}"
+            # An unmatched second word used to fall through to the end of the
+            # script, so `user bogus` exited 0 having done nothing at all.
+            if [[ "${2:-}" != "links" ]]; then
+                echo "Usage: gowave-auto.sh user links <id>" >&2
+                exit 1
             fi
+            cmd_user_links "${3:-default-user}"
             ;;
         recover)
-            if [[ "${2:-}" == "--boot-files" ]]; then
-                recover_boot_files
-            elif [[ "${2:-}" == "--boot-provision" ]]; then
-                recover_boot_provision
-            fi
+            case "${2:-}" in
+                --boot-files)
+                    require_root "gowave-auto.sh recover --boot-files" || exit 1
+                    recover_boot_files
+                    ;;
+                --boot-provision)
+                    require_root "gowave-auto.sh recover --boot-provision" || exit 1
+                    recover_boot_provision
+                    ;;
+                *)
+                    # The same silence: an unknown flag read as a successful run.
+                    echo "Usage: gowave-auto.sh recover {--boot-files|--boot-provision}" >&2
+                    exit 1
+                    ;;
+            esac
             ;;
         *)
             echo "Usage: gowave-auto.sh {status|health|install|node|channel|domain-change|backup|restore|uninstall|user links <id>|recover}"
