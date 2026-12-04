@@ -255,6 +255,75 @@ class TestAioSuite(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_the_stall_dropin_holds_the_start_open(self):
+        """The window is created by the drop-in, so its shape is asserted here.
+
+        `ExecStartPost` runs after the unit is up, which is what leaves the Node
+        listening while `systemctl start` has not returned.
+        """
+        dropin = aio.prestart_dropin(30)
+        self.assertTrue(dropin.startswith("[Service]\n"), dropin)
+        self.assertIn("ExecStartPost=/bin/sleep 30", dropin)
+        self.assertTrue(dropin.endswith("\n"))
+
+    def test_the_window_fails_on_each_missing_condition(self):
+        self.assertEqual(aio.window_verdict(True, True, True), [])
+        foreign = aio.window_verdict(False, True, True)
+        self.assertEqual(len(foreign), 1)
+        self.assertIn("foreign container reached", foreign[0])
+        stopped = aio.window_verdict(True, False, True)
+        self.assertIn("did not answer on loopback", stopped[0])
+        tables = aio.window_verdict(True, True, False)
+        self.assertIn("no deny for the Node API port", tables[0])
+
+    def test_the_window_case_refuses_an_absent_measurement(self):
+        product = aio.AioProduct(FakePodman(self.context))
+        with self.assertRaises(AssertionError) as caught:
+            aio.case_prestart_window(product, self.context)
+        self.assertIn("no pre-start window", str(caught.exception))
+
+    def test_the_window_names_which_condition_ended_it(self):
+        class Thread:
+            def __init__(self, alive):
+                self.alive = alive
+
+            def is_alive(self):
+                return self.alive
+
+        self.assertEqual(aio.wait_for_listener(lambda: True, Thread(True), 5), "bound")
+        self.assertEqual(aio.wait_for_listener(lambda: False, Thread(False), 5), "install-returned")
+        self.assertEqual(aio.wait_for_listener(lambda: False, Thread(True), 0), "expired")
+
+    def test_a_window_cut_short_is_incomplete_and_a_silent_node_fails(self):
+        product = aio.AioProduct(FakePodman(self.context))
+        product.prestart_window = {
+            "dropin_written": True, "window": "expired", "listener_bound": False,
+            "reason": "the watch ended after 5400 s while the install was still running",
+        }
+        with self.assertRaises(aio.CaseIncomplete) as caught:
+            aio.case_prestart_window(product, self.context)
+        self.assertIn("never observed", str(caught.exception))
+
+        product.prestart_window = {
+            "dropin_written": True, "window": "install-returned", "listener_bound": False,
+            "reason": "the install returned without the Node ever listening",
+        }
+        with self.assertRaises(AssertionError) as caught:
+            aio.case_prestart_window(product, self.context)
+        self.assertIn("never listened during the window", str(caught.exception))
+
+    def test_a_double_that_cannot_run_a_probe_still_installs(self):
+        product = aio.AioProduct(FakePodman(self.context))
+        calls = []
+        host = mock.Mock()
+        host.target_name = "aio"
+        host.install = lambda: calls.append("install") or mock.Mock(ok=True)
+        facts = product.measure_prestart_window(host)
+        self.assertEqual(calls, ["install"])
+        self.assertFalse(facts["dropin_written"])
+        self.assertIn("podman double", facts["reason"])
+        self.assertTrue(facts["outcome"].ok)
+
     def test_install_case_uses_the_real_operator_script(self):
         podman = FakePodman(self.context)
         product = aio.AioProduct(podman)
@@ -523,6 +592,20 @@ class TestAioVerificationCases(unittest.TestCase):
         with self.assertRaises(AssertionError) as caught:
             aio.case_packages(product)
         self.assertIn("fail2ban", str(caught.exception))
+
+    def test_panel_policy_case_records_the_serving_invocation(self):
+        output = "HealthHTTP=200\nInvocationID=0123456789abcdef0123456789abcdef\nDatabase=600 gowave:gowave\n"
+        product, _ = installed_product(self.context, [(output, 0)])
+        facts = aio.case_panel_policy(product)["panel_policy"]
+        self.assertEqual(facts["InvocationID"], "0123456789abcdef0123456789abcdef")
+        self.assertEqual(facts["Database"], "600 gowave:gowave")
+
+    def test_panel_policy_case_refuses_failed_or_incomplete_readback(self):
+        for output, code in (("", 1), ("HealthHTTP=200\n", 0)):
+            with self.subTest(code=code):
+                product, _ = installed_product(self.context, [(output, code)])
+                with self.assertRaises(AssertionError):
+                    aio.case_panel_policy(product)
 
     def test_service_case_requires_active_units_and_correct_listeners(self):
         output = "active\nactive\nactive\nactive\n---\n" + SOCKET_LISTING
@@ -1359,9 +1442,18 @@ class TestInstalledVersionCases(unittest.TestCase):
 
     def report(self, **components):
         """The probe's own shape: one object per component, keyed by its binary."""
+        # The pins this deployment configured, so a pin move is a one-line
+        # change of the manifest rather than a fixture that measures a release
+        # nothing installs.
         defaults = {
-            "panel": ("/opt/gowave/gowave-server", "GoWave Server v1.2.3\n"),
-            "node": ("/opt/gowave-node/gowave-node", "gowave-node v1.2.3\n"),
+            "panel": (
+                "/opt/gowave/gowave-server",
+                f"GoWave Server v{self.pins()['panel_version']}\n",
+            ),
+            "node": (
+                "/opt/gowave-node/gowave-node",
+                f"gowave-node v{self.pins()['node_version']}\n",
+            ),
             "xray_server": (
                 "/opt/gowave-node/rw-core",
                 f"Xray {self.pins()['xray_version']} (Xray, Penetrates Everything.)\n",
@@ -1383,8 +1475,8 @@ class TestInstalledVersionCases(unittest.TestCase):
     def test_the_three_components_are_recorded_against_their_pins(self):
         product = self.product_with(self.report())
         evidence = product.require_configured_versions()
-        self.assertEqual(evidence["panel_version"], "1.2.3")
-        self.assertEqual(evidence["node_version"], "1.2.3")
+        self.assertEqual(evidence["panel_version"], self.pins()["panel_version"])
+        self.assertEqual(evidence["node_version"], self.pins()["node_version"])
         self.assertEqual(evidence["xray_server_version"], self.pins()["xray_version"])
         self.assertEqual(evidence["xray_server_version_binary"], "/opt/gowave-node/rw-core")
         self.assertEqual(product.server_core_version, self.pins()["xray_version"])
@@ -1400,7 +1492,8 @@ class TestInstalledVersionCases(unittest.TestCase):
 
     def test_two_components_read_through_one_binary_fail_the_install(self):
         product = self.product_with(
-            self.report(node=("/opt/gowave/gowave-server", "gowave-node v1.2.3\n")),
+            self.report(node=("/opt/gowave/gowave-server",
+                              f"gowave-node v{self.pins()['node_version']}\n")),
         )
         with self.assertRaises(AssertionError) as caught:
             product.require_configured_versions()
@@ -1408,7 +1501,7 @@ class TestInstalledVersionCases(unittest.TestCase):
 
     def test_a_component_with_no_binary_fails_the_install(self):
         product = self.product_with(
-            self.report(node=("", "gowave-node v1.2.3\n")),
+            self.report(node=("", f"gowave-node v{self.pins()['node_version']}\n")),
         )
         with self.assertRaises(AssertionError) as caught:
             product.require_configured_versions()
@@ -2045,6 +2138,29 @@ class TestChannelCases(unittest.TestCase):
         self.assertEqual(record["topology"], ["aio"])
 
 
+class TestPublishedGroupFacts(unittest.TestCase):
+    """A published fact follows the groups that ran, not a literal."""
+
+    def test_a_partial_run_publishes_the_groups_it_carried(self):
+        facts = aio._artifact_fetch_facts(["fall_through_404"])
+        self.assertEqual(facts["tests_passed"], 1)
+        self.assertTrue(facts["fall_through_404"])
+        self.assertFalse(facts["terminal_mismatch"])
+        self.assertEqual(
+            sorted(k for k, v in facts.items() if v is False),
+            sorted(set(aio.ARTIFACT_FETCH_GROUPS) - {"fall_through_404"}),
+        )
+
+    def test_a_complete_run_counts_every_group(self):
+        # The asset case publishes one verdict per property and no count; the
+        # fetch case publishes both, and both are read here.
+        assets = aio._panel_asset_facts(list(aio.PANEL_ASSET_GROUPS))
+        self.assertTrue(all(assets[name] for name in aio.PANEL_ASSET_GROUPS))
+        fetch = aio._artifact_fetch_facts(list(aio.ARTIFACT_FETCH_GROUPS))
+        self.assertEqual(fetch["tests_passed"], len(aio.ARTIFACT_FETCH_GROUPS))
+        self.assertTrue(all(fetch[name] for name in aio.ARTIFACT_FETCH_GROUPS))
+
+
 class TestBackupStoreFullCase(unittest.TestCase):
     """AIO-FAULT-DISK: what counts as "the failed backup damaged nothing".
 
@@ -2142,8 +2258,25 @@ class TestBackupStoreFullCase(unittest.TestCase):
         self.assertEqual(evidence["database_dump_digest_changed"], "true")
         self.assertEqual(evidence["representations_identical"], len(aio.REPRESENTATIONS))
         self.assertEqual(evidence["clients_served"], 1)
-        self.assertEqual(evidence["seconds_fault"] >= 0, True)
+        # A monotonic difference cannot be negative, so `>= 0` was a tautology
+        # that only failed on a missing key. The window has a documented ceiling:
+        # the budget the harness gives the fault, and a run that outlasted it
+        # cannot show the backup refused rather than hung.
+        self._assert_fault_window(evidence)
         self.assertEqual(evidence["archive_mode"], "600")
+
+    def _assert_fault_window(self, evidence):
+        self.assertLess(
+            evidence["seconds_fault"], aio.BACKUP_FAULT_TIMEOUT_SECONDS,
+            "the fault window outlasted the ceiling the harness gives it",
+        )
+
+    def test_a_fault_window_above_the_ceiling_fails_the_case(self):
+        with mock.patch.object(aio, "BACKUP_FAULT_TIMEOUT_SECONDS", 600):
+            self._assert_fault_window({"seconds_fault": 599.0})
+            with self.assertRaises(AssertionError) as caught:
+                self._assert_fault_window({"seconds_fault": 601.0})
+        self.assertIn("outlasted the ceiling", str(caught.exception))
 
     def test_a_failed_backup_that_lost_rows_fails_the_case(self):
         after = self.state(database={
@@ -4184,6 +4317,40 @@ class TestAcmeRenewalProbe(unittest.TestCase):
                          [False, True])
         self.assertIn(f"http-01 challenge for {aio.PANEL_DOMAIN}", facts["certbot_log"])
 
+    def test_a_failed_attempt_after_a_silent_success_starts_from_the_new_leaf(self):
+        # The retry above can follow a genuine success: the fixture answered the
+        # first attempt with a certificate and installed it, and the second attempt
+        # is the one an outage denies. The phase's opening reading belongs to that
+        # success, so the probe also reports the reading the failing attempt started
+        # from — otherwise "the failure changed nothing" is measured against a leaf
+        # an earlier attempt legitimately replaced.
+        with tempfile.TemporaryDirectory() as tmpdir:
+            main_pid = self.spare_pid()
+            layout = self.build_target(Path(tmpdir), main_pid)
+            counter = layout["root"] / "certbot-calls"
+            self.rewrite_certbot(layout, (
+                "#!/bin/sh\n"
+                f'calls=$(cat {counter} 2>/dev/null || echo 0)\n'
+                f"printf '%s' $((calls + 1)) > {counter}\n"
+                'if [ "$calls" = 0 ]; then\n'
+                f"  printf 'new' > {layout['live_root']}/{aio.PANEL_DOMAIN}/fullchain.pem\n"
+                "  exit 0\n"
+                "fi\n"
+                f'printf "%s\\n" "http-01 challenge for {aio.PANEL_DOMAIN}" >&2\n'
+                'printf "%s\\n" "Some challenges have failed." >&2\n'
+                "exit 1\n"
+            ))
+            facts = self.run_probe("renew", layout, main_pid)
+            calls = counter.read_text(encoding="utf-8")
+        self.assertEqual(calls, "2")
+        self.assertEqual(facts["live"]["serial"], "0A1B")
+        self.assertEqual(facts["live_before_renewal"]["serial"], "0C2D")
+        self.assertEqual(facts["live_after"]["serial"], "0C2D")
+        self.assertEqual([item["serial_before"] for item in facts["renewal"]["attempts"]],
+                         ["0A1B", "0C2D"])
+        self.assertEqual([item["returncode"] for item in facts["renewal"]["attempts"]],
+                         [0, 1])
+
     def test_a_refused_renewal_is_not_asked_again(self):
         # A refusal is the answer, not a fixture coin flip: retrying it would spend
         # the outage's evidence and could turn one refusal into a reported success.
@@ -4415,6 +4582,50 @@ class TestAcmeOutageCase(unittest.TestCase):
 
     def test_a_failed_attempt_that_replaced_the_leaf_fails_the_case(self):
         attempt = acme_failed_attempt("challenge", issued_epoch=self.installed)
+        attempt["live_after"] = acme_certificate(
+            f"{aio.ACME_LINEAGE_DIR}/{aio.PANEL_DOMAIN}/fullchain.pem", "0E3F",
+            self.first_renewal,
+        )
+        self.reject("changed the installed certificate", challenge_attempt=attempt)
+
+    def test_a_silent_success_before_the_failed_attempt_is_not_blamed_on_it(self):
+        # The fixture answered the phase's first attempt with a certificate and no
+        # challenge, so that attempt legitimately installed a leaf and the retry is
+        # the one that met the closed webroot. The failure changed nothing from the
+        # reading it started from; the phase's opening reading belongs to the
+        # success, and attributing it to the failure is what turned this case red
+        # on one image and green on three.
+        silent = acme_moment(120)
+        attempt = acme_failed_attempt("challenge", issued_epoch=self.installed)
+        attempt["live_before_renewal"] = acme_certificate(
+            f"{aio.ACME_LINEAGE_DIR}/{aio.PANEL_DOMAIN}/fullchain.pem", "0C2D", silent,
+        )
+        attempt["live_after"] = dict(attempt["live_before_renewal"])
+        attempt["renewal"]["attempts"] = [
+            {"attempt": 1, "returncode": 0, "challenged": False, "serial_before": "0A1B"},
+            {"attempt": 2, "returncode": 1, "challenged": True, "serial_before": "0C2D"},
+        ]
+        plan = self.phases()
+        evidence, _podman = self.contract(
+            challenge_attempt=attempt,
+            served=[
+                acme_served_report(attempt),
+                acme_served_report(plan["challenge_recovered"]),
+                acme_served_report(plan["directory_attempt"]),
+                acme_served_report(plan["directory_renewed"]),
+            ],
+        )
+        lineage = evidence["challenge_outage"]["lineage"]
+        self.assertEqual(lineage["serial"], "0C2D")
+        self.assertEqual([item["returncode"] for item in lineage["attempts"]], [0, 1])
+        self.assertEqual([item["challenged"] for item in lineage["attempts"]], [False, True])
+
+    def test_the_failure_that_follows_a_silent_success_is_still_measured(self):
+        silent = acme_moment(120)
+        attempt = acme_failed_attempt("challenge", issued_epoch=self.installed)
+        attempt["live_before_renewal"] = acme_certificate(
+            f"{aio.ACME_LINEAGE_DIR}/{aio.PANEL_DOMAIN}/fullchain.pem", "0C2D", silent,
+        )
         attempt["live_after"] = acme_certificate(
             f"{aio.ACME_LINEAGE_DIR}/{aio.PANEL_DOMAIN}/fullchain.pem", "0E3F",
             self.first_renewal,
@@ -5105,9 +5316,10 @@ def hygiene_block(overrides=None, mutate=None):
             "status": 414, "server": "nginx", "version_in_body": False, "bytes": 176,
         },
         "peer_recorded_ip": HYGIENE_PEER_IP,
+        "peer_attributed": True,
         "probe_source_ip": HYGIENE_PEER_IP,
         "client_ip": {
-            header: {"status": 200, "recorded_ip": HYGIENE_PEER_IP,
+            header: {"status": 200, "attributed": True, "recorded_ip": HYGIENE_PEER_IP,
                      "forged_was_recorded": False, "recorded_is_peer": True}
             for header in panel_surface.PANEL_CLIENT_IP_HEADERS
         },
@@ -5231,6 +5443,20 @@ class TestHygieneCase(unittest.TestCase):
             "client_ip.X-Remnawave-Real-IP.recorded_ip": panel_surface.FORGED_CLIENT_IP,
             "client_ip.X-Remnawave-Real-IP.recorded_is_peer": False,
         })
+
+    def test_a_header_without_its_own_row_is_not_decided(self):
+        # An unattributed row is reported as a missing reading, not as "the
+        # recorded address is not the peer": the second phrasing would call a
+        # forged header clean on an empty string.
+        header = panel_surface.PANEL_CLIENT_IP_HEADERS[0]
+        self.reject_hygiene("never showed its own history row", {
+            f"client_ip.{header}": {"status": 200, "attributed": False, "recorded_ip": "",
+                                    "forged_was_recorded": False, "recorded_is_peer": False},
+        })
+
+    def test_a_control_without_its_own_row_is_not_decided(self):
+        self.reject_hygiene("never showed the control request's own row",
+                            {"peer_attributed": False})
 
     def test_hygiene_case_rejects_a_header_that_was_not_served(self):
         self.reject_hygiene("rather than served", {"client_ip.X-Client-IP.status": 403})
@@ -5475,10 +5701,35 @@ HYGIENE_USER_ID = "user-uuid"
 
 
 class FakeHygienePanel:
-    """The Panel's two reads the hygiene probe makes, over rows it keeps itself."""
+    """The Panel's two reads the hygiene probe makes, over rows it keeps itself.
 
-    def __init__(self):
+    ``defer_first_forged`` models the writer that inserts one request's row only
+    after the probe has stopped waiting for it: the row arrives during the next
+    request, which is exactly the case a probe reading "the newest unseen row"
+    would mis-attribute.
+    """
+
+    def __init__(self, defer_first_forged=False):
         self.rows: list = []
+        self._next_id = 1
+        self._deferred = None
+        self._defer_pending = defer_first_forged
+
+    def _append(self, address):
+        row = {"id": self._next_id, "requestIp": address}
+        self._next_id += 1
+        self.rows.append(row)
+
+    def served(self, address, forged=False):
+        if forged and self._defer_pending:
+            self._defer_pending = False
+            self._deferred = {"id": self._next_id, "requestIp": address}
+            self._next_id += 1
+            return
+        if self._deferred is not None:
+            self.rows.append(self._deferred)
+            self._deferred = None
+        self._append(address)
 
     def call(self, method, path):
         if path == f"/api/users/by-username/{panel_surface.DEFAULT_USER}":
@@ -5488,10 +5739,6 @@ class FakeHygienePanel:
         if path == f"/api/users/{HYGIENE_USER_ID}/subscription-request-history":
             return 200, {"response": {"records": list(reversed(self.rows))}}
         raise AssertionError(f"the probe asked for {path}")
-
-    def served(self, address):
-        self.rows.append({"id": len(self.rows) + 1, "requestIp": address})
-
 
 class TestVhostHygieneProbe(unittest.TestCase):
     """The probe forges every header and attributes each record to the request that caused it.
@@ -5504,8 +5751,9 @@ class TestVhostHygieneProbe(unittest.TestCase):
     report a listener correct that had believed a forged address.
     """
 
-    def probe(self, trusted=(), page_body=b"", scanner_answer=None, routes=None):
-        panel = FakeHygienePanel()
+    def probe(self, trusted=(), page_body=b"", scanner_answer=None, routes=None,
+              defer_first_forged=False):
+        panel = FakeHygienePanel(defer_first_forged=defer_first_forged)
         statuses = dict(HYGIENE_ROUTE_STATUSES, **{"login": 400, "web-ui": 200})
         statuses.update(routes or {})
         page_body = page_body or b"<html><head><title>414 Request-URI Too Large</title></head></html>"
@@ -5522,7 +5770,7 @@ class TestVhostHygieneProbe(unittest.TestCase):
                 return dict(answer, status=0, closed=True)
             if path.startswith("/api/sub/"):
                 forged = [value for name, value in headers if name in trusted]
-                panel.served(forged[0] if forged else "172.30.0.2")
+                panel.served(forged[0] if forged else "172.30.0.2", forged=bool(headers))
                 return dict(answer, body=b"proxy-payload")
             if path == "/api/system/health":
                 return dict(answer, status=200, body=b'{"response":{}}')
@@ -5546,6 +5794,22 @@ class TestVhostHygieneProbe(unittest.TestCase):
                 panel, f"https://{aio.PANEL_DOMAIN}", ca_file=None,
             )
         return panel, facts
+
+    def test_a_late_row_is_not_attributed_to_the_next_request(self):
+        # The writer inserts the first forged request's row only after the probe
+        # stopped waiting for it. The probe drains the history before the next
+        # request, so that late row is never read as the next header's evidence.
+        _, facts = self.probe(defer_first_forged=True)
+        first, second = panel_surface.PANEL_CLIENT_IP_HEADERS[0], panel_surface.PANEL_CLIENT_IP_HEADERS[1]
+        self.assertFalse(facts["client_ip"][first]["attributed"],
+                         "the probe claimed a row it never saw")
+        self.assertEqual(facts["client_ip"][first]["recorded_ip"], "")
+        # The late row arrives during the next request, so two rows are new
+        # there: neither belongs to that request demonstrably, and the header is
+        # left undecided rather than read against the other request's address.
+        self.assertFalse(facts["client_ip"][second]["attributed"])
+        self.assertFalse(facts["client_ip"][second]["recorded_is_peer"])
+        self.assertEqual(facts["client_ip"][second]["recorded_ip"], "")
 
     def test_the_probe_reads_the_source_its_own_request_carries(self):
         _, facts = self.probe()
@@ -6834,6 +7098,287 @@ class TestRevocationTransferRetry(unittest.TestCase):
         with self.assertRaises(topology.TopologyError):
             self.run_until_carried(attempt)
         self.assertEqual(self.clock.sleeps, [])
+
+
+class TestDomainChangeCase(unittest.TestCase):
+    """AIO-DOMAIN-CHANGE / -NEG: what a rename case accepts as proof, and what it refuses.
+
+    Both cases read the persisted side of a rename — state.json, the Host list,
+    the compiled profile, the journal and `user links` — rather than the exit
+    status, so the damage proofs here replace one of those readings with the one
+    the old command left behind and require the case to go red. A case that
+    accepted the old domain would pass over exactly the defect it exists for.
+    """
+
+    def setUp(self):
+        self.context, self.tmp = make_context()
+        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(self.context.run_cleanup)
+
+    def facts(self, **overrides):
+        facts = {
+            "login_status": 200,
+            "panel_domain": aio.PANEL_DOMAIN,
+            "reality_domain": aio.REALITY_DOMAIN,
+            "profile_uuid": "profile-local",
+            "nodes": [{"name": "local-node", "address": "127.0.0.1", "uuid": "node-local"}],
+            "hosts": [
+                {"uuid": "host-reality", "address": aio.PANEL_DOMAIN,
+                 "sni": aio.REALITY_DOMAIN, "node": "node-local"},
+                {"uuid": "host-xhttp", "address": aio.PANEL_DOMAIN,
+                 "sni": aio.PANEL_DOMAIN, "node": "node-local"},
+            ],
+            "server_names": {"profile-local": [aio.REALITY_DOMAIN]},
+            "journal": {"state": "COMMITTED", "op": "update",
+                        "snapshot_dir": "update-2026", "domain_change": {}},
+            "snapshot_identity": {
+                "previous": {"panelDomain": aio.PANEL_DOMAIN,
+                             "realityDomain": aio.REALITY_DOMAIN},
+                "hostUuids": ["host-reality", "host-xhttp"],
+                "profileUuids": ["profile-local"],
+            },
+            "user_links": f"https://{aio.PANEL_DOMAIN}/api/sub/abc123token\n",
+            "user_links_returncode": 0,
+        }
+        facts.update(overrides)
+        return facts
+
+    def renamed_facts(self, **overrides):
+        panel, reality = aio.DOMAIN_CHANGE_RENAMED
+        facts = self.facts(
+            panel_domain=panel,
+            reality_domain=reality,
+            hosts=[
+                {"uuid": "host-reality", "address": panel, "sni": reality,
+                 "node": "node-local"},
+                {"uuid": "host-xhttp", "address": panel, "sni": panel,
+                 "node": "node-local"},
+            ],
+            server_names={"profile-local": [reality]},
+            user_links=f"https://{panel}/api/sub/abc123token\n",
+            journal={
+                "state": "COMMITTED", "op": "update", "snapshot_dir": "update-2026",
+                "domain_change": {
+                    "previous": {"panelDomain": aio.PANEL_DOMAIN,
+                                 "realityDomain": aio.REALITY_DOMAIN},
+                    "target": {"panelDomain": panel, "realityDomain": reality},
+                },
+            },
+        )
+        facts.update(overrides)
+        return facts
+
+    def success_product(self, after=None):
+        return installed_product(self.context, [
+            (json.dumps(self.facts()), 0),
+            ("Domain change completed and verified successfully.\n", 0),
+            (json.dumps(after or self.renamed_facts()), 0),
+        ])
+
+    def test_the_case_reports_the_pair_the_host_now_serves(self):
+        product, podman = self.success_product()
+        panel, reality = aio.DOMAIN_CHANGE_RENAMED
+        evidence = aio.case_domain_change(product)
+        self.assertEqual(evidence["panel_domain"], panel)
+        self.assertEqual(evidence["reality_domain"], reality)
+        self.assertEqual(evidence["hosts_rewritten"], 2)
+        self.assertEqual(evidence["journal_state"], "COMMITTED")
+        self.assertTrue(any(panel in script for script in podman.scripts))
+
+    def test_a_host_that_kept_the_old_domain_fails_the_case(self):
+        product, _ = self.success_product(
+            after=self.renamed_facts(panel_domain=aio.PANEL_DOMAIN),
+        )
+        with self.assertRaisesRegex(AssertionError, "records panelDomain"):
+            aio.case_domain_change(product)
+
+    def test_a_profile_that_still_compiles_the_old_name_fails_the_case(self):
+        product, _ = self.success_product(
+            after=self.renamed_facts(server_names={"profile-local": [aio.REALITY_DOMAIN]}),
+        )
+        with self.assertRaisesRegex(AssertionError, "compiles"):
+            aio.case_domain_change(product)
+
+    def test_user_links_on_the_old_domain_fail_the_case(self):
+        product, _ = self.success_product(
+            after=self.renamed_facts(
+                user_links=f"https://{aio.PANEL_DOMAIN}/api/sub/abc123token\n",
+            ),
+        )
+        with self.assertRaisesRegex(AssertionError, "user links"):
+            aio.case_domain_change(product)
+
+    def test_a_host_record_still_naming_the_old_domain_fails_the_case(self):
+        facts = self.renamed_facts()
+        facts["hosts"][1]["sni"] = aio.REALITY_DOMAIN
+        product, _ = self.success_product(after=facts)
+        with self.assertRaisesRegex(AssertionError, "still names the old domains"):
+            aio.case_domain_change(product)
+
+    def test_a_rename_that_did_not_commit_fails_the_case(self):
+        product, _ = self.success_product(
+            after=self.renamed_facts(journal={"state": "APPLYING", "op": "update",
+                                              "snapshot_dir": "update-2026",
+                                              "domain_change": {}}),
+        )
+        with self.assertRaisesRegex(AssertionError, "journal"):
+            aio.case_domain_change(product)
+
+    def test_a_snapshot_without_the_previous_identity_fails_the_case(self):
+        product, _ = self.success_product(
+            after=self.renamed_facts(
+                snapshot_identity={"previous": {}, "hostUuids": [], "profileUuids": []},
+            ),
+        )
+        with self.assertRaisesRegex(AssertionError, "snapshot"):
+            aio.case_domain_change(product)
+
+    def negative_queue(self, restored=None, refusal=None, rollback=None):
+        refused_panel, refused_reality = aio.DOMAIN_CHANGE_REFUSED
+        offline = self.renamed_facts(
+            login_status="URLError: [Errno 111] Connection refused",
+            hosts=[],
+            server_names={},
+        )
+        refusal_output = refusal if refusal is not None else {
+            "stdout": "", "returncode": 1,
+            "stderr": "Error: the Panel records this rename must rewrite could not be "
+                      "captured; nothing was changed.\n",
+        }
+        rollback_output = rollback if rollback is not None else {
+            "returncode": 1,
+            "stdout": "",
+            "stderr": "Domain change failed: Panel restart failed. Restoring previous "
+                      "files, NGINX and certificates...\n"
+                      "File rollback completed and services verified.\n",
+        }
+        restored_facts = restored if restored is not None else self.renamed_facts(
+            journal={"state": "ROLLED_BACK", "op": "update",
+                     "snapshot_dir": "update-2026",
+                     "domain_change": {
+                         "previous": {"panelDomain": aio.DOMAIN_CHANGE_RENAMED[0],
+                                      "realityDomain": aio.DOMAIN_CHANGE_RENAMED[1]},
+                         "target": {"panelDomain": refused_panel,
+                                    "realityDomain": refused_reality},
+                     }},
+        )
+        return [
+            (json.dumps(self.renamed_facts()), 0),
+            ("", 0),
+            (json.dumps(refusal_output), refusal_output.get("returncode", 1)),
+            (json.dumps(offline), 0),
+            ("", 0),
+            (json.dumps(rollback_output), 0),
+            (json.dumps(restored_facts), 0),
+            ("", 0),
+            (json.dumps(restored_facts), 0),
+        ]
+
+    def test_the_negative_case_proves_both_refusal_and_rollback(self):
+        product, _ = installed_product(self.context, self.negative_queue())
+        evidence = aio.case_domain_change_negative(product)
+        self.assertEqual(evidence["journal_after_rollback"], "ROLLED_BACK")
+        self.assertEqual(evidence["refusal_returncode"], 1)
+        self.assertEqual(evidence["rollback_returncode"], 1)
+        self.assertEqual(evidence["panel_domain"], aio.DOMAIN_CHANGE_RENAMED[0])
+
+    def test_a_rollback_that_did_not_finish_fails_the_negative_case(self):
+        restored = self.renamed_facts(
+            journal={"state": "APPLYING", "op": "update", "snapshot_dir": "update-2026",
+                     "domain_change": {}},
+        )
+        product, _ = installed_product(self.context, self.negative_queue(restored=restored))
+        with self.assertRaisesRegex(AssertionError, "rollback left the journal"):
+            aio.case_domain_change_negative(product)
+
+    def test_an_attempted_domain_left_in_a_node_record_fails_the_negative_case(self):
+        _attempt_panel, attempt_reality = aio.DOMAIN_CHANGE_ROLLED_BACK
+        restored = self.renamed_facts(
+            nodes=[{"name": "local-node", "address": "127.0.0.1",
+                    "realityDomain": attempt_reality}],
+            journal={"state": "ROLLED_BACK", "op": "update", "snapshot_dir": "update-2026",
+                     "domain_change": {}},
+        )
+        product, _ = installed_product(self.context, self.negative_queue(restored=restored))
+        with self.assertRaisesRegex(AssertionError, "still names the attempted domains"):
+            aio.case_domain_change_negative(product)
+
+    def test_a_refused_rename_that_reported_success_fails_the_negative_case(self):
+        refusal = {"stdout": "Domain change completed and verified successfully.\n",
+                   "returncode": 0, "stderr": ""}
+        product, _ = installed_product(
+            self.context, self.negative_queue(refusal=refusal),
+        )
+        with self.assertRaisesRegex(AssertionError, "reported success"):
+            aio.case_domain_change_negative(product)
+
+    def test_a_refusal_that_does_not_say_nothing_changed_fails_the_negative_case(self):
+        refusal = {"stdout": "", "returncode": 1, "stderr": "Error: trouble\n"}
+        product, _ = installed_product(
+            self.context, self.negative_queue(refusal=refusal),
+        )
+        with self.assertRaisesRegex(AssertionError, "nothing was changed"):
+            aio.case_domain_change_negative(product)
+
+    def test_a_reason_that_only_the_stream_head_carries_is_still_found(self):
+        """The report keeps a head and a tail, and the reason is the first line.
+
+        A rollback that names every path it removed is longer than the tail
+        window, so the reason scrolled out of it: measured on debian-12, where 28
+        removed paths filled the first 4000 characters and the case could not see
+        the reason at all. The transcript now joins both ends.
+        """
+        rollback = {
+            "returncode": 1, "stdout": "",
+            "stderr_head": "Domain change failed: Panel restart failed. "
+                           "Restoring previous files, NGINX and certificates...\n",
+            "stderr": "Rollback removed ACME ...cert1.pem, which the failed transaction "
+                      "created.\n" * 200,
+        }
+        product, _ = installed_product(self.context, self.negative_queue(rollback=rollback))
+        evidence = aio.case_domain_change_negative(product)
+        self.assertEqual(evidence["rollback_returncode"], 1)
+
+    def test_a_failed_panel_named_by_the_next_check_is_accepted(self):
+        """The same failed start surfaces one step later on a slower init.
+
+        The rename restarts the Panel, asks `is-active`, then healthchecks it. A
+        service systemd accepted and that died immediately is reported by the
+        second check, not the first — measured on debian-12 — so the case requires
+        that one of the three names the failure rather than a particular one.
+        """
+        rollback = {
+            "returncode": 1, "stdout": "",
+            "stderr": "Domain change failed: Panel service is not active. "
+                      "Restoring previous files, NGINX and certificates...\n",
+        }
+        product, _ = installed_product(self.context, self.negative_queue(rollback=rollback))
+        evidence = aio.case_domain_change_negative(product)
+        self.assertEqual(evidence["rollback_returncode"], 1)
+
+    def test_a_rollback_that_could_not_restore_the_records_fails_the_negative_case(self):
+        rollback = {
+            "returncode": 1, "stdout": "",
+            "stderr": "Domain change failed: Panel restart failed.\n"
+                      "CRITICAL: the Panel records this rename rewrote were not "
+                      "restored.\n",
+        }
+        product, _ = installed_product(
+            self.context, self.negative_queue(rollback=rollback),
+        )
+        with self.assertRaisesRegex(AssertionError, "could not restore"):
+            aio.case_domain_change_negative(product)
+
+    def test_a_rename_still_printing_success_after_a_failed_restart_fails_the_negative_case(self):
+        rollback = {
+            "returncode": 1, "stdout": "Domain change completed and verified successfully.\n",
+            "stderr": "Domain change failed: Panel restart failed.\n",
+        }
+        product, _ = installed_product(
+            self.context, self.negative_queue(rollback=rollback),
+        )
+        with self.assertRaisesRegex(AssertionError, "success sentence"):
+            aio.case_domain_change_negative(product)
 
 
 if __name__ == "__main__":

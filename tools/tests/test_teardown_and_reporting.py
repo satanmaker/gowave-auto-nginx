@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import tempfile
-import subprocess
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -46,18 +46,6 @@ class TestTeardownAndReporting(unittest.TestCase):
         self.assertFalse(ok)
         self.assertTrue("absolute" in str(err).lower())
 
-    def test_validate_restore_hook_rejects_symlinks(self):
-        target = self.td_path / "restore-target.sh"
-        target.write_text("#!/bin/sh\\nexit 0\\n")
-        target.chmod(0o755)
-        link = self.td_path / "restore-link.sh"
-        link.symlink_to(target)
-
-        ok, error = validate_restore_hook(str(link), hashlib.sha256(target.read_bytes()).hexdigest())
-
-        self.assertFalse(ok)
-        self.assertIn("must not be a symlink", error)
-
     def test_validate_restore_hook_permissions_and_sha256(self):
         hook = self.td_path / "restore.sh"
         hook.write_text("#!/bin/sh\necho '{\"status\":\"RESTORED\"}'\n")
@@ -87,7 +75,12 @@ class TestTeardownAndReporting(unittest.TestCase):
         self.assertTrue(ok)
         self.assertIsNone(err)
 
-    def test_validate_restore_hook_rejects_symlink_and_non_regular_paths(self):
+    def test_validate_restore_hook_rejects_a_symlink_and_every_non_regular_path(self):
+        """Both shapes in one case: they are one refusal, read from one function.
+
+        The pair that used to sit here each created a symlink and asserted the
+        same sentence, so one of them could never fail alone.
+        """
         target = self.td_path / "target.sh"
         target.write_text("#!/bin/sh\\nexit 0\\n")
         target.chmod(0o700)
@@ -99,10 +92,18 @@ class TestTeardownAndReporting(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("symlink", error)
 
+        self.assertIn("must not be a symlink", error)
+
         directory = self.td_path / "restore-directory"
         directory.mkdir()
         ok, error = validate_restore_hook(str(directory), digest)
         self.assertFalse(ok)
+        self.assertIsNotNone(error)
+
+        fifo = self.td_path / "restore-fifo"
+        os.mkfifo(fifo)
+        ok, error = validate_restore_hook(str(fifo), digest)
+        self.assertFalse(ok, "a FIFO is not a regular file and must be refused")
         self.assertIsNotNone(error)
 
         non_executable = self.td_path / "restore-non-executable.sh"

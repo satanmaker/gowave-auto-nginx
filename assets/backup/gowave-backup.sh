@@ -294,6 +294,14 @@ create_panel_backup() {
     local gowave_dir="${2:-$DEFAULT_GOWAVE_DIR}"
     local state_file="/var/lib/gowave-auto-nginx/state.json"
 
+    # The archive is refused at creation, not at restore: PANEL_REQUIRED_MEMBERS
+    # names the database, and a backup without it is one the preflight rejects
+    # only when an operator tries to use it.
+    if [[ ! -f "$gowave_dir/gowave.db" ]]; then
+        echo "Error: $gowave_dir/gowave.db is missing, so a Panel backup would not restore. Nothing was published." >&2
+        return 1
+    fi
+
     echo "==> Creating GoWave Central Panel Backup (Format v1)..."
     echo "SECURITY WARNING: Archive is UNENCRYPTED and contains master credentials, database, and TLS certificates." >&2
     echo "Files will be protected with POSIX permissions 0600 (root-only access)."
@@ -312,17 +320,46 @@ create_panel_backup() {
     # 1. Database backup via SQLite Online Backup
     if [[ -f "$gowave_dir/gowave.db" ]]; then
         echo "Staging SQLite Online Backup for $gowave_dir/gowave.db..."
-        python3 -c "
+        # The database path is an operator override (the CLI's third positional,
+        # or GOWAVE_DIR). Passed as argv it can hold a quote or a newline without
+        # closing a Python literal and running the rest as code.
+        python3 - "$SCRIPT_DIR" "$gowave_dir/gowave.db" \
+            "$tmp_staging/files/opt/gowave/gowave.db" <<'PY'
 import sys
-for p in ['$SCRIPT_DIR', '/opt/gowave-auto-nginx']:
-    if p not in sys.path:
-        sys.path.insert(0, p)
+
+script_dir, source, target = sys.argv[1:4]
+for candidate in (script_dir, '/opt/gowave-auto-nginx'):
+    if candidate not in sys.path:
+        sys.path.insert(0, candidate)
 from modules.recovery import sqlite_online_backup
-sqlite_online_backup('$gowave_dir/gowave.db', '$tmp_staging/files/opt/gowave/gowave.db')
-"
-        local db_sha
-        db_sha=$(sha256sum "$tmp_staging/files/opt/gowave/gowave.db" | awk '{print $1}')
-        files_meta+=("{\"path\": \"opt/gowave/gowave.db\", \"sha256\": \"$db_sha\", \"mode\": \"0640\", \"owner\": \"gowave\", \"group\": \"gowave\"}")
+sqlite_online_backup(source, target)
+PY
+        local db_metadata
+        db_metadata=$(python3 - "$tmp_staging/files/opt/gowave/gowave.db" <<'PY'
+import grp
+import hashlib
+import json
+from pathlib import Path
+import pwd
+import stat
+import sys
+
+path = Path(sys.argv[1])
+metadata = path.stat()
+digest = hashlib.sha256()
+with path.open('rb') as database:
+    for chunk in iter(lambda: database.read(65536), b''):
+        digest.update(chunk)
+print(json.dumps({
+    'path': 'opt/gowave/gowave.db',
+    'sha256': digest.hexdigest(),
+    'mode': f'{stat.S_IMODE(metadata.st_mode):04o}',
+    'owner': pwd.getpwuid(metadata.st_uid).pw_name,
+    'group': grp.getgrgid(metadata.st_gid).gr_name,
+}))
+PY
+        ) || return 1
+        files_meta+=("$db_metadata")
     fi
 
     # 2. .env file
@@ -399,6 +436,13 @@ create_node_backup() {
     local output_file="$1"
     local node_dir="${2:-$DEFAULT_NODE_DIR}"
 
+    # NODE_REQUIRED_MEMBERS: the Worker's environment carries its keys, and a
+    # backup without it is refused here rather than at restore time.
+    if [[ ! -f "$node_dir/.env" ]]; then
+        echo "Error: $node_dir/.env is missing, so a Worker backup would not restore. Nothing was published." >&2
+        return 1
+    fi
+
     echo "==> Creating GoWave Worker Node Backup (Format v1)..."
     echo "SECURITY WARNING: Archive is UNENCRYPTED and contains worker credentials." >&2
 
@@ -460,10 +504,10 @@ cmd_restore() {
         [[ -s "$staging_dir/files/opt/gowave/gowave.db" ]] || die "Panel archive does not contain a non-empty gowave.db"
         echo "Verifying staged SQLite database integrity..."
         local integrity_ok
-        integrity_ok=$(python3 -c "
+        integrity_ok=$(python3 - "$staging_dir/files/opt/gowave/gowave.db" <<'PY'
 import sqlite3, sys
 try:
-    conn = sqlite3.connect('$staging_dir/files/opt/gowave/gowave.db')
+    conn = sqlite3.connect(sys.argv[1])
     res = conn.execute('PRAGMA integrity_check;').fetchall()
     conn.close()
     if res and res[0][0] == 'ok':
@@ -474,7 +518,8 @@ try:
 except Exception as e:
     print(f'error: {e}')
     sys.exit(1)
-" 2>/dev/null || echo "failed")
+PY
+) || integrity_ok="failed"
         if [[ "$integrity_ok" != "ok" ]]; then
             die "Pre-restore check failed: staged database integrity check returned: $integrity_ok"
         fi
@@ -581,14 +626,16 @@ PY
     fi
 
     # Prune recovery snapshots
-    python3 -c "
+    python3 - "$SCRIPT_DIR" "$RECOVERY_STORE" <<'PY' 2>/dev/null || true
 import sys
-for p in ['$SCRIPT_DIR', '/opt/gowave-auto-nginx']:
-    if p not in sys.path:
-        sys.path.insert(0, p)
+
+script_dir, store = sys.argv[1:3]
+for candidate in (script_dir, '/opt/gowave-auto-nginx'):
+    if candidate not in sys.path:
+        sys.path.insert(0, candidate)
 from modules.recovery import prune_snapshots
-prune_snapshots('$RECOVERY_STORE')
-" 2>/dev/null || true
+prune_snapshots(store)
+PY
 
     # Rollback function on failure
     rollback_restore() {
@@ -623,9 +670,15 @@ prune_snapshots('$RECOVERY_STORE')
             fi
             if [[ -d "$restore_snap/etc/nginx" ]]; then
                 mkdir -p /etc/nginx/conf.d /etc/nginx/stream-enabled
-                rm -f /etc/nginx/conf.d/gowave-*.conf /etc/nginx/conf.d/00-bootstrap-acme.conf
+                rm -f /etc/nginx/conf.d/gowave-*.conf
                 rm -f /etc/nginx/stream-enabled/gowave-*.conf
                 cp -a "$restore_snap/etc/nginx/." /etc/nginx/
+                # The bootstrap vhost is outside the Format v1 allowlist, so the
+                # archive can neither carry nor restore it; deleting it here
+                # would silently stop HTTP-01 for the next certificate.
+                if [[ -f /etc/nginx/conf.d/00-bootstrap-acme.conf ]]; then
+                    echo "Preserved /etc/nginx/conf.d/00-bootstrap-acme.conf: it serves HTTP-01 and Format v1 does not carry it."
+                fi
                 nginx -t
             fi
             if [[ -d "$restore_snap/etc/letsencrypt" ]]; then
@@ -663,15 +716,18 @@ prune_snapshots('$RECOVERY_STORE')
         # Restore gowave.db
         if [[ -f "$staging_dir/files/opt/gowave/gowave.db" ]]; then
             mkdir -p "$DEFAULT_GOWAVE_DIR"
-            cp "$staging_dir/files/opt/gowave/gowave.db" "$DEFAULT_GOWAVE_DIR/gowave.db.restoring"
-            sync -d "$DEFAULT_GOWAVE_DIR/gowave.db.restoring" 2>/dev/null || sync "$DEFAULT_GOWAVE_DIR/gowave.db.restoring" 2>/dev/null || true
-            rm -f "$DEFAULT_GOWAVE_DIR/gowave.db-wal" "$DEFAULT_GOWAVE_DIR/gowave.db-shm"
-            mv -f "$DEFAULT_GOWAVE_DIR/gowave.db.restoring" "$DEFAULT_GOWAVE_DIR/gowave.db"
-            chmod 0640 "$DEFAULT_GOWAVE_DIR/gowave.db"
-            if [[ "$(id -u)" -eq 0 ]] && id -u gowave >/dev/null 2>&1; then
-                chown gowave:gowave "$DEFAULT_GOWAVE_DIR/gowave.db"
+            local restoring_db
+            restoring_db=$(mktemp "$DEFAULT_GOWAVE_DIR/gowave.db.restoring.XXXXXX") || rollback_restore "Could not stage restored database"
+            if ! cp -- "$staging_dir/files/opt/gowave/gowave.db" "$restoring_db" ||
+               ! chmod 0600 "$restoring_db" ||
+               { [[ "$(id -u)" -eq 0 ]] && ! chown gowave:gowave "$restoring_db"; } ||
+               ! sync "$restoring_db" ||
+               ! rm -f -- "$DEFAULT_GOWAVE_DIR/gowave.db-wal" "$DEFAULT_GOWAVE_DIR/gowave.db-shm" ||
+               ! mv -fT -- "$restoring_db" "$DEFAULT_GOWAVE_DIR/gowave.db"; then
+                rm -f -- "$restoring_db" || true
+                rollback_restore "Could not publish restored database"
             fi
-            sync "$DEFAULT_GOWAVE_DIR" 2>/dev/null || true
+            sync "$DEFAULT_GOWAVE_DIR" || rollback_restore "Could not sync restored database directory"
         fi
 
         # Restore .env
@@ -700,7 +756,7 @@ prune_snapshots('$RECOVERY_STORE')
             echo "Restoring NGINX configurations..."
             if [[ -d "$staging_dir/files/etc/nginx/conf.d" ]]; then
                 mkdir -p /etc/nginx/conf.d
-                rm -f /etc/nginx/conf.d/gowave-*.conf /etc/nginx/conf.d/00-bootstrap-acme.conf
+                rm -f /etc/nginx/conf.d/gowave-*.conf
                 cp -a "$staging_dir"/files/etc/nginx/conf.d/. /etc/nginx/conf.d/
             fi
             if [[ -d "$staging_dir/files/etc/nginx/stream-enabled" ]]; then

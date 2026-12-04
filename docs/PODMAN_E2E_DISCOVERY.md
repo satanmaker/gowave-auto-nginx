@@ -59,8 +59,10 @@ entrypoint is unimportant.
 - **Panel-only** — `gowave-auto.sh install --panel-only` on one host installs
   the Panel and the static camouflage site and stops there: no GoWave Node, no
   Xray and no inbound listener, so the stream map sends `default` to the decoy
-  at `:9443`. The topology has no product case yet; until one lands the suite
-  refuses a `--topology panel-only` run instead of reporting an empty green.
+  at `:9443`. Eight cases run against that one host: `PO-INSTALL`, `PO-HOST`,
+  `PO-API`, `PO-SQUAD`, `PO-SQUAD-REFUSED`, `PO-FIREWALL`, `PO-UNREACHABLE` and
+  `MN-ADD-NODE-REFUSED`; `panel-only-podman-acceptance` runs them on all four
+  base images and `panel-only-required` gates the run.
 - **Channel switching** — a host installed on `stable` can move to `dev` and
   back; the product snapshots before it switches and rolls back a release that
   cannot start (`AIO-CHANNEL-DEV`, `AIO-CHANNEL-ROLLBACK`), and an operator
@@ -71,8 +73,8 @@ entrypoint is unimportant.
 ## Supported deployment topologies
 
 `tests/cases/matrix.yaml` declares the topologies the suite builds, and
-`openspec/changes/podman-full-e2e/design.md` (§Topologies) describes what each
-one represents. The suite accepts:
+`openspec/changes/archive/2026-11-19-podman-full-e2e/design.md` (§Topologies)
+describes what each one represents. The suite accepts:
 
 - `aio` — one disposable systemd host running the complete All-in-One product,
   with the fixtures and the client containers outside it.
@@ -206,11 +208,11 @@ creating a second one.
 
 | Area | Endpoint | Declared at | Client caller |
 | --- | --- | --- | --- |
-| authentication | `POST /api/auth/register` | `internal/server/server.go:514` | `modules/api_client.py:425` `register_initial_admin` |
-| authentication | `POST /api/auth/login` | `internal/server/server.go:513` | `modules/api_client.py:437` `login` |
-| authentication | `POST /api/tokens` | `internal/server/server.go:534` | `modules/api_client.py:1008` `issue_api_token` |
-| authentication | `GET /api/tokens` | `internal/server/server.go:533` | `modules/api_client.py:1032` `ensure_api_token` |
-| authentication | `DELETE /api/tokens/{uuid}` | `internal/server/server.go:535` | `modules/api_client.py:1017` `delete_token` |
+| authentication | `POST /api/auth/register` | `internal/server/server.go:514` | `modules/api_client.py:429` `register_initial_admin` |
+| authentication | `POST /api/auth/login` | `internal/server/server.go:513` | `modules/api_client.py:441` `login` |
+| authentication | `POST /api/tokens` | `internal/server/server.go:534` | `modules/api_client.py:1052` `issue_api_token` |
+| authentication | `GET /api/tokens` | `internal/server/server.go:533` | `modules/api_client.py:1076` `ensure_api_token` |
+| authentication | `DELETE /api/tokens/{uuid}` | `internal/server/server.go:535` | `modules/api_client.py:1061` `delete_token` |
 
 **Node registration.** The node record and its REALITY key material are made
 through the Panel, which is why `AIO-INSTALL`, `AIO-IDEMPOTENT` and `MN-INSTALL`
@@ -220,11 +222,11 @@ provisions the Worker.
 
 | Area | Endpoint | Declared at | Client caller |
 | --- | --- | --- | --- |
-| node registration | `GET /api/system/tools/x25519/generate` | `internal/stubs/stubs.go:218` | `modules/api_client.py:448` `generate_x25519` |
-| node registration | `GET /api/nodes` | `internal/server/server.go:590` | `modules/api_client.py:726` `associate_node` |
-| node registration | `POST /api/nodes` | `internal/server/server.go:593` | `modules/api_client.py:777` `associate_node` |
-| node registration | `PATCH /api/nodes/{uuid}` | `internal/server/server.go:599` | `modules/api_client.py:734` `associate_node` |
-| node registration | `DELETE /api/nodes/{uuid}` | `internal/server/server.go:600` | `modules/api_client.py:1070` `delete_node` |
+| node registration | `GET /api/system/tools/x25519/generate` | `internal/stubs/stubs.go:218` | `modules/api_client.py:452` `generate_x25519` |
+| node registration | `GET /api/nodes` | `internal/server/server.go:590` | `modules/api_client.py:739` `associate_node` |
+| node registration | `POST /api/nodes` | `internal/server/server.go:593` | `modules/api_client.py:797` `associate_node` |
+| node registration | `PATCH /api/nodes/{uuid}` | `internal/server/server.go:599` | `modules/api_client.py:749` `associate_node` |
+| node registration | `DELETE /api/nodes/{uuid}` | `internal/server/server.go:600` | `modules/api_client.py:1114` `delete_node` |
 
 **Provisioning.** Hosts, internal squads and config profiles are the Panel
 objects an install creates before a client can be served: the host record links
@@ -236,20 +238,20 @@ through `rollback_provisioning`.
 
 | Area | Endpoint | Declared at | Client caller |
 | --- | --- | --- | --- |
-| provisioning | `GET /api/hosts` | `internal/server/server.go:612` | `modules/api_client.py:819` `provision_hosts` |
-| provisioning | `POST /api/hosts` | `internal/server/server.go:613` | `modules/api_client.py:884` `provision_hosts` |
-| provisioning | `PATCH /api/hosts` | `internal/server/server.go:615` | `modules/api_client.py:881` `provision_hosts` |
-| provisioning | `DELETE /api/hosts/{uuid}` | `internal/server/server.go:616` | `modules/api_client.py:1054` `delete_host` |
-| provisioning | `GET /api/internal-squads` | `internal/server/server.go:638` | `modules/api_client.py:786` `provision_internal_squad` |
-| provisioning | `POST /api/internal-squads` | `internal/server/server.go:639` | `modules/api_client.py:805` `provision_internal_squad` |
-| provisioning | `PATCH /api/internal-squads` | `internal/server/server.go:641` | `modules/api_client.py:802` `provision_internal_squad` |
-| provisioning | `DELETE /api/internal-squads/{uuid}` | `internal/server/server.go:642` | `modules/api_client.py:1062` `delete_internal_squad` |
-| provisioning | `GET /api/config-profiles` | `internal/server/server.go:628` | `modules/api_client.py:604` `provision_config_profile` |
-| provisioning | `POST /api/config-profiles` | `internal/server/server.go:629` | `modules/api_client.py:626` `provision_config_profile` |
-| provisioning | `PATCH /api/config-profiles/{uuid}` | `internal/server/server.go:632` | `modules/api_client.py:622` `provision_config_profile` |
-| provisioning | `DELETE /api/config-profiles/{uuid}` | `internal/server/server.go:633` | `modules/api_client.py:1078` `delete_config_profile` |
-| provisioning | `GET /api/config-profiles/{uuid}/inbounds` | `internal/server/server.go:635` | `modules/api_client.py:659` `provision_config_profile` |
-| provisioning | `GET /api/config-profiles/{uuid}/computed-config` | `internal/server/server.go:636` | `modules/api_client.py:632` `provision_config_profile` |
+| provisioning | `GET /api/hosts` | `internal/server/server.go:612` | `modules/api_client.py:856` `provision_hosts` |
+| provisioning | `POST /api/hosts` | `internal/server/server.go:613` | `modules/api_client.py:921` `provision_hosts` |
+| provisioning | `PATCH /api/hosts` | `internal/server/server.go:615` | `modules/api_client.py:918` `provision_hosts` |
+| provisioning | `DELETE /api/hosts/{uuid}` | `internal/server/server.go:616` | `modules/api_client.py:1098` `delete_host` |
+| provisioning | `GET /api/internal-squads` | `internal/server/server.go:638` | `modules/api_client.py:823` `provision_internal_squad` |
+| provisioning | `POST /api/internal-squads` | `internal/server/server.go:639` | `modules/api_client.py:842` `provision_internal_squad` |
+| provisioning | `PATCH /api/internal-squads` | `internal/server/server.go:641` | `modules/api_client.py:839` `provision_internal_squad` |
+| provisioning | `DELETE /api/internal-squads/{uuid}` | `internal/server/server.go:642` | `modules/api_client.py:1106` `delete_internal_squad` |
+| provisioning | `GET /api/config-profiles` | `internal/server/server.go:628` | `modules/api_client.py:608` `provision_config_profile` |
+| provisioning | `POST /api/config-profiles` | `internal/server/server.go:629` | `modules/api_client.py:630` `provision_config_profile` |
+| provisioning | `PATCH /api/config-profiles/{uuid}` | `internal/server/server.go:632` | `modules/api_client.py:626` `provision_config_profile` |
+| provisioning | `DELETE /api/config-profiles/{uuid}` | `internal/server/server.go:633` | `modules/api_client.py:1122` `delete_config_profile` |
+| provisioning | `GET /api/config-profiles/{uuid}/computed-config` | `internal/server/server.go:636` | `modules/api_client.py:636` `provision_config_profile` |
+| provisioning | `GET /api/config-profiles/{uuid}/inbounds` | `internal/server/server.go:635` | `modules/api_client.py:663` `provision_config_profile` |
 
 **Client lifecycle.** A client is a Panel user with a subscription: `AIO-CLIENT`
 creates one and fetches its links, `AIO-REVOKE` and `MN-REVOKE` delete one and
@@ -259,25 +261,25 @@ duplicating it.
 
 | Area | Endpoint | Declared at | Client caller |
 | --- | --- | --- | --- |
-| client lifecycle | `POST /api/users` | `internal/server/server.go:554` | `modules/api_client.py:951` `provision_user` |
-| client lifecycle | `GET /api/users/by-username/{username}` | `internal/server/server.go:581` | `modules/api_client.py:930` `provision_user` |
-| client lifecycle | `DELETE /api/users/{userId}` | `internal/server/server.go:579` | `modules/api_client.py:1046` `delete_user` |
+| client lifecycle | `POST /api/users` | `internal/server/server.go:554` | `modules/api_client.py:995` `provision_user` |
+| client lifecycle | `GET /api/users/by-username/{username}` | `internal/server/server.go:581` | `modules/api_client.py:974` `provision_user` |
+| client lifecycle | `DELETE /api/users/{userId}` | `internal/server/server.go:579` | `modules/api_client.py:1090` `delete_user` |
 
 **Update operations.** The pinned Panel exposes an update for every object an
 install creates, and the suite drives the configuration one: the journal writes
 back the profile, node, squad and host it changed when it rolls a failed
-provisioning step back (`modules/api_client.py:1343`-`1351`), and
+provisioning step back (`modules/api_client.py:1619`-`1627`), and
 `provision_config_profile` patches an existing profile instead of replacing it.
 API-04's `configuration update` is that path.
 
 | Area | Endpoint | Declared at | Client caller |
 | --- | --- | --- | --- |
-| update | `PATCH /api/config-profiles/{uuid}` | `internal/server/server.go:632` | `modules/api_client.py:1574` `rollback_provisioning` |
-| update | `PATCH /api/nodes/{uuid}` | `internal/server/server.go:599` | `modules/api_client.py:1576` `rollback_provisioning` |
-| update | `PATCH /api/internal-squads` | `internal/server/server.go:641` | `modules/api_client.py:1578` `rollback_provisioning` |
-| update | `PATCH /api/hosts` | `internal/server/server.go:615` | `modules/api_client.py:1580` `rollback_provisioning` |
+| update | `PATCH /api/config-profiles/{uuid}` | `internal/server/server.go:632` | `modules/api_client.py:1619` `rollback_provisioning` |
+| update | `PATCH /api/nodes/{uuid}` | `internal/server/server.go:599` | `modules/api_client.py:1621` `rollback_provisioning` |
+| update | `PATCH /api/internal-squads` | `internal/server/server.go:641` | `modules/api_client.py:1623` `rollback_provisioning` |
+| update | `PATCH /api/hosts` | `internal/server/server.go:615` | `modules/api_client.py:1625` `rollback_provisioning` |
 | update | `PATCH /api/users` | `internal/server/server.go:555` | none — coverage gap, not `NOT_APPLICABLE` |
-| update | `PATCH /api/users/{userId}` | `internal/server/server.go:578` | `modules/api_client.py:990` `attach_squad_to_user`, `modules/api_client.py:1582` `rollback_provisioning` |
+| update | `PATCH /api/users/{userId}` | `internal/server/server.go:578` | `modules/api_client.py:1034` `attach_squad_to_user`, `modules/api_client.py:1627` `rollback_provisioning` |
 
 **Subscription contracts.** A subscription is fetched without a token, by short
 UUID, so the route is the contract: one path per representation, the
@@ -294,6 +296,8 @@ the base64 list an Xray-family client imports.
 | subscription | `GET /api/sub/{shortUuid}` | `internal/server/server.go:522` | `tools/podman_e2e/panel_surface.py:175` `base64` |
 | subscription | `GET /api/sub/{shortUuid}/info` | `internal/server/server.go:523` | none — coverage gap |
 | subscription | `GET /api/sub/{shortUuid}/{clientType}` | `internal/server/server.go:524` | `tools/podman_e2e/panel_surface.py:176` `xray-json` |
+| subscription templates | `GET /api/subscription-templates` | `internal/server/server.go` `handleGetSubscriptionTemplates` (the vendored tree was not present in this run, so no line is cited) | `modules/api_client.py:606` `get_subscription_templates` |
+| subscription templates | `PATCH /api/subscription-templates` | `internal/server/server.go` `handleUpdateSubscriptionTemplate` (not line-cited for the same reason) | `modules/api_client.py:616` `update_subscription_template` |
 
 The path segment is not free-form: `handleOverrideClientType`
 (`internal/subscription/srr.go:165`) switches on `stash`, `singbox`, `mihomo`,
@@ -369,7 +373,7 @@ the manifest does not pin — fails the nonroot suite.
 | `xray-json` | `/api/sub/{shortUuid}/v2ray-json` | `Xray/26.11.9` | `xray` 26.11.9 | `SUB-SERVED` | Every served profile is already a complete config and is validated as one with `xray run -test`; a profile that needed the runtime wrapper would be a bare outbound, which the Panel does not serve. |
 | `mihomo` | `/api/sub/{shortUuid}/mihomo` | `mihomo/1.19.34` | `mihomo` 1.19.34 | `SUB-SERVED` | The YAML is loaded by `mihomo -t -f`, and the proxies it declares are counted against the inbounds this cluster serves. |
 | `clash` | `/api/sub/{shortUuid}/clash` | `clash.meta/1.19.34` | `mihomo` 1.19.34 | `SUB-SERVED` | The same engine loads it; the count is the trojan subset the shipped Clash generator keeps, which is why one node serves one Clash proxy rather than one per inbound. |
-| `singbox` | `/api/sub/{shortUuid}/singbox` | `sing-box/1.10.0` | none pinned | `SUB-SERVED` | The body is parsed as JSON and its outbounds counted, and nothing executes it: no sing-box binary is pinned in the manifest, so this row records a representation the Panel serves without claiming that a client consumed it. |
+| `singbox` | `/api/sub/{shortUuid}/singbox` | `sing-box/1.14.6` | `sing-box` 1.14.6 | `SUB-SERVED` | The served body is written to disk and checked with the pinned binary's own `sing-box check`, which records the version it ran: 1.10.0 rejects the legiz template's `dns.servers[0].type` object, so the version is a consumer rather than a label. The body is a whole configuration for every profile, not a subscription a client imports, so no data-plane case launches it. |
 
 Two rows share an engine because one binary really is the client: Mihomo loads
 both the `mihomo` YAML and the `clash` YAML, and the Clash representation is
@@ -429,7 +433,7 @@ emit `GEOIP,private,DIRECT,no-resolve`. Its Mihomo template carries
 (`internal/database/default_data.go:108`), which is the same intent — keep
 private destinations off the proxy — under the rule name that template uses.
 The live runner accepts either family, a GEOIP rule or a MATCH rule
-(`tools/live_vps/subscriptions.py:409`), and the container case asserts that a
+(`tools/live_vps/subscriptions.py:419`), and the container case asserts that a
 `MATCH` rule exists so a client would route something at all, because a
 representation the engine loads but never routes through is not a working
 subscription. Restating the live sentence's literal line would fail against the
@@ -583,7 +587,7 @@ pin and `v1.19.34-linux` does satisfy a `1.19.34` one.
 
 | Live scenario | Container case | Where the two differ |
 | --- | --- | --- |
-| `VER-01` a version mismatch detected after installation fails the install | `AIO-INSTALL`, `MN-INSTALL` | The live sentence pins `GOWAVE_PANEL_VERSION=1.2.3` and fails on the Panel's mismatch. The container can only make a component drift where the matrix pins it exactly, which is the Xray core; Panel and Node are held to "reports a version", because the matrix follows the channel for them the way the live config does. |
+| `VER-01` a version mismatch detected after installation fails the install | `AIO-INSTALL`, `MN-INSTALL` | The live sentence pins `GOWAVE_PANEL_VERSION=1.2.3` and fails on the Panel's mismatch. The container pins the Panel and the Node in `product.panel_version` and `product.node_version` and compares them against the installed binaries, so a cell installs a named release instead of whatever upstream published overnight; a mismatch is made by moving a matrix pin, never by floating a channel. |
 | `VER-02` a floating installer branch or an installer digest mismatch is rejected before installation | `AIO-NEG-PIN` | The live runner validates the pin in `tools/live_vps/config.py` before it opens an SSH session. The container asks the product's own `validate_node_installer_pin`, `pinned_node_installer_url` and `verify_node_installer_digest`, then calls `install_local_node` with a scratch `SCRIPT_DIR` so the pinned branch — not the bundled installer this workstation bind-mounts into `/repo` — is the branch refused, and requires the node binary and its unit to be byte-identical afterwards. |
 | `VER-03` server and client Xray versions are independently pinned | the REALITY/xray tuple of each contour — the same tuple `DP-02` is observed through | The live runner records both versions in preflight and again after installation. The container compares them where they meet — the client engine's own version against the core the node reports it deployed — on every matrix tuple, and the install case carries the other half: the core is read through `rw-core` rather than through the node binary. |
 | `DP-03` the clients are the cores Panel and Node deploy | the same REALITY/xray tuple of each contour | One engine container per run, read through its own version argument and required to carry the configured pin before it carries a payload; the deployed core is the Xray core the node supervises, so the equality is asserted on the Xray tuple only. Both sides of that equality are reduced by `tools/live_vps/versions.version_token`: a Worker reports its core as a whole sentence (`Xray 26.11.9 (Xray, Penetrates Everything.) 676eaf6 …`) while the install reads the Master's as the token alone, and comparing the two strings refused every Worker tuple until the shapes were normalised. |
@@ -598,6 +602,7 @@ second machine.
 | --- | --- | --- |
 | `TRAFFIC_TIMEOUT` bounds every egress request | every matrix-driven data-plane case of both contours; `DP-02` is observed through the REALITY/xray tuple of each, and the catalog entry names that case | The live runner passes the budget to `curl --connect-timeout max(10, timeout // 2)` and `--max-time timeout` (`tools/live_vps/traffic.py:325`); the container probe carries the payload itself, so the same split is two facts per request — `connect_budget_seconds` and `transfer_budget_seconds` — read back from the transfer the case already made, and both are required on every tuple. |
 | `Mihomo config preserves proxies and rules, assigns loopback listeners, refuses a non-loopback control endpoint` | every tuple the `mihomo` client runs; `DP-05` is observed through the REALITY/mihomo tuple of each contour, and the catalog entry names that case | The live runner rewrites the served YAML through `yaml.safe_load`; the client container has no PyYAML, so the probe edits top-level scalars textually and lets `scan_mihomo` remain the authority on what was preserved. Both assign collision-free loopback ports and pin the controller to `127.0.0.1` with `allow-lan: false`; the container probe invents no listener the Panel's document does not declare, so `socks-port`/`redir-port`/`tproxy-port` are rebound only where they are already present. |
+| `A data-plane tuple proves one inbound` (the tuple's own sentence) | every `mihomo` tuple | The container probe launches a **copy** of the served document pinned to `mode: global`, because a tuple asserts that one specific inbound works and that needs the GLOBAL selector to decide the route. A served document may decide the route by its own rules — a routing-preset row does — and mihomo 1.19.34 answers `204` to `PUT /configs {"mode":"global"}` while keeping `rule` (measured on the pinned binary), so the mode cannot be switched after launch. The rules are not lost: `SUB-SERVED` is what asserts them (`routing_mihomo_rule_providers`), and the document the Panel serves is never rewritten. |
 
 ### Packet evidence: a per-source account instead of an aggregate delta
 
@@ -862,7 +867,7 @@ more, what it must not be quoted as proving.
 | `tests/podman_testbed.sh` | eight stages per base image from `tests/Containerfile.testbed`, all inside a `--systemd=always --privileged` container: `check_os`, `detect_nginx_version`, `check_port_availability 80 443`, systemd readiness, `test_api_client.py`, `test_nginx_routing.py`, `test_services.py`, and a `modules/recovery.py --validate-journal` round trip | a product install: it sources `modules/*.sh` and runs unit modules in an image that already carries systemd, SSH and python3, and the product is never invoked |
 | `tests/multi_node_testbed.sh` | real SSH between three containers, TLS 1.3 mTLS on `rw-v1`, and TCP `:3002` reachable only from the source it allows | Panel or Node installation and subscription delivery — its own header says it "deliberately does not claim to install GoWave Panel/Node or validate subscriptions", and that sentence is the scope |
 | `tests/systemd/boot.sh` | `tests/run_ci.py --suite systemd` inside the guest, under a real systemd PID 1 on all four base images, booted from a `Containerfile.testbed` rootfs | an operator install; `qemu-cold-boot` never runs `gowave-auto.sh install`, which is the split §The OS matrix describes |
-| `.github/workflows/podman-acceptance.yml` | the product install, the traffic plane, the five representations and the recovery contract, as four jobs — two topologies × {plain, `--require-group recovery`} | the transport scaffold's claims, and any row other than `ubuntu-24.04` |
+| `.github/workflows/podman-acceptance.yml` | the product install, the traffic plane, the five representations and the recovery contract, as five jobs — `aio-podman-acceptance`, `multi-node-podman-acceptance`, `panel-only-podman-acceptance`, `aio-lifecycle-recovery` and `multi-node-lifecycle-recovery` | the transport scaffold's claims, and any row other than `ubuntu-24.04` |
 | `.github/workflows/systemd-acceptance.yml` | four jobs that are not an install: `services` and the static `systemd` unit contracts on the runner, `multi-node-podman` running the transport scaffold, and `qemu-cold-boot` booting all four images | a product install: none of the four invokes the installer, which is what `qemu-cold-boot` is checked against |
 | `.github/workflows/lint-and-nonroot.yml` | `--check-completeness` then `--suite nonroot` on a runner that installs nothing | acceptance: no container is started |
 | `.github/workflows/root-integration.yml` | `--suite root` with sudo, then `--suite integration` without | acceptance, for the same reason |
@@ -902,16 +907,16 @@ image.
 
 `tests/cases/catalog.yaml` defines each scenario once and stamps it with an
 `environment`, so the boundary between the contours is a checked field rather
-than a sentence in a document. The catalog holds 264 entries:
+than a sentence in a document. The catalog holds 275 entries:
 
 | Environment | Entries | Which contour answers it |
 | --- | ---: | --- |
-| `container` | 250 | A rootful Podman run on a pinned image, because nothing in the case needs a provider, a reboot or a public address. The run executes the subset its gates select, and an entry whose driver is still planned appears in no `result.json` case list — `python3 -m tools.podman_e2e.catalog gaps` keeps that visible rather than letting it read as a pass. |
+| `container` | 261 | A rootful Podman run on a pinned image, because nothing in the case needs a provider, a reboot or a public address. The run executes the subset its gates select, and an entry whose driver is still planned appears in no `result.json` case list — `python3 -m tools.podman_e2e.catalog gaps` keeps that visible rather than letting it read as a pass. |
 | `partial` | 12 | Both: the container half runs here against a fixture, and the live half stays in `live-vps-e2e`. The sentence that splits each one is generated from the catalog into `tests/cases/PARITY.md` (§Partial splits), not copied into this page. |
 | `live-only` | 2 | Only the live suite. Every Podman run prints both as justified exclusions and records them in `result.json` as `environment.justified_exclusions`, each carrying the catalog's own limitation; `tools/podman_e2e/catalog.py` refuses a catalog that lets one run here, or that leaves one without a written reason. |
 
-Of the 125 live scenarios projected into this catalog, 111 are container, 12 are
-partial and 2 are live-only; the other 139 entries are Podman-first cases with a
+Of the 130 live scenarios projected into this catalog, 116 are container, 12 are
+partial and 2 are live-only; the other 145 entries are Podman-first cases with a
 promotion target, which `tests/cases/PARITY.md` lists separately. That file also
 answers per scenario rather than per group: one row names the live scenario, the
 catalog case that covers it, the environment classification and the gate that
@@ -920,7 +925,7 @@ catalog renders to, so a scenario added without a row cannot pass as published.
 
 The fourteen entries that are not fully container-answerable are, by id:
 `PRE-04`, `FW-03`, `DP-09`, `DP-10`, `DP-11`, `TD-05`, `BOOT-01`, `BOOT-02`,
-`NEG-01`, `NEG-04`, `NEG-07`, `NEG-08` (partial) and `TD-06`, `LOCAL-02`
+`NEG-01-15`, `NEG-01-10`, `NEG-ALL-PASS`, `NEG-NOT-SKIPPED` (partial) and `TD-06`, `LOCAL-02`
 (live-only). Their reasons are not restated here: `tests/cases/PARITY.md` is
 regenerated from the catalog, and the guard on this page compares both lists, so
 an id that changes section in the catalog has to change here as well.
@@ -930,12 +935,14 @@ units the product writes survive a real cold boot under a genuine systemd PID 1.
 `tests/systemd/boot.sh` builds a rootfs from `tests/Containerfile.testbed` for
 all four base images, boots it with QEMU (KVM when available, TCG otherwise),
 and the guest's own `gowave-ci.service` runs `python3 tests/run_ci.py --suite
-systemd`. That suite is eight tests and installs nothing: seven of them read
+systemd`. That suite is fourteen tests and installs nothing: twelve of them read
 files — the unit templates in `modules/panel.sh` and `modules/security.sh`, the
 install and uninstall blocks that arm and remove the Panel's update helper in
 `gowave-auto.sh`, and `tests/systemd/boot.sh` itself for executability and the
-four-image/KVM matrix — and `test_guest_genuine_pid1_when_in_vm` reads
-`/proc/1/comm` and `systemctl is-system-running` from inside the guest. No
+four-image/KVM matrix — while `test_guest_genuine_pid1_when_in_vm` reads
+`/proc/1/comm` and `systemctl is-system-running` from inside the guest, and
+`test_a_guest_whose_pid1_is_not_systemd_fails` feeds the same check a `bash`
+PID 1 so the refusal is seen to hold. No
 `gowave-auto.sh install` runs there, no traffic flows, no subscription is
 fetched, and the contour carries no catalog case id at all: it is a check that
 the units are accepted, not a scenario of the product. What it cannot answer is
@@ -1083,7 +1090,8 @@ than a coverage claim.
 
 Acceptance boundaries that are not container cases are divided in §Where
 Podman stops, where QEMU starts, and what only a VPS can answer above, and
-restated in `openspec/changes/podman-full-e2e/design.md` (§Scope boundary): the
-QEMU cold-boot matrix and the live VPS capability answer questions a disposable
-container cannot, and neither is a substitute for the other. The operator-facing
-guide `docs/PODMAN_E2E.md` describes the invocations themselves.
+restated in `openspec/changes/archive/2026-11-19-podman-full-e2e/design.md`
+(§Scope boundary): the QEMU cold-boot matrix and the live VPS capability answer
+questions a disposable container cannot, and neither is a substitute for the
+other. The operator-facing guide `docs/PODMAN_E2E.md` describes the invocations
+themselves.

@@ -25,6 +25,9 @@ from tools.podman_e2e import matrix, multi_node, topology  # noqa: E402
 from test_podman_cluster import healthy_cluster, inbound_specs  # noqa: E402
 
 CORE_LINE = "Xray 26.11.9 (Xray, Penetrates Everything.)"
+# The release this run installs, so a pin move does not leave the fixture
+# measuring a binary the deployment never configured.
+NODE_VERSION_LINE = "v" + str(matrix.load()["product"]["node_version"])
 
 # The node prepends its own stats/traffic API to whatever the Panel assigned, so
 # a healthy applied config holds this inbound plus the declared ones.
@@ -42,8 +45,8 @@ STATUS_TEMPLATE = (
     "  \x1b[32m\u25cf\x1b[0m Daemon (Socket):   {daemon}\n"
     "  \x1b[32m\u25cf\x1b[0m Systemd Service:   active (gowave-node.service)\n"
     "  \x1b[32m\u25cf\x1b[0m Xray Core:         {core} (/opt/gowave-node/rw-core)\n"
-    "  \x1b[36m\u25cf\x1b[0m Node Version:      v1.0.5\n\n"
-)
+    "  \x1b[36m\u25cf\x1b[0m Node Version:      {version}\n\n"
+).replace("{version}", NODE_VERSION_LINE)
 
 
 def fixture_topology(vision=False, worker_vision=False):
@@ -61,7 +64,8 @@ def worker_state(worker_vision=False, node="worker"):
     """The report a healthy Worker produces, in the probe's own shape."""
     return {
         "binary": {"path": "/opt/gowave-node/gowave-node", "executable": True},
-        "version": {"returncode": 0, "stdout": "gowave-node v1.0.5\n", "stderr": ""},
+        "version": {"returncode": 0, "stdout": "gowave-node " + NODE_VERSION_LINE + "\n",
+                    "stderr": ""},
         "status": {
             "returncode": 0,
             "stdout": STATUS_TEMPLATE.format(
@@ -72,6 +76,7 @@ def worker_state(worker_vision=False, node="worker"):
         "paths": {
             "runtime_dir": {"mode": "0o700"},
             "config": {"path": "/run/gowave-node/xray.json", "mode": "0o600"},
+            "discovery": {"path": "/run/gowave-node/connection.json", "mode": "0o600"},
             "env": {"path": "/opt/gowave-node/.env", "mode": "0o600"},
             "core": {"path": "/opt/gowave-node/rw-core", "executable": True},
         },
@@ -81,6 +86,9 @@ def worker_state(worker_vision=False, node="worker"):
         },
         "applied": {
             "parsed": True,
+            "source": "file",
+            "error": "",
+            "discovery": {},
             "inbounds": [dict(API_INBOUND)] + inbound_specs(node, worker_vision),
             "outbound_count": 2,
             "api": {
@@ -171,7 +179,7 @@ class TestWorkerProbeParsing(unittest.TestCase):
         self.assertIs(status["daemon_running"], True)
         self.assertEqual(status["service"], "active")
         self.assertEqual(status["core"], f"{CORE_LINE} (/opt/gowave-node/rw-core)")
-        self.assertEqual(status["version"], "v1.0.5")
+        self.assertEqual(status["version"], NODE_VERSION_LINE)
         self.assertNotIn("\x1b", status["core"])
 
     def test_an_inactive_daemon_is_not_running(self):
@@ -201,12 +209,12 @@ class TestWorkerProbeContract(unittest.TestCase):
     """The probe reads the product's surfaces and nothing else."""
 
     def _embedded_python(self):
-        script = multi_node.WORKER_STATE_SCRIPT
+        script = multi_node.worker_state_script()
         start = script.index("<<'PY'") + len("<<'PY'")
         return script[start:script.index("\nPY", start)]
 
     def test_the_probe_is_shell_and_python_valid(self):
-        script = multi_node.WORKER_STATE_SCRIPT
+        script = multi_node.worker_state_script()
         finished = subprocess.run(
             ["bash", "-n"], input=script, text=True, capture_output=True, check=False,
         )
@@ -214,9 +222,102 @@ class TestWorkerProbeContract(unittest.TestCase):
         ast.parse(self._embedded_python())
 
     def test_the_probe_never_reads_the_panel_secret(self):
-        script = multi_node.WORKER_STATE_SCRIPT
+        script = multi_node.worker_state_script()
         self.assertNotIn("SECRET_KEY", script)
         self.assertIn("NODE_PORT", script)
+
+    def test_both_probes_carry_the_applied_config_reader(self):
+        self.assertNotIn("NODE_STATE_HELPERS_PLACEHOLDER", multi_node.worker_state_script())
+        self.assertNotIn("NODE_STATE_HELPERS_PLACEHOLDER",
+                         multi_node.node_vision_script("vision.testbed.internal", 8443))
+        for script in (multi_node.worker_state_script(),
+                       multi_node.node_vision_script("vision.testbed.internal", 8443)):
+            self.assertIn("INTERNAL_CONFIG_PATH = \"/internal/get-config\"", script)
+            self.assertIn("DISCOVERY_FILE", script)
+
+    def test_the_reader_prefers_the_node_route_and_falls_back_to_the_file(self):
+        """1.1.7 keeps no config file: the route it publishes is what gets read.
+
+        The stub answers exactly what `internal/internalapi/server.go` answers —
+        `{"response": ...}` is not involved, `GetXrayConfig` returns the config
+        object itself — so the assertion covers the contract the probe depends on:
+        the socket name from `connection.json`, the token as a query parameter,
+        and the object read back without an on-disk copy.
+        """
+        import os
+        import socket
+        import tempfile
+        import threading
+
+        name = "gw-node-state-%d" % os.getpid()
+        payload = json.dumps({
+            "inbounds": [{"tag": multi_node.NODE_API_INBOUND_TAG, "protocol": "tunnel",
+                          "listen": "/run/gowave-node/xray.sock"}],
+            "outbounds": [{"protocol": "freedom"}],
+            "api": {"tag": "GOWAVE_NODE_API", "services": ["StatsService"]},
+        }).encode()
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listener.bind("\0" + name)
+        listener.listen(4)
+
+        def serve():
+            for _ in range(4):
+                try:
+                    connection, _address = listener.accept()
+                except OSError:
+                    return
+                request = b""
+                while b"\r\n\r\n" not in request:
+                    chunk = connection.recv(4096)
+                    if not chunk:
+                        break
+                    request += chunk
+                if b"token=the-token" in request:
+                    connection.sendall(
+                        b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s"
+                        % (len(payload), payload)
+                    )
+                else:
+                    connection.sendall(
+                        b"HTTP/1.1 403 Forbidden\r\nContent-Length: 9\r\n\r\nForbidden"
+                    )
+                connection.close()
+
+        thread = threading.Thread(target=serve, daemon=True)
+        thread.start()
+        self.addCleanup(listener.close)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            runtime = Path(tmpdir)
+            scope = {"json": json, "os": os}
+            exec(compile(
+                multi_node.NODE_STATE_HELPERS.replace(
+                    'RUNTIME_DIR = "/run/gowave-node"', f"RUNTIME_DIR = {str(runtime)!r}",
+                ), "<helpers>", "exec",
+            ), scope)
+            discovery = runtime / "connection.json"
+            discovery.write_text(json.dumps({"socket": name, "token": "the-token"}))
+
+            state = scope["applied_config"]()
+            self.assertEqual(state["source"], "internal")
+            facts = scope["inbound_facts"](state["config"])
+            self.assertEqual([entry["tag"] for entry in facts["inbounds"]],
+                             [multi_node.NODE_API_INBOUND_TAG])
+            self.assertEqual(facts["api"]["services"], ["StatsService"])
+
+            discovery.write_text(json.dumps({"socket": name, "token": "wrong"}))
+            state = scope["applied_config"]()
+            self.assertEqual(state["source"], "")
+            self.assertIn("answered 403", state["error"])
+
+            discovery.unlink()
+            (runtime / "xray.json").write_text(json.dumps({"inbounds": [], "outbounds": []}))
+            self.assertEqual(scope["applied_config"]()["source"], "file")
+
+            (runtime / "xray.json").unlink()
+            state = scope["applied_config"]()
+            self.assertEqual(state["source"], "")
+            self.assertIn("neither", state["error"])
 
     def test_the_report_is_collected_once_per_run(self):
         report = worker_state()
@@ -250,8 +351,8 @@ class TestWorkerStateCase(unittest.TestCase):
 
     def test_the_healthy_worker_satisfies_the_case(self):
         evidence, _product = run_case(multi_node.case_worker_state)
-        self.assertEqual(evidence["worker_version"], "v1.0.5")
-        self.assertEqual(evidence["panel_node_version"], "v1.0.5 (Go)")
+        self.assertEqual(evidence["worker_version"], NODE_VERSION_LINE)
+        self.assertEqual(evidence["panel_node_version"], NODE_VERSION_LINE + " (Go)")
         self.assertEqual(evidence["panel_xray_version"], "v26.11.9")
         self.assertIn("26.11.9", evidence["core"])
         self.assertEqual(evidence["daemon"], "RUNNING (managed runtime socket)")
@@ -263,9 +364,9 @@ class TestWorkerStateCase(unittest.TestCase):
 
     def test_a_requested_release_that_matches_is_accepted(self):
         evidence, _product = run_case(
-            multi_node.case_worker_state, pins={"node_version": "v1.0.5"},
+            multi_node.case_worker_state, pins={"node_version": NODE_VERSION_LINE},
         )
-        self.assertEqual(evidence["requested_version"], "v1.0.5")
+        self.assertEqual(evidence["requested_version"], NODE_VERSION_LINE)
 
     def test_latest_is_resolved_to_whatever_the_binary_reports(self):
         evidence, _product = run_case(
@@ -514,6 +615,39 @@ class TestWorkerConfigCase(unittest.TestCase):
         with self.assertRaises(AssertionError) as caught:
             run_case(multi_node.case_worker_config, report=report)
         self.assertIn("REALITY key material", str(caught.exception))
+
+    def test_a_config_read_through_the_node_route_is_accepted(self):
+        # 1.1.7 writes no config file: the node serves the object it activated
+        # from its internal listener, and the file that has to stay private is
+        # the discovery record that returns it.
+        report = worker_state()
+        report["applied"]["source"] = "internal"
+        report["applied"]["discovery"] = {"socket": "rw-node-abc", "token_present": True}
+        report["paths"]["config"]["mode"] = ""
+        report["paths"]["config"]["present"] = False
+        evidence, _product = run_case(multi_node.case_worker_config, report=report)
+        self.assertEqual(evidence["applied_source"], "internal")
+        self.assertEqual(evidence["discovery_mode"], "0o600")
+        self.assertEqual(evidence["worker_inbound_count"], 4)
+
+    def test_a_publicly_readable_discovery_record_is_refused(self):
+        report = worker_state()
+        report["applied"]["source"] = "internal"
+        report["paths"]["config"]["mode"] = ""
+        report["paths"]["discovery"]["mode"] = "0o644"
+        with self.assertRaises(AssertionError) as caught:
+            run_case(multi_node.case_worker_config, report=report)
+        self.assertIn("token that returns them", str(caught.exception))
+
+    def test_a_worker_that_published_no_config_is_refused(self):
+        report = worker_state()
+        report["applied"].update({"parsed": False, "source": "", "inbounds": [],
+                                  "error": "neither /run/gowave-node/connection.json "
+                                           "nor /run/gowave-node/xray.json exists"})
+        with self.assertRaises(AssertionError) as caught:
+            run_case(multi_node.case_worker_config, report=report)
+        self.assertIn("published no applied configuration", str(caught.exception))
+        self.assertIn("connection.json", str(caught.exception))
 
     def test_a_world_readable_settings_file_is_refused(self):
         report = worker_state()

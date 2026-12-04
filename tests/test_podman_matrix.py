@@ -20,6 +20,8 @@ sys.path.insert(0, str(REPO_ROOT))
 from modules.api_client import REALITY_DEFAULT_FINGERPRINT, host_projection  # noqa: E402
 from tools.podman_e2e import catalog, matrix  # noqa: E402
 
+MATRIX = REPO_ROOT / "tests" / "cases" / "matrix.yaml"
+
 
 class TestProtocolMatrix(unittest.TestCase):
     """The matrix file and the accessors the suite and the catalog share."""
@@ -45,8 +47,8 @@ class TestProtocolMatrix(unittest.TestCase):
         self.assertEqual(len(matrix.tuples(self.data, vision=True)), 10)
         self.assertEqual(
             [client for _inbound, client in matrix.tuples(self.data, vision=True)[-2:]],
-            matrix.clients(self.data),
-            "the optional inbound is exercised by every client, not just one",
+            matrix.clients(self.data, data_plane_only=True),
+            "the optional inbound is exercised by every data-plane client, not just one",
         )
 
     def test_every_client_is_paired_with_every_selected_inbound(self):
@@ -153,6 +155,34 @@ class TestMatrixCatalog(unittest.TestCase):
             self.catalog["expected_positive_case_counts"]["aio"],
             {"vision_disabled": 8, "vision_enabled": 10},
         )
+
+    def test_the_panel_only_comment_states_the_budget_it_documents(self):
+        """The comment said the budget matched the Multi-Node cell at 6300 s.
+
+        The block it sits above carries 4500, so a reader comparing the two
+        topologies was told the cheaper one costs the same. The number in the
+        comment is now the number in the block, and a claim of equality is only
+        allowed when the two budgets are equal.
+        """
+        text = MATRIX.read_text(encoding="utf-8")
+        lines = text.splitlines()
+        index = lines.index("  panel-only:")
+        comment = []
+        cursor = index - 1
+        while cursor >= 0 and lines[cursor].lstrip().startswith("#"):
+            comment.insert(0, lines[cursor])
+            cursor -= 1
+        self.assertGreaterEqual(len(comment), 2, "the panel-only block carries no comment")
+        block = "\n".join(comment)
+        budget = self.data["topologies"][matrix.PANEL_ONLY]["runtime_budget_seconds"]
+        stated = [int(number) for number in re.findall(r"\b(\d{3,5}) s\b", block)]
+        self.assertIn(budget, stated, "the comment does not state the budget it sits above")
+        other = self.data["topologies"]["multi-node"]["runtime_budget_seconds"]
+        if other != budget:
+            self.assertNotIn(
+                "matches the Multi-Node one", block,
+                "the comment claims a budget equality the two blocks do not hold",
+            )
 
 
 DOMAINS = {

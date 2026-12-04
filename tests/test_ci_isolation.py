@@ -12,6 +12,7 @@ import ipaddress
 import re
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -19,6 +20,7 @@ import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
+ci_isolation = sys.modules[__name__]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 
 # Programs that would let a job act on a machine outside the runner. The list is
@@ -32,8 +34,24 @@ DOCUMENTATION_NETS = (
 )
 
 
+#: What GitHub reads as a workflow. A `*.yaml` file is a workflow too, and a
+#: glob for `*.yml` alone let a new one escape every gate in this module.
+WORKFLOW_SUFFIXES = ("*.yml", "*.yaml")
+
+
+def workflow_paths():
+    """Every workflow file, in a stable order."""
+    paths = []
+    for pattern in WORKFLOW_SUFFIXES:
+        paths.extend(WORKFLOWS.glob(pattern))
+    return sorted(set(paths))
+
+
 def documents():
-    return {path.name: yaml.safe_load(path.read_text(encoding="utf-8")) for path in sorted(WORKFLOWS.glob("*.yml"))}
+    return {
+        path.name: yaml.safe_load(path.read_text(encoding="utf-8"))
+        for path in workflow_paths()
+    }
 
 
 def run_commands(document):
@@ -41,6 +59,42 @@ def run_commands(document):
         for step in job.get("steps", []):
             if "run" in step:
                 yield step["run"]
+
+
+class TestAWorkflowWithTheYamlSuffixIsReadToo(unittest.TestCase):
+    """A `*.yaml` workflow reaches every gate, not only the `*.yml` ones."""
+
+    def test_a_probe_workflow_named_yaml_turns_the_gate_red(self):
+        workflow = {
+            "name": "probe",
+            "on": {"push": {}},
+            "jobs": {
+                "probe": {
+                    "runs-on": "ubuntu-24.04",
+                    "steps": [
+                        {"name": "read a secret", "run": "echo ${{ secrets.GOWAVE_TOKEN }}"},
+                        {"name": "drive live", "run": "python3 tools/run_live_vps.py"},
+                    ],
+                }
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            workflows = Path(directory)
+            (workflows / "probe.yaml").write_text(
+                yaml.safe_dump(workflow, sort_keys=True), encoding="utf-8"
+            )
+            original = ci_isolation.WORKFLOWS
+            try:
+                ci_isolation.WORKFLOWS = workflows
+                self.assertIn("probe.yaml", ci_isolation.documents())
+                with self.assertRaises(AssertionError):
+                    ci_isolation.TestNormalCiIsolation().test_no_job_invokes_the_live_vps_controller()
+            finally:
+                ci_isolation.WORKFLOWS = original
+
+    def test_the_module_imports_itself_by_name(self):
+        # The gate above is driven through the module, so the name has to resolve.
+        self.assertIs(sys.modules[__name__], ci_isolation)
 
 
 class TestNormalCiIsolation(unittest.TestCase):
@@ -62,7 +116,7 @@ class TestNormalCiIsolation(unittest.TestCase):
                         )
 
     def test_no_workflow_reads_a_secret_or_a_repository_variable(self):
-        for name, path in ((p.name, p) for p in sorted(WORKFLOWS.glob("*.yml"))):
+        for name, path in ((p.name, p) for p in workflow_paths()):
             text = path.read_text(encoding="utf-8")
             with self.subTest(workflow=name):
                 self.assertNotIn("secrets.", text)

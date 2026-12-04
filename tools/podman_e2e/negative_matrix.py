@@ -1,6 +1,6 @@
 """The negative matrix is a table of rows, and every row is a case that runs.
 
-``NEG-01`` and ``NEG-04`` are not verdicts a run can produce: both are
+``NEG-01-15`` and ``NEG-01-10`` are not verdicts a run can produce: both are
 conjunctions over the same fifteen-row table that the spec prints inside the
 sentence itself — a fault, the component it is injected into, and the boundary
 the run has to stop at. "All fifteen terminate at their designated boundaries"
@@ -11,7 +11,7 @@ Each row here names the container case that witnesses that boundary, and the
 contour able to produce it: a Worker observed offline by the Panel needs a second
 node, and a closed SSH daemon needs a host whose daemon this suite can stop. The
 witness does not have to live under the same requirement — ``NEG-13``'s
-interrupted deploy is the boundary ``NEG-03`` (the partial-deployment journal
+interrupted deploy is the boundary ``NEG-13`` (the partial-deployment journal
 case) already proves — so the table records the id, not the requirement.
 
 What the cases check, in order:
@@ -39,12 +39,12 @@ from typing import Any, Dict, List, Tuple
 from tools.podman_e2e import catalog
 from tools.podman_e2e.runner import require
 
-MATRIX_CASE_ID = "NEG-01"
-TEN_CASE_ID = "NEG-04"
+MATRIX_CASE_ID = "NEG-01-15"
+TEN_CASE_ID = "NEG-01-10"
 
 NEGATIVE_RUNNER = catalog.REPO_ROOT / "tools" / "live_vps" / "negative.py"
 
-#: The rows the two sentences are conjunctions over. ``NEG-04`` is the first ten.
+#: The rows the two sentences are conjunctions over. ``NEG-01-10`` is the first ten.
 TOTAL_ROWS = 15
 TEN_ROWS = 10
 
@@ -97,8 +97,8 @@ MATRIX: Tuple[Row, ...] = (
     Row("NEG-12", "Backup Restore", "multi-node", "MN-BACKUP-BAD",
         "The same case ships a checksum-valid archive whose SQLite database does not open, "
         "so the integrity gate is the only thing left to refuse it."),
-    Row("NEG-13", "Worker Deploy", "aio", "NEG-03",
-        "NEG-03 interrupts a Worker deployment and requires the recovery journal never to "
+    Row("NEG-13", "Worker Deploy", "aio", "NEG-13",
+        "NEG-13 interrupts a Worker deployment and requires the recovery journal never to "
         "reach COMMITTED."),
     Row("NEG-14", "Worker Deploy", "multi-node", "MN-DUP-ADD",
         "MN-DUP-ADD pins a second address, claims the committed pair's name there, and "
@@ -223,12 +223,12 @@ def _checked(
 
 
 def case_fifteen_rows_are_witnessed(product: Any, context: Any) -> Dict[str, Any]:
-    """``NEG-01``: each of the fifteen rows is a case this suite builds and runs."""
+    """``NEG-01-15``: each of the fifteen rows is a case this suite builds and runs."""
     evidence = _checked(MATRIX_CASE_ID, MATRIX, printed_table=True)
     return evidence
 
 
 def case_ten_rows_are_witnessed(product: Any, context: Any) -> Dict[str, Any]:
-    """``NEG-04``: the first ten rows of the same matrix are witnessed as well."""
+    """``NEG-01-10``: the first ten rows of the same matrix are witnessed as well."""
     evidence = _checked(TEN_CASE_ID, MATRIX[:TEN_ROWS], printed_table=False)
     return evidence

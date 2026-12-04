@@ -217,13 +217,10 @@ def case_every_tls_outbound_carries_the_fixture_ca(product: Any, context: Any) -
             f"removing the anchors left {unanchored} still reported as anchored, so the case "
             "cannot show that the anchor is what makes the chain valid",
         )
-        without_anchor, without_anchor_detail = _verify(unrelated, leaf)
-        require(
-            CASE_ID,
-            not without_anchor,
-            "the leaf verified without the fixture CA, so removing the anchor would not be a "
-            "chain-verification failure",
-        )
+        # The "config without anchor" claim is decided above, by
+        # `unanchored_tls_outbounds` reading the stripped document. Repeating
+        # `_verify(unrelated, leaf)` here re-ran the check three blocks up and
+        # never looked at the stripped config at all.
 
     return {
         "anchored_tags": ",".join(sorted(entries)),
@@ -240,7 +237,6 @@ def case_every_tls_outbound_carries_the_fixture_ca(product: Any, context: Any) -
         "unanchored_tags": ",".join(sorted(unanchored)),
         "fixture_ca_trusts_leaf": str(trusted),
         "unrelated_ca_rejects_leaf": str(rejected),
-        "without_anchor_error": without_anchor_detail,
         "chain_error_accepted": chain_error_accepted,
         "non_chain_failure_refused": non_chain_refused,
         "container_ca_file": client_trust.CONTAINER_CA_FILE,

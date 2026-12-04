@@ -10,6 +10,7 @@ disagree with its own nodes. A guard that cannot be shown to fail on its own
 damage is not a guard.
 """
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
@@ -25,10 +26,18 @@ from tools.podman_e2e.runner import RunContext  # noqa: E402
 VISION_PORTS = {8444, 9444}
 
 
-def context(topology: str = "aio") -> RunContext:
+def context(case: unittest.TestCase, topology: str = "aio") -> RunContext:
+    """A run context whose artifact root the case owns and removes.
+
+    The root used to be `artifacts/unit/vision`, which `.gitignore` does not
+    cover: constructing a context wrote a run directory into the tree, so a
+    unit run left `git status` dirty and nothing ever removed it.
+    """
+    directory = tempfile.TemporaryDirectory(prefix="gowave-vision-unit-")
+    case.addCleanup(directory.cleanup)
     return RunContext(
         topology,
-        REPO_ROOT / "artifacts" / "unit" / "vision",
+        Path(directory.name),
         budget_seconds=120,
         run_id=f"podman-{topology}-vision-00000000",
     )
@@ -55,11 +64,34 @@ def assert_guard(message: str, fragment: str) -> None:
         )
 
 
+class TestVisionUnitArtifacts(unittest.TestCase):
+    """A unit run records into a root it owns and leaves the tree untouched."""
+
+    def test_the_context_root_is_a_temporary_directory(self):
+        run = context(self)
+        self.assertNotIn("artifacts", str(run.artifact_dir.parent))
+        self.assertTrue(run.artifact_dir.is_dir())
+        # The cleanup registered first is the one that removes it, so this case
+        # records the path and the second case proves nothing is left in the tree.
+        self.assertTrue(run.artifact_dir.exists())
+
+    def test_no_run_directory_reaches_the_repository(self):
+        before = set((REPO_ROOT / "artifacts").glob("unit/**")) if (
+            REPO_ROOT / "artifacts").exists() else set()
+        case = TestVisionConfigCase("test_the_four_combinations_are_accepted_and_restated")
+        result = unittest.TestResult()
+        case.run(result)
+        self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+        after = set((REPO_ROOT / "artifacts").glob("unit/**")) if (
+            REPO_ROOT / "artifacts").exists() else set()
+        self.assertEqual(after - before, set(), "a unit run wrote into artifacts/unit")
+
+
 class TestVisionConfigCase(unittest.TestCase):
     """`VIS-CONFIG` reads the whitelist parser, so the parser is what gets damaged."""
 
     def test_the_four_combinations_are_accepted_and_restated(self):
-        evidence = vision.case_config_contract(context())
+        evidence = vision.case_config_contract(context(self))
         self.assertEqual(evidence["combinations"], 4)
         self.assertEqual(evidence["master_only_vision"], vision.MASTER_VISION_DOMAIN)
         self.assertEqual(evidence["worker_only_vision"], vision.WORKER_VISION_DOMAIN)
@@ -71,7 +103,7 @@ class TestVisionConfigCase(unittest.TestCase):
     def test_the_field_clause_fails_when_the_parser_drops_a_domain(self):
         dropped = SimpleNamespace(master_vision_domain=None, worker_vision_domain=None)
         with mock.patch.object(vision, "load_config", lambda path: dropped):
-            message = failure(lambda: vision.case_config_contract(context()))
+            message = failure(lambda: vision.case_config_contract(context(self)))
         assert_guard(message, "the master-only configuration parsed MASTER_VISION_DOMAIN")
 
     def test_the_duplicate_clause_fails_when_the_parser_accepts_a_duplicate(self):
@@ -87,13 +119,13 @@ class TestVisionConfigCase(unittest.TestCase):
             )
 
         with mock.patch.object(vision, "load_config", permissive):
-            message = failure(lambda: vision.case_config_contract(context()))
+            message = failure(lambda: vision.case_config_contract(context(self)))
         assert_guard(message, "was accepted by the whitelist parser")
 
     def test_the_runner_clause_fails_when_the_runner_exits_zero(self):
         accepted = SimpleNamespace(returncode=0, stdout="", stderr="")
         with mock.patch.object(vision.subprocess, "run", lambda *a, **k: accepted):
-            message = failure(lambda: vision.case_config_contract(context()))
+            message = failure(lambda: vision.case_config_contract(context(self)))
         assert_guard(message, "accepted a duplicate Vision domain and exited 0")
 
     def test_the_run_directory_clause_fails_when_a_run_directory_appears(self):
@@ -106,7 +138,7 @@ class TestVisionConfigCase(unittest.TestCase):
             return SimpleNamespace(returncode=1, stdout="", stderr="Config parse error: duplicate")
 
         with mock.patch.object(vision.subprocess, "run", creates):
-            message = failure(lambda: vision.case_config_contract(context()))
+            message = failure(lambda: vision.case_config_contract(context(self)))
         assert_guard(message, "for a configuration it refused")
 
 
@@ -120,13 +152,13 @@ class TestVisionGateCase(unittest.TestCase):
             return transform(real(config, **kwargs), config, kwargs)
 
         with mock.patch.object(test_live_vps, "evaluate_preflight_eligibility", fake):
-            return vision.case_port_gate(context("multi-node"))
+            return vision.case_port_gate(context(self, "multi-node"))
 
     def failure_with(self, transform) -> str:
         return failure(lambda: self.run_with(transform))
 
     def test_the_four_combinations_pair_the_gate_with_the_host(self):
-        evidence = vision.case_port_gate(context())
+        evidence = vision.case_port_gate(context(self))
         self.assertEqual(evidence["combinations"], 4)
         self.assertFalse(evidence["master_only_master_gate"])
         self.assertTrue(evidence["master_only_worker_gate"])

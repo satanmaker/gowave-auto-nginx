@@ -75,21 +75,31 @@ parse_install_arguments() {
     return 0
 }
 
+# The installation mode the state records.
+#
+# An absent file is the not-yet-installed case and answers `all-in-one`. A file
+# that exists but cannot be read or parsed is *not* the same thing: inventing a
+# mode from it feeds a guess into every caller that writes configuration, so this
+# answers nothing and returns 1, and the caller names the state error.
 installation_mode_from_state() {
     local state_file="${1:-${STATE_FILE:-/var/lib/gowave-auto-nginx/state.json}}"
     if [[ ! -f "$state_file" ]]; then
         echo "all-in-one"
         return 0
     fi
-    python3 - "$state_file" <<'PY' 2>/dev/null || echo "all-in-one"
+    python3 - "$state_file" <<'PY'
 import json
 import sys
 
 try:
     with open(sys.argv[1], encoding="utf-8") as handle:
-        mode = json.load(handle).get("installationMode", "all-in-one")
-except Exception:
-    mode = "all-in-one"
-print(mode if mode in ("all-in-one", "panel-only") else "all-in-one")
+        mode = json.load(handle).get("installationMode", "")
+except (OSError, ValueError, AttributeError) as error:
+    print(str(error), file=sys.stderr)
+    raise SystemExit(1)
+if mode not in ("all-in-one", "panel-only"):
+    print(f"installationMode is {mode!r}", file=sys.stderr)
+    raise SystemExit(1)
+print(mode)
 PY
 }

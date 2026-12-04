@@ -898,9 +898,12 @@ def security_report(request, root=Path('/')):
         else:
             controls['dot'] = _control(policy, 'verified', 'DOT_APPLIED', 'not-needed')
 
+    # The installer hands this in; a caller that provides nothing is named as
+    # such rather than inventing a value of its own (`local` read as a revision
+    # and could never be compared with the one a plan was saved under).
     revision = (os.environ.get('GOWAVE_INSTALLER_REVISION') or '').strip()
     if not re.fullmatch(r'[a-zA-Z0-9._-]{1,64}', revision):
-        revision = 'local'
+        revision = 'unknown'
     report = {'schema_version': 1, 'host_id': report_host_id(root), 'role': role,
               'installer_revision': revision,
               'observed_at': report_time(), 'controls': controls}
@@ -1003,10 +1006,19 @@ if __name__ == '__main__':
             })
             print(json.dumps(report))
             sys.exit(0)
-        elif sys.argv[1:] == ['--security-report']:
+        elif sys.argv[1] == '--security-report':
+            # `--path` names where the report belongs. Without it the helper
+            # writes to the default the aggregate never reads when this install
+            # keeps its state elsewhere.
+            rest = sys.argv[2:]
+            report_path = None
+            if rest:
+                if len(rest) != 2 or rest[0] != '--path':
+                    raise ValueError('Unknown arguments: ' + ' '.join(sys.argv[1:]))
+                report_path = rest[1]
             report, warnings = security_report(json.load(sys.stdin))
             readiness = report_readiness(report)
-            path = write_security_report(report)
+            path = write_security_report(report, path=report_path)
             result = {'status': readiness, 'readiness': readiness, 'report': str(path),
                       'controls': {name: control['status'] for name, control in report['controls'].items()},
                       'warnings': warnings}

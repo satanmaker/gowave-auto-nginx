@@ -192,6 +192,24 @@ class MockGoWaveServer(BaseHTTPRequestHandler):
 
 class TestIntegration(unittest.TestCase):
 
+    #: The handler keeps its documents on the class, so hosts and squads from
+    #: one test were visible to the next and a test that created one saw the
+    #: leftovers of every test before it. The reset is the document's own
+    #: initial value, applied before each test.
+    EMPTY_STATE = {
+        "admin_registered": False,
+        "token": "mock-token-xyz",
+        "profiles": {},
+        "inbounds": {},
+        "nodes": {},
+        "squads": {},
+        "hosts": {},
+        "users": {},
+    }
+
+    def setUp(self):
+        MockGoWaveServer.state = json.loads(json.dumps(self.EMPTY_STATE))
+
     @classmethod
     def setUpClass(cls):
         cls.server = HTTPServer(("127.0.0.1", 0), MockGoWaveServer)
@@ -308,6 +326,21 @@ class TestIntegration(unittest.TestCase):
 
         for remark, host in hosts_by_remark.items():
             self.assertEqual(host["fingerprint"], "firefox")
+
+    def test_one_created_host_is_exactly_one_host(self):
+        """The document starts empty, so one call writes one record."""
+        client = GoWaveClient(f"http://127.0.0.1:{self.port}")
+        client.token = MockGoWaveServer.state["token"]
+        client.provision_hosts(
+            "prof-uuid-test",
+            [{"uuid": "inb-1", "tag": "vless-reality-solo", "port": 8443}],
+            "node-uuid-test", "squad-uuid-test", "solo.example.com", "camou.example.com",
+            node_name="solo",
+        )
+        self.assertEqual(
+            len(MockGoWaveServer.state["hosts"]), 1,
+            "host records from an earlier test are still in the document",
+        )
 
     def test_user_provisioning_with_squad_assignment(self):
         """User lifecycle creation assigned to Internal Squad with mandatory expireAt."""

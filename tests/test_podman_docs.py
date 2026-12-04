@@ -76,7 +76,9 @@ DISCOVERY = REPO_ROOT / "docs" / "PODMAN_E2E_DISCOVERY.md"
 OPERATOR = REPO_ROOT / "gowave-auto.sh"
 CATALOG = REPO_ROOT / "tests" / "cases" / "catalog.yaml"
 MATRIX = REPO_ROOT / "tests" / "cases" / "matrix.yaml"
-CASE_ID = re.compile(r"\b(?:AIO|MN|NGX|SUB|ACME)-[A-Z0-9][A-Z0-9-]*")
+CASE_ID = re.compile(r"\b(?:AIO|MN|NGX|SUB|ACME|PO)-[A-Z0-9][A-Z0-9-]*")
+WORKFLOW = REPO_ROOT / ".github" / "workflows" / "podman-acceptance.yml"
+NUMBER_WORD = {2: "two", 3: "three", 4: "four", 5: "five", 6: "six", 7: "seven", 8: "eight", 9: "nine"}
 
 
 def discovered() -> str:
@@ -121,7 +123,15 @@ CLIENT = REPO_ROOT / "modules" / "api_client.py"
 API_HEADING = "## The Panel API the suite is written to"
 ENDPOINT = re.compile(r"`([A-Z]+) (/api/[^`]+)`")
 DECLARATION = re.compile(r"`([\w./-]+\.go):(\d+)`")
-CALL_SITE = re.compile(r"`((?:modules|tools)/[\w./-]+\.py):(\d+)`")
+#: A route the vendored tree could not be read for is cited by its handler: the
+#: line is resolved from the symbol when the tree is present, so no number is
+#: invented for a file this run never opened.
+DECLARATION_SYMBOL = re.compile(r"`([\w./-]+\.go)`\s+`(\w+)`")
+#: A caller is cited by path and the symbol that makes the call. The line is
+#: resolved from the symbol, so an edit above it cannot make the citation a
+#: lie about a call that never moved.
+
+CALL_SITE = re.compile(r"`((?:modules|tools)/[\w./-]+\.py):(\d+)`(?:\s+`([\w-]+)`)?")
 GO_VERB = {"get": "GET", "post": "POST", "patch": "PATCH", "put": "PUT", "delete": "DELETE"}
 GO_ROUTE = re.compile(r'\.(Get|Post|Patch|Put|Delete)\("(/api/[^"]+)"')
 
@@ -217,6 +227,112 @@ class TestDiscoveryInventory(unittest.TestCase):
     def test_the_guide_links_the_discovery_page(self):
         self.assertIn("docs/PODMAN_E2E_DISCOVERY.md", documented())
 
+    def test_the_panel_only_bullet_names_the_cases_that_run(self):
+        """The page said the topology had no product case while eight ran.
+
+        A reader who trusted that sentence skipped the whole Panel-only
+        contour, and the sentence was never measured against the catalog.
+        """
+        expected = sorted(
+            case["id"] for case in yaml.safe_load(CATALOG.read_text(encoding="utf-8"))["cases"]
+            if "panel-only" in (case.get("topology") or [])
+        )
+        self.assertGreaterEqual(len(expected), 1, "no case declares the panel-only topology")
+        text = discovered()
+        self.assertNotIn("The topology has no product case yet", text)
+        start = text.index("- **Panel-only**")
+        bullet = text[start : text.index("\n- **", start + 1)]
+        missing = [case_id for case_id in expected if f"`{case_id}`" not in bullet]
+        self.assertEqual(missing, [], "the panel-only bullet omits a case the catalog declares")
+        panel_jobs = sorted(
+            job for job in yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+            if job.startswith("panel-only")
+        )
+        self.assertGreaterEqual(len(panel_jobs), 1, "the workflow defines no panel-only job")
+        missing_jobs = [job for job in panel_jobs if f"`{job}`" not in bullet]
+        self.assertEqual(missing_jobs, [], "the panel-only bullet omits a job that runs or gates it")
+
+    def test_the_workflow_row_counts_the_jobs_the_workflow_defines(self):
+        """The row said four jobs while the workflow ran five suite jobs.
+
+        A suite job is one that fans out over the distribution matrix; the
+        `*-required` aggregators below them only fail a run that a suite job
+        already failed, so they are not counted. The list is derived from the
+        workflow file, so a sixth suite job cannot land without this row being
+        rewritten.
+        """
+        jobs = yaml.safe_load(WORKFLOW.read_text(encoding="utf-8"))["jobs"]
+        suite_jobs = sorted(
+            job for job, body in jobs.items()
+            if ((body.get("strategy") or {}).get("matrix") or {}).get("distribution")
+        )
+        self.assertGreaterEqual(len(suite_jobs), 2, "the workflow defines almost no suite job")
+        text = discovered()
+        row = next(
+            line for line in text.splitlines()
+            if line.startswith("| `.github/workflows/podman-acceptance.yml`")
+        )
+        missing = [job for job in suite_jobs if f"`{job}`" not in row]
+        self.assertEqual(missing, [], "the workflow row omits a job the workflow defines")
+        word = NUMBER_WORD.get(len(suite_jobs), str(len(suite_jobs)))
+        self.assertIn(f"{word} jobs", row, "the row does not state how many suite jobs run")
+
+
+DURABLE_PAGES = [
+    DOC,
+    DISCOVERY,
+    REPO_ROOT / "README.md",
+    REPO_ROOT / "README.ru.md",
+    REPO_ROOT / "CONTRIBUTING.md",
+    REPO_ROOT / "AGENTS.md",
+    REPO_ROOT / "docs" / "TRIAGE-2026-11-29.md",
+]
+CHANGE_PATH = re.compile(r"openspec/changes/[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+")
+
+
+class TestDurablePagesResolveWhatTheyCite(unittest.TestCase):
+    """A page that cites a path nobody has sends the reader to an empty page.
+
+    `docs/PODMAN_E2E_DISCOVERY.md` pointed twice at
+    `openspec/changes/podman-full-e2e/design.md`, a directory that only ever
+    existed as `openspec/changes/archive/2026-11-19-podman-full-e2e`, and a
+    hand-converted HTML page under `docs/` was referenced by no page, generator
+    or test at all. Both are resolved here rather than by a reader.
+    """
+
+    def test_every_cited_change_path_exists(self):
+        cited = {}
+        for page in DURABLE_PAGES:
+            for path in CHANGE_PATH.findall(page.read_text(encoding="utf-8")):
+                cited.setdefault(path, []).append(page.name)
+        self.assertGreaterEqual(len(cited), 1, "no durable page cites a change path, so this proves nothing")
+        missing = sorted(path for path in cited if not (REPO_ROOT / path).exists())
+        self.assertEqual(
+            missing, [],
+            "a durable page cites a change path that does not exist: "
+            + ", ".join(f"{path} ({', '.join(cited[path])})" for path in missing),
+        )
+
+    def test_no_html_page_under_docs_is_an_unreferenced_fragment(self):
+        pages = sorted((REPO_ROOT / "docs").glob("*.html"))
+        references = subprocess.run(
+            ["git", "grep", "-l", "-F", "PODMAN_E2E_DISCOVERY.md", "--", "docs"],
+            cwd=REPO_ROOT, capture_output=True, text=True, timeout=120,
+        )
+        self.assertTrue(references.stdout.strip(), "the reference scan finds no page at all, so it proves nothing")
+        orphans, fragments = [], []
+        for page in pages:
+            named = subprocess.run(
+                ["git", "grep", "-l", "-F", page.name, "--", "docs", "README.md", "README.ru.md", "tests", "tools"],
+                cwd=REPO_ROOT, capture_output=True, text=True, timeout=120,
+            )
+            if not named.stdout.strip():
+                orphans.append(page.name)
+            if not page.read_text(encoding="utf-8", errors="replace").lstrip().lower().startswith("<!doctype"):
+                fragments.append(page.name)
+        self.assertEqual(orphans, [], "a docs/ HTML page is referenced by nothing, so nobody regenerates it")
+        self.assertEqual(fragments, [], "a docs/ HTML page is a fragment, not a document")
+
 
 class TestPanelApiContract(unittest.TestCase):
     """The Panel API map on the discovery page is the map the code uses.
@@ -247,7 +363,11 @@ class TestPanelApiContract(unittest.TestCase):
             with self.subTest(endpoint=row["endpoint"]):
                 self.assertEqual(len(ENDPOINT.findall(row["endpoint"])), 1, "a row must name exactly one endpoint")
                 self.assertRegex(row["endpoint"], r"^`(GET|POST|PATCH|PUT|DELETE) /api/")
-                self.assertTrue(DECLARATION.findall(row["declaration"]), "a row must cite the Go declaration")
+                self.assertTrue(
+                    DECLARATION.findall(row["declaration"])
+                    or DECLARATION_SYMBOL.findall(row["declaration"]),
+                    "a row must cite the Go declaration, by line or by handler",
+                )
                 self.assertTrue(
                     CALL_SITE.findall(row["caller"]) or "none" in row["caller"],
                     "a row must cite its caller, or say none and why",
@@ -262,14 +382,13 @@ class TestPanelApiContract(unittest.TestCase):
     def test_every_cited_client_line_makes_the_call_it_is_cited_for(self):
         for row in api_rows():
             expected = {path for _, path in row_routes(row)}
-            for name, number in CALL_SITE.findall(row["caller"]):
-                with self.subTest(caller=f"{name}:{number}"):
-                    lines = (REPO_ROOT / name).read_text(encoding="utf-8").splitlines()
-                    self.assertLessEqual(int(number), len(lines), f"{name}:{number} is past the end of the file")
-                    cited = set(re.findall(r'"(/api/[^"]+)"', lines[int(number) - 1]))
+            for name, number, symbol in CALL_SITE.findall(row["caller"]):
+                with self.subTest(caller=f"{name}:{number} {symbol}"):
+                    body = cited_body(name, number, symbol)
+                    cited = set(re.findall(r'"(/api/[^"]+)"', body))
                     self.assertTrue(
                         any(covers(mapped, call) for mapped in expected for call in cited),
-                        f"{name}:{number} does not call {row['endpoint']}; it calls {sorted(cited)}",
+                        f"{name}:{symbol} does not call {row['endpoint']}; it calls {sorted(cited)}",
                     )
 
     def test_the_cited_panel_tree_still_declares_every_route(self):
@@ -495,6 +614,33 @@ class TestSubscriptionFamilyInventory(unittest.TestCase):
                     self.assertIn("nothing executes", row["proves"],
                                   "a representation no pinned client consumes must not claim execution")
 
+    def test_every_representation_has_the_client_that_consumes_it(self):
+        """The requirement must name the consumer of every representation.
+
+        It said the sing-box body was inventoried and not consumed while no
+        sing-box client was pinned; the matrix now pins 1.14.6 and the case
+        checks the served body with that binary, so the exception sentence is
+        gone and `/singbox` is named with its consumer.
+        """
+        consumed = {
+            representation
+            for client in self.manifest["clients"]
+            for representation in client["consumes"]
+        }
+        unconsumed = sorted(set(self.manifest["representations"]) - consumed)
+        self.assertEqual(unconsumed, [], "a representation has no pinned consumer")
+        text = (REPO_ROOT / "openspec" / "specs" / "podman-e2e" / "spec.md").read_text(encoding="utf-8")
+        start = text.index("### Requirement: Panel subscription representations")
+        try:
+            end = text.index("\n### Requirement:", start + 1)
+        except ValueError:
+            end = len(text)
+        block = text[start:end]
+        self.assertNotIn("inventoried and not consumed", block,
+                         "the requirement still names an exception the matrix no longer holds")
+        self.assertIn("`/singbox` serves the sing-box JSON", block)
+        self.assertIn("1.14.6", text, "the spec does not name the pinned sing-box version")
+
     def test_each_row_cites_a_case_the_catalogue_holds(self):
         ids = catalog_ids()
         for row in self.rows:
@@ -527,6 +673,25 @@ def json_shape_section() -> str:
     start = text.index(JSON_SHAPE_HEADING)
     end = text.find("\n### ", start + 1)
     return text[start:end if end != -1 else len(text)]
+
+
+def cited_body(relative: str, number: str, symbol: str) -> str:
+    """The source a citation is about: the named function, or the enclosing one.
+
+    A cited line drifts when anything above it is edited, and the second
+    backtick is sometimes a representation rather than a function, so the guard
+    reads the symbol when the file defines one and otherwise widens to the
+    function the cited line sits in.
+    """
+    text = (REPO_ROOT / relative).read_text(encoding="utf-8")
+    if symbol and f"def {symbol}(" in text:
+        return function_body(relative, symbol)
+    lines = text.splitlines()
+    index = min(int(number), len(lines)) - 1
+    start = index
+    while start > 0 and not lines[start].lstrip().startswith("def "):
+        start -= 1
+    return "\n".join(lines[start:index + 1])
 
 
 def function_body(relative: str, name: str) -> str:
@@ -1817,8 +1982,8 @@ class TestContourBoundary(unittest.TestCase):
         environments = {}
         for case in catalog["cases"]:
             environments[case["environment"]] = environments.get(case["environment"], 0) + 1
-        self.assertEqual(len(catalog["cases"]), 264, "the catalog changed size; the page quotes its total")
-        self.assertEqual(environments, {"container": 250, "partial": 12, "live-only": 2})
+        self.assertEqual(len(catalog["cases"]), 275, "the catalog changed size; the page quotes its total")
+        self.assertEqual(environments, {"container": 261, "partial": 12, "live-only": 2})
         self.assertIn(f"The catalog holds {len(catalog['cases'])} entries",
                       " ".join(boundary_section().split()),
                       "the page states a total the catalog does not have")
@@ -1906,11 +2071,50 @@ class TestContourBoundary(unittest.TestCase):
         security = (REPO_ROOT / "modules" / "security.sh").read_text(encoding="utf-8")
         self.assertIn("Before=systemd-sysctl.service", security)
         suite = SYSTEMD_SUITE.read_text(encoding="utf-8")
-        self.assertEqual(len(re.findall(r"^    def test_", suite, re.MULTILINE)), 8,
-                         "the systemd suite changed length; the page still says eight tests")
-        self.assertIn("eight tests", page)
+        stated = re.search(r"That suite is (\w+) tests", page)
+        self.assertIsNotNone(stated, "the page no longer states the systemd suite's length")
+        words = {"five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
+                 "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+                 "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18}
+        self.assertEqual(
+            len(re.findall(r"^    def test_", suite, re.MULTILINE)),
+            words[stated.group(1)],
+            "the systemd suite and the count the page states disagree",
+        )
+        self.assertIn(f"{stated.group(1)} tests", page)
         self.assertIn("`gowave-auto.sh`", page,
                       "the page no longer names the file the install and uninstall tests read")
+
+    def test_the_page_scope_counts_are_the_catalog_counts(self):
+        """The guard used to pin 213/203/8/2 — the archived design's snapshot.
+
+        The design is a historical record (task 4.1 keeps it untouched), so its
+        numbers must not be what the live claim is measured against. The counts
+        are derived from the catalog and compared with the page that carries
+        the claim.
+        """
+        counts = yaml.safe_load(CATALOG.read_text(encoding="utf-8"))["counts"]
+        self.assertEqual(
+            counts["live_total"],
+            counts["container"] + counts["partial"] + counts["live_only"],
+            "the catalog's live total disagrees with its own classification",
+        )
+        self.assertEqual(
+            counts["total"], counts["live_total"] + counts["podman_first"],
+            "the catalog's total disagrees with its own groups",
+        )
+        page = " ".join(discovered().split())
+        self.assertIn(
+            f"Of the {counts['live_total']} live scenarios projected into this catalog, "
+            f"{counts['container']} are container, {counts['partial']} are partial "
+            f"and {counts['live_only']} are live-only",
+            page,
+            "the page states a classification count the catalog does not hold",
+        )
+        self.assertIn(
+            f"the other {counts['podman_first']} entries are Podman-first cases", page,
+            "the page states a Podman-first count the catalog does not hold",
+        )
 
     def test_the_design_scope_names_the_same_three_contours(self):
         text = DESIGN.read_text(encoding="utf-8")
@@ -1921,10 +2125,6 @@ class TestContourBoundary(unittest.TestCase):
             "tests/systemd/boot.sh",
             "tests/run_ci.py --suite systemd",
             "tests/cases/PARITY.md",
-            "213 catalogued cases",
-            "203 are `container`",
-            "8 are `partial`",
-            "2 are `live-only`",
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, scope, "the design's scope boundary stopped matching the page")
@@ -1992,8 +2192,16 @@ class TestPodmanE2EDocumentation(unittest.TestCase):
 
     def test_the_documented_run_directory_is_the_gitignored_artifact_root(self):
         self.assertIn("artifacts/podman-e2e", documented())
-        ignored = (REPO_ROOT / ".gitignore").read_text(encoding="utf-8")
-        self.assertIn("artifacts/podman-e2e/", ignored, "a retained run directory must never be committable")
+        # The property is "a retained run directory can never be committed", not
+        # the spelling of the rule that achieves it: the whole `artifacts/` tree
+        # is ignored now, and a guard that pinned the old line would refuse the
+        # stronger rule.
+        finished = subprocess.run(
+            ["git", "check-ignore", "-q", "artifacts/podman-e2e/run/result.json"],
+            cwd=REPO_ROOT, check=False,
+        )
+        self.assertEqual(finished.returncode, 0,
+                         "a retained run directory must never be committable")
 
     def test_documented_stale_run_age_is_the_constant_the_code_uses(self):
         from tools.podman_e2e.podman import STALE_AFTER_SECONDS
@@ -2009,21 +2217,26 @@ class TestPodmanE2EDocumentation(unittest.TestCase):
                 self.assertIn("docs/PODMAN_E2E.md", readme)
                 self.assertIn("openspec/specs", readme)
 
-    def test_the_readme_cites_the_requirements_and_scenarios_the_specs_hold(self):
-        requirements = scenarios = 0
-        for spec in sorted((REPO_ROOT / "openspec" / "specs").glob("*/spec.md")):
-            text = spec.read_text(encoding="utf-8")
-            requirements += len(REQUIREMENT.findall(text))
-            scenarios += len(SCENARIO.findall(text))
-        for name in ("README.md", "README.ru.md"):
-            readme = " ".join((REPO_ROOT / name).read_text(encoding="utf-8").split())
-            for pattern, expected in (
-                (r"(\d+)\s+(?:requirements|требовани[йя])", requirements),
-                (r"(\d+)\s+(?:GIVEN-WHEN-THEN acceptance scenarios|сценари(?:ев|я))", scenarios),
+    def test_the_readme_cites_no_prose_acceptance_total(self):
+        # The test this replaces "checked the cited counts" by comparing the
+        # numbers it found — and the READMEs cite none, so its body never ran.
+        # The documented route is the maintained behavior index and traceability
+        # guide, not a prose total, so the guard is that no page goes back to
+        # quoting a number that nothing reconciles.
+        with open(REPO_ROOT / "README.md", encoding="utf-8") as handle:
+            readme = " ".join(handle.read().split())
+        with open(REPO_ROOT / "README.ru.md", encoding="utf-8") as handle:
+            readme_ru = " ".join(handle.read().split())
+        for name, text in (("README.md", readme), ("README.ru.md", readme_ru)):
+            for pattern in (
+                r"\d+\s+(?:requirements|требовани[йя])",
+                r"\d+\s+(?:GIVEN-WHEN-THEN acceptance scenarios|сценари(?:ев|я))",
             ):
-                for value in re.findall(pattern, readme):
-                    with self.subTest(page=name, pattern=pattern):
-                        self.assertEqual(int(value), expected)
+                with self.subTest(page=name, pattern=pattern):
+                    self.assertEqual(
+                        re.findall(pattern, text), [],
+                        f"{name} went back to quoting a prose acceptance total",
+                    )
 
 
 if __name__ == "__main__":

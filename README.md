@@ -9,21 +9,24 @@ subscription into a compatible client and verify traffic—not just service stat
 
 ## Quick start
 
-Run this in an SSH terminal on the Panel VPS. You'll need Git, `sudo` access, and [DNS records pointing to the VPS](#domains).
+Run this in an SSH terminal on the Panel VPS as root. The first line installs Git and `ca-certificates`,
+which the clone needs; you also need [DNS records pointing to the VPS](#domains). A `sudo` user prefixes
+both commands with `sudo`; on a host without `sudo`, sign in with `su -` and run them as root.
 
 ```bash
-git clone --branch main https://github.com/satanmaker/gowave-auto-nginx.git &&
+apt-get update && apt-get install -y git ca-certificates &&
+  git clone --branch main https://github.com/satanmaker/gowave-auto-nginx.git &&
   cd gowave-auto-nginx &&
-  sudo ./gowave-auto.sh
+  ./gowave-auto.sh
 ```
 
-Choose a language, then select **Deploy a new Panel (and optional nodes)**. If Git is missing, see [Installation](#installation).
+Choose a language, then select **Deploy a new Panel (and optional nodes)**.
 
 **Before you deploy.** Check the VPS from the network your users are in, not only from the VPS itself: resolve the domain and try the port that already answers (`ssh` before installation), then after installation open the panel URL and connect one real client. A server that answers you is no proof that it answers your users.
 
 **No warranty; lawful use only.** The project is provided for evaluation and self-directed use, as is, without warranties to the extent the law allows. Proxy and privacy tooling may be restricted where you live, so check applicable law and your provider's terms before deploying. Licensing terms are in [LICENSE](LICENSE).
 
-The installer can also check reachability from the country your users are in. It asks first and, only if you agree, sends your public address and domain to `api.globalping.io`, whose measurement data — targets and output — is public by design and retained under its privacy policy: choose `RU`, `CN`, `IR` or any ISO 3166-1 code. You get individual probes, not country-wide coverage; declining sends nothing, and `GOWAVE_REACHABILITY=never` disables the prompt.
+The installer can also check reachability from the country your users are in. It asks first and, only if you agree, sends your public address and domain to `api.globalping.io`, whose measurement data — targets and output — is public by design and retained under its privacy policy: choose `RU`, `CN`, `IR` or any ISO 3166-1 code. You get individual probes, not country-wide coverage; declining sends nothing, and `GOWAVE_REACHABILITY=never` disables the prompt. The consent is asked once per run and names every host it covers: each planned node's own address is then probed without a second question, and an address no probe reaches is put to you as continue, skip that node, or stop the run.
 
 ## Contents
 
@@ -138,13 +141,13 @@ Before starting, check **each** planned server:
 | --- | --- |
 | Supported OS | Ubuntu **24.04 / 26.04 LTS**, Debian **12 / 13**, with systemd and APT |
 | CPU architecture | `x86_64` → `amd64`; `aarch64`/`arm64` → `arm64`. Other architectures are refused |
-| Privilege | Root on the Panel VPS and root-capable access to each Worker; keep provider console/recovery access |
+| Privilege | Root, or `sudo`, on the Panel VPS and on every Worker host. A non-root call is refused before the first change; keep provider console/recovery access |
 | Clean host | Prefer a fresh dedicated VPS, without another Panel, proxy, web server or conflicting listener/configuration |
 | Resources | Budget RAM/CPU for the Panel plus actual node traffic; disk for release staging, database, logs, snapshots and off-host backups. This guide does not assert an unmeasured universal minimum |
 | Public network | Stable reachable public address; DNS records must reach the actual installation host. Publish IPv6 only when it really works |
 | Inbound access | Provider firewall/security group and host firewall must permit the roles in the port table below |
 | Outbound access | APT repositories, DNS/DoT, ACME, GitHub release/raw endpoints and their asset delivery hosts must be reachable |
-| Local tools | A terminal and Git to obtain the complete repository. The installer bootstraps missing runtime packages |
+| Local tools | A terminal; Git comes from the Quick start's first line, and the installer bootstraps the remaining runtime packages |
 
 Installation can change networking and system services. Take a provider snapshot/backup first when the
 host has anything valuable, and leave a second administrative session or provider console available.
@@ -313,15 +316,14 @@ the Certbot logs, the renewal configuration and the port 80 path first.
 host services/firewall; do not run it merely to inspect the menu on an unrelated production server.
 
 Obtain the **complete repository**: `gowave-auto.sh` sources sibling modules and uses assets. Downloading
-only that script is insufficient. If Git is missing, install it on the Panel VPS first:
+only that script is insufficient. The root-first block below installs Git and CA certificates, then clones
+the tree and starts the installer — the same commands as the Quick start:
 
 ```bash
-sudo apt-get update
-sudo apt-get install -y git
-
-git clone https://github.com/satanmaker/gowave-auto-nginx.git
-cd gowave-auto-nginx
-sudo ./gowave-auto.sh
+apt-get update && apt-get install -y git ca-certificates &&
+  git clone --branch main https://github.com/satanmaker/gowave-auto-nginx.git &&
+  cd gowave-auto-nginx &&
+  ./gowave-auto.sh
 ```
 
 1. Select English or Russian, then the deployment action. An argument-less `install` on a terminal
@@ -430,6 +432,40 @@ regardless of TLS and authentication. Choosing YAML does not give an old Clash c
 REALITY support. For GUI applications, inspect the actual embedded core rather than relying on the
 application name alone.
 
+### Client routing presets
+
+The Panel seeds one generic `Default` subscription template per client type, so every user receives
+the same routing. The installer offers a preset at review and applies it to those four `Default` rows
+— `XRAY_JSON`, `MIHOMO`, `SINGBOX` and `STASH` — and leaves `CLASH` alone:
+
+| Choice | What changes |
+| --- | --- |
+| 1 — leave the templates alone (default) | Nothing; the Panel's own templates keep serving |
+| 2 — full tunnel | Mihomo only: all traffic through the exit node |
+| 3 — RU split | Mihomo and Stash: RU domains direct, everything else through the exit |
+
+The bodies come from the [legiz-ru](https://github.com/remnawave/templates) collection on its `main`
+branch, fetched at install time at your request: nothing is vendored, nothing is redistributed, and
+the installer records the SHA-256 of exactly what it applied in `/var/lib/gowave-auto-nginx/state.json`
+and in the install evidence. There is no pinned digest, because the upstream rules grow daily — a
+changed file is applied and its digest recorded, not refused.
+
+Two caveats travel with the choice. **The Xray JSON and sing-box rows are never replaced.** Both
+representations are rendered from the Panel's own profile blocks, so a preset applied there answered zero
+bytes on a real install — the two rows keep the Panel's templates, and an Xray client imports its JSON as a
+configuration rather than adding it as a subscription link. **sing-box still needs 1.14.0 or newer** to read
+the Panel's own template, which is why the acceptance matrix pins 1.14.6 and checks the served body with
+that binary.
+
+A preset is applied after the Panel answered a login and before the completion summary. A body that
+fails its contract stops the step before the first write, and a write that fails restores the rows
+already changed, so a failed apply leaves the Panel's templates as it found them. The status command
+prints the recorded preset and one line per changed template:
+
+```bash
+sudo ./gowave-auto.sh status
+```
+
 ### Verify an actual connection
 
 **Execution host:** your client device, on the network where you will use it.
@@ -452,12 +488,11 @@ keys or reinstalling immediately.
 
 ### Interactive temporary access
 
-**Execution host:** normally the existing Panel VPS, in its repository checkout. Start the menu and
-choose **Connect a remote server as a node to the existing Panel**. This is not an instruction to
-install a second Panel on the Worker. The flow detects/offers the local Panel and verifies the API
-before collecting Worker credentials. A remote Panel domain can also be checked, but the local
-credentials needed for authoritative registration readback are not available there; prefer running
-on the actual Panel host.
+**Execution host:** the Panel VPS, in its repository checkout. Start the menu and choose
+**Connect a remote server as a node to the existing Panel**. This is not an instruction to install a
+second Panel on the Worker. The flow detects the Panel this host runs, verifies its API over the
+loopback before collecting Worker credentials, and refuses when no Panel is installed here: there is
+no second Panel to name, and one installer manages one Panel.
 
 Before onboarding, prepare the Worker's supported OS, unique domains, DNS, SSH/root access and provider
 firewall rules. Through the provider console or another **already trusted** Worker session, obtain
@@ -588,8 +623,14 @@ Stage hardening on worker-1 exceeded its budget: 720 seconds elapsed (budget: 10
   older reports are rejected for readiness checks.
 - **Partial completion:** Exit code 2 means the Panel is ready. Inspect the per-Worker result before
   retrying; an existing registration with unfinished cleanup is not a reason to register again.
-- **Draft preservation:** The wizard saves accepted answers. On compatible draft, choose Continue,
-  Start over, or Leave without installing. Draft abandonment never uninstalls components.
+- **Draft preservation:** The wizard saves accepted answers to
+  `/var/lib/gowave-auto-nginx/deployment/active.json` and keys that file to the installer's own
+  content — a digest over `gowave-auto.sh` and `modules/`, not the git commit — so a plan survives
+  commits that change only documentation or tests. A draft written by a different installer is not
+  refused: the wizard names the file and both identities and offers three answers — **continue that
+  plan** (adopting its identity for this run), **start a new plan** (the saved file is removed; the
+  deployment it described is not touched), or **leave the file and return to the menu**. Abandoning
+  a draft never uninstalls components.
 
 ### Pinned Xray core
 
@@ -684,6 +725,12 @@ vhosts and the lineages — and waits for you. Nothing mutates before that confi
   rather than leaving half of the new identity live, and a rollback it reports as incomplete keeps its
   journal for you to inspect instead of being retried blindly.
 
+To apply the Panel service policy to an existing installation, start a new install run with the
+existing deployment settings and confirm migration if prompted. Plan for a Panel restart if its
+startup inputs or running policy change. Repairing only the SQLite file permissions does not
+require a restart. Resuming an interrupted draft checks policy without restarting the Panel;
+if that check fails, the draft is left in place for you to inspect.
+
 ### Backup, verify and restore
 
 **Execution host:** the host whose state is being saved/restored. Panel backups are not full disk images
@@ -691,6 +738,9 @@ and do not back up every Worker. Format v1 Panel archives contain a SQLite Onlin
 managed NGINX snippets, state and the included Let's Encrypt archive/live/renewal tree. Node archives
 contain the Worker's `.env`, not its binaries or the full traffic configuration. Keep the repository,
 compatible upstream releases and a host/DNS inventory available for rebuilding services.
+
+The manifest describes the SQLite snapshot inside the archive. Restore publishes the live
+Panel database as `0600 gowave:gowave` before startup, including when restoring an older v1 archive.
 
 **Archives are unencrypted and secret-bearing**, including credentials/database/private TLS material.
 They are published mode **0600**; permissions are not encryption. Encrypt and store an off-host copy
@@ -816,8 +866,8 @@ Use explicit `sudo NAME=value ...` assignments for the non-secret overrides you 
 | Identifier | Meaning/default and caution |
 | --- | --- |
 | `GOWAVE_WIZARD_LANG` | `en` or `ru`; otherwise terminal language selection |
-| `GOWAVE_PANEL_VERSION` | Panel release selector at install; default `latest`, with checksum verification |
-| `GOWAVE_NODE_VERSION` | Node release selector during deployment; default `latest`, separate from the pinned installer/core |
+| `GOWAVE_PANEL_VERSION` | Panel release selector at install; default `1.4.1`, with checksum verification. `latest` is the explicit opt-out |
+| `GOWAVE_NODE_VERSION` | Node release selector during deployment; default `1.1.7`, separate from the pinned installer/core. `latest` is the explicit opt-out |
 | `VISION_DOMAIN` | Legacy local-install optional Vision fallback; explicit fourth domain wins |
 | `GOWAVE_SSH_FINGERPRINT` | Independently verified Worker fingerprint for temporary-access bootstrap |
 | `GOWAVE_SSH_PASSWORD_FILE` | Private mode-0600 password file for bootstrap; not a password value |
@@ -832,6 +882,16 @@ Artifact-file, installer-commit/checksum, state-path and ACME/Podman-test overri
 and isolated testbeds. They are not required production settings; use the owning source/test guide
 before changing them. Never put `SECRET_KEY`, admin passwords, JWTs, private keys or subscription URLs
 in argv, issue attachments or diagnostic logs. Redact values, not just variable names.
+
+#### Pinned Panel and Node releases
+
+This release is written against GoWave Panel `1.4.1` and GoWave Node `1.1.7`, and the installers
+configure exactly those two releases when `GOWAVE_PANEL_VERSION` and `GOWAVE_NODE_VERSION` are unset.
+The pin moves with a script release: a newer Panel or Node arrives when a GoWave Auto NGINX release
+names it, together with the acceptance cases written against it. Pointing either variable at another
+release — `latest` included — is unsupported and carries no guarantee. The node API surface, the
+configuration the installer expects the node to keep and the subscription templates are all written
+for the pinned pair, and a deployment that follows upstream can change under you between two runs.
 
 <a id="security"></a>
 ## 11. Files, services and security model

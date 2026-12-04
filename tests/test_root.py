@@ -17,6 +17,7 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 from modules.recovery import load_journal_file, validate_journal, JournalValidationError
+from modules.api_client import record_node_in_state
 
 
 class TestRoot(unittest.TestCase):
@@ -81,44 +82,90 @@ class TestRoot(unittest.TestCase):
         self.assertEqual(os.geteuid(), 0)
 
     def test_user_group_and_sticky_bit(self):
-        """Test user/group gowave creation and sticky bit 1770 on target directory."""
-        with tempfile.TemporaryDirectory() as tmp_dir:
-            target_dir = Path(tmp_dir) / "gowave"
-            target_dir.mkdir(mode=0o1770)
-            os.chmod(target_dir, 0o1770)
-            st = target_dir.stat()
+        """The shipped directory writer leaves the Panel directory at 1770.
+
+        ``chown`` and user creation are stubbed out for the probe: this case is
+        about the mode the product sets, and creating the service account on the
+        machine running the suite is not part of it.
+        """
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "gowave"
+            target.mkdir()
+            result = subprocess.run(
+                ["bash", "-c",
+                 'chown() { :; }; ensure_gowave_user() { :; }; '
+                 f'source "{REPO_ROOT}/modules/panel.sh"; '
+                 f'secure_panel_directory "{target}"'],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            st = target.stat()
             self.assertTrue(bool(st.st_mode & 0o1000), "Sticky bit not set on directory")
             self.assertEqual(oct(st.st_mode & 0o777), "0o770")
+        # The group the product hands the directory to is part of the contract
+        # even when chown itself is stubbed.
+        source = (REPO_ROOT / "modules" / "panel.sh").read_text(encoding="utf-8")
+        self.assertIn('chown -R root:gowave "$target_dir"', source)
 
     def test_zero_leak_secret_delivery(self):
-        """Verify delivery of node SECRET_KEY via stdin / mode 0600 temporary file without CLI argv exposure."""
-        dummy_secret = "dGVzdC1jZXJ0LXNlY3JldA=="
-        with tempfile.NamedTemporaryFile("w+", delete=False) as tf:
-            tf.write(dummy_secret)
-            tf.flush()
-            temp_path = tf.name
+        """The Worker secret reaches the remote side over stdin, never in argv.
 
-        try:
-            os.chmod(temp_path, 0o600)
-            st = os.stat(temp_path)
-            self.assertEqual(oct(st.st_mode & 0o777), "0o600")
-
-            # Execute reader via stdin without passing dummy_secret in argv
-            proc = subprocess.Popen(
-                ["bash", "-c", "cat"],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
-                text=True
+        The product's own ``remote_payload`` is executed here with a fake ``ssh``
+        that records its argv and its stdin. The old test ran ``cat`` and then
+        checked the argv it had passed itself, so it could not fail on any
+        product behaviour.
+        """
+        secret = "dGVzdC1jZXJ0LXNlY3JldA=="
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            argv_log = root / "ssh-argv"
+            stdin_log = root / "ssh-stdin"
+            (bin_dir / "ssh").write_text(
+                "#!/usr/bin/env bash\n"
+                f"printf '%s\\n' \"$*\" >> '{argv_log}'\n"
+                f"cat >> '{stdin_log}'\n"
+                "exit 0\n",
+                encoding="utf-8",
             )
-            stdout, _ = proc.communicate(input=dummy_secret)
-            self.assertEqual(stdout, dummy_secret)
+            (bin_dir / "ssh-keygen").write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+            for stub in ("ssh", "ssh-keygen"):
+                (bin_dir / stub).chmod(0o755)
+            known_hosts = root / "known_hosts"
+            known_hosts.write_text(
+                "worker.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample\n",
+                encoding="utf-8",
+            )
+            env = {
+                **os.environ,
+                "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                "SECRET_KEY": secret,
+                "PANEL_IP": "10.0.0.1",
+                "NODE_PORT": "3002",
+                "SSH_KNOWN_HOSTS": str(known_hosts),
+                "GOWAVE_ACME_SERVER": "",
+                "GOWAVE_ACME_TEST_MODE": "0",
+            }
+            result = subprocess.run(
+                [
+                    "bash", str(REPO_ROOT / "gowave-node-auto.sh"), "remote_payload",
+                    "10.0.0.2", "22", "worker.example", "reality.example", "root",
+                ],
+                capture_output=True,
+                text=True,
+                env=env,
+                cwd=str(REPO_ROOT),
+                timeout=300,
+            )
+            ssh_argv = argv_log.read_text() if argv_log.exists() else ""
+            ssh_stdin = stdin_log.read_text() if stdin_log.exists() else ""
 
-            # Check /proc/<pid>/cmdline did not contain secret
-            self.assertNotIn(dummy_secret, " ".join(proc.args))
-        finally:
-            if os.path.exists(temp_path):
-                os.remove(temp_path)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertTrue(ssh_stdin, "the payload never reached ssh's stdin")
+        self.assertIn(f"_NODE_SECRET_KEY={secret}", ssh_stdin,
+                      "the secret did not travel on the stdin stream")
+        self.assertNotIn(secret, ssh_argv, "the Worker secret reached the ssh command line")
 
     def test_ipv6_disabled_stream(self):
         """When kernel IPv6 is disabled, generate_stream_config must NOT output [::]:443."""
@@ -146,6 +193,18 @@ generate_stream_config "panel.example.com" "reality.example.com" "{out_stream}" 
             gowave_dir = tmp / "gowave"
             gowave_dir.mkdir()
             (gowave_dir / ".env").write_text("APP_PORT=3000\n")
+            # A Panel archive that cannot restore is refused before it is written,
+            # so the fixture carries the member the preflight requires — a real
+            # database, because the backup checkpoints it — and the subject here
+            # stays the mode the archive is published with.
+            with sqlite3.connect(gowave_dir / "gowave.db") as database:
+                database.execute("create table nodes (id integer primary key)")
+            # Running as root, the backup checkpoints the database through the
+            # service account, which cannot open a directory the temporary root
+            # left at 0700. Hand the tree to that account when this host has one.
+            tmp.chmod(0o755)
+            if subprocess.run(["id", "-u", "gowave"], capture_output=True).returncode == 0:
+                subprocess.run(["chown", "-R", "gowave:gowave", str(tmp)], check=True)
             out_archive = tmp / "strict_backup.tar.gz"
 
             cmd = f"umask 077 && bash '{backup_script}' backup --type panel '{out_archive}' '{gowave_dir}'"
@@ -156,21 +215,22 @@ generate_stream_config "panel.example.com" "reality.example.com" "{out_stream}" 
             self.assertEqual(mode, "0o600")
 
     def test_gomemlimit_applied(self):
-        """Verify systemd drop-in file format for GOMEMLIMIT."""
-        dropin_content = """[Service]
-Environment="GOMEMLIMIT=250MiB"
-"""
-        with tempfile.NamedTemporaryFile("w+", delete=False) as tf:
-            tf.write(dropin_content)
-            tf.flush()
-            path = tf.name
-
-        try:
-            content = Path(path).read_text()
-            self.assertIn("GOMEMLIMIT=250MiB", content)
-        finally:
-            if os.path.exists(path):
-                os.remove(path)
+        """The shipped drop-in writer, read back from a temporary systemd root."""
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                ["bash", "-c",
+                 f'source "{REPO_ROOT}/modules/security.sh"; write_gomemlimit_dropins "{tmp}"'],
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for unit in ("gowave.service", "gowave-node.service"):
+                dropin = Path(tmp) / "etc" / "systemd" / "system" / f"{unit}.d" / "20-gomemlimit.conf"
+                self.assertTrue(dropin.is_file(), f"{unit} drop-in was not written")
+                self.assertEqual(
+                    dropin.read_text(),
+                    '[Service]\nEnvironment="GOMEMLIMIT=250MiB"\n',
+                    f"{unit} drop-in does not carry the ceiling",
+                )
 
     def test_journal_schema_validation(self):
         """Strict JSON Schema validation for journal.json before recovery actions."""
@@ -225,22 +285,35 @@ Environment="GOMEMLIMIT=250MiB"
             validate_journal(invalid_entity_journal)
 
     def test_sequential_multi_node_add(self):
-        """Sequential worker node addition to state.json schemaVersion 2."""
+        """The shipped state writer appends new nodes and merges a retry."""
         state = {
             "schemaVersion": 2,
             "installationMode": "all-in-one",
             "nodes": [
                 {"name": "local-node", "address": "127.0.0.1", "port": 3002, "uuid": "node-1"}
-            ]
+            ],
         }
-        # Add worker 1
-        state["nodes"].append({"name": "worker-1", "address": "10.89.0.20", "port": 3002, "uuid": "node-2"})
-        # Add worker 2
-        state["nodes"].append({"name": "worker-2", "address": "10.89.0.21", "port": 3002, "uuid": "node-3"})
-
+        record_node_in_state(
+            state,
+            {"name": "worker-1", "address": "10.89.0.20", "port": 3002, "uuid": "node-2"},
+        )
+        record_node_in_state(
+            state,
+            {"name": "worker-2", "address": "10.89.0.21", "port": 3002, "uuid": "node-3"},
+        )
+        self.assertEqual(
+            [node["name"] for node in state["nodes"]],
+            ["local-node", "worker-1", "worker-2"],
+        )
+        # A retry of worker-1 updates its record instead of adding a second one.
+        record_node_in_state(
+            state,
+            {"name": "worker-1", "address": "10.89.0.20", "port": 3002,
+             "uuid": "node-2", "country": "NL"},
+            existing_index=1,
+        )
         self.assertEqual(len(state["nodes"]), 3)
-        self.assertEqual(state["nodes"][1]["name"], "worker-1")
-        self.assertEqual(state["nodes"][2]["name"], "worker-2")
+        self.assertEqual(state["nodes"][1]["country"], "NL")
 
 
 class TestFail2banJailOnAHost(unittest.TestCase):
@@ -534,7 +607,11 @@ class TestChannelSwitchRollback(unittest.TestCase):
             'if ! rm -rf "$GOWAVE_DIR/frontend"',
             'if ! install -m 0600 "$snap_dir/state.json"',
             '|| ! cp -a "$snap_dir/etc/letsencrypt/."',
-            'if ! cp -a "$snap_dir/etc/nginx/." /etc/nginx/',
+            # The NGINX tree is restored by a compound step: the files the failed
+            # transaction created are removed first, then the snapshot is laid
+            # back. Both halves share one `if !`, so the guard names the copy the
+            # same way it names the ACME one.
+            '|| ! cp -a "$snap_dir/etc/nginx/." /etc/nginx/',
             'if ! nginx -t',
             'if ! systemctl restart --no-ask-password gowave.service',
         ):
@@ -659,6 +736,81 @@ class TestDotPolicyOnAHost(unittest.TestCase):
         self.assertEqual(result['status'], 'failed_rolled_back', result)
         self.assertIn('DNSOverTLS=opportunistic', dropin.read_text(encoding="utf-8"))
         self.assertEqual(self.resolv.read_text(encoding="utf-8"), 'nameserver 192.0.2.53\n')
+
+
+class TestSwapAvoidsFallocateOnXfs(unittest.TestCase):
+    """An XFS root gets its swapfile from dd, never from fallocate.
+
+    `fallocate` writes unwritten extents: the file has no blocks until they are
+    written, and `swapon` refuses such a swapfile on XFS. The module used
+    `fallocate` on every non-Btrfs root and only fell back to `dd` when the call
+    failed, which it does not — the failure surfaces later, at activation.
+    """
+
+    SOURCE = f'source "{REPO_ROOT / "modules" / "security.sh"}"\n'
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.meminfo = self.root / "meminfo"
+        self.meminfo.write_text("MemTotal:         524288 kB\n", encoding="utf-8")
+        self.swapfile = self.root / "swapfile"
+        self.fstab = self.root / "fstab"
+        self.fstab.write_text("# fixture fstab\n", encoding="utf-8")
+        self.log = self.root / "calls.log"
+        binary = self.root / "bin"
+        binary.mkdir()
+        shims = {
+            "systemd-detect-virt": "exit 1\n",
+            "swapon": "exit 0\n",
+            "findmnt": 'echo "${FS_TYPE:-xfs}"\n',
+            "fallocate": 'printf \'fallocate %s\\n\' \"$*\" >> \"$CALL_LOG\"\n'
+                         f'head -c 16 /dev/zero > "{self.swapfile}"\n',
+            "dd": 'printf \'dd %s\\n\' \"$*\" >> \"$CALL_LOG\"\n'
+                  f'head -c 16 /dev/zero > "{self.swapfile}"\n',
+            "mkswap": 'printf \'mkswap %s\\n\' \"$*\" >> \"$CALL_LOG\"\n',
+            # The function ends by writing a systemd drop-in for the swap unit;
+            # that path is not the subject here, so it is neutralised.
+            "mkdir": 'for a in "$@"; do case "$a" in /etc/*) exit 0;; esac; done\n'
+                     'exec /usr/bin/mkdir "$@"\n',
+            "systemctl": "exit 0\n",
+        }
+        for name, body in shims.items():
+            path = binary / name
+            path.write_text("#!/usr/bin/env bash\n" + body, encoding="utf-8")
+            path.chmod(0o755)
+        self.binary = binary
+
+    def swap(self, fs_type):
+        return subprocess.run(
+            ["bash", "-c",
+             self.SOURCE
+             + f'CALL_LOG={self.log}\n'
+             + f'configure_swap "{self.meminfo}" "{self.swapfile}" "{self.fstab}"\n'
+             + 'printf "RC=%s\\n" "$?"\n'],
+            capture_output=True, text=True, timeout=120,
+            env={**os.environ, "PATH": f"{self.binary}:{os.environ['PATH']}",
+                 "CALL_LOG": str(self.log), "FS_TYPE": fs_type},
+        )
+
+    def calls(self):
+        return self.log.read_text(encoding="utf-8") if self.log.exists() else ""
+
+    def test_an_xfs_root_never_calls_fallocate(self):
+        # The function ends by writing a unit drop-in under /etc, which a
+        # non-root run cannot do; the allocation sequence is the subject, and it
+        # completes before that write.
+        self.swap("xfs")
+        self.assertNotIn("fallocate", self.calls(), "fallocate ran on an XFS root")
+        self.assertIn("dd if=/dev/zero", self.calls())
+        self.assertIn("mkswap", self.calls())
+        self.assertTrue(self.swapfile.exists())
+
+    def test_another_filesystem_keeps_the_fast_path(self):
+        self.swap("ext4")
+        self.assertIn("fallocate -l 1G", self.calls())
+        self.assertIn("mkswap", self.calls())
 
 
 if __name__ == "__main__":

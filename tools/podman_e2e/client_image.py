@@ -26,7 +26,7 @@ BASE_ALIAS = "client-base"
 TAG_PREFIX = "gowave-e2e-client"
 
 SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
-ARCHIVES = ("zip", "gz")
+ARCHIVES = ("zip", "gz", "tar.gz")
 
 
 class ClientImageError(RuntimeError):
@@ -94,6 +94,11 @@ def tag(matrix: Optional[Dict[str, Any]] = None) -> str:
     return f"{TAG_PREFIX}:{'-'.join(sorted(pinned.values()))}"
 
 
+#: A leading-dash version argument in any quoting; the equals form is the only
+#: shape argparse leaves alone.
+VERSION_ARG_LEADING_DASH = re.compile(r"--version-arg\s+[\"']?--?\w")
+
+
 def containerfile() -> str:
     """The client Containerfile, validated against the pinning contract."""
     if not CONTAINERFILE.is_file():
@@ -108,7 +113,7 @@ def containerfile() -> str:
         raise ClientImageError("the client image must build from ${BASE_IMAGE}")
     if "install_client_artifact.py" not in code:
         raise ClientImageError("the client image must install its engines through the verifying installer")
-    for argument in ("XRAY_SHA256", "MIHOMO_SHA256"):
+    for argument in ("XRAY_SHA256", "MIHOMO_SHA256", "SINGBOX_SHA256"):
         if f'"${{{argument}}}"' not in code:
             raise ClientImageError(f"the client image must verify {argument}")
     for command in ("curl", "wget", "apt-get", "apk add"):
@@ -117,7 +122,9 @@ def containerfile() -> str:
                 f"the client image must not use {command!r}: the base image ships python3 and "
                 "the installer verifies every byte"
             )
-    if re.search(r'--version-arg\s+"?-', code):
+    # Any quoting: `"-v"`, `'-v'` and a bare `-v` all leave argparse reading a
+    # dash argument, so the quoting cannot decide whether the rule applies.
+    if VERSION_ARG_LEADING_DASH.search(code):
         # argparse claims a bare '-v' as its own flag, so the build fails on the
         # engine whose banner is requested with a leading dash.
         raise ClientImageError(

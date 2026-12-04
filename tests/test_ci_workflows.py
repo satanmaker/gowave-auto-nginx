@@ -123,7 +123,8 @@ class TestIndependentAcceptanceWorkflows(unittest.TestCase):
                 self.assertIn("workflow_dispatch", condition)
 
     def test_every_workflow_file_still_parses_and_declares_jobs(self):
-        for path in sorted(WORKFLOWS.glob("*.yml")):
+        paths = sorted(set(WORKFLOWS.glob("*.yml")) | set(WORKFLOWS.glob("*.yaml")))
+        for path in paths:
             with self.subTest(workflow=path.name):
                 document = yaml.safe_load(path.read_text(encoding="utf-8"))
                 self.assertIn("jobs", document)

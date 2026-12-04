@@ -44,13 +44,111 @@ def _function_parameters(tree):
     return mapping
 
 
+def _constant_value(test):
+    """``(True, value)`` when the expression is a literal, however it is signed."""
+    if isinstance(test, ast.Constant):
+        return True, test.value
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, (ast.USub, ast.UAdd)):
+        known, value = _constant_value(test.operand)
+        if known and isinstance(value, (int, float)) and not isinstance(value, bool):
+            return True, (-value if isinstance(test.op, ast.USub) else value)
+    return False, None
+
+
+def _always_true(test):
+    """Whether a `while` condition is a constant that never becomes false.
+
+    Python reads `while 1:` exactly as `while True:`, and a scanner that accepted
+    only the keyword passed a loop with no exit. `while -1:` is the same loop
+    behind a unary minus, so a signed literal is resolved rather than skipped.
+    """
+    known, value = _constant_value(test)
+    return known and bool(value) is True
+
+
+def unbounded_loops(tree):
+    """Every `while` whose condition is a constant that never becomes false."""
+    return [node for node in ast.walk(tree)
+            if isinstance(node, ast.While) and _always_true(node.test)]
+
+
+#: Calls that block until the child exits and accept a `timeout`.
+BLOCKING_SUBPROCESS = frozenset({"run", "check_output", "check_call", "call"})
+
+#: Calls that hand back a running child and take their deadline elsewhere.
+SUPERVISED_SUBPROCESS = frozenset({
+    "Popen", "create_subprocess_exec", "create_subprocess_shell",
+})
+
+
+def subprocess_calls(tree):
+    """Every `(call, kind)` that starts a process, however the name is reached.
+
+    `from subprocess import run` binds the same call as `subprocess.run`, and
+    `asyncio.create_subprocess_exec` returns the child `Popen` does; a rule that
+    read only `subprocess.<name>` missed all of them.
+    """
+    imported = {}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom):
+            module = (node.module or "").split(".")[0]
+            for alias in node.names:
+                imported[alias.asname or alias.name] = module
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        if isinstance(func, ast.Attribute):
+            name = func.attr
+            owner = func.value.id if isinstance(func.value, ast.Name) else ""
+            if owner not in ("subprocess", "asyncio"):
+                continue
+        elif isinstance(func, ast.Name):
+            name = func.id
+            if imported.get(name) not in ("subprocess", "asyncio"):
+                continue
+        else:
+            continue
+        if name in BLOCKING_SUBPROCESS:
+            found.append((node, "blocking"))
+        elif name in SUPERVISED_SUBPROCESS:
+            found.append((node, "supervised"))
+    return found
+
+
 class TestNoUnboundedWaits(unittest.TestCase):
     def test_no_while_true_loops(self):
         for path, tree in _python_sources():
-            for node in ast.walk(tree):
-                if isinstance(node, ast.While):
-                    is_true = isinstance(node.test, ast.Constant) and node.test.value is True
-                    self.assertFalse(is_true, f"{path.name}: unbounded 'while True' loop")
+            for node in unbounded_loops(tree):
+                self.fail(f"{path.name}:{node.lineno}: unbounded 'while True' loop")
+
+    def test_a_constant_true_in_another_spelling_is_reported(self):
+        # `while 1:` is `while True:` to the interpreter, and to this contract.
+        for source in ("while 1:\n    pass", "while -1:\n    pass",
+                       "while True:\n    pass"):
+            with self.subTest(source=source):
+                self.assertTrue(unbounded_loops(ast.parse(source)),
+                                "an unconditional loop escaped the contract")
+        self.assertFalse(unbounded_loops(ast.parse("while flag:\n    pass")))
+
+    def test_a_fixture_module_carrying_while_one_fails_the_contract(self):
+        import tempfile
+        from unittest import mock as _mock
+
+        with tempfile.TemporaryDirectory() as directory:
+            module = Path(directory) / "probe.py"
+            module.write_text(
+                "def poll():\n    while 1:\n        pass\n", encoding="utf-8",
+            )
+            tree = ast.parse(module.read_text(encoding="utf-8"), filename=str(module))
+            with _mock.patch.object(
+                sys.modules[__name__], "_python_sources", lambda: iter([(module, tree)]),
+            ):
+                with self.assertRaises(AssertionError) as caught:
+                    TestNoUnboundedWaits().test_no_while_true_loops()
+        self.assertIn("probe.py:2", str(caught.exception))
+        self.assertIn("unbounded", str(caught.exception))
 
     def test_sleeps_live_inside_bounded_wait_helpers(self):
         for path, tree in _python_sources():
@@ -70,21 +168,33 @@ class TestNoUnboundedWaits(unittest.TestCase):
 
     def test_every_subprocess_call_has_a_timeout(self):
         for path, tree in _python_sources():
-            for node in ast.walk(tree):
-                if not isinstance(node, ast.Call):
-                    continue
-                func = node.func
-                name = func.attr if isinstance(func, ast.Attribute) else getattr(func, "id", "")
+            for node, kind in subprocess_calls(tree):
                 # ``Popen`` returns while the child is still running and takes no
                 # ``timeout`` of its own, so it is held by its own test below.
-                if name not in ("run", "check_output"):
-                    continue
-                if not isinstance(func, ast.Attribute) or not isinstance(func.value, ast.Name):
-                    continue
-                if func.value.id != "subprocess":
+                if kind != "blocking":
                     continue
                 keywords = {keyword.arg for keyword in node.keywords}
-                self.assertIn("timeout", keywords, f"{path.name}:{node.lineno} subprocess.{name} without timeout")
+                self.assertIn(
+                    "timeout", keywords,
+                    f"{path.name}:{node.lineno} a blocking subprocess call without timeout",
+                )
+
+    def test_an_imported_run_without_a_timeout_is_reported(self):
+        # `from subprocess import run` names the same blocking call as
+        # `subprocess.run`, and the rule used to read only the dotted form.
+        tree = ast.parse(
+            "from subprocess import run\n"
+            "def go(cmd):\n"
+            "    return run(cmd, capture_output=True)\n"
+        )
+        reported = [(node.lineno, kind) for node, kind in subprocess_calls(tree)
+                    if kind == "blocking"]
+        self.assertEqual(reported, [(3, "blocking")])
+        self.assertEqual(
+            [(node.lineno, kind) for node, kind in subprocess_calls(ast.parse(
+                "subprocess.check_call(['true'])"))],
+            [(1, "blocking")],
+        )
 
     def test_a_supervised_process_lives_in_a_spawn_helper_that_names_its_deadline(self):
         """``Popen`` is the one spawn that owes its bound to the caller.

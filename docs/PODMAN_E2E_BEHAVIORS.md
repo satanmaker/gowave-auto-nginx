@@ -13,18 +13,18 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 45 across 9 areas, naming 264 of 264 catalog cases.
+Behaviours: 46 across 9 areas, naming 275 of 275 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
-| installation | 11 | 29 | 13 |
-| provisioning | 8 | 28 | 19 |
+| installation | 11 | 31 | 15 |
+| provisioning | 8 | 29 | 19 |
 | subscription-representations | 2 | 7 | 4 |
 | data-plane | 5 | 45 | 11 |
 | decoy | 2 | 8 | 2 |
 | tls-dns-acme | 6 | 8 | 10 |
 | network-policy | 2 | 10 | 6 |
-| lifecycle | 7 | 23 | 20 |
+| lifecycle | 8 | 28 | 21 |
 | failure-injection | 2 | 14 | 7 |
 
 ## installation
@@ -32,11 +32,11 @@ Behaviours: 45 across 9 areas, naming 264 of 264 catalog cases.
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
 | A disposable host is accepted or refused before it is touched | aio, multi-node | pre-push | `ENV-01`, `VIS-GATE` | `ENV-02` |
-| The documented All-in-One install provisions the Panel and its node | aio | pre-push | `AIO-INSTALL`, `AIO-PACKAGES` | `AIO-NEG-PORT` |
-| The installed host keeps serving across a restart and a repeated install | aio, multi-node | pre-push | `AIO-01`, `AIO-02`, `AIO-03`, `AIO-04`, `AIO-05`, `AIO-RESTART`, `AIO-IDEMPOTENT` | `AIO-NEG-DEP` |
-| The Panel API answers its documented caller and refuses the rest | aio, multi-node | pre-push | `AIO-AUTH`, `AIO-CLIENT`, `APIC-01`, `AIO-AUTH-NEG` | `NEG-06` |
+| The documented All-in-One install provisions the Panel and its node | aio | pre-push | `AIO-INSTALL`, `AIO-PACKAGES`, `AIO-PRESTART-WINDOW` | `AIO-NEG-PORT`, `AIO-UNREACHABLE` |
+| The installed host keeps serving across a restart and a repeated install | aio, multi-node | pre-push | `AIO-01`, `AIO-02`, `AIO-03`, `AIO-04`, `AIO-05`, `AIO-06`, `AIO-RESTART`, `AIO-IDEMPOTENT` | `AIO-NEG-DEP` |
+| The Panel API answers its documented caller and refuses the rest | aio, multi-node | pre-push | `AIO-AUTH`, `AIO-CLIENT`, `APIC-01`, `AIO-AUTH-NEG` | `NEG-15` |
 | Every installed component reports its exact pinned version | aio, multi-node | pre-push | `VER-01`, `VER-03` | `VER-02`, `AIO-NEG-PIN` |
-| The Panel-only mode installs a Panel and a decoy and no traffic plane | panel-only | pr | `PO-INSTALL`, `PO-HOST`, `PO-FIREWALL`, `PO-API`, `PO-SQUAD` | `PO-SQUAD-REFUSED`, `MN-ADD-NODE-REFUSED` |
+| The Panel-only mode installs a Panel and a decoy and no traffic plane | panel-only | pr | `PO-INSTALL`, `PO-HOST`, `PO-FIREWALL`, `PO-API`, `PO-SQUAD` | `PO-SQUAD-REFUSED`, `MN-ADD-NODE-REFUSED`, `PO-UNREACHABLE` |
 | The public edge hides its build and hands the Panel only the peer address | aio | pre-push | `NGX-HYGIENE` | `NGX-SCANNER` |
 | An incomplete install request is refused before the installed host is touched | aio | pre-push | `PRE-INPUTS` | `PRE-INPUTS-BAD` |
 | A Cloudflare-proxied name is refused before any certificate request | aio | pre-push | `PRE-PROXY-CIDR` | `PRE-PROXY-CIDR-OVERRIDE` |
@@ -54,7 +54,7 @@ Behaviours: 45 across 9 areas, naming 264 of 264 catalog cases.
 | Temporary access is bounded by an armed remote expiry | aio, multi-node | pre-push | `TSSH-01`, `BOOT-02` | `TSSH-02` |
 | Target credentials stay on the control machine and are revoked | aio, multi-node | pre-push | `LOCAL-01`, `LOCAL-02`, `REV-01` | `REV-02` |
 | Each Vision domain is provisioned per node or refuses the host | aio, multi-node | pre-push | `VIS-01`, `VIS-02`, `VIS-03`, `VIS-07`, `VIS-08`, `MN-VISION` | `VIS-04`, `VIS-CONFIG`, `VIS-05`, `VIS-06` |
-| A Worker is deployed without a secret and registered as it runs | multi-node | pre-push | `MN-INSTALL`, `NGX-PIN`, `MN-ARGV-OBSERVER`, `WRK-01`, `WRK-04`, `WRK-05`, `WRK-06`, `CLUS-01`, `CLUS-02`, `CLUS-03` | `WRK-02`, `WRK-03`, `PODNET-MASTER-ADDR`, `MN-PARTIAL-SUCCESS`, `MN-WIZARD-FLOW`, `MN-MIGRATE` |
+| A Worker is deployed without a secret and registered as it runs | multi-node | pre-push | `MN-INSTALL`, `NGX-PIN`, `MN-ARGV-OBSERVER`, `WRK-01`, `WRK-04`, `WRK-05`, `WRK-06`, `MN-NODE-NAME`, `CLUS-01`, `CLUS-02`, `CLUS-03` | `WRK-02`, `WRK-03`, `PODNET-MASTER-ADDR`, `MN-PARTIAL-SUCCESS`, `MN-WIZARD-FLOW`, `MN-MIGRATE` |
 
 ## subscription-representations
 
@@ -103,16 +103,17 @@ Behaviours: 45 across 9 areas, naming 264 of 264 catalog cases.
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
 | A channel switch is a snapshot, a rewrite and a restart that can be undone | aio | pre-push | `AIO-CHANNEL-NOOP`, `AIO-CHANNEL-DEV` | `AIO-CHANNEL-ROLLBACK` |
+| A domain change moves every persisted record or returns the old identity | aio | pre-push | `AIO-DOMAIN-CHANGE` | `AIO-DOMAIN-CHANGE-NEG` |
 | Panel and Worker archives restore on the roles that wrote them | multi-node | pre-push | `MN-BACKUP`, `MN-BACKUP-VOL`, `MN-RESTORE` | `MN-BACKUP-BAD` |
 | Teardown is a validated policy, not a side effect | aio, multi-node | pre-push | `TD-02`, `TD-03`, `TD-04`, `TD-05`, `TD-06`, `TD-07`, `GATE-TEARDOWN` | `TD-01`, `TD-08` |
 | A run holds both hosts exclusively for its whole duration | multi-node | pre-push | `MN-LOCK`, `MLOCK-02`, `MN-LOCK-NESTED` | `MN-LOCK-LOSS`, `MN-LOCK-PATH`, `MN-LOCK-CLI`, `LOCK-01`, `LOCK-02`, `MLOCK-01`, `MLOCK-03` |
-| Diagnostics land in a run-owned root with the secrets removed | aio, multi-node | pre-push | `RED-01`, `RED-02` | `STATE-01`, `STATE-02`, `RUNID-01`, `RESUME-01` |
-| An overall PASS is never reported for a run that lost a case | aio, multi-node | pre-push | `RES-03`, `GATE-STATUS` | `RES-01`, `RES-02`, `DP-15` |
-| The acceptance gate blocks a change it cannot prove | aio, multi-node | pre-push | `GATE-PREPUSH`, `GATE-BUDGET`, `GATE-COVERAGE`, `GATE-DIVERGENCE` | `NEG-07`, `NEG-08` |
+| Diagnostics land in a run-owned root with the secrets removed | aio, multi-node | pre-push | `RED-01`, `RED-02`, `REDWRITE-01`, `REDWRITE-02` | `STATE-01`, `STATE-02`, `RUNID-01`, `RESUME-01` |
+| An overall PASS is never reported for a run that lost a case | aio, multi-node | pre-push | `RES-03`, `GATE-STATUS`, `LIVESTATUS-01`, `LIVESTATUS-02` | `RES-01`, `RES-02`, `DP-15` |
+| The acceptance gate blocks a change it cannot prove | aio, multi-node | pre-push | `GATE-PREPUSH`, `GATE-BUDGET`, `GATE-COVERAGE`, `GATE-DIVERGENCE` | `NEG-ALL-PASS`, `NEG-NOT-SKIPPED` |
 
 ## failure-injection
 
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
-| Every injected fault is survived or reported without collateral damage | aio, multi-node | pre-push | `NEG-01`, `AIO-FAULT-DISK`, `AIO-FAULT-PANEL`, `AIO-FAULT-XRAY`, `AIO-FAULT-LATENCY`, `MN-OUTAGE`, `MN-RESTART`, `MN-SSH-DOWN`, `MN-DUP-ADD`, `MN-ENV-CONTRACT`, `MN-COMPOSED-MIXED`, `MN-WORKER-RESUME` | `NEG-02`, `NEG-03`, `NEG-04`, `NEG-05` |
+| Every injected fault is survived or reported without collateral damage | aio, multi-node | pre-push | `NEG-01-15`, `AIO-FAULT-DISK`, `AIO-FAULT-PANEL`, `AIO-FAULT-XRAY`, `AIO-FAULT-LATENCY`, `MN-OUTAGE`, `MN-RESTART`, `MN-SSH-DOWN`, `MN-DUP-ADD`, `MN-ENV-CONTRACT`, `MN-COMPOSED-MIXED`, `MN-WORKER-RESUME` | `NEG-14`, `NEG-13`, `NEG-01-10`, `NEG-11-12` |
 | An interrupted mutation stays recoverable and its compensation is honest | aio, multi-node | pre-push | `AIO-INTERRUPT`, `HOOK-03` | `TXN-01`, `TXN-02`, `TXN-03` |

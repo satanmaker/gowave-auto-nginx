@@ -76,8 +76,7 @@ _FUNCTION_SIGNATURES = (
     "record_worker_mutation_targets() {",
 )
 
-_SCENARIOS = r"""\
-report() { printf '%s=%s\n' "$1" "$2"; }
+_SCENARIOS = r"""report() { printf '%s=%s\n' "$1" "$2"; }
 digest() { sha256sum "$1" | cut -d' ' -f1; }
 
 export FAKE_ROOT="$work/root"

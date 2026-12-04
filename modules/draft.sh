@@ -32,15 +32,36 @@ GOWAVE_DRAFT_RESUMED=0
 GOWAVE_DRAFT_OPERATION=""
 GOWAVE_DRAFT_REVIEWED="no"
 
+# The identity of *this installer's content*, not of the commit it sits on.
+#
+# A saved plan is invalidated when the code that would run it changes. A checkout
+# that only moved on — a `README.md` edit, a commit from another change — runs the
+# same installer, so the identity is a digest over the scripts that decide what a
+# run does: `gowave-auto.sh` and every regular file under `modules/`, sorted by
+# name and hashed in that order. `GOWAVE_INSTALLER_REVISION` stays the caller's
+# override for a build that knows its own identity.
+# Args: optional tree root (defaults to this checkout)
 draft_installer_revision() {
-    local root revision
+    local root="${1:-}" digest
     if [[ -n "${GOWAVE_INSTALLER_REVISION:-}" ]]; then
         printf '%s' "$GOWAVE_INSTALLER_REVISION"
         return 0
     fi
-    root=$(cd "$_draft_dir/.." && pwd)
-    revision=$(git -C "$root" rev-parse --short HEAD 2>/dev/null </dev/null || true)
-    printf '%s' "${revision:-unknown}"
+    if [[ -n "$root" ]]; then
+        root=$(cd "$root" && pwd)
+    else
+        root=$(cd "$_draft_dir/.." && pwd)
+    fi
+    digest=$(cd "$root" && {
+        {
+            printf '%s\n' "gowave-auto.sh"
+            find modules -type f -print
+        } | LC_ALL=C sort | while IFS= read -r path; do
+            printf '%s\n' "$path"
+            cat "$path"
+        done | sha256sum | cut -c1-12
+    } 2>/dev/null) || digest=""
+    printf 'd-%s' "${digest:-000000000000}"
 }
 
 _draft_available() {
@@ -89,7 +110,6 @@ draft_plan_document() {
             "${GOWAVE_PLAN_NODE_NAMES[$i]:-}"
             "${GOWAVE_PLAN_NODE_CAMOUFLAGE[$i]:-}"
             "${GOWAVE_PLAN_NODE_VISION[$i]:-}"
-            "${GOWAVE_PLAN_NODE_LABELS[$i]:-}"
         )
     done
     python3 - \
@@ -97,12 +117,22 @@ draft_plan_document() {
         "$(draft_installer_revision)" \
         "${GOWAVE_PLAN_PANEL_NAME:-}" "${GOWAVE_PLAN_CAMOUFLAGE_NAME:-}" "${GOWAVE_PLAN_VISION_NAME:-}" \
         "${GOWAVE_PLAN_COVER_NAME:-}" "${GOWAVE_PLAN_COVER_WWW:-}" "${GOWAVE_PLAN_EMAIL:-}" \
-        "${GOWAVE_PLAN_LOCAL_LABEL:-}" "${node_arguments[@]}" <<'PY'
+        "${node_arguments[@]}" <<'PY'
 import json
 import sys
 
 (kind, topology, language, revision, panel, camouflage, vision, cover,
- cover_www, email, local_label, *nodes) = sys.argv[1:]
+ cover_www, email, *nodes) = sys.argv[1:]
+
+# The wizard names the scheme the operator chose; the schema names the topology
+# the installer runs. `all-in-one` and `aio` are the same plan, and a draft that
+# spelled the menu word was refused as an invalid topology.
+TOPOLOGY = {"all-in-one": "aio", "panel-only": "panel-only", "multi-node": "multi-node"}
+topology = TOPOLOGY.get(topology, topology)
+
+# The wizard names the scheme the operator chose; the schema names the topology
+# the installer runs. `all-in-one` and `aio` are the same plan, and a draft that
+# spelled the menu word was refused as an invalid topology.
 
 
 def present(value):
@@ -110,7 +140,7 @@ def present(value):
 
 
 answers = {}
-for key, value in (('name', local_label), ('primary_domain', panel),
+for key, value in (('primary_domain', panel),
                    ('reality_domain', camouflage), ('vision_domain', vision),
                    ('cover_domain', cover), ('email', email)):
     if present(value):
@@ -119,14 +149,14 @@ if cover_www in ('yes', 'no'):
     answers['cover_www'] = cover_www == 'yes'
 
 collection = {}
-for position in range(0, len(nodes), 4):
-    name, node_camouflage, node_vision, label = nodes[position:position + 4]
+for position in range(0, len(nodes), 3):
+    name, node_camouflage, node_vision = nodes[position:position + 3]
     node = {}
-    for key, value in (('name', label), ('primary_domain', name),
+    for key, value in (('primary_domain', name),
                        ('reality_domain', node_camouflage), ('vision_domain', node_vision)):
         if present(value):
             node[key] = value
-    collection['node-%d' % (position // 4 + 1)] = node
+    collection['node-%d' % (position // 3 + 1)] = node
 
 json.dump({
     'kind': kind,
@@ -204,23 +234,23 @@ def value(text):
 
 
 answers = document["answers"]
-print("variant\t" + document["topology"])
+VARIANT = {"aio": "all-in-one", "panel-only": "panel-only", "multi-node": "multi-node"}
+print("variant\t" + VARIANT.get(document["topology"], document["topology"]))
 print("language\t" + document["language"])
 print("operation\t" + document["operation_id"])
 print("reviewed\t" + ("yes" if document["reviewed_digest"] else "no"))
-for key in ("name", "primary_domain", "reality_domain", "vision_domain", "cover_domain", "email"):
+for key in ("primary_domain", "reality_domain", "vision_domain", "cover_domain", "email"):
     if key in answers:
         print("answer\t%s\t%s" % (key, value(answers[key])))
 if "cover_www" in answers:
     print("answer\tcover_www\t" + ("yes" if answers["cover_www"] else "no"))
 for identity in sorted(document["nodes"], key=lambda item: int(item.split("-")[1])):
     node = document["nodes"][identity]
-    print("node\t%s\t%s\t%s\t%s\t%s" % (
+    print("node\t%s\t%s\t%s\t%s" % (
         identity.split("-")[1],
         value(node.get("primary_domain")),
         value(node.get("reality_domain")),
         value(node.get("vision_domain")),
-        value(node.get("name")),
     ))
 '
 }
@@ -238,7 +268,6 @@ draft_restore() {
     GOWAVE_PLAN_NODE_NAMES=()
     GOWAVE_PLAN_NODE_CAMOUFLAGE=()
     GOWAVE_PLAN_NODE_VISION=()
-    GOWAVE_PLAN_NODE_LABELS=()
     while IFS= read -r line; do
         [[ -z "$line" ]] && continue
         fields=()
@@ -250,7 +279,6 @@ draft_restore() {
             reviewed) GOWAVE_DRAFT_REVIEWED="${fields[1]}" ;;
             answer)
                 case "${fields[1]}" in
-                    name) GOWAVE_PLAN_LOCAL_LABEL="${fields[2]}" ;;
                     primary_domain) GOWAVE_PLAN_PANEL_NAME="${fields[2]}" ;;
                     reality_domain) GOWAVE_PLAN_CAMOUFLAGE_NAME="${fields[2]}" ;;
                     vision_domain) GOWAVE_PLAN_VISION_NAME="${fields[2]}" ;;
@@ -264,7 +292,6 @@ draft_restore() {
                 GOWAVE_PLAN_NODE_NAMES[index]=$(_draft_blank "${fields[2]}")
                 GOWAVE_PLAN_NODE_CAMOUFLAGE[index]=$(_draft_blank "${fields[3]}")
                 GOWAVE_PLAN_NODE_VISION[index]=$(_draft_blank "${fields[4]}")
-                GOWAVE_PLAN_NODE_LABELS[index]=$(_draft_blank "${fields[5]}")
                 GOWAVE_PLAN_NODE_COUNT="${fields[1]}"
                 ;;
         esac
@@ -286,21 +313,63 @@ draft_restore_saved() {
     draft_restore <<< "$document"
 }
 
+# The domains a draft of another schema holds, so a refusal can name what the
+# operator would have to re-enter. The document is read as plain JSON and never
+# validated: the reason it is being read is that this build refuses it.
+draft_legacy_summary() {
+    python3 - "$1" <<'PY'
+import json
+import sys
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        document = json.load(handle)
+except (OSError, ValueError):
+    raise SystemExit(0)
+answers = document.get("answers") or {}
+if not isinstance(answers, dict):
+    raise SystemExit(0)
+for key in ("primary_domain", "reality_domain", "vision_domain", "cover_domain", "email"):
+    if isinstance(answers.get(key), str) and answers[key]:
+        print("  %s: %s" % (key, answers[key]))
+nodes = document.get("nodes") or {}
+if isinstance(nodes, dict):
+    for identity in sorted(nodes, key=lambda item: int(item.split("-")[-1])):
+        node = nodes[identity]
+        if not isinstance(node, dict):
+            continue
+        domains = [node[key] for key in ("primary_domain", "reality_domain") if isinstance(node.get(key), str) and node[key]]
+        if domains:
+            print("  %s: %s" % (identity, ", ".join(domains)))
+PY
+}
+
 # Write one checkpoint. The state, stage and attempt come from the caller and
 # are the schema's own vocabulary; the store refuses anything else, so a typo
 # here is a rejected write rather than a record that lies.
+#
+# The name is the one free-text field: the plan no longer holds node names, so
+# the checkpoint of the node that was registered is where a resume reads the
+# name the Panel issued. It is JSON-encoded here rather than interpolated.
 draft_checkpoint() {
-    local identity="$1" state_value="$2" stage="$3" attempt="${4:-0}" node_uuid="${5:-}"
+    local identity="$1" state_value="$2" stage="$3" attempt="${4:-0}" node_uuid="${5:-}" node_name="${6:-}"
     local payload
     if [[ -z "${GOWAVE_PLAN_VARIANT:-}" ]] || ! _draft_available; then
         return 0
     fi
-    payload=$(printf '{"state":"%s","stage":"%s","attempt":%s' \
-        "$state_value" "$stage" "$attempt")
-    if [[ -n "$node_uuid" ]]; then
-        payload+=$(printf ',"node_uuid":"%s"' "$node_uuid")
-    fi
-    payload+='}'
+    payload=$(python3 - "$state_value" "$stage" "$attempt" "$node_uuid" "$node_name" <<'PY'
+import json
+import sys
+
+state_value, stage, attempt, node_uuid, node_name = sys.argv[1:]
+payload = {"state": state_value, "stage": stage, "attempt": int(attempt)}
+if node_uuid:
+    payload["node_uuid"] = node_uuid
+if node_name:
+    payload["node_name"] = node_name
+print(json.dumps(payload), end="")
+PY
+    )
     printf '%s' "$payload" | _draft_cli --checkpoint "$identity" >/dev/null
 }
 

@@ -209,12 +209,27 @@ def collect_remote_baseline(ssh: SSHClient) -> Dict[str, Any]:
     r = ssh.run("systemctl list-units --type=service --state=running --no-pager --no-legend 2>/dev/null || true")
     manifest["running_services"] = [line.split()[0] for line in r.stdout.splitlines() if line.strip()]
 
-    # 3. Active TCP listeners
-    r = ssh.run("ss -tlnH 2>/dev/null || netstat -tln 2>/dev/null || true")
-    manifest["tcp_listeners_raw"] = r.stdout.strip()
+    # 3. Active TCP listeners. Which tool answered is part of the reading: an
+    # empty output from a host that carries neither `ss` nor `netstat` is not a
+    # host with no listeners, and the port check has to say so.
+    r = ssh.run(
+        "if command -v ss >/dev/null 2>&1; then echo TOOL=ss; ss -tlnH 2>/dev/null; "
+        "elif command -v netstat >/dev/null 2>&1; then echo TOOL=netstat; netstat -tln 2>/dev/null; "
+        "else echo TOOL=absent; fi"
+    )
+    listener_tool = "absent"
+    listener_lines = []
+    for line in r.stdout.splitlines():
+        if line.startswith("TOOL="):
+            listener_tool = line.split("=", 1)[1].strip() or "absent"
+            continue
+        if line.strip():
+            listener_lines.append(line)
+    manifest["listener_tool"] = listener_tool
+    manifest["tcp_listeners_raw"] = "\n".join(listener_lines).strip()
 
     listening_ports = set()
-    for line in r.stdout.splitlines():
+    for line in manifest["tcp_listeners_raw"].splitlines():
         parts = line.split()
         if len(parts) >= 4:
             # Look at local address column (usually 4th column in ss)
@@ -287,6 +302,12 @@ def check_disposable_gate(manifest: Dict[str, Any], vision_enabled: bool = False
     conflicts = required.intersection(listening)
     if conflicts:
         disqualifications.append(f"Port conflicts detected; required ports already occupied: {sorted(conflicts)}")
+    if manifest.get("listener_tool") == "absent":
+        # No reader, no evidence: the port hygiene above saw an empty list that
+        # says nothing about the host.
+        disqualifications.append(
+            "Neither ss nor netstat is installed on the target, so port hygiene cannot be observed"
+        )
 
     # Check 4: Target-side tools the traffic phase needs; the controller never installs them
     tools = manifest.get("required_tools") or {}

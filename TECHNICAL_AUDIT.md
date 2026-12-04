@@ -11,9 +11,13 @@ The implementation of `gowave-auto-nginx` is anchored to verified upstream repos
 
 ---
 
-## Direct Blueprint Links to `design.md`
+## Blueprint links to the archived `design.md`
 
-To prevent specification duplication, all implementation tasks are mapped directly to authoritative architectural blueprints in [`design.md`](openspec/changes/archive/2026-11-24-gowave-auto-nginx/design.md):
+The design below is the blueprint this implementation followed, and it is kept
+unedited under `openspec/changes/archive/`. It is history, not the live
+authority: the behaviour that ships is stated in `openspec/specs/`, and where the
+two disagree the spec wins. The links stay so a task can be read in the context
+it was written in.
 
 ### 1. Stages 1–5: Network, TLS & Deployment Pipeline
 

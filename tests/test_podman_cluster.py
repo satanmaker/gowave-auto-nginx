@@ -62,7 +62,9 @@ def inbound_specs(node: str, vision: bool):
 
 
 NODE_VERSIONS = {
-    "node": "v1.0.5 (Go)",
+    # The release this run installs: a fixture that named another release
+    # would fail the very comparison it exists to support.
+    "node": "v" + str(matrix.load()["product"]["node_version"]) + " (Go)",
     "xray": "v26.11.9",
     "node_type": "go",
     "custom_core": False,
@@ -889,11 +891,21 @@ class TestVisionCase(unittest.TestCase):
         self.assertIn("routes Vision traffic", str(caught.exception))
 
     def test_a_worker_that_keeps_a_vision_vhost_without_it_is_refused(self):
-        facts = cluster_node_facts(False, True)
+        # Both nodes run without Vision and the worker is the one that kept the
+        # vhost. The mutation used to sit on the master's facts, so this test
+        # exercised the master's branch and never the worker's.
+        facts = cluster_node_facts(False, False)
+        facts["worker"]["nginx"]["vision_named_files"] = ["gowave-vision-fallback.conf"]
+        with self.assertRaises(AssertionError) as caught:
+            self._run(False, False, node_facts=facts)
+        self.assertIn("worker keeps Vision vhosts", str(caught.exception))
+
+    def test_a_master_that_keeps_a_vision_vhost_without_it_is_refused(self):
+        facts = cluster_node_facts(False, False)
         facts["master"]["nginx"]["vision_named_files"] = ["gowave-vision-fallback.conf"]
         with self.assertRaises(AssertionError) as caught:
-            self._run(False, True, node_facts=facts)
-        self.assertIn("keeps Vision vhosts", str(caught.exception))
+            self._run(False, False, node_facts=facts)
+        self.assertIn("master keeps Vision vhosts", str(caught.exception))
 
 
 if __name__ == "__main__":

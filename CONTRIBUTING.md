@@ -71,9 +71,9 @@ production host.
    sudo python3 -m tools.run_podman_e2e --topology multi-node
    sudo python3 -m tools.run_podman_e2e --topology panel-only
    ```
-   These are the product-acceptance entrypoints used by CI; the older
-   `tests/podman_testbed.sh` remains a separate transport testbed, not a substitute
-   for them. The default distribution is `ubuntu-24.04`; use `--distribution`
+   These are the product-acceptance entrypoints used by CI; the older transport
+   testbed under `tests/` remains separate and is not a substitute for them. The
+   default distribution is `ubuntu-24.04`; use `--distribution`
    explicitly for the other targets. See [the invocation reference](docs/PODMAN_E2E.md#invocation)
    for the supported aliases, matrix-defined budget ceilings and artifact checks.
    A passing run proves only the selected topology, distribution and options,
@@ -98,4 +98,4 @@ production host.
 
 - Original code is licensed under **GNU GPL-3.0-only**.
 - Interactions with upstream GoWave components (licensed under AGPL-3.0) occur exclusively across external network and REST APIs.
-- Retain upstream attribution for `mozaroc`, `MHSanaei`, and `LibreSpeed` in `THIRD_PARTY_NOTICES.md`.
+- Retain upstream attribution for `mozaroc` and `MHSanaei` in `THIRD_PARTY_NOTICES.md`.

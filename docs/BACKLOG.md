@@ -1,123 +1,180 @@
 # Backlog
 
-Deferred work with the measurement that justifies it. Each entry says what is
-slow or missing, how it was measured, and what would count as done. A change
-picked up from here gets its own OpenSpec change; this file is the queue, not a
-second tracker.
+Re-ranked on 2026-12-03 against `95cf181` after four independent source reviews. This is the queue for new OpenSpec changes, not a second task tracker. Numbers identify the original entries; suffixes identify work split out of an otherwise closed proposal. Source observations below are not new acceptance runs or timing measurements.
 
----
+## Implementation order
 
-## 1. Make `node reapply` re-render the edge instead of re-provisioning the host
+| Rank | Entry | Take next because |
+|---:|---|---|
+| 1 | [#4 Worker resume identity](#4-worker-resume-identity) | A stopped Worker can shift a sibling onto the wrong checkpoint; reconciliation can mutate Panel records before checking the host. |
+| 2 | [#15 Safe HTTP logs](#15-safe-http-logs-not-a-cookie-gate) | Protect dashboard and subscription identifiers without losing evidence of refused requests. |
+| 3 | [#1 Edge-only `node reapply`](#1-edge-only-node-reapply) | Repair managed NGINX files without reinstalling or restarting a serving Node. |
+| 4 | [#7a Panel handoff after an upstream update](#7a-panel-handoff-after-an-upstream-update) | Check a concrete compatibility issue before changing the hardened unit or its verifier. |
+| 5 | [#10 Live cluster audit](#10-live-panel-api-cluster-structure-audit) | Close a specified live verification gap using the existing `verify` phase. |
+| 6 | [#6 Readiness evidence](#6-record-and-bound-aio-idempotent-readiness) | The wait already avoids false failures; the report still cannot explain what was waited for or how long. |
+| 7 | [#9a Scoped token lifecycle](#9a-make-the-integration-token-purpose-explicit) | The default install issues a long-lived credential with no in-tree request consumer identified. Change the contract before changing issuance. |
+| 8 | [#2 Environment contract evidence](#2-strengthen-the-single-environment-contract-run) | One install is already in place; improve what it actually proves. |
+| 9 | [#8 Panel HTTP authority contract](#8-define-the-panel-http-authority-contract) | Confirm the expected behaviour before adding any restriction; no production defect established. |
+| 10 | [#18 Parallel Worker provisioning](#18-parallel-worker-provisioning) | Overlap setup on different VPSs without racing shared state. Depends on #4. |
 
-**Measured on 2026-11-27.** `tools/podman_e2e/multi_node.py` runs **23** steps
-whose command is `node add`, `node reapply` or `gowave-auto.sh install`. In the
-mandatory four-distribution matrix those 23 steps execute **92 times**, and every
-`node reapply` is a full Worker provision — apt, certificates, NGINX, Xray — which
-takes 10–20 minutes on its own and rather longer when four cells share the apt
-mirrors and network.
+**Conditional, not scheduled:** #5 after measuring #1; #12 if recovery cannot reproduce the chosen core; #11 if port 80 blocks a real deployment; #14 if a real worker cannot use the current management route; optional local OS selection or scheduled CI under #3 only with a separate need. #13, the original #9 and #15 features, #16, and #17 are not implementation candidates as proposed.
 
-Consequence: a suite of 135 cases takes 62–70 minutes for one cell and 85–105
-minutes for four, and the longest single case (`MN-COMPOSED-MIXED`) spends most of
-its 1800 s ceiling inside two re-applies. The `multi-node` deadline had to be
-raised to 6300 s to accommodate this.
+**Outside this queue:** `node-api-prestart-isolation` is treated as complete for prioritization. Its last acceptance checks were running at the time of this review; the verdict and any formal OpenSpec closure belong in its own task ledger, not here.
 
-**What the spec already says.** The migration requirement describes re-apply as
-rewriting the edge: stream map, vhosts and cover site return to the digests the
-product rendered. It does not promise a package install, a certificate reissue or
-a service reinstall on a host that already serves the same identity.
+## 4. Worker resume identity
 
-**Done when**
+**Current.** The pre-batch reconciliation can repair or queue recreation of Panel records with no Worker security report in the classifier ([recovery](../modules/recovery.sh#L948)). The wizard later reads a fresh report using pinned SSH trust but reduces it to readiness; the checkpoint does not retain the report's host identity ([wizard](../modules/wizard.sh#L2064), [readback](../modules/security.sh#L97), [checkpoint schema](../modules/deployment_state.py#L56)). Independently, [filtering stopped Workers](../modules/recovery.sh#L1013) compacts the arrays, then the [wizard derives `node-N` from the new index](../modules/wizard.sh#L1835). Removing the first Worker can therefore assign its checkpoint key to the second. `MN-WORKER-RESUME` reads the installed product but does not drive wizard resume ([case](../tools/podman_e2e/multi_node.py#L9117)).
 
-- a confirmed `node reapply` on a Worker that is already provisioned changes only
-  the edge files it owns, reloads NGINX and leaves package versions, certificates
-  and the service PID untouched, and a case asserts each of those three;
-- the same re-apply finishes in a couple of minutes rather than ten, so
-  `WORKER_MIGRATION_TIMEOUT_ONE_RUN_SECONDS` can come back down;
-- a first provision (no prior install) still does the full work, and the case
-  that covers it still passes.
+**Done when.** Keep stable plan keys through filtering. Check the recorded host identity against current evidence over trusted SSH before changing that Worker's Panel objects. Distinguish a replacement machine, unreadable evidence, and a legacy checkpoint without an identity; none silently becomes verified or triggers re-registration. Exercise real wizard resume with matching, different and missing identities, and with the **first** of two Workers stopped: the second keeps its own key and registration. Report reasons without publishing raw machine identifiers.
 
-**Why it is deferred.** It changes the product's re-apply path, which the current
-acceptance matrix is the evidence for; taking it means a new change, a spec
-delta, and a full four-cell re-run afterwards.
+## 15. Safe HTTP logs, not a cookie gate
 
----
+**Current.** The Panel already sets `server_tokens off`. Successful subscription paths disable access logging, but the UI and ordinary API inherit the surrounding policy ([vhost](../modules/nginx.sh#L552)). `SUB-EDGE-BAD` also requires the rejected request targets to appear in the HTTP log ([case](../tools/podman_e2e/aio.py#L6908)). Simply disabling `location /` misses the API and early refusals; disabling everything removes the evidence the test currently uses. `PANEL_BASE_PATH` is a private address hint, not authentication, and a legacy installation need not have a generated path ([generator and reuse](../modules/panel.sh#L282)).
 
-## 2. One install pass in `case_env_contract`
+**Done when.** Reconcile the [routing log contract](../openspec/specs/traffic-routing/spec.md#L145) and the refusal case: successful and rejected requests leave no raw target, query, referrer, auth header, cookie, dashboard prefix or subscription identifier in access/error logs or gathered diagnostics. Preserve the refusal signal with safe fields and preserve Stream connection diagnostics. Verify actual emitted records with synthetic identifiers. Do not add a secret cookie or change unknown-SNI routing as part of this work.
 
-**Measured on 2026-11-27.** `case_env_contract` runs four heavy steps by itself —
-the largest single contributor to the 23 counted above — because each environment
-variable it checks is exercised through a separate `install` invocation.
+## 1. Edge-only `node reapply`
 
-**Done when** the variables are checked against one install pass plus targeted
-reads of the artifacts that pass wrote, with the same assertions per variable, and
-the case's own tests still fail if any variable stops being honoured.
+**Current.** It reuses Panel registration but streams the full provisioning payload ([command](../gowave-auto.sh#L2087)). That path calls package and security setup, HTTP-01 checks, the upstream installer and a Node restart ([payload](../gowave-node-auto.sh#L6097), [restart](../gowave-node-auto.sh#L5702)); a matching NGINX package can skip reinstall yet still downloads the key, index and package. The 2026-11-27 baseline counted 23 heavy steps across the suite and reported 85–105 minutes for four cells. Those are historical observations, not current timings. First provisioning is `node add`; `reapply` already refuses an unregistered Worker.
 
----
+**Done when.** Keep confirmation, host trust, locks and journal checks. With a healthy existing Worker and suitable owned certificate lineages, an unchanged reapply neither writes managed edge files nor reloads NGINX. Drift repair writes only the owned edge, checks `nginx -t`, and reloads if needed; no APT, Certbot, upstream installer or Node restart. Missing prerequisites produce an explicit refusal or separate recovery path, never a silent reinstall. Prove unchanged package versions and Node `MainPID`/start time on the Worker, and the same served TLS identity and working HTTP-01/client routes from outside. Preserve adopted lineages (including `-0001`), verify rollback after a late failure and interruption at a known stage, and keep fresh `node add` covered. Re-measure all four supported OS cells before reducing migration budgets; update the timeout guard as part of any budget change.
 
-## 3. Keep the four-distribution matrix off the pre-push path
+## 7a. Panel handoff after an upstream update
 
-**Measured on 2026-11-27.** Four cells buy coverage, not latency: each cell runs the
-whole suite, and in the set each is 20–35 % slower than alone. A pre-push run that
-waits for all four therefore costs ~100 minutes to answer a question one
-distribution answers in ~65.
+**Current.** #7 itself is shipped. The [archive records](../openspec/changes/archive/2026-12-03-panel-service-hardening/design.md) a real Panel update whose upstream drop-in added the installation path a second time. The [policy verifier](../modules/panel.sh#L613) currently compares `ReadWritePaths` as a literal string, so it can reject an equivalent setting if systemd reports both entries. The successful update itself does not prove subsequent resume accepts it.
 
-**Done when** the pre-push tier runs one distribution (the one the change targets),
-the four-cell matrix runs on the nightly tier and on demand through
-`--all-distributions`, and `gates.yaml` still publishes the same required check
-names with the same aggregate semantics.
+**Done when.** Read the properties from an updated disposable instance and confirm the mismatch before changing the comparison. Accept only the equivalent duplicate/normalized approved path, still reject any additional writable path, leave the upstream drop-in alone, and preserve the healthy invocation on resume. Keep fresh install and post-update evidence separate.
 
----
+## 10. Live Panel API Cluster Structure Audit
 
-## 4. `wizard.sh` Worker batch: read the live security report during resume
+**Current.** The live requirement exists ([spec](../openspec/specs/live-vps-e2e/spec.md#L419)). The [existing `verify` phase](../tools/test_live_vps.py#L625) already requires a passing install and authenticates to Panel; `NEG-14` reads inventories for a different purpose. Master and Worker Vision inputs are independent in [runner configuration](../tools/live_vps/config.py#L257). `CLUS-01…03` are [container-only](../tests/cases/PARITY.md#L100).
 
-**Measured on 2026-11-27.** Task 6.4 added the identity classifier for the Panel and
-the local node; the remote Worker batch was outside that change's scope, so it
-still relies on its own TLS and SSH readback without comparing the recorded
-security identity first.
+**Done when.** Extend that phase with strict read-only checks of nodes, profiles and computed configs, Internal Squad membership and all applicable Host fields. Compare with the recorded install inputs, not with one API list used as the expectation for another. Check each node's API address separately from its client domains, four or five inbounds per node, exactly one Host per published inbound and the exact Squad UUID set without duplicates. Do not count Panel-only plus one Worker as the two-node scenario. Distinguish observed mismatch (`FAIL`, object and field) from unreadable or unknown response shape (`INCOMPLETE`); never retain raw computed configs or credentials. Update the catalog source and regenerate parity after live evidence exists.
 
-**Done when** a Worker whose recorded security report belongs to another machine is
-classified and stopped before the batch reads it as evidence, and the case that
-covers a resumed Worker still passes.
+## 6. Record and bound `AIO-IDEMPOTENT` readiness
 
----
+**Current.** The 2026-11-28 503 in run `46114497205` motivated a [wait before the transfer](../tools/podman_e2e/aio.py#L3698), which is already shipped. The case discards the wait's returned facts. The [readiness loop](../tools/podman_e2e/aio.py#L2272) and probe timeout do not together guarantee a hard end-to-end wait limit.
 
-## 5. Serve the pinned NGINX repository from the test bed
+**Done when.** Persist elapsed time, attempts and last unconfirmed transports on success and exhaustion. Bound each observation by the remaining budget, include it in the case budget, and distinguish product not ready from an unavailable measuring tool. Test delayed readiness and exhausted budget with controlled time. This does not change when the install command returns.
 
-**Measured on 2026-11-28.** The four-cell multi-node matrix fetches
-`https://nginx.org/packages/…` from the runner's own network on every install and
-every re-apply. In `matrix-09d56bf449ed4f67ac998142bcb6b17c` one cell lost that
-connection during the retry inside `MN-COMPOSED-MIXED`
-(`E: Failed to fetch …/dists/trixie/InRelease  Unable to connect to nginx.org:https`)
-and the case failed for the runner's network, not for the product. The bounded apt
-retry added in the same change absorbs a single drop; it cannot absorb a real
-outage, and the suite then reports a product failure it did not observe.
+## 9a. Make the integration token purpose explicit
+**Current.** Panel-only and All-in-One both issue and store a [365-day scoped token](../modules/api_client.py#L1069) in the protected credentials file. No in-tree request uses it as a bearer token; reinstallation reuses its saved value. Standard subscription delivery does not require the integration token. External consumers are unknown, and default issuance is a [current requirement](../openspec/specs/protocol-profiles/spec.md#L159).
 
-**Done when** the acceptance bed answers for `nginx.org` itself — a fixture that
-serves the pinned `.deb` and its signed `InRelease` over the pinned fingerprint, the
-way the ACME and DNS fixtures already answer for their services — and the matrix
-passes with the runner's outbound access to the vendor blocked. The product keeps
-verifying the vendor signature; only the transport the suite depends on changes.
+**Done when.** Confirm the supported external use, then document and amend the issuance contract and associated acceptance cases together. If retained, make the purpose explicit and define minimum scopes, expiry, replacement and revocation. Do not silently revoke existing tokens or change their access. The optional portal (#9) remains out of scope.
 
-**Why it is deferred.** It is test-bed infrastructure, not product behaviour, and it
-needs its own change: a fixture container, a certificate the `signed-by` fingerprint
-accepts, and a case proving the fixture is what the install actually read.
+## 2. Strengthen the single environment-contract run
 
+**Current.** `MN-ENV-CONTRACT` already performs [one `node add`](../tools/podman_e2e/multi_node.py#L2875). The [inputs](../tools/podman_e2e/multi_node.py#L2728) include default `root`/`22` and an empty Vision name, and the case reads a global Host count instead of proving each new Host belongs to this Worker.
 
----
+**Done when.** Retain one installation; use distinguishable SSH settings and a unique non-empty Vision name. Read back the exact Worker→profile→Host associations and the expected TLS names; verify the SSH settings were used. Cover parser defaults and precedence in cheap tests, and assert cleanup even when the case fails. Do not restore four heavy installs.
 
-## 6. Measure the endpoint-propagation window `AIO-IDEMPOTENT` probes through
+## 8. Define the Panel HTTP authority contract
 
-**Measured on 2026-11-28.** In GitHub Actions run `46114497205` the All-in-One
-cell on debian-13 failed `AIO-IDEMPOTENT` with `the xray transfer through tcp
-returned HTTP 503 without an endpoint report` — the Panel answering before the
-reinstalled node had registered an endpoint. The same case passed on the same
-distribution twice the same day (local `podman-aio-20261128T054644-8c6d8beb`
-and GitHub run `46111515705`), so the failure is a window, not a configuration.
+**Current.** Unknown SNI defaults to `8443` on [All-in-One](../modules/nginx.sh#L265) and [Worker](../gowave-node-auto.sh#L5248), but to `9443` on Panel-only. A Worker has partial isolation and fallback coverage ([case](../tools/podman_e2e/multi_node.py#L8319)). The [Panel vhost](../modules/nginx.sh#L574) forwards `$host`; the implications for canonical links and other HTTP behaviour are not established by the Stream map.
 
-**Closed 2026-11-28:** the case now calls `wait_tunnel_ready` before its traffic
-probe, so the window is waited out instead of read as a verdict. Kept as the
-record of the measurement. **Done when** the case waits for the endpoint the way every other data-plane case
-already does (`wait_tunnel_ready`), and a run that hits the window reports the
-wait it performed instead of reading a 503 as a product verdict — or the case
-proves that the Panel publishes the endpoint before the install returns, and the
-window is closed in the product instead.
+**Done when.** Document owned names and the canonical authority the Panel and trusted proxies use; check the supported upstream contract and preserve normal UI, aliases, subscriptions and transports with HTTP/1.1 and HTTP/2 where applicable. Only propose a per-vhost change if the contract requires it. No blanket `421` and no unknown-SNI rejection: the Stream router does not terminate TLS, and fallback is intentional.
+
+## 18. Parallel Worker provisioning
+
+**Current.** The [wizard batch](../modules/wizard.sh#L1835) completes one Worker before starting the next. The [SSH onboarding](../modules/ssh_bootstrap.sh#L689) asks for country and name before calling `cmd_node add`; that call combines Panel registration, shared deployment state and the [remote install](../gowave-auto.sh#L1847). Running several complete `node add` commands in the background is not a safe shortcut.
+
+**Done when.** After [#4](#4-worker-resume-identity), overlap host-local setup on distinct Workers in one batch, starting with a limit of two. Keep all operator prompts sequential and names in per-node onboarding, not in the plan: address and reachability first, then bring up the node, determine or confirm its exit country, ask for a unique name, and register it. Check duplicate targets, DNS ownership and the batch certificate budget before scheduling remote installs; HTTP-01 remains supported and DNS-01 is not a dependency. Serialize changes to Panel records and shared state; use stable per-Worker checkpoints, isolated temporary SSH access and independently recoverable transactions. Do not remove the existing mutation guard to gain concurrency.
+
+**Acceptance.** On disposable hosts, show overlapping install intervals and report elapsed time against the same sequential batch. Verify both registered nodes and their served TLS/client traffic. Inject a failure on one Worker and interrupt a separate batch: a healthy sibling stays registered and serving, no temporary access is left usable beyond its allowed lifetime, and resume neither duplicates nor reinstalls an already verified node. Preserve the existing single-Worker path.
+
+## 19. Adapt the applied-config cases to `gowave-node` 1.1.7 — closed
+
+**What happened.** The suite read the config a node applied from
+`/run/gowave-node/xray.json`. On 2026-12-03 upstream released `1.1.7`; between the
+14:49 and 23:13 runs of this suite the installed node moved from `1.1.6` to
+`1.1.7`, the applied config stopped appearing at that path, and all eight
+multi-node cells failed on `WRK-06` and `MN-VISION` with no change of ours. The
+pin was part of the review remediation, where the same class of drift had already
+broken the installer and the Xray core.
+
+**What the 1.1.7 node actually does.** With no custom s6 run script it hands the
+Panel's config to Xray over its runtime socket and keeps no copy on disk
+(`internal/xray/process.go`, `internal/xray/config.go`). It does publish the path
+to what it activated: `<runtime>/connection.json`, mode 0600, names the socket and
+the internal REST token, and `GET /internal/get-config?token=…` returns the config
+object the node handed to the core — the same object, including the API inbound,
+the `StatsService` entry and the Panel-sent inbounds with their users.
+
+**What changed.** `WRK-06` and `MN-VISION` read the applied configuration through
+that route, name the side that answered in their evidence, and keep the runtime
+file as the fallback for a release that writes one; when neither exists the case
+fails naming both places it looked. The claims are the ones the cases already
+made — declared inbound set, API inbound, stats service, outbounds — and the
+private-state claim moved to the two files that exist on 1.1.7: the runtime
+directory at 0700 and the discovery record at 0600, which is exactly as sensitive
+as the config it can be exchanged for. The product and the matrix now pin the
+Panel at `1.4.1` and the Node at `1.1.7`, with `latest` as the explicit opt-out,
+and both READMEs say that the pin moves with a script release and that a manual
+version change is unsupported.
+
+**Evidence.** `tests/test_podman_worker_state.py` runs the probe's own reader
+against a stub that answers the way the node's internal listener does, and
+against the file fallback, the 403 and the neither-exists paths, so the read
+path is exercised without a node in the loop. The four-image acceptance run that
+carries the pin is the measurement for this entry.
+
+## Deferred: revisit only on evidence
+
+| Entry | Current state and trigger | Acceptance if taken |
+|---|---|---|
+| **#5 Stop NGINX vendor outages breaking acceptance** | [APT](../modules/nginx_package.sh#L36) refreshes fresh vendor lists on each run; the CI cache covers base images only. The trixie `InRelease` failure of 2026-11-28 justifies measuring again after #1, not replacing production trust. | Either preserve the vendor key and the full signed `InRelease → Packages → .deb` chain with an explicit freshness policy, or separate a sealed test trust chain from a real vendor check. With direct vendor access blocked, prove the fixture supplied the bytes on clean Panel and Worker. Refuse tampered and expired metadata; TLS trust and APT signing are separate. |
+| **#12 Reproduce the selected Xray core before adding `core swap`** | [`XRAY_SERVER_VERSION`](../modules/xray_core.sh#L140) already selects a version at deployment; `latest` opts out of the verified default (`26.11.9`). A reused local process need not match the binary on disk. [Worker restore](../assets/backup/gowave-backup.sh#L783) restores `.env` on a prepared host; it does not fetch or choose Xray. Pursue if a clean recovery drill or a required operational version change exposes a real gap. | Distinguish desired, on-disk and running versions. Reconcile a verified artifact per architecture and prove the running version and client traffic for local Node and Worker. Preserve old Format v1 archives; do not make an executable a mandatory member. Only if live swap is necessary, require healthy restart and rollback after failure following replacement. |
+| **#11 Issue and renew without HTTP-01** | [HTTP-01](../gowave-auto.sh#L588) is implemented; cover apex/`www` can already share the REALITY line. DNS-01 solves domain validation, not CDN compatibility. Revisit when inbound 80 is unavailable on an actual target. | Start with one provider, separate host keys and explicit SAN ownership; a wildcard does not cover the apex. Give the issuing client responsibility for scheduling renewal, not a symlink to Certbot. Verify real served TLS including applicable Vision listeners, domain change, renewal, rollback and supported recovery; then independently verify any claimed client path. No shared fleet private key or tokens in logs or unprotected archives. |
+| **#14 Private Panel-to-Worker management route, not NetBird by default** | [Firewall policy](../assets/security/managed.py#L99) restricts Node API to explicit Panel source addresses and mTLS remains in force. SSH and Node API currently share a Worker address; public client entry points are a separate concern. Revisit if one real deployment cannot meet the current route or source-address policy. | Define SSH, management and client endpoints separately, preserve mTLS and exact peer restrictions, verify management from the Panel and refusal from other sources, and keep public client traffic intact. Prefer an existing private route before adding a managed overlay. |
+| **#3 Additional local OS selector or scheduled CI** | [Local pre-push](../tools/pre_push_e2e.py#L76) already runs one OS (default Debian 13) per gated topology. [GitHub merge checks](../tests/cases/gates.yaml) retain four OSes; the [workflow](../.github/workflows/podman-acceptance.yml#L14) has no nightly schedule. | Only add local selection for a demonstrated need. If scheduled runs are useful, record the tested commit and keep the four-OS merge gate and check names intact. A nightly run is supplementary, not equivalent evidence before merge. |
+
+## Closed or not selected
+
+| Entry | Disposition |
+|---|---|
+| **#2 Remove repeated environment-contract installs** | Already done; only the narrower evidence task above remains. |
+| **#3 Remove the multi-OS local pre-push matrix** | Already true for the local entrypoint. No merge-gate weakening. |
+| **#6 Wait before `AIO-IDEMPOTENT` traffic** | Implemented by `0ef18e0`; only the evidence and time-bound work remains. |
+| **#7 Harden Panel systemd at installation** | Archived in `a331b6f`. The base unit uses dedicated `gowave` with `DynamicUser=false` and `UMask=0077`; startup health and policy verification are separate. Restore enforces `0600 gowave:gowave`. Follow-up #7a does not reopen installation hardening. |
+| **#9 Optional subscription portal** | Not selected. Adds an externally reachable service and credential with no unmet user scenario demonstrated. Revisit only with a concrete need not covered by standard subscriptions and compatibility evidence for the supported GoWave release. |
+| **#13 Rotate the cover site** | Not selected. [Rendering](../modules/nginx.sh#L166) already personalizes a single template. No demonstrated benefit for a rotation CLI. The generated tree's absence from Format v1 is not proof of a recovery defect: first test regeneration in the normal recovery path. If recovery is broken, fix that separately. |
+| **#15 Secret Cookie** | Not selected. Adds secret issuance, rotation and recovery without a demonstrated need. Safe logging is the separate task above. |
+| **#16 Universal balancing preset** | Not selected. A common template is not the same as identical per-user Hosts. [Presets](../modules/subscription_presets.py#L44) already distinguish their actual supported rendering by family. Revisit only a named client and use case, such as measured automatic failover for new connections across two eligible nodes; do not promise load distribution or continuity of existing sessions. |
+| **#17 Download Worker modules at deployment time** | Rejected. [Local modules travel through pinned-host SSH](../gowave-node-auto.sh#L2211); a downloaded copy would add another source of project code, and a checksum from that same source would not authenticate provenance. The installer still needs packages, upstream artifacts and ACME: the current design is not an air-gapped install. If duplication becomes costly, use common local modules or a verified release bundle. |
+
+## Reference repositories
+
+External projects are prior art, not implementation dependencies. No reference code or unlicensed templates are vendored.
+
+| Repository | What was studied |
+|---|---|
+| [eGamesAPI/remnawave-reverse-proxy](https://github.com/eGamesAPI/remnawave-reverse-proxy) | Reverse proxy and Unix sockets, static cover templates, secret-cookie entry, DNS-01, client balancing, NetBird, subscription pages and core version selection. Its template forks `remnawave/templates` and `legiz-ru/remnawave-templates` were recorded as having no declared license. |
+| [aaaSaZaN/gowave](https://github.com/aaaSaZaN/gowave) | Panel and Node APIs, Compose and systemd, `PANEL_BASE_PATH`, and subscription rendering by client family. |
+
+## Completed / archived (for reference)
+
+| Item | Archive Commit | Date |
+|---|---|---|
+| Panel service hardening (#7) | a331b6f | 2026-12-03 |
+| Client routing presets (#9 related) | 0ced023 | 2026-12-03 |
+| Readme quick start fix | — | 2026-12-03 |
+| Domain change completeness | — | 2026-12-03 |
+| Acceptance evidence integrity | — | 2026-12-03 |
+| Remove remote panel path | — | 2026-12-03 |
+| Harness hygiene | — | 2026-12-03 |
+| Product hardening residual | — | 2026-12-03 |
+| Operator verdict fidelity | — | 2026-12-03 |
+| Draft installer identity | — | 2026-12-03 |
+| Node onboarding identity | — | 2026-12-03 |
+| Secret and destructive paths | — | 2026-12-03 |
+| Transactional install rollback | — | 2026-12-03 |
+| Release integrity | — | 2026-12-03 |
+| Spec doc alignment | — | 2026-12-03 |
+| Bare host bootstrap | — | 2026-12-03 |
+| Bilingual user readme | f529421 | 2026-11-25 |
+| Pinned xray core install | — | 2026-11-28 |
+| Secure resumable deployment | — | 2026-11-28 |
+| Interactive setup wizard | — | 2026-11-24 |
+| Podman full e2e | — | 2026-11-19 |
+| Live vps e2e testing | — | 2026-11-12 |
+| Panel self-update helper | — | 2026-11-24 |

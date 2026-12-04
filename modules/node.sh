@@ -8,8 +8,19 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "$SCRIPT_DIR/modules/tempdir.sh"
 source "$SCRIPT_DIR/modules/artifact.sh"
 source "$SCRIPT_DIR/modules/xray_core.sh"
+# The installer pin is read from its one table, and is never restated here.
+source "$SCRIPT_DIR/modules/node_installer_pin.sh"
 GOWAVE_NODE_INSTALL_DIR="/opt/gowave-node"
 DEFAULT_NODE_PORT=3002
+# The Node release this tree is written against, pinned for the same reason the
+# Panel is: a deployment that follows `latest` changes under the operator between
+# two runs, and on 2026-12-03 that happened — 1.1.6 became 1.1.7 overnight and the
+# node stopped leaving the config the Panel sent at <runtime>/xray.json, handing it
+# to Xray over its runtime socket instead. The acceptance cases read that config
+# through the node's own /internal/get-config route for this release.
+# `GOWAVE_NODE_VERSION=latest` stays the explicit opt-out, and a release moves the
+# pin together with the matrix and the cases that depend on it.
+GOWAVE_NODE_DEFAULT_VERSION="1.1.7"
 
 extract_secret_key() {
     local gowave_dir="${1:-/opt/gowave}"
@@ -130,6 +141,18 @@ local_node_is_serving() {
     timeout 20 "$node_bin" status --wait-ready >/dev/null 2>&1
 }
 
+# The installer this project installs is a named commit whose bytes are checked
+# against a digest. The default path fetches that pin; the mutable branch below
+# is reachable only through the operator's explicit opt-out. The defaults use
+# `-` rather than `:-` so a caller that sets an empty pin asks for no pin and is
+# refused, instead of silently inheriting the table it did not name.
+GOWAVE_NODE_INSTALLER_COMMIT="${GOWAVE_NODE_INSTALLER_COMMIT-$GOWAVE_NODE_INSTALLER_PIN_COMMIT}"
+GOWAVE_NODE_INSTALLER_SHA256="${GOWAVE_NODE_INSTALLER_SHA256-$GOWAVE_NODE_INSTALLER_PIN_SHA256}"
+# The floating source is named once, so the warning and the fetch cannot point at
+# two different branches.
+GOWAVE_NODE_FLOATING_INSTALLER_BRANCH="main"
+GOWAVE_NODE_FLOATING_INSTALLER_URL="https://raw.githubusercontent.com/aaaSaZaN/gowave-node/${GOWAVE_NODE_FLOATING_INSTALLER_BRANCH}/install.sh"
+
 pinned_node_installer_url() {
     printf '%s\n' "https://raw.githubusercontent.com/aaaSaZaN/gowave-node/${GOWAVE_NODE_INSTALLER_COMMIT}/install.sh"
 }
@@ -158,7 +181,8 @@ validate_node_installer_pin() {
 verify_node_installer_digest() {
     local installer="$1"
     if [[ -z "${GOWAVE_NODE_INSTALLER_SHA256:-}" ]]; then
-        return 0
+        echo "Error: no pinned SHA-256 digest is available to verify $installer against." >&2
+        return 1
     fi
     local actual_sha256
     actual_sha256=$(sha256sum "$installer" | awk '{print $1}')
@@ -235,17 +259,63 @@ run_node_installer_with_retry() {
     return "$rc"
 }
 
+# The Node API port must be denied by the running policy before anything starts
+# the Node. `ufw deny` written while UFW is inactive reports success and protects
+# nothing, so this asserts the host's own ruleset instead of writing a rule that
+# cannot act — the install applies the whole role policy before the certificate
+# step and this is the read-back that the Node step can rely on.
+assert_node_port_denied() {
+    local node_port="${1:-3002}"
+
+    if ! command -v ufw >/dev/null 2>&1; then
+        echo "Error: ufw is not installed, so the Node API port $node_port/tcp cannot be isolated." >&2
+        return 1
+    fi
+    local status
+    status=$(ufw status 2>/dev/null) || status=""
+    if [[ "$(head -n 1 <<< "$status")" != *active* ]]; then
+        echo "Error: UFW is not active, so a deny on $node_port/tcp would protect nothing; the role policy must be in force before the Node starts." >&2
+        return 1
+    fi
+    if ! grep -qE "^${node_port}/tcp[[:space:]]+DENY" <<< "$status"; then
+        echo "Error: the running policy carries no deny for $node_port/tcp." >&2
+        return 1
+    fi
+    return 0
+}
+
+
 install_local_node() {
     local secret_key="$1"
     local node_port="${2:-$DEFAULT_NODE_PORT}"
     local upstream_installer="${3:-}"
     local bundled_installer="$SCRIPT_DIR/sources/gowave-node/install.sh"
     local fetched_installer=""
-    # E2E runs require a pinned, digest-verified installer and never the floating
-    # `main` download; GOWAVE_NODE_REQUIRE_BUNDLED_INSTALLER is its legacy name.
-    local require_pinned_installer="${GOWAVE_NODE_REQUIRE_PINNED_INSTALLER:-${GOWAVE_NODE_REQUIRE_BUNDLED_INSTALLER:-0}}"
+    # The digest-verified pin is the install path, not an option: a floating
+    # fetch of the mutable branch executes an unverified root script, so it is
+    # reachable only through the operator's explicit opt-out. The manager never
+    # sets that switch; GOWAVE_NODE_REQUIRE_PINNED_INSTALLER and its legacy name
+    # stay accepted because a caller that pinned the installer still gets one.
+    local allow_floating_installer="${GOWAVE_NODE_ALLOW_FLOATING_INSTALLER:-0}"
+    case "$allow_floating_installer" in
+        0|1) ;;
+        *)
+            echo "Error: GOWAVE_NODE_ALLOW_FLOATING_INSTALLER must be 0 or 1, got '$allow_floating_installer'." >&2
+            return 1
+            ;;
+    esac
+    local require_pinned_installer=1
+    if [[ "$allow_floating_installer" == "1" ]]; then
+        require_pinned_installer=0
+        echo "Warning: GOWAVE_NODE_ALLOW_FLOATING_INSTALLER=1 — the GoWave Node installer is taken from the mutable '$GOWAVE_NODE_FLOATING_INSTALLER_BRANCH' branch ($GOWAVE_NODE_FLOATING_INSTALLER_URL) and is not digest-verified." >&2
+        echo "Recorded: GOWAVE_NODE_INSTALLER_OVERRIDE=floating branch=$GOWAVE_NODE_FLOATING_INSTALLER_BRANCH url=$GOWAVE_NODE_FLOATING_INSTALLER_URL" >&2
+    fi
 
     echo "Orchestrating local GoWave Node installation (port $node_port)..."
+
+    # Fail closed before the installer runs: the port has to be denied by the
+    # running policy, not by a rule this step writes after the fact.
+    assert_node_port_denied "$node_port" || return 1
 
     if [[ -n "$upstream_installer" && ! -f "$upstream_installer" ]]; then
         echo "Error: GoWave Node installer not found: $upstream_installer" >&2
@@ -263,7 +333,7 @@ install_local_node() {
         validate_node_installer_pin || return 1
     fi
 
-    local normalized_node_ver="${GOWAVE_NODE_VERSION:-latest}"
+    local normalized_node_ver="${GOWAVE_NODE_VERSION:-${GOWAVE_NODE_DEFAULT_VERSION:-latest}}"
     if [[ "$normalized_node_ver" != "latest" && "$normalized_node_ver" != v* ]]; then
         normalized_node_ver="v$normalized_node_ver"
     fi
@@ -312,12 +382,23 @@ install_local_node() {
                 export SECRET_KEY="$secret_key"
                 export NODE_PORT="$node_port"
                 export GOWAVE_NODE_VERSION="$normalized_node_ver"
-                local tmp_inst
-                tmp_inst=$(mktemp "/tmp/gowave-node-install-XXXXXX.sh")
-                curl -fsSL https://raw.githubusercontent.com/aaaSaZaN/gowave-node/main/install.sh -o "$tmp_inst"
-                chmod 0700 "$tmp_inst"
-                bash "$tmp_inst" </dev/null
+                local tmp_inst installer_rc=0
+                if ! tmp_inst=$(mktemp "/tmp/gowave-node-install-XXXXXX.sh"); then
+                    echo "Fatal: could not create a temporary file for the installer." >&2
+                    exit 1
+                fi
+                # The removal is on every path: a failing installer is exactly
+                # the run whose exec is not the end of this subshell, and the
+                # `|| rc` keeps errexit from leaving before the file is gone.
+                if curl -fsSL "$GOWAVE_NODE_FLOATING_INSTALLER_URL" -o "$tmp_inst" \
+                    && chmod 0700 "$tmp_inst" \
+                    && bash "$tmp_inst" </dev/null; then
+                    installer_rc=0
+                else
+                    installer_rc=$?
+                fi
                 rm -f "$tmp_inst"
+                exit "$installer_rc"
             )
         fi
     fi
@@ -328,20 +409,6 @@ install_local_node() {
 
     # Install pinned Xray core version if explicitly configured and mismatched
     ensure_pinned_xray_core "$GOWAVE_NODE_INSTALL_DIR/gowave-node" "$GOWAVE_NODE_INSTALL_DIR/rw-core" || return 1
-
-    # Isolate local node from external network access. The Node starts serving
-    # before the role policy is applied and before the country prompt, so this
-    # rule cannot wait for that step; it is the same deny the policy carries,
-    # and a host that cannot write it stops here instead of serving the API.
-    if command -v ufw >/dev/null 2>&1; then
-        echo "UFW: Enforcing external isolation on port $node_port/tcp..."
-        if ! ufw deny "${node_port}/tcp" comment "GoWave Auto NGINX" </dev/null; then
-            if declare -F firewall_restore_once >/dev/null 2>&1; then
-                firewall_restore_once "denying the local Node API port failed" || true
-            fi
-            return 1
-        fi
-    fi
 
     if (( node_restart_required == 1 )) && [[ "$(id -u)" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
         systemctl restart --no-ask-password gowave-node.service || true

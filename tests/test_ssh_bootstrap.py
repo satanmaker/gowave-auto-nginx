@@ -466,6 +466,172 @@ class TestPasswordHandling(unittest.TestCase):
             self.assertNotIn(str(password_file), argv)
 
 
+class TestStageBudgetsAreMeasured(unittest.TestCase):
+    """The transition judges the stage that ended before it records the next."""
+
+    def run_transition(self, workdir, stage, elapsed, entering=None):
+        time_file = Path(workdir) / "stage-time"
+        notice = Path(workdir) / "notice"
+        notice.write_text("", encoding="utf-8")
+        start = int(time.time()) - elapsed
+        time_file.write_text(f"{stage}\t{start}\n", encoding="utf-8")
+        script = (
+            SOURCE
+            + f"export GOWAVE_SSH_NOTICE_OUT={shlex.quote(str(notice))}\n"
+            + f"export GOWAVE_SSH_STAGE_TIME_FILE={shlex.quote(str(time_file))}\n"
+            + f"GOWAVE_SSH_LANG=en\n"
+            + f"ssh_bootstrap_phase_transition {entering or stage} node.example.com\n"
+        )
+        finished = bash(script)
+        return finished, notice.read_text(encoding="utf-8"), time_file.read_text(encoding="utf-8")
+
+    def test_a_stage_that_exceeded_its_budget_is_named(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            _finished, notice, _time_file = self.run_transition(workdir, "prepare_key", 200)
+        self.assertIn("Stage prepare_key on node.example.com exceeded its budget", notice)
+        # The notice's own clock ticks once more between the seeded start and the
+        # judgement, so the number is a lower bound, not the seeded value: an
+        # exact match reddens a healthy build whenever that tick crosses a second.
+        elapsed = re.search(r"(\d+) seconds elapsed", notice)
+        self.assertIsNotNone(elapsed, notice)
+        self.assertGreaterEqual(int(elapsed.group(1)), 200, notice)
+
+    def test_the_reachability_stage_has_its_own_budget_and_notice(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            _finished, notice, _time_file = self.run_transition(
+                workdir, "reachability", 400)
+        self.assertIn("Stage reachability on node.example.com exceeded its budget", notice)
+        self.assertIn("(budget: 5 minutes)", notice)
+        elapsed = re.search(r"(\d+) seconds elapsed", notice)
+        self.assertIsNotNone(elapsed, notice)
+        self.assertGreaterEqual(int(elapsed.group(1)), 400, notice)
+
+    def test_entering_the_reachability_stage_records_its_start(self):
+        # Seeded with the stage that just ended, so only a real record by the
+        # new phase can put `reachability` into the file.
+        with tempfile.TemporaryDirectory() as workdir:
+            _finished, notice, time_file = self.run_transition(
+                workdir, "resolve_ip", 5, entering="reachability")
+        self.assertNotIn("exceeded its budget", notice)
+        self.assertIn("reachability\t", time_file,
+                      "the probe stage left no start of its own")
+
+    def test_a_stage_inside_its_budget_is_silent(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            _finished, notice, _time_file = self.run_transition(workdir, "prepare_key", 5)
+        self.assertNotIn("exceeded its budget", notice)
+
+    def test_the_new_stage_is_recorded_after_the_previous_one_is_judged(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            _finished, _notice, time_file = self.run_transition(workdir, "prepare_key", 5)
+        self.assertIn("prepare_key\t", time_file,
+                      "the transition left no start for the stage it entered")
+
+    def test_a_captured_worker_run_records_its_stage_start(self):
+        # A captured run prints the marker instead of asking the catalog, which
+        # skipped the recording entirely and left the 60-minute stage untimed.
+        with tempfile.TemporaryDirectory() as workdir:
+            time_file = Path(workdir) / "stage-time"
+            script = (
+                SOURCE
+                + "export GOWAVE_SSH_NOTICE_OUT=/dev/null\n"
+                + f"export GOWAVE_SSH_STAGE_TIME_FILE={shlex.quote(str(time_file))}\n"
+                + "GOWAVE_SSH_LANG=en\n"
+                + "printf 'GOWAVE-WORKER-STAGE:hardening\\n' | ssh_bootstrap_worker_progress worker-1 0.01\n"
+            )
+            finished = bash(script)
+            recorded = time_file.read_text(encoding="utf-8") if time_file.exists() else ""
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertIn("hardening\t", recorded,
+                      "a captured run recorded no stage start")
+
+class TestHeartbeatsDoNotExpire(unittest.TestCase):
+    """A long stage keeps its liveness line, and a new stage starts counting again.
+
+    The counter stopped at 59 reads and was never reset at a stage switch, so the
+    stage that outlasts the deployment budget went silent.
+    """
+
+    def run_progress(self, workdir, stage_after, tail, read_timeout=0.01):
+        notice = Path(workdir) / "notices"
+        notice.write_text("", encoding="utf-8")
+        log = Path(workdir) / "heartbeats"
+        log.write_text("", encoding="utf-8")
+        # The notice file is rewritten by every beat, so the count comes from the
+        # formatter: the stub appends the stage each time the loop asks for it.
+        script = (
+            SOURCE
+            + f"export GOWAVE_SSH_NOTICE_OUT={shlex.quote(str(notice))}\n"
+            + f"export HEARTBEAT_LOG={shlex.quote(str(log))}\n"
+            + "tf() { if [[ \"$1\" == wizard.phase.waiting ]]; then "
+            + "printf '%s\\n' \"$3\" >> \"$HEARTBEAT_LOG\"; fi; printf ''; }\n"
+            + "ssh_bootstrap_worker_progress worker-1 "
+            + f"{read_timeout} < <(sleep {stage_after}; "
+            + "printf 'GOWAVE-WORKER-STAGE:hardening\\n'; "
+            + f"sleep {tail})\n"
+        )
+        return bash(script), log.read_text(encoding="utf-8").splitlines()
+
+    def test_a_stage_outlasting_the_budget_keeps_beating_and_a_switch_resets(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            finished, lines = self.run_progress(workdir, stage_after=0.9, tail=0.5)
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        before = [line for line in lines if line == "deployment"]
+        after = [line for line in lines if line == "hardening"]
+        # 0.9s at 0.01s per read is ~90 beats in one stage: more than the 59 the
+        # old ceiling allowed, and the ceiling stopped the first stage at 59.
+        self.assertGreater(len(before), 59, f"only {len(before)} beats in the first stage")
+        self.assertTrue(after, "the post-switch stage never beat")
+        # A reset means the new stage counts from zero rather than inheriting the
+        # ceiling of the previous one.
+        self.assertGreater(len(after), 20)
+
+class TestStartAgentChecksItsOwnLoad(unittest.TestCase):
+    """A key that did not load fails the stage and names it.
+
+    The function ended on `ssh-add ... >/dev/null 2>&1` with no status check, so a
+    refused key load returned 0 and every BatchMode step afterwards failed without
+    naming the stage that broke.
+    """
+
+    def run_start_agent(self, ssh_add_rc, workdir):
+        stub = Path(workdir) / "ssh-add"
+        stub.write_text(
+            f"#!/usr/bin/env bash\nexit {ssh_add_rc}\n", encoding="utf-8",
+        )
+        stub.chmod(0o755)
+        key = Path(workdir) / "temp-key"
+        # The module sets `GOWAVE_SSH_KEY=""` at the top, so the key is assigned
+        # after it is sourced; `set +e` keeps the failing call from ending the
+        # script before its status is read.
+        script = (
+            SOURCE
+            + "set +e\n"
+            + f'GOWAVE_SSH_KEY={shlex.quote(str(key))}\n'
+            + "ssh_bootstrap_start_agent\n"
+            + "rc=$?\nprintf 'RC=%d\\n' \"$rc\"\n"
+        )
+        return bash(
+            script,
+            env={
+                "PATH": f"{workdir}:{os.environ['PATH']}",
+                "GOWAVE_SSH_LANG": "en",
+            },
+        )
+
+    def test_a_failed_key_load_returns_non_zero_and_names_the_stage(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            (Path(workdir) / "temp-key").write_text("key\n", encoding="utf-8")
+            result = self.run_start_agent(1, workdir)
+        self.assertIn("RC=1", result.stdout, result.stderr)
+        self.assertIn("did not load into the agent", result.stderr)
+
+    def test_a_successful_load_returns_zero(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            (Path(workdir) / "temp-key").write_text("key\n", encoding="utf-8")
+            result = self.run_start_agent(0, workdir)
+        self.assertIn("RC=0", result.stdout, result.stderr)
+
 class TestTimerGate(unittest.TestCase):
     def test_a_failing_timer_aborts_before_any_key_is_authorised(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -493,6 +659,112 @@ class TestTimerGate(unittest.TestCase):
             self.assertIn("no key was authorised", result.stderr)
 
 
+class TestOnboardingOrder(unittest.TestCase):
+    """The one order: address, probe, country, name, registration.
+
+    The probe runs after the address is resolved and before any key is
+    authorised, so an unreachable node costs no host-key question and leaves no
+    key on the Worker. The name is the last answer, asked after the country and
+    handed straight to `node add`.
+    """
+
+    STUB = (
+        "ssh_bootstrap_prepare_key() { GOWAVE_SSH_TEMP_ROOT=$STUB_ROOT;"
+        " GOWAVE_SSH_KEY=$STUB_ROOT/id; : > \"$GOWAVE_SSH_KEY.pub\";"
+        " GOWAVE_SSH_KNOWN_HOSTS=$STUB_ROOT/known_hosts; : > \"$GOWAVE_SSH_KNOWN_HOSTS\"; }\n"
+        "ssh_bootstrap_scan() { echo 'worker.example.com ssh-ed25519 AAAA'; }\n"
+        "ssh_bootstrap_fingerprint() { echo 'SHA256:test'; }\n"
+        "ssh_bootstrap_confirm_fingerprint() { return 0; }\n"
+        "ssh_bootstrap_prepare_password() { echo \"$STUB_PASSWORD\"; }\n"
+        "ssh_bootstrap_authorise() { printf 'AUTHORISE\\n' >> \"$STUB_LOG\"; return 0; }\n"
+        "ssh_bootstrap_revoke() { printf 'REVOKE\\n' >> \"$STUB_LOG\"; return 0; }\n"
+        "ssh_bootstrap_start_agent() { GOWAVE_SSH_AGENT_SOCK=stub; return 0; }\n"
+        "ssh_bootstrap_stop_agent() { printf 'AGENT_STOP\\n' >> \"$STUB_LOG\"; }\n"
+        "wizard_resolve_ipv4() { echo 203.0.113.7; }\n"
+        "cmd_node() { printf 'NODE %s\\n' \"$*\" >> \"$STUB_LOG\"; return 0; }\n"
+        "reachability_probe() { printf 'PROBE:%s:%s\\n' \"$2\" \"$3\" >> \"$STUB_LOG\";"
+        " return \"${PROBE_RC:-0}\"; }\n"
+        "reachability_decide() { return \"${DECISION:-0}\"; }\n"
+        "country_asking() { return 0; }\n"
+        "ssh_bootstrap_country() { echo DE; }\n"
+        "wizard_read_node_name() { printf 'NAME:%s:%s\\n' \"$1\" \"$2\" >> \"$STUB_LOG\";"
+        " printf 'NL 9'; }\n"
+    )
+
+    def run_onboard(self, name="", env=None):
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "stub.log"
+            password = Path(directory) / "password"
+            password.write_text("s3cret\n", encoding="utf-8")
+            password.chmod(0o600)
+            name_arg = f" {shlex.quote(name)}" if name else ""
+            result = bash(
+                SOURCE
+                + self.STUB
+                + "rc=0\n"
+                + "ssh_bootstrap_onboard_one worker.example.com cdn.example.com"
+                + " vision.example.com" + name_arg + " || rc=$?\n"
+                + 'printf "RC=%s\\n" "$rc"\n',
+                env={
+                    "STUB_ROOT": directory,
+                    "STUB_LOG": str(log),
+                    "STUB_PASSWORD": str(password),
+                    **(env or {}),
+                },
+            )
+            return result, (log.read_text(encoding="utf-8") if log.exists() else "")
+
+    def test_the_address_is_probed_before_any_key_is_authorised(self):
+        result, log = self.run_onboard()
+        self.assertIn("RC=0", result.stdout, result.stderr)
+        phases = [line for line in result.stderr.splitlines() if line.startswith("PHASE:")]
+        expected = ["PHASE:prompt_target", "PHASE:prepare_key", "PHASE:resolve_ip",
+                    "PHASE:reachability", "PHASE:scan", "PHASE:fingerprint",
+                    "PHASE:confirm_fingerprint", "PHASE:pin_host_key",
+                    "PHASE:prepare_password", "PHASE:authorise", "PHASE:start_agent",
+                    "PHASE:country", "PHASE:name", "PHASE:add_node", "PHASE:revoke",
+                    "PHASE:stop_agent"]
+        seen = [phase for phase in phases if phase in expected]
+        self.assertEqual(seen, [phase for phase in expected if phase in seen],
+                         f"the phases ran out of order: {phases}")
+        for phase in ("resolve_ip", "reachability", "scan", "country", "name", "add_node"):
+            self.assertIn(f"PHASE:{phase}", phases)
+        self.assertLess(log.index("PROBE:worker.example.com:203.0.113.7"),
+                        log.index("AUTHORISE"))
+        self.assertLess(result.stderr.index("PHASE:country"),
+                        result.stderr.index("PHASE:name"))
+        self.assertLess(result.stderr.index("PHASE:name"),
+                        result.stderr.index("PHASE:add_node"))
+
+    def test_the_name_is_asked_after_the_country_and_registers(self):
+        result, log = self.run_onboard()
+        self.assertIn("RC=0", result.stdout, result.stderr)
+        self.assertIn("NAME:DE:203.0.113.7", log,
+                      "the name was asked without the country that precedes it")
+        self.assertIn("NODE add --vision-domain vision.example.com NL 9 203.0.113.7", log)
+
+    def test_a_known_name_is_not_asked_again(self):
+        result, log = self.run_onboard(name="ok-01")
+        self.assertIn("RC=0", result.stdout, result.stderr)
+        self.assertNotIn("NAME:", log)
+        self.assertIn("NODE add --vision-domain vision.example.com ok-01 203.0.113.7", log)
+        self.assertNotIn("PHASE:name", result.stderr)
+
+    def test_an_unreachable_address_authorises_no_key_when_stopped(self):
+        result, log = self.run_onboard(env={"PROBE_RC": "4", "DECISION": "3"})
+        self.assertIn("RC=3", result.stdout, result.stderr)
+        self.assertIn("stopping the installation", result.stderr)
+        self.assertNotIn("AUTHORISE", log)
+        self.assertNotIn("NODE add", log)
+        self.assertNotIn("PHASE:scan", result.stderr,
+                         "an unreachable address was still contacted")
+
+    def test_an_unreachable_address_can_be_skipped(self):
+        result, log = self.run_onboard(env={"PROBE_RC": "4", "DECISION": "2"})
+        self.assertIn("RC=2", result.stdout, result.stderr)
+        self.assertIn("was skipped", result.stderr)
+        self.assertNotIn("AUTHORISE", log)
+        self.assertNotIn("NODE add", log)
 class TestOnboardingLifecycle(unittest.TestCase):
     STUB = (
         "ssh_bootstrap_prepare_key() { GOWAVE_SSH_TEMP_ROOT=$STUB_ROOT;"
@@ -507,6 +779,8 @@ class TestOnboardingLifecycle(unittest.TestCase):
         "ssh_bootstrap_start_agent() { GOWAVE_SSH_AGENT_SOCK=stub; return 0; }\n"
         "ssh_bootstrap_stop_agent() { printf 'AGENT_STOP\\n' >> \"$STUB_LOG\"; }\n"
         "wizard_resolve_ipv4() { echo 203.0.113.7; }\n"
+        "reachability_probe() { return 0; }\n"
+        "wizard_read_node_name() { printf 'NL 1'; }\n"
         "cmd_node() { printf 'NODE %s known_hosts=%s\\n' \"$*\" \"$SSH_KNOWN_HOSTS\" >> \"$STUB_LOG\";"
         " cat \"$GOWAVE_SSH_KNOWN_HOSTS\" >> \"$STUB_LOG\"; return \"${NODE_RC:-0}\"; }\n"
     )
@@ -539,7 +813,7 @@ class TestOnboardingLifecycle(unittest.TestCase):
         self.assertIn("RESULT_OK", result.stdout)
         self.assertIn("AUTHORISE", log)
         self.assertIn(
-            "NODE add --vision-domain vision.example.com worker.example.com 203.0.113.7"
+            "NODE add --vision-domain vision.example.com NL 1 203.0.113.7"
             " worker.example.com cdn.example.com",
             log,
         )
@@ -563,7 +837,7 @@ class TestOnboardingLifecycle(unittest.TestCase):
     def test_without_vision_the_node_add_carries_no_vision_flag(self):
         result, log = self._onboard(0, vision="")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("NODE add worker.example.com", log)
+        self.assertIn("NODE add NL 1 203.0.113.7", log)
         self.assertNotIn("--vision-domain", log)
 
     def test_an_explicit_name_and_address_are_used_instead_of_the_domain(self):
@@ -615,6 +889,8 @@ class TestStageNotices(unittest.TestCase):
         "ssh_bootstrap_prepare_key() { GOWAVE_SSH_TEMP_ROOT=$STUB_ROOT;"
         " GOWAVE_SSH_KEY=$STUB_ROOT/id; : > \"$GOWAVE_SSH_KEY.pub\";"
         " GOWAVE_SSH_KNOWN_HOSTS=$STUB_ROOT/known_hosts; : > \"$GOWAVE_SSH_KNOWN_HOSTS\"; }\n"
+        "wizard_resolve_ipv4() { echo 203.0.113.7; }\n"
+        "reachability_probe() { return 0; }\n"
     )
 
     @staticmethod
@@ -789,7 +1065,7 @@ echo RC=0
             )
             self.assertEqual(process.returncode, 0, seen)
             # Format: "Stage <node> on <stage> exceeded its budget: <elapsed> seconds elapsed (budget: <budget> minutes)."
-            self.assertIn(b"Stage worker.example.com on hardening exceeded its budget", seen)
+            self.assertIn(b"Stage hardening on worker.example.com exceeded its budget", seen)
             # Accept 7200 or 7201 due to 1-second timing variance between writing the file and reading it
             self.assertTrue(
                 b"7200" in seen or b"7201" in seen,

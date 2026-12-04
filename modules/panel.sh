@@ -9,7 +9,12 @@ source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/tempdir.sh"
 source "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/artifact.sh"
 
 GOWAVE_INSTALL_DIR="/opt/gowave"
-GOWAVE_DEFAULT_VERSION="latest"
+# The Panel release this installer is written against. It is pinned for the same
+# reason the Xray core is: a deployment that follows `latest` changes under the
+# operator between two runs, and on 2026-12-03 that happened to the Node — 1.1.6
+# became 1.1.7 overnight and the node stopped leaving its applied config where
+# this tree reads it. `GOWAVE_PANEL_VERSION=latest` remains the explicit opt-out.
+GOWAVE_DEFAULT_VERSION="1.4.1"
 GOWAVE_REPO="aaaSaZaN/gowave"
 
 ensure_gowave_user() {
@@ -258,12 +263,7 @@ except Exception:
     fi
 
     # Set ownership if root
-    ensure_gowave_user
-    if [[ "$(id -u)" -eq 0 ]]; then
-        chown -R root:gowave "$target_dir"
-        retain_panel_data_ownership "$target_dir"
-    fi
-    chmod 1770 "$target_dir" 2>/dev/null || chmod 0770 "$target_dir" || true
+    secure_panel_directory "$target_dir"
     echo "GoWave Panel binaries installed successfully in $target_dir."
     release_temp_dir "$tmp_dir"
 }
@@ -394,10 +394,23 @@ generate_panel_env() {
     mkdir -p "$target_dir"
     ensure_gowave_user
 
+    # The live file is replaced, never truncated: a crash between those two
+    # states has to leave the previous APP_SECRET and PANEL_BASE_PATH readable,
+    # because every credential the Panel stored is encrypted under that secret.
+    # The new bytes go to a sibling, take their owner and mode there, and the
+    # rename publishes them.
+    local env_tmp="${env_file}.tmp.$$" env_leftover
+    # A sibling left by a killed run is ours by name; the live file was never
+    # touched by that run, so sweeping here cannot lose an operator's edit.
+    for env_leftover in "${env_file}".tmp.*; do
+        [[ -e "$env_leftover" || -L "$env_leftover" ]] || continue
+        rm -f -- "$env_leftover" || true
+    done
+
     # Generate mode 0640 .env with root:gowave ownership
     (
         umask 027
-        cat > "$env_file" <<EOF
+        cat > "$env_tmp" <<EOF
 # Managed by GoWave Auto NGINX
 APP_HOST=127.0.0.1
 APP_PORT=$app_port
@@ -412,14 +425,33 @@ PANEL_DOMAIN=$panel_domain
 SUB_PUBLIC_DOMAIN=$sub_domain
 EOF
         if [[ -n "$base_path" ]]; then
-            printf 'PANEL_BASE_PATH=%s\n' "$base_path" >> "$env_file"
+            printf 'PANEL_BASE_PATH=%s\n' "$base_path" >> "$env_tmp"
         fi
-    )
+    ) || {
+        rm -f -- "$env_tmp"
+        echo "Error: Could not write $env_file; the previous file is unchanged." >&2
+        return 1
+    }
 
     if [[ "$(id -u)" -eq 0 ]]; then
-        chown root:gowave "$env_file"
+        chown root:gowave "$env_tmp" || {
+            rm -f -- "$env_tmp"
+            echo "Error: Could not set the owner of $env_file; the previous file is unchanged." >&2
+            return 1
+        }
     fi
-    chmod 0640 "$env_file"
+    chmod 0640 "$env_tmp" || {
+        rm -f -- "$env_tmp"
+        echo "Error: Could not set the mode of $env_file; the previous file is unchanged." >&2
+        return 1
+    }
+    mv -f -- "$env_tmp" "$env_file" || {
+        rm -f -- "$env_tmp"
+        echo "Error: Could not publish $env_file; the previous file is unchanged." >&2
+        return 1
+    }
+    sync -- "$env_file" 2>/dev/null || sync
+    sync -- "$target_dir" 2>/dev/null || true
     echo "Generated $env_file with mode 0640."
 }
 
@@ -434,7 +466,9 @@ configure_panel_systemd() {
     ensure_gowave_user
 
     # 1. Base unit /etc/systemd/system/gowave.service
-    cat > "$unit_file" <<EOF
+    local unit_tmp
+    unit_tmp=$(mktemp "${unit_file}.XXXXXX")
+    cat > "$unit_tmp" <<EOF
 [Unit]
 Description=GoWave Panel Server
 After=network-online.target
@@ -448,6 +482,23 @@ WorkingDirectory=$target_dir
 RuntimeDirectory=gowave
 RuntimeDirectoryMode=0700
 RuntimeDirectoryPreserve=yes
+# GoWave v1.4.0 (b7ff06c0f213e04833fffaae894c66700d8032b0), backend/internal/serviceunit/install.sh.
+DynamicUser=false
+ProtectSystem=strict
+ProtectHome=true
+PrivateDevices=true
+PrivateTmp=true
+NoNewPrivileges=true
+MemoryDenyWriteExecute=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+LockPersonality=true
+UMask=0077
+ReadWritePaths="$target_dir"
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+AmbientCapabilities=CAP_NET_BIND_SERVICE
 ExecStart=$target_dir/gowave-server
 Restart=always
 RestartSec=5
@@ -456,6 +507,10 @@ LimitNOFILE=65535
 [Install]
 WantedBy=multi-user.target
 EOF
+    chmod 0644 "$unit_tmp"
+    sync "$unit_tmp"
+    mv -fT -- "$unit_tmp" "$unit_file"
+    sync "${unit_file%/*}"
 
     # 2. Early-boot file recovery unit
     cat > "$recover_unit" <<'EOF'
@@ -530,6 +585,86 @@ EOF
     echo "Managed Panel and recovery systemd units registered successfully."
 }
 
+panel_startup_fingerprint() {
+    local target_dir="$1"
+    (
+        cd "$target_dir" || exit 1
+        sha256sum -- gowave-server .env /etc/systemd/system/gowave.service || exit 1
+        tar --sort=name --mtime=@0 --owner=0 --group=0 --numeric-owner -cf - -- frontend/dist | sha256sum
+    ) | sha256sum
+}
+
+secure_panel_database() {
+    local target_dir="$1" file
+    for file in gowave.db gowave.db-wal gowave.db-shm; do
+        file="$target_dir/$file"
+        [[ -e "$file" || -L "$file" ]] || continue
+        if [[ -L "$file" ]]; then
+            echo "Error: refusing to chmod a symlinked Panel database path: $file" >&2
+            return 1
+        fi
+        chmod 0600 "$file" || return 1
+        chown gowave:gowave "$file" || return 1
+    done
+}
+
+verify_panel_install_policy() {
+    local target_dir="$1" snapshot key value expected pid invocation status mount_options
+    local -A policy=(
+        [ActiveState]=active [DynamicUser]=no [ProtectSystem]=strict [ProtectHome]=yes
+        [PrivateDevices]=yes [PrivateTmp]=yes [NoNewPrivileges]=yes
+        [MemoryDenyWriteExecute]=yes [ProtectKernelTunables]=yes [ProtectKernelModules]=yes
+        [ProtectControlGroups]=yes [RestrictSUIDSGID]=yes [LockPersonality]=yes
+        [UMask]=0077 [ReadWritePaths]="$target_dir" [CapabilityBoundingSet]=cap_net_bind_service
+        [AmbientCapabilities]=cap_net_bind_service [RuntimeDirectory]=gowave
+        [RuntimeDirectoryMode]=0700 [RuntimeDirectoryPreserve]=yes
+    ) observed=()
+    local -a properties=(--property=MainPID --property=InvocationID)
+    for key in "${!policy[@]}"; do
+        properties+=("--property=$key")
+    done
+    if ! snapshot=$(systemctl show gowave.service "${properties[@]}"); then
+        echo "Error: cannot read the loaded Panel service policy from systemd." >&2
+        return 1
+    fi
+    while IFS='=' read -r key value; do
+        [[ -n "$key" ]] || continue
+        observed["$key"]="$value"
+    done <<< "$snapshot"
+    for key in "${!policy[@]}"; do
+        expected="${policy[$key]}"
+        if [[ "${observed[$key]:-}" != "$expected" ]]; then
+            printf 'Error: Panel service policy %s: expected %s, got %s.\n' \
+                "$key" "$expected" "${observed[$key]:-missing}" >&2
+            return 1
+        fi
+    done
+    pid="${observed[MainPID]:-}"
+    invocation="${observed[InvocationID]:-}"
+    if [[ ! "$pid" =~ ^[1-9][0-9]*$ || ! "$invocation" =~ ^[0-9a-f]{32}$ || "$invocation" == 00000000000000000000000000000000 ]]; then
+        echo "Error: systemd did not identify a running Panel invocation." >&2
+        return 1
+    fi
+    # A daemon-reload can change the unit properties without changing the running process.
+    if ! status=$(awk '/^Umask:/{mask=$2} /^NoNewPrivs:/{nnp=$2} END{print mask, nnp}' "/proc/$pid/status") || [[ "$status" != '0077 1' ]]; then
+        echo "Error: the running Panel does not report Umask 0077 and NoNewPrivs 1." >&2
+        return 1
+    fi
+    if ! mount_options=$(findmnt --noheadings --raw --output VFS-OPTIONS --task "$pid" --target /etc) || [[ ",$mount_options," != *,ro,* ]]; then
+        echo "Error: /etc is not confirmed read-only in the running Panel's mount namespace." >&2
+        return 1
+    fi
+    if [[ -L "$target_dir/gowave.db" || ! -f "$target_dir/gowave.db" ]] ||
+       ! status=$(stat --format='%a %U:%G' -- "$target_dir/gowave.db") || [[ "$status" != '600 gowave:gowave' ]]; then
+        echo "Error: Panel database must be a regular file owned by gowave:gowave with mode 0600; found ${status:-missing}." >&2
+        return 1
+    fi
+    if ! status=$(systemctl show gowave.service --property=InvocationID --value) || [[ "$status" != "$invocation" ]]; then
+        echo "Error: Panel invocation changed during policy verification." >&2
+        return 1
+    fi
+}
+
 verify_panel_startup() {
     local host="${1:-127.0.0.1}"
     local port="${2:-3000}"
@@ -553,4 +688,19 @@ verify_panel_startup() {
         journalctl -u gowave -n 25 --no-pager >&2 || true
     fi
     return 1
+}
+
+# Hand the Panel directory to the service account and close it to everyone else.
+#
+# Extracted so the mode this host ends up with is read from the shipped writer
+# rather than restated by a test: the previous case chmod'ed its own directory
+# and asserted the echo of that call.
+secure_panel_directory() {
+    local target_dir="${1:?secure_panel_directory needs a directory}"
+    ensure_gowave_user
+    if [[ "$(id -u)" -eq 0 ]]; then
+        chown -R root:gowave "$target_dir"
+        retain_panel_data_ownership "$target_dir"
+    fi
+    chmod 1770 "$target_dir" 2>/dev/null || chmod 0770 "$target_dir" || true
 }

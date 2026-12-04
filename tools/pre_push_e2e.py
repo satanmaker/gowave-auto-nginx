@@ -21,6 +21,8 @@ checked when it was not is the one thing a gate must not do.
 from __future__ import annotations
 
 import argparse
+import datetime
+import json
 import os
 import subprocess
 import sys
@@ -39,6 +41,9 @@ MATRIX_PATH = REPO_ROOT / "tests" / "cases" / "matrix.yaml"
 SUITE_MODULE = "tools.run_podman_e2e"
 GATE_MODULE = "tools.pre_push_e2e"
 HOOK_MARKER = "# gowave pre-push acceptance gate"
+#: Where the gate records the commit, the tree and any override it was run with.
+#: Git-ignored: a record must never be what makes the next tree dirty.
+ARTIFACT_ROOT = REPO_ROOT / "artifacts" / "pre-push"
 # The gate label in the manifest's ``gate:`` lists, and the key its tier budget
 # is declared under (``runtime_budget.pre_push_total_seconds``).
 GATE = "pre-push"
@@ -86,16 +91,52 @@ def _git(*arguments: str) -> subprocess.CompletedProcess:
     )
 
 
-def repository_state() -> Tuple[str, str]:
-    """The commit and tree the run belongs to, as its artifact will record them.
+def repository_state() -> Tuple[str, List[str]]:
+    """The commit, and the uncommitted paths the suites would otherwise ride on.
 
     A gate that does not say which commit it judged leaves the evidence
     unattributable, and a dirty tree is how a suite can pass on code nobody is
-    pushing.
+    pushing: the paths are returned so the gate can name them and refuse.
     """
     commit = _git("rev-parse", "HEAD").stdout.strip() or "unknown"
-    dirty = bool(_git("status", "--porcelain").stdout.strip())
-    return commit, "dirty" if dirty else "clean"
+    return commit, dirty_paths()
+
+
+def dirty_paths() -> List[str]:
+    """Every path ``git status`` reports, in the shape the refusal prints.
+
+    The raw porcelain output is read rather than a stripped copy: the first
+    line's leading status column is part of the three-character prefix, and
+    stripping it would cut a character off the first path.
+    """
+    listed = _git("status", "--porcelain").stdout
+    return [line[3:].strip() for line in listed.splitlines() if len(line) > 3]
+
+
+def write_run_record(
+    *, commit: str, dirty: Sequence[str], topologies: Sequence[str],
+    override: Optional[str], verdict: str,
+) -> Path:
+    """Record what the gate judged, with which override, and how it ended."""
+    started = datetime.datetime.now(datetime.timezone.utc)
+    ARTIFACT_ROOT.mkdir(parents=True, exist_ok=True)
+    record = ARTIFACT_ROOT / (
+        f"pre-push-{commit[:12]}-{started.strftime('%Y%m%dT%H%M%S')}-{os.getpid()}.json"
+    )
+    record.write_text(
+        json.dumps({
+            "commit": commit,
+            "tree": "dirty" if dirty else "clean",
+            "dirty_paths": list(dirty),
+            "override": override,
+            "topologies": list(topologies),
+            "verdict": verdict,
+            "started_at": started.isoformat(),
+        }, indent=2, sort_keys=True) + "\n",
+        encoding="utf-8",
+    )
+    record.chmod(0o600)
+    return record
 
 
 def hooks_directory() -> Path:
@@ -145,6 +186,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         "--list", action="store_true",
         help="print the suite commands this gate would run and exit",
     )
+    parser.add_argument(
+        "--allow-dirty", action="store_true",
+        help="run the suites on an uncommitted tree for a local experiment; "
+             "the run record names the override and the dirty paths",
+    )
     args = parser.parse_args(argv)
 
     data = load_matrix()
@@ -181,8 +227,41 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("pre-push:   sudo python3 -m tools.pre_push_e2e", file=sys.stderr)
         return 2
 
-    commit, tree = repository_state()
+    commit, dirty = repository_state()
+    tree = "dirty" if dirty else "clean"
+    override = "--allow-dirty" if (dirty and args.allow_dirty) else None
     print(f"pre-push: judging {commit} (tree: {tree}) with {', '.join(topologies)}")
+
+    def finish(verdict: str, status: int) -> int:
+        """Record the verdict and return the exit status that belongs with it."""
+        record = write_run_record(
+            commit=commit, dirty=dirty, topologies=topologies,
+            override=override, verdict=verdict,
+        )
+        print(f"pre-push: run record: {record}")
+        return status
+
+    if dirty and not args.allow_dirty:
+        print(
+            "pre-push: the working tree has uncommitted changes, so the suites would "
+            "judge code nobody is pushing:",
+            file=sys.stderr,
+        )
+        for path in dirty:
+            print(f"pre-push:   {path}", file=sys.stderr)
+        print(
+            "pre-push: commit or discard them, or pass --allow-dirty for a local "
+            "experiment; the push is blocked",
+            file=sys.stderr,
+        )
+        return finish("blocked-dirty", 1)
+    if override:
+        print(
+            f"pre-push: {override}: judging {len(dirty)} uncommitted path(s) for a local "
+            "experiment; the run record names them",
+            file=sys.stderr,
+        )
+
     total_budget = matrix_data.tier_budget_seconds(data, TIER)
     started = time.monotonic()
     for index, topology in enumerate(topologies):
@@ -197,7 +276,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             remaining = topologies[index + 1:]
             if remaining:
                 print("pre-push: not run: " + ", ".join(remaining), file=sys.stderr)
-            return 1
+            return finish("blocked-failing-suite", 1)
         print(f"pre-push: {topology} passed")
     elapsed = time.monotonic() - started
     # The tier has a wall-clock budget of its own, declared beside the
@@ -214,9 +293,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "declares; the push is blocked",
             file=sys.stderr,
         )
-        return 1
+        return finish("blocked-over-budget", 1)
     print("pre-push: every gated suite passed; the push may continue")
-    return 0
+    return finish("passed", 0)
 
 
 if __name__ == "__main__":

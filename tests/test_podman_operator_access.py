@@ -432,6 +432,26 @@ class TestOperatorAccessCases(unittest.TestCase):
                 self.assertEqual(
                     sorted(facts), registry[case_id]["aio"]["evidence"])
 
+    @staticmethod
+    def _fake_interactive(inputs, *, connections, bootstraps, stderr):
+        """The valid run exits 0, so a field that published it cannot be the refusal code."""
+        if inputs == operator_access._VALID_INPUTS:
+            bootstraps.append({})
+            return 0
+        for _label, (override, expected) in operator_access._INVALID_INPUTS.items():
+            if inputs == dict(operator_access._VALID_INPUTS, **override):
+                print(expected, file=stderr)
+                return 1
+        return 3
+
+    def test_the_refusal_code_is_the_parser_not_the_valid_run(self):
+        from unittest import mock as _mock
+
+        with _mock.patch.object(operator_access, "_interactive", self._fake_interactive):
+            facts = operator_access.case_domain_input_is_validated_before_network(
+                object(), SimpleNamespace(topology="aio"))
+        self.assertEqual(facts["invalid_exit_code"], 1)
+
     def test_the_input_gate_refuses_every_class_without_dialling(self):
         facts, refusal = run_case(operator_access.OP_CASE_ID)
         self.assertIsNone(refusal)

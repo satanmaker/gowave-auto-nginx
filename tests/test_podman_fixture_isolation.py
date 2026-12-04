@@ -65,6 +65,20 @@ def executable_source(path: Path) -> str:
     return source.replace(docstring, "", 1)
 
 
+#: Every directory whose modules run inside a cell: the harness, and the
+#: fixtures it starts. A fixture that imported the SSH library reached the hosts
+#: the same way a case would, and this rule read only the harness.
+SCANNED_DIRS = (HARNESS_DIR, REPO_ROOT / "tests" / "fixtures")
+
+
+def scanned_sources():
+    """Every module a cell runs, in a stable order."""
+    paths = []
+    for directory in SCANNED_DIRS:
+        paths.extend(python_sources(directory))
+    return sorted(set(paths))
+
+
 def python_sources(directory: Path):
     return sorted(path for path in directory.rglob("*.py"))
 
@@ -211,7 +225,7 @@ class TestPodmanFixtureIsolation(unittest.TestCase):
         # scans a suite command for (`CREDENTIAL_TOKENS`): naming what a command
         # must not carry is the opposite of carrying it, and every other line
         # stays refused.
-        for path in python_sources(HARNESS_DIR):
+        for path in scanned_sources():
             code = executable_source(path)
             self.assertIsNone(PARAMIKO_USE.search(code), f"{path.name} uses the SSH library")
             for match in re.finditer(r"[\"'](?:ssh|scp)[\"']", code):
@@ -224,6 +238,18 @@ class TestPodmanFixtureIsolation(unittest.TestCase):
                     "transport = paramiko.Transport(sock)\n",
                     "paramiko.Ed25519Key.from_private_key_file(one)\n"):
             self.assertIsNotNone(PARAMIKO_USE.search(use), use)
+
+    def test_the_scan_reaches_the_fixture_directory(self):
+        # The rule is about every module a cell runs; a fixture that imported the
+        # SSH library reached a host exactly as a case would, and the scan walked
+        # the harness alone.
+        scanned = {path.relative_to(REPO_ROOT).as_posix() for path in scanned_sources()}
+        self.assertIn("tests/fixtures/echo_server.py", scanned)
+        self.assertIn("tests/fixtures/dns_server.py", scanned)
+        self.assertTrue(
+            any(path.startswith("tools/podman_e2e/") for path in scanned),
+            "the harness itself fell out of the scan",
+        )
 
     def test_fixture_zone_uses_only_testbed_names_and_private_addresses(self):
         from test_fixture_dns import BASE_ZONE
