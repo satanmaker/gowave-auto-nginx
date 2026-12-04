@@ -429,7 +429,7 @@ requirements:
           - tests.test_podman_multi_node.TestWorkerResumeAndComposedMixedCase
         jobs: [Multi-Node Podman Acceptance, Multi-Node Lifecycle and Recovery Acceptance]
       - scenario: Interrupted operator execution
-        cases: [AIO-INTERRUPT, MN-WORKER-RESUME, MN-COMPOSED-MIXED]
+        cases: [AIO-INTERRUPT, MN-WORKER-RESUME, MN-RESUME-IDENTITY, MN-COMPOSED-MIXED]
         topologies: [aio, multi-node]
         tests:
           - tests.test_podman_aio.TestChannelCases

@@ -676,7 +676,7 @@ behaviors:
       Worker is re-verified on resume.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [NEG-01-15, AIO-FAULT-DISK, AIO-FAULT-PANEL, AIO-FAULT-XRAY, AIO-FAULT-LATENCY, MN-OUTAGE, MN-RESTART, MN-SSH-DOWN, MN-DUP-ADD, MN-ENV-CONTRACT, MN-COMPOSED-MIXED, MN-WORKER-RESUME]
+    cases: [NEG-01-15, AIO-FAULT-DISK, AIO-FAULT-PANEL, AIO-FAULT-XRAY, AIO-FAULT-LATENCY, MN-OUTAGE, MN-RESTART, MN-SSH-DOWN, MN-DUP-ADD, MN-ENV-CONTRACT, MN-COMPOSED-MIXED, MN-WORKER-RESUME, MN-RESUME-IDENTITY]
     error_paths: [NEG-14, NEG-13, NEG-01-10, NEG-11-12]
 
   - name: An interrupted mutation stays recoverable and its compensation is honest

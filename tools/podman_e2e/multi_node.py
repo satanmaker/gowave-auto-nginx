@@ -273,6 +273,10 @@ WORKER_MIGRATION_TIMEOUT_ONE_RUN_SECONDS = 1200
 # both checks, 2 when any Worker fails or cannot be confirmed.
 WORKER_RESUME_CASE_ID = "MN-WORKER-RESUME"
 WORKER_RESUME_TIMEOUT_SECONDS = 900
+# MN-RESUME-IDENTITY: a resume holds the replaced Worker and leaves its sibling
+# on its own checkpoint key, without registering or reinstalling either.
+RESUME_IDENTITY_CASE_ID = "MN-RESUME-IDENTITY"
+RESUME_IDENTITY_TIMEOUT_SECONDS = 600
 
 # MN-COMPOSED-MIXED: a full mixed-topology deployment (Panel + local Node + 1 remote
 # Worker) with country entry, failure, retry, interruption and restart.
@@ -9289,6 +9293,198 @@ def case_worker_resume(product: MultiNodeProduct) -> Dict[str, Any]:
     return evidence
 
 
+# ------------------------------------------------- MN-RESUME-IDENTITY: a held Worker does not take its sibling
+#
+# A resumed draft can hold one Worker as indeterminate and leave another
+# verified. The two promises are read here on the live cluster: the held Worker
+# is stopped before any Panel write (its recorded machine does not answer), and
+# the surviving Worker keeps the checkpoint key it was reviewed under instead of
+# being renumbered onto its sibling's key. Neither Worker is registered again or
+# reinstalled, so the Panel's UUID and the Worker's unit identity do not move.
+
+def resume_identity_script(worker_domain: str, worker_ip: str, alias_domain: str) -> str:
+    """The shipped resume path, given a replaced Worker and a healthy sibling.
+
+    One process builds the draft the interrupted run would have left: two
+    planned Workers, the first bound to a machine that does not answer, the
+    second bound to the digest this host computes from the Worker's own
+    `/etc/machine-id`. The Panel readback is the real one, and the only stub is
+    the trusted SSH observation for the alias, which has no machine to answer.
+    """
+    return "\n".join([
+        "set -Eeuo pipefail",
+        f"source {topology.REPO_IN_CONTAINER}/gowave-auto.sh",
+        "trap - ERR",
+        "set +e",
+        "GOWAVE_STATE_DIR=$(mktemp -d); export GOWAVE_STATE_DIR",
+        'export GOWAVE_DRAFT_PATH="$GOWAVE_STATE_DIR/active.json"',
+        "export GOWAVE_SSH_KNOWN_HOSTS=/root/.ssh/known_hosts",
+        "export GOWAVE_PLAN_VARIANT=multi-node",
+        "export GOWAVE_DRAFT_RESUMED=1",
+        "export STATE_FILE=/var/lib/gowave-auto-nginx/state.json",
+        "export CREDENTIALS_FILE=/root/gowave-credentials.txt",
+        f"worker_domain={shlex.quote(worker_domain)}",
+        f"worker_ip={shlex.quote(worker_ip)}",
+        f"alias_domain={shlex.quote(alias_domain)}",
+        'machine=$(timeout 10 ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes '
+        '-o ConnectTimeout=5 "root@$worker_ip" cat /etc/machine-id 2>/dev/null || true)',
+        'machine=$(printf "%s" "$machine" | tr -d "[:space:]")',
+        'digest=$(printf "gowave-worker-binding-v1\\n%s" "$machine" | sha256sum | cut -d" " -f1)',
+        'if [ ${#digest} != 64 ]; then echo "NO_DIGEST"; exit 3; fi',
+        'revision=$(draft_installer_revision)',
+        'echo "DIGEST_OK=1"',
+        "python3 - \"$worker_domain\" \"$worker_ip\" \"$alias_domain\" \"$digest\" "
+        "\"$STATE_FILE\" \"$GOWAVE_STATE_DIR\" \"$revision\" <<'PY'",
+        "import json",
+        "import sys",
+        "",
+        "worker, ip, alias, digest, state_path, out, revision = sys.argv[1:]",
+        "state = json.load(open(state_path))",
+        'entry = next(node for node in state["nodes"] if node["address"] == ip)',
+        "plan = {",
+        '    "kind": "install",',
+        '    "topology": "multi-node",',
+        '    "language": "en",',
+        '    "installer_revision": revision,',
+        '    "answers": {"primary_domain": worker},',
+        '    "nodes": {',
+        '        "node-1": {"primary_domain": alias, "ssh_port": 22},',
+        '        "node-2": {"primary_domain": worker, "reality_domain": entry.get("realityDomain", ""), "ssh_port": 22},',
+        "    },",
+        "}",
+        'open(out + "/plan.json", "w").write(json.dumps(plan))',
+        "forged = {",
+        '    "state": "verified",',
+        '    "stage": "complete",',
+        '    "attempt": 1,',
+        '    "node_uuid": "deadbeef-dead-4ead-8ead-deadbeefdead",',
+        '    "machine_binding": {"version": 1, "digest": "f" * 64},',
+        "}",
+        'open(out + "/node-1.json", "w").write(json.dumps(forged))',
+        "real = {",
+        '    "state": "verified",',
+        '    "stage": "complete",',
+        '    "attempt": 1,',
+        '    "node_uuid": entry["uuid"],',
+        '    "profile_uuid": entry.get("profileUuid", ""),',
+        '    "host_uuids": entry.get("hostUuids") or [],',
+        '    "node_name": entry["name"],',
+        '    "machine_binding": {"version": 1, "digest": digest},',
+        "}",
+        'open(out + "/node-2.json", "w").write(json.dumps(real))',
+        "PY",
+        f'store() {{ PYTHONPATH={topology.REPO_IN_CONTAINER} python3 -m modules.deployment_state --path "$GOWAVE_DRAFT_PATH" "$@"; }}',
+        'store --plan < "$GOWAVE_STATE_DIR/plan.json" || { echo "PLAN_FAILED"; exit 4; }',
+        'store --checkpoint node-1 < "$GOWAVE_STATE_DIR/node-1.json" || { echo "CP1_FAILED"; exit 4; }',
+        'store --checkpoint node-2 < "$GOWAVE_STATE_DIR/node-2.json" || { echo "CP2_FAILED"; exit 4; }',
+        'echo "DRAFT_OK=1"',
+        'plan_document=$(draft_load)',
+        'draft_restore <<< "$plan_document"',
+        'expected=$(store --expectation node-2)',
+        'verdict=0; verdict_text=$(recovery_binding_verdict "$expected" "$worker_domain" 22) || verdict=$?',
+        'echo "VERDICT2=$verdict:$verdict_text"',
+        "rc=0; recovery_reconcile_resume_nodes || rc=$?",
+        'echo "RECONCILE_RC=$rc"',
+        'echo "STOPPED=${RESUME_STOPPED_NODES[*]:-}"',
+        'echo "REAPPLIED=${RESUME_REAPPLIED_NODES[*]:-}"',
+        "recovery_exclude_stopped_nodes",
+        'echo "KEYS=${GOWAVE_PLAN_NODE_KEYS[*]:-}"',
+        'echo "NAMES=${GOWAVE_PLAN_NODE_NAMES[*]:-}"',
+        'real_confirmed=0; _worker_binding_confirmed node-2 "$worker_domain" && real_confirmed=1',
+        'echo "REAL_CONFIRMED=$real_confirmed"',
+        'alias_confirmed=0; _worker_binding_confirmed node-1 "$alias_domain" && alias_confirmed=1',
+        'echo "ALIAS_CONFIRMED=$alias_confirmed"',
+        'GOWAVE_PLAN_NODE_NAMES=("$alias_domain")',
+        'GOWAVE_PLAN_NODE_CAMOUFLAGE=("cam.$alias_domain")',
+        'GOWAVE_PLAN_NODE_VISION=("")',
+        'GOWAVE_PLAN_NODE_KEYS=(node-1)',
+        'GOWAVE_PLAN_NODE_LABELS=("")',
+        'retry_rows=("$(printf "%s\\tFAILED\\tscan\\tx" "$alias_domain")")',
+        'retry_ran=0; _retry_single_node retry_rows "$alias_domain" 127.0.0.1 >/dev/null 2>&1 && retry_ran=1',
+        'echo "RETRY_RAN=$retry_ran"',
+        'echo "N1=$(draft_checkpoint_state node-1)"',
+        'echo "N2=$(draft_checkpoint_state node-2)"',
+        'echo "R1=$(draft_checkpoint_field node-1 reason_code)"',
+        'echo "R2=$(draft_checkpoint_field node-2 reason_code)"',
+    ])
+
+
+def case_resume_identity(product: MultiNodeProduct) -> Dict[str, Any]:
+    """MN-RESUME-IDENTITY: the held Worker stops, its sibling keeps its key."""
+    case_id = RESUME_IDENTITY_CASE_ID
+    host = product.require_installed()
+    worker = product.require_worker()
+    facts = product.panel_surface(case_id)
+    nodes = (facts.get("surface") or {}).get("nodes") or {}
+    uuids = nodes.get("uuids") or {}
+    worker_uuid = uuids.get(topology.WORKER_NODE_NAME) or ""
+    require(case_id, bool(worker_uuid),
+            f"the Panel does not list {topology.WORKER_NODE_NAME!r}: {nodes!r}")
+
+    before = product.podman.exec_bash(
+        worker.target_name, "systemctl show gowave-node -p MainPID -p ActiveEnterTimestamp",
+        check=False, timeout=30)
+    require(case_id, before.returncode == 0,
+            f"the Worker unit cannot be read before the resume: {before.stderr!r}")
+
+    proc = product.podman.exec_bash(
+        host.target_name,
+        resume_identity_script(worker.worker_domain, str(host.plan.worker_ip),
+                               f"worker-one.{topology.COVER_APEX}"),
+        check=False, timeout=RESUME_IDENTITY_TIMEOUT_SECONDS)
+    output = f"{proc.stdout or ''}\n{proc.stderr or ''}"
+    markers = dict(
+        line.split("=", 1) for line in (proc.stdout or "").splitlines() if "=" in line
+    )
+    require(case_id, markers.get("DRAFT_OK") == "1",
+            f"the resume draft was not written: {output[-1200:]}")
+    require(case_id, markers.get("RECONCILE_RC") in ("0", "3"),
+            f"reconciliation did not finish: {output[-1200:]}")
+    require(case_id, markers.get("STOPPED") == "node-1",
+            f"the replaced Worker was not the one held: {markers.get('STOPPED')!r}; "
+            f"verdict={markers.get('VERDICT2')!r} reason1={markers.get('R1')!r} "
+            f"reason2={markers.get('R2')!r}; {output[-800:]}")
+    require(case_id, markers.get("REAPPLIED", "") == "",
+            f"a held resume re-applied a Panel association: {markers.get('REAPPLIED')!r}")
+    require(case_id, markers.get("KEYS") == "node-2",
+            f"the surviving Worker was renumbered onto its sibling: {markers.get('KEYS')!r}")
+    require(case_id, markers.get("NAMES") == worker.worker_domain,
+            f"the batch was not left with the surviving Worker: {markers.get('NAMES')!r}")
+    require(case_id, markers.get("REAL_CONFIRMED") == "1",
+            "the surviving Worker's own machine binding was not confirmed")
+    require(case_id, markers.get("ALIAS_CONFIRMED") == "0",
+            "a Worker with no machine evidence was accepted")
+    require(case_id, markers.get("RETRY_RAN") == "0",
+            "the held Worker was offered for a blind retry")
+    require(case_id, markers.get("N1") == "indeterminate",
+            f"the held Worker's checkpoint was not stopped: {markers.get('N1')!r}")
+    require(case_id, markers.get("N2") == "verified",
+            f"the surviving Worker's checkpoint was changed: {markers.get('N2')!r}")
+
+    after = product.podman.exec_bash(
+        worker.target_name, "systemctl show gowave-node -p MainPID -p ActiveEnterTimestamp",
+        check=False, timeout=30)
+    require(case_id, (after.stdout or "") == (before.stdout or ""),
+            "the surviving Worker's unit identity moved across the held resume")
+
+    facts_after = product.panel_surface(case_id)
+    nodes_after = (facts_after.get("surface") or {}).get("nodes") or {}
+    require(case_id,
+            (nodes_after.get("uuids") or {}).get(topology.WORKER_NODE_NAME) == worker_uuid,
+            "the Panel's Worker registration changed during a held resume")
+    require(case_id,
+            len((nodes_after.get("names") or [])) == len((nodes.get("names") or [])),
+            "a held resume added or removed a Panel node")
+    return {
+        "topology": "multi-node",
+        "held": markers.get("STOPPED"),
+        "keys": markers.get("KEYS"),
+        "reconcile_rc": markers.get("RECONCILE_RC"),
+        "panel_uuid_unchanged": True,
+        "worker_unit_unchanged": True,
+    }
+
+
 # ------------------------------------------------- MN-COMPOSED-MIXED: failure, retry, interruption and restart
 #
 # A full mixed topology -- the Panel and its local Node on the Master, one remote
@@ -12758,6 +12954,12 @@ def cases(
         Case(WORKER_RESUME_CASE_ID, "multi-node",
              lambda context: case_worker_resume(product),
              timeout_seconds=WORKER_RESUME_TIMEOUT_SECONDS),
+        # MN-RESUME-IDENTITY: holds one planned Worker as a replaced machine and
+        # proves the surviving Worker keeps its own checkpoint key. Reads the live
+        # Panel and Worker; it registers and reinstalls nothing.
+        Case(RESUME_IDENTITY_CASE_ID, "multi-node",
+             lambda context: case_resume_identity(product),
+             timeout_seconds=RESUME_IDENTITY_TIMEOUT_SECONDS),
         # MN-COMPOSED-MIXED: full mixed topology (Panel + local Node + 1 remote Worker)
         # with country entry, failure, retry, interruption and restart.
         # Runs after resume so the cluster is healthy, and before lifecycle cases

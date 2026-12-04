@@ -2307,17 +2307,37 @@ _retry_held_registration() {
     printf '%s\t%s\t%s' "$held_uuid" "$held_address" "$held_port"
 }
 
+# The management address a node was registered at, read from the deployment
+# state. Trusted SSH is pinned by that address, so a client hostname is only the
+# fallback when the record does not carry one.
+_worker_management_address() {
+    local uuid="$1" state_file="${GOWAVE_STATE_FILE:-${STATE_FILE:-/var/lib/gowave-auto-nginx/state.json}}"
+    [[ -n "$uuid" && -f "$state_file" ]] || return 1
+    python3 - "$state_file" "$uuid" <<'PYADDR'
+import json
+import sys
+
+state = json.load(open(sys.argv[1]))
+for node in state.get("nodes") or []:
+    if node.get("uuid") == sys.argv[2]:
+        print(node.get("address") or "", end="")
+        break
+PYADDR
+}
+
 # Whether a retry may touch this Worker: its checkpoint records a machine the
 # trusted readback still answers with. A missing or unreadable record is a
 # refusal — a retry mutates a host, and the wrong host is a second Worker.
 _worker_binding_confirmed() {
-    local identity="$1" host="$2" recorded observed digest
+    local identity="$1" host="$2" recorded observed digest target
     [[ -n "$identity" ]] || return 1
     declare -F draft_checkpoint_binding_digest >/dev/null 2>&1 || return 1
     declare -F recovery_observe_worker_binding >/dev/null 2>&1 || return 1
     recorded=$(draft_checkpoint_binding_digest "$identity") || return 1
     [[ -n "$recorded" ]] || return 1
-    observed=$(recovery_observe_worker_binding "$host" "${GOWAVE_SSH_PORT:-22}") || return 1
+    target=$(_worker_management_address "$(draft_checkpoint_field "$identity" node_uuid)") || true
+    [[ -n "$target" ]] || target="$host"
+    observed=$(recovery_observe_worker_binding "$target" "${GOWAVE_SSH_PORT:-22}") || return 1
     digest=$(printf '%s' "$observed" | python3 -c '
 import json
 import sys
