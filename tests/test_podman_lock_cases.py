@@ -684,6 +684,32 @@ class CaseHarness:
         return None
 
 
+class TestLockLossReleasesOnFailure(CaseHarness, HolderCase, unittest.TestCase):
+    """A `require` that fires while the pair is held releases it."""
+
+    def test_a_failed_assertion_inside_the_case_leaves_no_holder(self):
+        # The damage makes the first gate check after the acquisition fail, which
+        # is exactly where the case used to leave both holder sessions running.
+        damage = mock.patch.object(
+            lock_cases, "pair_lock_gate",
+            lambda _lock, _phase: types.SimpleNamespace(ok=True, status="", error=""),
+        )
+        with damage:
+            with self.assertRaises(AssertionError):
+                lock_cases.case_lock_loss(self.product)
+        # The lease file keeps the last holder's pid whether or not its session is
+        # alive, so the evidence is the kernel lock itself: a surviving holder is
+        # still holding the flock on its host.
+        held = {
+            container: not lock_cases._flock_free(self.host, container)
+            for container in self.sandboxes
+        }
+        self.assertEqual(
+            held, {container: False for container in self.sandboxes},
+            f"a holder session survived the failed assertion: {held}",
+        )
+
+
 class TestLockDrivers(CaseHarness, HolderCase, unittest.TestCase):
     """The three drivers, run whole."""
 
@@ -771,6 +797,26 @@ def _check_alive_that_ignores_the_release(lock):
     if getattr(lock, "release_unconfirmed", False):
         return True
     return _REAL_CHECK_ALIVE(lock)
+
+
+class TestPostLockMarkerField(unittest.TestCase):
+    """The published field is computed from the captured output."""
+
+    ENTRIES = [
+        {"label": "status", "marker": "GoWave Auto NGINX Service Status"},
+        {"label": "install", "marker": "Starting installation"},
+    ]
+
+    def test_a_marker_in_the_output_turns_the_field_false(self):
+        outputs = {"status": "GoWave Auto NGINX Service Status", "install": "lock held"}
+        self.assertFalse(lock_cases.markers_absent(self.ENTRIES, outputs))
+
+    def test_no_marker_anywhere_is_true(self):
+        outputs = {"status": "lock held", "install": "lock held"}
+        self.assertTrue(lock_cases.markers_absent(self.ENTRIES, outputs))
+
+    def test_an_entry_point_that_produced_no_output_is_not_a_marker(self):
+        self.assertTrue(lock_cases.markers_absent(self.ENTRIES, {"status": "", "install": ""}))
 
 
 class TestCaseGuards(CaseHarness, HolderCase, unittest.TestCase):

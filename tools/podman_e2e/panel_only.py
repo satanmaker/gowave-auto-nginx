@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from tools.live_vps.versions import output_matches_expected_version, version_token
 
-from . import aio, ingress_matrix, topology
+from . import aio, ingress_matrix, topology, unreachable
 from . import matrix as matrix_data
 from .runner import Case, CaseBlocked, require
 
@@ -52,6 +52,19 @@ TRAFFIC_PORTS = ("8443", "8444")
 # Read on the host: the units, the sockets, the binaries that should not exist,
 # the rendered configuration. Nothing here writes, so the case runs before the
 # registration adds API state to the same host.
+def credential_key_count_script(path: str = "/root/gowave-credentials.txt") -> str:
+    """One line holding how many of the three documented keys the file carries.
+
+    `grep -c … || echo 0` printed twice — grep's own `0` and the fallback — and
+    the section parser read three lines where the shape check expects two.
+    """
+    return (
+        f"count=$(grep -cE '^(ADMIN_USERNAME|ADMIN_PASSWORD|SCOPED_API_TOKEN)=' "
+        f"{path} 2>/dev/null || true)\n"
+        "printf '%s\\n' \"${count:-0}\"\n"
+    )
+
+
 HOST_SHAPE_SCRIPT = (
     "systemctl is-active gowave.service nginx.service fail2ban.service || true\n"
     "echo '==unit'\n"
@@ -65,9 +78,8 @@ HOST_SHAPE_SCRIPT = (
     + "".join(f"test -e {path} && echo {path}\n" for path in WORKER_BINARIES)
     + "echo '==credentials'\n"
     "stat -c '%a %U %G' /root/gowave-credentials.txt 2>/dev/null || echo 'absent'\n"
-    "grep -cE '^(ADMIN_USERNAME|ADMIN_PASSWORD|SCOPED_API_TOKEN)=' "
-    "/root/gowave-credentials.txt 2>/dev/null || echo 0\n"
-    "echo '==lineages'\n"
+    + credential_key_count_script()
+    + "echo '==lineages'\n"
     "certbot certificates 2>/dev/null | sed -n 's/.*Certificate Name: //p' | sort\n"
     "echo '==nginx'\n"
     "nginx -t 2>&1; echo \"nginx_t=$?\"\n"
@@ -856,28 +868,23 @@ def case_refused_payload(product: PanelOnlyProduct) -> Dict[str, Any]:
 
 
 def case_add_node_refused(product: PanelOnlyProduct) -> Dict[str, Any]:
-    """``MN-ADD-NODE-REFUSED``: the wizard refuses an unverifiable Panel before mutating.
+    """``MN-ADD-NODE-REFUSED``: the wizard refuses where no Panel is managed.
 
-    The scenario is the operator's second and third mistake in one flow: a Panel
-    address that does not answer a verified API, entered for a deployment that
-    already exists. The attempt must stop at the verification step, so the case
-    reads three independent facts — the verification message on the operator's
-    stream, the absence of the mutation sentinel and of the credential prompt,
-    and a Panel surface whose node list is byte-for-byte the one it had before.
+    The Panel-only host runs the Panel, and this installer manages exactly one:
+    the mistake under test is asking the wizard to onboard a Worker from a host
+    that does not run it. The attempt must stop before any Worker deployment, so
+    the case reads three independent facts — the refusal sentence on the
+    operator's stream, the absence of the mutation sentinel, and a Panel surface
+    whose node list is byte-for-byte the one it had before.
 
-    The Panel is named, not addressed: the wizard refuses a bare address before
-    it probes anything, so the case names one no resolver can answer and the flow
-    is refused at the API check itself.
+    The flow asks nothing on stdin: the probe feeds empty input, so a question
+    the refusal should have replaced would hang rather than pass as a refusal.
     """
     host = product.require_installed()
 
     before = aio.panel_probe(product, ADD_NODE_REFUSED_CASE_ID, "surface")
     nodes_before = (before.get("surface") or {}).get("nodes") or {}
 
-    resolution = aio.add_node_refused_resolution(
-        product.podman, host.target_name, ADD_NODE_REFUSED_CASE_ID,
-    )
-    aio.require_add_node_refused_premise(ADD_NODE_REFUSED_CASE_ID, resolution)
     script = aio.add_node_refusal_script()
     started = time.monotonic()
     proc = product.podman.exec_bash(
@@ -895,31 +902,21 @@ def case_add_node_refused(product: PanelOnlyProduct) -> Dict[str, Any]:
     require(
         ADD_NODE_REFUSED_CASE_ID,
         not outcome.ok,
-        f"the wizard accepted a Panel address that cannot be verified and exited "
+        f"the wizard accepted an add-node request where no Panel is managed and exited "
         f"{outcome.returncode}:\n{output[-4000:]}",
     )
-    reported = [marker for marker in aio.PANEL_VERIFICATION_FAILURES if marker in output]
+    refusal_reported = aio.ADD_NODE_NO_PANEL_REFUSAL in output
     require(
         ADD_NODE_REFUSED_CASE_ID,
-        bool(reported),
-        "the refusal named no verification failure, so it stopped for some other reason "
-        f"(expected one of {list(aio.PANEL_VERIFICATION_FAILURES)}):\n{output[-4000:]}",
+        refusal_reported,
+        "the refusal did not name the missing Panel, so it stopped for some other reason "
+        f"(expected {aio.ADD_NODE_NO_PANEL_REFUSAL!r}):\n{output[-4000:]}",
     )
     require(
         ADD_NODE_REFUSED_CASE_ID,
         "GOWAVE_CMD_NODE_CALLED" not in output,
         "the refused attempt reached the Worker deployment boundary, so a mutation began "
-        f"before the Panel was verified:\n{output[-4000:]}",
-    )
-    # `read -p` prints its prompt only when stdin is a terminal, so the absence of
-    # a credential prompt would prove nothing here. The sentinel above is the real
-    # reading: Worker credentials are collected before `cmd_node add` and handed to
-    # it, so a boundary that was never crossed received none of them.
-    require(
-        ADD_NODE_REFUSED_CASE_ID,
-        f"Verifying Panel API at {aio.ADD_NODE_REFUSED_PANEL}..." in output,
-        "the flow never reached the verification step for the address it was given, so the "
-        f"refusal below cannot be attributed to Panel verification:\n{output[-4000:]}",
+        f"before the flow refused:\n{output[-4000:]}",
     )
 
     after = aio.panel_probe(product, ADD_NODE_REFUSED_CASE_ID, "surface")
@@ -932,11 +929,9 @@ def case_add_node_refused(product: PanelOnlyProduct) -> Dict[str, Any]:
     )
 
     return {
-        "panel_address": aio.ADD_NODE_REFUSED_PANEL,
-        "verification_failure_reported": reported,
+        "refusal_reported": refusal_reported,
         "wizard_returncode": outcome.returncode,
         "mutation_boundary_reached": "GOWAVE_CMD_NODE_CALLED" in output,
-        "verification_step_reached": True,
         "panel_node_names_before": nodes_before.get("names"),
         "panel_node_names_after": nodes_after.get("names"),
         "output_tail": outcome.tail(2000),
@@ -971,6 +966,11 @@ def cases(
         # API rule and no listener on either the installed port or a port the
         # product never uses, the operator's SSH ports still public, and the
         # same answer after the unit a reboot runs re-applies the files.
+        # The unreachable-address decision: the menu's own question, answered with
+        # skip, before any key is authorised or the node is contacted.
+        Case(unreachable.CASE_ID, "panel-only",
+             lambda context: unreachable.case_unreachable_decision(product, unreachable.CASE_ID),
+             timeout_seconds=unreachable.TIMEOUT_SECONDS),
         Case(ingress_matrix.PANEL_ONLY_CASE_ID, "panel-only",
              lambda context: ingress_matrix.case_panel_only_ingress(product, context),
              timeout_seconds=2 * ingress_matrix.POLICY_TIMEOUT_SECONDS

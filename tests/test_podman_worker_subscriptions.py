@@ -201,7 +201,7 @@ class TestWorkerSubscriptionCases(unittest.TestCase):
 
     def test_a_yaml_addressing_both_nodes_is_accepted(self):
         engine = engine_representations()
-        engine["mihomo"]["proxy_details"] = [
+        engine["mihomo"]["proxy_endpoints"] = [
             {"name": "REALITY", "type": "vless", "server": topology.PANEL_DOMAIN},
             {"name": "XHTTP", "type": "vless", "server": topology.PANEL_DOMAIN},
             {"name": "WS", "type": "vless", "server": topology.WORKER_DOMAIN},
@@ -239,7 +239,7 @@ class TestWorkerSubscriptionCases(unittest.TestCase):
             "xray_json.entries": 8,
             "xray_json.dials": dials + worker_dials,
             "mihomo.proxies": 8,
-            "mihomo.proxy_details": [
+            "mihomo.proxy_endpoints": [
                 {"name": "REALITY", "type": "vless", "server": topology.PANEL_DOMAIN},
                 {"name": "XHTTP", "type": "vless", "server": topology.PANEL_DOMAIN},
                 {"name": "WS", "type": "vless", "server": topology.PANEL_DOMAIN},

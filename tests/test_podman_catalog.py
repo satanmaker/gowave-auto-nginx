@@ -78,7 +78,8 @@ class TestImplementationRegistry(unittest.TestCase):
     def test_the_registry_names_the_driver_and_evidence_of_a_known_case(self):
         self.assertEqual(self.registry["AIO-04"]["aio"]["driver"], "aio:case_services")
         self.assertEqual(
-            self.registry["AIO-04"]["aio"]["evidence"], ["listeners", "units", "update_helper"],
+            self.registry["AIO-04"]["aio"]["evidence"],
+            ["listeners", "prestart_policy", "units", "update_helper"],
             "the in-panel update helper probe is its own evidence key, not a clause of `units`",
         )
         self.assertEqual(
@@ -576,6 +577,8 @@ class TestJustifiedExclusions(unittest.TestCase):
             {
                 "PO-INSTALL", "PO-HOST", "PO-FIREWALL", "PO-API", "PO-SQUAD",
                 "PO-SQUAD-REFUSED",
+                # The add-node menu's unreachable-address decision runs here.
+                "PO-UNREACHABLE",
                 # The add-node refusal runs in this topology too: the Panel exists
                 # here and the mutation boundary is crossed nowhere.
                 "MN-ADD-NODE-REFUSED",
@@ -705,7 +708,7 @@ class TestPodmanFirstPromotion(unittest.TestCase):
     def test_every_podman_first_case_names_an_owner_and_a_target_the_specs_state(self):
         vocabulary = self.vocabulary()
         self.assertEqual(len(self.extras), self.document["counts"]["podman_first"])
-        self.assertEqual(len(self.extras), 139)
+        self.assertEqual(len(self.extras), 145)
         for case in self.extras:
             self.assertEqual(case["runs_in"], ["podman"], case["id"])
             self.assertEqual(case["state"], "incubating", case["id"])
@@ -762,8 +765,8 @@ class TestScenarioClassification(unittest.TestCase):
 
     def test_every_live_scenario_is_classified_and_the_counts_agree(self):
         scenarios = catalog.parse_live_spec()
-        self.assertEqual(len(scenarios), 125)
-        self.assertEqual(len(self.table), 125)
+        self.assertEqual(len(scenarios), 130)
+        self.assertEqual(len(self.table), 130)
         counted = {"container": 0, "partial": 0, "live-only": 0}
         for scenario in scenarios:
             environment, note = catalog.classify(scenario.requirement, scenario.title, self.table)
@@ -958,6 +961,31 @@ class TestPromotionPath(unittest.TestCase):
             any("promotion criteria must declare a positive green_runs" in problem
                 for problem in problems),
             problems,
+        )
+
+
+class TestDivergenceGuardSwappedCounts(unittest.TestCase):
+    """A swap of two configurations' counts is a divergence, not a permutation."""
+
+    def test_counts_swapped_between_configurations_are_reported(self):
+        import tempfile
+
+        import yaml as _yaml
+
+        matrix = _yaml.safe_load(catalog.MATRIX_PATH.read_text(encoding="utf-8"))
+        counts = matrix["topologies"]["aio"]["positive_case_counts"]
+        counts["disabled"], counts["enabled"] = counts["enabled"], counts["disabled"]
+        with tempfile.TemporaryDirectory() as directory:
+            swapped = Path(directory) / "matrix.yaml"
+            swapped.write_text(_yaml.safe_dump(matrix, sort_keys=True), encoding="utf-8")
+            original = catalog.MATRIX_PATH
+            try:
+                catalog.MATRIX_PATH = swapped
+                errors = catalog.divergence_guard()
+            finally:
+                catalog.MATRIX_PATH = original
+        self.assertTrue(
+            any("Positive case count for aio/vision_disabled" in error for error in errors), errors
         )
 
 

@@ -11,6 +11,37 @@ from .ssh import SSHClient
 from .panel_api import E2EPanelClient
 
 
+#: The verdicts the verifier's own output can carry.
+MTLS_VERDICTS = ("authenticated", "mtls_only", "failed")
+
+
+def mtls_http_verdict(output: str, ok: bool) -> str:
+    """`authenticated`, `mtls_only` or `failed`, read from the verifier's words.
+
+    The verifier prints `mTLS 1.3 control plane verification PASSED.` after a
+    `Node response: HTTP/1.1 200 OK` (authenticated) or `… 401 Unauthorized`
+    (mTLS only, no bearer). Anything else — including a run that merely contains
+    the text `200 OK` somewhere — is a failure.
+    """
+    # The verifier publishes its own verdict and exits non-zero for `mtls_only`,
+    # so the exit status cannot decide this: an mTLS-only answer is a passed
+    # control plane without the authenticated read.
+    for line in output.splitlines():
+        if line.startswith("MTLS_VERDICT="):
+            verdict = line.split("=", 1)[1].strip()
+            return verdict if verdict in MTLS_VERDICTS else "failed"
+    if not ok or "mTLS 1.3 control plane verification PASSED" not in output:
+        return "failed"
+    for line in output.splitlines():
+        if line.startswith("Node response:"):
+            status = line.split(":", 1)[1].strip()
+            if "200 OK" in status:
+                return "authenticated"
+            if "401 Unauthorized" in status:
+                return "mtls_only"
+    return "failed"
+
+
 def verify_worker_mtls(
     master_ssh: SSHClient,
     worker_ip: str,
@@ -41,7 +72,11 @@ def verify_worker_mtls(
     out = res.stdout
     payload_crypto_pass = "Payload cryptographic verification PASSED" in out
     mtls_handshake_pass = "Handshake SUCCESS: TLSv1.3 negotiated" in out
-    worker_http_health_pass = "200 OK" in out
+    # The verifier's own verdict, not a substring of its output: a `failed` run
+    # can print an unrelated `200 OK`, and a `401 Unauthorized` is the answer the
+    # verifier calls healthy.
+    verdict = mtls_http_verdict(out, res.ok)
+    worker_http_health_pass = verdict == "authenticated"
 
     panel_worker_auth_pass = False
     if panel_client:
@@ -53,13 +88,19 @@ def verify_worker_mtls(
             "worker-1", timeout=ready_timeout, poll_interval=3
         )
 
-    status = "PASS" if (res.ok and payload_crypto_pass and mtls_handshake_pass and worker_http_health_pass and panel_worker_auth_pass) else "FAIL"
+    # `mtls_only` is a passed control plane without a bearer token: it is not the
+    # authenticated read, and it is not a failure of the Node either.
+    # `mtls_only` exits non-zero by design, so `res.ok` is not part of this: the
+    # verdict is.
+    status = "PASS" if (verdict != "failed" and payload_crypto_pass
+                        and mtls_handshake_pass and panel_worker_auth_pass) else "FAIL"
 
     return {
         "status": status,
         "payload_crypto_pass": payload_crypto_pass,
         "mtls_handshake_pass": mtls_handshake_pass,
         "worker_http_health_pass": worker_http_health_pass,
+        "worker_http_verdict": verdict,
         "panel_worker_auth_pass": panel_worker_auth_pass,
         "panel_worker_ready_timeout": ready_timeout,
         "verifier_exit_code": res.returncode,

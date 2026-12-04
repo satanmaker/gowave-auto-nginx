@@ -89,18 +89,30 @@ TEST_TEARDOWN_POLICY=PRESERVE
         self.assertEqual(cfg.worker_known_hosts_path, "/tmp/known_hosts")
 
     def test_reality_fingerprint_defaults_to_firefox(self):
-        content = self.valid_content.replace("198.51.100.1", "93.184.216.34").replace("198.51.100.2", "93.184.216.35")
+        # The fixture already holds the addresses this case is about; the two
+        # replaces that used to sit here rewrote strings it never contained.
+        content = self.valid_content
+        self.assertIn("MASTER_IP=93.184.216.34", content)
+        self.assertIn("WORKER_IP=93.184.216.35", content)
         cfg = load_config(self._write_config(content))
         self.assertEqual(cfg.reality_fingerprint, "firefox")
 
     def test_reality_fingerprint_accepts_chrome_override(self):
-        content = self.valid_content.replace("198.51.100.1", "93.184.216.34").replace("198.51.100.2", "93.184.216.35")
+        # The fixture already holds the addresses this case is about; the two
+        # replaces that used to sit here rewrote strings it never contained.
+        content = self.valid_content
+        self.assertIn("MASTER_IP=93.184.216.34", content)
+        self.assertIn("WORKER_IP=93.184.216.35", content)
         content += "\nREALITY_FINGERPRINT=Chrome\n"
         cfg = load_config(self._write_config(content))
         self.assertEqual(cfg.reality_fingerprint, "chrome")
 
     def test_reality_fingerprint_rejects_unknown_value(self):
-        content = self.valid_content.replace("198.51.100.1", "93.184.216.34").replace("198.51.100.2", "93.184.216.35")
+        # The fixture already holds the addresses this case is about; the two
+        # replaces that used to sit here rewrote strings it never contained.
+        content = self.valid_content
+        self.assertIn("MASTER_IP=93.184.216.34", content)
+        self.assertIn("WORKER_IP=93.184.216.35", content)
         content += "\nREALITY_FINGERPRINT=opera\n"
         with self.assertRaises(ValueError):
             load_config(self._write_config(content))

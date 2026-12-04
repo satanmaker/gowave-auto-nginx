@@ -44,7 +44,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Sequence, Set
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 from uuid import uuid4
 
 CREDENTIALS_FILE = "/root/gowave-credentials.txt"
@@ -78,7 +78,7 @@ MOBILE_USER_AGENT = "v2rayNG/1.8.5"
 XRAY_USER_AGENT = "Xray/26.11.9"
 MIHOMO_USER_AGENT = "mihomo/1.19.34"
 CLASH_USER_AGENT = "clash.meta/1.19.34"
-SINGBOX_USER_AGENT = "sing-box/1.10.0"
+SINGBOX_USER_AGENT = "sing-box/1.14.6"
 
 # A header that names no client family at all. The Panel's rule is "non-empty
 # header", not "a header naming this format", so this is what proves the suite
@@ -376,6 +376,13 @@ def surface(panel: Panel) -> Dict[str, Any]:
         # one the Panel answers on its own.
         "uuids": {
             str(node.get("name", "")): str(node.get("uuid") or "") for node in nodes
+        },
+        # The country the record holds. The label renders it and the Panel draws
+        # it, so a case comparing a written country with a read one compares the
+        # record's own field rather than a value it passed in.
+        "countries": {
+            str(node.get("name", "")): str(node.get("countryCode") or "")
+            for node in nodes
         },
     }
 
@@ -675,17 +682,25 @@ def media_type(value: str) -> str:
     return (value or "").split(";", 1)[0].strip().lower()
 
 
-def server_secret_values(
+def server_secret_values_and_skips(
     password: str, env_files: Sequence[str] = PRODUCT_ENV_FILES
-) -> List[str]:
-    """The server-side values a subscription must never carry, read without echoing.
+) -> Tuple[List[str], int]:
+    """The server-side values a scan looks for, and how many it had to leave out.
 
     The Panel's signing key, the Node's key and the administrator's password are
     what a leak would hand an attacker; a client needs none of them. They are
     read here only to be compared, and every fact this module reports about them
     is a count.
+
+    The administrator's password is a secret at any length: it is chosen by the
+    operator, not generated here, and a six-character one is still the login to
+    the Panel. Only the values read out of the product's environment files meet
+    the length floor, because a short string there is ordinary prose; whatever
+    that floor drops is counted, so a narrower scan is reported instead of
+    passing as a complete one.
     """
     values: List[str] = [password] if password else []
+    skipped = 0
     for env_file in env_files:
         path = Path(env_file)
         if not path.is_file():
@@ -694,14 +709,25 @@ def server_secret_values(
             name, separator, value = line.partition("=")
             if not separator or name.strip() not in SERVER_SECRET_KEYS:
                 continue
-            values.append(value.strip().strip("'\""))
+            candidate = value.strip().strip("'\"")
+            if not candidate:
+                continue
+            if len(candidate) < MIN_SCANNED_SECRET_LENGTH:
+                skipped += 1
+                continue
+            values.append(candidate)
     unique: List[str] = []
     for value in values:
-        # A short value matches ordinary prose, so it could not distinguish a
-        # leak from a coincidence; the floor is the one the redaction filter uses.
-        if len(value) >= MIN_SCANNED_SECRET_LENGTH and value not in unique:
+        if value not in unique:
             unique.append(value)
-    return unique
+    return unique, skipped
+
+
+def server_secret_values(
+    password: str, env_files: Sequence[str] = PRODUCT_ENV_FILES
+) -> List[str]:
+    """The values themselves, for a caller that has no place to report the skips."""
+    return server_secret_values_and_skips(password, env_files)[0]
 
 
 def secret_forms(value: str) -> List[bytes]:
@@ -747,6 +773,7 @@ def subscriptions(
     edge_base: str = "",
     ca_file: Optional[str] = None,
     secrets_to_scan: Sequence[str] = (),
+    secrets_skipped: int = 0,
 ) -> Dict[str, Any]:
     """Fetch every served representation once and store its payload for the clients.
 
@@ -768,6 +795,9 @@ def subscriptions(
         "short_uuid_length": len(short_uuid),
         "representations": {},
         "secret_needles": len(secrets_to_scan),
+        # Values the scan could not look for. A zero here is what makes the
+        # needle count describe every secret the host holds.
+        "secret_skipped": secrets_skipped,
     }
     for name, template, user_agent in REPRESENTATIONS:
         path = template.format(short_uuid=short_uuid)
@@ -973,6 +1003,21 @@ def wait_for_new_history_row(
     return result
 
 
+def drain_history(panel: Panel, user_id: Any, seen: Set[Any]) -> None:
+    """Fold every history row that exists now into ``seen``.
+
+    A row the Panel's writer inserts *after* a wait timed out arrives during the
+    next request, and reading the history for that request then found it fresh:
+    the late row of one request was attributed to the next, so a forged header
+    could be called clean on another request's evidence. Draining the history
+    before each request is sent is what keeps the two apart.
+    """
+    for row in _subscription_history(panel, user_id):
+        ident = row.get("id")
+        if ident is not None:
+            seen.add(ident)
+
+
 def local_source_address(base_url: str) -> str:
     """The source address this process's own request to ``base_url`` will carry.
 
@@ -1063,6 +1108,7 @@ def panel_vhost_hygiene(
     # under.
     facts["probe_source_ip"] = local_source_address(edge_base)
     seen = {row.get("id") for row in _subscription_history(panel, user["id"])}
+    drain_history(panel, user["id"], seen)
     control = request(edge_base, f"/api/sub/{short_uuid}", MOBILE_USER_AGENT, ca_file=ca_file)
     peer = ""
     row = wait_for_new_history_row(panel, user["id"], seen) if control["status"] == 200 else None
@@ -1070,10 +1116,12 @@ def panel_vhost_hygiene(
         peer = str(row.get("requestIp") or "")
         seen.add(row.get("id"))
     facts["peer_recorded_ip"] = peer
+    facts["peer_attributed"] = row is not None
 
     # Every header the Panel reads before the socket address, forged one at a
     # time so a listener that clears all but one is reported by name.
     for header in PANEL_CLIENT_IP_HEADERS:
+        drain_history(panel, user["id"], seen)
         answer = request(
             edge_base, f"/api/sub/{short_uuid}", MOBILE_USER_AGENT,
             ca_file=ca_file, headers=((header, FORGED_CLIENT_IP),),
@@ -1082,9 +1130,20 @@ def panel_vhost_hygiene(
         recorded = ""
         if row is not None:
             recorded = str(row.get("requestIp") or "")
-            seen.add(row.get("id"))
+        # Exactly one row has to be new, or none can be attributed: a row the
+        # writer inserted late carries a higher id than this request's own, so
+        # "the newest unseen row" may be the previous request's. Reading such a
+        # header against it is how a forged address was called clean.
+        fresh = [item for item in _subscription_history(panel, user["id"])
+                 if item.get("id") not in seen]
+        attributed = row is not None and len(fresh) == 1
+        for item in fresh:
+            seen.add(item.get("id"))
+        if not attributed:
+            recorded = ""
         facts["client_ip"][header] = {
             "status": answer["status"],
+            "attributed": attributed,
             "recorded_ip": recorded,
             "forged_was_recorded": recorded == FORGED_CLIENT_IP,
             "recorded_is_peer": bool(recorded) and recorded == peer,
@@ -1937,6 +1996,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         return 0
 
     username, password = read_credentials(Path(args.credentials))
+    secret_values, secret_skips = server_secret_values_and_skips(password)
     panel = Panel(args.panel_url)
     facts = {"login": login(panel, username, password)}
     if args.scope in ("surface", "all"):
@@ -1949,7 +2009,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         payload_dir = Path(args.payload_dir) if args.payload_dir else None
         facts["subscriptions"] = subscriptions(
             panel, payload_dir, edge_base=args.edge_base, ca_file=args.ca or None,
-            secrets_to_scan=server_secret_values(password),
+            secrets_to_scan=secret_values,
+            secrets_skipped=secret_skips,
         )
     if args.scope == "ua-absent":
         facts["policy"] = user_agent_policy(panel, None, "absent")

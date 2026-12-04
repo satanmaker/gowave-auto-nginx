@@ -91,9 +91,11 @@ class TestReadme(unittest.TestCase):
 
     def test_quick_start_precedes_contents_and_runs_release_installer(self):
         expected = [
+            "apt-get", "update", "&&",
+            "apt-get", "install", "-y", "git", "ca-certificates", "&&",
             "git", "clone", "--branch", "main",
             "https://github.com/satanmaker/gowave-auto-nginx.git", "&&",
-            "cd", "gowave-auto-nginx", "&&", "sudo", "./gowave-auto.sh",
+            "cd", "gowave-auto-nginx", "&&", "./gowave-auto.sh",
         ]
         headings = (("Quick start", "Contents"), ("Быстрый старт", "Содержание"))
         for page, (quick_start, contents) in zip(PAGES, headings):
@@ -103,6 +105,36 @@ class TestReadme(unittest.TestCase):
                 self.assertIsNotNone(section)
                 self.assertNotRegex(section[1], r"(?m)^## ")
                 self.assertEqual(executable_examples(section[1]), [expected])
+                # A minimal host ships neither git nor ca-certificates, so the
+                # block has to install both before it clones.
+                self.assertIn("ca-certificates", section[1])
+
+    def test_installation_fallback_repeats_the_quick_start_block(self):
+        # A reader who skips the Quick start meets the same commands in the
+        # installation section: one block, root-first, token for token.
+        headings = (("Quick start", "Contents"), ("Быстрый старт", "Содержание"))
+        sections = (
+            ("## 6. Installation", "## 7. First login and first client connection"),
+            ("## 6. Установка", "## 7. Первый вход и первое подключение"),
+        )
+        for page, (quick_start, contents), (start, end) in zip(PAGES, headings, sections):
+            with self.subTest(page=page.name):
+                text = page.read_text(encoding="utf-8")
+                quick = re.search(rf"^## {quick_start}\n(.*?)^## {contents}$", text, re.M | re.S)
+                self.assertIsNotNone(quick)
+                quick_start_tokens = executable_examples(quick[1])
+                self.assertEqual(len(quick_start_tokens), 1)
+                installation = re.search(
+                    rf"^{re.escape(start)}\n(.*?)^{re.escape(end)}$", text, re.M | re.S
+                )
+                self.assertIsNotNone(installation)
+                fallback = executable_examples(installation[1])
+                self.assertIn(quick_start_tokens[0], fallback)
+                for block in fallback:
+                    self.assertNotEqual(
+                        block[:2], ["sudo", "apt-get"],
+                        "obtaining Git must not begin with sudo: a root login has no sudo route",
+                    )
 
     def test_reachability_and_legal_notice_precede_contents(self):
         # Prose is not compared by any other check, so a block that lands on one
@@ -237,6 +269,94 @@ class TestReadme(unittest.TestCase):
         source = (ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
         with self.assertRaisesRegex(AssertionError, "status"):
             check_commands(text.replace("gowave-auto.sh status", "gowave-auto.sh state"), source)
+
+
+class TestTheResultSectionsStayPaired(unittest.TestCase):
+    """The Russian guide carries the whole result section, not a truncated one.
+
+    Its first bullet stopped at «Трафик» and the rest of the section sat under a
+    duplicated «Закреплённое ядро Xray» heading, so the reader lost two of the
+    three outcomes and the pin section appeared twice.
+    """
+
+    def section(self, page, heading):
+        text = (ROOT / page).read_text(encoding="utf-8")
+        start = text.index(heading)
+        try:
+            end = text.index("\n<a id=", start)
+        except ValueError:
+            end = text.index("\n### ", start)
+        body = text[start:end]
+        self.assertTrue(body.strip(), f"{heading} is empty in {page}")
+        return body, text
+
+    def test_the_russian_section_has_the_english_sections_shape(self):
+        english, _ = self.section("README.md", "### Read the final result and retry only the failed node")
+        russian, russian_text = self.section("README.ru.md", "### Читайте итог и повторяйте только упавший узел")
+        self.assertEqual(russian.count("\n- **"), english.count("\n- **"),
+                         "the Russian result section lost one of its outcomes")
+        self.assertEqual(
+            len([block for block in russian.split("\n\n") if block.strip()]),
+            len([block for block in english.split("\n\n") if block.strip()]),
+            "the Russian section lost one of its paragraphs",
+        )
+        self.assertEqual(russian_text.count("### Закреплённое ядро Xray"), 1,
+                         "the pin section appears more than once")
+
+
+class TestThePinsAreTheDocumentedOnes(unittest.TestCase):
+    """One release per component: the product default, the matrix and the guides.
+
+    A deployment that follows `latest` changes under the operator between two
+    runs — on 2026-12-03 the Node moved from 1.1.6 to 1.1.7 overnight and the
+    applied-config cases failed on all four images. The places that name a
+    release are therefore compared to each other, so a pin can only move in a
+    commit that moves all of them.
+    """
+
+    def product_default(self, module: str, variable: str) -> str:
+        text = (ROOT / "modules" / module).read_text(encoding="utf-8")
+        match = re.search(rf'^{variable}="([^"]+)"', text, re.MULTILINE)
+        self.assertIsNotNone(match, f"{module} declares no {variable}")
+        return match.group(1)
+
+    def pinned(self) -> dict:
+        manifest = yaml.safe_load((ROOT / "tests/cases/matrix.yaml").read_text(encoding="utf-8"))
+        return {
+            "panel": (
+                self.product_default("panel.sh", "GOWAVE_DEFAULT_VERSION"),
+                str(manifest["product"]["panel_version"]),
+                "GOWAVE_PANEL_VERSION",
+            ),
+            "node": (
+                self.product_default("node.sh", "GOWAVE_NODE_DEFAULT_VERSION"),
+                str(manifest["product"]["node_version"]),
+                "GOWAVE_NODE_VERSION",
+            ),
+        }
+
+    def test_the_product_defaults_and_the_matrix_name_the_same_release(self):
+        for component, (product, matrix, _variable) in self.pinned().items():
+            with self.subTest(component=component):
+                self.assertNotEqual(product, "latest",
+                                    f"the {component} default follows upstream instead of a pin")
+                self.assertEqual(product, matrix,
+                                 f"the {component} pin and the matrix disagree")
+
+    def test_each_guide_names_the_pinned_release_and_the_opt_out(self):
+        for component, (product, _matrix, variable) in self.pinned().items():
+            for page in PAGES:
+                with self.subTest(component=component, page=page.name):
+                    row = next(
+                        (line for line in page.read_text(encoding="utf-8").splitlines()
+                         if line.startswith(f"| `{variable}` |")),
+                        "",
+                    )
+                    self.assertTrue(row, f"{page.name} documents no {variable}")
+                    self.assertIn(product, row,
+                                  f"{page.name} does not name the pinned {component} release")
+                    self.assertIn("latest", row,
+                                  f"{page.name} does not name the explicit opt-out")
 
 
 if __name__ == "__main__":

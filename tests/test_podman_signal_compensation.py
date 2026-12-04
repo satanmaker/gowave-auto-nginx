@@ -406,6 +406,30 @@ class TestSignalCompensationCase(unittest.TestCase):
 class TestSignalCompensationDamage(unittest.TestCase):
     """Each clause is damaged on its own and the case refuses for that reason."""
 
+
+    def test_a_hup_run_that_keeps_its_temp_file_is_refused(self):
+        # The HUP facts feed the cleanup verdict: the field used to read `term.*`
+        # only, so a HUP run that left its temp file changed nothing.
+        seen = {}
+        original = signal_compensation._evidence
+
+        def spy(values):
+            seen.update(values)
+            return original(values)
+
+        signal_compensation._evidence = spy
+        try:
+            run_case("aio")
+        finally:
+            signal_compensation._evidence = original
+        self.assertIn("hup.temp_file_left", seen)
+        mutated = dict(seen)
+        mutated["hup.temp_file_left"] = "1"
+        with self.assertRaises(AssertionError) as caught:
+            original(mutated)
+        self.assertIn("temp", str(caught.exception).lower())
+
+
     def setUp(self):
         self._directory = tempfile.TemporaryDirectory(prefix="gowave-signal-damage-")
         self.addCleanup(self._directory.cleanup)

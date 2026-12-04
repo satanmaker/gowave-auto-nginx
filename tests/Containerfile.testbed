@@ -19,6 +19,11 @@ RUN if grep -qi '^ID=ubuntu' /etc/os-release; then \
 # Ubuntu mirrors occasionally answer an update with an empty index, which turns
 # every package name into "Unable to locate"; the same fetch succeeds moments
 # later. Retrying keeps a mirror blip from reddening an acceptance matrix.
+#
+# `cpio` is here for the suite that runs *inside* this rootfs: the `systemd`
+# suite carries `test_systemd_boot`, whose matrix case builds a rootfs of its own,
+# and `boot.sh` refuses to start without `cpio` — the same dependency the QEMU
+# job installs on the host.
 RUN set -eu; ok=0; \
     for attempt in 1 2 3 4; do \
         if apt-get update && apt-get install -y --no-install-recommends \
@@ -31,6 +36,7 @@ RUN set -eu; ok=0; \
     curl \
     tar \
     gzip \
+    cpio \
     openssl \
     sqlite3 \
     ufw \

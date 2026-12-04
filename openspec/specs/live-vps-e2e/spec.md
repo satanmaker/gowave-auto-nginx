@@ -33,7 +33,6 @@ first remote modification and report the disqualifying evidence.
 
 ---
 
-
 ### Requirement: Complete Mutation-Target Baseline and Resource Ownership
 
 The runner SHALL inventory every host resource that the exact pinned Master or Worker install, failure
@@ -72,7 +71,6 @@ or non-restorable pre-existing state SHALL fail the disposable gate before the f
 - **THEN** every transaction-created object is removed only while its identity/digest still match, every
   supported pre-existing object is restored to its recorded content and metadata, and any externally
   modified or unverifiable object is preserved with cleanup reported as incomplete
-
 
 ### Requirement: Preflight SSH Trust and DNS Verification
 
@@ -285,6 +283,17 @@ check succeeds; the Panel's own update helper is armed; and `gowave-auto.sh heal
 
 ---
 
+### Requirement: Effective Panel service policy on the Master
+
+The live runner SHALL verify the running Panel's effective sandbox and database permissions after fresh installation on the Master in All-in-One and Multi-Node deployments. The equivalent Podman probe SHALL run in both topologies. The live probe SHALL NOT trigger an update.
+
+#### Scenario: Master reports the effective service policy
+
+- **GIVEN** a fresh Master installation completed with exit code 0
+- **WHEN** the runner reads `systemctl show gowave.service` on Master and stats `/opt/gowave/gowave.db`
+- **THEN** the service is active, `ProtectSystem` is `strict`, `ProtectHome`, `PrivateDevices`, `PrivateTmp`, `NoNewPrivileges`, `MemoryDenyWriteExecute`, `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectControlGroups`, `RestrictSUIDSGID` and `LockPersonality` are `yes`, `UMask` is `0077`, `CapabilityBoundingSet` is `cap_net_bind_service`, and `ReadWritePaths` includes `/opt/gowave` without a broader writable exception
+- **AND** no `gowave.service.d/90-unprivileged.conf` exists and the database is `0600 gowave:gowave`
+
 ### Requirement: Distributed Worker VPS Deployment Verification
 
 After `gowave-auto.sh node add worker-1`, the runner SHALL verify successful registration,
@@ -423,10 +432,10 @@ default, overridable via `REALITY_FINGERPRINT`) and every TLS host carries `fing
 
 #### Scenario: Internal Squad contains all provisioned inbound UUIDs
 
-- **GIVEN** both nodes are registered with four (or five) inbounds each
+- **GIVEN** both nodes are registered with four inbounds each, and five on a host that carries a Vision domain
 - **WHEN** runner queries `GET /api/internal-squads` for `Default MVP Squad`
-- **THEN** the squad's inbound list contains exactly the eight (or ten) UUIDs (four or five from Master profile, four or five from
-  Worker profile) with no duplicates — verified by set equality
+- **THEN** the squad's inbound list contains exactly eight, nine or ten UUIDs — four from each profile plus one
+  for every Vision domain the pair enables — with no duplicates, verified by set equality
 
 #### Scenario: Two nodes and two config profiles with correct structure
 
@@ -632,7 +641,6 @@ syntax checks do not count.
   no certificate is downloaded at runtime, and a missing or mismatched pin fails preflight before any
   remote modification
 
-
 #### Scenario: Production mode does not add Staging roots to trust
 
 - **GIVEN** `ACME_MODE=production`
@@ -676,7 +684,7 @@ execute guaranteed cleanup and post-case baseline verification.
 | **NEG-01**  | Preflight SSH    | Host key absent or mutated in `known_hosts` | Terminate before any remote modification |
 | **NEG-02**  | Preflight SSH    | Target SSH port closed / unreachable | Terminate with connectivity timeout before execution |
 | **NEG-03**  | Preflight DNS    | Domain resolves to wrong IP address | Terminate before remote modification |
-| **NEG-04**  | Preflight DNS    | Missing AAAA record when `ENABLE_IPV6=true` | Preflight failure before execution |
+| **NEG-04**  | Preflight DNS    | Missing, incorrect or extra AAAA when `ENABLE_IPV6=true`, or any published AAAA when `ENABLE_IPV6=false` | Preflight terminates before remote execution; no remote mutation |
 | **NEG-05**  | ACME Install     | Certbot challenge failure (NXDOMAIN / blocked 80) | Installation aborts; services not marked healthy |
 | **NEG-06**  | NGINX Config     | Syntax corruption in `/etc/nginx/conf.d/*.conf` | `nginx -t` fails; runner blocks activation |
 | **NEG-07**  | Worker Node      | `systemctl stop gowave-node` on Worker | Panel detects offline; `isConnected` becomes `false` |
@@ -774,7 +782,6 @@ while its recorded identity and digest still match. Unverifiable ownership requi
 - **WHEN** compensation or teardown completes under TEST_TEARDOWN_POLICY=PRESERVE
 - **THEN** the report records the package changes as retained residual state and distinguishes transaction compensation from restoration of the original OS baseline; the VPS is not eligible for another clean-baseline run until re-imaged or restored through the verified snapshot procedure
 
-
 ### Requirement: Signal-Safe and Verifiable Transaction Compensation
 
 Worker deployment and Master orchestration SHALL provide crash/signal-safe, transaction-scoped compensation.
@@ -801,7 +808,6 @@ the ownership journal and pre-install baseline.
 - **WHEN** Master finalizes the failed node add transaction
 - **THEN** it retains both recovery records, reports the overall operation as INCOMPLETE, and MUST NOT
   mark the transaction rolled back or committed until both sides are verified
-
 
 ### Requirement: Teardown Policy Enforcement
 
@@ -919,7 +925,6 @@ operator commands.
 - **WHEN** the runner acquires the pair-wide lock
 - **THEN** it fails closed before any remote modification and does not follow, replace or unlink the object
 
-
 ### Requirement: Durable Run State for Partial CLI Modes
 
 The runner SHALL persist an atomic mode-`0600` `run-state.json` under `artifacts/live-vps/<TEST_RUN_ID>/`
@@ -1008,7 +1013,6 @@ the declared teardown policy completed. `SKIP` and `NOT_RUN` are non-passing.
   `overall` is the status string. All version and digest values are required to satisfy Pinned Version Fidelity;
   no secret, raw shortUuid, subscription content or private key is included.
 
-
 ### Requirement: Local Operator Credential Bootstrap and Cleanup
 
 Live VPS acceptance SHALL use the local Linux operator controller. GitHub Actions MUST NOT store target VPS
@@ -1056,11 +1060,11 @@ be INCOMPLETE; aggregate counters MUST NOT be a PASS fallback. PCAP files and pa
 
 ### Requirement: Local interactive operator entrypoint
 
-The system MUST provide a Linux local operator entrypoint that collects Master and Worker public IPv4 addresses, SSH ports and logins, hidden SSH passwords, Master Panel/REALITY/Vision domains, Worker NGINX/REALITY domains, and ACME registration email. The interactive topology MUST support exactly three required Master domains and two required Worker domains without requiring a Worker Vision domain.
+The system MUST provide a Linux local operator entrypoint that collects both targets' public IPv4 addresses, SSH ports, logins and hidden SSH passwords, the Master Panel and REALITY domains, the Worker NGINX and REALITY domains, and the ACME registration email. Exactly two Master domains and two Worker domains are required; each host's Vision domain is independently optional and adds only its own inbound.
 
 #### Scenario: Five-domain input is validated before network access
 
-- **WHEN** the operator enters the two target addresses and five domain names
+- **WHEN** the operator enters the two target addresses and the domain names (five when both Vision domains are enabled, four when neither is)
 - **THEN** the controller validates all values with the strict configuration parser before opening either SSH connection
 - **AND** invalid IPs, duplicate domains, invalid FQDNs, or unsupported SSH accounts abort without contacting either VPS
 
@@ -1130,3 +1134,34 @@ The live two-VPS E2E acceptance workflow MUST run from the operator's Linux cont
 
 - **WHEN** the operator launches the local controller
 - **THEN** target credentials remain on the local control machine and the existing E2E runner executes with temporary SSH keys and strict host-key verification
+
+### Requirement: Redaction writes never follow symlinks
+
+A redaction writer SHALL create its temporary file in the target directory with `O_CREAT|O_EXCL|O_NOFOLLOW`, mode `0600`, write, fsync and rename over the target, so a pre-planted symlink cannot redirect captured output.
+
+#### Scenario: A planted symlink is not followed
+
+- **GIVEN** a symlink placed at the temporary path a redaction writer would use
+- **WHEN** the writer runs
+- **THEN** it refuses or replaces the temporary path without writing through the link, and the link target is unchanged
+
+#### Scenario: Captured output is written atomically
+
+- **WHEN** redaction completes
+- **THEN** the target holds the redacted text, its mode is `0600`, and no temporary sibling remains
+
+### Requirement: Prerequisite and verification failures report their real status
+
+A live-run failure caused by an absent prerequisite SHALL be recorded and exited as INCOMPLETE, and a verification failure SHALL fail the run naming the case; neither SHALL be swallowed or converted into a skipped case.
+
+#### Scenario: A missing prerequisite is INCOMPLETE
+
+- **GIVEN** a run whose prerequisite (a tool, a host or a credential) is absent
+- **WHEN** the run ends
+- **THEN** the exit status and the artifact both say INCOMPLETE, not FAIL
+
+#### Scenario: A signature failure is not swallowed
+
+- **GIVEN** a case whose signature or integrity check raises
+- **WHEN** the runner records the case
+- **THEN** the run fails, the case is named, and no case silently disappears from the report

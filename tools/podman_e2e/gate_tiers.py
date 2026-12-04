@@ -93,26 +93,28 @@ def _run_gate(
 ) -> Dict[str, str]:
     """Run the real entrypoint with the suite command replaced by a child process."""
     out, err = io.StringIO(), io.StringIO()
-    patches: List[Any] = [
-        mock.patch.object(pre_push, "repository_state", return_value=(PROBE_COMMIT, "clean")),
-        mock.patch.object(pre_push, "suite_command", side_effect=lambda topology: commands[topology]),
-        mock.patch.object(pre_push.os, "geteuid", return_value=euid),
-    ]
-    if clock is not None:
-        values = list(clock)
+    with tempfile.TemporaryDirectory(prefix="gowave-prepush-record-") as records:
+        patches: List[Any] = [
+            mock.patch.object(pre_push, "repository_state", return_value=(PROBE_COMMIT, [])),
+            mock.patch.object(pre_push, "ARTIFACT_ROOT", Path(records)),
+            mock.patch.object(pre_push, "suite_command", side_effect=lambda topology: commands[topology]),
+            mock.patch.object(pre_push.os, "geteuid", return_value=euid),
+        ]
+        if clock is not None:
+            values = list(clock)
 
-        def fake_clock() -> float:
-            # The gate asks twice; anything else that reads the clock while the
-            # patch is in place gets the last value instead of a StopIteration.
-            return values.pop(0) if len(values) > 1 else values[0]
+            def fake_clock() -> float:
+                # The gate asks twice; anything else that reads the clock while
+                # the patch is in place gets the last value instead of a StopIteration.
+                return values.pop(0) if len(values) > 1 else values[0]
 
-        patches.append(mock.patch.object(pre_push.time, "monotonic", side_effect=fake_clock))
-    with contextlib.ExitStack() as stack:
-        for patch in patches:
-            stack.enter_context(patch)
-        stack.enter_context(contextlib.redirect_stdout(out))
-        stack.enter_context(contextlib.redirect_stderr(err))
-        status = pre_push.main([])
+            patches.append(mock.patch.object(pre_push.time, "monotonic", side_effect=fake_clock))
+        with contextlib.ExitStack() as stack:
+            for patch in patches:
+                stack.enter_context(patch)
+            stack.enter_context(contextlib.redirect_stdout(out))
+            stack.enter_context(contextlib.redirect_stderr(err))
+            status = pre_push.main([])
     return {"status": str(status), "out": out.getvalue(), "err": err.getvalue()}
 
 
@@ -126,7 +128,7 @@ def _recorded_call() -> Dict[str, Any]:
 
     with contextlib.ExitStack() as stack:
         stack.enter_context(
-            mock.patch.object(pre_push, "repository_state", return_value=(PROBE_COMMIT, "clean"))
+            mock.patch.object(pre_push, "repository_state", return_value=(PROBE_COMMIT, []))
         )
         stack.enter_context(mock.patch.object(pre_push.os, "geteuid", return_value=0))
         stack.enter_context(mock.patch.object(pre_push.subprocess, "run", side_effect=fake_run))
@@ -666,7 +668,9 @@ def case_divergence_guard(product: Any, context: Any) -> Dict[str, Any]:
         shifted_path = root / "catalog.yaml"
         catalog_data.write_catalog(shifted, shifted_path)
         drift = catalog_data.divergence_guard(catalog_path=shifted_path)
-        drift_message = "Positive case counts diverge between catalog and matrix for aio: "
+        # The guard names the configuration it read, not only the topology: the
+        # sentence is per-count so a swap between two configurations is reported.
+        drift_message = "Positive case count for aio/"
         require(
             DIVERGENCE_CASE_ID,
             any(error.startswith(drift_message) for error in drift),

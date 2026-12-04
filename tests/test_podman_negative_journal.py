@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Suite nonroot: a Worker whose transport never answered is not registered.
 
-``NEG-03`` is §Negative Scenario and Fault Injection Tests in
+``NEG-13`` is §Negative Scenario and Fault Injection Tests in
 ``openspec/specs/podman-e2e/spec.md``: when the SSH
 connection to a Worker is interrupted mid-installation, the recovery journal on
 the Master is not ``COMMITTED``, the recorded rollback removes the partial Panel
@@ -74,7 +74,7 @@ def healthy_report(topology="aio"):
         "journal_api_side": "ROLLED_BACK",
         "operator_reads_incomplete": "1",
         "no_success_line": "1",
-        "refusal_line": "ssh: connect to host 127.0.0.2 port 22: Connection refused",
+        "refusal_line": "ssh: connect to host 127.0.0.2 port 2222: Connection refused",
         "state_snapshot_usable": "1",
         "state_matches_snapshot": "1",
         "state_nodes_before": str(nodes),
@@ -350,6 +350,28 @@ class TestNegativeJournalScript(unittest.TestCase):
                                 f"{key} is read by the case and printed by nothing")
 
 
+class TestTransportRefusalTokens(unittest.TestCase):
+    """Only the ssh client's own sentence counts as a severed transport."""
+
+    def test_the_clients_sentences_are_recognised(self):
+        for line in (
+            "ssh: connect to host 10.0.0.2 port 2222: Connection refused",
+            "ssh: Could not resolve hostname node.example.com: Name or service not known",
+            "root@10.0.0.2: Permission denied (publickey).",
+            "Connection timed out during banner exchange",
+        ):
+            with self.subTest(line=line):
+                self.assertTrue(negative_journal.is_transport_refusal(line))
+
+    def test_a_local_refusal_is_not_a_transport_refusal(self):
+        for line in (
+            "cp: cannot create regular file '/var/lib/gowave-auto-nginx/state.json': Permission denied",
+            "Error: No route to host in the operator's notes",
+        ):
+            with self.subTest(line=line):
+                self.assertFalse(negative_journal.is_transport_refusal(line))
+
+
 class TestNegativeJournalCase(unittest.TestCase):
     """The case holds on both contours and reports the facts it decides."""
 
@@ -426,7 +448,7 @@ class TestNegativeJournalDamage(unittest.TestCase):
 
     def assert_refused(self, damage):
         _, refusal = run_case(damage=damage)
-        self.assertIsNotNone(refusal, f"{damage} did not make NEG-03 refuse")
+        self.assertIsNotNone(refusal, f"{damage} did not make NEG-13 refuse")
         self.assertIn(EXPECTED_REFUSALS[damage], refusal)
 
     def test_a_port_with_a_listener_is_refused(self):

@@ -15,9 +15,9 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 
 | Requirement | Scenario | Matrix rows | Cases | Tests | Job | Gap |
 | --- | --- | --- | --- | --- | --- | --- |
-| Independent All-in-One acceptance topology | All-in-One clean installation | — | `AIO-INSTALL`, `AIO-PACKAGES`, `AIO-04`, `AIO-01`, `AIO-03`, `AIO-05`, `AIO-02`, `TLS-01`, `NGX-04` | `test_podman_aio.TestAioSuite`, `test_podman_aio.TestAioVerificationCases`, `test_podman_aio.TestTlsCaBundleCase`, `test_podman_aio.TestVisionRouteCase`, `test_podman_runner.TestPodmanRunnerContract` | All-in-One Podman Acceptance | — |
+| Independent All-in-One acceptance topology | All-in-One clean installation | — | `AIO-INSTALL`, `AIO-PACKAGES`, `AIO-PRESTART-WINDOW`, `AIO-04`, `AIO-06`, `AIO-01`, `AIO-03`, `AIO-05`, `AIO-02`, `TLS-01`, `NGX-04` | `test_podman_aio.TestAioSuite`, `test_podman_aio.TestAioVerificationCases`, `test_podman_aio.TestTlsCaBundleCase`, `test_podman_aio.TestVisionRouteCase`, `test_podman_runner.TestPodmanRunnerContract` | All-in-One Podman Acceptance | — |
 | Independent All-in-One acceptance topology | All-in-One repeated provisioning | — | `AIO-IDEMPOTENT`, `AIO-RESTART` | `test_podman_aio.TestIdempotentCase`, `test_podman_aio.TestRestartCase` | All-in-One Podman Acceptance | — |
-| Independent Multi-Node acceptance topology | Multi-Node clean installation and registration | — | `NGX-PIN`, `MN-INSTALL`, `WRK-04`, `WRK-05`, `CLUS-01`, `CLUS-02`, `CLUS-03` | `test_podman_multi_node.TestMultiNodeSuite`, `test_podman_multi_node.TestWorkerRegistrationCase`, `test_podman_multi_node.TestNginxPinCase`, `test_podman_cluster.TestClusterCases` | Multi-Node Podman Acceptance | — |
+| Independent Multi-Node acceptance topology | Multi-Node clean installation and registration | — | `NGX-PIN`, `MN-INSTALL`, `AIO-06`, `WRK-04`, `WRK-05`, `CLUS-01`, `CLUS-02`, `CLUS-03` | `test_podman_multi_node.TestMultiNodeSuite`, `test_podman_multi_node.TestWorkerRegistrationCase`, `test_podman_multi_node.TestNginxPinCase`, `test_podman_cluster.TestClusterCases` | Multi-Node Podman Acceptance | — |
 | Independent Multi-Node acceptance topology | Master and Worker optional domain configuration | — | `MN-VISION`, `NGX-04` | `test_podman_cluster.TestVisionCase`, `test_podman_multi_node.TestMultiNodeCounts`, `test_podman_multi_node.TestVisionRouteCase` | Multi-Node Podman Acceptance | — |
 | Independent Multi-Node acceptance topology | Worker dispatch is observed without the secret | — | `MN-ARGV-OBSERVER` | `test_podman_argv_observer.TestStraceParsing`, `test_podman_argv_observer.TestAcceptanceFixtures`, `test_podman_argv_observer.TestObserverWiring`, `test_podman_argv_observer.TestNodeAddIsTraced`, `test_podman_argv_observer.TestArgvObserverCase`, `test_podman_argv_observer.TestObserverDocumentation` | Multi-Node Podman Acceptance | — |
 | Independent Multi-Node acceptance topology | Multi-Node deployment with one failed node and partial success | — | `MN-PARTIAL-SUCCESS` | `test_podman_multi_node.TestPartialSuccessCase` | Multi-Node Podman Acceptance | — |
@@ -30,13 +30,20 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 | Real Panel subscription lifecycle | Subscription is issued, updated where supported, and revoked | — | `AIO-CLIENT`, `AIO-REVOKE`, `MN-REVOKE` | `test_podman_traffic.TestRevocationCase`, `test_podman_aio.TestPanelApiCases` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
 | Panel subscription representations | Base64 share-link list matches the profile inventory | — | `SUB-B64` | `test_podman_subscriptions.TestSubscriptionCases`, `test_podman_subscriptions.TestSubscriptionClientProbe` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
 | Panel subscription representations | Xray JSON is validated in both served shapes | — | `SUB-JSON-SHAPES` | `test_podman_subscriptions.TestSubscriptionCases` | All-in-One Podman Acceptance | — |
+| Panel subscription representations | Sing-box JSON is loaded by the pinned client | — | `SUB-SERVED` | `test_podman_subscriptions.TestSubscriptionClientProbe`, `test_podman_subscriptions.TestSubscriptionCases` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
 | Versioned protocol and client coverage matrix | Complete client and inbound matrix is executed | `REALITY/xray`, `REALITY/mihomo`, `XHTTP/xray`, `XHTTP/mihomo`, `WS/xray`, `WS/mihomo`, `TROJAN-GRPC/xray`, `TROJAN-GRPC/mihomo`, `master/REALITY/xray`, `master/REALITY/mihomo`, `master/XHTTP/xray`, `master/XHTTP/mihomo`, `master/WS/xray`, `master/WS/mihomo`, `master/TROJAN-GRPC/xray`, `master/TROJAN-GRPC/mihomo`, `worker/REALITY/xray`, `worker/REALITY/mihomo`, `worker/XHTTP/xray`, `worker/XHTTP/mihomo`, `worker/WS/xray`, `worker/WS/mihomo`, `worker/TROJAN-GRPC/xray`, `worker/TROJAN-GRPC/mihomo` | `AIO-MATRIX`, `MN-MATRIX`, `WRK-06`, `AIO-DP-*`, `MN-DP-*` | `test_podman_matrix.TestMatrixCatalog`, `test_podman_traffic.TestMatrixCase`, `test_podman_multi_node.TestMultiNodeCounts` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
+| Versioned protocol and client coverage matrix | Sing-box client pin is 1.14.6 or newer | — | `SUB-SERVED` | `test_podman_client_image.TestClientImageContract`, `test_podman_docs.TestSubscriptionFamilyInventory` | Lint, Completeness, and Suite Nonroot | — |
 | Real client data-plane verification | Supported protocol transfers payload | `REALITY/xray`, `REALITY/mihomo`, `XHTTP/xray`, `XHTTP/mihomo`, `WS/xray`, `WS/mihomo`, `TROJAN-GRPC/xray`, `TROJAN-GRPC/mihomo`, `master/REALITY/xray`, `master/REALITY/mihomo`, `master/XHTTP/xray`, `master/XHTTP/mihomo`, `master/WS/xray`, `master/WS/mihomo`, `master/TROJAN-GRPC/xray`, `master/TROJAN-GRPC/mihomo`, `worker/REALITY/xray`, `worker/REALITY/mihomo`, `worker/XHTTP/xray`, `worker/XHTTP/mihomo`, `worker/WS/xray`, `worker/WS/mihomo`, `worker/TROJAN-GRPC/xray`, `worker/TROJAN-GRPC/mihomo` | `AIO-MATRIX`, `MN-MATRIX`, `AIO-DP-*`, `MN-DP-*` | `test_podman_traffic.TestDataPlaneCase`, `test_podman_traffic.TestTrafficProbeTransfer`, `test_podman_worker_subscriptions.TestWorkerDataPlaneCase`, `test_podman_multi_node.TestDataPlaneSourceEvidence` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
 | Real client data-plane verification | Prohibited destination remains inaccessible | — | `AIO-NEG-DEST` | `test_podman_traffic.TestTrafficProbeProhibited`, `test_podman_aio.TestNegativeCases` | All-in-One Podman Acceptance | — |
 | Deterministic DNS and ACME fixtures | Certificate issuance and renewal | — | `ACME-01`, `ACME-02`, `TLS-01` | `test_podman_aio.TestAcmeRenewalCase`, `test_podman_acme_fixture.TestPodmanAcmeFixture` | All-in-One Podman Acceptance | — |
 | Deterministic DNS and ACME fixtures | DNS A/AAAA and TTL behavior | — | `DNS-01` | `test_podman_dns.TestDnsCase`, `test_fixture_dns.TestDnsFixture` | All-in-One Podman Acceptance | — |
 | Deterministic DNS and ACME fixtures | NXDOMAIN and stale-answer handling | — | `DNS-01` | `test_podman_dns.TestDnsCaseWiring`, `test_podman_dns.TestDnsProbe` | All-in-One Podman Acceptance | — |
 | Deterministic DNS and ACME fixtures | ACME challenge and service failure | — | `ACME-02`, `NGX-WORKER-ACME80` | `test_podman_aio.TestAcmeOutageCase`, `test_podman_multi_node.TestAcme80Case` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
+| Worker configuration is read through the Node's own interface | The applied configuration is the one the Node activated | — | `WRK-06` | `test_podman_worker_state.TestWorkerConfigCase`, `test_podman_worker_state.TestWorkerProbeContract` | Multi-Node Podman Acceptance | — |
+| Worker configuration is read through the Node's own interface | A release that keeps no configuration file is still measured | — | `WRK-06`, `MN-VISION` | `test_podman_worker_state.TestWorkerProbeContract`, `test_podman_worker_state.TestWorkerConfigCase` | Multi-Node Podman Acceptance | — |
+| Worker configuration is read through the Node's own interface | Missing state fails loudly | — | `WRK-06` | `test_podman_worker_state.TestWorkerConfigCase` | Multi-Node Podman Acceptance | — |
+| A failure phase measures from the attempt it blames | A silent success does not become the failure's effect | — | `ACME-02` | `test_podman_aio.TestAcmeOutageCase`, `test_podman_aio.TestAcmeRenewalProbe` | All-in-One Podman Acceptance | — |
+| A failure phase measures from the attempt it blames | A failing attempt that mutates is still caught | — | `ACME-02` | `test_podman_aio.TestAcmeOutageCase` | All-in-One Podman Acceptance | — |
 | Camouflage decoy and certificate lineage | Decoy renders for the apex each role owns | — | `DECOY-01`, `NGX-COVER-DERIVE`, `NGX-COVER-SITE`, `NGX-DECOY-ROUTE`, `MN-WORKER-EDGE` | `test_podman_aio.TestDecoyCase`, `test_podman_multi_node.TestCoverDeriveCase`, `test_podman_multi_node.TestCoverSiteCase`, `test_podman_multi_node.TestDecoyRouteCase`, `test_podman_multi_node.TestWorkerEdgeCase` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
 | Camouflage decoy and certificate lineage | Unresolvable cover names block rendering | — | `NGX-COVER-UNRESOLVED` | `test_podman_multi_node.TestCoverUnresolvedCase` | Multi-Node Podman Acceptance | — |
 | Camouflage decoy and certificate lineage | Worker keeps its decoy and ACME route | — | `NGX-WORKER-ACME80`, `NGX-DECOY-ROUTE`, `MN-MIGRATE` | `test_podman_multi_node.TestAcme80Case`, `test_podman_multi_node.TestDecoyRouteCase`, `test_podman_multi_node.TestWorkerMigrationCase` | Multi-Node Podman Acceptance | — |
@@ -67,6 +74,7 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 | Live scenario parity | Parity inventory matches both suites | — | `GATE-DIVERGENCE` | `test_podman_matrix.TestMatrixCatalog`, `test_podman_gate_tiers.TestGateTiers` | Lint, Completeness, and Suite Nonroot | — |
 | Live scenario parity | Partial case splits the proof | — | `DP-09`, `DP-10`, `DP-11` | `test_podman_matrix.TestMatrixCatalog`, `test_podman_staging_trust.TestStagingTrustCases` | Lint, Completeness, and Suite Nonroot | — |
 | Live scenario parity | Podman-first case has a promotion target | — | — | `test_podman_aio.TestAcmeRenewalCase.test_the_case_is_catalogued_as_an_incubating_podman_first_case`, `test_podman_aio.TestAcmeOutageCase.test_the_case_is_catalogued_as_an_incubating_podman_first_case` | Lint, Completeness, and Suite Nonroot | — |
+| Live scenario parity | The specification does not restate counts | — | — | `test_spec_statements.TestCorrectedSpecStatements.test_live_scenario_parity_restates_no_classification_count` | Lint, Completeness, and Suite Nonroot | — |
 | Trustworthy result and diagnostics | Secret redaction | — | — | `test_podman_redaction.TestRedactionFilter`, `test_podman_redaction.TestArtifactTreeHoldsNoSentinel`, `test_podman_redaction.TestDiagnosticsNeverPrintValues` | Lint, Completeness, and Suite Nonroot | — |
 | Trustworthy result and diagnostics | Unexpected skip | — | `GATE-STATUS` | `test_podman_runner.TestResultSemantics`, `test_podman_status.TestStatusCase` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
 | Trustworthy result and diagnostics | Install-dependent case without a successful installation | — | — | `test_podman_aio.TestDiagnosticArtifactsCase` | All-in-One Podman Acceptance, Lint, Completeness, and Suite Nonroot | — |
@@ -82,13 +90,33 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 | Node installation is proven without the GitHub API | A blocked API contour still installs the node | — | — | `test_podman_aio.TestAioSuite` | All-in-One Podman Acceptance | — |
 | Node installation is proven without the GitHub API | The opt-out control fails on the same contour | — | — | `test_podman_aio.TestAioSuite` | All-in-One Podman Acceptance | — |
 | Node installation is proven without the GitHub API | Evidence is read from the installed side | — | — | `test_podman_aio.TestAioSuite` | All-in-One Podman Acceptance | — |
+| Host payload construction escapes operator-supplied values | A value with a quote stays a value | — | — | `test_hosts_block_json.TestHostsBlockReportIsJSON` | Lint, Completeness, and Suite Nonroot | — |
+| Host payload construction escapes operator-supplied values | Serialized payload round-trips | — | — | `test_hosts_block_json.TestHostsBlockReportIsJSON` | Lint, Completeness, and Suite Nonroot | — |
+| Credential scans cover every length and encoding they claim | A short password is still scanned | — | — | `test_secret_scan_coverage.TestShortPasswordIsScanned` | Lint, Completeness, and Suite Nonroot | — |
+| Credential scans cover every length and encoding they claim | A short base64 form is still scanned | — | — | `test_argv_probe_short_secret.TestShortSecretEncodingsAreScanned` | Lint, Completeness, and Suite Nonroot | — |
+| Credential scans cover every length and encoding they claim | A clean trace still reports absent | — | — | `test_secret_scan_coverage.TestShortPasswordIsScanned` | Lint, Completeness, and Suite Nonroot | — |
+| Fixtures hold no other-readable private material | Fixture key mode is asserted | — | — | `test_podman_traffic.TestTrafficTopology` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
+| Fixtures hold no other-readable private material | Fixture cleanup removes the material | — | — | `test_podman_traffic.TestTrafficTopology` | All-in-One Podman Acceptance | — |
+| Pre-push gate refuses a dirty worktree | A modified tracked file stops the gate | — | — | `test_podman_pre_push.TestTheGateRefusesARealDirtyTree` | Lint, Completeness, and Suite Nonroot | — |
+| Pre-push gate refuses a dirty worktree | The override is recorded | — | — | `test_podman_pre_push.TestPrePushGate` | Lint, Completeness, and Suite Nonroot | — |
+| Acceptance assertions are falsifiable | An assertion made of constants is rejected | — | — | `test_podman_behaviors.TestBehaviorInventory` | Lint, Completeness, and Suite Nonroot | — |
+| Acceptance assertions are falsifiable | Removing the property turns the case red | — | — | `test_podman_mutation_baseline.TestMutationBaselineCase` | All-in-One Podman Acceptance | — |
+| Acceptance assertions are falsifiable | A mutation probe is recorded | — | — | `test_podman_mutation_baseline.TestMutationBaselineCase` | All-in-One Podman Acceptance | — |
+| Acceptance probes emit no credential values | Proxy credentials never reach probe output | — | — | `test_podman_redaction.TestProbeStdoutHoldsNoSentinel` | Lint, Completeness, and Suite Nonroot | — |
+| Acceptance probes emit no credential values | Redaction is asserted on probe output | — | — | `test_podman_redaction.TestProbeStdoutHoldsNoSentinel` | Lint, Completeness, and Suite Nonroot | — |
+| Acceptance probes emit no credential values | An unknown credential field is masked by key | — | — | `test_podman_subscriptions.TestLiveSubscriptionProbeCredentials` | Lint, Completeness, and Suite Nonroot | — |
+| Interruption evidence attributes the product process | The product, not the wrapper, is signalled | — | — | `test_podman_signal_compensation.TestSignalCompensationCase` | All-in-One Podman Acceptance | — |
+| Interruption evidence attributes the product process | A wrapper death does not prove a kill | — | — | `test_podman_signal_compensation.TestSignalCompensationDamage` | Lint, Completeness, and Suite Nonroot | — |
+| Interruption evidence attributes the product process | A trapped signal is not a terminate | — | — | `test_podman_signal_compensation.TestSignalCompensationCase` | All-in-One Podman Acceptance | — |
 
 ## Cases serving a requirement that states no scenario
 
 | Requirement | Cases |
 | --- | --- |
+| Independent Panel-only acceptance topology | `PO-UNREACHABLE` |
 | Real Panel subscription lifecycle | `AIO-AUTH` |
 | Panel subscription representations | `SUB-EDGE`, `SUB-EDGE-BAD` |
+| Independent All-in-One acceptance topology | `AIO-UNREACHABLE` |
 | Independent All-in-One acceptance topology | `NGX-HYGIENE`, `NGX-SCANNER` |
 | Independent All-in-One acceptance topology | `PRE-INPUTS`, `PRE-INPUTS-BAD` |
 | Independent All-in-One acceptance topology | `PRE-PROXY-CIDR`, `PRE-PROXY-CIDR-OVERRIDE` |
@@ -109,7 +137,7 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 | Live scenario parity | `TXN-01` |
 | Live scenario parity | `TXN-02` |
 | Live scenario parity | `TXN-03` |
-| Live scenario parity | `NEG-03` |
+| Live scenario parity | `NEG-13` |
 | Live scenario parity | `OWN-01` |
 | Live scenario parity | `OWN-02` |
 | Live scenario parity | `OWN-03` |
@@ -118,13 +146,14 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 | Live scenario parity | `HOOK-04` |
 | Live scenario parity | `HOOK-01` |
 | Live scenario parity | `REV-01`, `REV-02`, `BOOT-02` |
-| Live scenario parity | `NEG-01`, `NEG-04` |
+| Live scenario parity | `NEG-01-15`, `NEG-01-10` |
 | Live scenario parity | `AIO-AUTH-NEG`, `MN-DUP-ADD`, `RED-01`, `RED-02`, `APIC-01` |
-| Independent Multi-Node acceptance topology | `MN-ENV-CONTRACT` |
+| Independent Multi-Node acceptance topology | `MN-ENV-CONTRACT`, `MN-NODE-NAME` |
 | Independent All-in-One acceptance topology | `VERIFIED-ARTIFACT-FETCH` |
 | Independent All-in-One acceptance topology | `PINNED-INSTALLER-HOSTS` |
 | Independent All-in-One acceptance topology | `PANEL-ASSET-VERIFICATION` |
 | Trustworthy result and diagnostics | `FAIL-STEP` |
+| Lifecycle recovery acceptance | `AIO-DOMAIN-CHANGE`, `AIO-DOMAIN-CHANGE-NEG` |
 
 ## Named behaviours
 
@@ -172,7 +201,7 @@ whose numbers disagree with `tests/cases/matrix.yaml`.
 
 | Contract | Live requirement | Shared observable | Cases | Counts |
 | --- | --- | --- | --- | --- |
-| subscription-policy | Real Subscription Delivery and User-Agent Policy | Both suites fetch the payload from the real Panel and judge the status the installed User-Agent policy returns, so a missing or blank header is an outcome rather than a canned 403. | `SUB-01`, `SUB-02`, `SUB-03`, `SUB-04` | proxy-capable outbounds per subscription 8/9/10 |
+| subscription-policy | Real Subscription Delivery and User-Agent Policy | Both suites fetch the payload from the real Panel and compare the answer with the status pinned as SUBSCRIPTION_UA_REFUSAL_STATUS = 403 in tools/live_vps/subscriptions.py, so a missing or blank header must return that 403 and not merely any refusal. | `SUB-01`, `SUB-02`, `SUB-03`, `SUB-04` | proxy-capable outbounds per subscription 8/9/10 |
 | case-counts | Data Plane E2E Traffic Through All VPN Endpoints | Both suites require every active endpoint to be exercised by a real Xray and a real Mihomo process, so the pair owes sixteen, eighteen or twenty runtime cases and the Vision combinations add two each. | `DP-15` | mandatory Data Plane runtime cases 16/18/20 |
 | vision-independence | Independent Optional Vision Domains | Enabling Vision on one node leaves the other node's four-inbound topology, certificate and route untouched in both suites, and a Vision failure fails the host that owns it. | `VIS-01`, `VIS-07` | — |
 | firewall-evidence | UFW Firewall Isolation Verification | A refused control-plane connection counts only beside a successful probe from the allowed vantage and firewall evidence read on the target, and ambiguous evidence is INCOMPLETE rather than a firewall PASS. | `FW-01`, `FW-02`, `FW-04` | control-plane port under test 3002 |

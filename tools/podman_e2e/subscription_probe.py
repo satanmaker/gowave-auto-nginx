@@ -42,6 +42,7 @@ from tools.podman_e2e import client_trust  # noqa: E402
 
 XRAY_BINARY = "xray"
 MIHOMO_BINARY = "mihomo"
+SINGBOX_BINARY = "sing-box"
 COMMAND_TIMEOUT_SECONDS = 180
 SOCKS_PORT = 10808
 SHARE_LINK_SCHEMES = ("vless", "trojan")
@@ -59,6 +60,62 @@ SOCKS_INBOUND: Dict[str, Any] = {
 UUID_RE = re.compile(
     r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.IGNORECASE
 )
+
+#: Words that name a credential in the keys the Panel and the engines use. A key
+#: that contains one of them is masked by its name, so a field this probe has
+#: never seen (`client-secret`, `api-key`, `pass`) is covered without a registry
+#: entry. Over-masking a harmless name is the safe direction: the field can be
+#: renamed when its value is genuinely useful evidence.
+CREDENTIAL_KEY_WORDS = (
+    "password", "passwd", "pass", "uuid", "token", "secret", "auth", "key",
+    "credential", "shortid", "short_id",
+)
+
+#: The proxy fields evidence may show: a label, a transport and an endpoint.
+#: Everything else the YAML carries — `uuid`, `password`, `reality-opts`' nested
+#: key material — is dropped here rather than filtered later.
+NON_SECRET_PROXY_FIELDS = (
+    "name", "type", "server", "port", "network", "servername", "sni", "tls",
+    "reality-opts", "alpn", "flow", "udp", "client-fingerprint", "skip-cert-verify",
+)
+
+
+def _names_credential(key: str) -> bool:
+    lowered = key.lower()
+    return any(word in lowered for word in CREDENTIAL_KEY_WORDS)
+
+
+def mask_credential_values(document: Any) -> Any:
+    """Mask every text value under a credential-named key, however it is spelled.
+
+    Counts and booleans are left alone: a count of key *fields* is what the
+    private-key assertion reads, and turning it into a string would replace an
+    evidence value with a placeholder. Text and text lists are the shapes a
+    client identifier arrives in, so those are what the mask replaces.
+    """
+    if isinstance(document, dict):
+        return {key: _mask_under_key(key, value) for key, value in document.items()}
+    if isinstance(document, list):
+        return [mask_credential_values(item) for item in document]
+    return document
+
+
+def _mask_under_key(key: str, value: Any) -> Any:
+    if isinstance(value, dict):
+        return {inner: _mask_under_key(inner, item) for inner, item in value.items()}
+    if isinstance(value, list):
+        masked = [mask_credential_values(item) for item in value]
+        if _names_credential(key):
+            return ["<masked>" if isinstance(item, str) and item else item for item in masked]
+        return masked
+    if _names_credential(key) and isinstance(value, str) and value:
+        return "<masked>"
+    return value
+
+
+def render_facts(facts: Dict[str, Any]) -> str:
+    """The one serializer the probe prints through, with the credential mask on."""
+    return json.dumps(mask_credential_values(facts), sort_keys=True)
 
 
 def sanitize(text: str, limit: int = 800) -> str:
@@ -256,6 +313,19 @@ def run_engine(argv: Sequence[str], timeout: int = COMMAND_TIMEOUT_SECONDS) -> i
     return proc.returncode
 
 
+def engine_banner(binary: str) -> str:
+    """The first line a pinned engine prints for `version`.
+
+    The banner is read from the binary that actually ran, not from the manifest:
+    a label cannot notice that the client the case used is the wrong build.
+    """
+    proc = subprocess.run(
+        [binary, "version"], capture_output=True, text=True, timeout=COMMAND_TIMEOUT_SECONDS,
+    )
+    lines = (proc.stdout or proc.stderr or "").strip().splitlines()
+    return lines[0] if lines else ""
+
+
 def prepare_config(config: Dict[str, Any], ca_file: str) -> Tuple[Dict[str, Any], bool]:
     """Make a Panel-issued config runnable without replacing what the Panel issued.
 
@@ -299,6 +369,27 @@ def mihomo_test(text: str, workdir: Path, label: str) -> int:
     return code
 
 
+def singbox_test(text: str, workdir: Path, label: str) -> Dict[str, Any]:
+    """Check the served sing-box body with the pinned binary and record what ran.
+
+    `sing-box check` parses and validates a whole configuration without binding a
+    listener, so it is the consumer of the `/singbox` representation: the body is
+    one configuration for every profile rather than a subscription a client
+    imports. The version is read back from the binary instead of asserted from
+    the manifest, because 1.10.0 rejects the legiz template's
+    `dns.servers[0].type` object and a label would not have noticed.
+    """
+    path = workdir / f"{label}.json"
+    path.write_text(text, encoding="utf-8")
+    path.chmod(0o600)
+    version = engine_banner(SINGBOX_BINARY)
+    try:
+        code = run_engine([SINGBOX_BINARY, "check", "-c", str(path)])
+    finally:
+        path.unlink()
+    return {"check_exit": code, "binary": SINGBOX_BINARY, "version": version}
+
+
 def scan_mihomo(text: str) -> Dict[str, Any]:
     """Structural facts from the served YAML; Mihomo itself is the validity authority.
 
@@ -312,6 +403,7 @@ def scan_mihomo(text: str) -> Dict[str, Any]:
     members: List[str] = []
     groups = 0
     rules = 0
+    rule_providers = 0
     match_rule = False
     rule_names: set = set()
     section = ""
@@ -327,6 +419,11 @@ def scan_mihomo(text: str) -> Dict[str, Any]:
             section = line.partition(":")[0].strip()
             item_prefix = None
             key_prefix = None
+            continue
+        if section == "rule-providers":
+            # A preset ships its own remote rule sets; the Panel's seed template
+            # carries none, so their absence is how a reader sees "unchanged".
+            rule_providers += 1
             continue
         if section not in ("proxies", "proxy-groups", "rules"):
             continue
@@ -366,7 +463,11 @@ def scan_mihomo(text: str) -> Dict[str, Any]:
     return {
         "proxies": len(proxies),
         "proxy_types": sorted({entry.get("type", "") for entry in proxies if entry.get("type")}),
-        "proxy_details": proxies,
+        "proxy_endpoints": [_proxy_endpoint(entry) for entry in proxies],
+        "proxy_transports": sorted(
+            {entry.get("network", "") or "tcp" for entry in proxies}
+        ),
+        "proxy_servers": sorted({entry.get("server", "") for entry in proxies if entry.get("server")}),
         "duplicate_names": len(names) - len(set(names)),
         "group_members": len(members),
         "missing_group_references": missing,
@@ -375,9 +476,21 @@ def scan_mihomo(text: str) -> Dict[str, Any]:
         ),
         "groups": groups,
         "rules": rules,
+        "rule_providers": rule_providers,
         "rule_names": sorted(rule_names),
         "match_rule": match_rule,
     }
+
+
+def _proxy_endpoint(entry: Dict[str, str]) -> Dict[str, str]:
+    """One proxy as evidence may show it: its label, its transport, its endpoint.
+
+    The allow-list is the first line and the key mask is the second: a proxy
+    field this module has never seen does not reach `facts` at all, and a field
+    whose name states a credential would be masked if it did.
+    """
+    return {key: entry[key] for key in NON_SECRET_PROXY_FIELDS if key in entry}
+
 
 
 # ----------------------------------------------------------------------- scopes
@@ -430,6 +543,10 @@ def representations(payload_dir: str, ca_file: str, workdir: Path) -> Dict[str, 
         # What the client dials, and whether the document also carries the
         # server's half of REALITY. The second is a count of key names, not a
         # guess about values, because a Trojan password is legitimate here.
+        "routing_rules": sorted({
+            len(((entry.get("routing") or {}).get("rules")) or [])
+            for entry in entries if isinstance(entry, dict)
+        }),
         "dials": [dial for dial in (outbound_dials(o) for o in proxy_outbounds(entries)) if dial],
         "private_keys": private_key_markers(raw),
     }
@@ -447,11 +564,15 @@ def representations(payload_dir: str, ca_file: str, workdir: Path) -> Dict[str, 
     except json.JSONDecodeError as exc:
         raise SystemExit(f"the Panel's sing-box JSON is not JSON: {exc}")
     outbounds = parsed_singbox.get("outbounds") if isinstance(parsed_singbox, dict) else None
+    route = parsed_singbox.get("route") if isinstance(parsed_singbox, dict) else None
     facts["singbox"] = {
         "parsed": outbounds is not None,
         "outbounds": len(outbounds or []),
+        "route_rules": len((route or {}).get("rules") or []),
+        "rule_sets": len((route or {}).get("rule_set") or []),
         "private_keys": private_key_markers(singbox),
     }
+    facts["singbox"].update(singbox_test(singbox, workdir, "singbox"))
     return facts
 
 
@@ -623,7 +744,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             facts = json_shapes(args.payload_dir, args.ca, workdir)
         else:
             facts = share_link_facts(args.payload_dir, args.ca, workdir)
-    print(json.dumps(facts, sort_keys=True))
+    print(render_facts(facts))
     return 0
 
 

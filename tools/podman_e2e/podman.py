@@ -522,8 +522,12 @@ class Podman:
                     "volume": ["volume", "rm", "-f"],
                     "network": ["network", "rm", "-f"],
                 }[kind]
-                self._run([*argv, identifier], check=False)
-                removed.append(reference)
+                proc = self._run([*argv, identifier], check=False)
+                # "Reclaimed" is what podman reports, not what the loop tried:
+                # appending the attempt made a refused removal read as cleanup,
+                # and the stale volume it left was never retried.
+                if proc.returncode == 0:
+                    removed.append(reference)
         return removed
 
     def remove_run_resources(self) -> List[str]:

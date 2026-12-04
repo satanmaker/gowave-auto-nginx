@@ -14,6 +14,7 @@ import contextlib
 import copy
 import io
 import json
+import re
 import sys
 import tempfile
 import unittest
@@ -24,6 +25,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools.podman_e2e import catalog, trace  # noqa: E402
+
+LIVE_SUBSCRIPTIONS = REPO_ROOT / "tools" / "live_vps" / "subscriptions.py"
 
 
 class TestTraceabilityRules(unittest.TestCase):
@@ -58,13 +61,20 @@ class TestTraceabilityRules(unittest.TestCase):
         )
 
     def test_every_spec_scenario_has_exactly_one_row(self):
-        # 56 = the 55 the Podman spec stated after `podman-ci-throughput` plus the
-        # one `clarify-deployment-wizard` adds under *Independent Multi-Node
-        # acceptance topology*: the composed wizard correcting a duplicate cover
-        # domain and retrying one failed Worker.
-        self.assertEqual(len(self.spec), 67, "the spec states 67 scenarios")
-        self.assertEqual(len(trace.rows(self.table)), 67)
-        self.assertEqual(len({tuple(row) for row in self.spec}), 67)
+        # The number is counted, not remembered: the spec's own scenario headings
+        # are the expectation, so a scenario added to the spec and a row that is
+        # not is the failure this test names.
+        headings = list(trace.parse_spec())
+        self.assertGreaterEqual(len(headings), 60, "the spec states almost no scenario")
+        self.assertEqual(len(headings), len(set(headings)), "the spec states a scenario twice")
+        self.assertEqual(
+            len(trace.rows(self.table)), len(headings),
+            "the table does not hold one row per spec scenario",
+        )
+        self.assertEqual(
+            {tuple(row) for row in self.spec}, set(headings),
+            "a row is about a scenario the spec no longer states",
+        )
 
     def test_every_declared_case_is_mapped_or_serves_a_requirement(self):
         mapped = {
@@ -410,8 +420,8 @@ class TestTraceabilityRules(unittest.TestCase):
             problems = trace.run_count_problems(directory)
         self.assertTrue(
             any(
-                "the panel-only suite declares 7 cases" in p
-                and "executed 6" in p
+                "the panel-only suite declares 8 cases" in p
+                and "executed 7" in p
                 and "PO-SQUAD-REFUSED did not run" in p
                 for p in problems
             ),
@@ -464,12 +474,14 @@ class TestTraceabilityRules(unittest.TestCase):
         self.assertTrue(any("holds no finished run" in problem for problem in problems), problems)
 
     def test_the_audit_entrypoint_reads_the_checked_in_table(self):
+        stated = len(list(trace.parse_spec()))
+        self.assertGreaterEqual(stated, 60, "the spec states almost no scenario")
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             self.assertEqual(trace.main(["--check"]), 0)
-        self.assertIn("67 scenarios, 67 rows", printed.getvalue())
+        self.assertIn(f"{stated} scenarios, {stated} rows", printed.getvalue())
         with contextlib.redirect_stdout(io.StringIO()) as printed:
             self.assertEqual(trace.main(["--strict"]), 0)
-        self.assertIn("67 scenarios, 67 rows, 0 gaps", printed.getvalue())
+        self.assertIn(f"{stated} scenarios, {stated} rows, 0 gaps", printed.getvalue())
 
     def test_the_audit_entrypoint_refuses_a_drifted_report(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -479,6 +491,30 @@ class TestTraceabilityRules(unittest.TestCase):
                 with contextlib.redirect_stdout(io.StringIO()) as printed:
                     self.assertEqual(trace.main(["--check"]), 1)
         self.assertIn("is not what the table renders to", printed.getvalue())
+
+    def test_the_subscription_contract_names_the_pinned_status(self):
+        """The row called a 403 "an outcome rather than a canned 403".
+
+        The live runner pins `SUBSCRIPTION_UA_REFUSAL_STATUS = 403` and both
+        suites compare against that constant, so a row that treats the code as
+        incidental invites a reader to accept any refusal as the contract. The
+        number is read from the module, not quoted here.
+        """
+        pinned = re.search(
+            r"^SUBSCRIPTION_UA_REFUSAL_STATUS\s*=\s*(\d+)\s*$",
+            LIVE_SUBSCRIPTIONS.read_text(encoding="utf-8"),
+            re.MULTILINE,
+        )
+        self.assertIsNotNone(pinned, "the live runner no longer pins the refusal status")
+        page = trace.REPORT_PATH.read_text(encoding="utf-8")
+        rows = [
+            line for line in page.splitlines()
+            if line.startswith("| subscription-policy |")
+        ]
+        self.assertEqual(len(rows), 1, "the shared-contract table lost its subscription row")
+        self.assertNotIn("canned 403", rows[0])
+        self.assertIn("SUBSCRIPTION_UA_REFUSAL_STATUS", rows[0])
+        self.assertIn(pinned.group(1), rows[0], "the row does not quote the pinned status")
 
 
 class TestNamedBehaviours(unittest.TestCase):

@@ -225,6 +225,13 @@ def build_response(
     return header + question + answer_bytes
 
 
+#: What one unanswerable query may raise. `socket.inet_pton` refuses a value that
+#: is not an address with OSError, and an uncaught one ends this thread: the
+#: fixture then answers nothing for the rest of the run, which reads as a product
+#: DNS failure. The tuple is module state so the fixture's own test can read it.
+UDP_LOOP_ERRORS = (ValueError, OSError, struct.error)
+
+
 def serve_udp(
     sock: socket.socket,
     zone: Zone,
@@ -244,7 +251,7 @@ def serve_udp(
             response = build_response(
                 data, zone, f"{address[0]}:{address[1]}", diagnostics, suffixes, out_of_zone,
             )
-        except (ValueError, struct.error) as exc:
+        except UDP_LOOP_ERRORS as exc:
             diagnostics.write({
                 "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "client": f"{address[0]}:{address[1]}",

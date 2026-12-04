@@ -43,12 +43,13 @@ behaviors:
     area: installation
     description: >-
       The operator's own command installs the Panel and the local node on a
-      clean host, installing every prerequisite it documents as its own, and
-      refuses a port a foreign process already holds.
+      clean host, installing every prerequisite it documents as its own, refuses
+      a port a foreign process already holds, and keeps the node's API port
+      denied from the moment the service starts rather than from step 9.
     topology: [aio]
     gate: pre-push
-    cases: [AIO-INSTALL, AIO-PACKAGES]
-    error_paths: [AIO-NEG-PORT]
+    cases: [AIO-INSTALL, AIO-PACKAGES, AIO-PRESTART-WINDOW]
+    error_paths: [AIO-NEG-PORT, AIO-UNREACHABLE]
 
   - name: The installed host keeps serving across a restart and a repeated install
     area: installation
@@ -62,7 +63,7 @@ behaviors:
       the first in-panel update.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [AIO-01, AIO-02, AIO-03, AIO-04, AIO-05, AIO-RESTART, AIO-IDEMPOTENT]
+    cases: [AIO-01, AIO-02, AIO-03, AIO-04, AIO-05, AIO-06, AIO-RESTART, AIO-IDEMPOTENT]
     error_paths: [AIO-NEG-DEP]
 
   - name: The Panel API answers its documented caller and refuses the rest
@@ -74,7 +75,7 @@ behaviors:
     topology: [aio, multi-node]
     gate: pre-push
     cases: [AIO-AUTH, AIO-CLIENT, APIC-01, AIO-AUTH-NEG]
-    error_paths: [NEG-06]
+    error_paths: [NEG-15]
 
   - name: Every installed component reports its exact pinned version
     area: installation
@@ -110,7 +111,7 @@ behaviors:
     topology: [panel-only]
     gate: pr
     cases: [PO-INSTALL, PO-HOST, PO-FIREWALL, PO-API, PO-SQUAD]
-    error_paths: [PO-SQUAD-REFUSED, MN-ADD-NODE-REFUSED]
+    error_paths: [PO-SQUAD-REFUSED, MN-ADD-NODE-REFUSED, PO-UNREACHABLE]
 
   - name: The public edge hides its build and hands the Panel only the peer address
     area: installation
@@ -277,14 +278,18 @@ behaviors:
       Master address is refused. A multi-node deployment where one Worker fails
       continues the Panel and the successful sibling, records the failed node
       with its phase and diagnostic, exits with the partial-success code, and
-      prints a per-node summary. Re-provisioning a Worker that already serves a
+      prints a per-node summary. A node's display name is proposed from the
+      Panel's own inventory - the next number for its exit country - and the
+      country it was confirmed in is the record's countryCode, written by the
+      same repeated-onboarding call and read back from the Panel.
+      Re-provisioning a Worker that already serves a
       different edge identity is a migration: without a confirmation the
       operator's own re-apply prints the preview and streams nothing, and the
       confirmed run adopts the product's edge while the Panel keeps the same
       node and Host records.
     topology: [multi-node]
     gate: pre-push
-    cases: [MN-INSTALL, NGX-PIN, MN-ARGV-OBSERVER, WRK-01, WRK-04, WRK-05, WRK-06, CLUS-01, CLUS-02, CLUS-03]
+    cases: [MN-INSTALL, NGX-PIN, MN-ARGV-OBSERVER, WRK-01, WRK-04, WRK-05, WRK-06, MN-NODE-NAME, CLUS-01, CLUS-02, CLUS-03]
     error_paths: [WRK-02, WRK-03, PODNET-MASTER-ADDR, MN-PARTIAL-SUCCESS, MN-WIZARD-FLOW, MN-MIGRATE]
 
   # ------------------------------------------------ subscription representations
@@ -563,6 +568,22 @@ behaviors:
     cases: [AIO-CHANNEL-NOOP, AIO-CHANNEL-DEV]
     error_paths: [AIO-CHANNEL-ROLLBACK]
 
+  - name: A domain change moves every persisted record or returns the old identity
+    area: lifecycle
+    description: >-
+      The operator's own rename rewrites state.json, the owned Panel Host records
+      and the compiled REALITY profile, reads them back before it prints success,
+      and `user links` serves the new Panel domain. Both failure paths return the
+      identity the host held: a Panel that cannot be read refuses before the
+      first write, and a rename whose restarted Panel cannot start is rolled back
+      with the journal at ROLLED_BACK and the previous domains in the state, the
+      Host records, the profile and the subscription base. A remote edge keeps
+      its own domains.
+    topology: [aio]
+    gate: pre-push
+    cases: [AIO-DOMAIN-CHANGE]
+    error_paths: [AIO-DOMAIN-CHANGE-NEG]
+
   - name: Panel and Worker archives restore on the roles that wrote them
     area: lifecycle
     description: >-
@@ -614,7 +635,7 @@ behaviors:
       neither a crafted run id nor a resumed partial mode can escape.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [RED-01, RED-02]
+    cases: [RED-01, RED-02, REDWRITE-01, REDWRITE-02]
     error_paths: [STATE-01, STATE-02, RUNID-01, RESUME-01]
 
   - name: An overall PASS is never reported for a run that lost a case
@@ -625,7 +646,7 @@ behaviors:
       FAIL or INCOMPLETE naming the case instead of PASS.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [RES-03, GATE-STATUS]
+    cases: [RES-03, GATE-STATUS, LIVESTATUS-01, LIVESTATUS-02]
     error_paths: [RES-01, RES-02, DP-15]
 
   - name: The acceptance gate blocks a change it cannot prove
@@ -639,7 +660,7 @@ behaviors:
     topology: [aio, multi-node]
     gate: pre-push
     cases: [GATE-PREPUSH, GATE-BUDGET, GATE-COVERAGE, GATE-DIVERGENCE]
-    error_paths: [NEG-07, NEG-08]
+    error_paths: [NEG-ALL-PASS, NEG-NOT-SKIPPED]
 
   # ----------------------------------------------------------- failure injection
   - name: Every injected fault is survived or reported without collateral damage
@@ -655,8 +676,8 @@ behaviors:
       Worker is re-verified on resume.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [NEG-01, AIO-FAULT-DISK, AIO-FAULT-PANEL, AIO-FAULT-XRAY, AIO-FAULT-LATENCY, MN-OUTAGE, MN-RESTART, MN-SSH-DOWN, MN-DUP-ADD, MN-ENV-CONTRACT, MN-COMPOSED-MIXED, MN-WORKER-RESUME]
-    error_paths: [NEG-02, NEG-03, NEG-04, NEG-05]
+    cases: [NEG-01-15, AIO-FAULT-DISK, AIO-FAULT-PANEL, AIO-FAULT-XRAY, AIO-FAULT-LATENCY, MN-OUTAGE, MN-RESTART, MN-SSH-DOWN, MN-DUP-ADD, MN-ENV-CONTRACT, MN-COMPOSED-MIXED, MN-WORKER-RESUME]
+    error_paths: [NEG-14, NEG-13, NEG-01-10, NEG-11-12]
 
   - name: An interrupted mutation stays recoverable and its compensation is honest
     area: failure-injection

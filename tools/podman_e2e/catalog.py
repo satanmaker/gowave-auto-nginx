@@ -148,6 +148,7 @@ REQUIREMENT_PREFIX = {
     "Independent Optional Vision Domains": "VIS",
     "Pinned Version Fidelity": "VER",
     "All-in-One Master VPS Installation Verification": "AIO",
+    "Effective Panel service policy on the Master": "AIO",
     "Distributed Worker VPS Deployment Verification": "WRK",
     "Public mTLS Control Plane Verification (Master → Worker)": "MTLS",
     "TLS-aware Bounded Panel API Client": "APIC",
@@ -172,6 +173,8 @@ REQUIREMENT_PREFIX = {
     "Temporary SSH access with remote expiry": "TSSH",
     "Immediate credential revocation gates overall status": "REV",
     "Local-only live VPS credential handling": "LOCAL",
+    "Redaction writes never follow symlinks": "REDWRITE",
+    "Prerequisite and verification failures report their real status": "LIVESTATUS",
 }
 
 MULTI_NODE_ONLY = {
@@ -191,6 +194,27 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "assertion": "The real operator runs its documented All-in-One install on a clean supported systemd host that offers only what a VPS offers, exits successfully, and needs no test-side product provisioning.",
         "topology": ["aio"],
         "promotion_target": "All-in-One Master VPS Installation Verification",
+    },
+    {
+        "id": "PO-UNREACHABLE",
+        "requirement": "Independent Panel-only acceptance topology",
+        "assertion": "On a Panel host that offers the add-node menu, an address no probe reaches is put to the operator as continue, skip or stop, and answering skip reports the node as skipped without contacting it, asking for a host key, or changing the Panel's inventory.",
+        "topology": ["panel-only"],
+        "promotion_target": "Independent Panel-only acceptance topology",
+    },
+    {
+        "id": "AIO-UNREACHABLE",
+        "requirement": "Independent All-in-One acceptance topology",
+        "assertion": "On an All-in-One host that offers the add-node menu, an address no probe reaches is put to the operator as continue, skip or stop, and answering skip reports the node as skipped without contacting it, asking for a host key, or changing the Panel's inventory.",
+        "topology": ["aio"],
+        "promotion_target": "Independent All-in-One acceptance topology",
+    },
+    {
+        "id": "MN-NODE-NAME",
+        "requirement": "Distributed Worker VPS Deployment Verification",
+        "assertion": "The shipped name reader proposes `<code> 1` when the Panel holds no node of that country, proposes `<code> 2` once one does, refuses a typed taken name by naming the Panel as its holder and re-proposing it on its own base, and the country written through the shipped client is read back from `GET /api/nodes` and restored.",
+        "topology": ["multi-node"],
+        "promotion_target": "Distributed Worker VPS Deployment Verification",
     },
     {
         "id": "MN-INSTALL",
@@ -354,6 +378,13 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "Pinned Version Fidelity",
     },
     {
+        "id": "AIO-PRESTART-WINDOW",
+        "requirement": "All-in-One Master VPS Installation Verification",
+        "assertion": "With the Node's start held open after the unit is up and before the installer returns, a foreign container on the host's own network is refused on the Node API port while loopback still accepts, the host's own tables carry the deny, and the install finishes once the stall is removed.",
+        "topology": ["aio"],
+        "promotion_target": "All-in-One Master VPS Installation Verification",
+    },
+    {
         "id": "AIO-CHANNEL-NOOP",
         "requirement": "All-in-One Master VPS Installation Verification",
         "assertion": "The channel command invoked for the channel the host is already on reports that nothing changed, exits successfully, and takes no snapshot, rewrites no environment file or journal, and leaves the Panel process in place, so a repeated lifecycle call is a no-op rather than a restart.",
@@ -380,6 +411,20 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "assertion": "The documented stable-to-dev transition is a snapshot, an environment rewrite and a restart: the journal ends COMMITTED with the target channel recorded, exactly one snapshot holds the pre-switch tree, the Panel answers its health route and serves every representation, both pinned clients transfer a payload through every served outbound, and the guarded dev-to-stable direction is still refused without --force and changes nothing.",
         "topology": ["aio"],
         "promotion_target": "All-in-One Master VPS Installation Verification",
+    },
+    {
+        "id": "AIO-DOMAIN-CHANGE",
+        "requirement": "Lifecycle recovery acceptance",
+        "assertion": "After the operator's own `domain-change` on an installed All-in-One host, state.json records the new panel and REALITY domains, every owned Panel Host record and the compiled profile name them, `gowave-auto.sh user links` hands out subscription links for the new Panel domain, the journal ends COMMITTED naming the identity it replaced, and the pre-change snapshot carries that identity with the Host and profile records the rename may rewrite.",
+        "topology": ["aio"],
+        "promotion_target": "All-in-One Master VPS Installation Verification",
+    },
+    {
+        "id": "AIO-DOMAIN-CHANGE-NEG",
+        "requirement": "Lifecycle recovery acceptance",
+        "assertion": "A rename whose Panel cannot be read exits non-zero without the success sentence and leaves state.json and `user links` on the pair they held, and a rename whose restarted Panel cannot start is rolled back with the journal at ROLLED_BACK and state.json, the owned Host records, the compiled profile and `user links` all back on the pair the host held, with neither attempted pair left in its records.",
+        "topology": ["aio"],
+        "promotion_target": "Signal-Safe and Verifiable Transaction Compensation",
     },
     {
         "id": "AIO-FAULT-DISK",
@@ -587,7 +632,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "WRK-06",
         "requirement": "Distributed Worker VPS Deployment Verification",
-        "assertion": "The config the Worker node actually loaded is the one the Panel assigned to it: every declared inbound matches on tag, protocol, port, transport, and security layer, the applied config declares outbounds, and the runtime directory, applied config, and settings file are private.",
+        "assertion": "The config the Worker node actually applied is the one the Panel assigned to it, read from the Node's own internal get-config route or from the runtime file a release writes: every declared inbound matches on tag, protocol, port, transport, and security layer, the applied config carries the node's own API inbound and StatsService and declares outbounds, the runtime directory is 0700, whichever file carries the config or the token that returns it is 0600, and the settings file is private.",
         "topology": ["multi-node"],
         "promotion_target": "Distributed Worker VPS Deployment Verification",
     },
@@ -1015,7 +1060,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-COMPOSED-MIXED",
         "requirement": "Distributed Worker VPS Deployment Verification",
-        "assertion": "A full mixed-topology deployment (Panel + local Node + 1 remote Worker) runs through the real wizard flow with country entry, installs successfully, then simulates a Worker onboarding failure by breaking SSH connectivity, verifies the failure is clean, restores SSH and retries the Worker, sends SIGTERM during the retry to test interruption handling, restarts the Worker service, and finally verifies the Panel readback shows the Worker as connected with TLS verified, security report ready, and all identities (node name, credentials) preserved across the failure/retry/interrupt/restart cycle.",
+        "assertion": "A full mixed-topology deployment (Panel + local Node + 1 remote Worker) runs through the real wizard flow with country entry, installs successfully, then simulates a Worker onboarding failure by breaking SSH connectivity, verifies the failure is clean, restores SSH and retries the Worker, sends SIGTERM to the process group the retry recorded for itself and requires the product's own exit status rather than the launcher's, applies that same assertion to a retry that traps SIGTERM and requires it to fail, restarts the Worker service, and finally verifies the Panel readback shows the Worker as connected with TLS verified, security report ready, and all identities (node name, credentials) preserved across the failure/retry/interrupt/restart cycle.",
         "topology": ["multi-node"],
         "promotion_target": "Distributed Worker VPS Deployment Verification",
     },
@@ -1679,6 +1724,23 @@ def driver_registry() -> Dict[str, Dict[str, Dict[str, Any]]]:
 # make for us, so it is declared here — and pinned from both sides: the named case
 # must be one the code builds for that topology, and the evidence written into the
 # catalog entry is read out of that case rather than typed by hand.
+#: The negative requirement's scenarios are numbered by position, and those
+#: numbers collide with the rows of the matrix the first scenario prints: the
+#: case built for scenario two carried the id `NEG-02` while witnessing row
+#: `NEG-14`, so an auditor matching by id read "target SSH port closed" and found
+#: a duplicate-claim refusal. Each case is therefore named after the row it
+#: witnesses, and a conjunction after the rows it quantifies over.
+CASE_ID_OVERRIDES: Dict[str, str] = {
+    "NEG-01": "NEG-01-15",
+    "NEG-02": "NEG-14",
+    "NEG-03": "NEG-13",
+    "NEG-04": "NEG-01-10",
+    "NEG-05": "NEG-11-12",
+    "NEG-06": "NEG-15",
+    "NEG-07": "NEG-ALL-PASS",
+    "NEG-08": "NEG-NOT-SKIPPED",
+}
+
 LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     "DP-01": {"aio": "AIO-MATRIX", "multi-node": "MN-MATRIX"},
     # The live sentence is about the budget a single request's handshake gets
@@ -1993,7 +2055,7 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # that are copies of the real one and each fail exactly one clause, then
     # reads the same route with the real token before and after. The Panel is the
     # Master's on both contours, so one case answers for both.
-    "NEG-06": {"aio": "AIO-AUTH-NEG", "multi-node": "AIO-AUTH-NEG"},
+    "NEG-15": {"aio": "AIO-AUTH-NEG", "multi-node": "AIO-AUTH-NEG"},
     # The duplicate is refused from `state.json` before the Panel client exists,
     # which is a fact about the Master's own registration record: `MN-DUP-ADD`
     # runs the operator's verb a second time over a committed pair and reads the
@@ -2001,27 +2063,27 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # registration it duplicates is `node add`, which only a cluster performs —
     # the All-in-One install registers its local node inside the same transaction
     # and never exposes a second dispatch for a duplicate to collide with.
-    "NEG-02": {"multi-node": "MN-DUP-ADD"},
+    "NEG-14": {"multi-node": "MN-DUP-ADD"},
     # Two corruptions of one archive: a container that does not read and a
     # database that does not open. `MN-BACKUP-BAD` writes one broken archive per
     # promise and asks the product's restore to refuse each before it mutates a
     # live file; the database variant carries a manifest that names the digest of
     # what it actually ships, so the integrity check the product runs on its
     # staged copy is the only gate left.
-    "NEG-05": {"multi-node": "MN-BACKUP-BAD"},
+    "NEG-11-12": {"multi-node": "MN-BACKUP-BAD"},
     # The sentence is the aggregate: any declared scenario that did not reach PASS
     # leaves `negative_tests` not PASS. The container's aggregate is the one
     # `GATE-STATUS` builds — a run whose runtime cases fail reports FAIL and names
     # them, and a run whose runtime cases are all INCOMPLETE does not report PASS —
     # so the same case answers for both contours. The live field, `NOT_RUN` and
     # `PARTIAL` are the live runner's own vocabulary and stay live-only.
-    "NEG-07": {"aio": "GATE-STATUS", "multi-node": "GATE-STATUS"},
+    "NEG-ALL-PASS": {"aio": "GATE-STATUS", "multi-node": "GATE-STATUS"},
     # The switch the sentence names does not exist here: this suite has no phase
     # to disable, and a declared case that is skipped is a FAIL rather than an
     # INCOMPLETE. What the container can prove is the other half — that a skipped
     # declaration never becomes a PASS — which is the rule `DP-14` reads for the
     # data plane and `skip_policy` enforces for every declared case.
-    "NEG-08": {"aio": "DP-14", "multi-node": "DP-14"},
+    "NEG-NOT-SKIPPED": {"aio": "DP-14", "multi-node": "DP-14"},
     # The controller aborts before it asks for a password when the fingerprint it
     # was shown does not match the host's key. `SSHID-02` drives the product's own
     # bootstrap against a modelled transport and reads the authentication itself:
@@ -2174,7 +2236,8 @@ def build_catalog(
         if not prefix:
             raise ValueError(f"No stable ID prefix for requirement: {scenario.requirement!r}")
         counters[prefix] = counters.get(prefix, 0) + 1
-        case_id = f"{prefix}-{counters[prefix]:02d}"
+        positional = f"{prefix}-{counters[prefix]:02d}"
+        case_id = CASE_ID_OVERRIDES.get(positional, positional)
         environment, note = classify(scenario.requirement, scenario.title, environments)
         if environment == "live-only":
             runs_in = ["live"]
@@ -2344,8 +2407,8 @@ def validate_catalog(catalog: Dict[str, Any], spec_path: Path = LIVE_SPEC) -> Li
     # they are `partial` with the split written out, and the container count
     # says so instead of pinning a number the evidence no longer supports.
     expected = {
-        "live_total": 125,
-        "container": 111,
+        "live_total": 130,
+        "container": 116,
         "partial": 12,
         "live_only": 2,
     }
@@ -2835,6 +2898,19 @@ def assertion_digests(path: Path = CATALOG_PATH) -> Dict[str, str]:
     }
 
 
+#: Catalog keys whose matrix counterpart is more than the stripped name.
+_MATRIX_ALIASES = {
+    "vision_one_node": ("master-only", "worker-only"),
+}
+
+
+def _matrix_configurations(catalog_key: str) -> tuple:
+    """The matrix configuration names one catalog count key stands for."""
+    if catalog_key in _MATRIX_ALIASES:
+        return _MATRIX_ALIASES[catalog_key]
+    return (catalog_key.removeprefix("vision_").replace("_", "-"),)
+
+
 def divergence_guard(
     catalog_path: Path = CATALOG_PATH,
     spec_path: Path = LIVE_SPEC,
@@ -2851,10 +2927,23 @@ def divergence_guard(
     matrix_expected = matrix.get("topologies", {})
     for topology, values in expected.items():
         matrix_counts = matrix_expected.get(topology, {}).get("positive_case_counts", {})
-        if set(values.values()) != set(matrix_counts.values()):
+        # Compared per configuration, not as two value sets: a swap between two
+        # configurations kept the same set and passed, and the count the matrix
+        # owns for a configuration was never read.
+        for catalog_key, count in values.items():
+            for matrix_key in _matrix_configurations(catalog_key):
+                if matrix_counts.get(matrix_key) != count:
+                    errors.append(
+                        f"Positive case count for {topology}/{catalog_key} is {count} in the "
+                        f"catalog and {matrix_counts.get(matrix_key)!r} in the matrix "
+                        f"({matrix_key})"
+                    )
+        known = {name for key in values for name in _matrix_configurations(key)}
+        undeclared = sorted(set(matrix_counts) - known)
+        if undeclared:
             errors.append(
-                f"Positive case counts diverge between catalog and matrix for {topology}: "
-                f"{sorted(values.values())} vs {sorted(matrix_counts.values())}"
+                f"the matrix declares positive-case configurations the catalog does not for "
+                f"{topology}: {undeclared}"
             )
 
     by_id = {case["id"]: case for case in catalog.get("cases", [])}

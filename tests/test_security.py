@@ -279,13 +279,16 @@ class TestSecurityModule(unittest.TestCase):
             self.assertIn("Before=systemd-sysctl.service", service_content)
             self.assertIn("ConditionVirtualization=!container", service_content)
 
-            # Check state.json records congestionControl and has mode 0600
-            if state_file.exists():
-                data = json.loads(state_file.read_text())
-                self.assertIn(data.get("congestionControl"), ("bbr", "cubic"))
-                self.assertEqual(data["nodes"], original_state["nodes"])
-                self.assertEqual(data["squadUuid"], original_state["squadUuid"])
-                self.assertEqual(oct(state_file.stat().st_mode & 0o777), "0o600")
+            # Check state.json records congestionControl and has mode 0600. A
+            # missing file is the contract broken, not a case to skip: the old
+            # `if state_file.exists()` turned a deleted state into a pass.
+            self.assertTrue(state_file.exists(),
+                            "configure_bbr_and_mtu did not record congestionControl in state.json")
+            data = json.loads(state_file.read_text())
+            self.assertIn(data.get("congestionControl"), ("bbr", "cubic"))
+            self.assertEqual(data["nodes"], original_state["nodes"])
+            self.assertEqual(data["squadUuid"], original_state["squadUuid"])
+            self.assertEqual(oct(state_file.stat().st_mode & 0o777), "0o600")
 
     def test_bbr_state_update_refuses_corrupt_existing_state(self):
         with tempfile.TemporaryDirectory() as tmpdir:

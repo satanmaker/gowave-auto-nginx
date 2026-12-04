@@ -24,6 +24,56 @@ require_root() {
     fi
 }
 
+# The destructive targets below are overridable for a non-default layout, which
+# also means an export can point this script at any path on the host. Before a
+# service is stopped or a file removed, every target has to resolve strictly
+# below the directory this script owns for it: a value like `/srv/data` for
+# `GOWAVE_DIR` is a typo at best and a request to delete another tree at worst,
+# and the guard refuses it instead of running `rm -rf` on it.
+require_tree_under() {
+    local path="$1" parent="$2"
+    local resolved_path resolved_parent
+    [[ -n "$path" && -n "$parent" ]] || return 1
+    resolved_path=$(realpath -m -- "$path") || return 1
+    resolved_parent=$(realpath -m -- "$parent") || return 1
+    [[ "$resolved_parent" != "/" ]] || return 1
+    [[ "$resolved_path" == "$resolved_parent"/* ]] || return 1
+    [[ "$resolved_path" != "$resolved_parent" ]]
+}
+
+# The parent every target must stay inside. A variable with no entry here is not
+# deleted by this script at all.
+cleanup_owned_root() {
+    case "$1" in
+        GOWAVE_DIR | NODE_DIR) printf '/opt' ;;
+        STATE_DIR) printf '/var/lib' ;;
+        WWW_GOWAVE | WWW_ACME) printf '/var/www' ;;
+        CREDENTIALS_FILE) printf '/root' ;;
+        *) return 1 ;;
+    esac
+}
+
+require_owned_targets() {
+    local name value root
+    for name in GOWAVE_DIR NODE_DIR STATE_DIR WWW_GOWAVE WWW_ACME CREDENTIALS_FILE; do
+        value="${!name}"
+        root=$(cleanup_owned_root "$name") || continue
+        if ! require_tree_under "$value" "$root"; then
+            die "Refusing to clean $name=$value: it is not strictly below $root."
+        fi
+    done
+}
+
+print_owned_targets() {
+    msg "Effective targets:"
+    msg "  GOWAVE_DIR=$GOWAVE_DIR"
+    msg "  NODE_DIR=$NODE_DIR"
+    msg "  STATE_DIR=$STATE_DIR"
+    msg "  WWW_GOWAVE=$WWW_GOWAVE"
+    msg "  WWW_ACME=$WWW_ACME"
+    msg "  CREDENTIALS_FILE=$CREDENTIALS_FILE"
+}
+
 stop_and_disable_services() {
     msg "Stopping and disabling systemd services..."
     local services=(
@@ -162,12 +212,16 @@ cleanup_cron() {
 
 main() {
     require_root
+    # Before the banner promises anything: a target outside its owned root is a
+    # refusal, not a prompt, and nothing has been stopped or removed yet.
+    require_owned_targets
 
     echo "================================================================="
     echo "  GoWave Auto NGINX — AGGRESSIVE FULL CLEANUP"
     echo "  This will DELETE ALL DATA, CONFIGS, CERTS, STATE, BACKUPS."
     echo "  Run on MASTER and each WORKER node."
     echo "================================================================="
+    print_owned_targets
     echo ""
     read -r -p "Type YES to confirm TOTAL DESTRUCTION: " confirm
     if [[ "$confirm" != "YES" ]]; then

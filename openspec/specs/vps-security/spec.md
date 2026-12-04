@@ -48,6 +48,7 @@ The security subsystem SHALL apply the same optional strict DoT control on Maste
 - **GIVEN** all installation prerequisites are already present on any supported distribution
 - **WHEN** selected DoT preparation runs
 - **THEN** verification is still performed and its result is included in the security report.
+
 ### Requirement: UFW Firewall Port Lockdown
 The security subsystem SHALL apply a role-specific deny-by-default inbound policy transactionally, preserve discovered SSH access, restrict Worker control access to Master sources and isolate internal listeners on IPv4 and IPv6. It SHALL detect conflicting existing rules without silently deleting administrator policy and verify restoration on failure. Unverified enforcement or recovery SHALL block successful completion.
 
@@ -83,15 +84,19 @@ The security subsystem SHALL apply a role-specific deny-by-default inbound polic
 #### Scenario: Panel-only role
 - **WHEN** a Panel-only host is configured
 - **THEN** only discovered SSH and TCP 80/443 are publicly allowed by the managed policy; no local Node API exception is created and absent Node listeners are reported as not applicable.
+
 ### Requirement: Optional Swap Space Management
-The security subsystem SHALL provide filesystem-aware swap allocation (1 GiB) using `dd if=/dev/zero` or `btrfs filesystem mkswapfile` (strictly avoiding `fallocate` holes on XFS/Btrfs), safely detecting existing swap and container virtualization limitations.
+
+The security subsystem SHALL provide filesystem-aware swap allocation (1 GiB): `dd if=/dev/zero` on XFS, `btrfs filesystem mkswapfile` on Btrfs, and `fallocate` with a `dd` fallback on other filesystems, safely detecting existing swap and container virtualization limitations.
 
 #### Scenario: Swap creation on low-memory VPS
+
 - **GIVEN** a KVM VPS with <= 1GB RAM and no active swap
 - **WHEN** swap configuration is evaluated
-- **THEN** it verifies that unmanaged `/swapfile` does not exist (refusing to overwrite), creates a 1GB swap file using filesystem-appropriate tools (handling Btrfs via `btrfs filesystem mkswapfile` and others via `fallocate`/`dd`), sets mode 0600, activates via `swapon`, and persists to `/etc/fstab` atomically only after successful activation.
+- **THEN** it verifies that unmanaged `/swapfile` does not exist (refusing to overwrite), creates a 1GB swap file using the filesystem-appropriate tool (Btrfs via `btrfs filesystem mkswapfile`, XFS via `dd`, others via `fallocate` with a `dd` fallback), sets mode 0600, activates via `swapon`, and persists to `/etc/fstab` atomically only after successful activation.
 
 #### Scenario: Skip swap on containerized environments
+
 - **GIVEN** an LXC or OpenVZ container where `swapon` is restricted
 - **WHEN** swap configuration is evaluated
 - **THEN** swap creation is skipped gracefully without raising a fatal error.
@@ -112,6 +117,7 @@ The security subsystem SHALL apply and verify unattended security updates during
 #### Scenario: Ineffective APT control
 - **WHEN** required package, policy or timer verification fails
 - **THEN** the host is not reported fully hardened, prior managed changes are restored where possible and the failure and recovery outcome remain visible.
+
 ### Requirement: Conditional Kernel BBR Congestion Control and MTU Probing
 The security subsystem SHALL enable BBR congestion control and path MTU discovery (`net.ipv4.tcp_mtu_probing = 1`), persisting module loading via dedicated oneshot service `bbr-load.service` ordered before `systemd-sysctl` with graceful fallback on kernels lacking `tcp_bbr`.
 
@@ -174,3 +180,72 @@ The installer SHALL enforce one NGINX package policy for Panel-only, All-in-One 
 #### Scenario: Neither source can establish a verified install
 - **WHEN** neither source qualifies, a repository authentication check fails, a downgrade would be required, or the installed package cannot be verified
 - **THEN** provisioning fails with a safe diagnostic identifying the source and version check, does not activate the managed NGINX configuration, and does not stop or replace a pre-existing service merely to work around the refusal.
+
+### Requirement: The state directory override applies to every report writer
+
+A security-report writer and its readers SHALL resolve the report path from the same state directory, honouring `GOWAVE_STATE_DIR` with the documented default.
+
+#### Scenario: An overridden state directory aggregates
+
+- **GIVEN** `GOWAVE_STATE_DIR` set to a non-default directory
+- **WHEN** the master report is refreshed and then aggregated
+- **THEN** the writer and the aggregate reader use the same directory and the aggregate is produced
+
+#### Scenario: The default still works
+
+- **GIVEN** no override
+- **WHEN** the report is written and aggregated
+- **THEN** both use `/var/lib/gowave-auto-nginx`
+
+### Requirement: An unsupported report schema is classified incompatible
+
+A security report whose schema is not supported SHALL be classified `INCOMPATIBLE` with that reason before any readiness reduction runs, and SHALL NOT be reported as ambiguous.
+
+#### Scenario: A foreign schema is incompatible
+
+- **GIVEN** a report carrying an unsupported schema version
+- **WHEN** resume reconciliation inspects it
+- **THEN** it returns `INCOMPATIBLE` naming the schema and advises reading the host and upgrading, not a repeated readback
+
+#### Scenario: A supported schema is unchanged
+
+- **GIVEN** a report with the supported schema
+- **WHEN** reconciliation inspects it
+- **THEN** the previous classification rules apply
+
+### Requirement: A failed key installation aborts onboarding
+
+Adding a temporary key to the SSH agent SHALL be checked, and a failure SHALL stop onboarding at that stage with a named error.
+
+#### Scenario: ssh-add failure stops onboarding
+
+- **GIVEN** an SSH agent that rejects the temporary key
+- **WHEN** onboarding starts the agent step
+- **THEN** it aborts there, names the step, and no later stage runs
+
+#### Scenario: A successful add continues
+
+- **GIVEN** an agent that accepts the key
+- **WHEN** onboarding continues
+- **THEN** the next stage runs as before
+
+### Requirement: Disabled controls report their verification outcome honestly
+
+A security control whose policy is disabled but whose verification failed SHALL be recorded as failed, SHALL be accepted by every report consumer, and SHALL NOT be recorded as skipped. Skipped SHALL mean the control was not exercised at all.
+
+#### Scenario: Disabled and failed is a failure
+
+- **GIVEN** `GOWAVE_DOT_POLICY=off` and a DoT verification that fails while it runs
+- **WHEN** the host security report is written
+- **THEN** the DoT control records `failed` with its reason and recovery outcome, and does not record `skipped`
+
+#### Scenario: Disabled and not exercised is skipped
+
+- **GIVEN** a disabled control that was never exercised
+- **WHEN** the report is written
+- **THEN** the control records `skipped`
+
+#### Scenario: Every consumer accepts the report
+
+- **WHEN** a report containing a disabled-and-failed control is aggregated, checked for staleness or reconciled after resume
+- **THEN** it validates and is classified as failed rather than being refused or looped as an invalid report

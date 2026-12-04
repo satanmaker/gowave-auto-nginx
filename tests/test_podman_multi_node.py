@@ -23,6 +23,7 @@ import sys
 import tarfile
 import tempfile
 import threading
+import time
 import types
 import unittest
 import unittest.mock
@@ -1595,7 +1596,7 @@ class TestSshHostKeyCase(unittest.TestCase):
         self.assertIn("still on the Worker", str(caught.exception))
 
     def test_the_suite_runs_the_trust_case_before_the_provisioning_path(self):
-        ids = [case.id for case in multi_node.cases(_StubPodman(Path(tempfile.mkdtemp())))]
+        ids = [case.id for case in stub_suite(self)]
         self.assertLess(ids.index(multi_node.SSH_KEY_CASE_ID),
                         ids.index(multi_node.NODE_ADD_CASE_ID))
 
@@ -1839,12 +1840,118 @@ class TestSshServiceDownCase(unittest.TestCase):
         self.assertIn("start", product.podman.state_calls)
 
     def test_the_suite_runs_the_fault_after_the_worker_it_faults(self):
-        ids = [case.id for case in multi_node.cases(_StubPodman(Path(tempfile.mkdtemp())))]
+        ids = [case.id for case in stub_suite(self)]
         self.assertLess(ids.index(multi_node.SSH_KEY_CASE_ID),
                         ids.index(multi_node.SSH_DOWN_CASE_ID))
         self.assertLess(ids.index(multi_node.NODE_ADD_CASE_ID),
                         ids.index(multi_node.SSH_DOWN_CASE_ID))
         self.assertLess(ids.index(multi_node.SSH_DOWN_CASE_ID), ids.index("SUB-SERVED"))
+
+
+class TestSuiteOrderRoots(unittest.TestCase):
+    """A suite-order assertion owns the artifact root it reads."""
+
+    def test_the_three_order_cases_leave_no_temporary_directory(self):
+        before = {path for path in Path(tempfile.gettempdir()).glob("tmp*")}
+        for name, test in (
+            ("ssh-key", TestSshHostKeyCase(
+                "test_the_suite_runs_the_trust_case_before_the_provisioning_path")),
+            ("ssh-down", TestSshServiceDownCase(
+                "test_the_suite_runs_the_fault_after_the_worker_it_faults")),
+            ("packet", TestPacketWrongHostCase("test_the_case_is_registered_after_the_matrix_case")),
+        ):
+            with self.subTest(case=name):
+                result = unittest.TestResult()
+                test.run(result)
+                self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+        after = {path for path in Path(tempfile.gettempdir()).glob("tmp*")}
+        self.assertEqual(after - before, set(), "an order case left its artifact root in /tmp")
+
+
+class TestHttpProbeReportsRatherThanRaises(unittest.TestCase):
+    """A malformed response is a JSON report, not a traceback.
+
+    `main` caught `ProbeError`, `OSError` and `ssl.SSLError`; `http.client`
+    raises `HTTPException` for a bad status line, which is not an `OSError`, so
+    the case that reads the probe's stdout saw a traceback.
+    """
+
+    def run_probe(self, raise_exc):
+        from tools.podman_e2e import http_probe
+
+        original = http_probe.fetch
+
+        def failing(*_args, **_kwargs):
+            raise raise_exc
+
+        http_probe.fetch = failing
+        try:
+            code = http_probe.main(["--url", "http://127.0.0.1:1/"])
+        finally:
+            http_probe.fetch = original
+        return code
+
+    def test_a_bad_status_line_is_reported_as_json(self):
+        import http.client
+
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = self.run_probe(http.client.BadStatusLine("garbage"))
+        self.assertEqual(code, 1)
+        report = json.loads(buffer.getvalue())
+        self.assertIn("BadStatusLine", report["error"])
+        self.assertEqual(report["url"], "http://127.0.0.1:1/")
+
+    def test_an_incomplete_read_is_reported_as_json(self):
+        import http.client
+
+        buffer = io.StringIO()
+        with contextlib.redirect_stdout(buffer):
+            code = self.run_probe(http.client.IncompleteRead(b"partial"))
+        self.assertEqual(code, 1)
+        self.assertIn("IncompleteRead", json.loads(buffer.getvalue())["error"])
+
+
+class TestDataPlaneBlockOrder(unittest.TestCase):
+    """An insertion that keeps the order passes; a swap does not."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.case = TestMultiNodeSuite(
+            "test_the_data_plane_cases_follow_the_worker_audit")
+        # The guard reads the suite the case's own setUp builds, so that setUp has
+        # to run here too.
+        self.case.setUp()
+        self.addCleanup(self.case.doCleanups)
+
+    def guard(self, transform):
+        original = multi_node.cases
+
+        def patched(podman):
+            return transform(list(original(podman)))
+
+        with unittest.mock.patch.object(multi_node, "cases", patched):
+            self.case.test_the_data_plane_cases_follow_the_worker_audit()
+
+    def test_an_unrelated_insertion_that_keeps_the_order_passes(self):
+        def insert(cases):
+            cases.insert(0, cases[0])
+            return cases
+
+        self.guard(insert)
+
+    def test_a_swap_of_two_data_plane_cases_fails(self):
+        def swap(cases):
+            positions = [index for index, case in enumerate(cases)
+                         if case.id.startswith("MN-DP-")]
+            first, second = positions[0], positions[1]
+            cases[first], cases[second] = cases[second], cases[first]
+            return cases
+
+        with self.assertRaises(AssertionError) as caught:
+            self.guard(swap)
+        self.assertIn("does not appear consecutively", str(caught.exception))
 
 
 class TestMultiNodeSuite(unittest.TestCase):
@@ -1970,13 +2077,26 @@ class TestMultiNodeSuite(unittest.TestCase):
 
     def test_the_data_plane_cases_follow_the_worker_audit(self):
         # 5.7: a payload has to traverse the Worker too, so the matrix tuples of
-        # both nodes run once the Worker's own config is applied.
+        # both nodes run once the Worker's own config is applied. The block is
+        # named from the matrix — master's tuples, then the worker's, in the
+        # order the matrix declares them — rather than counted with `ids[start +
+        # 7]`, which shifted under every insertion and could not see a swap.
         ids = [case.id for case in multi_node.cases(self.podman)]
-        start = ids.index("MN-DP-master-REALITY-xray")
-        self.assertEqual(ids[start - 1], multi_node.VISION_CASE_ID)
-        self.assertEqual(ids[start + 7], "MN-DP-master-TROJAN-GRPC-mihomo")
-        self.assertEqual(ids[start + 8], "MN-DP-worker-REALITY-xray")
-        self.assertEqual(ids[start + 15], "MN-DP-worker-TROJAN-GRPC-mihomo")
+        expected = [multi_node.VISION_CASE_ID] + self.data_plane_ids(vision=False,
+                                                                     worker_vision=False)
+        self.assertSequence(ids, expected)
+
+    def data_plane_ids(self, vision=False, worker_vision=False):
+        """Every data-plane case id, derived from the matrix rather than the suite."""
+        data = matrix.load()
+        ids = []
+        for node, node_vision in (("master", vision), ("worker", worker_vision)):
+            for inbound, client in matrix.tuples(data, node_vision):
+                ids.append(matrix.case_id(
+                    data, multi_node.matrix_data.MULTI_NODE, str(inbound["id"]),
+                    client, node=node,
+                ))
+        return ids
 
     def test_the_budget_case_is_declared_last(self):
         # It reads this topology's deadline and the clock two hosts spent, so no
@@ -7605,7 +7725,7 @@ class TestPacketWrongHostCase(unittest.TestCase):
         self.assertIn("would have been recorded as a pass", str(caught.exception))
 
     def test_the_case_is_registered_after_the_matrix_case(self):
-        suite = multi_node.cases(_StubPodman(Path(tempfile.mkdtemp())))
+        suite = stub_suite(self)
         cases = {case.id: case for case in suite}
         ids = [case.id for case in suite]
         self.assertIn(multi_node.PKT_WRONG_HOST_CASE_ID, cases)
@@ -8046,28 +8166,10 @@ Choice: Retry skipped.
 GOWAVE_ONBOARD_EXIT=2
 """
 
-REFUSED_OUTPUT = f"""\
-No local Panel found on this host.
-Verifying Panel API at {aio.ADD_NODE_REFUSED_PANEL}...
-Panel API unreachable.
+REFUSED_OUTPUT = """\
+Nodes are added only from the Panel host: no Panel is installed on this host, so nothing was changed.
 GOWAVE_WIZARD_EXIT=1
 """
-
-
-def refused_resolution_report(resolution="", mode="remove"):
-    """What the resolution probe prints for the refusal case's own name.
-
-    The probe runs in ``remove`` mode and reports what ``getent`` answers; the
-    default is the premise the case needs — nothing answers the name.
-    """
-    return json.dumps({
-        "mode": mode,
-        "host": aio.ADD_NODE_REFUSED_PANEL,
-        "address": "",
-        "resolution": resolution,
-        "marker_count": 0,
-        "request": None,
-    })
 
 
 class _WizardCaseTarget:
@@ -8089,10 +8191,6 @@ class _WizardCasePodman:
 
     def exec_bash(self, name, script, check=True, input_text=None, timeout=300):
         self.scripts.append(script)
-        if aio.ADD_NODE_REFUSED_PROBE_MARKER in script:
-            return subprocess.CompletedProcess(
-                ["bash", "-lc", script], 0, refused_resolution_report(), "",
-            )
         return subprocess.CompletedProcess(
             ["bash", "-lc", script], self.returncode, self.stdout, self.stderr,
         )
@@ -8237,28 +8335,28 @@ Select language / Выберите язык [en/ru]: Select deployment scheme (w
 1) Panel and one node on this server — for evaluation and personal use. Losing this server loses the Panel and its only node.
 2) Panel here, nodes on separate servers — recommended for failure isolation. This server manages the nodes and carries no client traffic.
 3) Panel and one node here, more nodes elsewhere — not recommended: losing this server takes out the Panel and one of the nodes.
-> Panel domain (the address you open in a browser): Camouflage domain (a different host that answers probes to the Panel domain): Enable Vision for panel.invalid? [y/N]: Local node name in the Panel and subscriptions (e.g. local-01): Email for Let's Encrypt notices (not the Panel login): How many remote nodes should be onboarded? Node 1 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 1 camouflage domain (the REALITY SNI): Enable Vision for worker-1.invalid? [y/N]: Remote node 1 name in the Panel and subscriptions (e.g. ams-01): Node 2 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 2 camouflage domain (the REALITY SNI): worker-2.invalid is already used by an answer you already gave in this card in this plan.
+> Panel domain (the address you open in a browser): Camouflage domain (a different host that answers probes to the Panel domain): Enable Vision for panel.invalid? [y/N]: Email for Let's Encrypt notices (not the Panel login): How many remote nodes should be onboarded? Node 1 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 1 camouflage domain (the REALITY SNI): Enable Vision for worker-1.invalid? [y/N]: Node 2 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 2 camouflage domain (the REALITY SNI): worker-2.invalid is already used by an answer you already gave in this card in this plan.
 Node 2 camouflage domain (the REALITY SNI): cdn1.invalid is already used by node 1 camouflage domain in this plan.
-Node 2 camouflage domain (the REALITY SNI): Enable Vision for worker-2.invalid? [y/N]: Remote node 2 name in the Panel and subscriptions (e.g. ams-01): Do all hosts share one registered domain? [y/N]: Choice: Retry onboarding for worker-2.invalid now? [y/N]: Choice: Select option [0-9]: """
+Node 2 camouflage domain (the REALITY SNI): Enable Vision for worker-2.invalid? [y/N]: Do all hosts share one registered domain? [y/N]: Choice: Retry onboarding for worker-2.invalid now? [y/N]: Choice: Select option [0-9]: """
 
 WIZARD_FLOW_OUTPUT = f"""\
 PLAN-BEGIN
 Installation plan:
-  Panel (local-01): panel=panel.invalid camouflage=cdn.invalid vision=none
-  node 1 (worker-1): transport=worker-1.invalid camouflage=cdn1.invalid vision=none
-  node 2 (worker-2): transport=worker-2.invalid camouflage=cdn2.invalid vision=none
+  Panel: panel=panel.invalid camouflage=cdn.invalid vision=none
+  node 1: transport=worker-1.invalid camouflage=cdn1.invalid vision=none
+  node 2: transport=worker-2.invalid camouflage=cdn2.invalid vision=none
 Certificates this plan spends: 6
 Exit country: asked of each node after it serves, so nothing here contacts a country service
+Node names: asked of each node during its onboarding, after its exit country
 Registered domain: one per host
 Each host uses its own registered domain, so each host spends its own Let's Encrypt budget.
 
 PLAN-END rc=0
 PLAN-VARIANT\tmulti-node
-PLAN-PANEL\tpanel.invalid\tcdn.invalid\tlocal-01\tadmin@example.invalid
+PLAN-PANEL\tpanel.invalid\tcdn.invalid\tadmin@example.invalid
 PLAN-COUNT\t2
 PLAN-NODES\tworker-1.invalid worker-2.invalid
 PLAN-COVERS\tcdn1.invalid cdn2.invalid
-PLAN-LABELS\tworker-1 worker-2
 ONBOARD-BEGIN
 
 Could not read the SSH host key of worker-2.invalid.
@@ -8313,6 +8411,115 @@ GoWave Auto NGINX Manager
 
 MENU-END rc=0
 """
+
+
+class _NodeNamePodman:
+    """Answers each script the case runs with its own prepared bytes."""
+
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.scripts = []
+
+    def exec_bash(self, name, script, check=True, input_text=None, timeout=300):
+        self.scripts.append(script)
+        stdout, returncode = self.answers.pop(0)
+        return subprocess.CompletedProcess(
+            ["bash", "-lc", script], returncode, stdout, "",
+        )
+
+
+class _NodeNameProduct:
+    def __init__(self, answers, names=()):
+        self.podman = _NodeNamePodman(answers)
+        self.names = list(names)
+
+    def require_installed(self):
+        return _WizardCaseTarget()
+
+    def require_worker(self):
+        return _WizardCaseTarget()
+
+    def panel_surface(self, case_id):
+        return {"surface": {"nodes": {"names": list(self.names)}}}
+
+
+class TestNodeNameCase(unittest.TestCase):
+    """MN-NODE-NAME: the proposal counts the Panel, the record keeps the country."""
+
+    CREATE = (
+        '{"created": true, "fixture_uuid": "uuid-fixture", "worker_name": "worker-1", '
+        '"worker_uuid": "uuid-worker", "worker_country": "XX"}'
+    )
+    FINISH = '{"after": "NL", "restored": "XX", "deleted": true}'
+    DELETE = '{"deleted": true}'
+    FIRST = "NAME\tNL 1\nHOLDER\t\n"
+    SECOND = "NAME\tNL 2\nHOLDER\t\n"
+    COLLISION = "NAME\tNL 1 1\nHOLDER\talready used by the Panel\n"
+
+    def case(self, *, first=FIRST, second=SECOND, collision=COLLISION,
+             finish=FINISH, names=("worker-1",), reader_rc=0):
+        product = _NodeNameProduct(
+            [(first, reader_rc), (self.CREATE, 0), (second, 0), (collision, 0),
+             (finish, 0), (self.DELETE, 0)],
+            names=names,
+        )
+        return multi_node.case_node_name(product), product
+
+    def test_the_reader_counts_the_panel_and_the_country_is_read_back(self):
+        facts, product = self.case()
+        self.assertEqual(facts["proposals"], ["NL 1", "NL 2"])
+        self.assertEqual(facts["collision_reply"], "NL 1 1")
+        self.assertIn("the Panel", facts["holder"])
+        self.assertEqual(facts["country_written"], "NL")
+        self.assertEqual(facts["country_read_back"], "NL")
+        self.assertEqual(facts["country_restored"], "XX")
+        self.assertTrue(facts["fixture_removed"])
+        reader_script = product.podman.scripts[0]
+        self.assertIn("wizard_read_node_name", reader_script)
+        self.assertIn("'NL'", reader_script)
+        self.assertNotIn("MN-NODE-NAME", reader_script,
+                         "the case quoted its own id inside the script it ran")
+
+    def test_a_proposal_that_ignores_the_inventory_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(second="NAME\tNL 1\nHOLDER\t\n")
+        self.assertIn("proposed ['NL 1', 'NL 1']", str(caught.exception))
+
+    def test_a_collision_that_does_not_name_the_panel_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(collision="NAME\tNL 1 1\nHOLDER\t\n")
+        self.assertIn("did not name the Panel", str(caught.exception))
+
+    def test_a_collision_that_is_not_reproposed_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(collision="NAME\tNL 2\nHOLDER\talready used by the Panel\n")
+        self.assertIn("instead of the next number", str(caught.exception))
+
+    def test_a_country_that_was_not_read_back_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(finish='{"after": "XX", "restored": "XX"}')
+        self.assertIn("read back as 'XX'", str(caught.exception))
+
+    def test_a_fixture_left_in_the_inventory_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(names=("worker-1", "NL 1"))
+        self.assertIn("still in the Panel inventory", str(caught.exception))
+
+    def test_a_reader_that_failed_is_not_read_as_a_proposal(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(first="Traceback (most recent call last):\n", reader_rc=1)
+        self.assertIn("name reader failed", str(caught.exception))
+
+    def test_a_failed_assertion_still_removes_the_throwaway_record(self):
+        product = _NodeNameProduct(
+            [(self.FIRST, 0), (self.CREATE, 0), ("NAME\tNL 9\nHOLDER\t\n", 0),
+             (self.COLLISION, 0), (self.FINISH, 0), (self.DELETE, 0)],
+            names=("worker-1",),
+        )
+        with self.assertRaises(AssertionError):
+            multi_node.case_node_name(product)
+        self.assertIn("'delete'", product.podman.scripts[-1],
+                      "the case did not run its cleanup after a failed assertion")
 
 
 class TestWizardFlowCase(unittest.TestCase):
@@ -8451,6 +8658,17 @@ class TestWizardFlowCase(unittest.TestCase):
         self.assertIn("is absent before the flow", str(caught.exception))
 
 
+def stub_suite(case):
+    """The suite the product builds, over an artifact root the case owns.
+
+    A bare `tempfile.mkdtemp()` here left one directory per test in /tmp: the
+    caller never learned the path, so nothing could remove it.
+    """
+    directory = tempfile.TemporaryDirectory()
+    case.addCleanup(directory.cleanup)
+    return multi_node.cases(_StubPodman(Path(directory.name)))
+
+
 class TestAddNodeRefusedCase(unittest.TestCase):
     """MN-ADD-NODE-REFUSED: refused before any Worker mutation."""
 
@@ -8473,25 +8691,24 @@ class TestAddNodeRefusedCase(unittest.TestCase):
             raise AssertionError(f"the case ran {len(matches)} wizard scripts, not one")
         return matches[0]
 
-    def test_a_refused_attempt_reports_verification_and_leaves_the_panel_alone(self):
+    def test_a_refused_attempt_names_the_missing_panel_and_leaves_it_alone(self):
         facts, product = self.refused()
-        self.assertEqual(facts.get("panel_address"), aio.ADD_NODE_REFUSED_PANEL)
-        self.assertTrue(facts.get("verification_failure_reported"))
+        self.assertTrue(facts.get("refusal_reported"))
         self.assertEqual(facts.get("wizard_returncode"), 1)
         self.assertFalse(facts.get("mutation_boundary_reached"))
-        self.assertTrue(facts.get("verification_step_reached"))
         self.assertEqual(facts.get("panel_node_names_before"), ["worker-1"])
         self.assertEqual(facts.get("panel_node_names_after"), ["worker-1"])
         self.assertNotIn("node add", self.wizard_script(product))
 
-    def test_the_case_reads_the_resolution_before_it_drives_the_wizard(self):
+    def test_the_case_feeds_empty_input_and_stubs_only_the_detection(self):
         _facts, product = self.refused()
-        probes = [s for s in product.podman.scripts if aio.ADD_NODE_REFUSED_PROBE_MARKER in s]
-        self.assertEqual(len(probes), 1, "the premise is read once, before the wizard")
-        self.assertIn(aio.ADD_NODE_REFUSED_PANEL, probes[0])
-        self.assertLess(
-            product.podman.scripts.index(probes[0]),
-            product.podman.scripts.index(self.wizard_script(product)),
+        script = self.wizard_script(product)
+        self.assertIn("detect_local_panel() { return 1; }", script)
+        self.assertIn("< /dev/null", script,
+                      "the flow must be refused by its own sentence, not by a missing answer")
+        self.assertEqual(
+            len([s for s in product.podman.scripts if "wizard_add_node_to_panel" in s]), 1,
+            "the case ran a second probe instead of reading the refusal itself",
         )
 
     def test_a_reached_mutation_boundary_fails_the_case(self):
@@ -8499,10 +8716,15 @@ class TestAddNodeRefusedCase(unittest.TestCase):
             self.refused(stdout=REFUSED_OUTPUT + "GOWAVE_CMD_NODE_CALLED\n")
         self.assertIn("mutation began", str(caught.exception))
 
-    def test_a_refusal_without_a_verification_message_fails_the_case(self):
+    def test_a_refusal_without_its_sentence_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.refused(stdout="No local Panel found on this host.\n")
-        self.assertIn("verification failure", str(caught.exception))
+            self.refused(stdout="GOWAVE_WIZARD_EXIT=1\n")
+        self.assertIn("did not name the missing Panel", str(caught.exception))
+
+    def test_a_wizard_that_accepts_the_request_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.refused(returncode=0)
+        self.assertIn("accepted an add-node request where no Panel is managed", str(caught.exception))
 
     def test_a_changed_panel_node_list_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
@@ -9639,6 +9861,127 @@ class TestWorkerResumeAndComposedMixedCase(unittest.TestCase):
                          multi_node.COMPOSED_MIXED_TIMEOUT_SECONDS)
         self.assertGreater(resume.timeout_seconds, 0)
         self.assertGreater(composed.timeout_seconds, 0)
+
+    # The interruption is the one claim the case cannot make from a container
+    # alone: the signal has to reach the product, and the status it exited with
+    # has to be the product's. These drive the launcher for real — a shell, a
+    # session, a signal and a status file — instead of trusting the rendered text.
+
+    def _launch(self, tmp: str, body: str) -> subprocess.Popen:
+        script = multi_node.interruption_launcher_script(body, state_dir=tmp)
+        process = subprocess.Popen(
+            ["bash", "-c", script], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        self.addCleanup(lambda: process.poll() is None and process.kill())
+        return process
+
+    def _recorded_pid(self, tmp: str) -> int:
+        path = Path(tmp) / "pid"
+        for _ in range(200):
+            try:
+                return int(path.read_text(encoding="utf-8").strip())
+            except (OSError, ValueError):
+                time.sleep(0.05)
+        self.fail("the launcher recorded no product pid")
+
+    def _process_group(self, pid: int) -> int:
+        result = subprocess.run(
+            ["ps", "-o", "pgid=", "-p", str(pid)], capture_output=True, text=True,
+        )
+        return int(result.stdout.strip() or 0)
+
+    def test_the_signal_reaches_the_recorded_process_group_and_status(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            process = self._launch(tmp, "exec sleep 30")
+            pid = self._recorded_pid(tmp)
+            self.assertEqual(self._process_group(pid), pid,
+                             "the product is not the leader of its own process group")
+            subprocess.run(["kill", "-TERM", "--", f"-{pid}"], check=False)
+            _out, err = process.communicate(timeout=60)
+            self.assertEqual(process.returncode, 0,
+                             f"the launcher's own exit is not the product's: {err!r}")
+            status = int(Path(tmp, "status").read_text(encoding="utf-8").strip())
+            self.assertEqual(status, 143)
+            multi_node.require_interrupted_product(
+                multi_node.COMPOSED_MIXED_CASE_ID, process, status,
+            )
+
+    def test_a_trapped_signal_is_refused_by_the_same_assertion(self):
+        # The review's mutation: the product keeps a handler, so the signal no
+        # longer terminates it. A green case here would be green for any outcome.
+        with tempfile.TemporaryDirectory() as tmp:
+            process = self._launch(tmp, multi_node.INTERRUPT_TRAPPED_RETRY)
+            pid = self._recorded_pid(tmp)
+            subprocess.run(["kill", "-TERM", "--", f"-{pid}"], check=False)
+            process.communicate(timeout=60)
+            status = int(Path(tmp, "status").read_text(encoding="utf-8").strip())
+            self.assertEqual(status, 0)
+            with self.assertRaisesRegex(AssertionError, "not terminated by SIGTERM"):
+                multi_node.require_interrupted_product(
+                    multi_node.COMPOSED_MIXED_CASE_ID, process, status,
+                )
+
+    def test_a_wrapper_death_is_not_evidence_of_a_kill(self):
+        killed_wrapper = subprocess.CompletedProcess([], -15, "", "")
+        with self.assertRaisesRegex(AssertionError, "launcher exited"):
+            multi_node.require_interrupted_product(
+                multi_node.COMPOSED_MIXED_CASE_ID, killed_wrapper, 143,
+            )
+
+    def test_a_missing_status_is_not_evidence_of_a_kill(self):
+        completed = subprocess.CompletedProcess([], 0, "", "")
+        with self.assertRaisesRegex(AssertionError, "recorded no product exit status"):
+            multi_node.require_interrupted_product(
+                multi_node.COMPOSED_MIXED_CASE_ID, completed, None,
+            )
+
+    def test_the_launcher_records_the_pid_before_the_product_runs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            process = self._launch(tmp, "exec sleep 30")
+            pid = self._recorded_pid(tmp)
+            # The pid file names a live process, so the case can address it while
+            # the product is still working rather than after it already exited.
+            self.assertEqual(subprocess.run(["kill", "-0", str(pid)]).returncode, 0)
+            subprocess.run(["kill", "-TERM", "--", f"-{pid}"], check=False)
+            process.communicate(timeout=60)
+
+    def test_a_second_launch_does_not_read_the_first_launch_pid(self):
+        # Measured in run podman-multi-node-20261129T221843-c3b62f19: the trapped
+        # signal probe polled the directory the real retry had already written,
+        # took that dead pid for its own, signalled nothing, and the case failed
+        # with "the trapped-signal probe never exited". Each launch now owns a
+        # directory, and this proves a stale pid in one is not read from another.
+        with tempfile.TemporaryDirectory() as root:
+            retry_dir = Path(root) / "retry"
+            probe_dir = Path(root) / "probe"
+            retry_dir.mkdir()
+            probe_dir.mkdir()
+            first = self._launch(str(retry_dir), "exec sleep 30")
+            first_pid = self._recorded_pid(str(retry_dir))
+            subprocess.run(["kill", "-TERM", "--", f"-{first_pid}"], check=False)
+            first.communicate(timeout=60)
+            self.assertTrue((retry_dir / "pid").is_file(),
+                            "the stale pid file is the input this regression needs")
+
+            class _Podman:
+                def exec_bash(self, _container, _script, **_kwargs):
+                    try:
+                        text = (probe_dir / "pid").read_text(encoding="utf-8").strip()
+                    except OSError:
+                        text = ""
+                    return subprocess.CompletedProcess([], 0, text, "")
+
+            product = types.SimpleNamespace(podman=_Podman())
+            second = self._launch(str(probe_dir), "exec sleep 30")
+            second_pid = multi_node.wait_for_recorded_pid(
+                product, "target", multi_node.COMPOSED_MIXED_CASE_ID,
+                timeout=30, state_dir=str(probe_dir),
+            )
+            self.assertNotEqual(second_pid, first_pid,
+                                "the second launch read the first launch's dead pid")
+            self.assertEqual(self._process_group(second_pid), second_pid)
+            subprocess.run(["kill", "-TERM", "--", f"-{second_pid}"], check=False)
+            second.communicate(timeout=60)
 
 
 class TestNginxPinCase(unittest.TestCase):

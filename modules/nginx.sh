@@ -930,6 +930,16 @@ install_managed_deploy_hook() {
         return 1
     fi
 
+    # A hard kill between writing the hook and publishing it must not leave an
+    # executable sibling in the hooks directory: certbot runs every executable
+    # file here at each renewal. The sibling is therefore written non-executable
+    # and only the published path is made executable, and a leftover from an
+    # earlier crash is swept before this run adds its own.
+    local leftover
+    for leftover in "${hook_file}.tmp."*; do
+        [[ -e "$leftover" || -L "$leftover" ]] || continue
+        rm -f -- "$leftover" || true
+    done
     local manifest="${snap_dir}/deploy-hook-manifest.json"
     local tmp_file="${hook_file}.tmp.$$"
     if ! cat > "$tmp_file" <<'EOF'
@@ -943,7 +953,7 @@ EOF
         echo "Error: Could not write temporary Certbot deploy hook." >&2
         return 1
     fi
-    if ! chmod 0755 -- "$tmp_file" || ! sync "$tmp_file"; then
+    if ! chmod 0600 -- "$tmp_file" || ! sync "$tmp_file"; then
         rm -f -- "$tmp_file" || true
         echo "Error: Could not secure and sync temporary Certbot deploy hook." >&2
         return 1
@@ -988,6 +998,13 @@ EOF
         echo "Error: Could not install managed Certbot deploy hook." >&2
         return 1
     }
+    # Executable only now, at the name certbot is meant to run: between the write
+    # and the rename the bytes were never executable, so a kill leaves a sibling
+    # certbot skips (and the next run sweeps).
+    if ! chmod 0755 -- "$hook_file"; then
+        echo "Error: Could not make the managed Certbot deploy hook executable." >&2
+        return 1
+    fi
     sync "$hook_dir" || {
         echo "Error: Could not sync Certbot deploy-hook directory after installation." >&2
         return 1

@@ -219,6 +219,7 @@ def main():
     client_cert_pem = None
     client_key_pem = None
     priv_key_pem = None
+    client_identity_error = ""
 
     if args.client_cert and args.client_key:
         try:
@@ -238,13 +239,23 @@ def main():
                 client_key_pem = row[1]
                 if len(row) > 2 and row[2]:
                     priv_key_pem = row[2]
-        except Exception:
-            pass
+        except Exception as error:
+            # A database that cannot be read is not "no client identity": the
+            # fallback below would present the node certificate and report the
+            # control plane as verified without ever exercising the client path.
+            client_identity_error = str(error)
+
+    if client_identity_error and not client_cert_pem:
+        print("MTLS_VERDICT=failed")
+        print(f"Error: the client identity could not be read from {args.db}: "
+              f"{client_identity_error}", file=sys.stderr)
+        return 1
 
     active_cert_pem = client_cert_pem if client_cert_pem else node_cert_pem
     active_key_pem = client_key_pem if client_key_pem else node_key_pem
 
     jwt_token = None
+    jwt_signing_failed = ''
     if priv_key_pem:
         try:
             import time
@@ -262,8 +273,10 @@ def main():
             finally:
                 if os.path.exists(tmp_priv):
                     os.unlink(tmp_priv)
-        except Exception:
-            pass
+        except Exception as error:
+            # A token that could not be signed means the authenticated path was
+            # never exercised: the run says so instead of swallowing it.
+            jwt_signing_failed = str(error) or 'signing failed'
 
     try:
         res = perform_mtls_handshake(
@@ -279,15 +292,24 @@ def main():
         print(f"Handshake SUCCESS: {res['tls_version']} negotiated.")
         print(f"Node response: {res['status_line']}")
 
-        # Upstream go-node returns 200 OK (if token) or 401 Unauthorized (JWT required),
-        # both proving that the mutual TLS 1.3 handshake and SNI check passed.
-        if "200 OK" in res["status_line"] or "401 Unauthorized" in res["status_line"]:
+        # The verdict is published as a value, because the caller has to tell an
+        # authenticated read from an mTLS-only one: a 401 proves the handshake and
+        # says nothing about authorization, and it is not a pass.
+        if "200 OK" in res["status_line"]:
+            print("MTLS_VERDICT=authenticated")
             print("mTLS 1.3 control plane verification PASSED.")
             return 0
-        else:
-            print(f"Error: Unexpected HTTP response status from node: {res['status_line']}", file=sys.stderr)
+        if "401 Unauthorized" in res["status_line"]:
+            print("MTLS_VERDICT=mtls_only")
+            reason = (f"the request carried no bearer token ({jwt_signing_failed})"
+                      if jwt_signing_failed else "the request carried no bearer token")
+            print(f"mTLS 1.3 control plane verification unverified: {reason}.")
             return 1
+        print("MTLS_VERDICT=failed")
+        print(f"Error: Unexpected HTTP response status from node: {res['status_line']}", file=sys.stderr)
+        return 1
     except Exception as e:
+        print("MTLS_VERDICT=failed")
         print(f"Error: mTLS 1.3 handshake failed: {e}", file=sys.stderr)
         return 1
 

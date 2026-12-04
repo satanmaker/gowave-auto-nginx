@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import base64
+import glob
 import hashlib
 import json
 import os
@@ -8,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 import zipfile
 from pathlib import Path
@@ -25,10 +27,17 @@ MATRIX_YAML = REPO_ROOT / "tests" / "cases" / "matrix.yaml"
 
 
 def node_sh_without_bundle(directory: Path) -> Path:
-    """Copy the Node module so its SCRIPT_DIR carries no local installer bundle."""
+    """Copy the Node module so its SCRIPT_DIR carries no local installer bundle.
+
+    The pin table travels with it: the module sources it, and a copy that could
+    not resolve the pin would fail for a missing file instead of the refusal the
+    case is about.
+    """
     copy = directory / "repo" / "modules" / "node.sh"
     copy.parent.mkdir(parents=True)
     copy.write_bytes(NODE_SH.read_bytes())
+    shutil.copyfile(REPO_ROOT / "modules" / "node_installer_pin.sh",
+                    copy.parent / "node_installer_pin.sh")
     return copy
 
 
@@ -135,6 +144,135 @@ def run_rendered_finalizer(directory, transaction, lease_token, holder_token=Non
                                        recorded["stdout"], recorded["stderr"])
 
 
+class TestMtlsVerifierPublishesItsVerdict(unittest.TestCase):
+    """`verify_node_mtls` names what it proved and never calls a 401 a pass."""
+
+    VERIFIER = REPO_ROOT / "modules" / "verify_node_mtls.py"
+    VERDICTS = ("authenticated", "mtls_only", "failed")
+
+    def source(self):
+        return self.VERIFIER.read_text(encoding="utf-8")
+
+    def test_only_the_authenticated_read_returns_success(self):
+        text = self.source()
+        self.assertIn('if "200 OK" in res["status_line"]:\n            print("MTLS_VERDICT=authenticated")', text)
+        self.assertIn('print("MTLS_VERDICT=mtls_only")', text)
+        self.assertNotIn('or "401 Unauthorized" in res["status_line"]:\n            print("mTLS 1.3 '
+                         'control plane verification PASSED.")', text)
+
+    def test_a_signing_failure_is_reported_rather_than_swallowed(self):
+        text = self.source()
+        self.assertNotIn("        except Exception:\n            pass\n", text)
+        self.assertIn("jwt_signing_failed = str(error)", text)
+        self.assertIn("the request carried no bearer token ({jwt_signing_failed})", text)
+
+    def test_every_exit_path_publishes_a_verdict(self):
+        text = self.source()
+        for verdict in self.VERDICTS:
+            with self.subTest(verdict=verdict):
+                self.assertIn(f"MTLS_VERDICT={verdict}", text)
+
+class TestNoDeadDeployHookCleanup(unittest.TestCase):
+    """The manifest cleanup lives in `modules/nginx.sh`, where its rollback runs.
+
+    `gowave-node-auto.sh` carried two byte-identical copies of
+    `cleanup_deploy_hook_manifest`, one in the script and one inside the streamed
+    payload, and neither was called: a reader could believe the Worker removed a
+    hook manifest that nothing there ever touched.
+    """
+
+    def test_the_node_script_defines_no_such_function(self):
+        source = (REPO_ROOT / "gowave-node-auto.sh").read_text(encoding="utf-8")
+        self.assertEqual(source.count("cleanup_deploy_hook_manifest"), 0)
+
+    def test_the_manifest_is_removed_by_the_master_rollback(self):
+        nginx = (REPO_ROOT / "modules" / "nginx.sh").read_text(encoding="utf-8")
+        self.assertIn("rollback_managed_deploy_hook()", nginx)
+        self.assertIn('deploy-hook-manifest.json"', nginx)
+
+
+class TestFloatingInstallerTempFile(unittest.TestCase):
+    """A failing floating install removes its temporary script.
+
+    The branch runs the fetched installer with `bash "$tmp_inst"` under errexit
+    inside a subshell: before this case the removal never ran on the one path
+    that matters — the failing install — and a script with the Worker secret in
+    it stayed in /tmp.
+    """
+
+    MODULE = (REPO_ROOT / "modules" / "node.sh").read_text(encoding="utf-8")
+
+    def branch(self):
+        """The floating-install subshell, opening `(` through closing `)`."""
+        body = self.MODULE[self.MODULE.index("install_local_node() {"):]
+        echo = body.index('echo "Fetching upstream gowave-node installer..."')
+        start = body.index("(\n", echo)
+        end = body.index("\n            )\n", start) + len("\n            )")
+        return body[start:end] + "\n"
+
+    def leftovers(self):
+        return set(glob.glob("/tmp/gowave-node-install-*.sh"))
+
+    def run_branch(self, installer_body):
+        with tempfile.TemporaryDirectory() as directory:
+            bin_dir = Path(directory) / "bin"
+            bin_dir.mkdir()
+            curl = bin_dir / "curl"
+            # `-o <path>` is the only argument the branch uses to write the file.
+            curl.write_text(
+                "#!/usr/bin/env bash\n"
+                "while [[ $# -gt 0 ]]; do\n"
+                '  if [[ "$1" == "-o" ]]; then shift; printf %s "$FAKE_INSTALLER" > "$1"; fi\n'
+                "  shift\n"
+                "done\n",
+                encoding="utf-8",
+            )
+            curl.chmod(0o755)
+            # The branch is a subshell inside a function: `local` is legal only
+            # there, and the errexit behaviour under test is the subshell's. The
+            # source it fetches is the module's own floating URL, named here so
+            # the slice runs without the rest of the module defining it.
+            script = (
+                "set -Eeuo pipefail\n"
+                "GOWAVE_NODE_FLOATING_INSTALLER_URL=https://fixture.invalid/install.sh\n"
+                "run_probe() {\n"
+                "secret_key=test-secret\n"
+                "node_port=3002\n"
+                "normalized_node_ver=latest\n"
+                + self.branch()
+                + "}\nrun_probe\n"
+            )
+            return subprocess.run(
+                ["bash", "-c", script],
+                capture_output=True, text=True, timeout=120,
+                env={
+                    **os.environ,
+                    "PATH": f"{bin_dir}:{os.environ['PATH']}",
+                    "FAKE_INSTALLER": installer_body,
+                },
+            )
+
+    def test_a_failing_installer_leaves_no_script_behind(self):
+        before = self.leftovers()
+        finished = self.run_branch("echo 'installer exploded' >&2\nexit 3\n")
+        self.assertEqual(finished.returncode, 3, finished.stderr)
+        self.assertEqual(self.leftovers() - before, set(), "a temp installer survived the failure")
+
+    def test_a_successful_installer_leaves_no_script_behind(self):
+        before = self.leftovers()
+        finished = self.run_branch("exit 0\n")
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertEqual(self.leftovers() - before, set())
+
+    def test_a_passing_branch_under_errexit_does_not_need_the_script_to_stay(self):
+        # The failure is the path that used to break: with errexit the subshell
+        # left before `rm`, so this is the case that must hold.
+        before = self.leftovers()
+        finished = self.run_branch("exit 1\n")
+        self.assertNotEqual(finished.returncode, 0)
+        self.assertEqual(self.leftovers() - before, set())
+
+
 class TestNodeIntegration(unittest.TestCase):
     def test_recovery_directory_is_created_private_and_owned_by_caller(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -233,11 +371,17 @@ class TestNodeIntegration(unittest.TestCase):
             ["git", "-C", str(REPO_ROOT), "ls-files", "--", "sources/gowave-node/install.sh"],
             capture_output=True, text=True,
         )
-        if tracked.returncode == 0:
-            self.assertEqual(
-                tracked.stdout.strip(), "",
-                "the upstream Node installer must stay out of git; the commit pin is the authority",
+        # Outside a work tree git answers 128 and prints nothing, and the old
+        # `if tracked.returncode == 0:` guard turned that into a pass: no
+        # observation of the vendoring rule was made at all.
+        if tracked.returncode != 0:
+            self.skipTest(
+                f"git ls-files answered {tracked.returncode}; the vendoring rule was not observed"
             )
+        self.assertEqual(
+            tracked.stdout.strip(), "",
+            "the upstream Node installer must stay out of git; the commit pin is the authority",
+        )
         config = REPO_ROOT / "tools" / "live_vps_config.env.example"
         values = {}
         for line in config.read_text(encoding="utf-8").splitlines():
@@ -646,16 +790,27 @@ class TestNodeIntegration(unittest.TestCase):
                               env=env)
 
     def test_worker_payload_dot_runs_shipped_security_helper(self):
-        helper = "import json, sys\nprint(json.dumps({'status': 'configured'}))\nsys.exit(0)\n"
+        # The helper lives at a random /tmp path, so the absence of a fixed name
+        # proved nothing. The helper records its own argv[0], and that path is
+        # what the removal has to have taken away.
+        log_dir = Path(tempfile.mkdtemp(prefix="gowave-dot-helper-"))
+        self.addCleanup(shutil.rmtree, log_dir, ignore_errors=True)
+        path_log = log_dir / "helper-path"
+        helper = (
+            "import json, sys\n"
+            f"open({str(path_log)!r}, 'w').write(sys.argv[0])\n"
+            "print(json.dumps({'status': 'configured'}))\n"
+            "sys.exit(0)\n"
+        )
         exports = "export SECURITY_HELPER_B64=%s\n" % base64.b64encode(helper.encode()).decode()
-        temp_helper = Path("/tmp/gowave-managed-security.py")
-        try:
-            res = self._run_payload_function("configure_dot", "configure_dot\n", exports)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertIn('"status": "configured"', res.stdout)
-            self.assertFalse(temp_helper.exists(), "the streamed helper must not be left behind")
-        finally:
-            temp_helper.unlink(missing_ok=True)
+        exports += f"export HELPER_PATH_LOG={path_log}\n"
+        res = self._run_payload_function("configure_dot", "configure_dot\n", exports)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn('"status": "configured"', res.stdout)
+        materialised = path_log.read_text(encoding="utf-8")
+        self.assertRegex(materialised, r"^/tmp/gowave-managed-security\.[A-Za-z0-9]+$")
+        self.assertFalse(Path(materialised).exists(),
+                         "the streamed helper must not be left behind")
 
     def test_worker_payload_dot_propagates_helper_failure(self):
         helper = "import json, sys\nprint(json.dumps({'status': 'failed'}))\nsys.exit(1)\n"
@@ -1194,7 +1349,13 @@ class TestNodeIntegration(unittest.TestCase):
                     "esac\n"
                 ),
                 "nginx": "#!/bin/sh\nexit 0\n",
-                "ufw": "#!/bin/sh\nexit 0\n",
+                "ufw": (
+                    "#!/bin/sh\n"
+                    "case \"$1\" in\n"
+                    "  status) printf 'Status: active\\n3002/tcp DENY Anywhere\\n'; exit 0;;\n"
+                    "  *) exit 0;;\n"
+                    "esac\n"
+                ),
                 "sysctl": "#!/bin/sh\nexit 0\n",
                 "rm": "#!/bin/sh\nexit 0\n",
                 "rmdir": "#!/bin/sh\nexit 0\n",
@@ -1597,17 +1758,28 @@ exit 0
             # Case 1: an explicitly supplied installer that does not exist is never
             # silently replaced by a download.
             cmd_missing = f'source "{NODE_SH}" && GOWAVE_NODE_REQUIRE_PINNED_INSTALLER=1 GOWAVE_NODE_INSTALLER_SHA256="{real_sha}" install_local_node "secret" 3002 "{tmp}/nonexistent.sh"'
-            res_missing = subprocess.run(["bash", "-c", cmd_missing], capture_output=True, text=True)
+            res_missing = subprocess.run(
+                ["bash", "-c", cmd_missing], capture_output=True, text=True,
+                env={**os.environ, "PATH": f"{ufw_policy_stub(tmp)}:{os.environ['PATH']}"},
+            )
             self.assertNotEqual(res_missing.returncode, 0)
             self.assertIn("GoWave Node installer not found", res_missing.stderr)
 
             # Case 2: the gate without a pinned commit fails closed before any
-            # execution; the legacy flag name keeps the same guarantee.
+            # execution. The pin is required by default, so the empty pins this
+            # case hands over are the only way to reach the refusal, and the
+            # legacy flag name changes nothing about the guarantee.
             isolated = node_sh_without_bundle(tmp)
             for flag in ("GOWAVE_NODE_REQUIRE_PINNED_INSTALLER", "GOWAVE_NODE_REQUIRE_BUNDLED_INSTALLER"):
                 with self.subTest(flag=flag):
-                    cmd_unpinned = f'source "{isolated}" && {flag}=1 install_local_node "secret" 3002'
-                    res_unpinned = subprocess.run(["bash", "-c", cmd_unpinned], capture_output=True, text=True)
+                    cmd_unpinned = (
+                        f'source "{isolated}" && GOWAVE_NODE_INSTALLER_COMMIT= '
+                        f'GOWAVE_NODE_INSTALLER_SHA256= {flag}=1 install_local_node "secret" 3002'
+                    )
+                    res_unpinned = subprocess.run(
+                        ["bash", "-c", cmd_unpinned], capture_output=True, text=True,
+                        env={**os.environ, "PATH": f"{ufw_policy_stub(tmp)}:{os.environ['PATH']}"},
+                    )
                     self.assertNotEqual(res_unpinned.returncode, 0)
                     self.assertIn(
                         "GOWAVE_NODE_INSTALLER_COMMIT must be a 40-character hex commit SHA",
@@ -1617,7 +1789,10 @@ exit 0
             # Case 3: bytes that do not match the pinned digest are rejected before
             # the installer is executed.
             cmd_badsha = f'source "{NODE_SH}" && GOWAVE_NODE_REQUIRE_PINNED_INSTALLER=1 GOWAVE_NODE_INSTALLER_SHA256="{"0" * 64}" install_local_node "secret" 3002 "{fake_installer}"'
-            res_badsha = subprocess.run(["bash", "-c", cmd_badsha], capture_output=True, text=True)
+            res_badsha = subprocess.run(
+                ["bash", "-c", cmd_badsha], capture_output=True, text=True,
+                env={**os.environ, "PATH": f"{ufw_policy_stub(tmp)}:{os.environ['PATH']}"},
+            )
             self.assertNotEqual(res_badsha.returncode, 0)
             self.assertIn("Node installer SHA256 mismatch", res_badsha.stderr)
 
@@ -1979,6 +2154,309 @@ class TestPinnedNodeInstaller(unittest.TestCase):
             self.assertFalse(dest.exists())
 
 
+def ufw_policy_stub(directory: Path) -> Path:
+    """A PATH entry whose `ufw` reports an applied role policy.
+
+    The Node step refuses to start unless the API port is denied by the running
+    ruleset, so a test that drives `install_local_node` directly has to present a
+    host where the policy is in force.
+    """
+    bin_dir = directory / "ufw-bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    ufw = bin_dir / "ufw"
+    ufw.write_text(
+        "#!/bin/sh\n"
+        "case \"$1\" in\n"
+        "  status) printf 'Status: active\\n3002/tcp DENY Anywhere\\n'; exit 0;;\n"
+        "  *) exit 0;;\n"
+        "esac\n",
+        encoding="utf-8",
+    )
+    ufw.chmod(0o755)
+    return bin_dir
+
+
+class TestDefaultInstallerIsDigestVerified(unittest.TestCase):
+    """An ordinary install runs the pinned installer, never the mutable branch.
+
+    ``install_local_node`` used to pick its source from a default of ``0`` on
+    ``GOWAVE_NODE_REQUIRE_PINNED_INSTALLER``, so nothing set it and every plain
+    install fetched ``raw.githubusercontent.com/.../main/install.sh`` and ran it
+    as root: neither the pin nor ``verify_node_installer_digest`` was consulted.
+    Each case drives the real function against a stub ``curl`` and a stub
+    installer body — what is not exercised is the post-install .env and drop-in
+    writes, which the root suite owns, and the network, which the stub replaces.
+    """
+
+    BODY = "#!/bin/sh\nprintf 'installer ran\\n' >> \"$EXEC_MARKER\"\n"
+    SWITCHES = (
+        "GOWAVE_NODE_INSTALLER_COMMIT", "GOWAVE_NODE_INSTALLER_SHA256",
+        "GOWAVE_NODE_ALLOW_FLOATING_INSTALLER",
+        "GOWAVE_NODE_REQUIRE_PINNED_INSTALLER", "GOWAVE_NODE_REQUIRE_BUNDLED_INSTALLER",
+    )
+
+    def default_commit(self) -> str:
+        """The commit the module resolves when nothing names one.
+
+        Read from the product's own pin table rather than restated here: a
+        bumped pin must not need this file, and a product that resolves no pin
+        at all fails the case that asks for one instead of at import time.
+        """
+        table = REPO_ROOT / "modules" / "node_installer_pin.sh"
+        self.assertTrue(table.is_file(), f"the installer pin table is missing: {table}")
+        match = re.search(r'^GOWAVE_NODE_INSTALLER_PIN_COMMIT="?([0-9a-f]{40})"?\s*$',
+                          table.read_text(encoding="utf-8"), re.MULTILINE)
+        self.assertIsNotNone(match, "the module resolves no default installer commit")
+        return match.group(1)
+
+    def _stub_tools(self, tmp: Path):
+        bin_dir = tmp / "bin"
+        bin_dir.mkdir()
+        payload = tmp / "upstream.sh"
+        payload.write_text(self.BODY, encoding="utf-8")
+        urls_log = tmp / "curl-urls.txt"
+        curl = bin_dir / "curl"
+        curl.write_text(
+            "#!/bin/sh\n"
+            f'printf \'%s\\n\' "$@" >> "{urls_log}"\n'
+            "target=''\n"
+            'while [ "$#" -gt 0 ]; do\n'
+            '  case "$1" in\n'
+            '    -o) target="$2"; shift 2 ;;\n'
+            '    *) shift ;;\n'
+            "  esac\n"
+            "done\n"
+            f'[ -n "$target" ] && cp "{payload}" "$target"\n'
+            "exit 0\n",
+            encoding="utf-8",
+        )
+        curl.chmod(0o755)
+        ufw = bin_dir / "ufw"
+        # The Node step asserts the port is denied by the running policy, so the
+        # stub has to answer `status` the way an applied role policy does.
+        ufw.write_text(
+            "#!/bin/sh\n"
+            "case \"$1\" in\n"
+            "  status) printf 'Status: active\\n3002/tcp DENY Anywhere\\n'; exit 0;;\n"
+            "  *) exit 0;;\n"
+            "esac\n",
+            encoding="utf-8",
+        )
+        ufw.chmod(0o755)
+        return bin_dir, urls_log
+
+    def _install(self, tmp: Path, *, digest=None, pin=True, floating=None):
+        bin_dir, urls_log = self._stub_tools(tmp)
+        marker = tmp / "executed"
+        env = os.environ.copy()
+        for key in self.SWITCHES:
+            env.pop(key, None)
+        if pin:
+            env["GOWAVE_NODE_INSTALLER_COMMIT"] = TestPinnedNodeInstaller.COMMIT
+            env["GOWAVE_NODE_INSTALLER_SHA256"] = (
+                digest or hashlib.sha256(self.BODY.encode()).hexdigest()
+            )
+        if floating is not None:
+            env["GOWAVE_NODE_ALLOW_FLOATING_INSTALLER"] = floating
+        env["PATH"] = f"{bin_dir}:{env['PATH']}"
+        env["EXEC_MARKER"] = str(marker)
+        env["GOWAVE_NODE_INSTALL_DIR"] = str(tmp / "opt-gowave-node")
+        # The pinned Xray core is a separate pin with its own cases; `latest` is
+        # its documented opt-out, so this install fetches only the installer.
+        env["XRAY_SERVER_VERSION"] = "latest"
+        command = (
+            f'source "{NODE_SH}"\n'
+            "configure_node_env() { :; }\n"
+            "deploy_node_systemd_dropins() { :; }\n"
+            'install_local_node "test-secret" 3002\n'
+        )
+        return (
+            subprocess.run(["bash", "-c", command], env=env, capture_output=True,
+                           text=True, timeout=180),
+            marker,
+            urls_log,
+        )
+
+    def test_the_default_install_fetches_the_pinned_installer_only(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            result, marker, urls_log = self._install(Path(tmpdir), pin=False)
+            urls = urls_log.read_text(encoding="utf-8").split()
+            self.assertIn(
+                f"https://raw.githubusercontent.com/aaaSaZaN/gowave-node/{self.default_commit()}/install.sh",
+                urls,
+                f"the default install fetched {urls}",
+            )
+            for url in urls:
+                self.assertNotIn("/main/", url, "the mutable branch was fetched by default")
+            # The stub answers with bytes the pin does not describe, so the run
+            # has to stop at the digest. Reaching the installer is the defect.
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Node installer SHA256 mismatch", result.stderr)
+            self.assertFalse(marker.exists(), "the installer ran before its bytes were verified")
+
+    def test_a_matching_installer_runs_after_the_digest_check(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            result, marker, urls_log = self._install(Path(tmpdir))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(marker.exists(), "a verified installer must still be executed")
+            self.assertIn(
+                f"/aaaSaZaN/gowave-node/{TestPinnedNodeInstaller.COMMIT}/install.sh",
+                urls_log.read_text(encoding="utf-8"),
+            )
+
+    def test_mismatched_bytes_are_refused_before_any_execution(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            result, marker, urls_log = self._install(Path(tmpdir), digest="0" * 64)
+            self.assertFalse(marker.exists(), "the installer ran without matching the pin")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Node installer SHA256 mismatch", result.stderr)
+            self.assertEqual(
+                len([line for line in urls_log.read_text(encoding="utf-8").split()
+                     if line.startswith("http")]),
+                1,
+                "a digest mismatch is terminal, so the mirror is never tried",
+            )
+
+    def test_the_floating_branch_is_an_explicit_opt_out_that_is_recorded(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            result, marker, urls_log = self._install(Path(tmpdir), pin=False, floating="1")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertTrue(marker.exists(), "the opt-out still installs the branch")
+            self.assertIn(f"gowave-node/main/install.sh", urls_log.read_text(encoding="utf-8"))
+            self.assertIn("mutable 'main' branch", result.stderr)
+            self.assertIn("GOWAVE_NODE_INSTALLER_OVERRIDE=floating", result.stderr)
+
+    def test_a_value_that_is_not_a_switch_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            result, marker, urls_log = self._install(Path(tmpdir), pin=False, floating="yes")
+            self.assertFalse(marker.exists(), "an unreadable switch still ran an installer")
+            self.assertFalse(urls_log.exists(), "nothing is fetched for an unreadable switch")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("GOWAVE_NODE_ALLOW_FLOATING_INSTALLER must be 0 or 1", result.stderr)
+
+    def test_the_manager_never_sets_the_opt_out(self):
+        """The switch is the operator's, so no product script may assign it.
+
+        A line that mentions the name — the module's own read, its warning, a
+        test — is not an assignment; what this refuses is the manager choosing
+        the unverified installer on the operator's behalf, by assignment or by
+        exporting it into a payload.
+        """
+        assignments = (
+            re.compile(
+                r"^[ \t]*(?:export[ \t]+|local[ \t]+|readonly[ \t]+)?"
+                r"GOWAVE_NODE_ALLOW_FLOATING_INSTALLER=",
+                re.MULTILINE,
+            ),
+            re.compile(r"printf[^\n]*'export[ \t]+GOWAVE_NODE_ALLOW_FLOATING_INSTALLER="),
+        )
+        product = [REPO_ROOT / "gowave-auto.sh", REPO_ROOT / "gowave-node-auto.sh"]
+        product += sorted((REPO_ROOT / "modules").glob("*.sh"))
+        for path in product:
+            text = path.read_text(encoding="utf-8")
+            for pattern in assignments:
+                with self.subTest(path=path.name, pattern=pattern.pattern):
+                    self.assertIsNone(
+                        pattern.search(text),
+                        "the manager must never choose the unverified installer for the operator",
+                    )
+
+
+class TestInstallerPinTable(unittest.TestCase):
+    """One table names the installer commit and its digest, and every reader reads it.
+
+    The pin was restated in ``gowave-node-auto.sh`` and again as a literal in the
+    Podman harness, which also injected it through ``GOWAVE_NODE_INSTALLER_COMMIT``
+    and compared the resolved URL against that same literal: the case answered its
+    own question, so a product pin bump could not be noticed. These cases read the
+    table, the streamed Worker payload and the harness's own case, and hold them
+    against each other.
+    """
+
+    TABLE = REPO_ROOT / "modules" / "node_installer_pin.sh"
+    CONSUMERS = ("gowave-auto.sh", "gowave-node-auto.sh", "tools/podman_e2e/aio.py")
+
+    def pin(self):
+        """The commit and digest the table names, or a failure that says so."""
+        self.assertTrue(self.TABLE.is_file(), f"the installer pin table is missing: {self.TABLE}")
+        text = self.TABLE.read_text(encoding="utf-8")
+        commit = re.search(r'^GOWAVE_NODE_INSTALLER_PIN_COMMIT="?([0-9a-f]{40})"?\s*$',
+                           text, re.MULTILINE)
+        digest = re.search(r'^GOWAVE_NODE_INSTALLER_PIN_SHA256="?([0-9a-f]{64})"?\s*$',
+                           text, re.MULTILINE)
+        self.assertIsNotNone(commit, "the installer pin table names no commit")
+        self.assertIsNotNone(digest, "the installer pin table names no digest")
+        return commit.group(1), digest.group(1)
+
+    @staticmethod
+    def _streamed_payload(directory):
+        """The payload the manager streams, with no pin handed over in the env."""
+        removed = {key: os.environ.pop(key)
+                   for key in ("GOWAVE_NODE_INSTALLER_COMMIT", "GOWAVE_NODE_INSTALLER_SHA256")
+                   if key in os.environ}
+        try:
+            return capture_remote_script(
+                directory, "remote_payload", "127.0.0.1", "22",
+                "worker.example.com", "reality.example.com", "root",
+            )
+        finally:
+            os.environ.update(removed)
+
+    @staticmethod
+    def _agreement_problems(commit, urls):
+        """What a harness that resolved another pin would get wrong."""
+        problems = []
+        if not urls or f"/{commit}/install.sh" not in urls[0]:
+            problems.append(f"the GitHub URL does not name {commit}: {urls[:1]}")
+        if len(urls) < 2 or f"@{commit}/install.sh" not in urls[1]:
+            problems.append(f"the jsDelivr URL does not name {commit}: {urls[1:2]}")
+        return problems
+
+    def test_the_pin_is_defined_once_and_no_consumer_restates_it(self):
+        commit, digest = self.pin()
+        scanned = [REPO_ROOT / name for name in self.CONSUMERS]
+        scanned += sorted((REPO_ROOT / "modules").glob("*.sh"))
+        for path in scanned:
+            with self.subTest(path=path.name):
+                if path == self.TABLE:
+                    continue
+                text = path.read_text(encoding="utf-8")
+                self.assertNotIn(commit, text, f"{path.name} restates the installer commit")
+                self.assertNotIn(digest, text, f"{path.name} restates the installer digest")
+
+    def test_the_streamed_payload_carries_the_table_pin(self):
+        commit, digest = self.pin()
+        with tempfile.TemporaryDirectory() as directory:
+            payload = self._streamed_payload(directory)
+        self.assertIn(f"export GOWAVE_NODE_INSTALLER_COMMIT={commit}", payload)
+        self.assertIn(f"export GOWAVE_NODE_INSTALLER_SHA256={digest}", payload)
+
+    def test_the_harness_case_resolves_the_table_pin(self):
+        from tools.podman_e2e import aio
+
+        commit, _digest = self.pin()
+        facts = aio.case_pinned_installer_hosts(types.SimpleNamespace(repo=REPO_ROOT))
+        self.assertEqual(self._agreement_problems(commit, facts["urls"]), [])
+        self.assertTrue(facts["github_first"])
+        self.assertTrue(facts["jsdelivr_second"])
+
+    def test_the_guard_fails_when_one_reader_resolves_another_pin(self):
+        """Editing only the product pin must be noticed by the case's own guard."""
+        from tools.podman_e2e import aio
+
+        commit, _digest = self.pin()
+        with tempfile.TemporaryDirectory() as directory:
+            copy = Path(directory) / "repo"
+            shutil.copytree(REPO_ROOT / "modules", copy / "modules")
+            table = copy / "modules" / "node_installer_pin.sh"
+            bumped = ("0" if commit[0] != "0" else "1") + commit[1:]
+            table.write_text(table.read_text(encoding="utf-8").replace(commit, bumped),
+                             encoding="utf-8")
+            facts = aio.case_pinned_installer_hosts(types.SimpleNamespace(repo=copy))
+        self.assertNotEqual(self._agreement_problems(commit, facts["urls"]), [],
+                            "a reader that resolves another pin must not pass the guard")
+
+
 class TestPinnedXrayCore(unittest.TestCase):
     """The pinned core is the bytes the harness, the product and the payload name.
 
@@ -2314,7 +2792,7 @@ class TestPinnedXrayCore(unittest.TestCase):
         return problems
 
     MODULE_ANCHORS = ("run_node_installer_with_retry",
-                      "raw.githubusercontent.com/aaaSaZaN/gowave-node/main/install.sh")
+                      '"$GOWAVE_NODE_FLOATING_INSTALLER_URL" -o')
     PAYLOAD_ANCHORS = ("run_node_installer_with_retry", "tmp_inst=$(mktemp")
 
     def test_the_module_call_precedes_both_installers_inside_the_restart_branch(self):

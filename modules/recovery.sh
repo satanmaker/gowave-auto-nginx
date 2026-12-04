@@ -4,6 +4,9 @@ set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${SCRIPT_DIR}/modules/lock.sh"
+# The privilege refusal is defined beside the preflight contract so a fixture
+# that sources this module alone still refuses a non-root channel switch.
+source "${SCRIPT_DIR}/modules/preflight.sh"
 RECOVERY_PY="${SCRIPT_DIR}/modules/recovery.py"
 RECOVERY_DIR="${RECOVERY_DIR:-/var/lib/gowave-auto-nginx/recovery}"
 JOURNAL_FILE="${JOURNAL_FILE:-${RECOVERY_DIR}/journal.json}"
@@ -162,6 +165,31 @@ prepare_update_snapshot() {
         cp -p "$CREDENTIALS_FILE" "$snap_dir/credentials.txt"
     fi
 
+    # A domain change replaces the deployment's persisted identity, and that
+    # identity lives in state.json as data rather than in a tree a file copy
+    # restores field by field. Recording it separately is what lets rollback put
+    # back the exact node records it replaced, and what lets the journal name the
+    # previous identity an interrupted rename must return to.
+    if [[ "$target_version" == "domain-change" && -f "$STATE_FILE" ]]; then
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+            "$STATE_FILE" "$snap_dir/identity.json" <<'PY'
+import json
+import sys
+
+from modules.api_client import write_domain_change_identity
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    state = json.load(handle)
+identity = write_domain_change_identity(state, sys.argv[2])
+print(
+    f"Snapshot carries the identity {identity['previous']['panelDomain']} / "
+    f"{identity['previous']['realityDomain']}, {len(identity['hostUuids'])} Host "
+    f"record(s) and {len(identity['profileUuids'])} profile(s).",
+    file=sys.stderr,
+)
+PY
+    fi
+
     # 3. Write durable state journal
     python3 -c "
 import sys, time
@@ -194,6 +222,37 @@ data["state"] = state
 data["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 write_journal_atomically(path, data)
 PY
+}
+
+# Remove what a failed transaction created under a tree the snapshot covers.
+#
+# The snapshot is taken immediately before the change and the pair lock keeps
+# every other writer out, so a path present live and absent from the snapshot is
+# this transaction's work. Pre-existing files are in the snapshot and are left to
+# the overlay; each removal is reported, because a rollback that deletes silently
+# is indistinguishable from one that restored a tree it did not rebuild.
+remove_created_since_snapshot() {
+    local snapshot="$1" live="$2" label="$3"
+    local path relative removed=0
+    [[ -d "$snapshot" && -d "$live" ]] || return 0
+    while IFS= read -r path; do
+        [[ -n "$path" ]] || continue
+        relative="${path#"$live"/}"
+        [[ "$relative" != "$path" ]] || continue
+        if [[ -e "$snapshot/$relative" || -L "$snapshot/$relative" ]]; then
+            continue
+        fi
+        if ! rm -rf -- "$path"; then
+            echo "Rollback could not remove $path, which the failed transaction created." >&2
+            return 1
+        fi
+        echo "Rollback removed $label $path, which the failed transaction created." >&2
+        removed=$((removed + 1))
+    done < <(find "$live" -mindepth 1 -print 2>/dev/null | sort -r)
+    if (( removed > 0 )); then
+        echo "Rollback removed $removed $label path(s) the failed transaction created." >&2
+    fi
+    return 0
 }
 
 execute_file_rollback() {
@@ -266,6 +325,25 @@ execute_file_rollback() {
             return 1
         fi
     fi
+    # A domain change also rewrote the identity fields and the node records
+    # inside state.json. The whole-file restore above covers a snapshot that
+    # carried the document; this narrow record keeps the identity explicit and
+    # restores the exact node entries the rename replaced even when the copy was
+    # taken from a document a later step had already rewritten.
+    if [[ -f "$snap_dir/identity.json" ]]; then
+        if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+            "$snap_dir/identity.json" "$STATE_FILE" <<'PY'
+import sys
+
+from modules.api_client import restore_domain_change_identity
+
+restore_domain_change_identity(sys.argv[1], sys.argv[2])
+PY
+        then
+            echo "Rollback could not restore the recorded domain identity." >&2
+            return 1
+        fi
+    fi
 
     # The ACME state has to be in place before anything validates the NGINX tree:
     # every generated server block points ssl_certificate at /etc/letsencrypt/live,
@@ -274,6 +352,7 @@ execute_file_rollback() {
     if [[ -d "$snap_dir/etc/letsencrypt" ]]; then
         [[ "$(id -u)" -eq 0 ]] || { echo "Root is required to restore ACME certificates." >&2; return 1; }
         if ! mkdir -p /etc/letsencrypt \
+           || ! remove_created_since_snapshot "$snap_dir/etc/letsencrypt" /etc/letsencrypt "ACME" \
            || ! cp -a "$snap_dir/etc/letsencrypt/." /etc/letsencrypt/; then
             echo "Rollback could not restore the ACME state." >&2
             return 1
@@ -281,7 +360,8 @@ execute_file_rollback() {
     fi
     if [[ -d "$snap_dir/etc/nginx" ]]; then
         [[ "$(id -u)" -eq 0 ]] || { echo "Root is required to restore NGINX configuration." >&2; return 1; }
-        if ! cp -a "$snap_dir/etc/nginx/." /etc/nginx/; then
+        if ! remove_created_since_snapshot "$snap_dir/etc/nginx" /etc/nginx "NGINX" \
+           || ! cp -a "$snap_dir/etc/nginx/." /etc/nginx/; then
             echo "Rollback could not restore the NGINX tree." >&2
             return 1
         fi
@@ -389,6 +469,26 @@ PY
             echo "CRITICAL: recovery snapshot is missing; refusing to report successful recovery." >&2
             return 1
         fi
+        local domain_identity=""
+        domain_identity=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$JOURNAL_FILE" <<'PY'
+import sys
+
+from modules.recovery import load_journal_file
+
+change = (load_journal_file(sys.argv[1]).get("domain_change") or {})
+previous = change.get("previous") or {}
+target = change.get("target") or {}
+panel = str(previous.get("panelDomain") or "")
+reality = str(previous.get("realityDomain") or "")
+wanted_panel = str(target.get("panelDomain") or "")
+wanted_reality = str(target.get("realityDomain") or "")
+if panel and reality:
+    print(f"{panel} / {reality} (attempted {wanted_panel} / {wanted_reality})")
+PY
+)
+        if [[ -n "$domain_identity" ]]; then
+            echo "The interrupted transaction was a domain change; restoring $domain_identity."
+        fi
         execute_file_rollback "$snap_dir"
         PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c "
 import json, sys, time
@@ -448,6 +548,7 @@ sys.exit(0 if ok else 1)
 }
 
 switch_channel() {
+    require_root "gowave-auto.sh channel" || return 1
     acquire_mutation_lock || return 1
     local target_channel="$1"
     local force="${2:-false}"
