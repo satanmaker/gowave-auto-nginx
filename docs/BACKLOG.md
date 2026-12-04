@@ -16,6 +16,9 @@ Re-ranked on 2026-12-03 against `95cf181` after four independent source reviews.
 | 8 | [#2 Environment contract evidence](#2-strengthen-the-single-environment-contract-run) | One install is already in place; improve what it actually proves. |
 | 9 | [#8 Panel HTTP authority contract](#8-define-the-panel-http-authority-contract) | Confirm the expected behaviour before adding any restriction; no production defect established. |
 | 10 | [#18 Parallel Worker provisioning](#18-parallel-worker-provisioning) | Overlap setup on different VPSs without racing shared state. Depends on #4. |
+| 11 | [#20 Raise the AIO acceptance runtime budget](#20-raise-the-aio-acceptance-runtime-budget) | Keep a slow install from exhausting the suite budget before later cases run. |
+| 12 | [#21 Add Hysteria2 to the supported profiles](#21-add-hysteria2-to-the-supported-profiles) | Add an optional QUIC/UDP transport after verifying the GoWave Node and subscription contracts. |
+| 13 | [#22 Check new upstream releases before changing pins](#22-check-new-upstream-releases-before-changing-pins) | Catch Panel and Node compatibility regressions without changing production pins or weakening required checks. |
 
 **Conditional, not scheduled:** #5 after measuring #1; #12 if recovery cannot reproduce the chosen core; #11 if port 80 blocks a real deployment; #14 if a real worker cannot use the current management route; optional local OS selection or scheduled CI under #3 only with a separate need. #13, the original #9 and #15 features, #16, and #17 are not implementation candidates as proposed.
 
@@ -31,7 +34,7 @@ Re-ranked on 2026-12-03 against `95cf181` after four independent source reviews.
 
 **Current.** The Panel already sets `server_tokens off`. Successful subscription paths disable access logging, but the UI and ordinary API inherit the surrounding policy ([vhost](../modules/nginx.sh#L552)). `SUB-EDGE-BAD` also requires the rejected request targets to appear in the HTTP log ([case](../tools/podman_e2e/aio.py#L6908)). Simply disabling `location /` misses the API and early refusals; disabling everything removes the evidence the test currently uses. `PANEL_BASE_PATH` is a private address hint, not authentication, and a legacy installation need not have a generated path ([generator and reuse](../modules/panel.sh#L282)).
 
-**Done when.** Reconcile the [routing log contract](../openspec/specs/traffic-routing/spec.md#L145) and the refusal case: successful and rejected requests leave no raw target, query, referrer, auth header, cookie, dashboard prefix or subscription identifier in access/error logs or gathered diagnostics. Preserve the refusal signal with safe fields and preserve Stream connection diagnostics. Verify actual emitted records with synthetic identifiers. Do not add a secret cookie or change unknown-SNI routing as part of this work.
+**Done when.** Reconcile the [routing log contract](../openspec/specs/traffic-routing/spec.md#L145) and the refusal case: successful and rejected requests leave no raw target, query, referrer, auth header, cookie, dashboard prefix or subscription identifier in access/error logs or gathered diagnostics. Preserve the refusal signal and Stream connection diagnostics. Build collected reports from [allowlisted fields](https://github.com/xPROMSx/3x-ui-auto-nginx/blob/cecdcf9e3c4af49bab77fca07c6bbf4827fd790c/tests/fresh/diagnostics.py) such as service state, protocol, port and probe outcome; do not export raw logs and rely on redaction alone. Verify actual emitted records and collected reports with synthetic identifiers. Do not add a secret cookie or change unknown-SNI routing as part of this work.
 
 ## 1. Edge-only `node reapply`
 
@@ -118,6 +121,24 @@ against the file fallback, the 403 and the neither-exists paths, so the read
 path is exercised without a node in the loop. The four-image acceptance run that
 carries the pin is the measurement for this entry.
 
+## 20. Raise the AIO acceptance runtime budget
+
+**Measured on 2026-12-04.** In [GitHub Actions run `47269404461`](https://github.com/satanmaker/gowave-auto-nginx/actions/runs/47269404461), the AIO Ubuntu 24.04 cell took 2767 s against the 2700 s topology budget; its sibling cells took 1473–1866 s. The cell returned `INCOMPLETE`, and 73 later cases did not run because the suite budget was exhausted. Those unrun cases are not evidence of product failures.
+
+**Done when.** Raise `topologies.aio.runtime_budget_seconds` in [`tests/cases/matrix.yaml`](../tests/cases/matrix.yaml#L201) to approximately 3600 s and record the measurement and rationale next to the setting. On a slow AIO run, verify that later cases actually execute and report their own verdicts. Keep case-level timeouts and failure criteria intact; genuine budget exhaustion must still report `INCOMPLETE`.
+
+## 21. Add Hysteria2 to the supported profiles
+
+**Current.** The [MVP specification](../openspec/specs/protocol-profiles/spec.md#L168) explicitly defers Hysteria2. [3x-ui-auto-nginx](https://github.com/xPROMSx/3x-ui-auto-nginx/blob/cecdcf9e3c4af49bab77fca07c6bbf4827fd790c/docs-site/guides/protocols.md) demonstrates native Xray Hysteria2 over QUIC/UDP alongside existing TCP listeners. The installed default Panel release `v1.4.1` has Hysteria2 rendering code for [links](https://github.com/aaaSaZaN/gowave/blob/v1.4.1/backend/internal/subtpl/gen_links.go#L76), [Mihomo](https://github.com/aaaSaZaN/gowave/blob/v1.4.1/backend/internal/subtpl/gen_mihomo.go#L335), [sing-box](https://github.com/aaaSaZaN/gowave/blob/v1.4.1/backend/internal/subtpl/gen_singbox.go#L152) and [Xray JSON](https://github.com/aaaSaZaN/gowave/blob/v1.4.1/backend/internal/subtpl/gen_xray_json.go#L139); this does not prove that the shipped Node applies the inbound, authenticates users or carries traffic.
+
+**Done when.** Verify the shipped GoWave Panel, Node and Xray contract first; then add Hysteria2 as an opt-in managed profile on local and Worker nodes without changing the existing default profiles or adding a separate Xray supervisor. Publish the correct Host, squad membership and subscription entry only in verified formats. With real clients, consume the served subscription and transfer traffic; distinguish unsupported formats from broken output. Use the reference project's [independent transport checks](https://github.com/xPROMSx/3x-ui-auto-nginx/blob/cecdcf9e3c4af49bab77fca07c6bbf4827fd790c/docs/HYSTERIA_INDEPENDENCE.md) as a model, not its full combination matrix: enable and disable Hysteria2 while verifying existing TCP transfers with real clients; verify UDP firewall/listener behaviour in both states and read the newly served certificate from the Hysteria2 listener after renewal. Cover repeated apply, rollback and supported recovery, and ensure the new endpoint does not expose Panel or management routes. Update the profile spec, client support matrix and acceptance evidence before marking Hysteria2 supported. No CDN support or performance improvement is implied.
+
+## 22. Check new upstream releases before changing pins
+
+**Why.** [The reference project's upstream canary](https://github.com/xPROMSx/3x-ui-auto-nginx/blob/cecdcf9e3c4af49bab77fca07c6bbf4827fd790c/.github/workflows/upstream-canary.yml) checks candidate releases separately from required merge checks. GoWave's applied-config change in #19 is an example of a contract change worth catching before updating a pin.
+
+**Done when.** A scheduled or manually triggered, non-required job tests exact stable GoWave Panel and Node candidates on a disposable testbed. Check one candidate component at a time against the pinned counterpart, then the intended pair before recommending a joint upgrade. Record exact versions, artifact digests, tested commit, platform and sanitized results for install/startup, Node registration and applied configuration, and a real transfer using a served subscription. Distinguish incompatibility from unavailable infrastructure. Do not deploy to production, update pins automatically or replace the required four-OS matrix with this signal.
+
 ## Deferred: revisit only on evidence
 
 | Entry | Current state and trigger | Acceptance if taken |
@@ -127,6 +148,7 @@ carries the pin is the measurement for this entry.
 | **#11 Issue and renew without HTTP-01** | [HTTP-01](../gowave-auto.sh#L588) is implemented; cover apex/`www` can already share the REALITY line. DNS-01 solves domain validation, not CDN compatibility. Revisit when inbound 80 is unavailable on an actual target. | Start with one provider, separate host keys and explicit SAN ownership; a wildcard does not cover the apex. Give the issuing client responsibility for scheduling renewal, not a symlink to Certbot. Verify real served TLS including applicable Vision listeners, domain change, renewal, rollback and supported recovery; then independently verify any claimed client path. No shared fleet private key or tokens in logs or unprotected archives. |
 | **#14 Private Panel-to-Worker management route, not NetBird by default** | [Firewall policy](../assets/security/managed.py#L99) restricts Node API to explicit Panel source addresses and mTLS remains in force. SSH and Node API currently share a Worker address; public client entry points are a separate concern. Revisit if one real deployment cannot meet the current route or source-address policy. | Define SSH, management and client endpoints separately, preserve mTLS and exact peer restrictions, verify management from the Panel and refusal from other sources, and keep public client traffic intact. Prefer an existing private route before adding a managed overlay. |
 | **#3 Additional local OS selector or scheduled CI** | [Local pre-push](../tools/pre_push_e2e.py#L76) already runs one OS (default Debian 13) per gated topology. [GitHub merge checks](../tests/cases/gates.yaml) retain four OSes; the [workflow](../.github/workflows/podman-acceptance.yml#L14) has no nightly schedule. | Only add local selection for a demonstrated need. If scheduled runs are useful, record the tested commit and keep the four-OS merge gate and check names intact. A nightly run is supplementary, not equivalent evidence before merge. |
+| **#23 Cache verified release archives for acceptance** | [The reference cache](https://github.com/xPROMSx/3x-ui-auto-nginx/blob/cecdcf9e3c4af49bab77fca07c6bbf4827fd790c/tests/artifact_cache.py) reuses verified downloads. Start only after measuring duplicate downloads and their share of runtime; this does not solve APT metadata outages (#5). | Key reusable archives by trusted expected digest, verify on every read, serialize writes for the same key and publish only verified bytes. Measure cold and warm runs; a corrupt entry must never be installed. Keep the cache test-only and out of paths that deliberately exercise live download or verification failures. |
 
 ## Closed or not selected
 
@@ -150,6 +172,7 @@ External projects are prior art, not implementation dependencies. No reference c
 |---|---|
 | [eGamesAPI/remnawave-reverse-proxy](https://github.com/eGamesAPI/remnawave-reverse-proxy) | Reverse proxy and Unix sockets, static cover templates, secret-cookie entry, DNS-01, client balancing, NetBird, subscription pages and core version selection. Its template forks `remnawave/templates` and `legiz-ru/remnawave-templates` were recorded as having no declared license. |
 | [aaaSaZaN/gowave](https://github.com/aaaSaZaN/gowave) | Panel and Node APIs, Compose and systemd, `PANEL_BASE_PATH`, and subscription rendering by client family. |
+| [xPROMSx/3x-ui-auto-nginx](https://github.com/xPROMSx/3x-ui-auto-nginx) | Native Xray Hysteria2 alongside TCP transports, independent transport acceptance, and upstream release compatibility checks. |
 
 ## Completed / archived (for reference)
 
