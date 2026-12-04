@@ -131,8 +131,10 @@ def _dot_step(product: Any, container: str, case_id: str, policy: str,
               shimmed: bool = False) -> Dict[str, Any]:
     """Run the product's own DoT preparation and return its verdict."""
     prefix = f"PATH=/run/gowave-dot-case/bin:$PATH " if shimmed else ""
+    # The step's stderr is kept: `2>/dev/null` discarded the product's own refusal
+    # and the message that reports it printed an always-empty field.
     script = (f"{prefix}GOWAVE_DOT_POLICY={policy} python3 {_MANAGED} --prepare-dns "
-              f"</dev/null 2>/dev/null")
+              f"</dev/null")
     result = product.podman.exec_bash(container, script, check=False, timeout=420)
     try:
         facts = json.loads(result.stdout or "")
@@ -274,8 +276,11 @@ def case_blocked_encrypted_path(product: Any) -> Dict[str, Any]:
     port = _node_port(product, container, case_id)
     before = _normalised_rules(product, container, case_id, "before the case")
     _close_chain(product, container)
-    _open_chain(product, container, case_id)
+    # The chain is opened inside the `try` whose `finally` closes it: a partial
+    # `set -Eeuo pipefail` run left the port-853 REJECT rules on the shared
+    # host's OUTPUT chain, and nothing ever took them off.
     try:
+        _open_chain(product, container, case_id)
         optional = _dot_step(product, container, case_id, "best-effort")
         require(case_id,
                 optional.get('status') == 'failed_rolled_back' and optional.get('recovery') == 'verified',
@@ -354,9 +359,12 @@ def case_unverifiable_restoration(product: Any) -> Dict[str, Any]:
     before = _normalised_rules(product, container, case_id, "before the case")
     _close_chain(product, container)
     _remove_getent_shim(product, container)
-    _install_getent_shim(product, container, case_id)
-    _open_chain(product, container, case_id)
+    # Both the shim and the chain are created inside the `try` that removes them:
+    # a case that fails between the two used to leave the REJECT rules and the
+    # shim on a host every later case shares.
     try:
+        _install_getent_shim(product, container, case_id)
+        _open_chain(product, container, case_id)
         for policy in ("best-effort", "required"):
             # Each arm starts its own count: the wrapper lets the first call
             # through and refuses the proof after it, and an arm that inherited

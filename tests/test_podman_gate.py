@@ -344,6 +344,24 @@ class TestPodmanGateContract(unittest.TestCase):
             any("promises report podman-aio-*" in problem for problem in problems), problems
         )
 
+    def test_a_bare_pull_request_trigger_is_a_trigger(self):
+        # `pull_request:` with no options parses to `{pull_request: None}`, and
+        # reading only a mapping called that a missing trigger.
+        document = copy.deepcopy(self.document)
+        document["on"] = {"push": {"branches": ["develop"]}, "pull_request": None}
+        problems = self.problems(document=document)
+        self.assertFalse(
+            any("no pull_request trigger" in problem for problem in problems), problems
+        )
+
+    def test_an_absent_pull_request_trigger_is_still_refused(self):
+        document = copy.deepcopy(self.document)
+        document["on"] = {"push": {"branches": ["develop"]}}
+        problems = self.problems(document=document)
+        self.assertTrue(
+            any("no pull_request trigger" in problem for problem in problems), problems
+        )
+
     def test_a_path_filter_on_the_pull_request_trigger_is_refused(self):
         document = copy.deepcopy(self.document)
         block = gate.triggers(document)

@@ -35,6 +35,7 @@ GROUP_CASES: Dict[str, Dict[str, Tuple[str, ...]]] = {
             "AIO-CHANNEL-ROLLBACK",
             "AIO-INTERRUPT",
             "AIO-CHANNEL-DEV",
+            "AIO-DOMAIN-CHANGE-NEG",
         ),
         "multi-node": (
             "MN-SSH-DOWN",

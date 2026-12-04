@@ -196,7 +196,15 @@ def _registry_token(challenge: str, repository: str) -> str:
     status, body, _ = _http(f"{realm}?{urllib.parse.urlencode(query)}", {"Accept": "application/json"})
     if status != 200:
         raise ImageLockError(f"token endpoint returned HTTP {status}")
-    payload = json.loads(body.decode("utf-8") or "{}")
+    try:
+        payload = json.loads(body.decode("utf-8") or "{}")
+    except (ValueError, UnicodeDecodeError) as error:
+        # A 200 with a body that is not JSON is a registry answering wrongly, and
+        # `JSONDecodeError` is a `ValueError` the callers do not catch: it escaped
+        # as a traceback where the command prints `ERROR:`.
+        raise ImageLockError(f"token endpoint returned unreadable JSON: {error}") from error
+    if not isinstance(payload, dict):
+        raise ImageLockError("token endpoint returned no JSON object")
     token = payload.get("token") or payload.get("access_token")
     if not token:
         raise ImageLockError("token endpoint returned no token")
@@ -284,14 +292,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             lock["images"][alias]["digest"] = digest
             print(f"{alias}: {reference} -> {digest}")
         if args.dry_run:
-            if not validate_lock(lock):
-                print("IMAGES: DRY-RUN PASS")
+            errors = validate_lock(lock)
+            for error in errors:
+                print(f"ERROR: {error}", file=sys.stderr)
+            if errors:
+                return 1
+            print("IMAGES: DRY-RUN PASS")
             return 0
         _write_lock(lock)
         errors = validate_lock(load_lock())
         for error in errors:
             print(f"ERROR: {error}", file=sys.stderr)
         return 0 if not errors else 1
+
+    # A structurally broken lock has nothing to verify, and resolving an empty
+    # mapping printed "PASS (no upstream drift)": the document was never read.
+    errors = validate_lock(lock)
+    if errors:
+        for error in errors:
+            print(f"ERROR: {error}", file=sys.stderr)
+        return 1
 
     drift: List[str] = []
     for alias, entry in entries(lock).items():

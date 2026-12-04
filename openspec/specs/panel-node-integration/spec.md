@@ -74,6 +74,7 @@ The installer SHALL provide an independent automated worker script (`gowave-node
 - **GIVEN** a Worker that is already installed and serving, whose Panel registration this run does not change
 - **WHEN** the re-apply fails after it stopped the managed service
 - **THEN** compensation restores the run's before-image and starts that service again with its enablement intact, so the host is not left registered and silent; only a run that found the service inactive disables it, and a restoration that could not put every owned path back reports the recovery as failed instead of starting a half-restored host.
+
 ### Requirement: Mutual TLS 1.3 Control Plane Protocol with Strict SNI Verification
 All panel-to-node management communication SHALL use TLS 1.3 with mutual certificate verification, derived HKDF SNI (`rw-v1`), RS256 JWT bearer token authentication, and strict SNI enforcement.
 
@@ -101,29 +102,35 @@ The installer SHALL provision `SECRET_KEY` to `gowave-node` strictly via standar
 - **THEN** the base64 payload is piped via stdin or read from a mode `0600` file that is immediately unlinked, and process inspection of both local `ssh` processes and remote runners via `/proc/<pid>/cmdline` or `ps aux` reveals zero credentials.
 
 ### Requirement: Exact Node Config Profile and Inbound Association Payload
-The system SHALL link Config Profiles and active inbounds to GoWave nodes using the exact API structure required by GoWave backend (`activeConfigProfileUuid` and `activeInbounds`), enforcing that all active inbounds assigned to the Node belong to that single active Config Profile.
+
+The system SHALL link Config Profiles and active inbounds to GoWave nodes using the exact API structure required by GoWave backend (`activeConfigProfileUuid` and `activeInbounds`), enforcing that all active inbounds assigned to the Node belong to that single active Config Profile. The managed profile is named `GoWave MVP Unified Profile - <node name>`, so each node's profile carries the suffix of the node it serves.
 
 #### Scenario: Successful node profile association
-- **GIVEN** an active GoWave Node and a provisioned unified Config Profile containing all 5 MVP inbounds
-- **WHEN** `POST /api/nodes` or `PATCH /api/nodes/{uuid}` is sent with `configProfile.activeConfigProfileUuid` and array `configProfile.activeInbounds` containing the 4 UUIDs belonging to that profile
+
+- **GIVEN** an active GoWave Node and a provisioned unified Config Profile containing that Profile's inbounds — four without a Vision inbound and five with it enabled
+- **WHEN** `POST /api/nodes` or `PATCH /api/nodes/{uuid}` is sent with `configProfile.activeConfigProfileUuid` and array `configProfile.activeInbounds` containing every UUID belonging to that profile
 - **THEN** GoWave responds with HTTP 200/201 confirming `activeConfigProfileUuid` and `activeInbounds` are bound to the node, and the node receives the compiled Xray config.
 
 #### Scenario: Rejection of inbounds from differing config profiles (negative test)
+
 - **GIVEN** an active GoWave Node with an assigned active Config Profile
 - **WHEN** an update is dispatched attempting to add an inbound UUID that belongs to a different Config Profile
 - **THEN** GoWave rejects the transaction with an error indicating the inbound does not belong to the active config profile, and leaves the Node's active profile and inbounds unmutated.
 
 #### Scenario: Algorithmic idempotency and state reconciliation via state.json
+
 - **GIVEN** an existing deployment where resources have previously been provisioned
 - **WHEN** the installer runs subsequent provisioning or reconciliation cycles
 - **THEN** it reads `/var/lib/gowave-auto-nginx/state.json`, queries GoWave API to verify resource existence by name and remark, adopts existing UUIDs without creating duplicate entries, and atomically updates `state.json`.
 
 #### Scenario: Verification checklist for compiled Xray config
+
 - **GIVEN** a provisioned unified Config Profile in GoWave Panel
 - **WHEN** the installer queries `GET /api/config-profiles/{uuid}/computed-config`
-- **THEN** GoWave responds with HTTP 200, `response.config` is valid parseable JSON containing exactly 4 inbounds with populated `streamSettings.security` fields, REALITY settings with valid keys on port 8443, and zero top-level error fields.
+- **THEN** GoWave responds with HTTP 200, `response.config` is valid parseable JSON containing exactly the profile's inbounds — four without Vision and five with an enabled Vision inbound — with populated `streamSettings.security` fields, REALITY settings with valid keys on port 8443, and zero top-level error fields.
 
 #### Scenario: Internal squad inbound union update via PATCH /api/internal-squads
+
 - **GIVEN** an existing Internal Squad (`Default MVP Squad`)
 - **WHEN** additional worker inbounds are associated during worker node onboarding
 - **THEN** the orchestrator dispatches `PATCH /api/internal-squads` with `uuid`, `name`, and the full union array of master and worker inbound UUIDs in the request body (calling `UpdateInternalSquadCommand`), avoiding 405 Method Not Allowed errors on `/api/internal-squads/{uuid}`, and GoWave updates the squad membership.
@@ -137,14 +144,18 @@ The `gowave-node` daemon SHALL directly supervise the Xray core child process wi
 - **THEN** `gowave-node` detects process exit and automatically respawns Xray core.
 
 ### Requirement: Multi-Node Distributed Edge Podman Verification Gate
-The verification harness SHALL provide an automated dual-container Podman testbed (`./tests/podman_testbed.sh multi-node`) verifying deployment scaffolds, returning exit code 77 (unavailable/skipped) until full multi-node client tunneling is executed.
+
+The verification harness SHALL execute the multi-node data-plane cases in the container gate with their independently enabled Vision inbounds, and SHALL keep the dual-container Podman scaffold (`./tests/podman_testbed.sh multi-node`) as the transport-only check it is. A scaffold that returns without running them SHALL NOT be accepted as their result.
 
 #### Scenario: Multi-node Podman testbed scaffold status
+
 - **GIVEN** the isolated Podman bridge network scaffold in `tests/podman_testbed.sh`
 - **WHEN** `./tests/podman_testbed.sh multi-node` is executed
-- **THEN** it explicitly returns exit code 77 (unavailable/skipped), documenting that full multi-node E2E client data tunneling is deferred to dedicated live multi-node VPS testing, preventing false positive verification claims.
+- **THEN** it proves the transport between the two containers — a pinned-key Master-to-Worker SSH command, a TLS 1.3 mTLS request and Worker port filtering — and installs no product
+- **AND** the catalog's multi-node data-plane cases are run by `tools.run_podman_e2e --topology multi-node`, and a scaffold that refuses or does nothing is not accepted as the result of those cases
 
 #### Scenario: Multi-node discovery and node address uniqueness
+
 - **GIVEN** a panel managing `local-node` on address `127.0.0.1`
 - **WHEN** an operator provisions an additional worker node
 - **THEN** GoWave enforces address uniqueness (`UNIQUE(address)`), requiring distinct network addressing for the worker, and subsequent queries to `GET /api/nodes` return both `local-node` and the worker node with their respective profiles and inbounds.
@@ -268,3 +279,230 @@ The product SHALL keep one table mapping a supported (version, architecture) pai
 - **GIVEN** a host whose architecture the pin table does not describe
 - **WHEN** node installation runs with the default version
 - **THEN** the pinned step does not install a core and the reason is reported
+
+### Requirement: Host remark uniqueness holds on update
+
+Host provisioning SHALL verify that no other record claims the target `remark` on both create and update, and SHALL refuse an update that would leave two indistinguishable records.
+
+#### Scenario: A PATCH does not duplicate a remark
+
+- **GIVEN** an installation-owned Host and another record holding the same remark
+- **WHEN** the installation updates its Host with that remark
+- **THEN** the update is refused and the Panel keeps one record per remark
+
+#### Scenario: A unique remark still updates
+
+- **GIVEN** an installation-owned Host whose remark is unique
+- **WHEN** the installation updates it
+- **THEN** the update succeeds
+
+### Requirement: Cluster inspection counts Host UUIDs
+
+The cluster inspection report SHALL report the number of Host UUIDs, not the number of nodes that have at least one Host record.
+
+#### Scenario: A node with two Host records counts two
+
+- **GIVEN** a node carrying two Host records
+- **WHEN** the inspection report is produced
+- **THEN** the Host count is two
+
+#### Scenario: A node with no Host record counts zero
+
+- **GIVEN** a node without a Host record
+- **WHEN** the report is produced
+- **THEN** the Host count is zero and the node is still reported as connected
+
+### Requirement: The worker mTLS wrapper consumes the verifier's verdict
+
+A wrapper that gates on the node mTLS verifier SHALL consume the verifier's structured verdict and exit status and SHALL NOT match a substring of its output. It SHALL pass only on `authenticated` and SHALL fail with the verifier's reason otherwise.
+
+#### Scenario: A verified authenticated response passes
+
+- **GIVEN** the verifier reports `authenticated`
+- **WHEN** the wrapper evaluates the result
+- **THEN** it reports success
+
+#### Scenario: A 401 without a verified token fails the wrapper
+
+- **GIVEN** the verifier reports `mtls_only` or `failed`
+- **WHEN** the wrapper evaluates the result
+- **THEN** it fails and names the verifier's verdict
+
+#### Scenario: The wrapper does not read a status substring
+
+- **GIVEN** verifier output that contains `200 OK` on an unrelated line
+- **WHEN** the wrapper evaluates the result
+- **THEN** it does not report success unless the verifier's verdict is `authenticated`
+
+### Requirement: Verification verdicts fail closed when credentials cannot be built
+
+An mTLS verification SHALL report exactly one of `authenticated`, `mtls_only` or `failed`: `authenticated` only when a signed token and a loaded client identity produced a `200`; `mtls_only` when the mutual-TLS handshake succeeded but the HTTP layer did not authenticate the client; `failed` otherwise. Only `authenticated` SHALL be reported as PASS.
+
+#### Scenario: Signing failure is unverified
+
+- **GIVEN** a private key that cannot sign the JWT or a client certificate that cannot be loaded
+- **WHEN** the node mTLS verifier runs
+- **THEN** it reports `failed`, names the failure, and exits non-zero
+
+#### Scenario: Unauthorized response is not a pass
+
+- **GIVEN** a verifier that has no signed token because signing failed
+- **WHEN** the node answers `401 Unauthorized`
+- **THEN** the verdict is `failed` because the token could not be built, the signing failure is named, and the authenticated route is recorded as not proven
+
+#### Scenario: Mutual TLS without authorization is its own verdict
+
+- **GIVEN** a signed token and a loaded client identity
+- **WHEN** the node completes the mutual-TLS handshake and rejects the request with `401`
+- **THEN** the verifier reports `mtls_only`, which is not PASS and not the same as `failed`
+
+#### Scenario: Authenticated route still passes
+
+- **GIVEN** a signed token and a loaded client identity on a healthy node
+- **WHEN** the verifier queries the health endpoint
+- **THEN** the node returns 200 and the verifier reports `authenticated` and PASS
+
+### Requirement: Node country is a Panel attribute
+The installer SHALL write a node's confirmed exit country to the Panel node record as its two-letter `countryCode`, and SHALL NOT encode that country as an emoji in the node's name. A node whose country was never confirmed SHALL keep the Panel's own unset value and SHALL NOT receive a country guessed from its address.
+
+#### Scenario: Registration carries the country
+- **WHEN** a node's exit country is confirmed as NL
+- **THEN** the Panel record holds `countryCode` NL, the node name contains no flag emoji, and the Panel shows one flag before that name.
+
+#### Scenario: A known country reaches an existing node
+- **WHEN** a repeated run reconciles a node whose country is already recorded
+- **THEN** its `countryCode` is set and its name, address, port, config profile and Host records are left as they were.
+
+#### Scenario: Unknown country stays unknown
+- **WHEN** no country was confirmed for a node
+- **THEN** `countryCode` keeps the Panel's unset value, no flag is shown, and nothing is derived from the address.
+
+### Requirement: Worker transaction ownership is recorded before the first mutation
+
+A Worker install or re-apply SHALL persist the paths it intends to create before creating the first of them, and SHALL refuse to start when that record cannot be persisted. Rollback SHALL delete only recorded intent paths confined below an owned root.
+
+#### Scenario: A failure after creating a vhost still removes it
+
+- **GIVEN** a first Worker install whose ACME issuance fails after the HTTP-01 bootstrap vhost was created
+- **WHEN** compensation runs
+- **THEN** it deletes the vhost the run created, leaves pre-existing files untouched, and reports the restoration as complete
+
+#### Scenario: Ownership cannot be persisted
+
+- **GIVEN** a Worker install that cannot write its intent record
+- **WHEN** the run starts
+- **THEN** it refuses before creating anything rather than mutating paths it could not later delete
+
+#### Scenario: Pre-existing paths survive rollback
+
+- **GIVEN** a path that existed before the transaction and a path the transaction created
+- **WHEN** compensation runs
+- **THEN** only the created path is removed and the pre-existing path is kept with its ownership recorded as prior
+
+### Requirement: Reconcile compensates every stage its journal covers
+
+Reconcile SHALL restore every stage that has a before-image and SHALL either compensate explicitly or refuse to close a journal covering a stage without one, keeping that transaction's evidence for the next attempt.
+
+#### Scenario: A journal covering hardening is not closed silently
+
+- **GIVEN** an aborted Worker transaction whose journal covers the hardening stage and has no image for it
+- **WHEN** reconcile inspects the journal
+- **THEN** it names the uncovered stages and either compensates them or refuses to close the journal, keeping `packages-before.txt` and the ACME snapshots
+
+#### Scenario: A fully imaged journal still reconciles
+
+- **GIVEN** an aborted transaction whose every covered stage has a before-image
+- **WHEN** reconcile runs
+- **THEN** it restores the images, closes the journal and reports the restoration
+
+### Requirement: Orphaned temporary deploy hooks are swept
+
+A certbot deploy hook SHALL be installed by atomic rename from a temporary sibling, and temporary siblings SHALL be covered by the transaction record and removed by compensation, reconcile or a start-of-run sweep.
+
+#### Scenario: A kill during hook installation leaves no orphan
+
+- **GIVEN** a process killed between making a temporary deploy hook executable and renaming it into place
+- **WHEN** compensation or the next run sweeps the deploy-hook directory
+- **THEN** no executable `*.tmp.*` sibling remains and the managed hook is the only executable file the installation owns there
+
+#### Scenario: Renewal never executes an orphan
+
+- **GIVEN** a deploy-hook directory after any interrupted or completed run
+- **WHEN** certbot renews a lineage
+- **THEN** every executable file it runs is the managed hook, not a leftover temporary sibling
+
+### Requirement: Node installer is digest-verified unless explicitly opted out
+
+The default node installation path SHALL fetch the pinned installer and verify its SHA-256 against the authoritative pin before executing it, and SHALL fail when the pin or digest is unavailable. A floating-branch installer SHALL require an explicit opt-out and SHALL print a warning naming the mutable source.
+
+#### Scenario: A digest mismatch refuses installation
+
+- **GIVEN** a fetched installer whose bytes do not match the pin
+- **WHEN** the default installation path runs
+- **THEN** it does not execute the installer and exits non-zero naming the mismatch
+
+#### Scenario: A missing pin refuses installation
+
+- **GIVEN** no authoritative pin is available
+- **WHEN** the default installation path runs
+- **THEN** it refuses instead of falling back to the floating branch
+
+#### Scenario: The floating path is explicit and visible
+
+- **GIVEN** `GOWAVE_NODE_ALLOW_FLOATING_INSTALLER=1` set by the operator
+- **WHEN** the installer is fetched from the mutable branch
+- **THEN** the run prints a warning naming that branch, records the override, and the manager never sets this variable itself
+
+### Requirement: One authoritative installer pin
+
+The node installer commit and digest SHALL be defined once and read by every consumer, and a consumer SHALL NOT carry a duplicate constant.
+
+#### Scenario: Both readers resolve the same pin
+
+- **WHEN** the manager and the acceptance harness resolve the installer pin
+- **THEN** both return the same commit and digest from the same table
+
+#### Scenario: Updating the pin updates every reader
+
+- **WHEN** the single pin entry changes
+- **THEN** no consumer needs an edit and no duplicated constant remains
+
+### Requirement: Fail-closed Node API isolation before first start
+
+The installer SHALL establish and verify the role ingress policy before any step that can start `gowave-node`, and SHALL refuse to start it when that policy is not in force. The Node API port SHALL be denied to every non-loopback source on All-in-One, allowed only from configured Master sources on Worker, and absent on Panel-only. A policy that cannot be applied or verified SHALL stop the run before a listener exists.
+
+#### Scenario: The policy is in force before the Node starts
+
+- **GIVEN** a fresh All-in-One host whose UFW is inactive
+- **WHEN** the installer reaches the local Node step
+- **THEN** the role policy is already applied, enabled and verified, the Node API port is denied to every non-loopback source, and the upstream installer is invoked only after that reading
+
+#### Scenario: A policy that cannot be established stops the run
+
+- **GIVEN** a host where UFW is absent, or the role policy cannot be applied or verified
+- **WHEN** the installer reaches the local Node step
+- **THEN** it exits non-zero before invoking the installer, no `gowave-node` listener is created, and the captured firewall before-image is restored
+
+#### Scenario: Worker ordering is unchanged and pinned
+
+- **GIVEN** a remote Worker host
+- **WHEN** `gowave-node-auto.sh` provisions it
+- **THEN** the role policy is applied and enabled before the upstream installer runs, the Node API port is reachable only from the configured Master sources and loopback, and a source-order test fails if the two calls are swapped
+
+#### Scenario: Panel-only starts no Node
+
+- **GIVEN** a Panel-only installation
+- **WHEN** the installation completes
+- **THEN** no `gowave-node` unit, no Node API listener and no Node API firewall rule exist
+
+#### Scenario: A rerun repairs drift before deciding to keep a serving Node
+
+- **GIVEN** an All-in-One host whose local Node already serves and whose firewall drifted
+- **WHEN** the installer is rerun
+- **THEN** the role policy is re-applied and verified, the drift is repaired, and the serving Node is not restarted
+
+#### Scenario: The first-start window is observable from outside
+
+- **GIVEN** an installation whose upstream installer is stalled after the service starts and before it returns
+- **WHEN** a foreign source probes the Node API port during the stall
+- **THEN** the connection is refused by the kernel policy while the loopback health check succeeds

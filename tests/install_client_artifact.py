@@ -18,9 +18,11 @@ import gzip
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import urllib.request
 import zipfile
@@ -61,6 +63,21 @@ def extract(archive: Path, kind: str, member: str, destination: Path) -> None:
     elif kind == "gz":
         with gzip.open(archive, "rb") as source, destination.open("wb") as target:
             shutil.copyfileobj(source, target, CHUNK)
+    elif kind == "tar.gz":
+        with tarfile.open(archive, "r:gz") as bundle:
+            names = bundle.getnames()
+            match = member if member in names else next(
+                (name for name in names if name.rsplit("/", 1)[-1] == member), None
+            )
+            if match is None:
+                raise SystemExit(
+                    f"{archive.name} carries no {member!r} entry; entries: {', '.join(sorted(names)[:10])}"
+                )
+            source = bundle.extractfile(match)
+            if source is None:
+                raise SystemExit(f"{archive.name}: {match!r} is not a regular file")
+            with source, destination.open("wb") as target:
+                shutil.copyfileobj(source, target, CHUNK)
     else:
         raise SystemExit(f"unsupported archive kind: {kind!r}")
     os.chmod(destination, 0o755)
@@ -74,6 +91,39 @@ def reported_version(binary: Path, argument: str) -> str:
             f"{(proc.stderr or proc.stdout).strip()[:400]}"
         )
     return (proc.stdout or proc.stderr).strip()
+
+
+#: What a version token may be wrapped in when a client prints a banner.
+_VERSION_TOKEN_SEPARATORS = " \t\n\r,;:()[]"
+
+
+def normalize_version(token: str) -> str:
+    """One version without its banner punctuation or its leading `v`."""
+    return token.strip(_VERSION_TOKEN_SEPARATORS).lstrip("vV")
+
+
+def pinned_version_matches(reported: str, expect: str) -> bool:
+    """Whether the reported banner names exactly the pinned version.
+
+    `expect not in reported` accepted `v1.19.34-beta` and `Xray 26.11.9.1` for a
+    pin the docstring calls exact: a substring is not the version, and a
+    prerelease of the pin is a different build.
+    """
+    parts = expect.split()
+    wanted = normalize_version(parts[-1] if parts else "")
+    if not wanted:
+        return False
+    if len(parts) > 1:
+        # A pin that names its product ("Xray 26.11.9") also names what must have
+        # answered: a different client reporting the same numbers is not the pin.
+        name = " ".join(parts[:-1]).casefold()
+        if name not in reported.casefold():
+            return False
+    return any(
+        normalize_version(token) == wanted
+        for token in re.split(r"[\s,;()\[\]]+", reported.strip())
+        if token
+    )
 
 
 def install(
@@ -96,9 +146,9 @@ def install(
         extract(local, archive, member, destination)
 
     version = reported_version(destination, version_argument)
-    if expect not in version:
+    if not pinned_version_matches(version, expect):
         raise SystemExit(
-            f"{destination} reports {version!r}, which does not contain the pinned {expect!r}"
+            f"{destination} reports {version!r}, which is not the pinned {expect!r}"
         )
     return {
         "url": url,
@@ -112,7 +162,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Install one pinned client-engine artifact")
     parser.add_argument("--url", required=True)
     parser.add_argument("--sha256", required=True)
-    parser.add_argument("--archive", choices=("zip", "gz"), required=True)
+    parser.add_argument("--archive", choices=("zip", "gz", "tar.gz"), required=True)
     parser.add_argument("--member", default="")
     parser.add_argument("--dest", required=True, type=Path)
     parser.add_argument("--expect", required=True)

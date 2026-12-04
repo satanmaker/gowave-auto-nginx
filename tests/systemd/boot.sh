@@ -12,6 +12,11 @@ SUPPORTED_DISTROS=(
     "docker.io/library/debian:13"
 )
 
+#: The directory name one distribution's artifacts live under.
+distro_slug() {
+    printf '%s' "${1//[^A-Za-z0-9._-]/-}"
+}
+
 boot_single_distro() {
     local target_distro="$1"
     local work_dir="${2:-}"
@@ -137,11 +142,25 @@ UNIT
     fi
 
     echo "Booting QEMU guest with kernel $kernel (accel: ${accel_args[*]})..."
+    # `pipefail` makes the pipeline's status the timeout's 124 when it kills the
+    # guest, and errexit would then leave this function before the diagnostic
+    # and the work-dir cleanup. The status is taken instead of raised.
+    local qemu_rc=0
     timeout 15m qemu-system-x86_64 "${accel_args[@]}" -m 3072 -smp 2 -nodefaults \
         -no-reboot -display none -serial stdio -monitor none -nic none \
         -kernel "$kernel" -initrd "${work_dir}/rootfs.cpio.gz" \
         -append 'console=ttyS0 panic=1 quiet rdinit=/init systemd.show_status=false' \
-        | tee "${work_dir}/systemd.log"
+        | tee "${work_dir}/systemd.log" || qemu_rc=$?
+
+    if (( qemu_rc == 124 )); then
+        echo "ERROR: the QEMU guest did not finish within 15m for $target_distro (timeout killed it)." >&2
+        echo "ERROR: the last lines the guest wrote follow." >&2
+        tail -n 40 "${work_dir}/systemd.log" >&2 || true
+        if [[ "$clean_work_dir" -eq 1 ]]; then
+            rm -rf "$work_dir"
+        fi
+        return 1
+    fi
 
     if grep -q 'GOWAVE_SYSTEMD_TEST_PASS' "${work_dir}/systemd.log"; then
         echo "PASS: QEMU Cold Boot acceptance verified for $target_distro."
@@ -164,8 +183,15 @@ WORK_DIR="${WORK_DIR:-}"
 case "$TARGET" in
     all)
         echo "Executing QEMU Cold Boot Acceptance Matrix across all 4 supported distributions..."
+        # Each distribution gets its own work directory: one shared WORK_DIR kept
+        # the first `rootfs.tar`, so the other three reran that distribution's
+        # guest and the matrix still reported four passes.
         for d in "${SUPPORTED_DISTROS[@]}"; do
-            boot_single_distro "$d" "$WORK_DIR"
+            if [[ -n "$WORK_DIR" ]]; then
+                boot_single_distro "$d" "${WORK_DIR%/}/$(distro_slug "$d")"
+            else
+                boot_single_distro "$d" ""
+            fi
         done
         echo "ALL 4 DISTRIBUTIONS PASSED QEMU COLD BOOT ACCEPTANCE."
         ;;

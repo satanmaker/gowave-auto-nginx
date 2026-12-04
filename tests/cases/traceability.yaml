@@ -21,7 +21,7 @@ requirements:
   - requirement: Independent All-in-One acceptance topology
     scenarios:
       - scenario: All-in-One clean installation
-        cases: [AIO-INSTALL, AIO-PACKAGES, AIO-04, AIO-01, AIO-03, AIO-05, AIO-02, TLS-01, NGX-04]
+        cases: [AIO-INSTALL, AIO-PACKAGES, AIO-PRESTART-WINDOW, AIO-04, AIO-06, AIO-01, AIO-03, AIO-05, AIO-02, TLS-01, NGX-04]
         topologies: [aio]
         tests:
           - tests.test_podman_aio.TestAioSuite
@@ -41,7 +41,7 @@ requirements:
   - requirement: Independent Multi-Node acceptance topology
     scenarios:
       - scenario: Multi-Node clean installation and registration
-        cases: [NGX-PIN, MN-INSTALL, WRK-04, WRK-05, CLUS-01, CLUS-02, CLUS-03]
+        cases: [NGX-PIN, MN-INSTALL, AIO-06, WRK-04, WRK-05, CLUS-01, CLUS-02, CLUS-03]
         topologies: [multi-node]
         tests:
           - tests.test_podman_multi_node.TestMultiNodeSuite
@@ -143,6 +143,13 @@ requirements:
         tests:
           - tests.test_podman_subscriptions.TestSubscriptionCases
         jobs: [All-in-One Podman Acceptance]
+      - scenario: Sing-box JSON is loaded by the pinned client
+        cases: [SUB-SERVED]
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_subscriptions.TestSubscriptionClientProbe
+          - tests.test_podman_subscriptions.TestSubscriptionCases
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
 
   - requirement: Versioned protocol and client coverage matrix
     scenarios:
@@ -154,6 +161,13 @@ requirements:
           - tests.test_podman_traffic.TestMatrixCase
           - tests.test_podman_multi_node.TestMultiNodeCounts
         jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Sing-box client pin is 1.14.6 or newer
+        cases: [SUB-SERVED]
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_client_image.TestClientImageContract
+          - tests.test_podman_docs.TestSubscriptionFamilyInventory
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
 
   - requirement: Real client data-plane verification
     scenarios:
@@ -503,6 +517,10 @@ requirements:
           - tests.test_podman_aio.TestAcmeRenewalCase.test_the_case_is_catalogued_as_an_incubating_podman_first_case
           - tests.test_podman_aio.TestAcmeOutageCase.test_the_case_is_catalogued_as_an_incubating_podman_first_case
         jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: The specification does not restate counts
+        tests:
+          - tests.test_spec_statements.TestCorrectedSpecStatements.test_live_scenario_parity_restates_no_classification_count
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
 
   - requirement: Trustworthy result and diagnostics
     scenarios:
@@ -608,7 +626,92 @@ requirements:
           - tests.test_podman_aio.TestAioSuite
         jobs: [All-in-One Podman Acceptance]
 
+  - requirement: Host payload construction escapes operator-supplied values
+    scenarios:
+      - scenario: A value with a quote stays a value
+        tests: [tests.test_hosts_block_json.TestHostsBlockReportIsJSON]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: Serialized payload round-trips
+        tests: [tests.test_hosts_block_json.TestHostsBlockReportIsJSON]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+
+  - requirement: Credential scans cover every length and encoding they claim
+    scenarios:
+      - scenario: A short password is still scanned
+        tests: [tests.test_secret_scan_coverage.TestShortPasswordIsScanned]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: A short base64 form is still scanned
+        tests: [tests.test_argv_probe_short_secret.TestShortSecretEncodingsAreScanned]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: A clean trace still reports absent
+        tests: [tests.test_secret_scan_coverage.TestShortPasswordIsScanned]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+
+  - requirement: Fixtures hold no other-readable private material
+    scenarios:
+      - scenario: Fixture key mode is asserted
+        tests: [tests.test_podman_traffic.TestTrafficTopology]
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Fixture cleanup removes the material
+        tests: [tests.test_podman_traffic.TestTrafficTopology]
+        jobs: [All-in-One Podman Acceptance]
+
+  - requirement: Pre-push gate refuses a dirty worktree
+    scenarios:
+      - scenario: A modified tracked file stops the gate
+        tests: [tests.test_podman_pre_push.TestTheGateRefusesARealDirtyTree]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: The override is recorded
+        tests: [tests.test_podman_pre_push.TestPrePushGate]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+
+  - requirement: Acceptance assertions are falsifiable
+    scenarios:
+      - scenario: An assertion made of constants is rejected
+        tests: [tests.test_podman_behaviors.TestBehaviorInventory]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: Removing the property turns the case red
+        tests: [tests.test_podman_mutation_baseline.TestMutationBaselineCase]
+        jobs: [All-in-One Podman Acceptance]
+      - scenario: A mutation probe is recorded
+        tests: [tests.test_podman_mutation_baseline.TestMutationBaselineCase]
+        jobs: [All-in-One Podman Acceptance]
+
+  - requirement: Acceptance probes emit no credential values
+    scenarios:
+      - scenario: Proxy credentials never reach probe output
+        tests: [tests.test_podman_redaction.TestProbeStdoutHoldsNoSentinel]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: Redaction is asserted on probe output
+        tests: [tests.test_podman_redaction.TestProbeStdoutHoldsNoSentinel]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: An unknown credential field is masked by key
+        tests: [tests.test_podman_subscriptions.TestLiveSubscriptionProbeCredentials]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+
+  - requirement: Interruption evidence attributes the product process
+    scenarios:
+      - scenario: The product, not the wrapper, is signalled
+        tests: [tests.test_podman_signal_compensation.TestSignalCompensationCase]
+        jobs: [All-in-One Podman Acceptance]
+      - scenario: A wrapper death does not prove a kill
+        tests: [tests.test_podman_signal_compensation.TestSignalCompensationDamage]
+        jobs: ["Lint, Completeness, and Suite Nonroot"]
+      - scenario: A trapped signal is not a terminate
+        tests: [tests.test_podman_signal_compensation.TestSignalCompensationCase]
+        jobs: [All-in-One Podman Acceptance]
+
 cases_by_requirement:
+  - requirement: Independent Panel-only acceptance topology
+    cases: [PO-UNREACHABLE]
+    reason: >-
+      the requirement's scenarios state the Panel-only install and the
+      registration that follows it, and no scenario states the add-node menu
+      that host offers: the address is probed under the run's single consent,
+      and an address no probe reaches is put to the operator as continue, skip
+      or stop. Skipping leaves the node untouched - no scan, no host-key
+      question, no authorised key, no registration - and the Panel's inventory
+      as it was
   - requirement: Real Panel subscription lifecycle
     cases: [AIO-AUTH]
     reason: >-
@@ -624,6 +727,16 @@ cases_by_requirement:
       a preview crawler with an empty 204, close a raw target no client would
       send, and keep the credential out of its access log. No scenario of the
       requirement states the edge contract
+  - requirement: Independent All-in-One acceptance topology
+    cases: [AIO-UNREACHABLE]
+    reason: >-
+      the requirement's scenarios state what the All-in-One install leaves
+      running and what a client is served, and no scenario states the add-node
+      menu the installed Panel host also offers: the address is probed under the
+      run's single consent, and an address no probe reaches is put to the
+      operator as continue, skip or stop. Skipping has to leave the node
+      untouched - no scan, no host-key question, no authorised key, no
+      registration - and the Panel's inventory as it was
   - requirement: Independent All-in-One acceptance topology
     cases: [NGX-HYGIENE, NGX-SCANNER]
     reason: >-
@@ -1018,9 +1131,9 @@ cases_by_requirement:
       the API rollback finalized a clean rollback itself, so the journal said
       ROLLED_BACK over a host that was never put back.
   - requirement: Live scenario parity
-    cases: [NEG-03]
+    cases: [NEG-13]
     reason: >-
-      NEG-03 is the container half of the live scenario "Partial SSH deployment
+      NEG-13 is the container half of the live scenario "Partial SSH deployment
       leaves no false COMMITTED journal state": what the Master records when the
       transport to a Worker it has already registered never answers. The
       operator's own `node add` runs on the installed Master, addressed to an
@@ -1310,19 +1423,19 @@ cases_by_requirement:
       transport is a seam and the host is a model: no SSH server answers, and
       none of the three claims one does.
   - requirement: Live scenario parity
-    cases: [NEG-01, NEG-04]
+    cases: [NEG-01-15, NEG-01-10]
     reason: >-
       both serve the parity sentence for the live negative suite's own matrix —
       the table about fault, component and the boundary the run has to stop at,
       which the delta spec states no scenario about. The table is a conjunction,
       so what the two cases read is the suite's case list rather than a verdict:
-      NEG-01 requires the live requirement's sentence to still print fifteen
+      NEG-01-15 requires the live requirement's sentence to still print fifteen
       rows, one per scenario id, each row's component cell still naming the
       component the case's table names, the live runner still defining one
       `run_neg_NN_*` function per row, and every witness a case this suite
       builds for the contour that row names — read from the catalog's own driver
       registry, so a witness removed from the code fails here instead of quietly
-      emptying a catalog entry. NEG-04 is the same audit over the first ten rows,
+      emptying a catalog entry. NEG-01-10 is the same audit over the first ten rows,
       whose sentence states its scope inline (`NEG-01 through NEG-10`) instead of
       printing the table. Their damages are a row unbolded, a row naming another
       component, a sentence that lost the ten-row scope, a runner missing one
@@ -1388,7 +1501,7 @@ cases_by_requirement:
       `allowInsecure` or a disabled hostname check added to either makes the
       other clauses describe a client nobody ships
   - requirement: Independent Multi-Node acceptance topology
-    cases: [MN-ENV-CONTRACT]
+    cases: [MN-ENV-CONTRACT, MN-NODE-NAME]
     reason: >-
       the requirement states what the Worker registration leaves running and
       what a client is served, and no scenario states the environment contract:
@@ -1397,7 +1510,12 @@ cases_by_requirement:
       Panel, and the Panel reports the correct endpoint and connected state. The
       case serves that parity sentence by driving `node add` with the seven
       environment variables and verifying the Panel's node, endpoint and host
-      inventory.
+      inventory. MN-NODE-NAME serves it for the two answers that are not in the
+      plan: the shipped reader proposes `<code> 1` from an inventory with no node
+      of that country and `<code> 2` once one exists, refuses a typed taken name
+      by naming the Panel and re-proposes it on its own base, and the country
+      written through the shipped client is read back from `GET /api/nodes` and
+      restored, with the throwaway record removed before the case returns.
   - requirement: Independent All-in-One acceptance topology
     cases: [VERIFIED-ARTIFACT-FETCH]
     reason: >-
@@ -1440,6 +1558,24 @@ cases_by_requirement:
       parity sentence by sourcing gowave-auto.sh and forcing a step failure. The
       handler's own double-compensation guard is proven by the unit suite
       (tests/test_failure_report.py), not by this case.
+  - requirement: Lifecycle recovery acceptance
+    cases: [AIO-DOMAIN-CHANGE, AIO-DOMAIN-CHANGE-NEG]
+    reason: >-
+      the requirement's scenarios state the backup/restore pair and the
+      stable-to-dev channel update with its snapshot rollback; neither states a
+      rename of the deployment's own names, which is the same documented
+      lifecycle operation on the same snapshot and journal. AIO-DOMAIN-CHANGE
+      reads what the challenge-based scenarios cannot: after the operator's own
+      `domain-change`, state.json, every owned Panel Host record, the compiled
+      REALITY profile, `user links` and the committed journal name one new pair,
+      and the snapshot the transaction took carries the identity it replaced
+      with the Host and profile records the rename may rewrite. AIO-DOMAIN-CHANGE-NEG
+      is the rollback half those scenarios do state for a channel switch and
+      never for a rename: a Panel that cannot be read refuses before the first
+      write and changes no reference, and a rename whose restarted Panel cannot
+      start ends ROLLED_BACK with the previous pair back in the state, the Host
+      records, the profile and the subscription base, with neither attempted
+      pair left behind.
 
 # What the published report has to cover, one declaration at a time. A plain
 # path is met by any behaviour that quotes it; `every_value` makes every element
@@ -1721,9 +1857,10 @@ shared_contracts:
       - "if that is 403, the runner records a pass"
     cases: [SUB-01, SUB-02, SUB-03, SUB-04]
     agreement: >-
-      Both suites fetch the payload from the real Panel and judge the status the
-      installed User-Agent policy returns, so a missing or blank header is an
-      outcome rather than a canned 403.
+      Both suites fetch the payload from the real Panel and compare the answer
+      with the status pinned as SUBSCRIPTION_UA_REFUSAL_STATUS = 403 in
+      tools/live_vps/subscriptions.py, so a missing or blank header must return
+      that 403 and not merely any refusal.
     counts:
       - observable: proxy-capable outbounds per subscription
         live: "exactly eight, nine, or ten according to the number of configured Vision domains"

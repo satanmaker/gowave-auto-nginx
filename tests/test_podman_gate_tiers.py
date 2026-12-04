@@ -59,7 +59,8 @@ class TestGateTiers(unittest.TestCase):
                       evidence["different_text_message"])
         self.assertIn("records no assertion text",
                       evidence["undeclared_text_message"])
-        self.assertIn("Positive case counts diverge between catalog and matrix for aio: ",
+        # Per configuration, so the sentence names which count disagreed.
+        self.assertIn("Positive case count for aio/",
                       evidence["count_divergence"])
 
     # --- the gate must be listening to the product --------------------------

@@ -291,6 +291,15 @@ class TestStagingTrustCases(unittest.TestCase):
                 self.assertIsNone(refusal)
                 self.assertEqual(sorted(facts), registry[case_id]["aio"]["evidence"])
 
+    def test_the_run_context_survives_the_ssl_context(self):
+        # The case rebound its `context` parameter to the ssl context, so the
+        # RunContext the suite passes was gone after that line; the fact below is
+        # read from the RunContext, after the ssl context is built.
+        case = CASES[staging_trust.DP09_CASE_ID]
+        run_context = SimpleNamespace(topology="aio", run_id="podman-aio-dp09-00000000")
+        facts = case(object(), run_context)
+        self.assertEqual(facts["run_id"], "podman-aio-dp09-00000000")
+
     def test_the_four_pinned_roots_are_reproducible_and_read_from_disk(self):
         facts, refusal = run_case(staging_trust.DP11_CASE_ID)
         self.assertIsNone(refusal)

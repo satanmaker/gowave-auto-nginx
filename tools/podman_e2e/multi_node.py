@@ -504,6 +504,122 @@ DUPLICATE_ADD_TIMEOUT_SECONDS = 300
 DUPLICATE_ADD_CASE_TIMEOUT_SECONDS = 900
 DUPLICATE_ADD_REFUSAL = "state.json already registers the name"
 
+# The name a node carries and the country the record stores are two answers of
+# one onboarding, and both are proven against the live Panel rather than against
+# a value the case typed. ``MN-NODE-NAME`` drives the shipped reader against the
+# live inventory, then writes the country through the shipped client and reads
+# it back from ``GET /api/nodes`` before restoring it.
+NODE_NAME_CASE_ID = "MN-NODE-NAME"
+NODE_NAME_COUNTRY = "NL"
+NODE_NAME_CASE_TIMEOUT_SECONDS = 300
+NODE_NAME_READER = r"""set -Eeuo pipefail
+source REPO_PLACEHOLDER/gowave-auto.sh
+trap - ERR
+work=$(mktemp -d)
+export GOWAVE_STATE_DIR="$work/state"
+mkdir -p "$GOWAVE_STATE_DIR"
+# The reader asks the Panel for its inventory, so the credentials the deployment
+# wrote are the ones it uses. One invocation answers one prompt sequence.
+answer=$(printf 'ANSWERS_PLACEHOLDER' | wizard_read_node_name 'COUNTRY_PLACEHOLDER' 'ADDRESS_PLACEHOLDER' 2>"$work/err")
+printf 'NAME\t%s\n' "$answer"
+printf 'HOLDER\t%s\n' "$(grep -o 'already used by [^.]*' "$work/err" || true)"
+rm -rf -- "$work"
+"""
+NODE_NAME_FIXTURE = r"""python3 - 'MODE_PLACEHOLDER' <<'PY'
+import json
+import sys
+
+REPO = "REPO_PLACEHOLDER"
+CREDENTIALS = "/root/gowave-credentials.txt"
+NAME = "NAME_PLACEHOLDER"
+COUNTRY = "COUNTRY_PLACEHOLDER"
+RESTORE = "RESTORE_PLACEHOLDER"
+FIXTURE = "COUNTRY_PLACEHOLDER 1"
+
+sys.path.insert(0, REPO)
+from modules.api_client import GoWaveClient
+
+
+def credentials():
+    values = {}
+    try:
+        with open(CREDENTIALS, encoding="utf-8") as handle:
+            for line in handle:
+                key, separator, value = line.partition("=")
+                if separator and not key.lstrip().startswith("#"):
+                    values[key.strip()] = value.strip()
+    except OSError:
+        pass
+    return values.get("ADMIN_USERNAME", ""), values.get("ADMIN_PASSWORD", "")
+
+
+def find(client, name):
+    return next((node for node in client.list_nodes() if node.get("name") == name), None)
+
+
+def country_of(client, node_uuid):
+    return next((str(node.get("countryCode") or "") for node in client.list_nodes()
+                 if node.get("uuid") == node_uuid), "")
+
+
+client = GoWaveClient("http://127.0.0.1:3000")
+client.login(*credentials())
+# The deployment's own Worker lends its profile and inbounds; it is never written
+# to, so nothing this case does can reach the node the later cases read.
+worker = find(client, NAME)
+profile = (worker or {}).get("configProfile") or {}
+inbounds = [entry.get("uuid") for entry in profile.get("activeInbounds") or []]
+mode = sys.argv[1]
+
+if mode == "create":
+    record = find(client, FIXTURE)
+    if record is None:
+        client.associate_node(
+            FIXTURE, "198.51.100.250", 3002,
+            profile.get("activeConfigProfileUuid"), inbounds,
+            country_code=RESTORE,
+        )
+        record = find(client, FIXTURE)
+    print(json.dumps({
+        "fixture_uuid": (record or {}).get("uuid"),
+        "fixture_country": country_of(client, (record or {}).get("uuid")),
+        "worker_name": (worker or {}).get("name"),
+        "worker_country": country_of(client, (worker or {}).get("uuid")),
+    }))
+elif mode == "finish":
+    record = find(client, FIXTURE)
+    if record is None:
+        print(json.dumps({"error": "the fixture record is gone"}))
+        raise SystemExit(1)
+    fixture_profile = record.get("configProfile") or {}
+    fixture_inbounds = [entry.get("uuid") for entry in fixture_profile.get("activeInbounds") or []]
+
+    def write(code):
+        # The same call a repeated onboarding makes: an unchanged node fills only
+        # the country, which is the field this case is about.
+        client.associate_node(
+            record["name"], record["address"], record["port"],
+            fixture_profile.get("activeConfigProfileUuid"), fixture_inbounds,
+            existing_node_uuid=record["uuid"], country_code=code,
+        )
+        return country_of(client, record["uuid"])
+
+    after = write(COUNTRY)
+    restored = write(RESTORE)
+    client.delete_node(record["uuid"])
+    print(json.dumps({"after": after, "restored": restored, "deleted": True}))
+else:
+    # The throwaway record leaves the inventory even when the case failed above:
+    # every later case reads the Panel's node list.
+    record = find(client, FIXTURE)
+    deleted = False
+    if record is not None:
+        client.delete_node(record["uuid"])
+        deleted = True
+    print(json.dumps({"deleted": deleted}))
+PY
+"""
+
 # The two wizard-orchestration cases below run no Worker deployment: one stubs
 # the SSH onboarding at that boundary and the other points the flow at an
 # address nothing answers on. The ceiling is a hang guard, not a deployment
@@ -517,6 +633,147 @@ NODE_PORT = 3002
 # one inbound the Panel never declares, and it must be a unix-socket listener
 # rather than a port the outside world can reach.
 NODE_API_INBOUND_TAG = "GOWAVE_NODE_API_INBOUND"
+
+# The configuration a node applied is not necessarily a file. From 1.1.7 the
+# node hands the Panel's config to Xray over its runtime socket and keeps no
+# copy on disk, but it publishes the socket and the token that reach it in
+# `<runtime>/connection.json` (mode 0600) and serves `GET /internal/get-config`
+# from that listener. The runtime file stays as the fallback for a release that
+# writes one, and every report names the side that answered, so a probe can
+# never be satisfied by a path the harness remembers.
+NODE_STATE_HELPERS = r'''
+import http.client
+import socket
+import urllib.parse
+
+RUNTIME_DIR = "/run/gowave-node"
+DISCOVERY_FILE = os.path.join(RUNTIME_DIR, "connection.json")
+CONFIG_FILE = os.path.join(RUNTIME_DIR, "xray.json")
+INTERNAL_CONFIG_PATH = "/internal/get-config"
+
+
+class UnixHTTPConnection(http.client.HTTPConnection):
+    """HTTP over a filesystem or abstract unix socket, which http.client lacks."""
+
+    def __init__(self, address, timeout=15):
+        super().__init__("localhost", timeout=timeout)
+        self._address = address
+
+    def connect(self):
+        target = self._address if self._address.startswith("/") else "\0" + self._address
+        sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        sock.settimeout(self.timeout)
+        sock.connect(target.encode())
+        self.sock = sock
+
+
+def read_text(path):
+    try:
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            return handle.read()
+    except OSError:
+        return ""
+
+
+def node_internal_config(address, token):
+    """The applied config from the node's own route, or the reason it is absent."""
+    connection = UnixHTTPConnection(address)
+    try:
+        connection.request(
+            "GET", INTERNAL_CONFIG_PATH + "?" + urllib.parse.urlencode({"token": token}),
+        )
+        response = connection.getresponse()
+        body = response.read()
+        status = response.status
+    except (OSError, http.client.HTTPException) as error:
+        return None, "%s: %s" % (type(error).__name__, error)
+    finally:
+        connection.close()
+    if status != 200:
+        return None, "GET %s answered %s: %s" % (
+            INTERNAL_CONFIG_PATH, status, body[:200].decode("utf-8", "replace"),
+        )
+    try:
+        config = json.loads(body.decode("utf-8", "replace"))
+    except json.JSONDecodeError as error:
+        return None, "the internal route answered non-JSON: %s" % error
+    if not isinstance(config, dict):
+        return None, "the internal route answered %s, not an object" % type(config).__name__
+    return config, ""
+
+
+def applied_config():
+    """What the node applied, read from the node, and which side answered."""
+    report = {"source": "", "config": None, "error": "", "discovery": {}}
+    raw = read_text(DISCOVERY_FILE)
+    if raw.strip():
+        try:
+            discovery = json.loads(raw)
+        except json.JSONDecodeError as error:
+            report["error"] = "connection.json is not JSON: %s" % error
+        else:
+            address = str(discovery.get("socket") or "")
+            token = str(discovery.get("token") or "")
+            report["discovery"] = {
+                "socket": address,
+                "token_present": bool(token),
+                "pid": discovery.get("pid"),
+            }
+            if address and token:
+                config, error = node_internal_config(address, token)
+                if config is not None:
+                    report.update({"source": "internal", "config": config})
+                    return report
+                report["error"] = error
+            else:
+                report["error"] = "connection.json names no socket and no token"
+    raw = read_text(CONFIG_FILE)
+    if raw.strip():
+        try:
+            config = json.loads(raw)
+        except json.JSONDecodeError as error:
+            report["error"] = "xray.json is not JSON: %s" % error
+        else:
+            if isinstance(config, dict):
+                report.update({"source": "file", "config": config, "error": ""})
+                return report
+            report["error"] = "xray.json is %s, not an object" % type(config).__name__
+    if not report["error"]:
+        report["error"] = "neither %s nor %s exists" % (DISCOVERY_FILE, CONFIG_FILE)
+    return report
+
+
+def inbound_facts(config):
+    """The inbounds, outbounds and API entry of one applied configuration."""
+    inbounds = []
+    for entry in config.get("inbounds") or []:
+        if not isinstance(entry, dict):
+            continue
+        stream = entry.get("streamSettings")
+        stream = stream if isinstance(stream, dict) else {}
+        inbounds.append({
+            "tag": str(entry.get("tag") or ""),
+            "type": str(entry.get("protocol") or ""),
+            "port": entry.get("port"),
+            "listen": str(entry.get("listen") or ""),
+            "network": str(stream.get("network") or "tcp"),
+            "security": str(stream.get("security") or "none"),
+        })
+    outbounds = config.get("outbounds")
+    api = config.get("api")
+    api = api if isinstance(api, dict) else {}
+    services = api.get("services")
+    return {
+        "inbounds": inbounds,
+        "outbound_count": len(outbounds) if isinstance(outbounds, list) else 0,
+        "api": {
+            "tag": str(api.get("tag") or ""),
+            "listen": str(api.get("listen") or ""),
+            "services": [str(service) for service in services] if isinstance(services, list) else [],
+        },
+    }
+'''
+
 
 # Everything the Worker can say about the Master it was told to trust. The
 # address arrives in the Worker's own firewall rule and in the peer of the live
@@ -552,16 +809,7 @@ import subprocess
 BINARY = "/opt/gowave-node/gowave-node"
 CORE = "/opt/gowave-node/rw-core"
 ENV_FILE = "/opt/gowave-node/.env"
-RUNTIME = "/run/gowave-node"
-CONFIG = os.path.join(RUNTIME, "xray.json")
-
-
-def text(path):
-    try:
-        with open(path, "r", encoding="utf-8", errors="replace") as handle:
-            return handle.read()
-    except OSError:
-        return ""
+NODE_STATE_HELPERS_PLACEHOLDER
 
 
 def mode(path):
@@ -588,7 +836,7 @@ def options(path):
     # else in this file, the Panel secret above all, stays unread.
     wanted = {"NODE_PORT", "GOWAVE_NODE_RUNTIME_DIR"}
     found = {}
-    for line in text(path).splitlines():
+    for line in read_text(path).splitlines():
         line = line.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
@@ -599,59 +847,42 @@ def options(path):
     return found
 
 
-def applied(path):
-    raw = text(path)
-    try:
-        config = json.loads(raw) if raw.strip() else None
-    except json.JSONDecodeError:
-        return {"parsed": False, "inbounds": [], "outbound_count": 0, "api": {}}
-    if not isinstance(config, dict):
-        return {"parsed": False, "inbounds": [], "outbound_count": 0, "api": {}}
-    inbounds = []
-    for entry in config.get("inbounds") or []:
-        if not isinstance(entry, dict):
-            continue
-        stream = entry.get("streamSettings")
-        stream = stream if isinstance(stream, dict) else {}
-        inbounds.append({
-            "tag": str(entry.get("tag") or ""),
-            "type": str(entry.get("protocol") or ""),
-            "port": entry.get("port"),
-            "listen": str(entry.get("listen") or ""),
-            "network": str(stream.get("network") or "tcp"),
-            "security": str(stream.get("security") or "none"),
-        })
-    outbounds = config.get("outbounds")
-    api = config.get("api")
-    api = api if isinstance(api, dict) else {}
-    services = api.get("services")
-    return {
-        "parsed": True,
-        "inbounds": inbounds,
-        "outbound_count": len(outbounds) if isinstance(outbounds, list) else 0,
-        "api": {
-            "tag": str(api.get("tag") or ""),
-            "listen": str(api.get("listen") or ""),
-            "services": [str(service) for service in services] if isinstance(services, list) else [],
-        },
-    }
-
+state = applied_config()
+applied = {
+    "parsed": False,
+    "inbounds": [],
+    "outbound_count": 0,
+    "api": {},
+    "source": state["source"],
+    "error": state["error"],
+    "discovery": state["discovery"],
+}
+if isinstance(state.get("config"), dict):
+    applied.update(inbound_facts(state["config"]))
+    applied["parsed"] = True
 
 print(json.dumps({
     "binary": {"path": BINARY, "executable": os.access(BINARY, os.X_OK)},
     "version": run(BINARY, "version"),
     "status": run(BINARY, "status"),
     "paths": {
-        "runtime_dir": {"mode": mode(RUNTIME)},
-        "config": {"path": CONFIG, "mode": mode(CONFIG)},
+        "runtime_dir": {"mode": mode(RUNTIME_DIR)},
+        "config": {"path": CONFIG_FILE, "mode": mode(CONFIG_FILE)},
+        "discovery": {"path": DISCOVERY_FILE, "mode": mode(DISCOVERY_FILE)},
         "env": {"path": ENV_FILE, "mode": mode(ENV_FILE)},
         "core": {"path": CORE, "executable": os.access(CORE, os.X_OK)},
     },
     "options": options(ENV_FILE),
-    "applied": applied(CONFIG),
+    "applied": applied,
 }, sort_keys=True))
 PY
 """
+
+
+def worker_state_script() -> str:
+    """The Worker self-report with the shared applied-config reader spliced in."""
+    return WORKER_STATE_SCRIPT.replace("NODE_STATE_HELPERS_PLACEHOLDER", NODE_STATE_HELPERS)
+
 
 # What one node provisioned for one Vision domain, read from that node itself:
 # the certificate lineage the product asked the ACME fixture for, the NGINX
@@ -670,9 +901,9 @@ domain = sys.argv[1]
 port = int(sys.argv[2])
 LIVE = "/etc/letsencrypt/live"
 RENEWAL = "/etc/letsencrypt/renewal"
-CONFIG = "/run/gowave-node/xray.json"
 NGINX_STREAM = "/etc/nginx/stream-enabled"
 NGINX_CONF = "/etc/nginx/conf.d"
+NODE_STATE_HELPERS_PLACEHOLDER
 
 
 def openssl(*arguments):
@@ -758,28 +989,12 @@ def nginx():
 
 
 def applied():
-    try:
-        with open(CONFIG, "r", encoding="utf-8") as handle:
-            config = json.load(handle)
-    except (OSError, json.JSONDecodeError):
-        return {"parsed": False, "inbounds": []}
-    if not isinstance(config, dict):
-        return {"parsed": False, "inbounds": []}
-    inbounds = []
-    for entry in config.get("inbounds") or []:
-        if not isinstance(entry, dict):
-            continue
-        stream = entry.get("streamSettings")
-        stream = stream if isinstance(stream, dict) else {}
-        inbounds.append({
-            "tag": str(entry.get("tag") or ""),
-            "type": str(entry.get("protocol") or ""),
-            "port": entry.get("port"),
-            "listen": str(entry.get("listen") or ""),
-            "network": str(stream.get("network") or "tcp"),
-            "security": str(stream.get("security") or "none"),
-        })
-    return {"parsed": True, "inbounds": inbounds}
+    state = applied_config()
+    facts = {"parsed": False, "inbounds": [], "source": state["source"], "error": state["error"]}
+    if isinstance(state.get("config"), dict):
+        facts.update(inbound_facts(state["config"]))
+        facts["parsed"] = True
+    return facts
 
 
 print(json.dumps({
@@ -797,6 +1012,7 @@ def node_vision_script(domain: str, port: int) -> str:
     """The probe for one node and one Vision name, with both values quoted."""
     return (
         NODE_VISION_SCRIPT
+        .replace("NODE_STATE_HELPERS_PLACEHOLDER", NODE_STATE_HELPERS)
         .replace("VISION_DOMAIN_PLACEHOLDER", shlex.quote(domain))
         .replace("VISION_PORT_PLACEHOLDER", str(int(port)))
     )
@@ -1528,7 +1744,7 @@ class MultiNodeProduct:
         host = self.require_worker()
         if self.worker_state_cache is None:
             result = self.podman.exec_bash(
-                host.worker_name, WORKER_STATE_SCRIPT, check=False,
+                host.worker_name, worker_state_script(), check=False,
                 timeout=WORKER_STATE_TIMEOUT_SECONDS,
             )
             require(
@@ -3108,7 +3324,6 @@ WIZARD_FLOW_PANEL_NAME = "panel.invalid"
 WIZARD_FLOW_CAMOUFLAGE_NAME = "cdn.invalid"
 WIZARD_FLOW_NODE_NAMES: Tuple[str, str] = ("worker-1.invalid", "worker-2.invalid")
 WIZARD_FLOW_NODE_COVERS: Tuple[str, str] = ("cdn1.invalid", "cdn2.invalid")
-WIZARD_FLOW_LOCAL_LABEL = "local-01"
 WIZARD_FLOW_EMAIL = "admin@example.invalid"
 WIZARD_FLOW_CERTIFICATES = "6"
 
@@ -3140,19 +3355,16 @@ def wizard_flow_script(worker_name: str, worker_address: str, worker_port: int =
         WIZARD_FLOW_PANEL_NAME,
         WIZARD_FLOW_CAMOUFLAGE_NAME,
         "n",
-        WIZARD_FLOW_LOCAL_LABEL,
         WIZARD_FLOW_EMAIL,
         "2",
         node1,
         cover1,
         "n",
-        worker_name,
         node2,
         node2,
         cover1,
         cover2,
         "n",
-        "worker-2",
         "n",
     ]
     return "\n".join([
@@ -3187,13 +3399,11 @@ def wizard_flow_script(worker_name: str, worker_address: str, worker_port: int =
         "plan_rc=$?",
         "printf '\\nPLAN-END rc=%d\\n' \"$plan_rc\"",
         "printf 'PLAN-VARIANT\\t%s\\n' \"${GOWAVE_PLAN_VARIANT:-}\"",
-        "printf 'PLAN-PANEL\\t%s\\t%s\\t%s\\t%s\\n' \"${GOWAVE_PLAN_PANEL_NAME:-}\" "
-        "\"${GOWAVE_PLAN_CAMOUFLAGE_NAME:-}\" \"${GOWAVE_PLAN_LOCAL_LABEL:-}\" "
-        "\"${GOWAVE_PLAN_EMAIL:-}\"",
+        "printf 'PLAN-PANEL\\t%s\\t%s\\t%s\\n' \"${GOWAVE_PLAN_PANEL_NAME:-}\" "
+        "\"${GOWAVE_PLAN_CAMOUFLAGE_NAME:-}\" \"${GOWAVE_PLAN_EMAIL:-}\"",
         "printf 'PLAN-COUNT\\t%s\\n' \"${GOWAVE_PLAN_NODE_COUNT:-}\"",
         "printf 'PLAN-NODES\\t%s\\n' \"${GOWAVE_PLAN_NODE_NAMES[*]-}\"",
         "printf 'PLAN-COVERS\\t%s\\n' \"${GOWAVE_PLAN_NODE_CAMOUFLAGE[*]-}\"",
-        "printf 'PLAN-LABELS\\t%s\\n' \"${GOWAVE_PLAN_NODE_LABELS[*]-}\"",
         "",
         # The diagnostics ask a failed node's host key over SSH; the answer is
         # the shape the real scan produces, computed by the shipped fingerprint
@@ -3361,13 +3571,11 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
     plan_expectations = {
         "PLAN-VARIANT": "multi-node",
         "PLAN-PANEL": "\t".join([
-            WIZARD_FLOW_PANEL_NAME, WIZARD_FLOW_CAMOUFLAGE_NAME,
-            WIZARD_FLOW_LOCAL_LABEL, WIZARD_FLOW_EMAIL,
+            WIZARD_FLOW_PANEL_NAME, WIZARD_FLOW_CAMOUFLAGE_NAME, WIZARD_FLOW_EMAIL,
         ]),
         "PLAN-COUNT": "2",
         "PLAN-NODES": " ".join(WIZARD_FLOW_NODE_NAMES),
         "PLAN-COVERS": " ".join(WIZARD_FLOW_NODE_COVERS),
-        "PLAN-LABELS": f"{topology.WORKER_NODE_NAME} worker-2",
     }
     for key, value in plan_expectations.items():
         require(
@@ -3375,6 +3583,12 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
             f"{key}\t{value}" in stdout,
             f"the plan did not hold {key} = {value!r}:\n{stdout[-4000:]}",
         )
+    require(
+        WIZARD_FLOW_CASE_ID,
+        "name in the Panel and subscriptions" not in stderr,
+        f"the plan asked for a node name; the name belongs to onboarding and must come after the "
+        f"country:\n{stderr[-4000:]}",
+    )
     require(
         WIZARD_FLOW_CASE_ID,
         f"Certificates this plan spends: {WIZARD_FLOW_CERTIFICATES}" in stdout,
@@ -3385,7 +3599,7 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
     # a second Panel runs on that host.
     for ordinal in (1, 2):
         row = next(
-            (line for line in stdout.splitlines() if line.startswith(f"  node {ordinal} (")),
+            (line for line in stdout.splitlines() if line.startswith(f"  node {ordinal}: ")),
             "",
         )
         require(
@@ -3506,28 +3720,19 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
 
 
 def case_add_node_refused(product: MultiNodeProduct) -> Dict[str, Any]:
-    """``MN-ADD-NODE-REFUSED``: the wizard refuses an unverifiable Panel before mutating.
+    """MN-ADD-NODE-REFUSED: the add-node flow refuses where no Panel is managed.
 
-    The Master already runs a Panel, so the flow is pointed at an address that
-    cannot answer a verified API — the operator's mistake of naming the wrong
-    Panel for an existing deployment. The attempt has to stop inside the
-    verification step: no Worker deployment is reached, no Worker credentials are
-    collected for the unverified address, and the Panel's own node list is what
-    it was before.
-
-    The Panel is named, not addressed: the wizard refuses a bare address before
-    it probes anything, so the case names one no resolver can answer and the flow
-    is refused at the API check itself.
+    The Master already runs the Panel, and this installer manages exactly one:
+    the mistake under test is asking the wizard to onboard a Worker from a host
+    that does not run it. The attempt has to stop before any Worker deployment
+    or credential collection — the refusal sentence is printed, the mutation
+    sentinel is absent, and the Panel's own node list is what it was before.
     """
     product.require_installed()
     before = product.panel_surface(ADD_NODE_REFUSED_CASE_ID)
     nodes_before = (before.get("surface") or {}).get("nodes") or {}
 
     container = product.require_installed().target_name
-    resolution = aio.add_node_refused_resolution(
-        product.podman, container, ADD_NODE_REFUSED_CASE_ID,
-    )
-    aio.require_add_node_refused_premise(ADD_NODE_REFUSED_CASE_ID, resolution)
     script = aio.add_node_refusal_script()
     started = time.monotonic()
     proc = product.podman.exec_bash(
@@ -3545,31 +3750,21 @@ def case_add_node_refused(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         ADD_NODE_REFUSED_CASE_ID,
         not outcome.ok,
-        f"the wizard accepted a Panel address it could not verify and exited "
+        f"the wizard accepted an add-node request where no Panel is managed and exited "
         f"{outcome.returncode}:\n{output[-4000:]}",
     )
-    reported = [marker for marker in aio.PANEL_VERIFICATION_FAILURES if marker in output]
+    refusal_reported = aio.ADD_NODE_NO_PANEL_REFUSAL in output
     require(
         ADD_NODE_REFUSED_CASE_ID,
-        bool(reported),
-        "the refusal named no verification failure, so it stopped for some other reason "
-        f"(expected one of {list(aio.PANEL_VERIFICATION_FAILURES)}):\n{output[-4000:]}",
+        refusal_reported,
+        "the refusal did not name the missing Panel, so it stopped for some other reason "
+        f"(expected {aio.ADD_NODE_NO_PANEL_REFUSAL!r}):\n{output[-4000:]}",
     )
     require(
         ADD_NODE_REFUSED_CASE_ID,
         "GOWAVE_CMD_NODE_CALLED" not in output,
         "the refused attempt reached the Worker deployment boundary, so a mutation began "
-        f"before the Panel was verified:\n{output[-4000:]}",
-    )
-    # `read -p` prints its prompt only when stdin is a terminal, so the absence of
-    # a credential prompt would prove nothing here. The sentinel above is the real
-    # reading: Worker credentials are collected before `cmd_node add` and handed to
-    # it, so a boundary that was never crossed received none of them.
-    require(
-        ADD_NODE_REFUSED_CASE_ID,
-        f"Verifying Panel API at {aio.ADD_NODE_REFUSED_PANEL}..." in output,
-        "the flow never reached the verification step for the address it was given, so the "
-        f"refusal below cannot be attributed to Panel verification:\n{output[-4000:]}",
+        f"before the flow refused:\n{output[-4000:]}",
     )
 
     after = product.panel_surface(ADD_NODE_REFUSED_CASE_ID)
@@ -3582,11 +3777,9 @@ def case_add_node_refused(product: MultiNodeProduct) -> Dict[str, Any]:
     )
 
     return {
-        "panel_address": aio.ADD_NODE_REFUSED_PANEL,
-        "verification_failure_reported": reported,
+        "refusal_reported": refusal_reported,
         "wizard_returncode": outcome.returncode,
         "mutation_boundary_reached": "GOWAVE_CMD_NODE_CALLED" in output,
-        "verification_step_reached": True,
         "panel_node_names_before": nodes_before.get("names"),
         "panel_node_names_after": nodes_after.get("names"),
         "output_tail": outcome.tail(2000),
@@ -3926,6 +4119,151 @@ def case_duplicate_add(product: MultiNodeProduct) -> Dict[str, Any]:
         "journal_unchanged": True,
         "inventory_unchanged": True,
     }
+
+
+def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
+    """``MN-NODE-NAME``: the proposed name counts the Panel, and the record keeps the country.
+
+    The reader is the product's own, asked three times against the live
+    inventory: with nothing of this country it proposes ``NL 1``; once a
+    throwaway record exists it proposes ``NL 2``; and a typed ``NL 1`` is
+    refused with the Panel named as its holder and re-proposed as ``NL 1 1``.
+    The country is then written through the shipped client — the same call a
+    repeated onboarding makes — read back from ``GET /api/nodes`` and restored.
+
+    Every write lands on the throwaway record, never on the deployment's Worker:
+    a config write makes the Panel push to the node, and a second write during
+    that push leaves the node reporting ``Request already in progress`` to the
+    cases that read its status afterwards. The Worker only lends its profile and
+    inbounds. Nothing is compared with a value the case typed: the proposals are
+    what the reader printed and the country is what the Panel answered, and the
+    record is removed in a ``finally`` so a failed assertion cannot leave it in
+    the inventory the later cases read.
+    """
+    case_id = NODE_NAME_CASE_ID
+    host = product.require_installed()
+    worker = product.require_worker()
+    master = host.target_name
+    country = NODE_NAME_COUNTRY
+    fixture_name = f"{country} 1"
+
+    def reader_command(answers: str) -> str:
+        return (
+            NODE_NAME_READER
+            .replace("REPO_PLACEHOLDER", topology.REPO_IN_CONTAINER)
+            .replace("ANSWERS_PLACEHOLDER", answers)
+            .replace("COUNTRY_PLACEHOLDER", country)
+            .replace("ADDRESS_PLACEHOLDER", str(worker.plan.worker_ip))
+        )
+
+    def fixture_command(mode: str) -> str:
+        return (
+            NODE_NAME_FIXTURE
+            .replace("REPO_PLACEHOLDER", topology.REPO_IN_CONTAINER)
+            .replace("MODE_PLACEHOLDER", mode)
+            .replace("NAME_PLACEHOLDER", topology.WORKER_NODE_NAME)
+            .replace("COUNTRY_PLACEHOLDER", country)
+            .replace("RESTORE_PLACEHOLDER", "XX")
+        )
+
+    def reader(answers: str, label: str) -> Dict[str, str]:
+        started = product.podman.exec_bash(master, reader_command(answers),
+                                           check=False, timeout=120)
+        output = (started.stdout or "") + (started.stderr or "")
+        require(
+            case_id,
+            started.returncode == 0,
+            f"the shipped name reader failed {label}:\n{output[-4000:]}",
+        )
+        fields: Dict[str, str] = {}
+        for line in (started.stdout or "").splitlines():
+            key, _, value = line.partition("\t")
+            if key in {"NAME", "HOLDER"}:
+                fields[key] = value.strip()
+        return fields
+
+    first = reader("\n", "with no node of this country")
+    prepared = aio.probe_json(
+        case_id, "the Panel before the second read",
+        product.podman.exec_bash(master, fixture_command("create"), check=False, timeout=120),
+    )
+    require(
+        case_id,
+        prepared.get("worker_name") == topology.WORKER_NODE_NAME,
+        f"the fixture prepared for {prepared.get('worker_name')!r} rather than the deployed "
+        f"Worker {topology.WORKER_NODE_NAME!r}",
+    )
+    try:
+        second = reader("\n", "with one node of this country")
+        collision = reader(f"{fixture_name}\\n\\n", "after typing the taken name")
+        require(
+            case_id,
+            [first.get("NAME"), second.get("NAME")] == [fixture_name, f"{country} 2"],
+            f"the reader proposed {[first.get('NAME'), second.get('NAME')]!r} instead of "
+            f"{[fixture_name, f'{country} 2']!r}: the first read has nothing to count and the "
+            f"second has {fixture_name!r} in the inventory",
+        )
+        require(
+            case_id,
+            collision.get("NAME") == f"{fixture_name} 1",
+            f"typing the taken name {fixture_name!r} was answered with "
+            f"{collision.get('NAME')!r} instead of the next number on its own base",
+        )
+        require(
+            case_id,
+            "the Panel" in collision.get("HOLDER", ""),
+            f"the collision did not name the Panel as the holder: "
+            f"{collision.get('HOLDER')!r}",
+        )
+        finished = aio.probe_json(
+            case_id, "the Panel after the country was written",
+            product.podman.exec_bash(master, fixture_command("finish"),
+                                     check=False, timeout=180),
+        )
+        require(
+            case_id,
+            finished.get("after") == country,
+            f"the country written through the client was read back as "
+            f"{finished.get('after')!r} rather than {country!r}",
+        )
+        require(
+            case_id,
+            finished.get("restored") == "XX",
+            f"the country was not restored to the record's own value: "
+            f"{finished.get('restored')!r}",
+        )
+    finally:
+        # The inventory the later cases read is the deployment's own: the
+        # throwaway record leaves it even when an assertion above raised.
+        product.podman.exec_bash(master, fixture_command("delete"), check=False, timeout=120)
+    nodes = ((product.panel_surface(case_id).get("surface") or {}).get("nodes") or {})
+    require(
+        case_id,
+        fixture_name not in (nodes.get("names") or []),
+        f"the throwaway record {fixture_name!r} is still in the Panel inventory: "
+        f"{nodes.get('names')!r}",
+    )
+    return {
+        "proposals": [first.get("NAME"), second.get("NAME")],
+        "collision_reply": collision.get("NAME"),
+        "holder": collision.get("HOLDER"),
+        "country_written": country,
+        "country_read_back": finished.get("after"),
+        "country_restored": finished.get("restored"),
+        "fixture_removed": fixture_name not in (nodes.get("names") or []),
+    }
+
+
+def case_panel_policy(product: MultiNodeProduct) -> Dict[str, Any]:
+    result = product.podman.exec_bash(
+        product.require_installed().target_name, aio.panel_policy_command("/repo"),
+        check=False, timeout=30,
+    )
+    require("AIO-06", result.returncode == 0, f"Panel policy probe failed: {result.stderr.strip()}")
+    panel_policy = dict(line.split("=", 1) for line in result.stdout.splitlines())
+    require("AIO-06", panel_policy.get("HealthHTTP") == "200" and bool(panel_policy.get("InvocationID")),
+            "Panel policy probe did not identify a healthy invocation")
+    return {"panel_policy": panel_policy}
 
 
 def case_master_address(product: MultiNodeProduct) -> Dict[str, Any]:
@@ -5546,12 +5884,19 @@ def case_worker_config(product: MultiNodeProduct) -> Dict[str, Any]:
 
     facts = product.worker_state(WORKER_CONFIG_CASE_ID)
     paths = facts.get("paths") or {}
-    config_path = (paths.get("config") or {}).get("path") or "/run/gowave-node/xray.json"
     applied = facts.get("applied") or {}
+    source = str(applied.get("source") or "")
+    require(
+        WORKER_CONFIG_CASE_ID,
+        source in ("internal", "file"),
+        f"the Worker published no applied configuration: "
+        f"{(applied.get('error') or 'no reason reported')}",
+    )
     require(
         WORKER_CONFIG_CASE_ID,
         applied.get("parsed") is True,
-        f"the config the Worker applied at {config_path} is not a JSON object",
+        f"the config the Worker applied is not a JSON object, read from "
+        f"{source!r}: {applied.get('error') or 'no reason reported'}",
     )
     inbounds = [entry for entry in applied.get("inbounds") or [] if isinstance(entry, dict)]
     api_config = applied.get("api") or {}
@@ -5602,18 +5947,28 @@ def case_worker_config(product: MultiNodeProduct) -> Dict[str, Any]:
 
     runtime_mode = (paths.get("runtime_dir") or {}).get("mode")
     config_mode = (paths.get("config") or {}).get("mode")
+    discovery_mode = (paths.get("discovery") or {}).get("mode")
     env_mode = (paths.get("env") or {}).get("mode")
     require(
         WORKER_CONFIG_CASE_ID,
         runtime_mode == "0o700",
         f"the Worker's runtime directory is {runtime_mode!r} instead of 0700, so the "
-        f"config inside it is reachable by other local users",
+        f"configuration inside it is reachable by other local users",
+    )
+    # What carries the secret depends on the release, not on the claim: a config
+    # file holds the REALITY key material and the client credentials, and the
+    # discovery file holds the token that returns that config from the node. Each
+    # is private when it exists, and the side that answered is the one checked.
+    guarded = (
+        ("the applied config", config_mode)
+        if source == "file"
+        else ("the discovery file that exchanged for the config", discovery_mode)
     )
     require(
         WORKER_CONFIG_CASE_ID,
-        config_mode == "0o600",
-        f"the applied config is {config_mode!r} instead of 0600 although it carries the "
-        f"REALITY key material and client credentials",
+        guarded[1] == "0o600",
+        f"{guarded[0]} is {guarded[1]!r} instead of 0600 although it carries the "
+        f"REALITY key material, the client credentials or the token that returns them",
     )
     require(
         WORKER_CONFIG_CASE_ID,
@@ -5632,6 +5987,7 @@ def case_worker_config(product: MultiNodeProduct) -> Dict[str, Any]:
         "declared_inbound_count": len(declared),
         "worker_inbound_count": len(serving),
         "applied_inbound_count": len(inbounds),
+        "applied_source": source,
         "api_inbound_tag": api[0].get("tag") if api else "",
         "api_inbound_type": api[0].get("type") if api else "",
         "api_inbound_listen": api[0].get("listen") if api else "",
@@ -5642,6 +5998,7 @@ def case_worker_config(product: MultiNodeProduct) -> Dict[str, Any]:
         "node_port": options.get("NODE_PORT"),
         "runtime_mode": runtime_mode,
         "config_mode": config_mode,
+        "discovery_mode": discovery_mode,
         "env_mode": env_mode,
     }
 
@@ -5715,8 +6072,9 @@ def case_vision_independence(product: MultiNodeProduct) -> Dict[str, Any]:
         require(
             VISION_CASE_ID,
             applied.get("parsed") is True,
-            f"the {node} node has no parseable applied config at "
-            f"/run/gowave-node/xray.json, so the inbounds it serves cannot be observed",
+            f"the {node} node published no parseable applied config "
+            f"({applied.get('error') or 'no reason reported'}), so the inbounds it "
+            f"serves cannot be observed",
         )
         loaded = [entry for entry in applied.get("inbounds") or [] if isinstance(entry, dict)]
         loaded_vision = [entry for entry in loaded if vision_matches(entry, identity)]
@@ -5736,6 +6094,7 @@ def case_vision_independence(product: MultiNodeProduct) -> Dict[str, Any]:
         )
         evidence[f"{node}_vhosts"] = ",".join(vhosts)
         evidence[f"{node}_applied_inbounds"] = len(loaded)
+        evidence[f"{node}_applied_config_source"] = str(applied.get("source") or "")
         evidence[f"{node}_applied_vision_inbounds"] = len(loaded_vision)
 
         if enabled:
@@ -5931,7 +6290,11 @@ def case_matrix(product: MultiNodeProduct) -> Dict[str, Any]:
     """
     product.require_worker()
     data = product.matrix
-    clients = matrix_data.clients(data)
+    # A data-plane client is one that imports a subscription and proxies
+    # through an inbound; sing-box reads `/singbox` as a whole configuration and
+    # is checked by `sing-box check`, so it never traverses a node's inbound and
+    # must not be required to.
+    clients = matrix_data.clients(data, data_plane_only=True)
     expected_ids: List[str] = []
     per_node: Dict[str, Dict[str, Any]] = {}
     for node, node_vision in (("master", product.vision), ("worker", product.worker_vision)):
@@ -7288,7 +7651,7 @@ def case_vision_route(product: MultiNodeProduct) -> Dict[str, Any]:
             ("master", LOCAL_NODE_NAME, product.master_inbound_count),
             ("worker", topology.WORKER_NODE_NAME, product.worker_inbound_count),
         ),
-        len(matrix_data.clients(product.matrix)),
+        len(matrix_data.clients(product.matrix, data_plane_only=True)),
         product.positive_case_count,
     ))
     return evidence
@@ -8965,6 +9328,169 @@ def wait_before_interrupt(seconds: float) -> None:
     time.sleep(seconds)
 
 
+INTERRUPT_STATE_DIR = "/run/gowave-e2e-interrupt"
+INTERRUPT_RETRY_STATE_DIR = f"{INTERRUPT_STATE_DIR}/retry"
+INTERRUPT_PROBE_STATE_DIR = f"{INTERRUPT_STATE_DIR}/probe"
+INTERRUPT_PID_TIMEOUT_SECONDS = 90
+
+
+def interruption_launcher_script(body: str, state_dir: str = INTERRUPT_STATE_DIR) -> str:
+    """Start a retry in its own session and record the status it exited with.
+
+    The case has to signal the product and read the product's own status. A
+    retry run as ``bash -lc '<script>'`` shares its argv with the wrapper, so
+    matching that literal with ``pkill -f`` kills the wrapper first and its death
+    is then the only status a naive assertion can see. Here the retry is written
+    to a file, started under ``setsid`` (a session of its own, so a process-group
+    id the case can address), and its exit status goes to a second file. The
+    launcher itself always exits 0: a reader must not be able to mistake the
+    wrapper for the product.
+    """
+    state = shlex.quote(state_dir)
+    return f"""set -Eeuo pipefail
+install -d -m 0700 {state}
+rm -f {state}/pid {state}/status {state}/stdout {state}/stderr {state}/retry.sh
+cat > {state}/retry.sh <<'GOWAVE_RETRY'
+set -Eeuo pipefail
+printf '%s\\n' "$$" > {state}/pid
+{body.rstrip()}
+GOWAVE_RETRY
+chmod 0700 {state}/retry.sh
+product_status=0
+setsid --wait bash {state}/retry.sh </dev/null >{state}/stdout 2>{state}/stderr \
+    || product_status=$?
+printf '%s\\n' "$product_status" > {state}/status
+exit 0
+"""
+
+
+def wait_for_recorded_pid(
+    product: MultiNodeProduct,
+    container: str,
+    case_id: str,
+    timeout: int = INTERRUPT_PID_TIMEOUT_SECONDS,
+    state_dir: str = INTERRUPT_STATE_DIR,
+) -> int:
+    """The pid the interrupted retry wrote, once the product has started."""
+    state = shlex.quote(state_dir)
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        result = product.podman.exec_bash(
+            container, f"cat {state}/pid 2>/dev/null || true", check=False,
+        )
+        text = (result.stdout or "").strip()
+        if text.isdigit():
+            return int(text)
+        time.sleep(1)
+    raise AssertionError(
+        f"{case_id}: the interrupted retry recorded no pid within {timeout}s, so the "
+        "signal cannot be attributed to the product"
+    )
+
+
+def signal_interrupted_product(
+    product: MultiNodeProduct, container: str, pid: int,
+) -> None:
+    """Send SIGTERM to the product's own process group, and to nothing else."""
+    product.podman.exec_bash(
+        container,
+        f"kill -TERM -- -{int(pid)} 2>/dev/null || kill -TERM {int(pid)} 2>/dev/null || true",
+        check=False,
+    )
+
+
+def recorded_product_status(
+    product: MultiNodeProduct, container: str, state_dir: str = INTERRUPT_STATE_DIR,
+) -> Optional[int]:
+    """The status the product itself exited with, or None when it wrote none."""
+    state = shlex.quote(state_dir)
+    result = product.podman.exec_bash(
+        container, f"cat {state}/status 2>/dev/null || true", check=False,
+    )
+    text = (result.stdout or "").strip()
+    return int(text) if text.lstrip("-").isdigit() else None
+
+
+def require_interrupted_product(
+    case_id: str, launcher, product_status: Optional[int],
+) -> None:
+    """A kill is proven by the product's own status, never by the wrapper's."""
+    require(
+        case_id, launcher is not None and launcher.returncode == 0,
+        f"the interruption launcher exited {getattr(launcher, 'returncode', None)!r}; a "
+        "wrapper's own death is not evidence that the product was signalled",
+    )
+    require(
+        case_id, product_status is not None,
+        "the interrupted retry recorded no product exit status, so the signal is not "
+        "attributable to the product",
+    )
+    require(
+        case_id, int(product_status) == 143,
+        f"the product was not terminated by SIGTERM: its own exit status is "
+        f"{product_status}, so either the signal missed it or the product kept running",
+    )
+
+
+INTERRUPT_TRAPPED_RETRY = "trap 'exit 0' TERM\nwhile :; do sleep 1; done\n"
+
+
+def interruption_mutation_probe(
+    product: MultiNodeProduct, case_id: str, host,
+) -> Dict[str, Any]:
+    """Apply the kill assertion to a product that traps SIGTERM and exits 0.
+
+    This is the review's mutation probe: the product keeps a handler, so the
+    signal no longer terminates it. The assertion must refuse that outcome — a
+    case that accepted it would be green whether or not the signal ever reached
+    the product. The probe reuses the launcher, the pid reader and the status
+    reader, so what it falsifies is the assertion the case applies to the real
+    retry, not a copy of it.
+    """
+    container = host.target_name
+    # A state directory of its own: the real retry already wrote a pid here, and
+    # a reader that polled the shared directory could take that dead pid for
+    # this probe's and signal nothing.
+    launcher_script = interruption_launcher_script(
+        INTERRUPT_TRAPPED_RETRY, state_dir=INTERRUPT_PROBE_STATE_DIR,
+    )
+    observed: Dict[str, Any] = {}
+
+    def run() -> None:
+        observed["result"] = product.podman.exec_bash(
+            container, launcher_script, check=False, timeout=300,
+        )
+
+    thread = threading.Thread(target=run, daemon=True)
+    thread.start()
+    pid = wait_for_recorded_pid(
+        product, container, case_id, state_dir=INTERRUPT_PROBE_STATE_DIR,
+    )
+    signal_interrupted_product(product, container, pid)
+    thread.join(timeout=120)
+    if thread.is_alive():
+        signal_interrupted_product(product, container, pid)
+        thread.join(timeout=30)
+        raise AssertionError(
+            f"{case_id}: the trapped-signal probe never exited, so the interruption "
+            "assertion could not be applied to it"
+        )
+    launcher = observed.get("result")
+    status = recorded_product_status(product, container, INTERRUPT_PROBE_STATE_DIR)
+    try:
+        require_interrupted_product(case_id, launcher, status)
+    except AssertionError as error:
+        return {
+            "mutation": "the product traps SIGTERM and exits 0",
+            "product_exit": status,
+            "outcome": str(error)[:400],
+        }
+    raise AssertionError(
+        f"{case_id}: the interruption assertion accepted a product that trapped SIGTERM "
+        f"and exited {status}, so it cannot prove that a signal terminated anything"
+    )
+
+
 def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
     """MN-COMPOSED-MIXED: failure, retry, interruption and restart on a mixed topology."""
     case_id = COMPOSED_MIXED_CASE_ID
@@ -9022,8 +9548,13 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
     # 3. Retry with an interruption: the confirmed `node reapply` is killed with
     # SIGTERM in flight. `GOWAVE_MIGRATE_EXISTING=yes` is the confirmation the
     # preview asks for, so the interrupted payload's partial regular files are
-    # adopted on the retry instead of refused.
+    # adopted on the retry instead of refused. The signal goes to the process
+    # group the retry recorded for itself, and the assertion reads the status the
+    # product exited with — the launcher's own exit says only that it waited.
     retry_script = node_reapply_script(host.worker_node_name)
+    launcher_script = interruption_launcher_script(
+        f"exec env {retry_script.strip()}", state_dir=INTERRUPT_RETRY_STATE_DIR,
+    )
     interrupted: Dict[str, Any] = {}
 
     def run_retry() -> None:
@@ -9031,24 +9562,32 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
         # the migration one: the default probe timeout would cut the payload at
         # 300 s and the case would report its own deadline as a resume failure.
         interrupted["result"] = product.podman.exec_bash(
-            host.target_name, retry_script, check=False,
+            host.target_name, launcher_script, check=False,
             timeout=WORKER_MIGRATION_TIMEOUT_ONE_RUN_SECONDS,
         )
 
     thread = threading.Thread(target=run_retry, daemon=True)
     thread.start()
+    product_pid = wait_for_recorded_pid(
+        product, host.target_name, case_id, state_dir=INTERRUPT_RETRY_STATE_DIR,
+    )
     wait_before_interrupt(3)
-    product.podman.exec_bash(
-        host.target_name, "pkill -TERM -f 'gowave-auto.sh node reapply' 2>/dev/null || true",
-        check=False)
+    signal_interrupted_product(product, host.target_name, product_pid)
     thread.join(timeout=180)
     require(case_id, not thread.is_alive(), "the interrupted retry did not exit after SIGTERM")
     killed = interrupted.get("result")
-    require(case_id, killed is not None and killed.returncode in (143, -15),
-            "the retry did not die from SIGTERM: exit "
-            f"{getattr(killed, 'returncode', None)!r} "
-            f"{(getattr(killed, 'stderr', '') or '')[-300:]!r}")
-    evidence["interrupted"] = {"returncode": killed.returncode}
+    product_status = recorded_product_status(
+        product, host.target_name, INTERRUPT_RETRY_STATE_DIR,
+    )
+    require_interrupted_product(case_id, killed, product_status)
+    evidence["interrupted"] = {
+        "product_exit": product_status,
+        "launcher_exit": getattr(killed, "returncode", None),
+        "signal_target": f"-{product_pid}",
+    }
+    # The assertion above is only evidence if it can refuse a product that keeps
+    # running: the probe applies it to a retry that traps SIGTERM and exits 0.
+    evidence["mutation_probe"] = interruption_mutation_probe(product, case_id, host)
 
     # 4. The interruption must not damage the Worker that is already serving.
     still = product.wait_for_worker_connection(case_id, True, RESTART_TIMEOUT_SECONDS)
@@ -9062,10 +9601,18 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
     # then left the Worker half-applied for every case after this one. The lock
     # itself is the only authoritative signal, so wait on it and on nothing
     # else: a `pgrep` here would match this very script's own command line.
+    #
+    # One free instant is not enough: a cancellation that spawns its compensating
+    # run hands the lock straight to it, so a single successful `flock -n` can
+    # land in the gap between the parent's death and that child's acquisition —
+    # measured on debian-13, where the retry was refused right after the wait had
+    # passed. The wait therefore requires the lock to stay free for a settle
+    # window, which no handover shorter than that window can satisfy.
     freed = product.podman.exec_bash(
         host.target_name,
-        "timeout 180 sh -c 'until flock -n /run/lock/gowave-managed-mutation.lock "
-        "-c true 2>/dev/null; do sleep 2; done'; echo rc=$?",
+        "timeout 180 sh -c 'free=0; while [ \"$free\" -lt 5 ]; do "
+        "if flock -n /run/lock/gowave-managed-mutation.lock -c true 2>/dev/null; "
+        "then free=$((free + 1)); else free=0; fi; sleep 1; done'; echo rc=$?",
         check=False, timeout=200,
     )
     require(case_id, "rc=0" in freed.stdout,
@@ -11712,6 +12259,7 @@ def cases(
     suite = [
         Case(INSTALL_CASE_ID, "multi-node", lambda context: product.install(),
              timeout_seconds=aio.INSTALL_TIMEOUT_SECONDS),
+        Case("AIO-06", "multi-node", lambda context: case_panel_policy(product), timeout_seconds=45),
         # The trust the provisioning path depends on is proven before that path
         # runs: a wrong pin and a rotated host key must both stop the controller.
         Case(SSH_KEY_CASE_ID, "multi-node", lambda context: case_ssh_host_key(product),
@@ -11745,6 +12293,11 @@ def cases(
         # rewrites the journal, so "unchanged" is read against a healthy pair.
         Case(DUPLICATE_ADD_CASE_ID, "multi-node", lambda context: case_duplicate_add(product),
              timeout_seconds=DUPLICATE_ADD_CASE_TIMEOUT_SECONDS),
+        # The name a node is given and the country its record keeps. The reader
+        # counts the live inventory, so the throwaway record this case creates is
+        # removed before it returns and the country it writes is restored.
+        Case(NODE_NAME_CASE_ID, "multi-node", lambda context: case_node_name(product),
+             timeout_seconds=NODE_NAME_CASE_TIMEOUT_SECONDS),
         Case(MASTER_ADDRESS_CASE_ID, "multi-node", lambda context: case_master_address(product),
              timeout_seconds=300),
         # The pair-wide lock every mutating command on these two hosts competes

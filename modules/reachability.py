@@ -28,6 +28,9 @@ POLL_ATTEMPTS = 20
 EXIT_MEASURED = 0
 EXIT_PROVIDER_UNAVAILABLE = 2
 EXIT_NO_COVERAGE = 3
+#: Every probe answered and none of them reached the address: the host is
+#: down or the route to it is closed. This is a result, not a failure to ask.
+EXIT_UNREACHABLE = 4
 
 
 class ProviderUnavailable(RuntimeError):
@@ -83,6 +86,27 @@ def _await_measurement(measurement_id: str, opener: Callable[..., Any],
             return document
         sleep(POLL_INTERVAL_SECONDS)
     raise ProviderUnavailable("the measurement did not finish in time")
+
+
+def _reached(result: Dict[str, Any], kind: str) -> bool:
+    """Whether one finished probe actually reached the address.
+
+    A DNS answer is not reachability: a domain can resolve to a host that is
+    down, and what an operator onboarding a node needs to know is whether the
+    machine answers. A ping that lost every packet and an HTTPS probe without a
+    status code did not reach it.
+    """
+    outcome = result.get("result") or {}
+    if outcome.get("status") != "finished":
+        return False
+    if kind == "http":
+        return outcome.get("statusCode") is not None
+    if kind == "ping":
+        stats = outcome.get("stats") or {}
+        total = stats.get("total") or 0
+        loss = stats.get("loss") or 0
+        return total > 0 and loss < total
+    return False
 
 
 def _probe_line(result: Dict[str, Any], label: str, kind: str = "") -> str:
@@ -152,6 +176,7 @@ def run(country: str, host: str, ip: str, stage: str,
           f"sent to it", file=stream)
     print(f"country: {country}", file=stream)
     answered = 0
+    reached = 0
     seen_coverage = False
     for body in checks(stage, host, ip):
         body["locations"] = [{"country": country}]
@@ -173,6 +198,8 @@ def run(country: str, host: str, ip: str, stage: str,
         for result in document.get("results") or []:
             if (result.get("result") or {}).get("status") == "finished":
                 answered += 1
+                if _reached(result, body["type"]):
+                    reached += 1
             print(_probe_line(result, label, body["type"]), file=stream)
             if body["type"] == "dns":
                 answers = _dns_answers(result)
@@ -185,6 +212,10 @@ def run(country: str, host: str, ip: str, stage: str,
         print(f"reachability: not determined — probes in {country} returned no result",
               file=stream)
         return EXIT_NO_COVERAGE
+    if reached == 0:
+        print(f"reachability: unreachable — no probe from {country} reached {host}",
+              file=stream)
+        return EXIT_UNREACHABLE
     print("reachability: measured from individual probes; this is not country-wide coverage",
           file=stream)
     return EXIT_MEASURED

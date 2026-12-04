@@ -22,10 +22,19 @@ import modules.api_client as api_client
 from modules.api_client import (
     GoWaveAPIError,
     GoWaveClient,
+    GoWaveHostConflict,
     GoWaveNodeNameTaken,
     atomic_write_state,
+    capture_domain_change_records,
+    domain_change_identity,
+    node_follows_domain_change,
+    rename_host_domains,
+    rename_profile_domains,
+    restore_domain_change_records,
+    rewrite_state_identity,
     save_credentials,
     rollback_provisioning,
+    verify_domain_change,
     mihomo_x25519_enabled,
     parse_core_version,
     reality_fingerprint,
@@ -169,6 +178,10 @@ class MockGoWaveServer(http.server.BaseHTTPRequestHandler):
             h_uuid = body.get("uuid")
             if h_uuid and h_uuid in self.hosts:
                 self.hosts[h_uuid].update(body)
+        elif self.path.startswith("/api/config-profiles/"):
+            p_uuid = self.path.split("/")[-1]
+            if p_uuid in self.profiles:
+                self.profiles[p_uuid].update(body)
         elif self.path.startswith("/api/nodes/"):
             n_uuid = self.path.split("/")[-1]
             if n_uuid in self.nodes:
@@ -230,6 +243,25 @@ class TestAPIClient(unittest.TestCase):
     def tearDownClass(cls):
         cls.server.shutdown()
         cls.server.server_close()
+
+    #: The handler keeps its state on the class, so one test's registrations and
+    #: tokens were visible to the next: the five tests that log in as `admin`
+    #: passed only because `test_full_api_provisioning_flow` had registered that
+    #: account earlier in the same run.
+    ADMIN_USERNAME = "admin"
+    ADMIN_PASSWORD = "admin-pass-12345"
+    SHARED_STATE = (
+        "registered_users", "tokens", "profiles", "nodes", "squads", "hosts", "users",
+    )
+
+    def setUp(self):
+        for attribute in self.SHARED_STATE:
+            setattr(MockGoWaveServer, attribute, {})
+        MockGoWaveServer.registered_users[self.ADMIN_USERNAME] = self.ADMIN_PASSWORD
+
+    def tearDown(self):
+        for attribute in self.SHARED_STATE:
+            setattr(MockGoWaveServer, attribute, {})
 
     def test_post_network_failure_is_not_retried(self):
         client = GoWaveClient("http://panel.example.test")
@@ -353,9 +385,17 @@ class TestAPIClient(unittest.TestCase):
 
             calls = []
 
-            def fake_run(args, check):
+            def fake_run(args, **kwargs):
+                # The preflight check now runs under the service account too and
+                # reads its own stderr, so the fake has to answer the whole
+                # call rather than the two keywords this test used to expect.
                 calls.append(args)
-                if args[0] == "runuser":
+                # The preflight call carries the database alone and answers its
+                # own integrity check; the backup call carries a destination as
+                # well, and that is the one the copy has to happen in.
+                if args[0] == "runuser" and len(args) == 8:
+                    return mock.Mock(returncode=0, stdout="ok", stderr="")
+                if args[0] == "runuser" and len(args) >= 9:
                     self.assertNotIn("bash", args)
                     self.assertEqual(args[4:6], ["python3", "-c"])
                     source = sqlite3.connect(args[-2])
@@ -365,9 +405,10 @@ class TestAPIClient(unittest.TestCase):
                     finally:
                         destination.close()
                         source.close()
-                return mock.Mock(returncode=0)
+                return mock.Mock(returncode=0, stdout="ok", stderr="")
 
             with mock.patch("modules.recovery.os.geteuid", return_value=0), \
+                 mock.patch("modules.recovery._service_user_exists", return_value=True), \
                  mock.patch("modules.recovery.subprocess.run", side_effect=fake_run):
                 self.assertTrue(sqlite_online_backup(str(db_file), str(backup_file)))
 
@@ -1486,11 +1527,11 @@ class TestHostLabels(unittest.TestCase):
     """
 
     EXPECTED = {
-        "vless-reality": "\U0001F1F3\U0001F1F1 VLESS · REALITY · Vision — ams-01",
-        "vless-vision": "\U0001F1F3\U0001F1F1 VLESS · TLS · Vision — ams-01",
-        "vless-xhttp": "\U0001F1F3\U0001F1F1 VLESS · XHTTP · TLS — ams-01",
-        "vless-ws": "\U0001F1F3\U0001F1F1 VLESS · WebSocket · TLS — ams-01",
-        "trojan-grpc": "\U0001F1F3\U0001F1F1 Trojan · gRPC · TLS — ams-01",
+        "vless-reality": "\U0001F1F3\U0001F1F1 ams-01 VLESS-REALITY",
+        "vless-vision": "\U0001F1F3\U0001F1F1 ams-01 VLESS-XTLS",
+        "vless-xhttp": "\U0001F1F3\U0001F1F1 ams-01 VLESS-XHTTP",
+        "vless-ws": "\U0001F1F3\U0001F1F1 ams-01 VLESS-WS",
+        "trojan-grpc": "\U0001F1F3\U0001F1F1 ams-01 TROJAN-GRPC",
     }
 
     def test_the_five_profiles_render_the_documented_forms(self):
@@ -1506,9 +1547,9 @@ class TestHostLabels(unittest.TestCase):
 
     def test_a_node_without_a_confirmed_country_carries_no_flag(self):
         self.assertEqual(host_label("vless-reality", "local-node"),
-                         "VLESS · REALITY · Vision — local-node")
+                         "local-node VLESS-REALITY")
         self.assertEqual(host_projection("panel.example.com", "cdn.example.com")["vless-ws"]["remark"],
-                         "VLESS · WebSocket · TLS — local-node")
+                         "local-node VLESS-WS")
 
     def test_the_code_is_case_and_space_insensitive_and_junk_renders_nothing(self):
         self.assertEqual(country_flag("nl"), "\U0001F1F3\U0001F1F1")
@@ -1517,12 +1558,35 @@ class TestHostLabels(unittest.TestCase):
             with self.subTest(code=junk):
                 self.assertEqual(country_flag(junk), "")
 
+    def test_the_five_tokens_are_literal_and_transport_only(self):
+        """The label is `<flag> <node name> <token>`, and the token is the transport.
+
+        The damage this pins: a label built from the old prose form, or one that
+        drops the name between the flag and the token, reads like a transport
+        without saying which node it belongs to.
+        """
+        self.assertEqual(
+            PROFILE_LABELS,
+            {
+                "vless-reality": "VLESS-REALITY",
+                "vless-vision": "VLESS-XTLS",
+                "vless-xhttp": "VLESS-XHTTP",
+                "vless-ws": "VLESS-WS",
+                "trojan-grpc": "TROJAN-GRPC",
+            },
+        )
+        self.assertEqual(host_label("vless-reality", "ams-01", "NL"),
+                         "\U0001F1F3\U0001F1F1 ams-01 VLESS-REALITY")
+        self.assertEqual(host_label("vless-reality", "ams-01"), "ams-01 VLESS-REALITY")
+
     def test_two_nodes_in_one_country_are_told_apart_by_their_names(self):
         left = host_label("vless-xhttp", "ams-01", "NL")
         right = host_label("vless-xhttp", "ams-02", "NL")
         self.assertNotEqual(left, right)
         self.assertTrue(left.startswith("\U0001F1F3\U0001F1F1 "))
-        self.assertTrue(right.endswith(" — ams-02"))
+        # The name sits between the flag and the token, so two nodes in one
+        # country differ in the middle of the label.
+        self.assertIn("ams-02 ", right)
 
     def test_a_country_changes_the_label_and_nothing_a_client_dials(self):
         plain = host_projection("panel.example.com", "cdn.example.com", "ams-01")
@@ -1539,7 +1603,7 @@ class TestHostLabels(unittest.TestCase):
         labels = [host_label(key, "ams-01", "NL") for key in PROFILE_LABELS]
         self.assertEqual(json.loads(json.dumps(labels)), labels)
         self.assertEqual(json.loads(json.dumps(labels))[0],
-                         "\U0001F1F3\U0001F1F1 VLESS · REALITY · Vision — ams-01")
+                         "\U0001F1F3\U0001F1F1 ams-01 VLESS-REALITY")
 
     def test_the_operator_page_shows_the_names_a_client_reads(self):
         """The page is where an operator learns what the subscription will show."""
@@ -1547,6 +1611,131 @@ class TestHostLabels(unittest.TestCase):
         for label in self.EXPECTED.values():
             with self.subTest(label=label):
                 self.assertIn(label, page)
+
+
+class TestNodeCountryIsARecordedField(unittest.TestCase):
+    """A node's country is the record's `countryCode`, never part of its name.
+
+    The Panel draws the code as a flag immediately before the node name in its
+    cards, table and search, and the subscription label renders the same code
+    itself. A name that also carried the emoji would show two flags on the Panel
+    and would put the country back inside a string the operator can rewrite.
+    """
+
+    PLAIN_NAME = "ams-01"
+    NL_FLAG = "\U0001F1F3\U0001F1F1"
+
+    def recording_client(self, nodes=()):
+        client = GoWaveClient("http://panel.example.test")
+        calls = []
+
+        def fake_request(method, endpoint, data=None, headers=None, authenticate=True):
+            calls.append((method, endpoint, data))
+            if method == "GET" and endpoint == "/api/nodes":
+                return {"response": {"nodes": list(nodes)}}
+            if method == "POST" and endpoint == "/api/nodes":
+                return {"response": {"uuid": "node-new"}}
+            if method == "PATCH":
+                return {"response": {}}
+            raise AssertionError(f"unexpected request {method} {endpoint}")
+
+        client.request = fake_request
+        return client, calls
+
+    @staticmethod
+    def node_record(country="XX"):
+        return {
+            "uuid": "node-1",
+            "name": "ams-01",
+            "address": "10.1.2.3",
+            "port": 3002,
+            "countryCode": country,
+            "configProfile": {
+                "activeConfigProfileUuid": "profile-1",
+                "activeInbounds": [{"uuid": "inbound-1"}],
+            },
+        }
+
+    def test_a_created_node_is_sent_the_country_beside_a_plain_name(self):
+        client, calls = self.recording_client()
+        node_uuid = client.associate_node(
+            self.PLAIN_NAME, "10.1.2.3", 3002, "profile-1", ["inbound-1"],
+            country_code="NL",
+        )
+        self.assertEqual(node_uuid, "node-new")
+        body = next(data for method, _, data in calls if method == "POST")
+        self.assertEqual(body["name"], self.PLAIN_NAME)
+        self.assertNotIn(self.NL_FLAG, body["name"], "the name was made to carry the flag")
+        self.assertEqual(body["countryCode"], "NL")
+
+    def test_the_label_takes_the_flag_the_name_does_not(self):
+        client, calls = self.recording_client()
+        client.associate_node(
+            self.PLAIN_NAME, "10.1.2.3", 3002, "profile-1", ["inbound-1"],
+            country_code="NL",
+        )
+        body = next(data for method, _, data in calls if method == "POST")
+        projection = host_projection(
+            "panel.example.com", "cdn.example.com", body["name"],
+            country=body["countryCode"],
+        )
+        self.assertEqual(projection["vless-reality"]["remark"],
+                         f"{self.NL_FLAG} ams-01 VLESS-REALITY")
+
+    def test_a_rewritten_node_is_sent_the_country_and_rollback_restores_it(self):
+        # The PATCH writes the country, and the journal must be able to put the
+        # record back the way it was found.
+        client, calls = self.recording_client([self.node_record()])
+        client.associate_node(
+            self.PLAIN_NAME, "10.1.2.3", 3002, "profile-2", ["inbound-1"],
+            country_code="de",
+        )
+        body = next(data for method, _, data in calls if method == "PATCH")
+        self.assertEqual(body["countryCode"], "DE")
+        self.assertEqual(body["name"], self.PLAIN_NAME)
+        self.assertEqual(client.transaction_entities[0]["before"]["countryCode"], "XX")
+
+    def test_an_unconfirmed_country_writes_nothing_and_invents_no_flag(self):
+        client, calls = self.recording_client()
+        client.associate_node(
+            self.PLAIN_NAME, "10.1.2.3", 3002, "profile-1", ["inbound-1"],
+            country_code="",
+        )
+        body = next(data for method, _, data in calls if method == "POST")
+        self.assertNotIn("countryCode", body, "an unconfirmed country was written")
+        self.assertEqual(host_label("vless-reality", self.PLAIN_NAME), "ams-01 VLESS-REALITY")
+
+    def test_a_junk_country_is_not_sent_as_a_code(self):
+        client, calls = self.recording_client()
+        client.associate_node(
+            self.PLAIN_NAME, "10.1.2.3", 3002, "profile-1", ["inbound-1"],
+            country_code="N1",
+        )
+        body = next(data for method, _, data in calls if method == "POST")
+        self.assertNotIn("countryCode", body, "a malformed code reached the Panel")
+
+    def test_a_rerun_fills_the_country_without_rewriting_the_node(self):
+        # The node is unchanged, so the run must not re-send its name, address,
+        # port or profile — the Panel answers a node write by restarting Xray on
+        # it. The country is the one field this run is still adding.
+        client, calls = self.recording_client([self.node_record("XX")])
+        node_uuid = client.associate_node(
+            self.PLAIN_NAME, "10.1.2.3", 3002, "profile-1", ["inbound-1"],
+            country_code="DE",
+        )
+        self.assertEqual(node_uuid, "node-1")
+        writes = [data for method, _, data in calls if method == "PATCH"]
+        self.assertEqual(writes, [{"countryCode": "DE"}])
+        self.assertEqual(client.transaction_entities[0]["before"], {"countryCode": "XX"})
+
+    def test_a_rerun_that_confirms_the_stored_country_writes_nothing(self):
+        client, calls = self.recording_client([self.node_record("DE")])
+        client.associate_node(
+            self.PLAIN_NAME, "10.1.2.3", 3002, "profile-1", ["inbound-1"],
+            country_code="de",
+        )
+        self.assertEqual([call for call in calls if call[0] != "GET"], [],
+                         "an unchanged node was written again")
 
 
 class TestHostReconciliation(unittest.TestCase):
@@ -1636,15 +1825,15 @@ class TestHostReconciliation(unittest.TestCase):
         self.assertEqual(len(first), 4)
         self.assertEqual(len(MockGoWaveServer.hosts), 4)
         before = {uuid: dict(record) for uuid, record in MockGoWaveServer.hosts.items()}
-        self.assertEqual(before[first[0]]["remark"], "\U0001F1F3\U0001F1F1 VLESS · REALITY · Vision — ams-01")
+        self.assertEqual(before[first[0]]["remark"], "\U0001F1F3\U0001F1F1 ams-01 VLESS-REALITY")
 
         second = self.provision(node_name="ams-eu", country="DE")
 
         self.assertEqual(second, first, "a relabel must return the identities it updated")
         self.assertEqual(len(MockGoWaveServer.hosts), 4, "a relabel must not add records")
         remarks = {uuid: record["remark"] for uuid, record in MockGoWaveServer.hosts.items()}
-        self.assertEqual(remarks[first[0]], "\U0001F1E9\U0001F1EA VLESS · REALITY · Vision — ams-eu")
-        self.assertEqual(remarks[first[3]], "\U0001F1E9\U0001F1EA Trojan · gRPC · TLS — ams-eu")
+        self.assertEqual(remarks[first[0]], "\U0001F1E9\U0001F1EA ams-eu VLESS-REALITY")
+        self.assertEqual(remarks[first[3]], "\U0001F1E9\U0001F1EA ams-eu TROJAN-GRPC")
         for uuid, record in before.items():
             self.assertEqual(MockGoWaveServer.hosts[uuid]["inbound"], record["inbound"])
             self.assertEqual(MockGoWaveServer.hosts[uuid]["nodes"], record["nodes"])
@@ -1678,6 +1867,35 @@ class TestHostReconciliation(unittest.TestCase):
         self.assertIn("cannot prove it manages", str(caught.exception))
         self.assertEqual(MockGoWaveServer.hosts, {"host-stranger": snapshot})
         self.assertEqual(len(snapshot["nodes"]), 1)
+
+    def test_a_claimed_host_cannot_take_a_remark_another_host_holds(self):
+        """The PATCH path refuses a label a foreign Host already carries.
+
+        The guard used to run only where no Host matched, so relabelling the
+        record this run claims could produce the two indistinguishable entries the
+        docstring calls unrecoverable.
+        """
+        claimed = self.legacy_reality_host(
+            uuid="host-ours",
+            remark="VLESS-REALITY-Vision@old-01",
+            node="node-ams",
+        )
+        stranger = self.legacy_reality_host(
+            uuid="host-stranger",
+            remark=host_label("vless-reality", "ams-01"),
+            node="node-other",
+        )
+        ours_before = json.loads(json.dumps(claimed))
+        stranger_before = json.loads(json.dumps(stranger))
+
+        with self.assertRaises(api_client.GoWaveHostConflict) as caught:
+            self.provision(node_name="ams-01", known=["host-ours"])
+
+        self.assertIn("host-stranger", str(caught.exception))
+        self.assertIn("cannot prove it manages", str(caught.exception))
+        self.assertEqual(MockGoWaveServer.hosts["host-ours"]["remark"], ours_before["remark"])
+        self.assertEqual(
+            MockGoWaveServer.hosts["host-stranger"]["remark"], stranger_before["remark"])
 
     def test_ambiguous_ownership_is_refused_and_nothing_is_written(self):
         self.legacy_reality_host(uuid="host-a", remark="VLESS-REALITY-Vision@ams-01")
@@ -2090,6 +2308,323 @@ class TestAttachSquadToUser(unittest.TestCase):
                 )
             )
         self.assertEqual(MockGoWaveServer.users["default-user"]["activeInternalSquads"], [])
+
+
+class TestDomainChangeRecords(unittest.TestCase):
+    """A rename rewrites the Panel records and proves it did.
+
+    `domain-change` used to rewrite NGINX and `.env`, print success, and leave
+    `state.json`, the Host records and the compiled profile on the old domains,
+    so subscriptions and REALITY clients kept naming an address the Panel no
+    longer answered. These tests drive the rewrite against a Panel that answers,
+    and against records it must refuse, so a rename that cannot prove the records
+    changed fails instead of serving a silent mismatch.
+    """
+
+    OLD_PANEL = "old.example.com"
+    OLD_REALITY = "oldcam.example.com"
+    NEW_PANEL = "new.example.com"
+    NEW_REALITY = "newcam.example.com"
+
+    def setUp(self):
+        MockGoWaveServer.hosts = {}
+        MockGoWaveServer.profiles = {}
+        MockGoWaveServer.registered_users["admin"] = "securepass1234567890"
+        self.server = http.server.HTTPServer(("127.0.0.1", 0), MockGoWaveServer)
+        self.port = self.server.server_address[1]
+        self.thread = threading.Thread(target=self.server.serve_forever)
+        self.thread.daemon = True
+        self.thread.start()
+        self.base_url = f"http://127.0.0.1:{self.port}"
+        self.client = GoWaveClient(self.base_url)
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+
+    def identity(self):
+        return {
+            "previous": {"panelDomain": self.OLD_PANEL, "realityDomain": self.OLD_REALITY},
+            "nodes": [{
+                "name": "local-node",
+                "address": "127.0.0.1",
+                "uuid": "node-local",
+                "hostUuids": ["host-reality", "host-xhttp"],
+            }],
+            "hostUuids": ["host-reality", "host-xhttp"],
+            "profileUuids": ["profile-local"],
+        }
+
+    def host(self, uuid, inbound_uuid, address, sni, node="node-local",
+             profile="profile-local"):
+        return {
+            "uuid": uuid,
+            "inbound": {
+                "configProfileUuid": profile,
+                "configProfileInboundUuid": inbound_uuid,
+            },
+            "nodes": [node],
+            "remark": f"VLESS — {uuid}",
+            "address": address,
+            "port": 443,
+            "sni": sni,
+            "path": None,
+            "host": None,
+            "alpn": "h2,http/1.1",
+            "fingerprint": "firefox",
+            "securityLayer": "DEFAULT",
+            "internalSquads": {"mode": "ALLOW_ONLY", "squads": ["squad-local"]},
+            "isDisabled": False,
+        }
+
+    def seed(self):
+        MockGoWaveServer.profiles["profile-local"] = {
+            "name": "GoWave MVP Unified Profile - local-node",
+            "config": json.dumps({
+                "inbounds": [
+                    {"tag": "vless-reality-local-node",
+                     "streamSettings": {"realitySettings": {
+                         "serverNames": [self.OLD_REALITY],
+                         "shortIds": ["0123456789abcdef"],
+                     }}},
+                    {"tag": "vless-xhttp-local-node", "streamSettings": {}},
+                ],
+            }),
+        }
+        MockGoWaveServer.hosts["host-reality"] = self.host(
+            "host-reality", "inb-reality", self.OLD_PANEL, self.OLD_REALITY,
+        )
+        MockGoWaveServer.hosts["host-xhttp"] = self.host(
+            "host-xhttp", "inb-xhttp", self.OLD_PANEL, self.OLD_PANEL,
+        )
+
+    def test_the_local_node_follows_the_rename_and_a_remote_edge_does_not(self):
+        self.assertTrue(node_follows_domain_change(
+            {"name": "local-node", "address": "127.0.0.1"}, self.OLD_PANEL, self.OLD_REALITY,
+        ))
+        self.assertTrue(node_follows_domain_change(
+            {"name": "edge", "workerDomain": self.OLD_PANEL, "realityDomain": self.OLD_REALITY},
+            self.OLD_PANEL, self.OLD_REALITY,
+        ))
+        self.assertFalse(node_follows_domain_change(
+            {"name": "edge", "workerDomain": "edge.example.com",
+             "realityDomain": "edgecam.example.com"},
+            self.OLD_PANEL, self.OLD_REALITY,
+        ))
+        # One matching domain and one foreign one is drift the rename does not guess about.
+        self.assertFalse(node_follows_domain_change(
+            {"name": "edge", "workerDomain": self.OLD_PANEL, "realityDomain": "edgecam.example.com"},
+            self.OLD_PANEL, self.OLD_REALITY,
+        ))
+
+    def test_identity_names_only_the_records_the_rename_may_rewrite(self):
+        state = {
+            "panelDomain": self.OLD_PANEL,
+            "realityDomain": self.OLD_REALITY,
+            "profileUuid": "profile-local",
+            "nodes": [
+                {"name": "local-node", "address": "127.0.0.1", "uuid": "node-local",
+                 "hostUuids": ["host-reality"]},
+                {"name": "edge", "workerDomain": "edge.example.com",
+                 "realityDomain": "edgecam.example.com", "uuid": "node-edge",
+                 "hostUuids": ["host-edge"]},
+            ],
+        }
+        identity = domain_change_identity(state)
+        self.assertEqual(identity["previous"],
+                         {"panelDomain": self.OLD_PANEL, "realityDomain": self.OLD_REALITY})
+        self.assertEqual([entry["name"] for entry in identity["nodes"]], ["local-node"])
+        self.assertEqual(identity["hostUuids"], ["host-reality"])
+        self.assertEqual(identity["profileUuids"], ["profile-local"])
+
+    def test_state_rewrite_reports_the_edge_it_left_alone(self):
+        state = {
+            "panelDomain": self.OLD_PANEL,
+            "realityDomain": self.OLD_REALITY,
+            "nodes": [
+                {"name": "local-node", "address": "127.0.0.1", "uuid": "node-local",
+                 "realityDomain": self.OLD_REALITY, "workerDomain": self.OLD_PANEL},
+                {"name": "edge", "workerDomain": "edge.example.com",
+                 "realityDomain": "edgecam.example.com", "uuid": "node-edge"},
+            ],
+        }
+        report = rewrite_state_identity(
+            state, self.OLD_PANEL, self.OLD_REALITY, self.NEW_PANEL, self.NEW_REALITY,
+        )
+        self.assertEqual(report, {"followed": ["local-node"], "untouched": ["edge"]})
+        self.assertEqual(state["panelDomain"], self.NEW_PANEL)
+        self.assertEqual(state["realityDomain"], self.NEW_REALITY)
+        self.assertEqual(state["nodes"][0]["realityDomain"], self.NEW_REALITY)
+        self.assertEqual(state["nodes"][0]["workerDomain"], self.NEW_PANEL)
+        self.assertEqual(state["nodes"][1]["workerDomain"], "edge.example.com")
+        self.assertEqual(state["nodes"][1]["realityDomain"], "edgecam.example.com")
+
+    def test_capture_records_private_payloads_and_refuses_a_missing_host(self):
+        self.seed()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            snapshot = Path(tmpdir) / "panel-records.json"
+            captured = capture_domain_change_records(self.client, self.identity(), str(snapshot))
+            self.assertEqual(captured, {"hosts": 2, "profiles": 1})
+            self.assertEqual(oct(snapshot.stat().st_mode & 0o777), "0o600")
+            document = json.loads(snapshot.read_text(encoding="utf-8"))
+            self.assertEqual([record["uuid"] for record in document["hosts"]],
+                             ["host-reality", "host-xhttp"])
+            self.assertEqual(document["profiles"][0]["uuid"], "profile-local")
+
+            missing = self.identity()
+            missing["hostUuids"].append("host-gone")
+            with self.assertRaises(GoWaveHostConflict):
+                capture_domain_change_records(self.client, missing, str(snapshot))
+
+    def test_rename_patches_the_owned_hosts_onto_the_new_domains(self):
+        self.seed()
+        changed = rename_host_domains(
+            self.client, self.identity(), self.OLD_PANEL, self.OLD_REALITY,
+            self.NEW_PANEL, self.NEW_REALITY,
+        )
+        self.assertEqual(sorted(changed), ["host-reality", "host-xhttp"])
+        self.assertEqual(MockGoWaveServer.hosts["host-reality"]["address"], self.NEW_PANEL)
+        self.assertEqual(MockGoWaveServer.hosts["host-reality"]["sni"], self.NEW_REALITY)
+        self.assertEqual(MockGoWaveServer.hosts["host-xhttp"]["sni"], self.NEW_PANEL)
+        # Each write carries the record it replaced, so the journal can undo it.
+        self.assertEqual(
+            [entry["type"] for entry in self.client.transaction_entities],
+            ["host", "host"],
+        )
+        self.assertEqual(
+            self.client.transaction_entities[0]["before"]["address"], self.OLD_PANEL,
+        )
+
+    def test_rename_refuses_a_record_it_cannot_prove_it_owns(self):
+        self.seed()
+        MockGoWaveServer.hosts["host-reality"]["nodes"] = ["node-other"]
+        with self.assertRaises(GoWaveHostConflict):
+            rename_host_domains(
+                self.client, self.identity(), self.OLD_PANEL, self.OLD_REALITY,
+                self.NEW_PANEL, self.NEW_REALITY,
+            )
+        self.assertEqual(MockGoWaveServer.hosts["host-reality"]["address"], self.OLD_PANEL)
+        self.assertEqual(MockGoWaveServer.hosts["host-xhttp"]["address"], self.OLD_PANEL, 
+                         "a refused rename wrote the record it could not prove")
+
+    def test_profile_rewrite_repoints_the_reality_server_names(self):
+        self.seed()
+        changed = rename_profile_domains(
+            self.client, self.identity(), self.OLD_REALITY, self.NEW_REALITY,
+        )
+        self.assertEqual(changed, ["profile-local"])
+        stored = json.loads(MockGoWaveServer.profiles["profile-local"]["config"])
+        names = stored["inbounds"][0]["streamSettings"]["realitySettings"]["serverNames"]
+        self.assertEqual(names, [self.NEW_REALITY])
+        before = self.client.transaction_entities[0]["before"]
+        self.assertEqual(
+            json.loads(before["config"])["inbounds"][0]["streamSettings"]
+            ["realitySettings"]["serverNames"],
+            [self.OLD_REALITY],
+        )
+
+    def state_after_rename(self):
+        state = {
+            "panelDomain": self.NEW_PANEL,
+            "realityDomain": self.NEW_REALITY,
+            "defaultUserShortUuid": "suuid-12345",
+            "nodes": [{
+                "name": "local-node",
+                "address": "127.0.0.1",
+                "uuid": "node-local",
+                "realityDomain": self.NEW_REALITY,
+                "hostUuids": ["host-reality", "host-xhttp"],
+            }],
+        }
+        return state
+
+    def test_verify_accepts_the_rewritten_records_and_names_the_subscription(self):
+        self.seed()
+        rename_host_domains(
+            self.client, self.identity(), self.OLD_PANEL, self.OLD_REALITY,
+            self.NEW_PANEL, self.NEW_REALITY,
+        )
+        rename_profile_domains(self.client, self.identity(), self.OLD_REALITY, self.NEW_REALITY)
+        report = verify_domain_change(
+            self.client, self.identity(), self.state_after_rename(), self.NEW_PANEL,
+            self.NEW_REALITY,
+        )
+        self.assertEqual(report["nodes"], ["local-node"])
+        self.assertEqual(sorted(report["hosts"]), ["host-reality", "host-xhttp"])
+        self.assertEqual(report["profiles"], ["profile-local"])
+        self.assertEqual(report["subscriptionBase"],
+                         f"https://{self.NEW_PANEL}/api/sub/suuid-12345")
+
+    def test_verify_refuses_a_profile_that_still_compiles_the_old_name(self):
+        self.seed()
+        rename_host_domains(
+            self.client, self.identity(), self.OLD_PANEL, self.OLD_REALITY,
+            self.NEW_PANEL, self.NEW_REALITY,
+        )
+        with self.assertRaisesRegex(GoWaveAPIError, "still compiles the previous REALITY name"):
+            verify_domain_change(
+                self.client, self.identity(), self.state_after_rename(), self.NEW_PANEL,
+                self.NEW_REALITY,
+            )
+
+    def test_verify_refuses_state_that_kept_the_old_domain(self):
+        self.seed()
+        rename_host_domains(
+            self.client, self.identity(), self.OLD_PANEL, self.OLD_REALITY,
+            self.NEW_PANEL, self.NEW_REALITY,
+        )
+        rename_profile_domains(self.client, self.identity(), self.OLD_REALITY, self.NEW_REALITY)
+        state = self.state_after_rename()
+        state["nodes"][0]["realityDomain"] = self.OLD_REALITY
+        with self.assertRaisesRegex(GoWaveAPIError, "does not compile|previous realityDomain|realityDomain"):
+            verify_domain_change(
+                self.client, self.identity(), state, self.NEW_PANEL, self.NEW_REALITY,
+            )
+
+    def test_verify_refuses_a_saved_login_url_on_the_old_domain(self):
+        self.seed()
+        rename_host_domains(
+            self.client, self.identity(), self.OLD_PANEL, self.OLD_REALITY,
+            self.NEW_PANEL, self.NEW_REALITY,
+        )
+        rename_profile_domains(self.client, self.identity(), self.OLD_REALITY, self.NEW_REALITY)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            credentials = Path(tmpdir) / "gowave-credentials.txt"
+            credentials.write_text(
+                f"PANEL_LOGIN_URL=https://{self.OLD_PANEL}/{'a' * 32}/\n", encoding="utf-8",
+            )
+            with self.assertRaisesRegex(GoWaveAPIError, "saved login URL"):
+                verify_domain_change(
+                    self.client, self.identity(), self.state_after_rename(), self.NEW_PANEL,
+                    self.NEW_REALITY, str(credentials),
+                )
+
+    def test_restore_puts_the_captured_hosts_and_profile_back(self):
+        self.seed()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            snapshot = Path(tmpdir) / "panel-records.json"
+            credentials = Path(tmpdir) / "gowave-credentials.txt"
+            save_credentials(
+                "admin", "securepass1234567890", "https://panel.example.com",
+                "token-xyz", str(credentials),
+            )
+            capture_domain_change_records(self.client, self.identity(), str(snapshot))
+            rename_host_domains(
+                self.client, self.identity(), self.OLD_PANEL, self.OLD_REALITY,
+                self.NEW_PANEL, self.NEW_REALITY,
+            )
+            rename_profile_domains(self.client, self.identity(), self.OLD_REALITY, self.NEW_REALITY)
+            restored = restore_domain_change_records(
+                str(snapshot), str(credentials), base_url=self.base_url,
+            )
+            self.assertEqual(restored, 3)
+        self.assertEqual(MockGoWaveServer.hosts["host-reality"]["address"], self.OLD_PANEL)
+        self.assertEqual(MockGoWaveServer.hosts["host-reality"]["sni"], self.OLD_REALITY)
+        stored = json.loads(MockGoWaveServer.profiles["profile-local"]["config"])
+        self.assertEqual(
+            stored["inbounds"][0]["streamSettings"]["realitySettings"]["serverNames"],
+            [self.OLD_REALITY],
+        )
 
 
 if __name__ == "__main__":

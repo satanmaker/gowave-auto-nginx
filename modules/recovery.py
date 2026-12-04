@@ -88,7 +88,7 @@ def validate_journal(journal_data):
             for index, item in enumerate(entities):
                 if not isinstance(item, dict):
                     raise JournalValidationError(f"Invalid entity entry at index {index}")
-                if item.get("type") not in {"profile", "node", "squad", "host", "user", "token"}:
+                if item.get("type") not in {"profile", "node", "squad", "host", "user", "token", "template"}:
                     raise JournalValidationError(f"Unsupported entity type at index {index}")
                 if item.get("action") not in {"created", "updated", "adopted", "pending_create"}:
                     raise JournalValidationError(f"Unsupported entity action at index {index}")
@@ -114,6 +114,10 @@ def validate_journal(journal_data):
                             "path", "host", "alpn", "fingerprint", "securityLayer",
                             "internalSquads", "isDisabled",
                         },
+                        # A template row is restored by its type and the content it
+                        # carried; both content keys are recorded, empty when the row
+                        # does not use them, so the PATCH puts back the same shape.
+                        "template": {"templateType", "templateJson", "encodedTemplateYaml"},
                     }.get(item["type"])
                     if required_before is None or not required_before.issubset(before):
                         raise JournalValidationError(f"Incomplete rollback before-image for {item['type']} at index {index}")
@@ -304,7 +308,12 @@ def sqlite_online_backup(db_path, backup_dest, gowave_user="gowave"):
         raise FileNotFoundError(f"Database {db_path} not found")
 
     is_root = os.geteuid() == 0
-    sqlite_preflight_checkpoint(db_file, gowave_user if is_root else None)
+    # The service account is what the staged copy is handed to and what runs the
+    # online backup, but a host that has no such account yet — a fresh host, or a
+    # testbed — still has to produce a restorable archive. The preflight above
+    # already makes this distinction; this is the same one.
+    service_user = gowave_user if (is_root and _service_user_exists(gowave_user)) else None
+    sqlite_preflight_checkpoint(db_file, service_user)
 
     # Staged backup into pre-created file
     # Use a unique staging file; timestamp-only names collide for concurrent backups.
@@ -313,10 +322,10 @@ def sqlite_online_backup(db_path, backup_dest, gowave_user="gowave"):
     staged_file = Path(staged_name)
 
     try:
-        if is_root:
+        if service_user:
             # The service user performs the SQLite Online Backup, but all paths
             # are passed as argv rather than interpolated into a shell command.
-            subprocess.run(["chown", f"{gowave_user}:{gowave_user}", str(staged_file)], check=True)
+            subprocess.run(["chown", f"{service_user}:{service_user}", str(staged_file)], check=True)
             os.chmod(str(staged_file), 0o640)
             backup_script = (
                 "import sqlite3, sys\n"
@@ -329,12 +338,15 @@ def sqlite_online_backup(db_path, backup_dest, gowave_user="gowave"):
                 "    source.close()\n"
             )
             subprocess.run(
-                ["runuser", "-u", gowave_user, "--", "python3", "-c",
+                ["runuser", "-u", service_user, "--", "python3", "-c",
                  backup_script, str(db_file), str(staged_file)],
                 check=True,
             )
         else:
-            # Non-root fallback (for testing/unprivileged execution).
+            # Non-root, or a root host without the service account: the copy is
+            # taken in this process and the archive mode is set below.
+            if is_root:
+                os.chmod(str(staged_file), 0o600)
             bconn = sqlite3.connect(str(staged_file))
             try:
                 src_conn = sqlite3.connect(str(db_file))

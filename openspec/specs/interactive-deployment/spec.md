@@ -164,7 +164,7 @@ Interactive install and add-node SHALL display node identity and current stage b
 - **THEN** safe stage events and the terminal result still reach the operation's documented output sink instead of being silently discarded; positional commands acquire no interactive pause.
 
 ### Requirement: Durable secret-free deployment draft
-The interactive flow SHALL persist accepted non-secret answers and reviewed plan revisions atomically with restrictive permissions. Restart and correctable preflight errors SHALL offer continuation or targeted correction without recollecting unrelated answers. Passwords, tokens, private keys and temporary SSH access SHALL NOT be retained in the draft.
+The interactive flow SHALL persist accepted non-secret answers and reviewed plan revisions atomically with restrictive permissions. Restart and correctable preflight errors SHALL offer continuation or targeted correction without recollecting unrelated answers. Passwords, tokens, private keys and temporary SSH access SHALL NOT be retained in the draft. A plan draft SHALL hold topology, hosts and domains only: node display names are asked during onboarding and SHALL NOT be persisted with the plan.
 
 #### Scenario: Restart during collection
 - **WHEN** the process stops after accepting the second remote node's domain
@@ -177,6 +177,10 @@ The interactive flow SHALL persist accepted non-secret answers and reviewed plan
 #### Scenario: Abandon draft
 - **WHEN** the operator selects a new plan instead of continuing
 - **THEN** abandoning the draft does not uninstall, compensate or rerun any completed deployment operation.
+
+#### Scenario: Saved plan carries no display names
+- **WHEN** the operator reviews and saves a plan for several nodes
+- **THEN** the stored draft holds their topology, hosts and domains, and no node display name appears in it.
 
 ### Requirement: Resume reconciles durable operation checkpoints
 The flow SHALL checkpoint each Panel, local-node and remote-node operation and reconcile its actual state before confirmed continuation. A saved success alone SHALL NOT justify skipping verification or replaying mutations. Unreachable, incompatible or ambiguous state SHALL stop that operation with a recovery route while preserving independent completed work.
@@ -200,3 +204,96 @@ Interactive execution SHALL preserve mandatory-step failure and compensation sem
 #### Scenario: Cleanup fails after registration
 - **WHEN** Panel readback confirms registration but temporary-access removal cannot be verified
 - **THEN** registration and cleanup are reported separately, overall completion is nonzero and retry does not blindly create a duplicate node.
+
+### Requirement: Long waits keep a visible heartbeat
+
+Progress reporting for a long wait SHALL keep emitting a liveness line for the whole wait, with the counter scoped to the current stage rather than capped across the session.
+
+#### Scenario: A wait longer than the former cap still reports
+
+- **GIVEN** a remote wait that outlasts the previous 59-notice cap
+- **WHEN** the wait continues
+- **THEN** liveness lines keep appearing and the operator can tell the session is alive
+
+#### Scenario: A new stage starts a fresh counter
+
+- **GIVEN** a stage that has already emitted its liveness lines
+- **WHEN** the next stage starts waiting
+- **THEN** its counter starts fresh and its notices are not suppressed by the previous stage
+
+### Requirement: Diagnostics verify the host key
+
+A retry or resume diagnostic connection SHALL verify the observed SSH host key against the recorded fingerprint and SHALL refuse on a mismatch, exactly as the onboarding reachability check does.
+
+#### Scenario: A mismatched key is refused
+
+- **GIVEN** a host whose key differs from `GOWAVE_SSH_FINGERPRINT`
+- **WHEN** the diagnostic connection is attempted
+- **THEN** it refuses before authenticating and reports the mismatch
+
+#### Scenario: A matching key proceeds
+
+- **GIVEN** a host whose key matches the recorded fingerprint
+- **WHEN** the diagnostic connects
+- **THEN** it proceeds and reports the inspection result
+
+### Requirement: Stage budgets are measured against the stage that spent them
+
+Every stage with a finite budget SHALL record its own start time, keep it until the timeout check, and attribute a timeout to the stage and host that spent it, including when progress is captured without a terminal.
+
+#### Scenario: A shell stage that exceeds its budget is reported
+
+- **GIVEN** a shell stage with a documented budget
+- **WHEN** the stage runs longer than that budget
+- **THEN** the documented notice names the stage and the host, and it appears in the terminal and in the captured output sink
+
+#### Scenario: Recording the next stage keeps the previous start
+
+- **GIVEN** a stage that has just started
+- **WHEN** the flow moves to the next stage and runs its timeout check
+- **THEN** the previous stage's start time is still readable and the timeout is measured from it
+
+#### Scenario: Captured mode still measures worker stages
+
+- **GIVEN** a run whose progress is captured and whose notice sink is not a terminal
+- **WHEN** a worker stage starts and later times out
+- **THEN** the worker stage was recorded and the timeout names it
+
+### Requirement: An incomplete inspection is not an identity mismatch
+
+A resume or retry inspection that could not reach the Panel or read the state SHALL report the result as unverified or unreadable, never as an identity mismatch, and SHALL offer the guidance for an incomplete inspection.
+
+#### Scenario: Unreachable Panel is unreadable
+
+- **GIVEN** a resume whose Panel inventory call times out or whose state file is missing
+- **WHEN** the recheck finishes
+- **THEN** the reported reason is unreadable and the guidance asks the operator to restore access or state, not to re-register the node
+
+#### Scenario: A different recorded identity is a mismatch
+
+- **GIVEN** a Panel that answers and holds a different node identity than the expected one
+- **WHEN** the recheck finishes
+- **THEN** the reported reason is identity and the guidance addresses the mismatch
+
+### Requirement: Planner identity derives from installer content
+The draft SHALL identify the installer that wrote it by a digest of the installer's own file contents rather than by repository history, so installers with identical files compare equal. On a mismatch the flow SHALL name the draft path and offer continuing anyway, starting a new plan, or leaving the draft in place. A draft holding a value this form no longer produces SHALL resume, and the next save SHALL record the digest.
+
+#### Scenario: Identical installer after unrelated commits
+- **GIVEN** a draft saved by an installer whose scripts are byte-identical to the one now running, although the repository gained commits that touched no installer file
+- **WHEN** the flow offers the saved plan
+- **THEN** the identity matches and the plan is restored with the usual continue choice, without a version warning.
+
+#### Scenario: Edited planner offers a choice
+- **GIVEN** a draft whose recorded planner identity differs from the running installer
+- **WHEN** the flow reads the draft
+- **THEN** it names the draft path and offers continuing anyway, starting a new plan that abandons the draft without touching the deployment, or leaving the draft untouched and returning to the menu, so starting a new deployment stays reachable.
+
+#### Scenario: Draft written before the identity changed form
+- **GIVEN** a draft whose identity field holds a value this installer no longer produces, such as a short commit hash
+- **WHEN** the flow offers that draft
+- **THEN** the plan is restored and the next save records the content-derived identity.
+
+#### Scenario: Installer without a git checkout
+- **GIVEN** the installer runs from an unpacked release with no repository metadata
+- **WHEN** it computes its identity and later reads the draft it wrote
+- **THEN** both values are the same content-derived identity and the draft resumes, instead of an absent value matching every other absent one.

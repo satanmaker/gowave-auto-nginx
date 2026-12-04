@@ -222,12 +222,24 @@ def case_skipped_traffic_is_never_pass(product: Any, context: Any) -> Dict[str, 
         "the runner no longer aggregates a SKIP phase into INCOMPLETE with PASS as the "
         "remaining branch, so a run that skipped the Data Plane could report PASS",
     )
-    gate_at, = preflight_cases._source_order(
-        RUNNER, "test_traffic_verification=config.test_traffic_verification",
+    # The switch has to be the gate's own argument, not merely present in the
+    # file: `> 0` only excluded byte zero, so a switch read anywhere — including
+    # before the call, leaving the gate with a different value — passed.
+    switch_quote = (
+        "            traffic_status = evaluate_traffic_suite_status(\n"
+        "                test_traffic_verification=config.test_traffic_verification,"
     )
+    switch_reaches_the_gate = False
+    if switch_quote in text:
+        gate_at, switch_at = preflight_cases._source_order(
+            RUNNER,
+            "traffic_status = evaluate_traffic_suite_status(",
+            "test_traffic_verification=config.test_traffic_verification,",
+        )
+        switch_reaches_the_gate = gate_at < switch_at
     require(
         DP14_CASE_ID,
-        gate_at > 0,
+        switch_reaches_the_gate,
         "the runner does not pass its own TEST_TRAFFIC_VERIFICATION to the traffic gate, so the "
         "switch the sentence names would be read from somewhere else",
     )
@@ -244,5 +256,5 @@ def case_skipped_traffic_is_never_pass(product: Any, context: Any) -> Dict[str, 
         "result_overall": recorded["overall"],
         "container_skip_aggregate": container,
         "runner_skip_branch_quoted": decision in text,
-        "runner_reads_its_own_switch": gate_at > 0,
+        "runner_reads_its_own_switch": switch_reaches_the_gate,
     }

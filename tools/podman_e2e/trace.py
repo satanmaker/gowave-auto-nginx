@@ -57,6 +57,8 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
 
 import yaml
 
+from tools.podman_e2e import matrix as matrix_module
+
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 CHANGE_NAME = "podman-full-e2e"
 
@@ -996,7 +998,10 @@ def required_matrix_rows() -> List[Tuple[str, str, str, str]]:
     them has not claimed the other. All-in-One rows carry an empty node.
     """
     matrix = load_matrix()
-    clients = [str(client["id"]) for client in matrix.get("clients") or []]
+    # Only the clients that carry proxy traffic have a per-inbound case: the
+    # `/singbox` body is one configuration for every profile and is checked by
+    # `sing-box check`, not launched against an inbound.
+    clients = matrix_module.clients(matrix, data_plane_only=True)
     nodes = [
         str(node)
         for node in (matrix.get("topologies") or {}).get("multi-node", {}).get("nodes") or []

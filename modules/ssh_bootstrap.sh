@@ -90,6 +90,7 @@ declare -A _SSH_BOOTSTRAP_STAGE_BUDGETS=(
     [fingerprint]=1
     [confirm_fingerprint]=5
     [resolve_ip]=2
+    [reachability]=5
     [pin_host_key]=1
     [prepare_password]=3
     [authorise]=3
@@ -106,6 +107,24 @@ declare -A _SSH_BOOTSTRAP_STAGE_BUDGETS=(
 )
 
 # Record the start time of a stage for timeout tracking.
+# Move to a new stage: judge the one that just ended, then record this one.
+#
+# The order is the contract: `_ssh_bootstrap_check_stage_timeouts` erases the
+# file it reads, so recording the new start first left nothing to judge and the
+# `wizard.phase.timeout` notice could never fire.
+# Args: phase id, host
+ssh_bootstrap_phase_transition() {
+    local id="$1" node="$2"
+    printf 'PHASE:%s\n' "$id" >&2
+    _SSH_BOOTSTRAP_TIMEOUT_EMITTED=0
+    _ssh_bootstrap_check_stage_timeouts "$node"
+    # The routine stage line would overwrite a timeout the operator needs to see.
+    if (( _SSH_BOOTSTRAP_TIMEOUT_EMITTED == 0 )); then
+        ssh_bootstrap_phase_notice "$id" "$node"
+    fi
+    _SSH_BOOTSTRAP_TIMEOUT_EMITTED=0
+}
+
 _ssh_bootstrap_record_stage_start() {
     local id="$1"
     local budget="${_SSH_BOOTSTRAP_STAGE_BUDGETS[$id]:-0}"
@@ -123,8 +142,11 @@ _ssh_bootstrap_emit_stage_timeout() {
         local text
         text="$(t "wizard.phase.timeout")"
         if [[ "$text" != "wizard.phase.timeout" ]]; then
+            # The catalog's format is `Stage %s on %s`: the stage first, then the
+            # host. Passing the node first printed the pair the wrong way round.
             # shellcheck disable=SC2059
-            printf "$text\n" "$node" "$id" "$elapsed" "$budget" > "$GOWAVE_SSH_NOTICE_OUT" 2>/dev/null || true
+            printf "$text\n" "$id" "$node" "$elapsed" "$budget" > "$GOWAVE_SSH_NOTICE_OUT" 2>/dev/null || true
+            _SSH_BOOTSTRAP_TIMEOUT_EMITTED=1
         fi
     fi
 }
@@ -135,26 +157,34 @@ _ssh_bootstrap_check_stage_timeouts() {
     local node="$1"
     local time_file="${GOWAVE_SSH_STAGE_TIME_FILE:-}"
     [[ -f "$time_file" ]] || return 0
-    local now
+    local now id start elapsed
     now=$(date +%s)
+    # The loop variables are local: without this the `read` overwrote the
+    # caller's `id`, so the stage the transition then announced was empty.
     while IFS=$'\t' read -r id start; do
         [[ -n "$id" && -n "$start" ]] || continue
-        local elapsed=$((now - start))
+        elapsed=$((now - start))
         _ssh_bootstrap_emit_stage_timeout "$id" "$node" "$elapsed"
     done < "$time_file"
     # Clear the file after reporting so timeouts are not re-reported.
     : > "$time_file"
 }
 
+# Args: node name, optional read timeout in seconds (default 60)
 ssh_bootstrap_worker_progress() {
-    local node="$1" line chunk status pending="" stage=deployment heartbeats=0
+    local node="$1" read_timeout="${2:-60}"
+    local line chunk status pending="" stage=deployment heartbeats=0
     local -A seen=()
     while true; do
         status=0
-        IFS= read -r -t 60 chunk || status=$?
+        IFS= read -r -t "$read_timeout" chunk || status=$?
         pending+="$chunk"
         if (( status > 128 )); then
-            if [[ -n "$node" && "$GOWAVE_SSH_NOTICE_OUT" != /dev/null ]] && (( heartbeats < 59 )); then
+            # A heartbeat is emitted for every timed-out read, so a stage longer
+            # than the deployment budget keeps its liveness line: the counter used
+            # to stop at 59 and the longest stage went silent. It is reset at a
+            # stage switch, because a new stage is a new wait.
+            if [[ -n "$node" && "$GOWAVE_SSH_NOTICE_OUT" != /dev/null ]]; then
                 heartbeats=$((heartbeats + 1))
                 printf '%s\n' "$(tf wizard.phase.waiting "$node" "$stage")" > "$GOWAVE_SSH_NOTICE_OUT" 2>/dev/null || true
             fi
@@ -173,8 +203,12 @@ ssh_bootstrap_worker_progress() {
                         _ssh_bootstrap_check_stage_timeouts "$node"
                     fi
                     stage="$new_stage"
+                    heartbeats=0
                     if [[ "$GOWAVE_SSH_NOTICE_OUT" == /dev/null ]]; then
                         printf '%s\n' "$line" >&2
+                        # A captured run has no terminal, but the stage is still
+                        # timed: without this the deployment budget had no start.
+                        _ssh_bootstrap_record_stage_start "${line#*:}"
                     else
                         ssh_bootstrap_phase_notice "${line#*:}" "$node"
                     fi
@@ -184,8 +218,11 @@ ssh_bootstrap_worker_progress() {
             *) printf '%s\n' "$line" ;;
         esac
     done
-    # Final timeout check when SSH session ends
-    _ssh_bootstrap_check_stage_timeouts "$node"
+    # Final timeout check when the session ends. A captured run has no operator
+    # to notify, so its file is left as the record of which stages ran.
+    if [[ "$GOWAVE_SSH_NOTICE_OUT" != /dev/null ]]; then
+        _ssh_bootstrap_check_stage_timeouts "$node"
+    fi
 }
 
 ssh_bootstrap_fingerprint() {
@@ -467,7 +504,14 @@ ssh_bootstrap_start_agent() {
     eval "$output" >/dev/null 2>&1
     GOWAVE_SSH_AGENT_PID="${SSH_AGENT_PID:-}"
     GOWAVE_SSH_AGENT_SOCK="${SSH_AUTH_SOCK:-}"
-    ssh-add "$GOWAVE_SSH_KEY" >/dev/null 2>&1
+    # A key that did not load is a failed stage, not a successful one: every later
+    # BatchMode step then fails without naming the step that broke.
+    if ! ssh-add "$GOWAVE_SSH_KEY" >/dev/null 2>&1; then
+        printf '%s\n' "$(tf wizard.ssh.start_agent_failed "$GOWAVE_SSH_KEY")" >&2
+        ssh_bootstrap_stop_agent
+        return 1
+    fi
+    return 0
 }
 
 ssh_bootstrap_stop_agent() {
@@ -547,10 +591,7 @@ ssh_bootstrap_onboard_one() {
     # Phase tracking: print phase markers to stderr for the caller to capture
     _ssh_phase() {
         phase="$1"
-        printf 'PHASE:%s\n' "$phase" >&2
-        ssh_bootstrap_phase_notice "$phase" "$host"
-        # Check for timeouts of previous stages after each phase transition
-        _ssh_bootstrap_check_stage_timeouts "$host"
+        ssh_bootstrap_phase_transition "$phase" "$host"
     }
 
     _ssh_phase "prepare_key"
@@ -558,6 +599,40 @@ ssh_bootstrap_onboard_one() {
     if ! ssh_bootstrap_prepare_key; then
         printf '%s\n' "$(tf wizard.ssh.failed "$host")" >&2
         return 1
+    fi
+
+    # The address comes before anything that touches the node: it is what the
+    # reachability check names, and a node that cannot be reached is not worth
+    # a host-key question or an authorised key.
+    _ssh_phase "resolve_ip"
+    if [[ -n "$node_ip" ]]; then
+        ip="$node_ip"
+    elif ! ip=$(wizard_resolve_ipv4 "$host"); then
+        printf '%s\n' "$(tf wizard.dns.failed "$host")" >&2
+        _release_ssh_temp "$host"
+        return 1
+    fi
+
+    # One consent covers the run; the probe itself is this node's own address.
+    # Only `unreachable` asks the operator, and stopping here has authorised no
+    # key and contacted no node.
+    _ssh_phase "reachability"
+    local probe_rc=0 decision=0
+    reachability_probe pre "$host" "$ip" >&2 || probe_rc=$?
+    if (( probe_rc == 4 )); then
+        reachability_decide "$host" "${GOWAVE_REACHABILITY_COUNTRY:-}" || decision=$?
+        case "$decision" in
+            2)
+                printf '%s\n' "$(tf wizard.ssh.skipped "$host")" >&2
+                _release_ssh_temp "$host"
+                return 2
+                ;;
+            3)
+                printf '%s\n' "$(tf wizard.ssh.stopped "$host")" >&2
+                _release_ssh_temp "$host"
+                return 3
+                ;;
+        esac
     fi
 
     _ssh_phase "scan"
@@ -579,15 +654,6 @@ ssh_bootstrap_onboard_one() {
         return 1
     fi
 
-    _ssh_phase "resolve_ip"
-    if [[ -n "$node_ip" ]]; then
-        ip="$node_ip"
-    elif ! ip=$(wizard_resolve_ipv4 "$host"); then
-        printf '%s\n' "$(tf wizard.dns.failed "$host")" >&2
-        _release_ssh_temp "$host"
-        return 1
-    fi
-
     _ssh_phase "pin_host_key"
     ssh_bootstrap_pin_host_key "$scanned" "$ip" "$port"
 
@@ -602,7 +668,6 @@ ssh_bootstrap_onboard_one() {
         _release_ssh_temp "$host"
         return 1
     fi
-
     _ssh_phase "start_agent"
     if ! ssh_bootstrap_start_agent; then
         ssh_bootstrap_revoke "$target" "$port" "$password_file" || true
@@ -618,6 +683,24 @@ ssh_bootstrap_onboard_one() {
         _ssh_phase "country"
         node_country=$(ssh_bootstrap_country "$target" "$port" "${node_name:-$host}") \
             || node_country=""
+    fi
+
+    # The name is asked here, after the country and before the registration: it
+    # is the one answer the plan cannot hold, and `node add` needs it now. A
+    # resumed run already knows the name the Panel issued and is not asked
+    # again.
+    if [[ -z "$node_name" ]]; then
+        _ssh_phase "name"
+        # The reader runs in this shell, with its name on a file rather than in a
+        # command substitution: the country it adopts from a pasted flag is a
+        # variable of the shell, and a subshell would drop it.
+        local name_file="$GOWAVE_SSH_TEMP_ROOT/node-name"
+        if ! wizard_read_node_name "$node_country" "$ip" > "$name_file" \
+            2>"${GOWAVE_SSH_PROMPT_OUT:-/dev/stderr}"; then
+            return 1
+        fi
+        node_name=$(cat "$name_file")
+        node_country="${GOWAVE_NODE_NAME_COUNTRY:-$node_country}"
     fi
 
     _ssh_phase "add_node"

@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Suite nonroot: controllable authoritative DNS fixture used by the Podman E2E."""
+import importlib
 import json
 import socket
 import struct
@@ -13,6 +14,8 @@ from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 DNS_SERVER = REPO_ROOT / "tests" / "fixtures" / "dns_server.py"
+sys.path.insert(0, str(DNS_SERVER.parent))
+dns_server = importlib.import_module("dns_server")
 
 TYPE_A = 1
 TYPE_AAAA = 28
@@ -140,6 +143,37 @@ BASE_ZONE = {
     },
     "behavior": {"mode": "answer", "delay_ms": 0},
 }
+
+
+class TestABadRecordValueDoesNotEndTheLoop(unittest.TestCase):
+    """One unanswerable name is one dropped query, not a dead UDP thread."""
+
+    def test_a_hostname_in_an_a_record_leaves_the_fixture_answering(self):
+        # `socket.inet_pton` refuses a hostname with OSError. The loop caught only
+        # ValueError and struct.error, so the thread that answers every UDP query
+        # died on this name and the run then looked like a product DNS failure.
+        zone = {
+            "ttl": 300,
+            "records": {
+                "broken.testbed.internal": {"A": ["not-an-address"]},
+                "panel.testbed.internal": {"A": ["10.89.0.10"]},
+            },
+            "behavior": {"mode": "answer", "delay_ms": 0},
+        }
+        fixture = DnsFixture(zone)
+        self.addCleanup(fixture.close)
+        with self.assertRaises(OSError):
+            fixture.query("broken.testbed.internal", TYPE_A, timeout=1.0)
+        _, rcode, answers = fixture.query("panel.testbed.internal", TYPE_A)
+        self.assertEqual(rcode, 0)
+        self.assertEqual(
+            [answer["value"] for answer in answers], ["10.89.0.10"],
+            "the loop stopped answering after one bad value",
+        )
+
+    def test_the_loop_catches_the_error_the_parser_raises(self):
+        self.assertIn(OSError, dns_server.UDP_LOOP_ERRORS)
+        self.assertIn(ValueError, dns_server.UDP_LOOP_ERRORS)
 
 
 class TestDnsFixture(unittest.TestCase):

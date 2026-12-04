@@ -622,6 +622,9 @@ def case_aio_ingress(product: Any, context: Any) -> Dict[str, Any]:
         CASE_IDS["aio"], "aio", product.podman, host.target_name,
         (DEFAULT_NODE_PORT,), (),
     )
+    # The pre-start reading the install recorded, beside the installed rule set
+    # this case reloads: the policy was in force before the listener existed.
+    evidence["prestart_policy"] = getattr(product, "prestart_window", {})
     evidence["non_default_port"] = {
         "status": "NOT_APPLICABLE",
         "reason": (

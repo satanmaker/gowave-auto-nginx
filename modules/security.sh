@@ -70,7 +70,20 @@ json.dump({"role": role,
            "ipv6": ipv6 == "true",
            "dot_recovery": recovery}, sys.stdout)' \
         "$role" "$node_port" "$master_sources" "$ipv6" "$dot_recovery") || return 1
-    if ! output=$(printf '%s' "$request" | python3 "$MANAGED_SECURITY_PY" --security-report); then
+    # The report belongs beside the rest of this install's state: the aggregate
+    # reads `${GOWAVE_STATE_DIR}/security-report.json`, so a refresh written to the
+    # helper's default would land where the combine never looks.
+    local report_path="${GOWAVE_STATE_DIR:-/var/lib/gowave-auto-nginx}/security-report.json"
+    # The report names the installer that measured the host, and it is the same
+    # identity a saved plan is keyed to: a caller that provides one keeps it,
+    # otherwise the digest over this checkout is used.
+    local revision="${GOWAVE_INSTALLER_REVISION:-}"
+    if [[ -z "$revision" ]] && declare -F draft_installer_revision >/dev/null 2>&1; then
+        revision=$(draft_installer_revision)
+    fi
+    if ! output=$(printf '%s' "$request" \
+        | GOWAVE_INSTALLER_REVISION="$revision" \
+            python3 "$MANAGED_SECURITY_PY" --security-report --path "$report_path"); then
         rc=1
     fi
     printf '%s\n' "$output"
@@ -176,10 +189,16 @@ configure_ufw() {
 
     firewall_apply_policy || return 1
 
-    ufw --force enable </dev/null || {
-        firewall_failed "ufw --force enable failed"
-        return 1
-    }
+    # One enable per run: the policy is applied once before the certificate step
+    # and read back at the end, and a second `--force enable` would be a second
+    # change to a firewall this run already owns.
+    if [[ "${_FIREWALL_POLICY_ENABLED:-0}" -ne 1 ]]; then
+        ufw --force enable </dev/null || {
+            firewall_failed "ufw --force enable failed"
+            return 1
+        }
+        _FIREWALL_POLICY_ENABLED=1
+    fi
     firewall_verify "$root" || {
         firewall_failed "the applied firewall policy does not read back from the running ruleset"
         return 1
@@ -223,10 +242,21 @@ configure_swap() {
                     rm -f "$swapfile"
                 fi
             else
-                if fallocate -l 1G "$swapfile" 2>/dev/null || {
+                # XFS refuses a swapfile made with fallocate: the unwritten
+                # extents hold no blocks until written and swapon rejects the
+                # file. The zeros come from dd there; every other filesystem
+                # keeps the fast path and falls back to dd when it fails.
+                local swap_allocated=false
+                if [[ "$fs_type" == "xfs" ]]; then
                     rm -f "$swapfile"
-                    dd if=/dev/zero of="$swapfile" bs=1M count=1024 status=none
-                }; then
+                    dd if=/dev/zero of="$swapfile" bs=1M count=1024 status=none && swap_allocated=true
+                elif fallocate -l 1G "$swapfile" 2>/dev/null; then
+                    swap_allocated=true
+                else
+                    rm -f "$swapfile"
+                    dd if=/dev/zero of="$swapfile" bs=1M count=1024 status=none && swap_allocated=true
+                fi
+                if [[ "$swap_allocated" == "true" ]]; then
                     chmod 0600 "$swapfile"
                     if mkswap "$swapfile" >/dev/null; then
                         swap_created=true
@@ -272,15 +302,7 @@ configure_swap() {
     fi
 
     # Configure GOMEMLIMIT=250MiB systemd drop-ins.
-    mkdir -p /etc/systemd/system/gowave.service.d /etc/systemd/system/gowave-node.service.d
-    cat > /etc/systemd/system/gowave.service.d/20-gomemlimit.conf <<'EOF'
-[Service]
-Environment="GOMEMLIMIT=250MiB"
-EOF
-    cat > /etc/systemd/system/gowave-node.service.d/20-gomemlimit.conf <<'EOF'
-[Service]
-Environment="GOMEMLIMIT=250MiB"
-EOF
+    write_gomemlimit_dropins
     if [[ "$(id -u)" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
         systemctl daemon-reload --no-ask-password
     fi
@@ -559,4 +581,22 @@ print(shlex.join(["python3", "-", "--worker-security-readback", port, v4, v6, po
     fi
     echo "Security report aggregate written to $aggregate_path"
     return 0
+}
+
+# Write the GOMEMLIMIT drop-ins under a systemd root.
+#
+# The root is a parameter so a test reads the exact files this host would
+# receive without writing to /etc: the previous test wrote its own constant and
+# read that back, so the product's drop-in was never observed.
+write_gomemlimit_dropins() {
+    local root="${1:-/}"
+    local unit
+    root="${root%/}"
+    for unit in gowave.service gowave-node.service; do
+        mkdir -p "${root}/etc/systemd/system/${unit}.d"
+        cat > "${root}/etc/systemd/system/${unit}.d/20-gomemlimit.conf" <<'EOF'
+[Service]
+Environment="GOMEMLIMIT=250MiB"
+EOF
+    done
 }

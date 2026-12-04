@@ -4,6 +4,21 @@
 # that never ran it; `validate_catalog` holds the same rule in both directions.
 schema: gowave-live-scenario-environments/v1
 environments:
+  - requirement: 'Redaction writes never follow symlinks'
+    scenario: 'A planted symlink is not followed'
+    environment: container
+  - requirement: 'Redaction writes never follow symlinks'
+    scenario: 'Captured output is written atomically'
+    environment: container
+  - requirement: 'Prerequisite and verification failures report their real status'
+    scenario: 'A missing prerequisite is INCOMPLETE'
+    environment: container
+  - requirement: 'Prerequisite and verification failures report their real status'
+    scenario: 'A signature failure is not swallowed'
+    environment: container
+  - requirement: 'Effective Panel service policy on the Master'
+    scenario: 'Master reports the effective service policy'
+    environment: container
   - requirement: 'Disposable Environment Gate'
     scenario: 'Clean VPS passes baseline gate'
     environment: container

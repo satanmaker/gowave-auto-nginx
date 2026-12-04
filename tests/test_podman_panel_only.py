@@ -19,6 +19,7 @@ from tools.podman_e2e import (  # noqa: E402
     matrix,
     panel_only,
     topology,
+    unreachable as podman_unreachable,
 )
 from tools.podman_e2e.runner import CaseBlocked, RunContext  # noqa: E402
 
@@ -210,23 +211,12 @@ class FakePodman:
         self.version_report = version_report
         self.scripts = []
         self.execs = []
-        # Overrides the resolution the probe reports for the refusal case's
-        # Panel name, so a test can take the case's premise out of force.
-        self.resolution_report = None
-        # A probe the container could not finish: there is no report to read, so
-        # the case fails instead of judging a premise it never measured.
-        self.probe_returncode = 0
 
     def exec_bash(self, name, script, check=True, input_text=None, timeout=300):
         self.scripts.append(script)
         if script == aio.INSTALLED_VERSION_SCRIPT:
             report = self.version_report or installed_version_report()
             return subprocess.CompletedProcess(["bash", "-lc", script], 0, report, "")
-        if aio.ADD_NODE_REFUSED_PROBE_MARKER in script:
-            return subprocess.CompletedProcess(
-                ["bash", "-lc", script], self.probe_returncode,
-                self.resolution_report or refused_resolution_report(), "",
-            )
         stdout, returncode = self.results.pop(0)
         return subprocess.CompletedProcess(["bash", "-lc", script], returncode, stdout, "")
 
@@ -306,6 +296,87 @@ def installed(context, results=(), host=None):
     return product, host, product.podman
 
 
+class _UnreachablePodman:
+    """Answers the inventory read and the menu run; the case reads nothing else."""
+
+    def __init__(self, inventories, menu_output, menu_rc=0):
+        self.inventories = list(inventories)
+        self.menu_output = menu_output
+        self.menu_rc = menu_rc
+        self.scripts = []
+
+    def exec_bash(self, name, script, check=True, input_text=None, timeout=300):
+        self.scripts.append(script)
+        if "urllib.request" in script:
+            inventory = self.inventories.pop(0)
+            return subprocess.CompletedProcess(
+                ["bash", "-lc", script], 0, json.dumps(inventory), "",
+            )
+        return subprocess.CompletedProcess(
+            ["bash", "-lc", script], self.menu_rc, self.menu_output, "",
+        )
+
+
+class _UnreachableProduct:
+    def __init__(self, podman):
+        self.podman = podman
+        self.target_name = "panel-only-test"
+
+    def require_installed(self):
+        return self
+
+
+class TestUnreachableDecisionCase(unittest.TestCase):
+    """PO-UNREACHABLE / AIO-UNREACHABLE: skipping an unreachable address touches nothing."""
+
+    OUTPUT = (
+        "unreachable.invalid did not answer probes from DE.\n"
+        "1) onboard this node anyway\n"
+        "2) skip this node\n"
+        "3) stop the installation\n"
+        "unreachable.invalid was skipped; nothing was authorised or registered for it.\n"
+        "Nothing was registered for unreachable.invalid: its address was skipped.\n"
+        "RC=0\nSCAN=NEVER\nFINGERPRINT=NEVER\n"
+        "PROBE-UNREACHABLE\n"
+    )
+
+    def case(self, *, inventories=(["worker-1"], ["worker-1"]), output=OUTPUT):
+        product = _UnreachableProduct(_UnreachablePodman(list(inventories), output))
+        return podman_unreachable.case_unreachable_decision(
+            product, podman_unreachable.CASE_ID), product
+
+    def test_a_skip_reports_the_node_and_leaves_the_inventory_alone(self):
+        facts, product = self.case()
+        self.assertEqual(facts["probe"], "unreachable")
+        self.assertEqual(facts["answer"], "skip")
+        self.assertEqual(facts["scan"], "never")
+        self.assertEqual(facts["fingerprint"], "never")
+        self.assertTrue(facts["inventory_unchanged"])
+        self.assertEqual(len(product.podman.scripts), 3)
+        runner = product.podman.scripts[1]
+        self.assertIn("reachability_probe", runner)
+        self.assertIn("pty.openpty", runner)
+
+    def test_a_menu_without_the_three_answers_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(output=self.OUTPUT.replace("3) stop the installation\n", ""))
+        self.assertIn("three answers", str(caught.exception))
+
+    def test_a_decision_that_contacted_the_node_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(output=self.OUTPUT.replace("SCAN=NEVER", "SCAN=SCANNED"))
+        self.assertIn("scan ran after an unreachable address", str(caught.exception))
+
+    def test_a_host_key_question_after_the_decision_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(output=self.OUTPUT.replace("FINGERPRINT=NEVER", "FINGERPRINT=CONFIRMED"))
+        self.assertIn("asked for a host key", str(caught.exception))
+
+    def test_an_inventory_that_changed_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.case(inventories=(["worker-1"], ["worker-1", "unreachable.invalid"]))
+        self.assertIn("changed the Panel inventory", str(caught.exception))
+
 class TestPanelOnlySuite(unittest.TestCase):
     """The suite is the declaration: five ids, one install, one registration."""
 
@@ -318,7 +389,7 @@ class TestPanelOnlySuite(unittest.TestCase):
         suite = panel_only.cases(FakePodman(self.context))
         self.assertEqual(
             [case.id for case in suite],
-            ["PO-INSTALL", "PO-HOST", "PO-FIREWALL", "PO-API", "PO-SQUAD",
+            ["PO-INSTALL", "PO-HOST", "PO-UNREACHABLE", "PO-FIREWALL", "PO-API", "PO-SQUAD",
              "PO-SQUAD-REFUSED", "MN-ADD-NODE-REFUSED"],
         )
         self.assertEqual({case.topology for case in suite}, {"panel-only"})
@@ -353,7 +424,8 @@ class TestPanelOnlySuite(unittest.TestCase):
         self.assertIn("install --panel-only", host.install_script())
         self.assertEqual(record["installation_mode"], "panel-only")
         self.assertEqual(record["install_returncode"], 0)
-        self.assertEqual(record["panel_version"], "1.0.0")
+        self.assertEqual(record["panel_version"],
+                         str(matrix.product(matrix.load())["panel_version"]))
         self.assertIs(product.require_installed(), host)
         with self.assertRaises(AssertionError) as caught:
             product.install()
@@ -403,8 +475,9 @@ class TestPanelOnlyInstallCase(unittest.TestCase):
     def test_the_install_records_the_panel_version_this_run_configured(self):
         product, host, _podman = installed(self.context)
         facts = product.require_panel_version()
-        self.assertEqual(facts["panel_version"], "1.0.0")
-        self.assertEqual(facts["panel_version_expected"], "latest")
+        pin = str(matrix.product(matrix.load())["panel_version"])
+        self.assertEqual(facts["panel_version"], pin)
+        self.assertEqual(facts["panel_version_expected"], pin)
         self.assertEqual(facts["panel_version_binary"], "/opt/gowave/gowave-server")
         self.assertEqual(host.install_attempts, 0, "the version probe must not install again")
 
@@ -796,37 +869,18 @@ def node_surface(names=()):
     })
 
 
-def refused_resolution_report(resolution="", mode="remove"):
-    """What the resolution probe prints for the refusal case's own name.
+def refusal_output(*, refusal=True, sentinel=False):
+    """What the shipped add-node wizard prints where no Panel is managed.
 
-    The probe runs in ``remove`` mode: it drops any entry this case wrote into a
-    container that is reused across cases, then reports what ``getent`` answers.
-    The default is the premise the case needs — nothing answers the name — and a
-    test overrides ``resolution`` to make the name reach something.
+    The sample is the one the live case produces: detection reports no Panel on
+    this host, the flow refuses, and no Worker prompt is reached.
     """
-    return json.dumps({
-        "mode": mode,
-        "host": aio.ADD_NODE_REFUSED_PANEL,
-        "address": "",
-        "resolution": resolution,
-        "marker_count": 0,
-        "request": None,
-    })
-
-
-def refusal_output(*, sentinel=False, verification=True):
-    """What the shipped add-node wizard prints when the Panel cannot be verified.
-
-    The sample is the one the live case produces: the local-Panel branch is
-    skipped, the name is probed, no resolver answers it and the flow returns
-    before any Worker prompt.
-    """
-    lines = ["No local Panel found on this host."]
-    if verification:
-        lines += [
-            f"Verifying Panel API at {aio.ADD_NODE_REFUSED_PANEL}...",
-            "Panel API unreachable.",
-        ]
+    lines = []
+    if refusal:
+        lines.append(
+            "Nodes are added only from the Panel host: no Panel is installed on this "
+            "host, so nothing was changed."
+        )
     if sentinel:
         lines.append("GOWAVE_CMD_NODE_CALLED")
     return "\n".join(lines) + "\n"
@@ -840,6 +894,40 @@ def wizard_script(podman):
     return matches[0]
 
 
+class TestCredentialKeyCountScript(unittest.TestCase):
+    """One line, always: grep's own 0 and the fallback used to be two."""
+
+    def run_count(self, path):
+        import subprocess
+
+        script = panel_only.credential_key_count_script(str(path))
+        finished = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+        return finished
+
+    def test_a_file_with_two_keys_reports_two_lines_once(self):
+        with tempfile.TemporaryDirectory() as directory:
+            credentials = Path(directory) / "credentials"
+            credentials.write_text(
+                "ADMIN_USERNAME=admin\nADMIN_PASSWORD=secret\nSCOPED_API_TOKEN=token\n",
+                encoding="utf-8",
+            )
+            finished = self.run_count(credentials)
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertEqual(finished.stdout, "3\n")
+
+    def test_a_file_with_no_keys_reports_a_single_zero(self):
+        with tempfile.TemporaryDirectory() as directory:
+            credentials = Path(directory) / "credentials"
+            credentials.write_text("UNRELATED=1\n", encoding="utf-8")
+            finished = self.run_count(credentials)
+        self.assertEqual(finished.stdout, "0\n", "the count printed twice")
+
+    def test_a_missing_file_reports_a_single_zero(self):
+        with tempfile.TemporaryDirectory() as directory:
+            finished = self.run_count(Path(directory) / "absent")
+        self.assertEqual(finished.stdout, "0\n")
+
+
 class TestPanelOnlyAddNodeRefusedCase(unittest.TestCase):
     """PO-ADD-NODE-REFUSED (MN-ADD-NODE-REFUSED): refused before any Worker mutation."""
 
@@ -849,24 +937,20 @@ class TestPanelOnlyAddNodeRefusedCase(unittest.TestCase):
         self.addCleanup(self.context.run_cleanup)
 
     def refused(self, *, before=("worker-1",), after=("worker-1",), wizard=None,
-                wizard_returncode=1, resolution=None, probe_returncode=0):
+                wizard_returncode=1):
         product, host, podman = installed(self.context)
         podman.results = [
             (node_surface(before), 0),
             (wizard if wizard is not None else refusal_output(), wizard_returncode),
             (node_surface(after), 0),
         ]
-        podman.resolution_report = resolution
-        podman.probe_returncode = probe_returncode
         return panel_only.case_add_node_refused(product), host, podman
 
-    def test_a_refused_attempt_reports_verification_and_leaves_the_panel_alone(self):
+    def test_a_refused_attempt_names_the_missing_panel_and_leaves_it_alone(self):
         facts, host, podman = self.refused()
-        self.assertEqual(facts.get("panel_address"), aio.ADD_NODE_REFUSED_PANEL)
-        self.assertTrue(facts.get("verification_failure_reported"))
+        self.assertTrue(facts.get("refusal_reported"))
         self.assertEqual(facts.get("wizard_returncode"), 1)
         self.assertFalse(facts.get("mutation_boundary_reached"))
-        self.assertTrue(facts.get("verification_step_reached"))
         self.assertEqual(facts.get("panel_node_names_before"), ["worker-1"])
         self.assertEqual(facts.get("panel_node_names_after"), ["worker-1"])
         self.assertEqual(host.node_add_attempts, 0, "the host ran a real node add")
@@ -874,23 +958,17 @@ class TestPanelOnlyAddNodeRefusedCase(unittest.TestCase):
         # between can have touched the Panel, and it is not a `node add`.
         self.assertNotIn("node add", wizard_script(podman))
 
-    def test_the_case_asks_the_container_what_its_panel_name_resolves_to(self):
-        _facts, _host, podman = self.refused()
-        probes = [s for s in podman.scripts if aio.ADD_NODE_REFUSED_PROBE_MARKER in s]
-        self.assertEqual(len(probes), 1, "the premise is read once, before the wizard")
-        self.assertIn("MODE=remove", probes[0])
-        self.assertIn(aio.ADD_NODE_REFUSED_PANEL, probes[0])
-        self.assertLess(
-            podman.scripts.index(probes[0]), podman.scripts.index(wizard_script(podman)),
-            "a name that resolves has to fail the case before the wizard is pointed at it",
-        )
-
-    def test_the_case_drives_the_shipped_wizard_and_stubs_only_the_mutation(self):
+    def test_the_case_feeds_empty_input_and_stubs_only_the_detection(self):
         _facts, _host, podman = self.refused()
         script = wizard_script(podman)
-        self.assertIn(aio.ADD_NODE_REFUSED_PANEL, script)
-        self.assertIn("cmd_node() {", script)
         self.assertIn("detect_local_panel() { return 1; }", script)
+        self.assertIn("< /dev/null", script,
+                      "the flow must be refused by its own sentence, not by a missing answer")
+        # The only script the case runs is the wizard: a resolution probe would
+        # have been a second one.
+        wizard_scripts = [s for s in podman.scripts if "wizard_add_node_to_panel" in s]
+        self.assertEqual(len(wizard_scripts), 1)
+        self.assertIn("cmd_node() {", script)
         self.assertLess(
             script.index("cmd_node() {"),
             script.index("wizard_add_node_to_panel"),
@@ -902,34 +980,20 @@ class TestPanelOnlyAddNodeRefusedCase(unittest.TestCase):
             self.refused(wizard=refusal_output(sentinel=True))
         self.assertIn("mutation began", str(caught.exception))
 
-    def test_a_refusal_without_a_verification_message_fails_the_case(self):
+    def test_a_refusal_without_its_sentence_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.refused(wizard=refusal_output(verification=False))
-        self.assertIn("verification failure", str(caught.exception))
+            self.refused(wizard=refusal_output(refusal=False))
+        self.assertIn("did not name the missing Panel", str(caught.exception))
+
+    def test_a_wizard_that_accepts_the_request_fails_the_case(self):
+        with self.assertRaises(AssertionError) as caught:
+            self.refused(wizard_returncode=0)
+        self.assertIn("accepted an add-node request where no Panel is managed", str(caught.exception))
 
     def test_a_changed_panel_node_list_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
             self.refused(after=("worker-1", "worker-invalid"))
         self.assertIn("changed the Panel's node list", str(caught.exception))
-
-    def test_a_panel_name_that_resolves_fails_the_case(self):
-        with self.assertRaises(AssertionError) as caught:
-            self.refused(resolution=refused_resolution_report(
-                resolution=f"10.89.0.11 {aio.ADD_NODE_REFUSED_PANEL}",
-            ))
-        self.assertIn("resolves to", str(caught.exception))
-
-    def test_a_probe_that_reports_the_name_still_steered_fails_the_case(self):
-        with self.assertRaises(AssertionError) as caught:
-            self.refused(resolution=refused_resolution_report(mode="install"))
-        self.assertIn("may still", str(caught.exception))
-
-    def test_a_resolution_the_container_could_not_measure_fails_the_case(self):
-        # No report means no premise: the case must say so, not read an empty
-        # document as a name that resolves nowhere.
-        with self.assertRaises(AssertionError) as caught:
-            self.refused(probe_returncode=9)
-        self.assertIn("exited 9", str(caught.exception))
 
     def test_the_case_is_declared_in_the_suite(self):
         suite = panel_only.cases(FakePodman(self.context))

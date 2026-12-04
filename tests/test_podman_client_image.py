@@ -68,7 +68,10 @@ def gz_artifact(path: Path, binary: Path) -> Path:
 
 class TestClientImageContract(unittest.TestCase):
     def test_matrix_pins_every_client_engine(self):
-        self.assertEqual(client_image.versions(), {"xray": "26.11.9", "mihomo": "1.19.34"})
+        self.assertEqual(
+            client_image.versions(),
+            {"xray": "26.11.9", "mihomo": "1.19.34", "singbox": "1.14.6"},
+        )
         self.assertEqual(client_image.BASE_ALIAS, "client-base")
 
     def test_build_arguments_carry_the_pinned_url_digest_and_banner(self):
@@ -79,9 +82,12 @@ class TestClientImageContract(unittest.TestCase):
         self.assertIn("1.19.34", arguments["MIHOMO_URL"])
         self.assertEqual(len(arguments["MIHOMO_SHA256"]), 64)
         self.assertIn("1.19.34", arguments["MIHOMO_EXPECT"])
+        self.assertIn("1.14.6", arguments["SINGBOX_URL"])
+        self.assertEqual(len(arguments["SINGBOX_SHA256"]), 64)
+        self.assertIn("sing-box version 1.14.6", arguments["SINGBOX_EXPECT"])
 
     def test_tag_names_the_pinned_versions(self):
-        self.assertEqual(client_image.tag(), "gowave-e2e-client:1.19.34-26.11.9")
+        self.assertEqual(client_image.tag(), "gowave-e2e-client:1.14.6-1.19.34-26.11.9")
 
     def test_engine_list_reports_how_each_engine_proves_its_version(self):
         engines = {engine["id"]: engine for engine in client_image.engine_list()}
@@ -119,18 +125,47 @@ class TestClientImageContract(unittest.TestCase):
                 client_image.CONTAINERFILE = original
 
     def test_leading_dash_version_argument_must_use_the_equals_form(self):
+        # All three quotings reach argparse as a bare dash argument, so the rule
+        # cannot depend on which one the file uses.
+        for spelling in ("--version-arg -v", '--version-arg "-v"', "--version-arg '-v'"):
+            with self.subTest(spelling=spelling):
+                original = client_image.CONTAINERFILE
+                with tempfile.TemporaryDirectory() as tmp:
+                    broken = Path(tmp) / "Containerfile.client"
+                    broken.write_text(
+                        client_image.containerfile().replace(
+                            '--version-arg="-v"', spelling),
+                        encoding="utf-8",
+                    )
+                    client_image.CONTAINERFILE = broken
+                    try:
+                        with self.assertRaises(client_image.ClientImageError) as caught:
+                            client_image.containerfile()
+                        self.assertIn("--version-arg=<arg>", str(caught.exception))
+                    finally:
+                        client_image.CONTAINERFILE = original
+
+    def test_the_rule_reads_every_quoting_of_a_dash_argument(self):
+        pattern = client_image.VERSION_ARG_LEADING_DASH
+        for spelling in ('--version-arg -v', '--version-arg "-v"', "--version-arg '-v'",
+                         '--version-arg "--version"'):
+            with self.subTest(spelling=spelling):
+                self.assertTrue(pattern.search(spelling), spelling)
+        for accepted in ("--version-arg=-v", "--version-arg=--version", "--version-arg version"):
+            with self.subTest(spelling=accepted):
+                self.assertFalse(pattern.search(accepted), accepted)
+
+    def test_the_equals_form_is_accepted(self):
         original = client_image.CONTAINERFILE
         with tempfile.TemporaryDirectory() as tmp:
-            broken = Path(tmp) / "Containerfile.client"
-            broken.write_text(
-                client_image.containerfile().replace('--version-arg="-v"', "--version-arg -v"),
+            good = Path(tmp) / "Containerfile.client"
+            good.write_text(
+                client_image.containerfile().replace('--version-arg="-v"', "--version-arg=-v"),
                 encoding="utf-8",
             )
-            client_image.CONTAINERFILE = broken
+            client_image.CONTAINERFILE = good
             try:
-                with self.assertRaises(client_image.ClientImageError) as caught:
-                    client_image.containerfile()
-                self.assertIn("--version-arg=<arg>", str(caught.exception))
+                self.assertIn("--version-arg=-v", client_image.containerfile())
             finally:
                 client_image.CONTAINERFILE = original
 
@@ -174,6 +209,29 @@ class TestClientImageContract(unittest.TestCase):
         self.assertEqual(build["containerfile"], REPO_ROOT / "tests" / "Containerfile.client")
         self.assertEqual(build["context_dir"], REPO_ROOT / "tests")
         self.assertEqual(build["build_args"], client_image.build_args())
+
+
+class TestPinnedVersionIsExact(unittest.TestCase):
+    """The pin is a version, not a substring of one."""
+
+    def test_the_pinned_token_is_accepted_inside_a_banner(self):
+        self.assertTrue(install_client_artifact.pinned_version_matches(
+            "Mihomo Meta v1.19.34 linux amd64", "v1.19.34"))
+        self.assertTrue(install_client_artifact.pinned_version_matches(
+            "Xray 26.11.9 (Xray, Penetrates Everything.)", "Xray 26.11.9"))
+        self.assertTrue(install_client_artifact.pinned_version_matches(
+            "sing-box version 1.14.6", "1.14.6"))
+
+    def test_a_version_that_merely_contains_the_pin_is_refused(self):
+        for reported in ("v1.19.34-beta", "Xray 26.11.9.1", "1.14.60", "v1.19.340"):
+            with self.subTest(reported=reported):
+                self.assertFalse(install_client_artifact.pinned_version_matches(
+                    reported, "v1.19.34" if "19" in reported else "26.11.9"
+                    if "26" in reported else "1.14.6"))
+
+    def test_a_different_product_reporting_the_same_numbers_is_refused(self):
+        self.assertFalse(install_client_artifact.pinned_version_matches(
+            "Mihomo Meta v1.19.34", "Xray v1.19.34"))
 
 
 class TestClientArtifactInstaller(unittest.TestCase):
@@ -240,7 +298,7 @@ class TestClientArtifactInstaller(unittest.TestCase):
                     archive.as_uri(), sha256_of(archive), "zip", "xray",
                     root / "xray", "Xray 26.11.9", "version",
                 )
-            self.assertIn("does not contain the pinned", str(caught.exception))
+            self.assertIn("which is not the pinned", str(caught.exception))
 
     def test_engine_that_refuses_to_report_its_version_is_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

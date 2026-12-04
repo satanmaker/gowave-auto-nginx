@@ -18,15 +18,24 @@ schema: gowave-podman-matrix/v1
 
 product:
   # The versions a deployment configures, which is what a case compares the
-  # installed binaries against. Panel and Node follow the shipped channel, as the
-  # live config's default does (`latest`); the Xray core is pinned, because the
-  # client core below is the same build and a server core that drifted from it
-  # is the mismatch Pinned Version Fidelity names.
-  panel_version: "latest"
-  node_version: "latest"
+  # installed binaries against. Every one is pinned: a suite that installs
+  # `latest` measures whatever upstream published overnight, and on 2026-12-03
+  # that happened — `gowave-node` moved from 1.1.6 to 1.1.7 between two runs of
+  # this suite and stopped leaving the config the Panel sent at
+  # <runtime>/xray.json, so WRK-06 and MN-VISION failed on all four images with
+  # no change of ours. A pinned release is what the harness is written against;
+  # moving the pin is a deliberate commit that carries the cases with it, and the
+  # product defaults in `modules/panel.sh` and `modules/node.sh` carry the same
+  # numbers.
+  panel_version: "1.4.1"
+  node_version: "1.1.7"
   xray_version: "26.11.9"
   xray_client_version: "26.11.9"
   mihomo_client_version: "1.19.34"
+  # 1.14.6 is the first client that decodes the legiz-ru sing-box template: its
+  # `dns.servers[0].type` object is unknown to 1.10.0, which dies with
+  # `dns.servers[0].type: unknown field "type"` instead of checking the config.
+  singbox_client_version: "1.14.6"
   reality_fingerprint: "firefox"
   node_api_port: 3002
   panel_api_port: 3000
@@ -150,6 +159,24 @@ clients:
     version_check:
       argument: -v
       contains: "v1.19.34"
+  - id: singbox
+    binary: sing-box
+    version_key: singbox_client_version
+    consumes: [singbox]
+    # The served `/singbox` body is a whole configuration for every profile, not
+    # a subscription a client imports, so this client is checked with
+    # `sing-box check` rather than launched against an inbound: it adds no
+    # data-plane tuple and no per-inbound case id.
+    data_plane: false
+    trust: tls certificate
+    artifact:
+      url: https://github.com/SagerNet/sing-box/releases/download/v1.14.6/sing-box-1.14.6-linux-amd64.tar.gz
+      sha256: "273e16c1c7881bee94d71e2e38f5bbb5e14971995fd8dd4e145394bf6d23311b"
+      archive: tar.gz
+      member: sing-box-1.14.6-linux-amd64/sing-box
+    version_check:
+      argument: version
+      contains: "sing-box version 1.14.6"
 
 representations:
   base64: "/api/sub/{shortUuid}"
@@ -197,9 +224,12 @@ topologies:
   # `pr` only: the pull request runs it as its own required check, while the push
   # gate keeps spending its minutes on the two traffic-plane suites.
   #
-  # Its budget matches the Multi-Node one because it runs the same two heavy
-  # steps from that suite — a real install and a real `node add` — and the `pr`
-  # wave bounds one full wave plus one recovery wave at 6300 + 6300 s.
+  # Its budget is 4500 s, not the 6300 s the Multi-Node cell carries: it installs
+  # one host with no Node, no Xray and no traffic plane, runs eight cases and has
+  # no `--require-group recovery` wave, which only the two traffic-plane
+  # topologies run. The measured PASS cell
+  # `podman-panel-only-20261201T143148-51c5a0b5` spent 1079 s of the 4500 s, so
+  # the `pr` wave bounds one install plus the API, squad and refusal probes.
   panel-only:
     nodes: []
     vision_combinations: []

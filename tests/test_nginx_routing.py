@@ -114,11 +114,27 @@ def render_panel_vhost(directory, panel_domain="panel.example.com"):
     return out.read_text()
 
 
-def nginx_block(text, header):
-    """Return the body of the first block whose opening line contains ``header``."""
-    start = text.index(header)
+def nginx_block(text, header, prefix=False):
+    """Return the body of the block whose opening line *is* ``header``.
+
+    The match is anchored to a whole line rather than taken as a substring:
+    ``location ^~ /api/`` is a prefix of ``location ^~ /api/sub/``, and an
+    unanchored search returned the sub-location's body, so the guard that reads
+    five client-address headers checked them against the wrong block. ``prefix``
+    is for the one call site that names the start of a long regex line and has
+    no shorter exact form to ask for.
+    """
+    stem = header.rstrip()
+    if stem.endswith("{"):
+        stem = stem[:-1].rstrip()
+    tail = r"[^\n]*" if prefix else ""
+    pattern = re.compile(rf"(?m)^\s*{re.escape(stem)}{tail}\s*\{{\s*$")
+    match = pattern.search(text)
+    if match is None:
+        raise AssertionError(f"no block opens with: {header}")
+    start = match.start()
     depth = 0
-    for index in range(start, len(text)):
+    for index in range(match.end() - 1, len(text)):
         if text[index] == "{":
             depth += 1
         elif text[index] == "}":
@@ -304,6 +320,24 @@ class TestNginxRouting(unittest.TestCase):
                     + r")\s+\$http_",
                 )
 
+    def test_the_block_lookup_is_anchored_to_a_whole_line(self):
+        # `location ^~ /api/` is a prefix of `location ^~ /api/sub/`, and an
+        # unanchored lookup answered with the sub-location's body — so the guard
+        # above read the wrong block and never saw the five headers it names.
+        text = (
+            "server {\n"
+            "    location ^~ /api/sub/ {\n"
+            "        add_header X-Sub only;\n"
+            "    }\n"
+            "    location ^~ /api/ {\n"
+            "        add_header X-Api only;\n"
+            "    }\n"
+            "}\n"
+        )
+        block = nginx_block(text, "location ^~ /api/")
+        self.assertIn("add_header X-Api only;", block)
+        self.assertNotIn("add_header X-Sub only;", block)
+
     def test_panel_vhost_subscription_headers_are_status_independent(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             c = render_panel_vhost(tmpdir)
@@ -358,7 +392,7 @@ class TestNginxRouting(unittest.TestCase):
                 "ClashforWindows/0.20.39",
                 "mihomo/1.18.0",
                 "v2rayN/6.31",
-                "sing-box 1.10.0",
+                "sing-box 1.14.6",
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/130.0",
                 "GoWave/1.0",
             )
@@ -427,7 +461,7 @@ class TestNginxRouting(unittest.TestCase):
     def test_panel_vhost_scanner_set_is_anchored_and_cannot_shadow_product_routes(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             c = render_panel_vhost(tmpdir)
-            block = nginx_block(c, "location ~* ^/(?:")
+            block = nginx_block(c, "location ~* ^/(?:", prefix=True)
             self.assertIn("return 444;", block)
             pattern = re.search(r"location ~\* (\^/.*?) \{", block).group(1)
             closed = (

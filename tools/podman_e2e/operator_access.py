@@ -576,6 +576,7 @@ def _interactive(
 def case_domain_input_is_validated_before_network(product: Any, context: Any) -> Dict[str, Any]:
     """``OP-01``: the strict parser decides every value before either VPS is dialled."""
     rejected: List[str] = []
+    invalid_codes: Dict[str, int] = {}
     connections: List[Tuple[str, int]] = []
     reasons: Dict[str, str] = {}
     for label, (override, expected) in _INVALID_INPUTS.items():
@@ -601,6 +602,7 @@ def case_domain_input_is_validated_before_network(product: Any, context: Any) ->
         )
         rejected.append(label)
         reasons[label] = expected
+        invalid_codes[label] = code
         connections.extend(dialled)
 
     dialled = []
@@ -641,7 +643,10 @@ def case_domain_input_is_validated_before_network(product: Any, context: Any) ->
         "valid_input_bootstraps": len(bootstraps),
         "valid_input_connections": len(dialled),
         "validation_precedes_bootstrap": parse_at < bootstrap_at,
-        "invalid_exit_code": code,
+        # The parser's own refusal code, taken from the invalid runs: `code` was
+        # rebound to the valid run below, so the field published the valid path's
+        # status and could never show a refusal code.
+        "invalid_exit_code": min(invalid_codes.values()),
     }
 
 

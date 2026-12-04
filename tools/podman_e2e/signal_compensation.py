@@ -445,6 +445,8 @@ EVIDENCE = (
 )
 
 _NAMES = tuple(name for name, _signal, _tamper in SCENARIOS)
+#: The runs whose compensation restores: `tampered` is the failing direction.
+_RESTORABLE = tuple(name for name, _signal, tamper in SCENARIOS if tamper == "0")
 
 _REQUIRED = tuple(
     [f"{name}.{key}" for name in _NAMES for key in (
@@ -453,9 +455,11 @@ _REQUIRED = tuple(
         "restore_preserved_path", "restore_preserved_target",
         "target_before", "target_after",
     )]
-    + ["term.target_mode_before", "term.target_mode_after", "term.target_mutated",
-       "term.journal_mode", "term.journal_state", "term.temp_file_left",
-       "tampered.tamper_armed"]
+    + [f"{name}.{key}" for name in _NAMES for key in (
+        "target_mode_before", "target_mode_after", "journal_mode", "journal_state",
+        "temp_file_left",
+    )]
+    + ["term.target_mutated", "tampered.tamper_armed"]
 )
 
 
@@ -489,15 +493,19 @@ def _evidence(values: Dict[str, str]) -> Dict[str, bool]:
             all(values[f"{name}.compensation_calls"] == "1" for name in _NAMES),
         "no_mutation_after_the_signal":
             not any(_flag(values, f"{name}.mutation_after_signal") for name in _NAMES),
+        # Every verdict below reads all three runs: the driver records the same
+        # facts for HUP and INT, and reading only `term.*` let a run whose
+        # cleanup never happened pass on its sibling's evidence.
         "interruption_state_is_persisted":
-            _flag(values, "term.journal_retained")
-            and values["term.journal_state"] == "started"
-            and values["term.journal_mode"] == "600",
+            all(_flag(values, f"{name}.journal_retained") for name in _RESTORABLE)
+            and all(values[f"{name}.journal_state"] == "started" for name in _RESTORABLE)
+            and all(values[f"{name}.journal_mode"] == "600" for name in _RESTORABLE),
         "compensation_restored_the_before_image":
-            values["term.target_after"] == values["term.target_before"],
+            all(values[f"{name}.target_after"] == values[f"{name}.target_before"]
+                for name in _RESTORABLE),
         "compensation_restored_the_mode":
-            values["term.target_mode_after"] == values["term.target_mode_before"]
-            and values["term.target_mode_before"] != "644",
+            all(values[f"{name}.target_mode_after"] == values[f"{name}.target_mode_before"]
+                and values[f"{name}.target_mode_before"] != "644" for name in _RESTORABLE),
         # The restore verifies every file it writes against the digest it
         # recorded, and a path it cannot verify is preserved and named. Nothing
         # named across the three restorable runs is that verdict read back.
@@ -511,7 +519,8 @@ def _evidence(values: Dict[str, str]) -> Dict[str, bool]:
         "signal_exit_is_nonzero":
             all(code == "128" for code in exit_codes.values())
             and not any(_flag(values, f"{name}.handler_alive") for name in _NAMES),
-        "temp_files_are_cleaned": not _flag(values, "term.temp_file_left"),
+        "temp_files_are_cleaned":
+            not any(_flag(values, f"{name}.temp_file_left") for name in _RESTORABLE),
         "journal_survives_every_signal":
             all(_flag(values, f"{name}.journal_retained") for name in ("term", "hup", "int")),
     }

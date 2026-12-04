@@ -14,8 +14,10 @@ product code on it.
 from __future__ import annotations
 
 import json
+import os
 import re
 import shlex
+import threading
 import time
 import uuid
 from datetime import datetime, timezone
@@ -36,7 +38,9 @@ from . import (
     hook_ownership,
     ingress,
     ingress_matrix,
+    unreachable,
     matrix,
+    target_image,
     operator_access,
     ownership,
     firewall_image,
@@ -74,6 +78,7 @@ from .runner import (
 # One version rule for both contours: the live runner interrogates the same three
 # binaries over SSH, and a second copy would let the two disagree about what a
 # pin means.
+from tools.live_vps.deployment import panel_policy_command
 from tools.live_vps.versions import output_matches_expected_version, version_token
 # The redaction contract is one filter, so both contours register into the same
 # registry: a secret the case registered is redacted from every artifact the run
@@ -85,6 +90,66 @@ INSTALL_CASE_ID = "AIO-INSTALL"
 # The real install downloads releases, resolves packages, and issues three
 # certificates; the ceiling is a hang guard, not an expectation.
 INSTALL_TIMEOUT_SECONDS = 5400
+
+# The Node's start is held open for this long so the window between "the service
+# listens" and "the installer returned" can be probed from a foreign container.
+# Long enough for the probe's own round trip, short enough not to dominate a cell.
+PRESTART_STALL_SECONDS = 45
+#: The window is watched for as long as the install it observes may run.
+#:
+#: The Node step comes late in the install — after packages, the Panel, the
+#: certificates and NGINX — so a fixed cap shorter than a slow install ends the
+#: watch before the unit is ever started. Measured on ubuntu-26.04 on 2026-12-04:
+#: the install spent 39 minutes on a degrading APT mirror, the Node started at
+#: the end, and a 900-second cap reported "the Node never listened" about a node
+#: that was listening by the time the run ended. The loop still ends as soon as
+#: the install thread returns, so this is a hang guard, not a wait.
+PRESTART_WINDOW_SECONDS = INSTALL_TIMEOUT_SECONDS
+PRESTART_DROPIN = "/etc/systemd/system/gowave-node.service.d/50-prestart-stall.conf"
+
+
+def prestart_dropin(seconds: int = PRESTART_STALL_SECONDS) -> str:
+    """The drop-in that holds `systemctl start gowave-node` open after the unit is up."""
+    return (
+        "[Service]\n"
+        "# Acceptance only: the start is held open so the Node API port can be probed\n"
+        "# from a foreign container while the installer is still running.\n"
+        f"ExecStartPost=/bin/sleep {int(seconds)}\n"
+    )
+
+
+def wait_for_listener(listening: Any, thread: Any, timeout_seconds: int) -> str:
+    """How the window ended: `bound`, `install-returned`, or `expired`.
+
+    The three are not the same finding. `install-returned` says the product
+    finished its install without the Node ever listening, which is a defect;
+    `expired` says the watch ended while the install was still running, so
+    nothing about the Node was observed. Reporting the second as the first
+    invents a defect the evidence does not name.
+    """
+    deadline = time.monotonic() + timeout_seconds
+    while thread.is_alive():
+        if listening():
+            return "bound"
+        if time.monotonic() >= deadline:
+            return "expired"
+        time.sleep(3)
+    return "install-returned"
+
+
+def window_verdict(foreign_refused: bool, loopback_open: bool, denied_in_tables: bool) -> List[str]:
+    """What the pre-start window must have shown, as the reasons it did not."""
+    problems: List[str] = []
+    if not foreign_refused:
+        problems.append(
+            "a foreign container reached the Node API port while the installer was still running")
+    if not loopback_open:
+        problems.append(
+            "the Node API port did not answer on loopback during the window, so the probe "
+            "measured a stopped service rather than the policy")
+    if not denied_in_tables:
+        problems.append("the host's own tables carried no deny for the Node API port during the window")
+    return problems
 
 # The artifact cases drive the shipped shell helpers from this checkout instead
 # of from the container, so the verdict is about the file the release ships.
@@ -184,9 +249,10 @@ REPRESENTATION_MEDIA_TYPES = {
     "clash": "text/yaml",
     "singbox": "application/json",
 }
-# Non-base64 representations are validated structurally; these two are loaded by
-# the real engine that consumes them.
-ENGINE_LOADED: Sequence[str] = ("base64", "xray-json", "mihomo", "clash")
+# Every representation is loaded by the real engine that consumes it: the
+# share-link list and the Xray JSON by `xray run -test`, the Mihomo and Clash
+# YAML by `mihomo -t`, and `/singbox` by `sing-box check` with the pinned 1.14.6.
+ENGINE_LOADED: Sequence[str] = ("base64", "xray-json", "mihomo", "clash", "singbox")
 
 # The product emits this uTLS fingerprint on REALITY and TLS transports, and the
 # matrix pins the same value; a subscription that lost it is not importable.
@@ -1029,8 +1095,13 @@ if MODE == "renew":
     started = time.monotonic()
     attempts = []
     renewal, log_text = None, ""
+    attempt_before = report["live"]
     for attempt in range(1, RENEWAL_ATTEMPTS + 1):
         attempt_dir = "%s-%d" % (LOG_DIR, attempt)
+        # The reading this attempt starts from. A retried attempt follows a
+        # success that installed a leaf of its own, so only the reading taken
+        # here can attribute what happens next to the attempt that is reported.
+        attempt_before = live()
         renewal = run(
             ("certbot", "renew", "--cert-name", DOMAIN, "--force-renewal",
              "--non-interactive", "--no-random-sleep-on-renew", "--logs-dir", attempt_dir),
@@ -1042,6 +1113,7 @@ if MODE == "renew":
             "attempt": attempt,
             "returncode": renewal["returncode"],
             "challenged": performed,
+            "serial_before": attempt_before.get("serial"),
         })
         # A failed attempt is the answer when an outage is installed, so only the
         # silent one — success with no challenge — is worth asking again.
@@ -1059,6 +1131,9 @@ if MODE == "renew":
             "attempts": attempts,
         },
         "certbot_log": log_text,
+        # What the reported attempt started from, which is the only reading a
+        # "the failure changed nothing" claim may compare against.
+        "live_before_renewal": attempt_before,
         "live_after": live(),
         "archive_after": archive(),
         "service_after": after_hook,
@@ -1720,7 +1795,12 @@ class AioProduct:
             self.install_case_id, "the installed host",
             hosts_block_facts(self.podman, host.target_name, self.install_case_id),
         )
-        self.outcome = host.install()
+        # The windows this case measures is the installer's own start of the Node:
+        # the unit is held open after it is up, and a foreign container probes the
+        # API port while the installer has not returned yet.
+        window = self.measure_prestart_window(host)
+        self.outcome = window.pop("outcome")
+        self.prestart_window = window
         require(
             self.install_case_id,
             self.outcome.ok,
@@ -1729,6 +1809,9 @@ class AioProduct:
         )
         record = host.evidence(self.outcome)
         record["core_host_block"] = core_block
+        record["prestart_window"] = {
+            key: value for key, value in window.items() if key != "outcome"
+        }
         # The install is not complete until the binaries it deployed are asked
         # what they are: a host that answers health checks while running a version
         # nobody configured is the failure this case exists to report.
@@ -1738,6 +1821,117 @@ class AioProduct:
         # what the file is now.
         record.update(self.pinned_core_step())
         return record
+
+    def measure_prestart_window(self, host: Any) -> Dict[str, Any]:
+        """Install with the Node's start held open, and probe the API port meanwhile.
+
+        The upstream installer starts `gowave-node` and keeps working, so a
+        drop-in with `ExecStartPost=/bin/sleep N` holds that `systemctl start`
+        open and leaves the window between "the service listens" and "the
+        installer returned" observable from outside. The drop-in is removed as
+        soon as the probe has run, so the install finishes on its own.
+
+        A podman double that cannot run a container records the window as not
+        measured instead of failing the install: the measurement is an
+        acceptance step, not a condition of the install.
+        """
+        outcome: Dict[str, Any] = {}
+
+        def run_install() -> None:
+            outcome["install"] = host.install()
+
+        facts: Dict[str, Any] = {"dropin_written": False}
+        # A double that cannot remove a container cannot run the probe either; the
+        # real wrapper carries `_run`, a test double does not.
+        if not hasattr(self.podman, "_run"):
+            facts["reason"] = "the podman double cannot start the foreign probe container"
+            run_install()
+            facts["outcome"] = outcome.get("install")
+            return facts
+        write = self.podman.exec_bash(
+            host.target_name,
+            "install -d -m 0755 /etc/systemd/system/gowave-node.service.d && "
+            f"printf '%s' {shlex.quote(prestart_dropin())} > {PRESTART_DROPIN} && "
+            "systemctl daemon-reload",
+            check=False,
+        )
+        facts["dropin_written"] = write.returncode == 0
+        thread = threading.Thread(target=run_install, name="aio-install", daemon=True)
+        thread.start()
+        if facts["dropin_written"]:
+            facts.update(self._probe_while_stalled(host, thread))
+            self.podman.exec_bash(
+                host.target_name, f"rm -f {PRESTART_DROPIN} && systemctl daemon-reload",
+                check=False,
+            )
+        thread.join(INSTALL_TIMEOUT_SECONDS)
+        require(self.install_case_id, not thread.is_alive(),
+                "the install did not return after the stall was removed")
+        facts["outcome"] = outcome.get("install")
+        return facts
+
+    def _probe_while_stalled(self, host: Any, thread: Any) -> Dict[str, Any]:
+        """Wait for the Node to listen, then probe it from a foreign container."""
+        facts: Dict[str, Any] = {"listener_bound": False}
+
+        def listening() -> bool:
+            result = self.podman.exec_bash(
+                host.target_name, "ss -ltnH 2>/dev/null | grep -c ':3002 ' || true", check=False,
+            )
+            return (result.stdout or "").strip() not in ("", "0")
+
+        facts["window"] = wait_for_listener(listening, thread, PRESTART_WINDOW_SECONDS)
+        facts["listener_bound"] = facts["window"] == "bound"
+        if not facts["listener_bound"]:
+            facts["reason"] = {
+                "install-returned": "the install returned without the Node ever listening",
+                "expired": f"the watch ended after {PRESTART_WINDOW_SECONDS} s while the install "
+                           "was still running",
+            }.get(facts["window"], f"the window ended as {facts['window']!r}")
+            return facts
+        probe = f"{host.target_name}-prestart-probe"
+        image = target_image.build(self.podman, self.distribution)
+        self.podman.run(
+            name=probe, image_alias=image, network=host.network,
+            privileged=False, read_only_repo=False, command=["sleep", "180"],
+        )
+        try:
+            address = host.plan.target_ip
+            foreign = self.podman.exec(
+                probe, ["bash", "-c",
+                        f"timeout 3 bash -c 'echo > /dev/tcp/{address}/3002' 2>/dev/null"],
+                check=False, timeout=60,
+            )
+            loopback = self.podman.exec_bash(
+                host.target_name,
+                "timeout 3 bash -c 'echo > /dev/tcp/127.0.0.1/3002' 2>/dev/null", check=False,
+            )
+            # Every instrument the host itself carries: UFW may have written the
+            # rule through iptables-nft or iptables-legacy, and `nft list ruleset`
+            # sees only the first. The count is of lines naming the port in any of
+            # them, which is what "the host's own tables carry the deny" means.
+            tables = self.podman.exec_bash(
+                host.target_name,
+                "{ ufw status 2>/dev/null; nft list ruleset 2>/dev/null; "
+                "iptables-save 2>/dev/null; iptables -S 2>/dev/null; } | grep -c '3002' || true",
+                check=False,
+            )
+        finally:
+            # The run's ownership labels would collect it too; removing it here
+            # keeps the network free for the cases that follow this install.
+            self.podman._run(["rm", "-f", probe], check=False)
+        denied_rows = (tables.stdout or "").strip()
+        facts.update({
+            "foreign_connection": "refused" if foreign.returncode != 0 else "connected",
+            "loopback_connection": "open" if loopback.returncode == 0 else "closed",
+            "deny_rows": int(denied_rows) if denied_rows.isdigit() else 0,
+        })
+        problems = window_verdict(
+            foreign.returncode != 0, loopback.returncode == 0,
+            facts["deny_rows"] > 0,
+        )
+        require(self.install_case_id, not problems, "; ".join(problems))
+        return facts
 
     def pinned_core_step(self) -> Dict[str, Any]:
         """The pinned-core step's success line, read from the install's output.
@@ -2268,6 +2462,48 @@ def required_subscription_hosts(product: AioProduct) -> Set[str]:
     return set(domains.get("required_hosts") or set())
 
 
+def _require_mihomo_reaches_nodes(
+    case_id: str, mihomo: Dict[str, Any], product: AioProduct,
+    endpoints: Optional[List[Dict[str, Any]]] = None,
+) -> Set[str]:
+    """Every node of the run has to be a server in the served YAML.
+
+    The endpoints are read from the probe's allow-listed fields, and the missing
+    names are what the case reports. ``endpoints`` lets a probe replay the same
+    assertion over the facts a dropped guard would produce: the allow-list is
+    what keeps ``server`` in the output, so an endpoint set without it must
+    fail here — otherwise this assertion is green for any subscription at all.
+    """
+    entries = mihomo.get("proxy_endpoints") if endpoints is None else endpoints
+    servers = {str(entry.get("server") or "") for entry in entries or []}
+    missing = sorted(required_subscription_hosts(product) - servers)
+    require(case_id, not missing,
+            f"the Mihomo YAML addresses {sorted(servers)} but never "
+            f"{', '.join(missing)}, so the client it configures cannot reach that node")
+    return servers
+
+
+def mihomo_reach_probe(
+    case_id: str, mihomo: Dict[str, Any], product: AioProduct,
+) -> Dict[str, Any]:
+    """Apply the reach assertion to the endpoints a dropped allow-list produces."""
+    stripped = [
+        {key: value for key, value in entry.items() if key != "server"}
+        for entry in mihomo.get("proxy_endpoints") or []
+    ]
+    try:
+        _require_mihomo_reaches_nodes(case_id, mihomo, product, endpoints=stripped)
+    except AssertionError as error:
+        return {
+            "mutation": "the proxy allow-list drops `server`",
+            "outcome": str(error)[:400],
+        }
+    raise AssertionError(
+        f"{case_id}: the reach assertion accepted endpoints without `server`, so it does "
+        "not prove the subscription addresses this run's nodes"
+    )
+
+
 def subscription_protocol_counts(product: AioProduct) -> Dict[str, int]:
     """How many share links each protocol owes, counted from the served inbounds."""
     counts: Dict[str, int] = {}
@@ -2384,6 +2620,9 @@ def case_services(product: AioProduct) -> Dict[str, Any]:
     return {
         "units": states,
         "listeners": sorted(addresses),
+        # What the install saw while the Node was starting, beside the final
+        # state above: the port is denied before the listener exists, not after.
+        "prestart_policy": getattr(product, "prestart_window", {}),
         "update_helper": {
             "runtime_owner": runtime_owner,
             "runtime_mode": runtime_mode,
@@ -2393,6 +2632,15 @@ def case_services(product: AioProduct) -> Dict[str, Any]:
             "unprivileged_dropin": dropin_stat,
         },
     }
+
+
+def case_panel_policy(product: AioProduct) -> Dict[str, Any]:
+    result = product.host_script(panel_policy_command("/repo"), timeout=30)
+    require("AIO-06", result.returncode == 0, f"Panel policy probe failed: {result.stderr.strip()}")
+    panel_policy = dict(line.split("=", 1) for line in result.stdout.splitlines())
+    require("AIO-06", panel_policy.get("HealthHTTP") == "200" and bool(panel_policy.get("InvocationID")),
+            "Panel policy probe did not identify a healthy invocation")
+    return {"panel_policy": panel_policy}
 
 
 def case_panel_ready(product: AioProduct) -> Dict[str, Any]:
@@ -2674,40 +2922,22 @@ def panel_probe(product: AioProduct, case_id: str, scope: str, extra: str = "") 
         return {}
 
 
-# The Panel the add-node refusal case names. A bare address never reaches the
-# probe the case is about — the wizard refuses it first, because a certificate
-# names a domain — and a name pointed at a loopback alias would not be refused
-# either: the product's own NGINX listens on 443 of every local address, so the
-# flow would meet that listener and report its certificate. The name is left to
-# resolve nowhere, which the ``.invalid`` TLD reserves: the API check then fails
-# on reachability, which is the step under test.
-ADD_NODE_REFUSED_PANEL = "panel-unverifiable.invalid"
-ADD_NODE_REFUSED_PROBE_MARKER = "gowave-e2e-add-node-refused-probe"
-# One resolution query in the container; the ceiling guards a stalled script,
-# not the expected cost.
-ADD_NODE_REFUSED_PROBE_TIMEOUT_SECONDS = 120
-
-# Every message ``wizard_verify_panel_api`` prints on a path that ends in
-# ``return 1``. The case accepts the set rather than one string: which step
-# fails depends on whether the address answers at all and whether what it
-# answers with is a certificate, and the claim under test is only that the flow
-# stops inside the verification step.
-PANEL_VERIFICATION_FAILURES = (
-    "TLS certificate verification failed.",
-    "Could not retrieve certificate.",
-    "Panel API unreachable.",
-    "Panel verification cancelled.",
-)
+# The add-node refusal case runs the operator's flow on a host that runs no
+# Panel. The wizard asks nothing on stdin: a prompt would hang instead of
+# refusing, so the empty input is part of the probe rather than a driver detail.
+# The sentence is read in English because the probe pins the language.
+ADD_NODE_NO_PANEL_REFUSAL = "Nodes are added only from the Panel host"
 
 
 def add_node_refusal_script() -> str:
-    """The operator's add-node wizard, run against a Panel it cannot verify.
+    """The operator's add-node wizard where the managed Panel is not.
 
     ``detect_local_panel`` is overridden because the host under test does run a
-    Panel: the mistake being refused is pointing the flow at some other address,
-    not failing to detect the local one. ``cmd_node`` is the mutation boundary,
-    so it is replaced by a printed sentinel — whether that line appears is the
-    fact that says the refused attempt never reached the Worker deployment.
+    Panel: the mistake being refused is running the flow somewhere the managed
+    Panel is not, and a second Panel is not something this installer offers.
+    ``cmd_node`` is the mutation boundary, so it is replaced by a printed
+    sentinel — whether that line appears is the fact that says the refused
+    attempt never reached the Worker deployment.
     """
     return "\n".join([
         "set -Eeuo pipefail",
@@ -2716,51 +2946,11 @@ def add_node_refusal_script() -> str:
         "set +e",
         "detect_local_panel() { return 1; }",
         "cmd_node() { printf 'GOWAVE_CMD_NODE_CALLED\\n'; }",
-        f"wizard_add_node_to_panel <<< '{ADD_NODE_REFUSED_PANEL}'",
+        "GOWAVE_WIZARD_LANG=en wizard_add_node_to_panel < /dev/null",
         "wizard_rc=$?",
         "printf 'GOWAVE_WIZARD_EXIT=%d\\n' \"$wizard_rc\"",
         "exit \"$wizard_rc\"",
     ])
-
-
-def add_node_refused_resolution(podman, container: str, case_id: str) -> Dict[str, Any]:
-    """Ask the container what the refusal case's Panel name resolves to.
-
-    The probe is the shared hosts-block script in ``remove`` mode: it drops any
-    entry this case wrote into a container that is reused across cases, then
-    reports what ``getent`` answers for the name with nothing steered. Its own
-    request reading is not asked for — a name that resolves at all is the
-    failure this probe exists to catch.
-    """
-    script = hosts_block_script(
-        "remove", ADD_NODE_REFUSED_PANEL, marker=ADD_NODE_REFUSED_PROBE_MARKER,
-    )
-    result = podman.exec_bash(
-        container, script, check=False, timeout=ADD_NODE_REFUSED_PROBE_TIMEOUT_SECONDS,
-    )
-    return probe_json(case_id, f"the resolution of {ADD_NODE_REFUSED_PANEL}", result)
-
-
-def require_add_node_refused_premise(case_id: str, report: Dict[str, Any]) -> None:
-    """Refuse the case when its Panel name resolves anywhere at all.
-
-    A name that answers is not the mistake under test: whatever it reaches holds
-    a certificate, so the verification the flow reports would be a refusal of
-    that certificate rather than of a Panel that cannot be found.
-    """
-    resolution = str(report.get("resolution") or "")
-    require(
-        case_id,
-        report.get("mode") == "remove",
-        f"the resolution probe reports {report.get('mode')!r}, so a steered entry may still "
-        f"be in force for {ADD_NODE_REFUSED_PANEL}",
-    )
-    require(
-        case_id,
-        not resolution,
-        f"{ADD_NODE_REFUSED_PANEL} resolves to {resolution!r}, so the flow could reach a "
-        "Panel that answers instead of a name nothing can verify",
-    )
 
 
 def case_panel_auth(product: AioProduct) -> Dict[str, Any]:
@@ -4619,6 +4809,46 @@ def case_acme_fail_closed(product: AioProduct) -> Dict[str, Any]:
     }
 
 
+def case_prestart_window(product: AioProduct, context: Any) -> Dict[str, Any]:
+    """AIO-PRESTART-WINDOW: the API port is denied while the Node is starting.
+
+    The measurement happens inside the install, because the window exists only
+    there: the unit's start is held open after it is up and before the installer
+    returns. This case asserts what the install recorded, so a run that removed
+    the measurement cannot pass by pointing at an absent fact.
+    """
+    facts = getattr(product, "prestart_window", None)
+    require(
+        "AIO-PRESTART-WINDOW", isinstance(facts, dict) and facts,
+        "the install recorded no pre-start window: the stall drop-in was not written or "
+        "the measurement never ran",
+    )
+    require("AIO-PRESTART-WINDOW", facts.get("dropin_written") is True,
+            f"the stall drop-in was not written: {facts.get('dropin_written')!r}")
+    if facts.get("window") == "expired":
+        # The watch ended before the install did, so the Node was never observed
+        # either way. Measured on ubuntu-26.04 on 2026-12-04, where a degrading
+        # APT mirror stretched the install past the old 900-second cap.
+        raise CaseIncomplete(
+            f"AIO-PRESTART-WINDOW: the watch ended after {PRESTART_WINDOW_SECONDS} s while the "
+            f"install was still running, so the Node was never observed: {facts.get('reason')!r}",
+        )
+    require("AIO-PRESTART-WINDOW", facts.get("listener_bound") is True,
+            f"the Node never listened during the window: {facts.get('reason')!r}")
+    problems = window_verdict(
+        facts.get("foreign_connection") == "refused",
+        facts.get("loopback_connection") == "open",
+        int(facts.get("deny_rows") or 0) > 0,
+    )
+    require("AIO-PRESTART-WINDOW", not problems, "; ".join(problems))
+    return {
+        "listener_bound": facts.get("listener_bound"),
+        "foreign_connection": facts.get("foreign_connection"),
+        "loopback_connection": facts.get("loopback_connection"),
+        "deny_rows": facts.get("deny_rows"),
+    }
+
+
 def case_installer_pin(product: AioProduct) -> Dict[str, Any]:
     """AIO-NEG-PIN: a floating branch or an unverified installer never runs.
 
@@ -5581,8 +5811,16 @@ def require_failure_left_the_lineage_alone(
     Certbot only saves on success, so the archive growing without a new leaf — or
     the leaf changing without a served reload — would mean the certificate the
     host depends on was mutated by an attempt that never succeeded.
+
+    The comparison starts from the reading taken immediately before the attempt
+    whose verdict is being explained, not from the phase's opening one: a phase
+    that first produced a certificate without performing a challenge (the fixture
+    reusing a valid authorization) legitimately replaced the leaf, and blaming
+    that replacement on the attempt that then failed would report a fixture's
+    reuse as a product defect. The attempt list travels with the verdict so both
+    events stay visible.
     """
-    before = facts.get("live") or {}
+    before = facts.get("live_before_renewal") or facts.get("live") or {}
     after = facts.get("live_after") or {}
     require(case_id, before.get("present") and after.get("present"),
             f"{role}: the lineage for {domain} disappeared after a failed renewal "
@@ -5601,6 +5839,7 @@ def require_failure_left_the_lineage_alone(
         "serial": after.get("serial"),
         "not_before": after.get("not_before"),
         "archive": archive_after,
+        "attempts": (facts.get("renewal") or {}).get("attempts") or [],
     }
 
 
@@ -5614,7 +5853,8 @@ def require_failure_left_the_certificate_serving(
     renewal: the validator failing must not take the served certificate with it.
     """
     verified = require_client_certificate(case_id, role, domain, report, expected_status)
-    unchanged = (facts.get("live") or {}).get("not_before_epoch")
+    unchanged = (facts.get("live_before_renewal") or facts.get("live") or {}).get(
+        "not_before_epoch")
     require(case_id, isinstance(unchanged, int),
             f"{role}: the installed certificate for {domain} reports no parseable notBefore")
     served = verified.get("not_before")
@@ -6238,6 +6478,10 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
     # signing key and, on an All-in-One host, the Node's key — are each readable
     # on the host the probe ran on, so the probe has to have found more than the
     # one value it could always fall back on before its counts mean anything.
+    require("SUB-SERVED", int(facts.get("secret_skipped") or 0) == 0,
+            f"{facts.get('secret_skipped')!r} value(s) in the product's environment files were "
+            "too short to scan, so the needle count below covers fewer secrets than the host "
+            "holds and a zero hit count is not evidence")
     require("SUB-SERVED", int(facts.get("secret_needles") or 0) >= 2,
             f"the secret scan looked for {facts.get('secret_needles')!r} value(s), so a zero hit "
             "count is not evidence: the administrator's password and the keys in the product's "
@@ -6429,19 +6673,19 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
     # A subscription that loads is not yet a subscription for this cluster: the
     # YAML has to address the Worker too, or the client would only ever reach the
     # Master. Every name the run configured for its nodes must appear as a server.
-    mihomo_servers = {
-        str(entry.get("server") or "")
-        for entry in (loaded.get("mihomo") or {}).get("proxy_details") or []
-    }
-    missing_servers = sorted(required_subscription_hosts(product) - mihomo_servers)
-    require("SUB-SERVED", not missing_servers,
-            f"the Mihomo YAML addresses {sorted(mihomo_servers)} but never "
-            f"{', '.join(missing_servers)}, so the client it configures cannot reach that node")
+    mihomo_servers = _require_mihomo_reaches_nodes(case_id="SUB-SERVED", mihomo=mihomo, product=product)
 
     singbox = loaded.get("singbox") or {}
     require("SUB-SERVED", singbox.get("parsed"), "the sing-box JSON did not parse")
     require("SUB-SERVED", int(singbox.get("outbounds") or 0) > 0,
             "the sing-box JSON carries no outbounds")
+    # The representation has a consumer: the pinned binary checks the served body
+    # itself, and the version is read back from that binary. A label alone would
+    # not notice that 1.10.0 rejects the legiz template's `dns.servers[0].type`.
+    require("SUB-SERVED", singbox.get("check_exit") == 0,
+            f"the pinned sing-box binary refused the served body: {singbox.get('check_exit')!r}")
+    require("SUB-SERVED", "sing-box version 1.14.6" in str(singbox.get("version") or ""),
+            f"the /singbox body was checked by {singbox.get('version')!r}, not the pinned 1.14.6")
 
     # The private half of REALITY never leaves the Panel: a client is issued
     # `publicKey` and has no reader for the other one, so a document that carries
@@ -6497,9 +6741,45 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
         evidence[f"{name}_client_fingerprints"] = ",".join(record.get("client_fingerprints") or [])
         evidence[f"{name}_private_keys"] = record.get("private_keys")
     evidence["mihomo_servers"] = ",".join(sorted(mihomo_servers))
+    # The assertion above is only evidence if it can fail: replay it over the
+    # endpoints an allow-list without `server` would leave and keep the reason.
+    # The runner flattens evidence to scalars, so the probe reports two strings.
+    probe = mihomo_reach_probe("SUB-SERVED", mihomo, product)
+    evidence["mutation_probe"] = probe["mutation"]
+    evidence["mutation_outcome"] = probe["outcome"]
     evidence["base64_private_keys"] = base64.get("private_keys")
     evidence["singbox_outbounds"] = singbox.get("outbounds")
     evidence["singbox_private_keys"] = singbox.get("private_keys")
+    evidence["singbox_check_exit"] = singbox.get("check_exit")
+    evidence["singbox_binary_version"] = singbox.get("version")
+
+    # A routing preset is a row replacement, so the served bodies are where it
+    # has to be visible: the legiz bundles ship their own remote rule sets, and
+    # the Panel's seed template carries none. The counts are recorded for a run
+    # without a preset too, so the two runs are comparable instead of one of
+    # them asserting nothing.
+    mihomo = loaded.get("mihomo") or {}
+    clash = loaded.get("clash") or {}
+    # Evidence is flattened to primitives by the runner, so each count is its own
+    # scalar and the Xray rule counts are joined in the order the profiles were
+    # served.
+    rule_counts = [int(count) for count in (xray_json.get("routing_rules") or [])]
+    evidence["routing_mihomo_rule_providers"] = int(mihomo.get("rule_providers") or 0)
+    evidence["routing_clash_rule_providers"] = int(clash.get("rule_providers") or 0)
+    evidence["routing_singbox_rule_sets"] = int(singbox.get("rule_sets") or 0)
+    evidence["routing_xray_rule_counts"] = ",".join(str(count) for count in rule_counts)
+    preset = (os.environ.get("GOWAVE_E2E_ROUTING_PRESET") or "").strip()
+    evidence["routing_preset"] = preset or "none"
+    if preset and preset != "none":
+        require("SUB-SERVED", int(mihomo.get("rule_providers") or 0) > 0,
+                f"the run asked for routing preset {preset!r}, but the served Mihomo document "
+                f"carries no rule-providers block: {mihomo.get('rule_providers')!r}")
+        # `/v2ray-json` and `/singbox` are rendered from the Panel's own profile
+        # blocks, so a preset cannot carry them: replacing either row made the
+        # endpoint answer zero bytes. Mihomo is the representation the probe
+        # reads that a preset replaces, so its remote rule sets are the visible
+        # proof; the `CLASH` row is deliberately untouched and stays without
+        # them.
     return evidence
 
 
@@ -6815,11 +7095,20 @@ def case_ngx_hygiene(product: AioProduct) -> Dict[str, Any]:
     require(case, set(recorded) == set(panel_surface.PANEL_CLIENT_IP_HEADERS),
             f"the probe read {sorted(recorded)} instead of every header the Panel prefers over "
             f"the socket")
+    require(case, hygiene.get("peer_attributed"),
+            "the Panel's history never showed the control request's own row, so the peer this "
+            "case compares every header with was never recorded")
     for header in panel_surface.PANEL_CLIENT_IP_HEADERS:
         entry = recorded.get(header) or {}
         with_header = f"a request carrying {header}: {panel_surface.FORGED_CLIENT_IP}"
         require(case, entry.get("status") == 200,
                 f"{with_header} was answered {entry.get('status')!r} rather than served")
+        # A row the probe could not match to this request must be named as such:
+        # reading the header with an empty address and calling it "not the peer"
+        # would hide that the probe never saw this request's row.
+        require(case, entry.get("attributed"),
+                f"{with_header} never showed its own history row, so the header was read "
+                f"against {entry.get('recorded_ip')!r} from an earlier request")
         require(case, not entry.get("forged_was_recorded"),
                 f"the Panel recorded the address {with_header} supplied")
         require(case, entry.get("recorded_is_peer"),
@@ -7373,7 +7662,9 @@ def case_matrix(product: AioProduct) -> Dict[str, Any]:
     return {
         "vision": matrix.combination("aio", product.vision),
         "inbounds": product.inbound_count,
-        "clients": len(matrix.clients(data)),
+        # The clients the matrix makes traverse an inbound; sing-box reads the
+        # whole `/singbox` document and owes no per-inbound case.
+        "clients": len(matrix.clients(data, data_plane_only=True)),
         "expected_positive_cases": declared_count,
         "declared_cases": len(declared),
         "executed_cases": len(executed),
@@ -8252,7 +8543,9 @@ def case_vision_route(product: AioProduct) -> Dict[str, Any]:
             panel_probe(product, VISION_ROUTE_CASE_ID, "cluster"),
         ),
         (("master", None, product.inbound_count),),
-        len(matrix.clients(product.matrix)),
+        # Only a data-plane client owes a runtime case per endpoint: sing-box
+        # reads the whole `/singbox` document instead of traversing an inbound.
+        len(matrix.clients(product.matrix, data_plane_only=True)),
         matrix.positive_count(product.matrix, matrix.AIO, product.vision),
     ))
     return evidence
@@ -9248,6 +9541,596 @@ def case_channel_rollback(product: AioProduct) -> Dict[str, Any]:
             )
 
 
+DOMAIN_CHANGE_CASE_ID = "AIO-DOMAIN-CHANGE"
+DOMAIN_CHANGE_NEGATIVE_CASE_ID = "AIO-DOMAIN-CHANGE-NEG"
+DOMAIN_CHANGE_TIMEOUT_SECONDS = 1800
+DOMAIN_CHANGE_HOOK = "/usr/local/sbin/gowave-e2e-domain-once"
+DOMAIN_CHANGE_DROPIN = "/etc/systemd/system/gowave.service.d/99-e2e-domain-once.conf"
+DOMAIN_CHANGE_MARKER = "/root/gowave-e2e-domain.marker"
+DOMAIN_CHANGE_STDOUT = "/tmp/gowave-e2e-domain.out"
+DOMAIN_CHANGE_STDERR = "/tmp/gowave-e2e-domain.err"
+
+
+def sibling_domain(name: str, stem: str) -> str:
+    """A name beside ``name`` in the same fixture zone, e.g. panel-renamed.<zone>."""
+    return f"{stem}.{name.split('.', 1)[-1]}"
+
+
+DOMAIN_CHANGE_RENAMED = (
+    sibling_domain(PANEL_DOMAIN, "panel-renamed"),
+    sibling_domain(REALITY_DOMAIN, "reality-renamed"),
+)
+DOMAIN_CHANGE_REFUSED = (
+    sibling_domain(PANEL_DOMAIN, "panel-refused"),
+    sibling_domain(REALITY_DOMAIN, "reality-refused"),
+)
+DOMAIN_CHANGE_ROLLED_BACK = (
+    sibling_domain(PANEL_DOMAIN, "panel-attempt"),
+    sibling_domain(REALITY_DOMAIN, "reality-attempt"),
+)
+
+#: Every reason the rename prints when the Panel it restarted does not come back.
+#: The restart's own status, `is-active`, the healthcheck and the public SNI check
+#: run in that order and all observe the same fault, so which one reports it
+#: depends on how the init times the start rather than on what went wrong.
+DOMAIN_CHANGE_PANEL_FAILURES = (
+    "Panel restart failed",
+    "Panel service is not active",
+    "Panel healthcheck failed",
+    "Panel TLS/SNI verification failed",
+)
+
+
+DOMAIN_CHANGE_PROBE = r"""python3 - <<'PY'
+import json, os, subprocess, urllib.error, urllib.request
+
+STATE = "/var/lib/gowave-auto-nginx/state.json"
+JOURNAL = "/var/lib/gowave-auto-nginx/recovery/journal.json"
+CREDENTIALS = "/root/gowave-credentials.txt"
+PANEL = "http://127.0.0.1:3000"
+REPO = "REPO_PLACEHOLDER"
+
+
+def load(path, default):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            return json.load(handle)
+    except (OSError, ValueError):
+        return default
+
+
+def credentials():
+    values = {}
+    try:
+        with open(CREDENTIALS, encoding="utf-8") as handle:
+            for line in handle:
+                key, separator, value = line.partition("=")
+                if separator and not key.lstrip().startswith("#"):
+                    values[key.strip()] = value.strip()
+    except OSError:
+        pass
+    return values.get("ADMIN_USERNAME", ""), values.get("ADMIN_PASSWORD", "")
+
+
+def call(method, path, token="", payload=None):
+    data = json.dumps(payload).encode() if payload is not None else None
+    request = urllib.request.Request(PANEL + path, data=data, method=method)
+    request.add_header("Content-Type", "application/json")
+    if token:
+        request.add_header("Authorization", "Bearer " + token)
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return response.status, json.loads(response.read().decode() or "{}")
+    except urllib.error.HTTPError as error:
+        return error.code, {}
+    except Exception as error:  # noqa: BLE001 - the probe reports, the case decides
+        return type(error).__name__, {}
+
+
+def listing(body, key):
+    data = body.get("response", body) if isinstance(body, dict) else body
+    if isinstance(data, dict) and isinstance(data.get(key), list):
+        return data[key]
+    if isinstance(data, list):
+        return data
+    return []
+
+
+state = load(STATE, {})
+journal = load(JOURNAL, {})
+snapshot = journal.get("snapshot_dir") or ""
+snapshot_identity = load(os.path.join(snapshot, "identity.json"), {}) if snapshot else {}
+
+username, password = credentials()
+login_status, login = call(
+    "POST", "/api/auth/login", payload={"username": username, "password": password},
+)
+login_body = login.get("response", login) if isinstance(login, dict) else {}
+token = login_body.get("accessToken", "") if login_status == 200 else ""
+
+hosts = listing(call("GET", "/api/hosts", token)[1], "hosts")
+profiles = listing(call("GET", "/api/config-profiles", token)[1], "configProfiles")
+server_names = {}
+for profile in profiles:
+    uuid = profile.get("uuid")
+    if not uuid:
+        continue
+    computed = call("GET", "/api/config-profiles/%s/computed-config" % uuid, token)[1]
+    data = computed.get("response", computed) if isinstance(computed, dict) else computed
+    raw = data.get("config") if isinstance(data, dict) else data
+    try:
+        document = json.loads(raw) if isinstance(raw, str) else raw
+    except ValueError:
+        document = {}
+    names = []
+    for inbound in (document or {}).get("inbounds") or []:
+        stream = inbound.get("streamSettings") or {}
+        reality = stream.get("realitySettings") or {}
+        names.extend(reality.get("serverNames") or [])
+    server_names[uuid] = names
+
+links = subprocess.run(
+    ["bash", os.path.join(REPO, "gowave-auto.sh"), "user", "links"],
+    capture_output=True, text=True,
+)
+
+print(json.dumps({
+    "login_status": login_status,
+    "panel_domain": state.get("panelDomain"),
+    "reality_domain": state.get("realityDomain"),
+    "profile_uuid": state.get("profileUuid"),
+    "nodes": state.get("nodes") or [],
+    "hosts": [
+        {
+            "uuid": host.get("uuid"),
+            "address": host.get("address"),
+            "sni": host.get("sni"),
+            "node": (host.get("nodes") or [None])[0],
+        }
+        for host in hosts
+    ],
+    "server_names": server_names,
+    "journal": {
+        "state": journal.get("state"),
+        "op": journal.get("op"),
+        "snapshot_dir": os.path.basename(snapshot),
+        "domain_change": journal.get("domain_change") or {},
+    },
+    "snapshot_identity": {
+        "previous": snapshot_identity.get("previous") or {},
+        "hostUuids": snapshot_identity.get("hostUuids") or [],
+        "profileUuids": snapshot_identity.get("profileUuids") or [],
+    },
+    "user_links": links.stdout,
+    "user_links_returncode": links.returncode,
+}, sort_keys=True))
+PY
+"""
+
+
+def domain_change_probe() -> str:
+    return DOMAIN_CHANGE_PROBE.replace("REPO_PLACEHOLDER", topology.REPO_IN_CONTAINER)
+
+
+def domain_change_script(panel: str, reality: str) -> str:
+    """The operator's own rename, unmodified and without a TTY."""
+    return (
+        f"bash {topology.REPO_IN_CONTAINER}/gowave-auto.sh domain-change "
+        f"{shlex.quote(panel)} {shlex.quote(reality)}\n"
+    )
+
+
+DOMAIN_CHANGE_ROLLBACK_REPORT = r"""python3 - <<'PY'
+import json, os
+
+
+def read(path):
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read()[-4000:]
+    except OSError:
+        return ""
+
+
+def read_head(path):
+    # The reason the rename gives is its first line, and a rollback that names
+    # every path it removed pushes that line past any tail window: with 28
+    # removed paths the first 4000 characters of stderr were entirely rollback
+    # output, so a case reading the tail alone could not see the reason at all.
+    # Both ends travel, so a reader sees what was said and how it ended.
+    try:
+        with open(path, encoding="utf-8", errors="replace") as handle:
+            return handle.read(4000)
+    except OSError:
+        return ""
+
+
+print(json.dumps({
+    "returncode": int(os.environ["RC"]),
+    "stdout": read("/tmp/gowave-e2e-domain.out"),
+    "stderr": read("/tmp/gowave-e2e-domain.err"),
+    "stdout_head": read_head("/tmp/gowave-e2e-domain.out"),
+    "stderr_head": read_head("/tmp/gowave-e2e-domain.err"),
+}, sort_keys=True))
+PY
+"""
+
+
+def domain_change_rollback_script(panel: str, reality: str) -> str:
+    """Run the real rename with a one-shot start failure after its writes.
+
+    The rename rewrites the Host records, the compiled profile and state.json and
+    only then restarts the Panel, so a start failure there is the one fault that
+    makes the product's own rollback restore all three. The hook fails once and
+    succeeds afterwards, which lets the rollback's own restart bring the Panel
+    back before the records are restored through its API.
+    """
+    return f"""set -Eeuo pipefail
+rm -f {shlex.quote(DOMAIN_CHANGE_MARKER)} {shlex.quote(DOMAIN_CHANGE_STDOUT)} \
+      {shlex.quote(DOMAIN_CHANGE_STDERR)}
+install -d -m 0755 /usr/local/sbin
+cat > {shlex.quote(DOMAIN_CHANGE_HOOK)} <<'ONCE'
+#!/usr/bin/env bash
+set -Eeuo pipefail
+marker={shlex.quote(DOMAIN_CHANGE_MARKER)}
+if [[ -e "$marker" ]]; then
+    exit 0
+fi
+touch "$marker"
+exit 1
+ONCE
+chmod 0755 {shlex.quote(DOMAIN_CHANGE_HOOK)}
+install -d -m 0755 /etc/systemd/system/gowave.service.d
+cat > {shlex.quote(DOMAIN_CHANGE_DROPIN)} <<'UNIT'
+[Service]
+ExecStartPre=+{DOMAIN_CHANGE_HOOK}
+UNIT
+systemctl daemon-reload
+rc=0
+bash {topology.REPO_IN_CONTAINER}/gowave-auto.sh domain-change \
+    {shlex.quote(panel)} {shlex.quote(reality)} \
+    >{shlex.quote(DOMAIN_CHANGE_STDOUT)} 2>{shlex.quote(DOMAIN_CHANGE_STDERR)} || rc=$?
+rm -f {shlex.quote(DOMAIN_CHANGE_DROPIN)}
+systemctl daemon-reload
+export RC="$rc"
+""" + DOMAIN_CHANGE_ROLLBACK_REPORT
+
+
+def domain_change_cleanup_script() -> str:
+    """Remove the injected fault and let the product heal if its rollback did not."""
+    return f"""set -Eeuo pipefail
+rm -f {shlex.quote(DOMAIN_CHANGE_DROPIN)} {shlex.quote(DOMAIN_CHANGE_HOOK)} \
+      {shlex.quote(DOMAIN_CHANGE_MARKER)}
+systemctl daemon-reload
+state=$(python3 - <<'PY' || true
+import json
+try:
+    with open("/var/lib/gowave-auto-nginx/recovery/journal.json", encoding="utf-8") as handle:
+        print(json.load(handle).get("state", ""))
+except (OSError, ValueError):
+    print("")
+PY
+)
+if [[ -n "$state" && "$state" != "ROLLED_BACK" && "$state" != "COMMITTED" ]]; then
+    bash {topology.REPO_IN_CONTAINER}/gowave-auto.sh recover --boot-files || true
+fi
+systemctl start gowave.service || true
+systemctl is-active gowave.service || true
+"""
+
+
+def require_domain_identity(
+    case_id: str, label: str, facts: Dict[str, Any], panel: str, reality: str,
+) -> None:
+    """Every persisted reference agrees on one pair of names, and no other."""
+    require(
+        case_id, facts.get("panel_domain") == panel,
+        f"{label} state.json records panelDomain {facts.get('panel_domain')!r}, not {panel}",
+    )
+    require(
+        case_id, facts.get("reality_domain") == reality,
+        f"{label} state.json records realityDomain {facts.get('reality_domain')!r}, not {reality}",
+    )
+    links = facts.get("user_links") or ""
+    require(
+        case_id, f"https://{panel}/api/sub/" in links,
+        f"{label} `user links` does not name the Panel domain {panel}: {links[-400:]!r}",
+    )
+    require(
+        case_id, all(
+            host.get("address") not in (PANEL_DOMAIN, REALITY_DOMAIN)
+            and host.get("sni") not in (PANEL_DOMAIN, REALITY_DOMAIN)
+            for host in facts.get("hosts") or []
+        ),
+        f"{label} a Host record still names the old domains: {facts.get('hosts')!r}",
+    )
+    if facts.get("hosts"):
+        require(
+            case_id, (panel, reality) in {
+                (host.get("address"), host.get("sni")) for host in facts["hosts"]
+            },
+            f"{label} no Host record names the Panel address and REALITY SNI "
+            f"({panel} / {reality}): {facts.get('hosts')!r}",
+        )
+    for uuid, names in (facts.get("server_names") or {}).items():
+        require(
+            case_id, reality in names,
+            f"{label} profile {uuid} compiles {names!r}, not the REALITY name {reality}",
+        )
+
+
+def case_domain_change(product: AioProduct) -> Dict[str, Any]:
+    """AIO-DOMAIN-CHANGE: a rename moves every persisted reference, or stops.
+
+    The certificate proves the listener serves the new name and nothing else: a
+    deployment can serve it and still hand out subscriptions for the old address,
+    keep Host records that name the old Panel and compile a REALITY profile that
+    rejects the new SNI. The case therefore reads state.json, the Panel's Host
+    list, the profile it compiles and `user links` before and after the operator's
+    own command, and then proves two failure paths: a Panel that cannot be read
+    refuses before it changes a host, and a rename whose restarted Panel cannot
+    start is rolled back to the identity it replaced.
+    """
+    case_id = DOMAIN_CHANGE_CASE_ID
+    host = product.require_installed()
+    zone = host.zone()
+    for name in (*DOMAIN_CHANGE_RENAMED, *DOMAIN_CHANGE_REFUSED, *DOMAIN_CHANGE_ROLLED_BACK):
+        zone["records"][name] = {"A": [host.plan.target_ip]}
+    host.write_dns_zone(zone)
+
+    before = probe_json(
+        case_id, "the identity before the rename", product.host_script(domain_change_probe()),
+    )
+    require(
+        case_id, before.get("login_status") == 200,
+        f"the Panel refused its own administrative login before the rename: "
+        f"{before.get('login_status')!r}",
+    )
+    require(
+        case_id, before.get("panel_domain") == PANEL_DOMAIN
+        and before.get("reality_domain") == REALITY_DOMAIN,
+        f"the installed host records {before.get('panel_domain')!r} / "
+        f"{before.get('reality_domain')!r}, not the pair this case renames",
+    )
+    require(
+        case_id, (PANEL_DOMAIN, REALITY_DOMAIN) in {
+            (entry.get("address"), entry.get("sni")) for entry in before.get("hosts") or []
+        },
+        f"no Host record names the installed pair before the rename: {before.get('hosts')!r}",
+    )
+
+    renamed_panel, renamed_reality = DOMAIN_CHANGE_RENAMED
+    renamed = product.host_script(
+        domain_change_script(renamed_panel, renamed_reality),
+        timeout=DOMAIN_CHANGE_TIMEOUT_SECONDS,
+    )
+    transcript = (renamed.stdout or "") + (renamed.stderr or "")
+    require(
+        case_id, renamed.returncode == 0,
+        f"`gowave-auto.sh domain-change` exited {renamed.returncode}: "
+        f"{transcript.strip()[-800:]}",
+    )
+    require(
+        case_id, "Domain change completed and verified successfully." in (renamed.stdout or ""),
+        f"the rename did not print its success sentence: {transcript.strip()[-800:]}",
+    )
+
+    after = probe_json(
+        case_id, "the identity after the rename", product.host_script(domain_change_probe()),
+    )
+    require_domain_identity(case_id, "after the rename,", after, renamed_panel, renamed_reality)
+    journal = after.get("journal") or {}
+    require(
+        case_id, journal.get("state") == "COMMITTED",
+        f"the rename left the journal at {journal.get('state')!r}",
+    )
+    require(
+        case_id,
+        (journal.get("domain_change") or {}).get("previous")
+        == {"panelDomain": PANEL_DOMAIN, "realityDomain": REALITY_DOMAIN}
+        and (journal.get("domain_change") or {}).get("target")
+        == {"panelDomain": renamed_panel, "realityDomain": renamed_reality},
+        f"the committed journal does not name the identity it replaced and the one it set: "
+        f"{journal.get('domain_change')!r}",
+    )
+    snapshot_identity = after.get("snapshot_identity") or {}
+    require(
+        case_id, (snapshot_identity.get("previous") or {}).get("panelDomain") == PANEL_DOMAIN,
+        f"the pre-change snapshot does not carry the previous identity: {snapshot_identity!r}",
+    )
+    require(
+        case_id, snapshot_identity.get("hostUuids") and snapshot_identity.get("profileUuids"),
+        f"the pre-change snapshot captured no Panel record it may rewrite: "
+        f"{snapshot_identity!r}",
+    )
+    return {
+        "panel_domain": after.get("panel_domain"),
+        "reality_domain": after.get("reality_domain"),
+        "renamed_from": f"{PANEL_DOMAIN} / {REALITY_DOMAIN}",
+        "hosts_rewritten": len(after.get("hosts") or []),
+        "profiles_rewritten": len(after.get("server_names") or {}),
+        "journal_state": journal.get("state"),
+        "subscription_base": f"https://{renamed_panel}/api/sub/",
+        "snapshot": journal.get("snapshot_dir"),
+    }
+
+
+def case_domain_change_negative(product: AioProduct) -> Dict[str, Any]:
+    """AIO-DOMAIN-CHANGE-NEG: a rename that cannot finish returns the identity it had.
+
+    Two failures the operator can hit on a live host. A Panel that answers nothing
+    refuses before the first write, because the records this rename would rewrite
+    cannot be read and it cannot prove it woke up with the identity it had. A
+    rename whose restarted Panel cannot start is rolled back field by field: the
+    state document, the Host records, the compiled profile, the journal and the
+    subscription base all go back to the pair the host held. The pair is read from
+    the host rather than assumed, so the case measures whatever rename the
+    committed case left and the install pair when it runs alone.
+    """
+    case_id = DOMAIN_CHANGE_NEGATIVE_CASE_ID
+    host = product.require_installed()
+    zone = host.zone()
+    for name in (*DOMAIN_CHANGE_REFUSED, *DOMAIN_CHANGE_ROLLED_BACK):
+        zone["records"][name] = {"A": [host.plan.target_ip]}
+    host.write_dns_zone(zone)
+
+    before = probe_json(
+        case_id, "the identity before the refused rename",
+        product.host_script(domain_change_probe()),
+    )
+    require(
+        case_id, before.get("login_status") == 200,
+        f"the Panel refused its own administrative login before the failure paths: "
+        f"{before.get('login_status')!r}",
+    )
+    panel = before.get("panel_domain")
+    reality = before.get("reality_domain")
+    require(
+        case_id, bool(panel) and bool(reality),
+        f"the host records no pair to restore: {panel!r} / {reality!r}",
+    )
+    require_domain_identity(case_id, "before the failure paths,", before, panel, reality)
+
+    # A Panel that answers nothing is refused before the first write: the records
+    # this rename would rewrite cannot be read, so it cannot prove it woke up with
+    # the identity it had. The host keeps the pair it held.
+    product.host_script("systemctl stop gowave.service\n", timeout=300)
+    refused_panel, refused_reality = DOMAIN_CHANGE_REFUSED
+    refused = product.host_script(
+        domain_change_script(refused_panel, refused_reality),
+        timeout=DOMAIN_CHANGE_TIMEOUT_SECONDS,
+    )
+    refusal = (refused.stdout or "") + (refused.stderr or "")
+    require(
+        case_id, refused.returncode != 0,
+        f"a rename against a stopped Panel reported success: {refusal.strip()[-800:]}",
+    )
+    require(
+        case_id, "Domain change completed and verified successfully." not in (refused.stdout or ""),
+        "the rename against a stopped Panel printed its success sentence",
+    )
+    require(
+        case_id, "nothing was changed" in refusal,
+        f"the refusal does not say that nothing was changed: {refusal.strip()[-800:]}",
+    )
+    offline = probe_json(
+        case_id, "the identity while the Panel is stopped",
+        product.host_script(domain_change_probe()),
+    )
+    require(
+        case_id, offline.get("panel_domain") == panel and offline.get("reality_domain") == reality,
+        f"the refused rename changed the recorded identity to "
+        f"{offline.get('panel_domain')!r} / {offline.get('reality_domain')!r}",
+    )
+    require(
+        case_id, f"https://{panel}/api/sub/" in (offline.get("user_links") or ""),
+        f"the refused rename changed the subscription base: "
+        f"{(offline.get('user_links') or '')[-400:]!r}",
+    )
+    product.host_script(
+        "systemctl start gowave.service\n"
+        "for _ in $(seq 1 30); do "
+        "curl -fsS -o /dev/null http://127.0.0.1:3000/api/system/health && exit 0; "
+        "sleep 1; done\n"
+        "exit 1\n",
+        timeout=300,
+    )
+
+    # A rename that cannot bring its own Panel back must return the identity it
+    # replaced: state.json, the Host records, the compiled profile and the
+    # subscription base all go back to the pair the host held.
+    attempt_panel, attempt_reality = DOMAIN_CHANGE_ROLLED_BACK
+    try:
+        rolled = probe_json(
+            case_id, "the injected rename",
+            product.host_script(
+                domain_change_rollback_script(attempt_panel, attempt_reality),
+                timeout=DOMAIN_CHANGE_TIMEOUT_SECONDS + 600,
+            ),
+        )
+        # Both ends of each stream: the report keeps a head and a tail, because the
+        # reason is printed first and the rollback that follows can be longer than
+        # any tail window.
+        rollback_transcript = "".join(
+            rolled.get(key) or ""
+            for key in ("stdout_head", "stdout", "stderr_head", "stderr")
+        )
+        require(
+            case_id, rolled.get("returncode") not in (None, 0),
+            "the rename reported success although its restarted Panel never started: "
+            f"{rollback_transcript.strip()[-800:]}",
+        )
+        require(
+            case_id,
+            "Domain change completed and verified successfully."
+            not in (rolled.get("stdout") or ""),
+            "the failed rename printed its success sentence",
+        )
+        require(
+            case_id, any(reason in rollback_transcript for reason in DOMAIN_CHANGE_PANEL_FAILURES),
+            "the rename did not name the failed Panel: "
+            + next(
+                (line.strip() for line in rollback_transcript.splitlines()
+                 if line.strip().startswith("Domain change failed:")),
+                rollback_transcript.strip()[-800:],
+            ),
+        )
+        require(
+            case_id,
+            "CRITICAL: the Panel records this rename rewrote were not restored."
+            not in rollback_transcript,
+            "the rollback could not restore the Panel records: "
+            f"{rollback_transcript.strip()[-800:]}",
+        )
+
+        restored = probe_json(
+            case_id, "the identity after the rollback",
+            product.host_script(domain_change_probe()),
+        )
+        require(
+            case_id, (restored.get("journal") or {}).get("state") == "ROLLED_BACK",
+            f"the rollback left the journal at "
+            f"{(restored.get('journal') or {}).get('state')!r}",
+        )
+        require_domain_identity(case_id, "after the rollback,", restored, panel, reality)
+        recorded = json.dumps(restored.get("nodes") or []) + json.dumps(restored.get("hosts") or [])
+        require(
+            case_id, attempt_panel not in recorded and attempt_reality not in recorded,
+            f"the rolled-back host still names the attempted domains: {recorded[:400]}",
+        )
+        require(
+            case_id,
+            refused_panel not in recorded and refused_reality not in recorded,
+            f"the refused rename reached the host's records: {recorded[:400]}",
+        )
+        return {
+            "panel_domain": restored.get("panel_domain"),
+            "reality_domain": restored.get("reality_domain"),
+            "hosts_restored": len(restored.get("hosts") or []),
+            "profiles_restored": len(restored.get("server_names") or {}),
+            "refusal_returncode": refused.returncode,
+            "refusal_message": refusal.strip()[-200:],
+            "rollback_returncode": rolled.get("returncode"),
+            "journal_after_rollback": (restored.get("journal") or {}).get("state"),
+            "snapshot": (restored.get("journal") or {}).get("snapshot_dir"),
+            "user_links": "names the restored Panel domain",
+        }
+    finally:
+        product.host_script(domain_change_cleanup_script(), timeout=DOMAIN_CHANGE_TIMEOUT_SECONDS)
+        healed = product.host_script(domain_change_probe())
+        try:
+            facts = json.loads(healed.stdout or "")
+        except json.JSONDecodeError:
+            facts = {}
+        if facts.get("login_status") != 200:
+            product.context.evidence_text(
+                "domain-change-cleanup.log",
+                f"exit {healed.returncode}\nlogin {facts.get('login_status')!r}\n"
+                f"journal {facts.get('journal')!r}\n"
+                f"{(healed.stderr or '')[-2000:]}\n",
+            )
+
+
 CHANNEL_INTERRUPT_BODY = r"""
 rm -f /tmp/gowave-e2e-interrupt.out /tmp/gowave-e2e-interrupt.err \
       /tmp/gowave-e2e-interrupt.recovery.out /tmp/gowave-e2e-interrupt.recovery.err \
@@ -9720,6 +10603,53 @@ PANEL_ASSET_VERIFICATION_CASE_ID = "PANEL-ASSET-VERIFICATION"
 FAIL_STEP_CASE_ID = "FAIL-STEP"
 
 
+#: The checks VERIFIED-ARTIFACT-FETCH runs, in the order it runs them.
+ARTIFACT_FETCH_GROUPS = (
+    "fall_through_404",
+    "terminal_mismatch",
+    "no_host_fails",
+    "atomic_replace",
+    "unusable_digest_refused",
+    "missing_host_list_refused",
+)
+
+#: The properties PANEL-ASSET-VERIFICATION observes.
+PANEL_ASSET_GROUPS = (
+    "mismatch_aborts",
+    "binary_not_left",
+    "single_url_requested",
+    "no_release_api_fallback",
+)
+
+
+def _artifact_fetch_facts(passed: Sequence[str]) -> Dict[str, Any]:
+    """The verdicts VERIFIED-ARTIFACT-FETCH publishes, from the groups that ran.
+
+    A literal mapping: the catalog reads a driver's evidence keys from the source,
+    so a computed one would publish six facts the entry could not name. Each value
+    is membership in `passed`, and the count is how many groups that is.
+    """
+    return {
+        "tests_passed": len(passed),
+        "fall_through_404": "fall_through_404" in passed,
+        "terminal_mismatch": "terminal_mismatch" in passed,
+        "no_host_fails": "no_host_fails" in passed,
+        "atomic_replace": "atomic_replace" in passed,
+        "unusable_digest_refused": "unusable_digest_refused" in passed,
+        "missing_host_list_refused": "missing_host_list_refused" in passed,
+    }
+
+
+def _panel_asset_facts(passed: Sequence[str]) -> Dict[str, Any]:
+    """The verdicts PANEL-ASSET-VERIFICATION publishes, from the groups that ran."""
+    return {
+        "mismatch_aborts": "mismatch_aborts" in passed,
+        "binary_not_left": "binary_not_left" in passed,
+        "single_url_requested": "single_url_requested" in passed,
+        "no_release_api_fallback": "no_release_api_fallback" in passed,
+    }
+
+
 def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
     """``VERIFIED-ARTIFACT-FETCH``: the verified artifact chain fetches from ordered hosts,
     verifies the digest before atomic rename, and stops on mismatch without fall-through.
@@ -9780,6 +10710,8 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
         def url(self, path):
             return self.base + path
 
+    passed: List[str] = []
+
     # Test 1: fall-through on 404
     with tempfile.TemporaryDirectory() as tmpdir, FixtureServer({"/second": payload}) as server:
         dest = Path(tmpdir) / "artifact.bin"
@@ -9807,6 +10739,8 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
             server.requests == ["/first", "/second"],
             f"expected requests [/first, /second], got {server.requests}",
         )
+
+    passed.append("fall_through_404")
 
     # Test 2: terminal mismatch without fall-through
     mismatched = b"different bytes\n"
@@ -9842,6 +10776,8 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
             "error message must mention SHA256 mismatch",
         )
 
+    passed.append("terminal_mismatch")
+
     # Test 3: no host delivering leaves nothing
     with tempfile.TemporaryDirectory() as tmpdir, FixtureServer({}) as server:
         dest = Path(tmpdir) / "artifact.bin"
@@ -9870,6 +10806,8 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
             "no artifact should be left behind",
         )
 
+    passed.append("no_host_fails")
+
     # Test 4: atomic replace - destination is replaced only after verification
     with tempfile.TemporaryDirectory() as tmpdir, FixtureServer({"/only": payload}) as server:
         dest = Path(tmpdir) / "artifact.bin"
@@ -9894,6 +10832,8 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
             "destination must be replaced with verified content",
         )
 
+    passed.append("atomic_replace")
+
     # Test 5: unusable digest refused before any download
     with tempfile.TemporaryDirectory() as tmpdir, FixtureServer({"/only": payload}) as server:
         dest = Path(tmpdir) / "artifact.bin"
@@ -9917,6 +10857,8 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
             "no download for unusable digest",
         )
 
+    passed.append("unusable_digest_refused")
+
     # Test 6: missing host list refused
     with tempfile.TemporaryDirectory() as tmpdir:
         dest = Path(tmpdir) / "artifact.bin"
@@ -9939,32 +10881,58 @@ def case_verified_artifact_fetch(product: AioProduct) -> Dict[str, Any]:
             "error must mention missing host list",
         )
 
-    return {
-        "tests_passed": 6,
-        "fall_through_404": True,
-        "terminal_mismatch": True,
-        "no_host_fails": True,
-        "atomic_replace": True,
-        "unusable_digest_refused": True,
-        "missing_host_list_refused": True,
-    }
+    passed.append("missing_host_list_refused")
+
+    # The observed groups are handed to a helper that returns a literal mapping:
+    # the catalog reads a driver's evidence keys through exactly this shape (one
+    # `evidence =` assignment that a helper builds, returned as `evidence`).
+    evidence = _artifact_fetch_facts(passed)
+    return evidence
+
+
+def installer_pin(product: AioProduct) -> Dict[str, str]:
+    """The installer pin the product itself resolves, read from its one table.
+
+    The case used to inject a commit literal of its own through
+    ``GOWAVE_NODE_INSTALLER_COMMIT`` and compare the URL against that same
+    literal, so a pin bumped in the product went unnoticed: the fixture answered
+    its own question. The expectation now comes from the table the product, the
+    streamed Worker script and this harness all read, so a product pin and the
+    harness cannot disagree.
+    """
+    import re
+    from pathlib import Path
+
+    table = Path(product.repo) / "modules" / "node_installer_pin.sh"
+    text = table.read_text(encoding="utf-8")
+    commit = re.search(r'^GOWAVE_NODE_INSTALLER_PIN_COMMIT="?([0-9a-f]{40})"?\s*$', text, re.MULTILINE)
+    digest = re.search(r'^GOWAVE_NODE_INSTALLER_PIN_SHA256="?([0-9a-f]{64})"?\s*$', text, re.MULTILINE)
+    require(
+        PINNED_INSTALLER_HOSTS_CASE_ID,
+        commit is not None and digest is not None,
+        f"the installer pin table names no commit and digest: {table}",
+    )
+    return {"commit": commit.group(1), "sha256": digest.group(1)}
 
 
 def case_pinned_installer_hosts(product: AioProduct) -> Dict[str, Any]:
     """``PINNED-INSTALLER-HOSTS``: the pinned Worker installer URL order is GitHub first,
     then jsDelivr.
 
-    The `pinned_node_installer_urls` function is sourced and its output is compared
-    against the expected order: raw.githubusercontent.com followed by cdn.jsdelivr.net.
+    The `pinned_node_installer_urls` function is sourced with no pin in the
+    environment — the product resolves its own default — and its output is
+    compared against the URLs of the commit the product's pin table names.
     """
     import os
     import shlex
     import subprocess
-    from pathlib import Path
 
-    commit = "7b3514d1ab8c674050597820d52d55525d4bece7"
+    commit = installer_pin(product)["commit"]
     env = os.environ.copy()
-    env["GOWAVE_NODE_INSTALLER_COMMIT"] = commit
+    # The product's own default must answer, so the case cannot hand it the
+    # value it later compares against.
+    env.pop("GOWAVE_NODE_INSTALLER_COMMIT", None)
+    env.pop("GOWAVE_NODE_INSTALLER_SHA256", None)
 
     command = f"source {shlex.quote(str(product.repo / 'modules' / 'node.sh'))} && pinned_node_installer_urls"
     result = subprocess.run(
@@ -10012,6 +10980,8 @@ def case_panel_asset_verification(product: AioProduct) -> Dict[str, Any]:
     import shlex
     import subprocess
     from pathlib import Path
+
+    passed: List[str] = []
 
     with tempfile.TemporaryDirectory() as tmpdir:
         tmp = Path(tmpdir)
@@ -10079,6 +11049,9 @@ def case_panel_asset_verification(product: AioProduct) -> Dict[str, Any]:
             "binary must not be left behind after mismatch",
         )
 
+        passed.append("mismatch_aborts")
+        passed.append("binary_not_left")
+
         requested = log.read_text().splitlines()
         require(
             PANEL_ASSET_VERIFICATION_CASE_ID,
@@ -10095,18 +11068,16 @@ def case_panel_asset_verification(product: AioProduct) -> Dict[str, Any]:
             "gowave-frontend.tar.gz" not in requested[0],
             "frontend asset must not be requested in the same call",
         )
+        passed.append("single_url_requested")
         require(
             PANEL_ASSET_VERIFICATION_CASE_ID,
             not any("api.github.com" in url for url in requested),
             "a digest mismatch must not fall back to the release API",
         )
+        passed.append("no_release_api_fallback")
 
-    return {
-        "mismatch_aborts": True,
-        "binary_not_left": True,
-        "single_url_requested": True,
-        "no_release_api_fallback": True,
-    }
+    evidence = _panel_asset_facts(passed)
+    return evidence
 
 
 def case_fail_step(product: AioProduct) -> Dict[str, Any]:
@@ -10229,8 +11200,18 @@ def cases(
     suite = [
         Case(INSTALL_CASE_ID, "aio", lambda context: product.install(),
              timeout_seconds=INSTALL_TIMEOUT_SECONDS),
+        Case("AIO-PRESTART-WINDOW", "aio",
+             lambda context: case_prestart_window(product, context),
+             timeout_seconds=120),
+        # The unreachable-address decision on the Panel host the menu offers:
+        # the probe's verdict is replaced, the decision is the product's, and a
+        # skip authorises no key and registers nothing.
+        Case(unreachable.AIO_CASE_ID, "aio",
+             lambda context: unreachable.case_unreachable_decision(product, unreachable.AIO_CASE_ID),
+             timeout_seconds=unreachable.TIMEOUT_SECONDS),
         Case("AIO-PACKAGES", "aio", lambda context: case_packages(product), timeout_seconds=300),
         Case("AIO-04", "aio", lambda context: case_services(product), timeout_seconds=300),
+        Case("AIO-06", "aio", lambda context: case_panel_policy(product), timeout_seconds=45),
         Case("AIO-01", "aio", lambda context: case_panel_ready(product), timeout_seconds=300),
         Case("AIO-03", "aio", lambda context: case_credentials(product), timeout_seconds=300),
         Case("AIO-05", "aio", lambda context: case_tls_and_identity(product), timeout_seconds=300),
@@ -10685,6 +11666,16 @@ def cases(
         Case(gate_tiers.DIVERGENCE_CASE_ID, "aio",
              lambda context: gate_tiers.case_divergence_guard(product, context),
              timeout_seconds=600),
+        # The rename runs last among the cases that touch the host: it repoints
+        # the Panel and REALITY names, so every case registered before it — the
+        # read-only ones included — measured the pair the install wrote, and the
+        # host it leaves is the one the budget case reads. It stops the Panel and
+        # rolls a rename back, so it belongs to the recovery group.
+        Case(DOMAIN_CHANGE_CASE_ID, "aio", lambda context: case_domain_change(product),
+             timeout_seconds=3 * DOMAIN_CHANGE_TIMEOUT_SECONDS),
+        Case(DOMAIN_CHANGE_NEGATIVE_CASE_ID, "aio",
+             lambda context: case_domain_change_negative(product),
+             timeout_seconds=4 * DOMAIN_CHANGE_TIMEOUT_SECONDS),
         # Last, because the deadline it proves is the one the whole run spent: the
         # case reads the elapsed wall clock and the enforced budget, then produces
         # an exhausted run of the real runner and reads its report. A suite that
