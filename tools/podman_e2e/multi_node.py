@@ -9467,6 +9467,16 @@ def case_resume_identity(product: MultiNodeProduct) -> Dict[str, Any]:
     require(case_id, (after.stdout or "") == (before.stdout or ""),
             "the surviving Worker's unit identity moved across the held resume")
 
+    # A resume authorises no key of its own, and the onboarding that ran before it
+    # must have revoked the temporary one: the Worker keeps neither the timer nor
+    # the revoke helper.
+    leftovers = product.podman.exec_bash(
+        worker.target_name,
+        "ls /etc/systemd/system/gowave-temp-key-*.timer 2>/dev/null | wc -l",
+        check=False, timeout=30)
+    require(case_id, (leftovers.stdout or "").strip() == "0",
+            f"temporary access survives the resume: {leftovers.stdout!r}")
+
     facts_after = product.panel_surface(case_id)
     nodes_after = (facts_after.get("surface") or {}).get("nodes") or {}
     require(case_id,
@@ -9481,6 +9491,7 @@ def case_resume_identity(product: MultiNodeProduct) -> Dict[str, Any]:
         "keys": markers.get("KEYS"),
         "reconcile_rc": markers.get("RECONCILE_RC"),
         "panel_uuid_unchanged": True,
+        "temporary_access_revoked": True,
         "worker_unit_unchanged": True,
     }
 

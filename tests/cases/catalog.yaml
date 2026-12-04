@@ -10060,6 +10060,7 @@ cases:
       - keys
       - panel_uuid_unchanged
       - reconcile_rc
+      - temporary_access_revoked
       - topology
       - worker_unit_unchanged
   promotion_target: Distributed Worker VPS Deployment Verification
