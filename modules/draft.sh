@@ -117,12 +117,13 @@ draft_plan_document() {
         "$(draft_installer_revision)" \
         "${GOWAVE_PLAN_PANEL_NAME:-}" "${GOWAVE_PLAN_CAMOUFLAGE_NAME:-}" "${GOWAVE_PLAN_VISION_NAME:-}" \
         "${GOWAVE_PLAN_COVER_NAME:-}" "${GOWAVE_PLAN_COVER_WWW:-}" "${GOWAVE_PLAN_EMAIL:-}" \
+        "${GOWAVE_PLAN_SHARED_DOMAIN:-}" "${GOWAVE_PLAN_ROUTING_PRESET:-}" \
         "${node_arguments[@]}" <<'PY'
 import json
 import sys
 
 (kind, topology, language, revision, panel, camouflage, vision, cover,
- cover_www, email, *nodes) = sys.argv[1:]
+ cover_www, email, shared_domain, routing_preset, *nodes) = sys.argv[1:]
 
 # The wizard names the scheme the operator chose; the schema names the topology
 # the installer runs. `all-in-one` and `aio` are the same plan, and a draft that
@@ -147,6 +148,12 @@ for key, value in (('primary_domain', panel),
         answers[key] = value
 if cover_www in ('yes', 'no'):
     answers['cover_www'] = cover_www == 'yes'
+# Both are answers the operator gave, so a resume shows them instead of asking
+# a second time. `no` and `none` are values, not absences.
+if shared_domain in ('yes', 'no'):
+    answers['shared_domain'] = shared_domain
+if routing_preset:
+    answers['routing_preset'] = routing_preset
 
 collection = {}
 for position in range(0, len(nodes), 3):
@@ -244,6 +251,9 @@ for key in ("primary_domain", "reality_domain", "vision_domain", "cover_domain",
         print("answer\t%s\t%s" % (key, value(answers[key])))
 if "cover_www" in answers:
     print("answer\tcover_www\t" + ("yes" if answers["cover_www"] else "no"))
+for key in ("shared_domain", "routing_preset"):
+    if key in answers:
+        print("answer\t%s\t%s" % (key, value(answers[key])))
 for identity in sorted(document["nodes"], key=lambda item: int(item.split("-")[1])):
     node = document["nodes"][identity]
     print("node\t%s\t%s\t%s\t%s" % (
@@ -286,6 +296,11 @@ draft_restore() {
                     cover_domain) GOWAVE_PLAN_COVER_NAME="${fields[2]}" ;;
                     cover_www) GOWAVE_PLAN_COVER_WWW="${fields[2]}" ;;
                     email) GOWAVE_PLAN_EMAIL="${fields[2]}" ;;
+                    shared_domain)
+                        GOWAVE_PLAN_SHARED_DOMAIN="${fields[2]}"
+                        GOWAVE_PLAN_SHARED_ANSWERED=1
+                        ;;
+                    routing_preset) GOWAVE_PLAN_ROUTING_PRESET="${fields[2]}" ;;
                 esac
                 ;;
             node)

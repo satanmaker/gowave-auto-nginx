@@ -618,7 +618,7 @@ def verify_dns(policy=None):
         # read back; only resolution itself is provable.
         command('resolvectl', 'flush-caches')
         command('resolvectl', 'query', '--cache=no', 'cloudflare.com')
-        command('getent', 'ahosts', 'debian.org')
+        command('getent', 'ahosts', 'nginx.org')
         return
     mode = command('busctl', 'get-property', 'org.freedesktop.resolve1',
                    '/org/freedesktop/resolve1', 'org.freedesktop.resolve1.Manager', 'DNSOverTLS')
@@ -630,14 +630,14 @@ def verify_dns(policy=None):
         raise ValueError('Effective TLS names/DNS servers differ')
     command('resolvectl', 'flush-caches')
     command('resolvectl', 'query', '--cache=no', 'cloudflare.com')
-    command('resolvectl', 'query', '--cache=no', 'debian.org')
-    command('getent', 'ahosts', 'debian.org')
+    command('resolvectl', 'query', '--cache=no', 'nginx.org')
+    command('getent', 'ahosts', 'nginx.org')
 
 
 def prepare_dns(root=Path('/'), state=None, policy=None):
     policy = dot_policy(policy)
     preflight(root, files=FILES[-1:], services=SERVICES[-1:])
-    command('getent', 'ahosts', 'debian.org')
+    command('getent', 'ahosts', 'nginx.org')
     txn = Transaction(root, services=('systemd-resolved.service',), files=FILES[-1:])
     try:
         stage = 'saving DNS checkpoint'
@@ -677,7 +677,7 @@ def prepare_dns(root=Path('/'), state=None, policy=None):
         rollback_error = ''
         try:
             txn.rollback()
-            command('getent', 'ahosts', 'debian.org')
+            command('getent', 'ahosts', 'nginx.org')
         except Exception as failure:
             status = 'failed_unverified'
             rollback_error = '; rollback error: ' + str(failure)
@@ -704,7 +704,7 @@ def rollback_dns_checkpoint(state, root=Path('/')):
             raise ValueError('Prepared DNS no longer has canonical project ownership')
         txn = Transaction.load_dns(state, root)
         txn.rollback()
-        command('getent', 'ahosts', 'debian.org')
+        command('getent', 'ahosts', 'nginx.org')
         return {'status': 'failed_rolled_back', 'warnings': ['Original DNS and resolver state restored; package changes remain.']}
     except Exception as error:
         return {'status': 'failed_unverified', 'warnings': ['Original DNS rollback not verified: ' + str(error)]}

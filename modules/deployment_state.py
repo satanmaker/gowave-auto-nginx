@@ -51,7 +51,7 @@ PLAN_FIELDS = {'kind', 'topology', 'language', 'answers', 'nodes', 'installer_re
 ANSWER_FIELDS = {
     'address', 'ssh_user', 'ssh_port', 'node_port', 'primary_domain',
     'reality_domain', 'vision_domain', 'cover_domain', 'cover_www', 'country',
-    'email', 'dot_policy',
+    'email', 'dot_policy', 'shared_domain', 'routing_preset',
 }
 CHECKPOINT_FIELDS = {
     'state', 'stage', 'attempt', 'node_uuid', 'profile_uuid', 'host_uuids',
@@ -127,6 +127,12 @@ def _answers(answers):
         elif key == 'dot_policy':
             if value not in {'off', 'best-effort', 'required'}:
                 raise StateError('invalid DNS policy')
+        elif key == 'shared_domain':
+            if value not in {'yes', 'no'}:
+                raise StateError('invalid shared-domain answer')
+        elif key == 'routing_preset':
+            if value not in {'none', 'full-tunnel', 'split-ru'}:
+                raise StateError('invalid routing preset')
         elif key == 'country':
             _text(value, r'(?:[A-Z]{2})?')
         elif key.endswith('_domain'):

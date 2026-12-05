@@ -7,8 +7,8 @@ counts:
   container: 116
   partial: 12
   live_only: 2
-  podman_first: 146
-  total: 276
+  podman_first: 149
+  total: 279
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -6830,6 +6830,34 @@ cases:
       - xray_json_transports
       - xray_json_wrapped
   promotion_target: Real Subscription Delivery and User-Agent Policy
+- id: SUB-COMPAT
+  requirement: Panel subscription representations
+  live_scenario: null
+  assertion: On a provisioned Panel, the Xray JSON, Mihomo, sing-box and Stash endpoints are read before
+    and after the RU-split preset replaces their `Default` rows. Every family answers 200 with a nonempty
+    body before the change, still answers with a body that parses and keeps a route to a non-direct outbound
+    after it, and the probe classifies any failure as a baseline, Panel-render or client-load one instead
+    of reporting a single error. Every touched row is restored and the four endpoints return to their
+    baseline content, while the ordinary base64 share-link list is byte-identical before and after the
+    preset.
+  assertion_sha256: 36a558f640d21bcacde2f8cd5931bc99731fcbd96a72b01e8a2d7c4d2771cbb5
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: aio:case_template_compat
+      evidence:
+      - applied_rows
+      - classification
+      - families
+      - restored
+  promotion_target: Real Subscription Delivery and User-Agent Policy
 - id: SUB-B64
   requirement: Panel subscription representations
   live_scenario: null
@@ -7746,13 +7774,16 @@ cases:
 - id: DECOY-01
   requirement: NGINX SNI Routing and REALITY Decoy Verification
   live_scenario: null
-  assertion: From an independent Control Machine, the camouflage listener answers the cover apex, its
-    www, the REALITY name without REALITY authentication, and an SNI the stream map does not list with
-    the same rendered cover site, and refuses every path the panel vhost serves — /api/, /api/sub/, /api/nodes,
-    /api/auth/login, /xhttp-down/, /ws, /trojan-grpc and the scanned /metrics and /server-status — with
-    that site's own 404 document rather than any management response, while the Panel's management surface
-    still authenticates over loopback and refuses an anonymous /api/nodes call on its own name.
-  assertion_sha256: 4be82af66d57e2e8b27a657a2e1db348ec3d9cc3034ea409e93b58c93b8e0568
+  assertion: From an independent Control Machine, the camouflage listener answers the cover apex, the
+    REALITY name without REALITY authentication and an SNI the stream map does not list with the same
+    rendered cover site; the verified www alias presents a certificate naming it and redirects to the
+    apex instead of serving a second copy. Every route refuses every path the panel vhost serves — /api/,
+    /api/sub/, /api/nodes, /api/auth/login, /xhttp-down/, /ws, /trojan-grpc and the scanned /metrics and
+    /server-status — with that site's own 404 document rather than any management response, while the
+    Panel's management surface still authenticates over loopback and refuses an anonymous /api/nodes call
+    on its own name. An HTTP-01 token placed in the webroot is served with 200 by both cover names over
+    plain HTTP, so the challenge path is not redirected to HTTPS.
+  assertion_sha256: 16abf1a9b4685547b97efa93cadf476040b8a4b440bfffdddb3300feb5f00f69
   runs_in:
   - podman
   state: incubating
@@ -7907,10 +7938,10 @@ cases:
     listener 127.0.0.1:9443 — and no other name to it — while every VPN and panel name keeps its own local
     port and an unmatched SNI falls back to the node's own REALITY listener; the camouflage socket is
     bound to 127.0.0.1 only and refuses a real TCP connection from both client networks that reach 443
-    on the same host, and an independent client fetching the apex, its www and the REALITY name without
-    REALITY authentication receives the rendered cover page over the installed lineage whose SAN list
-    names both cover names.
-  assertion_sha256: fcb1bbb8a5ec70cdb88532a32e52b32a343933bcd2d228bf6594c29d02640284
+    on the same host, and an independent client receives the rendered cover page from the apex and from
+    the REALITY name without REALITY authentication, while www.<apex> presents the same installed lineage
+    and redirects to the apex; the lineage's SAN list names both cover names.
+  assertion_sha256: 80775d76e9e49e9c3e28fceb6418845e902e6b1f26582e1b05ad64eef90e2798
   runs_in:
   - podman
   state: incubating
@@ -9979,6 +10010,53 @@ cases:
       - readiness
       - required
       - rules
+  promotion_target: Security and network isolation verification
+- id: DOT-TRANSITION
+  requirement: Security and network isolation verification
+  live_scenario: null
+  assertion: 'A clean host keeps working DNS across the resolver package transition: with `systemd-resolved`
+    removed and the managed drop-in absent, the product''s own DoT step installs the package and then
+    the shipped install''s next download (the NGINX signing key) succeeds under each policy. Disabled
+    leaves no `DNSOverTLS` document, best-effort either applies `opportunistic` or continues only after
+    a verified restoration of the previous resolver, and required is applied or the case fails instead
+    of accepting a rollback. The case then re-establishes the installed `best-effort` policy, reads the
+    host''s report as `ready`, and removes its own checkpoint directory.'
+  assertion_sha256: 481dc76ed5cd3f9124dae7d5129bc71d543ffc4349394dd1b46b3b38c84a780d
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: dot_policy:case_package_transition
+      evidence: []
+  promotion_target: Security and network isolation verification
+- id: MN-DOT-TRANSITION
+  requirement: Security and network isolation verification
+  live_scenario: null
+  assertion: 'The Worker''s own package transition preserves DNS: with the resolver package purged on
+    an installed Worker and the managed drop-in absent, the shipped payload''s DoT step installs `systemd-resolved`
+    before the NGINX download, and the vendor key is fetched under disabled, best-effort and required.
+    Disabled writes no strict document, best-effort applies `opportunistic` or continues only after a
+    verified restoration, and required never passes on a rollback. The Worker is left on the installed
+    `best-effort` policy with its unit active, and the case removes its checkpoint directory.'
+  assertion_sha256: 2243bb0612ecd79c0e9d493eb1bad92f71c26543ca0235c9cc292768c65c5815
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    multi-node:
+      driver: dot_policy:case_package_transition
+      evidence: []
   promotion_target: Security and network isolation verification
 - id: NGX-PIN
   requirement: Independent Multi-Node acceptance topology

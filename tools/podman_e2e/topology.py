@@ -2126,7 +2126,7 @@ class PanelOnlyTopology(MultiNodeTopology):
     def __post_init__(self) -> None:
         if self.vision_domain is not None or self.worker_vision_domain is not None:
             raise ValueError(
-                "the Panel-only topology deploys no traffic plane, so it has no Vision domain"
+                "the Panel-only topology deploys no traffic plane, so it has no XTLS domain"
             )
         super().__post_init__()
         # The host is not an All-in-One one, and two topologies in one run
@@ -2155,7 +2155,7 @@ class PanelOnlyTopology(MultiNodeTopology):
         """
         if vision_domain is not None:
             raise ValueError(
-                "the Panel-only topology deploys no traffic plane, so it has no Vision domain"
+                "the Panel-only topology deploys no traffic plane, so it has no XTLS domain"
             )
         arguments = [self.panel_domain, self.reality_domain, self.admin_email]
         quoted = " ".join(f"'{value}'" for value in arguments)

@@ -252,6 +252,13 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "Real Subscription Delivery and User-Agent Policy",
     },
     {
+        "id": "SUB-COMPAT",
+        "requirement": "Panel subscription representations",
+        "assertion": "On a provisioned Panel, the Xray JSON, Mihomo, sing-box and Stash endpoints are read before and after the RU-split preset replaces their `Default` rows. Every family answers 200 with a nonempty body before the change, still answers with a body that parses and keeps a route to a non-direct outbound after it, and the probe classifies any failure as a baseline, Panel-render or client-load one instead of reporting a single error. Every touched row is restored and the four endpoints return to their baseline content, while the ordinary base64 share-link list is byte-identical before and after the preset.",
+        "topology": ["aio"],
+        "promotion_target": "Real Subscription Delivery and User-Agent Policy",
+    },
+    {
         "id": "SUB-B64",
         "requirement": "Panel subscription representations",
         "assertion": "The base64 share-link list at /api/sub/<shortUuid> contains one link per proxy entry with the expected protocol, host, SNI and firefox fingerprint, and an Xray-family client imports it while the raw JSON body imports nothing.",
@@ -471,7 +478,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "DECOY-01",
         "requirement": "NGINX SNI Routing and REALITY Decoy Verification",
-        "assertion": "From an independent Control Machine, the camouflage listener answers the cover apex, its www, the REALITY name without REALITY authentication, and an SNI the stream map does not list with the same rendered cover site, and refuses every path the panel vhost serves — /api/, /api/sub/, /api/nodes, /api/auth/login, /xhttp-down/, /ws, /trojan-grpc and the scanned /metrics and /server-status — with that site's own 404 document rather than any management response, while the Panel's management surface still authenticates over loopback and refuses an anonymous /api/nodes call on its own name.",
+        "assertion": "From an independent Control Machine, the camouflage listener answers the cover apex, the REALITY name without REALITY authentication and an SNI the stream map does not list with the same rendered cover site; the verified www alias presents a certificate naming it and redirects to the apex instead of serving a second copy. Every route refuses every path the panel vhost serves — /api/, /api/sub/, /api/nodes, /api/auth/login, /xhttp-down/, /ws, /trojan-grpc and the scanned /metrics and /server-status — with that site's own 404 document rather than any management response, while the Panel's management surface still authenticates over loopback and refuses an anonymous /api/nodes call on its own name. An HTTP-01 token placed in the webroot is served with 200 by both cover names over plain HTTP, so the challenge path is not redirected to HTTPS.",
         "topology": ["aio"],
         "promotion_target": "NGINX SNI Routing and REALITY Decoy Verification",
     },
@@ -513,7 +520,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "NGX-DECOY-ROUTE",
         "requirement": "Camouflage decoy and certificate lineage",
-        "assertion": "On both roles the running stream map sends the cover apex and www.<apex> to the loopback listener 127.0.0.1:9443 — and no other name to it — while every VPN and panel name keeps its own local port and an unmatched SNI falls back to the node's own REALITY listener; the camouflage socket is bound to 127.0.0.1 only and refuses a real TCP connection from both client networks that reach 443 on the same host, and an independent client fetching the apex, its www and the REALITY name without REALITY authentication receives the rendered cover page over the installed lineage whose SAN list names both cover names.",
+        "assertion": "On both roles the running stream map sends the cover apex and www.<apex> to the loopback listener 127.0.0.1:9443 — and no other name to it — while every VPN and panel name keeps its own local port and an unmatched SNI falls back to the node's own REALITY listener; the camouflage socket is bound to 127.0.0.1 only and refuses a real TCP connection from both client networks that reach 443 on the same host, and an independent client receives the rendered cover page from the apex and from the REALITY name without REALITY authentication, while www.<apex> presents the same installed lineage and redirects to the apex; the lineage's SAN list names both cover names.",
         "topology": ["multi-node"],
         "promotion_target": "NGINX SNI Routing and REALITY Decoy Verification",
     },
@@ -1041,6 +1048,20 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "requirement": "Security and network isolation verification",
         "assertion": "A DNS-over-TLS rollback that cannot be proven working stops every policy: with the encrypted path closed and the step's own post-rollback resolution probe refused, both the best-effort and the required run report an unverified restoration, the host's report calls the DoT control failed with a failed recovery, and readiness is `failed` for both — an unproven rollback is never rounded into a warning. The case then removes its firewall chain and its probe, puts the installed policy back, reads the report as `ready` again and compares the rule sets with its own before-snapshot, so the host is left exactly as the install had it.",
         "topology": ["aio"],
+        "promotion_target": "Security and network isolation verification",
+    },
+    {
+        "id": "DOT-TRANSITION",
+        "requirement": "Security and network isolation verification",
+        "assertion": "A clean host keeps working DNS across the resolver package transition: with `systemd-resolved` removed and the managed drop-in absent, the product's own DoT step installs the package and then the shipped install's next download (the NGINX signing key) succeeds under each policy. Disabled leaves no `DNSOverTLS` document, best-effort either applies `opportunistic` or continues only after a verified restoration of the previous resolver, and required is applied or the case fails instead of accepting a rollback. The case then re-establishes the installed `best-effort` policy, reads the host's report as `ready`, and removes its own checkpoint directory.",
+        "topology": ["aio"],
+        "promotion_target": "Security and network isolation verification",
+    },
+    {
+        "id": "MN-DOT-TRANSITION",
+        "requirement": "Security and network isolation verification",
+        "assertion": "The Worker's own package transition preserves DNS: with the resolver package purged on an installed Worker and the managed drop-in absent, the shipped payload's DoT step installs `systemd-resolved` before the NGINX download, and the vendor key is fetched under disabled, best-effort and required. Disabled writes no strict document, best-effort applies `opportunistic` or continues only after a verified restoration, and required never passes on a rollback. The Worker is left on the installed `best-effort` policy with its unit active, and the case removes its checkpoint directory.",
+        "topology": ["multi-node"],
         "promotion_target": "Security and network isolation verification",
     },
     {

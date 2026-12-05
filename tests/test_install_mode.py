@@ -259,7 +259,7 @@ class TestInstallArgumentContract(unittest.TestCase):
             "--panel-only", "p.example.com", "c.example.com", "o@example.com", "v.example.com"
         )
         self.assertNotEqual(finished.returncode, 0)
-        self.assertIn("no Vision domain", finished.stderr)
+        self.assertIn("no XTLS domain", finished.stderr)
 
 
 class TestPanelOnlyNginxRendering(unittest.TestCase):
@@ -327,6 +327,39 @@ class TestPanelOnlyNginxRendering(unittest.TestCase):
             self.assertIn("ssl_certificate /etc/letsencrypt/live/cdn.example.com/fullchain.pem;", content)
             self.assertIn("ssl_certificate_key /etc/letsencrypt/live/cdn.example.com/privkey.pem;", content)
 
+    def test_a_selected_www_alias_redirects_to_the_apex(self):
+        """The alias is one certificate and one redirect, not a second site."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out = Path(tmpdir) / "gowave-decoy.conf"
+            cover = Path(tmpdir) / "cover-reality"
+            command = (
+                f'source "{NGINX_SH}" && export GOWAVE_COVER_WWW=yes && generate_decoy_vhost '
+                f'{_quote("cdn.example.com", out, "nginx", cover, "example.com")}'
+            )
+            finished = _run_bash(command)
+            self.assertEqual(finished.returncode, 0, finished.stderr)
+            content = out.read_text(encoding="utf-8")
+        self.assertIn("server_name cdn.example.com example.com;", content)
+        self.assertIn("server_name www.example.com;", content)
+        self.assertIn("return 301 https://example.com$request_uri;", content)
+        # One certificate serves both names; the redirect block does not render
+        # the site a second time.
+        self.assertEqual(content.count("root /"), 1)
+
+    def test_without_the_alias_no_www_block_is_rendered(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out = Path(tmpdir) / "gowave-decoy.conf"
+            cover = Path(tmpdir) / "cover-reality"
+            command = (
+                f'source "{NGINX_SH}" && export GOWAVE_COVER_WWW=no && generate_decoy_vhost '
+                f'{_quote("cdn.example.com", out, "nginx", cover, "example.com")}'
+            )
+            finished = _run_bash(command)
+            self.assertEqual(finished.returncode, 0, finished.stderr)
+            content = out.read_text(encoding="utf-8")
+        self.assertNotIn("www.example.com", content)
+        self.assertNotIn("return 301", content)
+
 
 class TestInstallSourceContract(unittest.TestCase):
     def test_panel_only_skips_the_vision_fallback_and_the_local_node(self):
@@ -364,6 +397,25 @@ class TestInstallSourceContract(unittest.TestCase):
         )
         self.assertIn('reality_cert_args+=(-d "$cover_name")', text)
         self.assertIn("reality_cert_flags+=(--expand)", text)
+
+    def test_the_renewal_dry_run_reuses_the_configured_acme_server(self):
+        """The dry run must not fall back to the public CA.
+
+        `certbot_extra_args` was declared inside the certificate-acquisition
+        function, so it vanished before the renewal check a few lines below and
+        the dry run asked the public staging endpoint while every order used the
+        testbed's own CA. The array therefore belongs to the install function.
+        """
+        text = GOWAVE_AUTO.read_text(encoding="utf-8")
+        install = text[text.index("cmd_install() {"):]
+        acquire = install.index("acquire_certificates() {")
+        declaration = install.index("local -a certbot_extra_args=()")
+        self.assertLess(declaration, acquire,
+                        "the dry run's ACME options are local to the acquire function")
+        self.assertNotIn("local -a certbot_extra_args", install[acquire:])
+        dry_run = install.index("verify_renewal_dry_run")
+        self.assertGreater(dry_run, acquire)
+        self.assertIn('"${certbot_extra_args[@]}"', install[dry_run:dry_run + 200])
 
     def test_domain_change_reads_the_recorded_mode(self):
         text = GOWAVE_AUTO.read_text(encoding="utf-8")

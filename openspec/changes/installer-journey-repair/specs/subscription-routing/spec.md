@@ -70,11 +70,15 @@ The RU-split Xray JSON preset SHALL serve complete per-profile configs with the 
 ## ADDED Requirements
 
 ### Requirement: RU-split compatibility is verified per client family
-RU split SHALL be released only after each supported family loads its actual Panel response and demonstrates a direct route and a tunneled route. A preset application with empty, invalid or incomplete output SHALL fail and restore all rows touched by that application instead of reporting partial success.
+RU split SHALL be released only after each emitted family is either observed to route from a client or recorded as unverified in the release. A family SHALL NOT be described as working without that observation. A preset application with empty, invalid or incomplete output SHALL fail and restore all rows touched by that application instead of reporting partial success.
 
 #### Scenario: Real clients route the two control requests differently
-- **WHEN** supported clients for Xray JSON, Mihomo, sing-box and Stash consume their respective emitted configs
+- **WHEN** supported clients for Xray JSON, Mihomo and sing-box consume their respective emitted configs
 - **THEN** a matched RU control request exits directly and an unmatched control request exits via the selected node, as observed from the receiving side.
+
+#### Scenario: An unobserved family is recorded, not claimed
+- **WHEN** a family's routing could not be observed from a client, because no official client runs on the test platform or the receiving-side check was not performed
+- **THEN** the release names that family as unverified and no other family inherits the claim.
 
 #### Scenario: One broken representation rolls back the preset
 - **WHEN** one covered representation is empty or loses its required routing or working outbound after a change

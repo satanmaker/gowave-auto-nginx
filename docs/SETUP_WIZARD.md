@@ -16,7 +16,7 @@ sudo ./gowave-auto.sh install [--panel-only | --mode panel-only] \
     <panel-domain> <camouflage-domain> <acme-email> [vision-domain]
 ```
 
-`--panel-only` and `--mode panel-only` are the same flag. Panel-only accepts no Vision domain: it deploys
+`--panel-only` and `--mode panel-only` are the same flag. Panel-only accepts no XTLS domain: it deploys
 no traffic plane, so the fourth positional argument is refused.
 
 ## Interactive menu
@@ -46,7 +46,7 @@ never waits, because a script or a CI case has nobody to press Enter.
 | Variant | What runs on this host | Production use |
 | --- | --- | --- |
 | Panel only | Panel and a static camouflage site; stream `default` goes to the decoy at `:9443` | Recommended: control plane only, no client traffic |
-| Panel and one node | Panel and a local Node, with Xray/REALITY/Vision on `:8443`/`:8444` | Evaluation and personal use only |
+| Panel and one node | Panel and a local Node, with Xray/REALITY/XTLS on `:8443`/`:8444` | Evaluation and personal use only |
 | Panel and one node plus remote nodes | The same host, then each Worker onboarded over SSH | Not recommended: one host is both control plane and one of the traffic endpoints |
 
 The recommended shape is Panel-only on this host with every node on a separate server: losing the
@@ -59,7 +59,7 @@ inventory, not of this installer.
 
 Every server in the plan is given a name of the operator's own choosing, asked separately from its
 domain: the local node right after the Panel card, each remote node right after its own card. A
-Panel-only host runs no local node, so it asks for no local name and no Vision. The name is what the
+Panel-only host runs no local node, so it asks for no local name and no XTLS. The name is what the
 Panel, the subscriptions and the Host records call the server, so it is not derived from DNS and does
 not have to look like one — `ams-01` is a fine name for a host whose domain is `node1.example.com`.
 
@@ -97,21 +97,22 @@ kinds of action:
 
 Adding remote nodes puts one `Edit node N` line per node, so node 2 is always action 4 and cannot
 reach node 1's fields. Each editor lists that group's fields with their current values and a number
-for each, and `0` returns to the action list. An empty answer keeps the current value, except a
-Vision domain, where empty removes Vision; a refused value prints its reason and leaves the editor
-open, so the operator fixes that one field instead of retyping the whole card.
+for each, and `0` returns to the action list. An empty answer keeps the current value everywhere,
+including the XTLS domain: Enter preserves the selection the plan already holds, and typing `off`
+disables XTLS explicitly. A refused value prints its reason and leaves the editor open, so the
+operator fixes that one field instead of retyping the whole card.
 
 Every server line says what its names serve, so a Worker is never read as a second Panel:
 
 - the Panel host shows `panel=` (the browser address, API and subscriptions), `camouflage=` (the
-  REALITY SNI) and `vision=`;
+  REALITY SNI) and `XTLS=`;
 - a Worker shows `transport=` — XHTTP, WS and gRPC plus the static cover its primary name answers —
-  `camouflage=` (the REALITY SNI) and `vision=`, and never `panel=`;
+  `camouflage=` (the REALITY SNI) and `XTLS=`, and never `panel=`;
 - the Master cover apex is its own owned name on its own line: `Master static cover:` shows the
   selected apex and, when chosen, its `www` alias, or `none selected — no apex is inferred`.
 
 The Worker question carries the same distinction: the primary name is asked as the XHTTP/WS/gRPC and
-static-cover name "no Panel runs here", and the second name as the REALITY SNI. With Vision the
+static-cover name "no Panel runs here", and the second name as the REALITY SNI. With XTLS the
 Worker owns three names; without it, two. The four mandatory profiles stay in the plan either way.
 
 The reviewed names are not only a screen: before the first certificate is ordered they are written
@@ -123,15 +124,23 @@ Start re-runs the DNS check and the certificate-budget check, so a plan refused 
 be started anyway. A failure that belongs to one answer is routed back to the field that holds it
 instead of restarting the plan:
 
-- a name the resolver cannot answer prints `Back to <field>: <name> does not resolve here.` and
-  asks only for that field — the Panel, the other nodes, the language and every earlier answer stay;
+- a name that does not answer while the same resolver answers control names prints
+  `Back to <field>: <name> does not resolve here, while this host resolves other names — fix this
+  record.` and asks only for that field — the Panel, the other nodes, the language and every earlier
+  answer stay;
+- when no name answers at all, the installing host's resolver is the problem, not the record: the
+  wizard keeps every answer, says the names are unproven rather than wrong, and offers a recheck
+  instead of opening a field editor. Repair DNS on this host first; do not change records that
+  answer from another resolver;
 - a shared domain whose certificate count exceeds the ceiling prints the ceiling and asks for the
   node count, which is the field that produced the count; lowering it to the ceiling meets the
   budget, and the shared consent is then asked for the new count.
 
-The shared-domain consent is remembered for the certificate count it was given for, and asked again
-only when the count changes. Cancel prints `Deployment cancelled. No server was changed.` and returns
-to the menu with the plan discarded: no lock is taken, and no install step runs.
+The shared-domain consent is remembered for the reviewed names and the certificate count together, so
+a repeated check with the same plan does not ask twice, while editing any covered domain — the Panel,
+a node, its camouflage or XTLS name, or the cover apex — asks again even when the count is unchanged.
+Cancel prints `Deployment cancelled. No server was changed.` and returns to the menu with the plan
+discarded: no lock is taken, and no install step runs.
 
 ## Adding nodes to an existing Panel (menu option 3)
 
@@ -146,9 +155,14 @@ Panel that is already deployed. The flow is:
    Panel host, and there is no second Panel to name.
 2. **Panel API verification** — Before any SSH credentials are collected or the Worker is mutated,
    the Panel API this host runs is verified over the loopback: plaintext HTTP to
-   `127.0.0.1:3000/api/system/health`. The Panel itself speaks plaintext on 3000; TLS is
-   terminated by the NGINX in front of it. An unreachable API is rejected before any Worker access
-   or credential transmission.
+   `127.0.0.1:3000/api/system/health`, and then the credentials file plus an authenticated node
+   read. The Panel itself speaks plaintext on 3000; TLS is terminated by the NGINX in front of it.
+   An unreachable API is rejected before any Worker access or credential transmission. A health
+   response alone does not pass: a Panel with no usable admin credentials, or one that cannot list
+   its nodes, is reported as incomplete provisioning or an unreadable inventory and the action
+   stops before asking for the Worker password or authorising a key. Resume means finishing the
+   Panel install (`install` and the authenticated readback it already performs) or repairing
+   `gowave.service`; there is no partial add-node state to undo because nothing was sent.
 3. **Worker details** — Worker name, IP, domain, and camouflage domain are prompted. The name is
    read with the same rules as in a deployment plan: trimmed, never blank, and only the characters
    the Panel accepts, so a rejected name costs one question instead of a finished SSH session. The
@@ -300,6 +314,15 @@ host asks nothing because it runs no traffic node of its own; its Workers are as
 onboarded. The plan review names the country as still to come rather than opening SSH to a server
 before the operator starts the deployment.
 
+The exit country is confirmed **before** the node name, on every node including the local one. The
+name is the operator's own word, trimmed at both ends: `  NL 2  ` becomes `NL 2`, and an internal
+space is allowed because the Panel stores a `varchar(64)` and the same name reaches profile tags and
+Host remarks. Previously valid positional names such as `NL-1` and `US-East` keep working, and the
+CLI applies the same normalization the wizard does, so a name the wizard accepts is not refused by
+`node add`. A blank name, a control character or more than 64 characters is refused, and a name the
+Panel already lists is answered with the node that holds it instead of being registered twice. The
+country itself is stored in its own field, not prefixed to the name.
+
 The label is carried by the node's Host records, so changing it — a country, a node name — updates
 the records the deployment already published instead of adding a second set. The deployment
 recognises its own Hosts by the UUIDs it recorded in `state.json` and, for records written before it
@@ -324,16 +347,56 @@ one field produces one flag everywhere, and a name rewritten in the Panel does n
 🇳🇱 ams-01 TROJAN-GRPC
 ```
 
-The Vision line is the optional profile: a deployment that was not given a third domain publishes
+The XTLS line is the optional profile: a deployment that was not given a third domain publishes
 the other four, and a node whose country was never confirmed — a positional install, a scripted run
 — carries the same names without a flag rather than with a guessed one. Two nodes that exit through
 one country are told apart by the last part of the line, which is the node's name and nothing else.
+
+The wizard introduces the mode once as **VLESS + XTLS Vision** and then calls it **XTLS** in both
+languages. This is a label change only: `--vision-domain`, the saved-plan `vision` fields, the
+`xtls-rprx-vision` flow and every managed identifier keep their names, so an existing plan shows its
+current XTLS selection under the new label and no migration is needed.
 
 Only the label changes with either of them. The address a client dials, the SNI it presents, the
 ALPN it offers, the transport path and the protocol settings are the same records as before, and
 the deployment updates the Host it already owns. The Panel names the proxy in both the Xray JSON and
 the Mihomo YAML from that remark and lists the same names in the proxy group, so a client that had
 selected a proxy may need to reselect it once after the labels change and a refresh.
+
+## Client routing presets / Пресеты маршрутизации клиентов
+
+The wizard offers three routing choices: leave every template as it is (the default, and the answer a
+non-interactive run keeps), a full tunnel through the exit node for Mihomo, or a RU split for every
+family. The split covers **Xray JSON, Mihomo, sing-box and Stash**: each family's template is fetched
+and validated before the first `PATCH`, and a family that fails its contract leaves every template row
+unchanged.
+
+The Xray template carries explicit domains and routes them to the `proxy` outbound the Panel injects
+per profile; it names no `geosite:` or `geoip:` list, so a client needs no geodata files beside the
+binary. The sing-box template uses remote `.srs` rule sets with their own URLs and is written for
+**sing-box 1.14.6 or newer**; the served body is loaded by that pinned client, not merely parsed. The
+Mihomo and Stash bundles keep their proxy groups and rules.
+
+A RU-split Xray JSON subscription is a list of complete configurations, so it is imported as a
+configuration rather than added as a share link. The ordinary share links of every profile —
+`vless://`, `ss://` and the rest — are not rewritten by any preset: they are built from the same Hosts
+and credentials before and after the split.
+
+Мастер предлагает три варианта: оставить шаблоны как есть (по умолчанию и для неинтерактивного
+запуска), полный туннель через выходной узел для Mihomo или RU-сплит для всех семейств. Сплит
+покрывает **Xray JSON, Mihomo, sing-box и Stash**: шаблон каждого семейства загружается и
+проверяется до первого `PATCH`, а сбой любого семейства оставляет все строки шаблонов без изменений.
+
+Шаблон Xray содержит явные домены и направляет их в исходящее `proxy`, которое панель добавляет для
+каждого профиля; списков `geosite:` и `geoip:` в нём нет, поэтому клиенту не нужны файлы геоданных
+рядом с двоичным файлом. Шаблон sing-box использует удалённые наборы правил `.srs` со своими
+адресами и рассчитан на **sing-box 1.14.6 или новее**; выданное тело загружается этим закреплённым
+клиентом, а не только разбирается. Пакеты Mihomo и Stash сохраняют свои группы и правила.
+
+Подписка Xray JSON в режиме RU-сплита — это список готовых конфигураций, поэтому она импортируется
+как конфигурация, а не добавляется ссылкой подписки. Обычные ссылки профилей — `vless://`, `ss://` и
+остальные — ни один пресет не переписывает: они строятся из тех же Hosts и учётных данных до и после
+включения сплита.
 
 ## Edge access log / Журнал соединений на краю
 
@@ -360,8 +423,20 @@ fastest way to tell "wrong node" from "no connection".
 The wizard authorises an Ed25519 key on a Worker only after the operator types the Worker's host-key
 fingerprint in full. The flow prints the fingerprint the Worker presents, then asks for it, so the operator
 confirms that value against the one the provider's console shows; the question and the password prompt are
-written to the terminal, not to the captured diagnostic stream. Two variables provide the non-interactive
-inputs:
+written to the terminal, not to the captured diagnostic stream. The fingerprint is printed alone on its
+line, with no trailing punctuation, so copying that line yields exactly the value the console shows:
+
+```
+The host worker.example.com presents this SSH host-key fingerprint:
+SHA256:<fingerprint-from-your-provider-console>
+
+Compare it with the provider console or a session you already trust. Type the confirmed fingerprint in full (Ctrl+C to cancel):
+```
+
+Onboarding and its retry render the same block. A mismatch, a different key or Ctrl+C refuses before
+`authorized_keys` is touched. A completed registration and a refused one both remove the temporary key
+and its expiry timer on the Worker; the timer is the bound when the cleanup itself cannot run. Two
+variables provide the non-interactive inputs:
 
 - `GOWAVE_SSH_FINGERPRINT` — the SHA-256 fingerprint the operator read from the Worker. It must equal the
   key the Worker presents; a mismatch refuses the onboarding before `authorized_keys` is touched.
@@ -378,6 +453,14 @@ sudo GOWAVE_SSH_FINGERPRINT='SHA256:...' \
 The plan questions still come from the terminal; the two variables replace only the SSH prompts of the
 onboarding step. The wizard reads them around the `node add` it runs, so the operator is asked once per
 Worker.
+
+The SSH address is decided before the host-key question: a literal IPv4 is used as typed, and a DNS name
+must answer with exactly one IPv4. A name that answers with several addresses is refused with the list
+and the sentence that this action will not choose one, because the key that is pinned, the session that
+is opened and the address `node add` registers must all be the same. A name that does not resolve is
+refused the same way. Both refusals happen before any key is generated or authorised, so there is no
+partial Worker state to clean up. Enter the address the Worker answers on, or a name with a single
+`A` record.
 
 A systemd timer on the Worker removes the temporary entry within two hours, and the entry is also revoked
 at the end of `node add` on success and on failure.
@@ -414,6 +497,23 @@ the final check runs when the session ends so the operator always sees which sta
 `verification` 5, `revoke` 2, `stop_agent` 1. Атрибуция таймаутов сохраняется при разрыве SSH —
 финальная проверка запускается при завершении сессии, поэтому оператор всегда видит, какой этап
 превысил лимит.
+
+## Restored answers on resume / Восстановленные ответы при возобновлении
+
+The draft stores the answers that describe the plan, not only the domains: the shared-domain answer
+and the routing choice are written with the rest. A resumed run therefore restores them instead of
+asking again, the same way it restores the Panel and node names. Only a question the draft never
+reached is asked, and the review shows the restored values before anything is built. The routing
+choice falls back to no change only when the draft holds none; an answered `none` is a recorded
+answer, not an empty field. An empty answer on an XTLS field keeps the selection, and `off` is the
+explicit way to remove it.
+
+Черновик хранит ответы, описывающие план, а не только домены: ответ про общий домен и выбор
+маршрутизации записываются вместе с остальными. Поэтому возобновлённый запуск восстанавливает их, а
+не спрашивает заново, — так же, как восстанавливает имена панели и узлов. Спрашивается только то,
+до чего черновик не дошёл, а обзор показывает восстановленные значения до начала работ. Маршрутизация
+считается «без изменений» только когда в черновике её нет; записанный ответ `none` — это ответ, а не
+пустое поле. Пустой ответ в поле XTLS сохраняет выбор, а `off` — явный способ его убрать.
 
 ## Held Workers on resume / Удержанные Worker при возобновлении
 
@@ -725,6 +825,13 @@ Both roles run one control through `assets/security/managed.py`, and the policy 
 argument so the command line keeps its shape, a rerun reads the same value, and the streamed Worker
 payload receives it without a new flag. The default is `best-effort`.
 
+The step runs before the pinned NGINX package is fetched. Installing `systemd-resolved` on a fresh
+Debian host moves `/etc/resolv.conf` to the stub resolver, and the vendor key is the next download;
+the verification therefore resolves the vendor host itself (`nginx.org`) and a control name, so a
+host that lost DNS is stopped — or, under `best-effort`, continued only after the previous resolver
+path and service state were restored and resolution was proven again. `systemd-resolved` is not part
+of the general prerequisite list: this step owns the package transition.
+
 | `GOWAVE_DOT_POLICY` | Managed drop-in | Verified state | When it fails |
 | --- | --- | --- | --- |
 | `best-effort` (default) | `DNSOverTLS=opportunistic` in `/etc/systemd/resolved.conf.d/90-gowave-auto-nginx.conf` | the opportunistic mode is read back and uncached queries resolve | restore the original files and service state, verify resolution, then continue with the control reported as failed |
@@ -741,6 +848,13 @@ fully hardened.
 переменной окружения `GOWAVE_DOT_POLICY`. Переменная, а не позиционный аргумент: командная строка
 сохраняет свою форму, повторный запуск читает то же значение, а потоковый payload воркера получает
 его без нового флага. По умолчанию — `best-effort`.
+
+Шаг выполняется до загрузки закреплённого пакета NGINX. Установка `systemd-resolved` на свежем
+Debian переводит `/etc/resolv.conf` на stub-резолвер, а следующий шаг скачивает ключ вендора; поэтому
+проверка разрешает сам домен вендора (`nginx.org`) и контрольное имя. Хост, потерявший DNS,
+останавливается — либо при `best-effort` продолжает только после того, как прежний путь резолвера и
+состояние службы восстановлены, а разрешение имён доказано повторно. `systemd-resolved` не входит в
+общий список предварительных пакетов: переходом пакета владеет этот шаг.
 
 | `GOWAVE_DOT_POLICY` | Управляемый drop-in | Проверенное состояние | При сбое |
 | --- | --- | --- | --- |
@@ -771,10 +885,10 @@ are rewritten and read back, so the policy can be changed without uninstalling a
 ## Domain and certificate policy
 
 The preflight counts `C = 2 + v_panel + 2N + k` certificates, where `v_panel` is 1 when the Panel host has
-Vision, `N` is the number of Workers, and `k` is the number of Workers with Vision. The 50-per-7-days
+XTLS, `N` is the number of Workers, and `k` is the number of Workers with XTLS. The 50-per-7-days
 Let's Encrypt limit for a registered domain yields four node ceilings:
 
-| Vision placement | Ceiling under one registered domain |
+| XTLS placement | Ceiling under one registered domain |
 | --- | --- |
 | None | 24 nodes |
 | Panel host only | 23 nodes |
@@ -795,16 +909,27 @@ Three limits are stated rather than worked around:
    `[domain, *.domain]` set, and the five-per-exact-set limit caps a shared-domain cluster at about five
    hosts per week.
 
-**The Master cover apex is selected, never derived.** The plan asks for it as an owned name
-(`GOWAVE_COVER_DOMAIN` for a positional install) and offers `www.<apex>` as a second name only when the
-operator asks for it (`GOWAVE_COVER_WWW=yes`, default `no`). A value that is not a fully qualified name,
-a name that repeats the Panel domain, or a name that does not resolve to this host — over IPv4 and, on
-a dual-stack host, over AAAA — disables the cover with a message naming the record to fix; it is not
-replaced by a suffix guess. A plan with no cover apex serves no cover site and spends no certificate
-name on one. The old last-two-label derivation survives only to read a pre-existing installation, and
-nothing new is decided from it. A Worker has no apex at all: it serves the camouflage site under its
-own camouflage name, which is also its REALITY SNI, so it takes neither the Master's apex nor a
-derived one.
+**The Master cover apex is required for a new Panel and is never derived.** The plan asks for it as
+one owned name (`GOWAVE_COVER_DOMAIN` for a positional install). It offers a suggestion only when the
+Panel name sits under a role label (`panel.`, `ui.`, `admin.`, `cp.`, `dashboard.`, `control.`) and the
+remainder still has at least two labels, so `panel.example.co.uk` suggests `example.co.uk`; any other
+name offers no guess instead of presenting its last two labels as a registration. Enter accepts the
+shown suggestion; without one the answer is mandatory. A value that is not a fully qualified name, a
+name that repeats another planned role, or a name that does not resolve here is refused with the record
+to fix.
+
+`www.<apex>` is not a second question. After the apex is entered, the wizard reads both names' IPv4
+answers: `www` joins the certificate and redirects to the apex only when it answers on the same
+addresses and no other planned role owns it. A missing alias, an alias on another address, or a name
+already used by the Panel or a node is omitted with its reason printed, and the review can exclude the
+verified alias explicitly. Nothing is added silently later: the approved names are revalidated before
+issuance. Over HTTPS the alias answers with a redirect to the apex rather than a second copy of the
+site, while port 80 keeps serving `/.well-known/acme-challenge/` for both names without a redirect, so
+a renewal is never sent to the certificate it is trying to obtain.
+
+An existing installation, a resumed plan and an add-node run keep the cover ownership they already
+have; the question is asked only for a new Panel whose plan holds no apex. A Worker has no apex at
+all: it serves the camouflage site under its own camouflage name, which is also its REALITY SNI.
 
 DNS-to-host examples:
 
@@ -822,3 +947,43 @@ names, and the certificate would be issued on the wrong machine.
 Every planned name must resolve before the first ACME order. The check runs before any host is modified
 and names the names that do not resolve. `GOWAVE_WIZARD_RESOLVER` overrides the resolver command (default
 `getent`) for test harnesses.
+
+The check separates a broken local resolver from a wrong record. When the planned names fail but a
+control name (`debian.org`, `nginx.org`) answers from the same resolver, the wrong record is the finding
+and only its field is re-asked. When no name answers, the installing host's resolver is the problem: the
+wizard keeps every answer, says the names are unproven rather than wrong, and offers a recheck instead of
+opening a field editor. `GOWAVE_WIZARD_CONTROL_NAMES` and `GOWAVE_PREFLIGHT_CONTROL_NAMES` override the
+control list for a host that resolves neither. Do not change a record that answers from another
+resolver until the local resolver is repaired.
+
+## The ACME contact is not the Panel login
+
+The email the wizard collects is the ACME account contact. The CA uses it for expiry and policy notices;
+it is not a Panel user, not a login, and it does not receive the generated admin password. A positional
+install passes the same address as its third argument.
+
+Let's Encrypt rejects a contact whose domain does not end in a valid public suffix, and it returns
+`invalidContact` before any certificate is issued. On an interactive install the wizard rolls the
+certificate lineages back, reports the rejection, and asks for one corrected address; the rest of the
+plan is kept and the order is retried once. A second rejection, any other CA error, and every
+non-interactive run stop with the actionable cause instead of prompting. Certbot's own output carries
+the contact and the account identity, so it is classified from a private log that is never printed.
+
+Проверка имён различает сломанный локальный резолвер и неверную запись. Если запланированные имена не
+разрешаются, а контрольное имя (`debian.org`, `nginx.org`) тем же резолвером разрешается — виновата
+запись, и мастер переспрашивает только её поле. Если не разрешается ни одно имя, проблема в резолвере
+устанавливающего хоста: мастер сохраняет все ответы, сообщает, что имена не проверены, а не признаны
+неверными, и предлагает повторную проверку вместо редактора поля. Списки контрольных имён задаются
+через `GOWAVE_WIZARD_CONTROL_NAMES` и `GOWAVE_PREFLIGHT_CONTROL_NAMES`. Не меняйте запись, которая
+разрешается с другого резолвера, пока не исправлен локальный.
+
+Email, который собирает мастер, — это контакт аккаунта ACME. Центр сертификации использует его для
+уведомлений об истечении и политике; это не пользователь панели, не логин и не адрес для пароля
+администратора. Позиционная установка передаёт тот же адрес третьим аргументом. Let's Encrypt
+отклоняет контакт, домен которого не заканчивается действительным публичным суффиксом, и возвращает
+`invalidContact` до выдачи сертификата. В интерактивной установке мастер откатывает цепочки
+сертификатов, сообщает об отказе и просит один исправленный адрес; остальной план сохраняется, а
+заказ повторяется один раз. Повторный отказ, любая другая ошибка ЦС и каждый неинтерактивный запуск
+останавливаются с конкретной причиной и ничего не спрашивают. Вывод Certbot содержит контакт и
+идентичность аккаунта, поэтому он классифицируется по приватному журналу, который никогда не
+печатается.

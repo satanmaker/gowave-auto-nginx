@@ -35,6 +35,7 @@ source "$SCRIPT_DIR/modules/tempdir.sh"
 source "$SCRIPT_DIR/modules/address.sh"
 source "$SCRIPT_DIR/modules/os.sh"
 source "$SCRIPT_DIR/modules/preflight.sh"
+source "$SCRIPT_DIR/modules/acme.sh"
 source "$SCRIPT_DIR/modules/install_args.sh"
 source "$SCRIPT_DIR/modules/i18n.sh"
 source "$SCRIPT_DIR/modules/wizard.sh"
@@ -271,7 +272,7 @@ cmd_health() {
 }
 
 cmd_install() {
-    local install_mode plan_rc=0
+    local install_mode plan_rc=0 acme_interactive=0
     if wizard_should_run "$@"; then
         # A cancelled plan is not a failure: no server was changed, so the
         # interactive session returns to its menu and a positional caller exits
@@ -291,6 +292,9 @@ cmd_install() {
         wizard_check_ssh_reachable || return $?
         wizard_apply_plan || return $?
         install_mode="$GOWAVE_INSTALL_MODE"
+        # Only the wizard may replace a rejected ACME contact: a positional
+        # run has nobody to confirm the new address and must not prompt.
+        acme_interactive=1
         # Only this branch asks a traffic node where it exits. The lookup is a
         # request to a third party that sees the node's address, so a positional
         # install — which has nobody to confirm the answer — makes none.
@@ -468,7 +472,7 @@ cmd_install() {
     elif [[ -n "$vision_domain" ]]; then
         echo "Vision Domain:  $vision_domain (Optional VLESS + XTLS Vision enabled)"
     else
-        echo "Vision Domain:  Disabled (default 4-inbound configuration)"
+        echo "XTLS Domain:  Disabled (default 4-inbound configuration)"
     fi
     if [[ -n "$cover_domain" ]]; then
         echo "Cover Site:     ${cover_names//$'\n'/, } — camouflage website on the selected apex"
@@ -499,7 +503,6 @@ cmd_install() {
     CURRENT_STEP="install: host security"
     configure_ssh_and_fail2ban
     configure_unattended_upgrades
-    configure_dot
     configure_swap
     configure_bbr_and_mtu "$STATE_FILE"
     configure_log_rotation
@@ -555,78 +558,96 @@ cmd_install() {
         return 0
     }
 
-    if (( managed_nginx_in_place == 1 )); then
-        # The managed :80 vhost already answers ACME challenges for these names
-        # from the same webroot, so a bootstrap vhost would only duplicate every
-        # server name NGINX is serving.
-        true
-    else
-        if ! generate_bootstrap_acme_vhost "$panel_domain" "$reality_domain" "/etc/nginx/conf.d/00-bootstrap-acme.conf" "/proc/net/if_inet6" "$vision_domain" "$cover_domain"; then
-            echo "Error: Failed to generate bootstrap ACME NGINX configuration; rolling back certificate lineages." >&2
-            rollback_acme_lineages
-            return 1
-        fi
-        if ! reload_nginx_strict; then
-            echo "Error: Failed to activate bootstrap ACME NGINX configuration; rolling back certificate lineages." >&2
-            rollback_acme_lineages
-            return 1
-        fi
-    fi
-
-    if ! command -v certbot >/dev/null 2>&1; then
-        echo "Error: certbot is required for production TLS certificate acquisition but not installed." >&2
-        rollback_acme_lineages
-        return 1
-    fi
-
-    local certbot_extra_args=()
+    # Declared here, not inside `acquire_certificates`: the renewal dry run
+    # below re-reads this array, and a `local` in the nested function disappears
+    # with its return. Without it the dry run would fall back to the public CA
+    # while every order used the configured one.
+    local -a certbot_extra_args=()
     if [[ -n "${GOWAVE_ACME_SERVER:-}" ]]; then
         certbot_extra_args+=(--server "$GOWAVE_ACME_SERVER")
     fi
 
-    echo "Acquiring Let's Encrypt TLS certificate for Panel ($panel_domain)..."
-    if ! run_certbot certonly --webroot -w "$ACME_WEBROOT" \
-        -d "$panel_domain" --cert-name "$panel_lineage" \
-        --non-interactive --agree-tos -m "$admin_email" --keep-until-expiring \
-        "${certbot_extra_args[@]}"; then
-        rollback_acme_lineages
-        return 1
-    fi
+    # Certbot's own output can carry the account contact, so each attempt is
+    # classified from a private log and the log is never printed. The retry
+    # wrapper runs the caller's safe rollback first and corrects only the email.
+    acquire_certificates() {
+        ACME_LAST_ERROR=""
+        if (( managed_nginx_in_place == 1 )); then
+            # The managed :80 vhost already answers ACME challenges for these names
+            # from the same webroot, so a bootstrap vhost would only duplicate every
+            # server name NGINX is serving.
+            true
+        else
+            if ! generate_bootstrap_acme_vhost "$panel_domain" "$reality_domain" "/etc/nginx/conf.d/00-bootstrap-acme.conf" "/proc/net/if_inet6" "$vision_domain" "$cover_domain"; then
+                echo "Error: Failed to generate bootstrap ACME NGINX configuration." >&2
+                return 1
+            fi
+            if ! reload_nginx_strict; then
+                echo "Error: Failed to activate bootstrap ACME NGINX configuration." >&2
+                return 1
+            fi
+        fi
 
-    echo "Acquiring Let's Encrypt TLS certificate for REALITY decoy ($reality_domain)..."
-    # The camouflage certificate also covers the cover names the operator
-    # selected, so one lineage serves both the probe fallback and the landing
-    # page. The alias join is a choice recorded in the plan, not an assumption.
-    local reality_cert_args=(-d "$reality_domain")
-    local reality_cert_flags=()
-    if [[ -n "$cover_domain" ]]; then
-        local cover_name
-        while IFS= read -r cover_name; do
-            [[ -n "$cover_name" ]] || continue
-            reality_cert_args+=(-d "$cover_name")
-        done <<< "$cover_names"
-        reality_cert_flags+=(--expand)
-    fi
-    if ! run_certbot certonly --webroot -w "$ACME_WEBROOT" \
-        "${reality_cert_args[@]}" "${reality_cert_flags[@]}" --cert-name "$reality_lineage" \
-        --non-interactive --agree-tos -m "$admin_email" --keep-until-expiring \
-        "${certbot_extra_args[@]}"; then
-        rollback_acme_lineages
-        return 1
-    fi
-
-    if [[ -n "$vision_domain" ]]; then
-        echo "Acquiring Let's Encrypt TLS certificate for VLESS Vision ($vision_domain)..."
-        if ! run_certbot certonly --webroot -w "$ACME_WEBROOT" \
-            -d "$vision_domain" --cert-name "$vision_lineage" \
-            --non-interactive --agree-tos -m "$admin_email" --keep-until-expiring \
-            "${certbot_extra_args[@]}"; then
-            rollback_acme_lineages
+        if ! command -v certbot >/dev/null 2>&1; then
+            echo "Error: certbot is required for production TLS certificate acquisition but not installed." >&2
             return 1
         fi
-    fi
 
-    rm -f /etc/nginx/conf.d/00-bootstrap-acme.conf
+        # One attempt, judged from a private log that is removed immediately.
+        acquire_one() {
+            local log rc=0
+            log=$(mktemp "${TMPDIR:-/tmp}/gowave-acme.XXXXXX") || return 1
+            chmod 0600 "$log"
+            run_certbot "$@" >"$log" 2>&1 || rc=$?
+            if (( rc != 0 )); then
+                ACME_LAST_ERROR=$(acme_failure_kind "$log")
+            fi
+            rm -f "$log"
+            return "$rc"
+        }
+
+        echo "Acquiring Let's Encrypt TLS certificate for Panel ($panel_domain)..."
+        acquire_one certonly --webroot -w "$ACME_WEBROOT" \
+            -d "$panel_domain" --cert-name "$panel_lineage" \
+            --non-interactive --agree-tos -m "$admin_email" --keep-until-expiring \
+            "${certbot_extra_args[@]}" \
+            || return 1
+
+        echo "Acquiring Let's Encrypt TLS certificate for REALITY decoy ($reality_domain)..."
+        # The camouflage certificate also covers the cover names the operator
+        # selected, so one lineage serves both the probe fallback and the landing
+        # page. The alias join is a choice recorded in the plan, not an assumption.
+        local reality_cert_args=(-d "$reality_domain")
+        local reality_cert_flags=()
+        if [[ -n "$cover_domain" ]]; then
+            local cover_name
+            while IFS= read -r cover_name; do
+                [[ -n "$cover_name" ]] || continue
+                reality_cert_args+=(-d "$cover_name")
+            done <<< "$cover_names"
+            reality_cert_flags+=(--expand)
+        fi
+        acquire_one certonly --webroot -w "$ACME_WEBROOT" \
+            "${reality_cert_args[@]}" "${reality_cert_flags[@]}" --cert-name "$reality_lineage" \
+            --non-interactive --agree-tos -m "$admin_email" --keep-until-expiring \
+            "${certbot_extra_args[@]}" \
+            || return 1
+
+        if [[ -n "$vision_domain" ]]; then
+            echo "Acquiring Let's Encrypt TLS certificate for VLESS Vision ($vision_domain)..."
+            acquire_one certonly --webroot -w "$ACME_WEBROOT" \
+                -d "$vision_domain" --cert-name "$vision_lineage" \
+                --non-interactive --agree-tos -m "$admin_email" --keep-until-expiring \
+                "${certbot_extra_args[@]}" \
+                || return 1
+        fi
+
+        rm -f /etc/nginx/conf.d/00-bootstrap-acme.conf
+        return 0
+    }
+
+    acme_acquire_with_contact_correction acquire_certificates admin_email "$acme_interactive" \
+        rollback_acme_lineages wizard_read_email "$(wizard_acme_contact_message)" || return 1
 
     # Verify certificates cryptographically (refuse to proceed with invalid or missing certificates)
     local cover_verified=1 cover_name
@@ -1488,6 +1509,11 @@ resolve_node_inputs() {
     if [[ -n "${6:-}" ]]; then NODE_INPUT_SSH_PORT="$6"; fi
     if [[ -n "${7:-}" ]]; then NODE_INPUT_VISION_DOMAIN="$7"; fi
 
+    # The wizard already treats `  NL 2  ` and `NL 2` as one name; the CLI path
+    # applies the same normalization so a name that works in the wizard is not
+    # refused by its own registration command.
+    NODE_INPUT_NAME=$(preflight_normalize_node_name "$NODE_INPUT_NAME")
+
     preflight_require_inputs node \
         "$NODE_INPUT_NAME" "$NODE_INPUT_ADDRESS" "$NODE_INPUT_WORKER_DOMAIN" \
         "$NODE_INPUT_REALITY_DOMAIN" "$NODE_INPUT_SSH_USER" "$NODE_INPUT_SSH_PORT" \
@@ -1559,7 +1585,7 @@ cmd_node() {
                 return 1
             fi
             local node_port=3002
-            local acme_tx_id="worker_install_${name}_$(date +%s)_${BASHPID}"
+            local acme_tx_id="worker_install_$(date +%s)_${BASHPID}"
 
             if [[ "$ip" == "$panel_ip" || "$ip" == "127.0.0.1" ]]; then
                 log_warn "Worker IP matches PANEL_IP or 127.0.0.1; enforcing NODE_PORT=3002 to avoid collision with Panel on 3000."
@@ -1659,7 +1685,7 @@ if worker_domain.lower().rstrip(".") == reality_domain.lower().rstrip("."):
 if vision_domain:
     validate_domain(vision_domain)
     if vision_domain.lower().rstrip(".") in (worker_domain.lower().rstrip("."), reality_domain.lower().rstrip(".")):
-        raise SystemExit("Vision domain must be distinct from Worker and REALITY domains.")
+        raise SystemExit("XTLS domain must be distinct from Worker and REALITY domains.")
 if not port.isdigit() or not 1 <= int(port) <= 65535:
     raise SystemExit("Invalid Node API port.")
 if not admin_password:
@@ -2733,13 +2759,17 @@ wizard_add_node_to_panel() {
         return 1
     fi
 
-    # The address comes first, as it does in the install: the onboarding resolves
-    # it and probes it before any key is authorised, and the name is asked after
-    # the country, inside that onboarding. Asking the name here would put it
-    # before both.
-    read -r -p "$(t menu.prompt.worker_ip)" wip
+    # The same remote-node card the deployment asks, in the same order: primary
+    # domain, REALITY camouflage, the XTLS toggle and its conditional domain, and
+    # the SSH address last. The address is resolved and probed inside onboarding,
+    # before any key is authorised.
     read -r -p "$(t menu.prompt.worker_domain)" wdom
     read -r -p "$(t menu.prompt.camouflage_domain)" rdom
+    local node_vision=""
+    if wizard_read_yes_no "$(tf wizard.vision.prompt "$wdom")" no; then
+        node_vision=$(wizard_read_plan_hostname "$(t wizard.name.vision)" yes "$wdom $rdom") || return 1
+    fi
+    read -r -p "$(t menu.prompt.worker_ip)" wip
 
     # The same temporary-access onboarding the install runs: the operator types
     # the Worker's host-key fingerprint, the key is authorised with the password
@@ -2750,7 +2780,7 @@ wizard_add_node_to_panel() {
     # before this action and its state is untouched here. A registration the
     # Panel will not confirm is reported as what it is, never as a success.
     local record="" state="" first="" second="" add_rc=0 node_name=""
-    _wizard_onboard_record record "$wdom" "$rdom" "" "" "$wip" \
+    _wizard_onboard_record record "$wdom" "$rdom" "$node_vision" "" "$wip" \
         "$panel_domain" || add_rc=$?
     # The name the onboarding asked for after the country; the domain only stands
     # in when nothing was asked (a skipped node has no name to report).

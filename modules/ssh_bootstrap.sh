@@ -438,7 +438,10 @@ ssh_bootstrap_confirm_fingerprint() {
         prompted=1
         _ssh_bootstrap_bind_terminal
         printf '%s\n' "$(tf wizard.ssh.fingerprint_help)" > "$GOWAVE_SSH_PROMPT_OUT"
-        printf '%s\n' "$(tf wizard.ssh.fingerprint_presented "$host" "$expected")" > "$GOWAVE_SSH_PROMPT_OUT"
+        printf '%s\n' "$(tf wizard.ssh.fingerprint_presented "$host")" > "$GOWAVE_SSH_PROMPT_OUT"
+        # The value stands alone on its line, with no trailing punctuation, so
+        # the operator can copy exactly what the provider console shows.
+        printf '%s\n' "$expected" > "$GOWAVE_SSH_PROMPT_OUT"
         printf '%s' "$(tf wizard.ssh.fingerprint "$host")" > "$GOWAVE_SSH_PROMPT_OUT"
         if ! IFS= read -r typed; then
             printf '\n' > "$GOWAVE_SSH_PROMPT_OUT"
@@ -634,13 +637,18 @@ ssh_bootstrap_onboard_one() {
     # reachability check names, and a node that cannot be reached is not worth
     # a host-key question or an authorised key.
     _ssh_phase "resolve_ip"
-    if [[ -n "$node_ip" ]]; then
-        ip="$node_ip"
-    elif ! ip=$(wizard_resolve_ipv4 "$host"); then
-        printf '%s\n' "$(tf wizard.dns.failed "$host")" >&2
+    local resolve_rc=0
+    ip=$(wizard_resolve_ipv4 "$target") || resolve_rc=$?
+    if (( resolve_rc != 0 )); then
+        if (( resolve_rc == 1 )); then
+            printf '%s\n' "$(tf wizard.ssh.address_unresolved "$target")" >&2
+        fi
         _release_ssh_temp "$host"
         return 1
     fi
+    # The session, the pinned host key and the registration all use the one
+    # address the action validated, so a name cannot split them across answers.
+    target="$ip"
 
     # One consent covers the run; the probe itself is this node's own address.
     # Only `unreachable` asks the operator, and stopping here has authorised no

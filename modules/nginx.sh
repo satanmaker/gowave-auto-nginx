@@ -675,10 +675,17 @@ generate_decoy_vhost() {
         # rendered: an unsubstituted template is an obvious tell.
         render_cover_site "$cover_root" "${cover_domain:-$reality_domain}" || return 1
     fi
-    local cover_names="" cover_name
+    local cover_names="" cover_name cover_alias=""
     if [[ -n "$cover_domain" ]]; then
         while IFS= read -r cover_name; do
             [[ -n "$cover_name" ]] || continue
+            # The alias is a browser convenience, not a second site: it answers
+            # with a redirect to the apex, so one canonical cover name serves
+            # the page and the certificate carries both.
+            if [[ "$cover_name" == "www.$cover_domain" ]]; then
+                cover_alias="$cover_name"
+                continue
+            fi
             cover_names="$cover_names $cover_name"
         done < <(cover_site_names "$cover_domain")
     fi
@@ -711,6 +718,31 @@ server {
     }
 }
 EOF
+    if [[ -n "$cover_alias" ]]; then
+        cat >> "$out_file" <<EOF
+
+# The verified alias redirects to the apex. The certificate still names it, and
+# a challenge over port 80 is answered by the port-80 vhost, not here.
+server {
+    $listen_directive
+    server_name $cover_alias;
+    server_tokens off;
+
+    set_real_ip_from 127.0.0.1;
+    real_ip_header proxy_protocol;
+
+    ssl_protocols TLSv1.3;
+    ssl_certificate $live_dir/fullchain.pem;
+    ssl_certificate_key $live_dir/privkey.pem;
+
+    access_log $DECOY_ACCESS_LOG combined;
+
+    location / {
+        return 301 https://$cover_domain\$request_uri;
+    }
+}
+EOF
+    fi
     echo "Generated $out_file."
 }
 

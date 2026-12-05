@@ -441,8 +441,8 @@ the same routing. The installer offers a preset at review and applies it to thos
 | Choice | What changes |
 | --- | --- |
 | 1 — leave the templates alone (default) | Nothing; the Panel's own templates keep serving |
-| 2 — full tunnel | Mihomo only: all traffic through the exit node |
-| 3 — RU split | Mihomo and Stash: RU domains direct, everything else through the exit |
+| 2 — full tunnel | Mihomo only: all traffic through the exit node; the other three families keep their templates |
+| 3 — RU split | All four families — Xray JSON, Mihomo, sing-box and Stash: RU domains direct, everything else through the exit |
 
 The bodies come from the [legiz-ru](https://github.com/remnawave/templates) collection on its `main`
 branch, fetched at install time at your request: nothing is vendored, nothing is redistributed, and
@@ -450,12 +450,12 @@ the installer records the SHA-256 of exactly what it applied in `/var/lib/gowave
 and in the install evidence. There is no pinned digest, because the upstream rules grow daily — a
 changed file is applied and its digest recorded, not refused.
 
-Two caveats travel with the choice. **The Xray JSON and sing-box rows are never replaced.** Both
-representations are rendered from the Panel's own profile blocks, so a preset applied there answered zero
-bytes on a real install — the two rows keep the Panel's templates, and an Xray client imports its JSON as a
-configuration rather than adding it as a subscription link. **sing-box still needs 1.14.0 or newer** to read
-the Panel's own template, which is why the acceptance matrix pins 1.14.6 and checks the served body with
-that binary.
+Two caveats travel with the choice. **The split's Xray JSON is a list of complete configurations**, so a
+client imports it as a configuration rather than adding it as a subscription link; the ordinary share
+links of every profile are unchanged by any preset. The Xray template carries explicit domains and no
+geosite or geoip lists, so a client needs no geodata files beside the binary. **sing-box needs 1.14.6
+or newer**: the split template uses remote SRS rule sets, and the acceptance matrix loads the served
+body with that pinned binary rather than only parsing it.
 
 A preset is applied after the Panel answered a login and before the completion summary. A body that
 fails its contract stops the step before the first write, and a write that fails restores the rows

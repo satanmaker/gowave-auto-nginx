@@ -13,16 +13,16 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 46 across 9 areas, naming 276 of 276 catalog cases.
+Behaviours: 46 across 9 areas, naming 279 of 279 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
 | installation | 11 | 31 | 15 |
 | provisioning | 8 | 29 | 19 |
-| subscription-representations | 2 | 7 | 4 |
+| subscription-representations | 2 | 8 | 4 |
 | data-plane | 5 | 45 | 11 |
 | decoy | 2 | 8 | 2 |
-| tls-dns-acme | 6 | 8 | 10 |
+| tls-dns-acme | 6 | 10 | 10 |
 | network-policy | 2 | 10 | 6 |
 | lifecycle | 8 | 28 | 21 |
 | failure-injection | 2 | 15 | 7 |
@@ -60,7 +60,7 @@ Behaviours: 46 across 9 areas, naming 276 of 276 catalog cases.
 
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
-| Every representation reaches the client family that consumes it | aio, multi-node | pre-push | `SUB-SERVED`, `SUB-B64`, `SUB-JSON-SHAPES`, `SUB-02`, `SUB-03`, `SUB-04` | `SUB-01`, `SUB-UA-ABSENT`, `SUB-UA-BLANK` |
+| Every representation reaches the client family that consumes it | aio, multi-node | pre-push | `SUB-SERVED`, `SUB-COMPAT`, `SUB-B64`, `SUB-JSON-SHAPES`, `SUB-02`, `SUB-03`, `SUB-04` | `SUB-01`, `SUB-UA-ABSENT`, `SUB-UA-BLANK` |
 | The public edge serves the subscription without advertising it | aio | pre-push | `SUB-EDGE` | `SUB-EDGE-BAD` |
 
 ## data-plane
@@ -84,7 +84,7 @@ Behaviours: 46 across 9 areas, naming 276 of 276 catalog cases.
 
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
-| A blocked encrypted resolver degrades visibly and an unproven rollback blocks | aio | pre-push | `DOT-853` | `DOT-RESTORE` |
+| A blocked encrypted resolver degrades visibly and an unproven rollback blocks | aio, multi-node | pre-push | `DOT-853`, `DOT-TRANSITION`, `MN-DOT-TRANSITION` | `DOT-RESTORE` |
 | Names resolve to the declared address from both vantages or are refused | aio, multi-node | pre-push | `DNS-01`, `PRE-05` | `PRE-02`, `PRE-03`, `PRE-04`, `PRE-06` |
 | Every HTTPS role serves its own certificate and only when it validates | aio, multi-node | pre-push | `TLS-01` | `NGX-05` |
 | Real issuance and renewal run through the pinned directory | aio | pre-push | `ACME-01` | `ACME-02`, `AIO-NEG-ACME` |

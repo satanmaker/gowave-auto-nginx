@@ -115,7 +115,7 @@ requirements:
   - requirement: Real Panel subscription lifecycle
     scenarios:
       - scenario: Subscription User-Agent policy is enforced
-        cases: [SUB-SERVED, SUB-UA-ABSENT, SUB-UA-BLANK]
+        cases: [SUB-SERVED, SUB-COMPAT, SUB-UA-ABSENT, SUB-UA-BLANK]
         topologies: [aio, multi-node]
         tests:
           - tests.test_podman_subscriptions.TestSubscriptionCases
@@ -836,7 +836,7 @@ cases_by_requirement:
       the public surface fails while the Panel's loopback API keeps answering,
       which is the isolation the requirement names, stated by no scenario
   - requirement: Security and network isolation verification
-    cases: [DOT-853, DOT-RESTORE]
+    cases: [DOT-853, DOT-RESTORE, DOT-TRANSITION, MN-DOT-TRANSITION]
     reason: >-
       the requirement names the isolation a host must hold, and its scenarios
       state the management plane that must refuse an untrusted origin; the
@@ -849,7 +849,11 @@ cases_by_requirement:
       resolution proof so an unverifiable restoration has to stop both policies
       instead of being rounded into a warning. Both re-read the report as `ready`
       and compare the rule sets with their own before-snapshot, which is how the
-      host is shown to be left as it was found
+      host is shown to be left as it was found. DOT-TRANSITION and
+      MN-DOT-TRANSITION start from a host without the resolver package and run
+      the real package installation under each policy, then fetch the vendor key
+      the shipped install downloads next, so a transition that loses DNS cannot
+      pass on a report or a parse alone
   - requirement: Failure injection and recovery
     cases: [AIO-FAULT-DISK, AIO-FAULT-PANEL, AIO-FAULT-XRAY, AIO-FAULT-LATENCY]
     reason: >-

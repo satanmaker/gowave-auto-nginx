@@ -114,6 +114,19 @@ class TestFingerprintConfirmation(unittest.TestCase):
         self.assertIn("worker.example.com", result.stderr)
         self.assertIn("does not match", result.stderr)
 
+    def test_the_russian_catalog_names_the_same_two_steps(self):
+        """Both languages explain what to compare and what to type."""
+        result = bash(
+            f"source {shlex.quote(str(REPO_ROOT / 'modules' / 'i18n.sh'))}\n"
+            "GOWAVE_WIZARD_LANG=ru\n"
+            "t wizard.ssh.fingerprint_presented worker.example.com; printf '\\n'\n"
+            "t wizard.ssh.fingerprint worker.example.com; printf '\\n'\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("отпечаток SSH-ключа", result.stdout)
+        self.assertIn("Сверьте", result.stdout)
+        self.assertIn("целиком", result.stdout)
+
     def test_the_environment_fingerprint_is_used_without_a_prompt(self):
         result = bash(
             SOURCE
@@ -145,6 +158,11 @@ class TestFingerprintConfirmation(unittest.TestCase):
         self.assertIn("ACCEPTED", result.stdout)
         self.assertIn("SHA256:scanned", result.stderr,
                       "the flow asked for a fingerprint it never displayed")
+        # The value stands alone and unpunctured, so copying the line yields
+        # exactly the fingerprint the provider console shows.
+        self.assertIn("SHA256:scanned\n", result.stderr)
+        self.assertNotIn("SHA256:scanned.", result.stderr)
+        self.assertIn("Type the confirmed fingerprint in full", result.stderr)
 
     def test_the_prompt_explains_where_the_trusted_value_comes_from(self):
         """Spec setup-wizard: the question names its own trusted source.
@@ -190,7 +208,7 @@ class TestFingerprintConfirmation(unittest.TestCase):
         self.assertIn("REFUSED", result.stdout)
         reason = [line for line in result.stderr.splitlines() if "does not match" in line]
         self.assertTrue(reason, result.stderr)
-        self.assertNotIn("in full:", reason[-1],
+        self.assertNotIn("Ctrl+C to cancel", reason[-1],
                          "the reported reason repeats the prompt instead of the failure")
 
 
@@ -221,14 +239,14 @@ class TestPromptStreams(unittest.TestCase):
             seen, process = self._run_on_pty(
                 SOURCE + "ssh_bootstrap_confirm_fingerprint worker.example.com 'SHA256:scanned'\n"
                 "echo RC=$?\n",
-                [(b"SHA256:scanned\n", b"in full:")],
+                [(b"SHA256:scanned\n", b"in full (")],
                 captured,
             )
             self.assertEqual(process.returncode, 0, seen)
             self.assertIn(b"SHA256:scanned", seen,
                           "the prompt hid the fingerprint it asked for")
             self.assertIn(b"RC=0", seen)
-            self.assertNotIn(b"in full:", captured.read_bytes(),
+            self.assertNotIn(b"Ctrl+C to cancel", captured.read_bytes(),
                              "the question was written into the captured stream")
 
     def test_the_password_prompt_owns_the_terminal(self):
@@ -759,6 +777,34 @@ class TestOnboardingOrder(unittest.TestCase):
         self.assertNotIn("PHASE:scan", result.stderr,
                          "an unreachable address was still contacted")
 
+    def test_an_ambiguous_address_authorises_no_key(self):
+        """Several answers are refused before the host key or password."""
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "stub.log"
+            password = Path(directory) / "password"
+            password.write_text("s3cret\n", encoding="utf-8")
+            password.chmod(0o600)
+            result = bash(
+                SOURCE
+                + self.STUB
+                + "wizard_resolve_ipv4() { printf 'several: 203.0.113.7 203.0.113.8\\n' >&2; return 2; }\n"
+                + "rc=0\n"
+                + "ssh_bootstrap_onboard_one worker.example.com cdn.example.com || rc=$?\n"
+                + 'printf "RC=%s\\n" "$rc"\n',
+                env={
+                    "STUB_ROOT": directory,
+                    "STUB_LOG": str(log),
+                    "STUB_PASSWORD": str(password),
+                },
+            )
+            log_text = log.read_text(encoding="utf-8") if log.exists() else ""
+        self.assertIn("RC=1", result.stdout, result.stderr)
+        self.assertIn("several:", result.stderr)
+        self.assertNotIn("AUTHORISE", log_text)
+        self.assertNotIn("NODE add", log_text)
+        self.assertNotIn("PHASE:scan", result.stderr,
+                         "an ambiguous address was still contacted")
+
     def test_an_unreachable_address_can_be_skipped(self):
         result, log = self.run_onboard(env={"PROBE_RC": "4", "DECISION": "2"})
         self.assertIn("RC=2", result.stdout, result.stderr)
@@ -851,10 +897,11 @@ class TestOnboardingLifecycle(unittest.TestCase):
             password.chmod(0o600)
             result = bash(
                 SOURCE
-                + self.STUB
+                + f"source {shlex.quote(str(REPO_ROOT / 'modules' / 'wizard.sh'))}\n"
+                + self.STUB.replace("wizard_resolve_ipv4() { echo 203.0.113.7; }\n", "")
                 + "ssh_bootstrap_scan() {"
                 ' printf \'SCAN %s\\n\' "$1" >> "$STUB_LOG"; echo "$1 ssh-ed25519 AAAA"; }\n'
-                "wizard_resolve_ipv4() {"
+                "wizard_resolve_ipv4_all() {"
                 ' printf \'RESOLVED %s\\n\' "$1" >> "$STUB_LOG"; echo 203.0.113.7; }\n'
                 "if ssh_bootstrap_onboard_one node.example.com cdn.example.com ''"
                 " worker-one 10.1.2.3; then echo RESULT_OK; else echo RESULT_FAILED; fi\n",
