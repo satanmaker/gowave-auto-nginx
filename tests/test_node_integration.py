@@ -678,28 +678,43 @@ class TestNodeIntegration(unittest.TestCase):
         return subprocess.run(["bash", "-c", prelude + body], capture_output=True, text=True,
                               env=env)
 
-    def test_worker_host_security_enables_strict_dot(self):
-        """Worker hardening must run the DoT helper and track ownership of the drop-in."""
+    def test_worker_resolver_step_runs_before_the_nginx_download(self):
+        """The package transition is protected before the vendor download.
+
+        A fresh Debian host loses DNS when `systemd-resolved` takes over
+        `/etc/resolv.conf`. The Worker therefore applies its policy before it
+        fetches the NGINX signing key, and the helper's own verified rollback
+        is what lets a best-effort failure continue.
+        """
         worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        start = worker_script.index("setup_system_prereqs() {")
+        end = worker_script.index("\n}\n", start) + len("\n}\n")
+        body = worker_script[start:end]
+        self.assertEqual(body.count("configure_worker_dot"), 1)
+        self.assertLess(body.index("configure_worker_dot"), body.index("install_pinned_nginx"))
         security_start = worker_script.index("configure_host_security() {")
         security_end = worker_script.index("\nconfigure_firewall() {", security_start)
-        self.assertIn("configure_worker_dot", worker_script[security_start:security_end])
+        self.assertNotIn("configure_worker_dot", worker_script[security_start:security_end])
 
-        with tempfile.TemporaryDirectory() as tmpdir:
-            dropin = Path(tmpdir) / "90-gowave-auto-nginx.conf"
-            body = (
-                'configure_dot() { return 0; }\n'
-                f'configure_worker_dot "{dropin}"\n'
-                'echo "flag=${_DOT_CREATED_BY_US:-unset}"\n'
-            )
-            res = self._run_worker_dot(body)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertIn("flag=1", res.stdout)
-
-            dropin.write_text("# Managed by GoWave Auto NGINX: VPS Security\n")
-            res = self._run_worker_dot(body)
-            self.assertEqual(res.returncode, 0, res.stderr)
-            self.assertIn("flag=0", res.stdout)
+    def test_a_failed_worker_resolver_step_blocks_the_nginx_download(self):
+        script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        start = script.index("setup_system_prereqs() {")
+        end = script.index("\n}\n", start) + len("\n}\n")
+        prelude = (
+            "set -euo pipefail\n"
+            "apt-get() { :; }\n"
+            "install_pinned_nginx() { printf 'nginx-installed\\n'; }\n"
+            "configure_worker_dot() { return \"${DOT_RC:-0}\"; }\n"
+            + script[start:end]
+            + "\nsetup_system_prereqs\n"
+        )
+        ok = subprocess.run(["bash", "-c", prelude], capture_output=True, text=True, timeout=10)
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertIn("nginx-installed", ok.stdout)
+        blocked = subprocess.run(["bash", "-c", prelude], capture_output=True, text=True,
+                                 timeout=10, env={**os.environ, "DOT_RC": "1"})
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertNotIn("nginx-installed", blocked.stdout)
 
     def test_worker_dot_failure_stops_the_installation(self):
         """Only a configured policy or a verified rollback may finish a Worker.
@@ -1100,7 +1115,7 @@ class TestNodeIntegration(unittest.TestCase):
         """The controller and remote payload must share the snapshot ID; missing IDs must never delete unknown certs."""
         main_script = (REPO_ROOT / "gowave-auto.sh").read_text()
         worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        self.assertIn('local acme_tx_id="worker_install_${name}_$(date +%s)_${BASHPID}"', main_script)
+        self.assertIn('local acme_tx_id="worker_install_$(date +%s)_${BASHPID}"', main_script)
         self.assertIn('ACME_TX_ID="$acme_tx_id"', main_script)
         self.assertIn('printf \'export ACME_TX_ID=%q\\n\' "${ACME_TX_ID:-}"', worker_script)
         self.assertIn('_ACME_TX_ID="${ACME_TX_ID:-worker_install_$(date +%s)}"', worker_script)

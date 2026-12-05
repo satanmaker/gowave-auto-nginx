@@ -384,7 +384,9 @@ class TestOnboardingCountry(unittest.TestCase):
         self.assertIn("PHASE:country", result.stderr)
         # The request is the Worker's: addressed to it, on the onboarding port,
         # and carrying the bounded lookup rather than the Panel's address.
-        self.assertIn("root@worker.example.com", log)
+        # The session, the pinned key and the registration all use the resolved
+        # address, so the hostname never appears as an SSH target.
+        self.assertIn("root@203.0.113.7", log)
         self.assertIn("-p 22", log)
         # The payload states the bound once and uses it in the request; the
         # rendered command is run by its own test, so this reads what travels.

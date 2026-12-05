@@ -596,7 +596,7 @@ class TestPanelOnlyTopology(unittest.TestCase):
     def test_the_mode_refuses_a_vision_domain_it_cannot_terminate(self):
         with self.assertRaises(ValueError) as caught:
             self.make(vision_domain="vision.testbed.internal")
-        self.assertIn("no Vision domain", str(caught.exception))
+        self.assertIn("no XTLS domain", str(caught.exception))
 
     def test_install_and_reinstall_keep_their_own_evidence(self):
         instance, podman = self.make(install_output="panel-only ok")

@@ -39,6 +39,7 @@ Drive terminal answers through the shipped quick-start wizard rather than callin
 - A package may mutate DNS while the base resolver was valid. Test a real fresh Debian package transition; a fixture that already redirects DNS cannot establish this regression is fixed.
 - `HTTP 200` and process status are necessary but insufficient. Require authenticated inventory, actual registration readback and independent Worker cleanup evidence.
 - Missing data in old drafts is not equivalent to a default. Keep existing draft migration and identity protections; only ask when the field or consent is actually missing or invalidated.
+- Stash's official client runs only on Apple platforms. With no Apple test platform in scope, its family is emitted and read from the Panel, but its routing is not observed from a client. The operator approved this as an explicit unverified exception on 2026-12-05; the release note must say so, and Xray, Mihomo and sing-box still need their own two-route evidence.
 
 ## Migration Plan
 

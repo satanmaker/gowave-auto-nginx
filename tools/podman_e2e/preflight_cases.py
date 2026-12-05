@@ -790,13 +790,23 @@ def case_proxy_cidr_refused(context: RunContext) -> Dict[str, Any]:
 
         # A name the resolver does not answer is refused with the resolution failure
         # named, because HTTP-01 cannot complete for it either.
-        unresolvable = direct_dns({}, PANEL_DOMAIN)
+        # The control answers, so the missing planned record is the finding.
+        unresolvable = direct_dns({"debian.org": ["203.0.113.53"]}, PANEL_DOMAIN)
         assert unresolvable.returncode != 0, f"unresolvable {PANEL_DOMAIN} was accepted"
         assert "could not resolve" in unresolvable.stderr.lower(), (
             f"the refusal does not name the resolution failure: {unresolvable.stderr!r}"
         )
         assert PANEL_DOMAIN in unresolvable.stderr, (
             f"the refusal does not name the unresolvable name: {unresolvable.stderr!r}"
+        )
+        # Nothing answers at all: that is a resolver failure, not a wrong record.
+        resolver_down = direct_dns({}, PANEL_DOMAIN)
+        assert resolver_down.returncode != 0, f"unresolvable {PANEL_DOMAIN} was accepted"
+        assert "resolver failure" in resolver_down.stderr.lower(), (
+            f"the refusal does not name the resolver failure: {resolver_down.stderr!r}"
+        )
+        assert "not proven wrong" in resolver_down.stderr, (
+            f"the refusal blames a record the resolver never answered: {resolver_down.stderr!r}"
         )
 
         # The override is the sibling case's subject; here it is the control that the

@@ -192,7 +192,7 @@ DOMAINS = {
 }
 PAGE = REPO_ROOT / "docs" / "PODMAN_E2E_DISCOVERY.md"
 HOST_TABLE_HEADING = "### The host record a tuple dials"
-ROLE_WORDS = {"panel domain": "panel", "REALITY domain": "reality", "Vision domain": "vision"}
+ROLE_WORDS = {"panel domain": "panel", "REALITY domain": "reality", "XTLS domain": "vision"}
 BACKTICK = re.compile(r"`([^`]+)`")
 
 

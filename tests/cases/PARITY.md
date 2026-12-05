@@ -213,6 +213,7 @@ be published.
 - **AIO-AUTH** — promotion target: All-in-One Master VPS Installation Verification
 - **AIO-CLIENT** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-SERVED** — promotion target: Real Subscription Delivery and User-Agent Policy
+- **SUB-COMPAT** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-B64** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-UA-ABSENT** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-UA-BLANK** — promotion target: Real Subscription Delivery and User-Agent Policy
@@ -311,6 +312,8 @@ be published.
 - **FW-07** — promotion target: Security and network isolation verification
 - **DOT-853** — promotion target: Security and network isolation verification
 - **DOT-RESTORE** — promotion target: Security and network isolation verification
+- **DOT-TRANSITION** — promotion target: Security and network isolation verification
+- **MN-DOT-TRANSITION** — promotion target: Security and network isolation verification
 - **NGX-PIN** — promotion target: Independent Multi-Node acceptance topology
 - **MN-WORKER-RESUME** — promotion target: Distributed Worker VPS Deployment Verification
 - **MN-RESUME-IDENTITY** — promotion target: Distributed Worker VPS Deployment Verification

@@ -4471,6 +4471,7 @@ setup_system_prereqs() {
             debian-13) codename="trixie" ;;
         esac
     fi
+    configure_worker_dot </dev/null || return 1
     install_pinned_nginx "$os_id" "$codename" || return 1
 }
 
@@ -4709,12 +4710,6 @@ configure_host_security() {
             fi
         fi
     fi
-
-    # Xray and Go cache no resolver answers, so a single dropped UDP/53 query
-    # stalls tunnel setup for the full resolver timeout. Encrypted DNS over
-    # TCP/853 with retransmission keeps the Worker's data plane reliable when
-    # the operator asked for it; `off` leaves the resolver alone.
-    configure_worker_dot
 }
 
 # Whether this host has IPv6 is decided by the address table's content, never

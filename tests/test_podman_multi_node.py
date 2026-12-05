@@ -3110,7 +3110,6 @@ class _DecoyRouteHost:
     def __init__(self, pages=None, status=None, sans=None, paths=None, insecure=None):
         self.pages = pages if pages is not None else {
             "testbed.internal": _DECOY_ROUTE_INDEX,
-            "www.testbed.internal": _DECOY_ROUTE_INDEX,
             "reality.testbed.internal": _DECOY_ROUTE_INDEX,
             "probe.testbed.internal": _DECOY_ROUTE_INDEX,
             "panel.testbed.internal": b"<html>panel login</html>",
@@ -3132,19 +3131,27 @@ class _DecoyRouteHost:
         name, _, path = url.split("://", 1)[1].partition("/")
         path = f"/{path}"
         answer = self.paths.get(f"{name}{path}")
+        redirect = None
         if answer is None:
             if path == "/":
-                answer = (self.status.get(name, 200), self.pages.get(name, b""))
+                if name == "www.testbed.internal" and name not in self.status and name not in self.pages:
+                    answer = (301, b"")
+                    redirect = "https://testbed.internal/"
+                else:
+                    answer = (self.status.get(name, 200), self.pages.get(name, b""))
             elif name == self.panel_domain and path == "/api/nodes":
                 answer = (401, _DECOY_ROUTE_PANEL_API)
             else:
                 answer = (404, _DECOY_ROUTE_404)
         status, payload = answer
+        headers = {"content-type": "text/html"}
+        if redirect:
+            headers["location"] = redirect
         probe = {
             "url": url,
             "method": "GET",
             "status": status,
-            "headers": {"content-type": "text/html"},
+            "headers": headers,
             "body_length": len(payload),
             "body_sha256": hashlib.sha256(payload).hexdigest(),
             "body_snippet": payload[:300].decode("utf-8", "replace"),
@@ -3189,14 +3196,18 @@ class TestDecoyRouteCase(unittest.TestCase):
             "/etc/letsencrypt/live/worker-reality.testbed.internal/cert.pem"],
             ["worker.testbed.internal", "worker-reality.testbed.internal"])
 
-    def test_the_client_sees_the_rendered_page_on_all_three_names(self):
+    def test_the_client_sees_the_page_on_the_site_names_and_a_redirect_on_www(self):
         evidence = self.run_case()
-        for key in ("apex", "www", "reality"):
+        for key in ("apex", "reality"):
             with self.subTest(name=key):
                 self.assertEqual(evidence["client"][key]["status"], 200)
                 self.assertEqual(evidence["client"][key]["body_sha256"], _DECOY_ROUTE_INDEX_SHA)
                 self.assertIn("testbed.internal", evidence["client"][key]["san"])
                 self.assertIn("www.testbed.internal", evidence["client"][key]["san"])
+        www = evidence["client"]["www"]
+        self.assertEqual(www["status"], 301)
+        self.assertEqual(www["location"], "https://testbed.internal/")
+        self.assertIn("www.testbed.internal", www["san"])
         self.assertNotEqual(evidence["client"]["panel"]["body_sha256"], _DECOY_ROUTE_INDEX_SHA)
 
     def test_both_client_networks_reach_443_and_neither_reaches_the_decoy(self):
@@ -3367,7 +3378,7 @@ class TestDecoyRouteCase(unittest.TestCase):
         })
         with self.assertRaises(AssertionError) as caught:
             self.run_case(host=host)
-        self.assertIn("instead of the rendered cover page", str(caught.exception))
+        self.assertIn("instead of a redirect to the apex", str(caught.exception))
         self.assertIn("www.testbed.internal", str(caught.exception))
 
     def test_a_certificate_that_does_not_name_www_is_rejected(self):
@@ -3380,9 +3391,10 @@ class TestDecoyRouteCase(unittest.TestCase):
         host = _DecoyRouteHost()
         evidence = self.run_case(host=host)
         names = evidence["management"]["names"]
+        # The alias redirects before a management path can be asked, so it is
+        # not one of the names whose own 404 is read.
         self.assertEqual(sorted(names), sorted([
-            topology.COVER_APEX, f"www.{topology.COVER_APEX}",
-            topology.REALITY_DOMAIN, topology.PROBE_UNMAPPED_SNI,
+            topology.COVER_APEX, topology.REALITY_DOMAIN, topology.PROBE_UNMAPPED_SNI,
         ]))
         for name, paths in names.items():
             with self.subTest(name=name):
@@ -3446,7 +3458,6 @@ class TestDecoyRouteCase(unittest.TestCase):
     def test_a_panel_name_serving_the_decoy_page_is_rejected(self):
         host = _DecoyRouteHost(pages={
             "testbed.internal": _DECOY_ROUTE_INDEX,
-            "www.testbed.internal": _DECOY_ROUTE_INDEX,
             "reality.testbed.internal": _DECOY_ROUTE_INDEX,
             "probe.testbed.internal": _DECOY_ROUTE_INDEX,
             "panel.testbed.internal": _DECOY_ROUTE_INDEX,
@@ -8335,16 +8346,16 @@ Select language / Выберите язык [en/ru]: Select deployment scheme (w
 1) Panel and one node on this server — for evaluation and personal use. Losing this server loses the Panel and its only node.
 2) Panel here, nodes on separate servers — recommended for failure isolation. This server manages the nodes and carries no client traffic.
 3) Panel and one node here, more nodes elsewhere — not recommended: losing this server takes out the Panel and one of the nodes.
-> Panel domain (the address you open in a browser): Camouflage domain (a different host that answers probes to the Panel domain): Enable Vision for panel.invalid? [y/N]: Email for Let's Encrypt notices (not the Panel login): How many remote nodes should be onboarded? Node 1 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 1 camouflage domain (the REALITY SNI): Enable Vision for worker-1.invalid? [y/N]: Node 2 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 2 camouflage domain (the REALITY SNI): worker-2.invalid is already used by an answer you already gave in this card in this plan.
+> Panel domain (the address you open in a browser): Camouflage domain (a different host that answers probes to the Panel domain): Enable VLESS + XTLS Vision for panel.invalid? [y/N]: Email for Let's Encrypt notices (not the Panel login): How many remote nodes should be onboarded? Node 1 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 1 camouflage domain (the REALITY SNI): Enable VLESS + XTLS Vision for worker-1.invalid? [y/N]: Node 2 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 2 camouflage domain (the REALITY SNI): worker-2.invalid is already used by an answer you already gave in this card in this plan.
 Node 2 camouflage domain (the REALITY SNI): cdn1.invalid is already used by node 1 camouflage domain in this plan.
-Node 2 camouflage domain (the REALITY SNI): Enable Vision for worker-2.invalid? [y/N]: Do all hosts share one registered domain? [y/N]: Choice: Retry onboarding for worker-2.invalid now? [y/N]: Choice: Select option [0-9]: """
+Node 2 camouflage domain (the REALITY SNI): Enable VLESS + XTLS Vision for worker-2.invalid? [y/N]: Do all hosts share one registered domain? [y/N]: Choice: Retry onboarding for worker-2.invalid now? [y/N]: Choice: Select option [0-9]: """
 
 WIZARD_FLOW_OUTPUT = f"""\
 PLAN-BEGIN
 Installation plan:
-  Panel: panel=panel.invalid camouflage=cdn.invalid vision=none
-  node 1: transport=worker-1.invalid camouflage=cdn1.invalid vision=none
-  node 2: transport=worker-2.invalid camouflage=cdn2.invalid vision=none
+  Panel: panel=panel.invalid camouflage=cdn.invalid XTLS=none
+  node 1: transport=worker-1.invalid camouflage=cdn1.invalid XTLS=none
+  node 2: transport=worker-2.invalid camouflage=cdn2.invalid XTLS=none
 Certificates this plan spends: 6
 Exit country: asked of each node after it serves, so nothing here contacts a country service
 Node names: asked of each node during its onboarding, after its exit country

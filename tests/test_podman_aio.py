@@ -4995,7 +4995,7 @@ DECOY_PANEL_SHA = "c" * 64
 
 def decoy_report(
     url, status, sha, san=(), version="TLSv1.3", length=1024, peer=True,
-    returncode=0, error="", snippet="",
+    returncode=0, error="", snippet="", headers=None,
 ):
     """One independent-client fetch, in the shape the probe prints it.
 
@@ -5010,6 +5010,7 @@ def decoy_report(
         "body_length": length,
         "body_sha256": sha,
         "body_snippet": snippet,
+        "headers": dict(headers or {}),
         "peer": reported if peer else {},
     }
     if error:
@@ -5044,13 +5045,23 @@ class TestDecoyCase(unittest.TestCase):
         cover = topology.COVER_APEX
         reports = []
         reports += self.route_reports(cover, san=[cover])
-        reports += self.route_reports(f"www.{cover}", san=[f"www.{cover}"])
+        www = f"www.{cover}"
+        reports.append(decoy_report(
+            f"https://{www}/", 301, "", [www], length=0,
+            headers={"location": f"https://{cover}/"},
+        ))
         reports += self.route_reports(aio.REALITY_DOMAIN, san=[aio.REALITY_DOMAIN])
         reports += self.route_reports(aio.DECOY_UNMAPPED_SNI)
         reports.append(decoy_report(
             f"{aio.PUBLIC_PANEL}/api/nodes", 401, DECOY_PANEL_SHA, [aio.PANEL_DOMAIN],
             snippet='{"message":"Unauthorized"}',
         ))
+        token = f"e2e-http01-{os.getpid()}"
+        for name in (cover, www):
+            reports.append(decoy_report(
+                f"http://{name}/.well-known/acme-challenge/{token}", 200, "", [],
+                length=len(token), snippet=token, peer=False,
+            ))
         for url, report in (replace or {}).items():
             for index, existing in enumerate(reports):
                 if existing["probe"]["url"] == url:
@@ -5061,7 +5072,8 @@ class TestDecoyCase(unittest.TestCase):
         return reports
 
     def product(self, reports=None, loopback="login=200 api=200 token_length=64\n"):
-        product, _podman = installed_product(self.context, [(loopback, 0)])
+        # The HTTP-01 check writes one token and removes it again.
+        product, _podman = installed_product(self.context, [(loopback, 0), ("", 0), ("", 0)])
         product.host.client_reports = list(self.reports() if reports is None else reports)
         return product
 
@@ -5078,7 +5090,12 @@ class TestDecoyCase(unittest.TestCase):
             [topology.COVER_APEX, f"www.{topology.COVER_APEX}",
              aio.REALITY_DOMAIN, aio.DECOY_UNMAPPED_SNI],
         )
-        for route in evidence["routes"].values():
+        for name, route in evidence["routes"].items():
+            if route.get("redirect_to"):
+                self.assertEqual(name, f"www.{topology.COVER_APEX}")
+                self.assertEqual(route["status"], 301)
+                self.assertEqual(route["location"], f"https://{topology.COVER_APEX}/")
+                continue
             self.assertEqual(route["status"], 200)
             self.assertEqual(route["site_sha256"], DECOY_INDEX_SHA)
             self.assertEqual(route["not_found_sha256"], DECOY_404_SHA)
@@ -5101,6 +5118,9 @@ class TestDecoyCase(unittest.TestCase):
         self.assertFalse(calls[f"{aio.PUBLIC_PANEL}/api/nodes"].get("insecure", False))
         self.assertEqual(calls[f"https://{topology.COVER_APEX}/"]["expect_status"], 200)
         self.assertEqual(
+            calls[f"https://www.{topology.COVER_APEX}/"]["expect_status"], 301,
+        )
+        self.assertEqual(
             calls[f"https://{topology.COVER_APEX}/api/nodes"]["expect_status"], 404,
         )
 
@@ -5120,21 +5140,20 @@ class TestDecoyCase(unittest.TestCase):
                               snippet="<html><center>nginx</center></html>")
         self.reject("came from another listener", self.reports({url: report}))
 
-    def test_a_route_serving_another_document_is_refused(self):
+    def test_an_alias_that_serves_the_page_instead_of_redirecting_is_refused(self):
         cover = topology.COVER_APEX
-        other = "e" * 64
-        urls = [f"https://www.{cover}/", f"https://www.{cover}/index.html"]
+        url = f"https://www.{cover}/"
         self.reject(
-            "does not terminate on the camouflage site",
-            self.reports({
-                url: decoy_report(url, 200, other, [f"www.{cover}"]) for url in urls
-            }),
+            "instead of redirecting to the apex",
+            self.reports({url: decoy_report(url, 200, DECOY_INDEX_SHA, [f"www.{cover}"])}),
         )
 
-    def test_a_route_whose_certificate_does_not_name_it_is_refused(self):
+    def test_an_alias_whose_certificate_does_not_name_it_is_refused(self):
         cover = topology.COVER_APEX
-        report = decoy_report(f"https://www.{cover}/", 200, DECOY_INDEX_SHA, [cover])
-        self.reject("which does not name", self.reports({f"https://www.{cover}/": report}))
+        url = f"https://www.{cover}/"
+        report = decoy_report(url, 301, "", [cover], length=0,
+                              headers={"location": f"https://{cover}/"})
+        self.reject("which does not name", self.reports({url: report}))
 
     def test_a_route_that_negotiated_another_tls_version_is_refused(self):
         cover = topology.COVER_APEX

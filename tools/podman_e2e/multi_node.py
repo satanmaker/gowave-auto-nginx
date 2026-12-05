@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from tools.podman_e2e import (
     acme_fixture, acme_mode, aio, argv_probe, budget, denial, environment_gate,
     firewall_runtime, hook_ownership,
+    dot_policy,
     ingress, ingress_matrix, local_ci,
     lock_cases, matrix as matrix_data, mtls, operator_access, ownership,
     firewall_image, gate_tiers, mutation_baseline,
@@ -3550,7 +3551,7 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
         f"reusing node 1's cover domain for node 2 did not name the role it belongs to:\n"
         f"{stderr[-4000:]}",
     )
-    vision_prompt = f"Enable Vision for {node2}?"
+    vision_prompt = f"Enable VLESS + XTLS Vision for {node2}?"
     for prompt, expected in (
         ("Select deployment scheme", 1),
         ("Node 2 primary domain", 1),
@@ -3608,7 +3609,7 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
         )
         require(
             WIZARD_FLOW_CASE_ID,
-            "transport=" in row and "panel=" not in row and "vision=" in row,
+            "transport=" in row and "panel=" not in row and "XTLS=" in row,
             f"the reviewed plan did not describe node {ordinal} as a transport without a Panel: "
             f"{row!r}",
         )
@@ -6753,9 +6754,15 @@ def require_cover_decision(case_id: str, role: str, label: str,
 
 
 def cover_vhost_names(case_id: str, role: str, path: str, text: str) -> List[str]:
-    match = re.search(r"^[ \t]*server_name[ \t]+([^;]+);", text, re.MULTILINE)
-    require(case_id, match, f"{role}'s cover vhost {path} declares no server_name")
-    return match.group(1).split()
+    # The verified alias is its own redirect block, so every server_name line
+    # belongs to the cover bindings; reading only the first block would call a
+    # correctly bound apex unbound.
+    matches = re.findall(r"^[ \t]*server_name[ \t]+([^;]+);", text, re.MULTILINE)
+    require(case_id, matches, f"{role}'s cover vhost {path} declares no server_name")
+    names: List[str] = []
+    for match in matches:
+        names.extend(match.split())
+    return names
 
 
 def require_cover_binding(case_id: str, role: str, names: Sequence[str],
@@ -7310,6 +7317,31 @@ def require_cover_lineage(case_id: str, label: str, facts: Dict[str, Any],
     return covering
 
 
+def require_decoy_redirect(case_id: str, host: topology.MultiNodeTopology, name: str,
+                           apex: str, wanted: Sequence[str]) -> Dict[str, Any]:
+    """The verified alias presents the pair's lineage and redirects to the apex."""
+    probe = cover_site_fetch(case_id, host, name, "/")
+    require(
+        case_id,
+        probe.get("status") in (301, 308),
+        f"https://{name}/ answered {probe.get('status')} instead of a redirect to the apex",
+    )
+    location = str((probe.get("headers") or {}).get("location") or "")
+    require(
+        case_id,
+        location.rstrip("/") == f"https://{apex}".rstrip("/"),
+        f"https://{name}/ redirected to {location!r} instead of https://{apex}/",
+    )
+    sans = list((probe.get("peer") or {}).get("san") or [])
+    for cover_name in wanted:
+        require(
+            case_id,
+            cover_name in sans,
+            f"the certificate https://{name}/ presented does not name {cover_name}: {sans}",
+        )
+    return {"status": probe.get("status"), "location": location, "san": sans}
+
+
 def require_decoy_page(case_id: str, host: topology.MultiNodeTopology, name: str,
                        index_sha256: str, wanted: Sequence[str],
                        verify: bool = True) -> Dict[str, Any]:
@@ -7559,7 +7591,7 @@ def case_decoy_route(product: MultiNodeProduct) -> Dict[str, Any]:
     unmapped = topology.PROBE_UNMAPPED_SNI
     evidence["client"] = {
         "apex": require_decoy_page(case_id, host, apex, index_sha256, wanted),
-        "www": require_decoy_page(case_id, host, f"www.{apex}", index_sha256, wanted),
+        "www": require_decoy_redirect(case_id, host, f"www.{apex}", apex, wanted),
         "reality": require_decoy_page(
             case_id, host, host.reality_domain, index_sha256, wanted,
         ),
@@ -7591,7 +7623,6 @@ def case_decoy_route(product: MultiNodeProduct) -> Dict[str, Any]:
         case_id, host,
         (
             (apex, True),
-            (f"www.{apex}", True),
             (host.reality_domain, True),
             (unmapped, False),
         ),
@@ -12475,6 +12506,13 @@ def cases(
         # repeats it on a disposable host with the pin opted out.
         Case(NODE_ADD_CASE_ID, "multi-node", lambda context: case_worker_registration(product),
              timeout_seconds=2 * topology.NODE_ADD_TIMEOUT_SECONDS + NODE_HEALTH_TIMEOUT_SECONDS),
+        # The Worker's own package transition: the shipped payload gains
+        # `systemd-resolved` before it downloads from nginx.org, and the policy
+        # matrix must not lose DNS or claim a mode it did not apply.
+        Case(dot_policy.DOT_TRANSITION_WORKER_CASE_ID, "multi-node",
+             lambda context: dot_policy.case_package_transition(
+                 product, role="worker", case_id=dot_policy.DOT_TRANSITION_WORKER_CASE_ID),
+             timeout_seconds=dot_policy.DOT_TRANSITION_TIMEOUT_SECONDS),
         # The environment contract: a Worker onboarded via environment variables
         # instead of positional arguments is registered correctly.
         Case(ENV_CONTRACT_CASE_ID, "multi-node", lambda context: case_env_contract(product),

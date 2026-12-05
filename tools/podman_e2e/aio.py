@@ -173,7 +173,6 @@ REQUIRED_PACKAGES: Sequence[str] = (
     "openssl",
     "ufw",
     "fail2ban",
-    "systemd-resolved",
     "iproute2",
     "ca-certificates",
     "openssh-client",
@@ -6459,6 +6458,69 @@ def case_dns(product: AioProduct) -> Dict[str, Any]:
     }
 
 
+def case_template_compat(product: AioProduct) -> Dict[str, Any]:
+    """SUB-COMPAT: every family survives a RU-split preset through its own endpoint.
+
+    The probe compares the four real endpoints before and after replacing the
+    `Default` rows, so a body that parses but lost its exit outbound is caught by
+    the body's own route, and an empty answer is attributed to the baseline, the
+    Panel render or the client load instead of being reported as one failure.
+    Every touched row is restored; the after-restore read is part of the case.
+    """
+    case_id = "SUB-COMPAT"
+    result = product.host_script(
+        "python3 /repo/tools/podman_e2e/template_compat.py --base http://127.0.0.1:3000",
+        timeout=900,
+    )
+    detail = (result.stderr or result.stdout or "").strip()[-2000:]
+    require(case_id, result.returncode == 0,
+            f"the four-family probe exited {result.returncode}: {detail}")
+    try:
+        facts = json.loads(result.stdout or "")
+    except json.JSONDecodeError:
+        require(case_id, False, f"the four-family probe printed no JSON: {(result.stdout or '')[:400]}")
+        return {}
+    require(case_id, facts.get("credentials_printed") is False,
+            "the probe printed its credentials")
+    baseline = facts.get("baseline") or {}
+    applied = facts.get("applied") or {}
+    classification = facts.get("classification") or {}
+    for family in ("xray-json", "mihomo", "singbox", "stash"):
+        before = baseline.get(family) or {}
+        after = applied.get(family) or {}
+        require(case_id, before.get("status") == 200 and int(before.get("bytes") or 0) > 0,
+                f"the {family} endpoint was already empty before the preset, so the template "
+                f"is not the cause: {before}")
+        require(case_id, after.get("status") == 200 and int(after.get("bytes") or 0) > 0,
+                f"the {family} endpoint answered {after.get('status')!r} with "
+                f"{after.get('bytes')!r} bytes after the preset")
+        require(case_id, classification.get(family) == "ok",
+                f"the {family} family was classified {classification.get(family)!r}: {after}")
+        require(case_id, after.get("parse_ok") is True and after.get("has_exit") is True,
+                f"the {family} body no longer parses with an exit route: {after}")
+    share = facts.get("share_links") or {}
+    require(case_id, int(share.get("baseline_bytes") or 0) > 0,
+            "the ordinary share-link list was empty before the preset")
+    require(case_id, share.get("identical") is True,
+            "the RU-split preset rewrote the ordinary share links, which no preset may do")
+    restored = facts.get("restored") or []
+    touched = {row.get("template_type") for row in facts.get("applied_rows") or []}
+    require(case_id, touched <= set(restored),
+            f"the probe restored {sorted(restored)!r}, not every row it touched "
+            f"({sorted(touched)!r})")
+    after_restore = facts.get("after_restore") or {}
+    for family in ("xray-json", "mihomo", "singbox", "stash"):
+        record = after_restore.get(family) or {}
+        require(case_id, record.get("identical_to_baseline") is True,
+                f"the {family} endpoint did not return to its baseline content after the restore")
+    return {
+        "families": facts.get("families"),
+        "applied_rows": facts.get("applied_rows"),
+        "restored": restored,
+        "classification": classification,
+    }
+
+
 def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
     """SUB-SERVED: every served representation is fetched and loaded by its real client.
 
@@ -7945,8 +8007,11 @@ def decoy_routes() -> List[Dict[str, Any]]:
     return [
         {"name": "the cover apex", "sni": cover, "url": f"https://{cover}",
          "verified": True, "expect_san": [cover]},
+        # The alias is in the certificate and answers with a redirect to the
+        # apex; serving a second copy of the site would split the cover.
         {"name": f"www.{cover}", "sni": f"www.{cover}", "url": f"https://www.{cover}",
-         "verified": True, "expect_san": [f"www.{cover}"]},
+         "verified": True, "expect_san": [f"www.{cover}"],
+         "redirect_to": f"https://{cover}/"},
         {"name": "the REALITY name without REALITY authentication",
          "sni": REALITY_DOMAIN, "url": f"https://{REALITY_DOMAIN}",
          "verified": True, "expect_san": [REALITY_DOMAIN]},
@@ -7971,6 +8036,10 @@ def decoy_route_facts(product: AioProduct, route: Dict[str, Any]) -> Dict[str, A
             **expectations,
         )
 
+    if route.get("redirect_to"):
+        # The alias answers one redirect; asking it for the site documents
+        # would test a page it deliberately does not serve.
+        return {"site": fetch("/", expect_status=301)}
     return {
         "site": fetch("/", expect_status=200),
         "index": fetch("/index.html", expect_status=200),
@@ -8006,6 +8075,23 @@ def require_cover_site_served(
     front page.
     """
     site = _decoy_probe(case_id, route, f"GET {route['url']}/", facts["site"])
+    if route.get("redirect_to"):
+        headers = site.get("headers") or {}
+        require(case_id, site.get("status") in (301, 308),
+                f"{route['name']}: answered {site.get('status')!r} instead of redirecting to the apex")
+        require(case_id, str(headers.get("location") or "").rstrip("/") ==
+                route["redirect_to"].rstrip("/"),
+                f"{route['name']}: redirected to {headers.get('location')!r} instead of "
+                f"{route['redirect_to']!r}")
+        peer = site.get("peer") or {}
+        san = sorted(str(name) for name in peer.get("san") or [])
+        require(case_id, not [n for n in route["expect_san"] if n not in san],
+                f"{route['name']}: the certificate covers {san}, which does not name "
+                f"{route['expect_san']}")
+        return {"url": route["url"], "sni": route["sni"], "redirect_to":
+                route["redirect_to"], "status": site.get("status"),
+                "location": headers.get("location"),
+                "san": san}
     index = _decoy_probe(case_id, route, f"GET {route['url']}/index.html", facts["index"])
     not_found = _decoy_probe(case_id, route, f"GET {route['url']}/404.html", facts["not_found"])
     missing = _decoy_probe(
@@ -8126,6 +8212,12 @@ def decoy_isolation_contract(product: AioProduct, case_id: str) -> Dict[str, Any
     for route in decoy_routes():
         facts = decoy_route_facts(product, route)
         served = require_cover_site_served(case_id, route, facts)
+        if route.get("redirect_to"):
+            # The alias is one certificate and one redirect, not a second cover
+            # root: comparing its documents or management answers would test a
+            # site it deliberately does not serve.
+            observed[route["name"]] = served
+            continue
         if not site_sha:
             site_sha, not_found_sha, first_route = (
                 served["site_sha256"], served["not_found_sha256"], route["name"],
@@ -8152,6 +8244,46 @@ def decoy_isolation_contract(product: AioProduct, case_id: str) -> Dict[str, Any
     }
 
 
+def require_http01_answers_without_redirect(product: AioProduct, case_id: str) -> Dict[str, Any]:
+    """Port 80 must serve the challenge, never redirect it to HTTPS.
+
+    A redirect here sends the CA to a listener that answers the challenge only
+    after a certificate the challenge is trying to obtain, which is the loop the
+    ACME webroot exists to avoid. The token is written by the run and removed
+    afterwards; its content is the only thing the check needs.
+    """
+    cover = topology.COVER_APEX
+    token = f"e2e-http01-{os.getpid()}"
+    path = f"/var/www/gowave-acme/.well-known/acme-challenge/{token}"
+    written = product.host_script(
+        f"install -d -m 0755 /var/www/gowave-acme/.well-known/acme-challenge && "
+        f"printf '%s' {shlex.quote(token)} > {shlex.quote(path)} && chmod 0644 {shlex.quote(path)}",
+        timeout=60,
+    )
+    require(case_id, written.returncode == 0,
+            f"the run could not place an HTTP-01 token: {(written.stderr or '')[-300:]}")
+    facts = {}
+    try:
+        for name in (cover, f"www.{cover}"):
+            report = product.require_installed().client_http(
+                f"http://{name}/.well-known/acme-challenge/{token}",
+                timeout=DECOY_PROBE_TIMEOUT_SECONDS,
+            )
+            probe = report.get("probe") or {}
+            require(case_id, report.get("returncode") == 0,
+                    f"http://{name}/.well-known/acme-challenge/ did not answer: "
+                    f"{probe.get('error') or report.get('stderr') or ''}")
+            require(case_id, probe.get("status") == 200,
+                    f"http://{name}/.well-known/acme-challenge/{token} answered "
+                    f"{probe.get('status')!r} instead of serving the token")
+            require(case_id, token in str(probe.get("body_snippet") or ""),
+                    f"http://{name}/.well-known/acme-challenge/{token} did not return the token")
+            facts[name] = {"status": probe.get("status"), "served": True}
+    finally:
+        product.host_script(f"rm -f {shlex.quote(path)}", timeout=60)
+    return facts
+
+
 def case_decoy(product: AioProduct) -> Dict[str, Any]:
     """DECOY-01: the camouflage listener hands out a site, never a management interface.
 
@@ -8165,9 +8297,12 @@ def case_decoy(product: AioProduct) -> Dict[str, Any]:
     the REALITY name without REALITY authentication, and on a name the stream map
     does not list, from the Control Machine; and it proves the paths are real
     management routes by calling them on the host and on the panel's name, where
-    they do answer.
+    they do answer. The alias is read as a redirect, and an HTTP-01 token is
+    served by both cover names over port 80 without a redirect.
     """
-    return decoy_isolation_contract(product, DECOY_CASE_ID)
+    facts = decoy_isolation_contract(product, DECOY_CASE_ID)
+    facts["http01"] = require_http01_answers_without_redirect(product, DECOY_CASE_ID)
+    return facts
 
 
 VISION_ROUTE_CASE_ID = "NGX-04"
@@ -11263,6 +11398,11 @@ def cases(
              timeout_seconds=300),
         Case("AIO-CLIENT", "aio", lambda context: case_client_lifecycle(product), timeout_seconds=300),
         Case("SUB-SERVED", "aio", lambda context: case_subscriptions(product), timeout_seconds=600),
+        # The four-family probe runs after the served representations: it reads
+        # a baseline, applies the RU-split preset to the Default rows, reads the
+        # same endpoints again, and restores every row it touched.
+        Case("SUB-COMPAT", "aio", lambda context: case_template_compat(product),
+             timeout_seconds=900),
         Case("SUB-UA-ABSENT", "aio", lambda context: case_user_agent_absent(product), timeout_seconds=300),
         Case("SUB-UA-BLANK", "aio", lambda context: case_user_agent_blank(product), timeout_seconds=300),
         # The listener's own contract, read where a pasted link lands: the edge,
@@ -11360,6 +11500,12 @@ def cases(
         Case(dot_policy.DOT_RESTORE_CASE_ID, "aio",
              lambda context: dot_policy.case_unverifiable_restoration(product),
              timeout_seconds=dot_policy.DOT_CASE_TIMEOUT_SECONDS),
+        # The same install path on a host that has to gain the resolver package
+        # first: the next download must succeed in every policy, and a failure
+        # may only continue after the previous resolver was proven working.
+        Case(dot_policy.DOT_TRANSITION_CASE_ID, "aio",
+             lambda context: dot_policy.case_package_transition(product),
+             timeout_seconds=dot_policy.DOT_TRANSITION_TIMEOUT_SECONDS),
         Case("AIO-NEG-PIN", "aio", lambda context: case_installer_pin(product), timeout_seconds=300),
         Case("AIO-NEG-DEP", "aio", lambda context: case_public_dependency(product),
              timeout_seconds=RECOVERY_TIMEOUT_SECONDS + 300),

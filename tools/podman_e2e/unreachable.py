@@ -70,9 +70,10 @@ import time
 
 path = "/tmp/gowave-unreachable.sh"
 answers = [
-    "NODE_ADDRESS_PLACEHOLDER\n",
     "NODE_DOMAIN_PLACEHOLDER\n",
     "NODE_CAMOUFLAGE_PLACEHOLDER\n",
+    "n\n",
+    "NODE_ADDRESS_PLACEHOLDER\n",
     "2\n",
 ]
 master, slave = pty.openpty()

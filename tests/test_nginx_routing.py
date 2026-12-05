@@ -745,7 +745,10 @@ class TestNginxRouting(unittest.TestCase):
             self.assertIn("return 301 https://$host$request_uri;", http_conf)
 
             decoy_conf = decoy.read_text()
-            self.assertIn("server_name reality.example.com example.com www.example.com;", decoy_conf)
+            # The site names are one block; the verified alias is a redirect.
+            self.assertIn("server_name reality.example.com example.com;", decoy_conf)
+            self.assertIn("server_name www.example.com;", decoy_conf)
+            self.assertIn("return 301 https://example.com$request_uri;", decoy_conf)
             self.assertIn("error_page 404 /404.html;", decoy_conf)
             self.assertTrue((cover_dir / "index.html").exists())
             self.assertNotIn("{{", (cover_dir / "index.html").read_text())

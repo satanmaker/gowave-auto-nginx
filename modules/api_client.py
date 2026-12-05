@@ -627,6 +627,13 @@ class GoWaveClient:
             raise GoWaveAPIError(f"Refusing to update template {uuid} with no content")
         payload = {"uuid": uuid, "templateType": template_type}
         if template_json is not None:
+            if isinstance(template_json, str):
+                stripped = template_json.lstrip()
+                if stripped[:1] in ("{", "["):
+                    # The endpoint takes the document itself. A JSON string is
+                    # stored quoted and then dropped by the template map, which
+                    # empties every subscription of that family.
+                    template_json = json.loads(template_json)
             payload["templateJson"] = template_json
         if template_yaml is not None:
             if isinstance(template_yaml, str):

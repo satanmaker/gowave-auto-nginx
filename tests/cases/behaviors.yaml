@@ -299,10 +299,12 @@ behaviors:
       The base64 share-link list, the Xray JSON profile list and the Mihomo
       YAML are fetched with the consuming client's User-Agent and loaded by the
       pinned binaries, while an absent or blank User-Agent is refused for every
-      representation.
+      representation. The RU-split preset is applied to all four `Default` rows
+      and the same endpoints are read again: each must parse with an exit route,
+      and every row must be restored to the bytes the run started with.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [SUB-SERVED, SUB-B64, SUB-JSON-SHAPES, SUB-02, SUB-03, SUB-04]
+    cases: [SUB-SERVED, SUB-COMPAT, SUB-B64, SUB-JSON-SHAPES, SUB-02, SUB-03, SUB-04]
     error_paths: [SUB-01, SUB-UA-ABSENT, SUB-UA-BLANK]
 
   - name: The public edge serves the subscription without advertising it
@@ -430,9 +432,10 @@ behaviors:
     area: decoy
     description: >-
       The stream map sends the cover apex and its www to the decoy listener and
-      nothing else does, the listener answers every cover name with the cover
-      site, and it refuses every panel, API and subscription path with that
-      site's own 404 while the Panel still answers on its own name. On a Worker
+      nothing else does, the apex answers with the cover site, the www alias
+      presents a certificate naming it and redirects to the apex, and every
+      panel, API and subscription path is refused with that site's own 404 while
+      the Panel still answers on its own name. On a Worker
       the public 443 is the same claim read from the client: the primary name
       serves the site and closes the management paths without a status, an
       unknown name and a handshake with no SNI end on the camouflage site, and a
@@ -454,10 +457,14 @@ behaviors:
       readiness, and a rollback whose own resolution probe is refused blocks
       every policy instead of being rounded into a warning. Both readings come
       from the host's own security report, and the cases leave the rule sets and
-      the installed policy as they found them.
-    topology: [aio]
+      the installed policy as they found them. On a host that must first gain
+      the resolver package, the same step runs before the shipped install's next
+      download: disabled leaves no strict document, best-effort applies its mode
+      or continues only after a verified restoration, required never passes on a
+      rollback, and the vendor key is fetched under each policy on both roles.
+    topology: [aio, multi-node]
     gate: pre-push
-    cases: [DOT-853]
+    cases: [DOT-853, DOT-TRANSITION, MN-DOT-TRANSITION]
     error_paths: [DOT-RESTORE]
 
   - name: Names resolve to the declared address from both vantages or are refused
