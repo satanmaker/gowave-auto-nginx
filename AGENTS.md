@@ -9,7 +9,7 @@ GoWave Auto NGINX is a standalone, modular infrastructure installer and lifecycl
 - Automated Host record provisioning linking public domain/IP to nodes and managed Internal Squads.
 - Transaction-safe updates and channel switching (`stable` vs `dev`) with pre-update SQLite Online Backup and crash recovery journaling.
 - Distributed Edge worker deployment (`gowave-node-auto.sh`) via SSH stdin pipelines with complete traffic-plane offloading.
-- VPS host hardening (non-destructive SSH inspection, Fail2ban with systemd backend, strict DoT, UFW, swap, and BBR sysctl tuning).
+- VPS host hardening (non-destructive SSH inspection, Fail2ban with systemd backend, DNS-over-TLS — `best-effort` by default, strict under `GOWAVE_DOT_POLICY=required` — UFW, swap, and BBR sysctl tuning).
 - Hardened Backup & Restore Format v1 with 15-point preflight validation.
 
 Supported platforms: Ubuntu 24.04 LTS, Ubuntu 26.04 LTS, Debian 12 (Bookworm), and Debian 13 (Trixie).

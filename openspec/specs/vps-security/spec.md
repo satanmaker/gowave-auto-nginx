@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Enforces non-destructive host security hardening, firewall controls, automated security updates without auto-reboot, strict DNS-over-TLS, and conditional kernel optimizations.
+Enforces non-destructive host security hardening, firewall controls, automated security updates without auto-reboot, DNS-over-TLS hardening (`best-effort` by default, strict under an explicit required mode), and conditional kernel optimizations.
 
 ## Requirements
 
@@ -28,7 +28,7 @@ The security subsystem SHALL apply the same optional strict DoT control on Maste
 #### Scenario: Successful DoT deployment on Debian 12
 - **GIVEN** a clean Debian 12 host lacking `systemd-resolved`
 - **WHEN** DNS-over-TLS is selected
-- **THEN** the package is installed, the managed drop-in and resolver integration are applied, effective strict DoT and uncached system and resolver queries are verified, and the result is reported as verified.
+- **THEN** the package is installed, the managed drop-in and resolver integration are applied, the effective DoT policy (`opportunistic` for best-effort, `yes` for required) and uncached system and resolver queries are verified, and the result is reported as verified.
 
 #### Scenario: Atomic rollback on DoT network failure
 - **GIVEN** upstream port 853 is blocked and best-effort DoT is selected
