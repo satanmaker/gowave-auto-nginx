@@ -238,6 +238,45 @@ States are never collapsed: `PASS`, `FAIL`, `BLOCKED`, `SKIP`,
 `INCOMPLETE` never read as `PASS`, and a run in which nothing applied is
 `INCOMPLETE`.
 
+### Bounded readiness evidence (`AIO-IDEMPOTENT`)
+
+After repeated installation, `AIO-IDEMPOTENT` waits for receiver-confirmed
+data-plane readiness inside a bounded monotonic window (capped by remaining
+case and run budgets) before running its independent final transfer check.
+Before every probe dispatch, after each completed probe, and before returning
+or raising, it writes a sanitized allowlisted summary to
+`evidence/AIO-IDEMPOTENT-readiness.json` and links that file in
+`cases[].evidence_files`:
+
+- `outcome` — `ready`, `not_ready`, `incomplete`, or `in_progress` (if
+  interrupted mid-attempt).
+- `reason` — allowlisted category (`confirmed`, `pending_tuples`,
+  `probe_timeout`, `probe_exit_nonzero`, `probe_malformed`,
+  `missing_expected_tuples`, `readiness_window_overrun`,
+  `case_budget_exhausted`, `run_budget_exhausted`, `case_timeout`,
+  `engine_setup_failed`).
+- `elapsed_seconds`, `window_seconds`, `attempts`, `expected_tuple_count` —
+  how long readiness waited, what window bound applied, how many warmup probes
+  were dispatched, and how many `client:transport/security` tuples were
+  required.
+- `pending_tuples` — sorted unresolved `client:transport/security` tuples from
+  the last valid receiver-confirmed observation (`[]` when ready, or
+  `"unknown"` if no valid observation completed). No raw probe JSON, command
+  output, request IDs or subscription material are recorded.
+
+Read `result.json` together with `evidence/AIO-IDEMPOTENT-readiness.json`:
+
+- `PASS` — `outcome` is `ready` (`reason: confirmed`, `pending_tuples: []`),
+  the same summary fields appear in `cases[].evidence` (`readiness_*`), and
+  the independent final transfer assertions still proved both clients.
+- `FAIL` — the readiness window expired with a conclusive negative observation
+  (`outcome: not_ready`, `reason: pending_tuples`) and no later unresolved
+  measurement error; the final transfer was skipped.
+- `INCOMPLETE` — a probe failure, malformed or missing tuple report, command
+  ceiling, exhausted case/run budget, or outer case timeout left readiness
+  inconclusive (`outcome: incomplete`); any earlier valid `pending_tuples`
+  stay as diagnostic context only and the final transfer was skipped.
+
 ### Failure diagnostics
 
 A failing case leaves `evidence/diagnostics/<CASE-ID>/` with one file per area

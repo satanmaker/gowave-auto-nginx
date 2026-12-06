@@ -7322,9 +7322,11 @@ cases:
   assertion: The real operator install is executed a second time against the installed target and leaves
     the Panel inventory — nodes, config profiles, squads, hosts and API tokens — and the host inventory
     — systemd unit files and digested NGINX configuration — unchanged, the credentials file root-owned
-    0600 and still authenticating, the already served subscription carrying the same credentials, and
-    both pinned clients still transferring payloads.
-  assertion_sha256: 02d887aee1d22f0524d61b876e748c36ddeec9947e4a14fba98f4bce65832914
+    0600 and still authenticating, the already served subscription carrying the same credentials, every
+    served outbound reaching receiver-confirmed data-plane readiness inside one bounded window with a
+    sanitized readiness summary retained on every outcome, and both pinned clients still transferring
+    payloads independently.
+  assertion_sha256: 6bc7a0c33546373cb028f5e2960db308efdfe25699335db1303d1669a9d896b6
   runs_in:
   - podman
   state: incubating
@@ -7341,6 +7343,12 @@ cases:
       - credentials
       - nginx_files
       - panel_counts
+      - readiness_attempts
+      - readiness_elapsed_seconds
+      - readiness_evidence_file
+      - readiness_outcome
+      - readiness_pending_tuples
+      - readiness_reason
       - reinstall_duration_seconds
       - reinstall_returncode
       - source_ips

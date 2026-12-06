@@ -73,7 +73,8 @@ from . import (
 )
 from .podman import wait_until
 from .runner import (
-    Case, CaseBlocked, CaseIncomplete, CaseTimeout, PASS, CaseResult, redaction_audit, require,
+    BudgetExhausted, Case, CaseBlocked, CaseIncomplete, CaseTimeout, HarnessLimit,
+    PASS, RunAborted, CaseResult, redaction_audit, require,
 )
 # One version rule for both contours: the live runner interrogates the same three
 # binaries over SSH, and a second copy would let the two disagree about what a
@@ -356,6 +357,21 @@ TUNNEL_READY_INTERVAL_SECONDS = 5
 # One warm-up attempt starts an engine per profile and sends one request through
 # each; it must not inherit the deadline of the whole matrix.
 TUNNEL_READY_ATTEMPT_TIMEOUT_SECONDS = 180
+READINESS_OUTCOMES = frozenset({"in_progress", "ready", "not_ready", "incomplete"})
+READINESS_REASONS = frozenset({
+    "probing",
+    "confirmed",
+    "pending_tuples",
+    "probe_timeout",
+    "probe_exit_nonzero",
+    "probe_malformed",
+    "missing_expected_tuples",
+    "readiness_window_overrun",
+    "case_budget_exhausted",
+    "run_budget_exhausted",
+    "case_timeout",
+    "engine_setup_failed",
+})
 # The positive matrix a revocation case runs before it revokes anything is a
 # precondition, not a verdict: the Panel re-pushes the node's users while the case
 # runs, and a transfer that loses that race comes back with no endpoint record at
@@ -2382,6 +2398,302 @@ class AioProduct:
                 f"{TUNNEL_READY_TIMEOUT_SECONDS}s: {observed}")
         return observed
 
+    def expected_readiness_tuples(self) -> List[str]:
+        """Every client/transport/security tuple the readiness probe must confirm."""
+        return sorted(
+            f"{engine}:{inbound['transport']}/{inbound['security']}"
+            for engine in TRAFFIC_ENGINES
+            for inbound in self.subscription_inbounds()
+        )
+
+    def wait_tunnel_ready_bounded(
+        self,
+        case_id: str,
+        payload_dir: Optional[str] = None,
+        *,
+        window_seconds: Optional[float] = None,
+        attempt_timeout_seconds: Optional[float] = None,
+        interval_seconds: Optional[float] = None,
+        clock: Optional[Any] = None,
+        sleep: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """Bounded, reportable readiness wait for cases that classify probe failures separately.
+
+        Unlike ``wait_tunnel_ready`` (which keeps the existing contract for other
+        callers), this path enforces one monotonic deadline capped by the
+        remaining run and case budgets, clamps every probe timeout and pause,
+        validates receiver-confirmed delivery for every expected tuple, and
+        persists a bounded allowlisted summary before dispatch, after each probe,
+        and before returning or raising.
+        """
+        clock_fn = clock or time.monotonic
+        sleep_fn = sleep or time.sleep
+        resolved_window = (
+            float(TUNNEL_READY_TIMEOUT_SECONDS) if window_seconds is None else float(window_seconds)
+        )
+        resolved_attempt_timeout = (
+            float(TUNNEL_READY_ATTEMPT_TIMEOUT_SECONDS)
+            if attempt_timeout_seconds is None
+            else float(attempt_timeout_seconds)
+        )
+        resolved_interval = (
+            float(TUNNEL_READY_INTERVAL_SECONDS)
+            if interval_seconds is None
+            else float(interval_seconds)
+        )
+        host = self.require_installed()
+        expected_tuples = self.expected_readiness_tuples()
+        phase_start = clock_fn()
+        attempts = 0
+        last_valid_pending: Optional[List[str]] = None
+        last_attempt_usable = False
+        last_error_reason: Optional[str] = None
+        effective_window = max(0.0, resolved_window)
+        evidence_name = f"{case_id}-readiness.json"
+
+        def persist(outcome: str, reason: str) -> Dict[str, Any]:
+            summary = _readiness_summary(
+                case_id,
+                outcome=outcome,
+                reason=reason,
+                elapsed_seconds=clock_fn() - phase_start,
+                window_seconds=effective_window,
+                attempts=attempts,
+                expected_tuple_count=len(expected_tuples),
+                pending_tuples=last_valid_pending,
+            )
+            path = self.context.evidence_text(
+                evidence_name, json.dumps(summary, indent=2, sort_keys=True) + "\n",
+            )
+            relative = str(path.relative_to(self.context.artifact_dir))
+            return {**summary, "evidence_file": relative}
+
+        def pending_label() -> str:
+            if last_valid_pending is None:
+                return "unknown"
+            return ", ".join(last_valid_pending) or "none"
+
+        try:
+            prepare_engine = getattr(host, "engine_client", None)
+            if callable(prepare_engine):
+                try:
+                    prepare_engine()
+                except (CaseTimeout, BudgetExhausted, RunAborted):
+                    raise
+                except HarnessLimit:
+                    summary = persist("incomplete", "probe_timeout")
+                    raise CaseIncomplete(
+                        f"{case_id} readiness could not prepare the engine fixture within its "
+                        f"command ceiling (evidence: {summary['evidence_file']})"
+                    ) from None
+                except Exception:
+                    summary = persist("incomplete", "engine_setup_failed")
+                    raise CaseIncomplete(
+                        f"{case_id} readiness could not prepare the engine fixture "
+                        f"(evidence: {summary['evidence_file']})"
+                    ) from None
+
+            poll_start = clock_fn()
+            run_left = float(self.context.remaining())
+            case_left_raw = (
+                self.context.case_remaining()
+                if hasattr(self.context, "case_remaining")
+                else None
+            )
+            case_left = float(case_left_raw) if case_left_raw is not None else None
+
+            cap_source = "window"
+            remaining_budget = resolved_window
+            if case_left is not None and case_left < remaining_budget:
+                remaining_budget = case_left
+                cap_source = "case_budget"
+            if run_left < remaining_budget:
+                remaining_budget = run_left
+                cap_source = "run_budget"
+
+            effective_window = max(0.0, remaining_budget)
+            deadline = poll_start + effective_window
+
+            while clock_fn() < deadline:
+                remaining = deadline - clock_fn()
+                if remaining <= 0:
+                    break
+                attempt_timeout = min(resolved_attempt_timeout, remaining)
+                attempts += 1
+                persist("in_progress", "probing")
+                try:
+                    result = host.traffic_facts(
+                        "warmup",
+                        timeout=attempt_timeout,
+                        payload_dir=payload_dir,
+                    )
+                except (CaseTimeout, BudgetExhausted, RunAborted):
+                    raise
+                except HarnessLimit:
+                    last_attempt_usable = False
+                    last_error_reason = "probe_timeout"
+                    persist("in_progress", "probe_timeout")
+                else:
+                    if clock_fn() > deadline:
+                        last_attempt_usable = False
+                        last_error_reason = _budget_exhausted_reason(cap_source)
+                        persist("incomplete", last_error_reason)
+                        break
+                    status, pending, reason = _validate_readiness_observation(
+                        result, expected_tuples,
+                    )
+                    if status == "ready":
+                        last_valid_pending = []
+                        last_attempt_usable = True
+                        last_error_reason = None
+                        return persist("ready", "confirmed")
+                    if status == "not_ready":
+                        last_valid_pending = pending
+                        last_attempt_usable = True
+                        last_error_reason = None
+                        persist("in_progress", "pending_tuples")
+                    else:
+                        last_attempt_usable = False
+                        last_error_reason = reason
+                        persist("in_progress", reason)
+
+                remaining = deadline - clock_fn()
+                if remaining <= 0:
+                    break
+                pause = min(resolved_interval, remaining)
+                if pause > 0:
+                    sleep_fn(pause)
+
+            if last_attempt_usable and cap_source == "window" and last_valid_pending is not None:
+                summary = persist("not_ready", "pending_tuples")
+                require(
+                    case_id,
+                    False,
+                    f"data plane did not become ready within {summary['elapsed_seconds']}s "
+                    f"({summary['attempts']} attempt(s); pending: {pending_label()}; "
+                    f"evidence: {summary['evidence_file']})",
+                )
+
+            final_reason = last_error_reason or _budget_exhausted_reason(cap_source)
+            summary = persist("incomplete", final_reason)
+            raise CaseIncomplete(
+                f"{case_id} readiness inconclusive ({final_reason}) after "
+                f"{summary['elapsed_seconds']}s ({summary['attempts']} attempt(s); "
+                f"last valid pending: {pending_label()}; evidence: {summary['evidence_file']})"
+            )
+        except CaseTimeout:
+            summary = persist("incomplete", "case_timeout")
+            raise CaseIncomplete(
+                f"{case_id} readiness interrupted by case timeout after "
+                f"{summary['elapsed_seconds']}s ({summary['attempts']} attempt(s); "
+                f"last valid pending: {pending_label()}; evidence: {summary['evidence_file']})"
+            ) from None
+        except BudgetExhausted:
+            summary = persist("incomplete", "run_budget_exhausted")
+            raise CaseIncomplete(
+                f"{case_id} readiness interrupted by exhausted run budget after "
+                f"{summary['elapsed_seconds']}s ({summary['attempts']} attempt(s); "
+                f"last valid pending: {pending_label()}; evidence: {summary['evidence_file']})"
+            ) from None
+
+
+def _budget_exhausted_reason(cap_source: str) -> str:
+    if cap_source == "run_budget":
+        return "run_budget_exhausted"
+    if cap_source == "case_budget":
+        return "case_budget_exhausted"
+    return "readiness_window_overrun"
+
+
+def _readiness_summary(
+    case_id: str,
+    *,
+    outcome: str,
+    reason: str,
+    elapsed_seconds: float,
+    window_seconds: float,
+    attempts: int,
+    expected_tuple_count: int,
+    pending_tuples: Optional[Sequence[str]],
+) -> Dict[str, Any]:
+    if outcome not in READINESS_OUTCOMES:
+        raise ValueError(f"unsupported readiness outcome: {outcome!r}")
+    if reason not in READINESS_REASONS:
+        raise ValueError(f"unsupported readiness reason: {reason!r}")
+    return {
+        "case_id": case_id,
+        "outcome": outcome,
+        "reason": reason,
+        "elapsed_seconds": round(max(0.0, float(elapsed_seconds)), 3),
+        "window_seconds": round(max(0.0, float(window_seconds)), 3),
+        "attempts": int(attempts),
+        "expected_tuple_count": int(expected_tuple_count),
+        "pending_tuples": (
+            "unknown" if pending_tuples is None else sorted(str(item) for item in pending_tuples)
+        ),
+    }
+
+
+def _validate_readiness_observation(
+    result: Any,
+    expected_tuples: Sequence[str],
+) -> tuple[str, Optional[List[str]], str]:
+    """Validate one warmup probe result against the expected client/transport/security tuples."""
+    if getattr(result, "returncode", None) != 0:
+        return "invalid", None, "probe_exit_nonzero"
+    try:
+        facts = json.loads(getattr(result, "stdout", None) or "")
+    except (json.JSONDecodeError, TypeError):
+        return "invalid", None, "probe_malformed"
+    if not isinstance(facts, dict):
+        return "invalid", None, "probe_malformed"
+
+    delivered = facts.get("delivered")
+    raw_tuples = facts.get("tuples")
+    if not isinstance(delivered, bool) or not isinstance(raw_tuples, list) or not raw_tuples:
+        return "invalid", None, "probe_malformed"
+
+    raw_pending = facts.get("pending")
+    if raw_pending is not None:
+        if not isinstance(raw_pending, list) or not all(isinstance(item, str) for item in raw_pending):
+            return "invalid", None, "probe_malformed"
+
+    observed: Dict[str, List[tuple[bool, bool]]] = {}
+    for entry in raw_tuples:
+        if not isinstance(entry, dict):
+            return "invalid", None, "probe_malformed"
+        engine = entry.get("engine")
+        network = entry.get("network")
+        security = entry.get("security")
+        entry_delivered = entry.get("delivered")
+        entry_recorded = entry.get("recorded")
+        if (
+            not isinstance(engine, str) or not engine
+            or not isinstance(network, str) or not network
+            or not isinstance(security, str) or not security
+            or not isinstance(entry_delivered, bool)
+            or not isinstance(entry_recorded, bool)
+        ):
+            return "invalid", None, "probe_malformed"
+        key = f"{engine}:{network}/{security}"
+        observed.setdefault(key, []).append((entry_delivered, entry_recorded))
+
+    expected_set = list(expected_tuples)
+    if any(key not in observed for key in expected_set):
+        return "invalid", None, "missing_expected_tuples"
+
+    pending = sorted(
+        key for key in expected_set
+        if not all(item_delivered and item_recorded for item_delivered, item_recorded in observed[key])
+    )
+    if delivered:
+        if pending or raw_pending:
+            return "invalid", None, "probe_malformed"
+        return "ready", [], "confirmed"
+    if not pending:
+        return "invalid", None, "probe_malformed"
+    return "not_ready", pending, "pending_tuples"
+
 
 def _login_preamble() -> str:
     """Shell that authenticates against the loopback Panel without leaking secrets.
@@ -3808,7 +4120,12 @@ def case_restart(product: AioProduct) -> Dict[str, Any]:
     }
 
 
-def case_idempotent(product: AioProduct) -> Dict[str, Any]:
+def case_idempotent(
+    product: AioProduct,
+    *,
+    readiness_clock: Optional[Any] = None,
+    readiness_sleep: Optional[Any] = None,
+) -> Dict[str, Any]:
     """AIO-IDEMPOTENT: the same install again adds nothing and breaks nothing.
 
     Two independent surfaces have to agree. The Panel inventory is read through
@@ -3875,8 +4192,11 @@ def case_idempotent(product: AioProduct) -> Dict[str, Any]:
     # an endpoint again: a transfer attempted in that window comes back 503 with
     # no endpoint report, which is the propagation lag every other data-plane case
     # waits out. Measuring it here read as a product verdict (GitHub run
-    # 46114497205), so the case waits the same way they do.
-    product.wait_tunnel_ready("AIO-IDEMPOTENT")
+    # 46114497205), so the case waits under a bounded, reportable readiness window
+    # before running the independent final transfer assertions.
+    readiness = product.wait_tunnel_ready_bounded(
+        "AIO-IDEMPOTENT", clock=readiness_clock, sleep=readiness_sleep,
+    )
     facts = product.traffic_facts("AIO-IDEMPOTENT", "traffic")
     expected = product.inbound_count * len(TRAFFIC_ENGINES)
     require("AIO-IDEMPOTENT", int(facts.get("transfer_count") or 0) == expected,
@@ -3907,6 +4227,16 @@ def case_idempotent(product: AioProduct) -> Dict[str, Any]:
         "credential_digest_changed": (
             baseline_subscription.get("credential_digest") != after_subscription.get("credential_digest")
         ),
+        "readiness_elapsed_seconds": readiness["elapsed_seconds"],
+        "readiness_attempts": readiness["attempts"],
+        "readiness_outcome": readiness["outcome"],
+        "readiness_reason": readiness["reason"],
+        "readiness_pending_tuples": (
+            "unknown"
+            if readiness["pending_tuples"] == "unknown"
+            else ",".join(readiness["pending_tuples"])
+        ),
+        "readiness_evidence_file": readiness["evidence_file"],
         "transfer_count": facts.get("transfer_count"),
         "source_ips": ",".join(facts.get("source_ips") or []),
     }
@@ -11749,7 +12079,8 @@ def cases(
         Case(LATENCY_FAULT_CASE_ID, "aio", lambda context: case_public_latency(product),
              timeout_seconds=LATENCY_FAULT_TIMEOUT_SECONDS),
         Case("AIO-IDEMPOTENT", "aio", lambda context: case_idempotent(product),
-             timeout_seconds=INSTALL_TIMEOUT_SECONDS + TRAFFIC_TIMEOUT_SECONDS),
+             timeout_seconds=INSTALL_TIMEOUT_SECONDS + TUNNEL_READY_TIMEOUT_SECONDS
+             + TRAFFIC_TIMEOUT_SECONDS),
         Case("AIO-NEG-DEST", "aio", lambda context: case_negative_destination(product),
              timeout_seconds=TRAFFIC_TIMEOUT_SECONDS),
         Case("AIO-NEG-PORT", "aio", lambda context: case_foreign_listener(product), timeout_seconds=300),

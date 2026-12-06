@@ -37,6 +37,27 @@ requirements:
           - tests.test_podman_aio.TestIdempotentCase
           - tests.test_podman_aio.TestRestartCase
         jobs: [All-in-One Podman Acceptance]
+      - scenario: Repeated provisioning records bounded data-plane readiness
+        cases: [AIO-IDEMPOTENT]
+        topologies: [aio]
+        tests:
+          - tests.test_podman_aio.TestIdempotentCase
+          - tests.test_podman_runner.TestPodmanRunnerContract
+          - tests.test_podman_traffic.TestTrafficProbeReadiness
+        jobs: [All-in-One Podman Acceptance]
+      - scenario: Repeated provisioning fails on conclusive non-readiness
+        cases: [AIO-IDEMPOTENT]
+        topologies: [aio]
+        tests:
+          - tests.test_podman_aio.TestIdempotentCase
+        jobs: [All-in-One Podman Acceptance]
+      - scenario: Repeated provisioning is incomplete when readiness cannot be measured
+        cases: [AIO-IDEMPOTENT]
+        topologies: [aio]
+        tests:
+          - tests.test_podman_aio.TestIdempotentCase
+          - tests.test_podman_traffic.TestTrafficProbeReadiness
+        jobs: [All-in-One Podman Acceptance]
 
   - requirement: Independent Multi-Node acceptance topology
     scenarios:

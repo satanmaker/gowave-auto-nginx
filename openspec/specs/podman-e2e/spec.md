@@ -25,6 +25,24 @@ The test framework MUST provide an isolated All-in-One topology that starts from
 - **THEN** the suite verifies idempotency and absence of duplicate or conflicting resources
 - **AND** verifies that previously working API and client traffic remain functional
 
+#### Scenario: Repeated provisioning records bounded data-plane readiness
+
+- **WHEN** `AIO-IDEMPOTENT` reaches data-plane readiness after repeated provisioning
+- **THEN** the suite bounds readiness by its declared elapsed-time window and the remaining acceptance budget, bounds each probe and pause by the time left, and starts no probe after the deadline
+- **AND** it records elapsed readiness time, attempts, outcome and the last valid observation's unresolved client/transport/security combinations without recording credentials or raw probe output
+- **AND** readiness requires receiver-confirmed delivery for all expected combinations and does not replace the independent final transfer check
+
+#### Scenario: Repeated provisioning fails on conclusive non-readiness
+
+- **WHEN** the readiness window expires with a conclusive observation that required traffic has not arrived and no later unresolved measurement failure
+- **THEN** `AIO-IDEMPOTENT` reports `FAIL`, retains readiness evidence identifying the unconfirmed combinations, and does not run the final transfer check
+
+#### Scenario: Repeated provisioning is incomplete when readiness cannot be measured
+
+- **WHEN** a probe error, unreadable observation or harness limit leaves readiness inconclusive, including when a valid negative observation is followed by a measurement failure and no later usable observation
+- **THEN** `AIO-IDEMPOTENT` reports `INCOMPLETE` with the reason and retains readiness evidence, including any earlier valid observation as diagnostic context only
+- **AND** it does not run the final transfer check
+
 ### Requirement: Independent Multi-Node acceptance topology
 
 The test framework MUST provide distinct Control, Master/Panel, and Worker roles. Control is the test orchestrator; the product's real `gowave-auto.sh install` command MUST run in the Master host context and the real `gowave-auto.sh node add` command MUST provision Worker from Master. Worker MUST be registered and reconciled through the real GoWave Panel API.

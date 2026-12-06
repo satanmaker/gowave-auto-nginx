@@ -9,14 +9,13 @@ Re-ranked on 2026-12-03 against `95cf181` after four independent source reviews.
 | 1 | [#1 Edge-only `node reapply`](#1-edge-only-node-reapply) | Repair managed NGINX files without reinstalling or restarting a serving Node. |
 | 2 | [#7a Panel handoff after an upstream update](#7a-panel-handoff-after-an-upstream-update) | Check a concrete compatibility issue before changing the hardened unit or its verifier. |
 | 3 | [#10 Live cluster audit](#10-live-panel-api-cluster-structure-audit) | Close a specified live verification gap using the existing `verify` phase. |
-| 4 | [#6 Readiness evidence](#6-record-and-bound-aio-idempotent-readiness) | The wait already avoids false failures; the report still cannot explain what was waited for or how long. |
-| 5 | [#9a Scoped token lifecycle](#9a-make-the-integration-token-purpose-explicit) | The default install issues a long-lived credential with no in-tree request consumer identified. Change the contract before changing issuance. |
-| 6 | [#2 Environment contract evidence](#2-strengthen-the-single-environment-contract-run) | One install is already in place; improve what it actually proves. |
-| 7 | [#8 Panel HTTP authority contract](#8-define-the-panel-http-authority-contract) | Confirm the expected behaviour before adding any restriction; no production defect established. |
-| 8 | [#18 Parallel Worker provisioning](#18-parallel-worker-provisioning) | Overlap setup on different VPSs without racing shared state. |
-| 9 | [#20 Raise the AIO acceptance runtime budget](#20-raise-the-aio-acceptance-runtime-budget) | Keep a slow install from exhausting the suite budget before later cases run. |
-| 10 | [#21 Add Hysteria2 to the supported profiles](#21-add-hysteria2-to-the-supported-profiles) | Promoted to the `default-hysteria2` change; see that entry for the current scope. |
-| 11 | [#22 Check new upstream releases before changing pins](#22-check-new-upstream-releases-before-changing-pins) | Catch Panel and Node compatibility regressions without changing production pins or weakening required checks. |
+| 4 | [#9a Scoped token lifecycle](#9a-make-the-integration-token-purpose-explicit) | The default install issues a long-lived credential with no in-tree request consumer identified. Change the contract before changing issuance. |
+| 5 | [#2 Environment contract evidence](#2-strengthen-the-single-environment-contract-run) | One install is already in place; improve what it actually proves. |
+| 6 | [#8 Panel HTTP authority contract](#8-define-the-panel-http-authority-contract) | Confirm the expected behaviour before adding any restriction; no production defect established. |
+| 7 | [#18 Parallel Worker provisioning](#18-parallel-worker-provisioning) | Overlap setup on different VPSs without racing shared state. |
+| 8 | [#20 Raise the AIO acceptance runtime budget](#20-raise-the-aio-acceptance-runtime-budget) | Keep a slow install from exhausting the suite budget before later cases run. |
+| 9 | [#21 Add Hysteria2 to the supported profiles](#21-add-hysteria2-to-the-supported-profiles) | Promoted to the `default-hysteria2` change; see that entry for the current scope. |
+| 10 | [#22 Check new upstream releases before changing pins](#22-check-new-upstream-releases-before-changing-pins) | Catch Panel and Node compatibility regressions without changing production pins or weakening required checks. |
 
 **Conditional, not scheduled:** #5 after measuring #1; #12 if recovery cannot reproduce the chosen core; #11 if port 80 blocks a real deployment; #14 if a real worker cannot use the current management route; optional local OS selection or scheduled CI under #3 only with a separate need. #13, the original #9, #16, and #17 are not implementation candidates as proposed.
 
@@ -57,6 +56,8 @@ Re-ranked on 2026-12-03 against `95cf181` after four independent source reviews.
 **Done when.** Extend that phase with strict read-only checks of nodes, profiles and computed configs, Internal Squad membership and all applicable Host fields. Compare with the recorded install inputs, not with one API list used as the expectation for another. Check each node's API address separately from its client domains, four or five inbounds per node, exactly one Host per published inbound and the exact Squad UUID set without duplicates. Do not count Panel-only plus one Worker as the two-node scenario. Distinguish observed mismatch (`FAIL`, object and field) from unreadable or unknown response shape (`INCOMPLETE`); never retain raw computed configs or credentials. Update the catalog source and regenerate parity after live evidence exists.
 
 ## 6. Record and bound `AIO-IDEMPOTENT` readiness
+
+**Status.** Shipped as `aio-idempotent-readiness-evidence`, archived 2026-12-07: `AIO-IDEMPOTENT` now bounds readiness with a single monotonic deadline clamped to remaining case/run budgets, validates expected client/transport/security tuples with receiver confirmation, distinguishes conclusive `FAIL` from measurement/budget `INCOMPLETE`, and persists sanitized `evidence/AIO-IDEMPOTENT-readiness.json` on all outcomes. The paragraphs below describe the state this entry was written against.
 
 **Current.** The 2026-11-28 503 in run `46114497205` motivated a [wait before the transfer](../tools/podman_e2e/aio.py#L3698), which is already shipped. The case discards the wait's returned facts. The [readiness loop](../tools/podman_e2e/aio.py#L2272) and probe timeout do not together guarantee a hard end-to-end wait limit.
 
@@ -190,6 +191,7 @@ External projects are prior art, not implementation dependencies. No reference c
 
 | Item | Archive Commit | Date |
 |---|---|---|
+| Bounded AIO readiness evidence (#6) | — | 2026-12-07 |
 | Safe HTTP logs (#15) | 5f77586 | 2026-12-06 |
 | Worker resume identity (#4) | 31f5cfa | 2026-12-05 |
 | Panel service hardening (#7) | a331b6f | 2026-12-03 |

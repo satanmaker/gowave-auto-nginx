@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 119 | 538 | 4285 |
+| `nonroot` | 119 | 538 | 4300 |
 | `integration` | 2 | 8 | 113 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **130** | **570** | **4498** |
+| **total** | **130** | **570** | **4513** |
 
 ## nonroot
 
@@ -313,46 +313,46 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestPublishedGroupFacts` | 2 | 2141 | A published fact follows the groups that ran, not a literal. |
-| `TestAioSuite` | 20 | 249 | → `test_the_stall_dropin_holds_the_start_open`: The window is created by the drop-in, so its shape is asserted here. |
-| `TestHostsBlock` | 4 | 214 | The block's own two readings, and the ways a fake block would pass them. |
-| `TestAioVerificationCases` | 19 | 576 | — (no docstring; methods: `test_package_case_requires_every_harness_declared_prerequisite`, `test_missing_prerequisite_fails_the_case`,… |
-| `TestPanelApiCases` | 12 | 2320 | — (no docstring; methods: `test_panel_surface_probe_is_valid_python`, `test_inbound_digest_ignores_order_but_not_membership`,… |
-| `TestPanelSurfaceProbe` | 3 | 2404 | The probe is exercised against a stub Panel: it must collect facts, not secrets. |
-| `TestPanelAuthNegativeCase` | 11 | 2579 | AIO-AUTH-NEG: four credentials the Panel did not issue, and one it did. |
-| `TestPanelAuthNegativeProbe` | 3 | 2659 | The probe against a stub gate shaped like the Panel's three clauses. |
-| `TestPanelApiClientCase` | 14 | 2805 | APIC-01: the controller's client trusts the run bundle and nothing else. |
-| `TestPanelApiClientProbe` | 8 | 2903 | The probe against a real TLS listener serving a certificate it must trust. |
-| `TestPanelEnvValue` | 4 | 3060 | `APP_SECRET` is read from the product's own file, quotes and all. |
-| `TestRestartCase` | 8 | 3193 | — (no docstring; methods: `test_the_case_restarts_the_units_and_exercises_the_data_plane`, `test_the_case_waits_for_a_tunnel_that_really_carries_a_payload`,… |
-| `TestIdempotentCase` | 10 | 3312 | — (no docstring; methods: `test_an_unchanged_install_is_accepted`, `test_a_duplicate_token_fails_the_case`, `test_a_duplicate_host_fails_the_case`, …) |
-| `TestNegativeCases` | 18 | 1005 | The negative cases: a refusal only counts against a working control. |
-| `TestVisionFailureCase` | 26 | 1206 | VIS-05: the failed Vision stage reports a rollback and leaves no side effect. |
-| `TestFaultCases` | 12 | 6176 | AIO-FAULT-PANEL / -XRAY / -LATENCY: the rendered probes, executed. |
-| `TestBackupStoreFullCase` | 7 | 2164 | AIO-FAULT-DISK: what counts as "the failed backup damaged nothing". |
-| `TestNginxConfigCase` | 22 | 3448 | NGX-05: a valid tree is reloaded, a broken one never reaches the master. |
-| `TestRestoreDeadlineCase` | 3 | 3858 | NGX-05's cleanup: the runner's deadline is not a restore failure. |
-| `TestInstalledVersionCases` | 6 | 1425 | VER-01/VER-03: each installed component is compared with the pin it was given. |
-| `TestTlsSurfaceCase` | 19 | 4791 | TLS-01: the certificate a client validates is the one this role serves. |
-| `TestTlsCaBundleCase` | 12 | 901 | AIO-02: the installer's probe trusts the per-run bundle and nothing else. |
-| `TestDecoyCase` | 18 | 5021 | DECOY-01: the camouflage listener never answers as a management interface. |
-| `TestHygieneCase` | 21 | 5366 | NGX-HYGIENE / NGX-SCANNER: what the panel vhost tells, and whom it believes. |
-| `TestHttpLogCase` | 17 | 7530 | NGX-LOG-SAFE: the records a managed host writes carry no request text. |
-| `TestVhostHygieneProbe` | 8 | 5762 | The probe forges every header and attributes each record to the request that caused it. |
-| `TestPreflightInputCase` | 13 | 5583 | PRE-INPUTS / PRE-INPUTS-BAD: a request that cannot be honoured changes nothing. |
-| `TestVisionRouteCase` | 15 | 5953 | NGX-04: the delegated name's own contour, and its absence when none is configured. |
-| `TestTlsPolicyParse` | 3 | 4917 | The policy probe reads vhosts, not a file the harness thinks it knows. |
-| `TestAcmeRenewalCase` | 24 | 3920 | ACME-01: the certificate is issued and renewed through the webroot route. |
-| `TestAcmeRenewalProbe` | 7 | 4118 | ACME-01's host probe: what it reads, and what it runs, on a real tree. |
-| `TestAcmeOutageCase` | 18 | 4451 | ACME-02: both ACME outages fail closed and leave the working lineage serving. |
-| `TestAcmeOutageProbe` | 4 | 4696 | ACME-02's outage probe: what it changes on a real tree, and what it puts back. |
-| `TestChannelCases` | 24 | 1528 | AIO-CHANNEL-NOOP / -DEV / -ROLLBACK / -INTERRUPT: what each case accepts as proof. |
-| `TestDomainChangeCase` | 16 | 7249 | AIO-DOMAIN-CHANGE / -NEG: what a rename case accepts as proof, and what it refuses. |
-| `TestPacketEvidenceCase` | 12 | 6505 | AIO-PKT-02: each way the packet evidence is missing has to say INCOMPLETE. |
-| `TestRedactedCredentialsCase` | 8 | 6736 | RED-01: the credentials file reaches an artifact as names, never values. |
-| `TestDiagnosticArtifactsCase` | 13 | 6877 | RED-02: the bundle a failure leaves behind carries the fields it names. |
-| `TestDiagnosticFailureCase` | 10 | 7010 | RED-03: a hostile diagnostic source reaches the bundle as a category. |
-| `TestRevocationTransferRetry` | 6 | 7149 | The positive matrix AIO-REVOKE takes before it revokes anything. |
+| `TestPublishedGroupFacts` | 2 | 2145 | A published fact follows the groups that ran, not a literal. |
+| `TestAioSuite` | 20 | 253 | → `test_the_stall_dropin_holds_the_start_open`: The window is created by the drop-in, so its shape is asserted here. |
+| `TestHostsBlock` | 4 | 218 | The block's own two readings, and the ways a fake block would pass them. |
+| `TestAioVerificationCases` | 19 | 580 | — (no docstring; methods: `test_package_case_requires_every_harness_declared_prerequisite`, `test_missing_prerequisite_fails_the_case`,… |
+| `TestPanelApiCases` | 12 | 2324 | — (no docstring; methods: `test_panel_surface_probe_is_valid_python`, `test_inbound_digest_ignores_order_but_not_membership`,… |
+| `TestPanelSurfaceProbe` | 3 | 2408 | The probe is exercised against a stub Panel: it must collect facts, not secrets. |
+| `TestPanelAuthNegativeCase` | 11 | 2583 | AIO-AUTH-NEG: four credentials the Panel did not issue, and one it did. |
+| `TestPanelAuthNegativeProbe` | 3 | 2663 | The probe against a stub gate shaped like the Panel's three clauses. |
+| `TestPanelApiClientCase` | 14 | 2809 | APIC-01: the controller's client trusts the run bundle and nothing else. |
+| `TestPanelApiClientProbe` | 8 | 2907 | The probe against a real TLS listener serving a certificate it must trust. |
+| `TestPanelEnvValue` | 4 | 3064 | `APP_SECRET` is read from the product's own file, quotes and all. |
+| `TestRestartCase` | 8 | 3258 | — (no docstring; methods: `test_the_case_restarts_the_units_and_exercises_the_data_plane`, `test_the_case_waits_for_a_tunnel_that_really_carries_a_payload`,… |
+| `TestIdempotentCase` | 23 | 3377 | — (no docstring; methods: `test_an_unchanged_install_is_accepted`, `test_a_duplicate_token_fails_the_case`, `test_a_duplicate_host_fails_the_case`, …) |
+| `TestNegativeCases` | 18 | 1009 | The negative cases: a refusal only counts against a working control. |
+| `TestVisionFailureCase` | 26 | 1210 | VIS-05: the failed Vision stage reports a rollback and leaves no side effect. |
+| `TestFaultCases` | 12 | 6699 | AIO-FAULT-PANEL / -XRAY / -LATENCY: the rendered probes, executed. |
+| `TestBackupStoreFullCase` | 7 | 2168 | AIO-FAULT-DISK: what counts as "the failed backup damaged nothing". |
+| `TestNginxConfigCase` | 22 | 3971 | NGX-05: a valid tree is reloaded, a broken one never reaches the master. |
+| `TestRestoreDeadlineCase` | 3 | 4381 | NGX-05's cleanup: the runner's deadline is not a restore failure. |
+| `TestInstalledVersionCases` | 6 | 1429 | VER-01/VER-03: each installed component is compared with the pin it was given. |
+| `TestTlsSurfaceCase` | 19 | 5314 | TLS-01: the certificate a client validates is the one this role serves. |
+| `TestTlsCaBundleCase` | 12 | 905 | AIO-02: the installer's probe trusts the per-run bundle and nothing else. |
+| `TestDecoyCase` | 18 | 5544 | DECOY-01: the camouflage listener never answers as a management interface. |
+| `TestHygieneCase` | 21 | 5889 | NGX-HYGIENE / NGX-SCANNER: what the panel vhost tells, and whom it believes. |
+| `TestHttpLogCase` | 17 | 8053 | NGX-LOG-SAFE: the records a managed host writes carry no request text. |
+| `TestVhostHygieneProbe` | 8 | 6285 | The probe forges every header and attributes each record to the request that caused it. |
+| `TestPreflightInputCase` | 13 | 6106 | PRE-INPUTS / PRE-INPUTS-BAD: a request that cannot be honoured changes nothing. |
+| `TestVisionRouteCase` | 15 | 6476 | NGX-04: the delegated name's own contour, and its absence when none is configured. |
+| `TestTlsPolicyParse` | 3 | 5440 | The policy probe reads vhosts, not a file the harness thinks it knows. |
+| `TestAcmeRenewalCase` | 24 | 4443 | ACME-01: the certificate is issued and renewed through the webroot route. |
+| `TestAcmeRenewalProbe` | 7 | 4641 | ACME-01's host probe: what it reads, and what it runs, on a real tree. |
+| `TestAcmeOutageCase` | 18 | 4974 | ACME-02: both ACME outages fail closed and leave the working lineage serving. |
+| `TestAcmeOutageProbe` | 4 | 5219 | ACME-02's outage probe: what it changes on a real tree, and what it puts back. |
+| `TestChannelCases` | 24 | 1532 | AIO-CHANNEL-NOOP / -DEV / -ROLLBACK / -INTERRUPT: what each case accepts as proof. |
+| `TestDomainChangeCase` | 16 | 7772 | AIO-DOMAIN-CHANGE / -NEG: what a rename case accepts as proof, and what it refuses. |
+| `TestPacketEvidenceCase` | 12 | 7028 | AIO-PKT-02: each way the packet evidence is missing has to say INCOMPLETE. |
+| `TestRedactedCredentialsCase` | 8 | 7259 | RED-01: the credentials file reaches an artifact as names, never values. |
+| `TestDiagnosticArtifactsCase` | 13 | 7400 | RED-02: the bundle a failure leaves behind carries the fields it names. |
+| `TestDiagnosticFailureCase` | 10 | 7533 | RED-03: a hostile diagnostic source reaches the bundle as a category. |
+| `TestRevocationTransferRetry` | 6 | 7672 | The positive matrix AIO-REVOKE takes before it revokes anything. |
 
 ### `tests/test_podman_argv_observer.py` — Suite nonroot: the Master-side argv observer (WRK-01..03).
 
@@ -945,12 +945,12 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestTrafficProbeDirect` | 3 | 775 | The direct scope: a client role cannot deliver a payload to the endpoint. |
 | `TestTrafficProbeRevocation` | 5 | 955 | The revoked scope retries propagation and never trusts an error message. |
 | `TestTrafficProbeProhibited` | 5 | 1023 | The policy scope: a denial counts only after the permitted control arrived. |
-| `TestTrafficProbeReadiness` | 5 | 1093 | The readiness scope: every served outbound, judged by what the endpoint recorded. |
-| `TestMihomoLaunch` | 3 | 1196 | The config Mihomo is started with is the one the preparation wrote. |
-| `TestDataPlaneCase` | 28 | 1448 | AIO-DP-<inbound>-<client>: one matrix tuple, proven by the endpoint. |
-| `TestMatrixCase` | 10 | 1694 | AIO-MATRIX: the positive cases are exactly the matrix tuples for the run. |
-| `TestRevocationCase` | 20 | 1831 | AIO-REVOKE judges revocation by what the endpoint refused to record. |
-| `TestTrafficTopology` | 12 | 2129 | The endpoint the payloads must reach, and the client that sends them. |
+| `TestTrafficProbeReadiness` | 7 | 1093 | The readiness scope: every served outbound, judged by what the endpoint recorded. |
+| `TestMihomoLaunch` | 3 | 1231 | The config Mihomo is started with is the one the preparation wrote. |
+| `TestDataPlaneCase` | 28 | 1483 | AIO-DP-<inbound>-<client>: one matrix tuple, proven by the endpoint. |
+| `TestMatrixCase` | 10 | 1729 | AIO-MATRIX: the positive cases are exactly the matrix tuples for the run. |
+| `TestRevocationCase` | 20 | 1866 | AIO-REVOKE judges revocation by what the endpoint refused to record. |
+| `TestTrafficTopology` | 12 | 2164 | The endpoint the payloads must reach, and the client that sends them. |
 
 ### `tests/test_podman_transaction_recovery.py` — Suite nonroot: an interrupted mutation leaves a validated journal behind.
 

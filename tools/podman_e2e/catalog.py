@@ -359,7 +359,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "AIO-IDEMPOTENT",
         "requirement": "All-in-One Master VPS Installation Verification",
-        "assertion": "The real operator install is executed a second time against the installed target and leaves the Panel inventory — nodes, config profiles, squads, hosts and API tokens — and the host inventory — systemd unit files and digested NGINX configuration — unchanged, the credentials file root-owned 0600 and still authenticating, the already served subscription carrying the same credentials, and both pinned clients still transferring payloads.",
+        "assertion": "The real operator install is executed a second time against the installed target and leaves the Panel inventory — nodes, config profiles, squads, hosts and API tokens — and the host inventory — systemd unit files and digested NGINX configuration — unchanged, the credentials file root-owned 0600 and still authenticating, the already served subscription carrying the same credentials, every served outbound reaching receiver-confirmed data-plane readiness inside one bounded window with a sanitized readiness summary retained on every outcome, and both pinned clients still transferring payloads independently.",
         "topology": ["aio"],
         "promotion_target": "All-in-One Master VPS Installation Verification",
     },

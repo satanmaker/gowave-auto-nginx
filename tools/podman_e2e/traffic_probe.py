@@ -1094,9 +1094,11 @@ def warmup(payload_dir: str, ca_file: str, destination: str, workdir: Path) -> D
     if not attempts:
         raise SystemExit("the served payload declares no outbound to warm up")
     diagnostics = echo_diagnostics(destination)
+    if not isinstance(diagnostics, dict) or not isinstance(diagnostics.get("requests"), list):
+        raise SystemExit("the endpoint diagnostics did not report a requests list")
     recorded = {
         str(event.get("request_id") or "")
-        for event in diagnostics.get("requests") or []
+        for event in diagnostics["requests"]
         if isinstance(event, dict)
     }
     tuples = [
