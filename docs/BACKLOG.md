@@ -143,6 +143,14 @@ carries the pin is the measurement for this entry.
 
 **Done when.** A scheduled or manually triggered, non-required job tests exact stable GoWave Panel and Node candidates on a disposable testbed. Check one candidate component at a time against the pinned counterpart, then the intended pair before recommending a joint upgrade. Record exact versions, artifact digests, tested commit, platform and sanitized results for install/startup, Node registration and applied configuration, and a real transfer using a served subscription. Distinguish incompatibility from unavailable infrastructure. Do not deploy to production, update pins automatically or replace the required four-OS matrix with this signal.
 
+## 24. Release-stage live VPS acceptance for both installer journeys
+
+**Deferred 2026-12-07.** `installer-journey-repair` was archived with tasks 4.2–4.4 open and this entry as their owner: the disposable-VPS halves were not run, and the four-distribution Podman evidence recorded under task 4.1 is not a substitute for them.
+
+**Current.** Both journeys (documented quick start, add-node) have passed in Podman on Ubuntu 24.04, Ubuntu 26.04, Debian 12 and Debian 13. No disposable VPS was provisioned, and `artifacts/live-vps/` carries no run for either journey.
+
+**Done when.** After every other active change is complete, provision two disposable clean Debian 13 VPS instances and run both documented journeys through the real wizard on the same candidate revision. Quick start: provider-style system DNS with no `systemd-resolved`, the package transition and the next DNS-dependent download succeed without manual repair, and the live certificates, both registrations, usable subscriptions and Worker SSH cleanup are read back. Add-node: a DNS name in the SSH-address field and `NL 2` as the display name against a ready Panel, with the verified result, exact name and resolved IP visible in the Panel API and no wizard key markers or timers left on the Worker. Record topology, initial state, stage outcomes and sampled readbacks without credentials, host addresses or subscription URLs. A blocked route, `exit 0` from the menu, or missing cleanup is not a pass.
+
 ## Deferred: revisit only on evidence
 
 | Entry | Current state and trigger | Acceptance if taken |
