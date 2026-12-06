@@ -64,6 +64,12 @@ production host.
    python3 tests/run_ci.py --suite nonroot
    python3 tests/run_ci.py --suite integration
    ```
+   Every class of both suites is listed with the behaviour it proves, its file
+   and its line in [the test map](docs/TEST_MAP.md); read that page before
+   searching `tests/` for the class that covers a change. The page is generated
+   from `tests/run_ci.py` — `python3 -m tools.test_map generate` after adding a
+   class, and `python3 -m tools.test_map check` is the gate that notices a stale
+   page.
 
 3. **Local Podman Product Acceptance** (dedicated test host only):
    ```bash

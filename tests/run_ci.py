@@ -22,6 +22,7 @@ SUITES = {
         "test_readme.TestReadme",
         "test_readme.TestThePinsAreTheDocumentedOnes",
         "test_agents_map.TestAgentsArchitectureMap",
+        "test_test_map.TestTestMap",
         "test_readme.TestTheResultSectionsStayPaired",
         "test_failure_report.TestFailureReport",
         "test_deployment_state.TestDeploymentState",
