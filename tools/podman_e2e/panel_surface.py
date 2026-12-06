@@ -885,10 +885,36 @@ def user_agent_policy(
     return facts
 
 
+def wait_refusal_window(audit: Any, audit_path: Path, before: os.stat_result) -> Tuple[bool, bytes]:
+    offset = before.st_size
+    if offset:
+        audit.seek(offset - 1)
+        if audit.read(1) != b"\n":
+            return False, b""
+    deadline = time.monotonic() + 2
+    complete, window = False, b""
+    while time.monotonic() < deadline:
+        after = os.fstat(audit.fileno())
+        current = audit_path.stat()
+        complete = (before.st_dev, before.st_ino) == (current.st_dev, current.st_ino) and after.st_size >= offset
+        if complete and after.st_size - offset > 1024 * 1024:
+            return False, b""
+        audit.seek(offset)
+        window = audit.read(after.st_size - offset) if complete else b""
+        if complete and (len(window) != after.st_size - offset or (window and not window.endswith(b"\n"))):
+            complete = False
+            window = b""
+        if not complete or b"refusal 444\n" in window:
+            break
+        time.sleep(min(0.05, max(0, deadline - time.monotonic())))
+    return complete, window
+
+
 def subscription_edge_contract(
     panel: Panel,
     edge_base: str,
     ca_file: Optional[str] = None,
+    audit_path: Path = Path("/var/log/nginx/gowave-http-refusal.log"),
 ) -> Dict[str, Any]:
     """Read the subscription surface the way a link-preview crawler and a client do.
 
@@ -941,13 +967,29 @@ def subscription_edge_contract(
         ("dot_segment", f"/api/sub/{short_uuid}/../x"),
         ("encoded_separator", f"/api/sub/{short_uuid}%2Fv2ray-json"),
     ):
-        refused = request(
-            edge_base, target, MOBILE_USER_AGENT, ca_file=ca_file, tolerate_closed=True,
-        )
+        try:
+            audit = audit_path.open("rb")
+        except OSError:
+            audit = None
+        if audit is None:
+            refused = request(edge_base, target, MOBILE_USER_AGENT, ca_file=ca_file, tolerate_closed=True)
+            complete, window = False, b""
+        else:
+            with audit:
+                before = os.fstat(audit.fileno())
+                refused = request(edge_base, target, MOBILE_USER_AGENT, ca_file=ca_file, tolerate_closed=True)
+                try:
+                    complete, window = wait_refusal_window(audit, audit_path, before)
+                except OSError:
+                    complete, window = False, b""
         facts["refused"][label] = {
             "status": refused["status"],
             "closed": refused["closed"],
             "bytes": len(refused["body"]),
+            "audit_complete": complete,
+            "audit_events": sum(line == b"refusal 444" for line in window.splitlines()),
+            "audit_identifier_matches": window.count(short_uuid.encode()),
+            "audit_target_matches": window.count(target.encode()),
         }
     return facts
 

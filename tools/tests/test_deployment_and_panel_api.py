@@ -121,10 +121,9 @@ class TestDeploymentAndPanelAPI(unittest.TestCase):
         install = script[install_start:install_end]
 
         guard = install.index("local managed_nginx_in_place=0")
-        stop = install.index("systemctl stop nginx")
         preflight = install.index("run_preflight_panel")
-        self.assertLess(guard, stop, "the managed-config probe must precede the NGINX stop")
-        self.assertLess(stop, preflight, "the NGINX stop belongs to the preflight step")
+        self.assertLess(guard, preflight)
+        self.assertNotIn("systemctl stop nginx", install[:preflight])
 
         self.assertIn(
             "[[ -f /etc/nginx/stream-enabled/gowave-stream.conf && -f /etc/nginx/conf.d/gowave-http.conf ]]",

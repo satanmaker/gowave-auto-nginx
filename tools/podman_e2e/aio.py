@@ -3267,21 +3267,19 @@ def case_redacted_credentials(product: AioProduct) -> Dict[str, Any]:
 # tools use when they have nothing to report, because a container without a
 # journal is a fact the bundle must state rather than hide.
 DIAGNOSTIC_REQUIRED_FIELDS = (
-    ("operator", "kernel", ("Linux ",)),
-    ("operator", "distribution", ("ID=",)),
-    ("operator", "distribution version", ("VERSION_ID=",)),
-    ("operator", "package version", ("nginx=",)),
-    ("service", "unit state", ("is-active: active",)),
-    ("service", "unit enablement", ("is-enabled: enabled",)),
-    ("systemd", "journal", ("No entries", "systemd[")),
-    ("network", "listener", ("LISTEN",)),
-    ("network", "tls listener", (":443",)),
-    ("network", "firewall verdict", ("Status: active", "Status: inactive")),
-    ("network", "firewall rules", ("-P INPUT",)),
-    ("tls", "certificate subject", ("subject=",)),
-    ("tls", "certificate validity", ("notAfter=",)),
-    ("endpoint", "vhost test", ("syntax is ok",)),
-    ("endpoint", "vhost test verdict", ("test is successful",)),
+    ("operator", "kernel", ("kernel=",)),
+    ("operator", "distribution", ("distribution=",)),
+    ("operator", "distribution version", ("distribution_version=",)),
+    ("operator", "package version", ("nginx_version=",)),
+    ("service", "unit state", ("nginx=active",)),
+    ("service", "unit enablement", ("nginx_enabled=enabled",)),
+    ("systemd", "system state", ("system_state=running", "system_state=degraded")),
+    ("network", "tls listener", ("tcp_443=yes",)),
+    ("network", "firewall verdict", ("ufw=active", "ufw=inactive")),
+    ("network", "firewall policy", ("input_policy=accept", "input_policy=drop", "input_policy=reject")),
+    ("tls", "certificate subject", ("subject_hash=",)),
+    ("tls", "certificate validity", ("expires_epoch=",)),
+    ("endpoint", "vhost test verdict", ("nginx_config=yes",)),
 )
 
 
@@ -3303,9 +3301,10 @@ def case_diagnostic_artifacts(product: AioProduct) -> Dict[str, Any]:
     duration — is read back below, and the report-side half is proven by the
     runner's own tests rather than by a file that does not exist yet.
     """
-    product.require_installed()
+    host = product.require_installed()
     placeholder = CaseResult(DIAGNOSTICS_CASE_ID, product.context.topology, PASS)
-    written = diagnostics.collect(product.context, product.podman, placeholder)
+    written = diagnostics.collect(product.context, product.podman, placeholder,
+                                  container_names=(host.target_name,))
     bundle: Dict[str, str] = {}
     for relative in written:
         bundle[relative] = (product.context.artifact_dir / relative).read_text(encoding="utf-8")
@@ -3317,7 +3316,11 @@ def case_diagnostic_artifacts(product: AioProduct) -> Dict[str, Any]:
     prefix = f"evidence/diagnostics/{DIAGNOSTICS_CASE_ID}/"
     for area, label, needles in DIAGNOSTIC_REQUIRED_FIELDS:
         text = bundle.get(f"{prefix}{area}.txt", "")
-        require(DIAGNOSTICS_CASE_ID, any(needle in text for needle in needles),
+        require(DIAGNOSTICS_CASE_ID, any(
+            (line.startswith(needle) and line[len(needle):] not in ("", "unknown"))
+            if needle.endswith("=") else line == needle
+            for line in text.splitlines() for needle in needles
+        ),
                 f"the {area} file does not carry the {label} "
                 f"({' or '.join(repr(needle) for needle in needles)} is absent)")
     for relative, text in bundle.items():
@@ -3334,7 +3337,7 @@ def case_diagnostic_artifacts(product: AioProduct) -> Dict[str, Any]:
 
     index = bundle.get(f"{prefix}index.txt", "")
     require(DIAGNOSTICS_CASE_ID, "duration:" in index, "the index carries no timing metric")
-    require(DIAGNOSTICS_CASE_ID, "not run: 0" in index,
+    require(DIAGNOSTICS_CASE_ID, "incomplete: 0" in index,
             "the index does not account for every probe it ran")
     seconds = ""
     for line in index.splitlines():
@@ -6882,38 +6885,6 @@ SUB_EDGE_TIMEOUT_SECONDS = 300
 # produced, so the absent-header answer is read for them too.
 SUBSCRIPTION_CACHE_CONTROL = "no-store"
 SUBSCRIPTION_ROBOTS_TAG = "noindex, nofollow, noarchive, nosnippet"
-# The access log is read as a whole: a served subscription must leave no line
-# with a one-segment ``/api/sub/<shortUuid>`` target, while a refused raw target
-# must leave one. The refused target is the probe's own invention and carries no
-# client credential, which is why it may be looked for by its tail.
-SUB_EDGE_ACCESS_LOG_PROBE = r"""
-python3 - <<'PY'
-import json, re
-
-path = "/var/log/nginx/access.log"
-served = re.compile(r'"(?:GET|HEAD) /api/sub/[A-Za-z0-9_-]{16,}(?:\?[^"]*)? HTTP/[0-9.]+"')
-try:
-    with open(path, encoding="utf-8", errors="replace") as handle:
-        lines = handle.read().splitlines()
-except OSError:
-    print(json.dumps({"present": False, "lines": 0, "served": 0,
-                      "refused_dot_segment": 0, "refused_encoded_separator": 0}))
-else:
-    print(json.dumps({
-        "present": True,
-        "lines": len(lines),
-        "served": sum(1 for line in lines if served.search(line)),
-        "refused_dot_segment": sum(
-            1 for line in lines if "/../x HTTP/" in line and '" 444 ' in line
-        ),
-        "refused_encoded_separator": sum(
-            1 for line in lines if "%2Fv2ray-json HTTP/" in line and '" 444 ' in line
-        ),
-    }))
-PY
-"""
-
-
 def case_subscription_edge(product: AioProduct) -> Dict[str, Any]:
     """SUB-EDGE: the subscription surface answers crawlers and clients differently.
 
@@ -7025,11 +6996,8 @@ def case_subscription_edge_forgery(product: AioProduct) -> Dict[str, Any]:
     subscription. Both targets here go on the wire verbatim, and neither may be
     answered with a status.
 
-    The access log is read from the same host as the pair that makes it evidence.
-    The refused targets have to appear — otherwise the log is off and its silence
-    about the served fetch proves nothing — and no served ``/api/sub/<shortUuid>``
-    line may appear, because that path is where a client's credential would be
-    written down.
+    Each refusal is bracketed by a separate host-local audit window. The probe
+    reports only whether the window was complete and the count of fixed events.
     """
     case = SUB_EDGE_FORGERY_CASE_ID
     edge = _subscription_edge_facts(product, case)
@@ -7044,27 +7012,21 @@ def case_subscription_edge_forgery(product: AioProduct) -> Dict[str, Any]:
                 f"{description} was answered with {answer.get('status')!r} and "
                 f"{answer.get('bytes')!r} bytes instead of a closed connection")
 
-    log = probe_json(case, "the NGINX access log", product.host_script(SUB_EDGE_ACCESS_LOG_PROBE))
-    require(case, log.get("present") is True and int(log.get("lines") or 0) > 0,
-            f"the NGINX access log is absent or empty, so its silence proves nothing: {log!r}")
-    require(case, int(log.get("served") or 0) == 0,
-            f"the access log holds {log.get('served')!r} served subscription lines; a fetch of "
-            f"/api/sub/<shortUuid> must leave none")
-    require(case, int(log.get("refused_dot_segment") or 0) >= 1
-            and int(log.get("refused_encoded_separator") or 0) >= 1,
-            f"the access log did not record both refused targets, so it cannot be the log that "
-            f"would have recorded a served one: {log!r}")
+    for label in ("dot_segment", "encoded_separator"):
+        audit = refused.get(label) or {}
+        require(case, audit.get("audit_complete") is True and audit.get("audit_events", 0) >= 1,
+                f"the {label} refusal has no complete positive audit window")
+        require(case, audit.get("audit_identifier_matches") == 0,
+                f"the {label} refusal audit contains the subscription identifier or was not inspected")
+        require(case, audit.get("audit_target_matches") == 0,
+                f"the {label} refusal audit contains the raw target or was not inspected")
 
     return {
         "refused_dot_segment": "closed" if (refused.get("dot_segment") or {}).get("closed") else "answered",
         "refused_encoded_separator": (
             "closed" if (refused.get("encoded_separator") or {}).get("closed") else "answered"
         ),
-        "access_log_lines": log.get("lines"),
-        "access_log_served_lines": log.get("served"),
-        "access_log_refused_lines": (
-            int(log.get("refused_dot_segment") or 0) + int(log.get("refused_encoded_separator") or 0)
-        ),
+        "audit_events": sum(refused[label]["audit_events"] for label in ("dot_segment", "encoded_separator")),
     }
 
 
@@ -7084,6 +7046,8 @@ def _subscription_edge_facts(product: AioProduct, case_id: str) -> Dict[str, Any
 
 NGX_HYGIENE_CASE_ID = "NGX-HYGIENE"
 NGX_SCANNER_CASE_ID = "NGX-SCANNER"
+HTTP_LOG_CASE_ID = "NGX-LOG-SAFE"
+HTTP_LOG_PROBE_SCRIPT = "/repo/tools/podman_e2e/http_log_probe.py"
 NGX_HYGIENE_TIMEOUT_SECONDS = 300
 
 
@@ -7099,6 +7063,181 @@ def _panel_hygiene_facts(product: AioProduct, case_id: str) -> Dict[str, Any]:
     require(case_id, int(hygiene.get("short_uuid_length") or 0) > 0,
             "the Panel served no default client, so no request could be recorded against one")
     return hygiene
+
+
+def http_log_probe_facts(
+    podman: Any,
+    container: str,
+    name: str,
+    cover: str = "",
+    vision: str = "",
+    path: str = "/",
+    verify: bool = True,
+    fault_upstream: bool = False,
+    case_id: str = HTTP_LOG_CASE_ID,
+    timeout: int = NGX_HYGIENE_TIMEOUT_SECONDS,
+) -> Dict[str, Any]:
+    """Run the log-confidentiality probe in one container and return its facts.
+
+    ``path`` is where that node serves its own web surface: the Panel answers
+    404 on the root of a prefixed installation, so the marker has to be sent to
+    the path a client opens, or the request never reaches the vhost under test.
+    """
+    ca_file = f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}"
+    arguments = [
+        f"--edge-base https://{name}",
+        f"--name {name}",
+        f"--path {path}",
+    ]
+    # A Worker is never handed the fixture CA, so its handshake is completed
+    # without verification: this probe asks what that role wrote down, and the
+    # certificate it presents is read by the TLS cases that own that question.
+    if verify:
+        arguments.append(f"--ca {ca_file}")
+    else:
+        arguments.append("--insecure")
+    if fault_upstream:
+        arguments.append("--fault-upstream")
+    if cover:
+        arguments.append(f"--cover {cover}")
+    if vision:
+        arguments.append(f"--vision {vision}")
+    result = podman.exec_bash(
+        container, f"python3 {HTTP_LOG_PROBE_SCRIPT} " + " ".join(arguments),
+        check=False, timeout=timeout,
+    )
+    require(case_id, result.returncode == 0,
+            f"the HTTP log probe exited {result.returncode} on {container}: "
+            f"{(result.stderr or result.stdout or '').strip()[-2000:]}")
+    try:
+        return json.loads(result.stdout or "")
+    except json.JSONDecodeError:
+        require(case_id, False,
+                f"the HTTP log probe did not print JSON on {container}: {(result.stdout or '')[:400]}")
+        return {}
+
+
+def require_safe_http_logs(
+    case_id: str,
+    facts: Dict[str, Any],
+    role: str = "",
+    vision_exercised: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Turn one probe's facts into the case's conditions and its evidence."""
+    label = f"{role}: " if role else ""
+    requests = facts.get("requests") or {}
+    counts = facts.get("counts") or {}
+    windows = facts.get("windows") or {}
+    journal = facts.get("journal") or {}
+
+    require(case_id, int((requests.get("port_80") or {}).get("status") or 0) in (200, 301, 308),
+            f"{label}port 80 answered {requests.get('port_80')!r} for a managed name")
+    require(case_id, int((requests.get("primary_https") or {}).get("status") or 0) == 200,
+            f"{label}the primary HTTPS vhost answered {requests.get('primary_https')!r}")
+    require(case_id, int((requests.get("refusal") or {}).get("status") or 0) == 0,
+            f"{label}the refusal target was answered with {requests.get('refusal')!r} "
+            f"instead of closing")
+    require(case_id, int((requests.get("parser_error") or {}).get("status") or 0) in (400, 414, 494),
+            f"{label}a request line past the header buffer answered {requests.get('parser_error')!r}")
+    if (requests.get("missing_resource") or {}).get("status") is not None:
+        require(case_id, int((requests.get("missing_resource") or {}).get("status") or 0) == 404,
+                f"{label}a missing static resource answered {requests.get('missing_resource')!r}")
+    upstream = requests.get("upstream_down") or {}
+    if upstream.get("status") is not None:
+        require(case_id, int(upstream.get("status") or 0) in (502, 503, 504),
+                f"{label}a request with its upstream stopped answered {upstream!r} "
+                f"instead of a gateway error")
+        require(case_id, upstream.get("restored") is True,
+                f"{label}the stopped upstream unit did not answer again after the probe: {upstream!r}")
+
+    inspected = 0
+    markers = 0
+    for name, window in windows.items():
+        require(case_id, (window or {}).get("complete") is True,
+                f"{label}the {name} window was truncated, so its silence proves nothing")
+        inspected += 1
+        markers += int((counts.get(name) or {}).get("marker") or 0)
+    require(case_id, inspected >= 3,
+            f"{label}only {inspected} managed log(s) exist, so the policy was not read where "
+            f"it is written")
+    require(case_id, journal.get("complete") is True,
+            f"{label}the service journal window was truncated: {journal!r}")
+    markers += int(journal.get("marker") or 0)
+    require(case_id, markers == 0,
+            f"{label}{markers} managed record(s) carry the plant marker across {inspected} "
+            f"log(s) and the journal")
+
+    refusals = sum(int((counts.get(name) or {}).get("refusal") or 0) for name in counts)
+    require(case_id, refusals >= 1,
+            f"{label}no fixed refusal event was appended, so the refusal listener wrote nothing")
+    cover_lines = int(((counts.get("gowave-decoy-access.log") or {}).get("lines")) or 0)
+    require(case_id, cover_lines >= 1,
+            f"{label}the cover audit did not grow, so its silence about the marker proves nothing")
+    edge_lines = int(((counts.get("gowave-edge-access.log") or {}).get("lines")) or 0)
+    require(case_id, edge_lines >= 1,
+            f"{label}the Stream edge log did not grow, so the connection was not the one it logs")
+
+    return {
+        "port_80_status": int((requests.get("port_80") or {}).get("status") or 0),
+        "https_status": int((requests.get("primary_https") or {}).get("status") or 0),
+        "refusal_closed": True,
+        "parser_status": int((requests.get("parser_error") or {}).get("status") or 0),
+        "vision_exercised": bool(vision_exercised) if vision_exercised is not None else False,
+        "logs_inspected": inspected,
+        "marker_occurrences": markers,
+        "refusal_events": refusals,
+        "cover_records": cover_lines,
+        "edge_records": edge_lines,
+        "tls_verified": bool(facts.get("tls_verified")),
+        "missing_resource_status": (requests.get("missing_resource") or {}).get("status"),
+        "upstream_down_status": (requests.get("upstream_down") or {}).get("status"),
+        "upstream_restored": (requests.get("upstream_down") or {}).get("restored"),
+    }
+
+
+def case_ngx_log_safe(product: AioProduct) -> Dict[str, Any]:
+    """NGX-LOG-SAFE: a managed host records no request text of its own.
+
+    The policy is only observable where the records are written, so the probe
+    runs on the installed host, plants one marker through every listener a
+    client, a crawler and a scanner can reach — port 80, the primary HTTPS
+    vhost, the cover, the Vision fallback when the deployment has one, an
+    intentional refusal and a request line the parser rejects — and then counts
+    that marker in what each log appended plus the service journal.
+
+    A zero count is only evidence beside a positive control: the refusal record,
+    the cover audit and the Stream log must have grown, or the listener wrote
+    nothing and its silence says nothing about the served request. The probe
+    prints counts and boundaries only; the marker never reaches the artifact tree.
+    """
+    case = HTTP_LOG_CASE_ID
+    host = product.require_installed()
+    cover = getattr(host, "reality_domain", "") or ""
+    vision = getattr(host, "vision_domain", None) or ""
+    facts = http_log_probe_facts(
+        product.podman, host.target_name, host.panel_domain, cover=cover, vision=vision,
+        path=product.dashboard_path(),
+        fault_upstream=True,
+    )
+    measured = require_safe_http_logs(case, facts, vision_exercised=bool(vision))
+    # The catalog reads this case's evidence keys from literal assignments, so
+    # each measured fact is named here rather than forwarded as a whole.
+    evidence: Dict[str, Any] = {}
+    evidence["port_80_status"] = measured["port_80_status"]
+    evidence["https_status"] = measured["https_status"]
+    evidence["refusal_closed"] = measured["refusal_closed"]
+    evidence["parser_status"] = measured["parser_status"]
+    evidence["vision_exercised"] = measured["vision_exercised"]
+    evidence["tls_verified"] = measured["tls_verified"]
+    evidence["logs_inspected"] = measured["logs_inspected"]
+    evidence["marker_occurrences"] = measured["marker_occurrences"]
+    evidence["refusal_events"] = measured["refusal_events"]
+    evidence["cover_records"] = measured["cover_records"]
+    evidence["edge_records"] = measured["edge_records"]
+    evidence["missing_resource_status"] = measured["missing_resource_status"]
+    evidence["upstream_down_status"] = measured["upstream_down_status"]
+    evidence["upstream_restored"] = measured["upstream_restored"]
+    return evidence
 
 
 def case_ngx_hygiene(product: AioProduct) -> Dict[str, Any]:
@@ -11417,6 +11556,11 @@ def cases(
         Case(NGX_HYGIENE_CASE_ID, "aio", lambda context: case_ngx_hygiene(product),
              timeout_seconds=NGX_HYGIENE_TIMEOUT_SECONDS),
         Case(NGX_SCANNER_CASE_ID, "aio", lambda context: case_ngx_scanner(product),
+             timeout_seconds=NGX_HYGIENE_TIMEOUT_SECONDS),
+        # The logging policy is read on the host that writes the records, after
+        # the install left its listeners serving: the marker is planted here and
+        # counted there, so nothing about it travels through the harness.
+        Case(HTTP_LOG_CASE_ID, "aio", lambda context: case_ngx_log_safe(product),
              timeout_seconds=NGX_HYGIENE_TIMEOUT_SECONDS),
         # Two refusals of the same entrypoint, ordered after the install because
         # the control they read is the product the install left serving.

@@ -786,6 +786,19 @@ cases_by_requirement:
       client-chosen one, and drop the scanner targets without a byte. No
       scenario of the requirement states the listener's own hygiene
   - requirement: Independent All-in-One acceptance topology
+    cases: [NGX-LOG-SAFE, MN-LOG-SAFE]
+    reason: >-
+      the requirement states what the All-in-One install leaves running and what
+      a client is served, and nothing about what its listeners write down. The
+      safe-http-logs change states the log-confidentiality scenario in its
+      podman-e2e delta, so this entry covers that sentence — one marker sent
+      through port 80, the primary HTTPS vhost, the cover, the Vision fallback
+      and the refusal and parser-error paths, absent from every record the host
+      appended while the fixed refusal record, the cover audit and the Stream log
+      each grow. The Multi-Node case plants the same marker on both roles,
+      because each writes its own vhosts — until the delta is archived into
+      the requirement
+  - requirement: Independent All-in-One acceptance topology
     cases: [PRE-INPUTS, PRE-INPUTS-BAD]
     reason: >-
       the requirement states what the All-in-One install leaves running and what

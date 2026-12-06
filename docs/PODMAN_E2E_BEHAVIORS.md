@@ -13,15 +13,15 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 46 across 9 areas, naming 279 of 279 catalog cases.
+Behaviours: 46 across 9 areas, naming 281 of 281 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
-| installation | 11 | 31 | 15 |
+| installation | 11 | 32 | 15 |
 | provisioning | 8 | 29 | 19 |
 | subscription-representations | 2 | 8 | 4 |
 | data-plane | 5 | 45 | 11 |
-| decoy | 2 | 8 | 2 |
+| decoy | 2 | 9 | 2 |
 | tls-dns-acme | 6 | 10 | 10 |
 | network-policy | 2 | 10 | 6 |
 | lifecycle | 8 | 28 | 21 |
@@ -37,7 +37,7 @@ Behaviours: 46 across 9 areas, naming 279 of 279 catalog cases.
 | The Panel API answers its documented caller and refuses the rest | aio, multi-node | pre-push | `AIO-AUTH`, `AIO-CLIENT`, `APIC-01`, `AIO-AUTH-NEG` | `NEG-15` |
 | Every installed component reports its exact pinned version | aio, multi-node | pre-push | `VER-01`, `VER-03` | `VER-02`, `AIO-NEG-PIN` |
 | The Panel-only mode installs a Panel and a decoy and no traffic plane | panel-only | pr | `PO-INSTALL`, `PO-HOST`, `PO-FIREWALL`, `PO-API`, `PO-SQUAD` | `PO-SQUAD-REFUSED`, `MN-ADD-NODE-REFUSED`, `PO-UNREACHABLE` |
-| The public edge hides its build and hands the Panel only the peer address | aio | pre-push | `NGX-HYGIENE` | `NGX-SCANNER` |
+| The public edge hides its build, hands the Panel only the peer address and records no request text | aio | pre-push | `NGX-HYGIENE`, `NGX-LOG-SAFE` | `NGX-SCANNER` |
 | An incomplete install request is refused before the installed host is touched | aio | pre-push | `PRE-INPUTS` | `PRE-INPUTS-BAD` |
 | A Cloudflare-proxied name is refused before any certificate request | aio | pre-push | `PRE-PROXY-CIDR` | `PRE-PROXY-CIDR-OVERRIDE` |
 | A repeated install adopts an existing suffixed ACME lineage | aio | pre-push | `TLS-LINEAGE` | `TLS-LINEAGE-BAD` |
@@ -78,7 +78,7 @@ Behaviours: 46 across 9 areas, naming 279 of 279 catalog cases.
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
 | The selected cover apex is rendered complete and refused when unresolved | aio, multi-node | pre-push | `NGX-03`, `NGX-COVER-DERIVE`, `NGX-COVER-SITE` | `NGX-COVER-UNRESOLVED` |
-| The camouflage listener never exposes the management surface | aio, multi-node | pre-push | `NGX-01`, `NGX-04`, `NGX-DECOY-ROUTE`, `DECOY-01`, `MN-WORKER-EDGE` | `NGX-02` |
+| The camouflage listener never exposes the management surface | aio, multi-node | pre-push | `NGX-01`, `NGX-04`, `NGX-DECOY-ROUTE`, `DECOY-01`, `MN-WORKER-EDGE`, `MN-LOG-SAFE` | `NGX-02` |
 
 ## tls-dns-acme
 

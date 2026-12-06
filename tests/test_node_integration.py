@@ -608,13 +608,36 @@ class TestNodeIntegration(unittest.TestCase):
         start = payload.index("configure_edge_nginx() {")
         end = payload.index("\ncore_version_matches() {", start)
         body = payload[start:end]
+        self.assertIn("Fatal: NGINX stream include could not be installed.", body)
+        self.assertNotIn('echo "stream { include /etc/nginx/stream-enabled/*.conf; }" >>', body)
+        stream_start = body.index("cat > /etc/nginx/stream-enabled/gowave-worker-stream.conf")
+        self.assertTrue(body[:stream_start].rstrip().endswith("_NGINX_CONFIGS_CREATED=1"))
+        for path in ("stream-enabled/gowave-worker-stream.conf", "conf.d/gowave-worker-https.conf",
+                     "conf.d/gowave-worker-decoy.conf", "conf.d/gowave-worker-vision-fallback.conf"):
+            self.assertIn(f"cat > /etc/nginx/{path} <<EOF || return 1", body)
         vhost_start = body.index("cat > /etc/nginx/conf.d/gowave-worker-https.conf")
         https = body[vhost_start:body.index("\nEOF\n", vhost_start)]
 
         self.assertIn("root /var/www/gowave-auto-nginx/cover-reality;", https)
         self.assertIn("index index.html;", https)
         self.assertIn("error_page 404 /404.html;", https)
-        self.assertIn("location ^~ /api/ {\n        return 444;\n    }", https)
+        self.assertIn("location ^~ /api/ {\n        access_log /var/log/nginx/gowave-http-refusal.log gowave_worker_refusal;\n        return 444;\n    }", https)
+        # conf.d is read in lexical order, so a format declared beside a vhost is
+        # still unknown to a vhost file that sorts first: both formats live in a
+        # file whose name sorts before every consumer, and no vhost repeats them.
+        self.assertNotIn("log_format gowave_worker_cover", https)
+        formats_start = body.index(
+            "cat > /etc/nginx/conf.d/00-gowave-worker-log-formats.conf <<EOF || return 1"
+        )
+        formats = body[formats_start:body.index("\nEOF\n", formats_start)]
+        self.assertIn(
+            "log_format gowave_worker_cover 'cover \\$time_iso8601 \\$remote_addr \\$status';",
+            formats,
+        )
+        self.assertIn("log_format gowave_worker_refusal 'refusal \\$status';", formats)
+        self.assertLess(formats_start, vhost_start)
+        self.assertEqual(body.count("log_format gowave_worker_cover"), 1)
+        self.assertIn("error_log /dev/null;", https)
         self.assertIn("location / {\n        try_files \\$uri \\$uri/ =404;\n    }", https)
         self.assertNotIn("return 404;", https)
         for transport in ("location ^~ /xhttp-down/ {", "location = /ws {",
@@ -1008,6 +1031,8 @@ class TestNodeIntegration(unittest.TestCase):
         start = script.index("cat > /etc/nginx/conf.d/00-worker-acme-challenge.conf")
         vhost = script[start:script.index("\nEOF\n", start)]
         prefix = script[:start]
+        self.assertTrue(prefix.rstrip().endswith("_NGINX_BOOTSTRAP_CREATED=1"))
+        self.assertIn('<<EOF || return 1', vhost.splitlines()[0])
 
         self.assertIn(
             r'managed_http_regex="${WORKER_DOMAIN//./\\.}|${REALITY_DOMAIN//./\\.}"',
@@ -1020,6 +1045,7 @@ class TestNodeIntegration(unittest.TestCase):
             r"""        if (\$host ~* ^(${managed_http_regex})\$) {
             return 301 https://\$host\$request_uri;
         }
+        set \$gowave_worker_http_refused 1;
         return 444;
 """,
             vhost,
@@ -3399,8 +3425,9 @@ class TestWorkerLineageSelection(unittest.TestCase):
         dry_run = body.index('verify_renewal_dry_run "$owned_lineage"')
         self.assertLess(body.index("nginx -t"), dry_run)
         self.assertLess(body.index("systemctl reload nginx || systemctl restart nginx"), dry_run)
-        self.assertLess(dry_run, body.index("_NGINX_CONFIGS_CREATED=1"),
-                        "a failed dry run has to fail while the step is still rollback-owed")
+        self.assertLess(body.index("_NGINX_CONFIGS_CREATED=1"), body.index("cat > /etc/nginx/stream-enabled/gowave-worker-stream.conf"),
+                        "rollback must be owed before production configuration is written")
+        self.assertLess(body.index("_NGINX_CONFIGS_CREATED=1"), dry_run)
         self.assertIn('for owned_lineage in "$worker_lineage" "$reality_lineage" '
                       '${vision_lineage:+"$vision_lineage"}; do', body)
         self.assertIn("renew --dry-run --cert-name", payload)

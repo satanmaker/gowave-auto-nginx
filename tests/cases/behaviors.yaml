@@ -113,7 +113,7 @@ behaviors:
     cases: [PO-INSTALL, PO-HOST, PO-FIREWALL, PO-API, PO-SQUAD]
     error_paths: [PO-SQUAD-REFUSED, MN-ADD-NODE-REFUSED, PO-UNREACHABLE]
 
-  - name: The public edge hides its build and hands the Panel only the peer address
+  - name: The public edge hides its build, hands the Panel only the peer address and records no request text
     area: installation
     description: >-
       The panel vhost answers a product route, and a path the Panel has no route
@@ -122,14 +122,17 @@ behaviors:
       no version either; a subscription request carrying any of the headers the
       Panel prefers over the connection's peer has each of them replaced by the
       address NGINX observed, so the Panel's own record of that request names the
-      peer and never the forged value; and the scanner targets the edge refuses —
+      peer and never the forged value; the scanner targets the edge refuses —
       dotfiles, package-manager and panel paths and the health endpoint — are
       answered by dropping the connection with no bytes, while the same client on
       every product route, the dashboard and both inbound transports included,
-      still reaches the Panel.
+      still reaches the Panel; and one marker sent through port 80, the primary
+      HTTPS vhost, the cover, the Vision fallback and the refusal and parser-error
+      paths appears in none of the records that host appended, while the fixed
+      refusal record, the cover audit and the Stream log each grow.
     topology: [aio]
     gate: pre-push
-    cases: [NGX-HYGIENE]
+    cases: [NGX-HYGIENE, NGX-LOG-SAFE]
     error_paths: [NGX-SCANNER]
 
   - name: An incomplete install request is refused before the installed host is touched
@@ -439,10 +442,16 @@ behaviors:
       the public 443 is the same claim read from the client: the primary name
       serves the site and closes the management paths without a status, an
       unknown name and a handshake with no SNI end on the camouflage site, and a
-      malformed ClientHello is closed rather than answered.
+      malformed ClientHello is closed rather than answered. Neither role's
+      listeners write the request text down: one marker sent through port 80,
+      the HTTPS name, the cover, the Vision fallback, a refusal and a
+      parser-rejected request line appears in no appended record or journal
+      entry, while the fixed refusal record, the cover audit and the Stream
+      log each grow.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [NGX-01, NGX-04, NGX-DECOY-ROUTE, DECOY-01, MN-WORKER-EDGE]
+    cases: [NGX-01, NGX-04, NGX-DECOY-ROUTE, DECOY-01, MN-WORKER-EDGE,
+            MN-LOG-SAFE]
     error_paths: [NGX-02]
 
   # --------------------------------------------------------------- tls-dns-acme
