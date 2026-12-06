@@ -3,6 +3,7 @@
 **Date**: 2026-12-03  
 **Context**: GoWave Auto NGINX — Deployment Script Only (no upstream changes)  
 **Scope**: `modules/xray_core.sh`, `modules/artifact.sh`, `modules/tempdir.sh`, `modules/node.sh`, `gowave-node-auto.sh` (payload copy), `assets/backup/gowave-backup.sh`
+**Note (2026-12-06)**: line ranges below were measured on 2026-12-03 and drift as the files change; the function or section name is the durable reference. Ranges found stale have been corrected in place.
 
 ---
 
@@ -17,10 +18,10 @@
 | `modules/node.sh` | `ensure_pinned_xray_core()` | 38–78 | Narrowed: explicit foreign version path only (delegates to `gowave-node core install`) |
 | `gowave-node-auto.sh` | Payload copy of pin table + `pinned_xray_deliver` + `install_pinned_xray_core` | 5461–5599 | SSH-streamed Worker payload; duplicates module logic (cannot source `modules/`) |
 | `gowave-node-auto.sh` | `run_upstream_node_installer()` | 5669–5671 | Call site: `install_pinned_xray_core "/opt/gowave-node"` before installer fetch |
-| `assets/backup/gowave-backup.sh` | `create_node_backup()` / `NODE_ALLOWLIST_PATTERNS` | 717–778 | **Does NOT back up `rw-core`** — only `.env` |
+| `assets/backup/gowave-backup.sh` | `create_node_backup()` / `NODE_ALLOWLIST_PATTERNS` | 435–483 | **Does NOT back up `rw-core`** — only `.env` |
 | `assets/backup/gowave-backup.sh` | `validate_archive_py()` | 40–172 | 15-point validator; `NODE_ALLOWLIST_PATTERNS` = `["opt/gowave-node/.env"]` |
-| `tools/podman_e2e/matrix.yaml` | `clients[id=xray]` | ~26 | Matrix pin: version, URL, SHA256 must match `modules/xray_core.sh` |
-| `tests/test_node_integration.py` | `TestPinnedXrayCore` | 1940–2100 | Unit tests: delivery, idempotency, dispatch, failure modes, parity guard |
+| `tests/cases/matrix.yaml` | `clients[id=xray]` | ~26 | Matrix pin: version, URL, SHA256 must match `modules/xray_core.sh` |
+| `tests/test_node_integration.py` | `TestPinnedXrayCore` | 2501–2934 | Unit tests: delivery, idempotency, dispatch, failure modes, parity guard |
 
 ---
 
@@ -112,7 +113,7 @@ The current implementation covers **install-time pinning only**. A full swap CLI
 ### Current Backup Format v1 — Node Backup (`create_node_backup`)
 
 ```bash
-# assets/backup/gowave-backup.sh lines 717–778
+# assets/backup/gowave-backup.sh lines 435–483
 NODE_ALLOWLIST_PATTERNS = ["opt/gowave-node/.env"]
 NODE_REQUIRED_MEMBERS = ["opt/gowave-node/.env"]
 ```
@@ -140,8 +141,8 @@ NODE_REQUIRED_MEMBERS = ["opt/gowave-node/.env"]
 
 | Change | File | Description |
 |--------|------|-------------|
-| Add `rw-core` to allowlist | `assets/backup/gowave-backup.sh:71` | `NODE_ALLOWLIST_PATTERNS += ["opt/gowave-node/rw-core"]` |
-| Add `rw-core` to required | `assets/backup/gowave-backup.sh:74` | `NODE_REQUIRED_MEMBERS += ["opt/gowave-node/rw-core"]` |
+| Add `rw-core` to allowlist | `assets/backup/gowave-backup.sh:58` | `NODE_ALLOWLIST_PATTERNS += ["opt/gowave-node/rw-core"]` |
+| Add `rw-core` to required | `assets/backup/gowave-backup.sh:66` | `NODE_REQUIRED_MEMBERS += ["opt/gowave-node/rw-core"]` |
 | Capture core version in meta.json | `create_node_backup()` | Store `rw-core version` output in metadata |
 | Restore hook | `cmd_restore()` node path | After extracting, verify `rw-core` version matches metadata; if not, re-run `install_pinned_xray_core` |
 
