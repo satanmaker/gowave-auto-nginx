@@ -265,6 +265,7 @@ class RunContext:
         if self.owns_secret_dir:
             self.add_cleanup(lambda: shutil.rmtree(self.secret_dir, ignore_errors=True))
         self._previous_signal_handlers: Dict[int, Any] = {}
+        self._case_deadline: Optional[float] = None
 
     def install_signal_handlers(self) -> None:
         """Turn SIGINT/SIGTERM into an in-band abort so cleanup and reporting still run."""
@@ -290,6 +291,16 @@ class RunContext:
 
     def remaining(self) -> float:
         return self.budget_seconds - self.elapsed()
+
+    def set_case_deadline(self, deadline: Optional[float]) -> None:
+        """Record the active case's monotonic deadline while the runner executes it."""
+        self._case_deadline = deadline
+
+    def case_remaining(self) -> Optional[float]:
+        """Seconds left in the active case's declared timeout, or None outside a case."""
+        if self._case_deadline is None:
+            return None
+        return self._case_deadline - time.monotonic()
 
     def add_cleanup(self, action: Callable[[], None]) -> None:
         self.cleanup_actions.append(action)
@@ -381,12 +392,15 @@ class Runner:
                 started = time.monotonic()
                 evidence_before = len(self.context.evidence_files)
                 timeout, capped_by_budget = self._case_timeout(case)
+                case_deadline = (started + case.timeout_seconds) if case.timeout_seconds > 0 else None
                 try:
+                    self.context.set_case_deadline(case_deadline)
                     self._arm_timeout(timeout)
                     try:
                         evidence = case.run(self.context) or {}
                     finally:
                         self._disarm_timeout()
+                        self.context.set_case_deadline(None)
                     result = CaseResult(case.id, case.topology, PASS, evidence=evidence)
                 except RunAborted as exc:
                     abort_message = str(exc)

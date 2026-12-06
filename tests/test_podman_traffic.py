@@ -1177,6 +1177,41 @@ class TestTrafficProbeReadiness(unittest.TestCase):
                 traffic_probe.warmup("/secrets", "/fixtures/ca/root.pem", "", Path(workdir))
         self.assertIn("destination address is required", str(caught.exception))
 
+    def test_unavailable_receiver_diagnostics_exits_as_probe_error(self):
+        with tempfile.TemporaryDirectory() as workdir:
+            with mock.patch.object(traffic_probe, "xray_transfers",
+                                   lambda *_a, **_k: [self.delivered()]), \
+                    mock.patch.object(traffic_probe, "mihomo_transfers",
+                                      lambda *_a, **_k: [self.delivered_mihomo()]), \
+                    mock.patch.object(
+                        traffic_probe, "echo_diagnostics",
+                        side_effect=SystemExit("cannot read the endpoint diagnostics"),
+                    ):
+                with self.assertRaises(SystemExit) as caught:
+                    traffic_probe.warmup(
+                        "/secrets", "/fixtures/ca/root.pem", "203.0.114.30:18080", Path(workdir),
+                    )
+        self.assertIn("cannot read the endpoint diagnostics", str(caught.exception))
+
+    def test_malformed_receiver_diagnostics_exits_instead_of_reporting_unready(self):
+        for bad_diagnostics in ({}, {"requests": None}, {"requests": "broken"}, []):
+            with self.subTest(diagnostics=bad_diagnostics):
+                with tempfile.TemporaryDirectory() as workdir:
+                    with mock.patch.object(traffic_probe, "xray_transfers",
+                                           lambda *_a, **_k: [self.delivered()]), \
+                            mock.patch.object(traffic_probe, "mihomo_transfers",
+                                              lambda *_a, **_k: [self.delivered_mihomo()]), \
+                            mock.patch.object(
+                                traffic_probe, "echo_diagnostics",
+                                lambda *_a, **_k: bad_diagnostics,
+                            ):
+                        with self.assertRaises(SystemExit) as caught:
+                            traffic_probe.warmup(
+                                "/secrets", "/fixtures/ca/root.pem",
+                                "203.0.114.30:18080", Path(workdir),
+                            )
+                self.assertIn("requests list", str(caught.exception))
+
 
 class LaunchedEngine:
     """The Mihomo process, stood in for by the facts the launch would produce."""

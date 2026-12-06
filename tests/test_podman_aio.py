@@ -15,6 +15,7 @@ import sys
 import tempfile
 import textwrap
 import threading
+import time
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
@@ -38,7 +39,10 @@ from tools.podman_e2e import (  # noqa: E402
     target_image,
     topology,
 )
-from tools.podman_e2e.runner import Case, CaseBlocked, CaseTimeout, RunContext  # noqa: E402
+from tools.podman_e2e.runner import (  # noqa: E402
+    BudgetExhausted, Case, CaseBlocked, CaseIncomplete, CaseTimeout,
+    FAIL, HarnessLimit, INCOMPLETE, PASS, RunAborted, RunContext, Runner,
+)
 
 MATRIX_INBOUNDS = len(matrix.inbounds(matrix.load(), vision=False))
 
@@ -3118,34 +3122,95 @@ def transfer_facts():
     }
 
 
-def readiness_facts(delivered=True):
+def readiness_facts(delivered=True, pending=None):
     """What the all-outbound readiness scope reports about the data plane."""
+    inbounds = matrix.inbounds(matrix.load(), vision=False)
+    pending_set = set(
+        [] if delivered else (["xray:xhttp/tls"] if pending is None else pending)
+    )
+    tuples = []
+    for engine in aio.TRAFFIC_ENGINES:
+        for inbound in inbounds:
+            network = str(inbound["transport"])
+            security = str(inbound["security"])
+            key = f"{engine}:{network}/{security}"
+            confirmed = key not in pending_set
+            tuples.append({
+                "engine": engine,
+                "network": network,
+                "security": security,
+                "tag": f"{engine}-{network}",
+                "status": 200 if confirmed else None,
+                "recorded": confirmed,
+                "delivered": confirmed,
+                "reason": "" if confirmed else "HTTP 503 without an endpoint report",
+            })
+    pending_list = [
+        f"{item['engine']}:{item['network']}/{item['security']}"
+        for item in tuples if not item["delivered"]
+    ]
     return {
-        "delivered": delivered,
+        "delivered": not pending_list,
         "engine": "xray",
         "network": "tcp",
-        "status": 200 if delivered else None,
-        "reason": "" if delivered else "HTTP 503 without an endpoint report",
-        "recorded": delivered,
-        "attempt_count": 1 if delivered else 2,
-        "pending": [] if delivered else ["xray:xhttp/tls"],
+        "status": 200 if not pending_list else None,
+        "reason": "" if not pending_list else "HTTP 503 without an endpoint report",
+        "recorded": not pending_list,
+        "attempt_count": len(tuples),
+        "pending": pending_list,
+        "tuples": tuples,
     }
+
+
+class FakeReadinessClock:
+    """Controlled monotonic clock and sleep recorder for bounded readiness tests."""
+
+    def __init__(self, start: float = 1000.0):
+        self.now = float(start)
+        self.sleeps: list[float] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += float(seconds)
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(float(seconds))
+        self.now += float(seconds)
 
 
 class TrafficHost(StubHost):
     """The installed host, extended with the engine-side traffic probe."""
 
-    def __init__(self, facts=None, podman=None, readiness=None):
+    def __init__(self, facts=None, podman=None, readiness=None,
+                 warmup_handler=None, engine_client_hook=None):
         super().__init__()
         self.plan = PLAN
         self.traffic = transfer_facts() if facts is None else facts
         self.readiness = readiness_facts() if readiness is None else readiness
+        self.warmup_handler = warmup_handler
+        self.engine_client_hook = engine_client_hook
         self.scopes = []
+        self.warmup_timeouts = []
+        self.engine_client_calls = 0
         self.podman = podman
+
+    def engine_client(self):
+        self.engine_client_calls += 1
+        if self.engine_client_hook is not None:
+            return self.engine_client_hook()
+        return "engines-stub"
 
     def traffic_facts(self, scope, timeout=900, payload_dir=None):
         self.scopes.append(scope)
-        facts = self.readiness if scope == "warmup" else self.traffic
+        if scope == "warmup":
+            self.warmup_timeouts.append(timeout)
+            if self.warmup_handler is not None:
+                return self.warmup_handler(timeout)
+            facts = self.readiness
+        else:
+            facts = self.traffic
         return subprocess.CompletedProcess(
             ["python3", "traffic_probe.py"], 0, json.dumps(facts), "",
         )
@@ -3315,10 +3380,14 @@ class TestIdempotentCase(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(self.context.run_cleanup)
 
-    def idempotent_product(self, results, facts=None):
+    def idempotent_product(self, results, facts=None, readiness=None,
+                           warmup_handler=None, engine_client_hook=None):
         podman = ScriptedPodman(self.context, results)
         product = aio.AioProduct(podman)
-        product.host = TrafficHost(facts, podman)
+        product.host = TrafficHost(
+            facts, podman, readiness=readiness,
+            warmup_handler=warmup_handler, engine_client_hook=engine_client_hook,
+        )
         product.outcome = topology.InstallOutcome(0, "", "", 1.0, "install")
         product._subscriptions = {}
         return product
@@ -3335,11 +3404,28 @@ class TestIdempotentCase(unittest.TestCase):
             (json.dumps(subscription_payload(subscription_after)), 0),
         ]
 
-    def run_case(self, before=None, after=None, facts=None, **kwargs):
+    def run_case(self, before=None, after=None, facts=None, readiness=None,
+                 warmup_handler=None, engine_client_hook=None,
+                 readiness_clock=None, readiness_sleep=None, **kwargs):
         product = self.idempotent_product(
-            self.scripted(before or surface_payload(), after or surface_payload(), **kwargs), facts,
+            self.scripted(before or surface_payload(), after or surface_payload(), **kwargs),
+            facts=facts, readiness=readiness,
+            warmup_handler=warmup_handler, engine_client_hook=engine_client_hook,
         )
-        return aio.case_idempotent(product), product
+        return aio.case_idempotent(
+            product, readiness_clock=readiness_clock, readiness_sleep=readiness_sleep,
+        ), product
+
+    def readiness_artifact(self):
+        path = self.context.artifact_dir / "evidence" / "AIO-IDEMPOTENT-readiness.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def warmup_process(payload, returncode=0, stderr=""):
+        stdout = payload if isinstance(payload, str) else json.dumps(payload)
+        return subprocess.CompletedProcess(
+            ["python3", "traffic_probe.py"], returncode, stdout, stderr,
+        )
 
     def reject(self, expected, **kwargs):
         with self.assertRaises(AssertionError) as caught:
@@ -3399,7 +3485,444 @@ class TestIdempotentCase(unittest.TestCase):
                          aio.RESTART_TIMEOUT_SECONDS + aio.TUNNEL_READY_TIMEOUT_SECONDS
                          + aio.TRAFFIC_TIMEOUT_SECONDS)
         self.assertEqual(cases["AIO-IDEMPOTENT"].timeout_seconds,
-                         aio.INSTALL_TIMEOUT_SECONDS + aio.TRAFFIC_TIMEOUT_SECONDS)
+                         aio.INSTALL_TIMEOUT_SECONDS + aio.TUNNEL_READY_TIMEOUT_SECONDS
+                         + aio.TRAFFIC_TIMEOUT_SECONDS)
+
+    def test_immediate_readiness_records_summary_and_runs_final_transfer(self):
+        clock = FakeReadinessClock(1000.0)
+
+        def probe(_timeout):
+            clock.advance(2.5)
+            return self.warmup_process(readiness_facts(delivered=True))
+
+        evidence, product = self.run_case(
+            warmup_handler=probe,
+            readiness_clock=clock,
+            readiness_sleep=clock.sleep,
+        )
+        self.assertEqual(product.host.engine_client_calls, 1)
+        self.assertEqual(product.host.scopes, ["warmup", "traffic"])
+        self.assertEqual(product.host.warmup_timeouts, [aio.TUNNEL_READY_ATTEMPT_TIMEOUT_SECONDS])
+        self.assertEqual(clock.sleeps, [])
+        self.assertEqual(evidence["readiness_outcome"], "ready")
+        self.assertEqual(evidence["readiness_reason"], "confirmed")
+        self.assertEqual(evidence["readiness_attempts"], 1)
+        self.assertEqual(evidence["readiness_elapsed_seconds"], 2.5)
+        self.assertEqual(evidence["readiness_pending_tuples"], "")
+        self.assertEqual(evidence["readiness_evidence_file"], "evidence/AIO-IDEMPOTENT-readiness.json")
+        self.assertEqual(evidence["transfer_count"], 8)
+
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["outcome"], "ready")
+        self.assertEqual(summary["reason"], "confirmed")
+        self.assertEqual(summary["attempts"], 1)
+        self.assertEqual(summary["pending_tuples"], [])
+
+    def test_delayed_readiness_retries_then_runs_final_transfer(self):
+        clock = FakeReadinessClock(2000.0)
+        responses = iter([
+            (12.0, readiness_facts(delivered=False, pending=["mihomo:ws/tls", "xray:xhttp/tls"])),
+            (8.0, readiness_facts(delivered=True)),
+        ])
+
+        def probe(_timeout):
+            cost, payload = next(responses)
+            clock.advance(cost)
+            return self.warmup_process(payload)
+
+        evidence, product = self.run_case(
+            warmup_handler=probe,
+            readiness_clock=clock,
+            readiness_sleep=clock.sleep,
+        )
+        self.assertEqual(product.host.scopes, ["warmup", "warmup", "traffic"])
+        self.assertEqual(clock.sleeps, [aio.TUNNEL_READY_INTERVAL_SECONDS])
+        self.assertEqual(evidence["readiness_attempts"], 2)
+        self.assertEqual(evidence["readiness_elapsed_seconds"], 25.0)
+        self.assertEqual(evidence["readiness_outcome"], "ready")
+        self.assertEqual(evidence["readiness_pending_tuples"], "")
+        self.assertEqual(evidence["transfer_count"], 8)
+
+    def test_final_probe_and_pause_are_clamped_and_no_probe_dispatches_at_deadline(self):
+        clock = FakeReadinessClock(3000.0)
+        steps = iter([
+            (280.0, readiness_facts(delivered=False, pending=["xray:xhttp/tls"])),
+            (13.0, readiness_facts(delivered=False, pending=["xray:xhttp/tls"])),
+        ])
+
+        def probe(_timeout):
+            cost, payload = next(steps)
+            clock.advance(cost)
+            return self.warmup_process(payload)
+
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe,
+        )
+        with self.assertRaises(AssertionError) as caught:
+            aio.case_idempotent(product, readiness_clock=clock, readiness_sleep=clock.sleep)
+        self.assertIn("xray:xhttp/tls", str(caught.exception))
+        # Probe 1 dispatched at t=0 with min(180, 300)=180, ends at t=280; pause=5 -> t=285;
+        # Probe 2 dispatched at t=285 with clamped timeout=15, ends at t=298;
+        # pause clamped to 2 -> t=300 (deadline), and NO 3rd probe is dispatched.
+        self.assertEqual(product.host.warmup_timeouts, [180.0, 15.0])
+        self.assertEqual(clock.sleeps, [5.0, 2.0])
+        self.assertEqual(product.host.scopes, ["warmup", "warmup"])
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["outcome"], "not_ready")
+        self.assertEqual(summary["reason"], "pending_tuples")
+        self.assertEqual(summary["attempts"], 2)
+        self.assertEqual(summary["elapsed_seconds"], 300.0)
+        self.assertEqual(summary["pending_tuples"], ["xray:xhttp/tls"])
+
+    def test_late_ready_result_received_out_of_budget_cannot_pass(self):
+        clock = FakeReadinessClock(4000.0)
+
+        def probe(_timeout):
+            # Probe finishes past the 300s readiness window with delivered=True.
+            clock.advance(301.0)
+            return self.warmup_process(readiness_facts(delivered=True))
+
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe,
+        )
+        with self.assertRaises(CaseIncomplete) as caught:
+            aio.case_idempotent(product, readiness_clock=clock, readiness_sleep=clock.sleep)
+        self.assertIn("readiness_window_overrun", str(caught.exception))
+        self.assertEqual(product.host.scopes, ["warmup"])
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["outcome"], "incomplete")
+        self.assertEqual(summary["reason"], "readiness_window_overrun")
+        self.assertEqual(summary["pending_tuples"], "unknown")
+
+    def test_shorter_case_and_run_limits_cap_readiness_independently(self):
+        # Shorter case timeout cap (40s < 300s window, while run budget is 600s)
+        clock_case = FakeReadinessClock(5000.0)
+
+        def probe_case(_timeout):
+            clock_case.advance(40.0)
+            return self.warmup_process(readiness_facts(delivered=False, pending=["xray:xhttp/tls"]))
+
+        product_case = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe_case,
+        )
+        with mock.patch.object(self.context, "case_remaining", return_value=40.0):
+            with self.assertRaises(CaseIncomplete) as caught_case:
+                aio.case_idempotent(
+                    product_case, readiness_clock=clock_case, readiness_sleep=clock_case.sleep,
+                )
+        self.assertIn("case_budget_exhausted", str(caught_case.exception))
+        self.assertEqual(product_case.host.warmup_timeouts, [40.0])
+        self.assertEqual(product_case.host.scopes, ["warmup"])
+        self.assertEqual(self.readiness_artifact()["reason"], "case_budget_exhausted")
+        self.assertEqual(self.readiness_artifact()["pending_tuples"], ["xray:xhttp/tls"])
+
+        # Shorter run budget cap (25s < 40s case timeout < 300s window)
+        clock_run = FakeReadinessClock(6000.0)
+
+        def probe_run(_timeout):
+            clock_run.advance(25.0)
+            return self.warmup_process(readiness_facts(delivered=False, pending=["mihomo:ws/tls"]))
+
+        product_run = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe_run,
+        )
+        with mock.patch.object(self.context, "case_remaining", return_value=40.0), \
+                mock.patch.object(self.context, "remaining", return_value=25.0):
+            with self.assertRaises(CaseIncomplete) as caught_run:
+                aio.case_idempotent(
+                    product_run, readiness_clock=clock_run, readiness_sleep=clock_run.sleep,
+                )
+        self.assertIn("run_budget_exhausted", str(caught_run.exception))
+        self.assertEqual(product_run.host.warmup_timeouts, [25.0])
+        self.assertEqual(product_run.host.scopes, ["warmup"])
+        self.assertEqual(self.readiness_artifact()["reason"], "run_budget_exhausted")
+        self.assertEqual(self.readiness_artifact()["pending_tuples"], ["mihomo:ws/tls"])
+
+    def test_zero_remaining_budget_dispatches_no_probe(self):
+        clock = FakeReadinessClock(7000.0)
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+        )
+        with mock.patch.object(self.context, "remaining", return_value=0.0):
+            with self.assertRaises(CaseIncomplete) as caught:
+                aio.case_idempotent(product, readiness_clock=clock, readiness_sleep=clock.sleep)
+        self.assertIn("run_budget_exhausted", str(caught.exception))
+        self.assertEqual(product.host.scopes, [])
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["attempts"], 0)
+        self.assertEqual(summary["pending_tuples"], "unknown")
+
+    def run_through_runner(self, product, *, case_timeout=600, budget_seconds=1200,
+                           readiness_clock=None, readiness_sleep=None):
+        self.context.budget_seconds = budget_seconds
+        runner = Runner(self.context)
+        runner.add(Case(
+            "AIO-IDEMPOTENT",
+            "aio",
+            lambda _ctx: aio.case_idempotent(
+                product, readiness_clock=readiness_clock, readiness_sleep=readiness_sleep,
+            ),
+            timeout_seconds=case_timeout,
+        ))
+        exit_code = runner.execute()
+        report = json.loads((self.context.artifact_dir / "result.json").read_text(encoding="utf-8"))
+        return exit_code, report, report["cases"][0]
+
+    def test_runner_reports_fail_for_conclusive_pending_and_skips_final_transfer(self):
+        clock = FakeReadinessClock(8000.0)
+
+        def probe(timeout):
+            clock.advance(min(150.0, timeout))
+            return self.warmup_process(
+                readiness_facts(delivered=False, pending=["mihomo:grpc/tls", "xray:xhttp/tls"]),
+            )
+
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe,
+        )
+        exit_code, report, case_record = self.run_through_runner(
+            product, readiness_clock=clock, readiness_sleep=clock.sleep,
+        )
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(report["overall"], FAIL)
+        self.assertEqual(case_record["status"], FAIL)
+        self.assertIn("evidence/AIO-IDEMPOTENT-readiness.json", case_record["evidence_files"])
+        self.assertEqual(product.host.scopes, ["warmup", "warmup"])
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["outcome"], "not_ready")
+        self.assertEqual(summary["reason"], "pending_tuples")
+        self.assertEqual(summary["pending_tuples"], ["mihomo:grpc/tls", "xray:xhttp/tls"])
+
+    def test_runner_reports_incomplete_for_broken_probe_without_raw_output(self):
+        clock = FakeReadinessClock(9000.0)
+        raw_marker = "RAW-PROBE-STDERR-REQ-ID-99887766-SUBSCRIPTION-PAYLOAD"
+
+        def probe(_timeout):
+            clock.advance(300.0)
+            return self.warmup_process(
+                f'{{"raw_marker": "{raw_marker}"}}',
+                returncode=1,
+                stderr=f"cannot read endpoint diagnostics: {raw_marker}",
+            )
+
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe,
+        )
+        exit_code, report, case_record = self.run_through_runner(
+            product, readiness_clock=clock, readiness_sleep=clock.sleep,
+        )
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(report["overall"], INCOMPLETE)
+        self.assertEqual(case_record["status"], INCOMPLETE)
+        self.assertIn("evidence/AIO-IDEMPOTENT-readiness.json", case_record["evidence_files"])
+        self.assertEqual(product.host.scopes, ["warmup"])
+
+        raw_summary = (
+            self.context.artifact_dir / "evidence" / "AIO-IDEMPOTENT-readiness.json"
+        ).read_text(encoding="utf-8")
+        raw_result = (self.context.artifact_dir / "result.json").read_text(encoding="utf-8")
+        self.assertNotIn(raw_marker, raw_summary)
+        self.assertNotIn(raw_marker, raw_result)
+        summary = json.loads(raw_summary)
+        self.assertEqual(summary["outcome"], "incomplete")
+        self.assertEqual(summary["reason"], "probe_exit_nonzero")
+        self.assertEqual(summary["pending_tuples"], "unknown")
+        self.assertEqual(
+            set(summary.keys()),
+            {
+                "case_id", "outcome", "reason", "elapsed_seconds",
+                "window_seconds", "attempts", "expected_tuple_count", "pending_tuples",
+            },
+        )
+
+    def test_malformed_and_missing_tuple_probes_report_incomplete(self):
+        malformed_unrecorded = readiness_facts(delivered=True)
+        malformed_unrecorded["tuples"][0]["recorded"] = False
+
+        missing_mihomo = readiness_facts(delivered=True)
+        missing_mihomo["tuples"] = [
+            item for item in missing_mihomo["tuples"] if item["engine"] == "xray"
+        ]
+
+        cases = (
+            ("not-json", "not valid json", "probe_malformed"),
+            ("missing-tuples-key", {"delivered": True, "pending": []}, "probe_malformed"),
+            ("unrecorded-claims-delivered", malformed_unrecorded, "probe_malformed"),
+            ("missing-expected-tuples", missing_mihomo, "missing_expected_tuples"),
+        )
+        for label, payload, expected_reason in cases:
+            with self.subTest(case=label):
+                context, tmp = make_context()
+                self.addCleanup(tmp.cleanup)
+                self.addCleanup(context.run_cleanup)
+                clock = FakeReadinessClock(10000.0)
+
+                def probe(_timeout, body=payload, clk=clock):
+                    clk.advance(300.0)
+                    return self.warmup_process(body)
+
+                podman = ScriptedPodman(
+                    context, self.scripted(surface_payload(), surface_payload()),
+                )
+                product = aio.AioProduct(podman)
+                product.host = TrafficHost(None, podman, warmup_handler=probe)
+                product.outcome = topology.InstallOutcome(0, "", "", 1.0, "install")
+                product._subscriptions = {}
+                context.budget_seconds = 1200
+                runner = Runner(context)
+                runner.add(Case(
+                    "AIO-IDEMPOTENT",
+                    "aio",
+                    lambda _ctx, prod=product, clk=clock: aio.case_idempotent(
+                        prod, readiness_clock=clk, readiness_sleep=clk.sleep,
+                    ),
+                    timeout_seconds=600,
+                ))
+                runner.execute()
+                report = json.loads((context.artifact_dir / "result.json").read_text(encoding="utf-8"))
+                case_record = report["cases"][0]
+                self.assertEqual(case_record["status"], INCOMPLETE)
+                self.assertIn("evidence/AIO-IDEMPOTENT-readiness.json", case_record["evidence_files"])
+                self.assertEqual(product.host.scopes, ["warmup"])
+                summary = json.loads(
+                    (context.artifact_dir / "evidence" / "AIO-IDEMPOTENT-readiness.json")
+                    .read_text(encoding="utf-8")
+                )
+                self.assertEqual(summary["reason"], expected_reason)
+                self.assertEqual(summary["pending_tuples"], "unknown")
+
+    def test_harness_limit_reports_incomplete_and_links_evidence(self):
+        clock = FakeReadinessClock(11000.0)
+
+        def probe(timeout):
+            clock.advance(timeout)
+            raise HarnessLimit("podman exec warmup", timeout)
+
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe,
+        )
+        _, report, case_record = self.run_through_runner(
+            product, readiness_clock=clock, readiness_sleep=clock.sleep,
+        )
+        self.assertEqual(report["overall"], INCOMPLETE)
+        self.assertEqual(case_record["status"], INCOMPLETE)
+        self.assertIn("evidence/AIO-IDEMPOTENT-readiness.json", case_record["evidence_files"])
+        self.assertEqual(product.host.scopes, ["warmup", "warmup"])
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["outcome"], "incomplete")
+        self.assertEqual(summary["reason"], "probe_timeout")
+        self.assertEqual(summary["pending_tuples"], "unknown")
+
+    def test_negative_observation_followed_by_broken_probe_is_incomplete_with_prior_context(self):
+        clock = FakeReadinessClock(12000.0)
+        persisted_mid_attempt = {}
+        attempt_index = {"count": 0}
+
+        def probe(_timeout):
+            attempt_index["count"] += 1
+            if attempt_index["count"] == 1:
+                clock.advance(100.0)
+                return self.warmup_process(
+                    readiness_facts(delivered=False, pending=["xray:xhttp/tls"]),
+                )
+            # Before attempt 2 completes, the persisted file already reflects
+            # the in-progress attempt and retains the prior valid observation.
+            persisted_mid_attempt.update(self.readiness_artifact())
+            clock.advance(195.0)
+            return self.warmup_process("broken stdout", returncode=1, stderr="diagnostics down")
+
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe,
+        )
+        _, report, case_record = self.run_through_runner(
+            product, readiness_clock=clock, readiness_sleep=clock.sleep,
+        )
+        self.assertEqual(persisted_mid_attempt["outcome"], "in_progress")
+        self.assertEqual(persisted_mid_attempt["attempts"], 2)
+        self.assertEqual(persisted_mid_attempt["pending_tuples"], ["xray:xhttp/tls"])
+
+        self.assertEqual(report["overall"], INCOMPLETE)
+        self.assertEqual(case_record["status"], INCOMPLETE)
+        self.assertIn("evidence/AIO-IDEMPOTENT-readiness.json", case_record["evidence_files"])
+        self.assertEqual(product.host.scopes, ["warmup", "warmup"])
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["outcome"], "incomplete")
+        self.assertEqual(summary["reason"], "probe_exit_nonzero")
+        self.assertEqual(summary["attempts"], 2)
+        self.assertEqual(summary["pending_tuples"], ["xray:xhttp/tls"])
+
+    def test_runner_outer_case_timeout_during_readiness_reports_incomplete_without_budget_cap(self):
+        # Outer case timeout (1s) is far below the topology budget (600s), so
+        # the runner's generic CaseTimeout path would mark this FAIL. Inside the
+        # readiness phase it must instead finalize the summary and report
+        # INCOMPLETE with the prior valid pending tuples and no final transfer.
+        attempt_index = {"count": 0}
+
+        def probe(_timeout):
+            attempt_index["count"] += 1
+            if attempt_index["count"] == 1:
+                return self.warmup_process(
+                    readiness_facts(delivered=False, pending=["xray:xhttp/tls"]),
+                )
+            time.sleep(5.0)
+            return self.warmup_process(readiness_facts(delivered=True))
+
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe,
+        )
+        with mock.patch.object(aio, "TUNNEL_READY_INTERVAL_SECONDS", 0.05):
+            exit_code, report, case_record = self.run_through_runner(
+                product, case_timeout=1, budget_seconds=600,
+            )
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(report["overall"], INCOMPLETE)
+        self.assertEqual(case_record["status"], INCOMPLETE)
+        self.assertIn("evidence/AIO-IDEMPOTENT-readiness.json", case_record["evidence_files"])
+        self.assertEqual(product.host.scopes, ["warmup", "warmup"])
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["outcome"], "incomplete")
+        self.assertEqual(summary["reason"], "case_timeout")
+        self.assertEqual(summary["attempts"], 2)
+        self.assertEqual(summary["pending_tuples"], ["xray:xhttp/tls"])
+
+    def test_outer_case_timeout_outside_readiness_keeps_generic_fail_and_abort_is_not_swallowed(self):
+        # CaseTimeout during final transfer (outside readiness) stays FAIL.
+        product_timeout = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+        )
+        original_traffic = product_timeout.host.traffic_facts
+
+        def timeout_on_final(scope, timeout=900, payload_dir=None):
+            if scope == "traffic":
+                time.sleep(5.0)
+            return original_traffic(scope, timeout=timeout, payload_dir=payload_dir)
+
+        product_timeout.host.traffic_facts = timeout_on_final
+        _, _, case_record = self.run_through_runner(
+            product_timeout, case_timeout=1, budget_seconds=600,
+        )
+        self.assertEqual(case_record["status"], FAIL)
+        self.assertIn("case timed out", case_record["message"])
+
+        # RunAborted during readiness propagates straight to the runner's abort path.
+        product_abort = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=lambda _timeout: (_ for _ in ()).throw(RunAborted(signal.SIGTERM)),
+        )
+        _, _, abort_record = self.run_through_runner(
+            product_abort, case_timeout=60, budget_seconds=600,
+        )
+        self.assertEqual(abort_record["status"], INCOMPLETE)
+        self.assertIn("SIGTERM", abort_record["message"])
 
 
 BROKEN_TAIL = (
