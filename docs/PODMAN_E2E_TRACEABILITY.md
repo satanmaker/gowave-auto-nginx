@@ -78,6 +78,9 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 | Trustworthy result and diagnostics | Secret redaction | — | — | `test_podman_redaction.TestRedactionFilter`, `test_podman_redaction.TestArtifactTreeHoldsNoSentinel`, `test_podman_redaction.TestDiagnosticsNeverPrintValues` | Lint, Completeness, and Suite Nonroot | — |
 | Trustworthy result and diagnostics | Unexpected skip | — | `GATE-STATUS` | `test_podman_runner.TestResultSemantics`, `test_podman_status.TestStatusCase` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
 | Trustworthy result and diagnostics | Install-dependent case without a successful installation | — | — | `test_podman_aio.TestDiagnosticArtifactsCase` | All-in-One Podman Acceptance, Lint, Completeness, and Suite Nonroot | — |
+| Safe HTTP logging is verified at the emitting host | Refused subscription targets leave safe evidence | — | `SUB-EDGE-BAD` | `test_podman_subscriptions.TestSubscriptionEdgeCases.test_forgery_case_names_both_refusals_and_the_access_log` | All-in-One Podman Acceptance | — |
+| Safe HTTP logging is verified at the emitting host | HTTP log confidentiality checks cover success and failure | — | `NGX-LOG-SAFE`, `MN-LOG-SAFE` | `test_podman_aio.TestHttpLogCase`, `test_podman_multi_node.TestLogSafeBothNodes` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
+| Safe HTTP logging is verified at the emitting host | Failure diagnostics do not serialize raw output | — | `RED-03` | `test_podman_aio.TestDiagnosticFailureCase` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
 | Safe isolation and cleanup | Cleanup after failure | — | — | `test_podman_cleanup.TestPodmanStaleRunRecovery`, `test_podman_cleanup.TestEntrypointReclaimsStaleRuns`, `test_podman_fixture_isolation.TestPodmanFixtureIsolation` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
 | Parallel distribution acceptance with isolated evidence | GitHub Actions runs the distribution matrix | — | — | `test_podman_gate.TestPodmanGateContract` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Panel-only Podman Acceptance, All-in-One Lifecycle and Recovery Acceptance, Multi-Node Lifecycle and Recovery Acceptance | — |
 | Parallel distribution acceptance with isolated evidence | Four local runs start together | — | — | `test_podman_lock_cases.TestPairLockOverLocalHolders` | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
@@ -115,10 +118,9 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 | --- | --- |
 | Independent Panel-only acceptance topology | `PO-UNREACHABLE` |
 | Real Panel subscription lifecycle | `AIO-AUTH` |
-| Panel subscription representations | `SUB-EDGE`, `SUB-EDGE-BAD` |
+| Panel subscription representations | `SUB-EDGE` |
 | Independent All-in-One acceptance topology | `AIO-UNREACHABLE` |
 | Independent All-in-One acceptance topology | `NGX-HYGIENE`, `NGX-SCANNER` |
-| Independent All-in-One acceptance topology | `NGX-LOG-SAFE`, `MN-LOG-SAFE` |
 | Independent All-in-One acceptance topology | `PRE-INPUTS`, `PRE-INPUTS-BAD` |
 | Independent All-in-One acceptance topology | `PRE-PROXY-CIDR`, `PRE-PROXY-CIDR-OVERRIDE` |
 | Camouflage decoy and certificate lineage | `NGX-05` |
@@ -206,7 +208,7 @@ whose numbers disagree with `tests/cases/matrix.yaml`.
 | case-counts | Data Plane E2E Traffic Through All VPN Endpoints | Both suites require every active endpoint to be exercised by a real Xray and a real Mihomo process, so the pair owes sixteen, eighteen or twenty runtime cases and the Vision combinations add two each. | `DP-15` | mandatory Data Plane runtime cases 16/18/20 |
 | vision-independence | Independent Optional Vision Domains | Enabling Vision on one node leaves the other node's four-inbound topology, certificate and route untouched in both suites, and a Vision failure fails the host that owns it. | `VIS-01`, `VIS-07` | — |
 | firewall-evidence | UFW Firewall Isolation Verification | A refused control-plane connection counts only beside a successful probe from the allowed vantage and firewall evidence read on the target, and ambiguous evidence is INCOMPLETE rather than a firewall PASS. | `FW-01`, `FW-02`, `FW-04` | control-plane port under test 3002 |
-| redaction | Redacted Diagnostic Artifact Collection | Secrets are recorded by field name only in both suites, every artifact byte passes the redactor, and a file that changes when redacted fails the run instead of being published. | `RED-01`, `RED-02` | — |
+| redaction | Redacted Diagnostic Artifact Collection | Secrets are recorded by field name only in both suites, every artifact byte passes the redactor, a file that changes when redacted fails the run instead of being published, and a source that prints request text or fails with its own text reaches the bundle as a bounded category. | `RED-01`, `RED-02`, `RED-03` | — |
 | result-semantics | Result Status Semantics | Overall PASS requires every expected data-plane case, a skip never reads as a pass, an unexecuted case is reported rather than dropped, and each failing case is named individually in the machine-readable result. | `RES-01`, `RES-02`, `RES-03` | Data Plane runtime cases an overall PASS requires 16/18/20 |
 
 Matrix rows named: 8 of 8 aio rows, 16 of 16 multi-node rows, 0 of 0 panel-only rows.

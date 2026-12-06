@@ -2447,10 +2447,12 @@ def validate_catalog(catalog: Dict[str, Any], spec_path: Path = LIVE_SPEC) -> Li
     # 115 was the plan-time split. Four of those sentences turned out to be
     # conjunctions over other cases' verdicts — no single run can own them — so
     # they are `partial` with the split written out, and the container count
-    # says so instead of pinning a number the evidence no longer supports.
+    # says so instead of pinning a number the evidence no longer supports. The
+    # archived safe-http-logs change added the log-confidentiality and
+    # collector-failure sentences on top of that split.
     expected = {
-        "live_total": 130,
-        "container": 116,
+        "live_total": 131,
+        "container": 117,
         "partial": 12,
         "live_only": 2,
     }
