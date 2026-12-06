@@ -9,7 +9,7 @@ The live two-VPS acceptance run is launched from the operator's Linux workstatio
 - OpenSSH client tools (ssh, ssh-keygen), curl, dig, openssl, and timeout.
 - Xray and Mihomo client binaries on the Control Machine. The example config pins `XRAY_CLIENT_VERSION=26.11.9` and `MIHOMO_CLIENT_VERSION=1.19.34`, so preflight requires exactly those builds; set a different tag (or `latest`) there to accept another one.
 - Both freshly provisioned disposable VPS instances must be reachable over SSH and have tcpdump and coreutils timeout installed and executable by root. The controller does not install these target-side tools; preflight rejects a target that lacks either one instead of failing later in the traffic phase.
-- DNS records for the five required domains must resolve to the corresponding target IPv4 addresses. Optional Master and Worker Vision domains are independent.
+- DNS records for the four required domains must resolve to the corresponding target IPv4 addresses. Optional Master and Worker Vision domains are independent.
 
 ## Install and launch
 
@@ -68,7 +68,7 @@ This is a transport/firewall integration test, not a substitute for live GoWave 
 
 The runner writes artifacts/live-vps/<run-id>/ with JSON, JUnit, summary, and sanitized diagnostics. The controller adds an operator_access_cleanup phase; unverified revocation makes the overall result INCOMPLETE, even if deployment and traffic tests passed.
 
-A green repository CI run validates code and automated tests only. It does not constitute live acceptance. The runner's six-phase matrix (preflight, install, verify, traffic, negative, teardown) has completed with overall PASS in ACME staging on two freshly provisioned disposable VPS instances, including all 20 traffic cases with packet evidence, all 15 negative scenarios, and verified teardown. The interactive `python3 tools/run_live_vps.py` bootstrap path — host-key fingerprint confirmation, per-run temporary key installation, immediate revocation, and the two-hour remote expiry fallback — still requires its own acceptance run before that path is considered proven.
+A green repository CI run validates code and automated tests only. It does not constitute live acceptance. An earlier six-phase matrix run (preflight, install, verify, traffic, negative, teardown) was reported as overall PASS in ACME staging on two freshly provisioned disposable VPS instances, including 20 traffic cases with packet evidence, 15 negative scenarios and verified teardown. `artifacts/live-vps/` is gitignored and carries no run on this tree, so treat that sentence as a historical report rather than an artifact you can re-read; a claim about this tree needs a run directory under `artifacts/live-vps/`. The interactive `python3 tools/run_live_vps.py` bootstrap path — host-key fingerprint confirmation, per-run temporary key installation, immediate revocation, and the two-hour remote expiry fallback — still requires its own acceptance run before that path is considered proven.
 
 ## Limitations
 

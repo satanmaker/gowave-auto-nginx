@@ -1,8 +1,9 @@
 # Setup wizard and deployment variants
 
-`gowave-auto.sh` has a unified interactive entrypoint and prompt-free positional forms. The interactive
-entrypoint selects the language first, then presents a menu that routes to all lifecycle operations.
-The positional forms remain English-only and prompt-free.
+`gowave-auto.sh` has a unified interactive entrypoint and positional forms that ask nothing when every
+installation input is given. The interactive entrypoint selects the language first, then presents a menu
+that routes to all lifecycle operations. The positional forms remain English-only; in a terminal a
+missing input is prompted for, while a non-terminal run with a partial set is refused.
 
 ```bash
 # Unified interactive entrypoint: selects language, shows menu, routes to operations
@@ -488,10 +489,11 @@ the timeout and attempts recovery. A disconnected SSH session does not prove tha
 or rolled back. Inspect the transaction journal before retrying. A registration in the Panel does
 not by itself prove that traffic reaches the Worker or that its security controls are effective.
 
-Each onboarding and Worker stage has a finite timeout budget. If a stage exceeds its budget,
+Each onboarding and Worker stage that appears in the budget map is bounded; `name` and
+`machine_binding` carry no budget and no timeout. If a bounded stage exceeds its budget,
 the operator sees a timeout notice naming the stage, the host, elapsed seconds and the budget.
-Budgets (minutes): `prepare_key` 2, `scan` 2, `fingerprint` 1, `confirm_fingerprint` 5,
-`resolve_ip` 2, `pin_host_key` 1, `prepare_password` 3, `authorise` 3, `start_agent` 2,
+Budgets (minutes): `prepare_key` 2, `resolve_ip` 2, `reachability` 5, `scan` 2, `fingerprint` 1,
+`confirm_fingerprint` 5, `pin_host_key` 1, `prepare_password` 3, `authorise` 3, `start_agent` 2,
 `country` 3, `registration` 2, `add_node` 3, `deployment` 60, `hardening` 10, `acme` 15,
 `verification` 5, `revoke` 2, `stop_agent` 1. Timeout attribution survives SSH disconnects —
 the final check runs when the session ends so the operator always sees which stage overran.
@@ -924,7 +926,9 @@ Three limits are stated rather than worked around:
    `[domain, *.domain]` set, and the five-per-exact-set limit caps a shared-domain cluster at about five
    hosts per week.
 
-**The Master cover apex is required for a new Panel and is never derived.** The plan asks for it as
+**The Master cover apex is required in the interactive new-Panel plan and is never derived.** A
+positional run may leave `GOWAVE_COVER_DOMAIN` unset, and the installer then renders no cover site; a
+Panel-only plan asks nothing. The plan asks for it as
 one owned name (`GOWAVE_COVER_DOMAIN` for a positional install). It offers a suggestion only when the
 Panel name sits under a role label (`panel.`, `ui.`, `admin.`, `cp.`, `dashboard.`, `control.`) and the
 remainder still has at least two labels, so `panel.example.co.uk` suggests `example.co.uk`; any other
