@@ -22,11 +22,33 @@ when all four cells are alive; a cell that died at start is a coverage gap to
 report, not a pass. One cell at a time is acceptable only while bisecting a
 single question, and that has to be said out loud.
 
+## Standing rule: one matrix at a time
+
+The harness hands each cell one `/24` out of a pool of four, so a matrix of four
+cells consumes the pool completely. A second run started while the first is
+alive refuses to install with `no free /24` — that message is the pool, not a
+product defect, and it costs a full install's wait to discover. Start the next
+matrix only after `ps` shows no `tools[.]run_podman_e2e` process and
+`live_status` prints no `up=` line. Two single-cell runs (one distribution each)
+may share the pool; two four-cell matrices may not.
+
 ## Procedure
 
 1. **One privileged launch for all cells.** `sudo -n` is unavailable on this
-   host, so feed the password to `sudo -S` on stdin exactly once per message and
-   never through a GUI agent (`pkexec` opens a dialog and times out):
+   host, so the password reaches `sudo` on stdin of the very call that uses it
+   and never through a GUI agent (`pkexec` opens a dialog and times out).
+   Prefer the wrapper, which carries the password from `~/.config/gowave/sudo_pass`
+   (mode 0600) into that one `sudo`:
+
+   ```bash
+   gsudo env PYTHONPATH=. python3 -u -m tools.run_podman_e2e --topology aio
+   ```
+
+   A `printf … | sudo -S …` works in the foreground. In a backgrounded call the
+   pipe is not attached, so a redirect of the same file (`< ~/.config/gowave/sudo_pass`)
+   is required — `gsudo` already does it, and a launch that answered
+   `sudo: no password was provided` is that mistake, not a credential problem.
+   The inline form, when a password is only in the message:
 
    ```bash
    printf '%s\n' "$PW" | sudo -S -p '' bash -c '
@@ -76,10 +98,15 @@ single question, and that has to be said out loud.
 
 5. **Do not edit while cells run.** The repositories are mounted into the
    containers and the bash payloads are read step by step, so a product script
-   edited mid-run mixes two versions into one verdict. Python harness modules
-   are imported once and are safe; `tests/cases/*.yaml`, `catalog.yaml`,
-   `behaviors.yaml`, `traceability.yaml` are **not** — the `GATE-*` cases inside
-   the run audit them. Documentation is safe.
+   edited mid-run mixes two versions into one verdict. Host-side harness modules
+   are imported once by the launcher, but anything a cell *executes from the
+   mount* is read at case time and is **not** safe: `tools/podman_e2e/*.py`
+   probes run inside the container (`python3 /repo/tools/podman_e2e/<probe>.py`),
+   so editing one between two cells of the same run yields a verdict that mixes
+   two versions of the case. `tests/cases/*.yaml`, `catalog.yaml`,
+   `behaviors.yaml`, `traceability.yaml` are likewise audited by the `GATE-*`
+   cases inside the run. Documentation and `.agents/skills/**` are safe, and so
+   is a `git commit` — it changes no working-tree file.
 
 6. **Wait on a named timer, not on a poll loop.** Arm a background sleep, say
    when it fires, and read the run only then. A chained `sleep 90; tail ...` is
@@ -149,6 +176,14 @@ which is what to read instead of parsing the full result.
   the Worker is provisioned by that step.
 - An empty `evidence/diagnostics/` is not a green verdict either; the verdict is
   `result.json`.
+- `no free /24` at install is the address pool held by another live matrix, not
+  a product failure: check for a competing run before reading it as one.
+- A run directory is root-owned; `ls` as an ordinary user fails with
+  `Permission denied` while the run is still writing there. Read it through
+  `gsudo`.
+- A run started before the last edit to a probe or a payload proves the earlier
+  version. Either freeze the tree first, or say which files changed after the
+  cells began.
 
 ## Reporting
 
