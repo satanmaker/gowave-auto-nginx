@@ -270,7 +270,8 @@ install creates, and the suite drives the configuration one: the journal writes
 back the profile, node, squad and host it changed when it rolls a failed
 provisioning step back (`modules/api_client.py:1619`-`1627`), and
 `provision_config_profile` patches an existing profile instead of replacing it.
-API-04's `configuration update` is that path.
+That is the `configuration update` path the archived plan called `API-04`; it is
+exercised through the client rather than through a case of its own.
 
 | Area | Endpoint | Declared at | Client caller |
 | --- | --- | --- | --- |
