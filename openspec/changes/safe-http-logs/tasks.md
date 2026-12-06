@@ -17,4 +17,20 @@
 
 - [x] 3.1 Update `SUB-EDGE-BAD`, its focused tests and catalog metadata: keep its existing wire assertions, require a new fixed refusal event for each probe and replace raw request-line matching with non-exported host-local checks. Verify that an empty or lost audit window cannot pass.
 - [x] 3.2 Add runtime evidence for successful traffic, refusals, HTTP parser errors and an unavailable upstream on the relevant listeners. Read new HTTP access/error and journal records on Master and Worker; exercise port 80, primary HTTPS, cover and enabled Vision, and prove the Stream and cover positive controls. Maintain case behavior, traceability and parity artifacts with the runtime checks.
-- [ ] 3.3 Run the affected acceptance cases on the four supported distributions using disposable Podman installations; record the tested roles, Vision coverage, sample boundaries and collector failure evidence. Run `python3 tests/run_ci.py --suite nonroot`, `python3 tests/run_ci.py --check-completeness` and `openspec validate safe-http-logs --strict`; record any check that could not run as an open verification gap.
+- [x] 3.3 Run the affected acceptance cases on the four supported distributions using disposable Podman installations; record the tested roles, Vision coverage, sample boundaries and collector failure evidence. Run `python3 tests/run_ci.py --suite nonroot`, `python3 tests/run_ci.py --check-completeness` and `openspec validate safe-http-logs --strict`; record any check that could not run as an open verification gap.
+  - Recorded evidence: `matrix-dfc9017b9f5e4c068cf59f71e63e24d5` (AIO, five cases) and
+    `matrix-14553ab2462f4b7787109bedb6d6f637` (Multi-Node, three cases) — every case
+    PASS on Debian 12, Debian 13, Ubuntu 24.04 and Ubuntu 26.04, exit 0.
+    Roles: Master and Worker, each reading its own records; `MN-LOG-SAFE` published
+    `master_marker_occurrences = 0` and `worker_marker_occurrences = 0`.
+    Vision: disabled in both four-distribution runs (`vision_exercised = false`) and
+    covered by two dedicated runs — `podman-aio-20261206T185655-1134acfc` (Master,
+    6 logs) and `podman-multi-node-20261206T191541-c70a6cf7` (both roles,
+    `master_vision_exercised = true`, `worker_vision_exercised = true`, 6 logs per role).
+    Sample boundaries: five to six managed logs plus the service journal per role,
+    every window complete, zero marker occurrences across them, with positive controls
+    that grew — refusal events 1, cover audit 2 on Master and 4 on Worker, Stream log
+    8-9 on Master and 5-6 on Worker — and `upstream_down_status = 502` with
+    `upstream_restored = true`.
+    Collector failure evidence: `RED-02` PASS in the same AIO cells, publishing typed
+    facts only, and a probe that cannot run is reported rather than passing empty.
