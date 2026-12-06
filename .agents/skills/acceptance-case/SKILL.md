@@ -25,6 +25,10 @@ Not for running the suites: that is a separate, root-only action (see Reporting)
 
 `tests/cases/PARITY.md`, `docs/PODMAN_E2E_BEHAVIORS.md`, and `docs/PODMAN_E2E_TRACEABILITY.md` are generated. Never edit them by hand.
 
+## A scenario becomes live the minute its delta is archived
+
+`openspec archive <change> -y` applies each delta to `openspec/specs/<capability>/spec.md` and moves the directory. The next `catalog check` calls every new sentence a live scenario: `tests/cases/scenarios.yaml` has no classification for it, `catalog.yaml` has no case, and `trace --strict` prints `no row for the scenario`. That red is the archive telling the truth, not a bug in it — the scenario needs its case before the change is done. Finish steps 1–8 first, archive second; if the change was archived with a scenario unowned, treat the red gate as the open task it is and add the case now (`safe-http-logs` → `RED-03`, 2026-12-06).
+
 A case is not the only number a new case moves. Three places hold the catalog's
 size as a written literal, and each fails with a bare count mismatch rather than
 a missing-case message:

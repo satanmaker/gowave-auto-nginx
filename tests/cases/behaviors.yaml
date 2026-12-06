@@ -648,10 +648,12 @@ behaviors:
     description: >-
       Diagnostic files carry the required safe fields and a credentials summary
       that records field names rather than values, inside an artifact root that
-      neither a crafted run id nor a resumed partial mode can escape.
+      neither a crafted run id nor a resumed partial mode can escape, and a
+      source that prints request text or fails with its own text reaches the
+      bundle as a bounded category only.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [RED-01, RED-02, REDWRITE-01, REDWRITE-02]
+    cases: [RED-01, RED-02, RED-03, REDWRITE-01, REDWRITE-02]
     error_paths: [STATE-01, STATE-02, RUNID-01, RESUME-01]
 
   - name: An overall PASS is never reported for a run that lost a case

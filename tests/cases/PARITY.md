@@ -2,7 +2,7 @@
 
 Generated from `tests/cases/catalog.yaml`; do not edit by hand.
 
-Live scenarios: 130 — container 116, partial 12, live-only 2.
+Live scenarios: 131 — container 117, partial 12, live-only 2.
 
 | Live requirement group | Scenarios | Container | Partial | Live-only |
 |---|---:|---:|---:|---:|
@@ -29,7 +29,7 @@ Live scenarios: 130 — container 116, partial 12, live-only 2.
 | Pair-Wide Run Locking | 2 | 2 | 0 | 0 |
 | Shared Mutation Lock Across All Management Entry Points | 3 | 3 | 0 | 0 |
 | Durable Run State for Partial CLI Modes | 2 | 2 | 0 | 0 |
-| Redacted Diagnostic Artifact Collection | 2 | 2 | 0 | 0 |
+| Redacted Diagnostic Artifact Collection | 3 | 3 | 0 | 0 |
 | Result Status Semantics | 3 | 3 | 0 | 0 |
 | Local Operator Credential Bootstrap and Cleanup | 2 | 0 | 2 | 0 |
 | Per-Case Data-Plane Packet Evidence | 3 | 3 | 0 | 0 |
@@ -159,6 +159,7 @@ be published.
 | STATE-02 | container | pre-push | Partial mode cannot resume a different run or repeat completed installation | Durable Run State for Partial CLI Modes |
 | RED-01 | container | pre-push | Redacted copy of credentials file | Redacted Diagnostic Artifact Collection |
 | RED-02 | container | pre-push | Diagnostic files contain required safe fields | Redacted Diagnostic Artifact Collection |
+| RED-03 | container | pre-push | Collector failure cannot publish request data | Redacted Diagnostic Artifact Collection |
 | RES-01 | container | pre-push | PASS requires all active Data Plane runtime cases | Result Status Semantics |
 | RES-02 | container | pre-push | Vision-enabled PASS requires all active runtime cases | Result Status Semantics |
 | RES-03 | container | pre-push | result.json schema fields present | Result Status Semantics |

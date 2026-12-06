@@ -1,14 +1,14 @@
 version: 1
 schema: gowave-case-catalog/v1
 live_spec: openspec/specs/live-vps-e2e/spec.md
-live_spec_sha256: 71c646607ac7d5b3ff31843670142af648ba1e89475498e813ccf837178c06f0
+live_spec_sha256: c5b614206f31b93e56b9e7144e443d48afd06881790a0b9d610ef4c30c4b23aa
 counts:
-  live_total: 130
-  container: 116
+  live_total: 131
+  container: 117
   partial: 12
   live_only: 2
   podman_first: 151
-  total: 281
+  total: 282
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -5499,13 +5499,11 @@ cases:
   live_scenario: Redacted copy of credentials file
   assertion: '**GIVEN** diagnostics collection runs on Master
 
-    **WHEN** runner reads `/root/gowave-credentials.txt` for diagnostic summary
+    **WHEN** the runner checks `/root/gowave-credentials.txt` for a diagnostic summary
 
-    **THEN** only field names (e.g., `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SCOPED_API_TOKEN`) are recorded
-    as
-
-    present/absent; actual values are replaced with `[REDACTED]`; no plaintext secret appears in any artifact'
-  assertion_sha256: 05c313b8e54af7299f0712805d79368c9f737f12ac9d1cb6250a15148659512d
+    **THEN** only known field names and presence or absence are recorded; no credential value appears
+    in any artifact.'
+  assertion_sha256: 07d816c63eebb63bff8846d68287d17de26e3251c8bec70efd764de762b6eb46
   runs_in:
   - podman
   - live
@@ -5543,17 +5541,15 @@ cases:
   live_scenario: Diagnostic files contain required safe fields
   assertion: '**GIVEN** a completed test run (any outcome)
 
-    **WHEN** runner writes diagnostic files to the artifacts directory
+    **WHEN** the runner writes diagnostic files to the artifacts directory
 
-    **THEN** diagnostic files contain: OS/kernel/version, package versions, systemd unit statuses, journal
+    **THEN** they record structured OS/kernel and package versions, managed unit state, listener protocols
+    and ports, NGINX validation outcome, firewall facts, public certificate metadata, API object summaries,
+    traffic outcomes and timing metrics.
 
-    snippets, listener inventory, `nginx -t` output, firewall status and relevant rules, certificate metadata
-
-    (without private keys), API object summaries, traffic test results, and timing metrics
-
-
-    ---'
-  assertion_sha256: 9bd3b269e07eb090e67caa1624c12556d6040dafd79da289a7f8505534200143
+    **AND** unavailable facts are identified without copying journal messages or command output into the
+    artifacts.'
+  assertion_sha256: fe28fccb4eac65b14c18ae84db17ecb605420c2895f8eefab7ad08e91b40f9ed
   runs_in:
   - podman
   - live
@@ -5583,6 +5579,49 @@ cases:
       - files
       - private_key_files
       - required_fields
+  promotion_target: null
+- id: RED-03
+  requirement: Redacted Diagnostic Artifact Collection
+  live_scenario: Collector failure cannot publish request data
+  assertion: '**WHEN** a collected source contains synthetic request markers or a remote diagnostic command
+    fails with arbitrary text
+
+    **THEN** the exported diagnostics and enclosing result files retain only allowed facts or a bounded
+    failure category; no raw output or request marker appears.'
+  assertion_sha256: bc315a331b24a9a9bff949c97027c9fdef7ea61fa2310c5a21af608455eb281c
+  runs_in:
+  - podman
+  - live
+  state: live-parity
+  environment: container
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: aio:case_diagnostic_failure
+      evidence:
+      - facts_published
+      - file_mode
+      - files
+      - kept_values
+      - marker_occurrences
+      - result_document
+      - unavailable_facts
+      - worker_unavailable
+    multi-node:
+      driver: aio:case_diagnostic_failure
+      evidence:
+      - facts_published
+      - file_mode
+      - files
+      - kept_values
+      - marker_occurrences
+      - result_document
+      - unavailable_facts
+      - worker_unavailable
   promotion_target: null
 - id: RES-01
   requirement: Result Status Semantics

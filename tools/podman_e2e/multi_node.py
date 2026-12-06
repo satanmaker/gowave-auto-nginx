@@ -12842,6 +12842,12 @@ def cases(
         Case(aio.DIAGNOSTICS_CASE_ID, "multi-node",
              lambda context: aio.case_diagnostic_artifacts(product.master),
              timeout_seconds=aio.DIAGNOSTICS_TIMEOUT_SECONDS),
+        # The collector is one function on every contour, so the hostile answer
+        # is asked here too: a cluster run reading its own bundle applies the
+        # same output boundary as the All-in-One host.
+        Case(aio.DIAGNOSTIC_FAILURE_CASE_ID, "multi-node",
+             lambda context: aio.case_diagnostic_failure(product.master),
+             timeout_seconds=120),
         # Beside it and before the lifecycle cases: the teardown policy a cluster
         # run ends in is decided by a configuration file and a hook, not by the
         # cluster, so the case reads it here rather than after the cases that

@@ -7007,6 +7007,130 @@ class TestDiagnosticArtifactsCase(unittest.TestCase):
         self.assertIn("[probe could not run]", self.read("operator"))
 
 
+class TestDiagnosticFailureCase(unittest.TestCase):
+    """RED-03: a hostile diagnostic source reaches the bundle as a category.
+
+    The harness supplies the one input a live VPS cannot be asked for on demand —
+    a command that raises, one that exits outside the accepted set, and one that
+    succeeds with marker stdout — and the production collector is asked what it
+    wrote down.
+    """
+
+    def setUp(self):
+        self.context, self.tmp = make_context()
+        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(self.context.run_cleanup)
+
+    def bundle_dir(self):
+        return self.context.artifact_dir / "evidence" / aio.DIAGNOSTIC_FAILURE_CASE_ID
+
+    def run_case(self):
+        product = aio.AioProduct(BundlePodman(self.context))
+        return aio.case_diagnostic_failure(product)
+
+    def facts(self, role):
+        path = self.bundle_dir() / "diagnostics" / role / "facts.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def answers_with(self, needle, code, output):
+        return [(name, code, output) if name == needle else (name, kept_code, kept_output)
+                for name, kept_code, kept_output in aio.DIAGNOSTIC_HOSTILE_ANSWERS]
+
+    def reject(self, *expected, answers=None):
+        with mock.patch.object(aio, "DIAGNOSTIC_HOSTILE_ANSWERS",
+                               aio.DIAGNOSTIC_HOSTILE_ANSWERS if answers is None else answers):
+            with self.assertRaises(AssertionError) as caught:
+                self.run_case()
+        for fragment in expected:
+            self.assertIn(fragment, str(caught.exception))
+
+    def baseline_facts(self):
+        return {"kernel": "6.8.0-gowave", "package_nginx": "1.24.0-2ubuntu7",
+                "gowave_active": "unavailable", "tcp_443": "unavailable",
+                "os_id": "unavailable", "nginx_config": "no"}
+
+    def blank_facts(self):
+        return {name: "unavailable" for name in self.baseline_facts()}
+
+    def install_collector(self, master=None, worker=None, mode=0o600, omit=()):
+        written = {"master": master, "worker": worker}
+
+        def collect(directory, master_ssh=None, worker_ssh=None):
+            for role, facts in written.items():
+                if role in omit:
+                    continue
+                path = Path(directory) / "diagnostics" / role / "facts.json"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(facts or {}), encoding="utf-8")
+                path.chmod(mode)
+
+        patcher = mock.patch.object(aio, "collect_live_diagnostics", collect)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_marker_never_reaches_the_bundle(self):
+        evidence = self.run_case()
+        self.assertEqual(evidence["marker_occurrences"], 0)
+        self.assertEqual(evidence["kept_values"], 2)
+        self.assertEqual(evidence["file_mode"], "0o600")
+        self.assertEqual(evidence["result_document"], "result.json")
+        for path in self.bundle_dir().rglob("*"):
+            if path.is_file():
+                self.assertNotIn(aio.DIAGNOSTIC_MARKER, path.read_text(encoding="utf-8"))
+
+    def test_the_allow_list_keeps_the_values_it_describes(self):
+        self.run_case()
+        facts = self.facts("master")
+        self.assertEqual(facts["kernel"], "6.8.0-gowave")
+        self.assertEqual(facts["package_nginx"], "1.24.0-2ubuntu7")
+        self.assertEqual(facts["gowave_active"], "unavailable")
+        self.assertEqual(facts["tcp_443"], "unavailable")
+        self.assertEqual(facts["os_id"], "unavailable")
+        self.assertEqual(facts["nginx_config"], "no")
+
+    def test_a_command_that_raised_must_not_be_read_as_a_state(self):
+        self.reject("classified 'yes' instead of unavailable",
+                    answers=self.answers_with("systemctl is-active --quiet gowave", 0, ""))
+
+    def test_an_exit_outside_the_accepted_set_must_not_be_a_verdict(self):
+        self.reject("classified 'yes' instead of unavailable",
+                    answers=self.answers_with("sport = :443", 0, ""))
+
+    def test_marker_stdout_must_not_be_accepted_as_a_value(self):
+        self.reject("accepted as 'ubuntu'", answers=self.answers_with('"$ID"', 0, "ubuntu"))
+
+    def test_a_collector_that_kept_nothing_fails_the_case(self):
+        self.reject("dropped the kernel",
+                    answers=self.answers_with("uname -r", 0, aio.DIAGNOSTIC_MARKER))
+
+    def test_marker_text_copied_into_a_facts_file_fails_the_case(self):
+        leaked = dict(self.baseline_facts(), raw_output=aio.DIAGNOSTIC_MARKER)
+        self.install_collector(master=leaked, worker=self.blank_facts())
+        with self.assertRaises(AssertionError) as caught:
+            self.run_case()
+        self.assertIn("occurrence(s) of the synthetic marker", str(caught.exception))
+
+    def test_a_collector_that_wrote_no_facts_fails_the_case(self):
+        self.install_collector(omit=("master", "worker"))
+        with self.assertRaises(AssertionError) as caught:
+            self.run_case()
+        self.assertIn("wrote no facts file", str(caught.exception))
+
+    def test_a_world_readable_facts_file_fails_the_case(self):
+        self.install_collector(master=self.baseline_facts(), worker=self.blank_facts(),
+                               mode=0o644)
+        with self.assertRaises(AssertionError) as caught:
+            self.run_case()
+        self.assertIn("is mode 0o644, not 0o600", str(caught.exception))
+
+    def test_a_worker_answer_is_not_forgiven_as_missing_evidence(self):
+        self.install_collector(master=self.baseline_facts(),
+                               worker=dict(self.blank_facts(), tcp_443="yes"))
+        with self.assertRaises(AssertionError) as caught:
+            self.run_case()
+        self.assertIn("was not reported as unavailable", str(caught.exception))
+
+
 class FakeClock:
     """A monotonic clock the test moves by hand, so a deadline costs no wall time."""
 

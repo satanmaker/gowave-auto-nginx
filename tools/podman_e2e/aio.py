@@ -84,6 +84,11 @@ from tools.live_vps.versions import output_matches_expected_version, version_tok
 # registry: a secret the case registered is redacted from every artifact the run
 # writes afterwards, wherever it was written.
 from tools.live_vps.redaction import register_secret
+# The live controller's diagnostics collector is the same function both contours
+# run, so the case that hands it a hostile answer is the container proof of the
+# live suite's output boundary and contacts no production VPS.
+from tools.live_vps.reporting import collect_diagnostics as collect_live_diagnostics
+from tools.live_vps.reporting import write_result_json as write_live_result_json
 
 INSTALL_CASE_ID = "AIO-INSTALL"
 
@@ -216,6 +221,28 @@ DIAGNOSTICS_CASE_ID = "RED-02"
 # costs on top of it, so a probe that hangs is reported inside the bundle rather
 # than as a case that never finished.
 DIAGNOSTICS_TIMEOUT_SECONDS = 300
+# The third clause of the same contract: a source that prints request text or
+# fails with its own text. The live collector reads a VPS through SSH, and no
+# live host can be asked on demand for a command that answers with a marker, so
+# the container proof substitutes the one input and runs the production function.
+DIAGNOSTIC_FAILURE_CASE_ID = "RED-03"
+# Deliberately not a registered secret: the bundle must not carry this text
+# because the collector never copies it, not because a writer scrubbed it after
+# the fact. A case that only measured the filter would stay green while the
+# collector pasted raw output into a file the filter had not run on yet.
+DIAGNOSTIC_MARKER = "GW-RED03-SYNTHETIC-REQUEST-MARKER"
+# One command per failure shape the collector has to classify: a transport
+# exception, an exit code outside the accepted set, and a zero exit whose stdout
+# is marker text the allow-list must reject. The two remaining answers are the
+# positive control — values the same allow-list describes — so "no marker" is
+# not satisfied by collecting nothing.
+DIAGNOSTIC_HOSTILE_ANSWERS = (
+    ("systemctl is-active --quiet gowave", None, ""),
+    ("sport = :443", 2, DIAGNOSTIC_MARKER),
+    ('"$ID"', 0, DIAGNOSTIC_MARKER),
+    ("uname -r", 0, "6.8.0-gowave"),
+    ("dpkg-query -W -f='${Version}' nginx", 0, "1.24.0-2ubuntu7"),
+)
 # The fields the credentials file names. The installer writes the two secrets
 # and the scoped token; the case withholds every value and keeps the names.
 CREDENTIAL_FIELDS = (
@@ -3351,6 +3378,111 @@ def case_diagnostic_artifacts(product: AioProduct) -> Dict[str, Any]:
         "file_mode": "0600",
         "private_key_files": 0,
     }
+
+
+class HostileSSH:
+    """The live collector's SSH boundary, answering with markers instead of a VPS.
+
+    ``run`` mirrors the client ``collect_diagnostics`` consumes: one entry per
+    command that misbehaves, and every other command exits 1 the way a tool that
+    finds nothing does. A ``None`` code is the transport failure — an exception
+    whose text is marker-bearing — because no fixture host can be asked to raise
+    on purpose.
+    """
+
+    def __init__(self, answers=None, marker: str = ""):
+        self.answers = DIAGNOSTIC_HOSTILE_ANSWERS if answers is None else answers
+        self.marker = marker
+        self.asked: List[str] = []
+
+    def run(self, command: str):
+        from types import SimpleNamespace
+
+        self.asked.append(command)
+        for needle, code, output in self.answers:
+            if needle not in command:
+                continue
+            if code is None:
+                raise RuntimeError(f"ssh exited 255: {self.marker} refused")
+            return SimpleNamespace(returncode=code, stdout=output, stderr=self.marker)
+        return SimpleNamespace(returncode=1, stdout="", stderr="")
+
+
+def case_diagnostic_failure(product: AioProduct) -> Dict[str, Any]:
+    """RED-03: a hostile diagnostic source reaches the bundle as a category.
+
+    The requirement's third clause is about a source that carries synthetic
+    request text or a command that fails with its own text. The production
+    collector is driven here with exactly that input: one command raises, one
+    exits outside the accepted set, one succeeds with marker stdout, and the rest
+    answer as an absent tool answers. The case then reads the written facts back
+    and the result document the controller writes from them.
+
+    The positive control is the pair of values the same allow-list describes: a
+    collector that kept nothing would carry no marker and prove nothing.
+    """
+    directory = product.context.artifact_dir / "evidence" / DIAGNOSTIC_FAILURE_CASE_ID
+    master = HostileSSH(marker=DIAGNOSTIC_MARKER)
+    collect_live_diagnostics(directory, master_ssh=master)
+
+    master_facts_path = directory / "diagnostics" / "master" / "facts.json"
+    worker_facts_path = directory / "diagnostics" / "worker" / "facts.json"
+    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts_path.is_file() and worker_facts_path.is_file(),
+            f"the collector wrote no facts file ({master_facts_path.name} or "
+            f"{worker_facts_path.name} is missing), so a lost audit window reads as clean")
+    master_facts = json.loads(master_facts_path.read_text(encoding="utf-8"))
+    worker_facts = json.loads(worker_facts_path.read_text(encoding="utf-8"))
+
+    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts.get("kernel") == "6.8.0-gowave",
+            f"the collector dropped the kernel the allow-list describes: "
+            f"{master_facts.get('kernel')!r}")
+    require(DIAGNOSTIC_FAILURE_CASE_ID,
+            master_facts.get("package_nginx") == "1.24.0-2ubuntu7",
+            f"the collector dropped the package version the allow-list describes: "
+            f"{master_facts.get('package_nginx')!r}")
+    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts.get("gowave_active") == "unavailable",
+            f"a command that raised was classified {master_facts.get('gowave_active')!r} "
+            f"instead of unavailable")
+    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts.get("tcp_443") == "unavailable",
+            f"a command that exited 2 was classified {master_facts.get('tcp_443')!r} "
+            f"instead of unavailable")
+    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts.get("os_id") == "unavailable",
+            f"marker text from a zero exit was accepted as {master_facts.get('os_id')!r}")
+    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts.get("nginx_config") == "no",
+            f"a command that exited 1 was classified {master_facts.get('nginx_config')!r} "
+            f"instead of no")
+    require(DIAGNOSTIC_FAILURE_CASE_ID,
+            bool(worker_facts) and set(worker_facts.values()) == {"unavailable"},
+            f"a role with no SSH client was not reported as unavailable: {worker_facts!r}")
+    facts_mode = master_facts_path.stat().st_mode & 0o777
+    require(DIAGNOSTIC_FAILURE_CASE_ID, facts_mode == 0o600,
+            f"the facts file is mode {oct(facts_mode)}, not 0o600")
+
+    envelope = write_live_result_json(directory, {
+        "test_run_id": "RED-03", "overall": "UNKNOWN",
+        "master": {"diagnostics": master_facts},
+        "worker": {"diagnostics": worker_facts},
+    })
+    written = sorted(path for path in directory.rglob("*") if path.is_file())
+    marker_occurrences = sum(path.read_text(encoding="utf-8").count(DIAGNOSTIC_MARKER)
+                             for path in written)
+    require(DIAGNOSTIC_FAILURE_CASE_ID, marker_occurrences == 0,
+            f"{marker_occurrences} occurrence(s) of the synthetic marker reached "
+            f"{[str(path.relative_to(directory)) for path in written]}")
+
+    evidence: Dict[str, Any] = {}
+    evidence["files"] = len(written)
+    evidence["facts_published"] = len(master_facts) + len(worker_facts)
+    evidence["marker_occurrences"] = marker_occurrences
+    evidence["unavailable_facts"] = sum(
+        1 for value in master_facts.values() if value == "unavailable")
+    evidence["kept_values"] = sum(
+        1 for name in ("kernel", "package_nginx") if master_facts.get(name) not in ("", "unavailable", None))
+    evidence["worker_unavailable"] = sum(
+        1 for value in worker_facts.values() if value == "unavailable")
+    evidence["file_mode"] = oct(master_facts_path.stat().st_mode & 0o777)
+    evidence["result_document"] = envelope.name
+    return evidence
 
 
 def case_client_lifecycle(product: AioProduct) -> Dict[str, Any]:
@@ -11666,6 +11798,11 @@ def cases(
              timeout_seconds=300),
         Case(DIAGNOSTICS_CASE_ID, "aio", lambda context: case_diagnostic_artifacts(product),
              timeout_seconds=DIAGNOSTICS_TIMEOUT_SECONDS),
+        # The same contract read from the other side: the collector is handed the
+        # input no live host supplies on demand, and the bundle it writes is
+        # asked what it kept.
+        Case(DIAGNOSTIC_FAILURE_CASE_ID, "aio", lambda context: case_diagnostic_failure(product),
+             timeout_seconds=120),
         # The channel cases come last because a switch restarts the Panel, and an
         # earlier case must never be measured across one. Their own order is the
         # contract: the same-channel no-op is proven before anything mutates the

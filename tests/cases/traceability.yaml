@@ -585,6 +585,28 @@ requirements:
           - All-in-One Podman Acceptance
           - Lint, Completeness, and Suite Nonroot
 
+  - requirement: Safe HTTP logging is verified at the emitting host
+    scenarios:
+      - scenario: Refused subscription targets leave safe evidence
+        cases: [SUB-EDGE-BAD]
+        topologies: [aio]
+        tests:
+          - tests.test_podman_subscriptions.TestSubscriptionEdgeCases.test_forgery_case_names_both_refusals_and_the_access_log
+        jobs: [All-in-One Podman Acceptance]
+      - scenario: HTTP log confidentiality checks cover success and failure
+        cases: [NGX-LOG-SAFE, MN-LOG-SAFE]
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_aio.TestHttpLogCase
+          - tests.test_podman_multi_node.TestLogSafeBothNodes
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Failure diagnostics do not serialize raw output
+        cases: [RED-03]
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_aio.TestDiagnosticFailureCase
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+
   - requirement: Safe isolation and cleanup
     scenarios:
       - scenario: Cleanup after failure
@@ -758,14 +780,14 @@ cases_by_requirement:
       surface are what every subscription call consumes; the spec states the
       subscription scenarios and not the token underneath them
   - requirement: Panel subscription representations
-    cases: [SUB-EDGE, SUB-EDGE-BAD]
+    cases: [SUB-EDGE]
     reason: >-
       the requirement states the bytes a consuming client is served and says
       nothing about the listener that stands between the Panel and that client:
       the public edge is where a pasted link is read first, and it has to answer
-      a preview crawler with an empty 204, close a raw target no client would
-      send, and keep the credential out of its access log. No scenario of the
-      requirement states the edge contract
+      a preview crawler with an empty 204 and keep the credential out of its
+      access log. The refusal half of the same edge contract is a scenario of
+      safe HTTP logging and is mapped there, not here
   - requirement: Independent All-in-One acceptance topology
     cases: [AIO-UNREACHABLE]
     reason: >-
@@ -785,19 +807,6 @@ cases_by_requirement:
       answer it writes, hand the Panel the peer address rather than a
       client-chosen one, and drop the scanner targets without a byte. No
       scenario of the requirement states the listener's own hygiene
-  - requirement: Independent All-in-One acceptance topology
-    cases: [NGX-LOG-SAFE, MN-LOG-SAFE]
-    reason: >-
-      the requirement states what the All-in-One install leaves running and what
-      a client is served, and nothing about what its listeners write down. The
-      safe-http-logs change states the log-confidentiality scenario in its
-      podman-e2e delta, so this entry covers that sentence — one marker sent
-      through port 80, the primary HTTPS vhost, the cover, the Vision fallback
-      and the refusal and parser-error paths, absent from every record the host
-      appended while the fixed refusal record, the cover audit and the Stream log
-      each grow. The Multi-Node case plants the same marker on both roles,
-      because each writes its own vhosts — until the delta is archived into
-      the requirement
   - requirement: Independent All-in-One acceptance topology
     cases: [PRE-INPUTS, PRE-INPUTS-BAD]
     reason: >-
@@ -1971,15 +1980,16 @@ shared_contracts:
     contract: Redacted diagnostic artifacts
     live_requirement: Redacted Diagnostic Artifact Collection
     live_asserts:
-      - "The following data SHALL NOT appear in any artifact"
-      - "only field names"
-      - "actual values are replaced with `[REDACTED]`"
-      - "no plaintext secret appears in any artifact"
-    cases: [RED-01, RED-02]
+      - "Artifacts SHALL exclude credentials, `.env` values, private keys"
+      - "only explicitly allowed facts"
+      - "not raw logs or command transcripts followed by redaction"
+      - "no credential value appears in any artifact"
+    cases: [RED-01, RED-02, RED-03]
     agreement: >-
       Secrets are recorded by field name only in both suites, every artifact
-      byte passes the redactor, and a file that changes when redacted fails the
-      run instead of being published.
+      byte passes the redactor, a file that changes when redacted fails the run
+      instead of being published, and a source that prints request text or fails
+      with its own text reaches the bundle as a bounded category.
 
   - id: result-semantics
     contract: Result status semantics

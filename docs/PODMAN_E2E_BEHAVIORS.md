@@ -13,7 +13,7 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 46 across 9 areas, naming 281 of 281 catalog cases.
+Behaviours: 46 across 9 areas, naming 282 of 282 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
@@ -24,7 +24,7 @@ Behaviours: 46 across 9 areas, naming 281 of 281 catalog cases.
 | decoy | 2 | 9 | 2 |
 | tls-dns-acme | 6 | 10 | 10 |
 | network-policy | 2 | 10 | 6 |
-| lifecycle | 8 | 28 | 21 |
+| lifecycle | 8 | 29 | 21 |
 | failure-injection | 2 | 15 | 7 |
 
 ## installation
@@ -107,7 +107,7 @@ Behaviours: 46 across 9 areas, naming 281 of 281 catalog cases.
 | Panel and Worker archives restore on the roles that wrote them | multi-node | pre-push | `MN-BACKUP`, `MN-BACKUP-VOL`, `MN-RESTORE` | `MN-BACKUP-BAD` |
 | Teardown is a validated policy, not a side effect | aio, multi-node | pre-push | `TD-02`, `TD-03`, `TD-04`, `TD-05`, `TD-06`, `TD-07`, `GATE-TEARDOWN` | `TD-01`, `TD-08` |
 | A run holds both hosts exclusively for its whole duration | multi-node | pre-push | `MN-LOCK`, `MLOCK-02`, `MN-LOCK-NESTED` | `MN-LOCK-LOSS`, `MN-LOCK-PATH`, `MN-LOCK-CLI`, `LOCK-01`, `LOCK-02`, `MLOCK-01`, `MLOCK-03` |
-| Diagnostics land in a run-owned root with the secrets removed | aio, multi-node | pre-push | `RED-01`, `RED-02`, `REDWRITE-01`, `REDWRITE-02` | `STATE-01`, `STATE-02`, `RUNID-01`, `RESUME-01` |
+| Diagnostics land in a run-owned root with the secrets removed | aio, multi-node | pre-push | `RED-01`, `RED-02`, `RED-03`, `REDWRITE-01`, `REDWRITE-02` | `STATE-01`, `STATE-02`, `RUNID-01`, `RESUME-01` |
 | An overall PASS is never reported for a run that lost a case | aio, multi-node | pre-push | `RES-03`, `GATE-STATUS`, `LIVESTATUS-01`, `LIVESTATUS-02` | `RES-01`, `RES-02`, `DP-15` |
 | The acceptance gate blocks a change it cannot prove | aio, multi-node | pre-push | `GATE-PREPUSH`, `GATE-BUDGET`, `GATE-COVERAGE`, `GATE-DIVERGENCE` | `NEG-ALL-PASS`, `NEG-NOT-SKIPPED` |
 
