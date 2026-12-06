@@ -366,7 +366,7 @@ class TestInstallSourceContract(unittest.TestCase):
         text = GOWAVE_AUTO.read_text(encoding="utf-8")
         self.assertRegex(
             text,
-            r'if \[\[ "\$install_mode" == "all-in-one" && -n "\$vision_domain" \]\]; then\s*\n\s*generate_vision_fallback_vhost',
+            r'\[\[ "\$mode" != all-in-one \|\| -z "\$vision" \]\] \|\| generate_vision_fallback_vhost',
         )
         self.assertRegex(
             text,

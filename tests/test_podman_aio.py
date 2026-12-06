@@ -5206,8 +5206,8 @@ class TestDecoyCase(unittest.TestCase):
         # shell function instead stops at the first flush-left brace, and the
         # `map` blocks close there, so the slice would end before any location.
         region = generator.split("\nEOF\n", 1)[0]
-        self.assertEqual(region.count("<<EOF\n"), 1, "the panel vhost is written by more than one heredoc")
-        return region.split("<<EOF\n", 1)[1]
+        self.assertEqual(region.count("<<EOF || return 1\n"), 1, "the panel vhost is written by more than one heredoc")
+        return region.split("<<EOF || return 1\n", 1)[1]
 
     @staticmethod
     def vhost_locations(vhost):
@@ -6841,28 +6841,14 @@ class TestRedactedCredentialsCase(unittest.TestCase):
 # that asks for it. Every value is the tool's own text, because the case asks for
 # the words the tool prints rather than for words the harness could invent.
 BUNDLE_AREA_OUTPUT = {
-    "== operating system ==": (
-        "Linux aio-1 6.8.0-45-generic #45-Ubuntu SMP x86_64 GNU/Linux\n"
-        'NAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\n'
-        "nginx=1.24.0-2ubuntu7.3\nfail2ban=1.0.2-3ubuntu0.1\n"
-    ),
-    "is-active: ": "gowave\nis-active: active\nis-enabled: enabled\nActiveState=active\n",
-    'journalctl -q -u "$unit"': (
-        "2026-11-17T09:00:00+0000 aio-1 systemd[1]: Started GoWave Panel.\n"
-    ),
-    "ss -ltnup": (
-        "LISTEN 0 511 0.0.0.0:443 0.0.0.0:*\n"
-        "-P INPUT ACCEPT\nStatus: active\n"
-    ),
-    "openssl x509": (
-        "subject=CN = panel.testbed.internal\nnotAfter=Feb 15 10:00:00 2027 GMT\n"
-    ),
-    "resolvectl status": "Link 2 (eth0): panel.testbed.internal\n",
-    "== client engines ==": "xray 26.11.9\n",
-    "nginx -t": (
-        "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\n"
-        "nginx: configuration file /etc/nginx/nginx.conf test is successful\n"
-    ),
+    "uname -r": "kernel=6.8.0\ndistribution=ubuntu\ndistribution_version=24.04\nnginx_version=1.24.0\n",
+    'systemctl is-active': ''.join(f'{u}=active\n{u}_enabled=enabled\n' for u in ('gowave', 'gowave-node', 'nginx', 'fail2ban')),
+    'is-system-running': 'system_state=running\n',
+    'ss -H -ltn': ''.join(f'tcp_{p}=yes\n' for p in (22, 80, 443, 3000, 3002)) + 'ufw=active\ninput_policy=accept\n',
+    'openssl x509': 'subject_hash=1234abcd\nexpires_epoch=1800000000\n',
+    'getent hosts': 'resolver=yes\n',
+    'command -v "$binary"': 'xray=yes\nmihomo=no\nsing-box=no\n',
+    'nginx -t': 'nginx_config=yes\npanel_reachable=yes\n',
 }
 
 
@@ -6901,6 +6887,22 @@ class TestDiagnosticArtifactsCase(unittest.TestCase):
         product.host = StubHost()
         product.outcome = topology.InstallOutcome(0, "", "", 1.0, "install")
         return aio.case_diagnostic_artifacts(product)
+
+    def test_diagnostics_targets_the_installed_host_not_support_containers(self):
+        class MixedContainers(BundlePodman):
+            def run_containers(self):
+                return [{"name": "aio-1", "state": "running"},
+                        {"name": "support-1", "state": "running"}]
+
+            def exec_bash(self, name, script, check=False, timeout=0):
+                if name != "aio-1":
+                    raise AssertionError("support container must not supply product facts")
+                return super().exec_bash(name, script, check=check, timeout=timeout)
+
+        product = aio.AioProduct(MixedContainers(self.context))
+        product.host = StubHost()
+        product.outcome = topology.InstallOutcome(0, "", "", 1.0, "install")
+        self.assertEqual(aio.case_diagnostic_artifacts(product)["file_mode"], "0600")
 
     def test_a_run_without_a_successful_install_collects_nothing(self):
         # The bundle is a reading of a host the installer produced. Before the
@@ -6942,35 +6944,36 @@ class TestDiagnosticArtifactsCase(unittest.TestCase):
 
     def test_a_bundle_without_the_kernel_line_is_refused(self):
         self.reject("the operator file does not carry the kernel",
-                    **{"== operating system ==": 'NAME="Ubuntu"\nID=ubuntu\nVERSION_ID="24.04"\n'})
+                    **{"uname -r": 'distribution=ubuntu\ndistribution_version=24.04\nnginx_version=1.24\n'})
 
     def test_a_bundle_without_an_installed_package_version_is_refused(self):
         self.reject("the operator file does not carry the package version",
-                    **{"== operating system ==": "Linux aio-1 6.8.0 x86_64\nID=ubuntu\n"
-                                                   'VERSION_ID="24.04"\n'})
+                    **{"uname -r": "kernel=6.8.0\ndistribution=ubuntu\ndistribution_version=24.04\n"})
 
     def test_a_bundle_without_a_unit_state_is_refused(self):
         self.reject("the service file does not carry the unit state",
-                    **{"is-active: ": "gowave\nunknown\n"})
+                    **{"systemctl is-active": "nginx=unknown\n"})
+
+    def test_unit_state_must_match_exactly(self):
+        output = BUNDLE_AREA_OUTPUT["systemctl is-active"].replace("nginx=active\n", "nginx=activeevil\n")
+        self.reject("the service file does not carry the unit state", **{"systemctl is-active": output})
 
     def test_a_bundle_without_a_firewall_verdict_is_refused(self):
         self.reject("the network file does not carry the firewall verdict",
-                    **{"ss -ltnup": "LISTEN 0 511 0.0.0.0:443 0.0.0.0:*\n-P INPUT ACCEPT\n"})
+                    **{"ss -H -ltn": "tcp_443=yes\ninput_policy=accept\n"})
 
     def test_a_bundle_without_certificate_metadata_is_refused(self):
         self.reject("the tls file does not carry the certificate subject",
-                    **{"openssl x509": "notAfter=Feb 15 10:00:00 2027 GMT\n"})
+                    **{"openssl x509": "expires_epoch=1800000000\n"})
 
     def test_a_bundle_without_the_vhost_test_verdict_is_refused(self):
         self.reject("the endpoint file does not carry the vhost test verdict",
-                    **{"nginx -t": "nginx: the configuration file /etc/nginx/nginx.conf "
-                                   "syntax is ok\n"})
+                    **{"nginx -t": "nginx_config=no\npanel_reachable=yes\n"})
 
     def test_private_key_material_in_the_bundle_fails_the_case(self):
-        self.reject("tls.txt carries private key material",
-                    **{"openssl x509": "-----BEGIN PRIVATE KEY-----\nMIIE\n"
-                                       "subject=CN = panel.testbed.internal\n"
-                                       "notAfter=Feb 15 10:00:00 2027 GMT\n"})
+        self.run_case(**{"openssl x509": "-----BEGIN PRIVATE KEY-----\nMIIE\n"
+                                         "subject_hash=1234abcd\nexpires_epoch=1800000000\n"})
+        self.assertNotIn("PRIVATE KEY", self.read("tls"))
 
     def test_a_bundle_written_world_readable_fails_the_case(self):
         class WorldReadable:
@@ -7001,7 +7004,7 @@ class TestDiagnosticArtifactsCase(unittest.TestCase):
         with self.assertRaises(AssertionError) as caught:
             aio.case_diagnostic_artifacts(product)
         self.assertIn("the operator file does not carry the kernel", str(caught.exception))
-        self.assertIn("[probe could not run: TimeoutError", self.read("operator"))
+        self.assertIn("[probe could not run]", self.read("operator"))
 
 
 class FakeClock:
@@ -7398,6 +7401,172 @@ class TestDomainChangeCase(unittest.TestCase):
         )
         with self.assertRaisesRegex(AssertionError, "success sentence"):
             aio.case_domain_change_negative(product)
+
+
+class TestHttpLogCase(unittest.TestCase):
+    """NGX-LOG-SAFE: the records a managed host writes carry no request text."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.context = RunContext(
+            topology="aio", artifact_root=Path(self.tmp.name), budget_seconds=600,
+            run_id="podman-http-log-test-000000",
+        )
+        self.addCleanup(self.context.run_cleanup)
+
+    def facts(self):
+        files = (
+            "access.log", "error.log", "gowave-http-refusal.log",
+            "gowave-decoy-access.log", "gowave-edge-access.log",
+        )
+        counts = {name: {"marker": 0, "refusal": 0, "lines": 0} for name in files}
+        counts["gowave-http-refusal.log"] = {"marker": 0, "refusal": 1, "lines": 1}
+        counts["gowave-decoy-access.log"] = {"marker": 0, "refusal": 0, "lines": 1}
+        counts["gowave-edge-access.log"] = {"marker": 0, "refusal": 0, "lines": 1}
+        return {
+            "requests": {
+                "port_80": {"status": 301},
+                "primary_https": {"status": 200},
+                "cover": {"status": 200},
+                "vision": {"status": None},
+                "missing_resource": {"status": 404},
+                "refusal": {"status": 0},
+                "parser_error": {"status": 400},
+                "upstream_down": {"status": 502, "restored": True, "stopped": True},
+            },
+            "windows": {name: {"complete": True, "bytes": 0} for name in files},
+            "counts": counts,
+            "journal": {"complete": True, "bytes": 0, "marker": 0},
+        }
+
+    def product(self, facts=None, returncode=0, vision=None):
+        self_context = self.context
+        default_facts = self.facts() if facts is None else facts
+
+        class ProbePodman:
+            def __init__(self):
+                self.context = self_context
+                self.scripts = []
+
+            def run_containers(self):
+                return [{"name": "aio-1", "state": "running"}]
+
+            def exec_bash(self, name, script, check=False, timeout=0):
+                self.scripts.append(script)
+                stdout = default_facts if isinstance(default_facts, str) else json.dumps(default_facts)
+                return subprocess.CompletedProcess(["bash", "-lc", script], returncode, stdout, "")
+
+        podman = ProbePodman()
+        product = aio.AioProduct(podman)
+        host = StubHost()
+        host.vision_domain = vision
+        product.host = host
+        product.outcome = topology.InstallOutcome(0, "", "", 1.0, "install")
+        return product, podman
+
+    def merge(self, base, overrides):
+        for key, value in overrides.items():
+            if isinstance(value, dict) and isinstance(base.get(key), dict):
+                self.merge(base[key], value)
+            else:
+                base[key] = value
+        return base
+
+    def reject(self, expected, overrides):
+        product, _ = self.product(self.merge(self.facts(), overrides))
+        with self.assertRaises(AssertionError) as caught:
+            aio.case_ngx_log_safe(product)
+        self.assertIn(expected, str(caught.exception))
+
+    def test_a_clean_host_publishes_counts_only(self):
+        product, podman = self.product()
+        evidence = aio.case_ngx_log_safe(product)
+        self.assertEqual(evidence["marker_occurrences"], 0)
+        self.assertEqual(evidence["refusal_events"], 1)
+        self.assertEqual(evidence["parser_status"], 400)
+        self.assertEqual(evidence["missing_resource_status"], 404)
+        self.assertEqual(evidence["upstream_down_status"], 502)
+        self.assertTrue(evidence["upstream_restored"])
+        self.assertIn("--fault-upstream", podman.scripts[0])
+        self.assertFalse(evidence["vision_exercised"])
+        self.assertIn(aio.HTTP_LOG_PROBE_SCRIPT, podman.scripts[0])
+        self.assertIn("--cover reality.testbed.internal", podman.scripts[0])
+        for value in evidence.values():
+            self.assertIsInstance(value, (str, int, float, bool, type(None)))
+
+    def test_the_vision_name_is_exercised_when_the_deployment_has_one(self):
+        product, podman = self.product(vision="vision.testbed.internal")
+        evidence = aio.case_ngx_log_safe(product)
+        self.assertTrue(evidence["vision_exercised"])
+        self.assertIn("--vision vision.testbed.internal", podman.scripts[0])
+
+    def test_the_probe_opens_the_panel_path_not_the_prefixed_root(self):
+        product, podman = self.product()
+        product.outcome = topology.InstallOutcome(
+            0, "Panel Web UI: https://panel.testbed.internal/ab12cd34/\n", "", 1.0, "install",
+        )
+        aio.case_ngx_log_safe(product)
+        self.assertIn("--path /ab12cd34/", podman.scripts[0])
+
+    def test_a_marker_in_a_managed_log_fails_the_case(self):
+        self.reject("carry the plant marker",
+                    {"counts": {"access.log": {"marker": 1, "refusal": 0, "lines": 1}}})
+
+    def test_a_truncated_window_cannot_pass(self):
+        self.reject("window was truncated",
+                    {"windows": {"error.log": {"complete": False, "bytes": 0}}})
+
+    def test_a_journal_window_that_cannot_be_read_cannot_pass(self):
+        self.reject("service journal window was truncated",
+                    {"journal": {"complete": False, "bytes": 0, "marker": -1}})
+
+    def test_a_refusal_that_left_no_fixed_event_cannot_pass(self):
+        self.reject("no fixed refusal event",
+                    {"counts": {"gowave-http-refusal.log": {"marker": 0, "refusal": 0, "lines": 0}}})
+
+    def test_a_cover_audit_that_did_not_grow_cannot_pass(self):
+        self.reject("cover audit did not grow",
+                    {"counts": {"gowave-decoy-access.log": {"marker": 0, "refusal": 0, "lines": 0}}})
+
+    def test_a_stream_log_that_did_not_grow_cannot_pass(self):
+        self.reject("Stream edge log did not grow",
+                    {"counts": {"gowave-edge-access.log": {"marker": 0, "refusal": 0, "lines": 0}}})
+
+    def test_a_port_80_answer_that_is_not_a_redirect_cannot_pass(self):
+        self.reject("port 80 answered", {"requests": {"port_80": {"status": 404}}})
+
+    def test_a_refusal_answered_with_a_status_cannot_pass(self):
+        self.reject("instead of closing", {"requests": {"refusal": {"status": 444}}})
+
+    def test_a_parser_error_that_answered_normally_cannot_pass(self):
+        self.reject("past the header buffer", {"requests": {"parser_error": {"status": 200}}})
+
+    def test_an_upstream_that_did_not_come_back_fails_the_case(self):
+        self.reject("did not answer again after the probe",
+                    {"requests": {"upstream_down": {"status": 502, "restored": False,
+                                                    "stopped": True}}})
+
+    def test_a_missing_resource_answered_with_content_fails_the_case(self):
+        self.reject("missing static resource answered",
+                    {"requests": {"missing_resource": {"status": 200}}})
+
+    def test_an_upstream_fault_that_answered_normally_fails_the_case(self):
+        self.reject("instead of a gateway error",
+                    {"requests": {"upstream_down": {"status": 200, "restored": True,
+                                                    "stopped": True}}})
+
+    def test_a_probe_that_did_not_print_json_names_the_failure(self):
+        product, _ = self.product("not json")
+        with self.assertRaises(AssertionError) as caught:
+            aio.case_ngx_log_safe(product)
+        self.assertIn("did not print JSON", str(caught.exception))
+
+    def test_a_probe_that_exited_non_zero_names_its_output(self):
+        product, _ = self.product("boom", returncode=2)
+        with self.assertRaises(AssertionError) as caught:
+            aio.case_ngx_log_safe(product)
+        self.assertIn("exited 2", str(caught.exception))
 
 
 if __name__ == "__main__":

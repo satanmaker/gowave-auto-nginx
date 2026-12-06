@@ -483,10 +483,8 @@ class Runner:
                 # than spending the rest of the budget on the next cases.
                 self._pending_abort = str(exc)
                 return
-            except Exception as exc:
-                result.message = (
-                    f"{result.message}\n[failure diagnostics: {type(exc).__name__}: {exc}]"
-                )
+            except Exception:
+                result.message = f"{result.message}\n[failure diagnostics: collector failed]"
 
     def _finish(self, result: CaseResult, started: float, evidence_before: int) -> CaseResult:
         """Stamp the duration and the evidence files this case produced."""

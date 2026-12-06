@@ -50,12 +50,125 @@ source "$SCRIPT_DIR/modules/recovery.sh"
 
 reload_nginx_strict() {
     command -v nginx >/dev/null 2>&1 || { echo "Fatal: NGINX binary is unavailable." >&2; return 1; }
-    nginx -t
+    nginx -t || return 1
     if command -v systemctl >/dev/null 2>&1; then
-        systemctl reload nginx || systemctl restart nginx
+        systemctl reload nginx || systemctl restart nginx || return 1
         systemctl is-active --quiet nginx
     fi
 }
+
+# Snapshot only paths owned or modified by production NGINX generation. The
+# caller supplies the root so the transaction can be exercised without /etc.
+activate_production_nginx() (
+    local root="$1" panel="$2" reality="$3" vision="$4" cover="$5" mode="$6"
+    local panel_live="$7" reality_live="$8"
+    local snapshot path restore_tmp cover_links index=0 failed=0 active=0
+    local -a paths=(
+        "$root/nginx.conf"
+        "$root/stream-enabled/gowave-stream.conf" "$root/conf.d/gowave-http.conf"
+        "$root/conf.d/gowave-panel.conf" "$root/conf.d/gowave-decoy.conf"
+        "$root/conf.d/gowave-vision-fallback.conf"
+    )
+    if [[ ! -e "$root/modules-enabled/50-mod-stream.conf" && ! -L "$root/modules-enabled/50-mod-stream.conf" ]]; then
+        paths+=("$root/modules-enabled/50-mod-stream.conf")
+    fi
+    snapshot=$(mktemp -d) || return 1
+    track_temp_dir "$snapshot"
+    for path in "${paths[@]}"; do
+        if [[ -e "$path" || -L "$path" ]]; then
+            if [[ -L "$path" || ! -f "$path" ]]; then
+                echo "Error: refusing to replace non-regular file $path." >&2
+                return 1
+            fi
+            cp -a -- "$path" "$snapshot/$index" || return 1
+        fi
+        index=$((index + 1))
+    done
+    if [[ -L "$COVER_REALITY_ROOT" || ( -e "$COVER_REALITY_ROOT" && ! -d "$COVER_REALITY_ROOT" ) ]]; then
+        echo "Error: refusing to replace non-directory cover root." >&2
+        return 1
+    fi
+    if [[ -d "$COVER_REALITY_ROOT" ]]; then
+        cp -a -- "$COVER_REALITY_ROOT" "$snapshot/cover" || return 1
+    fi
+    sync -f "$snapshot" || return 1
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet nginx; then active=1; fi
+    printf '%s\0' "${paths[@]}" > "$snapshot/paths.nul" || return 1
+    printf '%s\n' "$COVER_REALITY_ROOT" > "$snapshot/cover-root" || return 1
+    printf '%s\n' "$active" > "$snapshot/nginx-was-active" || return 1
+    sync "$snapshot/paths.nul" "$snapshot/cover-root" "$snapshot/nginx-was-active" "$snapshot" || return 1
+    trap 'trap - EXIT HUP INT TERM; echo "CRITICAL: NGINX activation interrupted; snapshot retained at $snapshot; manual recovery required." >&2; exit 1' HUP INT TERM
+    if ensure_nginx_stream_block "$root/nginx.conf" &&
+       generate_stream_config "$panel" "$reality" "$root/stream-enabled/gowave-stream.conf" /proc/net/if_inet6 "$vision" "$cover" "$mode" &&
+       generate_production_http_vhost "$panel" "$reality" "$root/conf.d/gowave-http.conf" /proc/net/if_inet6 "$vision" "$cover" &&
+       generate_panel_https_vhost "$panel" "$root/conf.d/gowave-panel.conf" nginx "$panel_live" &&
+       generate_decoy_vhost "$reality" "$root/conf.d/gowave-decoy.conf" nginx "$COVER_REALITY_ROOT" "$cover" "$reality_live" &&
+       { [[ "$mode" != all-in-one || -z "$vision" ]] || generate_vision_fallback_vhost "$vision" "$root/conf.d/gowave-vision-fallback.conf"; } &&
+       reload_nginx_strict; then
+        trap - HUP INT TERM
+        release_temp_dir "$snapshot"
+        return $?
+    fi
+    echo "Error: production NGINX activation failed; restoring previous configuration." >&2
+    index=0
+    for path in "${paths[@]}"; do
+        if [[ -e "$snapshot/$index" || -L "$snapshot/$index" ]]; then
+            restore_tmp=$(mktemp "${path}.restore.XXXXXX") || { failed=1; index=$((index + 1)); continue; }
+            if ! cp -p -- "$snapshot/$index" "$restore_tmp" || ! sync "$restore_tmp" || \
+               ! mv -f -- "$restore_tmp" "$path" || ! sync "$(dirname "$path")"; then
+                rm -f -- "$restore_tmp" || true
+                failed=1
+            fi
+        else
+            if [[ -e "$path" || -L "$path" ]]; then
+                rm -f -- "$path" && sync "$(dirname "$path")" || failed=1
+            fi
+        fi
+        index=$((index + 1))
+    done
+    if [[ -d "$snapshot/cover" ]]; then
+        if [[ -L "$COVER_REALITY_ROOT" || ( -e "$COVER_REALITY_ROOT" && ! -d "$COVER_REALITY_ROOT" ) ]]; then
+            echo "CRITICAL: cover root changed type; refusing to follow it during rollback." >&2
+            failed=1
+        else
+            cover_links=""
+            if [[ -d "$COVER_REALITY_ROOT" ]] && ! cover_links=$(find "$COVER_REALITY_ROOT" -mindepth 1 -type l -print -quit); then
+                echo "CRITICAL: cover tree could not be inspected; refusing restoration." >&2
+                failed=1
+            elif [[ -n "$cover_links" ]]; then
+                echo "CRITICAL: cover tree contains a symlink; refusing to restore through it." >&2
+                failed=1
+            else
+                mkdir -p "$COVER_REALITY_ROOT" && cp -a -- "$snapshot/cover/." "$COVER_REALITY_ROOT/" || failed=1
+            fi
+        fi
+        if ! diff -qr -- "$snapshot/cover" "$COVER_REALITY_ROOT" >/dev/null 2>&1; then
+            echo "CRITICAL: cover contents differ from the snapshot; extra or changed files require operator review." >&2
+            failed=1
+        fi
+    elif [[ -e "$COVER_REALITY_ROOT" || -L "$COVER_REALITY_ROOT" ]]; then
+        echo "CRITICAL: cover root was created during the failed activation; operator review is required." >&2
+        failed=1
+    fi
+    if (( active )); then
+        reload_nginx_strict || failed=1
+    elif command -v systemctl >/dev/null 2>&1; then
+        systemctl stop nginx || failed=1
+    fi
+    if (( failed )); then
+        # Move the snapshot out of the tracked scratch path before EXIT cleanup.
+        local recovery=/var/lib/gowave-auto-nginx/recovery
+        if mkdir -p "$recovery" && mv -- "$snapshot" "$recovery/nginx-rollback-$(basename "$snapshot")"; then
+            echo "CRITICAL: NGINX rollback incomplete; snapshot retained in $recovery/nginx-rollback-$(basename "$snapshot")." >&2
+        else
+            trap - EXIT
+            echo "CRITICAL: NGINX rollback incomplete; snapshot retained at $snapshot (could not move it to $recovery)." >&2
+        fi
+    else
+        release_temp_dir "$snapshot" || echo "WARNING: Could not remove NGINX snapshot." >&2
+    fi
+    return 1
+)
 
 verify_public_tls_sni() {
     local domain="$1"
@@ -487,11 +600,12 @@ cmd_install() {
     # Taking it down there is downtime for a live target, and the ACME stage
     # relies on that running vhost to answer challenges from the same webroot.
     local managed_nginx_in_place=0
+    local nginx_was_active=0 bootstrap_nginx_activated=0 bootstrap_nginx_created=0
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet nginx; then
+        nginx_was_active=1
+    fi
     if [[ -f /etc/nginx/stream-enabled/gowave-stream.conf && -f /etc/nginx/conf.d/gowave-http.conf ]]; then
         managed_nginx_in_place=1
-    fi
-    if (( managed_nginx_in_place == 0 )) && command -v systemctl >/dev/null 2>&1; then
-        systemctl stop nginx 2>/dev/null || true
     fi
     run_preflight_panel
 
@@ -547,7 +661,20 @@ cmd_install() {
         if [[ -n "$vision_domain" ]]; then
             restore_acme_lineage "$acme_tx_id" "$vision_lineage" 2>/dev/null || rollback_failed=1
         fi
-        rm -f /etc/nginx/conf.d/00-bootstrap-acme.conf || rollback_failed=1
+        if (( bootstrap_nginx_created == 1 )); then
+            rm -f /etc/nginx/conf.d/00-bootstrap-acme.conf || rollback_failed=1
+            bootstrap_nginx_created=0
+        fi
+        if (( managed_nginx_in_place == 0 )); then
+            if (( bootstrap_nginx_activated == 1 )); then
+                if (( nginx_was_active == 1 )); then
+                    reload_nginx_strict || rollback_failed=1
+                else
+                    systemctl stop nginx || rollback_failed=1
+                fi
+                bootstrap_nginx_activated=0
+            fi
+        fi
         if [[ "$rollback_failed" -ne 0 ]]; then
             echo "CRITICAL: ACME rollback incomplete; certificate lineage or deploy-hook restoration failed. Recovery snapshot retained for operator intervention." >&2
         else
@@ -578,10 +705,16 @@ cmd_install() {
             # server name NGINX is serving.
             true
         else
+            if [[ -e /etc/nginx/conf.d/00-bootstrap-acme.conf || -L /etc/nginx/conf.d/00-bootstrap-acme.conf ]]; then
+                echo "Error: Existing bootstrap NGINX configuration requires operator review; refusing to overwrite it." >&2
+                return 1
+            fi
+            bootstrap_nginx_created=1
             if ! generate_bootstrap_acme_vhost "$panel_domain" "$reality_domain" "/etc/nginx/conf.d/00-bootstrap-acme.conf" "/proc/net/if_inet6" "$vision_domain" "$cover_domain"; then
                 echo "Error: Failed to generate bootstrap ACME NGINX configuration." >&2
                 return 1
             fi
+            bootstrap_nginx_activated=1
             if ! reload_nginx_strict; then
                 echo "Error: Failed to activate bootstrap ACME NGINX configuration." >&2
                 return 1
@@ -642,7 +775,10 @@ cmd_install() {
                 || return 1
         fi
 
-        rm -f /etc/nginx/conf.d/00-bootstrap-acme.conf
+        if (( bootstrap_nginx_created == 1 )); then
+            rm -f /etc/nginx/conf.d/00-bootstrap-acme.conf || return 1
+            bootstrap_nginx_created=0
+        fi
         return 0
     }
 
@@ -669,17 +805,8 @@ cmd_install() {
 
     # Step 5: NGINX Configuration
     CURRENT_STEP="install: nginx"
-    ensure_nginx_stream_block
-    generate_stream_config "$panel_domain" "$reality_domain" "/etc/nginx/stream-enabled/gowave-stream.conf" "/proc/net/if_inet6" "$vision_domain" "$cover_domain" "$install_mode"
-    generate_production_http_vhost "$panel_domain" "$reality_domain" "/etc/nginx/conf.d/gowave-http.conf" "/proc/net/if_inet6" "$vision_domain" "$cover_domain"
-    generate_panel_https_vhost "$panel_domain" "/etc/nginx/conf.d/gowave-panel.conf" nginx "$panel_live"
-    generate_decoy_vhost "$reality_domain" "/etc/nginx/conf.d/gowave-decoy.conf" nginx "$COVER_REALITY_ROOT" "$cover_domain" "$reality_live"
-    if [[ "$install_mode" == "all-in-one" && -n "$vision_domain" ]]; then
-        generate_vision_fallback_vhost "$vision_domain"
-    fi
-    configure_certbot_deploy_hook "$acme_tx_id"
-
-    reload_nginx_strict
+    configure_certbot_deploy_hook "$acme_tx_id" || return 1
+    activate_production_nginx /etc/nginx "$panel_domain" "$reality_domain" "$vision_domain" "$cover_domain" "$install_mode" "$panel_live" "$reality_live" || return 1
 
     # A renewal path nobody exercised is an assumption: the production vhost is
     # what answers the next HTTP-01 challenge, and the recorded authenticator and
@@ -2369,7 +2496,7 @@ from modules.recovery import write_journal_atomically
 write_journal_atomically(str(p), data)
 PY
 
-    generate_bootstrap_acme_vhost "$new_panel_domain" "$new_reality_domain" "/etc/nginx/conf.d/00-bootstrap-acme.conf" "/proc/net/if_inet6" "" "$cover_domain"
+    generate_bootstrap_acme_vhost "$new_panel_domain" "$new_reality_domain" "/etc/nginx/conf.d/00-bootstrap-acme.conf" "/proc/net/if_inet6" "" "$cover_domain" no
     reload_nginx_strict || { rollback_domain_change "bootstrap NGINX activation failed"; return 1; }
 
     local certbot_extra_args=()

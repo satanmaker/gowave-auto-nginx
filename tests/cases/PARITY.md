@@ -221,6 +221,8 @@ be published.
 - **SUB-EDGE-BAD** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **NGX-HYGIENE** — promotion target: All-in-One Master VPS Installation Verification
 - **NGX-SCANNER** — promotion target: All-in-One Master VPS Installation Verification
+- **MN-LOG-SAFE** — promotion target: All-in-One Master VPS Installation Verification
+- **NGX-LOG-SAFE** — promotion target: All-in-One Master VPS Installation Verification
 - **PRE-INPUTS** — promotion target: All-in-One Master VPS Installation Verification
 - **PRE-INPUTS-BAD** — promotion target: All-in-One Master VPS Installation Verification
 - **SUB-JSON-SHAPES** — promotion target: Real Subscription Delivery and User-Agent Policy

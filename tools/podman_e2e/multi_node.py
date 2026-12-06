@@ -224,6 +224,7 @@ ACME_CHALLENGE_TOKEN = "gowave-e2e-http01-token"
 # SNI before NGINX or a transport sees a byte, so a scanning client meets the
 # site, the refusals and the handshake behaviour installed for its own name.
 WORKER_EDGE_CASE_ID = "MN-WORKER-EDGE"
+LOG_SAFE_BOTH_CASE_ID = "MN-LOG-SAFE"
 WORKER_EDGE_TIMEOUT_SECONDS = 480
 WORKER_EDGE_PROBE_TIMEOUT_SECONDS = 30
 WORKER_EDGE_PATH_TIMEOUT_SECONDS = 5
@@ -8472,6 +8473,72 @@ def require_worker_edge_not_found(case_id: str, label: str, observed: Dict[str, 
     }
 
 
+def case_log_safe_both_nodes(product: MultiNodeProduct) -> Dict[str, Any]:
+    """MN-LOG-SAFE: neither node of the cluster records the text it received.
+
+    The same probe that reads the All-in-One host is run once per role, because
+    the policy is emitted per role: the Master writes the Panel vhost and the
+    Worker writes its own cover and refusal vhosts from a streamed payload. One
+    marker is planted on each node's port 80, its HTTPS name, its cover, its
+    Vision fallback when that node has one, an intentional refusal and a request
+    line the parser rejects; then each node's appended records and journal are
+    counted for it, beside the positive controls that show those records were
+    written at all.
+
+    Both roles are read before either is asserted about, so a Worker that leaks
+    is not hidden by a Master that does not.
+    """
+    case = LOG_SAFE_BOTH_CASE_ID
+    host = product.require_worker()
+
+    master_facts = aio.http_log_probe_facts(
+        product.podman, host.target_name, host.panel_domain,
+        cover=host.reality_domain or "",
+        vision=host.vision_domain or "",
+        path=product.master.dashboard_path(),
+        fault_upstream=True,
+        case_id=case,
+    )
+    master = aio.require_safe_http_logs(
+        case, master_facts, role="master",
+        vision_exercised=bool(host.vision_domain),
+    )
+
+    # The refusal this probe reads is the managed worker name's own: /api/ is
+    # closed there, while the camouflage name serves a site and answers an
+    # unknown path with its own 404. Port 80, the HTTPS surface and the refusal
+    # are therefore read on the worker's managed name, and the cover beside it.
+    worker_facts = aio.http_log_probe_facts(
+        product.podman, host.worker_name, host.worker_domain,
+        cover=host.worker_reality_domain or "",
+        vision=getattr(host, "worker_vision_domain", "") or "",
+        verify=False,
+        case_id=case,
+    )
+    worker = aio.require_safe_http_logs(
+        case, worker_facts, role="worker",
+        vision_exercised=bool(getattr(host, "worker_vision_domain", None)),
+    )
+
+    return {
+        "master_marker_occurrences": master["marker_occurrences"],
+        "master_refusal_events": master["refusal_events"],
+        "master_cover_records": master["cover_records"],
+        "master_edge_records": master["edge_records"],
+        "master_vision_exercised": master["vision_exercised"],
+        "master_missing_resource_status": master["missing_resource_status"],
+        "master_upstream_down_status": master["upstream_down_status"],
+        "master_upstream_restored": master["upstream_restored"],
+        "worker_marker_occurrences": worker["marker_occurrences"],
+        "worker_refusal_events": worker["refusal_events"],
+        "worker_cover_records": worker["cover_records"],
+        "worker_edge_records": worker["edge_records"],
+        "worker_vision_exercised": worker["vision_exercised"],
+        "worker_logs_inspected": worker["logs_inspected"],
+        "worker_missing_resource_status": worker["missing_resource_status"],
+    }
+
+
 def case_worker_edge(product: MultiNodeProduct) -> Dict[str, Any]:
     """MN-WORKER-EDGE: the Worker's public 443 is the surface a scanner meets.
 
@@ -12713,6 +12780,11 @@ def cases(
         # the cases below until the migration case rewrites its edge on purpose.
         Case(WORKER_EDGE_CASE_ID, "multi-node",
              lambda context: case_worker_edge(product),
+             timeout_seconds=WORKER_EDGE_TIMEOUT_SECONDS),
+        # Read in the same healthy window: the logging policy is install-time
+        # state of both roles, and the case plants its own marker on each.
+        Case(LOG_SAFE_BOTH_CASE_ID, "multi-node",
+             lambda context: case_log_safe_both_nodes(product),
              timeout_seconds=WORKER_EDGE_TIMEOUT_SECONDS),
         # The refusal case steers the fixture zone and puts it back before it
         # returns, so it runs beside the other reads of a healthy cluster.

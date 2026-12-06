@@ -213,21 +213,14 @@ ensure_nginx_stream_block() {
         return 0
     fi
 
-    # Remove default site if present to avoid port 80 default_server conflicts
-    if [[ "$(id -u)" -eq 0 ]] || [[ -w "/etc/nginx/sites-enabled" ]]; then
-        if [[ -e /etc/nginx/sites-enabled/default ]]; then
-            rm -f /etc/nginx/sites-enabled/default
-        fi
-    fi
-
     if [[ "$(id -u)" -eq 0 ]] || [[ -w "/etc/nginx" ]]; then
-        mkdir -p /etc/nginx/stream-enabled
+        mkdir -p /etc/nginx/stream-enabled || return 1
     fi
 
     if ! grep -q 'stream-enabled' "$nginx_conf"; then
         echo "Injecting top-level stream block into $nginx_conf..."
         # Wrap outside http {}
-        cat >> "$nginx_conf" <<'EOF'
+        cat >> "$nginx_conf" <<'EOF' || return 1
 
 # Managed by GoWave Auto NGINX: Stream SNI Multiplexer
 stream {
@@ -240,7 +233,7 @@ EOF
     if [[ "$(id -u)" -eq 0 ]] || [[ -w "/etc/nginx/modules-enabled" ]]; then
         if [[ -d /etc/nginx/modules-enabled ]] && [[ ! -f /etc/nginx/modules-enabled/50-mod-stream.conf ]]; then
             if [[ -f /usr/lib/nginx/modules/ngx_stream_module.so ]]; then
-                echo "load_module modules/ngx_stream_module.so;" > /etc/nginx/modules-enabled/50-mod-stream.conf
+                echo "load_module modules/ngx_stream_module.so;" > /etc/nginx/modules-enabled/50-mod-stream.conf || return 1
             fi
         fi
     fi
@@ -255,7 +248,7 @@ generate_stream_config() {
     local cover_domain="${6:-}"
     local install_mode="${7:-${GOWAVE_INSTALL_MODE:-all-in-one}}"
 
-    mkdir -p "$(dirname "$out_file")"
+    mkdir -p "$(dirname "$out_file")" || return 1
 
     local listen_v6=""
     if check_kernel_ipv6 "$if_inet6" 2>/dev/null; then
@@ -288,7 +281,7 @@ generate_stream_config() {
         done < <(cover_site_names "$cover_domain")
     fi
 
-    cat > "$out_file" <<EOF
+    cat > "$out_file" <<EOF || return 1
 # Managed by GoWave Auto NGINX: Port 443 Stream SNI Router
 # The edge log is the operator's own view of this layer: one line per
 # connection, naming the SNI the client sent and where it came from. The Panel
@@ -324,16 +317,23 @@ generate_bootstrap_acme_vhost() {
     local if_inet6="${4:-/proc/net/if_inet6}"
     local vision_domain="${5:-}"
     local cover_domain="${6:-}"
+    local default_listener="${7:-yes}"
 
-    mkdir -p "$(dirname "$out_file")"
+    mkdir -p "$(dirname "$out_file")" || return 1
     if [[ "$(id -u)" -eq 0 ]] || [[ -w "/var/www" ]]; then
-        mkdir -p "$ACME_WEBROOT"
+        mkdir -p "$ACME_WEBROOT" || return 1
         chmod 0755 "$ACME_WEBROOT" 2>/dev/null || true
     fi
 
-    local listen_v6=""
+    local listen_v4="listen 80;" listen_v6=""
+    if [[ "$default_listener" == yes ]]; then
+        listen_v4="listen 80 default_server;"
+    fi
     if check_kernel_ipv6 "$if_inet6" 2>/dev/null; then
         listen_v6="listen [::]:80;"
+        if [[ "$default_listener" == yes ]]; then
+            listen_v6="listen [::]:80 default_server;"
+        fi
     fi
 
     local server_names="$panel_domain $reality_domain"
@@ -348,18 +348,22 @@ generate_bootstrap_acme_vhost() {
         done < <(cover_site_names "$cover_domain")
     fi
 
-    cat > "$out_file" <<EOF
+    cat > "$out_file" <<EOF || return 1
 # Managed by GoWave Auto NGINX: Bootstrap ACME
+log_format gowave_bootstrap_refusal 'refusal \$status';
 server {
-    listen 80;
+    $listen_v4
     $listen_v6
     server_name $server_names;
+    access_log off;
+    error_log /dev/null;
 
     location /.well-known/acme-challenge/ {
         root $ACME_WEBROOT;
     }
 
     location / {
+        access_log /var/log/nginx/gowave-http-refusal.log gowave_bootstrap_refusal;
         return 444;
     }
 }
@@ -374,15 +378,15 @@ generate_production_http_vhost() {
     local vision_domain="${5:-}"
     local cover_domain="${6:-}"
 
-    mkdir -p "$(dirname "$out_file")"
+    mkdir -p "$(dirname "$out_file")" || return 1
     if [[ "$(id -u)" -eq 0 ]] || [[ -w "/var/www" ]]; then
-        mkdir -p "$ACME_WEBROOT"
+        mkdir -p "$ACME_WEBROOT" || return 1
         chmod 0755 "$ACME_WEBROOT" 2>/dev/null || true
     fi
 
     local listen_v6=""
     if check_kernel_ipv6 "$if_inet6" 2>/dev/null; then
-        listen_v6="listen [::]:80;"
+        listen_v6="listen [::]:80 default_server;"
     fi
 
     local server_names="$panel_domain $reality_domain"
@@ -404,12 +408,16 @@ generate_production_http_vhost() {
         done < <(cover_site_names "$cover_domain")
     fi
 
-    cat > "$out_file" <<EOF
+    cat > "$out_file" <<EOF || return 1
 # Managed by GoWave Auto NGINX: Port 80 ACME Challenge & Redirects
+log_format gowave_http_refusal 'refusal \$status';
 server {
     listen 80 default_server;
     $listen_v6
     server_name $server_names;
+    set \$gowave_http_refused 0;
+    access_log /var/log/nginx/gowave-http-refusal.log gowave_http_refusal if=\$gowave_http_refused;
+    error_log /dev/null;
 
     location /.well-known/acme-challenge/ {
         root $ACME_WEBROOT;
@@ -419,6 +427,7 @@ server {
         if (\$host ~* ^(${redirect_regex})\$) {
             return 301 https://\$host\$request_uri;
         }
+        set \$gowave_http_refused 1;
         return 444;
     }
 }
@@ -497,9 +506,9 @@ generate_panel_https_vhost() {
     # /etc/letsencrypt/live/<domain> this used to spell would not exist there.
     local live_dir="${4:-/etc/letsencrypt/live/$panel_domain}"
 
-    mkdir -p "$(dirname "$out_file")"
+    mkdir -p "$(dirname "$out_file")" || return 1
     local listen_directive
-    listen_directive=$(render_nginx_listen_ssl_http2 "127.0.0.1:7443" "proxy_protocol" "$nginx_bin")
+    listen_directive=$(render_nginx_listen_ssl_http2 "127.0.0.1:7443" "proxy_protocol" "$nginx_bin") || return 1
 
     # The Panel reads a client address from any of these headers before it falls
     # back to the socket (internal/httpx.ClientIP), and the first one it finds
@@ -513,8 +522,9 @@ generate_panel_https_vhost() {
         client_ip_clears+="        proxy_set_header ${trusted_header} \"\";"$'\n'
     done
 
-    cat > "$out_file" <<EOF
+    cat > "$out_file" <<EOF || return 1
 # Managed by GoWave Auto NGINX: Panel HTTPS Listener & Transports
+log_format gowave_panel_refusal 'refusal \$status';
 # One classification for the subscription route: a messenger or crawler that
 # fetches a pasted link is answered empty, every other caller keeps the Panel's
 # own decision. An absent header stays on the default branch, so the Panel's own
@@ -553,6 +563,9 @@ server {
     $listen_directive
     server_name $panel_domain;
     server_tokens off;
+    set \$gowave_panel_refused 0;
+    access_log /var/log/nginx/gowave-http-refusal.log gowave_panel_refusal if=\$gowave_panel_refused;
+    error_log /dev/null;
 
     set_real_ip_from 127.0.0.1;
     real_ip_header proxy_protocol;
@@ -565,6 +578,7 @@ server {
     # Server level, so a raw target that normalises out of the prefix is still
     # refused, and nothing reaches the Panel.
     if (\$gowave_sub_path_bad) {
+        set \$gowave_panel_refused 1;
         return 444;
     }
 
@@ -572,6 +586,7 @@ server {
     # never indexed; the request line carries the shortUuid and stays out of the
     # access log.
     location ^~ /api/sub/ {
+        access_log /var/log/nginx/gowave-http-refusal.log gowave_panel_refusal if=\$gowave_panel_refused;
         proxy_pass http://127.0.0.1:3000;
         proxy_http_version 1.1;
         proxy_set_header Host \$host;
@@ -582,7 +597,6 @@ ${client_ip_clears}
         proxy_set_header User-Agent \$http_user_agent;
         add_header Cache-Control "no-store, private" always;
         add_header X-Robots-Tag "noindex, nofollow, noarchive, nosnippet" always;
-        access_log off;
         if (\$gowave_sub_ua_class = preview) {
             return 204;
         }
@@ -603,6 +617,7 @@ ${client_ip_clears}
     # dashboard asset occupies. A broad dotfile rule is deliberately avoided, so
     # a future .well-known path or hashed asset is not shadowed.
     location ~* ^/(?:\.env|\.git|\.ds_store|wp-login\.php|wp-admin|phpmyadmin|server-status|actuator)(/|\$) {
+        set \$gowave_panel_refused 1;
         return 444;
     }
 
@@ -669,7 +684,7 @@ generate_decoy_vhost() {
     # lineage named differently from the name it covers.
     local live_dir="${6:-/etc/letsencrypt/live/$reality_domain}"
 
-    mkdir -p "$(dirname "$out_file")"
+    mkdir -p "$(dirname "$out_file")" || return 1
     if [[ "$(id -u)" -eq 0 ]] || [[ -w "/var/www" ]] || [[ -w "$(dirname "$cover_root")" ]] || [[ -d "$cover_root" && -w "$cover_root" ]]; then
         # The decoy is the visible face of the deployment, so it is always
         # rendered: an unsubstituted template is an obvious tell.
@@ -690,10 +705,11 @@ generate_decoy_vhost() {
         done < <(cover_site_names "$cover_domain")
     fi
     local listen_directive
-    listen_directive=$(render_nginx_listen_ssl_http2 "127.0.0.1:9443" "proxy_protocol" "$nginx_bin")
+    listen_directive=$(render_nginx_listen_ssl_http2 "127.0.0.1:9443" "proxy_protocol" "$nginx_bin") || return 1
 
-    cat > "$out_file" <<EOF
+    cat > "$out_file" <<EOF || return 1
 # Managed by GoWave Auto NGINX: REALITY Fallback Camouflage Decoy
+log_format gowave_cover 'cover \$time_iso8601 \$remote_addr \$status';
 server {
     $listen_directive
     server_name $reality_domain$cover_names;
@@ -711,7 +727,8 @@ server {
     error_page 404 /404.html;
 
     # Dedicated probe security audit log recording PROXY-restored remote_addr
-    access_log $DECOY_ACCESS_LOG combined;
+    access_log $DECOY_ACCESS_LOG gowave_cover;
+    error_log /dev/null;
 
     location / {
         try_files \$uri \$uri/ =404;
@@ -719,7 +736,7 @@ server {
 }
 EOF
     if [[ -n "$cover_alias" ]]; then
-        cat >> "$out_file" <<EOF
+        cat >> "$out_file" <<EOF || return 1
 
 # The verified alias redirects to the apex. The certificate still names it, and
 # a challenge over port 80 is answered by the port-80 vhost, not here.
@@ -735,7 +752,8 @@ server {
     ssl_certificate $live_dir/fullchain.pem;
     ssl_certificate_key $live_dir/privkey.pem;
 
-    access_log $DECOY_ACCESS_LOG combined;
+    access_log $DECOY_ACCESS_LOG gowave_cover;
+    error_log /dev/null;
 
     location / {
         return 301 https://$cover_domain\$request_uri;
@@ -751,17 +769,20 @@ generate_vision_fallback_vhost() {
     local out_file="${2:-/etc/nginx/conf.d/gowave-vision-fallback.conf}"
     local cover_root="${3:-$COVER_REALITY_ROOT}"
 
-    mkdir -p "$(dirname "$out_file")"
+    mkdir -p "$(dirname "$out_file")" || return 1
     if [[ "$(id -u)" -eq 0 ]] || [[ -w "/var/www" ]] || [[ -w "$(dirname "$cover_root")" ]] || [[ -d "$cover_root" && -w "$cover_root" ]]; then
         render_cover_site "$cover_root" "$vision_domain" || return 1
     fi
 
-    cat > "$out_file" <<EOF
+    cat > "$out_file" <<EOF || return 1
 # Managed by GoWave Auto NGINX: VLESS XTLS Vision Fallback Cover Site
+log_format gowave_vision_cover 'cover \$time_iso8601 \$remote_addr \$status';
 server {
     listen 127.0.0.1:9444 proxy_protocol;
     server_name $vision_domain;
     server_tokens off;
+    access_log /var/log/nginx/gowave-vision-fallback-access.log gowave_vision_cover;
+    error_log /dev/null;
 
     set_real_ip_from 127.0.0.1;
     real_ip_header proxy_protocol;

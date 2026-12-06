@@ -788,6 +788,7 @@ worker_mutation_targets() {
 /usr/local/bin/xray
 /etc/nginx/conf.d/00-worker-acme-challenge.conf
 /etc/nginx/conf.d/00-bootstrap-worker-acme.conf
+/etc/nginx/conf.d/00-gowave-worker-log-formats.conf
 /etc/nginx/conf.d/gowave-worker-https.conf
 /etc/nginx/conf.d/gowave-worker-decoy.conf
 /etc/nginx/conf.d/gowave-worker-vision-fallback.conf
@@ -3077,6 +3078,7 @@ worker_mutation_targets() {
 /usr/local/bin/xray
 /etc/nginx/conf.d/00-worker-acme-challenge.conf
 /etc/nginx/conf.d/00-bootstrap-worker-acme.conf
+/etc/nginx/conf.d/00-gowave-worker-log-formats.conf
 /etc/nginx/conf.d/gowave-worker-https.conf
 /etc/nginx/conf.d/gowave-worker-decoy.conf
 /etc/nginx/conf.d/gowave-worker-vision-fallback.conf
@@ -5148,14 +5150,24 @@ configure_edge_nginx() {
     # ordinary HTTPS visit; a host this Worker was never configured with is
     # refused, which is also what keeps a shared zone's apex from being served.
     local managed_http_regex="${WORKER_DOMAIN//./\\.}|${REALITY_DOMAIN//./\\.}"
+    local http_listen_v6=""
+    if kernel_has_ipv6; then
+        http_listen_v6="listen [::]:80 default_server;"
+    fi
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
         managed_http_regex+="|${VISION_DOMAIN//./\\.}"
     fi
-    cat > /etc/nginx/conf.d/00-worker-acme-challenge.conf <<EOF
+    _NGINX_BOOTSTRAP_CREATED=1
+    cat > /etc/nginx/conf.d/00-worker-acme-challenge.conf <<EOF || return 1
 # Managed by GoWave Auto NGINX: Worker Port 80 ACME Challenge
+log_format gowave_worker_http_refusal 'refusal \$status';
 server {
-    listen 80;
+    listen 80 default_server;
+    $http_listen_v6
     server_name $WORKER_DOMAIN $REALITY_DOMAIN ${VISION_DOMAIN:-};
+    set \$gowave_worker_http_refused 0;
+    access_log /var/log/nginx/gowave-http-refusal.log gowave_worker_http_refusal if=\$gowave_worker_http_refused;
+    error_log /dev/null;
     location /.well-known/acme-challenge/ {
         root /var/www/gowave-acme;
     }
@@ -5163,13 +5175,13 @@ server {
         if (\$host ~* ^(${managed_http_regex})\$) {
             return 301 https://\$host\$request_uri;
         }
+        set \$gowave_worker_http_refused 1;
         return 444;
     }
 }
 EOF
-    _NGINX_BOOTSTRAP_CREATED=1
-    nginx -t
-    systemctl reload nginx || systemctl restart nginx
+    nginx -t || return 1
+    systemctl reload nginx || systemctl restart nginx || return 1
     systemctl is-active --quiet nginx || { echo "Fatal: NGINX failed to activate bootstrap ACME config" >&2; return 1; }
 
     local certbot_extra_args=()
@@ -5229,8 +5241,11 @@ EOF
     # Hook top-level stream if missing
     if ! grep -q 'stream-enabled' /etc/nginx/nginx.conf; then
         _STREAM_INCLUDE_ADDED=1
-        sed -i '/events {/i stream { include /etc/nginx/stream-enabled/*.conf; }' /etc/nginx/nginx.conf || \
-        echo "stream { include /etc/nginx/stream-enabled/*.conf; }" >> /etc/nginx/nginx.conf
+        sed -i '/events {/i stream { include /etc/nginx/stream-enabled/*.conf; }' /etc/nginx/nginx.conf || return 1
+        grep -q 'stream-enabled' /etc/nginx/nginx.conf || {
+            echo "Fatal: NGINX stream include could not be installed." >&2
+            return 1
+        }
     fi
 
     local listen_v6=""
@@ -5244,7 +5259,8 @@ EOF
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
         worker_vision="    $VISION_DOMAIN 127.0.0.1:8444;"
     fi
-    cat > /etc/nginx/stream-enabled/gowave-worker-stream.conf <<EOF
+    _NGINX_CONFIGS_CREATED=1
+    cat > /etc/nginx/stream-enabled/gowave-worker-stream.conf <<EOF || return 1
 # Managed by GoWave Auto NGINX: Worker Edge Stream
 # Same edge log as the Master: the Worker's 443 is the surface a client meets,
 # so an operator diagnosing "did this node carry the connection" reads here.
@@ -5280,13 +5296,25 @@ EOF
     http2 on;"
     fi
 
+    # Every worker vhost that writes a fixed record names a format, and conf.d is
+    # read in lexical order: a format declared beside one vhost is still unknown
+    # to a vhost file that sorts first. Both are declared once, in a file whose
+    # name sorts before all of them.
+    cat > /etc/nginx/conf.d/00-gowave-worker-log-formats.conf <<EOF || return 1
+# Managed by GoWave Auto NGINX: Worker fixed access-log formats
+log_format gowave_worker_refusal 'refusal \$status';
+log_format gowave_worker_cover 'cover \$time_iso8601 \$remote_addr \$status';
+EOF
+
     # Edge HTTPS listener on 7443
-    cat > /etc/nginx/conf.d/gowave-worker-https.conf <<EOF
+    cat > /etc/nginx/conf.d/gowave-worker-https.conf <<EOF || return 1
 # Managed by GoWave Auto NGINX: Worker Edge HTTPS
 server {
     $listen_7443
     server_name $WORKER_DOMAIN;
     server_tokens off;
+    access_log /var/log/nginx/gowave-decoy-access.log gowave_worker_cover;
+    error_log /dev/null;
 
     set_real_ip_from 127.0.0.1;
     real_ip_header proxy_protocol;
@@ -5307,10 +5335,12 @@ server {
     # refused before static handling, so a probe reads no control content and
     # nothing reaches a transport.
     location ^~ /api/ {
+        access_log /var/log/nginx/gowave-http-refusal.log gowave_worker_refusal;
         return 444;
     }
 
     location ^~ /xhttp-down/ {
+        access_log off;
         grpc_pass grpc://127.0.0.1:10001;
         client_max_body_size 0;
         client_body_timeout 1h;
@@ -5323,6 +5353,7 @@ server {
     }
 
     location = /ws {
+        access_log off;
         proxy_pass http://127.0.0.1:10002;
         proxy_http_version 1.1;
         proxy_set_header Upgrade \$http_upgrade;
@@ -5335,6 +5366,7 @@ server {
     }
 
     location /trojan-grpc {
+        access_log off;
         grpc_pass grpc://127.0.0.1:10003;
         grpc_read_timeout 1h;
         grpc_send_timeout 1h;
@@ -5348,7 +5380,7 @@ server {
 EOF
 
     # Decoy on 9443
-    cat > /etc/nginx/conf.d/gowave-worker-decoy.conf <<EOF
+    cat > /etc/nginx/conf.d/gowave-worker-decoy.conf <<EOF || return 1
 # Managed by GoWave Auto NGINX: Worker Edge Decoy
 server {
     $listen_9443
@@ -5363,13 +5395,14 @@ server {
     root /var/www/gowave-auto-nginx/cover-reality;
     index index.html;
     error_page 404 /404.html;
-    access_log /var/log/nginx/gowave-decoy-access.log;
+    access_log /var/log/nginx/gowave-decoy-access.log gowave_worker_cover;
+    error_log /dev/null;
 }
 EOF
     render_cover_site "/var/www/gowave-auto-nginx/cover-reality" "$REALITY_DOMAIN" || return 1
 
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
-        cat > /etc/nginx/conf.d/gowave-worker-vision-fallback.conf <<EOF
+        cat > /etc/nginx/conf.d/gowave-worker-vision-fallback.conf <<EOF || return 1
 # Managed by GoWave Auto NGINX: Worker Edge Vision Fallback Decoy
 server {
     listen 127.0.0.1:9444 proxy_protocol;
@@ -5381,13 +5414,14 @@ server {
 
     root /var/www/gowave-auto-nginx/cover-reality;
     index index.html;
-    access_log /var/log/nginx/gowave-vision-fallback-access.log;
+    access_log /var/log/nginx/gowave-vision-fallback-access.log gowave_worker_cover;
+    error_log /dev/null;
 }
 EOF
     fi
 
-    nginx -t
-    systemctl reload nginx || systemctl restart nginx
+    nginx -t || return 1
+    systemctl reload nginx || systemctl restart nginx || return 1
     systemctl is-active --quiet nginx || { echo "Fatal: NGINX failed to activate production configuration" >&2; return 1; }
 
     # The production vhost is live, so this is the path the next renewal takes:
@@ -5401,7 +5435,6 @@ EOF
             return 1
         }
     done
-    _NGINX_CONFIGS_CREATED=1
 }
 
 core_version_matches() {
@@ -6619,6 +6652,7 @@ worker_mutation_targets() {
 /usr/local/bin/xray
 /etc/nginx/conf.d/00-worker-acme-challenge.conf
 /etc/nginx/conf.d/00-bootstrap-worker-acme.conf
+/etc/nginx/conf.d/00-gowave-worker-log-formats.conf
 /etc/nginx/conf.d/gowave-worker-https.conf
 /etc/nginx/conf.d/gowave-worker-decoy.conf
 /etc/nginx/conf.d/gowave-worker-vision-fallback.conf

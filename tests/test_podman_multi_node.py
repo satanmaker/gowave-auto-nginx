@@ -10052,5 +10052,93 @@ class TestNginxPinCase(unittest.TestCase):
             multi_node.case_nginx_pin(Product())
 
 
+class TestLogSafeBothNodes(unittest.TestCase):
+    """MN-LOG-SAFE: neither role's records carry the text its listeners received."""
+
+    def facts(self):
+        files = (
+            "access.log", "error.log", "gowave-http-refusal.log",
+            "gowave-decoy-access.log", "gowave-edge-access.log",
+        )
+        counts = {name: {"marker": 0, "refusal": 0, "lines": 0} for name in files}
+        counts["gowave-http-refusal.log"] = {"marker": 0, "refusal": 1, "lines": 1}
+        counts["gowave-decoy-access.log"] = {"marker": 0, "refusal": 0, "lines": 1}
+        counts["gowave-edge-access.log"] = {"marker": 0, "refusal": 0, "lines": 1}
+        return {
+            "requests": {
+                "port_80": {"status": 301},
+                "primary_https": {"status": 200},
+                "refusal": {"status": 0},
+                "parser_error": {"status": 400},
+            },
+            "windows": {name: {"complete": True, "bytes": 0} for name in files},
+            "counts": counts,
+            "journal": {"complete": True, "bytes": 0, "marker": 0},
+        }
+
+    def product(self, master=None, worker=None):
+        class Podman:
+            def __init__(self):
+                self.calls = []
+
+            def exec_bash(self, container, script, check=False, timeout=0):
+                self.calls.append((container, script))
+                body = master if container == "master-1" else worker
+                return subprocess.CompletedProcess(
+                    ["bash", "-lc", script], 0, json.dumps(body), "",
+                )
+
+        host = types.SimpleNamespace(
+            target_name="master-1",
+            worker_name="worker-1",
+            panel_domain="panel.testbed.internal",
+            reality_domain="reality.testbed.internal",
+            vision_domain=multi_node.topology.VISION_DOMAIN,
+            worker_domain=multi_node.topology.WORKER_DOMAIN,
+            worker_reality_domain=multi_node.topology.WORKER_REALITY_DOMAIN,
+            worker_vision_domain=None,
+        )
+        master_product = types.SimpleNamespace(dashboard_path=lambda: "/pfx/")
+        product = types.SimpleNamespace(
+            podman=Podman(), require_worker=lambda: host, master=master_product,
+        )
+        return product
+
+    def test_both_roles_are_probed_with_their_own_names(self):
+        product = self.product(self.facts(), self.facts())
+        evidence = multi_node.case_log_safe_both_nodes(product)
+        self.assertEqual(evidence["master_marker_occurrences"], 0)
+        self.assertEqual(evidence["worker_marker_occurrences"], 0)
+        self.assertTrue(evidence["master_vision_exercised"])
+        self.assertFalse(evidence["worker_vision_exercised"])
+        commands = {container: script for container, script in product.podman.calls}
+        self.assertIn("--name panel.testbed.internal", commands["master-1"])
+        self.assertIn("--cover reality.testbed.internal", commands["master-1"])
+        self.assertIn("--vision vision.testbed.internal", commands["master-1"])
+        self.assertIn("--name worker.testbed.internal", commands["worker-1"])
+        self.assertIn("--cover worker-reality.testbed.internal", commands["worker-1"])
+        self.assertIn("--insecure", commands["worker-1"])
+        self.assertNotIn("--vision", commands["worker-1"])
+        self.assertIn("--ca ", commands["master-1"])
+        self.assertNotIn("--insecure", commands["master-1"])
+
+    def test_a_marker_in_the_worker_records_names_the_worker(self):
+        worker = self.facts()
+        worker["counts"]["access.log"] = {"marker": 2, "refusal": 0, "lines": 2}
+        product = self.product(self.facts(), worker)
+        with self.assertRaises(AssertionError) as caught:
+            multi_node.case_log_safe_both_nodes(product)
+        self.assertIn("worker:", str(caught.exception))
+        self.assertIn("carry the plant marker", str(caught.exception))
+
+    def test_a_marker_in_the_master_records_names_the_master(self):
+        master = self.facts()
+        master["counts"]["error.log"] = {"marker": 1, "refusal": 0, "lines": 1}
+        product = self.product(master, self.facts())
+        with self.assertRaises(AssertionError) as caught:
+            multi_node.case_log_safe_both_nodes(product)
+        self.assertIn("master:", str(caught.exception))
+
+
 if __name__ == "__main__":
     unittest.main()

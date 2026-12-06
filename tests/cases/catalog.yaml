@@ -7,8 +7,8 @@ counts:
   container: 116
   partial: 12
   live_only: 2
-  podman_first: 149
-  total: 279
+  podman_first: 151
+  total: 281
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -6949,9 +6949,9 @@ cases:
     plus no-store and the X-Robots-Tag, answers every link-preview crawler with an empty 204 carrying
     the same headers, lets the Panel's own 403 through for an absent header, and closes the connection
     for a dot-segment or an encoded-separator target; the Panel's route counter does not move for the
-    crawler sweep but moves for a control fetch, and the NGINX access log holds no served subscription
-    line while the refused targets are recorded.
-  assertion_sha256: c006be4ce2f23b59cc1cfa3261aa3d2219573fcde23147716508e993220c520e
+    crawler sweep but moves for a control fetch, and the separate refusal case checks host-local audit
+    events.
+  assertion_sha256: 6cd87fe6c88e6f3414f7715b658aa1288b3f990eb4bb84eb2f3ec91c39b0d706
   runs_in:
   - podman
   state: incubating
@@ -6979,11 +6979,10 @@ cases:
 - id: SUB-EDGE-BAD
   requirement: Panel subscription representations
   live_scenario: null
-  assertion: A raw request target a normalising client would never send — a dot segment inside the subscription
-    path and an encoded separator before the representation — is answered by closing the connection with
-    no bytes, and the NGINX access log records both refusals while holding no served /api/sub/<shortUuid>
-    line.
-  assertion_sha256: 19f639b96c23113e248ea22395817c322a5d9a33a50f2a1655b1a689d93781ec
+  assertion: A dot-segment or encoded-separator subscription target closes without response bytes; each
+    refusal produces a fixed event in its own complete host-local audit window, without exporting the
+    request target.
+  assertion_sha256: 5af4ed71fae3589076cdfdc4bb7eb85333a1e88733bfe8b6a1b5c1c51d373cda
   runs_in:
   - podman
   state: incubating
@@ -6996,9 +6995,7 @@ cases:
     aio:
       driver: aio:case_subscription_edge_forgery
       evidence:
-      - access_log_lines
-      - access_log_refused_lines
-      - access_log_served_lines
+      - audit_events
       - refused_dot_segment
       - refused_encoded_separator
   promotion_target: Real Subscription Delivery and User-Agent Policy
@@ -7052,6 +7049,82 @@ cases:
       evidence:
       - control_status
       - refused
+  promotion_target: All-in-One Master VPS Installation Verification
+- id: MN-LOG-SAFE
+  requirement: Independent All-in-One acceptance topology
+  live_scenario: null
+  assertion: The same plant marker is sent through port 80, the primary HTTPS name, the cover, the Vision
+    fallback when that node has one, an intentional refusal and a request line past the header buffer
+    on both the Master and the Worker, and neither node's appended managed access or error records, fixed
+    refusal record, cover audit, Stream edge log or service journal contains it; each role's windows are
+    complete and its refusal record, cover audit and Stream log grow, so the silence of one role is not
+    read as the whole cluster's.
+  assertion_sha256: f7c7ee971a6b2bd09b8b277a20badd7aa99e009e9ca6e7d9168cb25358d17178
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    multi-node:
+      driver: multi_node:case_log_safe_both_nodes
+      evidence:
+      - master_cover_records
+      - master_edge_records
+      - master_marker_occurrences
+      - master_missing_resource_status
+      - master_refusal_events
+      - master_upstream_down_status
+      - master_upstream_restored
+      - master_vision_exercised
+      - worker_cover_records
+      - worker_edge_records
+      - worker_logs_inspected
+      - worker_marker_occurrences
+      - worker_missing_resource_status
+      - worker_refusal_events
+      - worker_vision_exercised
+  promotion_target: All-in-One Master VPS Installation Verification
+- id: NGX-LOG-SAFE
+  requirement: Independent All-in-One acceptance topology
+  live_scenario: null
+  assertion: One plant marker sent through port 80, the primary HTTPS vhost, the managed cover, the Vision
+    fallback when the deployment has one, an intentional refusal, a request line past the header buffer,
+    a missing static resource and a request whose Panel unit is stopped for the moment it takes to answer
+    appears in none of the managed access or error records, the fixed refusal record, the cover audit,
+    the Stream edge log or the service journal; every window is complete, the refusal record, cover audit
+    and Stream log each grow, the stopped unit answers again, and the case publishes only counts, statuses
+    and boundaries.
+  assertion_sha256: ef3da8c39214be1249609950db3e3cc19e8788a4d9eb6a072616995e46023cdb
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: aio:case_ngx_log_safe
+      evidence:
+      - cover_records
+      - edge_records
+      - https_status
+      - logs_inspected
+      - marker_occurrences
+      - missing_resource_status
+      - parser_status
+      - port_80_status
+      - refusal_closed
+      - refusal_events
+      - tls_verified
+      - upstream_down_status
+      - upstream_restored
+      - vision_exercised
   promotion_target: All-in-One Master VPS Installation Verification
 - id: PRE-INPUTS
   requirement: Independent All-in-One acceptance topology

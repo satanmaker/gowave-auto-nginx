@@ -161,7 +161,7 @@ class TestOSDetection(unittest.TestCase):
         cover = body.index("cover_server_ip=$(resolve_panel_ipv4)")
         self.assertLess(contract, bootstrap)
         self.assertLess(contract, body.index("check_os"))
-        self.assertLess(contract, body.index("systemctl stop nginx"))
+        self.assertNotIn("systemctl stop nginx", body[:body.index("run_preflight_panel")])
         self.assertLess(contract, body.index("run_preflight_panel"))
         # The call, not the word: the comment above the contract names the step
         # it is compared against, and a bare substring search reads that mention

@@ -3,6 +3,7 @@
 import base64
 import io
 import json
+import os
 import re
 import ssl
 import subprocess
@@ -462,8 +463,8 @@ def edge_facts(overrides=None):
             for agent in panel_surface.PREVIEW_USER_AGENTS
         },
         "refused": {
-            "dot_segment": {"status": 0, "closed": True, "bytes": 0},
-            "encoded_separator": {"status": 0, "closed": True, "bytes": 0},
+            "dot_segment": {"status": 0, "closed": True, "bytes": 0, "audit_complete": True, "audit_events": 1, "audit_identifier_matches": 0, "audit_target_matches": 0},
+            "encoded_separator": {"status": 0, "closed": True, "bytes": 0, "audit_complete": True, "audit_events": 1, "audit_identifier_matches": 0, "audit_target_matches": 0},
         },
         "counters": edge_counters(),
     }
@@ -805,6 +806,115 @@ class TestPanelSubscriptionProbe(unittest.TestCase):
                 self.assertIs(block["refused"][label]["closed"], True)
                 self.assertEqual(block["refused"][label]["status"], 0)
                 self.assertEqual(block["refused"][label]["bytes"], 0)
+
+    def test_refusal_windows_measure_fresh_fixed_events(self):
+        edge = self.edge_panel()
+        original = panel_surface.request
+        with tempfile.TemporaryDirectory() as tmp:
+            audit = Path(tmp) / "audit.log"
+            audit.write_text("refusal 444\n")
+
+            def record(*args, **kwargs):
+                result = original(*args, **kwargs)
+                if kwargs.get("tolerate_closed"):
+                    with audit.open("a") as handle:
+                        handle.write("refusal 444\n")
+                return result
+
+            with mock.patch.object(panel_surface, "request", side_effect=record):
+                block = panel_surface.subscription_edge_contract(
+                    panel_surface.Panel(self.panel.url), edge.edge_url,
+                    ca_file=str(edge.certificate), audit_path=audit,
+                )
+            for answer in block["refused"].values():
+                self.assertTrue(answer["audit_complete"])
+                self.assertEqual(answer["audit_events"], 1)
+                self.assertEqual(answer["audit_target_matches"], 0)
+
+    def test_refusal_window_counts_the_raw_target_without_exporting_it(self):
+        edge = self.edge_panel()
+        original = panel_surface.request
+        with tempfile.TemporaryDirectory() as tmp:
+            audit = Path(tmp) / "audit.log"
+            audit.write_text("old\n")
+
+            def record(*args, **kwargs):
+                result = original(*args, **kwargs)
+                if kwargs.get("tolerate_closed"):
+                    with audit.open("a") as handle:
+                        handle.write(f"refusal 444\n{args[1]}\n")
+                return result
+
+            with mock.patch.object(panel_surface, "request", side_effect=record):
+                block = panel_surface.subscription_edge_contract(
+                    panel_surface.Panel(self.panel.url), edge.edge_url,
+                    ca_file=str(edge.certificate), audit_path=audit,
+                )
+            for answer in block["refused"].values():
+                self.assertEqual(answer["audit_target_matches"], 1)
+            self.assertNotIn(SHORT_UUID, json.dumps(block))
+
+    def test_partial_audit_record_is_not_a_complete_window(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            audit = Path(tmp) / "audit.log"
+            audit.write_bytes(b"old\n")
+            with audit.open("rb") as handle:
+                before = os.fstat(handle.fileno())
+                with audit.open("ab") as output:
+                    output.write(b"refusal 444\npartial")
+                complete, window = panel_surface.wait_refusal_window(handle, audit, before)
+            self.assertFalse(complete)
+            self.assertEqual(window, b"")
+
+    def test_audit_window_rejects_an_unfinished_prior_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            audit = Path(tmp) / "audit.log"
+            audit.write_bytes(b"old partial")
+            with audit.open("rb") as handle:
+                before = os.fstat(handle.fileno())
+                with audit.open("ab") as output:
+                    output.write(b"refusal 444\n")
+                complete, window = panel_surface.wait_refusal_window(handle, audit, before)
+            self.assertFalse(complete)
+            self.assertEqual(window, b"")
+
+    def test_oversized_audit_window_is_not_accepted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            audit = Path(tmp) / "audit.log"
+            audit.write_bytes(b"old\n")
+            with audit.open("rb") as handle:
+                before = os.fstat(handle.fileno())
+                with audit.open("ab") as output:
+                    output.write(b"refusal 444\n" + b"x" * (1024 * 1024))
+                complete, window = panel_surface.wait_refusal_window(handle, audit, before)
+            self.assertFalse(complete)
+            self.assertEqual(window, b"")
+
+    def test_rotated_audit_window_is_incomplete(self):
+        edge = self.edge_panel()
+        original = panel_surface.request
+        with tempfile.TemporaryDirectory() as tmp:
+            audit = Path(tmp) / "audit.log"
+            audit.write_text("old\n")
+            count = 0
+
+            def rotate(*args, **kwargs):
+                nonlocal count
+                result = original(*args, **kwargs)
+                if kwargs.get("tolerate_closed"):
+                    count += 1
+                    audit.rename(audit.with_name(f"old-{count}"))
+                    audit.write_text("refusal 444\n")
+                return result
+
+            with mock.patch.object(panel_surface, "request", side_effect=rotate):
+                block = panel_surface.subscription_edge_contract(
+                    panel_surface.Panel(self.panel.url), edge.edge_url,
+                    ca_file=str(edge.certificate), audit_path=audit,
+                )
+            for answer in block["refused"].values():
+                self.assertFalse(answer["audit_complete"])
+                self.assertEqual(answer["audit_events"], 0)
 
     def test_the_route_counter_reads_the_routers_own_route_names(self):
         self.panel.route_counts = {"response": {"total": 9, "routes": [
@@ -2319,11 +2429,8 @@ class TestSubscriptionEdgeCases(unittest.TestCase):
         evidence = aio.case_subscription_edge_forgery(product)
         self.assertEqual(evidence["refused_dot_segment"], "closed")
         self.assertEqual(evidence["refused_encoded_separator"], "closed")
-        self.assertEqual(evidence["access_log_lines"], 41)
-        self.assertEqual(evidence["access_log_served_lines"], 0)
-        self.assertEqual(evidence["access_log_refused_lines"], 2)
+        self.assertEqual(evidence["audit_events"], 2)
         self.assertIn("--scope edge-contract", podman.scripts[0])
-        self.assertIn("/var/log/nginx/access.log", podman.scripts[1])
         for value in evidence.values():
             self.assertIsInstance(
                 value, (str, int, float, bool, type(None)),
@@ -2341,18 +2448,24 @@ class TestSubscriptionEdgeCases(unittest.TestCase):
         edge["refused"]["encoded_separator"] = {"status": 0, "closed": True, "bytes": 12}
         self.reject_forgery("instead of a closed connection", edge=edge)
 
-    def test_forgery_case_rejects_an_absent_access_log(self):
-        self.reject_forgery("absent or empty", log={"present": False})
+    def test_forgery_case_rejects_identifier_in_audit(self):
+        edge = edge_facts()
+        edge["refused"]["dot_segment"]["audit_identifier_matches"] = 1
+        self.reject_forgery("contains the subscription identifier", edge=edge)
 
-    def test_forgery_case_rejects_an_empty_access_log(self):
-        self.reject_forgery("absent or empty", log={"lines": 0})
+    def test_forgery_case_rejects_a_raw_target_or_missing_measurement(self):
+        for value in (1, None):
+            with self.subTest(value=value):
+                edge = edge_facts()
+                edge["refused"]["dot_segment"]["audit_target_matches"] = value
+                self.reject_forgery("contains the raw target or was not inspected", edge=edge)
 
-    def test_forgery_case_rejects_a_log_that_recorded_a_served_line(self):
-        self.reject_forgery("must leave none", log={"served": 1})
-
-    def test_forgery_case_rejects_a_log_that_recorded_no_refusal(self):
-        self.reject_forgery("did not record both refused targets",
-                            log={"refused_encoded_separator": 0})
+    def test_forgery_case_rejects_missing_or_lost_audit(self):
+        for field, value in (("audit_complete", False), ("audit_events", 0)):
+            with self.subTest(field=field):
+                edge = edge_facts()
+                edge["refused"]["encoded_separator"][field] = value
+                self.reject_forgery("no complete positive audit window", edge=edge)
 
 
 class RecordingPodman:

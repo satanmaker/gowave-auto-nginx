@@ -25,6 +25,17 @@ Managed NGINX HTTP listeners SHALL NOT write raw request targets, paths, query s
 - **WHEN** an installer-managed NGINX configuration is newly activated or regenerated on a Master or Worker
 - **THEN** the active managed listeners use the safe HTTP policy without editing unrelated vhosts or deleting pre-existing log records.
 
+#### Scenario: Bootstrap and production listeners coexist safely
+- **GIVEN** смена домена требует временный ACME-сервер рядом с постоянным управляемым сервером порта 80
+- **WHEN** конфигурация активируется
+- **THEN** оба сервера применяют безопасную политику, а для каждого IPv4 и доступного IPv6 сокета существует не более одного сервера по умолчанию.
+- **AND** запросы, отклонённые до выбора имени, не раскрывают данные в журналах.
+
+#### Scenario: An unmanaged default server prevents safe activation
+- **GIVEN** безопасную обработку управляемого сокета нельзя обеспечить без изменения чужого vhost или возникает конфликт сервера по умолчанию
+- **WHEN** установщик проверяет и активирует конфигурацию
+- **THEN** активация отклоняется, прежняя конфигурация сохраняется, а чужой vhost не изменяется.
+
 ## MODIFIED Requirements
 
 ### Requirement: Stream edge keeps an operational access log

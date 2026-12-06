@@ -118,6 +118,7 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 | Panel subscription representations | `SUB-EDGE`, `SUB-EDGE-BAD` |
 | Independent All-in-One acceptance topology | `AIO-UNREACHABLE` |
 | Independent All-in-One acceptance topology | `NGX-HYGIENE`, `NGX-SCANNER` |
+| Independent All-in-One acceptance topology | `NGX-LOG-SAFE`, `MN-LOG-SAFE` |
 | Independent All-in-One acceptance topology | `PRE-INPUTS`, `PRE-INPUTS-BAD` |
 | Independent All-in-One acceptance topology | `PRE-PROXY-CIDR`, `PRE-PROXY-CIDR-OVERRIDE` |
 | Camouflage decoy and certificate lineage | `NGX-05` |

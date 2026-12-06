@@ -418,6 +418,21 @@ rotated by the `gowave-*.log` rule.
 `tail -f /var/log/nginx/gowave-edge-access.log` while the client retries is the
 fastest way to tell "wrong node" from "no connection".
 
+Managed HTTP configuration uses a separate refusal log,
+`/var/log/nginx/gowave-http-refusal.log`, with a fixed `refusal` category and
+numeric outcome. Cover logs retain only the category, time, PROXY-restored client
+address and outcome; they do not carry the request target. HTTP request-context
+errors are not persisted by managed listeners. Check service state and the local
+`nginx -t` result for operational failures; the Stream log is connection evidence,
+not an HTTP request log.
+
+The policy is applied when installer-managed NGINX configuration is generated and
+activated, including installation and domain changes; a binary-only update does
+not itself regenerate it. Activation validates the generated configuration
+before reload. Existing and rotated logs are not rewritten or deleted; retain or
+remove them under the operator's own retention policy. Restoring an older
+configuration can restore its earlier logging behaviour.
+
 ## Temporary SSH access for remote nodes
 
 The wizard authorises an Ed25519 key on a Worker only after the operator types the Worker's host-key
