@@ -20,7 +20,7 @@
 - Always use `local` variables inside functions.
 
 ### 2. Python Standards
-- Python code must be compatible with Python 3.10+ (standard in Ubuntu 22.04/24.04 and Debian 12).
+- Python code must be compatible with Python 3.10+; CI runs it on 3.12 (the default in Ubuntu 24.04).
 - Use standard library modules wherever possible; minimize third-party pip dependencies.
 - Follow PEP 8 style conventions.
 
@@ -53,6 +53,13 @@ host with the prerequisites in [the Podman guide](docs/PODMAN_E2E.md#prerequisit
 Do not treat a privilege check or a container boundary as proof of safety on a
 production host.
 
+0. **Prepare the Python environment** (the suite imports PyYAML; the CI job
+   installs it explicitly, so a bare interpreter may lack it):
+   ```bash
+   python3 -m venv .venv && . .venv/bin/activate
+   python3 -m pip install PyYAML
+   ```
+
 1. **Syntax & Completeness**:
    ```bash
    for s in *.sh modules/*.sh assets/**/*.sh; do [ -f "$s" ] && bash -n "$s"; done
@@ -79,7 +86,7 @@ production host.
    ```
    These are the product-acceptance entrypoints used by CI; the older transport
    testbed under `tests/` remains separate and is not a substitute for them. The
-   default distribution is `ubuntu-24.04`; use `--distribution`
+   default distribution is `debian-13`; use `--distribution`
    explicitly for the other targets. See [the invocation reference](docs/PODMAN_E2E.md#invocation)
    for the supported aliases, matrix-defined budget ceilings and artifact checks.
    A passing run proves only the selected topology, distribution and options,

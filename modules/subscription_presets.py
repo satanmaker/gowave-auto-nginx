@@ -45,12 +45,11 @@ TEMPLATE_TYPES: Dict[str, str] = {
 DEFAULT_TEMPLATE_NAME = "Default"
 
 #: The matrix legiz actually publishes, narrowed to the families the Panel can
-#: render a preset into. A row is a template with an injection anchor: Mihomo and
-#: Stash are YAML documents the Panel fills at `proxies:`, so a bundle that keeps
-#: that block renders. `/v2ray-json` and `/singbox` are rendered from the Panel's
-#: own profile blocks, and replacing those rows with a whole client config made
-#: both endpoints answer zero bytes — measured on an All-in-One host — so those
-#: two rows keep the Panel's templates.
+#: render a preset into. Mihomo and Stash are YAML documents the Panel fills at
+#: `proxies:`; Xray JSON and sing-box are whole client configurations and are
+#: written through `template_json` instead of being injected into a rendered
+#: body. The split preset replaces all four rows — `Clash` keeps its template —
+#: which `test_subscription_template_apply` pins.
 PRESETS: Dict[str, Dict[str, str]] = {
     "none": {},
     "full-tunnel": {"mihomo": "mihomo-simple-without-ru.yaml"},
