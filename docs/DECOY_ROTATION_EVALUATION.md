@@ -28,7 +28,7 @@
 | 3 | **Operational hygiene** | Periodic rotation prevents "stale" decoys from becoming detection vectors (per inspiration-repos.md: "rotting decoy becomes a detector"). |
 | 4 | **Zero upstream changes** | Purely a deployment-script concern. No GoWave/GoWave-Node modifications needed. |
 | 5 | **Atomic swap capability** | Stage→swap pattern (render to temp, atomic rename) ensures no partial-site exposure during rotation. |
-| 6 | **Backup/restore compatible** | Decoy assets are under `/var/www/gowave-auto-nginx/`, already covered by Backup Format v1. |
+| 6 | **Backup/restore compatible** | Not covered: Format v1 allowlists `var/lib/gowave-auto-nginx/state.json`, the Panel database and `.env`, `etc/nginx` and `etc/letsencrypt` only (`assets/backup/gowave-backup.sh:48-60`). A rotation feature would have to regenerate the tree from the template instead of relying on restore. |
 
 ### Cons (Risks/Costs)
 
@@ -106,6 +106,8 @@ gowave-auto.sh decoy rotate [--all] [--worker <name>] [--dry-run]
 ## Verdict
 
 ### Recommendation: **CONDITIONAL YES** — Implement as a low-priority enhancement behind a feature flag.
+
+**Status (2026-12-06): superseded.** `docs/BACKLOG.md` records #13 "Rotate the cover site" as **Not selected**, and the two items this document measures priority against — DNS-01 and the Panel cookie gate — are likewise closed or not selected there. The text below is the dated evaluation, not a pending recommendation.
 
 **Rationale:**
 
