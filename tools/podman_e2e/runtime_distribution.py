@@ -12,6 +12,10 @@ SUPPORT_FILES = (
     'tools/podman_e2e/ingress_probe.py', 'tools/podman_e2e/template_compat.py',
     'tools/podman_e2e/client_trust.py',
     'tests/fixtures/dns_server.py', 'tests/fixtures/echo_server.py',
+    # The surface probe imports the controller's own Panel client, so the
+    # support tree carries that client and the redaction helper it imports.
+    'tools/live_vps/__init__.py', 'tools/live_vps/panel_api.py',
+    'tools/live_vps/redaction.py',
 )
 
 

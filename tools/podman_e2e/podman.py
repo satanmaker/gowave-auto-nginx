@@ -388,6 +388,10 @@ class Podman:
         self._run(args)
         return name
 
+    def container_argv(self, argv: Sequence[str]):
+        """The argv a container receives, with test-only paths on their mount."""
+        return self._runtime_paths(argv)
+
     def _runtime_paths(self, argv: Sequence[str]):
         """Send test-only tool paths to /harness when /repo carries product bytes.
 

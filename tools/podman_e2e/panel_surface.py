@@ -1459,19 +1459,28 @@ API_CLIENT_BYPASS_TOKENS = (
 )
 
 
-def api_client_bypass_tokens(repo_root: Path) -> List[str]:
+def _client_source(relative: str, repo_root: Path, product_root: Optional[Path]) -> Optional[str]:
+    """The client source from whichever mount holds it."""
+    for root in (product_root, repo_root):
+        if root is not None and (root / relative).is_file():
+            return (root / relative).read_text(encoding="utf-8")
+    return None
+
+
+def api_client_bypass_tokens(repo_root: Path, product_root: Optional[Path] = None) -> List[str]:
     """Every trust bypass that appears in the two files carrying the client.
 
     Read from ``repo_root`` rather than from the module's own location, so the
     caller decides which tree is the subject and a test can point at one that
     holds a bypass.
     """
-    return [
-        f"{relative}: {token}"
-        for relative in API_CLIENT_SOURCES
-        for token in API_CLIENT_BYPASS_TOKENS
-        if token in (repo_root / relative).read_text(encoding="utf-8")
-    ]
+    found = []
+    for relative in API_CLIENT_SOURCES:
+        source = _client_source(relative, repo_root, product_root)
+        if source is None:
+            continue
+        found.extend(f"{relative}: {token}" for token in API_CLIENT_BYPASS_TOKENS if token in source)
+    return found
 
 
 def api_client_trust(edge_base: str, ca_file: str, credentials: Path) -> Dict[str, Any]:
@@ -1511,6 +1520,11 @@ def api_client_trust(edge_base: str, ca_file: str, credentials: Path) -> Dict[st
     tools_dir = Path(__file__).resolve().parents[1]
     if str(tools_dir) not in sys.path:
         sys.path.insert(0, str(tools_dir))
+    # In runtime mode the controller's helpers live in /harness while the
+    # product's modules stay in /repo, and the imported client needs both.
+    product_dir = Path("/repo")
+    if (product_dir / "modules" / "api_client.py").is_file():
+        sys.path.insert(0, str(product_dir))
     from live_vps.panel_api import E2EPanelClient, configured_api_timeout
 
     username, password = read_credentials(credentials)
@@ -1549,7 +1563,8 @@ def api_client_trust(edge_base: str, ca_file: str, credentials: Path) -> Dict[st
     facts["production_default_context"] = default_client.ssl_context is None
 
     repo_root = Path(__file__).resolve().parents[2]
-    facts["bypass_tokens"] = api_client_bypass_tokens(repo_root)
+    product_root = Path("/repo") if (Path("/repo") / "modules").is_dir() else None
+    facts["bypass_tokens"] = api_client_bypass_tokens(repo_root, product_root)
     return facts
 
 
