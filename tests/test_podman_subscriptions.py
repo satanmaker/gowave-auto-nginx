@@ -291,6 +291,9 @@ def served_facts(overrides=None):
                 {"remark": "local-node TROJAN-GRPC", "address": "panel.testbed.internal",
                  "port": "443", "sni": "panel.testbed.internal", "path": "grpc",
                  "security_layer": "TLS", "alpn": "h2", "disabled": False},
+                {"remark": "local-node HYSTERIA2", "address": "panel.testbed.internal",
+                 "port": "443", "sni": "panel.testbed.internal", "path": "",
+                 "security_layer": "TLS", "alpn": "h3", "disabled": False},
             ],
         },
         "representations": {
@@ -320,15 +323,15 @@ def served_facts(overrides=None):
 
 def engine_representations(overrides=None):
     engine = {
-        "base64": {"decoded": True, "decoded_bytes": 812, "link_count": 4,
-                   "schemes": ["trojan", "vless"], "private_keys": 0},
+        "base64": {"decoded": True, "decoded_bytes": 812, "link_count": 5,
+                   "schemes": ["hysteria2", "trojan", "vless"], "private_keys": 0},
         # The tuples and the fingerprint are what the probe reads back out of the
-        # four served outbounds above, and what the matrix issues each inbound
+        # served outbounds above, and what the matrix issues each inbound
         # for; they are literals here so a matrix edit turns this fixture red
         # instead of moving with it. ``dials`` is the same read with the fields a
         # Host record states kept, and every document carries no private key.
-        "xray_json": {"shape": "list", "entries": 4, "wrapped": 0, "protocols": ["trojan", "vless"],
-                      "transports": ["trojan/grpc/tls", "vless/tcp/reality",
+        "xray_json": {"shape": "list", "entries": 5, "wrapped": 0, "protocols": ["hysteria", "trojan", "vless"],
+                      "transports": ["hysteria2/hysteria/tls", "trojan/grpc/tls", "vless/tcp/reality",
                                      "vless/ws/tls", "vless/xhttp/tls"],
                       "fingerprints": ["firefox"], "sni_missing": 0,
                       "dials": [
@@ -348,13 +351,17 @@ def engine_representations(overrides=None):
                            "address": "panel.testbed.internal", "port": "443",
                            "sni": "panel.testbed.internal", "path": "", "service_name": "grpc",
                            "network": "grpc"},
+                          {"tag": "hysteria2", "protocol": "hysteria",
+                           "address": "panel.testbed.internal", "port": "443",
+                           "sni": "panel.testbed.internal", "path": "", "service_name": "",
+                           "network": "hysteria"},
                       ],
                       "routing_rules": [1],
                       "private_keys": 0},
-        "mihomo": {"proxies": 4, "proxy_types": ["trojan", "vless"], "groups": 1, "rules": 1,
+        "mihomo": {"proxies": 5, "proxy_types": ["hysteria2", "trojan", "vless"], "groups": 1, "rules": 1,
                    "match_rule": True, "exit": 0, "rule_providers": 0,
                    "rule_names": ["MATCH"], "duplicate_names": 0,
-                   "group_members": 4, "missing_group_references": [],
+                   "group_members": 5, "missing_group_references": [],
                    "client_fingerprints": ["firefox"], "private_keys": 0,
                    "proxy_endpoints": [
                        {"name": "local-node VLESS-REALITY", "type": "vless",
@@ -366,12 +373,14 @@ def engine_representations(overrides=None):
                         "server": "panel.testbed.internal", "network": "ws", "tls": "true"},
                        {"name": "local-node TROJAN-GRPC", "type": "trojan",
                         "server": "panel.testbed.internal", "network": "tcp", "tls": "true"},
+                       {"name": "local-node HYSTERIA2", "type": "hysteria2",
+                        "server": "panel.testbed.internal", "network": "hysteria", "tls": "true"},
                    ]},
         "clash": {"proxies": 1, "proxy_types": ["trojan"], "groups": 1, "rules": 1,
                   "match_rule": True, "exit": 0, "rule_providers": 0,
                   "rule_names": ["MATCH"], "duplicate_names": 0,
                   "client_fingerprints": ["firefox"], "private_keys": 0},
-        "singbox": {"parsed": True, "outbounds": 4, "private_keys": 0,
+        "singbox": {"parsed": True, "outbounds": 5, "private_keys": 0,
                     "route_rules": 0, "rule_sets": 0,
                     "check_exit": 0, "binary": "sing-box",
                     "version": "sing-box version 1.14.6"},
@@ -381,19 +390,19 @@ def engine_representations(overrides=None):
 
 def engine_share_links(overrides=None):
     return merge({
-        "link_count": 4,
-        "protocols": {"vless": 3, "trojan": 1},
+        "link_count": 5,
+        "protocols": {"vless": 3, "trojan": 1, "hysteria2": 1},
         "hosts": ["panel.testbed.internal"],
         "snis": ["panel.testbed.internal", "reality.testbed.internal"],
         "sni_missing": 0,
         "fingerprints": ["firefox"],
         "fingerprint_missing": 0,
         "ports": ["443"],
-        "networks": ["grpc", "tcp", "ws", "xhttp"],
+        "networks": ["grpc", "hysteria", "tcp", "ws", "xhttp"],
         "credential_present": True,
-        "xray_outbounds": 4,
-        "cross_representation_matches": 4,
-        "cross_representation_issued": 4,
+        "xray_outbounds": 5,
+        "cross_representation_matches": 5,
+        "cross_representation_issued": 5,
         "json_body_links": 0,
     }, overrides)
 
@@ -1022,7 +1031,10 @@ class TestPanelSubscriptionProbe(unittest.TestCase):
         posted = host_projection("panel.testbed.internal", "reality.testbed.internal", "local-node")
         keys = ["vless-reality", "vless-xhttp", "vless-ws", "trojan-grpc"]
         labels = [posted[key]["remark"] for key in keys]
-        self.assertEqual([record["remark"] for record in served_facts()["hosts"]["records"]], labels)
+        self.assertEqual(
+            [record["remark"] for record in served_facts()["hosts"]["records"]],
+            labels + [posted["hysteria2"]["remark"]],
+        )
         self.assertEqual([record["remark"] for record in self.panel.hosts], labels)
         self.assertEqual([record["address"] for record in self.panel.hosts],
                          [posted[key]["address"] for key in keys])
@@ -1788,16 +1800,16 @@ class TestSubscriptionCases(unittest.TestCase):
         evidence = aio.case_subscriptions(product)
         self.assertEqual(evidence["base64_status"], 200)
         self.assertEqual(evidence["xray_json_shape"], "list")
-        self.assertEqual(evidence["xray_json_entries"], 4)
+        self.assertEqual(evidence["xray_json_entries"], 5)
         self.assertEqual(evidence["xray_json_wrapped"], 0)
-        self.assertEqual(evidence["mihomo_proxies"], 4)
+        self.assertEqual(evidence["mihomo_proxies"], 5)
         self.assertEqual(evidence["mutation_probe"], "the proxy allow-list drops `server`")
         self.assertIn("but never", evidence["mutation_outcome"])
-        self.assertEqual(evidence["mihomo_proxy_types"], "trojan,vless")
+        self.assertEqual(evidence["mihomo_proxy_types"], "hysteria2,trojan,vless")
         self.assertEqual(evidence["clash_proxies"], 1)
         self.assertEqual(evidence["clash_proxy_types"], "trojan")
         self.assertTrue(evidence["clash_match_rule"])
-        self.assertEqual(evidence["singbox_outbounds"], 4)
+        self.assertEqual(evidence["singbox_outbounds"], 5)
         self.assertEqual(podman.scripts[0],
                          f"python3 {aio.PANEL_SURFACE_SCRIPT} --scope subscriptions "
                          f"--payload-dir {topology.PAYLOAD_MOUNT} "
@@ -1941,9 +1953,9 @@ class TestSubscriptionCases(unittest.TestCase):
             engine_results=[engine_result(engine_representations())],
         )
         evidence = aio.case_subscriptions(product)
-        self.assertEqual(evidence["host_records"], 5)
+        self.assertEqual(evidence["host_records"], 6)
         self.assertEqual(evidence["host_record_mismatches"], 0)
-        self.assertEqual(evidence["xray_json_dials"], 4)
+        self.assertEqual(evidence["xray_json_dials"], 5)
 
     def test_subscriptions_case_rejects_a_panel_that_refuses_a_foreign_header(self):
         self.reject("names no client family",
@@ -1983,7 +1995,7 @@ class TestSubscriptionCases(unittest.TestCase):
         self.reject("expected 1", engine=engine_representations({"xray_json.shape": "object"}))
 
     def test_subscriptions_case_rejects_a_profile_set_that_lost_a_protocol(self):
-        self.reject("core vless and trojan set",
+        self.reject("core hysteria, trojan and vless set",
                     engine=engine_representations({"xray_json.protocols": ["vless"]}))
 
     def test_subscriptions_case_rejects_a_served_profile_that_needs_a_wrapper(self):
@@ -2024,8 +2036,8 @@ class TestSubscriptionCases(unittest.TestCase):
 
     def test_subscriptions_case_rejects_a_profile_dialling_a_foreign_transport(self):
         self.reject("transport", engine=engine_representations({
-            "xray_json.transports": ["trojan/grpc/tls", "vless/tcp/tls",
-                                     "vless/ws/tls", "vless/xhttp/tls"]}))
+            "xray_json.transports": ["hysteria2/hysteria/tls", "trojan/grpc/tls",
+                                     "vless/tcp/tls", "vless/ws/tls", "vless/xhttp/tls"]}))
 
     def test_subscriptions_case_rejects_a_profile_with_the_wrong_fingerprint(self):
         self.reject("fingerprints", engine=engine_representations({
@@ -2051,9 +2063,9 @@ class TestSubscriptionCases(unittest.TestCase):
         )
         evidence = aio.case_subscriptions(product)
         self.assertEqual(evidence["xray_json_transports"],
-                         "trojan/grpc/tls,vless/tcp/reality,vless/ws/tls,vless/xhttp/tls")
+                         "hysteria2/hysteria/tls,trojan/grpc/tls,vless/tcp/reality,vless/ws/tls,vless/xhttp/tls")
         self.assertEqual(evidence["xray_json_expected_transports"],
-                         "trojan/grpc/tls,vless/tcp/reality,vless/ws/tls,vless/xhttp/tls")
+                         "hysteria2/hysteria/tls,trojan/grpc/tls,vless/tcp/reality,vless/ws/tls,vless/xhttp/tls")
         self.assertEqual(evidence["xray_json_fingerprints"], "firefox")
         self.assertEqual(evidence["xray_json_sni_missing"], 0)
         self.assertEqual(evidence["mihomo_rule_names"], "MATCH")
@@ -2137,8 +2149,8 @@ class TestSubscriptionCases(unittest.TestCase):
             engine_results=[engine_result(engine_share_links())],
         )
         evidence = aio.case_share_links(product)
-        self.assertEqual(evidence["link_count"], 4)
-        self.assertEqual(evidence["protocols"], "trojan=1,vless=3")
+        self.assertEqual(evidence["link_count"], 5)
+        self.assertEqual(evidence["protocols"], "hysteria2=1,trojan=1,vless=3")
         self.assertEqual(evidence["fingerprints"], "firefox")
         self.assertEqual(evidence["ports"], "443")
         self.assertEqual(evidence["json_body_links"], 0)
@@ -2188,8 +2200,8 @@ class TestSubscriptionCases(unittest.TestCase):
         self.reject_links({"link_count": 3}, "one per inbound")
 
     def test_share_link_case_rejects_a_changed_protocol_set(self):
-        self.reject_links({"protocols": {"vless": 4}},
-                          "instead of the inbound set's own {'vless': 3, 'trojan': 1}")
+        self.reject_links({"protocols": {"vless": 5}},
+                          "instead of the inbound set's own {'vless': 3, 'trojan': 1, 'hysteria2': 1}")
 
     def test_share_link_case_rejects_a_link_that_left_the_public_listener(self):
         self.reject_links({"ports": ["8443"]}, "public 443 listener")
@@ -2220,7 +2232,7 @@ class TestSubscriptionCases(unittest.TestCase):
                           "link entries match the Panel's own JSON")
 
     def test_share_link_case_rejects_a_json_body_that_is_a_link_list(self):
-        self.reject_links({"json_body_links": 4}, "cannot be told apart")
+        self.reject_links({"json_body_links": 5}, "cannot be told apart")
 
     # ------------------------------------------------------ SUB-JSON-SHAPES
     def test_json_shape_case_loads_the_served_list_and_the_bare_object(self):

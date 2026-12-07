@@ -149,12 +149,12 @@ class TestSharedContracts(unittest.TestCase):
 
     def test_a_count_sentence_that_was_reworded_is_named(self):
         def drift(table):
-            entry(table, "result-semantics")["counts"][0]["live"] = "all thirty-two Data Plane runtime cases verified"
+            entry(table, "case-counts")["counts"][0]["live"] = "all thirty-two Data Plane runtime cases verified"
 
         problems = self.problems(drift)
         self.assert_refused(
             problems,
-            "shared contract result-semantics: the live requirement no longer states the count "
+            "shared contract case-counts: the live requirement no longer states the count "
             "'all thirty-two Data Plane runtime cases verified'",
         )
 
@@ -228,14 +228,14 @@ class TestSharedContracts(unittest.TestCase):
         self.assert_refused(
             problems,
             "shared contract subscription-policy: proxy-capable outbounds per subscription "
-            "is 403 on the live capability and 8/9/10 here",
+            "is 403 on the live capability and 10/11/12 here",
         )
 
     def test_the_count_resolvers_read_what_they_name(self):
-        self.assertEqual(trace.resolve_count("matrix:multi-node:positive-cases", CATALOGUE, MATRIX), [16, 18, 20])
-        self.assertEqual(trace.resolve_count("matrix:aio:positive-cases", CATALOGUE, MATRIX), [8, 10])
+        self.assertEqual(trace.resolve_count("matrix:multi-node:positive-cases", CATALOGUE, MATRIX), [20, 22, 24])
+        self.assertEqual(trace.resolve_count("matrix:aio:positive-cases", CATALOGUE, MATRIX), [10, 12])
         self.assertEqual(trace.resolve_count("matrix:product:node_api_port", CATALOGUE, MATRIX), [3002])
-        self.assertEqual(trace.resolve_count("case:SUB-02:assertion", CATALOGUE, MATRIX), [8, 9, 10])
+        self.assertEqual(trace.resolve_count("case:SUB-02:assertion", CATALOGUE, MATRIX), [10, 11, 12])
 
 
 if __name__ == "__main__":

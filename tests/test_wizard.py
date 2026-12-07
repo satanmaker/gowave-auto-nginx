@@ -916,7 +916,7 @@ class TestCollectPlan(unittest.TestCase):
         # The questions themselves name the role each answer serves, so a
         # Worker name is never introduced as a Panel.
         for result in (with_vision, without_vision):
-            self.assertIn("XHTTP, WS and gRPC", result.stderr)
+            self.assertIn("XHTTP, WS, gRPC, Hysteria2 over UDP/443", result.stderr)
             self.assertIn("no Panel runs here", result.stderr)
         self.assertIn("REALITY SNI", with_vision.stderr)
         self.assertIn("REALITY SNI", without_vision.stderr)
@@ -4191,7 +4191,7 @@ class TestPlanReview(unittest.TestCase):
         self.assertNotIn("unbound variable", result.stderr)
         for label in (
             "Deployment scheme",
-            "Panel domain (browser address; API and subscriptions)",
+            "Panel domain (browser address; API, subscriptions, and local Hysteria2 over UDP/443)",
             "Panel camouflage domain (REALITY SNI)",
             "Panel XTLS domain",
             "Let's Encrypt email",
@@ -4218,7 +4218,7 @@ class TestPlanReview(unittest.TestCase):
                 env={"GOWAVE_WIZARD_RESOLVER": write_resolver(directory)},
             )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Node 1 primary domain (XHTTP/WS/gRPC + static cover) [", result.stdout)
+        self.assertIn("Node 1 primary domain (XHTTP/WS/gRPC + Hysteria2 UDP/443 + static cover) [", result.stdout)
         self.assertIn("Node 1 camouflage domain (REALITY SNI) [", result.stdout)
         self.assertNotIn("Node 1 Panel", result.stdout)
         self.assertNotIn("Node 1 is a Panel", result.stdout)
@@ -4372,7 +4372,7 @@ class TestPlanReview(unittest.TestCase):
         self.assertEqual(values["camouflage"], "cdn.example.com")
         self.assertEqual(values["vision"], "vision.example.com")
         self.assertEqual(values["email"], "admin@example.com")
-        self.assertIn("Back to Panel domain (browser address; API and subscriptions)",
+        self.assertIn("Back to Panel domain (browser address; API, subscriptions, and local Hysteria2 over UDP/443)",
                       stderr)
 
     def test_review_plan_rejects_shared_domain_over_ceiling(self):
