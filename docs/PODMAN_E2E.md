@@ -13,6 +13,33 @@ product's own client and the probes are written to — is recorded in
 `modules/api_client.py`, the vendored Panel, `tests/cases/matrix.yaml` and
 `tests/cases/catalog.yaml` by the nonroot suite.
 
+## Проверка установочного комплекта
+
+Режим `--runtime-archive /absolute/path/runtime.tar.gz` проверяет и распаковывает
+конкретный комплект перед запуском контейнеров. В этом режиме `/repo` содержит
+только файлы установочного комплекта, а не исходный checkout. Тестовые помощники
+поставляются отдельно через `/harness`; рабочие `modules/` и `assets/` туда не
+копируются. Исходный режим без этого параметра сохраняется для разработки.
+
+```bash
+sudo python3 -m tools.run_podman_e2e --topology aio --runtime-archive /absolute/path/runtime.tar.gz
+sudo python3 -m tools.run_podman_e2e --topology aio --all-distributions --runtime-archive /absolute/path/runtime.tar.gz
+```
+
+Матрицы выполняются последовательно: одна матрица из четырёх дистрибутивов
+занимает доступный сетевой пул. Обычный CI собирает один комплект и передаёт
+одинаковые байты всем 12 ячейкам.
+
+В `result.json` объект `environment.product` связывает результат с продуктом:
+`product_source_kind=runtime`, `product_commit`, `runtime_archive_sha256`,
+`runtime_manifest_sha256`. Последнее поле — SHA-256 точных байтов содержимого
+`distribution.json` в проверенном архиве, включая завершающий LF. Состояние Git
+в `environment.repository` описывает тестовый контроллер и не подменяет
+идентичность комплекта.
+
+Порядок сборки и проверки перед публикацией описан в `docs/DISTRIBUTION.md`.
+Успешный unittest не заменяет завершённые результаты всех 12 ячеек.
+
 ## What a run builds
 
 - One host (All-in-One) or two hosts (Master and Worker) booted as rootful
@@ -67,6 +94,7 @@ sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
+| `--runtime-archive PATH` | — | Verify and install the product from an exact runtime archive; `/repo` then holds only distributable files and test probes move to `/harness`. |
 | `--topology` | `aio` | `aio` (one host), `multi-node` (Master and Worker) or `panel-only` (Panel and the static decoy, no traffic plane). |
 | `--distribution` | `ubuntu-24.04` | Target alias from `tests/cases/images.lock.yaml`: `ubuntu-24.04`, `ubuntu-26.04`, `debian-12`, `debian-13`. |
 | `--vision` | off | Install the optional VLESS Vision inbound. The positive-case count becomes 10 instead of 8 (AIO) or 18/20 instead of 16 (Multi-Node). Refused on `panel-only`, which has no traffic plane to terminate it. |
@@ -325,6 +353,8 @@ ids existed at all.
   `mktemp -d` directory with mode `0700` outside it and removed when the run
   ends. Every artifact writer passes text through `redact()`, and a file that
   changes when redacted is scrubbed and fails the run.
+- The workflow builds one `installer-runtime-<run_id>-<attempt>` artifact and
+  every cell downloads those exact bytes before it runs.
 - CI uploads `artifacts/podman-e2e/` on every outcome (`if: always()`) as
   `podman-aio-<distribution>-<run_id>-<attempt>`,
   `podman-multi-node-<distribution>-<run_id>-<attempt>`, or

@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 120 | 540 | 4330 |
+| `nonroot` | 124 | 545 | 4360 |
 | `integration` | 2 | 8 | 115 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **131** | **572** | **4545** |
+| **total** | **135** | **577** | **4575** |
 
 ## nonroot
 
@@ -93,7 +93,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestIndependentAcceptanceWorkflows` | 10 | 53 | — (no docstring; methods: `test_the_transport_and_qemu_jobs_keep_their_own_commands`, `test_the_transport_gate_reports_on_the_develop_pull_request`,… |
+| `TestIndependentAcceptanceWorkflows` | 11 | 53 | — (no docstring; methods: `test_cells_download_one_shared_runtime_candidate`, `test_the_transport_and_qemu_jobs_keep_their_own_commands`,… |
 
 ### `tests/test_cleanup_guard.py` — Suite nonroot: the cleanup script refuses a target outside the tree it owns.
 
@@ -113,6 +113,19 @@ there is no need to grep `tests/` to learn what a class covers.
 | --- | ---: | ---: | --- |
 | `TestDeploymentState` | 16 | 19 | → `test_a_plan_answer_cannot_carry_a_display_name`: The name is asked during onboarding, so the plan's vocabulary has none. |
 | `TestDeploymentDraftCli` | 38 | 191 | The wizard drives the draft through this command line, so the contract |
+
+### `tests/test_distribution_bootstrap.py` — Exercise the standalone entrypoint without touching host installation state.
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestDistributionBootstrap` | 3 | 86 | — (no docstring; methods: `test_help_is_available_without_delivery`, `test_invalid_selection_fails_before_privileged_actions`, `test_nonroot_cannot_deliver`) |
+| `TestIsolatedDelivery` | 6 | 116 | — (no docstring; methods: `test_stable_delivery_preserves_stdin_arguments_and_exit_code`, `test_explicit_release_tag_and_dev_prerelease`,… |
+
+### `tests/test_distribution_verification.py` — Publication evidence is independently bound to actual runtime bytes.
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestDistributionVerification` | 6 | 15 | — (no docstring; methods: `test_exact_matrix_passes_and_missing_cell_is_incomplete`, `test_all_reports_agreeing_on_wrong_manifest_are_refused`,… |
 
 ### `tests/test_dot_policy.py` — Suite nonroot: the DoT policy is parsed, applied per policy and reported honestly.
 
@@ -514,7 +527,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestPodmanGateContract` | 49 | 55 | The gate as three documents, judged against each other. |
+| `TestPodmanGateContract` | 50 | 55 | The gate as three documents, judged against each other. |
 
 ### `tests/test_podman_gate_tiers.py` — Suite nonroot: the three gate cases decide something, and their guards are the product's.
 
@@ -854,6 +867,12 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestRunStateCases` | 14 | 266 | Both cases hold on both contours, and report only what the catalog records. |
 | `TestRunStateRegistration` | 6 | 333 | The two ids are registered, catalogued, declared and mapped, from one source. |
 
+### `tests/test_podman_runtime_distribution.py` — The container's /repo is product bytes, and test-only probes move to /harness.
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestRuntimeMount` | 4 | 10 | — (no docstring; methods: `test_runtime_mounts_product_instead_of_the_checkout`, `test_source_mode_keeps_the_checkout_mount_only`,… |
+
 ### `tests/test_podman_signal_compensation.py` — Suite nonroot: an interrupted Worker install compensates once and says so.
 
 | Class | Test methods | Line | What it proves |
@@ -1057,6 +1076,12 @@ there is no need to grep `tests/` to learn what a class covers.
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
 | `TestRunCiParallel` | 8 | 20 | Validate --workers, --shard, privilege boundaries, and isolated worker execution. |
+
+### `tests/test_runtime_distribution.py` — Runtime selection and reproducibility against real Git repositories.
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestRuntimeDistribution` | 9 | 13 | — (no docstring; methods: `test_checked_in_selection_lists_every_current_runtime_file`, `test_gitlink_payload_is_refused`,… |
 
 ### `tests/test_secret_scan_coverage.py` — Suite nonroot: a short administrator password is scanned, and a skip is counted.
 

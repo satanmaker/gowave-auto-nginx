@@ -244,6 +244,11 @@ class RunContext:
         self.labels.update(labels or {})
         self.cleanup_actions: List[Callable[[], None]] = []
         self.environment: Dict[str, Any] = {}
+        # Runtime mode supplies the product as verified archive bytes, so the
+        # container's /repo is not this checkout and the test-only probes move
+        # to their own mount. Both stay ``None`` for a source-tree run.
+        self.product_root: Optional[Path] = None
+        self.harness_root: Optional[Path] = None
         # Every evidence file is listed here as it is written, so a case result can
         # name the files it produced instead of only inlining their content.
         self.evidence_files: List[str] = []

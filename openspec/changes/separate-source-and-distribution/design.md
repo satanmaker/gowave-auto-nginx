@@ -183,7 +183,7 @@ clean commit --> source/runtime build --> test exact runtime digest
                                    download and verify asset
 ```
 
-Добавить локальный инструмент `tools/verify_distribution.py` (stdlib), который проверяет архив/sidecar, полноту matrix evidence и совпадение commit/digest. Он ничего не публикует. CLI:
+Добавить локальный инструмент `tools/verify_distribution.py`, который проверяет архив/sidecar, полноту matrix evidence и совпадение commit/digest. По решению оператора 2026-12-07 этому разработческому инструменту разрешён существующий PyYAML для чтения канонического каталога обязательных случаев; второй список полноты не создавать. Это не зависимость пользовательского `install.sh`: загрузчик и runtime по-прежнему используют только стандартную библиотеку Python. Инструмент ничего не публикует. CLI:
 
 ```text
 python3 tools/verify_distribution.py --archive <runtime.tar.gz> --results <matrix-results-dir>

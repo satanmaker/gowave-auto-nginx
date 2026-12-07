@@ -25,6 +25,8 @@ from pathlib import Path
 # The same file runs from the checkout and from `/repo` inside the container.
 REPO_ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(REPO_ROOT))
+if REPO_ROOT == Path('/harness'):
+    sys.path.insert(0, '/repo')
 
 from modules import subscription_presets as presets  # noqa: E402
 from modules.api_client import GoWaveClient, GoWaveAPIError  # noqa: E402

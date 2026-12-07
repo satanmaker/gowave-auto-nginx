@@ -552,6 +552,10 @@ def run_distribution_matrix(
         options.extend(["--only", ",".join(only)])
     if args.keep:
         options.append("--keep")
+    if args.runtime_archive is not None:
+        # Every cell must measure the same bytes, so the exact archive is named
+        # rather than each child resolving its own copy.
+        options.extend(["--runtime-archive", str(args.runtime_archive.resolve())])
 
     def run(distribution: str) -> bool:
         artifact_root = root / distribution
@@ -616,6 +620,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help=(
             "Configure the optional VLESS Vision inbound on the Multi-Node Worker as well; for "
             "--reuse the kept run's configuration is used"
+        ),
+    )
+    parser.add_argument(
+        "--runtime-archive",
+        type=Path,
+        default=None,
+        help=(
+            "Install the product from a verified runtime archive instead of this checkout; "
+            "/repo then holds only distributable files and the test probes live in /harness"
         ),
     )
     parser.add_argument(
@@ -803,6 +816,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print("justified exclusions (live-only, not executed here):")
         for exclusion in exclusions:
             print(f"  {exclusion['id']} — {exclusion['reason']}")
+    if args.runtime_archive is not None:
+        # The archive is verified and unpacked before a container exists: a
+        # refusal here costs no product time and leaves no cell behind. The
+        # product mount is the archive's own bytes; the test-only probes get a
+        # separate support tree so a missing product file cannot fall back to
+        # the host checkout.
+        from tools.podman_e2e.runtime_distribution import prepare_product, prepare_support
+        try:
+            identity = prepare_product(args.runtime_archive.resolve(), context.secret_dir / "runtime-product")
+            prepare_support(Path(__file__).resolve().parent.parent, context.secret_dir / "runtime-harness")
+        except (ValueError, OSError) as exc:
+            context.run_cleanup()
+            shutil.rmtree(context.artifact_dir, ignore_errors=True)
+            parser.error(f"runtime archive refused: {exc}")
+        context.product_root = context.secret_dir / "runtime-product"
+        context.harness_root = context.secret_dir / "runtime-harness"
+        context.environment["product"] = identity
     podman = Podman(context)
     runner = Runner(context)
     if args.require_group:
