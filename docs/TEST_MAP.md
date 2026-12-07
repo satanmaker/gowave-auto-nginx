@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 124 | 545 | 4360 |
+| `nonroot` | 124 | 545 | 4361 |
 | `integration` | 2 | 8 | 115 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **135** | **577** | **4575** |
+| **total** | **135** | **577** | **4576** |
 
 ## nonroot
 
@@ -871,7 +871,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestRuntimeMount` | 4 | 10 | — (no docstring; methods: `test_runtime_mounts_product_instead_of_the_checkout`, `test_source_mode_keeps_the_checkout_mount_only`,… |
+| `TestRuntimeMount` | 5 | 10 | — (no docstring; methods: `test_runtime_mounts_product_instead_of_the_checkout`, `test_source_mode_keeps_the_checkout_mount_only`,… |
 
 ### `tests/test_podman_signal_compensation.py` — Suite nonroot: an interrupted Worker install compensates once and says so.
 
