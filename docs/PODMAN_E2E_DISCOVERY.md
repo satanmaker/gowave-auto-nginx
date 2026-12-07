@@ -346,16 +346,17 @@ without the matrix, or the reverse, fails the nonroot suite.
 | `XHTTP` | panel domain | panel domain | `h2,http/1.1` | `/xhttp-down/` | `TLS` |
 | `WS` | panel domain | panel domain | `http/1.1` | `/ws` | `TLS` |
 | `TROJAN-GRPC` | panel domain | panel domain | `h2` | `trojan-grpc` | `TLS` |
+| `HYSTERIA2` | panel domain | panel domain | `h3` | — | `TLS` |
 | `VISION` | XTLS domain | XTLS domain | `http/1.1` | — | `TLS` |
 
 REALITY is the one row where the dialled name and the presented name differ:
 clients connect to the panel's public address and present the REALITY domain as
 SNI, which is what the loopback fallback in `modules/nginx.sh` demultiplexes. A
-matrix that collapsed the two would name a tuple no client dials. Every row
-pins the `firefox` uTLS fingerprint — `reality_fingerprint()` for REALITY and
-the literal for the TLS transports — which is the value the subscription
-importer carries into `tlsSettings` or `realitySettings`, and the `host` field
-stays `null`, so the client's Host header follows the dialled address.
+matrix that collapsed the two would name a tuple no client dials. REALITY and
+the TLS-over-TCP rows pin the `firefox` uTLS fingerprint — `reality_fingerprint()`
+for REALITY and the literal for TLS-over-TCP — while native Hysteria2 carries no
+uTLS fingerprint (`null`), and the `host` field stays `null`, so the client's Host
+header follows the dialled address.
 
 ### Which client family consumes which representation
 
@@ -434,7 +435,7 @@ emit `GEOIP,private,DIRECT,no-resolve`. Its Mihomo template carries
 (`internal/database/default_data.go:108`), which is the same intent — keep
 private destinations off the proxy — under the rule name that template uses.
 The live runner accepts either family, a GEOIP rule or a MATCH rule
-(`tools/live_vps/subscriptions.py:419`), and the container case asserts that a
+(`tools/live_vps/subscriptions.py:435`), and the container case asserts that a
 `MATCH` rule exists so a client would route something at all, because a
 representation the engine loads but never routes through is not a working
 subscription. Restating the live sentence's literal line would fail against the
@@ -908,16 +909,16 @@ image.
 
 `tests/cases/catalog.yaml` defines each scenario once and stamps it with an
 `environment`, so the boundary between the contours is a checked field rather
-than a sentence in a document. The catalog holds 282 entries:
+than a sentence in a document. The catalog holds 288 entries:
 
 | Environment | Entries | Which contour answers it |
 | --- | ---: | --- |
-| `container` | 268 | A rootful Podman run on a pinned image, because nothing in the case needs a provider, a reboot or a public address. The run executes the subset its gates select, and an entry whose driver is still planned appears in no `result.json` case list — `python3 -m tools.podman_e2e.catalog gaps` keeps that visible rather than letting it read as a pass. |
+| `container` | 274 | A rootful Podman run on a pinned image, because nothing in the case needs a provider, a reboot or a public address. The run executes the subset its gates select, and an entry whose driver is still planned appears in no `result.json` case list — `python3 -m tools.podman_e2e.catalog gaps` keeps that visible rather than letting it read as a pass. |
 | `partial` | 12 | Both: the container half runs here against a fixture, and the live half stays in `live-vps-e2e`. The sentence that splits each one is generated from the catalog into `tests/cases/PARITY.md` (§Partial splits), not copied into this page. |
 | `live-only` | 2 | Only the live suite. Every Podman run prints both as justified exclusions and records them in `result.json` as `environment.justified_exclusions`, each carrying the catalog's own limitation; `tools/podman_e2e/catalog.py` refuses a catalog that lets one run here, or that leaves one without a written reason. |
 
 Of the 131 live scenarios projected into this catalog, 117 are container, 12 are
-partial and 2 are live-only; the other 151 entries are Podman-first cases with a
+partial and 2 are live-only; the other 157 entries are Podman-first cases with a
 promotion target, which `tests/cases/PARITY.md` lists separately. That file also
 answers per scenario rather than per group: one row names the live scenario, the
 catalog case that covers it, the environment classification and the gate that

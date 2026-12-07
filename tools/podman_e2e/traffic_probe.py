@@ -345,6 +345,8 @@ def proxy_outbound(config: Dict[str, Any]) -> Dict[str, Any]:
 def outbound_address(outbound: Dict[str, Any]) -> str:
     """The host an Xray outbound dials, whichever shape the protocol declares it in."""
     settings = outbound.get("settings") or {}
+    if settings.get("address"):
+        return str(settings.get("address") or "")
     servers = settings.get("vnext") or settings.get("servers") or [{}]
     server = servers[0] if isinstance(servers[0], dict) else {}
     return str(server.get("address") or "")
@@ -369,15 +371,24 @@ def mihomo_label(proxy: Dict[str, str]) -> Dict[str, str]:
 
     ``reality-opts`` is declared as a nested block, so the scan records the key
     with an empty value: presence, not truthiness, is what marks REALITY.
+    Hysteria2 is native QUIC/TLS, so ``type: hysteria2`` implies network
+    ``hysteria`` and security ``tls`` without separate ``network``/``tls`` keys.
     """
+    proxy_type = str(proxy.get("type") or "")
+    if proxy_type == "hysteria2":
+        network = "hysteria"
+        security = "tls"
+    else:
+        network = str(proxy.get("network") or "tcp")
+        security = (
+            "reality" if "reality-opts" in proxy else ("tls" if proxy.get("tls") == "true" else "none")
+        )
     return {
         "tag": str(proxy.get("name") or ""),
-        "protocol": str(proxy.get("type") or ""),
+        "protocol": proxy_type,
         "server": str(proxy.get("server") or ""),
-        "network": str(proxy.get("network") or "tcp"),
-        "security": (
-            "reality" if "reality-opts" in proxy else ("tls" if proxy.get("tls") == "true" else "none")
-        ),
+        "network": network,
+        "security": security,
         "sni": str(proxy.get("servername") or proxy.get("sni") or ""),
     }
 

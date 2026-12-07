@@ -261,3 +261,14 @@ Master and Worker SHALL preserve recoverable DNS state before a prerequisite can
 #### Scenario: Resolver policy remains authoritative
 - **WHEN** strict DoT is disabled, best-effort, or required on either role
 - **THEN** resolver package setup does not bypass that policy, and the installer reports restoration separately from enabling strict DoT.
+
+### Requirement: UDP ingress belongs only to provisioned Hysteria2 nodes
+Managed firewall policy SHALL admit UDP/443 on each enabled address family for a node whose installation provisions Hysteria2. It SHALL NOT create this allowance on Panel-only or during binary-only updates. The allowance SHALL use the existing transactional role policy without widening Node API or SSH access.
+
+#### Scenario: Role policy applies before the new listener starts
+- **WHEN** a new All-in-One or Worker provisions Hysteria2
+- **THEN** the role policy is applied and verified before Node startup; UDP/443 is admitted on the intended families, and the previous TCP and Node API isolation rules are unchanged.
+
+#### Scenario: Firewall failure leaves no new endpoint
+- **WHEN** policy or effective enforcement cannot be verified
+- **THEN** installation fails without publishing Hysteria2, and any changed firewall configuration and activation state are restored and verified.

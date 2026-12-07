@@ -346,10 +346,11 @@ one field produces one flag everywhere, and a name rewritten in the Panel does n
 🇳🇱 ams-01 VLESS-XHTTP
 🇳🇱 ams-01 VLESS-WS
 🇳🇱 ams-01 TROJAN-GRPC
+🇳🇱 ams-01 HYSTERIA2
 ```
 
 The XTLS line is the optional profile: a deployment that was not given a third domain publishes
-the other four, and a node whose country was never confirmed — a positional install, a scripted run
+the other five, and a node whose country was never confirmed — a positional install, a scripted run
 — carries the same names without a flag rather than with a guessed one. Two nodes that exit through
 one country are told apart by the last part of the line, which is the node's name and nothing else.
 

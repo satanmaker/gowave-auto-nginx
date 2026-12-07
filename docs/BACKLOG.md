@@ -14,12 +14,11 @@ Re-ranked on 2026-12-03 against `95cf181` after four independent source reviews.
 | 6 | [#8 Panel HTTP authority contract](#8-define-the-panel-http-authority-contract) | Confirm the expected behaviour before adding any restriction; no production defect established. |
 | 7 | [#18 Parallel Worker provisioning](#18-parallel-worker-provisioning) | Overlap setup on different VPSs without racing shared state. |
 | 8 | [#20 Raise the AIO acceptance runtime budget](#20-raise-the-aio-acceptance-runtime-budget) | Keep a slow install from exhausting the suite budget before later cases run. |
-| 9 | [#21 Add Hysteria2 to the supported profiles](#21-add-hysteria2-to-the-supported-profiles) | Promoted to the `default-hysteria2` change; see that entry for the current scope. |
-| 10 | [#22 Check new upstream releases before changing pins](#22-check-new-upstream-releases-before-changing-pins) | Catch Panel and Node compatibility regressions without changing production pins or weakening required checks. |
+| 9 | [#22 Check new upstream releases before changing pins](#22-check-new-upstream-releases-before-changing-pins) | Catch Panel and Node compatibility regressions without changing production pins or weakening required checks. |
 
 **Conditional, not scheduled:** #5 after measuring #1; #12 if recovery cannot reproduce the chosen core; #11 if port 80 blocks a real deployment; #14 if a real worker cannot use the current management route; optional local OS selection or scheduled CI under #3 only with a separate need. #13, the original #9, #16, and #17 are not implementation candidates as proposed.
 
-**Outside this queue:** `node-api-prestart-isolation` was archived on 2026-12-03 and closed by `95cf181`; no verdict is open.
+**Outside this queue:** `node-api-prestart-isolation` was archived on 2026-12-03 and closed by `95cf181`; `aio-idempotent-readiness-evidence` (#6), `fast-acme-renewal-checks`, and `default-hysteria2` (#21) were archived on 2026-12-07.
 
 ## 4. Worker resume identity
 
@@ -132,7 +131,7 @@ carries the pin is the measurement for this entry.
 
 ## 21. Add Hysteria2 to the supported profiles
 
-**Status (2026-12-06).** Promoted to `openspec/changes/default-hysteria2` (0/11), whose proposal provisions one native Hysteria2 inbound and its Host **by default** on new local and Worker nodes. The "Done when" below predates that decision and still describes the opt-in variant.
+**Status (2026-12-07).** Completed and archived in `openspec/changes/archive/2026-12-07-default-hysteria2/`. Native Hysteria2 on UDP/443 (using each traffic node's primary certificate identity) is now provisioned by default on new All-in-One and Worker nodes, excluded from Panel-only, integrated with UFW, preflight, `health`, domain-change, Format v1 backup/restore, and verified across AIO (with and without Vision), Multi-Node without Vision, and Panel-only Podman acceptance runs.
 
 **Current.** The [MVP specification](../openspec/specs/protocol-profiles/spec.md#L168) explicitly defers Hysteria2. [3x-ui-auto-nginx](https://github.com/xPROMSx/3x-ui-auto-nginx/blob/cecdcf9e3c4af49bab77fca07c6bbf4827fd790c/docs-site/guides/protocols.md) demonstrates native Xray Hysteria2 over QUIC/UDP alongside existing TCP listeners. The installed default Panel release `v1.4.1` has Hysteria2 rendering code for [links](https://github.com/aaaSaZaN/gowave/blob/v1.4.1/backend/internal/subtpl/gen_links.go#L76), [Mihomo](https://github.com/aaaSaZaN/gowave/blob/v1.4.1/backend/internal/subtpl/gen_mihomo.go#L335), [sing-box](https://github.com/aaaSaZaN/gowave/blob/v1.4.1/backend/internal/subtpl/gen_singbox.go#L152) and [Xray JSON](https://github.com/aaaSaZaN/gowave/blob/v1.4.1/backend/internal/subtpl/gen_xray_json.go#L139); this does not prove that the shipped Node applies the inbound, authenticates users or carries traffic.
 

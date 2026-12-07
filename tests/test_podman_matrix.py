@@ -33,18 +33,18 @@ class TestProtocolMatrix(unittest.TestCase):
         self.assertEqual(self.data["version"], 1)
         self.assertEqual(self.data["schema"], "gowave-podman-matrix/v1")
 
-    def test_the_non_optional_inbounds_are_the_four_the_product_always_installs(self):
+    def test_the_non_optional_inbounds_are_the_five_the_product_always_installs(self):
         chosen = matrix.inbounds(self.data, vision=False)
         self.assertEqual(
             [inbound["id"] for inbound in chosen],
-            ["REALITY", "XHTTP", "WS", "TROJAN-GRPC"],
+            ["REALITY", "XHTTP", "WS", "TROJAN-GRPC", "HYSTERIA2"],
         )
-        self.assertEqual(len(matrix.tuples(self.data, vision=False)), 8)
+        self.assertEqual(len(matrix.tuples(self.data, vision=False)), 10)
 
-    def test_the_optional_inbound_is_the_vision_tuple_that_makes_it_ten(self):
+    def test_the_optional_inbound_is_the_vision_tuple_that_makes_it_twelve(self):
         chosen = matrix.inbounds(self.data, vision=True)
         self.assertEqual([inbound["id"] for inbound in chosen][-1], matrix.VISION_INBOUND)
-        self.assertEqual(len(matrix.tuples(self.data, vision=True)), 10)
+        self.assertEqual(len(matrix.tuples(self.data, vision=True)), 12)
         self.assertEqual(
             [client for _inbound, client in matrix.tuples(self.data, vision=True)[-2:]],
             matrix.clients(self.data, data_plane_only=True),
@@ -53,7 +53,7 @@ class TestProtocolMatrix(unittest.TestCase):
 
     def test_every_client_is_paired_with_every_selected_inbound(self):
         tuples = matrix.tuples(self.data, vision=False)
-        self.assertEqual(len(tuples), 8)
+        self.assertEqual(len(tuples), 10)
         for inbound, client in tuples:
             self.assertIn(client, matrix.clients(self.data))
             self.assertFalse(inbound.get("optional"))
@@ -84,8 +84,8 @@ class TestProtocolMatrix(unittest.TestCase):
             matrix.positive_count(self.data, "edge", vision=False)
 
     def test_the_declared_counts_are_the_ones_the_matrix_itself_produces(self):
-        self.assertEqual(matrix.positive_count(self.data, "aio", vision=False), 8)
-        self.assertEqual(matrix.positive_count(self.data, "aio", vision=True), 10)
+        self.assertEqual(matrix.positive_count(self.data, "aio", vision=False), 10)
+        self.assertEqual(matrix.positive_count(self.data, "aio", vision=True), 12)
         for vision in (False, True):
             self.assertEqual(
                 matrix.positive_count(self.data, "aio", vision),
@@ -138,7 +138,7 @@ class TestMatrixCatalog(unittest.TestCase):
             for inbound, client in matrix.tuples(self.data, vision=True)
         }
         self.assertEqual(entries, expected)
-        self.assertEqual(len(entries), 10)
+        self.assertEqual(len(entries), 12)
 
     def test_the_catalog_carries_the_count_case_that_judges_the_run(self):
         entries = {case["id"]: case for case in self.catalog["cases"]}
@@ -153,7 +153,7 @@ class TestMatrixCatalog(unittest.TestCase):
     def test_the_catalog_names_the_configuration_dependent_counts(self):
         self.assertEqual(
             self.catalog["expected_positive_case_counts"]["aio"],
-            {"vision_disabled": 8, "vision_enabled": 10},
+            {"vision_disabled": 10, "vision_enabled": 12},
         )
 
     def test_the_panel_only_comment_states_the_budget_it_documents(self):
@@ -246,8 +246,8 @@ class TestHostProjection(unittest.TestCase):
                                  "the matrix names a different SNI")
                 self.assertEqual(record["port"], posted["port"])
                 self.assertEqual(posted["port"], 443,
-                                 "every Host record is dialled through NGINX on 443")
-                self.assertRegex(inbound["listener"], r"^\d+/tcp$",
+                                 "every Host record is dialled on public port 443")
+                self.assertRegex(inbound["listener"], r"^\d+/(tcp|udp)$",
                                  "the matrix listener no longer names a transport")
                 if inbound["optional"]:
                     self.assertNotEqual(inbound["listener"], "443/tcp",
@@ -259,8 +259,8 @@ class TestHostProjection(unittest.TestCase):
                 self.assertEqual(inbound["security"], wire,
                                  "the wire security and the stored securityLayer are one pair")
 
-    def test_the_projection_and_the_matrix_name_the_same_five_tags(self):
-        self.assertEqual(len(self.records), 5)
+    def test_the_projection_and_the_matrix_name_the_same_six_tags(self):
+        self.assertEqual(len(self.records), 6)
         self.assertEqual(
             sorted(self.records),
             sorted(inbound["tag"] for inbound in self.data["inbounds"]),
@@ -275,8 +275,14 @@ class TestHostProjection(unittest.TestCase):
         for inbound in self.data["inbounds"]:
             with self.subTest(inbound=inbound["id"]):
                 self.assertEqual(inbound["fingerprint"], recorded[inbound["tag"]]["fingerprint"])
-                self.assertEqual(inbound["fingerprint"], REALITY_DEFAULT_FINGERPRINT,
-                                 "a tuple pins a fingerprint the default does not mint")
+                if inbound["id"] == "HYSTERIA2":
+                    self.assertIsNone(
+                        inbound["fingerprint"],
+                        "native Hysteria2 carries no uTLS fingerprint",
+                    )
+                else:
+                    self.assertEqual(inbound["fingerprint"], REALITY_DEFAULT_FINGERPRINT,
+                                     "a tuple pins a fingerprint the default does not mint")
                 layer = inbound["host_record"]["security_layer"]
                 self.assertIn(layer, ("DEFAULT", "TLS"))
         self.assertEqual(

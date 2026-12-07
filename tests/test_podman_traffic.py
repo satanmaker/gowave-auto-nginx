@@ -434,7 +434,7 @@ class TestTrafficProbeHelpers(unittest.TestCase):
             {"requests": [{"request_id": item["request_id"]} for item in transfers]},
             PLAN.engine_client_ip,
         )
-        self.assertEqual(matrix["transfer_count"], 8)
+        self.assertEqual(matrix["transfer_count"], 10)
         self.assertEqual(matrix["engines"], sorted(aio.TRAFFIC_ENGINES))
         self.assertEqual(matrix["networks"], sorted({network for network, _security, _sni in core_tuples()}))
         self.assertEqual(matrix["source_ips"], [PLAN.target_ip])
@@ -1563,7 +1563,7 @@ class TestDataPlaneCase(unittest.TestCase):
         evidence, product, _ = self.run_case(
             inbound_id="VISION", client="mihomo", facts=facts, vision=True,
         )
-        self.assertEqual(product.inbound_count, 5)
+        self.assertEqual(product.inbound_count, 6)
         self.assertEqual(product.host.transfers, [("mihomo", "tcp", "tls")])
         self.assertEqual(product.host.transfer_hosts, [topology.VISION_DOMAIN],
                          "the Vision inbound is dialled by its own name")
@@ -1761,27 +1761,27 @@ class TestMatrixCase(unittest.TestCase):
             aio.case_matrix(product)
         self.assertIn(expected_text, str(caught.exception))
 
-    def test_the_vision_less_run_owes_the_eight_non_optional_tuples(self):
+    def test_the_vision_less_run_owes_the_ten_non_optional_tuples(self):
         product, expected = self.product()
         evidence = aio.case_matrix(product)
-        self.assertEqual(len(expected), 8)
+        self.assertEqual(len(expected), 10)
         self.assertEqual(evidence["vision"], "disabled")
-        self.assertEqual(evidence["inbounds"], 4)
+        self.assertEqual(evidence["inbounds"], 5)
         self.assertEqual(evidence["clients"], 2)
-        self.assertEqual(evidence["expected_positive_cases"], 8)
-        self.assertEqual(evidence["declared_cases"], 8)
-        self.assertEqual(evidence["executed_cases"], 8)
-        self.assertEqual(evidence["passed_cases"], 8)
+        self.assertEqual(evidence["expected_positive_cases"], 10)
+        self.assertEqual(evidence["declared_cases"], 10)
+        self.assertEqual(evidence["executed_cases"], 10)
+        self.assertEqual(evidence["passed_cases"], 10)
 
-    def test_the_vision_run_owes_ten_tuples(self):
+    def test_the_vision_run_owes_twelve_tuples(self):
         product, expected = self.product(vision=True)
         evidence = aio.case_matrix(product)
-        self.assertEqual(len(expected), 10)
+        self.assertEqual(len(expected), 12)
         self.assertIn("AIO-DP-VISION-xray", expected)
         self.assertIn("AIO-DP-VISION-mihomo", expected)
         self.assertEqual(evidence["vision"], "enabled")
-        self.assertEqual(evidence["inbounds"], 5)
-        self.assertEqual(evidence["expected_positive_cases"], 10)
+        self.assertEqual(evidence["inbounds"], 6)
+        self.assertEqual(evidence["expected_positive_cases"], 12)
 
     def test_a_declared_case_the_matrix_never_enumerates_fails_the_run(self):
         _, expected = self.product()
@@ -1807,7 +1807,7 @@ class TestMatrixCase(unittest.TestCase):
         _, expected = self.product()
         results = {case_id: "PASS" for case_id in expected}
         results["AIO-DP-EXTRA-xray"] = "PASS"
-        self.reject("but the matrix declares 8", results=results)
+        self.reject("but the matrix declares 10", results=results)
 
     def test_a_matrix_count_its_own_inbounds_do_not_produce_fails_the_run(self):
         product, _ = self.product()
@@ -1836,7 +1836,7 @@ class TestMatrixCase(unittest.TestCase):
             matrix.case_id(MATRIX, "aio", str(inbound["id"]), client)
             for inbound, client in matrix.tuples(MATRIX, vision=True)
         }
-        self.assertEqual(len(expected), 10)
+        self.assertEqual(len(expected), 12)
         self.assertEqual({case_id for case_id in cases if case_id.startswith("AIO-DP-")}, expected)
 
 

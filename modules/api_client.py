@@ -79,6 +79,7 @@ PROFILE_LABELS = {
     "vless-xhttp": "VLESS-XHTTP",
     "vless-ws": "VLESS-WS",
     "trojan-grpc": "TROJAN-GRPC",
+    "hysteria2": "HYSTERIA2",
 }
 
 
@@ -174,6 +175,16 @@ def host_projection(panel_domain, reality_domain, node_name="local-node", vision
             "securityLayer": "TLS",
             "alpn": "h2",
             "fingerprint": "firefox",
+        },
+        "hysteria2": {
+            "remark": host_label("hysteria2", node_name, country),
+            "address": panel_domain,
+            "port": 443,
+            "sni": panel_domain,
+            "path": None,
+            "securityLayer": "TLS",
+            "alpn": "h3",
+            "fingerprint": None,
         },
     }
 
@@ -505,9 +516,18 @@ class GoWaveClient:
                 }
         return None
 
-    def compile_config_profile(self, node_name, reality_domain, private_key, short_ids=None, public_key=None, vision_domain=None, panel_domain=None, vision_cert_dir=None):
+    def compile_config_profile(self, node_name, reality_domain, private_key, short_ids=None,
+                               public_key=None, vision_domain=None, panel_domain=None,
+                               vision_cert_dir=None, primary_cert_dir=None, include_hysteria2=None):
         if short_ids is None:
             short_ids = [secrets.token_hex(8) for _ in range(8)]
+
+        if include_hysteria2 is None:
+            enable_hysteria2 = bool(panel_domain)
+        else:
+            enable_hysteria2 = bool(include_hysteria2)
+        if enable_hysteria2 and not panel_domain:
+            raise ValueError("Hysteria2 requires the node's primary domain (panel_domain)")
 
         # 1. Inbound REALITY
         reality_template = json.loads((XRAY_ASSETS_DIR / "vless-reality.json").read_text())
@@ -559,6 +579,23 @@ class GoWaveClient:
         trojan_template = json.loads((XRAY_ASSETS_DIR / "trojan-grpc.json").read_text())
         trojan_template["tag"] = f"trojan-grpc-{node_name}"
         inbounds.append(trojan_template)
+
+        # 6. Native Hysteria2 on UDP/443 using the node's own primary identity and
+        # selected primary certificate lineage (never Vision).
+        if enable_hysteria2:
+            p_dir = (primary_cert_dir or f"/etc/letsencrypt/live/{panel_domain}").rstrip("/")
+            p_cert = f"{p_dir}/fullchain.pem"
+            p_key = f"{p_dir}/privkey.pem"
+            hy2_template = json.loads((XRAY_ASSETS_DIR / "hysteria2.json").read_text())
+            hy2_template["tag"] = f"hysteria2-{node_name}"
+            hy2_tls = hy2_template["streamSettings"]["tlsSettings"]
+            hy2_tls["serverName"] = panel_domain
+            for cert in hy2_tls.get("certificates", []):
+                if cert.get("certificateFile") == "CERT_FILE_PLACEHOLDER":
+                    cert["certificateFile"] = p_cert
+                if cert.get("keyFile") == "KEY_FILE_PLACEHOLDER":
+                    cert["keyFile"] = p_key
+            inbounds.append(hy2_template)
 
         # Authoritative routing block preserving node API management rule before SSRF blocking
         routing_block = {
@@ -1863,8 +1900,11 @@ def domain_change_identity(state_data):
         for uuid in [state.get("profileUuid")] + [entry.get("profileUuid") for entry in bound]:
             if isinstance(uuid, str) and uuid and uuid not in profile_uuids:
                 profile_uuids.append(uuid)
+    previous = {"panelDomain": previous_panel, "realityDomain": previous_reality}
+    if isinstance(state.get("hysteria2"), dict):
+        previous["hysteria2"] = json.loads(json.dumps(state["hysteria2"]))
     return {
-        "previous": {"panelDomain": previous_panel, "realityDomain": previous_reality},
+        "previous": previous,
         "nodes": bound,
         "hostUuids": host_uuids,
         "profileUuids": profile_uuids,
@@ -1878,12 +1918,15 @@ def write_domain_change_identity(state_data, path):
     return identity
 
 
-def rewrite_state_identity(state_data, previous_panel, previous_reality, new_panel, new_reality):
+def rewrite_state_identity(state_data, previous_panel, previous_reality, new_panel, new_reality,
+                           new_primary_cert_dir=""):
     """Repoint the persisted identity in place and report which entries followed.
 
     Only the top-level domains and the entries bound to this host change. A
     remote edge keeps its own names and is returned in ``untouched`` so the
-    command can name what the rename deliberately left alone.
+    command can name what the rename deliberately left alone. Managed Hysteria2
+    primary domain/certificate metadata follows the rename only when already
+    enabled; legacy deployments without Hysteria2 are not altered to add one.
     """
     if not isinstance(state_data, dict):
         raise GoWaveAPIError("state.json is not an object; refusing to record a domain change")
@@ -1892,6 +1935,7 @@ def rewrite_state_identity(state_data, previous_panel, previous_reality, new_pan
     bound = domain_change_bound_entries(state_data, previous_panel, previous_reality)
     followed = []
     untouched = []
+    resolved_cert_dir = (new_primary_cert_dir or f"/etc/letsencrypt/live/{new_panel}").rstrip("/") if new_panel else ""
     for entry in entries:
         if not isinstance(entry, dict):
             continue
@@ -1902,10 +1946,18 @@ def rewrite_state_identity(state_data, previous_panel, previous_reality, new_pan
                 entry["realityDomain"] = new_reality
             if _domain_key(entry.get("workerDomain")):
                 entry["workerDomain"] = new_panel
+            if isinstance(entry.get("hysteria2"), dict) and entry["hysteria2"].get("enabled") is True:
+                entry["hysteria2"]["primaryDomain"] = new_panel
+                if resolved_cert_dir:
+                    entry["hysteria2"]["primaryCertDir"] = resolved_cert_dir
         else:
             untouched.append(name)
     state_data["panelDomain"] = new_panel
     state_data["realityDomain"] = new_reality
+    if isinstance(state_data.get("hysteria2"), dict) and state_data["hysteria2"].get("enabled") is True:
+        state_data["hysteria2"]["primaryDomain"] = new_panel
+        if resolved_cert_dir:
+            state_data["hysteria2"]["primaryCertDir"] = resolved_cert_dir
     return {"followed": followed, "untouched": untouched}
 
 
@@ -1945,6 +1997,63 @@ def _reality_server_names(document):
         for name in reality.get("serverNames") or []:
             names.append(str(name))
     return names
+
+
+def _repoint_hysteria2_identity(document, old_panel, new_panel, new_primary_cert_dir=""):
+    """Repoint a Hysteria2 inbound's serverName and primary certificate paths in place.
+
+    Leaves deployments without Hysteria2 untouched (never creates one) and never
+    touches Vision inbounds.
+    """
+    if not new_panel:
+        return 0
+    changed = 0
+    old_key = _domain_key(old_panel)
+    target_dir = (new_primary_cert_dir or f"/etc/letsencrypt/live/{new_panel}").rstrip("/")
+    target_cert = f"{target_dir}/fullchain.pem"
+    target_key = f"{target_dir}/privkey.pem"
+    inbounds = document.get("inbounds")
+    for inbound in inbounds if isinstance(inbounds, list) else []:
+        if not isinstance(inbound, dict) or inbound.get("protocol") != "hysteria":
+            continue
+        stream = inbound.get("streamSettings")
+        tls = stream.get("tlsSettings") if isinstance(stream, dict) else None
+        if not isinstance(tls, dict):
+            continue
+        current_sni = _domain_key(tls.get("serverName"))
+        if not old_key or current_sni == old_key:
+            if tls.get("serverName") != new_panel:
+                tls["serverName"] = new_panel
+                changed += 1
+            for cert in tls.get("certificates") or []:
+                if not isinstance(cert, dict):
+                    continue
+                if cert.get("certificateFile") != target_cert:
+                    cert["certificateFile"] = target_cert
+                    changed += 1
+                if cert.get("keyFile") != target_key:
+                    cert["keyFile"] = target_key
+                    changed += 1
+    return changed
+
+
+def _hysteria2_identities(document):
+    identities = []
+    inbounds = document.get("inbounds")
+    for inbound in inbounds if isinstance(inbounds, list) else []:
+        if not isinstance(inbound, dict) or inbound.get("protocol") != "hysteria":
+            continue
+        stream = inbound.get("streamSettings")
+        tls = stream.get("tlsSettings") if isinstance(stream, dict) else None
+        if not isinstance(tls, dict):
+            continue
+        certs = tls.get("certificates") or []
+        cert_file = certs[0].get("certificateFile") if certs and isinstance(certs[0], dict) else ""
+        identities.append({
+            "serverName": str(tls.get("serverName") or ""),
+            "certificateFile": str(cert_file or ""),
+        })
+    return identities
 
 
 def capture_domain_change_records(client, identity, path):
@@ -2064,14 +2173,13 @@ def rename_host_domains(client, identity, previous_panel, previous_reality,
     return changed
 
 
-def rename_profile_domains(client, identity, previous_reality, new_reality):
-    """Repoint the REALITY ``serverNames`` of every profile this deployment uses.
+def rename_profile_domains(client, identity, previous_reality, new_reality,
+                           previous_panel="", new_panel="", new_primary_cert_dir=""):
+    """Repoint REALITY ``serverNames`` and any managed Hysteria2 primary identity.
 
-    The profile carries the REALITY name inside the inbound's stream settings and
-    the node runs that compiled configuration: left on the old name it accepts a
-    client whose SNI is the old camouflage name and rejects the new one. The
-    Vision inbound keeps its own domain, which this command does not re-issue a
-    certificate for.
+    The profile carries the REALITY name and (when provisioned) the Hysteria2
+    primary serverName/certificate path inside its stream settings. Vision keeps
+    its own domain, which this command does not re-issue a certificate for.
     """
     profiles = _extract_list(client.request("GET", "/api/config-profiles"), "configProfiles")
     by_uuid = {str(item.get("uuid")): item for item in profiles if isinstance(item, dict)}
@@ -2092,7 +2200,11 @@ def rename_profile_domains(client, identity, previous_reality, new_reality):
         document = json.loads(config) if isinstance(config, str) else json.loads(json.dumps(config))
         if not isinstance(document, dict):
             raise GoWaveAPIError(f"profile {uuid} does not hold a configuration object")
-        if not _repoint_reality_server_names(document, old_name, new_reality):
+        reality_changed = _repoint_reality_server_names(document, old_name, new_reality)
+        hy2_changed = _repoint_hysteria2_identity(
+            document, previous_panel, new_panel, new_primary_cert_dir=new_primary_cert_dir,
+        )
+        if not (reality_changed or hy2_changed):
             continue
         before = {"name": profile["name"], "config": profile["config"]}
         client._record_transaction_entity("profile", uuid, "updated", before)
@@ -2186,6 +2298,17 @@ def verify_domain_change(client, identity, state_data, new_panel, new_reality,
             raise GoWaveAPIError(
                 f"profile {uuid} does not compile the new REALITY name {new_reality}: {names}"
             )
+        hy2_identities = _hysteria2_identities(document)
+        for ident in hy2_identities:
+            hy2_name = _domain_key(ident.get("serverName"))
+            if rename_is_real and hy2_name in previous_domains and hy2_name != expected_panel:
+                raise GoWaveAPIError(
+                    f"profile {uuid} still compiles the previous Hysteria2 primary name: {ident}"
+                )
+            if hy2_name != expected_panel:
+                raise GoWaveAPIError(
+                    f"profile {uuid} does not compile the new Hysteria2 primary name {new_panel}: {ident}"
+                )
 
     hosts = {
         str(record.get("uuid")): record
@@ -2263,6 +2386,8 @@ def restore_domain_change_identity(identity_path, state_path):
 
     state["panelDomain"] = previous["panelDomain"]
     state["realityDomain"] = previous.get("realityDomain") or state.get("realityDomain") or ""
+    if "hysteria2" in previous:
+        state["hysteria2"] = previous["hysteria2"]
     recorded = {
         str(entry.get("uuid")): entry
         for entry in identity.get("nodes") or [] if isinstance(entry, dict)

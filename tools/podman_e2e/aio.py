@@ -258,7 +258,7 @@ CREDENTIAL_SECRET_FIELDS = ("ADMIN_PASSWORD", "SCOPED_API_TOKEN")
 # one proxy per trojan inbound — a strict subset of the Mihomo inventory, not a
 # second copy of it. The count therefore follows the node inventory: one for an
 # All-in-One install, one per node for a cluster.
-MIHOMO_PROXY_TYPES: Sequence[str] = ("trojan", "vless")
+MIHOMO_PROXY_TYPES: Sequence[str] = ("hysteria2", "trojan", "vless")
 CLASH_PROXY_TYPES: Sequence[str] = ("trojan",)
 
 # Every served representation the Panel exposes, and the client family that
@@ -2564,6 +2564,7 @@ class AioProduct:
             identity_port=identity_port,
             probe_script=probe_script,
             identity_engine=identity_engine,
+            protocol=ingress.listener_protocol(inbound),
         )
 
     def _probe_json(self, case_id: str, label: str, result: Any) -> Dict[str, Any]:
@@ -7296,9 +7297,9 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
     require("SUB-SERVED", xray_json.get("entries") == expected_entries,
             f"the Xray JSON {shape} carries {xray_json.get('entries')!r} profile(s), "
             f"expected {expected_entries}")
-    require("SUB-SERVED", sorted(xray_json.get("protocols") or []) == ["trojan", "vless"],
+    require("SUB-SERVED", sorted(xray_json.get("protocols") or []) == ["hysteria", "trojan", "vless"],
             f"the Xray profiles carry outbound protocols {xray_json.get('protocols')!r} instead of "
-            "the core vless and trojan set")
+            "the core hysteria, trojan and vless set")
     # Every served profile is a complete config and is validated as one; the
     # runtime wrapper exists for a bare outbound object, which is not what the
     # Panel serves.
@@ -7318,7 +7319,11 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
         f"/{inbound.get('transport')}/{inbound.get('security')}"
         for inbound in inbounds
     })
-    expected_fingerprints = sorted({str(inbound.get("fingerprint") or "") for inbound in inbounds})
+    expected_fingerprints = sorted({
+        str(inbound.get("fingerprint") or "")
+        for inbound in inbounds
+        if inbound.get("fingerprint")
+    })
     require("SUB-SERVED", sorted(xray_json.get("transports") or []) == expected_transports,
             f"the Xray profiles dial {xray_json.get('transports')!r} instead of the matrix's own "
             f"transport set {expected_transports!r}, so a served outbound names a transport no "

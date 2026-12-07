@@ -1,14 +1,14 @@
 version: 1
 schema: gowave-case-catalog/v1
 live_spec: openspec/specs/live-vps-e2e/spec.md
-live_spec_sha256: c5b614206f31b93e56b9e7144e443d48afd06881790a0b9d610ef4c30c4b23aa
+live_spec_sha256: 354457fe5ab35d3f4f4122c539dedd0092d7e3c9204f8a8843e66ce9aac13a68
 counts:
   live_total: 131
   container: 117
   partial: 12
   live_only: 2
-  podman_first: 151
-  total: 282
+  podman_first: 157
+  total: 288
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -47,12 +47,12 @@ run_starts:
   acme_module: false
 expected_positive_case_counts:
   aio:
-    vision_disabled: 8
-    vision_enabled: 10
+    vision_disabled: 10
+    vision_enabled: 12
   multi-node:
-    vision_neither: 16
-    vision_one_node: 18
-    vision_both: 20
+    vision_neither: 20
+    vision_one_node: 22
+    vision_both: 24
 cases:
 - id: ENV-01
   requirement: Disposable Environment Gate
@@ -837,13 +837,10 @@ cases:
 - id: VIS-01
   requirement: Independent Optional Vision Domains
   live_scenario: Master-only Vision configuration
-  assertion: '**GIVEN** `MASTER_VISION_DOMAIN` is configured and `WORKER_VISION_DOMAIN` is absent
+  assertion: '**WHEN** only `MASTER_VISION_DOMAIN` is configured
 
-    **WHEN** the whitelist configuration parser validates the E2E config
-
-    **THEN** validation succeeds and the Master Vision endpoint is provisioned independently; the total
-    endpoint count is nine'
-  assertion_sha256: 017f2ecd7464b5156a607fb1ad1675621dc4e9779ead65267d4d39f068cdac2a
+    **THEN** only Master adds Vision, and the fresh pair has eleven endpoints.'
+  assertion_sha256: 70704820579924aeea1a1f3010186b93d83e9d3b2a3ca450be3ac6f050b85f55
   runs_in:
   - podman
   - live
@@ -867,13 +864,10 @@ cases:
 - id: VIS-02
   requirement: Independent Optional Vision Domains
   live_scenario: Worker-only Vision configuration
-  assertion: '**GIVEN** `WORKER_VISION_DOMAIN` is configured and `MASTER_VISION_DOMAIN` is absent
+  assertion: '**WHEN** only `WORKER_VISION_DOMAIN` is configured
 
-    **WHEN** the whitelist configuration parser validates the E2E config
-
-    **THEN** validation succeeds and the Worker Vision endpoint is provisioned independently; the total
-    endpoint count is nine'
-  assertion_sha256: 9b88734f21c9049c10222f5086b3341638813a3e8067853e6205a2abb48eb9af
+    **THEN** only Worker adds Vision, and the fresh pair has eleven endpoints.'
+  assertion_sha256: 50f0860f20f8730f492b69f3a34b01a8ded8e58c7717499d91586eca196dee8a
   runs_in:
   - podman
   - live
@@ -897,17 +891,12 @@ cases:
 - id: VIS-03
   requirement: Independent Optional Vision Domains
   live_scenario: Both Vision domains are configured
-  assertion: '**GIVEN** both Vision domains are configured and valid DNS records resolve to their respective
-    VPS addresses
+  assertion: '**WHEN** both Vision domains resolve to their respective VPSs and installation completes
 
-    **WHEN** Master and Worker installation and Panel provisioning complete
-
-    **THEN** each VPS has a valid certificate for its Vision domain, each node has five inbounds, the
-    Panel has five matching hosts per node with correct node/inbound associations, and NGINX routes Vision
-    SNI to 8444; Xray''s `xver: 1` non-VLESS HTTP fallback reaches a loopback-only cleartext HTTP vhost
-    on `127.0.0.1:9444` that accepts PROXY protocol and serves decoy content, not Panel/API content; the
-    total endpoint count is ten'
-  assertion_sha256: ec7291f069b90ea2d923cd13fae77ceff070a7fc242ad0ea212d802c8a921cea
+    **THEN** each VPS has a valid Vision certificate and six associated inbounds and Hosts, for twelve
+    endpoints total. NGINX routes Vision to 8444; `xver: 1` fallback reaches the loopback cleartext PROXY-protocol
+    vhost on 9444 and serves only cover content.'
+  assertion_sha256: 17e5b3cbdb5558aa4bb9cdb160751ed5f38c6a5fb90ced57a60ac68aeb423290
   runs_in:
   - podman
   - live
@@ -948,13 +937,11 @@ cases:
 - id: VIS-04
   requirement: Independent Optional Vision Domains
   live_scenario: Vision domains are unique
-  assertion: '**GIVEN** any subset of Vision domains is configured
+  assertion: '**WHEN** the runner validates configured Vision domains
 
-    **WHEN** the whitelist configuration parser validates the E2E config
-
-    **THEN** every configured Vision domain MUST differ from every other configured Vision domain and
-    all four mandatory Panel/REALITY domains; duplicates fail preflight before SSH or remote modification'
-  assertion_sha256: 2cc762669886e71c51486f4d26330ed1370ae93ba6e2be98ae40250eb20811cf
+    **THEN** any duplicate across Vision and the four required Panel/Worker primary and REALITY names
+    fails before SSH or mutation.'
+  assertion_sha256: ac96bc98579a6252f18e2449225d031fa2a0e31260cc6ecfad8a34f28d3323b0
   runs_in:
   - podman
   - live
@@ -998,21 +985,12 @@ cases:
 - id: VIS-05
   requirement: Independent Optional Vision Domains
   live_scenario: Vision certificate failure aborts the relevant host installation
-  assertion: '**GIVEN** Vision is enabled but issuance, ACME-lineage validation, certificate hostname
-    validation, or
+  assertion: '**WHEN** Vision issuance, lineage, hostname or key verification fails on either host
 
-    certificate/key verification fails on Master or Worker
-
-    **WHEN** that host''s installation stage executes
-
-    **THEN** the stage fails and rolls back; no profile, host, certificate lineage created by the failed
-    transaction, bootstrap name, stream-map entry,
-
-    9444 fallback vhost, or deploy-hook side effect may be left advertising or serving an unusable Vision
-    endpoint;
-
-    pre-existing certificate lineages and unrelated resources MUST NOT be deleted by rollback'
-  assertion_sha256: 77607ca38bc066d268b43ad411fe227cebb1f8c22a61ee53fdd624522cc0fee2
+    **THEN** that install fails and rolls back its profile/Host changes, transaction-created lineage,
+    bootstrap name, route, fallback and hook changes without deleting pre-existing lineages or unrelated
+    resources.'
+  assertion_sha256: eb461f09ab9b37c107a4beabffadde8d72e80b2bee4595b8ab877341d1f56fba
   runs_in:
   - podman
   - live
@@ -1042,15 +1020,11 @@ cases:
 - id: VIS-06
   requirement: Independent Optional Vision Domains
   live_scenario: Incomplete Vision compensation is reported, not hidden
-  assertion: '**GIVEN** Worker remote rollback or Panel API rollback fails after a Vision provisioning
-    failure
+  assertion: '**WHEN** Worker or Panel compensation fails after Vision provisioning fails
 
-    **WHEN** the orchestrator performs compensation
-
-    **THEN** it checks both rollback results, returns nonzero, retains the recovery journal and records
-    rollback/run status as incomplete; it MUST NOT suppress the remote rollback error or report cleanup
-    PASS'
-  assertion_sha256: ac3589ffde2aef3e43d40565bb5a1ad63959d885ccf300de838faadc204b405d
+    **THEN** both results are checked, the journal remains, and the run exits nonzero with incomplete
+    rollback, not cleanup `PASS`.'
+  assertion_sha256: 1a52a0419d5d86f95329d02550fc1e5b9b59acb99a1b36e1944d68abeeed21bd
   runs_in:
   - podman
   - live
@@ -1086,15 +1060,11 @@ cases:
 - id: VIS-07
   requirement: Independent Optional Vision Domains
   live_scenario: Vision disabled preserves the four-inbound topology
-  assertion: '**GIVEN** both Vision domain fields are absent
+  assertion: '**WHEN** Master and Worker are freshly installed without Vision domains
 
-    **WHEN** Master and Worker are installed
-
-    **THEN** each node has exactly four inbounds and four hosts, no Vision certificate or route is created,
-    and
-
-    the mandatory Data Plane matrix contains sixteen runtime cases'
-  assertion_sha256: ff3429fa61aaa4184dc23ce278b0158b6d0304af23ea3ee7e6d9f213afed9f80
+    **THEN** each node has four TCP inbounds plus Hysteria2 and five Hosts, no Vision certificate or route,
+    and the mandatory traffic matrix contains twenty cases.'
+  assertion_sha256: 529c940c4177879947aa91d3f35e2d24aa364312d687d6810375151994628ed8
   runs_in:
   - podman
   - live
@@ -1118,13 +1088,11 @@ cases:
 - id: VIS-08
   requirement: Independent Optional Vision Domains
   live_scenario: Vision port gate applies only to the Vision-enabled host
-  assertion: '**GIVEN** exactly one of `MASTER_VISION_DOMAIN` or `WORKER_VISION_DOMAIN` is configured
+  assertion: '**WHEN** the baseline gate evaluates the pair with Vision configured on one host
 
-    **WHEN** the disposable baseline gate evaluates each VPS
-
-    **THEN** only the VPS whose own Vision domain is configured is required to keep the Vision ports `8444`
-    and `9444` free, while the other VPS is evaluated against the default port set alone'
-  assertion_sha256: 9fd8bfa75262f7eb676b09f90496c34d3e337c1daccd16483ef022dcab84c214
+    **THEN** only that host needs Vision ports 8444 and 9444 free; both fresh traffic roles require UDP/443
+    free.'
+  assertion_sha256: c546749df3c09e3e7c3be6de46ef3d24075043a6ede2bb39c4cd0e6b07a87937
   runs_in:
   - podman
   - live
@@ -2054,18 +2022,12 @@ cases:
 - id: CLUS-01
   requirement: Panel API Cluster Structure Audit
   live_scenario: Hosts present with correct node and inbound associations
-  assertion: '**GIVEN** Master installed and Worker deployed on a clean test environment
+  assertion: '**WHEN** the runner reads Hosts on a newly installed clean pair
 
-    **WHEN** runner queries `GET /api/hosts`
-
-    **THEN** exactly eight, nine, or ten according to the number of configured Vision domains Host records
-    exist; four (or five) reference `local-node` UUID and four (or five) reference `worker-1`
-
-    UUID; each Host''s `inbound UUID` matches one of the inbounds in the corresponding node''s config
-    profile; REALITY hosts carry the configured REALITY fingerprint (`firefox` by
-
-    default, overridable via `REALITY_FINGERPRINT`) and every TLS host carries `fingerprint: firefox`'
-  assertion_sha256: 6861b5951e1eec9424e5e99d719e48aaf5b2e976554a10308611d5d2442799f7
+    **THEN** each node owns five Hosts plus its optional Vision Host, with the correct inbound UUID, public
+    hostname and protocol fields. REALITY retains its configured fingerprint and TLS-over-TCP retains
+    `firefox`; Hysteria2 uses the node''s primary hostname, `securityLayer: "TLS"` and no TCP path.'
+  assertion_sha256: 010e9cd7fae221f4a5943c05fb7e08dbc1e486b05f2d993149f13457dbb3cec9
   runs_in:
   - podman
   - live
@@ -2087,16 +2049,11 @@ cases:
 - id: CLUS-02
   requirement: Panel API Cluster Structure Audit
   live_scenario: Internal Squad contains all provisioned inbound UUIDs
-  assertion: '**GIVEN** both nodes are registered with four inbounds each, and five on a host that carries
-    a Vision domain
+  assertion: '**WHEN** the runner reads `Default MVP Squad` for a new pair
 
-    **WHEN** runner queries `GET /api/internal-squads` for `Default MVP Squad`
-
-    **THEN** the squad''s inbound list contains exactly eight, nine or ten UUIDs — four from each profile
-    plus one
-
-    for every Vision domain the pair enables — with no duplicates, verified by set equality'
-  assertion_sha256: dc8a6b30a830f7a3d34866ad15a5640824322945e9c419e4beb78ea2dcccf881
+    **THEN** it contains exactly the union of each node''s five default inbound UUIDs plus each enabled
+    Vision inbound UUID, without duplicates.'
+  assertion_sha256: 68d32f0a8e92946b9ced0f96171732d7350adc7bb897a7908819d5adc62a1854
   runs_in:
   - podman
   - live
@@ -2118,20 +2075,12 @@ cases:
 - id: CLUS-03
   requirement: Panel API Cluster Structure Audit
   live_scenario: Two nodes and two config profiles with correct structure
-  assertion: '**GIVEN** Master installed and Worker deployed on a clean test environment
+  assertion: '**WHEN** the runner reads nodes and profiles on a newly installed clean pair
 
-    **WHEN** runner queries `GET /api/nodes` and `GET /api/config-profiles`
-
-    **THEN** exactly two nodes exist (`local-node` at `127.0.0.1:3002` and `worker-1` at `WORKER_IP:3002`),
-
-    each with four (or five with vision) active inbounds and unique UUIDs; two config profiles each have
-    four (or five) inbounds and valid
-
-    computed JSON config; Node API address for Worker is `WORKER_IP` and VPN client address is `WORKER_DOMAIN`
-
-
-    ---'
-  assertion_sha256: 190c52fedbf8087ae00a26c5eba166f28552adaf542c6e09a688d90a118d4ae0
+    **THEN** `local-node` at `127.0.0.1:3002` and `worker-1` at `WORKER_IP:3002` have unique UUIDs, distinct
+    profiles with valid computed JSON and five or six inbounds each. Worker client addressing remains
+    `WORKER_DOMAIN` rather than its management tuple.'
+  assertion_sha256: 0acf6433189505d04cf4762aec6ed80bd0f8a03c1f412c80ccab7dc363b1fb42
   runs_in:
   - podman
   - live
@@ -2155,18 +2104,11 @@ cases:
 - id: SUB-01
   requirement: Real Subscription Delivery and User-Agent Policy
   live_scenario: Subscription rejected with absent User-Agent
-  assertion: '**GIVEN** a valid shortUuid for the default user
+  assertion: '**WHEN** the runner requests `/api/sub/{shortUuid}/v2ray-json` without a User-Agent
 
-    **WHEN** `GET /api/sub/{shortUuid}/v2ray-json` is requested without a User-Agent header
-
-    **THEN** the real Panel returns the HTTP status code mandated by the upstream User-Agent policy at
-    the
-
-    installed GoWave version; if that is 403, the runner records a pass; if the Panel behavior differs,
-    the
-
-    runner records the actual response and fails the assertion'
-  assertion_sha256: 94cc2c447baa81491a0695dae1ab49f75f31b93d6014506d4d3015f1f961a024
+    **THEN** it records the actual upstream response and fails if it violates the installed version''s
+    policy, including when a required 403 is absent.'
+  assertion_sha256: bf760fb21eec4112c9817ddb0abbc8a8faebf4ddfe1d59fb7f1cf855fcb1956f
   runs_in:
   - podman
   - live
@@ -2186,21 +2128,12 @@ cases:
 - id: SUB-02
   requirement: Real Subscription Delivery and User-Agent Policy
   live_scenario: Proxy-capable outbounds in Xray JSON
-  assertion: '**GIVEN** subscription fetched with valid Xray User-Agent
+  assertion: '**WHEN** the runner classifies a fresh pair''s served Xray JSON
 
-    **WHEN** runner parses the JSON and counts proxy-capable outbounds
-
-    **THEN** exactly eight, nine, or ten according to the number of configured Vision domains outbounds
-    are identified by protocol/transport tag (VLESS REALITY, VLESS XHTTP
-
-    TLS, VLESS WS TLS, Trojan gRPC TLS, and optional VLESS XTLS Vision TLS) for Master and Worker; REALITY
-
-    outbounds carry the configured REALITY fingerprint (`firefox` by default) and TLS outbounds carry
-
-    `fingerprint: "firefox"`; `direct`, `block`, and routing-only entries
-
-    are excluded from the count'
-  assertion_sha256: 2d44500036ac31d8b2c282ad0f4c7ca5e9cc7cb447144da9d76927d86f9690f1
+    **THEN** ten, eleven or twelve proxy outbounds match the node and transport inventory, excluding direct,
+    block and routing-only entries. REALITY keeps its configured fingerprint and TLS-over-TCP keeps `firefox`;
+    Hysteria2 is identified as a QUIC/TLS outbound.'
+  assertion_sha256: bae925836184201999062032a982653b14b4713d3511d2af9f26a79814ba56bb
   runs_in:
   - podman
   - live
@@ -2282,17 +2215,12 @@ cases:
 - id: SUB-03
   requirement: Real Subscription Delivery and User-Agent Policy
   live_scenario: Xray JSON subscription headers and content verified
-  assertion: '**GIVEN** subscription fetched with valid Xray User-Agent
+  assertion: '**WHEN** the runner validates the Xray response
 
-    **WHEN** runner validates HTTP response and parses JSON
-
-    **THEN** HTTP 200 is returned with correct Content-Type, `Cache-Control: no-store` and all mandatory
-
-    response headers; addresses and SNI match the corresponding Host API records; no server-side private
-    secrets
-
-    appear in the subscription content; real `xray run -test` validates the config'
-  assertion_sha256: 549c664684bc9f9319ec55eb6297bd37f6db4aab6d98f862179008ac087d2352
+    **THEN** it is HTTP 200 with correct Content-Type, `Cache-Control: no-store` and mandatory headers.
+    Address and SNI match Host readback, no server-side private secrets appear, and real `xray run -test`
+    accepts it.'
+  assertion_sha256: f88e256e7265ce7dbd4a7161f1088268b954ec0f1c7bcb3231904e37194d619e
   runs_in:
   - podman
   - live
@@ -2374,25 +2302,12 @@ cases:
 - id: SUB-04
   requirement: Real Subscription Delivery and User-Agent Policy
   live_scenario: Mihomo YAML subscription verified
-  assertion: '**GIVEN** subscription fetched with valid Mihomo User-Agent
+  assertion: '**WHEN** the runner validates the Mihomo response
 
-    **WHEN** runner validates HTTP response and parses YAML
-
-    **THEN** HTTP 200 is returned with correct Content-Type; eight, nine, or ten according to the number
-    of configured Vision domains proxy entries with correct protocol and
-
-    transport parameters are present; REALITY entries carry `client-fingerprint` equal to the configured
-    REALITY
-
-    fingerprint (`firefox` by default) and the TLS transports carry `client-fingerprint: "firefox"`;
-
-    `GEOIP,private,DIRECT,no-resolve` rule is present; no duplicates; real
-
-    `mihomo -t` validates the config
-
-
-    ---'
-  assertion_sha256: 525ef1e295d77c660884c3456f0dfebb7d546b9b7ee97d29ddb94a29b4575eed
+    **THEN** it is HTTP 200 with correct Content-Type and ten, eleven or twelve distinct proxies, with
+    correct transport parameters, the configured REALITY fingerprint, `firefox` for TLS-over-TCP and `GEOIP,private,DIRECT,no-resolve`.
+    Real `mihomo -t` accepts it.'
+  assertion_sha256: 047d926a6ff32f3c48c5fd1a7bc327ff4b1928d0cc544c1f4c7eba07bd4aa867
   runs_in:
   - podman
   - live
@@ -2750,15 +2665,11 @@ cases:
 - id: DP-01
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: All active logical endpoints are exercised by both clients
-  assertion: '**GIVEN** the real Xray JSON and Mihomo YAML subscriptions each contain four or five Master
-    and four or five Worker proxy entries
+  assertion: '**WHEN** the runner executes the traffic phase
 
-    **WHEN** the runner executes the Data Plane phase
-
-    **THEN** it runs Xray and Mihomo independently against each of the active logical endpoints (16, 18,
-    or 20 cases total), both clients using the configured REALITY fingerprint (`firefox` by default);
-    all cases must pass for overall `PASS`'
-  assertion_sha256: 731e0c0ef19bbf41fb3f9c295bb7748b700ad8d0d93cd2c465ee04a802d20f36
+    **THEN** Xray and Mihomo independently test the expected endpoint inventory including Hysteria2 and
+    use the configured REALITY fingerprint for REALITY. Every case must pass for overall `PASS`.'
+  assertion_sha256: 06ad94a76a53bcd89dceca8c6b3a3afa52f0363660b6aa0be835b1e572080a0f
   runs_in:
   - podman
   - live
@@ -2798,13 +2709,10 @@ cases:
 - id: DP-02
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: Tunnel setup tolerates one cold resolver stall
-  assertion: '**GIVEN** `TRAFFIC_TIMEOUT` bounds every Xray and Mihomo egress request
+  assertion: '**WHEN** a client resolves a target without a cached answer
 
-    **WHEN** a client must resolve the target hostname without a cached answer
-
-    **THEN** the curl connect budget is at least half of `TRAFFIC_TIMEOUT` and never below 10 seconds,
-    so a single 5-second resolver stall cannot fail an otherwise healthy endpoint'
-  assertion_sha256: 8cf0771678111598578d2d933b6c3a7c9d4375fa0644bc9daceb4a579b117a0d
+    **THEN** its curl connect budget is at least half of `TRAFFIC_TIMEOUT` and never below ten seconds.'
+  assertion_sha256: 8007039afe0b2a39b02e18fa3e8ae4cd79ffd9275ba076a7cc893083e61ad2ea
   runs_in:
   - podman
   - live
@@ -2892,15 +2800,11 @@ cases:
 - id: DP-03
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: Clients are the cores deployed by Panel and Node
-  assertion: '**GIVEN** the pinned `XRAY_CLIENT_VERSION` and `MIHOMO_CLIENT_VERSION` binaries on the Control
-    Machine
+  assertion: '**WHEN** the traffic phase runs
 
-    **WHEN** the runner executes the Data Plane phase
-
-    **THEN** exactly those two pinned cores are exercised against the subscription (no alternative or
-
-    replacement client binaries), matching the server cores that GoWave Panel and GoWave Node deploy'
-  assertion_sha256: e8709ee54c452e0088cf1150c3a8e03e0f7c823a0a5e54f92807479329f04a32
+    **THEN** it exercises exactly the pinned `XRAY_CLIENT_VERSION` and `MIHOMO_CLIENT_VERSION`, without
+    substitute binaries.'
+  assertion_sha256: 26f1f190a6dc674dc479e60c07d560b663e1e23fe2d1f97c748aa2ab89ad608e
   runs_in:
   - podman
   - live
@@ -2988,14 +2892,12 @@ cases:
 - id: DP-04
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: Xray runtime request traverses the selected Master endpoint
-  assertion: '**GIVEN** a Master endpoint outbound has been extracted from the real Xray subscription
+  assertion: '**WHEN** real Xray sends an HTTPS request through the selected Master subscription outbound
+    via local SOCKS5
 
-    **WHEN** a real Xray process exposes a local SOCKS5 listener and the runner sends an HTTPS request
-    through that selected outbound
-
-    **THEN** the request succeeds, egress matches the configured Master expectation (or documented direct-egress
-    baseline), and isolated packet evidence increases on Master during the request window'
-  assertion_sha256: 62cf714d00e8f50ecb990c4407550afb3646cc08bda9b4a8dd07d3f48aed2c3c
+    **THEN** it succeeds, matches expected egress or its documented direct-egress baseline, and increases
+    attributable Master ingress during the request window.'
+  assertion_sha256: 66c9a3f62842f6cfc125395327492871ab382050645da18f5ecfa808096d9438
   runs_in:
   - podman
   - live
@@ -3083,16 +2985,11 @@ cases:
 - id: DP-05
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: Mihomo runtime configuration is isolated on Control Machine
-  assertion: '**GIVEN** a real Mihomo subscription YAML fetched from the Panel
+  assertion: '**WHEN** the runner prepares its Mihomo config
 
-    **WHEN** the runner prepares the per-run Mihomo config
-
-    **THEN** it preserves all proxy definitions and routing rules but assigns collision-free loopback-only
-
-    mixed/SOCKS/redir/controller listeners, verifies `allow-lan: false` and controller binding to `127.0.0.1`,
-
-    and refuses to launch if any control endpoint would bind to a non-loopback interface'
-  assertion_sha256: 7690d6d23b1bcb4c97f76110b99cf907632da8e044ff1c24df043e22fa19e2c6
+    **THEN** it retains proxy definitions and routing rules, assigns collision-free loopback-only listeners,
+    checks `allow-lan: false` and refuses non-loopback control binding.'
+  assertion_sha256: d62becb33bd2fc5c0d098f31607730e9e669337dc52d879bf4b80ccac52b2d51
   runs_in:
   - podman
   - live
@@ -3180,14 +3077,10 @@ cases:
 - id: DP-06
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: Mihomo runtime request traverses the selected Master endpoint
-  assertion: '**GIVEN** a Master proxy has been selected from the real Mihomo subscription
+  assertion: '**WHEN** real Mihomo sends the request through the selected Master subscription proxy
 
-    **WHEN** a real Mihomo process is running and the runner selects that proxy through its supported
-    controller/API or a dedicated generated config
-
-    **THEN** the HTTPS request succeeds through the selected proxy, egress is verified, and Master ingress
-    evidence increases during the isolated window'
-  assertion_sha256: aa0444c9974f19c970a6cced5febdf4a0fec13056c436a45a7c9a264aa9c4ee6
+    **THEN** it succeeds with verified egress and attributable Master ingress.'
+  assertion_sha256: 8016b356cd60214110d7efba9f6193dd16ab0550ca8852f1afc90274dfdb2b62
   runs_in:
   - podman
   - live
@@ -3275,14 +3168,11 @@ cases:
 - id: DP-07
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: Xray runtime request traverses the selected Worker endpoint
-  assertion: '**GIVEN** a Worker endpoint outbound has been extracted from the real Xray subscription
+  assertion: '**WHEN** real Xray sends the request through the selected Worker subscription outbound
 
-    **WHEN** a real Xray process sends an HTTPS request through the selected Worker outbound
-
-    **THEN** the request succeeds, egress matches the configured Worker expectation (or documented direct-egress
-    baseline), Worker ingress evidence increases, and Master ingress evidence does not increase for that
-    controlled request'
-  assertion_sha256: 9cb48281708292b73e8c325cc7387dc36743aa9916dc6a9863f1e987f609a505
+    **THEN** it succeeds with expected Worker egress or its documented direct-egress baseline, attributable
+    Worker ingress and no corresponding Master ingress.'
+  assertion_sha256: 439fb5cdf524c0667aae1f61e4d78134f58574ef9d3bd66a71f539c8f225b5ea
   runs_in:
   - podman
   - live
@@ -3334,13 +3224,11 @@ cases:
 - id: DP-08
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: Mihomo runtime request traverses the selected Worker endpoint
-  assertion: '**GIVEN** a Worker proxy has been selected from the real Mihomo subscription
+  assertion: '**WHEN** real Mihomo sends the request through the selected Worker subscription proxy
 
-    **WHEN** a real Mihomo process sends an HTTPS request through the selected Worker proxy
-
-    **THEN** the request succeeds, egress is verified, Worker ingress evidence increases, and Master ingress
-    evidence does not increase for that controlled request'
-  assertion_sha256: 95d5104c8bdbc0608dc1200da740e87b33ae1c61e0e57537008b64ac5af9bf00
+    **THEN** it succeeds with verified egress, attributable Worker ingress and no corresponding Master
+    ingress.'
+  assertion_sha256: 0a6c2668054c479f6ff9ce1e486bbf3860303810e33ba85efcc3169a1e013c5c
   runs_in:
   - podman
   - live
@@ -3392,16 +3280,11 @@ cases:
 - id: DP-09
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: Staging and public CA chains are both trusted without bypass
-  assertion: '**GIVEN** `ACME_MODE=staging` and the runner has built its scoped combined CA bundle
+  assertion: '**WHEN** Python, curl, Xray and Mihomo perform TLS requests in staging mode
 
-    **WHEN** Python, curl, Xray and Mihomo perform their respective TLS requests
-
-    **THEN** each client validates both a Let''s Encrypt Staging endpoint and an ordinary public-CA endpoint
-
-    (including the public HTTPS egress probe); an untrusted test CA is rejected; `allowInsecure` and
-
-    `skip-cert-verify` are prohibited'
-  assertion_sha256: 47a8d15a38e7c6ea432380cbd0d9fac3a767c9863a42ddcf5edf9fcea26f6949
+    **THEN** the scoped trust configuration validates a Let''s Encrypt Staging endpoint and ordinary public
+    CA endpoint, rejects an untrusted CA, and does not use `allowInsecure` or `skip-cert-verify`.'
+  assertion_sha256: 59c8694d94c1394044879b79db2804dc3a1b2397dcd6feecf8c91de20e1d3525
   runs_in:
   - podman
   - live
@@ -3455,21 +3338,11 @@ cases:
 - id: DP-10
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: Xray TLS outbounds carry explicit Staging trust anchors
-  assertion: '**GIVEN** `ACME_MODE=staging` and the runner has built its scoped combined CA bundle
+  assertion: '**WHEN** the runner prepares a TLS Xray outbound in staging mode
 
-    **WHEN** the runner prepares an Xray outbound whose `streamSettings.security` is `tls`
-
-    **THEN** it appends one `{"usage": "verify", "certificateFile": <staged bundle path>}` entry per pinned
-
-    Staging root to `streamSettings.tlsSettings.certificates`, because Xray ignores `SSL_CERT_FILE` and
-    reads
-
-    only hardcoded system CA paths; REALITY outbounds are left unmodified since they trust the pinned
-    key
-
-    instead of a CA chain; `allowInsecure` stays absent, and in `ACME_MODE=production` no anchors are
-    injected'
-  assertion_sha256: ea9d2e12782755378acd36fdbe0f503ad03c4b99f6c306b157344b911e48cc68
+    **THEN** it adds a `usage: verify` certificate entry for each pinned Staging root, leaves REALITY
+    untouched, and never injects those anchors in production mode.'
+  assertion_sha256: 7a0ed81d24b3fdf402dbbd8683ead08e6a6e72656c707defe7081e962d11c25d
   runs_in:
   - podman
   - live
@@ -3512,18 +3385,11 @@ cases:
 - id: DP-11
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: Staging CA material is pinned and reproducible
-  assertion: '**GIVEN** `ACME_MODE=staging`
+  assertion: '**WHEN** staging preflight loads the trust material from `tools/certs/letsencrypt-staging/`
 
-    **WHEN** TLS preflight loads `tools/certs/letsencrypt-staging/`
-
-    **THEN** exactly the four official self-signed Staging roots identified in design D9 are present and
-
-    individually match the DER SHA-256 values in `pins.json`; no intermediate is treated as a trust anchor,
-
-    no certificate is downloaded at runtime, and a missing or mismatched pin fails preflight before any
-
-    remote modification'
-  assertion_sha256: fff9db5cb1523c3eed722118182e243e1e1d2722dbcaca5dfa8fe594df873959
+    **THEN** exactly the four official self-signed roots match their individual DER SHA-256 pins, no intermediate
+    is trusted or downloaded, and mismatch or absence fails before remote mutation.'
+  assertion_sha256: 90e804e85e848e47af16e0765936592ccd4103b05a5093ff4efafc8daca7bee1
   runs_in:
   - podman
   - live
@@ -3570,14 +3436,10 @@ cases:
 - id: DP-12
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: Production mode does not add Staging roots to trust
-  assertion: '**GIVEN** `ACME_MODE=production`
+  assertion: '**WHEN** production trust is configured
 
-    **WHEN** the runner constructs the mode-specific TLS bundle
-
-    **THEN** the bundle contains the complete public CA roots and no Let''s Encrypt Staging roots; a Staging-only
-
-    chain remains untrusted, and ordinary public-CA endpoints continue to validate'
-  assertion_sha256: 2182f56660fc026ea3b2278eec40f9ec62bd0e08be14caf482301c1d6db2811e
+    **THEN** the bundle includes complete public roots, omits Staging roots and rejects Staging-only chains.'
+  assertion_sha256: d6f81299c8663fa892c24e8a862d5867f59a8d1f88b3f2d6f11b5ebb5a5e974d
   runs_in:
   - podman
   - live
@@ -3631,13 +3493,10 @@ cases:
 - id: DP-13
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: Ingress evidence is ambiguous
-  assertion: '**GIVEN** unrelated background traffic changes the same listener counters during the test
-    window
+  assertion: '**WHEN** background traffic makes ingress attribution ambiguous
 
-    **WHEN** the runner cannot attribute ingress evidence to the controlled request
-
-    **THEN** that case is `INCOMPLETE`, not `PASS`'
-  assertion_sha256: 40e37d7fd08a0cff2554a70d01c3e70a64db2dbf8f04e563aa302a37c34e9982
+    **THEN** that case is `INCOMPLETE`, not `PASS`.'
+  assertion_sha256: 3c0173d783e218c20b2ab5a7a97a476722d7766d6c76bb9a4b27e4a6bf0ad7b2
   runs_in:
   - podman
   - live
@@ -3666,12 +3525,11 @@ cases:
 - id: DP-14
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: Data Plane is explicitly disabled
-  assertion: '**GIVEN** `TEST_TRAFFIC_VERIFICATION=false` or Mihomo runtime testing is disabled
+  assertion: '**WHEN** traffic verification or mandatory Mihomo testing is disabled
 
-    **WHEN** the full run completes the remaining phases
-
-    **THEN** the skipped cases are recorded as `SKIP` and overall status is `INCOMPLETE`, never `PASS`'
-  assertion_sha256: 8a09d6bcbfc98b0bf7aa0ad72ea99d11a7de0b04cf2f609fdb8b2b84a0f1f364
+    **THEN** skipped cases are recorded as `SKIP` and overall status cannot be `PASS`; with remaining
+    phases passing it is `INCOMPLETE`.'
+  assertion_sha256: bf9024cfefb1e553b44e1c58d3071717f92d3f8168bd276e5df15923b97ac4bd
   runs_in:
   - podman
   - live
@@ -3717,12 +3575,10 @@ cases:
 - id: DP-15
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: One or more mandatory runtime cases fail
-  assertion: '**GIVEN** the sixteen-, eighteen-, or twenty-case runtime matrix is required
+  assertion: '**WHEN** any mandatory Xray or Mihomo runtime case fails
 
-    **WHEN** any Xray or Mihomo case fails
-
-    **THEN** the corresponding case is `FAIL` and overall status is `FAIL`'
-  assertion_sha256: 1cfe5da1f6a4c361001496b739254a1be8718859550e9b5e0d9fb221353ecc91
+    **THEN** the corresponding case and overall status are `FAIL`.'
+  assertion_sha256: bdc64cba46b1630c3a50403e03d7b734217adc3571368ca8838257faad5762bf
   runs_in:
   - podman
   - live
@@ -5626,14 +5482,11 @@ cases:
 - id: RES-01
   requirement: Result Status Semantics
   live_scenario: PASS requires all active Data Plane runtime cases
-  assertion: '**GIVEN** Vision is disabled and all installation, API, subscription, firewall, and NGINX
-    phases are `PASS`
+  assertion: '**WHEN** a fresh pair without Vision has failing runtime cases but other phases pass
 
-    **WHEN** only fourteen of sixteen runtime cases pass (two fail)
-
-    **THEN** overall status is `FAIL`, not `PASS`; the failing protocol/client cases are identified individually
-    in `result.json`'
-  assertion_sha256: 35af4395ea6d2ebd7aafc1c34120f6ef298563e75360f228a5965e7032bc28e5
+    **THEN** overall status is `FAIL`, and `result.json` identifies the individual failures among twenty
+    required cases.'
+  assertion_sha256: b74b1322cbb419d20be344db419103394761d7d3307bcd0170fb6028db04f58b
   runs_in:
   - podman
   - live
@@ -5679,14 +5532,10 @@ cases:
 - id: RES-02
   requirement: Result Status Semantics
   live_scenario: Vision-enabled PASS requires all active runtime cases
-  assertion: '**GIVEN** one or both Vision domains are configured and all installation, API, subscription,
-    firewall, and NGINX phases are `PASS`
+  assertion: '**WHEN** one or both Vision domains are configured and any active runtime case fails
 
-    **WHEN** any active runtime case fails
-
-    **THEN** overall status is `FAIL`, not `PASS`; each failed Vision or core protocol/client case is
-    identified individually in `result.json` and JUnit XML'
-  assertion_sha256: 005682c619d66c2e174ca7ac5439df61ca02f0c43740ee3709c72dc1a7de0fcc
+    **THEN** overall status is `FAIL`; both `result.json` and JUnit XML identify the failed cases individually.'
+  assertion_sha256: cf555336db5577c81fc658823e26ef290b70da0204580fbe76dcceb11ae214a3
   runs_in:
   - podman
   - live
@@ -5732,40 +5581,14 @@ cases:
 - id: RES-03
   requirement: Result Status Semantics
   live_scenario: result.json schema fields present
-  assertion: '**GIVEN** a completed test run (any outcome)
+  assertion: '**WHEN** a completed test run writes `result.json`
 
-    **WHEN** `result.json` is written
-
-    **THEN** it contains: `test_run_id`, `repository_commit`, `started_at`, `finished_at`, `control_machine`,
-    `master`,
-
-    `worker`, `trust`, `results`, `traffic`, and `overall`. `control_machine` records OS/kernel, Python,
-    OpenSSL,
-
-    Xray client and Mihomo versions plus installed-binary SHA256 values. `master` records OS/kernel, Panel
-    and Node
-
-    versions, Node installer commit and SHA256, Node-managed Xray/rw-core version, NGINX/OpenSSL versions,
-
-    egress IP and installed-binary SHA256 values. `worker` records OS/kernel, Node version, the same Node
-    installer
-
-    commit and SHA256, Node-managed Xray/rw-core version, NGINX/OpenSSL versions, egress IP and installed-binary
-
-    SHA256 values. `trust` records ACME mode and, for staging, the public CA bundle SHA256, Staging pin-manifest
-
-    SHA256 and validated root subjects. `results` contains all mandatory phase keys; `traffic` contains
-
-    Master/Worker sub-objects for each of the provisioned protocols (four core protocols, plus optional
-    VLESS Vision)
-
-    and separate Xray/Mihomo case results per protocol;
-
-    `overall` is the status string. All version and digest values are required to satisfy Pinned Version
-    Fidelity;
-
-    no secret, raw shortUuid, subscription content or private key is included.'
-  assertion_sha256: 76250449094bb29cf5b1c9d19a271902e1481d2f11231264db3b3ab47e875661
+    **THEN** it contains `test_run_id`, `repository_commit`, `started_at`, `finished_at`, `control_machine`,
+    `master`, `worker`, `trust`, `results`, `traffic` and `overall`. Preserve platform, software version,
+    installed-artifact and Node installer provenance, egress, trust and mandatory phase evidence. Traffic
+    records every provisioned protocol, including Hysteria2, by node and Xray/Mihomo result. No secret,
+    raw short UUID, subscription body or private key is included.'
+  assertion_sha256: 4313c50d3ab2faf65fc91279cf910a408644764a240fa0bbed0f5774e3b6c8ec
   runs_in:
   - podman
   - live
@@ -6733,9 +6556,9 @@ cases:
   live_scenario: null
   assertion: The documented admin login returns a bearer token that the real Panel API accepts while the
     same call is refused anonymously, and the authenticated read surface reports one local node, one config
-    profile, the default squad, and one host per inbound that all describe the same four-inbound set for
+    profile, the default squad, and one host per inbound that all describe the same five-inbound set for
     a Vision-less All-in-One install.
-  assertion_sha256: 9b338f2f238bbbb6ae9bec21a251dae764d05ab6b102d33e16e764cd938f6623
+  assertion_sha256: 05476e42cf0d1f8d3eb72238f04c1dc4ed6558dcf9d2cc70c5777a45092a5dce
   runs_in:
   - podman
   state: incubating
@@ -6901,9 +6724,9 @@ cases:
   requirement: Panel subscription representations
   live_scenario: null
   assertion: The base64 share-link list at /api/sub/<shortUuid> contains one link per proxy entry with
-    the expected protocol, host, SNI and firefox fingerprint, and an Xray-family client imports it while
+    the expected protocol, host, SNI and transport fingerprint, and an Xray-family client imports it while
     the raw JSON body imports nothing.
-  assertion_sha256: 0f7bfb4c7b5b7f4f7965821e45c3d494cddefff2c1f406e776ff5a0ac5bed9ab
+  assertion_sha256: 2d393e16bf1b0a3d714560565a1d42e56c4c9f6f04dba04b17c883d3d8d9d32e
   runs_in:
   - podman
   state: incubating
@@ -9508,6 +9331,8 @@ cases:
       - traffic_binaries
       - traffic_listeners
       - traffic_processes
+      - udp_443_listeners
+      - ufw_udp_443_rules
       - units
   promotion_target: Independent Panel-only acceptance topology
 - id: PO-API
@@ -10721,6 +10546,112 @@ cases:
       - transfer_budget_seconds
       - transport
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: AIO-DP-HYSTERIA2-xray
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: The xray client consumes the Panel-issued HYSTERIA2 outbound — hysteria over hysteria with
+    the tls security layer — sends a unique payload through it, and the controlled endpoint echoes the
+    request id and body digest while recording the installed host, not the client, as the source, under
+    the HYSTERIA2 inbound's own SNI.
+  assertion_sha256: 9725a72f53a42ca33a123e7b0cdcbf63cf78786c5e75231094cb62f9d959df9c
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: aio:_data_plane_case
+      evidence:
+      - client
+      - connect_budget_seconds
+      - engine_binary
+      - engine_version
+      - engine_version_expected
+      - inbound
+      - ingress_client
+      - ingress_foreign
+      - ingress_intended
+      - ingress_intended_captured
+      - ingress_intended_matched
+      - ingress_other
+      - ingress_other_captured
+      - ingress_other_matched
+      - ingress_port
+      - ingress_reason
+      - mihomo_allow_lan
+      - mihomo_controller
+      - mihomo_mixed_port
+      - mihomo_proxies
+      - mihomo_redir_port
+      - mihomo_rules
+      - mihomo_socks_port
+      - node
+      - outbounds
+      - server
+      - sni
+      - source_ip
+      - status
+      - tag
+      - transfer_budget_seconds
+      - transport
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: AIO-DP-HYSTERIA2-mihomo
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: The mihomo client consumes the Panel-issued HYSTERIA2 outbound — hysteria over hysteria with
+    the tls security layer — sends a unique payload through it, and the controlled endpoint echoes the
+    request id and body digest while recording the installed host, not the client, as the source, under
+    the HYSTERIA2 inbound's own SNI.
+  assertion_sha256: d3ef615dac6c68ab7b04cc02c44fbf84367d6a18923caaaaec8c252065e7f6bd
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: aio:_data_plane_case
+      evidence:
+      - client
+      - connect_budget_seconds
+      - engine_binary
+      - engine_version
+      - engine_version_expected
+      - inbound
+      - ingress_client
+      - ingress_foreign
+      - ingress_intended
+      - ingress_intended_captured
+      - ingress_intended_matched
+      - ingress_other
+      - ingress_other_captured
+      - ingress_other_matched
+      - ingress_port
+      - ingress_reason
+      - mihomo_allow_lan
+      - mihomo_controller
+      - mihomo_mixed_port
+      - mihomo_proxies
+      - mihomo_redir_port
+      - mihomo_rules
+      - mihomo_socks_port
+      - node
+      - outbounds
+      - server
+      - sni
+      - source_ip
+      - status
+      - tag
+      - transfer_budget_seconds
+      - transport
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-DP-VISION-xray
   requirement: Real client data-plane verification
   live_scenario: null
@@ -11288,6 +11219,116 @@ cases:
       - transfer_budget_seconds
       - transport
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: MN-DP-master-HYSTERIA2-xray
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: 'The xray client consumes the Panel-issued HYSTERIA2 outbound of the master node — hysteria
+    over hysteria with the tls security layer — sends a unique payload through it, and the controlled
+    endpoint echoes the request id and body digest while recording that node''s own egress address, not
+    the client''s, under the SNI that node publishes for the inbound. Both nodes serve the same transport/security
+    pairs, so the case names the node: a transfer that dialled the other node''s name would prove the
+    other node.'
+  assertion_sha256: 60a828533bdbf064ef0265b6be5589524e4dd32f43503d9a2dca893eb463db8b
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    multi-node:
+      driver: multi_node:data_plane_case
+      evidence:
+      - client
+      - connect_budget_seconds
+      - engine_binary
+      - engine_version
+      - engine_version_expected
+      - inbound
+      - ingress_client
+      - ingress_foreign
+      - ingress_intended
+      - ingress_intended_captured
+      - ingress_intended_matched
+      - ingress_other
+      - ingress_other_captured
+      - ingress_other_matched
+      - ingress_port
+      - ingress_reason
+      - mihomo_allow_lan
+      - mihomo_controller
+      - mihomo_mixed_port
+      - mihomo_proxies
+      - mihomo_redir_port
+      - mihomo_rules
+      - mihomo_socks_port
+      - node
+      - outbounds
+      - server
+      - sni
+      - source_ip
+      - status
+      - tag
+      - transfer_budget_seconds
+      - transport
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: MN-DP-master-HYSTERIA2-mihomo
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: 'The mihomo client consumes the Panel-issued HYSTERIA2 outbound of the master node — hysteria
+    over hysteria with the tls security layer — sends a unique payload through it, and the controlled
+    endpoint echoes the request id and body digest while recording that node''s own egress address, not
+    the client''s, under the SNI that node publishes for the inbound. Both nodes serve the same transport/security
+    pairs, so the case names the node: a transfer that dialled the other node''s name would prove the
+    other node.'
+  assertion_sha256: e8653b7128c97172f2359090968f4579767060a0e92afba9fa47f49d8aa52173
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    multi-node:
+      driver: multi_node:data_plane_case
+      evidence:
+      - client
+      - connect_budget_seconds
+      - engine_binary
+      - engine_version
+      - engine_version_expected
+      - inbound
+      - ingress_client
+      - ingress_foreign
+      - ingress_intended
+      - ingress_intended_captured
+      - ingress_intended_matched
+      - ingress_other
+      - ingress_other_captured
+      - ingress_other_matched
+      - ingress_port
+      - ingress_reason
+      - mihomo_allow_lan
+      - mihomo_controller
+      - mihomo_mixed_port
+      - mihomo_proxies
+      - mihomo_redir_port
+      - mihomo_rules
+      - mihomo_socks_port
+      - node
+      - outbounds
+      - server
+      - sni
+      - source_ip
+      - status
+      - tag
+      - transfer_budget_seconds
+      - transport
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-master-VISION-xray
   requirement: Real client data-plane verification
   live_scenario: null
@@ -11783,6 +11824,116 @@ cases:
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
   assertion_sha256: add726e6be5a1cc2283de80749bcdcbd3d83dfa60d2fb2d3bb1e6aa75a96e172
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    multi-node:
+      driver: multi_node:data_plane_case
+      evidence:
+      - client
+      - connect_budget_seconds
+      - engine_binary
+      - engine_version
+      - engine_version_expected
+      - inbound
+      - ingress_client
+      - ingress_foreign
+      - ingress_intended
+      - ingress_intended_captured
+      - ingress_intended_matched
+      - ingress_other
+      - ingress_other_captured
+      - ingress_other_matched
+      - ingress_port
+      - ingress_reason
+      - mihomo_allow_lan
+      - mihomo_controller
+      - mihomo_mixed_port
+      - mihomo_proxies
+      - mihomo_redir_port
+      - mihomo_rules
+      - mihomo_socks_port
+      - node
+      - outbounds
+      - server
+      - sni
+      - source_ip
+      - status
+      - tag
+      - transfer_budget_seconds
+      - transport
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: MN-DP-worker-HYSTERIA2-xray
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: 'The xray client consumes the Panel-issued HYSTERIA2 outbound of the worker node — hysteria
+    over hysteria with the tls security layer — sends a unique payload through it, and the controlled
+    endpoint echoes the request id and body digest while recording that node''s own egress address, not
+    the client''s, under the SNI that node publishes for the inbound. Both nodes serve the same transport/security
+    pairs, so the case names the node: a transfer that dialled the other node''s name would prove the
+    other node.'
+  assertion_sha256: ef3007adbf96d06ba32412705480ef2e8aab67100e9841071697d5d85426866b
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    multi-node:
+      driver: multi_node:data_plane_case
+      evidence:
+      - client
+      - connect_budget_seconds
+      - engine_binary
+      - engine_version
+      - engine_version_expected
+      - inbound
+      - ingress_client
+      - ingress_foreign
+      - ingress_intended
+      - ingress_intended_captured
+      - ingress_intended_matched
+      - ingress_other
+      - ingress_other_captured
+      - ingress_other_matched
+      - ingress_port
+      - ingress_reason
+      - mihomo_allow_lan
+      - mihomo_controller
+      - mihomo_mixed_port
+      - mihomo_proxies
+      - mihomo_redir_port
+      - mihomo_rules
+      - mihomo_socks_port
+      - node
+      - outbounds
+      - server
+      - sni
+      - source_ip
+      - status
+      - tag
+      - transfer_budget_seconds
+      - transport
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: MN-DP-worker-HYSTERIA2-mihomo
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: 'The mihomo client consumes the Panel-issued HYSTERIA2 outbound of the worker node — hysteria
+    over hysteria with the tls security layer — sends a unique payload through it, and the controlled
+    endpoint echoes the request id and body digest while recording that node''s own egress address, not
+    the client''s, under the SNI that node publishes for the inbound. Both nodes serve the same transport/security
+    pairs, so the case names the node: a transfer that dialled the other node''s name would prove the
+    other node.'
+  assertion_sha256: ee9c4bbc106cd6c2a7fa0be76b84d6a19d067db4cd73b0390324e71dad5494b0
   runs_in:
   - podman
   state: incubating

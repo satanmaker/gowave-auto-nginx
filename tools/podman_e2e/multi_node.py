@@ -5499,7 +5499,13 @@ def case_cluster_hosts(product: MultiNodeProduct) -> Dict[str, Any]:
             f"active inbound ({expected_count})",
         )
 
-    fingerprints = sorted({str(record.get("fingerprint") or "") for record in records})
+    # Native Hysteria2 Host records intentionally carry no uTLS fingerprint
+    # (null/empty); REALITY and TLS-over-TCP Host records pin the fleet preset.
+    fingerprints = sorted({
+        str(record.get("fingerprint") or "")
+        for record in records
+        if record.get("fingerprint")
+    })
     require(
         "CLUS-01",
         fingerprints == [aio.EXPECTED_FINGERPRINT],

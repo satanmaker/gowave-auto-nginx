@@ -242,7 +242,7 @@ def save_run_state(artifact_dir: Path, state: Dict[str, Any]) -> None:
 
 def build_test_cases_from_state(state: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Build list of testcase dicts for JUnit reporting from state.
-    Includes individual endpoints (16 or 20) and individual negative scenarios.
+    Includes individual endpoints (20, 22, or 24) and individual negative scenarios.
     """
     cases = []
     results = state.get("results", {})
@@ -769,7 +769,7 @@ def main() -> int:
                 print(xray_fetch_error, file=sys.stderr)
                 xray_case_results.append(xray_fetch_failure_record(xray_fetch_error))
             for ob in xray_raw_outbounds:
-                if ob.get("protocol") in ("vless", "trojan", "vmess", "shadowsocks"):
+                if ob.get("protocol") in ("vless", "trojan", "vmess", "shadowsocks", "hysteria"):
                     is_worker = classify_xray_outbound(ob, config)
                     if is_worker is None:
                         xray_case_results.append({

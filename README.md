@@ -209,13 +209,14 @@ names, and the certificate would be issued on the wrong machine.
 
 ### Port plan
 
-All ports listed here are TCP. These are roles, not instructions to expose every listener publicly.
+All ports listed here are TCP unless noted as UDP. These are roles, not instructions to expose every listener publicly.
 
 | Port | Host/role | Allowed reachability |
 | --- | --- | --- |
 | SSH port, normally `22` | Every host | Your administrative source; Panel-to-Worker for provisioning |
 | `80` | Every deployed web/traffic host | Public HTTP-01 challenge and web handling; allow at provider firewall too |
-| `443` | Panel and Workers | Public HTTPS/SNI/client traffic |
+| `443` (TCP) | Panel and Workers | Public HTTPS/SNI/client traffic |
+| `443` (UDP) | All-in-One and Workers (not Panel-only) | Public native Xray Hysteria2 QUIC/TLS traffic on the node's primary hostname (reuses the selected primary certificate; no Vision domain required) |
 | `3000` | Panel HTTP API/UI backend | Loopback behind NGINX; do not expose directly |
 | `3002` | Node management API | Local node: isolated from external access. Worker: allow only the Panel's address, with mTLS |
 | `7443` | NGINX TLS frontend | Loopback, behind the stream entrypoint |

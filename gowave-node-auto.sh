@@ -6040,6 +6040,7 @@ main() {
     # to, which is exactly how this Worker ended up half-provisioned.
     bootstrap_early_tools </dev/null
     acquire_mutation_lock
+    check_udp_port_availability 443 || return 1
     verify_deploy_hook_preflight "/etc/letsencrypt/renewal-hooks/deploy/gowave-nginx.sh" "${_ACME_TX_ID:-}" || return 1
     # Before the first managed path is touched: a unit, a binary or a webroot
     # this install did not write is not a rollback target. The confirmed
@@ -7674,6 +7675,9 @@ elif command -v ufw >/dev/null 2>&1; then
     if awk '$3 == "443/tcp" { found=1 } END { exit !found }' <<< "$ufw_rules"; then
         ufw delete allow 443/tcp 2>/dev/null || rollback_failed=1
     fi
+    if awk '$3 == "443/udp" { found=1 } END { exit !found }' <<< "$ufw_rules"; then
+        ufw delete allow 443/udp 2>/dev/null || rollback_failed=1
+    fi
 fi
 # 5. Clean sysctl, project-owned DNS drop-in and scratch
 if [[ -f /etc/sysctl.d/99-gowave-node.conf ]] &&
@@ -7856,10 +7860,80 @@ FINALIZE_REMOTE_SCRIPT
     } | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" -o ServerAliveInterval=15 -p "$port" "${ssh_user}@${host}" 'bash -s'
 }
 
+probe_primary_lineage() {
+    local host="${1:?Worker host is required}"
+    local port="${2:-22}"
+    local worker_domain="${3:?Worker primary domain is required}"
+    local ssh_user="${4:-root}"
+    local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
+    local effective_acme_server="${GOWAVE_ACME_SERVER:-https://acme-v02.api.letsencrypt.org/directory}"
+
+    local host_key="$host"
+    if [[ "$port" != "22" ]]; then
+        host_key="[$host]:$port"
+    fi
+    if [[ ! -s "$known_hosts" ]] || ! ssh-keygen -F "$host_key" -f "$known_hosts" >/dev/null 2>&1; then
+        log_err "SSH host key for $host_key is not pre-pinned in $known_hosts."
+        return 1
+    fi
+
+    {
+        printf 'export WORKER_DOMAIN=%q\n' "$worker_domain"
+        printf 'export EFFECTIVE_ACME_SERVER=%q\n' "$effective_acme_server"
+        printf 'export GOWAVE_ACME_TEST_MODE=%q\n' "${GOWAVE_ACME_TEST_MODE:-0}"
+        cat <<'PROBE_PRIMARY_SCRIPT'
+set -Eeuo pipefail
+GOWAVE_ACME_TEST_ENDPOINT="https://pebble.testbed.internal:14000/dir"
+live_root="/etc/letsencrypt/live"
+if [[ ! -d "$live_root" ]]; then
+    printf '/etc/letsencrypt/live/%s\n' "$WORKER_DOMAIN"
+    exit 0
+fi
+matches=()
+for dir in "$live_root/$WORKER_DOMAIN" "$live_root/$WORKER_DOMAIN-"*; do
+    [[ -d "$dir" ]] || continue
+    cert="$dir/fullchain.pem"
+    key="$dir/privkey.pem"
+    [[ -s "$cert" && -s "$key" ]] || continue
+    if ! command -v openssl >/dev/null 2>&1; then
+        continue
+    fi
+    if openssl x509 -in "$cert" -noout -checkhost "$WORKER_DOMAIN" >/dev/null 2>&1 &&
+       openssl x509 -in "$cert" -noout -checkend 86400 >/dev/null 2>&1; then
+        cert_pub=$(openssl x509 -in "$cert" -noout -pubkey 2>/dev/null || true)
+        key_pub=$(openssl pkey -in "$key" -pubout 2>/dev/null || true)
+        if [[ -n "$cert_pub" && "$cert_pub" == "$key_pub" ]]; then
+            matches+=("$dir")
+        fi
+    fi
+done
+if [[ ${#matches[@]} -eq 1 ]]; then
+    printf '%s\n' "${matches[0]}"
+elif [[ ${#matches[@]} -gt 1 ]]; then
+    # Prefer the exact basename lineage when present, else fail closed on ambiguous suffixed lineages.
+    for dir in "${matches[@]}"; do
+        if [[ "$dir" == "$live_root/$WORKER_DOMAIN" ]]; then
+            printf '%s\n' "$dir"
+            exit 0
+        fi
+    done
+    echo "Error: multiple valid primary certificate lineages exist for $WORKER_DOMAIN." >&2
+    exit 2
+else
+    printf '/etc/letsencrypt/live/%s\n' "$WORKER_DOMAIN"
+fi
+PROBE_PRIMARY_SCRIPT
+    } | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" -o ServerAliveInterval=15 -p "$port" "${ssh_user}@${host}" 'bash -s'
+}
+
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     case "${1:-}" in
         pack-cover)
             pack_cover_reality
+            ;;
+        probe_primary_lineage)
+            shift
+            probe_primary_lineage "$@"
             ;;
         remote_payload)
             shift

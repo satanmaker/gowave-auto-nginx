@@ -280,8 +280,8 @@ class TestTraceabilityRules(unittest.TestCase):
         self.assertEqual(trace.matrix_problems(self.table, self.declared), [])
         required = trace.required_matrix_rows()
         self.assertEqual(
-            len(required), 24,
-            "4 non-optional inbounds x 2 clients x (1 All-in-One + 2 Multi-Node nodes)",
+            len(required), 30,
+            "5 non-optional inbounds x 2 clients x (1 All-in-One + 2 Multi-Node nodes)",
         )
         self.assertEqual({row[0] for row in required}, {"aio", "multi-node"})
 
@@ -337,7 +337,7 @@ class TestTraceabilityRules(unittest.TestCase):
         self.assertIn(
             "| Requirement | Scenario | Matrix rows | Cases | Tests | Job | Gap |", report
         )
-        self.assertIn("8 of 8 aio rows, 16 of 16 multi-node rows", report)
+        self.assertIn("10 of 10 aio rows, 20 of 20 multi-node rows", report)
         row = next(
             line for line in report.splitlines()
             if line.startswith("| Private test CA trust for both client engines |")
@@ -352,7 +352,7 @@ class TestTraceabilityRules(unittest.TestCase):
         self.assertIn("`worker/REALITY/xray`", multi_row)
         self.assertNotIn("`master/REALITY/xray`", multi_row)
 
-    def make_run(self, directory, count=8, status="PASS", vision="disabled"):
+    def make_run(self, directory, count=10, status="PASS", vision="disabled"):
         """A run directory with the shape ``result.json`` actually has."""
         ids = [case for case in self.declared["aio"] if "-DP-" in case][:count]
         result = {
@@ -377,14 +377,14 @@ class TestTraceabilityRules(unittest.TestCase):
             self.make_run(directory, count=7)
             problems = trace.run_count_problems(directory)
         self.assertTrue(
-            any("owes 8 positive cases for aio/disabled" in p and "executed 7" in p
+            any("owes 10 positive cases for aio/disabled" in p and "executed 7" in p
                 for p in problems),
             problems,
         )
 
     def test_a_positive_case_that_did_not_pass_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:
-            self.make_run(directory, count=8, status="SKIP")
+            self.make_run(directory, count=10, status="SKIP")
             problems = trace.run_count_problems(directory)
         self.assertTrue(any("is SKIP, so it is not a positive case" in p for p in problems), problems)
 
@@ -460,7 +460,7 @@ class TestTraceabilityRules(unittest.TestCase):
     def test_an_artifact_root_is_judged_run_by_run(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            for name, count in (("podman-aio-good", 8), ("podman-aio-short", 7)):
+            for name, count in (("podman-aio-good", 10), ("podman-aio-short", 7)):
                 (root / name).mkdir()
                 self.make_run(root / name, count=count)
             problems = trace.run_count_problems(root)

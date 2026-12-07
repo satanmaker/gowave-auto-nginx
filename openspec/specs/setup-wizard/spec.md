@@ -118,19 +118,19 @@ The wizard SHALL ask each node's display name once, during that node's own onboa
 - **THEN** that name is accepted as typed, and no ISO code or flag is added to it.
 
 ### Requirement: Domain questions explain role and observable routing
-The wizard SHALL distinguish explicit Master cover apex, Panel UI hostname, Worker transport hostname, REALITY SNI and optional Vision hostname in RU and EN. It SHALL explain browser and protocol behavior before collection, never describe a Worker transport hostname as a Panel, and preserve the four mandatory profiles when Vision is disabled.
+The wizard SHALL distinguish the Master cover apex, Panel UI hostname, Worker transport hostname, REALITY and optional Vision in RU and EN. It SHALL explain each name before collection and never describe the Worker transport name as a Panel. Hysteria2 SHALL use the node's primary name without requiring another hostname or Vision.
 
 #### Scenario: Master domain explanation
 - **WHEN** the operator plans `example.com`, `panel.example.com`, `reality.example.com` and optional `xtls.example.com`
-- **THEN** the wizard identifies apex as static cover, panel as UI/API/subscriptions and shared TLS transports, and REALITY/Vision as protocol endpoints whose unauthenticated fallback exposes only cover content.
+- **THEN** the wizard identifies apex as static cover, panel as UI/API/subscriptions and shared TLS transports, and REALITY/Vision as protocol endpoints whose unauthenticated fallback exposes only cover content. With a local node, it also identifies the Panel hostname as the Hysteria2 endpoint over UDP.
 
 #### Scenario: Worker domain explanation
 - **WHEN** a Worker with Vision is planned
-- **THEN** the wizard asks for three distinct names, explains the primary name as XHTTP/WS/gRPC plus static cover, the second as REALITY and the third as Vision, and states that no Panel is installed there.
+- **THEN** the wizard asks for three distinct names: the primary for XHTTP/WS/gRPC, static cover and Hysteria2 over UDP, the second for REALITY and the third for Vision. It states that no Panel is installed there.
 
 #### Scenario: Worker without Vision
 - **WHEN** Vision is disabled for a Worker
-- **THEN** only primary transport and REALITY names are required; XHTTP, WS, Trojan/gRPC and REALITY remain available and no Vision certificate or listener is planned.
+- **THEN** only primary transport and REALITY names are required; all five default inbounds remain available and no Vision certificate or listener is planned.
 
 ### Requirement: Domain and certificate ownership review
 Before mutation the plan SHALL show each hostname's target host, role, expected ordinary-client behavior, protocol address versus SNI, and certificate SAN ownership. Cover names SHALL be explicit rather than guessed from DNS suffix labels. A same-zone Worker SHALL NOT implicitly claim the Master's apex or www certificate names.

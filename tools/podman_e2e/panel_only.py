@@ -72,6 +72,10 @@ HOST_SHAPE_SCRIPT = (
     " | awk '{print $1}' | grep -x 'gowave-node.service' | wc -l\n"
     "echo '==listeners'\n"
     "ss -H -ltn 2>/dev/null | awk '{print $4}' | sort -u || true\n"
+    "echo '==udp_listeners'\n"
+    "ss -H -lun 2>/dev/null | awk '{print $4}' | sort -u || true\n"
+    "echo '==ufw'\n"
+    "ufw status 2>/dev/null || true\n"
     "echo '==processes'\n"
     "ps -eo comm= 2>/dev/null | grep -x -E 'rw-core|xray' | wc -l || true\n"
     "echo '==binaries'\n"
@@ -495,6 +499,25 @@ def case_host_shape(product: PanelOnlyProduct) -> Dict[str, Any]:
         any(addr.endswith(":443") and not addr.startswith("127.0.0.1") for addr in addresses),
         f"NGINX is not listening publicly on 443: {addresses}",
     )
+    udp_addresses = [
+        line.strip() for line in sections.get("udp_listeners", "").splitlines() if line.strip()
+    ]
+    udp_443 = sorted(addr for addr in udp_addresses if addr.endswith(":443"))
+    require(
+        HOST_CASE_ID,
+        not udp_443,
+        f"a Panel-only host must not listen on UDP/443 (Hysteria2 is not installed): {udp_443}",
+    )
+    ufw_lines = [line.strip() for line in sections.get("ufw", "").splitlines() if line.strip()]
+    ufw_udp_443 = [
+        line for line in ufw_lines
+        if "443/udp" in line.lower() and "allow" in line.lower()
+    ]
+    require(
+        HOST_CASE_ID,
+        not ufw_udp_443,
+        f"a Panel-only host must not open UFW 443/udp: {ufw_udp_443}",
+    )
 
     processes = sections.get("processes", "").strip()
     require(
@@ -566,6 +589,8 @@ def case_host_shape(product: PanelOnlyProduct) -> Dict[str, Any]:
         "units": units,
         "node_unit_files": node_units,
         "listeners": sorted(addresses),
+        "udp_443_listeners": udp_443,
+        "ufw_udp_443_rules": ufw_udp_443,
         "traffic_listeners": traffic,
         "traffic_processes": processes,
         "traffic_binaries": binaries,

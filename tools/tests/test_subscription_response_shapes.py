@@ -67,7 +67,7 @@ class TestSubscriptionResponseShapes(unittest.TestCase):
             '{"outbounds":[null]}', "outbound at index 0 must be an object"
         )
         malformed_stream = [{"protocol": "vless", "streamSettings": []}] + [
-            {"protocol": "vless"} for _ in range(7)
+            {"protocol": "vless"} for _ in range(9)
         ]
         self._assert_xray_rejected(
             '{"outbounds":' + __import__("json").dumps(malformed_stream) + '}',
@@ -75,7 +75,7 @@ class TestSubscriptionResponseShapes(unittest.TestCase):
         )
         malformed_tls = [
             {"protocol": "vless", "streamSettings": {"tlsSettings": [1]}}
-        ] + [{"protocol": "vless"} for _ in range(7)]
+        ] + [{"protocol": "vless"} for _ in range(9)]
         self._assert_xray_rejected(
             '{"outbounds":' + __import__("json").dumps(malformed_tls) + '}',
             "TLS settings must be an object",
@@ -101,7 +101,7 @@ class TestSubscriptionResponseShapes(unittest.TestCase):
                 f"  - name: proxy-{i}\n"
                 "    type: vless\n"
                 "    client-fingerprint: firefox\n"
-                for i in range(7)
+                for i in range(9)
             )
         )
         self._assert_mihomo_rejected(
@@ -115,7 +115,7 @@ class TestSubscriptionResponseShapes(unittest.TestCase):
                 f"  - name: proxy-{i}\n"
                 "    type: vless\n"
                 "    client-fingerprint: firefox\n"
-                for i in range(8)
+                for i in range(10)
             )
             + "rules:\n  - {unexpected: mapping}\n"
         )

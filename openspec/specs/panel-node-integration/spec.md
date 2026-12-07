@@ -107,7 +107,7 @@ The system SHALL link Config Profiles and active inbounds to GoWave nodes using 
 
 #### Scenario: Successful node profile association
 
-- **GIVEN** an active GoWave Node and a provisioned unified Config Profile containing that Profile's inbounds — four without a Vision inbound and five with it enabled
+- **GIVEN** an active GoWave Node and a newly provisioned unified Config Profile with five default inbounds, including Hysteria2, plus one if Vision is enabled
 - **WHEN** `POST /api/nodes` or `PATCH /api/nodes/{uuid}` is sent with `configProfile.activeConfigProfileUuid` and array `configProfile.activeInbounds` containing every UUID belonging to that profile
 - **THEN** GoWave responds with HTTP 200/201 confirming `activeConfigProfileUuid` and `activeInbounds` are bound to the node, and the node receives the compiled Xray config.
 
@@ -127,7 +127,7 @@ The system SHALL link Config Profiles and active inbounds to GoWave nodes using 
 
 - **GIVEN** a provisioned unified Config Profile in GoWave Panel
 - **WHEN** the installer queries `GET /api/config-profiles/{uuid}/computed-config`
-- **THEN** GoWave responds with HTTP 200, `response.config` is valid parseable JSON containing exactly the profile's inbounds — four without Vision and five with an enabled Vision inbound — with populated `streamSettings.security` fields, REALITY settings with valid keys on port 8443, and zero top-level error fields.
+- **THEN** GoWave responds with HTTP 200 and parseable JSON containing exactly the expected profile inventory, with populated `streamSettings.security` fields, valid REALITY keys on port 8443 and zero top-level error fields. For a new node this is five inbounds without Vision and six with it. GoWave Node applies Hysteria2 on UDP/443 alongside the existing TCP transports.
 
 #### Scenario: Internal squad inbound union update via PATCH /api/internal-squads
 
