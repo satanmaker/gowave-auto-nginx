@@ -51,6 +51,24 @@ def all_workflow_paths():
 
 
 class TestIndependentAcceptanceWorkflows(unittest.TestCase):
+    def test_cells_download_one_shared_runtime_candidate(self):
+        workflow = load("podman-acceptance.yml")
+        preparation = workflow["jobs"]["base-images"]["steps"]
+        builds = [step["run"] for step in preparation if "--kind runtime" in step.get("run", "")]
+        self.assertEqual(len(builds), 1)
+        self.assertIn("git rev-parse HEAD", builds[0])
+        uploads = [step for step in preparation if step.get("uses") == "actions/upload-artifact@v4"]
+        self.assertEqual(len(uploads), 1)
+        action = yaml.safe_load((REPO_ROOT / ".github/actions/podman-acceptance-cell/action.yml").read_text())
+        steps = action["runs"]["steps"]
+        downloads = [step for step in steps if step.get("uses") == "actions/download-artifact@v4"]
+        self.assertEqual(len(downloads), 1)
+        self.assertEqual(uploads[0]["with"]["name"], downloads[0]["with"]["name"])
+        commands = [step["run"] for step in steps if "-m tools.run_podman_e2e" in step.get("run", "")]
+        self.assertEqual(len(commands), 2)
+        for command in commands:
+            self.assertIn('--runtime-archive "$GOWAVE_RUNTIME_ARCHIVE"', command)
+
     def test_the_transport_and_qemu_jobs_keep_their_own_commands(self):
         workflow = load("systemd-acceptance.yml")
         jobs = workflow["jobs"]

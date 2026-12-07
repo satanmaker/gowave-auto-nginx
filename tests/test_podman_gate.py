@@ -86,6 +86,23 @@ class TestPodmanGateContract(unittest.TestCase):
         self.assertTrue(any("must run all four distributions" in problem for problem in problems), problems)
         self.assertTrue(any("must require success from its complete matrix" in problem for problem in problems), problems)
 
+    def test_runtime_evidence_requires_the_same_product_identity(self):
+        identity = {
+            "product_source_kind": "runtime", "product_commit": "a" * 40,
+            "runtime_archive_sha256": "b" * 64, "runtime_manifest_sha256": "c" * 64,
+        }
+        record = {"environment": {"product": identity}}
+        self.assertEqual(gate.product_identity_problems([record, copy.deepcopy(record)]), [])
+        self.assertEqual(gate.product_identity_problems([{}, {}]), [])
+        self.assertTrue(gate.product_identity_problems([record, {}]))
+        for field in ("product_commit", "runtime_archive_sha256", "runtime_manifest_sha256"):
+            with self.subTest(field=field):
+                changed = copy.deepcopy(record)
+                changed["environment"]["product"][field] = "d" * len(identity[field])
+                self.assertTrue(gate.product_identity_problems([record, changed]))
+                changed["environment"]["product"][field] = ""
+                self.assertTrue(gate.product_identity_problems([changed]))
+
     def test_the_contract_agrees_with_the_workflow(self):
         self.assertEqual(
             self.problems(), [],

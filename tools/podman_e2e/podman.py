@@ -373,16 +373,39 @@ class Podman:
             args += ["--network-alias", alias]
         for volume in volumes:
             args += ["-v", volume]
+        product_root = getattr(self.context, "product_root", None)
+        harness_root = getattr(self.context, "harness_root", None)
         if read_only_repo:
-            args += ["-v", f"{Path(__file__).resolve().parent.parent.parent}:/repo:ro"]
+            args += ["-v", f"{product_root or Path(__file__).resolve().parent.parent.parent}:/repo:ro"]
+        if harness_root is not None:
+            args += ["-v", f"{harness_root}:/harness:ro"]
         for key, value in (environment or {}).items():
             args += ["-e", f"{key}={value}"]
         args.extend(extra_args)
         args.append(self.ensure_image(image_alias))
         if command:
-            args.extend(command)
+            args.extend(self._runtime_paths(command))
         self._run(args)
         return name
+
+    def _runtime_paths(self, argv: Sequence[str]):
+        """Send test-only tool paths to /harness when /repo carries product bytes.
+
+        The suite's case scripts name ``/repo/tools`` and ``/repo/tests`` because
+        that is where a source checkout lives. In runtime mode those directories
+        hold only the distributable product, so the same strings are redirected
+        to the support mount — centrally, at the one place every container
+        invocation passes through, rather than in every probe constant.
+        """
+        if getattr(self.context, "harness_root", None) is None:
+            return list(argv)
+        rewritten = []
+        for value in argv:
+            if isinstance(value, str):
+                value = value.replace("/repo/tools/", "/harness/tools/")
+                value = value.replace("/repo/tests/", "/harness/tests/")
+            rewritten.append(value)
+        return rewritten
 
     def exec(
         self,
@@ -397,7 +420,8 @@ class Podman:
         # Delivery over stdin is how secrets and keys avoid argv, so the flag is
         # mandatory whenever there is something to deliver.
         attached = ["-i"] if input_text is not None else []
-        return self._run(["exec", *attached, name, *argv], check=check, input_text=input_text, timeout=timeout)
+        return self._run(["exec", *attached, name, *self._runtime_paths(argv)],
+                         check=check, input_text=input_text, timeout=timeout)
 
     def exec_bash(
         self,

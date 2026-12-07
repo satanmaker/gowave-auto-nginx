@@ -908,6 +908,29 @@ def _discover_run_dirs(directory: Path) -> List[Path]:
     return found
 
 
+def product_identity_problems(records: Sequence[Dict[str, Any]]) -> List[str]:
+    products = [(record.get("environment") or {}).get("product") for record in records]
+    if not any(product is not None for product in products):
+        return []
+    problems: List[str] = []
+    identities: Set[Tuple[str, str, str]] = set()
+    for product in products:
+        if not isinstance(product, dict) or product.get("product_source_kind") != "runtime":
+            problems.append("runtime evidence is mixed with source or missing product identity")
+            continue
+        values = tuple(str(product.get(key) or "") for key in (
+            "product_commit", "runtime_archive_sha256", "runtime_manifest_sha256",
+        ))
+        if not all(re.fullmatch(r"[0-9a-f]{" + str(length) + r"}", value)
+                   for value, length in zip(values, (40, 64, 64))):
+            problems.append("runtime product identity has missing or malformed commit/digests")
+            continue
+        identities.add(values)
+    if len(identities) > 1:
+        problems.append("runtime evidence measured different product commits or digests")
+    return problems
+
+
 def aggregate_problems(directory: Path) -> List[str]:
     """Judge every topology a required check proves, not one run of one."""
     problems: List[str] = []
@@ -944,6 +967,7 @@ def aggregate_problems(directory: Path) -> List[str]:
         problems.extend(trace.run_count_problems(run))
     if len(commits) > 1:
         problems.append(f"the runs measured different commits: {sorted(commits)}")
+    problems.extend(product_identity_problems([data for _, data in latest.values()]))
     return problems
 
 
@@ -1060,6 +1084,9 @@ def verify_group_problems(directory: Path, group: str, topology: str) -> List[st
 
     if len(commits) > 1:
         problems.append(f"the distribution runs measured different commits: {sorted(commits)}")
+    problems.extend(product_identity_problems([
+        data for entries in by_distribution.values() for _, data in entries
+    ]))
     return problems
 
 

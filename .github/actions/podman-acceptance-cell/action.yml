@@ -69,6 +69,20 @@ runs:
         assert host["networkBackend"] == "netavark", "the suite needs the netavark network backend"
         PY
 
+    - name: Download the exact installer candidate
+      uses: actions/download-artifact@v4
+      with:
+        name: installer-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/installer-runtime
+
+    - name: Resolve the runtime archive
+      shell: bash
+      run: |
+        shopt -s nullglob
+        archives=("${RUNNER_TEMP}"/installer-runtime/gowave-auto-nginx-runtime-*.tar.gz)
+        test "${#archives[@]}" -eq 1
+        printf 'GOWAVE_RUNTIME_ARCHIVE=%s\n' "${archives[0]}" >> "$GITHUB_ENV"
+
     - name: Execute acceptance suite with required group
       if: inputs.require-group != ''
       shell: bash
@@ -76,7 +90,7 @@ runs:
         GOWAVE_DISTRIBUTION: ${{ inputs.distribution }}
         GOWAVE_TOPOLOGY: ${{ inputs.topology }}
         GOWAVE_REQUIRE_GROUP: ${{ inputs.require-group }}
-      run: sudo python3 -m tools.run_podman_e2e --distribution "$GOWAVE_DISTRIBUTION" --topology "$GOWAVE_TOPOLOGY" --require-group "$GOWAVE_REQUIRE_GROUP"
+      run: sudo python3 -m tools.run_podman_e2e --distribution "$GOWAVE_DISTRIBUTION" --topology "$GOWAVE_TOPOLOGY" --require-group "$GOWAVE_REQUIRE_GROUP" --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE"
 
     - name: Execute acceptance suite
       if: inputs.require-group == ''
@@ -84,7 +98,7 @@ runs:
       env:
         GOWAVE_DISTRIBUTION: ${{ inputs.distribution }}
         GOWAVE_TOPOLOGY: ${{ inputs.topology }}
-      run: sudo python3 -m tools.run_podman_e2e --distribution "$GOWAVE_DISTRIBUTION" --topology "$GOWAVE_TOPOLOGY"
+      run: sudo python3 -m tools.run_podman_e2e --distribution "$GOWAVE_DISTRIBUTION" --topology "$GOWAVE_TOPOLOGY" --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE"
 
     # `overall: PASS` is an aggregate: it would stay PASS if a data-plane case
     # stopped being declared, because the shorter suite is still all-green.

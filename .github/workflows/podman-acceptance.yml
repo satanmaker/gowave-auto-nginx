@@ -44,6 +44,19 @@ jobs:
           sudo apt-get install -y --no-install-recommends podman python3-yaml
           python3 -m pip install --disable-pip-version-check PyYAML
 
+      - name: Build the runtime installer once
+        run: |
+          commit="$(git rev-parse HEAD)"
+          python3 tools/prepare_release.py "installer-dev-${commit}" "$commit" "${RUNNER_TEMP}/installer-runtime" --kind runtime
+
+      - name: Upload the tested installer candidate
+        uses: actions/upload-artifact@v4
+        with:
+          name: installer-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/installer-runtime/
+          if-no-files-found: error
+          retention-days: 14
+
       # Every cell pulls the same digest-pinned bases, and concurrent anonymous
       # pulls against one shared egress address spend Docker Hub's budget before
       # a case runs: on 2026-11-28 two All-in-One cells died at AIO-INSTALL with
