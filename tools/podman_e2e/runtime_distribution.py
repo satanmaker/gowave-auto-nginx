@@ -15,7 +15,7 @@ SUPPORT_FILES = (
     # The surface probe imports the controller's own Panel client, so the
     # support tree carries that client and the redaction helper it imports.
     'tools/live_vps/__init__.py', 'tools/live_vps/panel_api.py',
-    'tools/live_vps/redaction.py',
+    'tools/live_vps/redaction.py', 'tools/live_vps/config.py',
 )
 
 
