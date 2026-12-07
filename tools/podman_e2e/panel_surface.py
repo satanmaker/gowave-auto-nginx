@@ -1459,12 +1459,9 @@ API_CLIENT_BYPASS_TOKENS = (
 )
 
 
-def _client_source(relative: str, repo_root: Path, product_root: Optional[Path]) -> Optional[str]:
-    """The client source from whichever mount holds it."""
-    for root in (product_root, repo_root):
-        if root is not None and (root / relative).is_file():
-            return (root / relative).read_text(encoding="utf-8")
-    return None
+def _client_source(relative: str, repo_root: Path, product_root: Optional[Path]) -> str:
+    root = product_root if product_root is not None and relative.startswith('modules/') else repo_root
+    return (root / relative).read_text(encoding="utf-8")
 
 
 def api_client_bypass_tokens(repo_root: Path, product_root: Optional[Path] = None) -> List[str]:
@@ -1477,8 +1474,6 @@ def api_client_bypass_tokens(repo_root: Path, product_root: Optional[Path] = Non
     found = []
     for relative in API_CLIENT_SOURCES:
         source = _client_source(relative, repo_root, product_root)
-        if source is None:
-            continue
         found.extend(f"{relative}: {token}" for token in API_CLIENT_BYPASS_TOKENS if token in source)
     return found
 

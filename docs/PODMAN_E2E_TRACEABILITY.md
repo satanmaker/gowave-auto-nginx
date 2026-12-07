@@ -121,6 +121,7 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 
 | Requirement | Cases |
 | --- | --- |
+| Trustworthy result and diagnostics | `DIST-RUNTIME`, `DIST-RUNTIME-REFUSED`, `DIST-BOOTSTRAP` |
 | Independent Panel-only acceptance topology | `PO-UNREACHABLE` |
 | Real Panel subscription lifecycle | `AIO-AUTH` |
 | Panel subscription representations | `SUB-EDGE` |

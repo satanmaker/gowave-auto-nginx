@@ -25,6 +25,17 @@ areas:
   - lifecycle
   - failure-injection
 behaviors:
+  - name: Runtime evidence measures the mounted product and refuses missing provenance
+    area: installation
+    description: >-
+      The container reads the runtime inventory and provenance on its own side
+      of the mount, without development files or product fallback in the harness;
+      the missing-manifest mutation must fail.
+    topology: [aio, multi-node, panel-only]
+    gate: pr
+    cases: [DIST-RUNTIME]
+    error_paths: [DIST-RUNTIME-REFUSED]
+
   # ---------------------------------------------------------------- installation
   - name: A disposable host is accepted or refused before it is touched
     area: installation
@@ -49,7 +60,7 @@ behaviors:
     topology: [aio]
     gate: pre-push
     cases: [AIO-INSTALL, AIO-PACKAGES, AIO-PRESTART-WINDOW]
-    error_paths: [AIO-NEG-PORT, AIO-UNREACHABLE]
+    error_paths: [AIO-NEG-PORT, AIO-UNREACHABLE, DIST-BOOTSTRAP]
 
   - name: The installed host keeps serving across a restart and a repeated install
     area: installation

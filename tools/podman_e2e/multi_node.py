@@ -1095,7 +1095,7 @@ def inbound_key(spec: Dict[str, Any]) -> tuple:
     )
 
 
-def vision_identity(data: Dict[str, Any]) -> Dict[str, Any]:
+def vision_identity(data: Dict[str, Any], product_root: Optional[Path] = None) -> Dict[str, Any]:
     """The Vision inbound's identity, taken from the matrix and its shipped template.
 
     The inbound is identified by the fields the node loads — protocol, internal
@@ -1105,7 +1105,7 @@ def vision_identity(data: Dict[str, Any]) -> Dict[str, Any]:
     """
     entry = matrix_data.inbound(data, matrix_data.VISION_INBOUND)
     template = json.loads(
-        (matrix_data.REPO_ROOT / str(entry["template"])).read_text(encoding="utf-8")
+        ((product_root or matrix_data.REPO_ROOT) / str(entry["template"])).read_text(encoding="utf-8")
     )
     stream = template.get("streamSettings")
     stream = stream if isinstance(stream, dict) else {}
@@ -6039,7 +6039,7 @@ def case_vision_independence(product: MultiNodeProduct) -> Dict[str, Any]:
     node applied. The absent configuration is asserted as exactly as the present
     one, so a node that received its neighbour's endpoint fails.
     """
-    identity = vision_identity(product.matrix)
+    identity = vision_identity(product.matrix, product.repo)
     port = identity["port"]
     target = "127.0.0.1:{};".format(port)
     cluster = product.cluster_facts(VISION_CASE_ID)
@@ -12580,9 +12580,14 @@ def cases(
         product.adopt(adopted, source_run_id, worker_registered=worker_registered)
     data_plane = data_plane_cases(product)
     product.declare_data_plane([case_id for case_id, _inbound, _client, _node in data_plane])
+    from tools.podman_e2e import distribution_cases
     suite = [
         Case(INSTALL_CASE_ID, "multi-node", lambda context: product.install(),
              timeout_seconds=aio.INSTALL_TIMEOUT_SECONDS),
+        Case(distribution_cases.CASE_ID, 'multi-node', lambda context: distribution_cases.case_runtime(product),
+             timeout_seconds=distribution_cases.TIMEOUT_SECONDS),
+        Case(distribution_cases.REFUSED_CASE_ID, 'multi-node', lambda context: distribution_cases.case_runtime_refused(product),
+             timeout_seconds=distribution_cases.TIMEOUT_SECONDS),
         Case("AIO-06", "multi-node", lambda context: case_panel_policy(product), timeout_seconds=45),
         # The trust the provisioning path depends on is proven before that path
         # runs: a wrong pin and a rotated host key must both stop the controller.

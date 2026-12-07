@@ -1988,8 +1988,8 @@ class AioProduct:
 
     @property
     def repo(self) -> Path:
-        """The checkout the host-side cases source their shell helpers from."""
-        return REPO_ROOT
+        """The product tree the host-side cases source their shell helpers from."""
+        return getattr(self.context, 'product_root', None) or REPO_ROOT
 
     @property
     def inbound_count(self) -> int:
@@ -12155,9 +12155,16 @@ def cases(
         for inbound, client in matrix.tuples(product.matrix, vision)
     ]
     product.declare_data_plane([case_id for case_id, _inbound, _client in data_plane])
+    from tools.podman_e2e import distribution_cases
     suite = [
         Case(INSTALL_CASE_ID, "aio", lambda context: product.install(),
              timeout_seconds=INSTALL_TIMEOUT_SECONDS),
+        Case(distribution_cases.CASE_ID, 'aio', lambda context: distribution_cases.case_runtime(product),
+             timeout_seconds=distribution_cases.TIMEOUT_SECONDS),
+        Case(distribution_cases.REFUSED_CASE_ID, 'aio', lambda context: distribution_cases.case_runtime_refused(product),
+             timeout_seconds=distribution_cases.TIMEOUT_SECONDS),
+        Case(distribution_cases.BOOTSTRAP_CASE_ID, 'aio', lambda context: distribution_cases.case_bootstrap(product),
+             timeout_seconds=600),
         Case("AIO-PRESTART-WINDOW", "aio",
              lambda context: case_prestart_window(product, context),
              timeout_seconds=120),

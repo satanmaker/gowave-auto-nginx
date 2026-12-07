@@ -62,6 +62,15 @@ class TestDistributionVerification(unittest.TestCase):
         self.records[0].unlink()
         self.assertEqual(self.verify()[0], 2)
 
+    def test_incomplete_cell_is_not_reported_as_corruption(self):
+        path = self.records[0]
+        record = json.loads(path.read_text())
+        record['overall'] = 'INCOMPLETE'
+        path.write_text(json.dumps(record))
+        code, report = self.verify()
+        self.assertEqual(code, 2)
+        self.assertEqual(report['verdict'], 'INCOMPLETE')
+
     def test_all_reports_agreeing_on_wrong_manifest_are_refused(self):
         for path in self.records:
             record = json.loads(path.read_text())
@@ -115,6 +124,42 @@ class TestDistributionVerification(unittest.TestCase):
                          set(RUNTIME_ROOT_FILES) | {'distribution.json'})
         self.assertFalse((destination / 'tools').exists())
         self.assertFalse((destination / 'tests').exists())
+
+    def test_draft_revision_matches_source_and_changes_only_with_working_bytes(self):
+        import os
+        import shutil
+        import subprocess
+        from tools.verify_distribution import ROOT
+        source, runtime = self.root / 'source-tree', self.root / 'runtime-tree'
+        for tree in (source, runtime):
+            tree.mkdir()
+            shutil.copyfile(ROOT / 'gowave-auto.sh', tree / 'gowave-auto.sh')
+            shutil.copytree(ROOT / 'modules', tree / 'modules', ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
+        (source / '.git').mkdir()
+        (source / 'tests').mkdir()
+        (source / 'tests/irrelevant.py').write_text('development only')
+        env = dict(os.environ, PYTHONDONTWRITEBYTECODE='1')
+        env.pop('GOWAVE_INSTALLER_REVISION', None)
+
+        def revision(tree):
+            command = 'source "$1/modules/draft.sh"; draft_installer_revision "$1"'
+            return subprocess.check_output(['bash', '-c', command, 'revision', str(tree)], env=env, text=True)
+
+        self.assertEqual(revision(source), revision(runtime))
+        before = revision(runtime)
+        subprocess.run(['python3', '-c', 'import api_client'], cwd=runtime / 'modules', env=env, check=True)
+        self.assertFalse(list(runtime.rglob('__pycache__')))
+        self.assertEqual(revision(runtime), before)
+        with (runtime / 'modules/draft.sh').open('a') as stream:
+            stream.write('\n')
+        self.assertNotEqual(revision(runtime), before)
+
+    def test_failed_verification_cannot_leave_a_stale_pass_sidecar(self):
+        destination = self.archive.with_name(self.archive.name + '.acceptance.json')
+        destination.write_text('{"verdict": "PASS"}\n')
+        self.archive.write_bytes(self.archive.read_bytes() + b'changed')
+        self.assertEqual(verifier.main(['--archive', str(self.archive), '--results', str(self.results)]), 1)
+        self.assertFalse(destination.exists())
 
     def test_archive_byte_change_is_refused(self):
         self.archive.write_bytes(self.archive.read_bytes() + b'changed')

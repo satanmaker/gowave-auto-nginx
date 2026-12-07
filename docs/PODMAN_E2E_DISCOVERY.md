@@ -59,10 +59,11 @@ entrypoint is unimportant.
 - **Panel-only** — `gowave-auto.sh install --panel-only` on one host installs
   the Panel and the static camouflage site and stops there: no GoWave Node, no
   Xray and no inbound listener, so the stream map sends `default` to the decoy
-  at `:9443`. Eight cases run against that one host: `PO-INSTALL`, `PO-HOST`,
-  `PO-API`, `PO-SQUAD`, `PO-SQUAD-REFUSED`, `PO-FIREWALL`, `PO-UNREACHABLE` and
-  `MN-ADD-NODE-REFUSED`; `panel-only-podman-acceptance` runs them on all four
-  base images and `panel-only-required` gates the run.
+  at `:9443`. Ten cases run against that one host: `PO-INSTALL`, `PO-HOST`,
+  `PO-API`, `PO-SQUAD`, `PO-SQUAD-REFUSED`, `PO-FIREWALL`, `PO-UNREACHABLE`,
+  `MN-ADD-NODE-REFUSED`, `DIST-RUNTIME` and `DIST-RUNTIME-REFUSED`;
+  `panel-only-podman-acceptance` runs them on all four base images and
+  `panel-only-required` gates the run.
 - **Channel switching** — a host installed on `stable` can move to `dev` and
   back; the product snapshots before it switches and rolls back a release that
   cannot start (`AIO-CHANNEL-DEV`, `AIO-CHANNEL-ROLLBACK`), and an operator
@@ -909,16 +910,16 @@ image.
 
 `tests/cases/catalog.yaml` defines each scenario once and stamps it with an
 `environment`, so the boundary between the contours is a checked field rather
-than a sentence in a document. The catalog holds 288 entries:
+than a sentence in a document. The catalog holds 291 entries:
 
 | Environment | Entries | Which contour answers it |
 | --- | ---: | --- |
-| `container` | 274 | A rootful Podman run on a pinned image, because nothing in the case needs a provider, a reboot or a public address. The run executes the subset its gates select, and an entry whose driver is still planned appears in no `result.json` case list — `python3 -m tools.podman_e2e.catalog gaps` keeps that visible rather than letting it read as a pass. |
+| `container` | 277 | A rootful Podman run on a pinned image, because nothing in the case needs a provider, a reboot or a public address. The run executes the subset its gates select, and an entry whose driver is still planned appears in no `result.json` case list — `python3 -m tools.podman_e2e.catalog gaps` keeps that visible rather than letting it read as a pass. |
 | `partial` | 12 | Both: the container half runs here against a fixture, and the live half stays in `live-vps-e2e`. The sentence that splits each one is generated from the catalog into `tests/cases/PARITY.md` (§Partial splits), not copied into this page. |
 | `live-only` | 2 | Only the live suite. Every Podman run prints both as justified exclusions and records them in `result.json` as `environment.justified_exclusions`, each carrying the catalog's own limitation; `tools/podman_e2e/catalog.py` refuses a catalog that lets one run here, or that leaves one without a written reason. |
 
 Of the 131 live scenarios projected into this catalog, 117 are container, 12 are
-partial and 2 are live-only; the other 157 entries are Podman-first cases with a
+partial and 2 are live-only; the other 160 entries are Podman-first cases with a
 promotion target, which `tests/cases/PARITY.md` lists separately. That file also
 answers per scenario rather than per group: one row names the live scenario, the
 catalog case that covers it, the environment classification and the gate that

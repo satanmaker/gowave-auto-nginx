@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 124 | 545 | 4361 |
+| `nonroot` | 124 | 545 | 4377 |
 | `integration` | 2 | 8 | 115 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **135** | **577** | **4576** |
+| **total** | **135** | **577** | **4592** |
 
 ## nonroot
 
@@ -118,14 +118,14 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestDistributionBootstrap` | 3 | 86 | — (no docstring; methods: `test_help_is_available_without_delivery`, `test_invalid_selection_fails_before_privileged_actions`, `test_nonroot_cannot_deliver`) |
-| `TestIsolatedDelivery` | 6 | 116 | — (no docstring; methods: `test_stable_delivery_preserves_stdin_arguments_and_exit_code`, `test_explicit_release_tag_and_dev_prerelease`,… |
+| `TestDistributionBootstrap` | 3 | 92 | — (no docstring; methods: `test_help_is_available_without_delivery`, `test_invalid_selection_fails_before_privileged_actions`, `test_nonroot_cannot_deliver`) |
+| `TestIsolatedDelivery` | 16 | 122 | — (no docstring; methods: `test_stable_delivery_preserves_stdin_arguments_and_exit_code`, `test_reuse_and_offline_reentry_keep_exact_version`,… |
 
 ### `tests/test_distribution_verification.py` — Publication evidence is independently bound to actual runtime bytes.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestDistributionVerification` | 6 | 15 | — (no docstring; methods: `test_exact_matrix_passes_and_missing_cell_is_incomplete`, `test_all_reports_agreeing_on_wrong_manifest_are_refused`,… |
+| `TestDistributionVerification` | 9 | 15 | — (no docstring; methods: `test_exact_matrix_passes_and_missing_cell_is_incomplete`, `test_incomplete_cell_is_not_reported_as_corruption`,… |
 
 ### `tests/test_dot_policy.py` — Suite nonroot: the DoT policy is parsed, applied per policy and reported honestly.
 
@@ -280,7 +280,7 @@ there is no need to grep `tests/` to learn what a class covers.
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
 | `TestNonrootLint` | 6 | 17 | → `test_shell_scripts_syntax`: All shell scripts in the repository must pass syntax check (bash -n). |
-| `TestShellFailurePaths` | 8 | 156 | Cleanup and deletion guards must hold on the path a failed run takes. |
+| `TestShellFailurePaths` | 8 | 157 | Cleanup and deletion guards must hold on the path a failed run takes. |
 
 ### `tests/test_os_detection.py` — — (no module docstring)
 
@@ -434,9 +434,9 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestClusterScope` | 7 | 296 | The probe reports the relations as digests, and never an identifier. |
-| `TestClusterCases` | 26 | 552 | CLUS-01..03: each case refuses the structure defect it owns. |
-| `TestVisionCase` | 14 | 770 | MN-VISION: the four combinations, and the defect each one rules out. |
+| `TestClusterScope` | 7 | 297 | The probe reports the relations as digests, and never an identifier. |
+| `TestClusterCases` | 26 | 553 | CLUS-01..03: each case refuses the structure defect it owns. |
+| `TestVisionCase` | 14 | 771 | MN-VISION: the four combinations, and the defect each one rules out. |
 
 ### `tests/test_podman_contracts.py` — Suite nonroot: the shared contracts with the live capability are audited.
 
@@ -871,7 +871,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestRuntimeMount` | 5 | 10 | — (no docstring; methods: `test_runtime_mounts_product_instead_of_the_checkout`, `test_source_mode_keeps_the_checkout_mount_only`,… |
+| `TestRuntimeMount` | 8 | 10 | — (no docstring; methods: `test_runtime_mounts_product_instead_of_the_checkout`, `test_source_mode_keeps_the_checkout_mount_only`,… |
 
 ### `tests/test_podman_signal_compensation.py` — Suite nonroot: an interrupted Worker install compensates once and says so.
 

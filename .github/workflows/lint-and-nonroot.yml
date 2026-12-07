@@ -35,7 +35,7 @@ jobs:
 
       - name: ShellCheck validation
         run: |
-          shellcheck --severity=error gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh assets/backup/gowave-backup.sh modules/*.sh tests/*.sh
+          shellcheck --severity=error gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh install.sh assets/backup/gowave-backup.sh modules/*.sh tests/*.sh
 
       # `--severity=error` structurally hides the warning class that covers
       # suppressed errexit (SC2310) and combined declare-and-assign (SC2155), and
@@ -52,7 +52,7 @@ jobs:
             fi
           done
           if ((${#opts[@]})); then
-            shellcheck "${opts[@]}" gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh \
+            shellcheck "${opts[@]}" gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh install.sh \
               assets/backup/gowave-backup.sh modules/*.sh tests/*.sh
           fi
 

@@ -7,8 +7,8 @@ counts:
   container: 117
   partial: 12
   live_only: 2
-  podman_first: 157
-  total: 288
+  podman_first: 160
+  total: 291
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -6427,6 +6427,113 @@ cases:
       driver: aio:AioProduct.install
       evidence: []
   promotion_target: All-in-One Master VPS Installation Verification
+- id: DIST-RUNTIME
+  requirement: Trustworthy result and diagnostics
+  live_scenario: null
+  assertion: The installed container reads the exact runtime manifest and every payload digest from /repo,
+    finds no development tree or product fallback in /harness, matches the recorded product identity,
+    and refuses a missing-manifest mutation.
+  assertion_sha256: f4efd694ccf0ecf18a09d2f1956b9b7fd5f5d77c28ae10d4a02303f803215549
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  - multi-node
+  - panel-only
+  gate: pr
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: distribution_cases:case_runtime
+      evidence:
+      - inventory_errors
+      - manifest_sha256
+      - mutation_probe
+      - mutation_returncode
+      - payload_files
+      - product_commit
+    multi-node:
+      driver: distribution_cases:case_runtime
+      evidence:
+      - inventory_errors
+      - manifest_sha256
+      - mutation_probe
+      - mutation_returncode
+      - payload_files
+      - product_commit
+    panel-only:
+      driver: distribution_cases:case_runtime
+      evidence:
+      - inventory_errors
+      - manifest_sha256
+      - mutation_probe
+      - mutation_returncode
+      - payload_files
+      - product_commit
+  promotion_target: Trustworthy result and diagnostics
+- id: DIST-RUNTIME-REFUSED
+  requirement: Trustworthy result and diagnostics
+  live_scenario: null
+  assertion: A missing runtime manifest makes the container-side inventory probe fail for that missing
+    path, while the unmodified inventory still verifies and no product filesystem is mutated.
+  assertion_sha256: 1d2e0dc8ec9e3bfeb78cb8c149eb19ca48cdcf71a6acf92965c41809f40d2935
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  - multi-node
+  - panel-only
+  gate: pr
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: distribution_cases:case_runtime_refused
+      evidence:
+      - mutation_probe
+      - mutation_returncode
+      - restored_returncode
+    multi-node:
+      driver: distribution_cases:case_runtime_refused
+      evidence:
+      - mutation_probe
+      - mutation_returncode
+      - restored_returncode
+    panel-only:
+      driver: distribution_cases:case_runtime_refused
+      evidence:
+      - mutation_probe
+      - mutation_returncode
+      - restored_returncode
+  promotion_target: Trustworthy result and diagnostics
+- id: DIST-BOOTSTRAP
+  requirement: Trustworthy result and diagnostics
+  live_scenario: null
+  assertion: The unmodified bootstrap uses real curl through a trusted isolated HTTPS fixture, preserves
+    input, literal arguments and product exit status, reuses the same version, refuses corrupt archive
+    bytes without changing current, and reenters the exact version offline after current changes.
+  assertion_sha256: 19594e3de1ac1800c73bfe071282f4a87b75d096dc3c623a1ee1a9cb4833bf00
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - aio
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    aio:
+      driver: distribution_cases:case_bootstrap
+      evidence:
+      - delivery_codes
+      - https_requests
+      - mutation_probe
+      - mutation_returncode
+      - offline_code
+  promotion_target: Trustworthy result and diagnostics
 - id: PO-UNREACHABLE
   requirement: Independent Panel-only acceptance topology
   live_scenario: null

@@ -982,9 +982,14 @@ def cases(
     product = PanelOnlyProduct(podman, distribution)
     if adopted is not None:
         product.adopt(adopted, source_run_id, worker_registered=worker_registered)
+    from tools.podman_e2e import distribution_cases
     return [
         Case(INSTALL_CASE_ID, "panel-only", lambda context: product.install(),
              timeout_seconds=INSTALL_TIMEOUT_SECONDS),
+        Case(distribution_cases.CASE_ID, 'panel-only', lambda context: distribution_cases.case_runtime(product),
+             timeout_seconds=distribution_cases.TIMEOUT_SECONDS),
+        Case(distribution_cases.REFUSED_CASE_ID, 'panel-only', lambda context: distribution_cases.case_runtime_refused(product),
+             timeout_seconds=distribution_cases.TIMEOUT_SECONDS),
         Case(HOST_CASE_ID, "panel-only", lambda context: case_host_shape(product),
              timeout_seconds=PROBE_TIMEOUT_SECONDS),
         # The host shape's firewall half, read as an ingress decision: no Node

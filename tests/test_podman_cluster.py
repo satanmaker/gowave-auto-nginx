@@ -195,6 +195,7 @@ class _ClusterProduct(multi_node.MultiNodeProduct):
 
     def __init__(self, cluster, vision=False, worker_vision=False):
         self.podman = None
+        self.repo = REPO_ROOT
         self.vision = vision
         self.worker_vision = worker_vision
         self.matrix = matrix.load()
