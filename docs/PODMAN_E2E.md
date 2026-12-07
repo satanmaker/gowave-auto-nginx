@@ -72,7 +72,7 @@ sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery
 | `--vision` | off | Install the optional VLESS Vision inbound. The positive-case count becomes 10 instead of 8 (AIO) or 18/20 instead of 16 (Multi-Node). Refused on `panel-only`, which has no traffic plane to terminate it. |
 | `--worker-vision` | off | Configure the same optional inbound on the Multi-Node Worker. Refused on `aio`, which has no Worker, and on `panel-only`, which has no node. |
 | `--artifact-root` | `artifacts/podman-e2e` | Directory the run's own run directory is created under. |
-| `--budget-seconds` | the matrix's `runtime_budget_seconds`: `2700` (AIO), `6300` (Multi-Node), `4500` (Panel-only) | Wall-clock deadline for the whole suite. It may be lowered, never raised. On exhaustion the cases that did not run are reported `INCOMPLETE`, never dropped and never made green. |
+| `--budget-seconds` | the matrix's `runtime_budget_seconds`: `3600` (AIO), `6300` (Multi-Node), `2700` (Panel-only) | Wall-clock deadline for the whole suite. It may be lowered, never raised. On exhaustion the cases that did not run are reported `INCOMPLETE`, never dropped and never made green. |
 | `--all-distributions` | off | Run the selected suite concurrently on all four pinned distributions, each in its own run directory; the exit status is `0` only if every cell passes and left a `PASS` result. |
 | `--only CASE[,CASE...]` | every declared case | Run only the named cases, in the suite's declared order. An id the suite does not declare exits `2` before any container is created (also honoured by each cell of `--all-distributions`). |
 | `--keep` | off | Leave the run's hosts, network, volumes and run directory in place and print the run id and how to reuse it. Nothing else about the verdict changes. |
@@ -107,7 +107,7 @@ unprivileged container namespace it can observe nothing at all, so an empty
 capture no longer decides a verdict.
 
 The deadline is the `runtime_budget_seconds` the manifest declares for the
-topology — 2700 s, 6300 s and 4500 s — and it is a ceiling rather than a
+topology — 3600 s, 6300 s and 2700 s — and it is a ceiling rather than a
 default: a run that asks for more wall clock than the matrix promises has left
 the envelope the `pre-push` and `pr` tiers are defined by, so the entrypoint
 refuses it (`--budget-seconds` may only tighten). Every run also executes `GATE-BUDGET`
@@ -117,12 +117,12 @@ back to prove the unexecuted case is named and `overall` is `INCOMPLETE` rather
 than a shorter green.
 
 The tier totals in the same manifest are enforced where the tier runs:
-`runtime_budget.pre_push_total_seconds` (9600 s) is measured across both suites
+`runtime_budget.pre_push_total_seconds` (10500 s) is measured across both suites
 by `tools/pre_push_e2e.py` and blocks the push when exceeded, and
-`runtime_budget.pr_total_seconds` (12600 s) bounds one full wave plus one recovery
-wave of the required checks; the Multi-Node deadline covers the four-distribution
-concurrent mode, where the slowest cell finished at 62-70 minutes —
-`python3 -m tools.podman_e2e.gate --check` refuses
+`runtime_budget.pr_total_seconds` (7200 s) bounds one full wave plus recovery
+audit headroom of the required checks; the Multi-Node deadline covers the
+four-distribution concurrent mode, where the slowest cell finished at 62-70
+minutes — `python3 -m tools.podman_e2e.gate --check` refuses
 a job timeout that does not leave those budgets room, because a job GitHub kills
 at its timeout reports nothing at all.
 
@@ -326,9 +326,9 @@ ids existed at all.
   ends. Every artifact writer passes text through `redact()`, and a file that
   changes when redacted is scrubbed and fails the run.
 - CI uploads `artifacts/podman-e2e/` on every outcome (`if: always()`) as
-  `podman-aio-<run_id>`, `podman-multi-node-<run_id>`, `podman-panel-only-<run_id>`,
-  `podman-aio-recovery-<run_id>` or `podman-multi-node-recovery-<run_id>`, retained
-  for 14 days.
+  `podman-aio-<distribution>-<run_id>-<attempt>`,
+  `podman-multi-node-<distribution>-<run_id>-<attempt>`, or
+  `podman-panel-only-<distribution>-<run_id>-<attempt>`, retained for 14 days.
 
 Prune local runs explicitly when their evidence is no longer needed:
 
@@ -372,19 +372,23 @@ sudo podman images --filter label=gowave.e2e.run
 
 ## CI
 
-`.github/workflows/podman-acceptance.yml` runs five jobs, and these are the
-required status checks of the repository ruleset:
+`.github/workflows/podman-acceptance.yml` runs three single-wave four-distribution
+matrices (12 cells total, via `.github/actions/podman-acceptance-cell`) and
+publishes the five required status checks of repository ruleset `28304491`:
 
 | Job | Command |
 | --- | --- |
-| All-in-One Podman Acceptance | `sudo python3 -m tools.run_podman_e2e --topology aio` |
-| Multi-Node Podman Acceptance | `sudo python3 -m tools.run_podman_e2e --topology multi-node` |
+| All-in-One Podman Acceptance | `sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery` |
+| Multi-Node Podman Acceptance | `sudo python3 -m tools.run_podman_e2e --topology multi-node --require-group recovery` |
 | Panel-only Podman Acceptance | `sudo python3 -m tools.run_podman_e2e --topology panel-only` |
-| All-in-One Lifecycle and Recovery Acceptance | `sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery` |
-| Multi-Node Lifecycle and Recovery Acceptance | `sudo python3 -m tools.run_podman_e2e --topology multi-node --require-group recovery` |
+| All-in-One Lifecycle and Recovery Acceptance | `python3 -m tools.podman_e2e.gate --verify-group recovery --topology aio --artifacts downloaded-artifacts` |
+| Multi-Node Lifecycle and Recovery Acceptance | `python3 -m tools.podman_e2e.gate --verify-group recovery --topology multi-node --artifacts downloaded-artifacts` |
 
-The recovery jobs run on `pull_request` and `workflow_dispatch` only, because a
-push already spends the minutes on the two full suites. Panel-only has no
+The two traffic-plane matrices enforce `--require-group recovery` directly on
+their single four-distribution run, and the two Lifecycle and Recovery audit
+jobs run on `pull_request` and `workflow_dispatch` to download all four
+distribution `result.json` artifacts and verify every distribution passed at one
+commit and declared and passed every recovery case ID. Panel-only has no
 recovery group: it provisions no traffic plane whose restart or revocation could
 be recovered, so a check requiring that group would pass by having nothing to
 run. The transport testbed
@@ -394,14 +398,15 @@ replaced by this workflow.
 
 Those five names are also a contract that is checked in, because a required
 check is written down in three places and a name that drifts in one of them
-leaves the gate open: `tests/cases/gates.yaml` names each check, its topology,
-its case group, its timeout and the prefix its report is uploaded under;
-`podman-acceptance.yml` publishes them; and the repository ruleset decides what
-GitHub requires. The audit reads all three:
+leaves the gate open: `tests/cases/gates.yaml` names each check, its mode
+(`matrix` or `recovery-audit`), its topology, its case group, its timeout and
+the prefix its report is uploaded under; `podman-acceptance.yml` publishes them;
+and the repository ruleset decides what GitHub requires. The audit reads all
+three:
 
 ```bash
 python3 -m tools.podman_e2e.gate --check   # contract vs workflow, offline
-python3 -m tools.podman_e2e.gate --live    # also reads ruleset 27258177 back
+python3 -m tools.podman_e2e.gate --live    # also reads ruleset 28304491 back
 ```
 
 `--check` runs in the nonroot suite, so a renamed job, a job that runs the other

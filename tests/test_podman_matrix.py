@@ -105,7 +105,7 @@ class TestProtocolMatrix(unittest.TestCase):
             with self.subTest(vision=vision, worker_vision=worker_vision):
                 with self.assertRaises(KeyError):
                     matrix.combination(matrix.PANEL_ONLY, vision, worker_vision)
-        self.assertEqual(matrix.runtime_budget_seconds(self.data, matrix.PANEL_ONLY), 4500)
+        self.assertEqual(matrix.runtime_budget_seconds(self.data, matrix.PANEL_ONLY), 2700)
         self.assertEqual(
             self.data["topologies"][matrix.PANEL_ONLY]["positive_case_counts"], {},
             "the mode owes no data-plane case, so it declares no count",

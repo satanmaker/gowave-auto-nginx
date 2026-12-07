@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools import run_podman_e2e  # noqa: E402
-from tools.podman_e2e import diagnostics, target_image  # noqa: E402
+from tools.podman_e2e import diagnostics, gate, target_image  # noqa: E402
 from tools.podman_e2e import trace as trace_data  # noqa: E402
 
 DOC = REPO_ROOT / "docs" / "PODMAN_E2E.md"
@@ -1737,9 +1737,9 @@ class TestOsMatrixReconciliation(unittest.TestCase):
         }
         suites = [
             job for job in workflow["jobs"].values()
-            if any("tools.run_podman_e2e" in step.get("run", "") for step in job["steps"])
+            if "tools.run_podman_e2e" in gate.run_text(job, root=REPO_ROOT)
         ]
-        self.assertEqual(len(suites), 5)
+        self.assertEqual(len(suites), 3)
         self.assertEqual(configured, set(self.lock))
         for job in suites:
             self.assertEqual(set(job["strategy"]["matrix"]["distribution"]), configured)
@@ -2176,19 +2176,17 @@ class TestPodmanE2EDocumentation(unittest.TestCase):
         workflow = yaml.safe_load(
             (REPO_ROOT / ".github" / "workflows" / "podman-acceptance.yml").read_text(encoding="utf-8")
         )
-        retained = {
-            step["with"]["retention-days"]
+        upload_steps = [
+            step
             for job in workflow["jobs"].values()
-            for step in job["steps"]
+            for step in gate.resolved_steps(job, root=REPO_ROOT)
             if step.get("uses", "").startswith("actions/upload-artifact")
-        }
+        ]
+        retained = {step["with"]["retention-days"] for step in upload_steps}
         self.assertEqual(retained, {14})
         self.assertIn(f"{14} days", documented())
-        for job in workflow["jobs"].values():
-            for step in job["steps"]:
-                if not step.get("uses", "").startswith("actions/upload-artifact"):
-                    continue
-                self.assertIn(step["with"]["name"].split("-${{")[0], documented())
+        for step in upload_steps:
+            self.assertIn(step["with"]["name"].split("-${{")[0], documented())
 
     def test_the_documented_run_directory_is_the_gitignored_artifact_root(self):
         self.assertIn("artifacts/podman-e2e", documented())
