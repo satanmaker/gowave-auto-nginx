@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 119 | 539 | 4306 |
+| `nonroot` | 119 | 539 | 4307 |
 | `integration` | 2 | 8 | 115 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **130** | **571** | **4521** |
+| **total** | **130** | **571** | **4522** |
 
 ## nonroot
 
@@ -786,8 +786,8 @@ there is no need to grep `tests/` to learn what a class covers.
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
 | `TestPreflightRegistration` | 3 | 209 | The eight ids are registered, catalogued and mapped, from one source. |
-| `TestPreflightLocalCases` | 15 | 246 | The four cases that need no resolver answer for real, on both contours. |
-| `TestPreflightDnsCases` | 4 | 331 | The four cases that need a resolver pair on :53, run where :53 is ours. |
+| `TestPreflightLocalCases` | 16 | 246 | The four cases that need no resolver answer for real, on both contours. |
+| `TestPreflightDnsCases` | 4 | 390 | The four cases that need a resolver pair on :53, run where :53 is ours. |
 
 ### `tests/test_podman_readiness.py` — Suite nonroot: bounded readiness polling contract for the Podman E2E harness.
 
