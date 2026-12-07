@@ -137,9 +137,9 @@ sudo python3 -m tools.run_podman_e2e --topology aio --distribution ubuntu-24.04
 ```
 
 **Deadlines.** One `runtime_budget_seconds` per topology, applied per runner and
-never raised by the runner itself: `aio` 2700 s, `multi-node` 6300 s and
-`panel-only` 4500 s. `runtime_budget.pre_push_total_seconds` is 9600 s and
-`runtime_budget.pr_total_seconds` is 12600 s. `--budget-seconds` may only
+never raised by the runner itself: `aio` 3600 s, `multi-node` 6300 s and
+`panel-only` 2700 s. `runtime_budget.pre_push_total_seconds` is 10500 s and
+`runtime_budget.pr_total_seconds` is 7200 s. `--budget-seconds` may only
 tighten a deadline, never raise it past the declared value, and a suite that
 reaches its deadline reports what it did not reach as `INCOMPLETE` instead of a
 pass. The multi-node figure covers the four-cell concurrent mode, where the
@@ -869,9 +869,9 @@ more, what it must not be quoted as proving.
 | `tests/podman_testbed.sh` | eight stages per base image from `tests/Containerfile.testbed`, all inside a `--systemd=always --privileged` container: `check_os`, `detect_nginx_version`, `check_port_availability 80 443`, systemd readiness, `test_api_client.py`, `test_nginx_routing.py`, `test_services.py`, and a `modules/recovery.py --validate-journal` round trip | a product install: it sources `modules/*.sh` and runs unit modules in an image that already carries systemd, SSH and python3, and the product is never invoked |
 | `tests/multi_node_testbed.sh` | real SSH between three containers, TLS 1.3 mTLS on `rw-v1`, and TCP `:3002` reachable only from the source it allows | Panel or Node installation and subscription delivery — its own header says it "deliberately does not claim to install GoWave Panel/Node or validate subscriptions", and that sentence is the scope |
 | `tests/systemd/boot.sh` | `tests/run_ci.py --suite systemd` inside the guest, under a real systemd PID 1 on all four base images, booted from a `Containerfile.testbed` rootfs | an operator install; `qemu-cold-boot` never runs `gowave-auto.sh install`, which is the split §The OS matrix describes |
-| `.github/workflows/podman-acceptance.yml` | the product install, the traffic plane, the five representations and the recovery contract, as five jobs — `aio-podman-acceptance`, `multi-node-podman-acceptance`, `panel-only-podman-acceptance`, `aio-lifecycle-recovery` and `multi-node-lifecycle-recovery` | the transport scaffold's claims, and any row other than `ubuntu-24.04` |
+| `.github/workflows/podman-acceptance.yml` | the product install, the traffic plane, the five representations and the recovery contract, as three jobs — `aio-podman-acceptance`, `multi-node-podman-acceptance` and `panel-only-podman-acceptance` (with `--require-group recovery` on the two traffic-plane matrices and artifact-backed `aio-recovery-required` / `multi-node-recovery-required` audit jobs) | the transport scaffold's claims, and any row other than `ubuntu-24.04` |
 | `.github/workflows/systemd-acceptance.yml` | four jobs that are not an install: `services` and the static `systemd` unit contracts on the runner, `multi-node-podman` running the transport scaffold, and `qemu-cold-boot` booting all four images | a product install: none of the four invokes the installer, which is what `qemu-cold-boot` is checked against |
-| `.github/workflows/lint-and-nonroot.yml` | `--check-completeness` then `--suite nonroot` on a runner that installs nothing | acceptance: no container is started |
+| `.github/workflows/lint-and-nonroot.yml` | fast-fail `static-lint-and-contracts` (`shellcheck`, pinned `openspec`, `--check-completeness`, `catalog`, `trace`, `gate`, `test_map`) followed by parallel `--suite nonroot --workers 4` on a runner that installs nothing | acceptance: no container is started |
 | `.github/workflows/root-integration.yml` | `--suite root` with sudo, then `--suite integration` without | acceptance, for the same reason |
 | `.github/workflows/live-vps-unit.yml` | the live runner's unit tests | the live suite: nothing in this job reaches a VPS |
 | `.github/workflows/main-release-guard.yml` | a pull request into `main` comes from this repository's `develop` branch | product acceptance: the job checks the PR source, not an installation or a deployment |

@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 119 | 539 | 4307 |
+| `nonroot` | 120 | 540 | 4330 |
 | `integration` | 2 | 8 | 115 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **130** | **571** | **4522** |
+| **total** | **131** | **572** | **4545** |
 
 ## nonroot
 
@@ -86,14 +86,14 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestAWorkflowWithTheYamlSuffixIsReadToo` | 2 | 64 | A `*.yaml` workflow reaches every gate, not only the `*.yml` ones. |
-| `TestNormalCiIsolation` | 9 | 100 | — (no docstring; methods: `test_no_job_invokes_the_live_vps_controller`, `test_no_job_shells_out_to_a_remote_host`,… |
+| `TestAWorkflowWithTheYamlSuffixIsReadToo` | 3 | 104 | A `*.yaml` workflow reaches every gate, not only the `*.yml` ones. |
+| `TestNormalCiIsolation` | 9 | 198 | — (no docstring; methods: `test_no_job_invokes_the_live_vps_controller`, `test_no_job_shells_out_to_a_remote_host`,… |
 
-### `tests/test_ci_workflows.py` — Suite nonroot: the existing transport and QEMU gates stay independent.
+### `tests/test_ci_workflows.py` — Suite nonroot: CI workflow contracts, single-wave Podman matrix, and independent gates.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestIndependentAcceptanceWorkflows` | 6 | 40 | — (no docstring; methods: `test_the_transport_and_qemu_jobs_keep_their_own_commands`, `test_the_transport_gate_reports_on_the_develop_pull_request`,… |
+| `TestIndependentAcceptanceWorkflows` | 10 | 53 | — (no docstring; methods: `test_the_transport_and_qemu_jobs_keep_their_own_commands`, `test_the_transport_gate_reports_on_the_develop_pull_request`,… |
 
 ### `tests/test_cleanup_guard.py` — Suite nonroot: the cleanup script refuses a target outside the tree it owns.
 
@@ -267,7 +267,7 @@ there is no need to grep `tests/` to learn what a class covers.
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
 | `TestNonrootLint` | 6 | 17 | → `test_shell_scripts_syntax`: All shell scripts in the repository must pass syntax check (bash -n). |
-| `TestShellFailurePaths` | 8 | 155 | Cleanup and deletion guards must hold on the path a failed run takes. |
+| `TestShellFailurePaths` | 8 | 156 | Cleanup and deletion guards must hold on the path a failed run takes. |
 
 ### `tests/test_os_detection.py` — — (no module docstring)
 
@@ -423,7 +423,7 @@ there is no need to grep `tests/` to learn what a class covers.
 | --- | ---: | ---: | --- |
 | `TestClusterScope` | 7 | 296 | The probe reports the relations as digests, and never an identifier. |
 | `TestClusterCases` | 26 | 552 | CLUS-01..03: each case refuses the structure defect it owns. |
-| `TestVisionCase` | 14 | 768 | MN-VISION: the four combinations, and the defect each one rules out. |
+| `TestVisionCase` | 14 | 770 | MN-VISION: the four combinations, and the defect each one rules out. |
 
 ### `tests/test_podman_contracts.py` — Suite nonroot: the shared contracts with the live capability are audited.
 
@@ -514,7 +514,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestPodmanGateContract` | 39 | 55 | The gate as three documents, judged against each other. |
+| `TestPodmanGateContract` | 49 | 55 | The gate as three documents, judged against each other. |
 
 ### `tests/test_podman_gate_tiers.py` — Suite nonroot: the three gate cases decide something, and their guards are the product's.
 
@@ -888,16 +888,16 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestStubPanelOwnsItsDirectory` | 1 | 482 | The stub's 0600 credentials file does not outlive the case. |
-| `TestPanelSubscriptionProbe` | 38 | 661 | The host-side probe fetches payloads and reports facts, never payloads. |
-| `TestChannelClientSurface` | 5 | 1167 | The channel scope states what a switch or a rollback left the client with. |
-| `TestSubscriptionClientProbe` | 30 | 1267 | The engine-side probe imports what the Panel served and prints no secret. |
-| `TestSubscriptionCases` | 76 | 1759 | → `test_subscriptions_case_does_not_read_the_header_from_the_panel_process`: The loopback answer is never the one the case trusts. |
-| `TestSubscriptionEdgeCases` | 20 | 2280 | SUB-EDGE / SUB-EDGE-BAD: what a pasted link answers through the edge. |
-| `TestSubscriptionTopology` | 5 | 2545 | The payloads travel from the loopback-only Panel to the engine container. |
-| `TestSubscriptionWiring` | 4 | 2612 | — (no docstring; methods: `test_suite_declares_the_subscription_cases`, `test_every_subscription_case_is_in_the_shared_catalog`,… |
-| `TestSubscriptionProbeCredentials` | 4 | 2668 | The engine-side probe reports shape, never the material a client holds. |
-| `TestLiveSubscriptionProbeCredentials` | 2 | 2734 | The live-VPS probe returns counts and labels; the parsed material stays out. |
+| `TestStubPanelOwnsItsDirectory` | 1 | 491 | The stub's 0600 credentials file does not outlive the case. |
+| `TestPanelSubscriptionProbe` | 38 | 670 | The host-side probe fetches payloads and reports facts, never payloads. |
+| `TestChannelClientSurface` | 5 | 1179 | The channel scope states what a switch or a rollback left the client with. |
+| `TestSubscriptionClientProbe` | 30 | 1279 | The engine-side probe imports what the Panel served and prints no secret. |
+| `TestSubscriptionCases` | 76 | 1771 | → `test_subscriptions_case_does_not_read_the_header_from_the_panel_process`: The loopback answer is never the one the case trusts. |
+| `TestSubscriptionEdgeCases` | 20 | 2292 | SUB-EDGE / SUB-EDGE-BAD: what a pasted link answers through the edge. |
+| `TestSubscriptionTopology` | 5 | 2557 | The payloads travel from the loopback-only Panel to the engine container. |
+| `TestSubscriptionWiring` | 4 | 2624 | — (no docstring; methods: `test_suite_declares_the_subscription_cases`, `test_every_subscription_case_is_in_the_shared_catalog`,… |
+| `TestSubscriptionProbeCredentials` | 4 | 2680 | The engine-side probe reports shape, never the material a client holds. |
+| `TestLiveSubscriptionProbeCredentials` | 2 | 2746 | The live-VPS probe returns counts and labels; the parsed material stays out. |
 
 ### `tests/test_podman_target_image.py` — Suite nonroot: the E2E target image is a clean, systemd-capable host.
 
@@ -1001,10 +1001,10 @@ there is no need to grep `tests/` to learn what a class covers.
 | --- | ---: | ---: | --- |
 | `TestSubscriptionDomains` | 6 | 32 | A subscription is complete only when every node appears on the right side. |
 | `TestClusterSubscriptionInventory` | 4 | 91 | The Master publishes the squad's inbounds, so both nodes' profiles are served. |
-| `TestWorkerSubscriptionCases` | 6 | 155 | SUB-SERVED and SUB-B64 refuse a subscription that leaves the Worker out. |
-| `TestNodeNames` | 5 | 271 | Each node answers with its own names and its own egress address. |
-| `TestMatrixExpectations` | 4 | 329 | What a tuple's case has to assert: the dial name, the SNI, the egress address. |
-| `TestWorkerDataPlaneCase` | 5 | 410 | MN-DP-<node>-<inbound>-<client>: the payload has to traverse that node. |
+| `TestWorkerSubscriptionCases` | 6 | 156 | SUB-SERVED and SUB-B64 refuse a subscription that leaves the Worker out. |
+| `TestNodeNames` | 5 | 274 | Each node answers with its own names and its own egress address. |
+| `TestMatrixExpectations` | 4 | 332 | What a tuple's case has to assert: the dial name, the SNI, the egress address. |
+| `TestWorkerDataPlaneCase` | 5 | 413 | MN-DP-<node>-<inbound>-<client>: the payload has to traverse that node. |
 
 ### `tests/test_preflight.py` — Suite nonroot: the required-input contract and the proxy refusal.
 
@@ -1051,6 +1051,12 @@ there is no need to grep `tests/` to learn what a class covers.
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
 | `TestRollbackRemovesWhatTheTransactionCreated` | 2 | 23 | — (no docstring; methods: `test_a_created_file_is_removed_and_a_preexisting_one_survives`, `test_a_tree_the_snapshot_does_not_cover_is_left_alone`) |
+
+### `tests/test_run_ci_parallel.py` — Suite nonroot: parallel worker execution and deterministic sharding in tests/run_ci.py.
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestRunCiParallel` | 8 | 20 | Validate --workers, --shard, privilege boundaries, and isolated worker execution. |
 
 ### `tests/test_secret_scan_coverage.py` — Suite nonroot: a short administrator password is scanned, and a skip is counted.
 

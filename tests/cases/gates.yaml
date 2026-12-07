@@ -11,12 +11,12 @@ schema: gowave-podman-gates/v1
 repository: satanmaker/gowave-auto-nginx
 workflow: podman-acceptance.yml
 
-# The live shape of ruleset 28024450, copied rather than paraphrased, because
+# The live shape of ruleset 28304491, copied rather than paraphrased, because
 # `--live` compares these fields with what the API returns. `include` is exactly
 # the integration line: on any other ref the checks are informational only, and
 # `main` is guarded by its own ruleset rather than by these five.
 ruleset:
-  id: 28024450
+  id: 28304491
   name: GoWave Podman acceptance
   enforcement: active
   include:
@@ -34,19 +34,24 @@ ruleset:
     - All-in-One Lifecycle and Recovery Acceptance
     - Multi-Node Lifecycle and Recovery Acceptance
 
-# One entry per required check. `topology` and `group` say which half of the
-# matrix the job proves; the audit reads them back out of the job's own command
-# line, so a job that runs the other topology fails here rather than in a
-# review. `events` is what the job's `if:` must allow: the three full suites run
-# on the two events that are a merge — the push that lands a feature branch on
-# `develop` and the pull request that asks for it. The two recovery jobs run on
-# the review only, because the push already spends the minutes on the full set.
+# One entry per required check. `mode` distinguishes the three full four-distro
+# container matrices (`matrix`) from the two fast artifact-backed recovery audits
+# (`recovery-audit`). Traffic-plane matrices (`aio`, `multi-node`) run once with
+# `--require-group recovery` enabled, and the corresponding `recovery-audit`
+# checks download all four distribution artifacts and verify recovery completeness
+# via `python3 -m tools.podman_e2e.gate --verify-group recovery`.
 #
-# `timeout_minutes` has to outlive the suite it runs: the suite stops at the
-# `runtime_budget_seconds` the matrix declares and reports what it did not run,
-# while a job GitHub kills at its timeout reports nothing. The audit requires
-# at least 15 minutes of headroom over that budget for checkout, the package
-# install, cleanup and the artifact upload.
+# `events` is what the job's `if:` must allow: the three full matrices run on the
+# two events that are a merge — the push that lands a feature branch on `develop`
+# and the pull request that asks for it. The two recovery audit jobs run on the
+# review and manual dispatch only.
+#
+# For `matrix` checks, `timeout_minutes` has to outlive the suite it runs: the
+# suite stops at the `runtime_budget_seconds` the matrix declares and reports
+# what it did not run, while a job GitHub kills at its timeout reports nothing.
+# The audit requires at least 15 minutes of headroom over that budget for
+# checkout, package install, cleanup and artifact upload. For `recovery-audit`
+# checks, `timeout_minutes` bounds artifact download and offline verification.
 #
 # Panel-only has no recovery group: the mode owns no traffic plane, no backup of
 # a traffic plane and no channel update, so the `recovery` group it would be
@@ -54,35 +59,44 @@ ruleset:
 # that passes by having nothing to run.
 checks:
   - name: All-in-One Podman Acceptance
+    mode: matrix
     topology: aio
     group:
     events: [push, pull_request, workflow_dispatch]
-    timeout_minutes: 60
+    timeout_minutes: 75
     artifact_prefix: podman-aio-
   - name: Multi-Node Podman Acceptance
+    mode: matrix
     topology: multi-node
     group:
     events: [push, pull_request, workflow_dispatch]
     timeout_minutes: 120
     artifact_prefix: podman-multi-node-
   - name: Panel-only Podman Acceptance
+    mode: matrix
     topology: panel-only
     group:
     events: [push, pull_request, workflow_dispatch]
-    timeout_minutes: 90
+    timeout_minutes: 60
     artifact_prefix: podman-panel-only-
   - name: All-in-One Lifecycle and Recovery Acceptance
+    mode: recovery-audit
     topology: aio
+    source_topology: aio
+    source_check: All-in-One Podman Acceptance
     group: recovery
     events: [pull_request, workflow_dispatch]
-    timeout_minutes: 60
-    artifact_prefix: podman-aio-recovery-
+    timeout_minutes: 10
+    artifact_prefix: podman-aio-
   - name: Multi-Node Lifecycle and Recovery Acceptance
+    mode: recovery-audit
     topology: multi-node
+    source_topology: multi-node
+    source_check: Multi-Node Podman Acceptance
     group: recovery
     events: [pull_request, workflow_dispatch]
-    timeout_minutes: 120
-    artifact_prefix: podman-multi-node-recovery-
+    timeout_minutes: 10
+    artifact_prefix: podman-multi-node-
 
 # A change to one of these paths reaches backup, restore, channel update or
 # rollback code, so it must be judged by the recovery cases. The gate is the

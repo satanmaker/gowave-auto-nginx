@@ -188,7 +188,7 @@ requirements:
         tests:
           - tests.test_podman_client_image.TestClientImageContract
           - tests.test_podman_docs.TestSubscriptionFamilyInventory
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
 
   - requirement: Real client data-plane verification
     scenarios:
@@ -482,7 +482,7 @@ requirements:
         tests:
           - tests.test_podman_pre_push.TestPrePushGate
           - tests.test_podman_gate_tiers.TestGateTiers
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: Budget overrun is not a truncated pass
         cases: [GATE-BUDGET]
         topologies: [aio, multi-node]
@@ -496,7 +496,7 @@ requirements:
           - Multi-Node Podman Acceptance
           - All-in-One Lifecycle and Recovery Acceptance
           - Multi-Node Lifecycle and Recovery Acceptance
-          - Lint, Completeness, and Suite Nonroot
+          - Suite Nonroot
 
   - requirement: Harness ceilings never decide a product verdict
     scenarios:
@@ -508,14 +508,14 @@ requirements:
         jobs:
           - All-in-One Podman Acceptance
           - Panel-only Podman Acceptance
-          - Lint, Completeness, and Suite Nonroot
+          - Suite Nonroot
       - scenario: A budget kill inside a cleanup probe stays INCOMPLETE
         tests:
           - tests.test_podman_aio.TestRestoreDeadlineCase
           - tests.test_podman_runner.TestResultSemantics
         jobs:
           - All-in-One Podman Acceptance
-          - Lint, Completeness, and Suite Nonroot
+          - Suite Nonroot
       - scenario: A ceiling that fires names its own limit
         cases: [AIO-INSTALL, MN-INSTALL]
         topologies: [aio, multi-node]
@@ -524,7 +524,7 @@ requirements:
         jobs:
           - All-in-One Podman Acceptance
           - Multi-Node Podman Acceptance
-          - Lint, Completeness, and Suite Nonroot
+          - Suite Nonroot
 
   - requirement: Coverage completeness and error paths
     scenarios:
@@ -535,26 +535,26 @@ requirements:
           - tests.test_podman_behaviors.TestBehaviorInventory
           - tests.test_podman_traceability.TestTraceabilityRules
           - tests.test_podman_gate_tiers.TestGateTiers
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: Shared contract diverges from live acceptance
         tests:
           - tests.test_podman_contracts.TestSharedContracts
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
 
   - requirement: Case incubation and promotion path
     scenarios:
       - scenario: New case starts in Podman
         tests:
           - tests.test_podman_aio.TestNginxConfigCase.test_the_case_is_catalogued_as_an_incubating_podman_first_case
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: Promotion keeps one definition
         tests:
           - tests.test_podman_matrix.TestMatrixCatalog
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: Live-only case states its reason
         tests:
           - tests.test_podman_matrix.TestMatrixCatalog
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
 
   - requirement: Live scenario parity
     scenarios:
@@ -564,23 +564,23 @@ requirements:
         tests:
           - tests.test_podman_matrix.TestMatrixCatalog
           - tests.test_podman_gate_tiers.TestGateTiers
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: Partial case splits the proof
         cases: [DP-09, DP-10, DP-11]
         topologies: [aio, multi-node]
         tests:
           - tests.test_podman_matrix.TestMatrixCatalog
           - tests.test_podman_staging_trust.TestStagingTrustCases
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: Podman-first case has a promotion target
         tests:
           - tests.test_podman_aio.TestAcmeRenewalCase.test_the_case_is_catalogued_as_an_incubating_podman_first_case
           - tests.test_podman_aio.TestAcmeOutageCase.test_the_case_is_catalogued_as_an_incubating_podman_first_case
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: The specification does not restate counts
         tests:
           - tests.test_spec_statements.TestCorrectedSpecStatements.test_live_scenario_parity_restates_no_classification_count
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
 
   - requirement: Trustworthy result and diagnostics
     scenarios:
@@ -589,7 +589,7 @@ requirements:
           - tests.test_podman_redaction.TestRedactionFilter
           - tests.test_podman_redaction.TestArtifactTreeHoldsNoSentinel
           - tests.test_podman_redaction.TestDiagnosticsNeverPrintValues
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: Unexpected skip
         cases: [GATE-STATUS]
         topologies: [aio, multi-node]
@@ -604,7 +604,7 @@ requirements:
           - tests.test_podman_aio.TestDiagnosticArtifactsCase
         jobs:
           - All-in-One Podman Acceptance
-          - Lint, Completeness, and Suite Nonroot
+          - Suite Nonroot
 
   - requirement: Safe HTTP logging is verified at the emitting host
     scenarios:
@@ -712,22 +712,22 @@ requirements:
     scenarios:
       - scenario: A value with a quote stays a value
         tests: [tests.test_hosts_block_json.TestHostsBlockReportIsJSON]
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: Serialized payload round-trips
         tests: [tests.test_hosts_block_json.TestHostsBlockReportIsJSON]
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
 
   - requirement: Credential scans cover every length and encoding they claim
     scenarios:
       - scenario: A short password is still scanned
         tests: [tests.test_secret_scan_coverage.TestShortPasswordIsScanned]
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: A short base64 form is still scanned
         tests: [tests.test_argv_probe_short_secret.TestShortSecretEncodingsAreScanned]
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: A clean trace still reports absent
         tests: [tests.test_secret_scan_coverage.TestShortPasswordIsScanned]
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
 
   - requirement: Fixtures hold no other-readable private material
     scenarios:
@@ -742,16 +742,16 @@ requirements:
     scenarios:
       - scenario: A modified tracked file stops the gate
         tests: [tests.test_podman_pre_push.TestTheGateRefusesARealDirtyTree]
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: The override is recorded
         tests: [tests.test_podman_pre_push.TestPrePushGate]
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
 
   - requirement: Acceptance assertions are falsifiable
     scenarios:
       - scenario: An assertion made of constants is rejected
         tests: [tests.test_podman_behaviors.TestBehaviorInventory]
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: Removing the property turns the case red
         tests: [tests.test_podman_mutation_baseline.TestMutationBaselineCase]
         jobs: [All-in-One Podman Acceptance]
@@ -763,13 +763,13 @@ requirements:
     scenarios:
       - scenario: Proxy credentials never reach probe output
         tests: [tests.test_podman_redaction.TestProbeStdoutHoldsNoSentinel]
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: Redaction is asserted on probe output
         tests: [tests.test_podman_redaction.TestProbeStdoutHoldsNoSentinel]
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: An unknown credential field is masked by key
         tests: [tests.test_podman_subscriptions.TestLiveSubscriptionProbeCredentials]
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
 
   - requirement: Interruption evidence attributes the product process
     scenarios:
@@ -778,7 +778,7 @@ requirements:
         jobs: [All-in-One Podman Acceptance]
       - scenario: A wrapper death does not prove a kill
         tests: [tests.test_podman_signal_compensation.TestSignalCompensationDamage]
-        jobs: ["Lint, Completeness, and Suite Nonroot"]
+        jobs: ["Suite Nonroot"]
       - scenario: A trapped signal is not a terminate
         tests: [tests.test_podman_signal_compensation.TestSignalCompensationCase]
         jobs: [All-in-One Podman Acceptance]
@@ -808,7 +808,7 @@ requirements:
           - tests.test_api_client.TestDomainChangeRecords.test_domain_change_repoints_hysteria2_identity_and_preserves_legacy
           - tests.test_preflight.TestHysteria2PreflightAndHealth.test_udp_443_conflict_refuses_unrelated_listener_and_allows_managed_node
         jobs:
-          - "Lint, Completeness, and Suite Nonroot"
+          - "Suite Nonroot"
 
 cases_by_requirement:
   - requirement: Independent Panel-only acceptance topology

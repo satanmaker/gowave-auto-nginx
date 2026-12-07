@@ -14,14 +14,10 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  lint-and-nonroot:
-    name: Lint, Completeness, and Suite Nonroot
+  static-lint-and-contracts:
+    name: Static Lint & Contracts
     runs-on: ubuntu-24.04
-    # The nonroot suite alone prints `Ran 2677 tests in 3030.919s` — 51 minutes
-    # of wall clock — so the previous 20-minute cap ended every run as
-    # `cancelled` and the job could no longer report on the tree at all. 90
-    # leaves the same headroom the Multi-Node acceptance job carries.
-    timeout-minutes: 90
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v6
 
@@ -30,21 +26,16 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Install dependencies
+      - name: Install lint and contract dependencies
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends shellcheck sqlite3 tar gzip openssl curl
-          npm install -g @fission-ai/openspec
-
-      # The completeness check imports every test module, and the protocol matrix
-      # and the served-payload probes parse YAML, so the toolchain Python needs it.
-      - name: Install Python test dependencies
-        run: |
+          npm install -g @fission-ai/openspec@2.3.0
           python3 -m pip install --disable-pip-version-check PyYAML
 
       - name: ShellCheck validation
         run: |
-          shellcheck --severity=error gowave-auto.sh gowave-node-auto.sh assets/backup/gowave-backup.sh modules/*.sh tests/*.sh
+          shellcheck --severity=error gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh assets/backup/gowave-backup.sh modules/*.sh tests/*.sh
 
       # `--severity=error` structurally hides the warning class that covers
       # suppressed errexit (SC2310) and combined declare-and-assign (SC2155), and
@@ -61,7 +52,7 @@ jobs:
             fi
           done
           if ((${#opts[@]})); then
-            shellcheck "${opts[@]}" gowave-auto.sh gowave-node-auto.sh \
+            shellcheck "${opts[@]}" gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh \
               assets/backup/gowave-backup.sh modules/*.sh tests/*.sh
           fi
 
@@ -71,9 +62,39 @@ jobs:
           openspec validate --all --strict
 
       - name: Test completeness check
-        run: |
-          python3 tests/run_ci.py --check-completeness
+        run: python3 tests/run_ci.py --check-completeness
 
-      - name: Run Suite Nonroot
+      - name: Podman catalog check
+        run: python3 -m tools.podman_e2e.catalog check
+
+      - name: Podman traceability audit
+        run: python3 -m tools.podman_e2e.trace --strict
+
+      - name: Podman merge-gate contract check
+        run: python3 -m tools.podman_e2e.gate --check
+
+      - name: Test map registry check
+        run: python3 -m tools.test_map check
+
+  nonroot-suite:
+    name: Suite Nonroot
+    needs: static-lint-and-contracts
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Set up Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
         run: |
-          python3 tests/run_ci.py --suite nonroot
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends shellcheck sqlite3 tar gzip openssl curl
+          npm install -g @fission-ai/openspec@2.3.0
+          python3 -m pip install --disable-pip-version-check PyYAML
+
+      - name: Run Suite Nonroot (parallel)
+        run: python3 tests/run_ci.py --suite nonroot --workers 4

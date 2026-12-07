@@ -125,9 +125,11 @@ carries the pin is the measurement for this entry.
 
 ## 20. Raise the AIO acceptance runtime budget
 
+**Status (2026-12-07).** Resolved in `optimize-github-ci`: `topologies.aio.runtime_budget_seconds` in [`tests/cases/matrix.yaml`](../tests/cases/matrix.yaml#L219) is raised from `2700 s` to `3600 s` with `timeout-minutes: 75` (`900 s` headroom preserved), `panel-only` is right-sized from `4500 s` / `90m` to `2700 s` / `60m`, `pre_push_total_seconds` is aligned to `10500 s`, and `pr_total_seconds` is aligned to `7200 s` for single-wave traffic-plane matrices (`--require-group recovery`) backed by artifact-verifying `recovery-audit` checks (`gate --verify-group recovery`). Case-level timeouts and `on_exhaustion: INCOMPLETE` remain strictly enforced.
+
 **Measured on 2026-12-04.** In [GitHub Actions run `47269404461`](https://github.com/satanmaker/gowave-auto-nginx/actions/runs/47269404461), the AIO Ubuntu 24.04 cell took 2767 s against the 2700 s topology budget; its sibling cells took 1473–1866 s. The cell returned `INCOMPLETE`, and 73 later cases did not run because the suite budget was exhausted. Those unrun cases are not evidence of product failures.
 
-**Done when.** Raise `topologies.aio.runtime_budget_seconds` in [`tests/cases/matrix.yaml`](../tests/cases/matrix.yaml#L201) to approximately 3600 s and record the measurement and rationale next to the setting. On a slow AIO run, verify that later cases actually execute and report their own verdicts. Keep case-level timeouts and failure criteria intact; genuine budget exhaustion must still report `INCOMPLETE`.
+**Done when.** Raise `topologies.aio.runtime_budget_seconds` in [`tests/cases/matrix.yaml`](../tests/cases/matrix.yaml#L219) to approximately 3600 s and record the measurement and rationale next to the setting. On a slow AIO run, verify that later cases actually execute and report their own verdicts. Keep case-level timeouts and failure criteria intact; genuine budget exhaustion must still report `INCOMPLETE`.
 
 ## 21. Add Hysteria2 to the supported profiles
 
