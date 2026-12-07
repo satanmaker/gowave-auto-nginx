@@ -1741,6 +1741,216 @@ def hosts_block_facts(
 from .hosts_block import pinned_core_digests
 
 
+RENEWAL_LOG_PROBE_SCRIPT = """\
+import ast, glob, json, os, re
+from datetime import datetime
+
+TS_RE = re.compile(r"^(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2},\\d{3}):")
+ARGS_RE = re.compile(r"Arguments:\\s*(\\[.*\\])")
+DELAY_RE = re.compile(r"(random delay|Non-interactive renewal:.*delay|Sleeping for \\d)", re.IGNORECASE)
+
+def parse_ts(line):
+    m = TS_RE.match(line)
+    if not m:
+        return None
+    try:
+        return datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S,%f")
+    except ValueError:
+        return None
+
+paths = sorted(
+    glob.glob("/var/log/letsencrypt/letsencrypt.log*"),
+    key=lambda p: os.path.getmtime(p) if os.path.exists(p) else 0.0,
+)
+invocations = []
+random_delay_messages = []
+sample_lines = []
+
+def flush_block(block):
+    args = block["args"]
+    if args is None or "--dry-run" not in args:
+        return
+    lineage = ""
+    if "--cert-name" in args:
+        idx = args.index("--cert-name")
+        if idx + 1 < len(args):
+            lineage = args[idx + 1]
+    server = ""
+    if "--server" in args:
+        idx = args.index("--server")
+        if idx + 1 < len(args):
+            server = args[idx + 1]
+    elapsed = None
+    if block["first_ts"] is not None and block["last_ts"] is not None:
+        elapsed = round(max(0.0, (block["last_ts"] - block["first_ts"]).total_seconds()), 3)
+    invocations.append({
+        "lineage": lineage,
+        "server": server,
+        "no_random_sleep_flag": "--no-random-sleep-on-renew" in args,
+        "non_interactive": "--non-interactive" in args,
+        "elapsed_seconds": elapsed,
+        "succeeded": block["succeeded"],
+        "started_at": block["first_ts"].isoformat() if block["first_ts"] else None,
+        "finished_at": block["last_ts"].isoformat() if block["last_ts"] else None,
+    })
+
+for path in paths:
+    if not os.path.isfile(path):
+        continue
+    try:
+        lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        continue
+    current = {"first_ts": None, "last_ts": None, "args": None, "succeeded": False}
+    for line in lines:
+        ts = parse_ts(line)
+        if ":certbot version:" in line and current["args"] is not None:
+            flush_block(current)
+            current = {"first_ts": None, "last_ts": None, "args": None, "succeeded": False}
+        if ts is not None:
+            if current["first_ts"] is None:
+                current["first_ts"] = ts
+            current["last_ts"] = ts
+        if DELAY_RE.search(line):
+            random_delay_messages.append(line[:200])
+        if len(sample_lines) < 20 and any(tok in line for tok in ("Arguments", "certbot version", "Simulating renewal", "Congratulations")):
+            sample_lines.append(os.path.basename(path) + ": " + line[:180])
+        m = ARGS_RE.search(line)
+        if m:
+            if current["args"] is not None:
+                flush_block(current)
+                current = {"first_ts": ts, "last_ts": ts, "args": None, "succeeded": False}
+            try:
+                parsed = ast.literal_eval(m.group(1))
+                if isinstance(parsed, list):
+                    current["args"] = [str(x) for x in parsed]
+            except Exception:
+                pass
+        if "Congratulations, all simulated renewals succeeded" in line:
+            current["succeeded"] = True
+    flush_block(current)
+
+print(json.dumps({
+    "log_files": [os.path.basename(p) for p in paths],
+    "invocations": invocations,
+    "random_delay_messages": random_delay_messages[:20],
+    "sample_lines": sample_lines,
+}))
+"""
+
+
+def parse_renewal_dry_run_evidence(
+    stdout_text: str,
+    certbot_probe: Dict[str, Any],
+    expected_lineages: Sequence[str],
+) -> Dict[str, Any]:
+    """Summarize bounded installation-time renewal dry-run evidence.
+
+    Combines the installer's renewal-stage stdout excerpt with structured
+    per-invocation metadata read from Certbot's rotated logs. Neither raw
+    certificates nor credentials are included.
+    """
+    lines = stdout_text.splitlines()
+    excerpt: List[str] = []
+    stdout_verified: List[str] = []
+    in_section = False
+    for line in lines:
+        if line.startswith("Verifying renewal of the ") and "lineage with a dry run" in line:
+            in_section = True
+            excerpt.append(line[:200])
+            continue
+        if in_section:
+            if (
+                line.startswith("Processing /etc/letsencrypt/renewal/")
+                or line.startswith("Simulating renewal")
+                or line.startswith("Congratulations, all simulated renewals succeeded")
+                or "/fullchain.pem (success)" in line
+            ):
+                excerpt.append(line[:200])
+                m = re.search(r"/etc/letsencrypt/live/([^/\s]+)/fullchain\.pem \(success\)", line)
+                if m:
+                    stdout_verified.append(m.group(1))
+            elif line.startswith(("Downloading GoWave", "Installed pinned", "Step ", "[")):
+                in_section = False
+
+    invocations = list(certbot_probe.get("invocations") or [])
+    random_delay_messages = list(certbot_probe.get("random_delay_messages") or [])
+    elapsed_values = [
+        float(inv["elapsed_seconds"])
+        for inv in invocations
+        if inv.get("elapsed_seconds") is not None
+    ]
+    total_elapsed = round(sum(elapsed_values), 3) if elapsed_values else None
+    invoked_lineages = [str(inv.get("lineage", "")) for inv in invocations if inv.get("lineage")]
+    all_have_flag = bool(invocations) and all(bool(inv.get("no_random_sleep_flag")) for inv in invocations)
+    missing_stdout = [name for name in expected_lineages if name not in stdout_verified]
+    missing_certbot = [name for name in expected_lineages if name not in invoked_lineages]
+    return {
+        "measured": True,
+        "expected_lineages": list(expected_lineages),
+        "stdout_verified_lineages": stdout_verified,
+        "certbot_dry_run_invocations": invocations,
+        "total_elapsed_seconds": total_elapsed,
+        "all_have_no_random_sleep_flag": all_have_flag,
+        "random_delay_messages": random_delay_messages,
+        "missing_stdout_lineages": missing_stdout,
+        "missing_certbot_lineages": missing_certbot,
+        "log_excerpt": excerpt[:40],
+    }
+
+
+def collect_renewal_dry_run_evidence(
+    podman: Any,
+    container: str,
+    case_id: str,
+    stdout_text: str,
+    expected_lineages: Sequence[str],
+) -> Dict[str, Any]:
+    """Read and validate installation-time renewal dry-run evidence on a live host."""
+    if not hasattr(podman, "_run"):
+        return {
+            "measured": False,
+            "reason": "the podman double does not run real Certbot",
+        }
+    proc = podman.exec(container, ["python3", "-c", RENEWAL_LOG_PROBE_SCRIPT], check=False, timeout=60)
+    require(
+        case_id,
+        proc.returncode == 0 and bool((proc.stdout or "").strip()),
+        f"could not read Certbot renewal dry-run logs (exit {proc.returncode}): {(proc.stderr or '')[:300]}",
+    )
+    try:
+        probe = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise AssertionError(f"{case_id}: malformed Certbot renewal log probe output: {exc}") from exc
+    facts = parse_renewal_dry_run_evidence(stdout_text, probe, expected_lineages)
+    require(
+        case_id,
+        not facts["missing_stdout_lineages"],
+        f"installation renewal dry-run stdout missed expected lineages {facts['missing_stdout_lineages']}: "
+        f"verified={facts['stdout_verified_lineages']}",
+    )
+    require(
+        case_id,
+        not facts["missing_certbot_lineages"],
+        f"Certbot renewal dry-run logs missed expected lineages {facts['missing_certbot_lineages']}: "
+        f"invocations={facts['certbot_dry_run_invocations']} "
+        f"files={probe.get('log_files')} sample={probe.get('sample_lines')}",
+    )
+    require(
+        case_id,
+        facts["all_have_no_random_sleep_flag"],
+        f"not every installation renewal dry run passed --no-random-sleep-on-renew: "
+        f"{facts['certbot_dry_run_invocations']}",
+    )
+    require(
+        case_id,
+        not facts["random_delay_messages"],
+        f"Certbot emitted random-delay messages during installation renewal dry run: "
+        f"{facts['random_delay_messages']}",
+    )
+    return facts
+
+
 class AioProduct:
     """One disposable AIO host, installed once by the real operator."""
 
@@ -1862,6 +2072,13 @@ class AioProduct:
         # container reports: one is what the installer verified, the other is
         # what the file is now.
         record.update(self.pinned_core_step())
+        expected_lineages = [topology.PANEL_DOMAIN, topology.REALITY_DOMAIN]
+        if getattr(host, "vision_domain", None):
+            expected_lineages.append(host.vision_domain)
+        record["renewal_dry_run"] = collect_renewal_dry_run_evidence(
+            self.podman, host.target_name, self.install_case_id,
+            self.outcome.stdout or "", expected_lineages,
+        )
         return record
 
     def measure_prestart_window(self, host: Any) -> Dict[str, Any]:

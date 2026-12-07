@@ -109,7 +109,7 @@ The routing subsystem SHALL bind port 443 (Stream) and port 80 (HTTP) on IPv6 on
 - **THEN** listeners bind strictly to IPv4 (`listen 443;` and `listen 80;`), omitting `[::]` directives to prevent fatal `Address family not supported` socket errors.
 
 ### Requirement: 3-Stage Dual-Lineage Let's Encrypt TLS Bootstrap Sequence
-The installer SHALL bootstrap TLS by issuing certificates for the host's primary and REALITY names and optional Vision name via temporary HTTP-01 webroot, activating production Stream/HTTPS, then verifying renewal by dry-run. The REALITY lineage SHALL include cover apex and optional www only when explicitly selected and owned by that Master. Without explicit cover, no apex SHALL be inferred or added. Worker certificates SHALL NOT claim Master cover names.
+The installer SHALL issue primary, REALITY and optional Vision certificates through a temporary HTTP-01 webroot, activate production Stream/HTTPS, then dry-run renewal of each owned lineage without a randomized delay. The REALITY lineage SHALL include the cover apex and optional www only when explicitly selected and owned by the Master. Without explicit cover, no apex SHALL be inferred or added. Worker certificates SHALL NOT claim Master cover names.
 
 #### Scenario: Bootstrap certificates on fresh host
 - **GIVEN** a clean host without pre-existing Let's Encrypt certificates
@@ -140,6 +140,20 @@ The installer SHALL bootstrap TLS by issuing certificates for the host's primary
 - **GIVEN** Master owns `example.com` and optional `www.example.com`, and Worker on another IP uses `node-1.example.com`, `reality-node-1.example.com` and optional `xtls-node-1.example.com`
 - **WHEN** Worker bootstrap or renewal runs
 - **THEN** only the Worker identities are issued or renewed, Master apex/www are absent from Worker SANs and ACME routes, and Master DNS, certificates and routes remain unchanged.
+
+#### Scenario: Installation dry runs only the named owned lineages without delay
+- **GIVEN** a Panel or Worker with its production NGINX configuration online and an unrelated Certbot lineage on the same host
+- **WHEN** installation verifies certificate renewal
+- **THEN** it dry-runs each selected owned lineage by name without a randomized pre-renewal delay, does not select the unrelated lineage, and does not replace active certificates or change the scheduling policy for ordinary renewals.
+
+#### Scenario: Production issuance settings do not select the dry-run endpoint
+- **WHEN** an installation that uses Let's Encrypt reaches the renewal dry run, including when its production issuance endpoint was set explicitly
+- **THEN** the dry run uses Let's Encrypt staging, never production.
+- **AND** an installation in the existing validated local ACME fixture mode uses its pinned fixture instead, with its configured trust checks intact.
+
+#### Scenario: Failed dry run still fails installation
+- **WHEN** any selected lineage fails its renewal dry run on either role
+- **THEN** installation names the failing lineage, fails the provisioning operation, and follows the existing recovery path instead of reporting success.
 
 ### Requirement: Stream edge keeps an operational access log
 The port-443 stream router SHALL write one access-log line per connection to a managed name on the host's own NGINX log. The line SHALL carry the SNI the client sent, the negotiated transport protocol, the client address and the local port. Normal Panel and transport HTTP requests SHALL NOT add access-log records; safe edge refusal events are separate from Stream records.

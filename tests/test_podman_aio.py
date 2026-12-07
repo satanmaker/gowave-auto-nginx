@@ -466,6 +466,81 @@ class TestAioSuite(unittest.TestCase):
         self.assertEqual(suite[-1].id, budget.BUDGET_CASE_ID)
         self.assertEqual(suite[-1].topology, "aio")
 
+    def test_renewal_dry_run_evidence_accepts_fast_verified_lineages_and_rejects_delay(self):
+        stdout = (
+            "Verifying renewal of the panel.testbed.internal lineage with a dry run...\n"
+            "Processing /etc/letsencrypt/renewal/panel.testbed.internal.conf\n"
+            "Simulating renewal of an existing certificate for panel.testbed.internal\n"
+            "Congratulations, all simulated renewals succeeded:\n"
+            "  /etc/letsencrypt/live/panel.testbed.internal/fullchain.pem (success)\n"
+            "Verifying renewal of the reality.testbed.internal lineage with a dry run...\n"
+            "Processing /etc/letsencrypt/renewal/reality.testbed.internal.conf\n"
+            "Simulating renewal of an existing certificate for reality.testbed.internal\n"
+            "Congratulations, all simulated renewals succeeded:\n"
+            "  /etc/letsencrypt/live/reality.testbed.internal/fullchain.pem (success)\n"
+            "Downloading GoWave Panel release (1.4.1, amd64)...\n"
+        )
+        probe = {
+            "invocations": [
+                {
+                    "lineage": "panel.testbed.internal",
+                    "server": "https://pebble.testbed.internal:14000/dir",
+                    "no_random_sleep_flag": True,
+                    "non_interactive": True,
+                    "elapsed_seconds": 1.2,
+                    "succeeded": True,
+                },
+                {
+                    "lineage": "reality.testbed.internal",
+                    "server": "https://pebble.testbed.internal:14000/dir",
+                    "no_random_sleep_flag": True,
+                    "non_interactive": True,
+                    "elapsed_seconds": 1.5,
+                    "succeeded": True,
+                },
+            ],
+            "random_delay_messages": [],
+        }
+
+        class LiveLikePodman:
+            def _run(self):
+                pass
+
+            def __init__(self, payload):
+                self._payload = payload
+
+            def exec(self, container, argv, check=False, timeout=60):
+                return subprocess.CompletedProcess(argv, 0, json.dumps(self._payload), "")
+
+        facts = aio.collect_renewal_dry_run_evidence(
+            LiveLikePodman(probe), "aio-1", "AIO-INSTALL", stdout,
+            ["panel.testbed.internal", "reality.testbed.internal"],
+        )
+        self.assertTrue(facts["measured"])
+        self.assertEqual(facts["total_elapsed_seconds"], 2.7)
+        self.assertTrue(facts["all_have_no_random_sleep_flag"])
+        self.assertEqual(facts["random_delay_messages"], [])
+        self.assertEqual(facts["missing_stdout_lineages"], [])
+        self.assertEqual(facts["missing_certbot_lineages"], [])
+
+        delayed = json.loads(json.dumps(probe))
+        delayed["random_delay_messages"] = ["Non-interactive renewal: random delay of 123.4 seconds"]
+        with self.assertRaises(AssertionError) as caught:
+            aio.collect_renewal_dry_run_evidence(
+                LiveLikePodman(delayed), "aio-1", "AIO-INSTALL", stdout,
+                ["panel.testbed.internal", "reality.testbed.internal"],
+            )
+        self.assertIn("random-delay", str(caught.exception))
+
+        missing_flag = json.loads(json.dumps(probe))
+        missing_flag["invocations"][0]["no_random_sleep_flag"] = False
+        with self.assertRaises(AssertionError) as caught:
+            aio.collect_renewal_dry_run_evidence(
+                LiveLikePodman(missing_flag), "aio-1", "AIO-INSTALL", stdout,
+                ["panel.testbed.internal", "reality.testbed.internal"],
+            )
+        self.assertIn("--no-random-sleep-on-renew", str(caught.exception))
+
 
 class ScriptedPodman:
     """Podman stub that returns prepared host-script results in order."""

@@ -1316,38 +1316,66 @@ if reload_nginx_strict; then exit 9; fi
             self.assertIn(f"SSL_CERT_FILE={ca_file}", res.stdout)
 
     def test_renewal_dry_run_proves_one_named_lineage(self):
-        """A dry run stores nothing, so it names only the lineages this run owns."""
+        """A dry run stores nothing, targets staging without random sleep, and names one owned lineage."""
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
-            calls = tmp / "calls.log"
+            calls = tmp / "calls.jsonl"
             fake_certbot = bin_dir / "certbot"
             fake_certbot.write_text(
-                "#!/usr/bin/env bash\n"
-                f'printf "%s\\n" "$*" >> "{calls}"\n'
-                'exit "${FAKE_CERTBOT_STATUS:-0}"\n'
+                "#!/usr/bin/env python3\n"
+                "import json, os, sys\n"
+                f"with open({str(calls)!r}, 'a', encoding='utf-8') as f:\n"
+                "    f.write(json.dumps({\n"
+                "        'argv': sys.argv[1:],\n"
+                "        'REQUESTS_CA_BUNDLE': os.environ.get('REQUESTS_CA_BUNDLE', ''),\n"
+                "        'SSL_CERT_FILE': os.environ.get('SSL_CERT_FILE', ''),\n"
+                "    }) + '\\n')\n"
+                "raise SystemExit(int(os.environ.get('FAKE_CERTBOT_STATUS', '0')))\n",
+                encoding="utf-8",
             )
             fake_certbot.chmod(0o755)
 
             env = os.environ.copy()
             env["PATH"] = f"{bin_dir}:{env['PATH']}"
+            env.pop("GOWAVE_ACME_SERVER", None)
+            env.pop("GOWAVE_ACME_TEST_MODE", None)
             command = (f'source "{NGINX_SH}" && verify_renewal_dry_run '
-                       '"cover2.example.net-0001" '
-                       '"--server" "https://acme-v02.api.letsencrypt.org/directory"')
+                       '"cover2.example.net-0001"')
             result = subprocess.run(["bash", "-c", command],
                                     capture_output=True, text=True, env=env)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("Verifying renewal of the cover2.example.net-0001 lineage",
                           result.stdout)
-            argv = calls.read_text().splitlines()
-            self.assertEqual(len(argv), 1, argv)
-            self.assertIn("renew --dry-run", argv[0])
-            self.assertIn("--cert-name cover2.example.net-0001", argv[0])
-            self.assertIn("--non-interactive", argv[0])
-            self.assertIn("--server https://acme-v02.api.letsencrypt.org/directory", argv[0])
-            self.assertNotIn("certonly", argv[0],
-                             "a dry run renews, it does not issue")
+            records = [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(records), 1, records)
+            argv = records[0]["argv"]
+            self.assertEqual(argv[:2], ["renew", "--dry-run"])
+            self.assertIn("--cert-name", argv)
+            self.assertEqual(argv[argv.index("--cert-name") + 1], "cover2.example.net-0001")
+            self.assertIn("--non-interactive", argv)
+            self.assertIn("--no-random-sleep-on-renew", argv)
+            self.assertIn("--server", argv)
+            self.assertEqual(
+                argv[argv.index("--server") + 1],
+                "https://acme-staging-v02.api.letsencrypt.org/directory",
+            )
+            self.assertNotIn("certonly", argv, "a dry run renews, it does not issue")
+            self.assertNotIn("--run-deploy-hooks", argv)
+            self.assertEqual(records[0]["REQUESTS_CA_BUNDLE"], "")
+            self.assertEqual(records[0]["SSL_CERT_FILE"], "")
+
+            # Extra arbitrary issuance arguments must not be forwarded to renew --dry-run.
+            extra_cmd = (f'source "{NGINX_SH}" && verify_renewal_dry_run '
+                         '"cover2.example.net-0001" '
+                         '"--server" "https://acme-v02.api.letsencrypt.org/directory"')
+            extra = subprocess.run(["bash", "-c", extra_cmd],
+                                   capture_output=True, text=True, env=env)
+            self.assertNotEqual(extra.returncode, 0,
+                                "verify_renewal_dry_run must reject arbitrary forwarded arguments")
+            self.assertEqual(len(calls.read_text(encoding="utf-8").splitlines()), 1,
+                             "rejected extra arguments must not invoke certbot")
 
             env["FAKE_CERTBOT_STATUS"] = "7"
             refused = subprocess.run(["bash", "-c", command],

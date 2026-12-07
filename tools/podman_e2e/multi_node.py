@@ -1459,6 +1459,13 @@ class MultiNodeProduct:
             outcome.ok,
             f"the operator node add failed with exit {outcome.returncode}:\n{outcome.tail(6000)}",
         )
+        expected_lineages = [host.worker_domain, host.worker_reality_domain]
+        if getattr(host, "worker_vision_domain", None):
+            expected_lineages.append(host.worker_vision_domain)
+        renewal_dry_run = aio.collect_renewal_dry_run_evidence(
+            self.podman, host.worker_name, NODE_ADD_CASE_ID,
+            outcome.stdout or "", expected_lineages,
+        )
         return {
             "node_add_returncode": outcome.returncode,
             "node_add_duration_seconds": round(outcome.duration, 1),
@@ -1467,6 +1474,7 @@ class MultiNodeProduct:
             "worker_domain": host.worker_domain,
             "worker_reality_domain": host.worker_reality_domain,
             "core_host_block": block,
+            "renewal_dry_run": renewal_dry_run,
         }
 
     def worker_core_binary(self, case_id: str) -> Dict[str, Any]:

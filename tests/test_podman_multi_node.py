@@ -912,6 +912,44 @@ class TestWorkerRegistrationCase(unittest.TestCase):
             self._evidence(_RegistrationProduct(core_binary="26.11.90"))
         self.assertIn("the Worker's binary reports", str(caught.exception))
 
+    def test_worker_renewal_dry_run_evidence_checks_worker_lineages(self):
+        stdout = (
+            "Verifying renewal of the worker.testbed.internal lineage with a dry run...\n"
+            "Congratulations, all simulated renewals succeeded:\n"
+            "  /etc/letsencrypt/live/worker.testbed.internal/fullchain.pem (success)\n"
+            "Verifying renewal of the worker-reality.testbed.internal lineage with a dry run...\n"
+            "Congratulations, all simulated renewals succeeded:\n"
+            "  /etc/letsencrypt/live/worker-reality.testbed.internal/fullchain.pem (success)\n"
+        )
+        probe = {
+            "invocations": [
+                {
+                    "lineage": "worker.testbed.internal",
+                    "server": "https://pebble.testbed.internal:14000/dir",
+                    "no_random_sleep_flag": True,
+                    "non_interactive": True,
+                    "elapsed_seconds": 1.1,
+                    "succeeded": True,
+                },
+                {
+                    "lineage": "worker-reality.testbed.internal",
+                    "server": "https://pebble.testbed.internal:14000/dir",
+                    "no_random_sleep_flag": True,
+                    "non_interactive": True,
+                    "elapsed_seconds": 1.3,
+                    "succeeded": True,
+                },
+            ],
+            "random_delay_messages": [],
+        }
+        facts = aio.parse_renewal_dry_run_evidence(
+            stdout, probe, ["worker.testbed.internal", "worker-reality.testbed.internal"],
+        )
+        self.assertEqual(facts["missing_stdout_lineages"], [])
+        self.assertEqual(facts["missing_certbot_lineages"], [])
+        self.assertTrue(facts["all_have_no_random_sleep_flag"])
+        self.assertEqual(facts["total_elapsed_seconds"], 2.4)
+
 
 class TestRunnerEntrypoint(unittest.TestCase):
     """The CLI's flags must reach the suite; a dropped flag is a silent coverage gap."""

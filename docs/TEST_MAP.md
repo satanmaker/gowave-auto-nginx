@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 119 | 538 | 4300 |
+| `nonroot` | 119 | 538 | 4302 |
 | `integration` | 2 | 8 | 113 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **130** | **570** | **4513** |
+| **total** | **130** | **570** | **4515** |
 
 ## nonroot
 
@@ -184,15 +184,15 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestInstallArgumentContract` | 5 | 199 | — (no docstring; methods: `test_default_mode_is_all_in_one`, `test_panel_only_flag_is_accepted_in_either_position`,… |
 | `TestPanelOnlyNginxRendering` | 6 | 265 | → `test_a_selected_www_alias_redirects_to_the_apex`: The alias is one certificate and one redirect, not a second site. |
 | `TestInstallSourceContract` | 5 | 364 | → `test_install_records_the_owned_names_before_issuing_certificates`: A run that dies mid-issuance still leaves the selection it made. |
-| `TestInstallProvisioning` | 8 | 503 | → `test_the_confirmed_country_reaches_the_node_record_not_its_name`: The Panel draws the flag from `countryCode`; the name stays plain. |
-| `TestNodeSquadProvisioning` | 7 | 660 | → `test_a_name_with_a_space_is_registered_as_typed`: The wizard accepts any non-blank name; the registration must too. |
-| `TestLocalNodeOrder` | 6 | 429 | The local node asks its country, then its name, and neither answer aborts. |
-| `TestLocalNodeStepOrder` | 2 | 1106 | The local node takes the same order, with the Panel's own address. |
-| `TestSquadReuse` | 1 | 817 | — (no docstring; methods: `test_the_second_worker_reuses_the_squad_without_a_duplicate_post`) |
-| `TestPanelOnlyHealthAndStatus` | 3 | 839 | — (no docstring; methods: `test_health_is_healthy_without_a_local_node`, `test_a_silent_node_in_a_node_mode_is_unhealthy`,… |
-| `TestRootPrecondition` | 5 | 999 | A mutating subcommand refuses a non-root caller before the first change. |
-| `TestNodeRollbackArgumentContract` | 1 | 949 | `node rollback`/`node remove` refuse a bad target before any ssh. |
-| `TestRouterRefusesUnknownInput` | 3 | 913 | An unmatched word in a routed arm is a usage error, not a silent success. |
+| `TestInstallProvisioning` | 8 | 634 | → `test_the_confirmed_country_reaches_the_node_record_not_its_name`: The Panel draws the flag from `countryCode`; the name stays plain. |
+| `TestNodeSquadProvisioning` | 7 | 791 | → `test_a_name_with_a_space_is_registered_as_typed`: The wizard accepts any non-blank name; the registration must too. |
+| `TestLocalNodeOrder` | 6 | 560 | The local node asks its country, then its name, and neither answer aborts. |
+| `TestLocalNodeStepOrder` | 2 | 1237 | The local node takes the same order, with the Panel's own address. |
+| `TestSquadReuse` | 1 | 948 | — (no docstring; methods: `test_the_second_worker_reuses_the_squad_without_a_duplicate_post`) |
+| `TestPanelOnlyHealthAndStatus` | 3 | 970 | — (no docstring; methods: `test_health_is_healthy_without_a_local_node`, `test_a_silent_node_in_a_node_mode_is_unhealthy`,… |
+| `TestRootPrecondition` | 5 | 1130 | A mutating subcommand refuses a non-root caller before the first change. |
+| `TestNodeRollbackArgumentContract` | 1 | 1080 | `node rollback`/`node remove` refuse a bad target before any ssh. |
+| `TestRouterRefusesUnknownInput` | 3 | 1044 | An unmatched word in a routed arm is a usage error, not a silent success. |
 
 ### `tests/test_install_order.py` — Suite nonroot: the role policy is in force before anything starts a listener.
 
@@ -238,24 +238,24 @@ there is no need to grep `tests/` to learn what a class covers.
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
 | `TestNginxRouting` | 58 | 186 | → `test_panel_vhost_hands_the_panel_only_the_peer_address`: Every header the Panel prefers over the socket is answered by the edge. |
-| `TestDomainOwnership` | 6 | 1965 | The recorded ownership is what a migration or resume reads back. |
+| `TestDomainOwnership` | 6 | 1993 | The recorded ownership is what a migration or resume reads back. |
 
 ### `tests/test_node_integration.py` — — (no module docstring)
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
 | `TestNodeIntegration` | 69 | 276 | → `test_worker_payload_contains_automated_compensation`: Worker deployment must include automated compensating rollback on error. |
-| `TestWorkerFirewallPolicy` | 7 | 3742 | The Worker applies the shared role policy instead of a hand-written list. |
+| `TestWorkerFirewallPolicy` | 7 | 3888 | The Worker applies the shared role policy instead of a hand-written list. |
 | `TestWorkerPayloadBootstrap` | 5 | 3136 | The Worker payload must provision python3 before the transaction that uses it. |
 | `TestLocalNodeIdempotency` | 6 | 2935 | A repeated install must not restart a node that is already serving. |
 | `TestPinnedNodeInstaller` | 3 | 2111 | The pinned commit and digest are the installer contract, not a vendored file. |
 | `TestPinnedXrayCore` | 21 | 2501 | The pinned core is the bytes the harness, the product and the payload name. |
 | `TestNodeInstallerRetry` | 4 | 3033 | One slow answer from api.github.com must not end a whole deployment. |
 | `TestWorkerInstallerRetry` | 2 | 3255 | The Worker payload absorbs the same transient fault before it rolls back. |
-| `TestWorkerReapply` | 6 | 3618 | `node reapply` reconverges a registered Worker without re-registering it. |
-| `TestWorkerDeployHookOwnership` | 2 | 3669 | The Worker payload must accept the deploy hook an earlier payload installed. |
+| `TestWorkerReapply` | 6 | 3764 | `node reapply` reconverges a registered Worker without re-registering it. |
+| `TestWorkerDeployHookOwnership` | 2 | 3815 | The Worker payload must accept the deploy hook an earlier payload installed. |
 | `TestWorkerLineageSelection` | 6 | 3315 | A Worker adopts the lineage it already serves, and serves the one it checked. |
-| `TestWorkerEdgeMigrationGate` | 7 | 3453 | An installed Worker keeps the edge it serves until the controller confirms it. |
+| `TestWorkerEdgeMigrationGate` | 7 | 3599 | An installed Worker keeps the edge it serves until the controller confirms it. |
 | `TestNoDeadDeployHookCleanup` | 2 | 175 | The manifest cleanup lives in `modules/nginx.sh`, where its rollback runs. |
 | `TestMtlsVerifierPublishesItsVerdict` | 3 | 147 | `verify_node_mtls` names what it proved and never calls a 401 a pass. |
 | `TestFloatingInstallerTempFile` | 3 | 194 | A failing floating install removes its temporary script. |
@@ -313,46 +313,46 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestPublishedGroupFacts` | 2 | 2145 | A published fact follows the groups that ran, not a literal. |
-| `TestAioSuite` | 20 | 253 | → `test_the_stall_dropin_holds_the_start_open`: The window is created by the drop-in, so its shape is asserted here. |
+| `TestPublishedGroupFacts` | 2 | 2220 | A published fact follows the groups that ran, not a literal. |
+| `TestAioSuite` | 21 | 253 | → `test_the_stall_dropin_holds_the_start_open`: The window is created by the drop-in, so its shape is asserted here. |
 | `TestHostsBlock` | 4 | 218 | The block's own two readings, and the ways a fake block would pass them. |
-| `TestAioVerificationCases` | 19 | 580 | — (no docstring; methods: `test_package_case_requires_every_harness_declared_prerequisite`, `test_missing_prerequisite_fails_the_case`,… |
-| `TestPanelApiCases` | 12 | 2324 | — (no docstring; methods: `test_panel_surface_probe_is_valid_python`, `test_inbound_digest_ignores_order_but_not_membership`,… |
-| `TestPanelSurfaceProbe` | 3 | 2408 | The probe is exercised against a stub Panel: it must collect facts, not secrets. |
-| `TestPanelAuthNegativeCase` | 11 | 2583 | AIO-AUTH-NEG: four credentials the Panel did not issue, and one it did. |
-| `TestPanelAuthNegativeProbe` | 3 | 2663 | The probe against a stub gate shaped like the Panel's three clauses. |
-| `TestPanelApiClientCase` | 14 | 2809 | APIC-01: the controller's client trusts the run bundle and nothing else. |
-| `TestPanelApiClientProbe` | 8 | 2907 | The probe against a real TLS listener serving a certificate it must trust. |
-| `TestPanelEnvValue` | 4 | 3064 | `APP_SECRET` is read from the product's own file, quotes and all. |
-| `TestRestartCase` | 8 | 3258 | — (no docstring; methods: `test_the_case_restarts_the_units_and_exercises_the_data_plane`, `test_the_case_waits_for_a_tunnel_that_really_carries_a_payload`,… |
-| `TestIdempotentCase` | 23 | 3377 | — (no docstring; methods: `test_an_unchanged_install_is_accepted`, `test_a_duplicate_token_fails_the_case`, `test_a_duplicate_host_fails_the_case`, …) |
-| `TestNegativeCases` | 18 | 1009 | The negative cases: a refusal only counts against a working control. |
-| `TestVisionFailureCase` | 26 | 1210 | VIS-05: the failed Vision stage reports a rollback and leaves no side effect. |
-| `TestFaultCases` | 12 | 6699 | AIO-FAULT-PANEL / -XRAY / -LATENCY: the rendered probes, executed. |
-| `TestBackupStoreFullCase` | 7 | 2168 | AIO-FAULT-DISK: what counts as "the failed backup damaged nothing". |
-| `TestNginxConfigCase` | 22 | 3971 | NGX-05: a valid tree is reloaded, a broken one never reaches the master. |
-| `TestRestoreDeadlineCase` | 3 | 4381 | NGX-05's cleanup: the runner's deadline is not a restore failure. |
-| `TestInstalledVersionCases` | 6 | 1429 | VER-01/VER-03: each installed component is compared with the pin it was given. |
-| `TestTlsSurfaceCase` | 19 | 5314 | TLS-01: the certificate a client validates is the one this role serves. |
-| `TestTlsCaBundleCase` | 12 | 905 | AIO-02: the installer's probe trusts the per-run bundle and nothing else. |
-| `TestDecoyCase` | 18 | 5544 | DECOY-01: the camouflage listener never answers as a management interface. |
-| `TestHygieneCase` | 21 | 5889 | NGX-HYGIENE / NGX-SCANNER: what the panel vhost tells, and whom it believes. |
-| `TestHttpLogCase` | 17 | 8053 | NGX-LOG-SAFE: the records a managed host writes carry no request text. |
-| `TestVhostHygieneProbe` | 8 | 6285 | The probe forges every header and attributes each record to the request that caused it. |
-| `TestPreflightInputCase` | 13 | 6106 | PRE-INPUTS / PRE-INPUTS-BAD: a request that cannot be honoured changes nothing. |
-| `TestVisionRouteCase` | 15 | 6476 | NGX-04: the delegated name's own contour, and its absence when none is configured. |
-| `TestTlsPolicyParse` | 3 | 5440 | The policy probe reads vhosts, not a file the harness thinks it knows. |
-| `TestAcmeRenewalCase` | 24 | 4443 | ACME-01: the certificate is issued and renewed through the webroot route. |
-| `TestAcmeRenewalProbe` | 7 | 4641 | ACME-01's host probe: what it reads, and what it runs, on a real tree. |
-| `TestAcmeOutageCase` | 18 | 4974 | ACME-02: both ACME outages fail closed and leave the working lineage serving. |
-| `TestAcmeOutageProbe` | 4 | 5219 | ACME-02's outage probe: what it changes on a real tree, and what it puts back. |
-| `TestChannelCases` | 24 | 1532 | AIO-CHANNEL-NOOP / -DEV / -ROLLBACK / -INTERRUPT: what each case accepts as proof. |
-| `TestDomainChangeCase` | 16 | 7772 | AIO-DOMAIN-CHANGE / -NEG: what a rename case accepts as proof, and what it refuses. |
-| `TestPacketEvidenceCase` | 12 | 7028 | AIO-PKT-02: each way the packet evidence is missing has to say INCOMPLETE. |
-| `TestRedactedCredentialsCase` | 8 | 7259 | RED-01: the credentials file reaches an artifact as names, never values. |
-| `TestDiagnosticArtifactsCase` | 13 | 7400 | RED-02: the bundle a failure leaves behind carries the fields it names. |
-| `TestDiagnosticFailureCase` | 10 | 7533 | RED-03: a hostile diagnostic source reaches the bundle as a category. |
-| `TestRevocationTransferRetry` | 6 | 7672 | The positive matrix AIO-REVOKE takes before it revokes anything. |
+| `TestAioVerificationCases` | 19 | 655 | — (no docstring; methods: `test_package_case_requires_every_harness_declared_prerequisite`, `test_missing_prerequisite_fails_the_case`,… |
+| `TestPanelApiCases` | 12 | 2399 | — (no docstring; methods: `test_panel_surface_probe_is_valid_python`, `test_inbound_digest_ignores_order_but_not_membership`,… |
+| `TestPanelSurfaceProbe` | 3 | 2483 | The probe is exercised against a stub Panel: it must collect facts, not secrets. |
+| `TestPanelAuthNegativeCase` | 11 | 2658 | AIO-AUTH-NEG: four credentials the Panel did not issue, and one it did. |
+| `TestPanelAuthNegativeProbe` | 3 | 2738 | The probe against a stub gate shaped like the Panel's three clauses. |
+| `TestPanelApiClientCase` | 14 | 2884 | APIC-01: the controller's client trusts the run bundle and nothing else. |
+| `TestPanelApiClientProbe` | 8 | 2982 | The probe against a real TLS listener serving a certificate it must trust. |
+| `TestPanelEnvValue` | 4 | 3139 | `APP_SECRET` is read from the product's own file, quotes and all. |
+| `TestRestartCase` | 8 | 3333 | — (no docstring; methods: `test_the_case_restarts_the_units_and_exercises_the_data_plane`, `test_the_case_waits_for_a_tunnel_that_really_carries_a_payload`,… |
+| `TestIdempotentCase` | 23 | 3452 | — (no docstring; methods: `test_an_unchanged_install_is_accepted`, `test_a_duplicate_token_fails_the_case`, `test_a_duplicate_host_fails_the_case`, …) |
+| `TestNegativeCases` | 18 | 1084 | The negative cases: a refusal only counts against a working control. |
+| `TestVisionFailureCase` | 26 | 1285 | VIS-05: the failed Vision stage reports a rollback and leaves no side effect. |
+| `TestFaultCases` | 12 | 6774 | AIO-FAULT-PANEL / -XRAY / -LATENCY: the rendered probes, executed. |
+| `TestBackupStoreFullCase` | 7 | 2243 | AIO-FAULT-DISK: what counts as "the failed backup damaged nothing". |
+| `TestNginxConfigCase` | 22 | 4046 | NGX-05: a valid tree is reloaded, a broken one never reaches the master. |
+| `TestRestoreDeadlineCase` | 3 | 4456 | NGX-05's cleanup: the runner's deadline is not a restore failure. |
+| `TestInstalledVersionCases` | 6 | 1504 | VER-01/VER-03: each installed component is compared with the pin it was given. |
+| `TestTlsSurfaceCase` | 19 | 5389 | TLS-01: the certificate a client validates is the one this role serves. |
+| `TestTlsCaBundleCase` | 12 | 980 | AIO-02: the installer's probe trusts the per-run bundle and nothing else. |
+| `TestDecoyCase` | 18 | 5619 | DECOY-01: the camouflage listener never answers as a management interface. |
+| `TestHygieneCase` | 21 | 5964 | NGX-HYGIENE / NGX-SCANNER: what the panel vhost tells, and whom it believes. |
+| `TestHttpLogCase` | 17 | 8128 | NGX-LOG-SAFE: the records a managed host writes carry no request text. |
+| `TestVhostHygieneProbe` | 8 | 6360 | The probe forges every header and attributes each record to the request that caused it. |
+| `TestPreflightInputCase` | 13 | 6181 | PRE-INPUTS / PRE-INPUTS-BAD: a request that cannot be honoured changes nothing. |
+| `TestVisionRouteCase` | 15 | 6551 | NGX-04: the delegated name's own contour, and its absence when none is configured. |
+| `TestTlsPolicyParse` | 3 | 5515 | The policy probe reads vhosts, not a file the harness thinks it knows. |
+| `TestAcmeRenewalCase` | 24 | 4518 | ACME-01: the certificate is issued and renewed through the webroot route. |
+| `TestAcmeRenewalProbe` | 7 | 4716 | ACME-01's host probe: what it reads, and what it runs, on a real tree. |
+| `TestAcmeOutageCase` | 18 | 5049 | ACME-02: both ACME outages fail closed and leave the working lineage serving. |
+| `TestAcmeOutageProbe` | 4 | 5294 | ACME-02's outage probe: what it changes on a real tree, and what it puts back. |
+| `TestChannelCases` | 24 | 1607 | AIO-CHANNEL-NOOP / -DEV / -ROLLBACK / -INTERRUPT: what each case accepts as proof. |
+| `TestDomainChangeCase` | 16 | 7847 | AIO-DOMAIN-CHANGE / -NEG: what a rename case accepts as proof, and what it refuses. |
+| `TestPacketEvidenceCase` | 12 | 7103 | AIO-PKT-02: each way the packet evidence is missing has to say INCOMPLETE. |
+| `TestRedactedCredentialsCase` | 8 | 7334 | RED-01: the credentials file reaches an artifact as names, never values. |
+| `TestDiagnosticArtifactsCase` | 13 | 7475 | RED-02: the bundle a failure leaves behind carries the fields it names. |
+| `TestDiagnosticFailureCase` | 10 | 7608 | RED-03: a hostile diagnostic source reaches the bundle as a category. |
+| `TestRevocationTransferRetry` | 6 | 7747 | The positive matrix AIO-REVOKE takes before it revokes anything. |
 
 ### `tests/test_podman_argv_observer.py` — Suite nonroot: the Master-side argv observer (WRK-01..03).
 
@@ -630,11 +630,11 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestHttpProbeReportsRatherThanRaises` | 2 | 1871 | A malformed response is a JSON report, not a traceback. |
-| `TestDataPlaneBlockOrder` | 2 | 1915 | An insertion that keeps the order passes; a swap does not. |
-| `TestSuiteOrderRoots` | 1 | 1851 | A suite-order assertion owns the artifact root it reads. |
+| `TestHttpProbeReportsRatherThanRaises` | 2 | 1909 | A malformed response is a JSON report, not a traceback. |
+| `TestDataPlaneBlockOrder` | 2 | 1953 | An insertion that keeps the order passes; a swap does not. |
+| `TestSuiteOrderRoots` | 1 | 1889 | A suite-order assertion owns the artifact root it reads. |
 | `TestMultiNodePlan` | 3 | 89 | The run plan must give every role its own address. |
-| `TestSshHostKeyCase` | 8 | 1545 | MN-SSHKEY: the pin gates the command, and a rotation needs a new pin. |
+| `TestSshHostKeyCase` | 8 | 1583 | MN-SSHKEY: the pin gates the command, and a rotation needs a new pin. |
 | `TestMultiNodeRoles` | 10 | 130 | 5.1: the run's roles exist, own distinct addresses, and are the ones cases name. |
 | `TestWorkerTrustPin` | 8 | 332 | 5.2: the trust the product preflight checks is proven, never assumed. |
 | `TestPodmanExecAttachesStdin` | 2 | 425 | Delivery over stdin only happens when ``podman exec`` is handed ``-i``. |
@@ -643,56 +643,56 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestWorkerControlReport` | 8 | 578 | The Worker's own report is the evidence the Master address case asserts on. |
 | `TestWorkerSecurityReadback` | 1 | 685 | The readback asks for the policy the install applied, not for a fixed pool. |
 | `TestMasterAddressCase` | 6 | 733 | PODNET-MASTER-ADDR fails closed on every way the Worker could talk to the wrong host. |
-| `TestMtlsVerifierReport` | 7 | 3995 | MTLS-01/02: the verifier's own lines are the only evidence accepted. |
-| `TestMtlsNegativeReport` | 3 | 4060 | MTLS-04..08: each negative control is classified by who refused. |
-| `TestMtlsCases` | 13 | 4136 | MTLS-01..08: every case fails closed on the outcome it must not accept. |
-| `TestMtlsProbeMemoization` | 2 | 4274 | The probes run once per run, on the Master, and never carry the payload. |
-| `TestWorkerRegistrationCase` | 8 | 859 | WRK-04 names the registered Worker instead of counting nodes. |
-| `TestRunnerEntrypoint` | 5 | 916 | The CLI's flags must reach the suite; a dropped flag is a silent coverage gap. |
-| `TestMultiNodeCounts` | 3 | 1021 | The suite owes the matrix's positive count for its own configuration. |
-| `TestMatrixCase` | 10 | 1091 | MN-MATRIX: the positive cases are exactly the matrix tuples of both nodes. |
-| `TestEgressCase` | 12 | 1273 | MN-EGRESS: the endpoint's observed source is the attribution evidence. |
-| `TestDataPlaneSourceEvidence` | 2 | 1395 | The tuple's own body is what supplies the egress attribution case's facts. |
-| `TestMultiNodeSuite` | 24 | 1957 | The declared suite is what the runner executes, and its ids are stable. |
-| `TestNginxConfigCase` | 4 | 4822 | NGX-05: both roles validate and reload their own generated NGINX tree. |
-| `TestTlsSurfaceCase` | 4 | 4890 | TLS-01: each role's own certificate is validated from the Control Machine. |
-| `TestCoverDeriveCase` | 12 | 2539 | NGX-COVER-DERIVE: the Master carries the selected apex, the Worker none. |
-| `TestCoverSiteCase` | 17 | 2750 | NGX-COVER-SITE: the apex serves one complete, plausibly branded site. |
-| `TestDecoyRouteCase` | 30 | 3173 | NGX-DECOY-ROUTE: the decoy is a loopback target, never a network surface. |
-| `TestVisionRouteCase` | 3 | 2361 | NGX-04 on a cluster: each node's own contour, or its own absence. |
-| `TestAcme80Case` | 14 | 5551 | NGX-WORKER-ACME80: port 80 keeps renewing across a re-provision. |
-| `TestCoverUnresolvedCase` | 23 | 3671 | NGX-COVER-UNRESOLVED steers the apex pair and reads both roles' state. |
-| `TestWorkerEdgeCase` | 11 | 9555 | MN-WORKER-EDGE: the Worker's public 443 is what a scanning client meets. |
-| `TestLogSafeBothNodes` | 3 | 10055 | MN-LOG-SAFE: neither role's records carry the text its listeners received. |
-| `TestWorkerMigrationCase` | 9 | 9680 | MN-MIGRATE: a legacy Worker edge is rewritten only on the operator's word. |
-| `TestWorkerResumeAndComposedMixedCase` | 8 | 9838 | MN-WORKER-RESUME and MN-COMPOSED-MIXED are declared once, in their windows. |
-| `TestNginxPinCase` | 5 | 9998 | NGX-PIN reads the pin back from the hosts, not from the installer's word. |
-| `TestInsecurePeerSan` | 1 | 9803 | The independent probe reports SAN even when it does not verify the peer. |
-| `TestBackupProbeScript` | 3 | 5801 | `backup_probe_script` reads an archive without disclosing what it holds. |
-| `TestBackupCase` | 20 | 5935 | MN-BACKUP: both archive types come out of the operator's own interface. |
-| `TestBackupArchiveParsing` | 2 | 6118 | The archive path is the one line the product prints, and nothing else. |
-| `TestBackupVolumeProbe` | 7 | 6229 | What the container is asked about its archive store before anything is written. |
-| `TestArtifactLeaks` | 6 | 6287 | The artifact tree is scanned by shape, never by trusting a file name alone. |
-| `TestBackupVolumeCase` | 16 | 6336 | MN-BACKUP-VOL: the unencrypted archives never leave a run-owned volume. |
-| `TestBackupRejectCase` | 12 | 6602 | MN-BACKUP-BAD: a restore refuses what it cannot honour, and touches nothing. |
-| `TestRestoreScope` | 8 | 7050 | The probe's restore steps, driven through the HTTP the Panel really serves. |
-| `TestRestoreCase` | 25 | 7437 | MN-RESTORE: the product restores what its own archive captured, on both roles. |
-| `TestNodeEnvProbe` | 4 | 7616 | The Worker fingerprint is one line of key=value facts, and nothing else. |
-| `TestWorkerOutageCase` | 7 | 4440 | MN-OUTAGE fails closed on every way the degradation could be misread. |
-| `TestWorkerPeerWait` | 2 | 4592 | The control dial is waited for, never inferred from the Panel's flag. |
-| `TestWorkerRestartCase` | 8 | 4628 | MN-RESTART proves a new process came up without a new registration. |
-| `TestSshServiceDownCase` | 13 | 1742 | MN-SSH-DOWN: losing sshd blocks the controller and nothing else. |
-| `TestWorkerUnitControl` | 3 | 4747 | The unit action is the operator's own and its exit code is never lost. |
-| `TestMasterAccessCase` | 9 | 4952 | FW-03 is only a firewall verdict when the denials are attributable. |
-| `TestDuplicateAddCase` | 16 | 6878 | MN-DUP-ADD: the second registration is refused before anything is mutated. |
-| `TestIpv6PolicyCase` | 17 | 5139 | FW-04 only means something if both branches are forced, not inherited. |
-| `TestPacketWrongHostCase` | 7 | 7652 | MN-PKT-03: a correct Worker payload judged as the Master's has to fail. |
-| `TestVisionCompensationCase` | 23 | 7914 | VIS-06: an incomplete compensation is reported, not hidden. |
-| `TestAddNodeRefusedCase` | 6 | 8683 | MN-ADD-NODE-REFUSED: refused before any Worker mutation. |
-| `TestPartialSuccessCase` | 10 | 8246 | MN-PARTIAL-SUCCESS: one Worker fails, its sibling survives, the code says so. |
-| `TestWizardFlowCase` | 13 | 8536 | MN-WIZARD-FLOW: one plan card, a mixed batch, one retry, the menu. |
-| `TestNodeNameCase` | 8 | 8457 | MN-NODE-NAME: the proposal counts the Panel, the record keeps the country. |
-| `TestEnvContractCase` | 11 | 9004 | MN-ENV-CONTRACT: the case body itself runs, not only its assertions. |
+| `TestMtlsVerifierReport` | 7 | 4033 | MTLS-01/02: the verifier's own lines are the only evidence accepted. |
+| `TestMtlsNegativeReport` | 3 | 4098 | MTLS-04..08: each negative control is classified by who refused. |
+| `TestMtlsCases` | 13 | 4174 | MTLS-01..08: every case fails closed on the outcome it must not accept. |
+| `TestMtlsProbeMemoization` | 2 | 4312 | The probes run once per run, on the Master, and never carry the payload. |
+| `TestWorkerRegistrationCase` | 9 | 859 | WRK-04 names the registered Worker instead of counting nodes. |
+| `TestRunnerEntrypoint` | 5 | 954 | The CLI's flags must reach the suite; a dropped flag is a silent coverage gap. |
+| `TestMultiNodeCounts` | 3 | 1059 | The suite owes the matrix's positive count for its own configuration. |
+| `TestMatrixCase` | 10 | 1129 | MN-MATRIX: the positive cases are exactly the matrix tuples of both nodes. |
+| `TestEgressCase` | 12 | 1311 | MN-EGRESS: the endpoint's observed source is the attribution evidence. |
+| `TestDataPlaneSourceEvidence` | 2 | 1433 | The tuple's own body is what supplies the egress attribution case's facts. |
+| `TestMultiNodeSuite` | 24 | 1995 | The declared suite is what the runner executes, and its ids are stable. |
+| `TestNginxConfigCase` | 4 | 4860 | NGX-05: both roles validate and reload their own generated NGINX tree. |
+| `TestTlsSurfaceCase` | 4 | 4928 | TLS-01: each role's own certificate is validated from the Control Machine. |
+| `TestCoverDeriveCase` | 12 | 2577 | NGX-COVER-DERIVE: the Master carries the selected apex, the Worker none. |
+| `TestCoverSiteCase` | 17 | 2788 | NGX-COVER-SITE: the apex serves one complete, plausibly branded site. |
+| `TestDecoyRouteCase` | 30 | 3211 | NGX-DECOY-ROUTE: the decoy is a loopback target, never a network surface. |
+| `TestVisionRouteCase` | 3 | 2399 | NGX-04 on a cluster: each node's own contour, or its own absence. |
+| `TestAcme80Case` | 14 | 5589 | NGX-WORKER-ACME80: port 80 keeps renewing across a re-provision. |
+| `TestCoverUnresolvedCase` | 23 | 3709 | NGX-COVER-UNRESOLVED steers the apex pair and reads both roles' state. |
+| `TestWorkerEdgeCase` | 11 | 9593 | MN-WORKER-EDGE: the Worker's public 443 is what a scanning client meets. |
+| `TestLogSafeBothNodes` | 3 | 10093 | MN-LOG-SAFE: neither role's records carry the text its listeners received. |
+| `TestWorkerMigrationCase` | 9 | 9718 | MN-MIGRATE: a legacy Worker edge is rewritten only on the operator's word. |
+| `TestWorkerResumeAndComposedMixedCase` | 8 | 9876 | MN-WORKER-RESUME and MN-COMPOSED-MIXED are declared once, in their windows. |
+| `TestNginxPinCase` | 5 | 10036 | NGX-PIN reads the pin back from the hosts, not from the installer's word. |
+| `TestInsecurePeerSan` | 1 | 9841 | The independent probe reports SAN even when it does not verify the peer. |
+| `TestBackupProbeScript` | 3 | 5839 | `backup_probe_script` reads an archive without disclosing what it holds. |
+| `TestBackupCase` | 20 | 5973 | MN-BACKUP: both archive types come out of the operator's own interface. |
+| `TestBackupArchiveParsing` | 2 | 6156 | The archive path is the one line the product prints, and nothing else. |
+| `TestBackupVolumeProbe` | 7 | 6267 | What the container is asked about its archive store before anything is written. |
+| `TestArtifactLeaks` | 6 | 6325 | The artifact tree is scanned by shape, never by trusting a file name alone. |
+| `TestBackupVolumeCase` | 16 | 6374 | MN-BACKUP-VOL: the unencrypted archives never leave a run-owned volume. |
+| `TestBackupRejectCase` | 12 | 6640 | MN-BACKUP-BAD: a restore refuses what it cannot honour, and touches nothing. |
+| `TestRestoreScope` | 8 | 7088 | The probe's restore steps, driven through the HTTP the Panel really serves. |
+| `TestRestoreCase` | 25 | 7475 | MN-RESTORE: the product restores what its own archive captured, on both roles. |
+| `TestNodeEnvProbe` | 4 | 7654 | The Worker fingerprint is one line of key=value facts, and nothing else. |
+| `TestWorkerOutageCase` | 7 | 4478 | MN-OUTAGE fails closed on every way the degradation could be misread. |
+| `TestWorkerPeerWait` | 2 | 4630 | The control dial is waited for, never inferred from the Panel's flag. |
+| `TestWorkerRestartCase` | 8 | 4666 | MN-RESTART proves a new process came up without a new registration. |
+| `TestSshServiceDownCase` | 13 | 1780 | MN-SSH-DOWN: losing sshd blocks the controller and nothing else. |
+| `TestWorkerUnitControl` | 3 | 4785 | The unit action is the operator's own and its exit code is never lost. |
+| `TestMasterAccessCase` | 9 | 4990 | FW-03 is only a firewall verdict when the denials are attributable. |
+| `TestDuplicateAddCase` | 16 | 6916 | MN-DUP-ADD: the second registration is refused before anything is mutated. |
+| `TestIpv6PolicyCase` | 17 | 5177 | FW-04 only means something if both branches are forced, not inherited. |
+| `TestPacketWrongHostCase` | 7 | 7690 | MN-PKT-03: a correct Worker payload judged as the Master's has to fail. |
+| `TestVisionCompensationCase` | 23 | 7952 | VIS-06: an incomplete compensation is reported, not hidden. |
+| `TestAddNodeRefusedCase` | 6 | 8721 | MN-ADD-NODE-REFUSED: refused before any Worker mutation. |
+| `TestPartialSuccessCase` | 10 | 8284 | MN-PARTIAL-SUCCESS: one Worker fails, its sibling survives, the code says so. |
+| `TestWizardFlowCase` | 13 | 8574 | MN-WIZARD-FLOW: one plan card, a mixed batch, one retry, the menu. |
+| `TestNodeNameCase` | 8 | 8495 | MN-NODE-NAME: the proposal counts the Panel, the record keeps the country. |
+| `TestEnvContractCase` | 11 | 9042 | MN-ENV-CONTRACT: the case body itself runs, not only its assertions. |
 
 ### `tests/test_podman_mutation_baseline.py` — Suite nonroot: compensation restores every transaction-owned resource.
 
