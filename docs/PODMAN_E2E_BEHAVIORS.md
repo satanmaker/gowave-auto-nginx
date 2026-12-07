@@ -13,11 +13,11 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 46 across 9 areas, naming 288 of 288 catalog cases.
+Behaviours: 47 across 9 areas, naming 291 of 291 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
-| installation | 11 | 32 | 15 |
+| installation | 12 | 33 | 17 |
 | provisioning | 8 | 29 | 19 |
 | subscription-representations | 2 | 8 | 4 |
 | data-plane | 5 | 51 | 11 |
@@ -31,8 +31,9 @@ Behaviours: 46 across 9 areas, naming 288 of 288 catalog cases.
 
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
+| Runtime evidence measures the mounted product and refuses missing provenance | aio, multi-node, panel-only | pr | `DIST-RUNTIME` | `DIST-RUNTIME-REFUSED` |
 | A disposable host is accepted or refused before it is touched | aio, multi-node | pre-push | `ENV-01`, `VIS-GATE` | `ENV-02` |
-| The documented All-in-One install provisions the Panel and its node | aio | pre-push | `AIO-INSTALL`, `AIO-PACKAGES`, `AIO-PRESTART-WINDOW` | `AIO-NEG-PORT`, `AIO-UNREACHABLE` |
+| The documented All-in-One install provisions the Panel and its node | aio | pre-push | `AIO-INSTALL`, `AIO-PACKAGES`, `AIO-PRESTART-WINDOW` | `AIO-NEG-PORT`, `AIO-UNREACHABLE`, `DIST-BOOTSTRAP` |
 | The installed host keeps serving across a restart and a repeated install | aio, multi-node | pre-push | `AIO-01`, `AIO-02`, `AIO-03`, `AIO-04`, `AIO-05`, `AIO-06`, `AIO-RESTART`, `AIO-IDEMPOTENT` | `AIO-NEG-DEP` |
 | The Panel API answers its documented caller and refuses the rest | aio, multi-node | pre-push | `AIO-AUTH`, `AIO-CLIENT`, `APIC-01`, `AIO-AUTH-NEG` | `NEG-15` |
 | Every installed component reports its exact pinned version | aio, multi-node | pre-push | `VER-01`, `VER-03` | `VER-02`, `AIO-NEG-PIN` |

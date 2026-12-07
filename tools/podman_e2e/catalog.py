@@ -196,6 +196,27 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "All-in-One Master VPS Installation Verification",
     },
     {
+        "id": "DIST-RUNTIME",
+        "requirement": "Trustworthy result and diagnostics",
+        "assertion": "The installed container reads the exact runtime manifest and every payload digest from /repo, finds no development tree or product fallback in /harness, matches the recorded product identity, and refuses a missing-manifest mutation.",
+        "topology": ["aio", "multi-node", "panel-only"],
+        "promotion_target": "Trustworthy result and diagnostics",
+    },
+    {
+        "id": "DIST-RUNTIME-REFUSED",
+        "requirement": "Trustworthy result and diagnostics",
+        "assertion": "A missing runtime manifest makes the container-side inventory probe fail for that missing path, while the unmodified inventory still verifies and no product filesystem is mutated.",
+        "topology": ["aio", "multi-node", "panel-only"],
+        "promotion_target": "Trustworthy result and diagnostics",
+    },
+    {
+        "id": "DIST-BOOTSTRAP",
+        "requirement": "Trustworthy result and diagnostics",
+        "assertion": "The unmodified bootstrap uses real curl through a trusted isolated HTTPS fixture, preserves input, literal arguments and product exit status, reuses the same version, refuses corrupt archive bytes without changing current, and reenters the exact version offline after current changes.",
+        "topology": ["aio"],
+        "promotion_target": "Trustworthy result and diagnostics",
+    },
+    {
         "id": "PO-UNREACHABLE",
         "requirement": "Independent Panel-only acceptance topology",
         "assertion": "On a Panel host that offers the add-node menu, an address no probe reaches is put to the operator as continue, skip or stop, and answering skip reports the node as skipped without contacting it, asking for a host key, or changing the Panel's inventory.",

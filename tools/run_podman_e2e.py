@@ -497,6 +497,21 @@ def plan_adoption(args: argparse.Namespace, source: Dict[str, object]) -> Adopti
             f"--reuse {run_id}: the setup record names artifact root {recorded_root}, but {directory} "
             "is not in it; a copy of a run directory is not the run its containers belong to"
         )
+    requested_archive = getattr(args, 'runtime_archive', None)
+    recorded_product = record.get('product')
+    if (requested_archive is None) != (recorded_product is None):
+        raise ReuseRefused('--reuse: source/runtime product kind differs from the kept cell')
+    if requested_archive is not None:
+        from tools.verify_distribution import archive_identity
+        try:
+            identity = archive_identity(requested_archive.resolve())
+        except (ValueError, OSError) as exc:
+            raise ReuseRefused('--reuse: runtime archive refused: ' + str(exc)) from exc
+        if identity != recorded_product:
+            raise ReuseRefused('--reuse: runtime archive identity differs from the kept cell')
+        for field in ('product_root', 'harness_root'):
+            if not Path(str(record.get(field) or '')).is_dir() or not record.get(field):
+                raise ReuseRefused('--reuse: kept runtime directory is missing: ' + field)
     apply_reuse_record(args, record)
     facts = reuse_result_facts(directory, record)
     containers = verify_adoption(record)
@@ -833,6 +848,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         context.product_root = context.secret_dir / "runtime-product"
         context.harness_root = context.secret_dir / "runtime-harness"
         context.environment["product"] = identity
+        if adoption is not None:
+            context.product_root = Path(adoption.record['product_root'])
+            context.harness_root = Path(adoption.record['harness_root'])
     podman = Podman(context)
     runner = Runner(context)
     if args.require_group:

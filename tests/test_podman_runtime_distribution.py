@@ -55,6 +55,48 @@ class TestRuntimeMount(unittest.TestCase):
         self.assertEqual(argv[-1], '/harness/tools/podman_e2e/ingress_probe.py')
         self.assertIn('exec', argv)
 
+    def test_missing_product_module_cannot_fall_back_to_harness(self):
+        import tempfile
+        from tools.podman_e2e.panel_surface import _client_source
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            harness, product = root / 'harness', root / 'product'
+            (harness / 'modules').mkdir(parents=True)
+            product.mkdir()
+            (harness / 'modules/api_client.py').write_text('unexpected fallback')
+            with self.assertRaises(FileNotFoundError):
+                _client_source('modules/api_client.py', harness, product)
+            (product / 'modules').mkdir()
+            (product / 'modules/api_client.py').write_text('actual product')
+            self.assertEqual(_client_source('modules/api_client.py', harness, product), 'actual product')
+
+    def test_runtime_cases_are_declared_in_all_three_topologies(self):
+        import tempfile
+        from tools.podman_e2e import aio, multi_node, panel_only, distribution_cases
+        from tools.podman_e2e.runner import RunContext
+        with tempfile.TemporaryDirectory() as temporary:
+            for name, module in (('aio', aio), ('multi-node', multi_node), ('panel-only', panel_only)):
+                with self.subTest(topology=name):
+                    context = RunContext(name, Path(temporary), budget_seconds=60)
+                    self.addCleanup(context.run_cleanup)
+                    cases = module.cases(SimpleNamespace(context=context))
+                    ids = [case.id for case in cases]
+                    self.assertIn(distribution_cases.CASE_ID, ids)
+                    self.assertIn(distribution_cases.REFUSED_CASE_ID, ids)
+
+    def test_runtime_case_rejects_foreign_manifest(self):
+        import json
+        from tools.podman_e2e.distribution_cases import case_runtime
+        identity = {'product_commit': 'a' * 40, 'runtime_manifest_sha256': 'b' * 64}
+        facts = {'commit': 'f' * 40, 'manifest_sha256': 'b' * 64, 'errors': [], 'file_count': 65}
+        product = SimpleNamespace(
+            context=SimpleNamespace(environment={'product': identity}),
+            require_installed=lambda: SimpleNamespace(target_name='target'),
+            podman=SimpleNamespace(exec=lambda *args, **kwargs:
+                                   SimpleNamespace(returncode=0, stdout=json.dumps(facts), stderr='')))
+        with self.assertRaisesRegex(AssertionError, 'commit differs'):
+            case_runtime(product)
+
     def test_exec_passes_rewritten_arguments(self):
         instance, captured = self.make(Path('/tmp/product'), Path('/tmp/harness'))
         instance._run = lambda args, **kwargs: captured.setdefault('args', list(args))

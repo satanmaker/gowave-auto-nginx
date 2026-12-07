@@ -206,6 +206,9 @@ be published.
 ## Podman-first cases awaiting live promotion
 
 - **AIO-INSTALL** — promotion target: All-in-One Master VPS Installation Verification
+- **DIST-RUNTIME** — promotion target: Trustworthy result and diagnostics
+- **DIST-RUNTIME-REFUSED** — promotion target: Trustworthy result and diagnostics
+- **DIST-BOOTSTRAP** — promotion target: Trustworthy result and diagnostics
 - **PO-UNREACHABLE** — promotion target: Independent Panel-only acceptance topology
 - **AIO-UNREACHABLE** — promotion target: Independent All-in-One acceptance topology
 - **MN-NODE-NAME** — promotion target: Distributed Worker VPS Deployment Verification

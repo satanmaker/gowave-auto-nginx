@@ -811,6 +811,15 @@ requirements:
           - "Suite Nonroot"
 
 cases_by_requirement:
+  - requirement: Trustworthy result and diagnostics
+    cases: [DIST-RUNTIME, DIST-RUNTIME-REFUSED, DIST-BOOTSTRAP]
+    topologies: [aio, multi-node, panel-only]
+    tests: [tests.test_podman_runtime_distribution.TestRuntimeMount]
+    jobs: [aio, multi-node, panel-only]
+    reason: >-
+      Runtime archive provenance is read from the mounted product, not inferred
+      from the harness checkout; the missing-manifest mutation refuses evidence
+      that cannot identify the measured payload.
   - requirement: Independent Panel-only acceptance topology
     cases: [PO-UNREACHABLE]
     reason: >-

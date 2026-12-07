@@ -269,14 +269,21 @@ Reentry: use the printed full version path with PYTHONDONTWRITEBYTECODE=1, never
             endpoint = 'latest' if release == 'stable' else 'tags/' + release
             metadata = read_json(fetch('https://api.github.com/repos/' + REPOSITORY + '/releases/' + endpoint,
                                        scratch / 'release.json', 2 * 1024 * 1024))
+            if not isinstance(metadata, dict):
+                refuse('release metadata must be a JSON object')
             tag = metadata.get('tag_name', '')
+            if not isinstance(tag, str):
+                refuse('release tag must be a string')
             if (metadata.get('draft') is not False or metadata.get('prerelease') is not bool(dev)
                     or (release != 'stable' and tag != release)
                     or (not dev and not re.fullmatch(VERSION, tag))):
                 refuse('release selection mismatch for ' + release)
             pattern = r'gowave-auto-nginx-runtime-' + re.escape(tag) + r'-([0-9a-f]{12})\.tar\.gz'
             assets = metadata.get('assets', [])
-            archives = [asset for asset in assets if re.fullmatch(pattern, asset.get('name', ''))]
+            if not isinstance(assets, list) or not all(
+                    isinstance(item, dict) and isinstance(item.get('name'), str) for item in assets):
+                refuse('release assets must be named JSON objects')
+            archives = [asset for asset in assets if re.fullmatch(pattern, asset['name'])]
             if len(archives) != 1:
                 refuse('release must contain exactly one runtime archive')
             asset = archives[0]

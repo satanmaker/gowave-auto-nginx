@@ -113,6 +113,9 @@ def verify(archive, results, catalog_path=None):
         key = (record.get('topology'), record.get('distribution'))
         require(key in expected and key not in cells, 'unknown or duplicate topology/distribution')
         require(record.get('schema') == 'gowave-podman-e2e-result/v1', 'invalid result schema')
+        if record.get('overall') in {'INCOMPLETE', 'BLOCKED'}:
+            return 2, {'verdict': 'INCOMPLETE', 'reason': 'unfinished acceptance cell',
+                       'topology': key[0], 'distribution': key[1]}
         require(record.get('overall') == 'PASS', 'non-PASS result')
         require(record.get('reused') is False and not record.get('reused_from'), 'reused/partial result')
         require((record.get('environment') or {}).get('product') == identity, 'product identity mismatch')
@@ -140,10 +143,12 @@ def main(argv=None):
     parser.add_argument('--archive', type=Path, required=True)
     parser.add_argument('--results', type=Path, required=True)
     args = parser.parse_args(argv)
+    destination = args.archive.with_name(args.archive.name + '.acceptance.json')
     try:
+        if destination.exists() or destination.is_symlink():
+            destination.unlink()
         code, report = verify(args.archive, args.results)
         if code == 0:
-            destination = args.archive.with_name(args.archive.name + '.acceptance.json')
             descriptor, temporary = tempfile.mkstemp(prefix='.acceptance-', dir=destination.parent)
             try:
                 with os.fdopen(descriptor, 'w') as stream:
