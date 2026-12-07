@@ -237,7 +237,12 @@ WORKER_EDGE_REALITY_PORT = 8443
 WORKER_EDGE_VISION_PORT = 8444
 # A management path is closed before static handling, so the exact block is the
 # refusal: a second `/api/` location would be the route that publishes it.
-WORKER_EDGE_API_BLOCK = "location ^~ /api/ {\n        return 444;\n    }"
+WORKER_EDGE_API_BLOCK = (
+    "location ^~ /api/ {\n"
+    "        access_log /var/log/nginx/gowave-http-refusal.log gowave_worker_refusal;\n"
+    "        return 444;\n"
+    "    }"
+)
 WORKER_EDGE_MANAGEMENT_PATHS: Sequence[str] = (
     "/api/", "/api/sub/", "/api/nodes", "/api/auth/login",
 )
@@ -7882,7 +7887,7 @@ def case_acme80(product: MultiNodeProduct) -> Dict[str, Any]:
     old_panel = host.panel_domain
     roles = (
         ("master", "the Master", host.target_name, host.panel_domain, ACME_MASTER_VHOST, True),
-        ("worker", "the Worker", host.worker_name, host.worker_domain, ACME_WORKER_VHOST, False),
+        ("worker", "the Worker", host.worker_name, host.worker_domain, ACME_WORKER_VHOST, True),
     )
     evidence: Dict[str, Any] = {"token": token, "roles": {}}
 
@@ -8947,7 +8952,7 @@ def worker_renewal_answer(case_id: str, product: MultiNodeProduct,
     )
     facts = require_acme_vhost(
         case_id, "the Worker", parse_acme_vhost(read.stdout or ""),
-        [host.worker_domain, host.worker_reality_domain], False,
+        [host.worker_domain, host.worker_reality_domain], True,
     )
     return {
         "vhost": ACME_WORKER_VHOST,
