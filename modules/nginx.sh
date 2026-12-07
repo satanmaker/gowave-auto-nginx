@@ -1224,6 +1224,7 @@ configure_certbot_deploy_hook() {
 # The local ACME fixture is a test-only trust anchor. Its endpoint is pinned so
 # enabling test mode never turns GOWAVE_ACME_SERVER into an arbitrary-URL option.
 GOWAVE_ACME_TEST_ENDPOINT="https://pebble.testbed.internal:14000/dir"
+GOWAVE_ACME_STAGING_ENDPOINT="https://acme-staging-v02.api.letsencrypt.org/directory"
 
 acme_test_mode_enabled() {
     [[ "${GOWAVE_ACME_TEST_MODE:-0}" == "1" ]]
@@ -1263,18 +1264,29 @@ run_certbot() {
     certbot "$@"
 }
 
-# verify_renewal_dry_run LINEAGE [CERTBOT_ARGS...]
+# verify_renewal_dry_run LINEAGE
 # The issuance that just succeeded says nothing about renewal: the port-80
 # webroot vhost, the authenticator recorded in `renewal/<lineage>.conf` and the
 # deploy hook all take part only when a renewal runs. A dry run revalidates one
 # named lineage through that recorded path while NGINX serves, and it stores no
 # certificate, so it changes nothing a host already has — including lineages
-# this product does not own.
+# this product does not own. Endpoint selection stays isolated from issuance
+# arguments: public ACME dry runs always target Let's Encrypt staging, while
+# validated local fixture mode uses the pinned Pebble endpoint and CA trust.
 verify_renewal_dry_run() {
     local lineage="${1:?a lineage name is required}"
-    shift
+    if (( $# != 1 )); then
+        echo "Error: verify_renewal_dry_run accepts only a lineage name." >&2
+        return 1
+    fi
+    validate_acme_server "${GOWAVE_ACME_SERVER:-}" || return 1
+    local dry_run_server="$GOWAVE_ACME_STAGING_ENDPOINT"
+    if acme_test_mode_enabled && [[ "${GOWAVE_ACME_SERVER:-}" == "$GOWAVE_ACME_TEST_ENDPOINT" ]]; then
+        dry_run_server="$GOWAVE_ACME_TEST_ENDPOINT"
+    fi
     echo "Verifying renewal of the $lineage lineage with a dry run..."
-    run_certbot renew --dry-run --cert-name "$lineage" --non-interactive "$@"
+    run_certbot renew --dry-run --cert-name "$lineage" --non-interactive \
+        --no-random-sleep-on-renew --server "$dry_run_server"
 }
 
 validate_acme_server() {

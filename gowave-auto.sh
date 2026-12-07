@@ -685,10 +685,10 @@ cmd_install() {
         return 0
     }
 
-    # Declared here, not inside `acquire_certificates`: the renewal dry run
-    # below re-reads this array, and a `local` in the nested function disappears
-    # with its return. Without it the dry run would fall back to the public CA
-    # while every order used the configured one.
+    # Issuance-only extra arguments for `certbot certonly`. Installation-time
+    # renewal dry runs select their own staging or validated fixture endpoint
+    # separately, so explicit production issuance never redirects dry runs to
+    # production.
     local -a certbot_extra_args=()
     if [[ -n "${GOWAVE_ACME_SERVER:-}" ]]; then
         certbot_extra_args+=(--server "$GOWAVE_ACME_SERVER")
@@ -816,7 +816,7 @@ cmd_install() {
     CURRENT_STEP="install: renewal dry run"
     local owned_lineage
     for owned_lineage in "$panel_lineage" "$reality_lineage" ${vision_lineage:+"$vision_lineage"}; do
-        if ! verify_renewal_dry_run "$owned_lineage" "${certbot_extra_args[@]}"; then
+        if ! verify_renewal_dry_run "$owned_lineage"; then
             echo "Error: the renewal dry run for $owned_lineage failed; a certificate this run installed would not renew." >&2
             return 1
         fi

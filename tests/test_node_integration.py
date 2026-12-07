@@ -3415,6 +3415,7 @@ class TestWorkerLineageSelection(unittest.TestCase):
         """Renewal is a separate path: it runs the port-80 vhost and the hook, so
         the step that makes the production config live is the only place a dry run
         means anything, and it may name only the lineages this Worker owns."""
+        import hashlib
         script = NODE_AUTO_SH.read_text(encoding="utf-8")
         payload = script[script.index("cat <<'RUNNER_FUNCS'"):]
         payload = payload[:payload.index("\nRUNNER_FUNCS\n")]
@@ -3430,8 +3431,153 @@ class TestWorkerLineageSelection(unittest.TestCase):
         self.assertLess(body.index("_NGINX_CONFIGS_CREATED=1"), dry_run)
         self.assertIn('for owned_lineage in "$worker_lineage" "$reality_lineage" '
                       '${vision_lineage:+"$vision_lineage"}; do', body)
+        self.assertNotIn('"${certbot_extra_args[@]}"', body[dry_run:dry_run + 120],
+                         "Worker dry run must not forward issuance args")
         self.assertIn("renew --dry-run --cert-name", payload)
         self.assertNotIn("certonly --dry-run", payload)
+        # Issuance calls in configure_edge_nginx must never carry the renew-only delay flag.
+        certonly_section = body[:body.index("verify_worker_certificate() {")]
+        self.assertNotIn("--no-random-sleep-on-renew", certonly_section)
+
+        # Exercise the rendered SSH payload with a recording certbot stub.
+        staging = "https://acme-staging-v02.api.letsencrypt.org/directory"
+        production = "https://acme-v02.api.letsencrypt.org/directory"
+        pebble = "https://pebble.testbed.internal:14000/dir"
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            bin_dir = tmp / "bin"
+            bin_dir.mkdir()
+            calls = tmp / "calls.jsonl"
+            fake_certbot = bin_dir / "certbot"
+            fake_certbot.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, os, sys\n"
+                f"with open({str(calls)!r}, 'a', encoding='utf-8') as f:\n"
+                "    f.write(json.dumps({\n"
+                "        'argv': sys.argv[1:],\n"
+                "        'REQUESTS_CA_BUNDLE': os.environ.get('REQUESTS_CA_BUNDLE', ''),\n"
+                "        'SSL_CERT_FILE': os.environ.get('SSL_CERT_FILE', ''),\n"
+                "    }) + '\\n')\n"
+                "raise SystemExit(int(os.environ.get('FAKE_CERTBOT_STATUS', '0')))\n",
+                encoding="utf-8",
+            )
+            fake_certbot.chmod(0o755)
+            import base64
+            ca_file = tmp / "pebble-ca.pem"
+            ca_bytes = b"-----BEGIN CERTIFICATE-----\nWORKERCA\n-----END CERTIFICATE-----\n"
+            ca_file.write_bytes(ca_bytes)
+            ca_sha = hashlib.sha256(ca_bytes).hexdigest()
+            ca_b64 = base64.b64encode(ca_bytes).decode("ascii")
+
+            run_counter = 0
+
+            def run_rendered_dry_run(extra_env: dict[str, str], lineage: str = "worker.example.com-0001",
+                                     extra_args: str = "", fake_status: int = 0,
+                                     remote_override: str = ""):
+                nonlocal run_counter
+                run_counter += 1
+                if calls.exists():
+                    calls.unlink()
+                cap_dir = tmp / f"capture-{run_counter}"
+                cap_dir.mkdir()
+                rendered = capture_remote_script(
+                    cap_dir, "remote_payload", "127.0.0.1", "22",
+                    "worker.example.com", "reality.example.com", "root",
+                    extra_env=extra_env,
+                )
+                funcs = cap_dir / "rendered-funcs.sh"
+                funcs.write_text(
+                    "\n".join(
+                        line for line in rendered.splitlines()
+                        if not line.startswith('main "$@"')
+                    ) + "\n",
+                    encoding="utf-8",
+                )
+                env = os.environ.copy()
+                env["PATH"] = f"{bin_dir}:{env['PATH']}"
+                env["FAKE_CERTBOT_STATUS"] = str(fake_status)
+                for key in (
+                    "GOWAVE_ACME_SERVER",
+                    "GOWAVE_ACME_TEST_MODE",
+                    "GOWAVE_ACME_TEST_CA_FILE",
+                    "GOWAVE_ACME_TEST_CA_SHA256",
+                    "GOWAVE_ACME_TEST_CA_B64",
+                ):
+                    env.pop(key, None)
+                materialized_ca = cap_dir / "worker-acme-test-ca.pem"
+                cmd = (
+                    f'source "{funcs}"\n'
+                    'if [[ "${GOWAVE_ACME_TEST_MODE:-0}" == "1" && -n "${GOWAVE_ACME_TEST_CA_B64:-}" ]]; then\n'
+                    f'    printf "%s" "$GOWAVE_ACME_TEST_CA_B64" | base64 -d > "{materialized_ca}"\n'
+                    f'    export GOWAVE_ACME_TEST_CA_FILE="{materialized_ca}"\n'
+                    'fi\n'
+                    f'{remote_override}\n'
+                    f'verify_renewal_dry_run "{lineage}" {extra_args}\n'
+                )
+                res = subprocess.run(["bash", "-Eeuo", "pipefail", "-c", cmd],
+                                     capture_output=True, text=True, env=env)
+                records = (
+                    [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines()]
+                    if calls.exists() else []
+                )
+                return res, records, str(materialized_ca)
+
+            # 1. Explicit production issuance still targets staging for dry run with no random delay.
+            res, records, _ = run_rendered_dry_run({"GOWAVE_ACME_SERVER": production})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(len(records), 1, records)
+            argv = records[0]["argv"]
+            self.assertEqual(argv[:2], ["renew", "--dry-run"])
+            self.assertEqual(argv[argv.index("--cert-name") + 1], "worker.example.com-0001")
+            self.assertIn("--non-interactive", argv)
+            self.assertIn("--no-random-sleep-on-renew", argv)
+            self.assertEqual(argv[argv.index("--server") + 1], staging)
+            self.assertNotIn("--run-deploy-hooks", argv)
+            self.assertEqual(records[0]["REQUESTS_CA_BUNDLE"], "")
+
+            # 2. Fixture mode uses pinned Pebble with CA trust intact and no random delay.
+            res, records, materialized_ca = run_rendered_dry_run({
+                "GOWAVE_ACME_TEST_MODE": "1",
+                "GOWAVE_ACME_SERVER": pebble,
+                "GOWAVE_ACME_TEST_CA_FILE": str(ca_file),
+                "GOWAVE_ACME_TEST_CA_B64": ca_b64,
+                "GOWAVE_ACME_TEST_CA_SHA256": ca_sha,
+            })
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(len(records), 1, records)
+            argv = records[0]["argv"]
+            self.assertIn("--no-random-sleep-on-renew", argv)
+            self.assertEqual(argv[argv.index("--server") + 1], pebble)
+            self.assertEqual(records[0]["REQUESTS_CA_BUNDLE"], materialized_ca)
+            self.assertEqual(records[0]["SSL_CERT_FILE"], materialized_ca)
+
+            # 3. Fixture mode with bad CA digest on the Worker fails closed before running certbot.
+            res, records, _ = run_rendered_dry_run(
+                {
+                    "GOWAVE_ACME_TEST_MODE": "1",
+                    "GOWAVE_ACME_SERVER": pebble,
+                    "GOWAVE_ACME_TEST_CA_FILE": str(ca_file),
+                    "GOWAVE_ACME_TEST_CA_B64": ca_b64,
+                    "GOWAVE_ACME_TEST_CA_SHA256": ca_sha,
+                },
+                remote_override='export GOWAVE_ACME_TEST_CA_SHA256="' + ("0" * 64) + '"',
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertEqual(records, [], "bad CA digest must fail before invoking certbot")
+
+            # 4. Nonzero Certbot status propagates so configure_edge_nginx fails before completing.
+            res, records, _ = run_rendered_dry_run({"GOWAVE_ACME_SERVER": production}, fake_status=9)
+            self.assertEqual(res.returncode, 9)
+            self.assertEqual(len(records), 1)
+
+            # 5. Extra forwarded arguments are refused rather than overriding --server.
+            res, records, _ = run_rendered_dry_run(
+                {"GOWAVE_ACME_SERVER": production},
+                extra_args=f'"--server" "{production}"',
+            )
+            self.assertNotEqual(res.returncode, 0)
+            self.assertEqual(records, [])
 
     def test_the_rendered_vhosts_use_the_selected_directories(self):
         script = NODE_AUTO_SH.read_text(encoding="utf-8")
