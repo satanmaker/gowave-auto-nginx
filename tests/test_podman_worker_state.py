@@ -482,9 +482,9 @@ class TestWorkerConfigCase(unittest.TestCase):
 
     def test_the_healthy_worker_satisfies_the_case(self):
         evidence, _product = run_case(multi_node.case_worker_config)
-        self.assertEqual(evidence["declared_inbound_count"], 4)
-        self.assertEqual(evidence["worker_inbound_count"], 4)
-        self.assertEqual(evidence["applied_inbound_count"], 5)
+        self.assertEqual(evidence["declared_inbound_count"], 5)
+        self.assertEqual(evidence["worker_inbound_count"], 5)
+        self.assertEqual(evidence["applied_inbound_count"], 6)
         self.assertEqual(evidence["api_inbound_tag"], multi_node.NODE_API_INBOUND_TAG)
         self.assertEqual(evidence["api_inbound_type"], "tunnel")
         self.assertEqual(evidence["api_inbound_listen"], "/run/gowave-node/xray.sock")
@@ -526,8 +526,8 @@ class TestWorkerConfigCase(unittest.TestCase):
         evidence, _product = run_case(
             multi_node.case_worker_config, vision=True, worker_vision=True,
         )
-        self.assertEqual(evidence["worker_inbound_count"], 5)
-        self.assertEqual(evidence["declared_inbound_count"], 5)
+        self.assertEqual(evidence["worker_inbound_count"], 6)
+        self.assertEqual(evidence["declared_inbound_count"], 6)
 
     def test_a_panel_that_declares_no_inbound_is_refused(self):
         cluster = healthy_cluster()
@@ -541,7 +541,7 @@ class TestWorkerConfigCase(unittest.TestCase):
         worker_record(cluster)["inbound_specs"].pop()
         with self.assertRaises(AssertionError) as caught:
             run_case(multi_node.case_worker_config, cluster)
-        self.assertIn("expected 4", str(caught.exception))
+        self.assertIn("expected 5", str(caught.exception))
 
     def test_a_config_that_cannot_be_parsed_is_refused(self):
         report = worker_state()
@@ -555,7 +555,7 @@ class TestWorkerConfigCase(unittest.TestCase):
         report["applied"]["inbounds"].pop()
         with self.assertRaises(AssertionError) as caught:
             run_case(multi_node.case_worker_config, report=report)
-        self.assertIn("while the Panel assigned it 4", str(caught.exception))
+        self.assertIn("while the Panel assigned it 5", str(caught.exception))
 
     def test_a_config_without_outbounds_is_refused(self):
         report = worker_state()
@@ -593,7 +593,7 @@ class TestWorkerConfigCase(unittest.TestCase):
         report["applied"]["api"]["listen"] = "127.0.0.1:10085"
         evidence, _product = run_case(multi_node.case_worker_config, report=report)
         self.assertEqual(evidence["api_inbound_tag"], "")
-        self.assertEqual(evidence["worker_inbound_count"], 4)
+        self.assertEqual(evidence["worker_inbound_count"], 5)
 
     def test_an_inbound_the_worker_does_not_load_is_refused(self):
         cluster = healthy_cluster()
@@ -628,7 +628,7 @@ class TestWorkerConfigCase(unittest.TestCase):
         evidence, _product = run_case(multi_node.case_worker_config, report=report)
         self.assertEqual(evidence["applied_source"], "internal")
         self.assertEqual(evidence["discovery_mode"], "0o600")
-        self.assertEqual(evidence["worker_inbound_count"], 4)
+        self.assertEqual(evidence["worker_inbound_count"], 5)
 
     def test_a_publicly_readable_discovery_record_is_refused(self):
         report = worker_state()

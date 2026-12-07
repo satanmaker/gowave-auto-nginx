@@ -484,7 +484,8 @@ class TestCountryScope(unittest.TestCase):
         install = source[source.index("cmd_install() {"):source.index("\ncmd_node() {")]
         self.assertEqual(install.count("wizard_local_node_identity"), 1,
                          "a Panel-only host runs no local node, so it must not ask")
-        start = install.index('if [[ "$install_mode" == "all-in-one" ]]')
+        local_node_step = install.index('CURRENT_STEP="install: local node"')
+        start = install.index('if [[ "$install_mode" == "all-in-one" ]]', local_node_step)
         # The leading newline keeps the search from matching an inner `fi` that
         # happens to end a more deeply indented `if`.
         branch = install[start:install.index("\n    else\n", start)]
