@@ -1073,10 +1073,10 @@ class TestMultiNodeCounts(unittest.TestCase):
 
     def test_the_four_vision_combinations_are_named_and_counted(self):
         expected = {
-            (False, False): ("neither", 16),
-            (True, False): ("master-only", 18),
-            (False, True): ("worker-only", 18),
-            (True, True): ("both", 20),
+            (False, False): ("neither", 20),
+            (True, False): ("master-only", 22),
+            (False, True): ("worker-only", 22),
+            (True, True): ("both", 24),
         }
         for flags, (name, count) in expected.items():
             product = self._product(*flags)
@@ -1084,10 +1084,10 @@ class TestMultiNodeCounts(unittest.TestCase):
             self.assertEqual(product.positive_case_count, count)
 
     def test_the_inbound_total_follows_the_per_node_configuration(self):
-        self.assertEqual(self._product().expected_inbound_total, 8)
-        self.assertEqual(self._product(vision=True).expected_inbound_total, 9)
-        self.assertEqual(self._product(worker_vision=True).expected_inbound_total, 9)
-        self.assertEqual(self._product(True, True).expected_inbound_total, 10)
+        self.assertEqual(self._product().expected_inbound_total, 10)
+        self.assertEqual(self._product(vision=True).expected_inbound_total, 11)
+        self.assertEqual(self._product(worker_vision=True).expected_inbound_total, 11)
+        self.assertEqual(self._product(True, True).expected_inbound_total, 12)
 
     def test_the_count_comes_from_the_matrix_not_from_this_module(self):
         data = matrix.load()
@@ -1158,28 +1158,28 @@ class TestMatrixCase(unittest.TestCase):
             multi_node.case_matrix(product)
         self.assertIn(expected_text, str(caught.exception))
 
-    def test_the_vision_less_run_owes_the_sixteen_tuples_on_both_clients(self):
+    def test_the_vision_less_run_owes_the_twenty_tuples_on_both_clients(self):
         product, expected = self.product()
         evidence = multi_node.case_matrix(product)
-        self.assertEqual(len(expected), 16)
+        self.assertEqual(len(expected), 20)
         self.assertEqual(evidence["vision"], "neither")
-        self.assertEqual(evidence["inbounds"], 8)
+        self.assertEqual(evidence["inbounds"], 10)
         self.assertEqual(evidence["clients"], 2)
-        self.assertEqual(evidence["expected_positive_cases"], 16)
-        self.assertEqual(evidence["declared_cases"], 16)
-        self.assertEqual(evidence["executed_cases"], 16)
-        self.assertEqual(evidence["passed_cases"], 16)
+        self.assertEqual(evidence["expected_positive_cases"], 20)
+        self.assertEqual(evidence["declared_cases"], 20)
+        self.assertEqual(evidence["executed_cases"], 20)
+        self.assertEqual(evidence["passed_cases"], 20)
         self.assertEqual(evidence["per_node"]["master"],
-                         {"inbounds": 4, "clients": ["mihomo", "xray"], "cases": 8})
+                         {"inbounds": 5, "clients": ["mihomo", "xray"], "cases": 10})
         self.assertEqual(evidence["per_node"]["worker"],
-                         {"inbounds": 4, "clients": ["mihomo", "xray"], "cases": 8})
+                         {"inbounds": 5, "clients": ["mihomo", "xray"], "cases": 10})
 
     def test_each_vision_combination_owes_its_own_positive_count(self):
         expected = {
-            (False, False): ("neither", 16, 4, 4),
-            (True, False): ("master-only", 18, 5, 4),
-            (False, True): ("worker-only", 18, 4, 5),
-            (True, True): ("both", 20, 5, 5),
+            (False, False): ("neither", 20, 5, 5),
+            (True, False): ("master-only", 22, 6, 5),
+            (False, True): ("worker-only", 22, 5, 6),
+            (True, True): ("both", 24, 6, 6),
         }
         for flags, (name, count, master_inbounds, worker_inbounds) in expected.items():
             product, expected_ids = self.product(*flags)
@@ -1233,7 +1233,7 @@ class TestMatrixCase(unittest.TestCase):
         _, expected = self.product()
         results = {case_id: "PASS" for case_id in expected}
         results["MN-DP-master-EXTRA-mihomo"] = "PASS"
-        self.reject("but the matrix declares 16", results=results)
+        self.reject("but the matrix declares 20", results=results)
 
     def test_a_matrix_count_its_own_inbounds_do_not_produce_fails_the_run(self):
         product, _expected = self.product()
@@ -1333,14 +1333,14 @@ class TestEgressCase(unittest.TestCase):
         product, expected = self.product()
         plan = product.topology.plan
         evidence = multi_node.case_egress(product)
-        self.assertEqual(len(expected), 16)
+        self.assertEqual(len(expected), 20)
         self.assertEqual(evidence["master_identity"], plan.data_target_ip)
         self.assertEqual(evidence["worker_identity"], plan.data_worker_ip)
-        self.assertEqual(evidence["attributed_cases"], 16)
+        self.assertEqual(evidence["attributed_cases"], 20)
         self.assertEqual(evidence["per_node"]["master"],
-                         {"identity": plan.data_target_ip, "cases": 8})
+                         {"identity": plan.data_target_ip, "cases": 10})
         self.assertEqual(evidence["per_node"]["worker"],
-                         {"identity": plan.data_worker_ip, "cases": 8})
+                         {"identity": plan.data_worker_ip, "cases": 10})
         self.assertEqual(evidence["payload_sources"],
                          sorted({plan.data_target_ip, plan.data_worker_ip}))
         self.assertEqual(evidence["denied_sources"],
@@ -1353,10 +1353,10 @@ class TestEgressCase(unittest.TestCase):
         product, expected = self.product(vision=True, worker_vision=True)
         plan = product.topology.plan
         evidence = multi_node.case_egress(product)
-        self.assertEqual(len(expected), 20)
-        self.assertEqual(evidence["attributed_cases"], 20)
-        self.assertEqual(evidence["per_node"]["master"]["cases"], 10)
-        self.assertEqual(evidence["per_node"]["worker"]["cases"], 10)
+        self.assertEqual(len(expected), 24)
+        self.assertEqual(evidence["attributed_cases"], 24)
+        self.assertEqual(evidence["per_node"]["master"]["cases"], 12)
+        self.assertEqual(evidence["per_node"]["worker"]["cases"], 12)
 
     def test_a_worker_tuple_that_left_from_the_master_fails_by_name(self):
         product, expected = self.product()
@@ -2163,12 +2163,12 @@ class TestMultiNodeSuite(unittest.TestCase):
             for node in (matrix.load()["topologies"]["multi-node"]["nodes"])
             for inbound, client in matrix.tuples(data, vision=False)
         }
-        self.assertEqual(len(expected), 16)
+        self.assertEqual(len(expected), 20)
         self.assertTrue(expected <= ids, f"missing: {sorted(expected - ids)}")
 
     def test_the_data_plane_count_is_the_matrix_positive_count(self):
         for vision, worker_vision, count in (
-            (False, False, 16), (True, False, 18), (False, True, 18), (True, True, 20),
+            (False, False, 20), (True, False, 22), (False, True, 22), (True, True, 24),
         ):
             suite = multi_node.cases(self.podman, vision=vision, worker_vision=worker_vision)
             data_plane = [case.id for case in suite if case.id.startswith("MN-DP-")]
@@ -2183,7 +2183,7 @@ class TestMultiNodeSuite(unittest.TestCase):
         self.assertIn("MN-DP-worker-VISION-xray", worker_only)
         self.assertNotIn("MN-DP-master-VISION-xray", worker_only)
         self.assertEqual(
-            len([case_id for case_id in worker_only if case_id.startswith("MN-DP-")]), 18,
+            len([case_id for case_id in worker_only if case_id.startswith("MN-DP-")]), 22,
         )
 
     def test_the_suite_declares_exactly_the_data_plane_cases_it_runs(self):
@@ -2213,11 +2213,11 @@ class TestMultiNodeSuite(unittest.TestCase):
         # count and still precedes revocation, which would revoke a client.
         ids = [case.id for case in multi_node.cases(self.podman)]
         self.assertEqual(
-            ids[ids.index(multi_node.MATRIX_CASE_ID) - 1], "MN-DP-worker-TROJAN-GRPC-mihomo",
+            ids[ids.index(multi_node.MATRIX_CASE_ID) - 1], "MN-DP-worker-HYSTERIA2-mihomo",
             "the count case no longer follows the last data-plane tuple",
         )
         for earlier, later in (
-            ("MN-DP-worker-TROJAN-GRPC-mihomo", multi_node.MATRIX_CASE_ID),
+            ("MN-DP-worker-HYSTERIA2-mihomo", multi_node.MATRIX_CASE_ID),
             (multi_node.MATRIX_CASE_ID, multi_node.EGRESS_CASE_ID),
             (multi_node.EGRESS_CASE_ID, multi_node.SSH_DOWN_CASE_ID),
             (multi_node.SSH_DOWN_CASE_ID, "SUB-SERVED"),

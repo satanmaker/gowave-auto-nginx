@@ -233,7 +233,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "AIO-AUTH",
         "requirement": "All-in-One Master VPS Installation Verification",
-        "assertion": "The documented admin login returns a bearer token that the real Panel API accepts while the same call is refused anonymously, and the authenticated read surface reports one local node, one config profile, the default squad, and one host per inbound that all describe the same four-inbound set for a Vision-less All-in-One install.",
+        "assertion": "The documented admin login returns a bearer token that the real Panel API accepts while the same call is refused anonymously, and the authenticated read surface reports one local node, one config profile, the default squad, and one host per inbound that all describe the same five-inbound set for a Vision-less All-in-One install.",
         "topology": ["aio"],
         "promotion_target": "All-in-One Master VPS Installation Verification",
     },
@@ -261,7 +261,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "SUB-B64",
         "requirement": "Panel subscription representations",
-        "assertion": "The base64 share-link list at /api/sub/<shortUuid> contains one link per proxy entry with the expected protocol, host, SNI and firefox fingerprint, and an Xray-family client imports it while the raw JSON body imports nothing.",
+        "assertion": "The base64 share-link list at /api/sub/<shortUuid> contains one link per proxy entry with the expected protocol, host, SNI and transport fingerprint, and an Xray-family client imports it while the raw JSON body imports nothing.",
         "topology": ["aio", "multi-node"],
         "promotion_target": "Real Subscription Delivery and User-Agent Policy",
     },
@@ -2351,11 +2351,11 @@ def build_catalog(
         "counts": counts,
         "run_starts": run_starts(),
         "expected_positive_case_counts": {
-            "aio": {"vision_disabled": 8, "vision_enabled": 10},
+            "aio": {"vision_disabled": 10, "vision_enabled": 12},
             "multi-node": {
-                "vision_neither": 16,
-                "vision_one_node": 18,
-                "vision_both": 20,
+                "vision_neither": 20,
+                "vision_one_node": 22,
+                "vision_both": 24,
             },
         },
         "cases": cases,

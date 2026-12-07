@@ -183,11 +183,11 @@ The framework MUST maintain a versioned, machine-readable protocol/client matrix
 #### Scenario: Complete client and inbound matrix is executed
 
 - **WHEN** the suite executes against a pinned product version and selected Vision configuration
-- **THEN** the matrix includes VLESS REALITY, VLESS XHTTP/TLS, VLESS WebSocket/TLS, and Trojan gRPC/TLS on each node, plus VLESS Vision/TLS when enabled on that node
+- **THEN** the matrix includes VLESS REALITY, VLESS XHTTP/TLS, VLESS WebSocket/TLS, Trojan gRPC/TLS and Hysteria2 on each newly provisioned node, plus VLESS Vision/TLS when enabled on that node
 - **AND** it validates actual Panel-issued Xray JSON and Mihomo YAML subscriptions against generated inbound/host configuration
-- **AND** Xray JSON is consumed as served: a list entry is validated as the complete per-profile config it is, a bare outbound object is wrapped with only the minimal runtime wrapper the pinned Xray binary needs (for example, local SOCKS inbound and routing), and the Panel-issued outbound is never replaced with a hand-built equivalent
-- **AND** runs every applicable inbound with both Xray and Mihomo
-- **AND** reports exactly 8 or 10 positive cases for All-in-One and 16, 18, or 20 for Multi-Node according to independently enabled Vision inbounds
+- **AND** Xray JSON is consumed as served: a list entry is validated as the complete per-profile config it is, a bare outbound object is wrapped with only the minimal runtime wrapper the pinned Xray binary needs, and the Panel-issued outbound is never replaced with a hand-built equivalent
+- **AND** runs every applicable inbound with both Xray and Mihomo, attributing Hysteria2 to UDP ingress at the selected host and preserving the no-bypass checks
+- **AND** reports exactly 10 or 12 positive cases for a fresh All-in-One and 20, 22 or 24 for a fresh two-node deployment according to independently enabled Vision inbounds
 - **AND** fails on any unexplained count mismatch, missing client, missing node/inbound tuple, or silently skipped case
 
 #### Scenario: Sing-box client pin is 1.14.6 or newer
@@ -804,3 +804,14 @@ The harness SHALL verify managed HTTP log confidentiality and positive refusal e
 #### Scenario: Failure diagnostics do not serialize raw output
 - **WHEN** a case failure collects diagnostics and input logs or diagnostic command output contain synthetic request markers or unexpected free text
 - **THEN** the exported diagnostics and enclosing results contain only explicitly allowed fields and no raw text or markers, including when a diagnostic command fails.
+
+### Requirement: Default Hysteria2 installation and rollback are observable
+Acceptance SHALL verify Hysteria2 through the installer on All-in-One and Worker, including without Vision. It SHALL verify certificate renewal, role isolation and failure compensation using observations from the node, Panel, firewall and client.
+
+#### Scenario: Fresh nodes support both traffic planes without Vision
+- **WHEN** the installer creates traffic nodes without Vision
+- **THEN** a client uses the served Hysteria2 subscription on UDP/443 and existing TCP transports still transfer; the relevant nodes serve their own primary certificates, and a standalone Panel-only host has neither Hysteria2 nor its UDP rule.
+
+#### Scenario: Late failure leaves the prior state intact
+- **WHEN** an installation fails after changing Hysteria2-owned resources
+- **THEN** readback verifies removal or restoration of those resources, including Panel associations, rules and listener state; unrelated resources are unchanged.

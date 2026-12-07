@@ -426,7 +426,7 @@ Every sourced shell module SHALL execute under `set -Eeuo pipefail`, and a lint 
 
 ### Requirement: Health verdict reflects every managed listener
 
-The `health` command SHALL derive its verdict and exit status from every managed listener it inspects, including the local GoWave Node and Xray when managed. An unreachable managed listener SHALL NOT yield HEALTHY or exit 0.
+The `health` command SHALL derive its verdict and exit status from every managed listener it inspects, including the local GoWave Node and Xray when managed. An unreachable managed listener SHALL NOT yield HEALTHY or exit 0. If the local deployment records Hysteria2 as provisioned, health SHALL require its Node-managed Xray listener on UDP/443 on the recorded address families.
 
 #### Scenario: A dead local Node is not healthy
 
@@ -445,6 +445,17 @@ The `health` command SHALL derive its verdict and exit status from every managed
 - **GIVEN** a host with remote edge nodes
 - **WHEN** local health runs
 - **THEN** the local verdict covers only listeners on this host and remote edges are reported separately when known, without changing the local exit status
+
+#### Scenario: Missing managed UDP listener is not healthy
+
+- **GIVEN** a provisioned local Hysteria2 endpoint with its expected UDP socket absent on an enabled family or owned by an unrelated process
+- **WHEN** local health runs
+- **THEN** it identifies the missing managed UDP listener and exits non-zero without reporting HEALTHY, even when TCP/443 is healthy
+
+#### Scenario: Existing deployment without local Hysteria2 does not require UDP
+
+- **WHEN** local health checks Panel-only or an existing node not provisioned with managed Hysteria2
+- **THEN** the absence of an Hysteria2 socket does not affect its verdict
 
 ### Requirement: Unreadable deployment state is refused instead of inferred
 
@@ -641,3 +652,10 @@ The installer SHALL establish the Panel sandbox in the project-owned base unit a
 - **GIVEN** an already compliant running Panel with unchanged startup inputs
 - **WHEN** installation is rerun
 - **THEN** the database permissions and effective policy stay unchanged and the Panel keeps its systemd invocation
+
+### Requirement: Binary updates preserve the Hysteria2 inventory
+A binary-only Panel or Node update SHALL preserve whether Hysteria2 is provisioned, its associations and its managed firewall policy. It SHALL NOT apply the defaults for newly provisioned nodes to an existing deployment.
+
+#### Scenario: Binary update retains the recorded enablement
+- **WHEN** a binary-only update completes on deployments with and without managed Hysteria2
+- **THEN** the existing endpoint stays available and keeps its identity where present; where absent, no inbound, Host or new UDP allowance is created.

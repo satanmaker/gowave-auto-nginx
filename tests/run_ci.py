@@ -19,6 +19,7 @@ SUITES = {
         "test_preflight.TestWorkerPayloadContract",
         "test_preflight.TestPreflightProxyRefusal",
         "test_preflight.TestPreflightDocumentation",
+        "test_preflight.TestHysteria2PreflightAndHealth",
         "test_readme.TestReadme",
         "test_readme.TestThePinsAreTheDocumentedOnes",
         "test_agents_map.TestAgentsArchitectureMap",

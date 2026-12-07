@@ -837,6 +837,7 @@ def surface_facts(overrides=None):
         {"uuid": "xhttp-uuid", "tag": "VLESS-XHTTP-TLS@node", "type": "vless", "port": 443},
         {"uuid": "ws-uuid", "tag": "VLESS-WS-TLS@node", "type": "vless", "port": 443},
         {"uuid": "trojan-uuid", "tag": "Trojan-gRPC-TLS@node", "type": "trojan", "port": 443},
+        {"uuid": "hysteria2-uuid", "tag": "hysteria2-local-node", "type": "hysteria", "port": 443},
     ]
     inbounds = [inbound, *other]
     identifiers = [entry["uuid"] for entry in inbounds]
@@ -1840,7 +1841,7 @@ class TestChannelCases(unittest.TestCase):
         self.assertEqual(evidence["snapshot_target_version"], "dev")
         self.assertEqual(evidence["snapshot"], "update-2")
         self.assertEqual(evidence["clients_served"], 1)
-        self.assertEqual(evidence["transfer_count"], 8)
+        self.assertEqual(evidence["transfer_count"], 10)
         self.assertEqual(evidence["downgrade_refused"], 1)
         # The command is the product's own, run on the host and nowhere else.
         self.assertIn("gowave-auto.sh channel dev", podman.scripts[2])
@@ -1918,7 +1919,7 @@ class TestChannelCases(unittest.TestCase):
                          "binary,database,environment,frontend_index,lineage_chain,nginx_conf,state")
         self.assertEqual(evidence["clients_served"], 1)
         self.assertEqual(evidence["representations_identical"], len(aio.REPRESENTATIONS))
-        self.assertEqual(evidence["transfer_count"], 8)
+        self.assertEqual(evidence["transfer_count"], 10)
         # The injected hook runs inside the switch, and the cleanup is the
         # product's own recovery command rather than a harness restore.
         self.assertIn("gowave-e2e-once-fail", podman.scripts[2])
@@ -2149,7 +2150,7 @@ class TestChannelCases(unittest.TestCase):
         self.assertEqual(evidence["mutation_lock_free"], True)
         self.assertEqual(evidence["snapshot"], "update-4")
         self.assertEqual(evidence["clients_served"], 1)
-        self.assertEqual(evidence["transfer_count"], 8)
+        self.assertEqual(evidence["transfer_count"], 10)
         # The kill runs the product's command in the host's own process group, and
         # the healing is the product's recovery entrypoint rather than a harness
         # restore: the same two facts, read from the scripts that were sent.
@@ -3187,6 +3188,7 @@ def transfer_facts():
             ("ws", "tls", topology.PANEL_DOMAIN),
             ("grpc", "tls", topology.PANEL_DOMAIN),
             ("xhttp", "tls", topology.PANEL_DOMAIN),
+            ("hysteria", "tls", topology.PANEL_DOMAIN),
         )
     ]
     return {
@@ -3371,7 +3373,7 @@ class TestRestartCase(unittest.TestCase):
         self.assertIn("8443", podman.scripts[1])
         self.assertEqual(evidence["loopback_login"], "200")
         self.assertEqual(evidence["readiness_network"], "tcp")
-        self.assertEqual(evidence["transfer_count"], 8)
+        self.assertEqual(evidence["transfer_count"], 10)
         self.assertEqual(product.host.scopes, ["warmup", "traffic"])
 
     def test_the_case_waits_for_a_tunnel_that_really_carries_a_payload(self):
@@ -3512,7 +3514,7 @@ class TestIdempotentCase(unittest.TestCase):
         self.assertEqual(evidence["reinstall_returncode"], 0)
         self.assertEqual(evidence["credentials"], "root 600")
         self.assertFalse(evidence["credential_digest_changed"])
-        self.assertEqual(evidence["transfer_count"], 8)
+        self.assertEqual(evidence["transfer_count"], 10)
         self.assertIn("reinstall", product.podman.scripts[3])
 
     def test_a_duplicate_token_fails_the_case(self):
@@ -3585,7 +3587,7 @@ class TestIdempotentCase(unittest.TestCase):
         self.assertEqual(evidence["readiness_elapsed_seconds"], 2.5)
         self.assertEqual(evidence["readiness_pending_tuples"], "")
         self.assertEqual(evidence["readiness_evidence_file"], "evidence/AIO-IDEMPOTENT-readiness.json")
-        self.assertEqual(evidence["transfer_count"], 8)
+        self.assertEqual(evidence["transfer_count"], 10)
 
         summary = self.readiness_artifact()
         self.assertEqual(summary["outcome"], "ready")
@@ -3616,7 +3618,7 @@ class TestIdempotentCase(unittest.TestCase):
         self.assertEqual(evidence["readiness_elapsed_seconds"], 25.0)
         self.assertEqual(evidence["readiness_outcome"], "ready")
         self.assertEqual(evidence["readiness_pending_tuples"], "")
-        self.assertEqual(evidence["transfer_count"], 8)
+        self.assertEqual(evidence["transfer_count"], 10)
 
     def test_final_probe_and_pause_are_clamped_and_no_probe_dispatches_at_deadline(self):
         clock = FakeReadinessClock(3000.0)

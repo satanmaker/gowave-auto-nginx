@@ -329,6 +329,8 @@ be published.
 - **AIO-DP-WS-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-TROJAN-GRPC-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-TROJAN-GRPC-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **AIO-DP-HYSTERIA2-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **AIO-DP-HYSTERIA2-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-VISION-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-VISION-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-MATRIX** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
@@ -340,6 +342,8 @@ be published.
 - **MN-DP-master-WS-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-master-TROJAN-GRPC-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-master-TROJAN-GRPC-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-master-HYSTERIA2-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-master-HYSTERIA2-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-master-VISION-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-master-VISION-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-worker-REALITY-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
@@ -350,6 +354,8 @@ be published.
 - **MN-DP-worker-WS-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-worker-TROJAN-GRPC-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-worker-TROJAN-GRPC-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-worker-HYSTERIA2-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-worker-HYSTERIA2-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-worker-VISION-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-worker-VISION-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-MATRIX** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints

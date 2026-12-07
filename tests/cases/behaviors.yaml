@@ -345,6 +345,8 @@ behaviors:
       - AIO-DP-WS-mihomo
       - AIO-DP-TROJAN-GRPC-xray
       - AIO-DP-TROJAN-GRPC-mihomo
+      - AIO-DP-HYSTERIA2-xray
+      - AIO-DP-HYSTERIA2-mihomo
       - AIO-DP-VISION-xray
       - AIO-DP-VISION-mihomo
       - AIO-MATRIX
@@ -367,6 +369,8 @@ behaviors:
       - MN-DP-master-WS-mihomo
       - MN-DP-master-TROJAN-GRPC-xray
       - MN-DP-master-TROJAN-GRPC-mihomo
+      - MN-DP-master-HYSTERIA2-xray
+      - MN-DP-master-HYSTERIA2-mihomo
       - MN-DP-master-VISION-xray
       - MN-DP-master-VISION-mihomo
       - MN-DP-worker-REALITY-xray
@@ -377,6 +381,8 @@ behaviors:
       - MN-DP-worker-WS-mihomo
       - MN-DP-worker-TROJAN-GRPC-xray
       - MN-DP-worker-TROJAN-GRPC-mihomo
+      - MN-DP-worker-HYSTERIA2-xray
+      - MN-DP-worker-HYSTERIA2-mihomo
       - MN-DP-worker-VISION-xray
       - MN-DP-worker-VISION-mihomo
       - MN-MATRIX

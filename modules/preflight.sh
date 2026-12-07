@@ -519,6 +519,55 @@ check_port_availability() {
     return 0
 }
 
+check_udp_port_availability() {
+    local ports=("${@:-443}")
+    local conflicts=()
+
+    if ! command -v ss >/dev/null 2>&1; then
+        return 0
+    fi
+
+    local port
+    for port in "${ports[@]}"; do
+        local line=""
+        line=$(ss -Hlunp "sport = :$port" 2>/dev/null || true)
+        if [[ -z "$line" ]]; then
+            continue
+        fi
+
+        local owners=""
+        owners=$(printf '%s\n' "$line" | grep -o 'pid=[0-9][0-9]*' | cut -d= -f2 | sort -u || true)
+        if [[ -z "$owners" ]]; then
+            conflicts+=("UDP port $port is in use: $(preflight_describe_socket "$line")")
+            continue
+        fi
+
+        local foreign=0
+        local owner
+        while IFS= read -r owner; do
+            if [[ -z "$owner" ]]; then
+                continue
+            fi
+            if ! preflight_pid_is_managed "$owner"; then
+                foreign=1
+            fi
+        done <<< "$owners"
+        if [[ "$foreign" -eq 0 ]]; then
+            continue
+        fi
+        conflicts+=("UDP port $port is in use: $(preflight_describe_socket "$line")")
+    done
+
+    if [[ ${#conflicts[@]} -gt 0 ]]; then
+        echo "Error: Conflicting UDP listening ports detected:" >&2
+        for c in "${conflicts[@]}"; do
+            echo "  - $c" >&2
+        done
+        return 1
+    fi
+    return 0
+}
+
 check_nginx_443_conflicts() {
     local nginx_dir="${1:-/etc/nginx}"
     if [[ ! -d "$nginx_dir" ]]; then

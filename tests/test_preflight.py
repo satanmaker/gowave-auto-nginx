@@ -508,5 +508,72 @@ class TestPreflightDocumentation(unittest.TestCase):
             self.assertIn(variable, usage)
 
 
+class TestHysteria2PreflightAndHealth(unittest.TestCase):
+    def test_udp_443_conflict_refuses_unrelated_listener_and_allows_managed_node(self):
+        script = (
+            SOURCE_PREFLIGHT
+            + 'ss() { echo \'UNCONN 0 0 0.0.0.0:443 0.0.0.0:* users:(("caddy",pid=4242,fd=8))\'; }\n'
+            + 'preflight_pid_is_managed() { return 1; }\n'
+            + 'check_udp_port_availability 443\n'
+        )
+        refused = bash(script)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("UDP port 443", refused.stderr)
+        self.assertIn("4242", refused.stderr)
+
+        managed_script = (
+            SOURCE_PREFLIGHT
+            + 'ss() { echo \'UNCONN 0 0 0.0.0.0:443 0.0.0.0:* users:(("rw-core",pid=4242,fd=8))\'; }\n'
+            + 'preflight_pid_is_managed() { [[ "$1" == "4242" ]]; }\n'
+            + 'check_udp_port_availability 443\n'
+        )
+        allowed = bash(managed_script)
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+
+    def test_hysteria2_health_checks_listener_and_preserves_legacy_and_panel_only(self):
+        health_fn = function_text("check_hysteria2_health")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state_path = Path(tmpdir) / "state.json"
+
+            # 1. Enabled Hysteria2 with missing UDP/443 listener fails non-zero
+            state_path.write_text(
+                '{"installationMode":"all-in-one","hysteria2":{"enabled":true,"port":443,"protocol":"udp","families":["ipv4"]}}',
+                encoding="utf-8",
+            )
+            missing = bash(
+                f'STATE_FILE={shlex.quote(str(state_path))}\n'
+                + 'ss() { return 0; }\n'
+                + health_fn
+                + '\ncheck_hysteria2_health\n'
+            )
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("UDP/443", missing.stderr)
+
+            # 2. Enabled Hysteria2 with listener owned by gowave-node.service passes
+            healthy = bash(
+                SOURCE_PREFLIGHT
+                + f'STATE_FILE={shlex.quote(str(state_path))}\n'
+                + 'ss() { echo \'UNCONN 0 0 0.0.0.0:443 0.0.0.0:* users:(("rw-core",pid=777,fd=9))\'; }\n'
+                + 'preflight_pid_is_managed() { [[ "$1" == "777" ]]; }\n'
+                + health_fn
+                + '\ncheck_hysteria2_health\n'
+            )
+            self.assertEqual(healthy.returncode, 0, healthy.stderr)
+
+            # 3. Panel-only and legacy states without hysteria2 remain unaffected
+            for payload in (
+                '{"installationMode":"panel-only"}',
+                '{"installationMode":"all-in-one","nodes":[{"name":"local-node"}]}',
+            ):
+                state_path.write_text(payload, encoding="utf-8")
+                noop = bash(
+                    f'STATE_FILE={shlex.quote(str(state_path))}\n'
+                    + 'ss() { return 0; }\n'
+                    + health_fn
+                    + '\ncheck_hysteria2_health\n'
+                )
+                self.assertEqual(noop.returncode, 0, noop.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

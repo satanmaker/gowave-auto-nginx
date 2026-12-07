@@ -45,7 +45,7 @@ MIHOMO_BINARY = "mihomo"
 SINGBOX_BINARY = "sing-box"
 COMMAND_TIMEOUT_SECONDS = 180
 SOCKS_PORT = 10808
-SHARE_LINK_SCHEMES = ("vless", "trojan")
+SHARE_LINK_SCHEMES = ("vless", "trojan", "hysteria2")
 BASE64_ALPHABET = set(string.ascii_letters + string.digits + "+/=")
 
 # The minimal runtime listener a bare outbound object needs to become a config.
@@ -163,19 +163,22 @@ def parse_link(link: str) -> Dict[str, str]:
         key: values[-1]
         for key, values in urllib.parse.parse_qs(parsed.query, keep_blank_values=True).items()
     }
+    scheme = parsed.scheme.lower()
+    default_security = "tls" if scheme == "hysteria2" else ""
+    default_network = "hysteria" if scheme == "hysteria2" else ""
     return {
-        "protocol": parsed.scheme.lower(),
+        "protocol": scheme,
         "host": parsed.hostname or "",
         "port": str(parsed.port or ""),
         "sni": query.get("sni", ""),
         "fingerprint": query.get("fp", ""),
-        "security": query.get("security", ""),
-        "network": query.get("type", ""),
+        "security": query.get("security", default_security),
+        "network": query.get("type", default_network),
         "path": query.get("path", ""),
         "flow": query.get("flow", ""),
         "service_name": query.get("serviceName", ""),
         "mode": query.get("mode", ""),
-        "alpn": query.get("alpn", ""),
+        "alpn": query.get("alpn", "h3" if scheme == "hysteria2" else ""),
         "reality_public_key": query.get("pbk", ""),
         "reality_short_id": query.get("sid", ""),
         "credential": parsed.username or "",
@@ -210,12 +213,21 @@ def outbound_from_link(link: Dict[str, str], tag: str) -> Dict[str, Any]:
                 }],
             }],
         }
+        xray_protocol = "vless"
+    elif protocol == "hysteria2":
+        settings = {
+            "address": link["host"],
+            "port": port,
+            "version": 2,
+        }
+        xray_protocol = "hysteria"
     else:
         settings = {"servers": [{
             "address": link["host"],
             "port": port,
             "password": link["credential"],
         }]}
+        xray_protocol = protocol
 
     stream: Dict[str, Any] = {"network": network}
     if network == "tcp":
@@ -229,6 +241,11 @@ def outbound_from_link(link: Dict[str, str], tag: str) -> Dict[str, Any]:
             "serviceName": link["service_name"],
             "authority": "",
             "multiMode": link["mode"] == "multi",
+        }
+    elif network == "hysteria":
+        stream["hysteriaSettings"] = {
+            "version": 2,
+            "auth": link["credential"],
         }
     else:
         raise SystemExit(f"share link network {network!r} is not one this suite can import")
@@ -244,10 +261,11 @@ def outbound_from_link(link: Dict[str, str], tag: str) -> Dict[str, Any]:
     elif security == "tls":
         stream["security"] = "tls"
         tls_settings: Dict[str, Any] = {
-            "serverName": link["sni"],
+            "serverName": link["sni"] or link["host"],
             "enableSessionResumption": False,
-            "fingerprint": link["fingerprint"],
         }
+        if link["fingerprint"]:
+            tls_settings["fingerprint"] = link["fingerprint"]
         alpn = _alpn(link["alpn"])
         if alpn:
             tls_settings["alpn"] = alpn
@@ -255,7 +273,7 @@ def outbound_from_link(link: Dict[str, str], tag: str) -> Dict[str, Any]:
     elif security != "none":
         raise SystemExit(f"share link security {security!r} is not one this suite can import")
 
-    return {"tag": tag, "protocol": protocol, "settings": settings, "streamSettings": stream}
+    return {"tag": tag, "protocol": xray_protocol, "settings": settings, "streamSettings": stream}
 
 
 def link_identity(link: Dict[str, str]) -> Tuple[str, ...]:
@@ -268,7 +286,7 @@ def link_identity(link: Dict[str, str]) -> Tuple[str, ...]:
 def outbound_identity(outbound: Dict[str, Any]) -> Optional[Tuple[str, ...]]:
     """The same tuple, read back from a Panel-issued Xray outbound."""
     protocol = str(outbound.get("protocol") or "")
-    if protocol not in SHARE_LINK_SCHEMES:
+    if protocol not in (*SHARE_LINK_SCHEMES, "hysteria"):
         return None
     settings = outbound.get("settings") or {}
     stream = outbound.get("streamSettings") or {}
@@ -276,15 +294,28 @@ def outbound_identity(outbound: Dict[str, Any]) -> Optional[Tuple[str, ...]]:
         servers = settings.get("vnext") or [{}]
         host = str(servers[0].get("address") or "")
         port = str(servers[0].get("port") or "")
+        normalized_protocol = "vless"
+    elif protocol == "hysteria":
+        host = str(settings.get("address") or "")
+        port = str(settings.get("port") or "")
+        normalized_protocol = "hysteria2"
     else:
         servers = settings.get("servers") or [{}]
         host = str(servers[0].get("address") or "")
         port = str(servers[0].get("port") or "")
+        normalized_protocol = protocol
     tls_settings = stream.get("tlsSettings") or {}
     reality_settings = stream.get("realitySettings") or {}
     sni = str(tls_settings.get("serverName") or reality_settings.get("serverName") or "")
-    fingerprint = str(tls_settings.get("fingerprint") or reality_settings.get("fingerprint") or "")
-    network = str(stream.get("network") or "")
+    # Native Hysteria2 uses QUIC/TLS without uTLS; GoWave's v2ray-json builder
+    # fills "chrome" when Host.fingerprint is null, whereas the base64 link and
+    # Mihomo omit any fingerprint. Normalize Hysteria2 fingerprint to "" so
+    # cross-representation matching and fingerprint audits stay exact.
+    fingerprint = (
+        "" if protocol == "hysteria"
+        else str(tls_settings.get("fingerprint") or reality_settings.get("fingerprint") or "")
+    )
+    network = str(stream.get("network") or ("hysteria" if protocol == "hysteria" else ""))
     path = ""
     service_name = ""
     if network == "ws":
@@ -294,8 +325,9 @@ def outbound_identity(outbound: Dict[str, Any]) -> Optional[Tuple[str, ...]]:
     elif network == "grpc":
         service_name = str((stream.get("grpcSettings") or {}).get("serviceName") or "")
     return (
-        protocol, host, port, sni, fingerprint,
-        str(stream.get("security") or ""), network, path, service_name,
+        normalized_protocol, host, port, sni, fingerprint,
+        str(stream.get("security") or ("tls" if protocol == "hysteria" else "")),
+        network, path, service_name,
     )
 
 
@@ -465,14 +497,21 @@ def scan_mihomo(text: str) -> Dict[str, Any]:
         "proxy_types": sorted({entry.get("type", "") for entry in proxies if entry.get("type")}),
         "proxy_endpoints": [_proxy_endpoint(entry) for entry in proxies],
         "proxy_transports": sorted(
-            {entry.get("network", "") or "tcp" for entry in proxies}
+            {
+                "hysteria" if entry.get("type") == "hysteria2" else (entry.get("network", "") or "tcp")
+                for entry in proxies
+            }
         ),
         "proxy_servers": sorted({entry.get("server", "") for entry in proxies if entry.get("server")}),
         "duplicate_names": len(names) - len(set(names)),
         "group_members": len(members),
         "missing_group_references": missing,
         "client_fingerprints": sorted(
-            {entry.get("client-fingerprint", "") for entry in proxies if entry.get("client-fingerprint")}
+            {
+                entry.get("client-fingerprint", "")
+                for entry in proxies
+                if entry.get("type") != "hysteria2" and entry.get("client-fingerprint")
+            }
         ),
         "groups": groups,
         "rules": rules,
@@ -538,7 +577,7 @@ def representations(payload_dir: str, ca_file: str, workdir: Path) -> Dict[str, 
         "wrapped": wrapped,
         "protocols": sorted(protocols),
         "transports": sorted({f"{i[0]}/{i[6]}/{i[5]}" for i in identities}),
-        "fingerprints": sorted({i[4] for i in identities}),
+        "fingerprints": sorted({i[4] for i in identities if i[4]}),
         "sni_missing": sum(1 for i in identities if not i[3]),
         # What the client dials, and whether the document also carries the
         # server's half of REALITY. The second is a count of key names, not a
@@ -714,7 +753,11 @@ def share_link_facts(payload_dir: str, ca_file: str, workdir: Path) -> Dict[str,
         "snis": sorted({entry["sni"] for entry in parsed if entry["sni"]}),
         "sni_missing": sum(1 for entry in parsed if not entry["sni"]),
         "fingerprints": sorted({entry["fingerprint"] for entry in parsed if entry["fingerprint"]}),
-        "fingerprint_missing": sum(1 for entry in parsed if not entry["fingerprint"]),
+        # Native Hysteria2 uses QUIC/TLS without a uTLS fingerprint; only
+        # REALITY and TLS-over-TCP links are required to carry one.
+        "fingerprint_missing": sum(
+            1 for entry in parsed if entry["protocol"] != "hysteria2" and not entry["fingerprint"]
+        ),
         "ports": sorted({entry["port"] for entry in parsed}),
         "networks": sorted({entry["network"] for entry in parsed}),
         "credential_present": credentials_present,

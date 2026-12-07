@@ -347,6 +347,85 @@ cmd_status() {
     echo "================================================================================"
 }
 
+check_hysteria2_health() {
+    local state_file="${1:-$STATE_FILE}"
+    local hy2_meta=""
+    if [[ ! -f "$state_file" ]]; then
+        return 0
+    fi
+    hy2_meta=$(python3 - "$state_file" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    raise SystemExit(0)
+if not isinstance(data, dict):
+    raise SystemExit(0)
+if data.get("installationMode") == "panel-only":
+    raise SystemExit(0)
+hy2 = data.get("hysteria2")
+if isinstance(hy2, dict) and hy2.get("enabled") is True:
+    ipv6 = "1" if hy2.get("ipv6") is True else "0"
+    print(f"enabled {ipv6}")
+PY
+    )
+    if [[ -z "$hy2_meta" ]]; then
+        return 0
+    fi
+    local _status require_ipv6
+    read -r _status require_ipv6 <<< "$hy2_meta"
+
+    local udp_lines=""
+    if command -v ss >/dev/null 2>&1; then
+        udp_lines=$(ss -Hlunp "sport = :443" 2>/dev/null || true)
+    fi
+    if [[ -z "$udp_lines" ]]; then
+        echo "[FAIL] Managed Hysteria2 UDP/443 listener is not listening." >&2
+        return 1
+    fi
+
+    local has_v4=0 has_v6=0 managed_owner=0
+    local line pids pid
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        local line_managed=0
+        pids=$(printf '%s\n' "$line" | grep -o 'pid=[0-9][0-9]*' | cut -d= -f2 | sort -u || true)
+        while IFS= read -r pid; do
+            [[ -n "$pid" ]] || continue
+            if preflight_pid_is_managed "$pid"; then
+                line_managed=1
+                managed_owner=1
+            fi
+        done <<< "$pids"
+        if (( line_managed == 1 )); then
+            # Dual-stack wildcard `[::]:443` or `*:443` serves IPv4 and IPv6 on Linux (IPV6_V6ONLY=0).
+            if [[ "$line" == *"[::]:443"* || "$line" == *"*:443"* ]]; then
+                has_v4=1
+                has_v6=1
+            elif [[ "$line" == *"0.0.0.0:443"* || "$line" =~ [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:443 ]]; then
+                has_v4=1
+            elif [[ "$line" == *"]:443"* ]]; then
+                has_v6=1
+            fi
+        fi
+    done <<< "$udp_lines"
+
+    if (( managed_owner == 0 )); then
+        echo "[FAIL] Managed Hysteria2 UDP/443 listener is not owned by the managed Node service." >&2
+        return 1
+    fi
+    if (( has_v4 == 0 )); then
+        echo "[FAIL] Managed Hysteria2 UDP/443 IPv4 listener is missing." >&2
+        return 1
+    fi
+    if [[ "$require_ipv6" == "1" ]] && (( has_v6 == 0 )); then
+        echo "[FAIL] Managed Hysteria2 UDP/443 IPv6 listener is missing." >&2
+        return 1
+    fi
+    echo "[PASS] Managed Hysteria2 UDP/443 listener is active."
+    return 0
+}
+
 cmd_health() {
     local install_mode
     install_mode=$(installation_mode_from_state)
@@ -373,6 +452,12 @@ cmd_health() {
         fi
     else
         echo "[PASS] GoWave Node listener (127.0.0.1:3002) is active."
+    fi
+
+    if [[ "$install_mode" != "panel-only" ]]; then
+        if ! check_hysteria2_health "$STATE_FILE"; then
+            ok=false
+        fi
     fi
 
     if [[ "$ok" == "true" ]]; then
@@ -585,7 +670,7 @@ cmd_install() {
     elif [[ -n "$vision_domain" ]]; then
         echo "Vision Domain:  $vision_domain (Optional VLESS + XTLS Vision enabled)"
     else
-        echo "XTLS Domain:  Disabled (default 4-inbound configuration)"
+        echo "XTLS Domain:  Disabled (default 5-inbound configuration, including Hysteria2 on UDP/443)"
     fi
     if [[ -n "$cover_domain" ]]; then
         echo "Cover Site:     ${cover_names//$'\n'/, } — camouflage website on the selected apex"
@@ -608,6 +693,9 @@ cmd_install() {
         managed_nginx_in_place=1
     fi
     run_preflight_panel
+    if [[ "$install_mode" == "all-in-one" ]]; then
+        check_udp_port_availability 443 || return 1
+    fi
 
     # Step 2: System Prerequisites
     CURRENT_STEP="install: prerequisites"
@@ -900,7 +988,7 @@ PY
         draft_checkpoint local-node verified complete 1 "" "$local_node_name" || true
         configure_ufw false "" 3002
     else
-        configure_ufw false ""
+        configure_ufw false "" ""
     fi
 
     # The report is written once every control it covers has been applied and
@@ -934,11 +1022,25 @@ PY
         save_credentials "$admin_user" "$admin_pass" "https://$panel_domain" "" "$CREDENTIALS_FILE" "$panel_login_url"
     fi
 
+    local local_ipv6_enabled="0"
+    if declare -F check_kernel_ipv6 >/dev/null 2>&1 && check_kernel_ipv6 /proc/net/if_inet6 2>/dev/null; then
+        local_ipv6_enabled="1"
+    fi
+    if [[ "$install_mode" == "all-in-one" ]]; then
+        if [[ ! -r "$panel_live/fullchain.pem" || ! -r "$panel_live/privkey.pem" ]]; then
+            echo "Error: primary certificate files under $panel_live are not readable for Hysteria2." >&2
+            rollback_acme_lineages
+            return 1
+        fi
+    fi
+
     if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" \
         XRAY_SERVER_VERSION="${XRAY_SERVER_VERSION:-}" \
         GOWAVE_MIHOMO_X25519="${GOWAVE_MIHOMO_X25519:-}" \
         GOWAVE_REALITY_FINGERPRINT="${GOWAVE_REALITY_FINGERPRINT:-}" \
+        GOWAVE_PRIMARY_CERT_DIR="${panel_live}" \
         GOWAVE_VISION_CERT_DIR="${vision_live}" \
+        GOWAVE_IPV6_ENABLED="$local_ipv6_enabled" \
         GOWAVE_LOCAL_NODE_NAME="$local_node_name" \
         GOWAVE_LOCAL_COUNTRY="$local_country" \
         GOWAVE_PANEL_LOGIN_URL="$panel_login_url" \
@@ -1101,10 +1203,13 @@ if installed_material:
 else:
     x25519 = client.generate_x25519()
     short_ids = None
+primary_cert_dir = os.environ.get("GOWAVE_PRIMARY_CERT_DIR") or f"/etc/letsencrypt/live/{panel_domain}"
 raw_config = client.compile_config_profile(
     local_node_name, reality_domain, x25519["privateKey"], short_ids=short_ids,
     public_key=x25519.get("publicKey"), vision_domain=vision_domain, panel_domain=panel_domain,
     vision_cert_dir=os.environ.get("GOWAVE_VISION_CERT_DIR") or None,
+    primary_cert_dir=primary_cert_dir,
+    include_hysteria2=True,
 )
 profile = client.provision_config_profile(PROFILE_NAME, raw_config)
 profile_uuid = profile["profile_uuid"]
@@ -1140,11 +1245,18 @@ write_journal_atomically(journal_path, journal)
 save_credentials(admin_user, admin_password, f"https://{panel_domain}",
                  token_info["token"], credentials_path, login_url=panel_login_url)
 
+hysteria2_record = {
+    "enabled": True,
+    "primaryDomain": panel_domain,
+    "primaryCertDir": primary_cert_dir,
+    "ipv6": os.environ.get("GOWAVE_IPV6_ENABLED") == "1",
+}
 local_node_entry = {
     "name": local_node_name,
     "address": "127.0.0.1",
     "port": 3002,
     "uuid": node_uuid,
+    "hysteria2": hysteria2_record,
 }
 if local_country:
     local_node_entry["country"] = local_country
@@ -1178,6 +1290,7 @@ state.update({
     "profileUuid": profile_uuid,
     "squadUuid": squad_uuid,
     "defaultUserShortUuid": short_uuid,
+    "hysteria2": hysteria2_record,
     "nodes": [local_node_entry],
 })
 atomic_write_state(state, state_path)
@@ -1763,6 +1876,31 @@ PY
                 return 1
             fi
 
+            # Resolve the Worker's actual primary certificate lineage before
+            # creating the Panel profile so adopted suffixed lineages are
+            # referenced directly without any Vision lookup.
+            local worker_primary_cert_dir="${GOWAVE_WORKER_PRIMARY_CERT_DIR:-}"
+            if [[ -z "$worker_primary_cert_dir" ]]; then
+                local probe_out="" probe_rc=0
+                probe_out=$(
+                    GOWAVE_ACME_SERVER="${GOWAVE_ACME_SERVER:-}" \
+                    GOWAVE_ACME_TEST_MODE="${GOWAVE_ACME_TEST_MODE:-0}" \
+                    GOWAVE_ACME_TEST_CA_FILE="${GOWAVE_ACME_TEST_CA_FILE:-}" \
+                    GOWAVE_ACME_TEST_CA_SHA256="${GOWAVE_ACME_TEST_CA_SHA256:-}" \
+                    SSH_KNOWN_HOSTS="$known_hosts" \
+                    "$SCRIPT_DIR/gowave-node-auto.sh" probe_primary_lineage "$ip" "$ssh_port" "$worker_domain" "$ssh_user" 2>/dev/null
+                ) || probe_rc=$?
+                if (( probe_rc == 2 )); then
+                    echo "Error: Worker primary certificate lineage validation failed before Panel association." >&2
+                    return 1
+                fi
+                if (( probe_rc == 0 )) && [[ "$probe_out" == /etc/letsencrypt/live/* ]]; then
+                    worker_primary_cert_dir="$probe_out"
+                else
+                    worker_primary_cert_dir="/etc/letsencrypt/live/$worker_domain"
+                fi
+            fi
+
             # 2. Register the node using argv for data and FD 3 for the password.
             # User-controlled values are never interpolated into Python source.
             local register_rc=0
@@ -1773,6 +1911,7 @@ PY
                 XRAY_SERVER_VERSION="${XRAY_SERVER_VERSION:-}" \
                 GOWAVE_MIHOMO_X25519="${GOWAVE_MIHOMO_X25519:-}" \
                 GOWAVE_REALITY_FINGERPRINT="${GOWAVE_REALITY_FINGERPRINT:-}" \
+                GOWAVE_WORKER_PRIMARY_CERT_DIR="$worker_primary_cert_dir" \
                 python3 - \
                 "$SCRIPT_DIR" "$name" "$ip" "$worker_domain" "$reality_domain" \
                 "$node_port" "$admin_user" "$JOURNAL_FILE" "$STATE_FILE" "$vision_domain" 3<<< "$admin_pass" <<'PY' || register_rc=$?
@@ -1885,12 +2024,17 @@ def persist_transaction_entities(entities):
     write_journal_atomically(journal_path, journal)
 
 client.transaction_callback = persist_transaction_entities
+worker_primary_cert_dir = os.environ.get("GOWAVE_WORKER_PRIMARY_CERT_DIR") or f"/etc/letsencrypt/live/{worker_domain}"
 x25519 = client.generate_x25519()
 raw_config = client.compile_config_profile(
     f"GoWave Worker {name} Profile",
     reality_domain,
     x25519["privateKey"],
-    vision_domain=vision_domain or None
+    public_key=x25519.get("publicKey"),
+    vision_domain=vision_domain or None,
+    panel_domain=worker_domain,
+    primary_cert_dir=worker_primary_cert_dir,
+    include_hysteria2=True,
 )
 profile = client.provision_config_profile(f"GoWave Worker {name} Profile", raw_config)
 profile_uuid = profile["profile_uuid"]
@@ -1944,6 +2088,11 @@ node_entry = {
     "realityDomain": reality_domain,
     "uuid": node_uuid,
     "profileUuid": profile_uuid,
+    "hysteria2": {
+        "enabled": True,
+        "primaryDomain": worker_domain,
+        "primaryCertDir": worker_primary_cert_dir,
+    },
 }
 if vision_domain:
     node_entry["visionDomain"] = vision_domain
@@ -2542,9 +2691,10 @@ PY
     # refuses the rewrite fails the rename while the old state still describes
     # the host — and they are read back below, so a PATCH the Panel accepted but
     # did not keep fails it too.
+    local new_panel_live="/etc/letsencrypt/live/$new_panel_domain"
     if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
         "$STATE_FILE" "$CREDENTIALS_FILE" "$snap_dir/identity.json" \
-        "$new_panel_domain" "$new_reality_domain" <<'PY'
+        "$new_panel_domain" "$new_reality_domain" "$new_panel_live" <<'PY'
 import json
 import sys
 
@@ -2553,7 +2703,7 @@ from modules.api_client import (
     rename_profile_domains,
 )
 
-state_path, credentials_path, identity_path, new_panel, new_reality = sys.argv[1:6]
+state_path, credentials_path, identity_path, new_panel, new_reality, new_panel_live = sys.argv[1:7]
 with open(identity_path, encoding="utf-8") as handle:
     identity = json.load(handle)
 previous = identity["previous"]
@@ -2572,6 +2722,8 @@ try:
     )
     profiles = rename_profile_domains(
         client, identity, previous["realityDomain"], new_reality,
+        previous_panel=previous["panelDomain"], new_panel=new_panel,
+        new_primary_cert_dir=new_panel_live,
     )
 except GoWaveAPIError as error:
     raise SystemExit(f"Error: {error}")
@@ -2584,13 +2736,13 @@ PY
         rollback_domain_change "rewriting the Panel Host records and profile failed"; return 1
     fi
     if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
-        "$STATE_FILE" "$snap_dir/identity.json" "$new_panel_domain" "$new_reality_domain" <<'PY'
+        "$STATE_FILE" "$snap_dir/identity.json" "$new_panel_domain" "$new_reality_domain" "$new_panel_live" <<'PY'
 import json
 import sys
 
 from modules.api_client import atomic_write_state, rewrite_state_identity
 
-state_path, identity_path, new_panel, new_reality = sys.argv[1:5]
+state_path, identity_path, new_panel, new_reality, new_panel_live = sys.argv[1:6]
 with open(state_path, encoding="utf-8") as handle:
     state = json.load(handle)
 with open(identity_path, encoding="utf-8") as handle:
@@ -2598,6 +2750,7 @@ with open(identity_path, encoding="utf-8") as handle:
 previous = identity["previous"]
 report = rewrite_state_identity(
     state, previous["panelDomain"], previous["realityDomain"], new_panel, new_reality,
+    new_primary_cert_dir=new_panel_live,
 )
 atomic_write_state(state, state_path)
 print(f"state.json now records {new_panel} / {new_reality}.")

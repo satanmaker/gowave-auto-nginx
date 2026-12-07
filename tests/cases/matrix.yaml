@@ -113,6 +113,24 @@ inbounds:
       host: null
       alpn: "h2"
       security_layer: TLS
+  - id: HYSTERIA2
+    tag: hysteria2
+    protocol: hysteria
+    transport: hysteria
+    security: tls
+    template: assets/xray/hysteria2.json
+    fingerprint: null
+    optional: false
+    listener: 443/udp
+    subscription_protocol: hysteria2
+    host_record:
+      address_role: panel
+      sni_role: panel
+      port: 443
+      path: null
+      host: null
+      alpn: "h3"
+      security_layer: TLS
   - id: VISION
     tag: vless-vision
     protocol: vless
@@ -195,8 +213,8 @@ topologies:
     nodes: [local]
     vision_combinations: [disabled, enabled]
     positive_case_counts:
-      disabled: 8
-      enabled: 10
+      disabled: 10
+      enabled: 12
     case_id_pattern: "AIO-DP-{inbound}-{client}"
     runtime_budget_seconds: 2700
     gate: [pre-push, pr]
@@ -204,10 +222,10 @@ topologies:
     nodes: [master, worker]
     vision_combinations: [neither, master-only, worker-only, both]
     positive_case_counts:
-      neither: 16
-      master-only: 18
-      worker-only: 18
-      both: 20
+      neither: 20
+      master-only: 22
+      worker-only: 22
+      both: 24
     case_id_pattern: "MN-DP-{node}-{inbound}-{client}"
     # Measured on 2026-11-27 with all four distributions running concurrently on
     # one host: the fast cells finished at 62-70 minutes, the slowest ones were

@@ -782,6 +782,33 @@ requirements:
       - scenario: A trapped signal is not a terminate
         tests: [tests.test_podman_signal_compensation.TestSignalCompensationCase]
         jobs: [All-in-One Podman Acceptance]
+  - requirement: Default Hysteria2 installation and rollback are observable
+    scenarios:
+      - scenario: Fresh nodes support both traffic planes without Vision
+        cases:
+          - AIO-DP-HYSTERIA2-xray
+          - AIO-DP-HYSTERIA2-mihomo
+          - MN-DP-master-HYSTERIA2-xray
+          - MN-DP-master-HYSTERIA2-mihomo
+          - MN-DP-worker-HYSTERIA2-xray
+          - MN-DP-worker-HYSTERIA2-mihomo
+          - PO-HOST
+        topologies: [aio, multi-node, panel-only]
+        tests:
+          - tests.test_api_client.TestDomainChangeRecords.test_hysteria2_profile_uses_primary_cert_lineage_without_vision_lookup
+          - tests.test_firewall.FirewallTransactionTests.test_a_panel_only_host_carries_no_node_exception
+          - tests.test_podman_ingress.TestEdgeLogWitness.test_udp_packet_capture_handles_mac_starting_with_ip_version_nibble
+        jobs:
+          - All-in-One Podman Acceptance
+          - Multi-Node Podman Acceptance
+          - Panel-only Podman Acceptance
+      - scenario: Late failure leaves the prior state intact
+        tests:
+          - tests.test_firewall.FirewallTransactionTests.test_hysteria2_udp_443_conflict_refuses_before_mutation
+          - tests.test_api_client.TestDomainChangeRecords.test_domain_change_repoints_hysteria2_identity_and_preserves_legacy
+          - tests.test_preflight.TestHysteria2PreflightAndHealth.test_udp_443_conflict_refuses_unrelated_listener_and_allows_managed_node
+        jobs:
+          - "Lint, Completeness, and Suite Nonroot"
 
 cases_by_requirement:
   - requirement: Independent Panel-only acceptance topology
@@ -1937,10 +1964,8 @@ shared_contracts:
     contract: Subscription delivery and User-Agent policy
     live_requirement: Real Subscription Delivery and User-Agent Policy
     live_asserts:
-      - "No mock server responses are permitted."
-      - "User-Agent policy SHALL be verified against the real Panel"
-      - "actual HTTP response codes SHALL be used (not mock assumptions)"
-      - "if that is 403, the runner records a pass"
+      - "The runner SHALL validate both with real clients and check actual User-Agent response codes, not mocked responses."
+      - "fails if it violates the installed version's policy, including when a required 403 is absent"
     cases: [SUB-01, SUB-02, SUB-03, SUB-04]
     agreement: >-
       Both suites fetch the payload from the real Panel and compare the answer
@@ -1949,34 +1974,34 @@ shared_contracts:
       that 403 and not merely any refusal.
     counts:
       - observable: proxy-capable outbounds per subscription
-        live: "exactly eight, nine, or ten according to the number of configured Vision domains"
+        live: "ten, eleven or twelve proxy outbounds match the node and transport inventory"
         podman: "case:SUB-02:assertion"
 
   - id: case-counts
     contract: Data-plane case counts
     live_requirement: Data Plane E2E Traffic Through All VPN Endpoints
     live_asserts:
-      - "yielding sixteen, eighteen, or twenty mandatory runtime cases"
-      - "All tests SHALL use actual subscription data and verify client-observed egress plus target-VPS ingress evidence"
+      - "A fresh pair has twenty, twenty-two or twenty-four mandatory cases according to the independently enabled Vision inbounds."
+      - "It SHALL verify client egress and target ingress, including UDP/443 for Hysteria2."
     cases: [DP-15]
     agreement: >-
       Both suites require every active endpoint to be exercised by a real Xray
-      and a real Mihomo process, so the pair owes sixteen, eighteen or twenty
-      runtime cases and the Vision combinations add two each.
+      and a real Mihomo process, so the pair owes twenty, twenty-two or
+      twenty-four runtime cases and the Vision combinations add two each.
     counts:
       - observable: mandatory Data Plane runtime cases
-        live: "yielding sixteen, eighteen, or twenty mandatory runtime cases"
+        live: "A fresh pair has twenty, twenty-two or twenty-four mandatory cases according to the independently enabled Vision inbounds."
         podman: "matrix:multi-node:positive-cases"
 
   - id: vision-independence
     contract: Independent optional Vision domains
     live_requirement: Independent Optional Vision Domains
     live_asserts:
-      - "Each configured domain SHALL be provisioned and verified only on its corresponding VPS"
-      - "When a host's Vision domain is absent, its default four-inbound topology remains unchanged"
+      - "It SHALL verify each configured Vision certificate, inbound, Host, route and fallback only on its owning VPS."
+      - "Without Vision, each fresh traffic node SHALL keep all five default inbounds, including Hysteria2 using its own primary certificate."
     cases: [VIS-01, VIS-07]
     agreement: >-
-      Enabling Vision on one node leaves the other node's four-inbound topology,
+      Enabling Vision on one node leaves the other node's five-inbound topology,
       certificate and route untouched in both suites, and a Vision failure fails
       the host that owns it.
 
@@ -2016,15 +2041,10 @@ shared_contracts:
     contract: Result status semantics
     live_requirement: Result Status Semantics
     live_asserts:
-      - "Overall `PASS` requires all mandatory phases completed"
-      - "`SKIP` and `NOT_RUN` are non-passing"
-      - "all sixteen, eighteen, or twenty Data Plane runtime cases verified"
+      - "`PASS` requires every mandatory phase, all inventory-derived runtime cases, verified temporary SSH-key cleanup and the declared teardown."
+      - "`SKIP` and `NOT_RUN` are non-passing."
     cases: [RES-01, RES-02, RES-03]
     agreement: >-
       Overall PASS requires every expected data-plane case, a skip never reads
       as a pass, an unexecuted case is reported rather than dropped, and each
       failing case is named individually in the machine-readable result.
-    counts:
-      - observable: Data Plane runtime cases an overall PASS requires
-        live: "all sixteen, eighteen, or twenty Data Plane runtime cases verified"
-        podman: "matrix:multi-node:positive-cases"
