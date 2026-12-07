@@ -250,8 +250,11 @@ class PodmanBackend(Backend):
         deadline it enforces, because elsewhere the same call would be a process
         with no bound at all.
         """
+        # This one path builds its own ``podman exec`` instead of calling
+        # ``Podman.exec``, so the runtime-mode rewrite has to be asked for here
+        # too; otherwise the probe keeps naming /repo/tools and cannot start.
         process = subprocess.Popen(
-            [self.podman.binary, "exec", "-i", container, *argv],
+            [self.podman.binary, "exec", "-i", container, *self.podman.container_argv(argv)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0,
         )
         return Session(f"{container} {' '.join(argv[1:3])}", process, timeout=timeout)

@@ -44,6 +44,17 @@ class TestRuntimeMount(unittest.TestCase):
         argv = ['python3', '/repo/tools/podman_e2e/dns_probe.py']
         self.assertEqual(source._runtime_paths(argv), argv)
 
+    def test_probe_spawn_uses_the_same_rewrite(self):
+        from tools.podman_e2e import ingress
+        instance, _ = self.make(Path('/tmp/product'), Path('/tmp/harness'))
+        instance.binary = 'podman'
+        backend = ingress.PodmanBackend(instance)
+        with mock.patch.object(ingress.subprocess, 'Popen') as started:
+            backend.spawn_probe('engine', ['python3', '-u', '/repo/tools/podman_e2e/ingress_probe.py'])
+        argv = started.call_args.args[0]
+        self.assertEqual(argv[-1], '/harness/tools/podman_e2e/ingress_probe.py')
+        self.assertIn('exec', argv)
+
     def test_exec_passes_rewritten_arguments(self):
         instance, captured = self.make(Path('/tmp/product'), Path('/tmp/harness'))
         instance._run = lambda args, **kwargs: captured.setdefault('args', list(args))
