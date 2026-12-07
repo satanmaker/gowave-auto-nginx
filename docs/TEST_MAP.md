@@ -662,12 +662,12 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestVisionRouteCase` | 3 | 2399 | NGX-04 on a cluster: each node's own contour, or its own absence. |
 | `TestAcme80Case` | 14 | 5589 | NGX-WORKER-ACME80: port 80 keeps renewing across a re-provision. |
 | `TestCoverUnresolvedCase` | 23 | 3709 | NGX-COVER-UNRESOLVED steers the apex pair and reads both roles' state. |
-| `TestWorkerEdgeCase` | 11 | 9593 | MN-WORKER-EDGE: the Worker's public 443 is what a scanning client meets. |
-| `TestLogSafeBothNodes` | 3 | 10093 | MN-LOG-SAFE: neither role's records carry the text its listeners received. |
-| `TestWorkerMigrationCase` | 9 | 9718 | MN-MIGRATE: a legacy Worker edge is rewritten only on the operator's word. |
-| `TestWorkerResumeAndComposedMixedCase` | 8 | 9876 | MN-WORKER-RESUME and MN-COMPOSED-MIXED are declared once, in their windows. |
-| `TestNginxPinCase` | 5 | 10036 | NGX-PIN reads the pin back from the hosts, not from the installer's word. |
-| `TestInsecurePeerSan` | 1 | 9841 | The independent probe reports SAN even when it does not verify the peer. |
+| `TestWorkerEdgeCase` | 11 | 9594 | MN-WORKER-EDGE: the Worker's public 443 is what a scanning client meets. |
+| `TestLogSafeBothNodes` | 3 | 10094 | MN-LOG-SAFE: neither role's records carry the text its listeners received. |
+| `TestWorkerMigrationCase` | 9 | 9719 | MN-MIGRATE: a legacy Worker edge is rewritten only on the operator's word. |
+| `TestWorkerResumeAndComposedMixedCase` | 8 | 9877 | MN-WORKER-RESUME and MN-COMPOSED-MIXED are declared once, in their windows. |
+| `TestNginxPinCase` | 5 | 10037 | NGX-PIN reads the pin back from the hosts, not from the installer's word. |
+| `TestInsecurePeerSan` | 1 | 9842 | The independent probe reports SAN even when it does not verify the peer. |
 | `TestBackupProbeScript` | 3 | 5839 | `backup_probe_script` reads an archive without disclosing what it holds. |
 | `TestBackupCase` | 20 | 5973 | MN-BACKUP: both archive types come out of the operator's own interface. |
 | `TestBackupArchiveParsing` | 2 | 6156 | The archive path is the one line the product prints, and nothing else. |

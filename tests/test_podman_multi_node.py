@@ -5439,7 +5439,7 @@ _ACME_MASTER_VHOST_LINES = (
     "14:        root /var/www/gowave-acme;",
 )
 _ACME_WORKER_VHOST_LINES = (
-    "3:    listen 80;",
+    "3:    listen 80 default_server;",
     "4:    server_name worker.testbed.internal worker-reality.testbed.internal;",
     "6:        root /var/www/gowave-acme;",
 )
@@ -9206,6 +9206,7 @@ server {
     error_page 404 /404.html;
 
     location ^~ /api/ {
+        access_log /var/log/nginx/gowave-http-refusal.log gowave_worker_refusal;
         return 444;
     }
 
@@ -9263,7 +9264,7 @@ _WORKER_EDGE_ACME_CHALLENGE_SHA = hashlib.sha256(
     multi_node.ACME_CHALLENGE_TOKEN.encode("utf-8")).hexdigest()
 _WORKER_EDGE_ACME_VHOST = (
     "present\t1\n"
-    "line\t1:    listen 80;\n"
+    "line\t1:    listen 80 default_server;\n"
     f"line\t2:    server_name {_WORKER_EDGE_DOMAIN} {_WORKER_EDGE_REALITY};\n"
     f"line\t3:    root {multi_node.ACME_WEBROOT};\n"
     "webroot\t1\n"
