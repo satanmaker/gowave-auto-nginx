@@ -400,30 +400,30 @@ PY
         done <<< "$pids"
         if (( line_managed == 1 )); then
             # Dual-stack wildcard `[::]:443` or `*:443` serves IPv4 and IPv6 on Linux (IPV6_V6ONLY=0).
-            if [[ "$line" == *"[::]:443"* || "$line" == *"*:443"* ]]; then
+            if [[ "$line" == *"[::]:${hy2_port}"* || "$line" == *"*:${hy2_port}"* ]]; then
                 has_v4=1
                 has_v6=1
-            elif [[ "$line" == *"0.0.0.0:443"* || "$line" =~ [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:443 ]]; then
+            elif [[ "$line" == *"0.0.0.0:${hy2_port}"* || "$line" =~ [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:${hy2_port} ]]; then
                 has_v4=1
-            elif [[ "$line" == *"]:443"* ]]; then
+            elif [[ "$line" == *"]:${hy2_port}"* ]]; then
                 has_v6=1
             fi
         fi
     done <<< "$udp_lines"
 
     if (( managed_owner == 0 )); then
-        echo "[FAIL] Managed Hysteria2 UDP/443 listener is not owned by the managed Node service." >&2
+        echo "[FAIL] Managed Hysteria2 UDP/${hy2_port} listener is not owned by the managed Node service." >&2
         return 1
     fi
     if (( has_v4 == 0 )); then
-        echo "[FAIL] Managed Hysteria2 UDP/443 IPv4 listener is missing." >&2
+        echo "[FAIL] Managed Hysteria2 UDP/${hy2_port} IPv4 listener is missing." >&2
         return 1
     fi
     if [[ "$require_ipv6" == "1" ]] && (( has_v6 == 0 )); then
-        echo "[FAIL] Managed Hysteria2 UDP/443 IPv6 listener is missing." >&2
+        echo "[FAIL] Managed Hysteria2 UDP/${hy2_port} IPv6 listener is missing." >&2
         return 1
     fi
-    echo "[PASS] Managed Hysteria2 UDP/443 listener is active."
+    echo "[PASS] Managed Hysteria2 UDP/${hy2_port} listener is active."
     return 0
 }
 
@@ -671,7 +671,7 @@ cmd_install() {
     elif [[ -n "$vision_domain" ]]; then
         echo "Vision Domain:  $vision_domain (Optional VLESS + XTLS Vision enabled)"
     else
-        echo "XTLS Domain:  Disabled (default 5-inbound configuration, including Hysteria2 on UDP/443)"
+        echo "XTLS Domain:  Disabled (default 5-inbound configuration, including Hysteria2 on UDP/8443)"
     fi
     if [[ -n "$cover_domain" ]]; then
         echo "Cover Site:     ${cover_names//$'\n'/, } — camouflage website on the selected apex"
