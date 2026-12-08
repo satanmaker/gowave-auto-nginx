@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 124 | 545 | 4377 |
+| `nonroot` | 124 | 545 | 4378 |
 | `integration` | 2 | 8 | 115 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **135** | **577** | **4592** |
+| **total** | **135** | **577** | **4593** |
 
 ## nonroot
 
@@ -125,7 +125,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestDistributionVerification` | 9 | 15 | — (no docstring; methods: `test_exact_matrix_passes_and_missing_cell_is_incomplete`, `test_incomplete_cell_is_not_reported_as_corruption`,… |
+| `TestDistributionVerification` | 10 | 15 | — (no docstring; methods: `test_exact_matrix_passes_and_missing_cell_is_incomplete`, `test_runtime_probes_alone_cannot_replace_the_complete_suite`,… |
 
 ### `tests/test_dot_policy.py` — Suite nonroot: the DoT policy is parsed, applied per policy and reported honestly.
 

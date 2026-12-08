@@ -67,6 +67,15 @@ class TestDistributionVerification(unittest.TestCase):
         self.records[0].unlink()
         self.assertEqual(self.verify()[0], 2)
 
+    def test_runtime_probes_alone_cannot_replace_the_complete_suite(self):
+        path = self.records[0]
+        record = json.loads(path.read_text())
+        record['cases'] = [case for case in record['cases'] if case['id'] != 'FIXTURE']
+        record['executed'] = [case['id'] for case in record['cases']]
+        path.write_text(json.dumps(record))
+        with self.assertRaisesRegex(ValueError, 'FIXTURE'):
+            self.verify()
+
     def test_incomplete_cell_is_not_reported_as_corruption(self):
         path = self.records[0]
         record = json.loads(path.read_text())
