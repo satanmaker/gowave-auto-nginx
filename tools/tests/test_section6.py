@@ -111,6 +111,11 @@ proxies:
     client-fingerprint: firefox
   - name: p5
     type: hysteria2
+    server: panel.example.com
+    port: 8443
+    sni: panel.example.com
+    alpn:
+      - h3
   - name: p6
     type: vless
     client-fingerprint: firefox
@@ -141,6 +146,14 @@ rules:
             self.assertTrue(ok, res)
             self.assertEqual(res["proxies_count"], 10)
             self.assertTrue(res["has_geoip_rule"])
+            # The endpoint each proxy was rendered with has to be in the record:
+            # a Hysteria2 entry pointing at UDP/443 or a wrong SNI also passes
+            # `mihomo -t` and fails only at handshake time.
+            self.assertEqual(len(res["endpoints"]), 10)
+            hysteria = [item for item in res["endpoints"] if item["type"] == "hysteria2"]
+            self.assertEqual(hysteria[0]["port"], 8443)
+            self.assertEqual(hysteria[0]["sni"], "panel.example.com")
+            self.assertEqual(hysteria[0]["alpn"], ["h3"])
 
     def _mihomo_subscription_with_reality(self, reality_opts: str, fingerprint: str = "firefox") -> str:
         proxies = [

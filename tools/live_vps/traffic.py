@@ -711,6 +711,13 @@ def run_mihomo_traffic_suite(
                     "status": "FAIL",
                     "proxy": p_name,
                     "error": f"Mihomo tunnel failed: {curl_res.stderr.strip()}",
+                    # The endpoint the client was actually handed: a handshake
+                    # failure at the wrong UDP port reads as TLS EOF on the
+                    # server and as a timeout on the way, so name the target.
+                    "proxy_endpoint": {
+                        key: p.get(key)
+                        for key in ("type", "server", "port", "sni", "alpn")
+                    },
                     "mihomo_log_tail": mihomo_log_tail(),
                 })
                 continue
