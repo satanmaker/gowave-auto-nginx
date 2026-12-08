@@ -96,13 +96,16 @@ def ssh_ports(effective, socket_listen=''):
     return sorted(ports)
 
 
-def firewall_policy(role, ports, node_port=3002, master_sources=(), ipv6=False, hysteria2=None):
+def firewall_policy(role, ports, node_port=3002, master_sources=(), ipv6=False, hysteria2=None,
+                    hysteria2_port=8443):
     if role not in {'panel-only', 'aio', 'worker'} or type(ipv6) is not bool:
         raise ValueError('Invalid firewall role or family')
     if hysteria2 is None:
         hysteria2 = role in {'aio', 'worker'}
     if type(hysteria2) is not bool:
         raise ValueError('Invalid Hysteria2 policy')
+    if type(hysteria2_port) is not int or not 1 <= hysteria2_port <= 65535 or hysteria2_port == 443:
+        raise ValueError('Invalid Hysteria2 UDP port')
     if role == 'panel-only' and hysteria2:
         raise ValueError('Hysteria2 UDP allowance is not permitted for panel-only')
     if not isinstance(ports, (list, tuple)) or not ports:
@@ -129,7 +132,7 @@ def firewall_policy(role, ports, node_port=3002, master_sources=(), ipv6=False, 
     commands = [['default', 'deny', 'incoming'], ['default', 'allow', 'outgoing']]
     commands.extend(['allow', f'{port}/tcp'] for port in sorted(set(ports) | {80, 443}))
     if hysteria2:
-        commands.append(['allow', '443/udp'])
+        commands.append(['allow', f'{hysteria2_port}/udp'])
     commands.extend(['deny', f'{port}/tcp'] for port in protected)
     if role == 'worker':
         commands.extend(['allow', 'proto', 'tcp', 'from', source, 'to', 'any', 'port', str(node_port)]
@@ -139,7 +142,7 @@ def firewall_policy(role, ports, node_port=3002, master_sources=(), ipv6=False, 
     return {'role': role, 'ipv6': ipv6, 'ssh_ports': sorted(set(ports)),
             'node_port': None if role == 'panel-only' else node_port,
             'master_sources': sorted(set(sources)), 'internal_ports': protected,
-            'hysteria2': hysteria2, 'udp_ports': [443] if hysteria2 else [],
+            'hysteria2': hysteria2, 'udp_ports': [hysteria2_port] if hysteria2 else [],
             'commands': commands}
 
 
@@ -272,7 +275,7 @@ def firewall_conflicts(policy, rules, active_managers=()):
                 # The rules this policy writes are not somebody else's grant: a
                 # rerun that reported its own SSH and web allows as preserved
                 # exceptions would tell the operator about rules it just wrote.
-                public = set(policy['ssh_ports']) | {80, 443}
+                public = set(policy['ssh_ports']) | {80, 443} | set(policy.get('udp_ports') or [])
                 if entry['ports'] is not None and entry['ports'] <= public:
                     continue
                 exceptions.append(located)
@@ -1026,7 +1029,7 @@ if __name__ == '__main__':
             result = verify_firewall(policy, root)
         elif sys.argv[1:] == ['--firewall-policy']:
             request = json.load(sys.stdin)
-            if not isinstance(request, dict) or (set(request) - {'hysteria2'}) != {'role', 'node_port', 'master_sources', 'ipv6'}:
+            if not isinstance(request, dict) or (set(request) - {'hysteria2', 'hysteria2_port'}) != {'role', 'node_port', 'master_sources', 'ipv6'}:
                 raise ValueError('Invalid firewall policy request')
             result = {'status': 'success', 'policy': firewall_policy(ports=inspect_ssh_ports(), **request)}
         elif sys.argv[1:] == ['--configure-fail2ban']:

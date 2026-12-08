@@ -8,15 +8,18 @@ MANAGED_SECURITY_PY="${MANAGED_SECURITY_PY:-${SCRIPT_DIR}/assets/security/manage
 FIREWALL_COMMENT="${FIREWALL_COMMENT:-GoWave Auto NGINX}"
 
 firewall_policy_json() {
-    local role="${1:?}" node_port="${2:-3002}" master_ipv4="${3:-}" master_ipv6="${4:-}" ipv6="${5:-false}" hysteria2="${6:-auto}"
-    python3 - "$role" "$node_port" "$master_ipv4" "$master_ipv6" "$ipv6" "$hysteria2" <<'PY' | python3 "$MANAGED_SECURITY_PY" --firewall-policy
+    local role="${1:?}" node_port="${2:-3002}" master_ipv4="${3:-}" master_ipv6="${4:-}" ipv6="${5:-false}" hysteria2="${6:-auto}" hysteria2_port="${7:-${GOWAVE_HYSTERIA2_PORT:-8443}}"
+    python3 - "$role" "$node_port" "$master_ipv4" "$master_ipv6" "$ipv6" "$hysteria2" "$hysteria2_port" <<'PY' | python3 "$MANAGED_SECURITY_PY" --firewall-policy
 import json, sys
-role, port, v4, v6, ipv6, hysteria2 = sys.argv[1:]
+role, port, v4, v6, ipv6, hysteria2, hysteria2_port = sys.argv[1:]
 if ipv6 not in ('true', 'false'):
     raise SystemExit('Invalid IPv6 policy')
 if hysteria2 not in ('auto', 'true', 'false'):
     raise SystemExit('Invalid Hysteria2 policy')
-payload = {'role': role, 'node_port': int(port), 'master_sources': [value for value in (v4, v6) if value], 'ipv6': ipv6 == 'true'}
+if not hysteria2_port.isdigit():
+    raise SystemExit('Invalid Hysteria2 UDP port')
+payload = {'role': role, 'node_port': int(port), 'master_sources': [value for value in (v4, v6) if value],
+           'ipv6': ipv6 == 'true', 'hysteria2_port': int(hysteria2_port)}
 if hysteria2 != 'auto':
     payload['hysteria2'] = hysteria2 == 'true'
 json.dump(payload, sys.stdout)

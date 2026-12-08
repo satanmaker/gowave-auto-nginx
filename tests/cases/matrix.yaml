@@ -121,12 +121,12 @@ inbounds:
     template: assets/xray/hysteria2.json
     fingerprint: null
     optional: false
-    listener: 443/udp
+    listener: 8443/udp
     subscription_protocol: hysteria2
     host_record:
       address_role: panel
       sni_role: panel
-      port: 443
+      port: 8443
       path: null
       host: null
       alpn: "h3"

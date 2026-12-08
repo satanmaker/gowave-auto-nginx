@@ -36,6 +36,24 @@ def parse_core_version(value):
     return tuple(parts)
 
 
+def hysteria2_port():
+    """UDP port the Hysteria2 inbound listens on.
+
+    Not 443: carrier routers and client "block QUIC" rules drop UDP/443 while
+    leaving other UDP ports untouched, which makes Hysteria2 look broken. The
+    operator can pin another port with GOWAVE_HYSTERIA2_PORT.
+    """
+    raw = os.environ.get("GOWAVE_HYSTERIA2_PORT", "").strip()
+    if not raw:
+        return 8443
+    if not raw.isdigit() or not 1 <= int(raw) <= 65535:
+        raise ValueError("GOWAVE_HYSTERIA2_PORT must be a UDP port number")
+    port = int(raw)
+    if port == 443:
+        raise ValueError("Hysteria2 must not use UDP/443: routers drop QUIC on that port")
+    return port
+
+
 def mihomo_x25519_enabled():
     override = os.environ.get("GOWAVE_MIHOMO_X25519", "").strip().lower()
     if override in ("1", "true", "yes", "on"):
@@ -179,7 +197,7 @@ def host_projection(panel_domain, reality_domain, node_name="local-node", vision
         "hysteria2": {
             "remark": host_label("hysteria2", node_name, country),
             "address": panel_domain,
-            "port": 443,
+            "port": hysteria2_port(),
             "sni": panel_domain,
             "path": None,
             "securityLayer": "TLS",
@@ -588,6 +606,7 @@ class GoWaveClient:
             p_key = f"{p_dir}/privkey.pem"
             hy2_template = json.loads((XRAY_ASSETS_DIR / "hysteria2.json").read_text())
             hy2_template["tag"] = f"hysteria2-{node_name}"
+            hy2_template["port"] = hysteria2_port()
             hy2_tls = hy2_template["streamSettings"]["tlsSettings"]
             hy2_tls["serverName"] = panel_domain
             for cert in hy2_tls.get("certificates", []):
