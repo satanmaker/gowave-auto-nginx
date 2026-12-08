@@ -386,8 +386,7 @@ ssh_bootstrap_prepare_password() {
     fi
     local secret="$directory/password" password=""
     _ssh_bootstrap_bind_terminal
-    printf '%s' "$(tf wizard.ssh.password "$host")" > "$GOWAVE_SSH_PROMPT_OUT"
-    if ! IFS= read -r -s password; then
+    if ! IFS= read -r -s -p "$(tf wizard.ssh.password "$host")" password 2> "$GOWAVE_SSH_PROMPT_OUT"; then
         printf '\n' > "$GOWAVE_SSH_PROMPT_OUT"
         return 1
     fi
