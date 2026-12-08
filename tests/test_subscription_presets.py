@@ -83,7 +83,7 @@ class TestFetchAndRecord(unittest.TestCase):
     def test_a_successful_fetch_returns_the_bytes_and_their_digest(self):
         with transport():
             records = presets.prepare("split-ru")
-        self.assertEqual(len(records), 2)
+        self.assertEqual(len(records), 4)
         stash = [record for record in records if record["family"] == "stash"][0]
         self.assertEqual(stash["body"], YAML_OK)
         self.assertEqual(stash["sha256"], presets.digest(YAML_OK))
@@ -222,43 +222,24 @@ class TestVariantMatrix(unittest.TestCase):
         self.assertEqual(list(presets.files_for("full-tunnel")), ["mihomo"])
         self.assertEqual(presets.effect_for("full-tunnel")["xray-json"], "unchanged")
 
-    def test_the_split_choice_covers_the_two_families_a_preset_can_carry(self):
-        """Xray is absent on purpose: its endpoint is rendered from the Panel's row.
-
-        Replacing the Xray row made `/v2ray-json` answer zero bytes, measured on
-        the first All-in-One cell that applied a preset.
-        """
+    def test_the_split_choice_covers_all_four_families(self):
         covered = sorted(presets.files_for("split-ru"))
-        self.assertEqual(covered, ["mihomo", "stash"])
-        for absent in ("xray-json", "singbox"):
-            self.assertNotIn(absent, covered)
-        self.assertIn("unchanged", presets.effect_for("split-ru")["xray-json"])
+        self.assertEqual(covered, ["mihomo", "singbox", "stash", "xray-json"])
+        for family in covered:
+            self.assertEqual(presets.effect_for("split-ru")[family], "RU split bundle")
 
-    def test_the_split_choice_carries_the_two_yaml_families(self):
-        """Only the rows the Panel renders at `proxies:` can carry a preset.
-
-        `/v2ray-json` and `/singbox` are rendered from the Panel's own profile
-        blocks, and replacing those rows answered zero bytes on a real install.
-        """
+    def test_the_split_choice_carries_one_file_per_family(self):
         files = presets.files_for("split-ru")
-        self.assertEqual(sorted(files), ["mihomo", "stash"])
+        self.assertEqual(files["xray-json"], "xray-json-ru-bundle.json")
         self.assertEqual(files["mihomo"], "mihomo-ru-bundle.yaml")
+        self.assertEqual(files["singbox"], "singbox-ru-bundle.json")
+        self.assertEqual(files["stash"], "stash-ru-bundle.yaml")
 
-    def test_xray_never_receives_a_template_that_needs_geodata(self):
-        offered = {
-            filename
-            for choice in presets.CHOICES
-            for family, filename in presets.files_for(choice).items()
-            if family == "xray-json"
-        }
-        self.assertEqual(offered, set(), "the Xray family is never part of a preset")
+    def test_xray_is_offered_only_a_geodata_free_file(self):
+        """The Xray row carries explicit domains, never a geosite:/geoip: list.
 
-    def test_xray_is_never_offered_a_geodata_or_full_tunnel_file(self):
-        """The two files the Xray family cannot use, refused by name.
-
-        `mihomo-simple-without-ru.yaml` is a Mihomo document, and
-        `category-ads-all` names a `geosite:` list the installer cannot place on
-        a client; neither may reach the Xray row.
+        `category-ads-all` names a list the installer cannot place on a client,
+        and `mihomo-simple-without-ru.yaml` is another family's document.
         """
         for choice in presets.CHOICES:
             files = presets.files_for(choice)
@@ -272,6 +253,27 @@ class TestVariantMatrix(unittest.TestCase):
                 b'"outboundTag": "proxy"}]}}',
                 "xray.json",
             )
+
+    def test_xray_must_route_something_to_the_injected_proxy(self):
+        presets.CHECKERS["xray-json"](
+            b'{"outbounds": [{"tag": "direct", "protocol": "freedom"}], '
+            b'"routing": {"rules": [{"outboundTag": "proxy"}]}}', "xray.json")
+        with self.assertRaises(presets.PresetError):
+            presets.CHECKERS["xray-json"](
+                b'{"outbounds": [{"tag": "direct", "protocol": "freedom"}], '
+                b'"routing": {"rules": [{"outboundTag": "direct"}]}}', "xray.json")
+
+    def test_singbox_route_targets_and_remote_rules_are_checked(self):
+        with self.assertRaises(presets.PresetError):
+            presets.CHECKERS["singbox"](
+                b'{"outbounds": [{"type": "selector", "tag": "proxy"}], '
+                b'"route": {"rules": [{"outbound": "absent"}]}}', "singbox.json")
+        with self.assertRaises(presets.PresetError):
+            presets.CHECKERS["singbox"](
+                b'{"outbounds": [{"type": "selector", "tag": "proxy"}], '
+                b'"route": {"rules": [{"outbound": "proxy"}], '
+                b'"rule_set": [{"type": "remote", "tag": "ru"}]}}', "singbox.json")
+        self.assertEqual(presets.SINGBOX_MIN_VERSION, "1.14.6")
 
     def test_an_unknown_choice_is_refused(self):
         with self.assertRaises(presets.PresetError):
@@ -321,7 +323,11 @@ class TestThePositionalInstallHasNoPresetStep(unittest.TestCase):
                          "the installer prompts for the preset outside the wizard module")
         wizard = (REPO_ROOT / "modules" / "wizard.sh").read_text(encoding="utf-8")
         self.assertEqual(wizard.count("wizard_read_routing_preset()"), 1)
-        self.assertIn('if [[ -t 0 ]]; then', wizard)
+        # The question is gated on a terminal: a restored draft that already
+        # holds a choice is not asked again, and a piped plan keeps the default.
+        start = wizard.index("wizard_read_routing_preset()")
+        call = wizard.index("wizard_read_routing_preset", start + 1)
+        self.assertIn("-t 0", wizard[call - 120:call])
 
 
 if __name__ == "__main__":

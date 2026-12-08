@@ -351,6 +351,9 @@ environments:
   - requirement: 'Redacted Diagnostic Artifact Collection'
     scenario: 'Diagnostic files contain required safe fields'
     environment: container
+  - requirement: 'Redacted Diagnostic Artifact Collection'
+    scenario: 'Collector failure cannot publish request data'
+    environment: container
   - requirement: 'Result Status Semantics'
     scenario: 'PASS requires all active Data Plane runtime cases'
     environment: container

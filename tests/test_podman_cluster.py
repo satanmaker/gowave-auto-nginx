@@ -195,6 +195,7 @@ class _ClusterProduct(multi_node.MultiNodeProduct):
 
     def __init__(self, cluster, vision=False, worker_vision=False):
         self.podman = None
+        self.repo = REPO_ROOT
         self.vision = vision
         self.worker_vision = worker_vision
         self.matrix = matrix.load()
@@ -482,7 +483,7 @@ class TestClusterScope(unittest.TestCase):
         facts, _output = self._probe()
         records = {record["name"]: record for record in facts["cluster"]["nodes"]["records"]}
         self.assertEqual(sorted(records), [multi_node.LOCAL_NODE_NAME, topology.WORKER_NODE_NAME])
-        for name, count in ((multi_node.LOCAL_NODE_NAME, 4), (topology.WORKER_NODE_NAME, 4)):
+        for name, count in ((multi_node.LOCAL_NODE_NAME, 5), (topology.WORKER_NODE_NAME, 5)):
             self.assertEqual(len(records[name]["inbounds"]), count)
             self.assertTrue(records[name]["profile"])
         worker = records[topology.WORKER_NODE_NAME]
@@ -491,7 +492,7 @@ class TestClusterScope(unittest.TestCase):
     def test_every_host_keeps_its_node_inbound_and_fingerprint_relation(self):
         facts, _output = self._probe()
         hosts = facts["cluster"]["hosts"]["records"]
-        self.assertEqual(len(hosts), 8)
+        self.assertEqual(len(hosts), 10)
         for record in hosts:
             self.assertEqual(len(record["nodes"]), 1)
             self.assertTrue(record["inbound"])
@@ -518,7 +519,7 @@ class TestClusterScope(unittest.TestCase):
         nodes = facts["cluster"]["nodes"]["records"]
         self.assertEqual(sorted(granted),
                          sorted({value for node in nodes for value in node["inbounds"]}))
-        self.assertEqual(len(granted), 8)
+        self.assertEqual(len(granted), 10)
 
     def test_the_report_carries_no_internal_identifier(self):
         _facts, output = self._probe()
@@ -535,7 +536,7 @@ class TestClusterScope(unittest.TestCase):
             (topology.WORKER_NODE_NAME, inbound_specs("worker", False)),
         ):
             reported = records[name]["inbound_specs"]
-            self.assertEqual(len(reported), 4)
+            self.assertEqual(len(reported), 5)
             self.assertEqual(reported, specs)
             self.assertEqual(sorted(reported[0]),
                              ["network", "port", "security", "tag", "type"])
@@ -558,23 +559,23 @@ class TestClusterCases(unittest.TestCase):
 
     def test_the_healthy_cluster_satisfies_all_three_cases(self):
         hosts = self._run(multi_node.case_cluster_hosts)
-        self.assertEqual(hosts["host_count"], 8)
+        self.assertEqual(hosts["host_count"], 10)
         self.assertEqual(hosts["hosts_per_node"],
-                         {multi_node.LOCAL_NODE_NAME: 4, topology.WORKER_NODE_NAME: 4})
+                         {multi_node.LOCAL_NODE_NAME: 5, topology.WORKER_NODE_NAME: 5})
         squad = self._run(multi_node.case_cluster_squad)
-        self.assertEqual(squad["granted_inbound_count"], 8)
+        self.assertEqual(squad["granted_inbound_count"], 10)
         nodes = self._run(multi_node.case_cluster_nodes)
         self.assertEqual(nodes["profile_count"], 2)
-        self.assertEqual(nodes["worker_host_count"], 4)
+        self.assertEqual(nodes["worker_host_count"], 5)
 
     def test_both_nodes_running_vision_raise_the_expected_counts(self):
         hosts = self._run(multi_node.case_cluster_hosts, vision=True, worker_vision=True)
-        self.assertEqual(hosts["host_count"], 10)
+        self.assertEqual(hosts["host_count"], 12)
         squad = self._run(multi_node.case_cluster_squad, vision=True, worker_vision=True)
-        self.assertEqual(squad["granted_inbound_count"], 10)
+        self.assertEqual(squad["granted_inbound_count"], 12)
         nodes = self._run(multi_node.case_cluster_nodes, vision=True, worker_vision=True)
         self.assertEqual(nodes["inbounds_per_node"],
-                         {multi_node.LOCAL_NODE_NAME: 5, topology.WORKER_NODE_NAME: 5})
+                         {multi_node.LOCAL_NODE_NAME: 6, topology.WORKER_NODE_NAME: 6})
 
     # ------------------------------------------------------------- CLUS-01
     def test_a_host_total_that_does_not_match_the_configuration_is_refused(self):
@@ -582,7 +583,7 @@ class TestClusterCases(unittest.TestCase):
         cluster["hosts"]["records"].pop()
         with self.assertRaises(AssertionError) as caught:
             self._run(multi_node.case_cluster_hosts, cluster)
-        self.assertIn("expected 8", str(caught.exception))
+        self.assertIn("expected 10", str(caught.exception))
 
     def test_a_host_referencing_two_nodes_is_refused(self):
         cluster = healthy_cluster()
@@ -602,7 +603,8 @@ class TestClusterCases(unittest.TestCase):
 
     def test_a_host_publishing_another_nodes_inbound_is_refused(self):
         cluster = healthy_cluster()
-        cluster["hosts"]["records"][4]["inbound"] = cluster["nodes"]["records"][0]["inbounds"][0]
+        worker_start = len(inbound_uuids("master", False))
+        cluster["hosts"]["records"][worker_start]["inbound"] = cluster["nodes"]["records"][0]["inbounds"][0]
         with self.assertRaises(AssertionError) as caught:
             self._run(multi_node.case_cluster_hosts, cluster)
         self.assertIn("not among the inbounds", str(caught.exception))
@@ -618,7 +620,8 @@ class TestClusterCases(unittest.TestCase):
         cluster = healthy_cluster()
         duplicate = dict(cluster["hosts"]["records"][0])
         duplicate["remark"] = "duplicate-host@local-node"
-        cluster["hosts"]["records"][4] = duplicate
+        worker_start = len(inbound_uuids("master", False))
+        cluster["hosts"]["records"][worker_start] = duplicate
         with self.assertRaises(AssertionError) as caught:
             self._run(multi_node.case_cluster_hosts, cluster)
         self.assertIn("expected one per active inbound", str(caught.exception))

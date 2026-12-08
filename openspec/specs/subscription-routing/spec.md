@@ -7,99 +7,69 @@ Lets the operator choose a ready-made client routing policy during installation 
 ## Requirements
 
 ### Requirement: Client routing is an explicit opt-in
-
-The interactive wizard SHALL offer a client-routing preset choice whose default leaves every Panel subscription template unchanged. It SHALL name each choice, the traffic that enters the tunnel and the families whose template changes. A positional install and every non-interactive invocation SHALL neither ask for a preset nor change a subscription template.
+The wizard SHALL offer exactly three choices: leave templates unchanged (default), full tunnel for Mihomo only, and RU split for Xray JSON, Mihomo, sing-box and Stash. Displayed choices, accepted numbers and retry guidance SHALL agree. A positional install and every non-interactive invocation SHALL neither ask for a preset nor change a subscription template.
 
 #### Scenario: The default leaves templates unchanged
-
-- **GIVEN** the operator reaches the client-routing question and selects the no-change choice
-- **WHEN** the install runs
-- **THEN** no subscription template row is patched and no upstream routing template is fetched
+- **WHEN** the operator selects the no-change choice and installs
+- **THEN** no template row is patched and no upstream routing template is fetched.
 
 #### Scenario: A non-interactive install never applies a preset
-
-- **GIVEN** `gowave-auto.sh install` is invoked with complete positional arguments and no terminal
-- **WHEN** the install runs
-- **THEN** it asks no preset question, sends no `PATCH /api/subscription-templates`, and leaves the Panel's `Default` rows unchanged
+- **WHEN** a complete positional install runs without a terminal
+- **THEN** it asks no preset question, sends no `PATCH /api/subscription-templates`, and leaves the Panel's `Default` rows unchanged.
 
 #### Scenario: An unoffered answer repeats only the preset question
-
-- **GIVEN** the wizard is waiting for the client-routing choice
-- **WHEN** the operator answers anything outside the offered choices
-- **THEN** it repeats only that question and keeps every earlier answer intact
+- **WHEN** the operator enters `4` or any other unoffered answer
+- **THEN** the wizard repeats only the preset question, says `1–3`, and keeps earlier answers intact.
 
 #### Scenario: The plan names the effect per family
-
-- **GIVEN** the operator selected a preset
-- **WHEN** the plan is shown before mutation
-- **THEN** it names the chosen preset, which of `XRAY_JSON`, `MIHOMO`, `SINGBOX` and `STASH` change, which stay unchanged, and why Xray and sing-box are never among them: their representations are rendered from the Panel's own profile blocks
+- **WHEN** the routing menu and review are shown
+- **THEN** they name the scope of each choice and distinguish Xray full-config import from ordinary connection links, which do not carry routing rules.
 
 ### Requirement: A preset replaces the Default row of each covered family
-
-When a preset is chosen, the system SHALL replace the `Default` row of the families a preset can carry — `MIHOMO` and `STASH` — through `PATCH /api/subscription-templates`, SHALL leave `XRAY_JSON`, `SINGBOX`, `CLASH` and every other row unchanged, and SHALL NOT create a second row or alter the compiled-in seed. `/v2ray-json` and `/singbox` are rendered from the Panel's own profile blocks, so a replaced row made both answer zero bytes.
+The system SHALL update only the `Default` template rows covered by the selected preset: `MIHOMO` for full tunnel and `XRAY_JSON`, `MIHOMO`, `SINGBOX`, and `STASH` for RU split. It SHALL preserve unrelated rows, compiled-in seeds and ordinary share links.
 
 #### Scenario: The three covered rows change and the others do not
-
-- **GIVEN** a chosen preset covers Mihomo and Stash
-- **WHEN** the preset is applied
-- **THEN** exactly those two `Default` rows carry the preset content, and the `XRAY_JSON`, `SINGBOX` and `CLASH` rows are byte-identical to their pre-install content
-- **AND** the reason is the one measured on an All-in-One host: `/api/sub/<shortUuid>/v2ray-json` is rendered from the Panel's own profile blocks, so replacing that row answered zero bytes
+- **WHEN** RU split is applied and the template list is read back
+- **THEN** exactly the four covered `Default` rows carry the compatible preset, and all other rows are unchanged.
 
 #### Scenario: No duplicate Default row appears
-
-- **GIVEN** the Panel already holds one `Default` row per type
-- **WHEN** the preset is applied and the template list is read back
-- **THEN** each type still holds exactly one row named `Default`, carrying the preset content
+- **WHEN** a preset is applied to a Panel with one `Default` row per type
+- **THEN** there remains exactly one `Default` row per type.
 
 #### Scenario: A subscription serves the preset content
-
-- **GIVEN** the preset was applied successfully
-- **WHEN** the Panel serves `/api/sub/<shortUuid>/<representation>` for a covered family
-- **THEN** the body carries the preset routing rules rather than the compiled-in default rules
+- **WHEN** a provisioned test user fetches each covered representation with the required User-Agent
+- **THEN** the response is nonempty, preserves the user's intended proxy endpoints and credentials, and contains the requested routing policy.
 
 ### Requirement: Presets come from upstream main and are recorded, not pinned
 
 The system SHALL fetch each chosen template from `raw.githubusercontent.com/remnawave/templates/main/by-legiz/subscription-templates/` at install time, SHALL record the SHA-256 of the applied bytes in installation state and install evidence, SHALL NOT compare against a pre-recorded digest, and SHALL abort the preset step without changing any template when a fetch, parse or family-contract check fails.
 
 #### Scenario: Fetched main bytes are recorded
-
-- **GIVEN** a chosen preset file is fetched from the upstream `main` branch
-- **WHEN** its bytes are applied
-- **THEN** `state.json` and the install evidence carry the source URL and the SHA-256 of those exact bytes, and no expected digest was required to proceed
+- **WHEN** a chosen template from upstream `main` is applied
+- **THEN** `state.json` and installation evidence carry the source URL and SHA-256 of those exact bytes, without comparison to a pre-recorded digest.
 
 #### Scenario: A failed fetch changes nothing
-
-- **GIVEN** the upstream file cannot be fetched or does not parse
-- **WHEN** the preset step handles that failure
-- **THEN** no template row is patched, every `Default` row keeps its previous content, and the error names the source URL
+- **WHEN** the upstream file cannot be fetched or does not parse
+- **THEN** no template row is patched, every `Default` row keeps its previous content, and the error names the source URL.
 
 #### Scenario: A malformed template is refused before any patch
-
-- **GIVEN** a fetched Mihomo or Stash body lacks the `proxies:` injection anchor, or an Xray body references neither `proxy` nor a complete `outbounds` list
-- **WHEN** the family-contract check runs
-- **THEN** the preset step stops before the first `PATCH` and reports which contract the body failed
+- **WHEN** a fetched template lacks its family's required structure, injection or route targets
+- **THEN** the preset step stops before the first `PATCH` and reports the failed contract.
 
 ### Requirement: The Xray JSON preset is self-contained
-
-The system SHALL offer only the self-contained Xray JSON preset whose domain list is inlined, SHALL NOT apply an Xray template that references `geosite:` or `geoip:` because the installer supplies no geodata, and SHALL leave `/v2ray-json` an array of complete per-profile configs.
+The RU-split Xray JSON preset SHALL serve complete per-profile configs with the correct proxy outbound, direct routes and no dependency on separately installed `geoip.dat` or `geosite.dat` files. Ordinary share-link subscriptions SHALL NOT be described as carrying these rules.
 
 #### Scenario: The Xray preset loads without geodata
-
-- **GIVEN** only the pinned Xray binary is present and no `geosite.dat` or `geoip.dat` exists beside it
-- **WHEN** the served Xray JSON preset is validated with `xray run -test`
-- **THEN** the configuration is accepted, because its domain list is inlined in the document
+- **WHEN** a returned profile is validated with the supported Xray core without local geodata files
+- **THEN** the full configuration passes validation and retains its generated proxy outbound and routing rules.
 
 #### Scenario: A geosite or geoip Xray template is not offered
-
-- **GIVEN** the operator asks for an Xray routing preset
-- **WHEN** the available choices are listed
-- **THEN** no choice applies a template that references `geosite:` or `geoip:`
+- **WHEN** an Xray candidate references `geosite:` or `geoip:` data not included in the config
+- **THEN** the installer does not apply the candidate.
 
 #### Scenario: The served Xray JSON remains a full-config import
-
-- **GIVEN** the Xray preset was applied
-- **WHEN** a user fetches `/api/sub/<shortUuid>/v2ray-json`
-- **THEN** the body is an array of complete per-profile configs, not a base64 share-link list, and the summary says so
+- **WHEN** a user fetches `/v2ray-json` after RU split is applied
+- **THEN** the response is a nonempty array of full per-profile configs and the summary explains how to import a complete config.
 
 ### Requirement: Preset application is idempotent and rollback-safe
 
@@ -138,3 +108,18 @@ The system SHALL record the chosen preset identifier and the SHA-256 of each app
 - **GIVEN** a preset does not cover every family, for example the full-tunnel choice covers only Mihomo
 - **WHEN** the install summary is printed
 - **THEN** it names the families that kept the Panel default and why the Xray JSON representation is imported as a full config
+
+### Requirement: RU-split compatibility is verified per client family
+RU split SHALL be released only after each emitted family is either observed to route from a client or recorded as unverified in the release. A family SHALL NOT be described as working without that observation. A preset application with empty, invalid or incomplete output SHALL fail and restore all rows touched by that application instead of reporting partial success.
+
+#### Scenario: Real clients route the two control requests differently
+- **WHEN** supported clients for Xray JSON, Mihomo and sing-box consume their respective emitted configs
+- **THEN** a matched RU control request exits directly and an unmatched control request exits via the selected node, as observed from the receiving side.
+
+#### Scenario: An unobserved family is recorded, not claimed
+- **WHEN** a family's routing could not be observed from a client, because no official client runs on the test platform or the receiving-side check was not performed
+- **THEN** the release names that family as unverified and no other family inherits the claim.
+
+#### Scenario: One broken representation rolls back the preset
+- **WHEN** one covered representation is empty or loses its required routing or working outbound after a change
+- **THEN** the application reports the affected family and restores all rows it changed, without exposing subscription URLs or credentials.

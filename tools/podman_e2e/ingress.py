@@ -250,8 +250,11 @@ class PodmanBackend(Backend):
         deadline it enforces, because elsewhere the same call would be a process
         with no bound at all.
         """
+        # This one path builds its own ``podman exec`` instead of calling
+        # ``Podman.exec``, so the runtime-mode rewrite has to be asked for here
+        # too; otherwise the probe keeps naming /repo/tools and cannot start.
         process = subprocess.Popen(
-            [self.podman.binary, "exec", "-i", container, *argv],
+            [self.podman.binary, "exec", "-i", container, *self.podman.container_argv(argv)],
             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0,
         )
         return Session(f"{container} {' '.join(argv[1:3])}", process, timeout=timeout)
@@ -317,26 +320,36 @@ def _peer(backend: Backend, host: Host, identity_port: int, remote_port: int) ->
     return str(message["peer"])
 
 
-def _capture(backend: Backend, host: Host, port: int, window: int,
-             probe_script: str = PROBE_SCRIPT) -> Any:
-    """The host's own edge log when it exists, the packet probe otherwise.
+def listener_protocol(inbound: Dict[str, Any]) -> str:
+    """The L4 protocol ('tcp' or 'udp') this inbound accepts from clients."""
+    listener = str(inbound.get("listener") or "").strip().lower()
+    if listener.endswith("/udp") or str(inbound.get("transport") or "").strip().lower() == "hysteria":
+        return "udp"
+    return "tcp"
 
-    The log is what an operator reads in production and it is written by the
-    product's own stream router, so a line naming the SNI is a statement about
-    the routing decision itself. A raw packet capture is a laboratory
-    instrument: inside an unprivileged container namespace it can observe
-    nothing at all, which is why an empty capture alone must not decide a case.
+
+def _capture(backend: Backend, host: Host, port: int, window: int,
+             probe_script: str = PROBE_SCRIPT, protocol: str = "tcp") -> Any:
+    """The host's own edge log for TCP when it exists, the packet probe otherwise.
+
+    The log is what an operator reads in production for TCP/443 NGINX Stream
+    routes. UDP/443 (Hysteria2) terminates directly in Xray rather than NGINX,
+    so UDP attribution always uses the packet probe filtered on UDP.
     """
-    present = backend.run(
-        host.container, ["test", "-f", EDGE_LOG], timeout=IDENTITY_TIMEOUT_SECONDS,
-    )
-    if getattr(present, "returncode", 1) == 0:
-        return LogWitness(backend, host, port)
+    if protocol == "tcp":
+        present = backend.run(
+            host.container, ["test", "-f", EDGE_LOG], timeout=IDENTITY_TIMEOUT_SECONDS,
+        )
+        if getattr(present, "returncode", 1) == 0:
+            return LogWitness(backend, host, port)
+    argv = [
+        "python3", "-u", probe_script, "--scope", "packets",
+        "--port", str(port), "--window", str(window),
+    ]
+    if protocol != "tcp":
+        argv.extend(["--protocol", protocol])
     session = backend.spawn_probe(
-        host.container,
-        ["python3", "-u", probe_script, "--scope", "packets",
-         "--port", str(port), "--window", str(window)],
-        timeout=SUMMARY_TIMEOUT_SECONDS,
+        host.container, argv, timeout=SUMMARY_TIMEOUT_SECONDS,
     )
     message = session.message(READY_TIMEOUT_SECONDS)
     if message.get("error"):
@@ -423,6 +436,7 @@ def measure(
     identity_port: int = IDENTITY_PORT,
     probe_script: str = PROBE_SCRIPT,
     identity_engine: str = "",
+    protocol: str = "tcp",
 ) -> Measurement:
     """Run one request with every host's capture and identity report around it.
 
@@ -467,7 +481,7 @@ def measure(
 
         for host in hosts:
             try:
-                sessions[host.role] = _capture(backend, host, port, window, probe_script)
+                sessions[host.role] = _capture(backend, host, port, window, probe_script, protocol=protocol)
             except IngressUnavailable as error:
                 measurement.capture_errors[host.role] = f"{error.code}: {error.detail}"
 

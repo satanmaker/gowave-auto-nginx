@@ -19,7 +19,7 @@ PREFLIGHT_INSTALL_LABELS=(
     "the panel domain"
     "the camouflage (REALITY) domain"
     "the ACME contact email"
-    "the Vision domain"
+    "the XTLS domain"
 )
 PREFLIGHT_NODE_FIELDS=(name address worker_domain reality_domain ssh_user ssh_port vision_domain)
 PREFLIGHT_NODE_KINDS=(node_name address hostname hostname ssh_user port optional_hostname)
@@ -30,7 +30,7 @@ PREFLIGHT_NODE_LABELS=(
     "the camouflage (REALITY) domain"
     "the SSH user"
     "the SSH port"
-    "the Vision domain"
+    "the XTLS domain"
 )
 # The Worker payload has no Worker name or address: those stay on the
 # controller. It refuses the values it has to act on, from the same module.
@@ -39,7 +39,7 @@ PREFLIGHT_WORKER_KINDS=(hostname hostname optional_hostname port)
 PREFLIGHT_WORKER_LABELS=(
     "the Worker domain"
     "the camouflage (REALITY) domain"
-    "the Vision domain"
+    "the XTLS domain"
     "the Worker port"
 )
 
@@ -62,8 +62,24 @@ preflight_validate_email() {
     [[ "$1" =~ ^[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$ ]]
 }
 
+# The Panel stores a node name as `varchar(64)`, and the name reaches profile
+# tags and Host remarks, so the operator's own words are allowed — spaces
+# included. The identifier rule this replaces refused `NL 2`, which the wizard
+# already accepts; both paths now share one contract.
+preflight_normalize_node_name() {
+    local value="$1"
+    value="${value#"${value%%[![:space:]]*}"}"
+    value="${value%"${value##*[![:space:]]}"}"
+    printf '%s' "$value"
+}
+
 preflight_validate_node_name() {
-    [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$ ]]
+    local value
+    value=$(preflight_normalize_node_name "$1")
+    [[ -n "$value" ]] || return 1
+    (( ${#value} <= 64 )) || return 1
+    [[ "$value" != *[[:cntrl:]]* ]] || return 1
+    return 0
 }
 
 preflight_validate_ssh_user() {
@@ -339,6 +355,24 @@ preflight_cidr_match() {
     fi
 }
 
+# Control names answer from the same resolver the planned names use. A planned
+# name that fails while these answer is a record to fix; when none answers, the
+# installing host's resolver is the problem and the plan is unproven.
+preflight_control_dns_works() {
+    local probe
+    local -a controls=(debian.org nginx.org)
+    if [[ -n "${GOWAVE_PREFLIGHT_CONTROL_NAMES:-}" ]]; then
+        read -r -a controls <<< "$GOWAVE_PREFLIGHT_CONTROL_NAMES"
+    fi
+    for probe in "${controls[@]}"; do
+        [[ -z "$probe" ]] && continue
+        if getent ahosts "$probe" >/dev/null 2>&1; then
+            return 0
+        fi
+    done
+    return 1
+}
+
 preflight_require_direct_dns() {
     local name address cidr
     local -a cidrs=()
@@ -349,7 +383,7 @@ preflight_require_direct_dns() {
         cidrs=("${PREFLIGHT_PROXY_CIDRS[@]}")
     fi
 
-    local -a proxied=()
+    local -a proxied=() unresolved=()
     for name in "$@"; do
         [[ -z "$name" ]] && continue
         local -a resolved=()
@@ -357,9 +391,8 @@ preflight_require_direct_dns() {
             [[ -n "$address" ]] && resolved+=("$address")
         done < <(getent ahosts "$name" 2>/dev/null || true)
         if [[ ${#resolved[@]} -eq 0 ]]; then
-            printf 'Error: preflight could not resolve %s; HTTP-01 needs a name that answers here.\n' \
-                "$name" >&2
-            return 1
+            unresolved+=("$name")
+            continue
         fi
         for address in "${resolved[@]}"; do
             for cidr in "${cidrs[@]}"; do
@@ -371,6 +404,18 @@ preflight_require_direct_dns() {
             done
         done
     done
+
+    if [[ ${#unresolved[@]} -gt 0 ]]; then
+        if ! preflight_control_dns_works; then
+            printf 'Error: the installing host cannot resolve any name (resolver failure); the planned names were not proven wrong:\n' >&2
+            printf '  - %s\n' "${unresolved[@]}" >&2
+            printf 'Repair DNS on this host and recheck. Do not change records that answer from another resolver.\n' >&2
+            return 2
+        fi
+        printf 'Error: preflight could not resolve %s; HTTP-01 needs a name that answers here.\n' \
+            "${unresolved[*]}" >&2
+        return 1
+    fi
 
     if [[ ${#proxied[@]} -gt 0 ]]; then
         if [[ "${GOWAVE_PREFLIGHT_ALLOW_PROXIED:-0}" == "1" ]]; then
@@ -466,6 +511,55 @@ check_port_availability() {
 
     if [[ ${#conflicts[@]} -gt 0 ]]; then
         echo "Error: Conflicting listening ports detected:" >&2
+        for c in "${conflicts[@]}"; do
+            echo "  - $c" >&2
+        done
+        return 1
+    fi
+    return 0
+}
+
+check_udp_port_availability() {
+    local ports=("${@:-443}")
+    local conflicts=()
+
+    if ! command -v ss >/dev/null 2>&1; then
+        return 0
+    fi
+
+    local port
+    for port in "${ports[@]}"; do
+        local line=""
+        line=$(ss -Hlunp "sport = :$port" 2>/dev/null || true)
+        if [[ -z "$line" ]]; then
+            continue
+        fi
+
+        local owners=""
+        owners=$(printf '%s\n' "$line" | grep -o 'pid=[0-9][0-9]*' | cut -d= -f2 | sort -u || true)
+        if [[ -z "$owners" ]]; then
+            conflicts+=("UDP port $port is in use: $(preflight_describe_socket "$line")")
+            continue
+        fi
+
+        local foreign=0
+        local owner
+        while IFS= read -r owner; do
+            if [[ -z "$owner" ]]; then
+                continue
+            fi
+            if ! preflight_pid_is_managed "$owner"; then
+                foreign=1
+            fi
+        done <<< "$owners"
+        if [[ "$foreign" -eq 0 ]]; then
+            continue
+        fi
+        conflicts+=("UDP port $port is in use: $(preflight_describe_socket "$line")")
+    done
+
+    if [[ ${#conflicts[@]} -gt 0 ]]; then
+        echo "Error: Conflicting UDP listening ports detected:" >&2
         for c in "${conflicts[@]}"; do
             echo "  - $c" >&2
         done

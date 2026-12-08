@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Suite nonroot: the existing transport and QEMU gates stay independent.
+"""Suite nonroot: CI workflow contracts, single-wave Podman matrix, and independent gates.
 
 The Podman product acceptance lives in its own workflow so a red case cannot
-hide behind the fast lint contour. The reverse is just as important: the
-transport testbed and the QEMU cold-boot matrix predate this suite and answer a
-different question — a real boot and a real Master/Worker link, not a case in a
-container. They must keep running on their own triggers and their own commands,
-and the new workflow must not grow a copy that could drift from them.
+hide behind the fast lint contour, and runs a single four-distribution wave for
+each topology with artifact-backed recovery audits instead of duplicate full
+matrices. Meanwhile, the transport testbed and the QEMU cold-boot matrix keep
+running independently on their own triggers and commands, every workflow bounds
+its jobs with positive `timeout-minutes` and PR `concurrency` cancellation, and
+privileged `sudo python3` jobs install `python3-yaml` explicitly.
 """
+import re
 import sys
 import unittest
 from pathlib import Path
@@ -15,29 +17,58 @@ from pathlib import Path
 import yaml
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(REPO_ROOT))
+
+from tools.podman_e2e import gate  # noqa: E402
+
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 
-# The five job names the repository ruleset requires. A rename here without the
-# ruleset would leave a pull request waiting for a check that never reports.
-#: Jobs the matrix depends on but which report no gate of their own: they pull and
-#: cache the bases so twenty cells do not spend Docker Hub's anonymous budget, and
-#: an aggregate check never names them.
+# Jobs the matrix depends on but which report no gate of their own: they pull
+# and cache the bases so concurrent cells do not spend Docker Hub's anonymous
+# budget, and an aggregate check never names them.
 PREPARATION_JOBS = {"Pin and cache the acceptance base images"}
 
-REQUIRED_CHECK_JOBS = {
+MATRIX_CHECK_JOBS = {
     "All-in-One Podman Acceptance",
     "Multi-Node Podman Acceptance",
     "Panel-only Podman Acceptance",
+}
+
+RECOVERY_AUDIT_JOBS = {
     "All-in-One Lifecycle and Recovery Acceptance",
     "Multi-Node Lifecycle and Recovery Acceptance",
 }
+
+REQUIRED_CHECK_JOBS = MATRIX_CHECK_JOBS | RECOVERY_AUDIT_JOBS
 
 
 def load(name: str) -> dict:
     return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
 
 
+def all_workflow_paths():
+    return sorted(set(WORKFLOWS.glob("*.yml")) | set(WORKFLOWS.glob("*.yaml")))
+
+
 class TestIndependentAcceptanceWorkflows(unittest.TestCase):
+    def test_cells_download_one_shared_runtime_candidate(self):
+        workflow = load("podman-acceptance.yml")
+        preparation = workflow["jobs"]["base-images"]["steps"]
+        builds = [step["run"] for step in preparation if "--kind runtime" in step.get("run", "")]
+        self.assertEqual(len(builds), 1)
+        self.assertIn("git rev-parse HEAD", builds[0])
+        uploads = [step for step in preparation if step.get("uses") == "actions/upload-artifact@v4"]
+        self.assertEqual(len(uploads), 1)
+        action = yaml.safe_load((REPO_ROOT / ".github/actions/podman-acceptance-cell/action.yml").read_text())
+        steps = action["runs"]["steps"]
+        downloads = [step for step in steps if step.get("uses") == "actions/download-artifact@v4"]
+        self.assertEqual(len(downloads), 1)
+        self.assertEqual(uploads[0]["with"]["name"], downloads[0]["with"]["name"])
+        commands = [step["run"] for step in steps if "-m tools.run_podman_e2e" in step.get("run", "")]
+        self.assertEqual(len(commands), 2)
+        for command in commands:
+            self.assertIn('--runtime-archive "$GOWAVE_RUNTIME_ARCHIVE"', command)
+
     def test_the_transport_and_qemu_jobs_keep_their_own_commands(self):
         workflow = load("systemd-acceptance.yml")
         jobs = workflow["jobs"]
@@ -69,8 +100,6 @@ class TestIndependentAcceptanceWorkflows(unittest.TestCase):
         )
 
     def test_the_transport_gate_reports_on_the_develop_pull_request(self):
-        # Acceptance is spent on the merge that matters: a pull request whose base
-        # is develop, plus a manual run. A push to any branch must not start it.
         workflow = load("systemd-acceptance.yml")
         triggers = workflow[True] if True in workflow else workflow["on"]
         self.assertEqual(
@@ -82,28 +111,37 @@ class TestIndependentAcceptanceWorkflows(unittest.TestCase):
             "the gate belongs to the pull request into the integration line",
         )
 
-    def test_the_podman_workflow_does_not_copy_or_replace_the_old_gates(self):
+    def test_the_podman_workflow_uses_single_wave_matrices_and_artifact_audits(self):
         new = load("podman-acceptance.yml")
         old = load("systemd-acceptance.yml")
         new_names = {job["name"] for job in new["jobs"].values()} - PREPARATION_JOBS
         old_names = {job["name"] for job in old["jobs"].values()}
-        self.assertEqual(new_names, REQUIRED_CHECK_JOBS | {
-            f"{name} (${{{{ matrix.distribution }}}})" for name in REQUIRED_CHECK_JOBS
-        })
+        expected_names = REQUIRED_CHECK_JOBS | {
+            f"{name} (${{{{ matrix.distribution }}}})" for name in MATRIX_CHECK_JOBS
+        }
+        self.assertEqual(new_names, expected_names)
         self.assertEqual(
             new_names & old_names, set(),
             "a job name shared with the old workflow would mask which gate reported",
         )
         self.assertNotIn("multi-node-podman", new["jobs"])
         self.assertNotIn("qemu-cold-boot", new["jobs"])
+        self.assertNotIn("aio-lifecycle-recovery", new["jobs"])
+        self.assertNotIn("multi-node-lifecycle-recovery", new["jobs"])
+
+        matrix_jobs = [job for job in new["jobs"].values() if "strategy" in job]
+        self.assertEqual(len(matrix_jobs), 3, "single-wave execution must run 3 matrices (12 cells)")
+        for job in matrix_jobs:
+            self.assertEqual(len(job["strategy"]["matrix"]["distribution"]), 4)
 
     def test_every_required_job_is_a_real_job_with_a_runner(self):
         workflow = load("podman-acceptance.yml")
-        by_name = {job["name"]: job for job in workflow["jobs"].values()
-                   if "strategy" not in job and job["name"] not in PREPARATION_JOBS}
+        by_name = {
+            job["name"]: job
+            for job in workflow["jobs"].values()
+            if "strategy" not in job and job["name"] not in PREPARATION_JOBS
+        }
         self.assertEqual(set(by_name), REQUIRED_CHECK_JOBS)
-        # The preparation job is still held to the same bounds: an unbounded one
-        # would hang every cell behind it.
         for job_id, job in workflow["jobs"].items():
             if job["name"] in PREPARATION_JOBS:
                 with self.subTest(job=job_id):
@@ -116,15 +154,123 @@ class TestIndependentAcceptanceWorkflows(unittest.TestCase):
 
     def test_the_recovery_jobs_do_not_run_on_a_push(self):
         workflow = load("podman-acceptance.yml")
-        for job_id in ("aio-lifecycle-recovery", "multi-node-lifecycle-recovery"):
+        for job_id in ("aio-recovery-required", "multi-node-recovery-required"):
             with self.subTest(job=job_id):
-                condition = workflow["jobs"][job_id].get("if", "")
+                job = workflow["jobs"][job_id]
+                condition = job.get("if", "")
+                self.assertIn("always()", condition)
                 self.assertIn("pull_request", condition)
                 self.assertIn("workflow_dispatch", condition)
+                self.assertNotIn("strategy", job)
+
+    def test_every_workflow_declares_concurrency_and_positive_job_timeouts(self):
+        paths = all_workflow_paths()
+        self.assertGreaterEqual(len(paths), 6)
+        for path in paths:
+            document = yaml.safe_load(path.read_text(encoding="utf-8"))
+            with self.subTest(workflow=path.name):
+                self.assertIn("jobs", document)
+                self.assertTrue(document["jobs"])
+                concurrency = document.get("concurrency")
+                self.assertIsInstance(concurrency, dict, f"{path.name} must declare concurrency")
+                self.assertTrue(str(concurrency.get("group") or "").strip())
+                cancel = concurrency.get("cancel-in-progress")
+                self.assertTrue(
+                    cancel is True or "pull_request" in str(cancel or ""),
+                    f"{path.name} must enable PR cancel-in-progress concurrency",
+                )
+                for job_id, job in document["jobs"].items():
+                    with self.subTest(workflow=path.name, job=job_id):
+                        timeout = (job or {}).get("timeout-minutes")
+                        self.assertIs(type(timeout), int, f"{path.name}:{job_id} missing integer timeout-minutes")
+                        self.assertGreater(timeout, 0, f"{path.name}:{job_id} timeout-minutes must be > 0")
+
+    def test_privileged_sudo_python_jobs_install_python3_yaml_via_apt(self):
+        apt_yaml_re = re.compile(r"(?m)^[ \t]*(?!#).*apt-get\s+install\b[^\n]*\bpython3-yaml\b")
+        sudo_py_re = re.compile(r"(?m)^[ \t]*(?!#).*sudo\s+(?:/usr/bin/)?python3\b")
+        for path in all_workflow_paths():
+            document = yaml.safe_load(path.read_text(encoding="utf-8"))
+            for job_id, job in (document.get("jobs") or {}).items():
+                steps = gate.resolved_steps(job or {}, root=REPO_ROOT)
+                commands = [str(step.get("run") or "") for step in steps]
+                apt_pos = None
+                sudo_py_pos = None
+                for idx, cmd in enumerate(commands):
+                    if apt_pos is None:
+                        m = apt_yaml_re.search(cmd)
+                        if m:
+                            apt_pos = (idx, m.start())
+                    if sudo_py_pos is None:
+                        m = sudo_py_re.search(cmd)
+                        if m:
+                            sudo_py_pos = (idx, m.start())
+                if sudo_py_pos is None:
+                    continue
+                with self.subTest(workflow=path.name, job=job_id):
+                    self.assertIsNotNone(
+                        apt_pos,
+                        f"{path.name}:{job_id} runs `sudo python3` without installing `python3-yaml` via apt-get",
+                    )
+                    self.assertLess(
+                        apt_pos,
+                        sudo_py_pos,
+                        f"{path.name}:{job_id} must install `python3-yaml` before invoking `sudo python3`",
+                    )
+
+    def test_no_workflow_triggers_on_feature_branch_push_and_live_vps_stays_single_job(self):
+        for path in all_workflow_paths():
+            document = yaml.safe_load(path.read_text(encoding="utf-8"))
+            triggers = document[True] if True in document else document["on"]
+            with self.subTest(workflow=path.name):
+                if path.name == "podman-acceptance.yml":
+                    self.assertEqual(triggers["push"]["branches"], ["develop"])
+                else:
+                    self.assertNotIn(
+                        "push",
+                        triggers,
+                        f"{path.name} must not run on feature-branch pushes",
+                    )
+
+        live_unit = load("live-vps-unit.yml")
+        self.assertEqual(
+            len(live_unit["jobs"]),
+            1,
+            "live-vps-unit.yml must preserve its single-job LOCAL-01 contract",
+        )
+        self.assertEqual(live_unit.get("permissions"), {"contents": "read"})
+
+    def test_lint_workflow_splits_static_gate_pins_openspec_and_lints_cleanup_script(self):
+        workflow = load("lint-and-nonroot.yml")
+        jobs = workflow["jobs"]
+        self.assertIn("static-lint-and-contracts", jobs)
+        self.assertIn("nonroot-suite", jobs)
+        self.assertEqual(jobs["nonroot-suite"].get("needs"), "static-lint-and-contracts")
+
+        static_text = "\n".join(step.get("run", "") for step in jobs["static-lint-and-contracts"]["steps"])
+        self.assertIn("gowave-cleanup.sh", static_text)
+        self.assertIn("openspec validate --all --strict", static_text)
+        self.assertIn("tests/run_ci.py --check-completeness", static_text)
+        self.assertIn("tools.podman_e2e.catalog check", static_text)
+        self.assertIn("tools.podman_e2e.trace --strict", static_text)
+        self.assertIn("tools.podman_e2e.gate --check", static_text)
+        self.assertIn("tools.test_map check", static_text)
+
+        nonroot_text = "\n".join(step.get("run", "") for step in jobs["nonroot-suite"]["steps"])
+        self.assertIn("tests/run_ci.py --suite nonroot --workers 4", nonroot_text)
+
+        for job_id in ("static-lint-and-contracts", "nonroot-suite"):
+            text = "\n".join(step.get("run", "") for step in jobs[job_id]["steps"])
+            matches = re.findall(r"@fission-ai/openspec(?:@\S+)?", text)
+            self.assertTrue(matches, f"{job_id} should install pinned @fission-ai/openspec")
+            for match in matches:
+                self.assertRegex(
+                    match,
+                    r"^@fission-ai/openspec@\d+\.\d+\.\d+$",
+                    f"{job_id} installed unpinned OpenSpec package: {match}",
+                )
 
     def test_every_workflow_file_still_parses_and_declares_jobs(self):
-        paths = sorted(set(WORKFLOWS.glob("*.yml")) | set(WORKFLOWS.glob("*.yaml")))
-        for path in paths:
+        for path in all_workflow_paths():
             with self.subTest(workflow=path.name):
                 document = yaml.safe_load(path.read_text(encoding="utf-8"))
                 self.assertIn("jobs", document)

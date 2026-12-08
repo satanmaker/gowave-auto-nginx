@@ -601,7 +601,13 @@ class AioTopology:
 
     def persist_setup(self) -> Path:
         """Write this topology's setup record into the run's artifact directory."""
-        return run_setup.write_setup(self.context.artifact_dir, self.setup_record())
+        record = self.setup_record()
+        identity = self.context.environment.get('product')
+        if identity is not None:
+            record['product'] = dict(identity)
+            record['product_root'] = str(self.context.product_root)
+            record['harness_root'] = str(self.context.harness_root)
+        return run_setup.write_setup(self.context.artifact_dir, record)
 
     def _restore_container_names(self, containers: Dict[str, Any]) -> None:
         """Address this contour's containers by the names the kept run gave them.
@@ -2126,7 +2132,7 @@ class PanelOnlyTopology(MultiNodeTopology):
     def __post_init__(self) -> None:
         if self.vision_domain is not None or self.worker_vision_domain is not None:
             raise ValueError(
-                "the Panel-only topology deploys no traffic plane, so it has no Vision domain"
+                "the Panel-only topology deploys no traffic plane, so it has no XTLS domain"
             )
         super().__post_init__()
         # The host is not an All-in-One one, and two topologies in one run
@@ -2155,7 +2161,7 @@ class PanelOnlyTopology(MultiNodeTopology):
         """
         if vision_domain is not None:
             raise ValueError(
-                "the Panel-only topology deploys no traffic plane, so it has no Vision domain"
+                "the Panel-only topology deploys no traffic plane, so it has no XTLS domain"
             )
         arguments = [self.panel_domain, self.reality_domain, self.admin_email]
         quoted = " ".join(f"'{value}'" for value in arguments)

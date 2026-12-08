@@ -13,6 +13,33 @@ product's own client and the probes are written to — is recorded in
 `modules/api_client.py`, the vendored Panel, `tests/cases/matrix.yaml` and
 `tests/cases/catalog.yaml` by the nonroot suite.
 
+## Проверка установочного комплекта
+
+Режим `--runtime-archive /absolute/path/runtime.tar.gz` проверяет и распаковывает
+конкретный комплект перед запуском контейнеров. В этом режиме `/repo` содержит
+только файлы установочного комплекта, а не исходный checkout. Тестовые помощники
+поставляются отдельно через `/harness`; рабочие `modules/` и `assets/` туда не
+копируются. Исходный режим без этого параметра сохраняется для разработки.
+
+```bash
+sudo python3 -m tools.run_podman_e2e --topology aio --runtime-archive /absolute/path/runtime.tar.gz
+sudo python3 -m tools.run_podman_e2e --topology aio --all-distributions --runtime-archive /absolute/path/runtime.tar.gz
+```
+
+Матрицы выполняются последовательно: одна матрица из четырёх дистрибутивов
+занимает доступный сетевой пул. Обычный CI собирает один комплект и передаёт
+одинаковые байты всем 12 ячейкам.
+
+В `result.json` объект `environment.product` связывает результат с продуктом:
+`product_source_kind=runtime`, `product_commit`, `runtime_archive_sha256`,
+`runtime_manifest_sha256`. Последнее поле — SHA-256 точных байтов содержимого
+`distribution.json` в проверенном архиве, включая завершающий LF. Состояние Git
+в `environment.repository` описывает тестовый контроллер и не подменяет
+идентичность комплекта.
+
+Порядок сборки и проверки перед публикацией описан в `docs/DISTRIBUTION.md`.
+Успешный unittest не заменяет завершённые результаты всех 12 ячеек.
+
 ## What a run builds
 
 - One host (All-in-One) or two hosts (Master and Worker) booted as rootful
@@ -67,12 +94,13 @@ sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
+| `--runtime-archive PATH` | — | Verify and install the product from an exact runtime archive; `/repo` then holds only distributable files and test probes move to `/harness`. |
 | `--topology` | `aio` | `aio` (one host), `multi-node` (Master and Worker) or `panel-only` (Panel and the static decoy, no traffic plane). |
 | `--distribution` | `ubuntu-24.04` | Target alias from `tests/cases/images.lock.yaml`: `ubuntu-24.04`, `ubuntu-26.04`, `debian-12`, `debian-13`. |
 | `--vision` | off | Install the optional VLESS Vision inbound. The positive-case count becomes 10 instead of 8 (AIO) or 18/20 instead of 16 (Multi-Node). Refused on `panel-only`, which has no traffic plane to terminate it. |
 | `--worker-vision` | off | Configure the same optional inbound on the Multi-Node Worker. Refused on `aio`, which has no Worker, and on `panel-only`, which has no node. |
 | `--artifact-root` | `artifacts/podman-e2e` | Directory the run's own run directory is created under. |
-| `--budget-seconds` | the matrix's `runtime_budget_seconds`: `2700` (AIO), `6300` (Multi-Node), `4500` (Panel-only) | Wall-clock deadline for the whole suite. It may be lowered, never raised. On exhaustion the cases that did not run are reported `INCOMPLETE`, never dropped and never made green. |
+| `--budget-seconds` | the matrix's `runtime_budget_seconds`: `3600` (AIO), `6300` (Multi-Node), `2700` (Panel-only) | Wall-clock deadline for the whole suite. It may be lowered, never raised. On exhaustion the cases that did not run are reported `INCOMPLETE`, never dropped and never made green. |
 | `--all-distributions` | off | Run the selected suite concurrently on all four pinned distributions, each in its own run directory; the exit status is `0` only if every cell passes and left a `PASS` result. |
 | `--only CASE[,CASE...]` | every declared case | Run only the named cases, in the suite's declared order. An id the suite does not declare exits `2` before any container is created (also honoured by each cell of `--all-distributions`). |
 | `--keep` | off | Leave the run's hosts, network, volumes and run directory in place and print the run id and how to reuse it. Nothing else about the verdict changes. |
@@ -107,7 +135,7 @@ unprivileged container namespace it can observe nothing at all, so an empty
 capture no longer decides a verdict.
 
 The deadline is the `runtime_budget_seconds` the manifest declares for the
-topology — 2700 s, 6300 s and 4500 s — and it is a ceiling rather than a
+topology — 3600 s, 6300 s and 2700 s — and it is a ceiling rather than a
 default: a run that asks for more wall clock than the matrix promises has left
 the envelope the `pre-push` and `pr` tiers are defined by, so the entrypoint
 refuses it (`--budget-seconds` may only tighten). Every run also executes `GATE-BUDGET`
@@ -117,12 +145,12 @@ back to prove the unexecuted case is named and `overall` is `INCOMPLETE` rather
 than a shorter green.
 
 The tier totals in the same manifest are enforced where the tier runs:
-`runtime_budget.pre_push_total_seconds` (9600 s) is measured across both suites
+`runtime_budget.pre_push_total_seconds` (10500 s) is measured across both suites
 by `tools/pre_push_e2e.py` and blocks the push when exceeded, and
-`runtime_budget.pr_total_seconds` (12600 s) bounds one full wave plus one recovery
-wave of the required checks; the Multi-Node deadline covers the four-distribution
-concurrent mode, where the slowest cell finished at 62-70 minutes —
-`python3 -m tools.podman_e2e.gate --check` refuses
+`runtime_budget.pr_total_seconds` (7200 s) bounds one full wave plus recovery
+audit headroom of the required checks; the Multi-Node deadline covers the
+four-distribution concurrent mode, where the slowest cell finished at 62-70
+minutes — `python3 -m tools.podman_e2e.gate --check` refuses
 a job timeout that does not leave those budgets room, because a job GitHub kills
 at its timeout reports nothing at all.
 
@@ -238,6 +266,45 @@ States are never collapsed: `PASS`, `FAIL`, `BLOCKED`, `SKIP`,
 `INCOMPLETE` never read as `PASS`, and a run in which nothing applied is
 `INCOMPLETE`.
 
+### Bounded readiness evidence (`AIO-IDEMPOTENT`)
+
+After repeated installation, `AIO-IDEMPOTENT` waits for receiver-confirmed
+data-plane readiness inside a bounded monotonic window (capped by remaining
+case and run budgets) before running its independent final transfer check.
+Before every probe dispatch, after each completed probe, and before returning
+or raising, it writes a sanitized allowlisted summary to
+`evidence/AIO-IDEMPOTENT-readiness.json` and links that file in
+`cases[].evidence_files`:
+
+- `outcome` — `ready`, `not_ready`, `incomplete`, or `in_progress` (if
+  interrupted mid-attempt).
+- `reason` — allowlisted category (`confirmed`, `pending_tuples`,
+  `probe_timeout`, `probe_exit_nonzero`, `probe_malformed`,
+  `missing_expected_tuples`, `readiness_window_overrun`,
+  `case_budget_exhausted`, `run_budget_exhausted`, `case_timeout`,
+  `engine_setup_failed`).
+- `elapsed_seconds`, `window_seconds`, `attempts`, `expected_tuple_count` —
+  how long readiness waited, what window bound applied, how many warmup probes
+  were dispatched, and how many `client:transport/security` tuples were
+  required.
+- `pending_tuples` — sorted unresolved `client:transport/security` tuples from
+  the last valid receiver-confirmed observation (`[]` when ready, or
+  `"unknown"` if no valid observation completed). No raw probe JSON, command
+  output, request IDs or subscription material are recorded.
+
+Read `result.json` together with `evidence/AIO-IDEMPOTENT-readiness.json`:
+
+- `PASS` — `outcome` is `ready` (`reason: confirmed`, `pending_tuples: []`),
+  the same summary fields appear in `cases[].evidence` (`readiness_*`), and
+  the independent final transfer assertions still proved both clients.
+- `FAIL` — the readiness window expired with a conclusive negative observation
+  (`outcome: not_ready`, `reason: pending_tuples`) and no later unresolved
+  measurement error; the final transfer was skipped.
+- `INCOMPLETE` — a probe failure, malformed or missing tuple report, command
+  ceiling, exhausted case/run budget, or outer case timeout left readiness
+  inconclusive (`outcome: incomplete`); any earlier valid `pending_tuples`
+  stay as diagnostic context only and the final transfer was skipped.
+
 ### Failure diagnostics
 
 A failing case leaves `evidence/diagnostics/<CASE-ID>/` with one file per area
@@ -286,10 +353,12 @@ ids existed at all.
   `mktemp -d` directory with mode `0700` outside it and removed when the run
   ends. Every artifact writer passes text through `redact()`, and a file that
   changes when redacted is scrubbed and fails the run.
+- The workflow builds one `installer-runtime-<run_id>-<attempt>` artifact and
+  every cell downloads those exact bytes before it runs.
 - CI uploads `artifacts/podman-e2e/` on every outcome (`if: always()`) as
-  `podman-aio-<run_id>`, `podman-multi-node-<run_id>`, `podman-panel-only-<run_id>`,
-  `podman-aio-recovery-<run_id>` or `podman-multi-node-recovery-<run_id>`, retained
-  for 14 days.
+  `podman-aio-<distribution>-<run_id>-<attempt>`,
+  `podman-multi-node-<distribution>-<run_id>-<attempt>`, or
+  `podman-panel-only-<distribution>-<run_id>-<attempt>`, retained for 14 days.
 
 Prune local runs explicitly when their evidence is no longer needed:
 
@@ -333,19 +402,23 @@ sudo podman images --filter label=gowave.e2e.run
 
 ## CI
 
-`.github/workflows/podman-acceptance.yml` runs five jobs, and these are the
-required status checks of the repository ruleset:
+`.github/workflows/podman-acceptance.yml` runs three single-wave four-distribution
+matrices (12 cells total, via `.github/actions/podman-acceptance-cell`) and
+publishes the five required status checks of repository ruleset `28304491`:
 
 | Job | Command |
 | --- | --- |
-| All-in-One Podman Acceptance | `sudo python3 -m tools.run_podman_e2e --topology aio` |
-| Multi-Node Podman Acceptance | `sudo python3 -m tools.run_podman_e2e --topology multi-node` |
+| All-in-One Podman Acceptance | `sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery` |
+| Multi-Node Podman Acceptance | `sudo python3 -m tools.run_podman_e2e --topology multi-node --require-group recovery` |
 | Panel-only Podman Acceptance | `sudo python3 -m tools.run_podman_e2e --topology panel-only` |
-| All-in-One Lifecycle and Recovery Acceptance | `sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery` |
-| Multi-Node Lifecycle and Recovery Acceptance | `sudo python3 -m tools.run_podman_e2e --topology multi-node --require-group recovery` |
+| All-in-One Lifecycle and Recovery Acceptance | `python3 -m tools.podman_e2e.gate --verify-group recovery --topology aio --artifacts downloaded-artifacts` |
+| Multi-Node Lifecycle and Recovery Acceptance | `python3 -m tools.podman_e2e.gate --verify-group recovery --topology multi-node --artifacts downloaded-artifacts` |
 
-The recovery jobs run on `pull_request` and `workflow_dispatch` only, because a
-push already spends the minutes on the two full suites. Panel-only has no
+The two traffic-plane matrices enforce `--require-group recovery` directly on
+their single four-distribution run, and the two Lifecycle and Recovery audit
+jobs run on `pull_request` and `workflow_dispatch` to download all four
+distribution `result.json` artifacts and verify every distribution passed at one
+commit and declared and passed every recovery case ID. Panel-only has no
 recovery group: it provisions no traffic plane whose restart or revocation could
 be recovered, so a check requiring that group would pass by having nothing to
 run. The transport testbed
@@ -355,14 +428,15 @@ replaced by this workflow.
 
 Those five names are also a contract that is checked in, because a required
 check is written down in three places and a name that drifts in one of them
-leaves the gate open: `tests/cases/gates.yaml` names each check, its topology,
-its case group, its timeout and the prefix its report is uploaded under;
-`podman-acceptance.yml` publishes them; and the repository ruleset decides what
-GitHub requires. The audit reads all three:
+leaves the gate open: `tests/cases/gates.yaml` names each check, its mode
+(`matrix` or `recovery-audit`), its topology, its case group, its timeout and
+the prefix its report is uploaded under; `podman-acceptance.yml` publishes them;
+and the repository ruleset decides what GitHub requires. The audit reads all
+three:
 
 ```bash
 python3 -m tools.podman_e2e.gate --check   # contract vs workflow, offline
-python3 -m tools.podman_e2e.gate --live    # also reads ruleset 27258177 back
+python3 -m tools.podman_e2e.gate --live    # also reads ruleset 28304491 back
 ```
 
 `--check` runs in the nonroot suite, so a renamed job, a job that runs the other

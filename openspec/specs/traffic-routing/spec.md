@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Provides high-performance SNI stream multiplexing on TCP port 443, TLS termination, REALITY fallback camouflage, and inbound transport proxying via NGINX with strict PROXY protocol boundaries.
+Provides high-performance SNI stream multiplexing on managed TCP/443, TLS termination, REALITY fallback camouflage, inbound transport proxying via NGINX with strict PROXY protocol boundaries, and native Hysteria2 QUIC/TLS termination on managed UDP/443 using each traffic node's primary certificate identity.
 
 ## Requirements
 
@@ -109,7 +109,7 @@ The routing subsystem SHALL bind port 443 (Stream) and port 80 (HTTP) on IPv6 on
 - **THEN** listeners bind strictly to IPv4 (`listen 443;` and `listen 80;`), omitting `[::]` directives to prevent fatal `Address family not supported` socket errors.
 
 ### Requirement: 3-Stage Dual-Lineage Let's Encrypt TLS Bootstrap Sequence
-The installer SHALL bootstrap TLS by issuing certificates for the host's primary and REALITY names and optional Vision name via temporary HTTP-01 webroot, activating production Stream/HTTPS, then verifying renewal by dry-run. The REALITY lineage SHALL include cover apex and optional www only when explicitly selected and owned by that Master. Without explicit cover, no apex SHALL be inferred or added. Worker certificates SHALL NOT claim Master cover names.
+The installer SHALL issue primary, REALITY and optional Vision certificates through a temporary HTTP-01 webroot, activate production Stream/HTTPS, then dry-run renewal of each owned lineage without a randomized delay. The REALITY lineage SHALL include the cover apex and optional www only when explicitly selected and owned by the Master. Without explicit cover, no apex SHALL be inferred or added. Worker certificates SHALL NOT claim Master cover names.
 
 #### Scenario: Bootstrap certificates on fresh host
 - **GIVEN** a clean host without pre-existing Let's Encrypt certificates
@@ -141,8 +141,22 @@ The installer SHALL bootstrap TLS by issuing certificates for the host's primary
 - **WHEN** Worker bootstrap or renewal runs
 - **THEN** only the Worker identities are issued or renewed, Master apex/www are absent from Worker SANs and ACME routes, and Master DNS, certificates and routes remain unchanged.
 
+#### Scenario: Installation dry runs only the named owned lineages without delay
+- **GIVEN** a Panel or Worker with its production NGINX configuration online and an unrelated Certbot lineage on the same host
+- **WHEN** installation verifies certificate renewal
+- **THEN** it dry-runs each selected owned lineage by name without a randomized pre-renewal delay, does not select the unrelated lineage, and does not replace active certificates or change the scheduling policy for ordinary renewals.
+
+#### Scenario: Production issuance settings do not select the dry-run endpoint
+- **WHEN** an installation that uses Let's Encrypt reaches the renewal dry run, including when its production issuance endpoint was set explicitly
+- **THEN** the dry run uses Let's Encrypt staging, never production.
+- **AND** an installation in the existing validated local ACME fixture mode uses its pinned fixture instead, with its configured trust checks intact.
+
+#### Scenario: Failed dry run still fails installation
+- **WHEN** any selected lineage fails its renewal dry run on either role
+- **THEN** installation names the failing lineage, fails the provisioning operation, and follows the existing recovery path instead of reporting success.
+
 ### Requirement: Stream edge keeps an operational access log
-The port-443 stream router SHALL write one access-log line per connection to a managed name, in the same place an operator reads when diagnosing a deployment: the host's own NGINX log. The line SHALL carry the SNI the client sent, the negotiated transport protocol, the client address and the local port. The Panel and transport locations beneath the stream layer SHALL stay unlogged, so the log names edge connections rather than every proxied request.
+The port-443 stream router SHALL write one access-log line per connection to a managed name on the host's own NGINX log. The line SHALL carry the SNI the client sent, the negotiated transport protocol, the client address and the local port. Normal Panel and transport HTTP requests SHALL NOT add access-log records; safe edge refusal events are separate from Stream records.
 
 #### Scenario: A connection on a managed name is logged at the edge
 - **WHEN** a client completes a request through the Master's or the Worker's 443 under a managed domain
@@ -150,7 +164,7 @@ The port-443 stream router SHALL write one access-log line per connection to a m
 
 #### Scenario: The edge log does not become a request log
 - **WHEN** the Panel or a transport location proxies a request behind the stream router
-- **THEN** no additional stream line is written for it, and the Panel's and transports' own logging stays as configured.
+- **THEN** no additional stream line is written for it, and the Panel's and transports' normal HTTP access logging stays off.
 
 #### Scenario: The log is rotated and its retention is documented
 - **WHEN** the edge log grows on a long-running host
@@ -228,3 +242,53 @@ A prefixed deployment SHALL publish its full HTTPS login URL as `PANEL_LOGIN_URL
 #### Scenario: Completion output names the real login URL
 - **WHEN** a prefixed installation finishes and prints its summary
 - **THEN** the web UI line and the wizard's installed notice give the prefixed login URL or point to `/root/gowave-credentials.txt` for it, and no summary line offers a bare origin as the dashboard address
+
+### Requirement: Managed HTTP logs exclude request secrets
+Managed NGINX HTTP listeners SHALL NOT write raw request targets, paths, query strings, referrers, authorization headers, cookies, dashboard prefixes, or subscription identifiers to access or error logs, including inherited logs and service journal output. Intentional edge refusals SHALL leave a fixed event category and numeric outcome without request text.
+
+#### Scenario: Successful HTTP requests leave no private fields
+- **WHEN** a managed Panel UI, API, subscription, transport, ACME or cover route handles a successful request carrying distinct private markers
+- **THEN** no new HTTP access or error record contains those markers or the raw request target, and response behavior is unchanged.
+
+#### Scenario: Intentional HTTP refusals leave a safe event
+- **WHEN** the Master rejects an invalid subscription target or a scanner path, or a Worker denies a management request
+- **THEN** the existing refusal behavior is unchanged and the host records a fixed event category and numeric outcome without request-derived text.
+
+#### Scenario: HTTP processing errors leave no private fields
+- **WHEN** a request on a managed listener is rejected before route handling, encounters a missing static resource, or fails to reach its upstream
+- **THEN** new access and error records, including service journal output, contain no raw target or private fields, and the listener retains its existing response or close behavior.
+
+#### Scenario: Cover audit retains the restored client address
+- **WHEN** a client reaches the managed cover directly or through REALITY or enabled Vision fallback
+- **THEN** the host retains a cover audit with the PROXY-restored client address and outcome, without recording request text.
+
+#### Scenario: Managed configuration activation applies the safe policy
+- **WHEN** an installer-managed NGINX configuration is newly activated or regenerated on a Master or Worker
+- **THEN** the active managed listeners use the safe HTTP policy without editing unrelated vhosts or deleting pre-existing log records.
+
+#### Scenario: Bootstrap and production listeners coexist safely
+- **GIVEN** смена домена требует временный ACME-сервер рядом с постоянным управляемым сервером порта 80
+- **WHEN** конфигурация активируется
+- **THEN** оба сервера применяют безопасную политику, а для каждого IPv4 и доступного IPv6 сокета существует не более одного сервера по умолчанию.
+- **AND** запросы, отклонённые до выбора имени, не раскрывают данные в журналах.
+
+#### Scenario: An unmanaged default server prevents safe activation
+- **GIVEN** безопасную обработку управляемого сокета нельзя обеспечить без изменения чужого vhost или возникает конфликт сервера по умолчанию
+- **WHEN** установщик проверяет и активирует конфигурацию
+- **THEN** активация отклоняется, прежняя конфигурация сохраняется, а чужой vhost не изменяется.
+
+### Requirement: Hysteria2 uses the node primary TLS identity
+Xray supervised by GoWave Node SHALL terminate Hysteria2 QUIC/TLS on public UDP/443 using the owning node's selected primary certificate lineage. TCP/443 routing SHALL remain unchanged. Vision SHALL NOT be a dependency. The UDP listener SHALL NOT forward unauthenticated requests to the Panel, subscription API or other internal services.
+
+#### Scenario: Each traffic node serves its own primary identity without Vision
+- **GIVEN** a new All-in-One or Worker without Vision
+- **WHEN** a client connects to that node's primary public name over Hysteria2
+- **THEN** the local node presents the certificate selected for the primary Panel hostname, or the Worker presents the certificate selected for its own public transport hostname. The client verifies the chain and hostname, including when the owned lineage has a suffix. No Vision certificate or new hostname is needed.
+
+#### Scenario: Subjects outside the advertised name are refused
+- **WHEN** a QUIC client supplies unknown SNI, or the advertised hostname does not match the served certificate
+- **THEN** the listener or validating client rejects the connection; no administrative or subscription response is served by that UDP listener.
+
+#### Scenario: Primary renewal is visible to an external QUIC client
+- **WHEN** the selected primary certificate is renewed through the established ACME lifecycle
+- **THEN** a fresh external QUIC connection sees the renewed certificate within one hour of successful deployment plus probe allowance and still transfers traffic with hostname and chain verification enabled. Renewal requires no Node restart and the same hostname's existing TCP routes keep serving. The result is not inferred solely from an NGINX reload or a file change.

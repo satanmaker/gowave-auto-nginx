@@ -388,7 +388,7 @@ migration_confirm_existing() {
         printf '  REALITY certificate:   %s\n' "$rendered_reality"
     fi
     if [[ "$rendered_vision" != "-" ]]; then
-        printf '  Vision certificate:    %s\n' "$rendered_vision"
+        printf '  XTLS certificate:      %s\n' "$rendered_vision"
     fi
     if [[ "$nodes" != "0" ]]; then
         printf '  Registered identity:   %s node(s), %s with a UUID, %s with Host records — kept, not recreated\n' \

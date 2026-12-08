@@ -196,6 +196,27 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "All-in-One Master VPS Installation Verification",
     },
     {
+        "id": "DIST-RUNTIME",
+        "requirement": "Trustworthy result and diagnostics",
+        "assertion": "The installed container reads the exact runtime manifest and every payload digest from /repo, finds no development tree or product fallback in /harness, matches the recorded product identity, and refuses a missing-manifest mutation.",
+        "topology": ["aio", "multi-node", "panel-only"],
+        "promotion_target": "Trustworthy result and diagnostics",
+    },
+    {
+        "id": "DIST-RUNTIME-REFUSED",
+        "requirement": "Trustworthy result and diagnostics",
+        "assertion": "A missing runtime manifest makes the container-side inventory probe fail for that missing path, while the unmodified inventory still verifies and no product filesystem is mutated.",
+        "topology": ["aio", "multi-node", "panel-only"],
+        "promotion_target": "Trustworthy result and diagnostics",
+    },
+    {
+        "id": "DIST-BOOTSTRAP",
+        "requirement": "Trustworthy result and diagnostics",
+        "assertion": "The unmodified bootstrap uses real curl through a trusted isolated HTTPS fixture, preserves input, literal arguments and product exit status, reuses the same version, refuses corrupt archive bytes without changing current, and reenters the exact version offline after current changes.",
+        "topology": ["aio"],
+        "promotion_target": "Trustworthy result and diagnostics",
+    },
+    {
         "id": "PO-UNREACHABLE",
         "requirement": "Independent Panel-only acceptance topology",
         "assertion": "On a Panel host that offers the add-node menu, an address no probe reaches is put to the operator as continue, skip or stop, and answering skip reports the node as skipped without contacting it, asking for a host key, or changing the Panel's inventory.",
@@ -233,7 +254,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "AIO-AUTH",
         "requirement": "All-in-One Master VPS Installation Verification",
-        "assertion": "The documented admin login returns a bearer token that the real Panel API accepts while the same call is refused anonymously, and the authenticated read surface reports one local node, one config profile, the default squad, and one host per inbound that all describe the same four-inbound set for a Vision-less All-in-One install.",
+        "assertion": "The documented admin login returns a bearer token that the real Panel API accepts while the same call is refused anonymously, and the authenticated read surface reports one local node, one config profile, the default squad, and one host per inbound that all describe the same five-inbound set for a Vision-less All-in-One install.",
         "topology": ["aio"],
         "promotion_target": "All-in-One Master VPS Installation Verification",
     },
@@ -252,9 +273,16 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "Real Subscription Delivery and User-Agent Policy",
     },
     {
+        "id": "SUB-COMPAT",
+        "requirement": "Panel subscription representations",
+        "assertion": "On a provisioned Panel, the Xray JSON, Mihomo, sing-box and Stash endpoints are read before and after the RU-split preset replaces their `Default` rows. Every family answers 200 with a nonempty body before the change, still answers with a body that parses and keeps a route to a non-direct outbound after it, and the probe classifies any failure as a baseline, Panel-render or client-load one instead of reporting a single error. Every touched row is restored and the four endpoints return to their baseline content, while the ordinary base64 share-link list is byte-identical before and after the preset.",
+        "topology": ["aio"],
+        "promotion_target": "Real Subscription Delivery and User-Agent Policy",
+    },
+    {
         "id": "SUB-B64",
         "requirement": "Panel subscription representations",
-        "assertion": "The base64 share-link list at /api/sub/<shortUuid> contains one link per proxy entry with the expected protocol, host, SNI and firefox fingerprint, and an Xray-family client imports it while the raw JSON body imports nothing.",
+        "assertion": "The base64 share-link list at /api/sub/<shortUuid> contains one link per proxy entry with the expected protocol, host, SNI and transport fingerprint, and an Xray-family client imports it while the raw JSON body imports nothing.",
         "topology": ["aio", "multi-node"],
         "promotion_target": "Real Subscription Delivery and User-Agent Policy",
     },
@@ -275,14 +303,14 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "SUB-EDGE",
         "requirement": "Panel subscription representations",
-        "assertion": "A subscription read through the public edge answers a client with the bytes the Panel issued plus no-store and the X-Robots-Tag, answers every link-preview crawler with an empty 204 carrying the same headers, lets the Panel's own 403 through for an absent header, and closes the connection for a dot-segment or an encoded-separator target; the Panel's route counter does not move for the crawler sweep but moves for a control fetch, and the NGINX access log holds no served subscription line while the refused targets are recorded.",
+        "assertion": "A subscription read through the public edge answers a client with the bytes the Panel issued plus no-store and the X-Robots-Tag, answers every link-preview crawler with an empty 204 carrying the same headers, lets the Panel's own 403 through for an absent header, and closes the connection for a dot-segment or an encoded-separator target; the Panel's route counter does not move for the crawler sweep but moves for a control fetch, and the separate refusal case checks host-local audit events.",
         "topology": ["aio"],
         "promotion_target": "Real Subscription Delivery and User-Agent Policy",
     },
     {
         "id": "SUB-EDGE-BAD",
         "requirement": "Panel subscription representations",
-        "assertion": "A raw request target a normalising client would never send — a dot segment inside the subscription path and an encoded separator before the representation — is answered by closing the connection with no bytes, and the NGINX access log records both refusals while holding no served /api/sub/<shortUuid> line.",
+        "assertion": "A dot-segment or encoded-separator subscription target closes without response bytes; each refusal produces a fixed event in its own complete host-local audit window, without exporting the request target.",
         "topology": ["aio"],
         "promotion_target": "Real Subscription Delivery and User-Agent Policy",
     },
@@ -297,6 +325,20 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "id": "NGX-SCANNER",
         "requirement": "Independent All-in-One acceptance topology",
         "assertion": "Every path in the shipped scanner set is answered by closing the connection with no bytes, while the same client on a proxied route reaches the Panel and reads its own refusal, so a rule that closed every request cannot pass as the scan defence.",
+        "topology": ["aio"],
+        "promotion_target": "All-in-One Master VPS Installation Verification",
+    },
+    {
+        "id": "MN-LOG-SAFE",
+        "requirement": "Independent All-in-One acceptance topology",
+        "assertion": "The same plant marker is sent through port 80, the primary HTTPS name, the cover, the Vision fallback when that node has one, an intentional refusal and a request line past the header buffer on both the Master and the Worker, and neither node's appended managed access or error records, fixed refusal record, cover audit, Stream edge log or service journal contains it; each role's windows are complete and its refusal record, cover audit and Stream log grow, so the silence of one role is not read as the whole cluster's.",
+        "topology": ["multi-node"],
+        "promotion_target": "All-in-One Master VPS Installation Verification",
+    },
+    {
+        "id": "NGX-LOG-SAFE",
+        "requirement": "Independent All-in-One acceptance topology",
+        "assertion": "One plant marker sent through port 80, the primary HTTPS vhost, the managed cover, the Vision fallback when the deployment has one, an intentional refusal, a request line past the header buffer, a missing static resource and a request whose Panel unit is stopped for the moment it takes to answer appears in none of the managed access or error records, the fixed refusal record, the cover audit, the Stream edge log or the service journal; every window is complete, the refusal record, cover audit and Stream log each grow, the stopped unit answers again, and the case publishes only counts, statuses and boundaries.",
         "topology": ["aio"],
         "promotion_target": "All-in-One Master VPS Installation Verification",
     },
@@ -338,7 +380,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "AIO-IDEMPOTENT",
         "requirement": "All-in-One Master VPS Installation Verification",
-        "assertion": "The real operator install is executed a second time against the installed target and leaves the Panel inventory — nodes, config profiles, squads, hosts and API tokens — and the host inventory — systemd unit files and digested NGINX configuration — unchanged, the credentials file root-owned 0600 and still authenticating, the already served subscription carrying the same credentials, and both pinned clients still transferring payloads.",
+        "assertion": "The real operator install is executed a second time against the installed target and leaves the Panel inventory — nodes, config profiles, squads, hosts and API tokens — and the host inventory — systemd unit files and digested NGINX configuration — unchanged, the credentials file root-owned 0600 and still authenticating, the already served subscription carrying the same credentials, every served outbound reaching receiver-confirmed data-plane readiness inside one bounded window with a sanitized readiness summary retained on every outcome, and both pinned clients still transferring payloads independently.",
         "topology": ["aio"],
         "promotion_target": "All-in-One Master VPS Installation Verification",
     },
@@ -471,7 +513,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "DECOY-01",
         "requirement": "NGINX SNI Routing and REALITY Decoy Verification",
-        "assertion": "From an independent Control Machine, the camouflage listener answers the cover apex, its www, the REALITY name without REALITY authentication, and an SNI the stream map does not list with the same rendered cover site, and refuses every path the panel vhost serves — /api/, /api/sub/, /api/nodes, /api/auth/login, /xhttp-down/, /ws, /trojan-grpc and the scanned /metrics and /server-status — with that site's own 404 document rather than any management response, while the Panel's management surface still authenticates over loopback and refuses an anonymous /api/nodes call on its own name.",
+        "assertion": "From an independent Control Machine, the camouflage listener answers the cover apex, the REALITY name without REALITY authentication and an SNI the stream map does not list with the same rendered cover site; the verified www alias presents a certificate naming it and redirects to the apex instead of serving a second copy. Every route refuses every path the panel vhost serves — /api/, /api/sub/, /api/nodes, /api/auth/login, /xhttp-down/, /ws, /trojan-grpc and the scanned /metrics and /server-status — with that site's own 404 document rather than any management response, while the Panel's management surface still authenticates over loopback and refuses an anonymous /api/nodes call on its own name. An HTTP-01 token placed in the webroot is served with 200 by both cover names over plain HTTP, so the challenge path is not redirected to HTTPS.",
         "topology": ["aio"],
         "promotion_target": "NGINX SNI Routing and REALITY Decoy Verification",
     },
@@ -513,7 +555,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "NGX-DECOY-ROUTE",
         "requirement": "Camouflage decoy and certificate lineage",
-        "assertion": "On both roles the running stream map sends the cover apex and www.<apex> to the loopback listener 127.0.0.1:9443 — and no other name to it — while every VPN and panel name keeps its own local port and an unmatched SNI falls back to the node's own REALITY listener; the camouflage socket is bound to 127.0.0.1 only and refuses a real TCP connection from both client networks that reach 443 on the same host, and an independent client fetching the apex, its www and the REALITY name without REALITY authentication receives the rendered cover page over the installed lineage whose SAN list names both cover names.",
+        "assertion": "On both roles the running stream map sends the cover apex and www.<apex> to the loopback listener 127.0.0.1:9443 — and no other name to it — while every VPN and panel name keeps its own local port and an unmatched SNI falls back to the node's own REALITY listener; the camouflage socket is bound to 127.0.0.1 only and refuses a real TCP connection from both client networks that reach 443 on the same host, and an independent client receives the rendered cover page from the apex and from the REALITY name without REALITY authentication, while www.<apex> presents the same installed lineage and redirects to the apex; the lineage's SAN list names both cover names.",
         "topology": ["multi-node"],
         "promotion_target": "NGINX SNI Routing and REALITY Decoy Verification",
     },
@@ -1044,6 +1086,20 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "Security and network isolation verification",
     },
     {
+        "id": "DOT-TRANSITION",
+        "requirement": "Security and network isolation verification",
+        "assertion": "A clean host keeps working DNS across the resolver package transition: with `systemd-resolved` removed and the managed drop-in absent, the product's own DoT step installs the package and then the shipped install's next download (the NGINX signing key) succeeds under each policy. Disabled leaves no `DNSOverTLS` document, best-effort either applies `opportunistic` or continues only after a verified restoration of the previous resolver, and required is applied or the case fails instead of accepting a rollback. The case then re-establishes the installed `best-effort` policy, reads the host's report as `ready`, and removes its own checkpoint directory.",
+        "topology": ["aio"],
+        "promotion_target": "Security and network isolation verification",
+    },
+    {
+        "id": "MN-DOT-TRANSITION",
+        "requirement": "Security and network isolation verification",
+        "assertion": "The Worker's own package transition preserves DNS: with the resolver package purged on an installed Worker and the managed drop-in absent, the shipped payload's DoT step installs `systemd-resolved` before the NGINX download, and the vendor key is fetched under disabled, best-effort and required. Disabled writes no strict document, best-effort applies `opportunistic` or continues only after a verified restoration, and required never passes on a rollback. The Worker is left on the installed `best-effort` policy with its unit active, and the case removes its checkpoint directory.",
+        "topology": ["multi-node"],
+        "promotion_target": "Security and network isolation verification",
+    },
+    {
         "id": "NGX-PIN",
         "requirement": "Independent Multi-Node acceptance topology",
         "assertion": "Both roles carry the approved NGINX installation and not the distribution build: `dpkg-query -W nginx` on the Master and on the Worker reports exactly the suite-suffixed revision `1.30.8-1~<bookworm|trixie|noble|resolute>`, `nginx -V` shows both a static `--with-stream` and `--with-stream_ssl_preread_module` so the Stream SNI plane is really built in, and the host's APT history holds the download of `nginx_1.30.8-1~<suite>_<arch>.deb`, which the distribution archive cannot produce at that revision. A host left on its archive version, a build without the Stream SNI module, or an install with no record of the approved package fails the case instead of passing as configured.",
@@ -1054,6 +1110,13 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "id": "MN-WORKER-RESUME",
         "requirement": "Distributed Worker VPS Deployment Verification",
         "assertion": "A Worker that was successfully provisioned and deployed is re-verified on resume: the public TLS certificate for each planned SNI (primary, REALITY camouflage, optional Vision) is verified at the Worker's primary endpoint, and the security report is read back via trusted, non-interactive SSH to confirm role, DoT policy, firewall, Fail2ban, security updates and DNS policy freshness. A TLS or security readback failure holds only that Worker as indeterminate without repeating registration or affecting siblings. No temporary key is installed and no report is written remotely by the readback.",
+        "topology": ["multi-node"],
+        "promotion_target": "Distributed Worker VPS Deployment Verification",
+    },
+    {
+        "id": "MN-RESUME-IDENTITY",
+        "requirement": "Distributed Worker VPS Deployment Verification",
+        "assertion": "A resumed draft holds one planned Worker whose recorded machine does not answer and leaves another Worker bound to the machine this host observes. The held Worker stops as indeterminate before any Panel write, is never offered for a blind retry, and the surviving Worker keeps the checkpoint key it was reviewed under instead of being renumbered onto its sibling's key. Neither Worker is registered again or reinstalled: the Panel's node UUID and count and the Worker unit's MainPID and start time do not move.",
         "topology": ["multi-node"],
         "promotion_target": "Distributed Worker VPS Deployment Verification",
     },
@@ -2309,11 +2372,11 @@ def build_catalog(
         "counts": counts,
         "run_starts": run_starts(),
         "expected_positive_case_counts": {
-            "aio": {"vision_disabled": 8, "vision_enabled": 10},
+            "aio": {"vision_disabled": 10, "vision_enabled": 12},
             "multi-node": {
-                "vision_neither": 16,
-                "vision_one_node": 18,
-                "vision_both": 20,
+                "vision_neither": 20,
+                "vision_one_node": 22,
+                "vision_both": 24,
             },
         },
         "cases": cases,
@@ -2405,10 +2468,12 @@ def validate_catalog(catalog: Dict[str, Any], spec_path: Path = LIVE_SPEC) -> Li
     # 115 was the plan-time split. Four of those sentences turned out to be
     # conjunctions over other cases' verdicts — no single run can own them — so
     # they are `partial` with the split written out, and the container count
-    # says so instead of pinning a number the evidence no longer supports.
+    # says so instead of pinning a number the evidence no longer supports. The
+    # archived safe-http-logs change added the log-confidentiality and
+    # collector-failure sentences on top of that split.
     expected = {
-        "live_total": 130,
-        "container": 116,
+        "live_total": 131,
+        "container": 117,
         "partial": 12,
         "live_only": 2,
     }

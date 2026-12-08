@@ -90,6 +90,7 @@ case "${1:-}" in
         shift
         source=""
         port=""
+        proto="tcp"
         comment=""
         while [[ $# -gt 0 ]]; do
             case "$1" in
@@ -97,8 +98,9 @@ case "${1:-}" in
                 -s|from) source="${2:-}"; shift 2 ;;
                 port) port="${2:-}"; shift 2 ;;
                 comment) comment="${2:-}"; shift 2 ;;
-                to|any|proto|-p) shift 2 ;;
-                *tcp) port="${1%%/*}"; shift ;;
+                proto|-p) proto="${2:-tcp}"; shift 2 ;;
+                to|any) shift 2 ;;
+                */tcp|*/udp) port="${1%%/*}"; proto="${1##*/}"; shift ;;
                 *) shift ;;
             esac
         done
@@ -110,9 +112,9 @@ case "${1:-}" in
             esac
         fi
         if [[ -n "$port" ]]; then
-            rule+=" -p tcp -m tcp --dport $port"
+            rule+=" -p $proto -m $proto --dport $port"
         else
-            rule+=" -p tcp -m tcp"
+            rule+=" -p $proto -m $proto"
         fi
         # UFW writes the comment the operator gave it into the rule itself, so
         # the ruleset a later run reads carries `-m comment --comment "..."`.
@@ -368,6 +370,7 @@ class FirewallTransactionTests(unittest.TestCase):
         self.assertTrue(any(call.startswith('allow 22/tcp') for call in calls))
         self.assertTrue(any(call.startswith('allow 80/tcp') for call in calls))
         self.assertTrue(any(call.startswith('allow 443/tcp') for call in calls))
+        self.assertTrue(any(call.startswith('allow 443/udp') for call in calls))
         self.assertTrue(any(call.startswith('deny 3002/tcp') for call in calls))
         for port in (3000, 3001, 7443, 8443, 8444, 9443, 9444, 10001, 10002, 10003):
             self.assertTrue(any(call.startswith(f'deny {port}/tcp') for call in calls), port)
@@ -451,7 +454,18 @@ class FirewallTransactionTests(unittest.TestCase):
         result = self.host.configure('configure_ufw false "" ""')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse([call for call in self.host.calls() if '3002' in call])
+        self.assertFalse([call for call in self.host.calls() if '443/udp' in call],
+                         'Panel-only has no Hysteria2 traffic plane and must not open 443/udp')
         self.assertTrue(any(call.startswith('allow 443/tcp') for call in self.host.calls()))
+
+    def test_hysteria2_udp_443_conflict_refuses_before_mutation(self):
+        self.host.add_existing_rule('-A ufw-user-input -p udp -m udp --dport 443 -j DROP')
+        before = (self.host.ufw_dir / 'user.rules').read_text()
+        result = self.host.configure()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('conflicts with existing firewall policy', result.stderr)
+        self.assertIn('443', result.stderr)
+        self.assertEqual((self.host.ufw_dir / 'user.rules').read_text(), before)
 
     def test_a_worker_allows_its_master_source_before_the_deny(self):
         result = self.host.configure('configure_ufw true "192.0.2.10" 3002')
@@ -494,7 +508,8 @@ class FirewallEffectiveTests(unittest.TestCase):
     def complete(self):
         rules = ['-A ufw-user-input -p tcp -m tcp --dport 22 -j ACCEPT',
                  '-A ufw-user-input -p tcp -m tcp --dport 80 -j ACCEPT',
-                 '-A ufw-user-input -p tcp -m tcp --dport 443 -j ACCEPT']
+                 '-A ufw-user-input -p tcp -m tcp --dport 443 -j ACCEPT',
+                 '-A ufw-user-input -p udp -m udp --dport 443 -j ACCEPT']
         rules += [f'-A ufw-user-input -p tcp -m tcp --dport {port} -j DROP'
                   for port in self.policy['internal_ports'] + [self.policy['node_port']]]
         return self.ruleset(rules)
@@ -513,6 +528,10 @@ class FirewallEffectiveTests(unittest.TestCase):
         without_443 = self.complete().replace('--dport 443 -j ACCEPT', '--dport 444 -j ACCEPT')
         with self.assertRaisesRegex(ValueError, 'allow 443'):
             self.managed.firewall_effective(self.policy, {4: without_443}, self.status(), 'IPV6=no\n')
+        without_443_udp = self.complete().replace(
+            '-p udp -m udp --dport 443 -j ACCEPT', '-p udp -m udp --dport 444 -j ACCEPT')
+        with self.assertRaisesRegex(ValueError, 'allow 443/udp'):
+            self.managed.firewall_effective(self.policy, {4: without_443_udp}, self.status(), 'IPV6=no\n')
         without_deny = self.complete().replace('--dport 3002 -j DROP', '--dport 3003 -j DROP')
         with self.assertRaisesRegex(ValueError, 'deny 3002'):
             self.managed.firewall_effective(self.policy, {4: without_deny}, self.status(), 'IPV6=no\n')
