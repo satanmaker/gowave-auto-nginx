@@ -1282,6 +1282,10 @@ class MultiNodeProduct:
         # belong to this topology: a cluster case names its node, because both
         # nodes serve the same transport/security pairs.
         self.master.case_topology = matrix_data.MULTI_NODE
+        # The product tree a host-side case sources resources from: the verified
+        # archive in runtime mode, this checkout otherwise. It is not the harness
+        # root, which carries only test helpers.
+        self.repo = self.master.repo
         # The default client's subscription carries every node in its squad, so
         # the Panel publishes both nodes' inbounds, not only the Master's.
         self.master.subscription_inbounds_override = (
