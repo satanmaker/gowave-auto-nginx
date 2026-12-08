@@ -1049,8 +1049,8 @@ there is no need to grep `tests/` to learn what a class covers.
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
 | `TestReadme` | 18 | 84 | — (no docstring; methods: `test_paired_sections_and_language_links`, `test_quick_start_precedes_contents_and_runs_release_installer`,… |
-| `TestThePinsAreTheDocumentedOnes` | 2 | 307 | One release per component: the product default, the matrix and the guides. |
-| `TestTheResultSectionsStayPaired` | 1 | 274 | The Russian guide carries the whole result section, not a truncated one. |
+| `TestThePinsAreTheDocumentedOnes` | 2 | 314 | One release per component: the product default, the matrix and the guides. |
+| `TestTheResultSectionsStayPaired` | 1 | 281 | The Russian guide carries the whole result section, not a truncated one. |
 
 ### `tests/test_redacted_writer_link.py` — Suite nonroot: the redacted writer refuses a link planted at its temp path.
 

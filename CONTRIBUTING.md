@@ -10,6 +10,22 @@
 
 ---
 
+## Developer checkout versus installation package
+
+End users follow the installation-package commands in README. To change the
+installer or run its tests, clone the complete source tree instead:
+
+```bash
+git clone --branch develop https://github.com/satanmaker/gowave-auto-nginx.git
+cd gowave-auto-nginx
+```
+
+Keep product code and tests in the same commit. Only exact reviewed paths in
+`packaging/runtime-files.txt` enter the user package; adding a runtime dependency
+requires updating that list and testing the unpacked package without source-tree
+fallback. Release formats, verification and the explicit publication procedure
+are documented in [DISTRIBUTION.md](docs/DISTRIBUTION.md).
+
 ## Code & Engineering Standards
 
 ### 1. Shell Script Standards

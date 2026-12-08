@@ -10,16 +10,25 @@
 
 ## Быстрый старт
 
-Выполните команды в SSH-терминале на VPS, где будет панель, от имени root. Первая строка ставит Git и
-`ca-certificates`, без которых не пройдёт клонирование; также нужны [DNS-записи, указывающие на VPS](#domains).
-Пользователь с `sudo` добавляет `sudo` к обеим командам; на хосте без `sudo` войдите через `su -`
-и выполняйте их от root.
+Выполните команды в SSH-терминале на VPS панели от имени root: `sudo -i` либо `su -`,
+если sudo отсутствует. Нужны [DNS-записи, указывающие на VPS](#domains). Загрузчик получает
+и проверяет только установочный комплект — без истории Git, тестов и средств разработки.
+Он запускается из временного файла, а не через конвейер, поэтому меню сохраняет ввод терминала.
+Ниже используется загрузчик из v0.2.1, который по умолчанию выбирает последний стабильный комплект.
+Точные версии, предварительные сборки, границы доверия и повторный вход без сети описаны
+в [руководстве по поставке](docs/DISTRIBUTION.md).
 
 ```bash
-apt-get update && apt-get install -y git ca-certificates &&
-  git clone --branch main https://github.com/satanmaker/gowave-auto-nginx.git &&
-  cd gowave-auto-nginx &&
-  ./gowave-auto.sh
+(
+  set -e
+  apt-get update && apt-get install -y python3 curl ca-certificates util-linux
+  installer=$(mktemp)
+  trap 'rm -f -- "$installer"' EXIT
+  curl --fail --show-error --location --proto '=https' --proto-redir '=https' \
+    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.2.1/install.sh \
+    --output "$installer"
+  bash "$installer"
+)
 ```
 
 Выберите язык, затем пункт **Развернуть новую панель (и при необходимости узлы)**.
@@ -332,15 +341,21 @@ NGINX и записанный аутентификатор — и только �
 меняет службы и файрвол хоста, поэтому не запускайте её «просто посмотреть меню» на чужом рабочем
 сервере.
 
-Нужен **весь репозиторий**: `gowave-auto.sh` подключает соседние модули и каталог assets, одного
-скрипта мало. Блок ниже выполняется от root: он ставит Git и сертификаты CA, затем клонирует дерево и
-запускает установщик — это те же команды, что в «Быстром старте»:
+Нужен **установочный комплект**: `gowave-auto.sh` подключает соседние модули и assets,
+поэтому одного скрипта мало. Проверенный комплект включает рабочие зависимости, но не тесты,
+инструменты разработки и историю Git. Блок ниже выполняется от root и повторяет «Быстрый старт»:
 
 ```bash
-apt-get update && apt-get install -y git ca-certificates &&
-  git clone --branch main https://github.com/satanmaker/gowave-auto-nginx.git &&
-  cd gowave-auto-nginx &&
-  ./gowave-auto.sh
+(
+  set -e
+  apt-get update && apt-get install -y python3 curl ca-certificates util-linux
+  installer=$(mktemp)
+  trap 'rm -f -- "$installer"' EXIT
+  curl --fail --show-error --location --proto '=https' --proto-redir '=https' \
+    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.2.1/install.sh \
+    --output "$installer"
+  bash "$installer"
+)
 ```
 
 1. Выберите язык и пункт развёртывания. Запуск `install` в терминале, без аргументов, тоже открывает

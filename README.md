@@ -9,15 +9,24 @@ subscription into a compatible client and verify traffic—not just service stat
 
 ## Quick start
 
-Run this in an SSH terminal on the Panel VPS as root. The first line installs Git and `ca-certificates`,
-which the clone needs; you also need [DNS records pointing to the VPS](#domains). A `sudo` user prefixes
-both commands with `sudo`; on a host without `sudo`, sign in with `su -` and run them as root.
+Run this in an SSH terminal on the Panel VPS as root (`sudo -i`, or `su -` without sudo).
+You need [DNS records pointing to the VPS](#domains). The loader downloads and verifies only the
+installation package: no Git history, tests or development tools. It runs from a temporary file,
+not a pipe, so the interactive menu keeps your terminal input. The loader below comes from v0.2.1;
+by default it selects the latest stable package. See [distribution details](docs/DISTRIBUTION.md)
+for exact versions, dev builds, checksum trust and offline reentry.
 
 ```bash
-apt-get update && apt-get install -y git ca-certificates &&
-  git clone --branch main https://github.com/satanmaker/gowave-auto-nginx.git &&
-  cd gowave-auto-nginx &&
-  ./gowave-auto.sh
+(
+  set -e
+  apt-get update && apt-get install -y python3 curl ca-certificates util-linux
+  installer=$(mktemp)
+  trap 'rm -f -- "$installer"' EXIT
+  curl --fail --show-error --location --proto '=https' --proto-redir '=https' \
+    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.2.1/install.sh \
+    --output "$installer"
+  bash "$installer"
+)
 ```
 
 Choose a language, then select **Deploy a new Panel (and optional nodes)**.
@@ -316,15 +325,21 @@ the Certbot logs, the renewal configuration and the port 80 path first.
 **Prerequisites:** the checklist and DNS/port plan above. This procedure installs packages and changes
 host services/firewall; do not run it merely to inspect the menu on an unrelated production server.
 
-Obtain the **complete repository**: `gowave-auto.sh` sources sibling modules and uses assets. Downloading
-only that script is insufficient. The root-first block below installs Git and CA certificates, then clones
-the tree and starts the installer — the same commands as the Quick start:
+Obtain the **installation package**: `gowave-auto.sh` needs its sibling modules and assets,
+so downloading that script alone is insufficient. The verified package includes those dependencies,
+but not tests, development tools or Git history. The root-first block below is the same as Quick start:
 
 ```bash
-apt-get update && apt-get install -y git ca-certificates &&
-  git clone --branch main https://github.com/satanmaker/gowave-auto-nginx.git &&
-  cd gowave-auto-nginx &&
-  ./gowave-auto.sh
+(
+  set -e
+  apt-get update && apt-get install -y python3 curl ca-certificates util-linux
+  installer=$(mktemp)
+  trap 'rm -f -- "$installer"' EXIT
+  curl --fail --show-error --location --proto '=https' --proto-redir '=https' \
+    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.2.1/install.sh \
+    --output "$installer"
+  bash "$installer"
+)
 ```
 
 1. Select English or Russian, then the deployment action. An argument-less `install` on a terminal
