@@ -460,9 +460,26 @@ def fetch_and_validate_mihomo_subscription(
     if mihomo_cli_checked and not mihomo_cli_ok:
         return False, {"error": "mihomo -t failed on fetched subscription"}
 
+    # `mihomo -t` accepts a Hysteria2 entry that points at the wrong UDP port
+    # or ALPN and the handshake fails only later, so the run record keeps the
+    # endpoint every proxy was rendered with. None of these fields is a secret.
+    endpoints = [
+        {
+            "name": proxy.get("name"),
+            "type": proxy.get("type"),
+            "server": proxy.get("server"),
+            "port": proxy.get("port"),
+            "sni": proxy.get("sni"),
+            "alpn": proxy.get("alpn"),
+        }
+        for proxy in proxies
+        if isinstance(proxy, dict)
+    ]
+
     return True, {
         "status": "PASS",
         "proxies_count": len(proxies),
+        "endpoints": endpoints,
         "fingerprint": "firefox",
         "reality_fingerprint": reality_fingerprint,
         "has_geoip_rule": True,
