@@ -25,6 +25,24 @@ The test framework MUST provide an isolated All-in-One topology that starts from
 - **THEN** the suite verifies idempotency and absence of duplicate or conflicting resources
 - **AND** verifies that previously working API and client traffic remain functional
 
+#### Scenario: Repeated provisioning records bounded data-plane readiness
+
+- **WHEN** `AIO-IDEMPOTENT` reaches data-plane readiness after repeated provisioning
+- **THEN** the suite bounds readiness by its declared elapsed-time window and the remaining acceptance budget, bounds each probe and pause by the time left, and starts no probe after the deadline
+- **AND** it records elapsed readiness time, attempts, outcome and the last valid observation's unresolved client/transport/security combinations without recording credentials or raw probe output
+- **AND** readiness requires receiver-confirmed delivery for all expected combinations and does not replace the independent final transfer check
+
+#### Scenario: Repeated provisioning fails on conclusive non-readiness
+
+- **WHEN** the readiness window expires with a conclusive observation that required traffic has not arrived and no later unresolved measurement failure
+- **THEN** `AIO-IDEMPOTENT` reports `FAIL`, retains readiness evidence identifying the unconfirmed combinations, and does not run the final transfer check
+
+#### Scenario: Repeated provisioning is incomplete when readiness cannot be measured
+
+- **WHEN** a probe error, unreadable observation or harness limit leaves readiness inconclusive, including when a valid negative observation is followed by a measurement failure and no later usable observation
+- **THEN** `AIO-IDEMPOTENT` reports `INCOMPLETE` with the reason and retains readiness evidence, including any earlier valid observation as diagnostic context only
+- **AND** it does not run the final transfer check
+
 ### Requirement: Independent Multi-Node acceptance topology
 
 The test framework MUST provide distinct Control, Master/Panel, and Worker roles. Control is the test orchestrator; the product's real `gowave-auto.sh install` command MUST run in the Master host context and the real `gowave-auto.sh node add` command MUST provision Worker from Master. Worker MUST be registered and reconciled through the real GoWave Panel API.
@@ -165,11 +183,11 @@ The framework MUST maintain a versioned, machine-readable protocol/client matrix
 #### Scenario: Complete client and inbound matrix is executed
 
 - **WHEN** the suite executes against a pinned product version and selected Vision configuration
-- **THEN** the matrix includes VLESS REALITY, VLESS XHTTP/TLS, VLESS WebSocket/TLS, and Trojan gRPC/TLS on each node, plus VLESS Vision/TLS when enabled on that node
+- **THEN** the matrix includes VLESS REALITY, VLESS XHTTP/TLS, VLESS WebSocket/TLS, Trojan gRPC/TLS and Hysteria2 on each newly provisioned node, plus VLESS Vision/TLS when enabled on that node
 - **AND** it validates actual Panel-issued Xray JSON and Mihomo YAML subscriptions against generated inbound/host configuration
-- **AND** Xray JSON is consumed as served: a list entry is validated as the complete per-profile config it is, a bare outbound object is wrapped with only the minimal runtime wrapper the pinned Xray binary needs (for example, local SOCKS inbound and routing), and the Panel-issued outbound is never replaced with a hand-built equivalent
-- **AND** runs every applicable inbound with both Xray and Mihomo
-- **AND** reports exactly 8 or 10 positive cases for All-in-One and 16, 18, or 20 for Multi-Node according to independently enabled Vision inbounds
+- **AND** Xray JSON is consumed as served: a list entry is validated as the complete per-profile config it is, a bare outbound object is wrapped with only the minimal runtime wrapper the pinned Xray binary needs, and the Panel-issued outbound is never replaced with a hand-built equivalent
+- **AND** runs every applicable inbound with both Xray and Mihomo, attributing Hysteria2 to UDP ingress at the selected host and preserving the no-bypass checks
+- **AND** reports exactly 10 or 12 positive cases for a fresh All-in-One and 20, 22 or 24 for a fresh two-node deployment according to independently enabled Vision inbounds
 - **AND** fails on any unexplained count mismatch, missing client, missing node/inbound tuple, or silently skipped case
 
 #### Scenario: Sing-box client pin is 1.14.6 or newer
@@ -769,3 +787,31 @@ A case that reports a failed attempt as having changed nothing SHALL compare the
 - **GIVEN** an attempt that genuinely rewrites the installed lineage and then reports failure
 - **WHEN** the case compares the adjacent readings
 - **THEN** the difference is reported and the case fails
+
+### Requirement: Safe HTTP logging is verified at the emitting host
+The harness SHALL verify managed HTTP log confidentiality and positive refusal evidence against records emitted on installed hosts. It SHALL export only explicitly allowed diagnostic fields, not raw journal messages, logs or diagnostic command transcripts.
+
+#### Scenario: Refused subscription targets leave safe evidence
+- **WHEN** `SUB-EDGE-BAD` sends each existing invalid subscription target through the public Master edge
+- **THEN** each connection closes without a response and a new safe refusal record is found in the corresponding probe window on that Master.
+- **AND** neither the rejected targets nor the served subscription identifier appear in the sampled request logs.
+
+#### Scenario: HTTP log confidentiality checks cover success and failure
+- **WHEN** disposable Master and Worker listeners process successful, refused and error-producing requests with distinct synthetic request markers
+- **THEN** the harness scans new HTTP access and error records at the emitting host, including journal output, for those markers and publishes only safe match counts, observed outcomes and sample boundaries.
+- **AND** the coverage includes port 80, primary HTTPS and managed cover listeners, with Vision fallback exercised where enabled; missing or truncated evidence cannot pass.
+
+#### Scenario: Failure diagnostics do not serialize raw output
+- **WHEN** a case failure collects diagnostics and input logs or diagnostic command output contain synthetic request markers or unexpected free text
+- **THEN** the exported diagnostics and enclosing results contain only explicitly allowed fields and no raw text or markers, including when a diagnostic command fails.
+
+### Requirement: Default Hysteria2 installation and rollback are observable
+Acceptance SHALL verify Hysteria2 through the installer on All-in-One and Worker, including without Vision. It SHALL verify certificate renewal, role isolation and failure compensation using observations from the node, Panel, firewall and client.
+
+#### Scenario: Fresh nodes support both traffic planes without Vision
+- **WHEN** the installer creates traffic nodes without Vision
+- **THEN** a client uses the served Hysteria2 subscription on UDP/443 and existing TCP transports still transfer; the relevant nodes serve their own primary certificates, and a standalone Panel-only host has neither Hysteria2 nor its UDP rule.
+
+#### Scenario: Late failure leaves the prior state intact
+- **WHEN** an installation fails after changing Hysteria2-owned resources
+- **THEN** readback verifies removal or restoration of those resources, including Panel associations, rules and listener state; unrelated resources are unchanged.

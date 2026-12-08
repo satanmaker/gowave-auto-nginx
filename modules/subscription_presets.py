@@ -45,20 +45,27 @@ TEMPLATE_TYPES: Dict[str, str] = {
 DEFAULT_TEMPLATE_NAME = "Default"
 
 #: The matrix legiz actually publishes, narrowed to the families the Panel can
-#: render a preset into. A row is a template with an injection anchor: Mihomo and
-#: Stash are YAML documents the Panel fills at `proxies:`, so a bundle that keeps
-#: that block renders. `/v2ray-json` and `/singbox` are rendered from the Panel's
-#: own profile blocks, and replacing those rows with a whole client config made
-#: both endpoints answer zero bytes — measured on an All-in-One host — so those
-#: two rows keep the Panel's templates.
+#: render a preset into. Mihomo and Stash are YAML documents the Panel fills at
+#: `proxies:`; Xray JSON and sing-box are whole client configurations and are
+#: written through `template_json` instead of being injected into a rendered
+#: body. The split preset replaces all four rows — `Clash` keeps its template —
+#: which `test_subscription_template_apply` pins.
 PRESETS: Dict[str, Dict[str, str]] = {
     "none": {},
     "full-tunnel": {"mihomo": "mihomo-simple-without-ru.yaml"},
     "split-ru": {
+        "xray-json": "xray-json-ru-bundle.json",
         "mihomo": "mihomo-ru-bundle.yaml",
+        "singbox": "singbox-ru-bundle.json",
         "stash": "stash-ru-bundle.yaml",
     },
 }
+
+#: The sing-box release the emitted rule sets are written for. Remote `.srs`
+#: rule sets and the `clash_mode` route rules are what make 1.14.6 the floor;
+#: the data-plane probe loads the served body with that pin, so the number here
+#: is a consumer, not a label.
+SINGBOX_MIN_VERSION = "1.14.6"
 
 #: The choices the wizard offers, in the order it numbers them.
 CHOICES: Tuple[str, ...] = ("none", "full-tunnel", "split-ru")
@@ -73,9 +80,9 @@ EFFECT: Dict[str, Dict[str, str]] = {
         "stash": "unchanged",
     },
     "split-ru": {
-        "xray-json": "unchanged — rendered from the Panel's own profiles",
+        "xray-json": "RU split bundle",
         "mihomo": "RU split bundle",
-        "singbox": "unchanged — rendered from the Panel's own profile blocks",
+        "singbox": "RU split bundle",
         "stash": "RU split bundle",
     },
 }
@@ -197,8 +204,17 @@ def check_xray_json(body: bytes, filename: str) -> None:
     text = json.dumps(document)
     if "geosite:" in text or "geoip:" in text:
         raise PresetError(f"{filename}: names geosite:/geoip:, which needs geodata the installer cannot supply")
-    if '"proxy"' not in text:
-        raise PresetError(f"{filename}: no outbound tagged proxy, so the routing rules point at nothing")
+    # The Panel injects the per-profile `proxy` outbound when it renders the
+    # subscription, so the template carries the route target rather than the
+    # outbound. A template whose rules never name `proxy` would send every
+    # request to `direct` and silently disable the tunnel.
+    routing = document.get("routing")
+    rules = (routing or {}).get("rules") if isinstance(routing, dict) else None
+    if not isinstance(rules, list) or not rules:
+        raise PresetError(f"{filename}: no routing rules")
+    if not any(isinstance(rule, dict) and rule.get("outboundTag") == "proxy"
+               for rule in rules):
+        raise PresetError(f"{filename}: no routing rule targets the injected proxy outbound")
 
 
 def check_singbox(body: bytes, filename: str) -> None:
@@ -222,6 +238,15 @@ def check_singbox(body: bytes, filename: str) -> None:
         raise PresetError(f"{filename}: no selector or urltest outbound")
     if not tags:
         raise PresetError(f"{filename}: outbounds carry no tag")
+    for rule in (document.get("route") or {}).get("rules") or []:
+        target = rule.get("outbound") if isinstance(rule, dict) else None
+        if target and target not in tags:
+            raise PresetError(
+                f"{filename}: route rule targets {target!r}, which no outbound defines")
+    for rule_set in (document.get("route") or {}).get("rule_set") or []:
+        if isinstance(rule_set, dict) and rule_set.get("type") == "remote" \
+                and not rule_set.get("url"):
+            raise PresetError(f"{filename}: a remote rule_set carries no url")
 
 
 def check_yaml_family(body: bytes, filename: str) -> None:
@@ -355,9 +380,12 @@ def apply_preset(client: Any, records: List[Dict[str, Any]]) -> List[Dict[str, A
         for entry in planned:
             record = entry["record"]
             if record["family"] in ("xray-json", "singbox"):
+                # `templateJson` is a JSON document, not a string field: the
+                # Panel parses it into its template map and drops a quoted
+                # string, which turns every subscription of that family empty.
                 client.update_subscription_template(
                     entry["uuid"], entry["template_type"],
-                    template_json=record["body"].decode("utf-8"),
+                    template_json=json.loads(record["body"].decode("utf-8")),
                     before=entry["before"],
                 )
             else:
@@ -377,10 +405,19 @@ def apply_preset(client: Any, records: List[Dict[str, Any]]) -> List[Dict[str, A
 
 
 def restore_templates(client: Any, entries: List[Dict[str, Any]]) -> None:
-    """Put back the rows an interrupted apply had already written."""
+    """Put back the rows an interrupted apply had already written.
+
+    The stored before-image keeps JSON as text so it can be journaled, but the
+    restoring PATCH has to send it as the document itself for the same reason
+    the forward patch does.
+    """
     for entry in reversed(entries):
+        before = dict(entry["before"])
+        text = before.get("templateJson")
+        if isinstance(text, str) and text.lstrip()[:1] in ("{", "["):
+            before["templateJson"] = json.loads(text)
         client.request("PATCH", "/api/subscription-templates",
-                       {"uuid": entry["uuid"], **entry["before"]})
+                       {"uuid": entry["uuid"], **before})
 
 
 def state_records(choice: str, applied: List[Dict[str, Any]]) -> Dict[str, Any]:

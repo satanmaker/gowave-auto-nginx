@@ -669,10 +669,16 @@ import sys
 
 value = json.load(sys.stdin)
 for part in sys.argv[1].split("."):
-    if not isinstance(value, dict):
+    if isinstance(value, dict):
+        value = value.get(part)
+    elif isinstance(value, list) and part.isdigit():
+        index = int(part)
+        value = value[index] if 0 <= index < len(value) else None
+    else:
         value = None
         break
-    value = value.get(part)
+    if value is None:
+        break
 if value is None:
     print("", end="")
 elif isinstance(value, str):
@@ -907,7 +913,7 @@ recovery_reconcile_resume_nodes() {
     (( ${GOWAVE_DRAFT_RESUMED:-0} == 1 )) || return 0
     declare -F draft_load >/dev/null 2>&1 || return 0
     local document identities revision live verdict
-    local identity expectation profile attempt node_uuid
+    local identity expectation profile attempt node_uuid host binding_target binding_state binding_rc=0
     local klass action reason detail
     local -a identities_all=() expectations=() profiles=()
     document=$(draft_load 2>/dev/null) || return 0
@@ -949,6 +955,30 @@ for identity, checkpoint in sorted(document["checkpoints"].items()):
         identity="${identities_all[$index]}"
         expectation="${expectations[$index]}"
         attempt=$(recovery_json_field "$expectation" recorded.attempt)
+        # The machine is checked before the Panel answer is acted on: repairing
+        # an association or scheduling recreation for a registration this
+        # machine cannot claim is what a resume must not do.
+        # The pinned host key names the management address; a client hostname is
+        # only the fallback when the Panel answer carries no address at all.
+        binding_target=$(recovery_node_management_address \
+            "$live" "$(recovery_json_field "$expectation" recorded.node_uuid)")
+        [[ -n "$binding_target" ]] || binding_target=$(recovery_recorded_host "$expectation")
+        binding_state=$(recovery_binding_verdict "$expectation" \
+            "$binding_target" "${GOWAVE_SSH_PORT:-22}") \
+            || binding_rc=$?
+        if (( binding_rc != 0 )); then
+            case "$binding_state" in
+                mismatch) reason="MACHINE_MISMATCH" ;;
+                missing) reason="BINDING_MISSING" ;;
+                *) reason="BINDING_UNREADABLE" ;;
+            esac
+            recovery_checkpoint_stop "$identity" "$reason" "$attempt" || true
+            RESUME_STOPPED_NODES+=("$identity")
+            printf 'Resume: %s stopped; %s\n' "$identity" \
+                "$(_recovery_binding_detail "$binding_state")" >&2
+            binding_rc=0
+            continue
+        fi
         verdict=$(recovery_classify_component "$expectation" "$live" "") || return 1
         IFS=$'\t' read -r klass action reason detail node_uuid <<< "$verdict"
         case "$klass" in
@@ -1008,15 +1038,106 @@ for identity, checkpoint in sorted(document["checkpoints"].items()):
     return 0
 }
 
+# The operator sentence a held binding verdict produces.
+_recovery_binding_detail() {
+    case "$1" in
+        mismatch) printf '%s' "the machine answering is not the one this Worker was registered from; inspect the original machine and the Panel records, then reconcile this Worker explicitly." ;;
+        missing) printf '%s' "this Worker has no recorded machine binding; inspect the original machine and its Panel records, then reconcile it explicitly." ;;
+        *) printf '%s' "the machine identity could not be read over trusted SSH; restore trusted access and retry." ;;
+    esac
+}
+
+# Observe a resumed Worker's current machine binding over trusted SSH.
+#
+# Trusted means a pinned host key and a non-interactive session: a resume must
+# not authorise a new key or teach itself to trust a new host, so a Worker it
+# cannot ask is held rather than guessed. Absence of trusted access is a
+# refusal, not a verdict about the machine.
+recovery_observe_worker_binding() {
+    local host="$1" port="${2:-22}"
+    [[ -n "$host" ]] || return 1
+    declare -F ssh_bootstrap_machine_binding >/dev/null 2>&1 || return 1
+    [[ -n "${GOWAVE_SSH_KNOWN_HOSTS:-}" && -f "${GOWAVE_SSH_KNOWN_HOSTS}" ]] || return 1
+    ssh_bootstrap_machine_binding "$host" "$port"
+}
+
+# The management address the Panel records for one node.
+#
+# The trusted SSH target is the address the operator added the Worker by, not a
+# client hostname: the pinned host key on this host is written for that address,
+# and a domain would be checked against a different known-hosts entry.
+recovery_node_management_address() {
+    local live="$1" node_uuid="$2"
+    [[ -n "$node_uuid" ]] || return 1
+    printf '%s' "$live" | python3 -c '
+import json
+import sys
+
+answer = json.load(sys.stdin)
+for node in answer.get("nodes") or []:
+    if isinstance(node, dict) and node.get("uuid") == sys.argv[1]:
+        print(node.get("address") or "", end="")
+        break
+' "$node_uuid"
+}
+
+# Compare a recorded Worker binding with the machine answering now.
+#
+# 0 — the recorded digest matches (prints `match`).
+# 1 — another machine answers (prints `mismatch`).
+# 2 — the checkpoint carries no binding (prints `missing`).
+# 3 — the evidence could not be read (prints `unreadable`).
+# The caller stops the component on every non-zero answer: the difference
+# between a replacement machine and an unread one is the operator's next step,
+# not a permission to continue.
+recovery_binding_verdict() {
+    local expectation="$1" host="$2" port="${3:-22}"
+    local recorded observed digest
+    recorded=$(recovery_json_field "$expectation" recorded.machine_binding.digest)
+    if [[ -z "$recorded" ]]; then
+        printf '%s' "missing"
+        return 2
+    fi
+    if ! observed=$(recovery_observe_worker_binding "$host" "$port"); then
+        printf '%s' "unreadable"
+        return 3
+    fi
+    digest=$(printf '%s' "$observed" | python3 -c '
+import json
+import sys
+
+print(json.load(sys.stdin).get("digest", ""), end="")
+' 2>/dev/null) || digest=""
+    if [[ -z "$digest" ]]; then
+        printf '%s' "unreadable"
+        return 3
+    fi
+    if [[ "$digest" == "$recorded" ]]; then
+        printf '%s' "match"
+        return 0
+    fi
+    printf '%s' "mismatch"
+    return 1
+}
+
+# The first planned name a recorded checkpoint owns, which is the trusted SSH
+# target a resumed binding is read from. Prints nothing when the plan answered
+# no name.
+recovery_recorded_host() {
+    recovery_json_field "$1" recorded.host_domains.0
+}
+
 # Hold the stopped components out of the batch, keeping every planned sibling.
-# The arrays are the plan's; the caller has already recorded the stop.
+# The arrays are the plan's; the caller has already recorded the stop. Each
+# surviving node keeps the key it was reviewed under, because a key recomputed
+# from the compacted position would name the sibling that was just removed.
 recovery_exclude_stopped_nodes() {
     (( ${#RESUME_STOPPED_NODES[@]} > 0 )) || return 0
     [[ -n "${GOWAVE_PLAN_NODE_NAMES+x}" ]] || return 0
-    local -a names=() camouflage=() vision=() labels=()
+    local -a names=() camouflage=() vision=() labels=() keys=()
     local index identity stopped skipped
     for index in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
-        identity="node-$((index + 1))"
+        identity="${GOWAVE_PLAN_NODE_KEYS[$index]:-node-$((index + 1))}"
         skipped=0
         for stopped in "${RESUME_STOPPED_NODES[@]}"; do
             if [[ "$identity" == "$stopped" ]]; then
@@ -1027,15 +1148,46 @@ recovery_exclude_stopped_nodes() {
         if (( skipped == 1 )); then
             continue
         fi
+        keys+=("$identity")
         names+=("${GOWAVE_PLAN_NODE_NAMES[$index]}")
         camouflage+=("${GOWAVE_PLAN_NODE_CAMOUFLAGE[$index]}")
         vision+=("${GOWAVE_PLAN_NODE_VISION[$index]:-}")
         labels+=("${GOWAVE_PLAN_NODE_LABELS[$index]:-}")
     done
+    GOWAVE_PLAN_NODE_KEYS=("${keys[@]}")
     GOWAVE_PLAN_NODE_NAMES=("${names[@]}")
     GOWAVE_PLAN_NODE_CAMOUFLAGE=("${camouflage[@]}")
     GOWAVE_PLAN_NODE_VISION=("${vision[@]}")
     GOWAVE_PLAN_NODE_LABELS=("${labels[@]}")
+}
+
+# One summary row per component reconciliation held out of the batch.
+#
+# It runs before `recovery_exclude_stopped_nodes` compacts the plan: the host
+# name is read by the checkpoint key while every planned node is still there.
+# The reason is the code the checkpoint recorded, so the screen does not guess a
+# cause the resume did not reach. Prints `<host>\tHELD\t<reason>\t<identity>`.
+recovery_held_node_rows() {
+    (( ${#RESUME_STOPPED_NODES[@]} > 0 )) || return 0
+    local identity host reason index
+    for identity in "${RESUME_STOPPED_NODES[@]}"; do
+        host=""
+        if [[ -n "${GOWAVE_PLAN_NODE_NAMES+x}" ]]; then
+            for index in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
+                if [[ "${GOWAVE_PLAN_NODE_KEYS[$index]:-node-$((index + 1))}" == "$identity" ]]; then
+                    host="${GOWAVE_PLAN_NODE_NAMES[$index]}"
+                    break
+                fi
+            done
+        fi
+        [[ -n "$host" ]] || continue
+        reason=""
+        if declare -F draft_checkpoint_field >/dev/null 2>&1; then
+            reason=$(draft_checkpoint_field "$identity" reason_code 2>/dev/null || true)
+        fi
+        [[ -n "$reason" && "$reason" != "missing" ]] || reason="UNCONFIRMED"
+        printf '%s\t%s\t%s\t%s\n' "$host" "HELD" "$reason" "$identity"
+    done
 }
 
 # The security report this host wrote, as text. Empty when there is none or the

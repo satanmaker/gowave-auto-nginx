@@ -68,7 +68,7 @@ parse_install_arguments() {
     done
 
     if [[ "$GOWAVE_INSTALL_MODE" == "panel-only" && ${#GOWAVE_INSTALL_POSITIONAL[@]} -ge 4 ]]; then
-        echo "Error: --panel-only deploys no traffic plane, so it accepts no Vision domain." >&2
+        echo "Error: --panel-only deploys no traffic plane, so it accepts no XTLS domain." >&2
         return 2
     fi
 

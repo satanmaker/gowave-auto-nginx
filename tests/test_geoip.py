@@ -384,7 +384,9 @@ class TestOnboardingCountry(unittest.TestCase):
         self.assertIn("PHASE:country", result.stderr)
         # The request is the Worker's: addressed to it, on the onboarding port,
         # and carrying the bounded lookup rather than the Panel's address.
-        self.assertIn("root@worker.example.com", log)
+        # The session, the pinned key and the registration all use the resolved
+        # address, so the hostname never appears as an SSH target.
+        self.assertIn("root@203.0.113.7", log)
         self.assertIn("-p 22", log)
         # The payload states the bound once and uses it in the request; the
         # rendered command is run by its own test, so this reads what travels.
@@ -482,7 +484,8 @@ class TestCountryScope(unittest.TestCase):
         install = source[source.index("cmd_install() {"):source.index("\ncmd_node() {")]
         self.assertEqual(install.count("wizard_local_node_identity"), 1,
                          "a Panel-only host runs no local node, so it must not ask")
-        start = install.index('if [[ "$install_mode" == "all-in-one" ]]')
+        local_node_step = install.index('CURRENT_STEP="install: local node"')
+        start = install.index('if [[ "$install_mode" == "all-in-one" ]]', local_node_step)
         # The leading newline keeps the search from matching an inner `fi` that
         # happens to end a more deeply indented `if`.
         branch = install[start:install.index("\n    else\n", start)]

@@ -35,6 +35,7 @@ source "$SCRIPT_DIR/modules/tempdir.sh"
 source "$SCRIPT_DIR/modules/address.sh"
 source "$SCRIPT_DIR/modules/os.sh"
 source "$SCRIPT_DIR/modules/preflight.sh"
+source "$SCRIPT_DIR/modules/acme.sh"
 source "$SCRIPT_DIR/modules/install_args.sh"
 source "$SCRIPT_DIR/modules/i18n.sh"
 source "$SCRIPT_DIR/modules/wizard.sh"
@@ -49,12 +50,125 @@ source "$SCRIPT_DIR/modules/recovery.sh"
 
 reload_nginx_strict() {
     command -v nginx >/dev/null 2>&1 || { echo "Fatal: NGINX binary is unavailable." >&2; return 1; }
-    nginx -t
+    nginx -t || return 1
     if command -v systemctl >/dev/null 2>&1; then
-        systemctl reload nginx || systemctl restart nginx
+        systemctl reload nginx || systemctl restart nginx || return 1
         systemctl is-active --quiet nginx
     fi
 }
+
+# Snapshot only paths owned or modified by production NGINX generation. The
+# caller supplies the root so the transaction can be exercised without /etc.
+activate_production_nginx() (
+    local root="$1" panel="$2" reality="$3" vision="$4" cover="$5" mode="$6"
+    local panel_live="$7" reality_live="$8"
+    local snapshot path restore_tmp cover_links index=0 failed=0 active=0
+    local -a paths=(
+        "$root/nginx.conf"
+        "$root/stream-enabled/gowave-stream.conf" "$root/conf.d/gowave-http.conf"
+        "$root/conf.d/gowave-panel.conf" "$root/conf.d/gowave-decoy.conf"
+        "$root/conf.d/gowave-vision-fallback.conf"
+    )
+    if [[ ! -e "$root/modules-enabled/50-mod-stream.conf" && ! -L "$root/modules-enabled/50-mod-stream.conf" ]]; then
+        paths+=("$root/modules-enabled/50-mod-stream.conf")
+    fi
+    snapshot=$(mktemp -d) || return 1
+    track_temp_dir "$snapshot"
+    for path in "${paths[@]}"; do
+        if [[ -e "$path" || -L "$path" ]]; then
+            if [[ -L "$path" || ! -f "$path" ]]; then
+                echo "Error: refusing to replace non-regular file $path." >&2
+                return 1
+            fi
+            cp -a -- "$path" "$snapshot/$index" || return 1
+        fi
+        index=$((index + 1))
+    done
+    if [[ -L "$COVER_REALITY_ROOT" || ( -e "$COVER_REALITY_ROOT" && ! -d "$COVER_REALITY_ROOT" ) ]]; then
+        echo "Error: refusing to replace non-directory cover root." >&2
+        return 1
+    fi
+    if [[ -d "$COVER_REALITY_ROOT" ]]; then
+        cp -a -- "$COVER_REALITY_ROOT" "$snapshot/cover" || return 1
+    fi
+    sync -f "$snapshot" || return 1
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet nginx; then active=1; fi
+    printf '%s\0' "${paths[@]}" > "$snapshot/paths.nul" || return 1
+    printf '%s\n' "$COVER_REALITY_ROOT" > "$snapshot/cover-root" || return 1
+    printf '%s\n' "$active" > "$snapshot/nginx-was-active" || return 1
+    sync "$snapshot/paths.nul" "$snapshot/cover-root" "$snapshot/nginx-was-active" "$snapshot" || return 1
+    trap 'trap - EXIT HUP INT TERM; echo "CRITICAL: NGINX activation interrupted; snapshot retained at $snapshot; manual recovery required." >&2; exit 1' HUP INT TERM
+    if ensure_nginx_stream_block "$root/nginx.conf" &&
+       generate_stream_config "$panel" "$reality" "$root/stream-enabled/gowave-stream.conf" /proc/net/if_inet6 "$vision" "$cover" "$mode" &&
+       generate_production_http_vhost "$panel" "$reality" "$root/conf.d/gowave-http.conf" /proc/net/if_inet6 "$vision" "$cover" &&
+       generate_panel_https_vhost "$panel" "$root/conf.d/gowave-panel.conf" nginx "$panel_live" &&
+       generate_decoy_vhost "$reality" "$root/conf.d/gowave-decoy.conf" nginx "$COVER_REALITY_ROOT" "$cover" "$reality_live" &&
+       { [[ "$mode" != all-in-one || -z "$vision" ]] || generate_vision_fallback_vhost "$vision" "$root/conf.d/gowave-vision-fallback.conf"; } &&
+       reload_nginx_strict; then
+        trap - HUP INT TERM
+        release_temp_dir "$snapshot"
+        return $?
+    fi
+    echo "Error: production NGINX activation failed; restoring previous configuration." >&2
+    index=0
+    for path in "${paths[@]}"; do
+        if [[ -e "$snapshot/$index" || -L "$snapshot/$index" ]]; then
+            restore_tmp=$(mktemp "${path}.restore.XXXXXX") || { failed=1; index=$((index + 1)); continue; }
+            if ! cp -p -- "$snapshot/$index" "$restore_tmp" || ! sync "$restore_tmp" || \
+               ! mv -f -- "$restore_tmp" "$path" || ! sync "$(dirname "$path")"; then
+                rm -f -- "$restore_tmp" || true
+                failed=1
+            fi
+        else
+            if [[ -e "$path" || -L "$path" ]]; then
+                rm -f -- "$path" && sync "$(dirname "$path")" || failed=1
+            fi
+        fi
+        index=$((index + 1))
+    done
+    if [[ -d "$snapshot/cover" ]]; then
+        if [[ -L "$COVER_REALITY_ROOT" || ( -e "$COVER_REALITY_ROOT" && ! -d "$COVER_REALITY_ROOT" ) ]]; then
+            echo "CRITICAL: cover root changed type; refusing to follow it during rollback." >&2
+            failed=1
+        else
+            cover_links=""
+            if [[ -d "$COVER_REALITY_ROOT" ]] && ! cover_links=$(find "$COVER_REALITY_ROOT" -mindepth 1 -type l -print -quit); then
+                echo "CRITICAL: cover tree could not be inspected; refusing restoration." >&2
+                failed=1
+            elif [[ -n "$cover_links" ]]; then
+                echo "CRITICAL: cover tree contains a symlink; refusing to restore through it." >&2
+                failed=1
+            else
+                mkdir -p "$COVER_REALITY_ROOT" && cp -a -- "$snapshot/cover/." "$COVER_REALITY_ROOT/" || failed=1
+            fi
+        fi
+        if ! diff -qr -- "$snapshot/cover" "$COVER_REALITY_ROOT" >/dev/null 2>&1; then
+            echo "CRITICAL: cover contents differ from the snapshot; extra or changed files require operator review." >&2
+            failed=1
+        fi
+    elif [[ -e "$COVER_REALITY_ROOT" || -L "$COVER_REALITY_ROOT" ]]; then
+        echo "CRITICAL: cover root was created during the failed activation; operator review is required." >&2
+        failed=1
+    fi
+    if (( active )); then
+        reload_nginx_strict || failed=1
+    elif command -v systemctl >/dev/null 2>&1; then
+        systemctl stop nginx || failed=1
+    fi
+    if (( failed )); then
+        # Move the snapshot out of the tracked scratch path before EXIT cleanup.
+        local recovery=/var/lib/gowave-auto-nginx/recovery
+        if mkdir -p "$recovery" && mv -- "$snapshot" "$recovery/nginx-rollback-$(basename "$snapshot")"; then
+            echo "CRITICAL: NGINX rollback incomplete; snapshot retained in $recovery/nginx-rollback-$(basename "$snapshot")." >&2
+        else
+            trap - EXIT
+            echo "CRITICAL: NGINX rollback incomplete; snapshot retained at $snapshot (could not move it to $recovery)." >&2
+        fi
+    else
+        release_temp_dir "$snapshot" || echo "WARNING: Could not remove NGINX snapshot." >&2
+    fi
+    return 1
+)
 
 verify_public_tls_sni() {
     local domain="$1"
@@ -233,6 +347,85 @@ cmd_status() {
     echo "================================================================================"
 }
 
+check_hysteria2_health() {
+    local state_file="${1:-$STATE_FILE}"
+    local hy2_meta=""
+    if [[ ! -f "$state_file" ]]; then
+        return 0
+    fi
+    hy2_meta=$(python3 - "$state_file" <<'PY' 2>/dev/null || true
+import json, sys
+try:
+    data = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    raise SystemExit(0)
+if not isinstance(data, dict):
+    raise SystemExit(0)
+if data.get("installationMode") == "panel-only":
+    raise SystemExit(0)
+hy2 = data.get("hysteria2")
+if isinstance(hy2, dict) and hy2.get("enabled") is True:
+    ipv6 = "1" if hy2.get("ipv6") is True else "0"
+    print(f"enabled {ipv6}")
+PY
+    )
+    if [[ -z "$hy2_meta" ]]; then
+        return 0
+    fi
+    local _status require_ipv6
+    read -r _status require_ipv6 <<< "$hy2_meta"
+
+    local udp_lines=""
+    if command -v ss >/dev/null 2>&1; then
+        udp_lines=$(ss -Hlunp "sport = :443" 2>/dev/null || true)
+    fi
+    if [[ -z "$udp_lines" ]]; then
+        echo "[FAIL] Managed Hysteria2 UDP/443 listener is not listening." >&2
+        return 1
+    fi
+
+    local has_v4=0 has_v6=0 managed_owner=0
+    local line pids pid
+    while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        local line_managed=0
+        pids=$(printf '%s\n' "$line" | grep -o 'pid=[0-9][0-9]*' | cut -d= -f2 | sort -u || true)
+        while IFS= read -r pid; do
+            [[ -n "$pid" ]] || continue
+            if preflight_pid_is_managed "$pid"; then
+                line_managed=1
+                managed_owner=1
+            fi
+        done <<< "$pids"
+        if (( line_managed == 1 )); then
+            # Dual-stack wildcard `[::]:443` or `*:443` serves IPv4 and IPv6 on Linux (IPV6_V6ONLY=0).
+            if [[ "$line" == *"[::]:443"* || "$line" == *"*:443"* ]]; then
+                has_v4=1
+                has_v6=1
+            elif [[ "$line" == *"0.0.0.0:443"* || "$line" =~ [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:443 ]]; then
+                has_v4=1
+            elif [[ "$line" == *"]:443"* ]]; then
+                has_v6=1
+            fi
+        fi
+    done <<< "$udp_lines"
+
+    if (( managed_owner == 0 )); then
+        echo "[FAIL] Managed Hysteria2 UDP/443 listener is not owned by the managed Node service." >&2
+        return 1
+    fi
+    if (( has_v4 == 0 )); then
+        echo "[FAIL] Managed Hysteria2 UDP/443 IPv4 listener is missing." >&2
+        return 1
+    fi
+    if [[ "$require_ipv6" == "1" ]] && (( has_v6 == 0 )); then
+        echo "[FAIL] Managed Hysteria2 UDP/443 IPv6 listener is missing." >&2
+        return 1
+    fi
+    echo "[PASS] Managed Hysteria2 UDP/443 listener is active."
+    return 0
+}
+
 cmd_health() {
     local install_mode
     install_mode=$(installation_mode_from_state)
@@ -261,6 +454,12 @@ cmd_health() {
         echo "[PASS] GoWave Node listener (127.0.0.1:3002) is active."
     fi
 
+    if [[ "$install_mode" != "panel-only" ]]; then
+        if ! check_hysteria2_health "$STATE_FILE"; then
+            ok=false
+        fi
+    fi
+
     if [[ "$ok" == "true" ]]; then
         echo "Overall health status: HEALTHY"
         return 0
@@ -271,7 +470,7 @@ cmd_health() {
 }
 
 cmd_install() {
-    local install_mode plan_rc=0
+    local install_mode plan_rc=0 acme_interactive=0
     if wizard_should_run "$@"; then
         # A cancelled plan is not a failure: no server was changed, so the
         # interactive session returns to its menu and a positional caller exits
@@ -291,6 +490,9 @@ cmd_install() {
         wizard_check_ssh_reachable || return $?
         wizard_apply_plan || return $?
         install_mode="$GOWAVE_INSTALL_MODE"
+        # Only the wizard may replace a rejected ACME contact: a positional
+        # run has nobody to confirm the new address and must not prompt.
+        acme_interactive=1
         # Only this branch asks a traffic node where it exits. The lookup is a
         # request to a third party that sees the node's address, so a positional
         # install — which has nobody to confirm the answer — makes none.
@@ -468,7 +670,7 @@ cmd_install() {
     elif [[ -n "$vision_domain" ]]; then
         echo "Vision Domain:  $vision_domain (Optional VLESS + XTLS Vision enabled)"
     else
-        echo "Vision Domain:  Disabled (default 4-inbound configuration)"
+        echo "XTLS Domain:  Disabled (default 5-inbound configuration, including Hysteria2 on UDP/443)"
     fi
     if [[ -n "$cover_domain" ]]; then
         echo "Cover Site:     ${cover_names//$'\n'/, } — camouflage website on the selected apex"
@@ -483,13 +685,17 @@ cmd_install() {
     # Taking it down there is downtime for a live target, and the ACME stage
     # relies on that running vhost to answer challenges from the same webroot.
     local managed_nginx_in_place=0
+    local nginx_was_active=0 bootstrap_nginx_activated=0 bootstrap_nginx_created=0
+    if command -v systemctl >/dev/null 2>&1 && systemctl is-active --quiet nginx; then
+        nginx_was_active=1
+    fi
     if [[ -f /etc/nginx/stream-enabled/gowave-stream.conf && -f /etc/nginx/conf.d/gowave-http.conf ]]; then
         managed_nginx_in_place=1
     fi
-    if (( managed_nginx_in_place == 0 )) && command -v systemctl >/dev/null 2>&1; then
-        systemctl stop nginx 2>/dev/null || true
-    fi
     run_preflight_panel
+    if [[ "$install_mode" == "all-in-one" ]]; then
+        check_udp_port_availability 443 || return 1
+    fi
 
     # Step 2: System Prerequisites
     CURRENT_STEP="install: prerequisites"
@@ -499,7 +705,6 @@ cmd_install() {
     CURRENT_STEP="install: host security"
     configure_ssh_and_fail2ban
     configure_unattended_upgrades
-    configure_dot
     configure_swap
     configure_bbr_and_mtu "$STATE_FILE"
     configure_log_rotation
@@ -544,7 +749,20 @@ cmd_install() {
         if [[ -n "$vision_domain" ]]; then
             restore_acme_lineage "$acme_tx_id" "$vision_lineage" 2>/dev/null || rollback_failed=1
         fi
-        rm -f /etc/nginx/conf.d/00-bootstrap-acme.conf || rollback_failed=1
+        if (( bootstrap_nginx_created == 1 )); then
+            rm -f /etc/nginx/conf.d/00-bootstrap-acme.conf || rollback_failed=1
+            bootstrap_nginx_created=0
+        fi
+        if (( managed_nginx_in_place == 0 )); then
+            if (( bootstrap_nginx_activated == 1 )); then
+                if (( nginx_was_active == 1 )); then
+                    reload_nginx_strict || rollback_failed=1
+                else
+                    systemctl stop nginx || rollback_failed=1
+                fi
+                bootstrap_nginx_activated=0
+            fi
+        fi
         if [[ "$rollback_failed" -ne 0 ]]; then
             echo "CRITICAL: ACME rollback incomplete; certificate lineage or deploy-hook restoration failed. Recovery snapshot retained for operator intervention." >&2
         else
@@ -555,78 +773,105 @@ cmd_install() {
         return 0
     }
 
-    if (( managed_nginx_in_place == 1 )); then
-        # The managed :80 vhost already answers ACME challenges for these names
-        # from the same webroot, so a bootstrap vhost would only duplicate every
-        # server name NGINX is serving.
-        true
-    else
-        if ! generate_bootstrap_acme_vhost "$panel_domain" "$reality_domain" "/etc/nginx/conf.d/00-bootstrap-acme.conf" "/proc/net/if_inet6" "$vision_domain" "$cover_domain"; then
-            echo "Error: Failed to generate bootstrap ACME NGINX configuration; rolling back certificate lineages." >&2
-            rollback_acme_lineages
-            return 1
-        fi
-        if ! reload_nginx_strict; then
-            echo "Error: Failed to activate bootstrap ACME NGINX configuration; rolling back certificate lineages." >&2
-            rollback_acme_lineages
-            return 1
-        fi
-    fi
-
-    if ! command -v certbot >/dev/null 2>&1; then
-        echo "Error: certbot is required for production TLS certificate acquisition but not installed." >&2
-        rollback_acme_lineages
-        return 1
-    fi
-
-    local certbot_extra_args=()
+    # Issuance-only extra arguments for `certbot certonly`. Installation-time
+    # renewal dry runs select their own staging or validated fixture endpoint
+    # separately, so explicit production issuance never redirects dry runs to
+    # production.
+    local -a certbot_extra_args=()
     if [[ -n "${GOWAVE_ACME_SERVER:-}" ]]; then
         certbot_extra_args+=(--server "$GOWAVE_ACME_SERVER")
     fi
 
-    echo "Acquiring Let's Encrypt TLS certificate for Panel ($panel_domain)..."
-    if ! run_certbot certonly --webroot -w "$ACME_WEBROOT" \
-        -d "$panel_domain" --cert-name "$panel_lineage" \
-        --non-interactive --agree-tos -m "$admin_email" --keep-until-expiring \
-        "${certbot_extra_args[@]}"; then
-        rollback_acme_lineages
-        return 1
-    fi
+    # Certbot's own output can carry the account contact, so each attempt is
+    # classified from a private log and the log is never printed. The retry
+    # wrapper runs the caller's safe rollback first and corrects only the email.
+    acquire_certificates() {
+        ACME_LAST_ERROR=""
+        if (( managed_nginx_in_place == 1 )); then
+            # The managed :80 vhost already answers ACME challenges for these names
+            # from the same webroot, so a bootstrap vhost would only duplicate every
+            # server name NGINX is serving.
+            true
+        else
+            if [[ -e /etc/nginx/conf.d/00-bootstrap-acme.conf || -L /etc/nginx/conf.d/00-bootstrap-acme.conf ]]; then
+                echo "Error: Existing bootstrap NGINX configuration requires operator review; refusing to overwrite it." >&2
+                return 1
+            fi
+            bootstrap_nginx_created=1
+            if ! generate_bootstrap_acme_vhost "$panel_domain" "$reality_domain" "/etc/nginx/conf.d/00-bootstrap-acme.conf" "/proc/net/if_inet6" "$vision_domain" "$cover_domain"; then
+                echo "Error: Failed to generate bootstrap ACME NGINX configuration." >&2
+                return 1
+            fi
+            bootstrap_nginx_activated=1
+            if ! reload_nginx_strict; then
+                echo "Error: Failed to activate bootstrap ACME NGINX configuration." >&2
+                return 1
+            fi
+        fi
 
-    echo "Acquiring Let's Encrypt TLS certificate for REALITY decoy ($reality_domain)..."
-    # The camouflage certificate also covers the cover names the operator
-    # selected, so one lineage serves both the probe fallback and the landing
-    # page. The alias join is a choice recorded in the plan, not an assumption.
-    local reality_cert_args=(-d "$reality_domain")
-    local reality_cert_flags=()
-    if [[ -n "$cover_domain" ]]; then
-        local cover_name
-        while IFS= read -r cover_name; do
-            [[ -n "$cover_name" ]] || continue
-            reality_cert_args+=(-d "$cover_name")
-        done <<< "$cover_names"
-        reality_cert_flags+=(--expand)
-    fi
-    if ! run_certbot certonly --webroot -w "$ACME_WEBROOT" \
-        "${reality_cert_args[@]}" "${reality_cert_flags[@]}" --cert-name "$reality_lineage" \
-        --non-interactive --agree-tos -m "$admin_email" --keep-until-expiring \
-        "${certbot_extra_args[@]}"; then
-        rollback_acme_lineages
-        return 1
-    fi
-
-    if [[ -n "$vision_domain" ]]; then
-        echo "Acquiring Let's Encrypt TLS certificate for VLESS Vision ($vision_domain)..."
-        if ! run_certbot certonly --webroot -w "$ACME_WEBROOT" \
-            -d "$vision_domain" --cert-name "$vision_lineage" \
-            --non-interactive --agree-tos -m "$admin_email" --keep-until-expiring \
-            "${certbot_extra_args[@]}"; then
-            rollback_acme_lineages
+        if ! command -v certbot >/dev/null 2>&1; then
+            echo "Error: certbot is required for production TLS certificate acquisition but not installed." >&2
             return 1
         fi
-    fi
 
-    rm -f /etc/nginx/conf.d/00-bootstrap-acme.conf
+        # One attempt, judged from a private log that is removed immediately.
+        acquire_one() {
+            local log rc=0
+            log=$(mktemp "${TMPDIR:-/tmp}/gowave-acme.XXXXXX") || return 1
+            chmod 0600 "$log"
+            run_certbot "$@" >"$log" 2>&1 || rc=$?
+            if (( rc != 0 )); then
+                ACME_LAST_ERROR=$(acme_failure_kind "$log")
+            fi
+            rm -f "$log"
+            return "$rc"
+        }
+
+        echo "Acquiring Let's Encrypt TLS certificate for Panel ($panel_domain)..."
+        acquire_one certonly --webroot -w "$ACME_WEBROOT" \
+            -d "$panel_domain" --cert-name "$panel_lineage" \
+            --non-interactive --agree-tos -m "$admin_email" --keep-until-expiring \
+            "${certbot_extra_args[@]}" \
+            || return 1
+
+        echo "Acquiring Let's Encrypt TLS certificate for REALITY decoy ($reality_domain)..."
+        # The camouflage certificate also covers the cover names the operator
+        # selected, so one lineage serves both the probe fallback and the landing
+        # page. The alias join is a choice recorded in the plan, not an assumption.
+        local reality_cert_args=(-d "$reality_domain")
+        local reality_cert_flags=()
+        if [[ -n "$cover_domain" ]]; then
+            local cover_name
+            while IFS= read -r cover_name; do
+                [[ -n "$cover_name" ]] || continue
+                reality_cert_args+=(-d "$cover_name")
+            done <<< "$cover_names"
+            reality_cert_flags+=(--expand)
+        fi
+        acquire_one certonly --webroot -w "$ACME_WEBROOT" \
+            "${reality_cert_args[@]}" "${reality_cert_flags[@]}" --cert-name "$reality_lineage" \
+            --non-interactive --agree-tos -m "$admin_email" --keep-until-expiring \
+            "${certbot_extra_args[@]}" \
+            || return 1
+
+        if [[ -n "$vision_domain" ]]; then
+            echo "Acquiring Let's Encrypt TLS certificate for VLESS Vision ($vision_domain)..."
+            acquire_one certonly --webroot -w "$ACME_WEBROOT" \
+                -d "$vision_domain" --cert-name "$vision_lineage" \
+                --non-interactive --agree-tos -m "$admin_email" --keep-until-expiring \
+                "${certbot_extra_args[@]}" \
+                || return 1
+        fi
+
+        if (( bootstrap_nginx_created == 1 )); then
+            rm -f /etc/nginx/conf.d/00-bootstrap-acme.conf || return 1
+            bootstrap_nginx_created=0
+        fi
+        return 0
+    }
+
+    acme_acquire_with_contact_correction acquire_certificates admin_email "$acme_interactive" \
+        rollback_acme_lineages wizard_read_email "$(wizard_acme_contact_message)" || return 1
 
     # Verify certificates cryptographically (refuse to proceed with invalid or missing certificates)
     local cover_verified=1 cover_name
@@ -648,17 +893,8 @@ cmd_install() {
 
     # Step 5: NGINX Configuration
     CURRENT_STEP="install: nginx"
-    ensure_nginx_stream_block
-    generate_stream_config "$panel_domain" "$reality_domain" "/etc/nginx/stream-enabled/gowave-stream.conf" "/proc/net/if_inet6" "$vision_domain" "$cover_domain" "$install_mode"
-    generate_production_http_vhost "$panel_domain" "$reality_domain" "/etc/nginx/conf.d/gowave-http.conf" "/proc/net/if_inet6" "$vision_domain" "$cover_domain"
-    generate_panel_https_vhost "$panel_domain" "/etc/nginx/conf.d/gowave-panel.conf" nginx "$panel_live"
-    generate_decoy_vhost "$reality_domain" "/etc/nginx/conf.d/gowave-decoy.conf" nginx "$COVER_REALITY_ROOT" "$cover_domain" "$reality_live"
-    if [[ "$install_mode" == "all-in-one" && -n "$vision_domain" ]]; then
-        generate_vision_fallback_vhost "$vision_domain"
-    fi
-    configure_certbot_deploy_hook "$acme_tx_id"
-
-    reload_nginx_strict
+    configure_certbot_deploy_hook "$acme_tx_id" || return 1
+    activate_production_nginx /etc/nginx "$panel_domain" "$reality_domain" "$vision_domain" "$cover_domain" "$install_mode" "$panel_live" "$reality_live" || return 1
 
     # A renewal path nobody exercised is an assumption: the production vhost is
     # what answers the next HTTP-01 challenge, and the recorded authenticator and
@@ -668,7 +904,7 @@ cmd_install() {
     CURRENT_STEP="install: renewal dry run"
     local owned_lineage
     for owned_lineage in "$panel_lineage" "$reality_lineage" ${vision_lineage:+"$vision_lineage"}; do
-        if ! verify_renewal_dry_run "$owned_lineage" "${certbot_extra_args[@]}"; then
+        if ! verify_renewal_dry_run "$owned_lineage"; then
             echo "Error: the renewal dry run for $owned_lineage failed; a certificate this run installed would not renew." >&2
             return 1
         fi
@@ -752,7 +988,7 @@ PY
         draft_checkpoint local-node verified complete 1 "" "$local_node_name" || true
         configure_ufw false "" 3002
     else
-        configure_ufw false ""
+        configure_ufw false "" ""
     fi
 
     # The report is written once every control it covers has been applied and
@@ -786,11 +1022,25 @@ PY
         save_credentials "$admin_user" "$admin_pass" "https://$panel_domain" "" "$CREDENTIALS_FILE" "$panel_login_url"
     fi
 
+    local local_ipv6_enabled="0"
+    if declare -F check_kernel_ipv6 >/dev/null 2>&1 && check_kernel_ipv6 /proc/net/if_inet6 2>/dev/null; then
+        local_ipv6_enabled="1"
+    fi
+    if [[ "$install_mode" == "all-in-one" ]]; then
+        if [[ ! -r "$panel_live/fullchain.pem" || ! -r "$panel_live/privkey.pem" ]]; then
+            echo "Error: primary certificate files under $panel_live are not readable for Hysteria2." >&2
+            rollback_acme_lineages
+            return 1
+        fi
+    fi
+
     if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" \
         XRAY_SERVER_VERSION="${XRAY_SERVER_VERSION:-}" \
         GOWAVE_MIHOMO_X25519="${GOWAVE_MIHOMO_X25519:-}" \
         GOWAVE_REALITY_FINGERPRINT="${GOWAVE_REALITY_FINGERPRINT:-}" \
+        GOWAVE_PRIMARY_CERT_DIR="${panel_live}" \
         GOWAVE_VISION_CERT_DIR="${vision_live}" \
+        GOWAVE_IPV6_ENABLED="$local_ipv6_enabled" \
         GOWAVE_LOCAL_NODE_NAME="$local_node_name" \
         GOWAVE_LOCAL_COUNTRY="$local_country" \
         GOWAVE_PANEL_LOGIN_URL="$panel_login_url" \
@@ -953,10 +1203,13 @@ if installed_material:
 else:
     x25519 = client.generate_x25519()
     short_ids = None
+primary_cert_dir = os.environ.get("GOWAVE_PRIMARY_CERT_DIR") or f"/etc/letsencrypt/live/{panel_domain}"
 raw_config = client.compile_config_profile(
     local_node_name, reality_domain, x25519["privateKey"], short_ids=short_ids,
     public_key=x25519.get("publicKey"), vision_domain=vision_domain, panel_domain=panel_domain,
     vision_cert_dir=os.environ.get("GOWAVE_VISION_CERT_DIR") or None,
+    primary_cert_dir=primary_cert_dir,
+    include_hysteria2=True,
 )
 profile = client.provision_config_profile(PROFILE_NAME, raw_config)
 profile_uuid = profile["profile_uuid"]
@@ -992,11 +1245,18 @@ write_journal_atomically(journal_path, journal)
 save_credentials(admin_user, admin_password, f"https://{panel_domain}",
                  token_info["token"], credentials_path, login_url=panel_login_url)
 
+hysteria2_record = {
+    "enabled": True,
+    "primaryDomain": panel_domain,
+    "primaryCertDir": primary_cert_dir,
+    "ipv6": os.environ.get("GOWAVE_IPV6_ENABLED") == "1",
+}
 local_node_entry = {
     "name": local_node_name,
     "address": "127.0.0.1",
     "port": 3002,
     "uuid": node_uuid,
+    "hysteria2": hysteria2_record,
 }
 if local_country:
     local_node_entry["country"] = local_country
@@ -1030,6 +1290,7 @@ state.update({
     "profileUuid": profile_uuid,
     "squadUuid": squad_uuid,
     "defaultUserShortUuid": short_uuid,
+    "hysteria2": hysteria2_record,
     "nodes": [local_node_entry],
 })
 atomic_write_state(state, state_path)
@@ -1105,6 +1366,12 @@ install_finish() {
             0)
                 if (( ${#RESUME_STOPPED_NODES[@]} > 0 )); then
                     resume_stopped=1
+                    # Read the held rows while the plan still holds every node,
+                    # so the summary names the Worker it was removed from.
+                    GOWAVE_HELD_NODES=()
+                    while IFS= read -r held_row; do
+                        [[ -n "$held_row" ]] && GOWAVE_HELD_NODES+=("$held_row")
+                    done < <(recovery_held_node_rows)
                     recovery_exclude_stopped_nodes
                     printf '\nResume: %d component(s) stopped and held out of this batch; every other component keeps its recorded status.\n' \
                         "${#RESUME_STOPPED_NODES[@]}" >&2
@@ -1482,6 +1749,11 @@ resolve_node_inputs() {
     if [[ -n "${6:-}" ]]; then NODE_INPUT_SSH_PORT="$6"; fi
     if [[ -n "${7:-}" ]]; then NODE_INPUT_VISION_DOMAIN="$7"; fi
 
+    # The wizard already treats `  NL 2  ` and `NL 2` as one name; the CLI path
+    # applies the same normalization so a name that works in the wizard is not
+    # refused by its own registration command.
+    NODE_INPUT_NAME=$(preflight_normalize_node_name "$NODE_INPUT_NAME")
+
     preflight_require_inputs node \
         "$NODE_INPUT_NAME" "$NODE_INPUT_ADDRESS" "$NODE_INPUT_WORKER_DOMAIN" \
         "$NODE_INPUT_REALITY_DOMAIN" "$NODE_INPUT_SSH_USER" "$NODE_INPUT_SSH_PORT" \
@@ -1553,7 +1825,7 @@ cmd_node() {
                 return 1
             fi
             local node_port=3002
-            local acme_tx_id="worker_install_${name}_$(date +%s)_${BASHPID}"
+            local acme_tx_id="worker_install_$(date +%s)_${BASHPID}"
 
             if [[ "$ip" == "$panel_ip" || "$ip" == "127.0.0.1" ]]; then
                 log_warn "Worker IP matches PANEL_IP or 127.0.0.1; enforcing NODE_PORT=3002 to avoid collision with Panel on 3000."
@@ -1604,6 +1876,31 @@ PY
                 return 1
             fi
 
+            # Resolve the Worker's actual primary certificate lineage before
+            # creating the Panel profile so adopted suffixed lineages are
+            # referenced directly without any Vision lookup.
+            local worker_primary_cert_dir="${GOWAVE_WORKER_PRIMARY_CERT_DIR:-}"
+            if [[ -z "$worker_primary_cert_dir" ]]; then
+                local probe_out="" probe_rc=0
+                probe_out=$(
+                    GOWAVE_ACME_SERVER="${GOWAVE_ACME_SERVER:-}" \
+                    GOWAVE_ACME_TEST_MODE="${GOWAVE_ACME_TEST_MODE:-0}" \
+                    GOWAVE_ACME_TEST_CA_FILE="${GOWAVE_ACME_TEST_CA_FILE:-}" \
+                    GOWAVE_ACME_TEST_CA_SHA256="${GOWAVE_ACME_TEST_CA_SHA256:-}" \
+                    SSH_KNOWN_HOSTS="$known_hosts" \
+                    "$SCRIPT_DIR/gowave-node-auto.sh" probe_primary_lineage "$ip" "$ssh_port" "$worker_domain" "$ssh_user" 2>/dev/null
+                ) || probe_rc=$?
+                if (( probe_rc == 2 )); then
+                    echo "Error: Worker primary certificate lineage validation failed before Panel association." >&2
+                    return 1
+                fi
+                if (( probe_rc == 0 )) && [[ "$probe_out" == /etc/letsencrypt/live/* ]]; then
+                    worker_primary_cert_dir="$probe_out"
+                else
+                    worker_primary_cert_dir="/etc/letsencrypt/live/$worker_domain"
+                fi
+            fi
+
             # 2. Register the node using argv for data and FD 3 for the password.
             # User-controlled values are never interpolated into Python source.
             local register_rc=0
@@ -1614,6 +1911,7 @@ PY
                 XRAY_SERVER_VERSION="${XRAY_SERVER_VERSION:-}" \
                 GOWAVE_MIHOMO_X25519="${GOWAVE_MIHOMO_X25519:-}" \
                 GOWAVE_REALITY_FINGERPRINT="${GOWAVE_REALITY_FINGERPRINT:-}" \
+                GOWAVE_WORKER_PRIMARY_CERT_DIR="$worker_primary_cert_dir" \
                 python3 - \
                 "$SCRIPT_DIR" "$name" "$ip" "$worker_domain" "$reality_domain" \
                 "$node_port" "$admin_user" "$JOURNAL_FILE" "$STATE_FILE" "$vision_domain" 3<<< "$admin_pass" <<'PY' || register_rc=$?
@@ -1653,7 +1951,7 @@ if worker_domain.lower().rstrip(".") == reality_domain.lower().rstrip("."):
 if vision_domain:
     validate_domain(vision_domain)
     if vision_domain.lower().rstrip(".") in (worker_domain.lower().rstrip("."), reality_domain.lower().rstrip(".")):
-        raise SystemExit("Vision domain must be distinct from Worker and REALITY domains.")
+        raise SystemExit("XTLS domain must be distinct from Worker and REALITY domains.")
 if not port.isdigit() or not 1 <= int(port) <= 65535:
     raise SystemExit("Invalid Node API port.")
 if not admin_password:
@@ -1726,12 +2024,17 @@ def persist_transaction_entities(entities):
     write_journal_atomically(journal_path, journal)
 
 client.transaction_callback = persist_transaction_entities
+worker_primary_cert_dir = os.environ.get("GOWAVE_WORKER_PRIMARY_CERT_DIR") or f"/etc/letsencrypt/live/{worker_domain}"
 x25519 = client.generate_x25519()
 raw_config = client.compile_config_profile(
     f"GoWave Worker {name} Profile",
     reality_domain,
     x25519["privateKey"],
-    vision_domain=vision_domain or None
+    public_key=x25519.get("publicKey"),
+    vision_domain=vision_domain or None,
+    panel_domain=worker_domain,
+    primary_cert_dir=worker_primary_cert_dir,
+    include_hysteria2=True,
 )
 profile = client.provision_config_profile(f"GoWave Worker {name} Profile", raw_config)
 profile_uuid = profile["profile_uuid"]
@@ -1785,6 +2088,11 @@ node_entry = {
     "realityDomain": reality_domain,
     "uuid": node_uuid,
     "profileUuid": profile_uuid,
+    "hysteria2": {
+        "enabled": True,
+        "primaryDomain": worker_domain,
+        "primaryCertDir": worker_primary_cert_dir,
+    },
 }
 if vision_domain:
     node_entry["visionDomain"] = vision_domain
@@ -2337,7 +2645,7 @@ from modules.recovery import write_journal_atomically
 write_journal_atomically(str(p), data)
 PY
 
-    generate_bootstrap_acme_vhost "$new_panel_domain" "$new_reality_domain" "/etc/nginx/conf.d/00-bootstrap-acme.conf" "/proc/net/if_inet6" "" "$cover_domain"
+    generate_bootstrap_acme_vhost "$new_panel_domain" "$new_reality_domain" "/etc/nginx/conf.d/00-bootstrap-acme.conf" "/proc/net/if_inet6" "" "$cover_domain" no
     reload_nginx_strict || { rollback_domain_change "bootstrap NGINX activation failed"; return 1; }
 
     local certbot_extra_args=()
@@ -2383,9 +2691,10 @@ PY
     # refuses the rewrite fails the rename while the old state still describes
     # the host — and they are read back below, so a PATCH the Panel accepted but
     # did not keep fails it too.
+    local new_panel_live="/etc/letsencrypt/live/$new_panel_domain"
     if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
         "$STATE_FILE" "$CREDENTIALS_FILE" "$snap_dir/identity.json" \
-        "$new_panel_domain" "$new_reality_domain" <<'PY'
+        "$new_panel_domain" "$new_reality_domain" "$new_panel_live" <<'PY'
 import json
 import sys
 
@@ -2394,7 +2703,7 @@ from modules.api_client import (
     rename_profile_domains,
 )
 
-state_path, credentials_path, identity_path, new_panel, new_reality = sys.argv[1:6]
+state_path, credentials_path, identity_path, new_panel, new_reality, new_panel_live = sys.argv[1:7]
 with open(identity_path, encoding="utf-8") as handle:
     identity = json.load(handle)
 previous = identity["previous"]
@@ -2413,6 +2722,8 @@ try:
     )
     profiles = rename_profile_domains(
         client, identity, previous["realityDomain"], new_reality,
+        previous_panel=previous["panelDomain"], new_panel=new_panel,
+        new_primary_cert_dir=new_panel_live,
     )
 except GoWaveAPIError as error:
     raise SystemExit(f"Error: {error}")
@@ -2425,13 +2736,13 @@ PY
         rollback_domain_change "rewriting the Panel Host records and profile failed"; return 1
     fi
     if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
-        "$STATE_FILE" "$snap_dir/identity.json" "$new_panel_domain" "$new_reality_domain" <<'PY'
+        "$STATE_FILE" "$snap_dir/identity.json" "$new_panel_domain" "$new_reality_domain" "$new_panel_live" <<'PY'
 import json
 import sys
 
 from modules.api_client import atomic_write_state, rewrite_state_identity
 
-state_path, identity_path, new_panel, new_reality = sys.argv[1:5]
+state_path, identity_path, new_panel, new_reality, new_panel_live = sys.argv[1:6]
 with open(state_path, encoding="utf-8") as handle:
     state = json.load(handle)
 with open(identity_path, encoding="utf-8") as handle:
@@ -2439,6 +2750,7 @@ with open(identity_path, encoding="utf-8") as handle:
 previous = identity["previous"]
 report = rewrite_state_identity(
     state, previous["panelDomain"], previous["realityDomain"], new_panel, new_reality,
+    new_primary_cert_dir=new_panel_live,
 )
 atomic_write_state(state, state_path)
 print(f"state.json now records {new_panel} / {new_reality}.")
@@ -2727,13 +3039,17 @@ wizard_add_node_to_panel() {
         return 1
     fi
 
-    # The address comes first, as it does in the install: the onboarding resolves
-    # it and probes it before any key is authorised, and the name is asked after
-    # the country, inside that onboarding. Asking the name here would put it
-    # before both.
-    read -r -p "$(t menu.prompt.worker_ip)" wip
+    # The same remote-node card the deployment asks, in the same order: primary
+    # domain, REALITY camouflage, the XTLS toggle and its conditional domain, and
+    # the SSH address last. The address is resolved and probed inside onboarding,
+    # before any key is authorised.
     read -r -p "$(t menu.prompt.worker_domain)" wdom
     read -r -p "$(t menu.prompt.camouflage_domain)" rdom
+    local node_vision=""
+    if wizard_read_yes_no "$(tf wizard.vision.prompt "$wdom")" no; then
+        node_vision=$(wizard_read_plan_hostname "$(t wizard.name.vision)" yes "$wdom $rdom") || return 1
+    fi
+    read -r -p "$(t menu.prompt.worker_ip)" wip
 
     # The same temporary-access onboarding the install runs: the operator types
     # the Worker's host-key fingerprint, the key is authorised with the password
@@ -2744,7 +3060,7 @@ wizard_add_node_to_panel() {
     # before this action and its state is untouched here. A registration the
     # Panel will not confirm is reported as what it is, never as a success.
     local record="" state="" first="" second="" add_rc=0 node_name=""
-    _wizard_onboard_record record "$wdom" "$rdom" "" "" "$wip" \
+    _wizard_onboard_record record "$wdom" "$rdom" "$node_vision" "" "$wip" \
         "$panel_domain" || add_rc=$?
     # The name the onboarding asked for after the country; the domain only stands
     # in when nothing was asked (a skipped node has no name to report).

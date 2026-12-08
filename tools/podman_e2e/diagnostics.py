@@ -16,9 +16,8 @@ Three rules keep the bundle from becoming a second, quieter test:
 * The bundle is time-bounded end to end. A wedged host cannot turn a one-minute
   failure into a stalled run, and every file says whether it is complete or was
   truncated.
-* Nothing secret is printed. Environment files are listed by key only, keys and
-  passwords travel through ``redact()`` like any other evidence, and private key
-  material is never read.
+* Only explicitly allowed typed facts are serialized. Raw command output and
+  exception text are discarded, and private key material is never read.
 
 The containers are discovered from the run label rather than from the products,
 because a case can fail before the object that would have named its roles
@@ -38,11 +37,6 @@ from .runner import CaseResult, RunAborted, RunContext
 PROBE_TIMEOUT_SECONDS = 25
 # The whole bundle stays inside a minute and a half even on a wedged host.
 BUNDLE_BUDGET_SECONDS = 90
-# journal tails and rule dumps are the only outputs that can grow; the marker
-# below is what makes a truncated file distinguishable from a short one.
-OUTPUT_LIMIT_BYTES = 64 * 1024
-# A case message can carry a traceback; the header repeats it in every area file.
-MESSAGE_LIMIT_BYTES = 4 * 1024
 
 # The names the installed vhosts answer for. The product writes them into nginx,
 # so they are its own statement of what it serves, and they are the names the
@@ -209,11 +203,11 @@ class Area:
 AREAS: Tuple[Area, ...] = (
     Area("operator", "what the operator's install left behind, with values withheld", _OPERATOR),
     Area("service", "unit state of the managed services", _SERVICE),
-    Area("systemd", "system state, failed units, and service journals", _SYSTEMD),
-    Area("network", "interfaces, routes, listeners, resolvers, and firewall rules", _NETWORK),
-    Area("tls", "issued certificates and the one served on 443", _VHOST_NAMES + _TLS),
-    Area("dns", "resolver configuration and the product's names as resolved here", _VHOST_NAMES + _DNS),
-    Area("client", "client engines, their listeners, and their last journal lines", _CLIENT),
+    Area("systemd", "bounded system state", _SYSTEMD),
+    Area("network", "listener and firewall facts", _NETWORK),
+    Area("tls", "certificate metadata served on 443", _VHOST_NAMES + _TLS),
+    Area("dns", "resolver availability", _DNS),
+    Area("client", "client engine availability", _CLIENT),
     Area("endpoint", "the product's own endpoints as this host sees them", _ENDPOINT),
 )
 
@@ -223,30 +217,94 @@ def _safe(name: str) -> str:
     return cleaned or "case"
 
 
-def _clip(text: str, limit: int = OUTPUT_LIMIT_BYTES) -> str:
-    if len(text) <= limit:
-        return text
-    return f"{text[:limit]}\n[output clipped at {limit} bytes of {len(text)}]"
-
-
 def _probe(podman: Any, container: str, area: Area) -> str:
     """Run one area probe in one container and describe whatever came back."""
+    scripts = {
+        "service": r'''for unit in gowave gowave-node nginx fail2ban; do
+state=$(systemctl is-active "$unit" 2>/dev/null) || :
+case "$state" in active|inactive|failed|activating|deactivating) printf '%s=%s\n' "$unit" "$state";; *) printf '%s=unknown\n' "$unit";; esac
+done''',
+        "network": r'''for port in 22 80 443 3000 3002; do
+out=$(ss -H -ltn "sport = :$port" 2>/dev/null) || { printf 'tcp_%s=unknown\n' "$port"; continue; }
+if [ -n "$out" ]; then printf 'tcp_%s=yes\n' "$port"; else printf 'tcp_%s=no\n' "$port"; fi
+done''',
+        "endpoint": r'''if nginx -t >/dev/null 2>&1; then printf 'nginx_config=yes\n'; else printf 'nginx_config=no\n'; fi
+if curl --fail --silent --max-time 5 --output /dev/null http://127.0.0.1:3000/api/system/health >/dev/null 2>&1; then printf 'panel_reachable=yes\n'; else printf 'panel_reachable=no\n'; fi''',
+    }
+    scripts.update({
+        "operator": r'''printf 'kernel=%s\n' "$(uname -r 2>/dev/null)"
+printf 'distribution=%s\n' "$(sed -n 's/^ID=//p' /etc/os-release 2>/dev/null | tr -d '"')"
+printf 'distribution_version=%s\n' "$(sed -n 's/^VERSION_ID=//p' /etc/os-release 2>/dev/null | tr -d '"')"
+printf 'nginx_version=%s\n' "$(dpkg-query -W -f='${Version}' nginx 2>/dev/null)"''',
+        "systemd": r'''state=$(systemctl is-system-running 2>/dev/null) || :
+printf 'system_state=%s\n' "$state"''',
+        "tls": r'''name=$(sed -n 's/^[[:space:]]*server_name[[:space:]]\+\([^ ;]*\).*/\1/p' /etc/nginx/conf.d/gowave-panel.conf 2>/dev/null | head -1)
+case "$name" in ''|*[!a-zA-Z0-9.-]*) exit 1;; esac
+cert=$(timeout 10 openssl s_client -connect 127.0.0.1:443 -servername "$name" </dev/null 2>/dev/null) || exit 1
+printf 'subject_hash=%s\n' "$(printf '%s\n' "$cert" | openssl x509 -noout -subject_hash 2>/dev/null)"
+expiry=$(printf '%s\n' "$cert" | openssl x509 -noout -enddate 2>/dev/null)
+printf 'expires_epoch=%s\n' "$(date -u -d "${expiry#notAfter=}" +%s 2>/dev/null)"''',
+        "dns": r'''if getent hosts localhost >/dev/null 2>&1; then echo resolver=yes; else echo resolver=no; fi''',
+        "client": r'''for binary in xray mihomo sing-box; do if command -v "$binary" >/dev/null 2>&1; then printf '%s=yes\n' "$binary"; else printf '%s=no\n' "$binary"; fi; done''',
+    })
+    scripts["service"] += r'''
+for unit in gowave gowave-node nginx fail2ban; do
+state=$(systemctl is-enabled "$unit" 2>/dev/null) || :
+printf '%s_enabled=%s\n' "$unit" "$state"
+done'''
+    scripts["network"] += r'''
+state=$(ufw status 2>/dev/null) || state=''
+case "$state" in 'Status: active'*) echo ufw=active;; 'Status: inactive'*) echo ufw=inactive;; *) echo ufw=unknown;; esac
+policy=$(iptables -S INPUT 2>/dev/null) || policy=''
+case "$policy" in
+  '-P INPUT ACCEPT') echo input_policy=accept;;
+  '-P INPUT DROP') echo input_policy=drop;;
+  '-P INPUT REJECT') echo input_policy=reject;;
+  *)
+    default=$(ufw status verbose 2>/dev/null | sed -n 's/^Default: \([a-z]*\) (incoming).*/\1/p')
+    case "$default" in
+      allow) echo input_policy=accept;;
+      deny) echo input_policy=drop;;
+      reject) echo input_policy=reject;;
+      *) echo input_policy=unknown;;
+    esac;;
+esac'''
     try:
-        proc = podman.exec_bash(container, area.script, check=False, timeout=PROBE_TIMEOUT_SECONDS)
+        proc = podman.exec_bash(container, scripts[area.name], check=False, timeout=PROBE_TIMEOUT_SECONDS)
     except RunAborted:
         # Best-effort collection stops here: the operator asked the run to end,
         # and an interrupt swallowed as "probe could not run" would keep it alive.
         raise
-    except Exception as exc:  # a wedged or removed container is a fact, not a failure
-        return f"[probe could not run: {type(exc).__name__}: {exc}]"
-    stdout = (getattr(proc, "stdout", "") or "").rstrip()
-    stderr = (getattr(proc, "stderr", "") or "").rstrip()
-    returncode = getattr(proc, "returncode", "")
-    parts = [stdout if stdout else "[no output]"]
-    if stderr:
-        parts.append(f"[stderr]\n{stderr}")
-    parts.append(f"[exit {returncode}]")
-    return _clip("\n".join(parts))
+    except Exception:
+        return "[probe could not run]"
+    returncode = getattr(proc, "returncode", None)
+    if returncode != 0:
+        return "[probe failed]"
+    allowed = {
+        "service": {key: {"active", "inactive", "failed", "activating", "deactivating", "unknown"}
+                    for key in ("gowave", "gowave-node", "nginx", "fail2ban")},
+        "network": {f"tcp_{port}": {"yes", "no", "unknown"} for port in (22, 80, 443, 3000, 3002)},
+        "endpoint": {"nginx_config": {"yes", "no"}, "panel_reachable": {"yes", "no"}},
+        "operator": {"kernel": r"[0-9][A-Za-z0-9.+~-]{0,63}", "distribution": {"ubuntu", "debian"},
+                     "distribution_version": r"[0-9][0-9.]{0,15}", "nginx_version": r"[0-9][A-Za-z0-9.+:~_-]{0,63}"},
+        "systemd": {"system_state": {"running", "degraded", "starting", "stopping", "maintenance", "offline", "initializing"}},
+        "tls": {"subject_hash": r"[0-9a-f]{8}", "expires_epoch": r"[0-9]{1,12}"},
+        "dns": {"resolver": {"yes", "no"}},
+        "client": {key: {"yes", "no"} for key in ("xray", "mihomo", "sing-box")},
+    }[area.name]
+    if area.name == "service":
+        allowed.update({f"{key}_enabled": {"enabled", "disabled", "static", "masked", "indirect", "generated", "transient"}
+                        for key in ("gowave", "gowave-node", "nginx", "fail2ban")})
+    if area.name == "network":
+        allowed.update({"ufw": {"active", "inactive"}, "input_policy": {"accept", "drop", "reject"}})
+    facts = {}
+    for line in (getattr(proc, "stdout", "") or "").splitlines():
+        key, separator, value = line.partition("=")
+        if separator and key in allowed and key not in facts:
+            rule = allowed[key]
+            if (isinstance(rule, set) and value in rule) or (isinstance(rule, str) and re.fullmatch(rule, value)):
+                facts[key] = value
+    return "\n".join(f"{key}={facts.get(key, 'unknown')}" for key in allowed)
 
 
 def collect(
@@ -254,6 +312,7 @@ def collect(
     podman: Any,
     result: CaseResult,
     budget_seconds: float = BUNDLE_BUDGET_SECONDS,
+    container_names: Tuple[str, ...] | None = None,
 ) -> List[str]:
     """Write the failure bundle for ``result`` and name the files it produced."""
     started = time.monotonic()
@@ -262,11 +321,13 @@ def collect(
     listing_error = ""
     try:
         containers: List[Dict[str, str]] = list(podman.run_containers())
+        if container_names is not None:
+            containers = [container for container in containers if container.get("name") in container_names]
     except RunAborted:
         raise
-    except Exception as exc:
+    except Exception:
         containers = []
-        listing_error = f"{type(exc).__name__}: {exc}"
+        listing_error = "unavailable"
 
     directory = f"diagnostics/{_safe(result.id)}"
     written: List[str] = []
@@ -276,9 +337,8 @@ def collect(
 
     for area in AREAS:
         header = [
-            f"case: {result.id}",
-            f"status: {result.status}",
-            f"message: {_clip(result.message, MESSAGE_LIMIT_BYTES)}",
+            f"case: {_safe(result.id)}",
+            f"status: {result.status if result.status in ('PASS', 'FAIL', 'INCOMPLETE', 'BLOCKED', 'SKIP') else 'UNKNOWN'}",
             f"area: {area.name} — {area.purpose}",
             f"containers: {len(containers)}",
         ]
@@ -288,8 +348,9 @@ def collect(
         truncated_here = 0
         for container in containers:
             name = str(container.get("name") or "")
-            state = str(container.get("state") or container.get("status") or "unknown")
-            chunks.append(f"==== {name} ({state}) ====")
+            state = str(container.get("state") or "unknown")
+            state = state if state in ("running", "exited", "created", "paused", "stopped") else "unknown"
+            chunks.append(f"==== container ({state}) ====")
             if not name:
                 chunks.append("[skipped: the container has no name]")
                 truncated_here += 1
@@ -298,26 +359,28 @@ def collect(
                 chunks.append("[skipped: the diagnostic bundle ran out of time]")
                 truncated_here += 1
                 continue
-            chunks.append(_probe(podman, name, area))
             probed += 1
+            observation = _probe(podman, name, area)
+            chunks.append(observation)
+            if observation.startswith("[") or "=unknown" in observation:
+                truncated_here += 1
             chunks.append("")
         if truncated_here:
             skipped += truncated_here
-            failures.append(f"{area.name}: {truncated_here} probe(s) not run")
-            chunks.append(f"[bundle truncated: {truncated_here} probe(s) not run]")
+            failures.append(f"{area.name}: {truncated_here} probe(s) incomplete")
+            chunks.append(f"[bundle incomplete: {truncated_here} probe(s)]")
         else:
             chunks.append(f"[bundle complete: {len(containers)} container(s) probed]")
         path = context.evidence_text(f"{directory}/{area.name}.txt", "\n".join(chunks))
         written.append(str(path.relative_to(context.artifact_dir)))
 
     index = [
-        f"case: {result.id}",
-        f"status: {result.status}",
-        f"message: {_clip(result.message, MESSAGE_LIMIT_BYTES)}",
+        f"case: {_safe(result.id)}",
+        f"status: {result.status if result.status in ('PASS', 'FAIL', 'INCOMPLETE', 'BLOCKED', 'SKIP') else 'UNKNOWN'}",
         "collector: tools/podman_e2e/diagnostics.py",
         f"bundle budget: {budget_seconds}s, probe timeout: {PROBE_TIMEOUT_SECONDS}s",
         f"duration: {time.monotonic() - started:.2f}s",
-        f"probes run: {probed}, not run: {skipped}",
+        f"probes attempted: {probed}, incomplete: {skipped}",
         "containers:",
     ]
     if listing_error:
@@ -325,9 +388,8 @@ def collect(
     if not containers:
         index.append("  [none: the run owned no container when this case failed]")
     for container in containers:
-        index.append(
-            f"  {container.get('name')} {container.get('state') or container.get('status') or 'unknown'}"
-        )
+        state = str(container.get("state") or "unknown")
+        index.append(f"  {state if state in ('running', 'exited', 'created', 'paused', 'stopped') else 'unknown'}")
     index.append("areas:")
     for area, path in zip(AREAS, written):
         index.append(f"  {area.name}: {path}")

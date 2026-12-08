@@ -25,7 +25,17 @@ from tools.podman_e2e.runner import require
 
 DOT_BLOCKED_CASE_ID = "DOT-853"
 DOT_RESTORE_CASE_ID = "DOT-RESTORE"
+DOT_TRANSITION_CASE_ID = "DOT-TRANSITION"
+DOT_TRANSITION_WORKER_CASE_ID = "MN-DOT-TRANSITION"
 DOT_CASE_TIMEOUT_SECONDS = 900
+# Three real package installations plus a vendor download, so the budget is
+# larger than the two failure cases that only reconfigure an installed host.
+DOT_TRANSITION_TIMEOUT_SECONDS = 1800
+_TRANSITION_POLICIES = ("off", "best-effort", "required")
+_DROPIN_PATH = "/etc/systemd/resolved.conf.d/90-gowave-auto-nginx.conf"
+# The same file the next install step downloads: a host whose resolver did not
+# survive the package transition fails here, before the pin ever sees a key.
+_VENDOR_KEY_URL = "https://nginx.org/keys/nginx_signing.key"
 
 _MANAGED = f"{topology.REPO_IN_CONTAINER}/assets/security/managed.py"
 # The chain the cases own, so the rules they add are removed as a unit: a
@@ -195,7 +205,7 @@ def _node_port(product: Any, container: str, case_id: str) -> int:
 
 
 def _report(product: Any, container: str, case_id: str, policy: str,
-            recovery: str, ipv6: bool, port: int) -> Dict[str, Any]:
+            recovery: str, ipv6: bool, port: int, role: str = "aio") -> Dict[str, Any]:
     """Read the host's own report under the policy the step was asked for.
 
     The verdict comes from `--security-report`, and the document it wrote is
@@ -204,7 +214,7 @@ def _report(product: Any, container: str, case_id: str, policy: str,
     them would still reduce to the same word.
     """
     request = json.dumps({
-        "role": "aio",
+        "role": role,
         "node_port": port,
         "master_sources": [],
         "ipv6": ipv6,
@@ -400,3 +410,135 @@ def case_unverifiable_restoration(product: Any) -> Dict[str, Any]:
             "required": "failed_unverified/failed",
             "readiness": "failed",
             "rules": "unchanged"}
+
+
+def _transition_container(product: Any, role: str, case_id: str) -> str:
+    """The container the transition runs on, named by the topology that owns it."""
+    host = product.require_worker() if role == "worker" else product.require_installed()
+    container = getattr(host, "worker_name", None) if role == "worker" else host.target_name
+    require(case_id, bool(container), f"the {role} container is not named in this topology")
+    return str(container)
+
+
+def _strip_resolver_package(product: Any, container: str, case_id: str) -> None:
+    """Put the host back to the state the package transition starts from.
+
+    The target image ships without `systemd-resolved`, but the install under
+    test has already added it, so the case removes the package and the managed
+    drop-in instead of asserting that a host which never had them is clean.
+    """
+    script = f"""set -Eeuo pipefail
+rm -rf /run/gowave-dot-transition
+mkdir -p /run/gowave-dot-transition
+if [ -f {_DROPIN_PATH} ]; then cp -a {_DROPIN_PATH} /run/gowave-dot-transition/dropin; fi
+cp -a /etc/resolv.conf /run/gowave-dot-transition/resolv.conf 2>/dev/null || true
+rm -f {_DROPIN_PATH}
+apt-get -o DPkg::Lock::Timeout=300 -o Dpkg::Options::=--force-confdef \\
+    -o Dpkg::Options::=--force-confold -y purge systemd-resolved
+if dpkg-query -W -f='${{Status}}' systemd-resolved 2>/dev/null | grep -q 'install ok installed'; then
+    echo 'systemd-resolved is still installed' >&2
+    exit 1
+fi
+"""
+    result = product.podman.exec_bash(container, script, check=False, timeout=600)
+    require(case_id,
+            result.returncode == 0,
+            f"the case could not remove the resolver package on {container}: "
+            f"{(result.stderr or result.stdout or '')[-400:]}")
+
+
+def _transition_probe(product: Any, container: str, case_id: str, policy: str) -> Dict[str, Any]:
+    """Apply one policy and prove the next DNS-dependent step still works.
+
+    The vendor key is the first download after the package transition in the
+    shipped install, so the probe fetches it rather than a synthetic name.
+    """
+    step = _dot_step(product, container, case_id, policy)
+    wanted = {"off": "absent", "best-effort": "opportunistic", "required": "yes"}[policy]
+    allowed = ("configured",) if policy == "required" else ("configured", "failed_rolled_back")
+    require(case_id,
+            step.get('status') in allowed,
+            f"the {policy} transition reported {step.get('status')!r}: {step.get('warnings')}")
+    if step.get('status') == 'failed_rolled_back':
+        require(case_id,
+                step.get('recovery') == 'verified',
+                f"the {policy} transition rolled back without proving the previous resolver works: "
+                f"{step.get('warnings')}")
+        # A verified rollback restores the state before the managed document,
+        # and a first install leaves an inactive unit behind with the package.
+        wanted = "absent"
+    script = f"""set -Eeuo pipefail
+if [ -f {_DROPIN_PATH} ]; then
+    printf 'dropin=%s\\n' "$(sed -n 's/^DNSOverTLS=//p' {_DROPIN_PATH})"
+else
+    printf 'dropin=absent\\n'
+fi
+printf 'service=%s\\n' "$(systemctl is-active systemd-resolved)"
+getent ahosts nginx.org >/dev/null
+curl -fsS --max-time 60 -o /dev/null {_VENDOR_KEY_URL}
+"""
+    probe = product.podman.exec_bash(container, script, check=False, timeout=300)
+    require(case_id,
+            probe.returncode == 0,
+            f"the {policy} host could not resolve or download the vendor key after the "
+            f"transition: {(probe.stderr or probe.stdout or '')[-400:]}")
+    facts = dict(line.split("=", 1) for line in (probe.stdout or "").splitlines() if "=" in line)
+    require(case_id,
+            facts.get("dropin") == wanted,
+            f"the {policy} transition left drop-in {facts.get('dropin')!r}, expected {wanted!r}")
+    if step.get('status') == 'configured':
+        require(case_id,
+                facts.get("service") == "active",
+                f"the {policy} transition left systemd-resolved {facts.get('service')!r}")
+    return {"status": step.get('status'), "dropin": facts.get("dropin"), "vendor": "downloaded"}
+
+
+def case_package_transition(product: Any, role: str = "master",
+                            case_id: str = DOT_TRANSITION_CASE_ID) -> Dict[str, Any]:
+    """DOT-TRANSITION / MN-DOT-TRANSITION: DNS survives the package install.
+
+    A clean host has working DNS before the installer touches it. Installing
+    `systemd-resolved` is the step that can move `/etc/resolv.conf` to a stub,
+    so each policy is exercised as a real package installation followed by the
+    shipped install's next download. Disabled must not leave a strict DoT
+    document, best-effort may continue only after a verified restoration, and
+    required must stop instead of claiming success.
+    """
+    container = _transition_container(product, role, case_id)
+    ipv6 = _has_ipv6(product, container, case_id)
+    port = _node_port(product, container, case_id)
+    facts: Dict[str, Any] = {}
+    try:
+        for policy in _TRANSITION_POLICIES:
+            _strip_resolver_package(product, container, case_id)
+            baseline = product.podman.exec_bash(container, "getent ahostsv4 nginx.org",
+                                                check=False, timeout=60)
+            require(case_id, baseline.returncode == 0 and bool(baseline.stdout.strip()),
+                    f"no working system DNS before the {policy} package transition on {container}")
+            facts[policy] = _transition_probe(product, container, case_id, policy)
+    finally:
+        restored = _dot_step(product, container, case_id, "best-effort")
+        require(case_id,
+                restored.get('status') == 'configured',
+                f"the host was not left with the installed DNS-over-TLS policy: {restored!r}")
+        left = product.podman.exec_bash(
+            container,
+            f"grep -q '^DNSOverTLS=opportunistic$' {_DROPIN_PATH} && "
+            "systemctl is-active --quiet systemd-resolved",
+            check=False, timeout=60)
+        require(case_id,
+                left.returncode == 0,
+                "the restored host does not serve the installed opportunistic policy")
+        if role == "master":
+            # A Worker report needs explicit Master sources, and this case does
+            # not own that policy; the Master report is what the Panel stores.
+            report = _report(product, container, case_id, "best-effort",
+                             str(restored.get('recovery') or 'not-needed'), ipv6, port, role="aio")
+            require(case_id,
+                    report.get('readiness') == 'ready',
+                    f"the restored host is not ready: {report.get('readiness')} "
+                    f"controls={report.get('controls')} warnings={(report.get('warnings') or [''])[0][:300]}")
+        product.podman.exec_bash(container, "rm -rf /run/gowave-dot-transition; true",
+                                 check=False, timeout=60)
+    facts["restored"] = "best-effort/configured"
+    return facts

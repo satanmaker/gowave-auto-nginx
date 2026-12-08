@@ -28,10 +28,10 @@ from .redaction import register_secret
 SUBSCRIPTION_UA_REFUSAL_STATUS = 403
 
 
-#: Core endpoints a single traffic plane delivers (REALITY, TLS, XHTTP and the
-#: XHTTP/TLS pair's plain counterpart); each node adds its own set, and each
-#: Vision domain adds one more on top of its node.
-CORE_ENDPOINTS_PER_NODE = 4
+#: Core endpoints a single traffic plane delivers (REALITY, XHTTP, WS, gRPC
+#: and Hysteria2); each node adds its own set, and each Vision domain adds one
+#: more on top of its node.
+CORE_ENDPOINTS_PER_NODE = 5
 
 
 def expected_proxy_count(
@@ -42,8 +42,8 @@ def expected_proxy_count(
     """Return the expected number of core plus independently configured Vision proxies.
 
     A Panel-only install deploys no traffic plane on the Master, so its
-    subscription carries the Worker's endpoints only: four per node instead of
-    eight for the two-node all-in-one topology.
+    subscription carries the Worker's endpoints only: five per node instead of
+    ten for the two-node all-in-one topology.
     """
     if type(node_count) is not int or node_count not in (1, 2):
         raise ValueError("node_count must be an integer 1 or 2")
@@ -254,7 +254,7 @@ def fetch_and_validate_xray_subscription(
             protocol = outbound.get("protocol", "")
             if not isinstance(protocol, str):
                 return False, {"error": f"Xray outbound at index {index} has an invalid protocol"}
-            if protocol.lower() in ("vless", "trojan", "vmess", "shadowsocks"):
+            if protocol.lower() in ("vless", "trojan", "vmess", "shadowsocks", "hysteria"):
                 proxy_outbounds.append(outbound)
 
     expected_count = expected_proxy_count(has_vision, vision_count, node_count)
@@ -264,10 +264,11 @@ def fetch_and_validate_xray_subscription(
             "proxy_outbounds": len(proxy_outbounds),
         }
 
-    # REALITY hosts use the configured (default firefox) fingerprint; every other
-    # transport keeps firefox. Both Xray and mihomo send the hybrid
-    # X25519MLKEM768 key share with the modern Firefox uTLS preset.
+    # REALITY hosts use the configured (default firefox) fingerprint; TLS-over-TCP
+    # transports keep firefox; native Hysteria2 uses QUIC/TLS without a uTLS
+    # fingerprint.
     for index, outbound in enumerate(proxy_outbounds):
+        protocol = (outbound.get("protocol") or "").lower()
         stream_settings = outbound.get("streamSettings", {})
         if not isinstance(stream_settings, dict):
             return False, {"error": f"Xray outbound at index {index} streamSettings must be an object"}
@@ -278,6 +279,14 @@ def fetch_and_validate_xray_subscription(
         fingerprint = tls_settings.get("fingerprint", "")
         if not isinstance(fingerprint, str):
             return False, {"error": f"Xray outbound at index {index} has an invalid fingerprint"}
+        if protocol == "hysteria":
+            # GoWave's v2ray-json generator defaults an empty Host fingerprint
+            # to "chrome" on tlsSettings even though QUIC does not use uTLS.
+            if fingerprint.lower() not in ("", "chrome"):
+                return False, {
+                    "error": f"Outbound {outbound.get('tag')} has unexpected Hysteria2 fingerprint '{fingerprint}'"
+                }
+            continue
         expected_fp = reality_fingerprint if security == "reality" else "firefox"
         if fingerprint.lower() != expected_fp.lower():
             return False, {
@@ -392,16 +401,23 @@ def fetch_and_validate_mihomo_subscription(
         }
 
     # REALITY proxies carry the configured (default firefox) client fingerprint;
-    # other proxies stay on firefox. Every REALITY proxy must also advertise the
-    # hybrid key share explicitly.
+    # TLS-over-TCP proxies stay on firefox; native Hysteria2 carries no uTLS
+    # fingerprint. Every REALITY proxy must also advertise the hybrid key share.
     for index, proxy in enumerate(proxies):
         if not isinstance(proxy, dict):
             return False, {"error": f"Mihomo proxy at index {index} must be a mapping"}
+        proxy_type = str(proxy.get("type") or "").lower()
         reality_opts = proxy.get("reality-opts")
         is_reality = isinstance(reality_opts, dict)
         fingerprint = proxy.get("client-fingerprint") or proxy.get("fingerprint") or ""
         if not isinstance(fingerprint, str):
             return False, {"error": f"Mihomo proxy at index {index} has an invalid client-fingerprint"}
+        if proxy_type == "hysteria2":
+            if fingerprint.lower() not in ("", "chrome"):
+                return False, {
+                    "error": f"Proxy {proxy.get('name')} has unexpected Hysteria2 fingerprint '{fingerprint}'"
+                }
+            continue
         expected_fp = reality_fingerprint if is_reality else "firefox"
         if fingerprint.lower() != expected_fp.lower():
             return False, {

@@ -39,6 +39,7 @@ fi
 # The local ACME fixture is a test-only trust anchor. Its endpoint is pinned so
 # enabling test mode never turns GOWAVE_ACME_SERVER into an arbitrary-URL option.
 GOWAVE_ACME_TEST_ENDPOINT="https://pebble.testbed.internal:14000/dir"
+GOWAVE_ACME_STAGING_ENDPOINT="https://acme-staging-v02.api.letsencrypt.org/directory"
 
 acme_test_mode_enabled() {
     [[ "${GOWAVE_ACME_TEST_MODE:-0}" == "1" ]]
@@ -788,6 +789,7 @@ worker_mutation_targets() {
 /usr/local/bin/xray
 /etc/nginx/conf.d/00-worker-acme-challenge.conf
 /etc/nginx/conf.d/00-bootstrap-worker-acme.conf
+/etc/nginx/conf.d/00-gowave-worker-log-formats.conf
 /etc/nginx/conf.d/gowave-worker-https.conf
 /etc/nginx/conf.d/gowave-worker-decoy.conf
 /etc/nginx/conf.d/gowave-worker-vision-fallback.conf
@@ -2328,6 +2330,7 @@ require_tree_under() {
 # The local ACME fixture is a test-only trust anchor. Its endpoint is pinned so
 # enabling test mode never turns GOWAVE_ACME_SERVER into an arbitrary-URL option.
 GOWAVE_ACME_TEST_ENDPOINT="https://pebble.testbed.internal:14000/dir"
+GOWAVE_ACME_STAGING_ENDPOINT="https://acme-staging-v02.api.letsencrypt.org/directory"
 
 acme_test_mode_enabled() {
     [[ "${GOWAVE_ACME_TEST_MODE:-0}" == "1" ]]
@@ -3077,6 +3080,7 @@ worker_mutation_targets() {
 /usr/local/bin/xray
 /etc/nginx/conf.d/00-worker-acme-challenge.conf
 /etc/nginx/conf.d/00-bootstrap-worker-acme.conf
+/etc/nginx/conf.d/00-gowave-worker-log-formats.conf
 /etc/nginx/conf.d/gowave-worker-https.conf
 /etc/nginx/conf.d/gowave-worker-decoy.conf
 /etc/nginx/conf.d/gowave-worker-vision-fallback.conf
@@ -4471,6 +4475,7 @@ setup_system_prereqs() {
             debian-13) codename="trixie" ;;
         esac
     fi
+    configure_worker_dot </dev/null || return 1
     install_pinned_nginx "$os_id" "$codename" || return 1
 }
 
@@ -4709,12 +4714,6 @@ configure_host_security() {
             fi
         fi
     fi
-
-    # Xray and Go cache no resolver answers, so a single dropped UDP/53 query
-    # stalls tunnel setup for the full resolver timeout. Encrypted DNS over
-    # TCP/853 with retransmission keeps the Worker's data plane reliable when
-    # the operator asked for it; `off` leaves the resolver alone.
-    configure_worker_dot
 }
 
 # Whether this host has IPv6 is decided by the address table's content, never
@@ -5111,17 +5110,29 @@ require_worker_edge_migration_confirmation() {
     return 1
 }
 
-# verify_renewal_dry_run LINEAGE [CERTBOT_ARGS...]
+# verify_renewal_dry_run LINEAGE
 # The issuance that just succeeded says nothing about renewal: the port-80
 # webroot vhost, the authenticator recorded in `renewal/<lineage>.conf` and the
 # deploy hook all take part only when a renewal runs. A dry run revalidates one
 # named lineage through that recorded path while NGINX serves, and it stores no
 # certificate, so a Worker can run it without touching the Master's lineages.
+# Endpoint selection stays isolated from issuance arguments: public ACME dry
+# runs always target Let's Encrypt staging, while validated local fixture mode
+# uses the pinned Pebble endpoint and CA trust.
 verify_renewal_dry_run() {
     local lineage="${1:?a lineage name is required}"
-    shift
+    if (( $# != 1 )); then
+        echo "Error: verify_renewal_dry_run accepts only a lineage name." >&2
+        return 1
+    fi
+    validate_acme_server "${GOWAVE_ACME_SERVER:-}" || return 1
+    local dry_run_server="$GOWAVE_ACME_STAGING_ENDPOINT"
+    if acme_test_mode_enabled && [[ "${GOWAVE_ACME_SERVER:-}" == "$GOWAVE_ACME_TEST_ENDPOINT" ]]; then
+        dry_run_server="$GOWAVE_ACME_TEST_ENDPOINT"
+    fi
     echo "Verifying renewal of the $lineage lineage with a dry run..."
-    run_certbot renew --dry-run --cert-name "$lineage" --non-interactive "$@"
+    run_certbot renew --dry-run --cert-name "$lineage" --non-interactive \
+        --no-random-sleep-on-renew --server "$dry_run_server"
 }
 
 configure_edge_nginx() {
@@ -5153,14 +5164,24 @@ configure_edge_nginx() {
     # ordinary HTTPS visit; a host this Worker was never configured with is
     # refused, which is also what keeps a shared zone's apex from being served.
     local managed_http_regex="${WORKER_DOMAIN//./\\.}|${REALITY_DOMAIN//./\\.}"
+    local http_listen_v6=""
+    if kernel_has_ipv6; then
+        http_listen_v6="listen [::]:80 default_server;"
+    fi
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
         managed_http_regex+="|${VISION_DOMAIN//./\\.}"
     fi
-    cat > /etc/nginx/conf.d/00-worker-acme-challenge.conf <<EOF
+    _NGINX_BOOTSTRAP_CREATED=1
+    cat > /etc/nginx/conf.d/00-worker-acme-challenge.conf <<EOF || return 1
 # Managed by GoWave Auto NGINX: Worker Port 80 ACME Challenge
+log_format gowave_worker_http_refusal 'refusal \$status';
 server {
-    listen 80;
+    listen 80 default_server;
+    $http_listen_v6
     server_name $WORKER_DOMAIN $REALITY_DOMAIN ${VISION_DOMAIN:-};
+    set \$gowave_worker_http_refused 0;
+    access_log /var/log/nginx/gowave-http-refusal.log gowave_worker_http_refusal if=\$gowave_worker_http_refused;
+    error_log /dev/null;
     location /.well-known/acme-challenge/ {
         root /var/www/gowave-acme;
     }
@@ -5168,13 +5189,13 @@ server {
         if (\$host ~* ^(${managed_http_regex})\$) {
             return 301 https://\$host\$request_uri;
         }
+        set \$gowave_worker_http_refused 1;
         return 444;
     }
 }
 EOF
-    _NGINX_BOOTSTRAP_CREATED=1
-    nginx -t
-    systemctl reload nginx || systemctl restart nginx
+    nginx -t || return 1
+    systemctl reload nginx || systemctl restart nginx || return 1
     systemctl is-active --quiet nginx || { echo "Fatal: NGINX failed to activate bootstrap ACME config" >&2; return 1; }
 
     local certbot_extra_args=()
@@ -5234,8 +5255,11 @@ EOF
     # Hook top-level stream if missing
     if ! grep -q 'stream-enabled' /etc/nginx/nginx.conf; then
         _STREAM_INCLUDE_ADDED=1
-        sed -i '/events {/i stream { include /etc/nginx/stream-enabled/*.conf; }' /etc/nginx/nginx.conf || \
-        echo "stream { include /etc/nginx/stream-enabled/*.conf; }" >> /etc/nginx/nginx.conf
+        sed -i '/events {/i stream { include /etc/nginx/stream-enabled/*.conf; }' /etc/nginx/nginx.conf || return 1
+        grep -q 'stream-enabled' /etc/nginx/nginx.conf || {
+            echo "Fatal: NGINX stream include could not be installed." >&2
+            return 1
+        }
     fi
 
     local listen_v6=""
@@ -5249,7 +5273,8 @@ EOF
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
         worker_vision="    $VISION_DOMAIN 127.0.0.1:8444;"
     fi
-    cat > /etc/nginx/stream-enabled/gowave-worker-stream.conf <<EOF
+    _NGINX_CONFIGS_CREATED=1
+    cat > /etc/nginx/stream-enabled/gowave-worker-stream.conf <<EOF || return 1
 # Managed by GoWave Auto NGINX: Worker Edge Stream
 # Same edge log as the Master: the Worker's 443 is the surface a client meets,
 # so an operator diagnosing "did this node carry the connection" reads here.
@@ -5285,13 +5310,25 @@ EOF
     http2 on;"
     fi
 
+    # Every worker vhost that writes a fixed record names a format, and conf.d is
+    # read in lexical order: a format declared beside one vhost is still unknown
+    # to a vhost file that sorts first. Both are declared once, in a file whose
+    # name sorts before all of them.
+    cat > /etc/nginx/conf.d/00-gowave-worker-log-formats.conf <<EOF || return 1
+# Managed by GoWave Auto NGINX: Worker fixed access-log formats
+log_format gowave_worker_refusal 'refusal \$status';
+log_format gowave_worker_cover 'cover \$time_iso8601 \$remote_addr \$status';
+EOF
+
     # Edge HTTPS listener on 7443
-    cat > /etc/nginx/conf.d/gowave-worker-https.conf <<EOF
+    cat > /etc/nginx/conf.d/gowave-worker-https.conf <<EOF || return 1
 # Managed by GoWave Auto NGINX: Worker Edge HTTPS
 server {
     $listen_7443
     server_name $WORKER_DOMAIN;
     server_tokens off;
+    access_log /var/log/nginx/gowave-decoy-access.log gowave_worker_cover;
+    error_log /dev/null;
 
     set_real_ip_from 127.0.0.1;
     real_ip_header proxy_protocol;
@@ -5312,10 +5349,12 @@ server {
     # refused before static handling, so a probe reads no control content and
     # nothing reaches a transport.
     location ^~ /api/ {
+        access_log /var/log/nginx/gowave-http-refusal.log gowave_worker_refusal;
         return 444;
     }
 
     location ^~ /xhttp-down/ {
+        access_log off;
         grpc_pass grpc://127.0.0.1:10001;
         client_max_body_size 0;
         client_body_timeout 1h;
@@ -5328,6 +5367,7 @@ server {
     }
 
     location = /ws {
+        access_log off;
         proxy_pass http://127.0.0.1:10002;
         proxy_http_version 1.1;
         proxy_set_header Upgrade \$http_upgrade;
@@ -5340,6 +5380,7 @@ server {
     }
 
     location /trojan-grpc {
+        access_log off;
         grpc_pass grpc://127.0.0.1:10003;
         grpc_read_timeout 1h;
         grpc_send_timeout 1h;
@@ -5353,7 +5394,7 @@ server {
 EOF
 
     # Decoy on 9443
-    cat > /etc/nginx/conf.d/gowave-worker-decoy.conf <<EOF
+    cat > /etc/nginx/conf.d/gowave-worker-decoy.conf <<EOF || return 1
 # Managed by GoWave Auto NGINX: Worker Edge Decoy
 server {
     $listen_9443
@@ -5368,13 +5409,14 @@ server {
     root /var/www/gowave-auto-nginx/cover-reality;
     index index.html;
     error_page 404 /404.html;
-    access_log /var/log/nginx/gowave-decoy-access.log;
+    access_log /var/log/nginx/gowave-decoy-access.log gowave_worker_cover;
+    error_log /dev/null;
 }
 EOF
     render_cover_site "/var/www/gowave-auto-nginx/cover-reality" "$REALITY_DOMAIN" || return 1
 
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
-        cat > /etc/nginx/conf.d/gowave-worker-vision-fallback.conf <<EOF
+        cat > /etc/nginx/conf.d/gowave-worker-vision-fallback.conf <<EOF || return 1
 # Managed by GoWave Auto NGINX: Worker Edge Vision Fallback Decoy
 server {
     listen 127.0.0.1:9444 proxy_protocol;
@@ -5386,13 +5428,14 @@ server {
 
     root /var/www/gowave-auto-nginx/cover-reality;
     index index.html;
-    access_log /var/log/nginx/gowave-vision-fallback-access.log;
+    access_log /var/log/nginx/gowave-vision-fallback-access.log gowave_worker_cover;
+    error_log /dev/null;
 }
 EOF
     fi
 
-    nginx -t
-    systemctl reload nginx || systemctl restart nginx
+    nginx -t || return 1
+    systemctl reload nginx || systemctl restart nginx || return 1
     systemctl is-active --quiet nginx || { echo "Fatal: NGINX failed to activate production configuration" >&2; return 1; }
 
     # The production vhost is live, so this is the path the next renewal takes:
@@ -5401,12 +5444,11 @@ EOF
     # never revalidated from here.
     local owned_lineage
     for owned_lineage in "$worker_lineage" "$reality_lineage" ${vision_lineage:+"$vision_lineage"}; do
-        verify_renewal_dry_run "$owned_lineage" "${certbot_extra_args[@]}" || {
+        verify_renewal_dry_run "$owned_lineage" || {
             echo "Fatal: the renewal dry run for $owned_lineage failed; this Worker would not renew." >&2
             return 1
         }
     done
-    _NGINX_CONFIGS_CREATED=1
 }
 
 core_version_matches() {
@@ -5998,6 +6040,7 @@ main() {
     # to, which is exactly how this Worker ended up half-provisioned.
     bootstrap_early_tools </dev/null
     acquire_mutation_lock
+    check_udp_port_availability 443 || return 1
     verify_deploy_hook_preflight "/etc/letsencrypt/renewal-hooks/deploy/gowave-nginx.sh" "${_ACME_TX_ID:-}" || return 1
     # Before the first managed path is touched: a unit, a binary or a webroot
     # this install did not write is not a rollback target. The confirmed
@@ -6624,6 +6667,7 @@ worker_mutation_targets() {
 /usr/local/bin/xray
 /etc/nginx/conf.d/00-worker-acme-challenge.conf
 /etc/nginx/conf.d/00-bootstrap-worker-acme.conf
+/etc/nginx/conf.d/00-gowave-worker-log-formats.conf
 /etc/nginx/conf.d/gowave-worker-https.conf
 /etc/nginx/conf.d/gowave-worker-decoy.conf
 /etc/nginx/conf.d/gowave-worker-vision-fallback.conf
@@ -7631,6 +7675,9 @@ elif command -v ufw >/dev/null 2>&1; then
     if awk '$3 == "443/tcp" { found=1 } END { exit !found }' <<< "$ufw_rules"; then
         ufw delete allow 443/tcp 2>/dev/null || rollback_failed=1
     fi
+    if awk '$3 == "443/udp" { found=1 } END { exit !found }' <<< "$ufw_rules"; then
+        ufw delete allow 443/udp 2>/dev/null || rollback_failed=1
+    fi
 fi
 # 5. Clean sysctl, project-owned DNS drop-in and scratch
 if [[ -f /etc/sysctl.d/99-gowave-node.conf ]] &&
@@ -7813,10 +7860,80 @@ FINALIZE_REMOTE_SCRIPT
     } | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" -o ServerAliveInterval=15 -p "$port" "${ssh_user}@${host}" 'bash -s'
 }
 
+probe_primary_lineage() {
+    local host="${1:?Worker host is required}"
+    local port="${2:-22}"
+    local worker_domain="${3:?Worker primary domain is required}"
+    local ssh_user="${4:-root}"
+    local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
+    local effective_acme_server="${GOWAVE_ACME_SERVER:-https://acme-v02.api.letsencrypt.org/directory}"
+
+    local host_key="$host"
+    if [[ "$port" != "22" ]]; then
+        host_key="[$host]:$port"
+    fi
+    if [[ ! -s "$known_hosts" ]] || ! ssh-keygen -F "$host_key" -f "$known_hosts" >/dev/null 2>&1; then
+        log_err "SSH host key for $host_key is not pre-pinned in $known_hosts."
+        return 1
+    fi
+
+    {
+        printf 'export WORKER_DOMAIN=%q\n' "$worker_domain"
+        printf 'export EFFECTIVE_ACME_SERVER=%q\n' "$effective_acme_server"
+        printf 'export GOWAVE_ACME_TEST_MODE=%q\n' "${GOWAVE_ACME_TEST_MODE:-0}"
+        cat <<'PROBE_PRIMARY_SCRIPT'
+set -Eeuo pipefail
+GOWAVE_ACME_TEST_ENDPOINT="https://pebble.testbed.internal:14000/dir"
+live_root="/etc/letsencrypt/live"
+if [[ ! -d "$live_root" ]]; then
+    printf '/etc/letsencrypt/live/%s\n' "$WORKER_DOMAIN"
+    exit 0
+fi
+matches=()
+for dir in "$live_root/$WORKER_DOMAIN" "$live_root/$WORKER_DOMAIN-"*; do
+    [[ -d "$dir" ]] || continue
+    cert="$dir/fullchain.pem"
+    key="$dir/privkey.pem"
+    [[ -s "$cert" && -s "$key" ]] || continue
+    if ! command -v openssl >/dev/null 2>&1; then
+        continue
+    fi
+    if openssl x509 -in "$cert" -noout -checkhost "$WORKER_DOMAIN" >/dev/null 2>&1 &&
+       openssl x509 -in "$cert" -noout -checkend 86400 >/dev/null 2>&1; then
+        cert_pub=$(openssl x509 -in "$cert" -noout -pubkey 2>/dev/null || true)
+        key_pub=$(openssl pkey -in "$key" -pubout 2>/dev/null || true)
+        if [[ -n "$cert_pub" && "$cert_pub" == "$key_pub" ]]; then
+            matches+=("$dir")
+        fi
+    fi
+done
+if [[ ${#matches[@]} -eq 1 ]]; then
+    printf '%s\n' "${matches[0]}"
+elif [[ ${#matches[@]} -gt 1 ]]; then
+    # Prefer the exact basename lineage when present, else fail closed on ambiguous suffixed lineages.
+    for dir in "${matches[@]}"; do
+        if [[ "$dir" == "$live_root/$WORKER_DOMAIN" ]]; then
+            printf '%s\n' "$dir"
+            exit 0
+        fi
+    done
+    echo "Error: multiple valid primary certificate lineages exist for $WORKER_DOMAIN." >&2
+    exit 2
+else
+    printf '/etc/letsencrypt/live/%s\n' "$WORKER_DOMAIN"
+fi
+PROBE_PRIMARY_SCRIPT
+    } | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" -o ServerAliveInterval=15 -p "$port" "${ssh_user}@${host}" 'bash -s'
+}
+
 if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
     case "${1:-}" in
         pack-cover)
             pack_cover_reality
+            ;;
+        probe_primary_lineage)
+            shift
+            probe_primary_lineage "$@"
             ;;
         remote_payload)
             shift

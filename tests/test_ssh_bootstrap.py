@@ -114,6 +114,19 @@ class TestFingerprintConfirmation(unittest.TestCase):
         self.assertIn("worker.example.com", result.stderr)
         self.assertIn("does not match", result.stderr)
 
+    def test_the_russian_catalog_names_the_same_two_steps(self):
+        """Both languages explain what to compare and what to type."""
+        result = bash(
+            f"source {shlex.quote(str(REPO_ROOT / 'modules' / 'i18n.sh'))}\n"
+            "GOWAVE_WIZARD_LANG=ru\n"
+            "t wizard.ssh.fingerprint_presented worker.example.com; printf '\\n'\n"
+            "t wizard.ssh.fingerprint worker.example.com; printf '\\n'\n"
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("отпечаток SSH-ключа", result.stdout)
+        self.assertIn("Сверьте", result.stdout)
+        self.assertIn("целиком", result.stdout)
+
     def test_the_environment_fingerprint_is_used_without_a_prompt(self):
         result = bash(
             SOURCE
@@ -145,6 +158,11 @@ class TestFingerprintConfirmation(unittest.TestCase):
         self.assertIn("ACCEPTED", result.stdout)
         self.assertIn("SHA256:scanned", result.stderr,
                       "the flow asked for a fingerprint it never displayed")
+        # The value stands alone and unpunctured, so copying the line yields
+        # exactly the fingerprint the provider console shows.
+        self.assertIn("SHA256:scanned\n", result.stderr)
+        self.assertNotIn("SHA256:scanned.", result.stderr)
+        self.assertIn("Type the confirmed fingerprint in full", result.stderr)
 
     def test_the_prompt_explains_where_the_trusted_value_comes_from(self):
         """Spec setup-wizard: the question names its own trusted source.
@@ -190,7 +208,7 @@ class TestFingerprintConfirmation(unittest.TestCase):
         self.assertIn("REFUSED", result.stdout)
         reason = [line for line in result.stderr.splitlines() if "does not match" in line]
         self.assertTrue(reason, result.stderr)
-        self.assertNotIn("in full:", reason[-1],
+        self.assertNotIn("Ctrl+C to cancel", reason[-1],
                          "the reported reason repeats the prompt instead of the failure")
 
 
@@ -221,14 +239,14 @@ class TestPromptStreams(unittest.TestCase):
             seen, process = self._run_on_pty(
                 SOURCE + "ssh_bootstrap_confirm_fingerprint worker.example.com 'SHA256:scanned'\n"
                 "echo RC=$?\n",
-                [(b"SHA256:scanned\n", b"in full:")],
+                [(b"SHA256:scanned\n", b"in full (")],
                 captured,
             )
             self.assertEqual(process.returncode, 0, seen)
             self.assertIn(b"SHA256:scanned", seen,
                           "the prompt hid the fingerprint it asked for")
             self.assertIn(b"RC=0", seen)
-            self.assertNotIn(b"in full:", captured.read_bytes(),
+            self.assertNotIn(b"Ctrl+C to cancel", captured.read_bytes(),
                              "the question was written into the captured stream")
 
     def test_the_password_prompt_owns_the_terminal(self):
@@ -759,6 +777,34 @@ class TestOnboardingOrder(unittest.TestCase):
         self.assertNotIn("PHASE:scan", result.stderr,
                          "an unreachable address was still contacted")
 
+    def test_an_ambiguous_address_authorises_no_key(self):
+        """Several answers are refused before the host key or password."""
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "stub.log"
+            password = Path(directory) / "password"
+            password.write_text("s3cret\n", encoding="utf-8")
+            password.chmod(0o600)
+            result = bash(
+                SOURCE
+                + self.STUB
+                + "wizard_resolve_ipv4() { printf 'several: 203.0.113.7 203.0.113.8\\n' >&2; return 2; }\n"
+                + "rc=0\n"
+                + "ssh_bootstrap_onboard_one worker.example.com cdn.example.com || rc=$?\n"
+                + 'printf "RC=%s\\n" "$rc"\n',
+                env={
+                    "STUB_ROOT": directory,
+                    "STUB_LOG": str(log),
+                    "STUB_PASSWORD": str(password),
+                },
+            )
+            log_text = log.read_text(encoding="utf-8") if log.exists() else ""
+        self.assertIn("RC=1", result.stdout, result.stderr)
+        self.assertIn("several:", result.stderr)
+        self.assertNotIn("AUTHORISE", log_text)
+        self.assertNotIn("NODE add", log_text)
+        self.assertNotIn("PHASE:scan", result.stderr,
+                         "an ambiguous address was still contacted")
+
     def test_an_unreachable_address_can_be_skipped(self):
         result, log = self.run_onboard(env={"PROBE_RC": "4", "DECISION": "2"})
         self.assertIn("RC=2", result.stdout, result.stderr)
@@ -851,10 +897,11 @@ class TestOnboardingLifecycle(unittest.TestCase):
             password.chmod(0o600)
             result = bash(
                 SOURCE
-                + self.STUB
+                + f"source {shlex.quote(str(REPO_ROOT / 'modules' / 'wizard.sh'))}\n"
+                + self.STUB.replace("wizard_resolve_ipv4() { echo 203.0.113.7; }\n", "")
                 + "ssh_bootstrap_scan() {"
                 ' printf \'SCAN %s\\n\' "$1" >> "$STUB_LOG"; echo "$1 ssh-ed25519 AAAA"; }\n'
-                "wizard_resolve_ipv4() {"
+                "wizard_resolve_ipv4_all() {"
                 ' printf \'RESOLVED %s\\n\' "$1" >> "$STUB_LOG"; echo 203.0.113.7; }\n'
                 "if ssh_bootstrap_onboard_one node.example.com cdn.example.com ''"
                 " worker-one 10.1.2.3; then echo RESULT_OK; else echo RESULT_FAILED; fi\n",
@@ -1141,6 +1188,120 @@ echo RC=0
         handle.close()
         self.addCleanup(os.unlink, handle.name)
         return Path(handle.name)
+
+
+class TestMachineBindingOnboarding(unittest.TestCase):
+    """The machine binding is written before the Panel hears about the Worker.
+
+    Every phase boundary of the onboarding is stubbed, so what is read here is
+    the shipped order and the shipped refusals: a binding that cannot be read or
+    recorded stops the run before `node add`, and the raw identity never reaches
+    the operator.
+    """
+
+    MACHINE_ID = "0123456789abcdef0123456789abcdef"
+
+    def run_onboarding(self, binding="ok", record_rc=0, identity_key="node-2"):
+        script = (
+            SOURCE
+            + 'GOWAVE_PLAN_VARIANT=multi-node\n'
+            + 'GOWAVE_SSH_TEMP_ROOT=/tmp/gowave-binding-test\n'
+            + 'log() { printf "%s\\n" "$*" >> "$CALL_LOG"; }\n'
+            + '_ssh_bootstrap_bind_terminal() { :; }\n'
+            + 'ssh_bootstrap_phase_transition() { log "PHASE:$1"; }\n'
+            + 'ssh_bootstrap_prepare_key() { :; }\n'
+            + 'wizard_resolve_ipv4() { printf "203.0.113.9"; }\n'
+            + 'reachability_probe() { return 0; }\n'
+            + 'country_asking() { return 1; }\n'
+            + 'ssh_bootstrap_scan() { printf "%s ssh-ed25519 AAAA\\n" "203.0.113.9"; }\n'
+            + 'ssh_bootstrap_fingerprint() { printf "SHA256:test"; }\n'
+            + 'ssh_bootstrap_confirm_fingerprint() { return 0; }\n'
+            + 'ssh_bootstrap_pin_host_key() { :; }\n'
+            + 'ssh_bootstrap_prepare_password() { printf "/nonexistent"; }\n'
+            + 'ssh_bootstrap_authorise() { :; }\n'
+            + 'ssh_bootstrap_start_agent() { :; }\n'
+            + 'ssh_bootstrap_revoke() { log "REVOKE"; return 0; }\n'
+            + 'ssh_bootstrap_stop_agent() { :; }\n'
+            + '_release_ssh_temp() { log "RELEASE"; }\n'
+            + 'cmd_node() { log "ADD_NODE"; return 0; }\n'
+            + 'draft_checkpoint_record() { log "BINDING:$2"; return "$RECORD_RC"; }\n'
+            + 'ssh_bootstrap_machine_binding() {\n'
+            + '  case "$BINDING_MODE" in\n'
+            + '    ok) printf \'{"version":1,"digest":"%s"}\' "' + "b" * 64 + '";;\n'
+            + '    hostname) printf "%s" "worker-1"; return 1;;\n'
+            + '    *) return 1 ;;\n'
+            + '  esac\n'
+            + '}\n'
+            + 'set +e\n'
+            + 'ssh_bootstrap_onboard_one worker.example.com cam.example.com "" "NL 1" "" '
+            + '"$IDENTITY_KEY"\n'
+            + 'printf "RC=%d\\n" "$?"\n'
+        )
+        with tempfile.TemporaryDirectory() as scratch:
+            log = Path(scratch) / "calls.log"
+            log.write_text("", encoding="utf-8")
+            result = bash(script, env={
+                "CALL_LOG": str(log),
+                "BINDING_MODE": binding,
+                "RECORD_RC": str(record_rc),
+                "IDENTITY_KEY": identity_key,
+            })
+            calls = log.read_text(encoding="utf-8").splitlines()
+        return result, calls
+
+    def test_the_binding_is_recorded_before_the_panel_registration(self):
+        result, calls = self.run_onboarding()
+        self.assertIn("RC=0", result.stdout, result.stderr)
+        binding = next(i for i, call in enumerate(calls) if call.startswith("BINDING:"))
+        self.assertLess(binding, calls.index("ADD_NODE"),
+                        f"the Panel was told before the binding was recorded: {calls}")
+        self.assertIn('"version":1', calls[binding])
+
+    def test_an_unreadable_machine_identity_registers_nothing(self):
+        result, calls = self.run_onboarding(binding="hostname")
+        self.assertIn("RC=1", result.stdout)
+        self.assertNotIn("ADD_NODE", calls, "a Worker was registered without machine evidence")
+        self.assertIn("RELEASE", calls, "the temporary access was not released on refusal")
+
+    def test_a_binding_the_store_refused_registers_nothing(self):
+        result, calls = self.run_onboarding(record_rc=1)
+        self.assertIn("RC=1", result.stdout)
+        self.assertNotIn("ADD_NODE", calls, "a Worker was registered without its binding")
+        self.assertIn("RELEASE", calls, "the temporary access was not released on refusal")
+
+    def test_a_positional_install_records_nothing_and_registers(self):
+        result, calls = self.run_onboarding(identity_key="")
+        self.assertIn("RC=0", result.stdout, result.stderr)
+        self.assertNotIn("BINDING", " ".join(calls))
+        self.assertIn("ADD_NODE", calls)
+
+    def test_the_raw_machine_identity_never_reaches_the_operator(self):
+        result, _calls = self.run_onboarding()
+        output = result.stdout + result.stderr
+        self.assertNotIn(self.MACHINE_ID, output)
+        self.assertNotIn("b" * 64, output, "the binding digest was printed")
+        self.assertNotIn("machine_binding", output)
+
+    def test_the_binding_is_a_digest_of_a_real_machine_id_only(self):
+        script = (
+            SOURCE
+            + 'GOWAVE_SSH_KNOWN_HOSTS=/dev/null\n'
+            + 'ssh() { printf "%s\\n" "$SSH_ANSWER"; return "$SSH_RC"; }\n'
+            + 'set +e\n'
+            + 'ssh_bootstrap_machine_binding worker.example.com 22\n'
+            + 'printf "\\nRC=%d\\n" "$?"\n'
+        )
+        result = bash(script, env={"SSH_ANSWER": self.MACHINE_ID, "SSH_RC": "0"})
+        digest = __import__("hashlib").sha256(
+            ("gowave-worker-binding-v1\n" + self.MACHINE_ID).encode()).hexdigest()
+        self.assertIn('{"version":1,"digest":"%s"}' % digest, result.stdout)
+
+        hostname = bash(script, env={"SSH_ANSWER": "worker-1", "SSH_RC": "0"})
+        self.assertIn("RC=1", hostname.stdout, "a hostname was accepted as machine evidence")
+        self.assertNotIn("worker-1", hostname.stdout.replace("RC=1", ""))
+
+        unreadable = bash(script, env={"SSH_ANSWER": "", "SSH_RC": "1"})
+        self.assertIn("RC=1", unreadable.stdout)
 
 
 if __name__ == "__main__":

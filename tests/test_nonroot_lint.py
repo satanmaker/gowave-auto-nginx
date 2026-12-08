@@ -21,6 +21,8 @@ class TestNonrootLint(unittest.TestCase):
         shell_scripts = [
             REPO_ROOT / "gowave-auto.sh",
             REPO_ROOT / "gowave-node-auto.sh",
+            REPO_ROOT / "gowave-cleanup.sh",
+            REPO_ROOT / "install.sh",
             REPO_ROOT / "assets" / "backup" / "gowave-backup.sh",
         ] + list((REPO_ROOT / "modules").glob("*.sh"))
 
@@ -159,6 +161,8 @@ class TestShellFailurePaths(unittest.TestCase):
         return [
             REPO_ROOT / "gowave-auto.sh",
             REPO_ROOT / "gowave-node-auto.sh",
+            REPO_ROOT / "gowave-cleanup.sh",
+            REPO_ROOT / "install.sh",
             REPO_ROOT / "assets" / "backup" / "gowave-backup.sh",
         ] + sorted((REPO_ROOT / "modules").glob("*.sh"))
 

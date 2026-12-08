@@ -4,11 +4,16 @@ Manages 5 distinct test suites (nonroot, root, integration, services, systemd),
 enforces strict EUID privilege boundaries, and provides completeness validation.
 """
 import argparse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 import importlib
 import inspect
+import json
 import os
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
+import time
 import unittest
 
 SUITES = {
@@ -19,9 +24,11 @@ SUITES = {
         "test_preflight.TestWorkerPayloadContract",
         "test_preflight.TestPreflightProxyRefusal",
         "test_preflight.TestPreflightDocumentation",
+        "test_preflight.TestHysteria2PreflightAndHealth",
         "test_readme.TestReadme",
         "test_readme.TestThePinsAreTheDocumentedOnes",
         "test_agents_map.TestAgentsArchitectureMap",
+        "test_test_map.TestTestMap",
         "test_readme.TestTheResultSectionsStayPaired",
         "test_failure_report.TestFailureReport",
         "test_deployment_state.TestDeploymentState",
@@ -40,6 +47,13 @@ SUITES = {
         "test_dot_policy.TestDotFailureModes",
         "test_dot_policy.TestDotPolicyWrapper",
         "test_dot_policy.TestDotPolicyDocumentation",
+        "test_template_compat.TestFamilyParsing",
+        "test_template_compat.TestFailureAttribution",
+        "test_template_compat.TestRestoreImage",
+        "test_template_compat.TestRestoredDocument",
+        "test_acme_retry.TestAcmeFailureClassification",
+        "test_acme_retry.TestContactCorrectionDecision",
+        "test_acme_retry.TestContactCorrectionRetry",
         "test_podman_ingress_matrix.TestNodeApiGaps",
         "test_podman_firewall_runtime.TestFirewallRuntimeCases",
         "test_podman_ingress_matrix.TestIpv6Mirror",
@@ -163,11 +177,16 @@ SUITES = {
         "test_wizard.TestInstallCompletionScreen",
         "test_wizard.TestSelectiveRetry",
         "test_wizard.TestPanelApiVerification",
+        "test_wizard.TestCertificateConsentScope",
+        "test_wizard.TestXtlsLabel",
+        "test_wizard.TestCoverApex",
+        "test_wizard.TestWorkerAddressResolution",
         "test_wizard.TestPanelWorkerName",
         "test_wizard.TestPanelInventoryRead",
         "test_ssh_bootstrap.TestFingerprintConfirmation",
         "test_ssh_bootstrap.TestHostKeyScan",
         "test_ssh_bootstrap.TestBootstrapPayloads",
+        "test_ssh_bootstrap.TestMachineBindingOnboarding",
         "test_ssh_bootstrap.TestPasswordHandling",
         "test_ssh_bootstrap.TestTimerGate",
         "test_ssh_bootstrap.TestStartAgentChecksItsOwnLoad",
@@ -190,6 +209,10 @@ SUITES = {
         "test_backup_format_v1.TestIncompleteArchiveRejection",
         "test_release_artifacts.TestReleaseIsBoundToACleanCommit",
         "test_release_artifacts.TestReleaseArchiveIsReproducible",
+        "test_runtime_distribution.TestRuntimeDistribution",
+        "test_distribution_bootstrap.TestDistributionBootstrap",
+        "test_distribution_bootstrap.TestIsolatedDelivery",
+        "test_distribution_verification.TestDistributionVerification",
         "test_user_links.TestUserLinks",
         "test_podman_address.TestPodmanAddressOverride",
         "test_podman_acme_fixture.TestPodmanAcmeFixture",
@@ -229,6 +252,7 @@ SUITES = {
         "test_podman_aio.TestTlsCaBundleCase",
         "test_podman_aio.TestDecoyCase",
         "test_podman_aio.TestHygieneCase",
+        "test_podman_aio.TestHttpLogCase",
         "test_podman_aio.TestVhostHygieneProbe",
         "test_podman_aio.TestPreflightInputCase",
         "test_podman_aio.TestVisionRouteCase",
@@ -242,6 +266,7 @@ SUITES = {
         "test_podman_aio.TestPacketEvidenceCase",
         "test_podman_aio.TestRedactedCredentialsCase",
         "test_podman_aio.TestDiagnosticArtifactsCase",
+        "test_podman_aio.TestDiagnosticFailureCase",
         "test_podman_aio.TestRevocationTransferRetry",
         "test_podman_dns.TestDnsProbe",
         "test_podman_dns.TestDnsZoneStore",
@@ -310,6 +335,7 @@ SUITES = {
         "test_podman_multi_node.TestAcme80Case",
         "test_podman_multi_node.TestCoverUnresolvedCase",
         "test_podman_multi_node.TestWorkerEdgeCase",
+        "test_podman_multi_node.TestLogSafeBothNodes",
         "test_podman_multi_node.TestWorkerMigrationCase",
         "test_podman_multi_node.TestWorkerResumeAndComposedMixedCase",
         "test_podman_multi_node.TestNginxPinCase",
@@ -398,6 +424,7 @@ SUITES = {
         "test_podman_readiness.TestWaitUntil",
         "test_podman_readiness.TestBoundedReadinessHelpers",
         "test_podman_runner.TestPodmanRunnerContract",
+        "test_podman_runtime_distribution.TestRuntimeMount",
         "test_podman_runner.TestResultSemantics",
         "test_podman_runner.TestHarnessLimitVerdict",
         "test_podman_runner.TestPodmanRunOwnership",
@@ -535,6 +562,7 @@ SUITES = {
         "test_podman_redaction.TestProbeStdoutHoldsNoSentinel",
         "test_podman_traceability.TestTraceabilityRules",
         "test_podman_traceability.TestNamedBehaviours",
+        "test_run_ci_parallel.TestRunCiParallel",
     ),
     "integration": (
         "test_api_client.TestAPIClient",
@@ -579,9 +607,70 @@ SUITES = {
 }
 
 
-def collect():
+WORKER_CLASS_TIMEOUT_SECONDS = 1800
+
+
+def parse_shard(spec):
+    """Parse a deterministic ``K/N`` shard specification (1 <= K <= N)."""
+    if not isinstance(spec, str) or spec.count("/") != 1:
+        raise ValueError(f"Invalid shard {spec!r}: expected K/N with 1 <= K <= N")
+    raw_index, raw_count = spec.split("/", 1)
+    if not (raw_index.isascii() and raw_index.isdigit() and raw_count.isascii() and raw_count.isdigit()):
+        raise ValueError(f"Invalid shard {spec!r}: expected positive integers K/N")
+    shard_index = int(raw_index)
+    shard_count = int(raw_count)
+    if shard_count < 1 or shard_index < 1 or shard_index > shard_count:
+        raise ValueError(
+            f"Invalid shard {spec!r}: shard index must satisfy 1 <= K <= N (got {shard_index}/{shard_count})"
+        )
+    return shard_index, shard_count
+
+
+def partition_classes(class_counts, shard_index, shard_count):
+    """Deterministically partition ``(class_name, test_count)`` pairs into ``shard_count`` balanced shards.
+
+    Uses greedy longest-processing-time assignment over ``(-weight, class_name)``
+    so every shard receives a balanced disjoint subset and the union across
+    ``1..shard_count`` equals the exact input class set.
+    """
+    if type(shard_count) is not int or type(shard_index) is not int:
+        raise ValueError("shard_index and shard_count must be integers")
+    if shard_count < 1 or shard_index < 1 or shard_index > shard_count:
+        raise ValueError(
+            f"Invalid shard {shard_index}/{shard_count}: must satisfy 1 <= K <= N"
+        )
+    seen = set()
+    normalized = []
+    for class_name, weight in class_counts:
+        name = str(class_name)
+        if name in seen:
+            raise ValueError(f"Duplicate class in partition input: {name}")
+        seen.add(name)
+        normalized.append((name, max(int(weight), 1)))
+
+    ordered = sorted(normalized, key=lambda item: (-item[1], item[0]))
+    buckets = [[] for _ in range(shard_count)]
+    loads = [0] * shard_count
+    for name, weight in ordered:
+        target = min(range(shard_count), key=lambda idx: (loads[idx], idx))
+        buckets[target].append(name)
+        loads[target] += weight
+    return sorted(buckets[shard_index - 1])
+
+
+def _check_privilege(suite_name):
+    if (suite_name in ("root", "systemd")) != (os.geteuid() == 0):
+        required_euid = "EUID 0" if suite_name in ("root", "systemd") else "EUID != 0"
+        print(f"PRIVILEGE: FAIL — {suite_name} requires {required_euid}", file=sys.stderr)
+        return False
+    return True
+
+
+def collect_classes(announce=True):
     directory = Path(__file__).resolve().parent
-    sys.path.insert(0, str(directory))
+    for entry in (str(directory.parent), str(directory)):
+        if entry not in sys.path:
+            sys.path.insert(0, entry)
     modules = sorted(directory.glob("test_*.py"))
     classes = {}
 
@@ -604,7 +693,7 @@ def collect():
         raise ValueError(f"Unassigned TestCase classes: {unassigned}; stale registry entries: {stale}")
 
     loader = unittest.TestLoader()
-    suites = {name: [] for name in SUITES}
+    suites_by_class = {name: [] for name in SUITES}
     test_ids = set()
 
     for name, cls in sorted(classes.items()):
@@ -615,42 +704,250 @@ def collect():
             if test.id() in test_ids:
                 raise ValueError(f"Duplicate test ID: {test.id()}")
             test_ids.add(test.id())
-        suites[assignments[name]].extend(tests)
+        suites_by_class[assignments[name]].append((name, tests))
 
     if loader.errors:
         raise ValueError("Test collection errors: " + "\n".join(loader.errors))
 
-    for name, tests in suites.items():
-        if not tests:
+    for name, class_entries in suites_by_class.items():
+        if not class_entries:
             raise ValueError(f"Empty suite: {name}")
 
-    print("CI TEST INVENTORY")
-    print(f"Modules:          {len(modules)}")
-    print(f"TestCase classes: {len(classes)}")
-    print(f"Unique tests:     {len(test_ids)}")
-    for name, tests in suites.items():
-        print(f"{name:15}: {len(tests)}")
-    print("COMPLETENESS: PASS", flush=True)
-    return suites
+    if announce:
+        print("CI TEST INVENTORY")
+        print(f"Modules:          {len(modules)}")
+        print(f"TestCase classes: {len(classes)}")
+        print(f"Unique tests:     {len(test_ids)}")
+        for name, class_entries in suites_by_class.items():
+            total = sum(len(tests) for _, tests in class_entries)
+            print(f"{name:15}: {total}")
+        print("COMPLETENESS: PASS", flush=True)
+    return suites_by_class
 
 
-def main():
+def collect():
+    suites_by_class = collect_classes(announce=True)
+    return {
+        name: [test for _, tests in class_entries for test in tests]
+        for name, class_entries in suites_by_class.items()
+    }
+
+
+def _resolve_test_class(class_name, tests_dir):
+    repo_root = Path(__file__).resolve().parent.parent
+    for entry in (str(repo_root), str(tests_dir)):
+        if entry not in sys.path:
+            sys.path.insert(0, entry)
+    module_name, _, qualname = class_name.partition(".")
+    if not module_name or not qualname:
+        raise ValueError(f"Invalid test class identifier: {class_name!r}")
+    obj = importlib.import_module(module_name)
+    for part in qualname.split("."):
+        obj = getattr(obj, part)
+    if not (inspect.isclass(obj) and issubclass(obj, unittest.TestCase)):
+        raise TypeError(f"{class_name!r} is not a unittest.TestCase subclass")
+    return obj
+
+
+def _run_worker_class(class_name, result_path, tests_dir=None):
+    target_dir = Path(tests_dir) if tests_dir else Path(__file__).resolve().parent
+    started = time.monotonic()
+    cls = _resolve_test_class(class_name, target_dir)
+    suite = unittest.TestLoader().loadTestsFromTestCase(cls)
+    with open(os.devnull, "w", encoding="utf-8") as sink:
+        result = unittest.TextTestRunner(stream=sink, verbosity=0).run(suite)
+    payload = {
+        "class_name": class_name,
+        "tests_run": result.testsRun,
+        "failures": [(test.id(), tb) for test, tb in result.failures],
+        "errors": [(test.id(), tb) for test, tb in result.errors],
+        "skipped": [(test.id(), reason) for test, reason in result.skipped],
+        "expected_failures": len(result.expectedFailures),
+        "unexpected_successes": [test.id() for test in result.unexpectedSuccesses],
+        "elapsed_seconds": round(time.monotonic() - started, 3),
+        "was_successful": result.wasSuccessful(),
+    }
+    Path(result_path).write_text(json.dumps(payload), encoding="utf-8")
+    return 0 if result.wasSuccessful() else 1
+
+
+def _execute_class_subprocess(class_name, suite_name, result_dir, tests_dir=None):
+    safe_name = class_name.replace("/", "_").replace(".", "__")
+    result_path = Path(result_dir) / f"{safe_name}.json"
+    cmd = [
+        sys.executable,
+        str(Path(__file__).resolve()),
+        "--worker-class",
+        class_name,
+        "--worker-suite",
+        suite_name,
+        "--worker-result",
+        str(result_path),
+    ]
+    if tests_dir is not None:
+        cmd.extend(["--worker-dir", str(tests_dir)])
+    started = time.monotonic()
+    try:
+        completed = subprocess.run(
+            cmd,
+            capture_output=True,
+            text=True,
+            timeout=WORKER_CLASS_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except subprocess.TimeoutExpired as exc:
+        stderr_text = (
+            exc.stderr.decode("utf-8", errors="replace")
+            if isinstance(exc.stderr, bytes)
+            else (exc.stderr or "")
+        )
+        return {
+            "class_name": class_name,
+            "tests_run": 0,
+            "failures": [],
+            "errors": [(class_name, f"Worker timed out after {WORKER_CLASS_TIMEOUT_SECONDS}s\n{stderr_text}")],
+            "skipped": [],
+            "expected_failures": 0,
+            "unexpected_successes": [],
+            "elapsed_seconds": round(time.monotonic() - started, 3),
+            "was_successful": False,
+        }
+
+    if result_path.is_file():
+        try:
+            payload = json.loads(result_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as exc:
+            payload = None
+            parse_error = str(exc)
+        else:
+            parse_error = ""
+        if isinstance(payload, dict):
+            if completed.returncode != 0 and payload.get("was_successful"):
+                payload["was_successful"] = False
+                payload.setdefault("errors", []).append(
+                    (class_name, f"Worker exited with status {completed.returncode}\n{completed.stderr}")
+                )
+            return payload
+    else:
+        parse_error = "worker produced no result file"
+
+    detail = (
+        f"Worker failed unexpectedly for {class_name} (exit {completed.returncode}: {parse_error})\n"
+        f"STDOUT:\n{completed.stdout}\nSTDERR:\n{completed.stderr}"
+    ).strip()
+    return {
+        "class_name": class_name,
+        "tests_run": 0,
+        "failures": [],
+        "errors": [(class_name, detail)],
+        "skipped": [],
+        "expected_failures": 0,
+        "unexpected_successes": [],
+        "elapsed_seconds": round(time.monotonic() - started, 3),
+        "was_successful": False,
+    }
+
+
+def run_parallel_classes(class_entries, suite_name, workers, tests_dir=None):
+    """Execute ``(class_name, weight)`` entries across ``workers`` isolated subprocesses."""
+    started = time.monotonic()
+    ordered = sorted(class_entries, key=lambda item: (-item[1], item[0]))
+    results = []
+    with tempfile.TemporaryDirectory(prefix="gowave-ci-workers-") as tmp_dir:
+        with ThreadPoolExecutor(max_workers=workers) as pool:
+            futures = {
+                pool.submit(_execute_class_subprocess, class_name, suite_name, tmp_dir, tests_dir): class_name
+                for class_name, _ in ordered
+            }
+            for future in as_completed(futures):
+                class_name = futures[future]
+                payload = future.result()
+                results.append(payload)
+                status = "ok" if payload["was_successful"] else "FAIL"
+                print(
+                    f"[{status}] {class_name} ({payload['tests_run']} tests in {payload['elapsed_seconds']:.2f}s)",
+                    flush=True,
+                )
+
+    results.sort(key=lambda item: item["class_name"])
+    total_tests = sum(item["tests_run"] for item in results)
+    total_failures = sum(len(item["failures"]) for item in results)
+    total_errors = sum(len(item["errors"]) for item in results)
+    total_skipped = sum(len(item["skipped"]) for item in results)
+    total_unexpected = sum(len(item["unexpected_successes"]) for item in results)
+    failed_classes = [item for item in results if not item["was_successful"]]
+
+    if failed_classes:
+        print("\n" + "=" * 70, file=sys.stderr)
+        print("PARALLEL WORKER FAILURES", file=sys.stderr)
+        print("=" * 70, file=sys.stderr)
+        for item in failed_classes:
+            print(f"\nClass: {item['class_name']}", file=sys.stderr)
+            for test_id, tb in item["failures"]:
+                print(f"FAIL: {test_id}\n{tb}", file=sys.stderr)
+            for test_id, tb in item["errors"]:
+                print(f"ERROR: {test_id}\n{tb}", file=sys.stderr)
+            for test_id in item["unexpected_successes"]:
+                print(f"UNEXPECTED SUCCESS: {test_id}", file=sys.stderr)
+
+    elapsed = time.monotonic() - started
+    summary_parts = [f"Ran {total_tests} tests across {len(results)} classes in {elapsed:.3f}s (workers={workers})"]
+    details = []
+    if total_failures:
+        details.append(f"failures={total_failures}")
+    if total_errors:
+        details.append(f"errors={total_errors}")
+    if total_unexpected:
+        details.append(f"unexpected successes={total_unexpected}")
+    if total_skipped:
+        details.append(f"skipped={total_skipped}")
+    verdict = "OK" if not failed_classes else "FAILED"
+    suffix = f" ({', '.join(details)})" if details else ""
+    print(f"\n{summary_parts[0]}\n{verdict}{suffix}", flush=True)
+    return 0 if not failed_classes else 1
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--check-completeness", action="store_true", help="Validate test class registry completeness")
     mode.add_argument("--suite", choices=SUITES.keys(), help="Target test suite to execute")
-    args = parser.parse_args()
+    mode.add_argument("--worker-class", help=argparse.SUPPRESS)
+    parser.add_argument("--workers", type=int, default=1, help="Number of parallel worker processes (default: 1)")
+    parser.add_argument("--shard", metavar="K/N", help="Execute deterministic shard K of N (1 <= K <= N)")
+    parser.add_argument("--worker-suite", choices=SUITES.keys(), help=argparse.SUPPRESS)
+    parser.add_argument("--worker-result", help=argparse.SUPPRESS)
+    parser.add_argument("--worker-dir", help=argparse.SUPPRESS)
+    args = parser.parse_args(argv)
+
+    if args.workers < 1:
+        print(f"ARGUMENTS: FAIL — --workers must be >= 1 (got {args.workers})", file=sys.stderr)
+        return 2
+
+    shard = None
+    if args.shard is not None:
+        try:
+            shard = parse_shard(args.shard)
+        except ValueError as error:
+            print(f"ARGUMENTS: FAIL — {error}", file=sys.stderr)
+            return 2
+
+    if args.worker_class:
+        if not args.worker_result or not args.worker_suite:
+            print("ARGUMENTS: FAIL — --worker-class requires --worker-suite and --worker-result", file=sys.stderr)
+            return 2
+        if not _check_privilege(args.worker_suite):
+            return 1
+        return _run_worker_class(args.worker_class, args.worker_result, tests_dir=args.worker_dir)
 
     # Enforce EUID privilege separation:
     # nonroot, integration, services require os.geteuid() != 0
     # root, systemd require os.geteuid() == 0
-    if args.suite and ((args.suite in ("root", "systemd")) != (os.geteuid() == 0)):
-        required_euid = "EUID 0" if args.suite in ("root", "systemd") else "EUID != 0"
-        print(f"PRIVILEGE: FAIL — {args.suite} requires {required_euid}", file=sys.stderr)
+    if args.suite and not _check_privilege(args.suite):
         return 1
 
     try:
-        suites = collect()
+        suites_by_class = collect_classes(announce=True)
     except (Exception, SystemExit) as error:
         print(f"COMPLETENESS: FAIL — {error}", file=sys.stderr)
         return 1
@@ -658,9 +955,31 @@ def main():
     if args.check_completeness:
         return 0
 
-    suite_to_run = unittest.TestSuite(suites[args.suite])
-    result = unittest.TextTestRunner(verbosity=2).run(suite_to_run)
-    return 0 if result.wasSuccessful() else 1
+    class_entries = suites_by_class[args.suite]
+    if shard is not None:
+        shard_index, shard_count = shard
+        selected = set(
+            partition_classes([(name, len(tests)) for name, tests in class_entries], shard_index, shard_count)
+        )
+        class_entries = [(name, tests) for name, tests in class_entries if name in selected]
+        shard_test_count = sum(len(tests) for _, tests in class_entries)
+        print(
+            f"Shard {shard_index}/{shard_count}: {len(class_entries)} classes ({shard_test_count} tests)",
+            flush=True,
+        )
+        if not class_entries:
+            return 0
+
+    if args.workers == 1:
+        suite_to_run = unittest.TestSuite([test for _, tests in class_entries for test in tests])
+        result = unittest.TextTestRunner(verbosity=2).run(suite_to_run)
+        return 0 if result.wasSuccessful() else 1
+
+    return run_parallel_classes(
+        [(name, len(tests)) for name, tests in class_entries],
+        suite_name=args.suite,
+        workers=args.workers,
+    )
 
 
 if __name__ == "__main__":

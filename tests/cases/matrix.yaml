@@ -113,6 +113,24 @@ inbounds:
       host: null
       alpn: "h2"
       security_layer: TLS
+  - id: HYSTERIA2
+    tag: hysteria2
+    protocol: hysteria
+    transport: hysteria
+    security: tls
+    template: assets/xray/hysteria2.json
+    fingerprint: null
+    optional: false
+    listener: 443/udp
+    subscription_protocol: hysteria2
+    host_record:
+      address_role: panel
+      sni_role: panel
+      port: 443
+      path: null
+      host: null
+      alpn: "h3"
+      security_layer: TLS
   - id: VISION
     tag: vless-vision
     protocol: vless
@@ -195,19 +213,22 @@ topologies:
     nodes: [local]
     vision_combinations: [disabled, enabled]
     positive_case_counts:
-      disabled: 8
-      enabled: 10
+      disabled: 10
+      enabled: 12
     case_id_pattern: "AIO-DP-{inbound}-{client}"
-    runtime_budget_seconds: 2700
+    # Raised from 2700 s to 3600 s (Backlog #20): in GitHub Actions run
+    # 47269404461, Ubuntu 24.04 spent 2767 s against 2700 s before default
+    # Hysteria2 added 2 more data-plane cases and lifecycle assertions.
+    runtime_budget_seconds: 3600
     gate: [pre-push, pr]
   multi-node:
     nodes: [master, worker]
     vision_combinations: [neither, master-only, worker-only, both]
     positive_case_counts:
-      neither: 16
-      master-only: 18
-      worker-only: 18
-      both: 20
+      neither: 20
+      master-only: 22
+      worker-only: 22
+      both: 24
     case_id_pattern: "MN-DP-{node}-{inbound}-{client}"
     # Measured on 2026-11-27 with all four distributions running concurrently on
     # one host: the fast cells finished at 62-70 minutes, the slowest ones were
@@ -224,23 +245,24 @@ topologies:
   # `pr` only: the pull request runs it as its own required check, while the push
   # gate keeps spending its minutes on the two traffic-plane suites.
   #
-  # Its budget is 4500 s, not the 6300 s the Multi-Node cell carries: it installs
+  # Its budget is 2700 s, not the 6300 s the Multi-Node cell carries: it installs
   # one host with no Node, no Xray and no traffic plane, runs eight cases and has
-  # no `--require-group recovery` wave, which only the two traffic-plane
+  # no `--require-group recovery` contract, which only the two traffic-plane
   # topologies run. The measured PASS cell
-  # `podman-panel-only-20261201T143148-51c5a0b5` spent 1079 s of the 4500 s, so
-  # the `pr` wave bounds one install plus the API, squad and refusal probes.
+  # `podman-panel-only-20261201T143148-51c5a0b5` spent 1079 s of the 2700 s
+  # ceiling (>2.5x margin), so the `pr` wave bounds one install plus the API,
+  # squad and refusal probes without over-allocating runner timeout.
   panel-only:
     nodes: []
     vision_combinations: []
     positive_case_counts: {}
     case_id_pattern: ""
-    runtime_budget_seconds: 4500
+    runtime_budget_seconds: 2700
     gate: [pr]
 
 runtime_budget:
-  pre_push_total_seconds: 9600
-  pr_total_seconds: 12600
+  pre_push_total_seconds: 10500
+  pr_total_seconds: 7200
   nightly_total_seconds: 14400
   on_exhaustion: INCOMPLETE
 

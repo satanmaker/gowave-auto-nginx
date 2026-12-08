@@ -10,27 +10,27 @@ A name that drifts in one of the three leaves the other two green and the gate
 open: a job deleted from the workflow still reads as an expected check in a
 review, and a required check nothing publishes blocks everybody but the bypass
 actor. `--check` judges the checked-in half offline, `--live` reads the ruleset
-back and refuses a difference, and `--artifacts` answers the other question the
-ruleset answers on GitHub — whether every topology a required check proves
-passed at one commit, because "the acceptance suite passed" is a claim about all
-of them. The width of that aggregate is read from the contract's own checks
-rather than restated here, so a check added for a new topology enters it without
-another edit; Panel-only entered it the same way when its job was added, and is
-judged there against the case list its suite declares, because a mode with no
-traffic plane owes no data-plane count.
+back and refuses a difference, `--artifacts` judges an aggregate of topologies
+at one commit, and `--verify-group` verifies a required case group across all
+four distribution artifacts of one single-wave topology matrix.
 
-Each required check retains its own name and represents one topology and group.
-Its aggregate job accepts only success from that topology's distribution matrix.
-The audit checks both sides so losing a distribution or changing the aggregate
-condition cannot silently narrow the evidence behind a required check.
+Traffic-plane matrices (`aio`, `multi-node`) run once per distribution with
+`--require-group recovery`, and their separate Lifecycle and Recovery checks
+audit all four uploaded distribution artifacts from that single wave. Both
+inline workflow steps and local composite actions under `.github/actions/` are
+expanded and audited identically so factoring shared runner setup cannot weaken
+any contract check.
 """
 from __future__ import annotations
 
 import argparse
+import fnmatch
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 import yaml
@@ -41,17 +41,24 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 CONTRACT_PATH = REPO_ROOT / "tests" / "cases" / "gates.yaml"
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
 SCHEMA = "gowave-podman-gates/v1"
+RESULT_SCHEMA = "gowave-podman-e2e-result/v1"
 
 TOPOLOGIES = ("aio", "multi-node")
 EVENTS = ("push", "pull_request", "workflow_dispatch")
 BYPASS_MODES = ("always", "pull_request")
+CHECK_MODES = ("matrix", "recovery-audit")
 SUITE_MODULE = "tools.run_podman_e2e"
+GATE_MODULE = "tools.podman_e2e.gate"
 
 # What a job needs past the suite's own deadline: checkout, the package install,
 # the container images, cleanup, the count read-back and the artifact upload. A
 # job killed at its timeout reports nothing at all — not even INCOMPLETE — so the
 # ceiling has to outlive the budget it is supposed to honour.
 GATE_HEADROOM_SECONDS = 900
+
+_INPUT_EXPR_RE = re.compile(r"\$\{\{\s*inputs\.([A-Za-z0-9_-]+)\s*\}\}")
+_OUTER_EXPR_RE = re.compile(r"^\s*\$\{\{(.*)\}\}\s*$")
+_INPUT_EQ_EMPTY_RE = re.compile(r"^\s*inputs\.([A-Za-z0-9_-]+)\s*(==|!=)\s*(?:''|\"\")\s*$")
 
 
 def load_contract(path: Path = CONTRACT_PATH) -> Dict[str, Any]:
@@ -60,12 +67,7 @@ def load_contract(path: Path = CONTRACT_PATH) -> Dict[str, Any]:
 
 
 def required_topologies(contract: Optional[Dict[str, Any]] = None) -> Tuple[str, ...]:
-    """Every topology a required check proves, in the contract's order.
-
-    The aggregate has to cover the whole required set, and the set is written
-    down once — in the contract's ``checks`` — so it is read from there instead
-    of being restated as a second list that a sixth check could leave behind.
-    """
+    """Every topology a required check proves, in the contract's order."""
     contract = load_contract() if contract is None else contract
     ordered: List[str] = []
     for check in contract.get("checks") or []:
@@ -90,12 +92,7 @@ def load_workflow(
 
 
 def triggers(document: Dict[str, Any]) -> Dict[str, Any]:
-    """The workflow's `on:` block, normalized.
-
-    PyYAML resolves an unquoted `on:` key to the boolean ``True``, so both
-    spellings are read; a trigger given as a bare string or a list is widened
-    to an empty mapping so callers always see the same shape.
-    """
+    """The workflow's `on:` block, normalized."""
     block = document.get("on")
     if block is None:
         block = document.get(True)
@@ -106,31 +103,149 @@ def triggers(document: Dict[str, Any]) -> Dict[str, Any]:
     return dict(block or {})
 
 
-def run_text(job: Dict[str, Any]) -> str:
-    """Everything a job's shell would execute, joined."""
+def _substitute_inputs(value: Any, inputs: Dict[str, str]) -> Any:
+    if isinstance(value, str):
+        return _INPUT_EXPR_RE.sub(lambda m: inputs.get(m.group(1), ""), value)
+    if isinstance(value, dict):
+        return {k: _substitute_inputs(v, inputs) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_substitute_inputs(item, inputs) for item in value]
+    return value
+
+
+def _normalize_if_expr(condition: Any) -> Optional[str]:
+    if condition is None or condition is True:
+        return ""
+    if condition is False:
+        return "false"
+    if not isinstance(condition, str):
+        return str(condition).strip()
+    expr = condition.strip()
+    wrapped = _OUTER_EXPR_RE.match(expr)
+    if wrapped is not None:
+        expr = wrapped.group(1).strip()
+    return expr
+
+
+def _is_unconditional_step_if(condition: Any, allow_always: bool = False) -> bool:
+    expr = (_normalize_if_expr(condition) or "").lower()
+    allowed = {"", "true", "success()"}
+    if allow_always:
+        allowed.add("always()")
+    return expr in allowed
+
+
+def _step_condition_active(condition: Any, inputs: Dict[str, str]) -> bool:
+    if isinstance(condition, bool):
+        return condition
+    expr = _normalize_if_expr(condition) or ""
+    if not expr:
+        return True
+    if expr.lower() in ("false", "failure()", "cancelled()"):
+        return False
+    match = _INPUT_EQ_EMPTY_RE.match(expr)
+    if match is None:
+        return True
+    name, operator = match.group(1), match.group(2)
+    value = inputs.get(name, "")
+    return (value == "") if operator == "==" else (value != "")
+
+
+def _load_local_action(uses: str, root: Path) -> Optional[Dict[str, Any]]:
+    rel = uses[2:] if uses.startswith("./") else uses
+    action_dir = (Path(root) / rel).resolve()
+    try:
+        action_dir.relative_to(Path(root).resolve())
+    except ValueError:
+        return None
+    for filename in ("action.yml", "action.yaml"):
+        candidate = action_dir / filename
+        if candidate.is_file():
+            return yaml.safe_load(candidate.read_text(encoding="utf-8")) or {}
+    return None
+
+
+def resolved_steps(job: Dict[str, Any], root: Path = REPO_ROOT) -> List[Dict[str, Any]]:
+    """Expand any local composite action (`uses: ./.github/actions/...`) into concrete steps."""
+    expanded: List[Dict[str, Any]] = []
+    for raw_step in job.get("steps") or []:
+        step = raw_step or {}
+        if not _step_condition_active(step.get("if"), {}):
+            continue
+        uses = str(step.get("uses") or "")
+        if uses.startswith("./.github/actions/"):
+            action = _load_local_action(uses, root)
+            if action is None:
+                expanded.append(dict(step))
+                continue
+            inputs: Dict[str, str] = {}
+            for key, meta in (action.get("inputs") or {}).items():
+                default = (meta or {}).get("default")
+                inputs[str(key)] = "" if default is None else str(default)
+            for key, val in (step.get("with") or {}).items():
+                inputs[str(key)] = "" if val is None else str(val)
+            parent_continue = bool(step.get("continue-on-error"))
+            parent_if = step.get("if")
+            parent_conditional = not _is_unconditional_step_if(parent_if)
+            for inner in ((action.get("runs") or {}).get("steps") or []):
+                inner = inner or {}
+                if not _step_condition_active(inner.get("if"), inputs):
+                    continue
+                resolved_inner = _substitute_inputs(dict(inner), inputs)
+                inner_expr = _normalize_if_expr(inner.get("if")) or ""
+                if inner_expr and _INPUT_EQ_EMPTY_RE.match(inner_expr) is not None:
+                    resolved_inner.pop("if", None)
+                if parent_conditional:
+                    resolved_inner["if"] = parent_if
+                if parent_continue:
+                    resolved_inner["continue-on-error"] = True
+                expanded.append(resolved_inner)
+        else:
+            expanded.append(dict(step))
+    return expanded
+
+
+def _expand_env_in_run(step: Dict[str, Any]) -> str:
+    text = str(step.get("run") or "")
+    env = step.get("env") or {}
+    if not text or not isinstance(env, dict):
+        return text
+    for key, val in env.items():
+        sval = "" if val is None else str(val)
+        quoted = f"'{sval}'"
+        text = text.replace(f'"${key}"', quoted)
+        text = text.replace(f'"${{{key}}}"', quoted)
+        text = text.replace(f"${{{key}}}", sval)
+        text = re.sub(rf"\${re.escape(str(key))}\b", lambda _m, _v=sval: _v, text)
+    return text
+
+
+def run_text(job: Dict[str, Any], root: Path = REPO_ROOT) -> str:
+    """Everything a job's shell would execute (including resolved local actions), joined."""
     return "\n".join(
-        str((step or {}).get("run") or "") for step in job.get("steps") or []
+        _expand_env_in_run(step) for step in resolved_steps(job, root=root)
     )
 
 
-def upload_name(job: Dict[str, Any]) -> str:
+def upload_name(job: Dict[str, Any], root: Path = REPO_ROOT) -> str:
     """The name the job uploads its artifacts under, when it uploads any."""
-    for step in job.get("steps") or []:
+    for step in resolved_steps(job, root=root):
         when = (step or {}).get("with") or {}
         if str(step.get("uses") or "").startswith("actions/upload-artifact"):
             return str(when.get("name") or "")
     return ""
 
 
-def job_events(job: Dict[str, Any]) -> Set[str]:
-    """The trigger events a job's `if:` allows, read coarsely.
+def download_step(job: Dict[str, Any], root: Path = REPO_ROOT) -> Optional[Dict[str, Any]]:
+    """The actions/download-artifact step of a job, when present."""
+    for step in resolved_steps(job, root=root):
+        if str(step.get("uses") or "").startswith("actions/download-artifact"):
+            return step
+    return None
 
-    A job without a condition runs for every event. One that names events runs
-    only for the ones it names, because that is the only form in use here. The
-    reading is coarse on purpose: the audit is looking for an event a check
-    promises and its job cannot receive, not re-implementing GitHub's
-    expression language.
-    """
+
+def job_events(job: Dict[str, Any]) -> Set[str]:
+    """The trigger events a job's `if:` allows, read coarsely."""
     condition = str(job.get("if") or "")
     if not condition:
         return set(EVENTS)
@@ -138,26 +253,34 @@ def job_events(job: Dict[str, Any]) -> Set[str]:
     return named or set(EVENTS)
 
 
-def suite_jobs(document: Dict[str, Any]) -> Dict[str, Dict[str, Any]]:
+def suite_jobs(document: Dict[str, Any], root: Path = REPO_ROOT) -> Dict[str, Dict[str, Any]]:
     """Every job of the workflow whose shell runs the acceptance entrypoint."""
     found: Dict[str, Dict[str, Any]] = {}
     for key, job in (document.get("jobs") or {}).items():
         job = job or {}
-        if SUITE_MODULE in run_text(job):
+        if SUITE_MODULE in run_text(job, root=root):
             found[str(job.get("name") or key)] = job
     return found
 
 
-def _topologies_of(text: str) -> Set[str]:
-    """The `--topology` values a command line names, in any spelling."""
+def _flag_values(text: str, flag: str) -> Set[str]:
+    """Values passed to ``flag`` on a command line, in ``--flag val`` or ``--flag=val`` form."""
     values: Set[str] = set()
     words = text.split()
     for position, word in enumerate(words):
-        if word == "--topology" and position + 1 < len(words):
+        if word == flag and position + 1 < len(words):
             values.add(words[position + 1].strip("\"'"))
-        elif word.startswith("--topology="):
+        elif word.startswith(f"{flag}="):
             values.add(word.split("=", 1)[1].strip("\"'"))
     return values
+
+
+def _topologies_of(text: str) -> Set[str]:
+    return _flag_values(text, "--topology")
+
+
+def _check_mode(check: Dict[str, Any]) -> str:
+    return str(check.get("mode") or "matrix")
 
 
 def contract_problems(
@@ -184,22 +307,41 @@ def contract_problems(
         else:
             problems.append(f"the contract requires {name!r} but lists no check for it")
 
+    for check in checks:
+        mode = _check_mode(check)
+        if mode not in CHECK_MODES:
+            problems.append(f"{check.get('name')!r} declares unknown mode {mode!r}")
+
+    matrix_checks = [check for check in checks if _check_mode(check) == "matrix"]
+    audit_checks = [check for check in checks if _check_mode(check) == "recovery-audit"]
+    matrix_checks_by_name = {str(check.get("name") or ""): check for check in matrix_checks}
+    audited_groups_by_source: Dict[str, Set[str]] = {}
+    for check in audit_checks:
+        source_name = str(check.get("source_check") or "")
+        group = str(check.get("group") or "")
+        if source_name and group:
+            audited_groups_by_source.setdefault(source_name, set()).add(group)
+
     jobs = document.get("jobs") or {}
-    available = suite_jobs(document)
-    claimed = set()
-    for name in names:
-        aggregates = [job for job in jobs.values() if job.get("name") == name]
+    available = suite_jobs(document, root=root)
+    claimed: Set[str] = set()
+    matrix_job_ids: Dict[str, str] = {}
+
+    for check in matrix_checks:
+        name = str(check.get("name") or "")
+        aggregates = [job for job in jobs.values() if (job or {}).get("name") == name]
         if len(aggregates) != 1:
             continue
         aggregate = aggregates[0]
         dependency = aggregate.get("needs")
         cell = jobs.get(dependency) if isinstance(dependency, str) else None
-        if not cell or SUITE_MODULE not in run_text(cell):
+        if not cell or SUITE_MODULE not in run_text(cell, root=root):
             continue
         cell_name = cell.get("name") or dependency
         if cell_name in claimed:
             problems.append(f"{name!r} shares a distribution matrix with another required check")
         claimed.add(cell_name)
+        matrix_job_ids[name] = dependency
         available.pop(cell_name, None)
         available[name] = cell
 
@@ -223,17 +365,25 @@ def contract_problems(
                 or strategy.get("fail-fast") is not False or strategy.get("max-parallel") is not None
                 or cell.get("continue-on-error")):
             problems.append(f"{name!r} must run all four distributions without masking failures")
-        if (f"--distribution '{distribution}'" not in run_text(cell)
-                or distribution not in upload_name(cell) or "${{ github.run_attempt }}" not in upload_name(cell)):
+        cell_text = run_text(cell, root=root)
+        uploaded = upload_name(cell, root=root)
+        dist_selected = (
+            f"--distribution '{distribution}'" in cell_text
+            or f'--distribution "{distribution}"' in cell_text
+            or f"--distribution {distribution}" in cell_text
+        )
+        if (not dist_selected
+                or distribution not in uploaded or "${{ github.run_attempt }}" not in uploaded):
             problems.append(f"{name!r} must select and identify each distribution in its artifacts")
 
-    for name in sorted(set(available) - set(names)):
+    matrix_names = [str(check.get("name") or "") for check in matrix_checks]
+    for name in sorted(set(available) - set(matrix_names)):
         problems.append(f"{document.get('name')}: the job {name!r} runs the acceptance suite "
                         "but the ruleset does not require it")
-    for name in sorted(set(names) - set(available)):
+    for name in sorted(set(matrix_names) - set(available)):
         problems.append(f"{document.get('name')}: no job named {name!r} runs the acceptance suite")
-    for name in sorted(set(available).intersection(names) - {
-        job.get("name") for job in jobs.values() if job.get("needs")
+    for name in sorted(set(available).intersection(matrix_names) - {
+        (job or {}).get("name") for job in jobs.values() if (job or {}).get("needs")
     }):
         problems.append(f"{name!r} does not aggregate a distribution matrix")
 
@@ -242,10 +392,6 @@ def contract_problems(
     for topology in TOPOLOGIES:
         if topology not in full:
             problems.append(f"no required check runs the full {topology} suite")
-    # Only a topology the recovery group selects cases for can be required to
-    # run them. Panel-only provisions no traffic plane and no backup of one, so a
-    # check requiring its recovery cases would pass by having nothing to run;
-    # the requirement follows the group, not the list of topologies.
     for topology in groups.GROUP_CASES[groups.RECOVERY]:
         if topology not in recovery:
             problems.append(f"no required check runs the {topology} recovery cases")
@@ -256,11 +402,6 @@ def contract_problems(
         if group not in groups.GROUPS:
             problems.append(f"{check.get('name')!r} requires the unknown case group {group!r}")
             continue
-        # A recovery check exists to make a deleted case a red verdict. A group
-        # that selects nothing for this topology would do the opposite: the run
-        # would be required to prove an empty set and would pass by having
-        # nothing to run, which is the green-looking outcome the group exists to
-        # refuse.
         try:
             groups.required_ids(str(group), str(check.get("topology")))
         except ValueError as exc:
@@ -268,12 +409,21 @@ def contract_problems(
                 f"{check.get('name')!r} requires the {group} cases, and {exc}"
             )
 
-    for check in checks:
-        name = check.get("name")
-        job = available.get(str(name))
+    for check in matrix_checks:
+        name = str(check.get("name") or "")
+        job = available.get(name)
         if job is None:
             continue
-        problems.extend(_check_problems(check, job, document))
+        implied_groups = audited_groups_by_source.get(name, set())
+        problems.extend(_matrix_check_problems(check, job, document, implied_groups, root=root))
+
+    for check in audit_checks:
+        problems.extend(
+            _recovery_audit_check_problems(
+                check, document, jobs, matrix_checks_by_name, matrix_job_ids, root=root
+            )
+        )
+
     problems.extend(_budget_problems(contract))
     problems.extend(_trigger_problems(contract, document))
     problems.extend(_lifecycle_problems(contract, root))
@@ -281,21 +431,7 @@ def contract_problems(
 
 
 def _budget_problems(contract: Dict[str, Any]) -> List[str]:
-    """The required checks have to outlive the budgets the matrix declares.
-
-    A suite stops at its declared deadline and reports what it did not run. A job
-    that GitHub kills first reports nothing, so a timeout at or below the budget
-    turns the promise into a cancelled check. The tier totals are the other half:
-    the pair of topologies behind ``pre-push`` and the two overlapping waves
-    behind ``pr`` each have a declared wall clock, and a topology budget raised
-    without raising the total would make the tier claim a bound it cannot keep.
-
-    The budgets are read for every topology the manifest declares, not only for
-    the two ``TOPOLOGIES`` the aggregate judges: a check that names a third one
-    would otherwise be exempt from the headroom rule and from the tiers that
-    spend its minutes, which is exactly the silent undercount this function
-    exists to refuse.
-    """
+    """The required checks have to outlive the budgets the matrix declares."""
     problems: List[str] = []
     manifest = matrix.load()
     checks = contract.get("checks") or []
@@ -313,8 +449,13 @@ def _budget_problems(contract: Dict[str, Any]) -> List[str]:
             problems.append(str(exc))
     for check in checks:
         name = check.get("name")
-        budget = budgets.get(str(check.get("topology")))
+        mode = _check_mode(check)
         timeout = check.get("timeout_minutes")
+        if mode == "recovery-audit":
+            if not isinstance(timeout, int) or timeout <= 0:
+                problems.append(f"{name!r} declares no bounded positive timeout_minutes")
+            continue
+        budget = budgets.get(str(check.get("topology")))
         if budget is None or not isinstance(timeout, int):
             continue
         allowed = timeout * 60
@@ -335,13 +476,25 @@ def _budget_problems(contract: Dict[str, Any]) -> List[str]:
                       f"the topologies behind pre-push ({', '.join(gated) or 'none'})")
     )
     full = {str(check.get("topology")) for check in checks if not check.get("group")}
-    recovery = {str(check.get("topology")) for check in checks if check.get("group")}
-    wave = (
-        max((budgets.get(topology, 0) for topology in full), default=0)
-        + max((budgets.get(topology, 0) for topology in recovery), default=0)
+    recovery_checks = [check for check in checks if check.get("group")]
+    full_wave = max((budgets.get(topology, 0) for topology in full), default=0)
+    recovery_costs = [
+        budgets.get(str(check.get("topology")), 0)
+        if _check_mode(check) == "matrix"
+        else (int(check.get("timeout_minutes") or 0) * 60)
+        for check in recovery_checks
+    ]
+    recovery_wave = max(recovery_costs, default=0)
+    all_audit = bool(recovery_checks) and all(
+        _check_mode(check) == "recovery-audit" for check in recovery_checks
+    )
+    wave_label = (
+        "one full wave plus recovery audit headroom"
+        if all_audit
+        else "one full wave plus one recovery wave"
     )
     problems.extend(
-        _tier_problem(manifest, "pr", wave, "one full wave plus one recovery wave")
+        _tier_problem(manifest, "pr", full_wave + recovery_wave, wave_label)
     )
     problems.extend(
         _tier_problem(manifest, "nightly", sum(budgets.values()),
@@ -364,29 +517,53 @@ def _tier_problem(manifest: Dict[str, Any], tier: str, spent: int, what: str) ->
     return []
 
 
-def _check_problems(
-    check: Dict[str, Any], job: Dict[str, Any], document: Dict[str, Any],
+def _matrix_check_problems(
+    check: Dict[str, Any],
+    job: Dict[str, Any],
+    document: Dict[str, Any],
+    implied_groups: Set[str],
+    root: Path = REPO_ROOT,
 ) -> List[str]:
-    """One required check against the job that is supposed to publish it."""
+    """One required matrix check against the job that publishes it."""
     problems: List[str] = []
     name = check["name"]
-    text = run_text(job)
+    text = run_text(job, root=root)
     named = _topologies_of(text)
     topology = check.get("topology")
     if not named:
         problems.append(f"{name!r} runs the suite without naming a --topology")
     elif named != {topology}:
         problems.append(f"{name!r} is required for {topology} but the job runs {sorted(named)}")
-    group = check.get("group")
-    declared = f"--require-group {group}" if group else None
-    if declared and declared not in text:
+
+    expected_groups = set(implied_groups)
+    if check.get("group"):
+        expected_groups.add(str(check["group"]))
+    observed_groups = _flag_values(text, "--require-group")
+    for group in sorted(expected_groups - observed_groups):
         problems.append(
-            f"{name!r} is required to prove the {group} cases but does not run {declared}"
+            f"{name!r} is required to prove the {group} cases but does not run --require-group {group}"
         )
-    if not declared and "--require-group" in text:
+    if not expected_groups and observed_groups:
         problems.append(f"{name!r} requires a case group, so its verdict is not the full suite")
     if SUITE_MODULE not in text:
         problems.append(f"{name!r} does not run {SUITE_MODULE}")
+    for step in resolved_steps(job, root=root):
+        step_run = _expand_env_in_run(step)
+        step_uses = str(step.get("uses") or "")
+        is_suite = SUITE_MODULE in step_run
+        is_trace = "tools.podman_e2e.trace" in step_run
+        is_upload = step_uses.startswith("actions/upload-artifact")
+        if not (is_suite or is_trace or is_upload):
+            continue
+        label = step.get("name") or step_uses or "run"
+        if step.get("continue-on-error"):
+            problems.append(
+                f"{name!r} masks failures with continue-on-error on step {label!r}"
+            )
+        if not _is_unconditional_step_if(step.get("if"), allow_always=is_upload):
+            problems.append(
+                f"{name!r} gates required step {label!r} behind conditional if: {step.get('if')!r}"
+            )
 
     timeout = job.get("timeout-minutes")
     if not isinstance(timeout, int) or timeout <= 0:
@@ -396,7 +573,7 @@ def _check_problems(
                         f"allows {timeout}")
 
     prefix = str(check.get("artifact_prefix") or "")
-    uploaded = upload_name(job)
+    uploaded = upload_name(job, root=root)
     if not prefix:
         problems.append(f"{name!r} names no artifact prefix, so its report is unnamed")
     elif not uploaded.startswith(prefix):
@@ -408,6 +585,177 @@ def _check_problems(
         problems.append(f"{name!r} promises to run on {event} but its if: excludes it")
     for event in sorted(allowed - promised):
         problems.append(f"{name!r} runs on {event} although the contract does not promise it")
+
+    triggers_ = triggers(document)
+    for event in sorted(promised - set(triggers_)):
+        problems.append(f"{document.get('workflow')}: {event} is not a trigger, so "
+                        f"{name!r} cannot run for it")
+    return problems
+
+
+def _recovery_audit_check_problems(
+    check: Dict[str, Any],
+    document: Dict[str, Any],
+    jobs: Dict[str, Any],
+    matrix_checks_by_name: Dict[str, Dict[str, Any]],
+    matrix_job_ids: Dict[str, str],
+    root: Path = REPO_ROOT,
+) -> List[str]:
+    """One artifact-backed recovery-audit check against its job and source matrix."""
+    problems: List[str] = []
+    name = str(check.get("name") or "")
+    topology = str(check.get("topology") or "")
+    source_topology = str(check.get("source_topology") or "")
+    source_check_name = str(check.get("source_check") or "")
+    group = str(check.get("group") or "")
+
+    if not group:
+        problems.append(f"{name!r} is mode recovery-audit but declares no group")
+    if source_topology != topology:
+        problems.append(
+            f"{name!r} declares source_topology {source_topology!r}, expected {topology!r}"
+        )
+    source_check = matrix_checks_by_name.get(source_check_name)
+    if source_check is None:
+        problems.append(
+            f"{name!r} names source_check {source_check_name!r}, which is not a matrix check"
+        )
+    elif str(source_check.get("topology") or "") != topology:
+        problems.append(
+            f"{name!r} points at source_check {source_check_name!r} of topology "
+            f"{source_check.get('topology')!r}, not {topology!r}"
+        )
+
+    matches = [job for job in jobs.values() if (job or {}).get("name") == name]
+    if len(matches) != 1:
+        problems.append(f"{document.get('name')}: no unique job named {name!r} audits {group or 'recovery'}")
+        return problems
+    job = matches[0]
+
+    if job.get("strategy") or job.get("continue-on-error"):
+        problems.append(f"{name!r} must be a single non-masking audit job, not a duplicate matrix")
+    text = run_text(job, root=root)
+    if SUITE_MODULE in text:
+        problems.append(f"{name!r} must audit primary matrix artifacts rather than re-running {SUITE_MODULE}")
+
+    steps = resolved_steps(job, root=root)
+    expected_dep = matrix_job_ids.get(source_check_name)
+    if expected_dep:
+        if job.get("needs") != expected_dep:
+            problems.append(
+                f"{name!r} must depend on {expected_dep!r} (needs={job.get('needs')!r})"
+            )
+        expected_matrix_env = "${{ needs." + expected_dep + ".result }}"
+        has_result_gate = any(
+            (step or {}).get("env") == {"MATRIX_RESULT": expected_matrix_env}
+            and str((step or {}).get("run") or "").strip() == 'test "$MATRIX_RESULT" = success'
+            and not (step or {}).get("continue-on-error")
+            and _is_unconditional_step_if((step or {}).get("if"))
+            for step in steps
+        )
+        if not has_result_gate:
+            problems.append(f"{name!r} must require success from its source matrix {expected_dep!r}")
+
+    condition = str(job.get("if") or "")
+    promised = set(check.get("events") or [])
+    if promised == set(EVENTS):
+        if not condition.startswith("always()"):
+            problems.append(f"{name!r} must check failed or skipped source matrices (missing always())")
+    else:
+        if not re.match(r"^\s*always\(\)\s*&&", condition):
+            problems.append(
+                f"{name!r} must conjoin always() with its event filter (`always() && (...)`), got {condition!r}"
+            )
+    allowed = job_events(job)
+    for event in sorted(promised - allowed):
+        problems.append(f"{name!r} promises to run on {event} but its if: excludes it")
+    for event in sorted(allowed - promised):
+        problems.append(f"{name!r} runs on {event} although the contract does not promise it")
+
+    timeout = job.get("timeout-minutes")
+    if not isinstance(timeout, int) or timeout <= 0:
+        problems.append(f"{name!r} declares no bounded timeout-minutes")
+    elif timeout != check.get("timeout_minutes"):
+        problems.append(
+            f"{name!r} declares {check.get('timeout_minutes')} minutes, the job allows {timeout}"
+        )
+
+    prefix = str(check.get("artifact_prefix") or "")
+    if source_check and prefix != str(source_check.get("artifact_prefix") or ""):
+        problems.append(
+            f"{name!r} artifact_prefix {prefix!r} disagrees with source check "
+            f"{source_check.get('artifact_prefix')!r}"
+        )
+    dl = download_step(job, root=root)
+    download_dir = ""
+    if dl is None:
+        problems.append(f"{name!r} does not download primary matrix artifacts")
+    else:
+        if dl.get("continue-on-error"):
+            problems.append(f"{name!r} must not mask download-artifact failures with continue-on-error")
+        if not _is_unconditional_step_if(dl.get("if")):
+            problems.append(
+                f"{name!r} must not gate download-artifact behind conditional if: {dl.get('if')!r}"
+            )
+        dl_with = (dl or {}).get("with") or {}
+        pattern = str(dl_with.get("pattern") or "")
+        download_dir = str(dl_with.get("path") or "")
+        if not prefix or not pattern.startswith(prefix):
+            problems.append(
+                f"{name!r} must download artifacts matching {prefix}*, got {pattern!r}"
+            )
+        if "${{ github.run_id }}" not in pattern or "${{ github.run_attempt }}" not in pattern:
+            problems.append(
+                f"{name!r} must scope downloaded artifacts to run_id and run_attempt"
+            )
+        if prefix and pattern:
+            unmatched_distros = [
+                distro
+                for distro in sorted(target_image.DISTRIBUTIONS)
+                if not fnmatch.fnmatchcase(
+                    f"{prefix}{distro}-${{{{ github.run_id }}}}-${{{{ github.run_attempt }}}}",
+                    pattern,
+                )
+            ]
+            if unmatched_distros:
+                problems.append(
+                    f"{name!r} download pattern {pattern!r} does not match all distributions "
+                    f"(misses {unmatched_distros})"
+                )
+        if dl_with.get("merge-multiple") is not False:
+            problems.append(f"{name!r} must download artifacts with merge-multiple: false")
+        if not download_dir:
+            problems.append(f"{name!r} must download artifacts into an explicit path")
+
+    if GATE_MODULE not in text:
+        problems.append(f"{name!r} does not run {GATE_MODULE} --verify-group")
+    else:
+        for step in steps:
+            if GATE_MODULE not in _expand_env_in_run(step):
+                continue
+            if step.get("continue-on-error"):
+                problems.append(
+                    f"{name!r} must not mask {GATE_MODULE} failures with continue-on-error"
+                )
+            if not _is_unconditional_step_if(step.get("if")):
+                problems.append(
+                    f"{name!r} must not gate {GATE_MODULE} behind conditional if: {step.get('if')!r}"
+                )
+        verified_groups = _flag_values(text, "--verify-group")
+        verified_topos = _flag_values(text, "--topology")
+        verified_dirs = _flag_values(text, "--artifacts")
+        if group and verified_groups != {group}:
+            problems.append(
+                f"{name!r} must run --verify-group {group}, got {sorted(verified_groups)}"
+            )
+        if verified_topos != {topology}:
+            problems.append(
+                f"{name!r} is required for {topology} but audits {sorted(verified_topos)}"
+            )
+        if download_dir and verified_dirs != {download_dir}:
+            problems.append(
+                f"{name!r} must audit --artifacts {download_dir}, got {sorted(verified_dirs)}"
+            )
 
     triggers_ = triggers(document)
     for event in sorted(promised - set(triggers_)):
@@ -429,8 +777,6 @@ def _trigger_problems(
             continue
         options = block.get(event)
         if options is None:
-            # A bare `pull_request:` parses to `{pull_request: None}`: the key is
-            # there, the trigger runs, and it simply carries no options.
             continue
         if not isinstance(options, dict):
             continue
@@ -548,14 +894,45 @@ def _read_result(run: Path) -> Tuple[Optional[Dict[str, Any]], str]:
         return None, f"{run}: result.json cannot be read back ({error})"
 
 
-def aggregate_problems(directory: Path) -> List[str]:
-    """Judge every topology a required check proves, not one run of one.
+def _discover_run_dirs(directory: Path) -> List[Path]:
+    """Find every top-level run directory under ``directory`` (recursively, skipping evidence/)."""
+    root = Path(directory)
+    if not root.is_dir():
+        return []
+    found: List[Path] = []
+    for result_file in sorted(root.rglob("result.json")):
+        rel = result_file.relative_to(root)
+        if "evidence" in rel.parts:
+            continue
+        found.append(result_file.parent)
+    return found
 
-    Only the newest finished run of each topology is read, because that is what
-    a reviewer would look at: an older green run of the same topology does not
-    make a newer red one disappear. A topology with no finished run is the
-    central refusal — the aggregate is unproven, not PASS.
-    """
+
+def product_identity_problems(records: Sequence[Dict[str, Any]]) -> List[str]:
+    products = [(record.get("environment") or {}).get("product") for record in records]
+    if not any(product is not None for product in products):
+        return []
+    problems: List[str] = []
+    identities: Set[Tuple[str, str, str]] = set()
+    for product in products:
+        if not isinstance(product, dict) or product.get("product_source_kind") != "runtime":
+            problems.append("runtime evidence is mixed with source or missing product identity")
+            continue
+        values = tuple(str(product.get(key) or "") for key in (
+            "product_commit", "runtime_archive_sha256", "runtime_manifest_sha256",
+        ))
+        if not all(re.fullmatch(r"[0-9a-f]{" + str(length) + r"}", value)
+                   for value, length in zip(values, (40, 64, 64))):
+            problems.append("runtime product identity has missing or malformed commit/digests")
+            continue
+        identities.add(values)
+    if len(identities) > 1:
+        problems.append("runtime evidence measured different product commits or digests")
+    return problems
+
+
+def aggregate_problems(directory: Path) -> List[str]:
+    """Judge every topology a required check proves, not one run of one."""
     problems: List[str] = []
     runs = trace.run_directories(Path(directory))
     if not runs:
@@ -590,6 +967,126 @@ def aggregate_problems(directory: Path) -> List[str]:
         problems.extend(trace.run_count_problems(run))
     if len(commits) > 1:
         problems.append(f"the runs measured different commits: {sorted(commits)}")
+    problems.extend(product_identity_problems([data for _, data in latest.values()]))
+    return problems
+
+
+def verify_group_problems(directory: Path, group: str, topology: str) -> List[str]:
+    """Verify every required distribution passed ``group`` for ``topology`` at one commit."""
+    try:
+        required = groups.required_ids(group, topology)
+    except ValueError as error:
+        return [str(error)]
+
+    root = Path(directory)
+    runs = _discover_run_dirs(root)
+    if not runs:
+        return [
+            f"{root}: holds no finished run (no result.json), so {group}/{topology} is unproven"
+        ]
+
+    problems: List[str] = []
+    expected_distributions = sorted(target_image.DISTRIBUTIONS)
+    by_distribution: Dict[str, List[Tuple[Path, Dict[str, Any]]]] = {}
+
+    for run in runs:
+        data, error = _read_result(run)
+        if data is None:
+            problems.append(error)
+            continue
+        if data.get("schema") != RESULT_SCHEMA:
+            problems.append(f"{run}: records schema {data.get('schema')!r}, expected {RESULT_SCHEMA!r}")
+            continue
+        run_topology = str(data.get("topology") or "")
+        if run_topology != topology:
+            problems.append(f"{run}: records topology {run_topology!r}, expected {topology!r}")
+            continue
+        distribution = str(data.get("distribution") or "")
+        if distribution not in target_image.DISTRIBUTIONS:
+            problems.append(
+                f"{run}: records unknown or missing distribution {distribution!r}"
+            )
+            continue
+        by_distribution.setdefault(distribution, []).append((run, data))
+
+    for distribution in expected_distributions:
+        entries = by_distribution.get(distribution) or []
+        if not entries:
+            problems.append(
+                f"{root}: missing distribution {distribution!r} for {topology} {group} audit"
+            )
+        elif len(entries) > 1:
+            names = [entry[0].name for entry in entries]
+            problems.append(
+                f"{distribution}: multiple runs found ({names}); expected exactly one per distribution"
+            )
+
+    commits: Set[str] = set()
+    for distribution in sorted(by_distribution):
+        for run, data in by_distribution[distribution]:
+            if data.get("overall") != "PASS":
+                problems.append(
+                    f"{distribution} ({run.name}): overall is {data.get('overall')!r}, expected 'PASS'"
+                )
+            commit = str(((data.get("environment") or {}).get("repository") or {}).get("commit") or "")
+            if commit:
+                commits.add(commit)
+            else:
+                problems.append(
+                    f"{distribution} ({run.name}): records no commit, so it cannot be tied to the tree"
+                )
+            for count_problem in trace.run_count_problems(run):
+                problems.append(f"{distribution}: {count_problem}")
+
+            case_results = [
+                SimpleNamespace(id=(entry or {}).get("id"), status=(entry or {}).get("status"))
+                for entry in (data.get("cases") or [])
+            ]
+            for unmet_item in groups.unmet(required, case_results, passing="PASS"):
+                problems.append(f"{distribution} ({run.name}): {group} case {unmet_item}")
+
+            recorded_groups = (data.get("environment") or {}).get("required_groups")
+            if recorded_groups is not None:
+                if not isinstance(recorded_groups, dict):
+                    problems.append(
+                        f"{distribution} ({run.name}): malformed environment.required_groups "
+                        f"({type(recorded_groups).__name__})"
+                    )
+                elif group not in recorded_groups:
+                    problems.append(
+                        f"{distribution} ({run.name}): environment.required_groups omits {group!r}"
+                    )
+                else:
+                    record = recorded_groups[group]
+                    if not isinstance(record, dict):
+                        problems.append(
+                            f"{distribution} ({run.name}): malformed required_groups.{group} "
+                            f"({type(record).__name__})"
+                        )
+                    else:
+                        recorded_topology = str(record.get("topology") or "")
+                        if recorded_topology != topology:
+                            problems.append(
+                                f"{distribution} ({run.name}): recorded required_groups.{group}.topology="
+                                f"{recorded_topology!r}, expected {topology!r}"
+                            )
+                        recorded_unmet = record.get("unmet") or []
+                        if recorded_unmet:
+                            problems.append(
+                                f"{distribution} ({run.name}): recorded required_groups.{group}.unmet={recorded_unmet}"
+                            )
+                        recorded_req = set(record.get("required") or [])
+                        missing_recorded = sorted(set(required) - recorded_req)
+                        if missing_recorded:
+                            problems.append(
+                                f"{distribution} ({run.name}): recorded required_groups.{group} omitted {missing_recorded}"
+                            )
+
+    if len(commits) > 1:
+        problems.append(f"the distribution runs measured different commits: {sorted(commits)}")
+    problems.extend(product_identity_problems([
+        data for entries in by_distribution.values() for _, data in entries
+    ]))
     return problems
 
 
@@ -603,8 +1100,32 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--live", action="store_true",
                         help="also read the ruleset back through the GitHub API")
     parser.add_argument("--artifacts", metavar="DIRECTORY",
-                        help="judge a root of finished runs as one aggregate")
+                        help="judge a root of finished runs as one aggregate or with --verify-group")
+    parser.add_argument("--verify-group", metavar="GROUP",
+                        help="verify a required case group across all four distribution artifacts")
+    parser.add_argument("--topology", metavar="TOPOLOGY",
+                        help="target topology for --verify-group (e.g. aio or multi-node)")
     arguments = parser.parse_args(list(sys.argv[1:] if argv is None else argv))
+
+    if arguments.verify_group:
+        if not arguments.topology or not arguments.artifacts:
+            parser.error("--verify-group requires both --topology and --artifacts")
+        problems = verify_group_problems(
+            Path(arguments.artifacts), arguments.verify_group, arguments.topology
+        )
+        if problems:
+            print(
+                f"gate: {arguments.verify_group}/{arguments.topology} audit failed under "
+                f"{arguments.artifacts}"
+            )
+            for problem in problems:
+                print(f"  - {problem}")
+            return 1
+        print(
+            f"gate: {arguments.verify_group}/{arguments.topology} passed across all "
+            f"{len(target_image.DISTRIBUTIONS)} distributions at one commit under {arguments.artifacts}"
+        )
+        return 0
 
     if arguments.artifacts:
         problems = aggregate_problems(Path(arguments.artifacts))
@@ -616,7 +1137,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         print(f"gate: every required topology passed at one commit under {arguments.artifacts}")
         return 0
     if not arguments.check and not arguments.live:
-        parser.error("nothing to do: pass --check, --live or --artifacts")
+        parser.error("nothing to do: pass --check, --live, --artifacts or --verify-group")
 
     contract = load_contract()
     document = load_workflow(contract)

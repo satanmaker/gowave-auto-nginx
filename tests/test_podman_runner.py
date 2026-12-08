@@ -632,7 +632,8 @@ class TestFailureDiagnosticsHook(unittest.TestCase):
         report = json.loads((context.artifact_dir / "result.json").read_text())
         self.assertEqual(report["cases"][0]["status"], FAIL)
         self.assertIn("mismatch", report["cases"][0]["message"])
-        self.assertIn("failure diagnostics: RuntimeError: podman ps timed out", report["cases"][0]["message"])
+        self.assertIn("failure diagnostics: collector failed", report["cases"][0]["message"])
+        self.assertNotIn("podman ps timed out", report["cases"][0]["message"])
         self.assertEqual(report["overall"], FAIL)
 
     def test_the_bundle_is_named_by_the_case_that_failed(self):
@@ -737,13 +738,25 @@ class TestPodmanDiagnosticsBundle(unittest.TestCase):
             path = f"evidence/diagnostics/AIO-05/{area}.txt"
             self.assertIn(path, written)
             text = self.read(path)
-            self.assertIn("aio-abcdef12 (running)", text)
-            self.assertIn("worker-abcdef12 (exited)", text)
-            self.assertIn("[bundle complete: 2 container(s) probed]", text)
+            self.assertIn("container (running)", text)
+            self.assertIn("container (exited)", text)
+            self.assertIn("[bundle incomplete: 2 probe(s)]", text)
         index = self.read("evidence/diagnostics/AIO-05/index.txt")
         self.assertIn("AIO-05", index)
-        self.assertIn("the panel route answered 502", index)
-        self.assertIn("probes run: 16, not run: 0", index)
+        self.assertNotIn("the panel route answered 502", index)
+        self.assertIn("probes attempted: 16, incomplete: 16", index)
+
+    def test_probe_exports_only_allowed_typed_facts(self):
+        podman = FakePodman([{"name": "aio", "state": "running"}],
+                            output="nginx=active\ntcp_443=yes\nnginx_config=yes\npanel_reachable=yes\nsecret=PRIVATE")
+        self.bundle(podman)
+        service = self.read("evidence/diagnostics/AIO-05/service.txt")
+        network = self.read("evidence/diagnostics/AIO-05/network.txt")
+        self.assertIn("nginx=active", service)
+        self.assertIn("tcp_443=yes", network)
+        endpoint = self.read("evidence/diagnostics/AIO-05/endpoint.txt")
+        self.assertIn("panel_reachable=yes", endpoint)
+        self.assertNotIn("PRIVATE", service + network + endpoint)
 
     def test_a_probe_that_cannot_run_is_reported_and_the_rest_still_runs(self):
         written = self.bundle(FakePodman(
@@ -753,16 +766,20 @@ class TestPodmanDiagnosticsBundle(unittest.TestCase):
         ))
         self.assertEqual(len(written), len(self.AREA_NAMES) + 1)
         text = self.read("evidence/diagnostics/AIO-05/network.txt")
-        self.assertIn("[probe could not run: TimeoutError: podman exec did not answer within 25s]", text)
-        self.assertIn("probe output on aio-abcdef12", text)
+        self.assertIn("[probe could not run]", text)
+        self.assertIn("tcp_443=unknown", text)
+        self.assertNotIn("podman exec did not answer", text)
+        self.assertNotIn("probe output", text)
+        index = self.read("evidence/diagnostics/AIO-05/index.txt")
+        self.assertIn("probes attempted: 16, incomplete: 16", index)
 
     def test_an_exhausted_budget_is_visible_in_every_file(self):
         written = self.bundle(FakePodman([{"name": "aio-abcdef12", "state": "running"}]), budget_seconds=0)
         self.assertEqual(len(written), len(self.AREA_NAMES) + 1)
         text = self.read("evidence/diagnostics/AIO-05/systemd.txt")
         self.assertIn("the diagnostic bundle ran out of time", text)
-        self.assertIn("[bundle truncated: 1 probe(s) not run]", text)
-        self.assertIn("probes run: 0, not run: 8", self.read("evidence/diagnostics/AIO-05/index.txt"))
+        self.assertIn("[bundle incomplete: 1 probe(s)]", text)
+        self.assertIn("probes attempted: 0, incomplete: 8", self.read("evidence/diagnostics/AIO-05/index.txt"))
 
     def test_the_bundle_is_redacted(self):
         secret = "SuperSecretPassword12345"
@@ -771,22 +788,58 @@ class TestPodmanDiagnosticsBundle(unittest.TestCase):
         self.bundle(podman)
         text = self.read("evidence/diagnostics/AIO-05/operator.txt")
         self.assertNotIn(secret, text)
-        self.assertIn("password=", text)
+        self.assertNotIn("password=", text)
 
     def test_the_operator_area_asks_for_the_hosts_own_identity(self):
         """RED-02 names OS/kernel/version and package versions; the probe asks."""
-        script = next(area for area in self.diagnostics.AREAS if area.name == "operator").script
-        self.assertIn("uname -a", script)
-        self.assertIn("/etc/os-release", script)
-        self.assertIn("dpkg-query", script)
-        self.assertIn("${binary:Package}=${Version}", script)
+        scripts = []
+        class RecordingPodman(FakePodman):
+            def exec_bash(self, name, script, check=False, timeout=0):
+                scripts.append(script)
+                return super().exec_bash(name, script, check=check, timeout=timeout)
+
+        self.bundle(RecordingPodman([{"name": "aio", "state": "running"}]))
+        self.assertTrue(any("uname -r" in script and "/etc/os-release" in script
+                            and "dpkg-query" in script for script in scripts))
 
     def test_no_area_reads_private_key_material(self):
         """RED-02 asks for certificate metadata without private keys; nobody asks for a key."""
-        for area in self.diagnostics.AREAS:
-            with self.subTest(area=area.name):
-                self.assertNotIn("privkey", area.script)
-                self.assertNotIn("PRIVATE KEY", area.script)
+        scripts = []
+        class RecordingPodman(FakePodman):
+            def exec_bash(self, name, script, check=False, timeout=0):
+                scripts.append(script)
+                return super().exec_bash(name, script, check=check, timeout=timeout)
+
+        self.bundle(RecordingPodman([{"name": "aio", "state": "running"}]))
+        self.assertEqual(len(scripts), len(self.diagnostics.AREAS))
+        for script in scripts:
+            self.assertNotIn("privkey", script)
+            self.assertNotIn("PRIVATE KEY", script)
+
+    def test_the_firewall_policy_falls_back_to_the_ufw_default(self):
+        scripts = []
+        class RecordingPodman(FakePodman):
+            def exec_bash(self, name, script, check=False, timeout=0):
+                scripts.append(script)
+                return super().exec_bash(name, script, check=check, timeout=timeout)
+
+        self.bundle(RecordingPodman([{"name": "aio", "state": "running"}]))
+        network = next(script for script in scripts if "ufw status" in script)
+        self.assertIn("ufw status verbose", network)
+        self.assertIn("(incoming)", network)
+
+    def test_tls_probe_reads_the_listener_not_a_certificate_file(self):
+        scripts = []
+        class RecordingPodman(FakePodman):
+            def exec_bash(self, name, script, check=False, timeout=0):
+                scripts.append(script)
+                return super().exec_bash(name, script, check=check, timeout=timeout)
+
+        self.bundle(RecordingPodman([{"name": "aio", "state": "running"}]))
+        tls = next(script for script in scripts if "openssl s_client" in script)
+        self.assertIn("127.0.0.1:443", tls)
+        self.assertIn("-servername", tls)
+        self.assertNotIn("fullchain.pem", tls)
 
     def test_no_container_still_leaves_an_index(self):
         written = self.bundle(FakePodman([]))
@@ -797,8 +850,9 @@ class TestPodmanDiagnosticsBundle(unittest.TestCase):
     def test_a_listing_failure_is_reported_instead_of_raised(self):
         written = self.bundle(FakePodman([], listing_error=RuntimeError("podman is gone")))
         self.assertEqual(len(written), len(self.AREA_NAMES) + 1)
-        self.assertIn("container listing failed: RuntimeError: podman is gone",
-                      self.read("evidence/diagnostics/AIO-05/index.txt"))
+        index = self.read("evidence/diagnostics/AIO-05/index.txt")
+        self.assertIn("container listing failed: unavailable", index)
+        self.assertNotIn("podman is gone", index)
 
     def test_an_awkward_case_id_cannot_escape_the_evidence_directory(self):
         self.result.id = "../../etc/passwd"

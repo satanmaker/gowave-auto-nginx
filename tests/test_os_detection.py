@@ -161,7 +161,7 @@ class TestOSDetection(unittest.TestCase):
         cover = body.index("cover_server_ip=$(resolve_panel_ipv4)")
         self.assertLess(contract, bootstrap)
         self.assertLess(contract, body.index("check_os"))
-        self.assertLess(contract, body.index("systemctl stop nginx"))
+        self.assertNotIn("systemctl stop nginx", body[:body.index("run_preflight_panel")])
         self.assertLess(contract, body.index("run_preflight_panel"))
         # The call, not the word: the comment above the contract names the step
         # it is compared against, and a bare substring search reads that mention
@@ -328,7 +328,7 @@ install_pinned_nginx debian trixie
 source "{MODULE_PATH}"
 detect_os() {{ OS_ID=debian; OS_CODENAME=trixie; }}
 check_prerequisites() {{ return 0; }}
-ensure_systemd_resolved() {{ :; }}
+configure_dot() {{ return "${{DOT_RC:-0}}"; }}
 install_pinned_nginx() {{ printf '%s:%s\\n' "$1" "$2"; return "${{PIN_RC:-0}}"; }}
 install_prerequisites
 '''
@@ -338,6 +338,20 @@ install_prerequisites
         refused = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10,
                                  env={**os.environ, "PIN_RC": "1"})
         self.assertNotEqual(refused.returncode, 0)
+        # The resolver step runs before the vendor download: a host whose
+        # resolution could not be restored must not fetch the signing key.
+        dns_refused = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=10,
+                                     env={**os.environ, "DOT_RC": "1"})
+        self.assertNotEqual(dns_refused.returncode, 0)
+        self.assertNotIn("debian:trixie", dns_refused.stdout)
+
+    def test_the_resolver_step_precedes_the_nginx_package_step(self):
+        text = MODULE_PATH.read_text(encoding="utf-8")
+        body = text[text.index("install_prerequisites() {"):]
+        body = body[:body.index("\n}\n")]
+        self.assertEqual(body.count("configure_dot"), 1)
+        self.assertLess(body.index("configure_dot"), body.index("install_pinned_nginx"))
+        self.assertNotIn("ensure_systemd_resolved", text)
 
     def test_required_packages_inventory(self):
         res = self.run_bash_fn("get_required_packages")
@@ -355,7 +369,6 @@ install_prerequisites
             "openssl",
             "ufw",
             "fail2ban",
-            "systemd-resolved",
             "iproute2",
             "ca-certificates",
             "openssh-client",

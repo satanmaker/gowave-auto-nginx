@@ -107,7 +107,7 @@ The system SHALL link Config Profiles and active inbounds to GoWave nodes using 
 
 #### Scenario: Successful node profile association
 
-- **GIVEN** an active GoWave Node and a provisioned unified Config Profile containing that Profile's inbounds — four without a Vision inbound and five with it enabled
+- **GIVEN** an active GoWave Node and a newly provisioned unified Config Profile with five default inbounds, including Hysteria2, plus one if Vision is enabled
 - **WHEN** `POST /api/nodes` or `PATCH /api/nodes/{uuid}` is sent with `configProfile.activeConfigProfileUuid` and array `configProfile.activeInbounds` containing every UUID belonging to that profile
 - **THEN** GoWave responds with HTTP 200/201 confirming `activeConfigProfileUuid` and `activeInbounds` are bound to the node, and the node receives the compiled Xray config.
 
@@ -127,7 +127,7 @@ The system SHALL link Config Profiles and active inbounds to GoWave nodes using 
 
 - **GIVEN** a provisioned unified Config Profile in GoWave Panel
 - **WHEN** the installer queries `GET /api/config-profiles/{uuid}/computed-config`
-- **THEN** GoWave responds with HTTP 200, `response.config` is valid parseable JSON containing exactly the profile's inbounds — four without Vision and five with an enabled Vision inbound — with populated `streamSettings.security` fields, REALITY settings with valid keys on port 8443, and zero top-level error fields.
+- **THEN** GoWave responds with HTTP 200 and parseable JSON containing exactly the expected profile inventory, with populated `streamSettings.security` fields, valid REALITY keys on port 8443 and zero top-level error fields. For a new node this is five inbounds without Vision and six with it. GoWave Node applies Hysteria2 on UDP/443 alongside the existing TCP transports.
 
 #### Scenario: Internal squad inbound union update via PATCH /api/internal-squads
 
@@ -544,3 +544,34 @@ The documentation SHALL name the Panel and Node releases this tree is written ag
 - **GIVEN** an operator who asks how to move to a newer Panel or Node
 - **WHEN** the documentation answers
 - **THEN** it says the update arrives with a script release and that a manual version change is unsupported and carries no guarantee
+
+### Requirement: Worker resume verifies the recorded machine
+The installer SHALL record a locally comparable machine binding through trusted SSH before registering a planned Worker in the Panel. Resume and selective retry SHALL confirm that binding before accepting a saved registration, repairing its associations or recreating missing Panel objects. The binding SHALL NOT contain credentials or expose raw machine identifiers in diagnostics.
+
+#### Scenario: Matching Worker keeps its registration
+- **WHEN** trusted SSH confirms the recorded machine and readback confirms its existing Panel records and readiness
+- **THEN** resume preserves the recorded UUID associations and does not reinstall the Worker.
+
+#### Scenario: Verified Worker has repairable association drift
+- **WHEN** trusted SSH confirms the recorded machine and independent Panel readback identifies a repairable association drift without ownership ambiguity
+- **THEN** any repair SHALL be limited to that Worker's recorded associations under the existing recovery contract, and resume SHALL verify the resulting state before reporting success.
+
+#### Scenario: Replacement or unreadable Worker is held
+- **WHEN** the observed machine differs, trusted SSH fails, or the machine evidence is unavailable or unusable
+- **THEN** resume reports the specific reason, leaves that Worker's Panel objects untouched, and neither accepts the saved registration as verified nor schedules it for recreation.
+
+#### Scenario: A legacy registration has no machine binding
+- **WHEN** an existing or possibly registered Worker has a readable checkpoint without a machine binding
+- **THEN** resume leaves its Panel objects untouched and explains how to reconcile the Worker explicitly outside automatic resume; it does not adopt the first machine that answers.
+
+#### Scenario: Verified machine with ambiguous Panel ownership is held
+- **WHEN** trusted SSH confirms the recorded machine but Panel ownership cannot be established unambiguously
+- **THEN** resume and selective retry report the ownership uncertainty, leave that Worker's Panel objects untouched, and neither accept the saved registration nor schedule recreation.
+
+#### Scenario: A never-started Worker follows fresh onboarding
+- **WHEN** durable operation evidence establishes that registration never started for the reviewed Worker and Panel readback shows no conflicting records
+- **THEN** the normal confirmed onboarding can proceed after obtaining and persisting a new trusted machine binding for that plan key.
+
+#### Scenario: Missing operation evidence does not prove first onboarding
+- **WHEN** operation evidence is missing or inconclusive and Panel readback finds no registration
+- **THEN** resume and selective retry hold that Worker for explicit reconciliation instead of treating it as never started or creating Panel objects.

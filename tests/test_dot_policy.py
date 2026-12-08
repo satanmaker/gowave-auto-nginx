@@ -146,7 +146,7 @@ class TestDotPolicy(DotHost, unittest.TestCase):
                        '/org/freedesktop/resolve1', 'org.freedesktop.resolve1.Manager', 'DNSOverTLS'),
                       host.calls)
         queries = [args[-1] for args in host.calls if args[0] == 'resolvectl' and args[1] == 'query']
-        self.assertEqual(queries, ['cloudflare.com', 'debian.org'])
+        self.assertEqual(queries, ['cloudflare.com', 'nginx.org'])
 
     def test_required_is_verified_against_the_strict_mode(self):
         result, _ = self.prepare(FakeHost(mode='s "yes"'), policy='required')

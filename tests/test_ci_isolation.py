@@ -22,6 +22,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 ci_isolation = sys.modules[__name__]
 WORKFLOWS = REPO_ROOT / ".github" / "workflows"
+ACTIONS = REPO_ROOT / ".github" / "actions"
 
 # Programs that would let a job act on a machine outside the runner. The list is
 # about the shell a step gets, not about the products: the podman gates drive
@@ -47,6 +48,16 @@ def workflow_paths():
     return sorted(set(paths))
 
 
+def action_paths():
+    """Every local composite action file under .github/actions/, recursively."""
+    if not ACTIONS.is_dir():
+        return []
+    paths = []
+    for pattern in WORKFLOW_SUFFIXES:
+        paths.extend(ACTIONS.rglob(pattern))
+    return sorted(set(paths))
+
+
 def documents():
     return {
         path.name: yaml.safe_load(path.read_text(encoding="utf-8"))
@@ -54,11 +65,40 @@ def documents():
     }
 
 
+def action_documents():
+    return {
+        str(path.relative_to(ACTIONS)): yaml.safe_load(path.read_text(encoding="utf-8"))
+        for path in action_paths()
+    }
+
+
 def run_commands(document):
-    for job in document["jobs"].values():
-        for step in job.get("steps", []):
-            if "run" in step:
+    for job in (document or {}).get("jobs", {}).values():
+        for step in (job or {}).get("steps", []):
+            if "run" in (step or {}):
                 yield step["run"]
+
+
+def action_run_commands(document):
+    for step in ((document or {}).get("runs") or {}).get("steps", []):
+        if "run" in (step or {}):
+            yield step["run"]
+
+
+def all_ci_documents():
+    """Both workflows and local composite actions as (label, commands_iter) pairs."""
+    for name, document in documents().items():
+        yield name, list(run_commands(document))
+    for rel_name, document in action_documents().items():
+        yield f".github/actions/{rel_name}", list(action_run_commands(document))
+
+
+def all_ci_paths():
+    """Both workflow files and local composite action files as (label, path) pairs."""
+    for path in workflow_paths():
+        yield path.name, path
+    for path in action_paths():
+        yield f".github/actions/{path.relative_to(ACTIONS)}", path
 
 
 class TestAWorkflowWithTheYamlSuffixIsReadToo(unittest.TestCase):
@@ -96,29 +136,87 @@ class TestAWorkflowWithTheYamlSuffixIsReadToo(unittest.TestCase):
         # The gate above is driven through the module, so the name has to resolve.
         self.assertIs(sys.modules[__name__], ci_isolation)
 
+    def test_an_unsafe_composite_action_turns_the_isolation_gates_red(self):
+        action = {
+            "name": "probe-action",
+            "runs": {
+                "using": "composite",
+                "steps": [
+                    {"shell": "bash", "run": "echo ${{ secrets.GOWAVE_TOKEN }}"},
+                    {"shell": "bash", "run": "ssh root@192.0.2.1 true"},
+                    {"shell": "bash", "run": "python3 tools/run_live_vps.py"},
+                ],
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            actions_root = Path(directory)
+            probe_dir = actions_root / "unsafe-probe"
+            probe_dir.mkdir(parents=True)
+            (probe_dir / "action.yml").write_text(
+                yaml.safe_dump(action, sort_keys=True), encoding="utf-8"
+            )
+            original = ci_isolation.ACTIONS
+            try:
+                ci_isolation.ACTIONS = actions_root
+                self.assertIn("unsafe-probe/action.yml", ci_isolation.action_documents())
+                suite = ci_isolation.TestNormalCiIsolation()
+                with self.assertRaises(AssertionError):
+                    suite.test_no_workflow_reads_a_secret_or_a_repository_variable()
+                with self.assertRaises(AssertionError):
+                    suite.test_no_job_shells_out_to_a_remote_host()
+                with self.assertRaises(AssertionError):
+                    suite.test_no_job_invokes_the_live_vps_controller()
+            finally:
+                ci_isolation.ACTIONS = original
+
+        vars_action = {
+            "name": "probe-vars-action",
+            "runs": {
+                "using": "composite",
+                "steps": [
+                    {"shell": "bash", "run": "echo ${{ vars.TARGET_HOST }}"},
+                ],
+            },
+        }
+        with tempfile.TemporaryDirectory() as directory:
+            actions_root = Path(directory)
+            probe_dir = actions_root / "unsafe-vars"
+            probe_dir.mkdir(parents=True)
+            (probe_dir / "action.yaml").write_text(
+                yaml.safe_dump(vars_action, sort_keys=True), encoding="utf-8"
+            )
+            original = ci_isolation.ACTIONS
+            try:
+                ci_isolation.ACTIONS = actions_root
+                self.assertIn("unsafe-vars/action.yaml", ci_isolation.action_documents())
+                with self.assertRaises(AssertionError):
+                    ci_isolation.TestNormalCiIsolation().test_no_workflow_reads_a_secret_or_a_repository_variable()
+            finally:
+                ci_isolation.ACTIONS = original
+
 
 class TestNormalCiIsolation(unittest.TestCase):
     def test_no_job_invokes_the_live_vps_controller(self):
-        for name, document in documents().items():
-            for command in run_commands(document):
-                with self.subTest(workflow=name):
+        for name, commands in all_ci_documents():
+            for command in commands:
+                with self.subTest(source=name):
                     self.assertNotIn("run_live_vps", command)
                     self.assertNotIn("live_vps_config.env", command)
 
     def test_no_job_shells_out_to_a_remote_host(self):
-        for name, document in documents().items():
-            for command in run_commands(document):
+        for name, commands in all_ci_documents():
+            for command in commands:
                 for program in REMOTE_PROGRAMS:
-                    with self.subTest(workflow=name, program=program):
+                    with self.subTest(source=name, program=program):
                         self.assertIsNone(
                             re.search(rf"(?<![\w-]){re.escape(program)}(?![\w-])", command),
                             f"{name} gives a step the {program} command",
                         )
 
     def test_no_workflow_reads_a_secret_or_a_repository_variable(self):
-        for name, path in ((p.name, p) for p in workflow_paths()):
+        for name, path in all_ci_paths():
             text = path.read_text(encoding="utf-8")
-            with self.subTest(workflow=name):
+            with self.subTest(source=name):
                 self.assertNotIn("secrets.", text)
                 self.assertNotIn("secrets[", text)
                 self.assertNotIn("vars.", text)

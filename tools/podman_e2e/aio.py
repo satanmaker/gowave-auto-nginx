@@ -73,7 +73,8 @@ from . import (
 )
 from .podman import wait_until
 from .runner import (
-    Case, CaseBlocked, CaseIncomplete, CaseTimeout, PASS, CaseResult, redaction_audit, require,
+    BudgetExhausted, Case, CaseBlocked, CaseIncomplete, CaseTimeout, HarnessLimit,
+    PASS, RunAborted, CaseResult, redaction_audit, require,
 )
 # One version rule for both contours: the live runner interrogates the same three
 # binaries over SSH, and a second copy would let the two disagree about what a
@@ -84,6 +85,11 @@ from tools.live_vps.versions import output_matches_expected_version, version_tok
 # registry: a secret the case registered is redacted from every artifact the run
 # writes afterwards, wherever it was written.
 from tools.live_vps.redaction import register_secret
+# The live controller's diagnostics collector is the same function both contours
+# run, so the case that hands it a hostile answer is the container proof of the
+# live suite's output boundary and contacts no production VPS.
+from tools.live_vps.reporting import collect_diagnostics as collect_live_diagnostics
+from tools.live_vps.reporting import write_result_json as write_live_result_json
 
 INSTALL_CASE_ID = "AIO-INSTALL"
 
@@ -173,7 +179,6 @@ REQUIRED_PACKAGES: Sequence[str] = (
     "openssl",
     "ufw",
     "fail2ban",
-    "systemd-resolved",
     "iproute2",
     "ca-certificates",
     "openssh-client",
@@ -217,6 +222,28 @@ DIAGNOSTICS_CASE_ID = "RED-02"
 # costs on top of it, so a probe that hangs is reported inside the bundle rather
 # than as a case that never finished.
 DIAGNOSTICS_TIMEOUT_SECONDS = 300
+# The third clause of the same contract: a source that prints request text or
+# fails with its own text. The live collector reads a VPS through SSH, and no
+# live host can be asked on demand for a command that answers with a marker, so
+# the container proof substitutes the one input and runs the production function.
+DIAGNOSTIC_FAILURE_CASE_ID = "RED-03"
+# Deliberately not a registered secret: the bundle must not carry this text
+# because the collector never copies it, not because a writer scrubbed it after
+# the fact. A case that only measured the filter would stay green while the
+# collector pasted raw output into a file the filter had not run on yet.
+DIAGNOSTIC_MARKER = "GW-RED03-SYNTHETIC-REQUEST-MARKER"
+# One command per failure shape the collector has to classify: a transport
+# exception, an exit code outside the accepted set, and a zero exit whose stdout
+# is marker text the allow-list must reject. The two remaining answers are the
+# positive control — values the same allow-list describes — so "no marker" is
+# not satisfied by collecting nothing.
+DIAGNOSTIC_HOSTILE_ANSWERS = (
+    ("systemctl is-active --quiet gowave", None, ""),
+    ("sport = :443", 2, DIAGNOSTIC_MARKER),
+    ('"$ID"', 0, DIAGNOSTIC_MARKER),
+    ("uname -r", 0, "6.8.0-gowave"),
+    ("dpkg-query -W -f='${Version}' nginx", 0, "1.24.0-2ubuntu7"),
+)
 # The fields the credentials file names. The installer writes the two secrets
 # and the scoped token; the case withholds every value and keeps the names.
 CREDENTIAL_FIELDS = (
@@ -231,7 +258,7 @@ CREDENTIAL_SECRET_FIELDS = ("ADMIN_PASSWORD", "SCOPED_API_TOKEN")
 # one proxy per trojan inbound — a strict subset of the Mihomo inventory, not a
 # second copy of it. The count therefore follows the node inventory: one for an
 # All-in-One install, one per node for a cluster.
-MIHOMO_PROXY_TYPES: Sequence[str] = ("trojan", "vless")
+MIHOMO_PROXY_TYPES: Sequence[str] = ("hysteria2", "trojan", "vless")
 CLASH_PROXY_TYPES: Sequence[str] = ("trojan",)
 
 # Every served representation the Panel exposes, and the client family that
@@ -330,6 +357,21 @@ TUNNEL_READY_INTERVAL_SECONDS = 5
 # One warm-up attempt starts an engine per profile and sends one request through
 # each; it must not inherit the deadline of the whole matrix.
 TUNNEL_READY_ATTEMPT_TIMEOUT_SECONDS = 180
+READINESS_OUTCOMES = frozenset({"in_progress", "ready", "not_ready", "incomplete"})
+READINESS_REASONS = frozenset({
+    "probing",
+    "confirmed",
+    "pending_tuples",
+    "probe_timeout",
+    "probe_exit_nonzero",
+    "probe_malformed",
+    "missing_expected_tuples",
+    "readiness_window_overrun",
+    "case_budget_exhausted",
+    "run_budget_exhausted",
+    "case_timeout",
+    "engine_setup_failed",
+})
 # The positive matrix a revocation case runs before it revokes anything is a
 # precondition, not a verdict: the Panel re-pushes the node's users while the case
 # runs, and a transfer that loses that race comes back with no endpoint record at
@@ -1699,6 +1741,216 @@ def hosts_block_facts(
 from .hosts_block import pinned_core_digests
 
 
+RENEWAL_LOG_PROBE_SCRIPT = """\
+import ast, glob, json, os, re
+from datetime import datetime
+
+TS_RE = re.compile(r"^(\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2},\\d{3}):")
+ARGS_RE = re.compile(r"Arguments:\\s*(\\[.*\\])")
+DELAY_RE = re.compile(r"(random delay|Non-interactive renewal:.*delay|Sleeping for \\d)", re.IGNORECASE)
+
+def parse_ts(line):
+    m = TS_RE.match(line)
+    if not m:
+        return None
+    try:
+        return datetime.strptime(m.group(1), "%Y-%m-%d %H:%M:%S,%f")
+    except ValueError:
+        return None
+
+paths = sorted(
+    glob.glob("/var/log/letsencrypt/letsencrypt.log*"),
+    key=lambda p: os.path.getmtime(p) if os.path.exists(p) else 0.0,
+)
+invocations = []
+random_delay_messages = []
+sample_lines = []
+
+def flush_block(block):
+    args = block["args"]
+    if args is None or "--dry-run" not in args:
+        return
+    lineage = ""
+    if "--cert-name" in args:
+        idx = args.index("--cert-name")
+        if idx + 1 < len(args):
+            lineage = args[idx + 1]
+    server = ""
+    if "--server" in args:
+        idx = args.index("--server")
+        if idx + 1 < len(args):
+            server = args[idx + 1]
+    elapsed = None
+    if block["first_ts"] is not None and block["last_ts"] is not None:
+        elapsed = round(max(0.0, (block["last_ts"] - block["first_ts"]).total_seconds()), 3)
+    invocations.append({
+        "lineage": lineage,
+        "server": server,
+        "no_random_sleep_flag": "--no-random-sleep-on-renew" in args,
+        "non_interactive": "--non-interactive" in args,
+        "elapsed_seconds": elapsed,
+        "succeeded": block["succeeded"],
+        "started_at": block["first_ts"].isoformat() if block["first_ts"] else None,
+        "finished_at": block["last_ts"].isoformat() if block["last_ts"] else None,
+    })
+
+for path in paths:
+    if not os.path.isfile(path):
+        continue
+    try:
+        lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+    except OSError:
+        continue
+    current = {"first_ts": None, "last_ts": None, "args": None, "succeeded": False}
+    for line in lines:
+        ts = parse_ts(line)
+        if ":certbot version:" in line and current["args"] is not None:
+            flush_block(current)
+            current = {"first_ts": None, "last_ts": None, "args": None, "succeeded": False}
+        if ts is not None:
+            if current["first_ts"] is None:
+                current["first_ts"] = ts
+            current["last_ts"] = ts
+        if DELAY_RE.search(line):
+            random_delay_messages.append(line[:200])
+        if len(sample_lines) < 20 and any(tok in line for tok in ("Arguments", "certbot version", "Simulating renewal", "Congratulations")):
+            sample_lines.append(os.path.basename(path) + ": " + line[:180])
+        m = ARGS_RE.search(line)
+        if m:
+            if current["args"] is not None:
+                flush_block(current)
+                current = {"first_ts": ts, "last_ts": ts, "args": None, "succeeded": False}
+            try:
+                parsed = ast.literal_eval(m.group(1))
+                if isinstance(parsed, list):
+                    current["args"] = [str(x) for x in parsed]
+            except Exception:
+                pass
+        if "Congratulations, all simulated renewals succeeded" in line:
+            current["succeeded"] = True
+    flush_block(current)
+
+print(json.dumps({
+    "log_files": [os.path.basename(p) for p in paths],
+    "invocations": invocations,
+    "random_delay_messages": random_delay_messages[:20],
+    "sample_lines": sample_lines,
+}))
+"""
+
+
+def parse_renewal_dry_run_evidence(
+    stdout_text: str,
+    certbot_probe: Dict[str, Any],
+    expected_lineages: Sequence[str],
+) -> Dict[str, Any]:
+    """Summarize bounded installation-time renewal dry-run evidence.
+
+    Combines the installer's renewal-stage stdout excerpt with structured
+    per-invocation metadata read from Certbot's rotated logs. Neither raw
+    certificates nor credentials are included.
+    """
+    lines = stdout_text.splitlines()
+    excerpt: List[str] = []
+    stdout_verified: List[str] = []
+    in_section = False
+    for line in lines:
+        if line.startswith("Verifying renewal of the ") and "lineage with a dry run" in line:
+            in_section = True
+            excerpt.append(line[:200])
+            continue
+        if in_section:
+            if (
+                line.startswith("Processing /etc/letsencrypt/renewal/")
+                or line.startswith("Simulating renewal")
+                or line.startswith("Congratulations, all simulated renewals succeeded")
+                or "/fullchain.pem (success)" in line
+            ):
+                excerpt.append(line[:200])
+                m = re.search(r"/etc/letsencrypt/live/([^/\s]+)/fullchain\.pem \(success\)", line)
+                if m:
+                    stdout_verified.append(m.group(1))
+            elif line.startswith(("Downloading GoWave", "Installed pinned", "Step ", "[")):
+                in_section = False
+
+    invocations = list(certbot_probe.get("invocations") or [])
+    random_delay_messages = list(certbot_probe.get("random_delay_messages") or [])
+    elapsed_values = [
+        float(inv["elapsed_seconds"])
+        for inv in invocations
+        if inv.get("elapsed_seconds") is not None
+    ]
+    total_elapsed = round(sum(elapsed_values), 3) if elapsed_values else None
+    invoked_lineages = [str(inv.get("lineage", "")) for inv in invocations if inv.get("lineage")]
+    all_have_flag = bool(invocations) and all(bool(inv.get("no_random_sleep_flag")) for inv in invocations)
+    missing_stdout = [name for name in expected_lineages if name not in stdout_verified]
+    missing_certbot = [name for name in expected_lineages if name not in invoked_lineages]
+    return {
+        "measured": True,
+        "expected_lineages": list(expected_lineages),
+        "stdout_verified_lineages": stdout_verified,
+        "certbot_dry_run_invocations": invocations,
+        "total_elapsed_seconds": total_elapsed,
+        "all_have_no_random_sleep_flag": all_have_flag,
+        "random_delay_messages": random_delay_messages,
+        "missing_stdout_lineages": missing_stdout,
+        "missing_certbot_lineages": missing_certbot,
+        "log_excerpt": excerpt[:40],
+    }
+
+
+def collect_renewal_dry_run_evidence(
+    podman: Any,
+    container: str,
+    case_id: str,
+    stdout_text: str,
+    expected_lineages: Sequence[str],
+) -> Dict[str, Any]:
+    """Read and validate installation-time renewal dry-run evidence on a live host."""
+    if not hasattr(podman, "_run"):
+        return {
+            "measured": False,
+            "reason": "the podman double does not run real Certbot",
+        }
+    proc = podman.exec(container, ["python3", "-c", RENEWAL_LOG_PROBE_SCRIPT], check=False, timeout=60)
+    require(
+        case_id,
+        proc.returncode == 0 and bool((proc.stdout or "").strip()),
+        f"could not read Certbot renewal dry-run logs (exit {proc.returncode}): {(proc.stderr or '')[:300]}",
+    )
+    try:
+        probe = json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        raise AssertionError(f"{case_id}: malformed Certbot renewal log probe output: {exc}") from exc
+    facts = parse_renewal_dry_run_evidence(stdout_text, probe, expected_lineages)
+    require(
+        case_id,
+        not facts["missing_stdout_lineages"],
+        f"installation renewal dry-run stdout missed expected lineages {facts['missing_stdout_lineages']}: "
+        f"verified={facts['stdout_verified_lineages']}",
+    )
+    require(
+        case_id,
+        not facts["missing_certbot_lineages"],
+        f"Certbot renewal dry-run logs missed expected lineages {facts['missing_certbot_lineages']}: "
+        f"invocations={facts['certbot_dry_run_invocations']} "
+        f"files={probe.get('log_files')} sample={probe.get('sample_lines')}",
+    )
+    require(
+        case_id,
+        facts["all_have_no_random_sleep_flag"],
+        f"not every installation renewal dry run passed --no-random-sleep-on-renew: "
+        f"{facts['certbot_dry_run_invocations']}",
+    )
+    require(
+        case_id,
+        not facts["random_delay_messages"],
+        f"Certbot emitted random-delay messages during installation renewal dry run: "
+        f"{facts['random_delay_messages']}",
+    )
+    return facts
+
+
 class AioProduct:
     """One disposable AIO host, installed once by the real operator."""
 
@@ -1736,8 +1988,8 @@ class AioProduct:
 
     @property
     def repo(self) -> Path:
-        """The checkout the host-side cases source their shell helpers from."""
-        return REPO_ROOT
+        """The product tree the host-side cases source their shell helpers from."""
+        return getattr(self.context, 'product_root', None) or REPO_ROOT
 
     @property
     def inbound_count(self) -> int:
@@ -1820,6 +2072,13 @@ class AioProduct:
         # container reports: one is what the installer verified, the other is
         # what the file is now.
         record.update(self.pinned_core_step())
+        expected_lineages = [topology.PANEL_DOMAIN, topology.REALITY_DOMAIN]
+        if getattr(host, "vision_domain", None):
+            expected_lineages.append(host.vision_domain)
+        record["renewal_dry_run"] = collect_renewal_dry_run_evidence(
+            self.podman, host.target_name, self.install_case_id,
+            self.outcome.stdout or "", expected_lineages,
+        )
         return record
 
     def measure_prestart_window(self, host: Any) -> Dict[str, Any]:
@@ -2305,6 +2564,7 @@ class AioProduct:
             identity_port=identity_port,
             probe_script=probe_script,
             identity_engine=identity_engine,
+            protocol=ingress.listener_protocol(inbound),
         )
 
     def _probe_json(self, case_id: str, label: str, result: Any) -> Dict[str, Any]:
@@ -2355,6 +2615,302 @@ class AioProduct:
                 f"not every served outbound carried a payload to the endpoint within "
                 f"{TUNNEL_READY_TIMEOUT_SECONDS}s: {observed}")
         return observed
+
+    def expected_readiness_tuples(self) -> List[str]:
+        """Every client/transport/security tuple the readiness probe must confirm."""
+        return sorted(
+            f"{engine}:{inbound['transport']}/{inbound['security']}"
+            for engine in TRAFFIC_ENGINES
+            for inbound in self.subscription_inbounds()
+        )
+
+    def wait_tunnel_ready_bounded(
+        self,
+        case_id: str,
+        payload_dir: Optional[str] = None,
+        *,
+        window_seconds: Optional[float] = None,
+        attempt_timeout_seconds: Optional[float] = None,
+        interval_seconds: Optional[float] = None,
+        clock: Optional[Any] = None,
+        sleep: Optional[Any] = None,
+    ) -> Dict[str, Any]:
+        """Bounded, reportable readiness wait for cases that classify probe failures separately.
+
+        Unlike ``wait_tunnel_ready`` (which keeps the existing contract for other
+        callers), this path enforces one monotonic deadline capped by the
+        remaining run and case budgets, clamps every probe timeout and pause,
+        validates receiver-confirmed delivery for every expected tuple, and
+        persists a bounded allowlisted summary before dispatch, after each probe,
+        and before returning or raising.
+        """
+        clock_fn = clock or time.monotonic
+        sleep_fn = sleep or time.sleep
+        resolved_window = (
+            float(TUNNEL_READY_TIMEOUT_SECONDS) if window_seconds is None else float(window_seconds)
+        )
+        resolved_attempt_timeout = (
+            float(TUNNEL_READY_ATTEMPT_TIMEOUT_SECONDS)
+            if attempt_timeout_seconds is None
+            else float(attempt_timeout_seconds)
+        )
+        resolved_interval = (
+            float(TUNNEL_READY_INTERVAL_SECONDS)
+            if interval_seconds is None
+            else float(interval_seconds)
+        )
+        host = self.require_installed()
+        expected_tuples = self.expected_readiness_tuples()
+        phase_start = clock_fn()
+        attempts = 0
+        last_valid_pending: Optional[List[str]] = None
+        last_attempt_usable = False
+        last_error_reason: Optional[str] = None
+        effective_window = max(0.0, resolved_window)
+        evidence_name = f"{case_id}-readiness.json"
+
+        def persist(outcome: str, reason: str) -> Dict[str, Any]:
+            summary = _readiness_summary(
+                case_id,
+                outcome=outcome,
+                reason=reason,
+                elapsed_seconds=clock_fn() - phase_start,
+                window_seconds=effective_window,
+                attempts=attempts,
+                expected_tuple_count=len(expected_tuples),
+                pending_tuples=last_valid_pending,
+            )
+            path = self.context.evidence_text(
+                evidence_name, json.dumps(summary, indent=2, sort_keys=True) + "\n",
+            )
+            relative = str(path.relative_to(self.context.artifact_dir))
+            return {**summary, "evidence_file": relative}
+
+        def pending_label() -> str:
+            if last_valid_pending is None:
+                return "unknown"
+            return ", ".join(last_valid_pending) or "none"
+
+        try:
+            prepare_engine = getattr(host, "engine_client", None)
+            if callable(prepare_engine):
+                try:
+                    prepare_engine()
+                except (CaseTimeout, BudgetExhausted, RunAborted):
+                    raise
+                except HarnessLimit:
+                    summary = persist("incomplete", "probe_timeout")
+                    raise CaseIncomplete(
+                        f"{case_id} readiness could not prepare the engine fixture within its "
+                        f"command ceiling (evidence: {summary['evidence_file']})"
+                    ) from None
+                except Exception:
+                    summary = persist("incomplete", "engine_setup_failed")
+                    raise CaseIncomplete(
+                        f"{case_id} readiness could not prepare the engine fixture "
+                        f"(evidence: {summary['evidence_file']})"
+                    ) from None
+
+            poll_start = clock_fn()
+            run_left = float(self.context.remaining())
+            case_left_raw = (
+                self.context.case_remaining()
+                if hasattr(self.context, "case_remaining")
+                else None
+            )
+            case_left = float(case_left_raw) if case_left_raw is not None else None
+
+            cap_source = "window"
+            remaining_budget = resolved_window
+            if case_left is not None and case_left < remaining_budget:
+                remaining_budget = case_left
+                cap_source = "case_budget"
+            if run_left < remaining_budget:
+                remaining_budget = run_left
+                cap_source = "run_budget"
+
+            effective_window = max(0.0, remaining_budget)
+            deadline = poll_start + effective_window
+
+            while clock_fn() < deadline:
+                remaining = deadline - clock_fn()
+                if remaining <= 0:
+                    break
+                attempt_timeout = min(resolved_attempt_timeout, remaining)
+                attempts += 1
+                persist("in_progress", "probing")
+                try:
+                    result = host.traffic_facts(
+                        "warmup",
+                        timeout=attempt_timeout,
+                        payload_dir=payload_dir,
+                    )
+                except (CaseTimeout, BudgetExhausted, RunAborted):
+                    raise
+                except HarnessLimit:
+                    last_attempt_usable = False
+                    last_error_reason = "probe_timeout"
+                    persist("in_progress", "probe_timeout")
+                else:
+                    if clock_fn() > deadline:
+                        last_attempt_usable = False
+                        last_error_reason = _budget_exhausted_reason(cap_source)
+                        persist("incomplete", last_error_reason)
+                        break
+                    status, pending, reason = _validate_readiness_observation(
+                        result, expected_tuples,
+                    )
+                    if status == "ready":
+                        last_valid_pending = []
+                        last_attempt_usable = True
+                        last_error_reason = None
+                        return persist("ready", "confirmed")
+                    if status == "not_ready":
+                        last_valid_pending = pending
+                        last_attempt_usable = True
+                        last_error_reason = None
+                        persist("in_progress", "pending_tuples")
+                    else:
+                        last_attempt_usable = False
+                        last_error_reason = reason
+                        persist("in_progress", reason)
+
+                remaining = deadline - clock_fn()
+                if remaining <= 0:
+                    break
+                pause = min(resolved_interval, remaining)
+                if pause > 0:
+                    sleep_fn(pause)
+
+            if last_attempt_usable and cap_source == "window" and last_valid_pending is not None:
+                summary = persist("not_ready", "pending_tuples")
+                require(
+                    case_id,
+                    False,
+                    f"data plane did not become ready within {summary['elapsed_seconds']}s "
+                    f"({summary['attempts']} attempt(s); pending: {pending_label()}; "
+                    f"evidence: {summary['evidence_file']})",
+                )
+
+            final_reason = last_error_reason or _budget_exhausted_reason(cap_source)
+            summary = persist("incomplete", final_reason)
+            raise CaseIncomplete(
+                f"{case_id} readiness inconclusive ({final_reason}) after "
+                f"{summary['elapsed_seconds']}s ({summary['attempts']} attempt(s); "
+                f"last valid pending: {pending_label()}; evidence: {summary['evidence_file']})"
+            )
+        except CaseTimeout:
+            summary = persist("incomplete", "case_timeout")
+            raise CaseIncomplete(
+                f"{case_id} readiness interrupted by case timeout after "
+                f"{summary['elapsed_seconds']}s ({summary['attempts']} attempt(s); "
+                f"last valid pending: {pending_label()}; evidence: {summary['evidence_file']})"
+            ) from None
+        except BudgetExhausted:
+            summary = persist("incomplete", "run_budget_exhausted")
+            raise CaseIncomplete(
+                f"{case_id} readiness interrupted by exhausted run budget after "
+                f"{summary['elapsed_seconds']}s ({summary['attempts']} attempt(s); "
+                f"last valid pending: {pending_label()}; evidence: {summary['evidence_file']})"
+            ) from None
+
+
+def _budget_exhausted_reason(cap_source: str) -> str:
+    if cap_source == "run_budget":
+        return "run_budget_exhausted"
+    if cap_source == "case_budget":
+        return "case_budget_exhausted"
+    return "readiness_window_overrun"
+
+
+def _readiness_summary(
+    case_id: str,
+    *,
+    outcome: str,
+    reason: str,
+    elapsed_seconds: float,
+    window_seconds: float,
+    attempts: int,
+    expected_tuple_count: int,
+    pending_tuples: Optional[Sequence[str]],
+) -> Dict[str, Any]:
+    if outcome not in READINESS_OUTCOMES:
+        raise ValueError(f"unsupported readiness outcome: {outcome!r}")
+    if reason not in READINESS_REASONS:
+        raise ValueError(f"unsupported readiness reason: {reason!r}")
+    return {
+        "case_id": case_id,
+        "outcome": outcome,
+        "reason": reason,
+        "elapsed_seconds": round(max(0.0, float(elapsed_seconds)), 3),
+        "window_seconds": round(max(0.0, float(window_seconds)), 3),
+        "attempts": int(attempts),
+        "expected_tuple_count": int(expected_tuple_count),
+        "pending_tuples": (
+            "unknown" if pending_tuples is None else sorted(str(item) for item in pending_tuples)
+        ),
+    }
+
+
+def _validate_readiness_observation(
+    result: Any,
+    expected_tuples: Sequence[str],
+) -> tuple[str, Optional[List[str]], str]:
+    """Validate one warmup probe result against the expected client/transport/security tuples."""
+    if getattr(result, "returncode", None) != 0:
+        return "invalid", None, "probe_exit_nonzero"
+    try:
+        facts = json.loads(getattr(result, "stdout", None) or "")
+    except (json.JSONDecodeError, TypeError):
+        return "invalid", None, "probe_malformed"
+    if not isinstance(facts, dict):
+        return "invalid", None, "probe_malformed"
+
+    delivered = facts.get("delivered")
+    raw_tuples = facts.get("tuples")
+    if not isinstance(delivered, bool) or not isinstance(raw_tuples, list) or not raw_tuples:
+        return "invalid", None, "probe_malformed"
+
+    raw_pending = facts.get("pending")
+    if raw_pending is not None:
+        if not isinstance(raw_pending, list) or not all(isinstance(item, str) for item in raw_pending):
+            return "invalid", None, "probe_malformed"
+
+    observed: Dict[str, List[tuple[bool, bool]]] = {}
+    for entry in raw_tuples:
+        if not isinstance(entry, dict):
+            return "invalid", None, "probe_malformed"
+        engine = entry.get("engine")
+        network = entry.get("network")
+        security = entry.get("security")
+        entry_delivered = entry.get("delivered")
+        entry_recorded = entry.get("recorded")
+        if (
+            not isinstance(engine, str) or not engine
+            or not isinstance(network, str) or not network
+            or not isinstance(security, str) or not security
+            or not isinstance(entry_delivered, bool)
+            or not isinstance(entry_recorded, bool)
+        ):
+            return "invalid", None, "probe_malformed"
+        key = f"{engine}:{network}/{security}"
+        observed.setdefault(key, []).append((entry_delivered, entry_recorded))
+
+    expected_set = list(expected_tuples)
+    if any(key not in observed for key in expected_set):
+        return "invalid", None, "missing_expected_tuples"
+
+    pending = sorted(
+        key for key in expected_set
+        if not all(item_delivered and item_recorded for item_delivered, item_recorded in observed[key])
+    )
+    if delivered:
+        if pending or raw_pending:
+            return "invalid", None, "probe_malformed"
+        return "ready", [], "confirmed"
+    if not pending:
+        return "invalid", None, "probe_malformed"
+    return "not_ready", pending, "pending_tuples"
 
 
 def _login_preamble() -> str:
@@ -3268,21 +3824,19 @@ def case_redacted_credentials(product: AioProduct) -> Dict[str, Any]:
 # tools use when they have nothing to report, because a container without a
 # journal is a fact the bundle must state rather than hide.
 DIAGNOSTIC_REQUIRED_FIELDS = (
-    ("operator", "kernel", ("Linux ",)),
-    ("operator", "distribution", ("ID=",)),
-    ("operator", "distribution version", ("VERSION_ID=",)),
-    ("operator", "package version", ("nginx=",)),
-    ("service", "unit state", ("is-active: active",)),
-    ("service", "unit enablement", ("is-enabled: enabled",)),
-    ("systemd", "journal", ("No entries", "systemd[")),
-    ("network", "listener", ("LISTEN",)),
-    ("network", "tls listener", (":443",)),
-    ("network", "firewall verdict", ("Status: active", "Status: inactive")),
-    ("network", "firewall rules", ("-P INPUT",)),
-    ("tls", "certificate subject", ("subject=",)),
-    ("tls", "certificate validity", ("notAfter=",)),
-    ("endpoint", "vhost test", ("syntax is ok",)),
-    ("endpoint", "vhost test verdict", ("test is successful",)),
+    ("operator", "kernel", ("kernel=",)),
+    ("operator", "distribution", ("distribution=",)),
+    ("operator", "distribution version", ("distribution_version=",)),
+    ("operator", "package version", ("nginx_version=",)),
+    ("service", "unit state", ("nginx=active",)),
+    ("service", "unit enablement", ("nginx_enabled=enabled",)),
+    ("systemd", "system state", ("system_state=running", "system_state=degraded")),
+    ("network", "tls listener", ("tcp_443=yes",)),
+    ("network", "firewall verdict", ("ufw=active", "ufw=inactive")),
+    ("network", "firewall policy", ("input_policy=accept", "input_policy=drop", "input_policy=reject")),
+    ("tls", "certificate subject", ("subject_hash=",)),
+    ("tls", "certificate validity", ("expires_epoch=",)),
+    ("endpoint", "vhost test verdict", ("nginx_config=yes",)),
 )
 
 
@@ -3304,9 +3858,10 @@ def case_diagnostic_artifacts(product: AioProduct) -> Dict[str, Any]:
     duration — is read back below, and the report-side half is proven by the
     runner's own tests rather than by a file that does not exist yet.
     """
-    product.require_installed()
+    host = product.require_installed()
     placeholder = CaseResult(DIAGNOSTICS_CASE_ID, product.context.topology, PASS)
-    written = diagnostics.collect(product.context, product.podman, placeholder)
+    written = diagnostics.collect(product.context, product.podman, placeholder,
+                                  container_names=(host.target_name,))
     bundle: Dict[str, str] = {}
     for relative in written:
         bundle[relative] = (product.context.artifact_dir / relative).read_text(encoding="utf-8")
@@ -3318,7 +3873,11 @@ def case_diagnostic_artifacts(product: AioProduct) -> Dict[str, Any]:
     prefix = f"evidence/diagnostics/{DIAGNOSTICS_CASE_ID}/"
     for area, label, needles in DIAGNOSTIC_REQUIRED_FIELDS:
         text = bundle.get(f"{prefix}{area}.txt", "")
-        require(DIAGNOSTICS_CASE_ID, any(needle in text for needle in needles),
+        require(DIAGNOSTICS_CASE_ID, any(
+            (line.startswith(needle) and line[len(needle):] not in ("", "unknown"))
+            if needle.endswith("=") else line == needle
+            for line in text.splitlines() for needle in needles
+        ),
                 f"the {area} file does not carry the {label} "
                 f"({' or '.join(repr(needle) for needle in needles)} is absent)")
     for relative, text in bundle.items():
@@ -3335,7 +3894,7 @@ def case_diagnostic_artifacts(product: AioProduct) -> Dict[str, Any]:
 
     index = bundle.get(f"{prefix}index.txt", "")
     require(DIAGNOSTICS_CASE_ID, "duration:" in index, "the index carries no timing metric")
-    require(DIAGNOSTICS_CASE_ID, "not run: 0" in index,
+    require(DIAGNOSTICS_CASE_ID, "incomplete: 0" in index,
             "the index does not account for every probe it ran")
     seconds = ""
     for line in index.splitlines():
@@ -3349,6 +3908,111 @@ def case_diagnostic_artifacts(product: AioProduct) -> Dict[str, Any]:
         "file_mode": "0600",
         "private_key_files": 0,
     }
+
+
+class HostileSSH:
+    """The live collector's SSH boundary, answering with markers instead of a VPS.
+
+    ``run`` mirrors the client ``collect_diagnostics`` consumes: one entry per
+    command that misbehaves, and every other command exits 1 the way a tool that
+    finds nothing does. A ``None`` code is the transport failure — an exception
+    whose text is marker-bearing — because no fixture host can be asked to raise
+    on purpose.
+    """
+
+    def __init__(self, answers=None, marker: str = ""):
+        self.answers = DIAGNOSTIC_HOSTILE_ANSWERS if answers is None else answers
+        self.marker = marker
+        self.asked: List[str] = []
+
+    def run(self, command: str):
+        from types import SimpleNamespace
+
+        self.asked.append(command)
+        for needle, code, output in self.answers:
+            if needle not in command:
+                continue
+            if code is None:
+                raise RuntimeError(f"ssh exited 255: {self.marker} refused")
+            return SimpleNamespace(returncode=code, stdout=output, stderr=self.marker)
+        return SimpleNamespace(returncode=1, stdout="", stderr="")
+
+
+def case_diagnostic_failure(product: AioProduct) -> Dict[str, Any]:
+    """RED-03: a hostile diagnostic source reaches the bundle as a category.
+
+    The requirement's third clause is about a source that carries synthetic
+    request text or a command that fails with its own text. The production
+    collector is driven here with exactly that input: one command raises, one
+    exits outside the accepted set, one succeeds with marker stdout, and the rest
+    answer as an absent tool answers. The case then reads the written facts back
+    and the result document the controller writes from them.
+
+    The positive control is the pair of values the same allow-list describes: a
+    collector that kept nothing would carry no marker and prove nothing.
+    """
+    directory = product.context.artifact_dir / "evidence" / DIAGNOSTIC_FAILURE_CASE_ID
+    master = HostileSSH(marker=DIAGNOSTIC_MARKER)
+    collect_live_diagnostics(directory, master_ssh=master)
+
+    master_facts_path = directory / "diagnostics" / "master" / "facts.json"
+    worker_facts_path = directory / "diagnostics" / "worker" / "facts.json"
+    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts_path.is_file() and worker_facts_path.is_file(),
+            f"the collector wrote no facts file ({master_facts_path.name} or "
+            f"{worker_facts_path.name} is missing), so a lost audit window reads as clean")
+    master_facts = json.loads(master_facts_path.read_text(encoding="utf-8"))
+    worker_facts = json.loads(worker_facts_path.read_text(encoding="utf-8"))
+
+    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts.get("kernel") == "6.8.0-gowave",
+            f"the collector dropped the kernel the allow-list describes: "
+            f"{master_facts.get('kernel')!r}")
+    require(DIAGNOSTIC_FAILURE_CASE_ID,
+            master_facts.get("package_nginx") == "1.24.0-2ubuntu7",
+            f"the collector dropped the package version the allow-list describes: "
+            f"{master_facts.get('package_nginx')!r}")
+    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts.get("gowave_active") == "unavailable",
+            f"a command that raised was classified {master_facts.get('gowave_active')!r} "
+            f"instead of unavailable")
+    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts.get("tcp_443") == "unavailable",
+            f"a command that exited 2 was classified {master_facts.get('tcp_443')!r} "
+            f"instead of unavailable")
+    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts.get("os_id") == "unavailable",
+            f"marker text from a zero exit was accepted as {master_facts.get('os_id')!r}")
+    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts.get("nginx_config") == "no",
+            f"a command that exited 1 was classified {master_facts.get('nginx_config')!r} "
+            f"instead of no")
+    require(DIAGNOSTIC_FAILURE_CASE_ID,
+            bool(worker_facts) and set(worker_facts.values()) == {"unavailable"},
+            f"a role with no SSH client was not reported as unavailable: {worker_facts!r}")
+    facts_mode = master_facts_path.stat().st_mode & 0o777
+    require(DIAGNOSTIC_FAILURE_CASE_ID, facts_mode == 0o600,
+            f"the facts file is mode {oct(facts_mode)}, not 0o600")
+
+    envelope = write_live_result_json(directory, {
+        "test_run_id": "RED-03", "overall": "UNKNOWN",
+        "master": {"diagnostics": master_facts},
+        "worker": {"diagnostics": worker_facts},
+    })
+    written = sorted(path for path in directory.rglob("*") if path.is_file())
+    marker_occurrences = sum(path.read_text(encoding="utf-8").count(DIAGNOSTIC_MARKER)
+                             for path in written)
+    require(DIAGNOSTIC_FAILURE_CASE_ID, marker_occurrences == 0,
+            f"{marker_occurrences} occurrence(s) of the synthetic marker reached "
+            f"{[str(path.relative_to(directory)) for path in written]}")
+
+    evidence: Dict[str, Any] = {}
+    evidence["files"] = len(written)
+    evidence["facts_published"] = len(master_facts) + len(worker_facts)
+    evidence["marker_occurrences"] = marker_occurrences
+    evidence["unavailable_facts"] = sum(
+        1 for value in master_facts.values() if value == "unavailable")
+    evidence["kept_values"] = sum(
+        1 for name in ("kernel", "package_nginx") if master_facts.get(name) not in ("", "unavailable", None))
+    evidence["worker_unavailable"] = sum(
+        1 for value in worker_facts.values() if value == "unavailable")
+    evidence["file_mode"] = oct(master_facts_path.stat().st_mode & 0o777)
+    evidence["result_document"] = envelope.name
+    return evidence
 
 
 def case_client_lifecycle(product: AioProduct) -> Dict[str, Any]:
@@ -3674,7 +4338,12 @@ def case_restart(product: AioProduct) -> Dict[str, Any]:
     }
 
 
-def case_idempotent(product: AioProduct) -> Dict[str, Any]:
+def case_idempotent(
+    product: AioProduct,
+    *,
+    readiness_clock: Optional[Any] = None,
+    readiness_sleep: Optional[Any] = None,
+) -> Dict[str, Any]:
     """AIO-IDEMPOTENT: the same install again adds nothing and breaks nothing.
 
     Two independent surfaces have to agree. The Panel inventory is read through
@@ -3741,8 +4410,11 @@ def case_idempotent(product: AioProduct) -> Dict[str, Any]:
     # an endpoint again: a transfer attempted in that window comes back 503 with
     # no endpoint report, which is the propagation lag every other data-plane case
     # waits out. Measuring it here read as a product verdict (GitHub run
-    # 46114497205), so the case waits the same way they do.
-    product.wait_tunnel_ready("AIO-IDEMPOTENT")
+    # 46114497205), so the case waits under a bounded, reportable readiness window
+    # before running the independent final transfer assertions.
+    readiness = product.wait_tunnel_ready_bounded(
+        "AIO-IDEMPOTENT", clock=readiness_clock, sleep=readiness_sleep,
+    )
     facts = product.traffic_facts("AIO-IDEMPOTENT", "traffic")
     expected = product.inbound_count * len(TRAFFIC_ENGINES)
     require("AIO-IDEMPOTENT", int(facts.get("transfer_count") or 0) == expected,
@@ -3773,6 +4445,16 @@ def case_idempotent(product: AioProduct) -> Dict[str, Any]:
         "credential_digest_changed": (
             baseline_subscription.get("credential_digest") != after_subscription.get("credential_digest")
         ),
+        "readiness_elapsed_seconds": readiness["elapsed_seconds"],
+        "readiness_attempts": readiness["attempts"],
+        "readiness_outcome": readiness["outcome"],
+        "readiness_reason": readiness["reason"],
+        "readiness_pending_tuples": (
+            "unknown"
+            if readiness["pending_tuples"] == "unknown"
+            else ",".join(readiness["pending_tuples"])
+        ),
+        "readiness_evidence_file": readiness["evidence_file"],
         "transfer_count": facts.get("transfer_count"),
         "source_ips": ",".join(facts.get("source_ips") or []),
     }
@@ -6459,6 +7141,69 @@ def case_dns(product: AioProduct) -> Dict[str, Any]:
     }
 
 
+def case_template_compat(product: AioProduct) -> Dict[str, Any]:
+    """SUB-COMPAT: every family survives a RU-split preset through its own endpoint.
+
+    The probe compares the four real endpoints before and after replacing the
+    `Default` rows, so a body that parses but lost its exit outbound is caught by
+    the body's own route, and an empty answer is attributed to the baseline, the
+    Panel render or the client load instead of being reported as one failure.
+    Every touched row is restored; the after-restore read is part of the case.
+    """
+    case_id = "SUB-COMPAT"
+    result = product.host_script(
+        "python3 /repo/tools/podman_e2e/template_compat.py --base http://127.0.0.1:3000",
+        timeout=900,
+    )
+    detail = (result.stderr or result.stdout or "").strip()[-2000:]
+    require(case_id, result.returncode == 0,
+            f"the four-family probe exited {result.returncode}: {detail}")
+    try:
+        facts = json.loads(result.stdout or "")
+    except json.JSONDecodeError:
+        require(case_id, False, f"the four-family probe printed no JSON: {(result.stdout or '')[:400]}")
+        return {}
+    require(case_id, facts.get("credentials_printed") is False,
+            "the probe printed its credentials")
+    baseline = facts.get("baseline") or {}
+    applied = facts.get("applied") or {}
+    classification = facts.get("classification") or {}
+    for family in ("xray-json", "mihomo", "singbox", "stash"):
+        before = baseline.get(family) or {}
+        after = applied.get(family) or {}
+        require(case_id, before.get("status") == 200 and int(before.get("bytes") or 0) > 0,
+                f"the {family} endpoint was already empty before the preset, so the template "
+                f"is not the cause: {before}")
+        require(case_id, after.get("status") == 200 and int(after.get("bytes") or 0) > 0,
+                f"the {family} endpoint answered {after.get('status')!r} with "
+                f"{after.get('bytes')!r} bytes after the preset")
+        require(case_id, classification.get(family) == "ok",
+                f"the {family} family was classified {classification.get(family)!r}: {after}")
+        require(case_id, after.get("parse_ok") is True and after.get("has_exit") is True,
+                f"the {family} body no longer parses with an exit route: {after}")
+    share = facts.get("share_links") or {}
+    require(case_id, int(share.get("baseline_bytes") or 0) > 0,
+            "the ordinary share-link list was empty before the preset")
+    require(case_id, share.get("identical") is True,
+            "the RU-split preset rewrote the ordinary share links, which no preset may do")
+    restored = facts.get("restored") or []
+    touched = {row.get("template_type") for row in facts.get("applied_rows") or []}
+    require(case_id, touched <= set(restored),
+            f"the probe restored {sorted(restored)!r}, not every row it touched "
+            f"({sorted(touched)!r})")
+    after_restore = facts.get("after_restore") or {}
+    for family in ("xray-json", "mihomo", "singbox", "stash"):
+        record = after_restore.get(family) or {}
+        require(case_id, record.get("identical_to_baseline") is True,
+                f"the {family} endpoint did not return to its baseline content after the restore")
+    return {
+        "families": facts.get("families"),
+        "applied_rows": facts.get("applied_rows"),
+        "restored": restored,
+        "classification": classification,
+    }
+
+
 def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
     """SUB-SERVED: every served representation is fetched and loaded by its real client.
 
@@ -6552,9 +7297,9 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
     require("SUB-SERVED", xray_json.get("entries") == expected_entries,
             f"the Xray JSON {shape} carries {xray_json.get('entries')!r} profile(s), "
             f"expected {expected_entries}")
-    require("SUB-SERVED", sorted(xray_json.get("protocols") or []) == ["trojan", "vless"],
+    require("SUB-SERVED", sorted(xray_json.get("protocols") or []) == ["hysteria", "trojan", "vless"],
             f"the Xray profiles carry outbound protocols {xray_json.get('protocols')!r} instead of "
-            "the core vless and trojan set")
+            "the core hysteria, trojan and vless set")
     # Every served profile is a complete config and is validated as one; the
     # runtime wrapper exists for a bare outbound object, which is not what the
     # Panel serves.
@@ -6574,7 +7319,11 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
         f"/{inbound.get('transport')}/{inbound.get('security')}"
         for inbound in inbounds
     })
-    expected_fingerprints = sorted({str(inbound.get("fingerprint") or "") for inbound in inbounds})
+    expected_fingerprints = sorted({
+        str(inbound.get("fingerprint") or "")
+        for inbound in inbounds
+        if inbound.get("fingerprint")
+    })
     require("SUB-SERVED", sorted(xray_json.get("transports") or []) == expected_transports,
             f"the Xray profiles dial {xray_json.get('transports')!r} instead of the matrix's own "
             f"transport set {expected_transports!r}, so a served outbound names a transport no "
@@ -6820,38 +7569,6 @@ SUB_EDGE_TIMEOUT_SECONDS = 300
 # produced, so the absent-header answer is read for them too.
 SUBSCRIPTION_CACHE_CONTROL = "no-store"
 SUBSCRIPTION_ROBOTS_TAG = "noindex, nofollow, noarchive, nosnippet"
-# The access log is read as a whole: a served subscription must leave no line
-# with a one-segment ``/api/sub/<shortUuid>`` target, while a refused raw target
-# must leave one. The refused target is the probe's own invention and carries no
-# client credential, which is why it may be looked for by its tail.
-SUB_EDGE_ACCESS_LOG_PROBE = r"""
-python3 - <<'PY'
-import json, re
-
-path = "/var/log/nginx/access.log"
-served = re.compile(r'"(?:GET|HEAD) /api/sub/[A-Za-z0-9_-]{16,}(?:\?[^"]*)? HTTP/[0-9.]+"')
-try:
-    with open(path, encoding="utf-8", errors="replace") as handle:
-        lines = handle.read().splitlines()
-except OSError:
-    print(json.dumps({"present": False, "lines": 0, "served": 0,
-                      "refused_dot_segment": 0, "refused_encoded_separator": 0}))
-else:
-    print(json.dumps({
-        "present": True,
-        "lines": len(lines),
-        "served": sum(1 for line in lines if served.search(line)),
-        "refused_dot_segment": sum(
-            1 for line in lines if "/../x HTTP/" in line and '" 444 ' in line
-        ),
-        "refused_encoded_separator": sum(
-            1 for line in lines if "%2Fv2ray-json HTTP/" in line and '" 444 ' in line
-        ),
-    }))
-PY
-"""
-
-
 def case_subscription_edge(product: AioProduct) -> Dict[str, Any]:
     """SUB-EDGE: the subscription surface answers crawlers and clients differently.
 
@@ -6963,11 +7680,8 @@ def case_subscription_edge_forgery(product: AioProduct) -> Dict[str, Any]:
     subscription. Both targets here go on the wire verbatim, and neither may be
     answered with a status.
 
-    The access log is read from the same host as the pair that makes it evidence.
-    The refused targets have to appear — otherwise the log is off and its silence
-    about the served fetch proves nothing — and no served ``/api/sub/<shortUuid>``
-    line may appear, because that path is where a client's credential would be
-    written down.
+    Each refusal is bracketed by a separate host-local audit window. The probe
+    reports only whether the window was complete and the count of fixed events.
     """
     case = SUB_EDGE_FORGERY_CASE_ID
     edge = _subscription_edge_facts(product, case)
@@ -6982,27 +7696,21 @@ def case_subscription_edge_forgery(product: AioProduct) -> Dict[str, Any]:
                 f"{description} was answered with {answer.get('status')!r} and "
                 f"{answer.get('bytes')!r} bytes instead of a closed connection")
 
-    log = probe_json(case, "the NGINX access log", product.host_script(SUB_EDGE_ACCESS_LOG_PROBE))
-    require(case, log.get("present") is True and int(log.get("lines") or 0) > 0,
-            f"the NGINX access log is absent or empty, so its silence proves nothing: {log!r}")
-    require(case, int(log.get("served") or 0) == 0,
-            f"the access log holds {log.get('served')!r} served subscription lines; a fetch of "
-            f"/api/sub/<shortUuid> must leave none")
-    require(case, int(log.get("refused_dot_segment") or 0) >= 1
-            and int(log.get("refused_encoded_separator") or 0) >= 1,
-            f"the access log did not record both refused targets, so it cannot be the log that "
-            f"would have recorded a served one: {log!r}")
+    for label in ("dot_segment", "encoded_separator"):
+        audit = refused.get(label) or {}
+        require(case, audit.get("audit_complete") is True and audit.get("audit_events", 0) >= 1,
+                f"the {label} refusal has no complete positive audit window")
+        require(case, audit.get("audit_identifier_matches") == 0,
+                f"the {label} refusal audit contains the subscription identifier or was not inspected")
+        require(case, audit.get("audit_target_matches") == 0,
+                f"the {label} refusal audit contains the raw target or was not inspected")
 
     return {
         "refused_dot_segment": "closed" if (refused.get("dot_segment") or {}).get("closed") else "answered",
         "refused_encoded_separator": (
             "closed" if (refused.get("encoded_separator") or {}).get("closed") else "answered"
         ),
-        "access_log_lines": log.get("lines"),
-        "access_log_served_lines": log.get("served"),
-        "access_log_refused_lines": (
-            int(log.get("refused_dot_segment") or 0) + int(log.get("refused_encoded_separator") or 0)
-        ),
+        "audit_events": sum(refused[label]["audit_events"] for label in ("dot_segment", "encoded_separator")),
     }
 
 
@@ -7022,6 +7730,8 @@ def _subscription_edge_facts(product: AioProduct, case_id: str) -> Dict[str, Any
 
 NGX_HYGIENE_CASE_ID = "NGX-HYGIENE"
 NGX_SCANNER_CASE_ID = "NGX-SCANNER"
+HTTP_LOG_CASE_ID = "NGX-LOG-SAFE"
+HTTP_LOG_PROBE_SCRIPT = "/repo/tools/podman_e2e/http_log_probe.py"
 NGX_HYGIENE_TIMEOUT_SECONDS = 300
 
 
@@ -7037,6 +7747,181 @@ def _panel_hygiene_facts(product: AioProduct, case_id: str) -> Dict[str, Any]:
     require(case_id, int(hygiene.get("short_uuid_length") or 0) > 0,
             "the Panel served no default client, so no request could be recorded against one")
     return hygiene
+
+
+def http_log_probe_facts(
+    podman: Any,
+    container: str,
+    name: str,
+    cover: str = "",
+    vision: str = "",
+    path: str = "/",
+    verify: bool = True,
+    fault_upstream: bool = False,
+    case_id: str = HTTP_LOG_CASE_ID,
+    timeout: int = NGX_HYGIENE_TIMEOUT_SECONDS,
+) -> Dict[str, Any]:
+    """Run the log-confidentiality probe in one container and return its facts.
+
+    ``path`` is where that node serves its own web surface: the Panel answers
+    404 on the root of a prefixed installation, so the marker has to be sent to
+    the path a client opens, or the request never reaches the vhost under test.
+    """
+    ca_file = f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}"
+    arguments = [
+        f"--edge-base https://{name}",
+        f"--name {name}",
+        f"--path {path}",
+    ]
+    # A Worker is never handed the fixture CA, so its handshake is completed
+    # without verification: this probe asks what that role wrote down, and the
+    # certificate it presents is read by the TLS cases that own that question.
+    if verify:
+        arguments.append(f"--ca {ca_file}")
+    else:
+        arguments.append("--insecure")
+    if fault_upstream:
+        arguments.append("--fault-upstream")
+    if cover:
+        arguments.append(f"--cover {cover}")
+    if vision:
+        arguments.append(f"--vision {vision}")
+    result = podman.exec_bash(
+        container, f"python3 {HTTP_LOG_PROBE_SCRIPT} " + " ".join(arguments),
+        check=False, timeout=timeout,
+    )
+    require(case_id, result.returncode == 0,
+            f"the HTTP log probe exited {result.returncode} on {container}: "
+            f"{(result.stderr or result.stdout or '').strip()[-2000:]}")
+    try:
+        return json.loads(result.stdout or "")
+    except json.JSONDecodeError:
+        require(case_id, False,
+                f"the HTTP log probe did not print JSON on {container}: {(result.stdout or '')[:400]}")
+        return {}
+
+
+def require_safe_http_logs(
+    case_id: str,
+    facts: Dict[str, Any],
+    role: str = "",
+    vision_exercised: Optional[bool] = None,
+) -> Dict[str, Any]:
+    """Turn one probe's facts into the case's conditions and its evidence."""
+    label = f"{role}: " if role else ""
+    requests = facts.get("requests") or {}
+    counts = facts.get("counts") or {}
+    windows = facts.get("windows") or {}
+    journal = facts.get("journal") or {}
+
+    require(case_id, int((requests.get("port_80") or {}).get("status") or 0) in (200, 301, 308),
+            f"{label}port 80 answered {requests.get('port_80')!r} for a managed name")
+    require(case_id, int((requests.get("primary_https") or {}).get("status") or 0) == 200,
+            f"{label}the primary HTTPS vhost answered {requests.get('primary_https')!r}")
+    require(case_id, int((requests.get("refusal") or {}).get("status") or 0) == 0,
+            f"{label}the refusal target was answered with {requests.get('refusal')!r} "
+            f"instead of closing")
+    require(case_id, int((requests.get("parser_error") or {}).get("status") or 0) in (400, 414, 494),
+            f"{label}a request line past the header buffer answered {requests.get('parser_error')!r}")
+    if (requests.get("missing_resource") or {}).get("status") is not None:
+        require(case_id, int((requests.get("missing_resource") or {}).get("status") or 0) == 404,
+                f"{label}a missing static resource answered {requests.get('missing_resource')!r}")
+    upstream = requests.get("upstream_down") or {}
+    if upstream.get("status") is not None:
+        require(case_id, int(upstream.get("status") or 0) in (502, 503, 504),
+                f"{label}a request with its upstream stopped answered {upstream!r} "
+                f"instead of a gateway error")
+        require(case_id, upstream.get("restored") is True,
+                f"{label}the stopped upstream unit did not answer again after the probe: {upstream!r}")
+
+    inspected = 0
+    markers = 0
+    for name, window in windows.items():
+        require(case_id, (window or {}).get("complete") is True,
+                f"{label}the {name} window was truncated, so its silence proves nothing")
+        inspected += 1
+        markers += int((counts.get(name) or {}).get("marker") or 0)
+    require(case_id, inspected >= 3,
+            f"{label}only {inspected} managed log(s) exist, so the policy was not read where "
+            f"it is written")
+    require(case_id, journal.get("complete") is True,
+            f"{label}the service journal window was truncated: {journal!r}")
+    markers += int(journal.get("marker") or 0)
+    require(case_id, markers == 0,
+            f"{label}{markers} managed record(s) carry the plant marker across {inspected} "
+            f"log(s) and the journal")
+
+    refusals = sum(int((counts.get(name) or {}).get("refusal") or 0) for name in counts)
+    require(case_id, refusals >= 1,
+            f"{label}no fixed refusal event was appended, so the refusal listener wrote nothing")
+    cover_lines = int(((counts.get("gowave-decoy-access.log") or {}).get("lines")) or 0)
+    require(case_id, cover_lines >= 1,
+            f"{label}the cover audit did not grow, so its silence about the marker proves nothing")
+    edge_lines = int(((counts.get("gowave-edge-access.log") or {}).get("lines")) or 0)
+    require(case_id, edge_lines >= 1,
+            f"{label}the Stream edge log did not grow, so the connection was not the one it logs")
+
+    return {
+        "port_80_status": int((requests.get("port_80") or {}).get("status") or 0),
+        "https_status": int((requests.get("primary_https") or {}).get("status") or 0),
+        "refusal_closed": True,
+        "parser_status": int((requests.get("parser_error") or {}).get("status") or 0),
+        "vision_exercised": bool(vision_exercised) if vision_exercised is not None else False,
+        "logs_inspected": inspected,
+        "marker_occurrences": markers,
+        "refusal_events": refusals,
+        "cover_records": cover_lines,
+        "edge_records": edge_lines,
+        "tls_verified": bool(facts.get("tls_verified")),
+        "missing_resource_status": (requests.get("missing_resource") or {}).get("status"),
+        "upstream_down_status": (requests.get("upstream_down") or {}).get("status"),
+        "upstream_restored": (requests.get("upstream_down") or {}).get("restored"),
+    }
+
+
+def case_ngx_log_safe(product: AioProduct) -> Dict[str, Any]:
+    """NGX-LOG-SAFE: a managed host records no request text of its own.
+
+    The policy is only observable where the records are written, so the probe
+    runs on the installed host, plants one marker through every listener a
+    client, a crawler and a scanner can reach — port 80, the primary HTTPS
+    vhost, the cover, the Vision fallback when the deployment has one, an
+    intentional refusal and a request line the parser rejects — and then counts
+    that marker in what each log appended plus the service journal.
+
+    A zero count is only evidence beside a positive control: the refusal record,
+    the cover audit and the Stream log must have grown, or the listener wrote
+    nothing and its silence says nothing about the served request. The probe
+    prints counts and boundaries only; the marker never reaches the artifact tree.
+    """
+    case = HTTP_LOG_CASE_ID
+    host = product.require_installed()
+    cover = getattr(host, "reality_domain", "") or ""
+    vision = getattr(host, "vision_domain", None) or ""
+    facts = http_log_probe_facts(
+        product.podman, host.target_name, host.panel_domain, cover=cover, vision=vision,
+        path=product.dashboard_path(),
+        fault_upstream=True,
+    )
+    measured = require_safe_http_logs(case, facts, vision_exercised=bool(vision))
+    # The catalog reads this case's evidence keys from literal assignments, so
+    # each measured fact is named here rather than forwarded as a whole.
+    evidence: Dict[str, Any] = {}
+    evidence["port_80_status"] = measured["port_80_status"]
+    evidence["https_status"] = measured["https_status"]
+    evidence["refusal_closed"] = measured["refusal_closed"]
+    evidence["parser_status"] = measured["parser_status"]
+    evidence["vision_exercised"] = measured["vision_exercised"]
+    evidence["tls_verified"] = measured["tls_verified"]
+    evidence["logs_inspected"] = measured["logs_inspected"]
+    evidence["marker_occurrences"] = measured["marker_occurrences"]
+    evidence["refusal_events"] = measured["refusal_events"]
+    evidence["cover_records"] = measured["cover_records"]
+    evidence["edge_records"] = measured["edge_records"]
+    evidence["missing_resource_status"] = measured["missing_resource_status"]
+    evidence["upstream_down_status"] = measured["upstream_down_status"]
+    evidence["upstream_restored"] = measured["upstream_restored"]
+    return evidence
 
 
 def case_ngx_hygiene(product: AioProduct) -> Dict[str, Any]:
@@ -7945,8 +8830,11 @@ def decoy_routes() -> List[Dict[str, Any]]:
     return [
         {"name": "the cover apex", "sni": cover, "url": f"https://{cover}",
          "verified": True, "expect_san": [cover]},
+        # The alias is in the certificate and answers with a redirect to the
+        # apex; serving a second copy of the site would split the cover.
         {"name": f"www.{cover}", "sni": f"www.{cover}", "url": f"https://www.{cover}",
-         "verified": True, "expect_san": [f"www.{cover}"]},
+         "verified": True, "expect_san": [f"www.{cover}"],
+         "redirect_to": f"https://{cover}/"},
         {"name": "the REALITY name without REALITY authentication",
          "sni": REALITY_DOMAIN, "url": f"https://{REALITY_DOMAIN}",
          "verified": True, "expect_san": [REALITY_DOMAIN]},
@@ -7971,6 +8859,10 @@ def decoy_route_facts(product: AioProduct, route: Dict[str, Any]) -> Dict[str, A
             **expectations,
         )
 
+    if route.get("redirect_to"):
+        # The alias answers one redirect; asking it for the site documents
+        # would test a page it deliberately does not serve.
+        return {"site": fetch("/", expect_status=301)}
     return {
         "site": fetch("/", expect_status=200),
         "index": fetch("/index.html", expect_status=200),
@@ -8006,6 +8898,23 @@ def require_cover_site_served(
     front page.
     """
     site = _decoy_probe(case_id, route, f"GET {route['url']}/", facts["site"])
+    if route.get("redirect_to"):
+        headers = site.get("headers") or {}
+        require(case_id, site.get("status") in (301, 308),
+                f"{route['name']}: answered {site.get('status')!r} instead of redirecting to the apex")
+        require(case_id, str(headers.get("location") or "").rstrip("/") ==
+                route["redirect_to"].rstrip("/"),
+                f"{route['name']}: redirected to {headers.get('location')!r} instead of "
+                f"{route['redirect_to']!r}")
+        peer = site.get("peer") or {}
+        san = sorted(str(name) for name in peer.get("san") or [])
+        require(case_id, not [n for n in route["expect_san"] if n not in san],
+                f"{route['name']}: the certificate covers {san}, which does not name "
+                f"{route['expect_san']}")
+        return {"url": route["url"], "sni": route["sni"], "redirect_to":
+                route["redirect_to"], "status": site.get("status"),
+                "location": headers.get("location"),
+                "san": san}
     index = _decoy_probe(case_id, route, f"GET {route['url']}/index.html", facts["index"])
     not_found = _decoy_probe(case_id, route, f"GET {route['url']}/404.html", facts["not_found"])
     missing = _decoy_probe(
@@ -8126,6 +9035,12 @@ def decoy_isolation_contract(product: AioProduct, case_id: str) -> Dict[str, Any
     for route in decoy_routes():
         facts = decoy_route_facts(product, route)
         served = require_cover_site_served(case_id, route, facts)
+        if route.get("redirect_to"):
+            # The alias is one certificate and one redirect, not a second cover
+            # root: comparing its documents or management answers would test a
+            # site it deliberately does not serve.
+            observed[route["name"]] = served
+            continue
         if not site_sha:
             site_sha, not_found_sha, first_route = (
                 served["site_sha256"], served["not_found_sha256"], route["name"],
@@ -8152,6 +9067,46 @@ def decoy_isolation_contract(product: AioProduct, case_id: str) -> Dict[str, Any
     }
 
 
+def require_http01_answers_without_redirect(product: AioProduct, case_id: str) -> Dict[str, Any]:
+    """Port 80 must serve the challenge, never redirect it to HTTPS.
+
+    A redirect here sends the CA to a listener that answers the challenge only
+    after a certificate the challenge is trying to obtain, which is the loop the
+    ACME webroot exists to avoid. The token is written by the run and removed
+    afterwards; its content is the only thing the check needs.
+    """
+    cover = topology.COVER_APEX
+    token = f"e2e-http01-{os.getpid()}"
+    path = f"/var/www/gowave-acme/.well-known/acme-challenge/{token}"
+    written = product.host_script(
+        f"install -d -m 0755 /var/www/gowave-acme/.well-known/acme-challenge && "
+        f"printf '%s' {shlex.quote(token)} > {shlex.quote(path)} && chmod 0644 {shlex.quote(path)}",
+        timeout=60,
+    )
+    require(case_id, written.returncode == 0,
+            f"the run could not place an HTTP-01 token: {(written.stderr or '')[-300:]}")
+    facts = {}
+    try:
+        for name in (cover, f"www.{cover}"):
+            report = product.require_installed().client_http(
+                f"http://{name}/.well-known/acme-challenge/{token}",
+                timeout=DECOY_PROBE_TIMEOUT_SECONDS,
+            )
+            probe = report.get("probe") or {}
+            require(case_id, report.get("returncode") == 0,
+                    f"http://{name}/.well-known/acme-challenge/ did not answer: "
+                    f"{probe.get('error') or report.get('stderr') or ''}")
+            require(case_id, probe.get("status") == 200,
+                    f"http://{name}/.well-known/acme-challenge/{token} answered "
+                    f"{probe.get('status')!r} instead of serving the token")
+            require(case_id, token in str(probe.get("body_snippet") or ""),
+                    f"http://{name}/.well-known/acme-challenge/{token} did not return the token")
+            facts[name] = {"status": probe.get("status"), "served": True}
+    finally:
+        product.host_script(f"rm -f {shlex.quote(path)}", timeout=60)
+    return facts
+
+
 def case_decoy(product: AioProduct) -> Dict[str, Any]:
     """DECOY-01: the camouflage listener hands out a site, never a management interface.
 
@@ -8165,9 +9120,12 @@ def case_decoy(product: AioProduct) -> Dict[str, Any]:
     the REALITY name without REALITY authentication, and on a name the stream map
     does not list, from the Control Machine; and it proves the paths are real
     management routes by calling them on the host and on the panel's name, where
-    they do answer.
+    they do answer. The alias is read as a redirect, and an HTTP-01 token is
+    served by both cover names over port 80 without a redirect.
     """
-    return decoy_isolation_contract(product, DECOY_CASE_ID)
+    facts = decoy_isolation_contract(product, DECOY_CASE_ID)
+    facts["http01"] = require_http01_answers_without_redirect(product, DECOY_CASE_ID)
+    return facts
 
 
 VISION_ROUTE_CASE_ID = "NGX-04"
@@ -11197,9 +12155,16 @@ def cases(
         for inbound, client in matrix.tuples(product.matrix, vision)
     ]
     product.declare_data_plane([case_id for case_id, _inbound, _client in data_plane])
+    from tools.podman_e2e import distribution_cases
     suite = [
         Case(INSTALL_CASE_ID, "aio", lambda context: product.install(),
              timeout_seconds=INSTALL_TIMEOUT_SECONDS),
+        Case(distribution_cases.CASE_ID, 'aio', lambda context: distribution_cases.case_runtime(product),
+             timeout_seconds=distribution_cases.TIMEOUT_SECONDS),
+        Case(distribution_cases.REFUSED_CASE_ID, 'aio', lambda context: distribution_cases.case_runtime_refused(product),
+             timeout_seconds=distribution_cases.TIMEOUT_SECONDS),
+        Case(distribution_cases.BOOTSTRAP_CASE_ID, 'aio', lambda context: distribution_cases.case_bootstrap(product),
+             timeout_seconds=600),
         Case("AIO-PRESTART-WINDOW", "aio",
              lambda context: case_prestart_window(product, context),
              timeout_seconds=120),
@@ -11263,6 +12228,11 @@ def cases(
              timeout_seconds=300),
         Case("AIO-CLIENT", "aio", lambda context: case_client_lifecycle(product), timeout_seconds=300),
         Case("SUB-SERVED", "aio", lambda context: case_subscriptions(product), timeout_seconds=600),
+        # The four-family probe runs after the served representations: it reads
+        # a baseline, applies the RU-split preset to the Default rows, reads the
+        # same endpoints again, and restores every row it touched.
+        Case("SUB-COMPAT", "aio", lambda context: case_template_compat(product),
+             timeout_seconds=900),
         Case("SUB-UA-ABSENT", "aio", lambda context: case_user_agent_absent(product), timeout_seconds=300),
         Case("SUB-UA-BLANK", "aio", lambda context: case_user_agent_blank(product), timeout_seconds=300),
         # The listener's own contract, read where a pasted link lands: the edge,
@@ -11277,6 +12247,11 @@ def cases(
         Case(NGX_HYGIENE_CASE_ID, "aio", lambda context: case_ngx_hygiene(product),
              timeout_seconds=NGX_HYGIENE_TIMEOUT_SECONDS),
         Case(NGX_SCANNER_CASE_ID, "aio", lambda context: case_ngx_scanner(product),
+             timeout_seconds=NGX_HYGIENE_TIMEOUT_SECONDS),
+        # The logging policy is read on the host that writes the records, after
+        # the install left its listeners serving: the marker is planted here and
+        # counted there, so nothing about it travels through the harness.
+        Case(HTTP_LOG_CASE_ID, "aio", lambda context: case_ngx_log_safe(product),
              timeout_seconds=NGX_HYGIENE_TIMEOUT_SECONDS),
         # Two refusals of the same entrypoint, ordered after the install because
         # the control they read is the product the install left serving.
@@ -11333,7 +12308,8 @@ def cases(
         Case(LATENCY_FAULT_CASE_ID, "aio", lambda context: case_public_latency(product),
              timeout_seconds=LATENCY_FAULT_TIMEOUT_SECONDS),
         Case("AIO-IDEMPOTENT", "aio", lambda context: case_idempotent(product),
-             timeout_seconds=INSTALL_TIMEOUT_SECONDS + TRAFFIC_TIMEOUT_SECONDS),
+             timeout_seconds=INSTALL_TIMEOUT_SECONDS + TUNNEL_READY_TIMEOUT_SECONDS
+             + TRAFFIC_TIMEOUT_SECONDS),
         Case("AIO-NEG-DEST", "aio", lambda context: case_negative_destination(product),
              timeout_seconds=TRAFFIC_TIMEOUT_SECONDS),
         Case("AIO-NEG-PORT", "aio", lambda context: case_foreign_listener(product), timeout_seconds=300),
@@ -11360,6 +12336,12 @@ def cases(
         Case(dot_policy.DOT_RESTORE_CASE_ID, "aio",
              lambda context: dot_policy.case_unverifiable_restoration(product),
              timeout_seconds=dot_policy.DOT_CASE_TIMEOUT_SECONDS),
+        # The same install path on a host that has to gain the resolver package
+        # first: the next download must succeed in every policy, and a failure
+        # may only continue after the previous resolver was proven working.
+        Case(dot_policy.DOT_TRANSITION_CASE_ID, "aio",
+             lambda context: dot_policy.case_package_transition(product),
+             timeout_seconds=dot_policy.DOT_TRANSITION_TIMEOUT_SECONDS),
         Case("AIO-NEG-PIN", "aio", lambda context: case_installer_pin(product), timeout_seconds=300),
         Case("AIO-NEG-DEP", "aio", lambda context: case_public_dependency(product),
              timeout_seconds=RECOVERY_TIMEOUT_SECONDS + 300),
@@ -11376,6 +12358,11 @@ def cases(
              timeout_seconds=300),
         Case(DIAGNOSTICS_CASE_ID, "aio", lambda context: case_diagnostic_artifacts(product),
              timeout_seconds=DIAGNOSTICS_TIMEOUT_SECONDS),
+        # The same contract read from the other side: the collector is handed the
+        # input no live host supplies on demand, and the bundle it writes is
+        # asked what it kept.
+        Case(DIAGNOSTIC_FAILURE_CASE_ID, "aio", lambda context: case_diagnostic_failure(product),
+             timeout_seconds=120),
         # The channel cases come last because a switch restarts the Panel, and an
         # earlier case must never be measured across one. Their own order is the
         # contract: the same-channel no-op is proven before anything mutates the

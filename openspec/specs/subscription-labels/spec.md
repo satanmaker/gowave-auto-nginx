@@ -22,15 +22,15 @@ The wizard SHALL offer an exit country detected using the node's own outbound co
 - **THEN** the wizard asks for a valid code, repeats only that question for empty or invalid input and never silently substitutes a country.
 
 ### Requirement: Stable labels reach subscription clients
-A managed profile's label SHALL read the confirmed country's flag, the node's display name and one transport token, separated by single spaces: `VLESS-REALITY`, `VLESS-XTLS`, `VLESS-XHTTP`, `VLESS-WS` or `TROJAN-GRPC`. Relabelling SHALL preserve managed Host identity, connectivity settings and unrelated Hosts.
+A managed profile's label SHALL read the confirmed country's flag, the node's display name and one transport token, separated by single spaces: `VLESS-REALITY`, `VLESS-XTLS`, `VLESS-XHTTP`, `VLESS-WS`, `TROJAN-GRPC` or `HYSTERIA2`. Relabelling SHALL preserve managed Host identity, connectivity settings and unrelated Hosts.
 
 #### Scenario: Confirmed labels survive import
 - **WHEN** Xray JSON and Mihomo YAML subscriptions for a named node are imported with Vision enabled
-- **THEN** all five entries read the flag, the node name and one distinct transport token, REALITY Vision is distinct from TLS Vision, and Mihomo group references resolve to the renamed entries.
+- **THEN** all six entries read the flag, the node name and one distinct transport token, REALITY Vision is distinct from TLS Vision, and Mihomo group references resolve to the renamed entries.
 
 #### Scenario: Labels stay distinguishable within a node
-- **WHEN** the five profiles of one node are rendered
-- **THEN** each of the five labels differs from the other four in its transport token, and no label carries the Panel's duplicate-remark suffix.
+- **WHEN** the default profiles of one node are rendered with or without Vision
+- **THEN** each label differs from every other in its transport token, including `HYSTERIA2`, and no label carries the Panel's duplicate-remark suffix.
 
 #### Scenario: Reconcile an existing deployment twice
 - **WHEN** a legacy managed Host is reconciled with confirmed country metadata and reconciliation is repeated

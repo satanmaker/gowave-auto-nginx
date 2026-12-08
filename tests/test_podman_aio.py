@@ -15,6 +15,7 @@ import sys
 import tempfile
 import textwrap
 import threading
+import time
 import unittest
 from contextlib import redirect_stdout
 from datetime import datetime, timedelta, timezone
@@ -38,7 +39,10 @@ from tools.podman_e2e import (  # noqa: E402
     target_image,
     topology,
 )
-from tools.podman_e2e.runner import Case, CaseBlocked, CaseTimeout, RunContext  # noqa: E402
+from tools.podman_e2e.runner import (  # noqa: E402
+    BudgetExhausted, Case, CaseBlocked, CaseIncomplete, CaseTimeout,
+    FAIL, HarnessLimit, INCOMPLETE, PASS, RunAborted, RunContext, Runner,
+)
 
 MATRIX_INBOUNDS = len(matrix.inbounds(matrix.load(), vision=False))
 
@@ -462,6 +466,81 @@ class TestAioSuite(unittest.TestCase):
         self.assertEqual(suite[-1].id, budget.BUDGET_CASE_ID)
         self.assertEqual(suite[-1].topology, "aio")
 
+    def test_renewal_dry_run_evidence_accepts_fast_verified_lineages_and_rejects_delay(self):
+        stdout = (
+            "Verifying renewal of the panel.testbed.internal lineage with a dry run...\n"
+            "Processing /etc/letsencrypt/renewal/panel.testbed.internal.conf\n"
+            "Simulating renewal of an existing certificate for panel.testbed.internal\n"
+            "Congratulations, all simulated renewals succeeded:\n"
+            "  /etc/letsencrypt/live/panel.testbed.internal/fullchain.pem (success)\n"
+            "Verifying renewal of the reality.testbed.internal lineage with a dry run...\n"
+            "Processing /etc/letsencrypt/renewal/reality.testbed.internal.conf\n"
+            "Simulating renewal of an existing certificate for reality.testbed.internal\n"
+            "Congratulations, all simulated renewals succeeded:\n"
+            "  /etc/letsencrypt/live/reality.testbed.internal/fullchain.pem (success)\n"
+            "Downloading GoWave Panel release (1.4.1, amd64)...\n"
+        )
+        probe = {
+            "invocations": [
+                {
+                    "lineage": "panel.testbed.internal",
+                    "server": "https://pebble.testbed.internal:14000/dir",
+                    "no_random_sleep_flag": True,
+                    "non_interactive": True,
+                    "elapsed_seconds": 1.2,
+                    "succeeded": True,
+                },
+                {
+                    "lineage": "reality.testbed.internal",
+                    "server": "https://pebble.testbed.internal:14000/dir",
+                    "no_random_sleep_flag": True,
+                    "non_interactive": True,
+                    "elapsed_seconds": 1.5,
+                    "succeeded": True,
+                },
+            ],
+            "random_delay_messages": [],
+        }
+
+        class LiveLikePodman:
+            def _run(self):
+                pass
+
+            def __init__(self, payload):
+                self._payload = payload
+
+            def exec(self, container, argv, check=False, timeout=60):
+                return subprocess.CompletedProcess(argv, 0, json.dumps(self._payload), "")
+
+        facts = aio.collect_renewal_dry_run_evidence(
+            LiveLikePodman(probe), "aio-1", "AIO-INSTALL", stdout,
+            ["panel.testbed.internal", "reality.testbed.internal"],
+        )
+        self.assertTrue(facts["measured"])
+        self.assertEqual(facts["total_elapsed_seconds"], 2.7)
+        self.assertTrue(facts["all_have_no_random_sleep_flag"])
+        self.assertEqual(facts["random_delay_messages"], [])
+        self.assertEqual(facts["missing_stdout_lineages"], [])
+        self.assertEqual(facts["missing_certbot_lineages"], [])
+
+        delayed = json.loads(json.dumps(probe))
+        delayed["random_delay_messages"] = ["Non-interactive renewal: random delay of 123.4 seconds"]
+        with self.assertRaises(AssertionError) as caught:
+            aio.collect_renewal_dry_run_evidence(
+                LiveLikePodman(delayed), "aio-1", "AIO-INSTALL", stdout,
+                ["panel.testbed.internal", "reality.testbed.internal"],
+            )
+        self.assertIn("random-delay", str(caught.exception))
+
+        missing_flag = json.loads(json.dumps(probe))
+        missing_flag["invocations"][0]["no_random_sleep_flag"] = False
+        with self.assertRaises(AssertionError) as caught:
+            aio.collect_renewal_dry_run_evidence(
+                LiveLikePodman(missing_flag), "aio-1", "AIO-INSTALL", stdout,
+                ["panel.testbed.internal", "reality.testbed.internal"],
+            )
+        self.assertIn("--no-random-sleep-on-renew", str(caught.exception))
+
 
 class ScriptedPodman:
     """Podman stub that returns prepared host-script results in order."""
@@ -758,6 +837,7 @@ def surface_facts(overrides=None):
         {"uuid": "xhttp-uuid", "tag": "VLESS-XHTTP-TLS@node", "type": "vless", "port": 443},
         {"uuid": "ws-uuid", "tag": "VLESS-WS-TLS@node", "type": "vless", "port": 443},
         {"uuid": "trojan-uuid", "tag": "Trojan-gRPC-TLS@node", "type": "trojan", "port": 443},
+        {"uuid": "hysteria2-uuid", "tag": "hysteria2-local-node", "type": "hysteria", "port": 443},
     ]
     inbounds = [inbound, *other]
     identifiers = [entry["uuid"] for entry in inbounds]
@@ -1761,7 +1841,7 @@ class TestChannelCases(unittest.TestCase):
         self.assertEqual(evidence["snapshot_target_version"], "dev")
         self.assertEqual(evidence["snapshot"], "update-2")
         self.assertEqual(evidence["clients_served"], 1)
-        self.assertEqual(evidence["transfer_count"], 8)
+        self.assertEqual(evidence["transfer_count"], 10)
         self.assertEqual(evidence["downgrade_refused"], 1)
         # The command is the product's own, run on the host and nowhere else.
         self.assertIn("gowave-auto.sh channel dev", podman.scripts[2])
@@ -1839,7 +1919,7 @@ class TestChannelCases(unittest.TestCase):
                          "binary,database,environment,frontend_index,lineage_chain,nginx_conf,state")
         self.assertEqual(evidence["clients_served"], 1)
         self.assertEqual(evidence["representations_identical"], len(aio.REPRESENTATIONS))
-        self.assertEqual(evidence["transfer_count"], 8)
+        self.assertEqual(evidence["transfer_count"], 10)
         # The injected hook runs inside the switch, and the cleanup is the
         # product's own recovery command rather than a harness restore.
         self.assertIn("gowave-e2e-once-fail", podman.scripts[2])
@@ -2070,7 +2150,7 @@ class TestChannelCases(unittest.TestCase):
         self.assertEqual(evidence["mutation_lock_free"], True)
         self.assertEqual(evidence["snapshot"], "update-4")
         self.assertEqual(evidence["clients_served"], 1)
-        self.assertEqual(evidence["transfer_count"], 8)
+        self.assertEqual(evidence["transfer_count"], 10)
         # The kill runs the product's command in the host's own process group, and
         # the healing is the product's recovery entrypoint rather than a harness
         # restore: the same two facts, read from the scripts that were sent.
@@ -3108,6 +3188,7 @@ def transfer_facts():
             ("ws", "tls", topology.PANEL_DOMAIN),
             ("grpc", "tls", topology.PANEL_DOMAIN),
             ("xhttp", "tls", topology.PANEL_DOMAIN),
+            ("hysteria", "tls", topology.PANEL_DOMAIN),
         )
     ]
     return {
@@ -3118,34 +3199,95 @@ def transfer_facts():
     }
 
 
-def readiness_facts(delivered=True):
+def readiness_facts(delivered=True, pending=None):
     """What the all-outbound readiness scope reports about the data plane."""
+    inbounds = matrix.inbounds(matrix.load(), vision=False)
+    pending_set = set(
+        [] if delivered else (["xray:xhttp/tls"] if pending is None else pending)
+    )
+    tuples = []
+    for engine in aio.TRAFFIC_ENGINES:
+        for inbound in inbounds:
+            network = str(inbound["transport"])
+            security = str(inbound["security"])
+            key = f"{engine}:{network}/{security}"
+            confirmed = key not in pending_set
+            tuples.append({
+                "engine": engine,
+                "network": network,
+                "security": security,
+                "tag": f"{engine}-{network}",
+                "status": 200 if confirmed else None,
+                "recorded": confirmed,
+                "delivered": confirmed,
+                "reason": "" if confirmed else "HTTP 503 without an endpoint report",
+            })
+    pending_list = [
+        f"{item['engine']}:{item['network']}/{item['security']}"
+        for item in tuples if not item["delivered"]
+    ]
     return {
-        "delivered": delivered,
+        "delivered": not pending_list,
         "engine": "xray",
         "network": "tcp",
-        "status": 200 if delivered else None,
-        "reason": "" if delivered else "HTTP 503 without an endpoint report",
-        "recorded": delivered,
-        "attempt_count": 1 if delivered else 2,
-        "pending": [] if delivered else ["xray:xhttp/tls"],
+        "status": 200 if not pending_list else None,
+        "reason": "" if not pending_list else "HTTP 503 without an endpoint report",
+        "recorded": not pending_list,
+        "attempt_count": len(tuples),
+        "pending": pending_list,
+        "tuples": tuples,
     }
+
+
+class FakeReadinessClock:
+    """Controlled monotonic clock and sleep recorder for bounded readiness tests."""
+
+    def __init__(self, start: float = 1000.0):
+        self.now = float(start)
+        self.sleeps: list[float] = []
+
+    def __call__(self) -> float:
+        return self.now
+
+    def advance(self, seconds: float) -> None:
+        self.now += float(seconds)
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(float(seconds))
+        self.now += float(seconds)
 
 
 class TrafficHost(StubHost):
     """The installed host, extended with the engine-side traffic probe."""
 
-    def __init__(self, facts=None, podman=None, readiness=None):
+    def __init__(self, facts=None, podman=None, readiness=None,
+                 warmup_handler=None, engine_client_hook=None):
         super().__init__()
         self.plan = PLAN
         self.traffic = transfer_facts() if facts is None else facts
         self.readiness = readiness_facts() if readiness is None else readiness
+        self.warmup_handler = warmup_handler
+        self.engine_client_hook = engine_client_hook
         self.scopes = []
+        self.warmup_timeouts = []
+        self.engine_client_calls = 0
         self.podman = podman
+
+    def engine_client(self):
+        self.engine_client_calls += 1
+        if self.engine_client_hook is not None:
+            return self.engine_client_hook()
+        return "engines-stub"
 
     def traffic_facts(self, scope, timeout=900, payload_dir=None):
         self.scopes.append(scope)
-        facts = self.readiness if scope == "warmup" else self.traffic
+        if scope == "warmup":
+            self.warmup_timeouts.append(timeout)
+            if self.warmup_handler is not None:
+                return self.warmup_handler(timeout)
+            facts = self.readiness
+        else:
+            facts = self.traffic
         return subprocess.CompletedProcess(
             ["python3", "traffic_probe.py"], 0, json.dumps(facts), "",
         )
@@ -3231,7 +3373,7 @@ class TestRestartCase(unittest.TestCase):
         self.assertIn("8443", podman.scripts[1])
         self.assertEqual(evidence["loopback_login"], "200")
         self.assertEqual(evidence["readiness_network"], "tcp")
-        self.assertEqual(evidence["transfer_count"], 8)
+        self.assertEqual(evidence["transfer_count"], 10)
         self.assertEqual(product.host.scopes, ["warmup", "traffic"])
 
     def test_the_case_waits_for_a_tunnel_that_really_carries_a_payload(self):
@@ -3315,10 +3457,14 @@ class TestIdempotentCase(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(self.context.run_cleanup)
 
-    def idempotent_product(self, results, facts=None):
+    def idempotent_product(self, results, facts=None, readiness=None,
+                           warmup_handler=None, engine_client_hook=None):
         podman = ScriptedPodman(self.context, results)
         product = aio.AioProduct(podman)
-        product.host = TrafficHost(facts, podman)
+        product.host = TrafficHost(
+            facts, podman, readiness=readiness,
+            warmup_handler=warmup_handler, engine_client_hook=engine_client_hook,
+        )
         product.outcome = topology.InstallOutcome(0, "", "", 1.0, "install")
         product._subscriptions = {}
         return product
@@ -3335,11 +3481,28 @@ class TestIdempotentCase(unittest.TestCase):
             (json.dumps(subscription_payload(subscription_after)), 0),
         ]
 
-    def run_case(self, before=None, after=None, facts=None, **kwargs):
+    def run_case(self, before=None, after=None, facts=None, readiness=None,
+                 warmup_handler=None, engine_client_hook=None,
+                 readiness_clock=None, readiness_sleep=None, **kwargs):
         product = self.idempotent_product(
-            self.scripted(before or surface_payload(), after or surface_payload(), **kwargs), facts,
+            self.scripted(before or surface_payload(), after or surface_payload(), **kwargs),
+            facts=facts, readiness=readiness,
+            warmup_handler=warmup_handler, engine_client_hook=engine_client_hook,
         )
-        return aio.case_idempotent(product), product
+        return aio.case_idempotent(
+            product, readiness_clock=readiness_clock, readiness_sleep=readiness_sleep,
+        ), product
+
+    def readiness_artifact(self):
+        path = self.context.artifact_dir / "evidence" / "AIO-IDEMPOTENT-readiness.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    @staticmethod
+    def warmup_process(payload, returncode=0, stderr=""):
+        stdout = payload if isinstance(payload, str) else json.dumps(payload)
+        return subprocess.CompletedProcess(
+            ["python3", "traffic_probe.py"], returncode, stdout, stderr,
+        )
 
     def reject(self, expected, **kwargs):
         with self.assertRaises(AssertionError) as caught:
@@ -3351,7 +3514,7 @@ class TestIdempotentCase(unittest.TestCase):
         self.assertEqual(evidence["reinstall_returncode"], 0)
         self.assertEqual(evidence["credentials"], "root 600")
         self.assertFalse(evidence["credential_digest_changed"])
-        self.assertEqual(evidence["transfer_count"], 8)
+        self.assertEqual(evidence["transfer_count"], 10)
         self.assertIn("reinstall", product.podman.scripts[3])
 
     def test_a_duplicate_token_fails_the_case(self):
@@ -3399,7 +3562,444 @@ class TestIdempotentCase(unittest.TestCase):
                          aio.RESTART_TIMEOUT_SECONDS + aio.TUNNEL_READY_TIMEOUT_SECONDS
                          + aio.TRAFFIC_TIMEOUT_SECONDS)
         self.assertEqual(cases["AIO-IDEMPOTENT"].timeout_seconds,
-                         aio.INSTALL_TIMEOUT_SECONDS + aio.TRAFFIC_TIMEOUT_SECONDS)
+                         aio.INSTALL_TIMEOUT_SECONDS + aio.TUNNEL_READY_TIMEOUT_SECONDS
+                         + aio.TRAFFIC_TIMEOUT_SECONDS)
+
+    def test_immediate_readiness_records_summary_and_runs_final_transfer(self):
+        clock = FakeReadinessClock(1000.0)
+
+        def probe(_timeout):
+            clock.advance(2.5)
+            return self.warmup_process(readiness_facts(delivered=True))
+
+        evidence, product = self.run_case(
+            warmup_handler=probe,
+            readiness_clock=clock,
+            readiness_sleep=clock.sleep,
+        )
+        self.assertEqual(product.host.engine_client_calls, 1)
+        self.assertEqual(product.host.scopes, ["warmup", "traffic"])
+        self.assertEqual(product.host.warmup_timeouts, [aio.TUNNEL_READY_ATTEMPT_TIMEOUT_SECONDS])
+        self.assertEqual(clock.sleeps, [])
+        self.assertEqual(evidence["readiness_outcome"], "ready")
+        self.assertEqual(evidence["readiness_reason"], "confirmed")
+        self.assertEqual(evidence["readiness_attempts"], 1)
+        self.assertEqual(evidence["readiness_elapsed_seconds"], 2.5)
+        self.assertEqual(evidence["readiness_pending_tuples"], "")
+        self.assertEqual(evidence["readiness_evidence_file"], "evidence/AIO-IDEMPOTENT-readiness.json")
+        self.assertEqual(evidence["transfer_count"], 10)
+
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["outcome"], "ready")
+        self.assertEqual(summary["reason"], "confirmed")
+        self.assertEqual(summary["attempts"], 1)
+        self.assertEqual(summary["pending_tuples"], [])
+
+    def test_delayed_readiness_retries_then_runs_final_transfer(self):
+        clock = FakeReadinessClock(2000.0)
+        responses = iter([
+            (12.0, readiness_facts(delivered=False, pending=["mihomo:ws/tls", "xray:xhttp/tls"])),
+            (8.0, readiness_facts(delivered=True)),
+        ])
+
+        def probe(_timeout):
+            cost, payload = next(responses)
+            clock.advance(cost)
+            return self.warmup_process(payload)
+
+        evidence, product = self.run_case(
+            warmup_handler=probe,
+            readiness_clock=clock,
+            readiness_sleep=clock.sleep,
+        )
+        self.assertEqual(product.host.scopes, ["warmup", "warmup", "traffic"])
+        self.assertEqual(clock.sleeps, [aio.TUNNEL_READY_INTERVAL_SECONDS])
+        self.assertEqual(evidence["readiness_attempts"], 2)
+        self.assertEqual(evidence["readiness_elapsed_seconds"], 25.0)
+        self.assertEqual(evidence["readiness_outcome"], "ready")
+        self.assertEqual(evidence["readiness_pending_tuples"], "")
+        self.assertEqual(evidence["transfer_count"], 10)
+
+    def test_final_probe_and_pause_are_clamped_and_no_probe_dispatches_at_deadline(self):
+        clock = FakeReadinessClock(3000.0)
+        steps = iter([
+            (280.0, readiness_facts(delivered=False, pending=["xray:xhttp/tls"])),
+            (13.0, readiness_facts(delivered=False, pending=["xray:xhttp/tls"])),
+        ])
+
+        def probe(_timeout):
+            cost, payload = next(steps)
+            clock.advance(cost)
+            return self.warmup_process(payload)
+
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe,
+        )
+        with self.assertRaises(AssertionError) as caught:
+            aio.case_idempotent(product, readiness_clock=clock, readiness_sleep=clock.sleep)
+        self.assertIn("xray:xhttp/tls", str(caught.exception))
+        # Probe 1 dispatched at t=0 with min(180, 300)=180, ends at t=280; pause=5 -> t=285;
+        # Probe 2 dispatched at t=285 with clamped timeout=15, ends at t=298;
+        # pause clamped to 2 -> t=300 (deadline), and NO 3rd probe is dispatched.
+        self.assertEqual(product.host.warmup_timeouts, [180.0, 15.0])
+        self.assertEqual(clock.sleeps, [5.0, 2.0])
+        self.assertEqual(product.host.scopes, ["warmup", "warmup"])
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["outcome"], "not_ready")
+        self.assertEqual(summary["reason"], "pending_tuples")
+        self.assertEqual(summary["attempts"], 2)
+        self.assertEqual(summary["elapsed_seconds"], 300.0)
+        self.assertEqual(summary["pending_tuples"], ["xray:xhttp/tls"])
+
+    def test_late_ready_result_received_out_of_budget_cannot_pass(self):
+        clock = FakeReadinessClock(4000.0)
+
+        def probe(_timeout):
+            # Probe finishes past the 300s readiness window with delivered=True.
+            clock.advance(301.0)
+            return self.warmup_process(readiness_facts(delivered=True))
+
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe,
+        )
+        with self.assertRaises(CaseIncomplete) as caught:
+            aio.case_idempotent(product, readiness_clock=clock, readiness_sleep=clock.sleep)
+        self.assertIn("readiness_window_overrun", str(caught.exception))
+        self.assertEqual(product.host.scopes, ["warmup"])
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["outcome"], "incomplete")
+        self.assertEqual(summary["reason"], "readiness_window_overrun")
+        self.assertEqual(summary["pending_tuples"], "unknown")
+
+    def test_shorter_case_and_run_limits_cap_readiness_independently(self):
+        # Shorter case timeout cap (40s < 300s window, while run budget is 600s)
+        clock_case = FakeReadinessClock(5000.0)
+
+        def probe_case(_timeout):
+            clock_case.advance(40.0)
+            return self.warmup_process(readiness_facts(delivered=False, pending=["xray:xhttp/tls"]))
+
+        product_case = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe_case,
+        )
+        with mock.patch.object(self.context, "case_remaining", return_value=40.0):
+            with self.assertRaises(CaseIncomplete) as caught_case:
+                aio.case_idempotent(
+                    product_case, readiness_clock=clock_case, readiness_sleep=clock_case.sleep,
+                )
+        self.assertIn("case_budget_exhausted", str(caught_case.exception))
+        self.assertEqual(product_case.host.warmup_timeouts, [40.0])
+        self.assertEqual(product_case.host.scopes, ["warmup"])
+        self.assertEqual(self.readiness_artifact()["reason"], "case_budget_exhausted")
+        self.assertEqual(self.readiness_artifact()["pending_tuples"], ["xray:xhttp/tls"])
+
+        # Shorter run budget cap (25s < 40s case timeout < 300s window)
+        clock_run = FakeReadinessClock(6000.0)
+
+        def probe_run(_timeout):
+            clock_run.advance(25.0)
+            return self.warmup_process(readiness_facts(delivered=False, pending=["mihomo:ws/tls"]))
+
+        product_run = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe_run,
+        )
+        with mock.patch.object(self.context, "case_remaining", return_value=40.0), \
+                mock.patch.object(self.context, "remaining", return_value=25.0):
+            with self.assertRaises(CaseIncomplete) as caught_run:
+                aio.case_idempotent(
+                    product_run, readiness_clock=clock_run, readiness_sleep=clock_run.sleep,
+                )
+        self.assertIn("run_budget_exhausted", str(caught_run.exception))
+        self.assertEqual(product_run.host.warmup_timeouts, [25.0])
+        self.assertEqual(product_run.host.scopes, ["warmup"])
+        self.assertEqual(self.readiness_artifact()["reason"], "run_budget_exhausted")
+        self.assertEqual(self.readiness_artifact()["pending_tuples"], ["mihomo:ws/tls"])
+
+    def test_zero_remaining_budget_dispatches_no_probe(self):
+        clock = FakeReadinessClock(7000.0)
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+        )
+        with mock.patch.object(self.context, "remaining", return_value=0.0):
+            with self.assertRaises(CaseIncomplete) as caught:
+                aio.case_idempotent(product, readiness_clock=clock, readiness_sleep=clock.sleep)
+        self.assertIn("run_budget_exhausted", str(caught.exception))
+        self.assertEqual(product.host.scopes, [])
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["attempts"], 0)
+        self.assertEqual(summary["pending_tuples"], "unknown")
+
+    def run_through_runner(self, product, *, case_timeout=600, budget_seconds=1200,
+                           readiness_clock=None, readiness_sleep=None):
+        self.context.budget_seconds = budget_seconds
+        runner = Runner(self.context)
+        runner.add(Case(
+            "AIO-IDEMPOTENT",
+            "aio",
+            lambda _ctx: aio.case_idempotent(
+                product, readiness_clock=readiness_clock, readiness_sleep=readiness_sleep,
+            ),
+            timeout_seconds=case_timeout,
+        ))
+        exit_code = runner.execute()
+        report = json.loads((self.context.artifact_dir / "result.json").read_text(encoding="utf-8"))
+        return exit_code, report, report["cases"][0]
+
+    def test_runner_reports_fail_for_conclusive_pending_and_skips_final_transfer(self):
+        clock = FakeReadinessClock(8000.0)
+
+        def probe(timeout):
+            clock.advance(min(150.0, timeout))
+            return self.warmup_process(
+                readiness_facts(delivered=False, pending=["mihomo:grpc/tls", "xray:xhttp/tls"]),
+            )
+
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe,
+        )
+        exit_code, report, case_record = self.run_through_runner(
+            product, readiness_clock=clock, readiness_sleep=clock.sleep,
+        )
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(report["overall"], FAIL)
+        self.assertEqual(case_record["status"], FAIL)
+        self.assertIn("evidence/AIO-IDEMPOTENT-readiness.json", case_record["evidence_files"])
+        self.assertEqual(product.host.scopes, ["warmup", "warmup"])
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["outcome"], "not_ready")
+        self.assertEqual(summary["reason"], "pending_tuples")
+        self.assertEqual(summary["pending_tuples"], ["mihomo:grpc/tls", "xray:xhttp/tls"])
+
+    def test_runner_reports_incomplete_for_broken_probe_without_raw_output(self):
+        clock = FakeReadinessClock(9000.0)
+        raw_marker = "RAW-PROBE-STDERR-REQ-ID-99887766-SUBSCRIPTION-PAYLOAD"
+
+        def probe(_timeout):
+            clock.advance(300.0)
+            return self.warmup_process(
+                f'{{"raw_marker": "{raw_marker}"}}',
+                returncode=1,
+                stderr=f"cannot read endpoint diagnostics: {raw_marker}",
+            )
+
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe,
+        )
+        exit_code, report, case_record = self.run_through_runner(
+            product, readiness_clock=clock, readiness_sleep=clock.sleep,
+        )
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(report["overall"], INCOMPLETE)
+        self.assertEqual(case_record["status"], INCOMPLETE)
+        self.assertIn("evidence/AIO-IDEMPOTENT-readiness.json", case_record["evidence_files"])
+        self.assertEqual(product.host.scopes, ["warmup"])
+
+        raw_summary = (
+            self.context.artifact_dir / "evidence" / "AIO-IDEMPOTENT-readiness.json"
+        ).read_text(encoding="utf-8")
+        raw_result = (self.context.artifact_dir / "result.json").read_text(encoding="utf-8")
+        self.assertNotIn(raw_marker, raw_summary)
+        self.assertNotIn(raw_marker, raw_result)
+        summary = json.loads(raw_summary)
+        self.assertEqual(summary["outcome"], "incomplete")
+        self.assertEqual(summary["reason"], "probe_exit_nonzero")
+        self.assertEqual(summary["pending_tuples"], "unknown")
+        self.assertEqual(
+            set(summary.keys()),
+            {
+                "case_id", "outcome", "reason", "elapsed_seconds",
+                "window_seconds", "attempts", "expected_tuple_count", "pending_tuples",
+            },
+        )
+
+    def test_malformed_and_missing_tuple_probes_report_incomplete(self):
+        malformed_unrecorded = readiness_facts(delivered=True)
+        malformed_unrecorded["tuples"][0]["recorded"] = False
+
+        missing_mihomo = readiness_facts(delivered=True)
+        missing_mihomo["tuples"] = [
+            item for item in missing_mihomo["tuples"] if item["engine"] == "xray"
+        ]
+
+        cases = (
+            ("not-json", "not valid json", "probe_malformed"),
+            ("missing-tuples-key", {"delivered": True, "pending": []}, "probe_malformed"),
+            ("unrecorded-claims-delivered", malformed_unrecorded, "probe_malformed"),
+            ("missing-expected-tuples", missing_mihomo, "missing_expected_tuples"),
+        )
+        for label, payload, expected_reason in cases:
+            with self.subTest(case=label):
+                context, tmp = make_context()
+                self.addCleanup(tmp.cleanup)
+                self.addCleanup(context.run_cleanup)
+                clock = FakeReadinessClock(10000.0)
+
+                def probe(_timeout, body=payload, clk=clock):
+                    clk.advance(300.0)
+                    return self.warmup_process(body)
+
+                podman = ScriptedPodman(
+                    context, self.scripted(surface_payload(), surface_payload()),
+                )
+                product = aio.AioProduct(podman)
+                product.host = TrafficHost(None, podman, warmup_handler=probe)
+                product.outcome = topology.InstallOutcome(0, "", "", 1.0, "install")
+                product._subscriptions = {}
+                context.budget_seconds = 1200
+                runner = Runner(context)
+                runner.add(Case(
+                    "AIO-IDEMPOTENT",
+                    "aio",
+                    lambda _ctx, prod=product, clk=clock: aio.case_idempotent(
+                        prod, readiness_clock=clk, readiness_sleep=clk.sleep,
+                    ),
+                    timeout_seconds=600,
+                ))
+                runner.execute()
+                report = json.loads((context.artifact_dir / "result.json").read_text(encoding="utf-8"))
+                case_record = report["cases"][0]
+                self.assertEqual(case_record["status"], INCOMPLETE)
+                self.assertIn("evidence/AIO-IDEMPOTENT-readiness.json", case_record["evidence_files"])
+                self.assertEqual(product.host.scopes, ["warmup"])
+                summary = json.loads(
+                    (context.artifact_dir / "evidence" / "AIO-IDEMPOTENT-readiness.json")
+                    .read_text(encoding="utf-8")
+                )
+                self.assertEqual(summary["reason"], expected_reason)
+                self.assertEqual(summary["pending_tuples"], "unknown")
+
+    def test_harness_limit_reports_incomplete_and_links_evidence(self):
+        clock = FakeReadinessClock(11000.0)
+
+        def probe(timeout):
+            clock.advance(timeout)
+            raise HarnessLimit("podman exec warmup", timeout)
+
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe,
+        )
+        _, report, case_record = self.run_through_runner(
+            product, readiness_clock=clock, readiness_sleep=clock.sleep,
+        )
+        self.assertEqual(report["overall"], INCOMPLETE)
+        self.assertEqual(case_record["status"], INCOMPLETE)
+        self.assertIn("evidence/AIO-IDEMPOTENT-readiness.json", case_record["evidence_files"])
+        self.assertEqual(product.host.scopes, ["warmup", "warmup"])
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["outcome"], "incomplete")
+        self.assertEqual(summary["reason"], "probe_timeout")
+        self.assertEqual(summary["pending_tuples"], "unknown")
+
+    def test_negative_observation_followed_by_broken_probe_is_incomplete_with_prior_context(self):
+        clock = FakeReadinessClock(12000.0)
+        persisted_mid_attempt = {}
+        attempt_index = {"count": 0}
+
+        def probe(_timeout):
+            attempt_index["count"] += 1
+            if attempt_index["count"] == 1:
+                clock.advance(100.0)
+                return self.warmup_process(
+                    readiness_facts(delivered=False, pending=["xray:xhttp/tls"]),
+                )
+            # Before attempt 2 completes, the persisted file already reflects
+            # the in-progress attempt and retains the prior valid observation.
+            persisted_mid_attempt.update(self.readiness_artifact())
+            clock.advance(195.0)
+            return self.warmup_process("broken stdout", returncode=1, stderr="diagnostics down")
+
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe,
+        )
+        _, report, case_record = self.run_through_runner(
+            product, readiness_clock=clock, readiness_sleep=clock.sleep,
+        )
+        self.assertEqual(persisted_mid_attempt["outcome"], "in_progress")
+        self.assertEqual(persisted_mid_attempt["attempts"], 2)
+        self.assertEqual(persisted_mid_attempt["pending_tuples"], ["xray:xhttp/tls"])
+
+        self.assertEqual(report["overall"], INCOMPLETE)
+        self.assertEqual(case_record["status"], INCOMPLETE)
+        self.assertIn("evidence/AIO-IDEMPOTENT-readiness.json", case_record["evidence_files"])
+        self.assertEqual(product.host.scopes, ["warmup", "warmup"])
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["outcome"], "incomplete")
+        self.assertEqual(summary["reason"], "probe_exit_nonzero")
+        self.assertEqual(summary["attempts"], 2)
+        self.assertEqual(summary["pending_tuples"], ["xray:xhttp/tls"])
+
+    def test_runner_outer_case_timeout_during_readiness_reports_incomplete_without_budget_cap(self):
+        # Outer case timeout (1s) is far below the topology budget (600s), so
+        # the runner's generic CaseTimeout path would mark this FAIL. Inside the
+        # readiness phase it must instead finalize the summary and report
+        # INCOMPLETE with the prior valid pending tuples and no final transfer.
+        attempt_index = {"count": 0}
+
+        def probe(_timeout):
+            attempt_index["count"] += 1
+            if attempt_index["count"] == 1:
+                return self.warmup_process(
+                    readiness_facts(delivered=False, pending=["xray:xhttp/tls"]),
+                )
+            time.sleep(5.0)
+            return self.warmup_process(readiness_facts(delivered=True))
+
+        product = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=probe,
+        )
+        with mock.patch.object(aio, "TUNNEL_READY_INTERVAL_SECONDS", 0.05):
+            exit_code, report, case_record = self.run_through_runner(
+                product, case_timeout=1, budget_seconds=600,
+            )
+        self.assertEqual(exit_code, 1)
+        self.assertEqual(report["overall"], INCOMPLETE)
+        self.assertEqual(case_record["status"], INCOMPLETE)
+        self.assertIn("evidence/AIO-IDEMPOTENT-readiness.json", case_record["evidence_files"])
+        self.assertEqual(product.host.scopes, ["warmup", "warmup"])
+        summary = self.readiness_artifact()
+        self.assertEqual(summary["outcome"], "incomplete")
+        self.assertEqual(summary["reason"], "case_timeout")
+        self.assertEqual(summary["attempts"], 2)
+        self.assertEqual(summary["pending_tuples"], ["xray:xhttp/tls"])
+
+    def test_outer_case_timeout_outside_readiness_keeps_generic_fail_and_abort_is_not_swallowed(self):
+        # CaseTimeout during final transfer (outside readiness) stays FAIL.
+        product_timeout = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+        )
+        original_traffic = product_timeout.host.traffic_facts
+
+        def timeout_on_final(scope, timeout=900, payload_dir=None):
+            if scope == "traffic":
+                time.sleep(5.0)
+            return original_traffic(scope, timeout=timeout, payload_dir=payload_dir)
+
+        product_timeout.host.traffic_facts = timeout_on_final
+        _, _, case_record = self.run_through_runner(
+            product_timeout, case_timeout=1, budget_seconds=600,
+        )
+        self.assertEqual(case_record["status"], FAIL)
+        self.assertIn("case timed out", case_record["message"])
+
+        # RunAborted during readiness propagates straight to the runner's abort path.
+        product_abort = self.idempotent_product(
+            self.scripted(surface_payload(), surface_payload()),
+            warmup_handler=lambda _timeout: (_ for _ in ()).throw(RunAborted(signal.SIGTERM)),
+        )
+        _, _, abort_record = self.run_through_runner(
+            product_abort, case_timeout=60, budget_seconds=600,
+        )
+        self.assertEqual(abort_record["status"], INCOMPLETE)
+        self.assertIn("SIGTERM", abort_record["message"])
 
 
 BROKEN_TAIL = (
@@ -4995,7 +5595,7 @@ DECOY_PANEL_SHA = "c" * 64
 
 def decoy_report(
     url, status, sha, san=(), version="TLSv1.3", length=1024, peer=True,
-    returncode=0, error="", snippet="",
+    returncode=0, error="", snippet="", headers=None,
 ):
     """One independent-client fetch, in the shape the probe prints it.
 
@@ -5010,6 +5610,7 @@ def decoy_report(
         "body_length": length,
         "body_sha256": sha,
         "body_snippet": snippet,
+        "headers": dict(headers or {}),
         "peer": reported if peer else {},
     }
     if error:
@@ -5044,13 +5645,23 @@ class TestDecoyCase(unittest.TestCase):
         cover = topology.COVER_APEX
         reports = []
         reports += self.route_reports(cover, san=[cover])
-        reports += self.route_reports(f"www.{cover}", san=[f"www.{cover}"])
+        www = f"www.{cover}"
+        reports.append(decoy_report(
+            f"https://{www}/", 301, "", [www], length=0,
+            headers={"location": f"https://{cover}/"},
+        ))
         reports += self.route_reports(aio.REALITY_DOMAIN, san=[aio.REALITY_DOMAIN])
         reports += self.route_reports(aio.DECOY_UNMAPPED_SNI)
         reports.append(decoy_report(
             f"{aio.PUBLIC_PANEL}/api/nodes", 401, DECOY_PANEL_SHA, [aio.PANEL_DOMAIN],
             snippet='{"message":"Unauthorized"}',
         ))
+        token = f"e2e-http01-{os.getpid()}"
+        for name in (cover, www):
+            reports.append(decoy_report(
+                f"http://{name}/.well-known/acme-challenge/{token}", 200, "", [],
+                length=len(token), snippet=token, peer=False,
+            ))
         for url, report in (replace or {}).items():
             for index, existing in enumerate(reports):
                 if existing["probe"]["url"] == url:
@@ -5061,7 +5672,8 @@ class TestDecoyCase(unittest.TestCase):
         return reports
 
     def product(self, reports=None, loopback="login=200 api=200 token_length=64\n"):
-        product, _podman = installed_product(self.context, [(loopback, 0)])
+        # The HTTP-01 check writes one token and removes it again.
+        product, _podman = installed_product(self.context, [(loopback, 0), ("", 0), ("", 0)])
         product.host.client_reports = list(self.reports() if reports is None else reports)
         return product
 
@@ -5078,7 +5690,12 @@ class TestDecoyCase(unittest.TestCase):
             [topology.COVER_APEX, f"www.{topology.COVER_APEX}",
              aio.REALITY_DOMAIN, aio.DECOY_UNMAPPED_SNI],
         )
-        for route in evidence["routes"].values():
+        for name, route in evidence["routes"].items():
+            if route.get("redirect_to"):
+                self.assertEqual(name, f"www.{topology.COVER_APEX}")
+                self.assertEqual(route["status"], 301)
+                self.assertEqual(route["location"], f"https://{topology.COVER_APEX}/")
+                continue
             self.assertEqual(route["status"], 200)
             self.assertEqual(route["site_sha256"], DECOY_INDEX_SHA)
             self.assertEqual(route["not_found_sha256"], DECOY_404_SHA)
@@ -5101,6 +5718,9 @@ class TestDecoyCase(unittest.TestCase):
         self.assertFalse(calls[f"{aio.PUBLIC_PANEL}/api/nodes"].get("insecure", False))
         self.assertEqual(calls[f"https://{topology.COVER_APEX}/"]["expect_status"], 200)
         self.assertEqual(
+            calls[f"https://www.{topology.COVER_APEX}/"]["expect_status"], 301,
+        )
+        self.assertEqual(
             calls[f"https://{topology.COVER_APEX}/api/nodes"]["expect_status"], 404,
         )
 
@@ -5120,21 +5740,20 @@ class TestDecoyCase(unittest.TestCase):
                               snippet="<html><center>nginx</center></html>")
         self.reject("came from another listener", self.reports({url: report}))
 
-    def test_a_route_serving_another_document_is_refused(self):
+    def test_an_alias_that_serves_the_page_instead_of_redirecting_is_refused(self):
         cover = topology.COVER_APEX
-        other = "e" * 64
-        urls = [f"https://www.{cover}/", f"https://www.{cover}/index.html"]
+        url = f"https://www.{cover}/"
         self.reject(
-            "does not terminate on the camouflage site",
-            self.reports({
-                url: decoy_report(url, 200, other, [f"www.{cover}"]) for url in urls
-            }),
+            "instead of redirecting to the apex",
+            self.reports({url: decoy_report(url, 200, DECOY_INDEX_SHA, [f"www.{cover}"])}),
         )
 
-    def test_a_route_whose_certificate_does_not_name_it_is_refused(self):
+    def test_an_alias_whose_certificate_does_not_name_it_is_refused(self):
         cover = topology.COVER_APEX
-        report = decoy_report(f"https://www.{cover}/", 200, DECOY_INDEX_SHA, [cover])
-        self.reject("which does not name", self.reports({f"https://www.{cover}/": report}))
+        url = f"https://www.{cover}/"
+        report = decoy_report(url, 301, "", [cover], length=0,
+                              headers={"location": f"https://{cover}/"})
+        self.reject("which does not name", self.reports({url: report}))
 
     def test_a_route_that_negotiated_another_tls_version_is_refused(self):
         cover = topology.COVER_APEX
@@ -5187,8 +5806,8 @@ class TestDecoyCase(unittest.TestCase):
         # shell function instead stops at the first flush-left brace, and the
         # `map` blocks close there, so the slice would end before any location.
         region = generator.split("\nEOF\n", 1)[0]
-        self.assertEqual(region.count("<<EOF\n"), 1, "the panel vhost is written by more than one heredoc")
-        return region.split("<<EOF\n", 1)[1]
+        self.assertEqual(region.count("<<EOF || return 1\n"), 1, "the panel vhost is written by more than one heredoc")
+        return region.split("<<EOF || return 1\n", 1)[1]
 
     @staticmethod
     def vhost_locations(vhost):
@@ -6822,28 +7441,14 @@ class TestRedactedCredentialsCase(unittest.TestCase):
 # that asks for it. Every value is the tool's own text, because the case asks for
 # the words the tool prints rather than for words the harness could invent.
 BUNDLE_AREA_OUTPUT = {
-    "== operating system ==": (
-        "Linux aio-1 6.8.0-45-generic #45-Ubuntu SMP x86_64 GNU/Linux\n"
-        'NAME="Ubuntu"\nVERSION_ID="24.04"\nID=ubuntu\n'
-        "nginx=1.24.0-2ubuntu7.3\nfail2ban=1.0.2-3ubuntu0.1\n"
-    ),
-    "is-active: ": "gowave\nis-active: active\nis-enabled: enabled\nActiveState=active\n",
-    'journalctl -q -u "$unit"': (
-        "2026-11-17T09:00:00+0000 aio-1 systemd[1]: Started GoWave Panel.\n"
-    ),
-    "ss -ltnup": (
-        "LISTEN 0 511 0.0.0.0:443 0.0.0.0:*\n"
-        "-P INPUT ACCEPT\nStatus: active\n"
-    ),
-    "openssl x509": (
-        "subject=CN = panel.testbed.internal\nnotAfter=Feb 15 10:00:00 2027 GMT\n"
-    ),
-    "resolvectl status": "Link 2 (eth0): panel.testbed.internal\n",
-    "== client engines ==": "xray 26.11.9\n",
-    "nginx -t": (
-        "nginx: the configuration file /etc/nginx/nginx.conf syntax is ok\n"
-        "nginx: configuration file /etc/nginx/nginx.conf test is successful\n"
-    ),
+    "uname -r": "kernel=6.8.0\ndistribution=ubuntu\ndistribution_version=24.04\nnginx_version=1.24.0\n",
+    'systemctl is-active': ''.join(f'{u}=active\n{u}_enabled=enabled\n' for u in ('gowave', 'gowave-node', 'nginx', 'fail2ban')),
+    'is-system-running': 'system_state=running\n',
+    'ss -H -ltn': ''.join(f'tcp_{p}=yes\n' for p in (22, 80, 443, 3000, 3002)) + 'ufw=active\ninput_policy=accept\n',
+    'openssl x509': 'subject_hash=1234abcd\nexpires_epoch=1800000000\n',
+    'getent hosts': 'resolver=yes\n',
+    'command -v "$binary"': 'xray=yes\nmihomo=no\nsing-box=no\n',
+    'nginx -t': 'nginx_config=yes\npanel_reachable=yes\n',
 }
 
 
@@ -6882,6 +7487,22 @@ class TestDiagnosticArtifactsCase(unittest.TestCase):
         product.host = StubHost()
         product.outcome = topology.InstallOutcome(0, "", "", 1.0, "install")
         return aio.case_diagnostic_artifacts(product)
+
+    def test_diagnostics_targets_the_installed_host_not_support_containers(self):
+        class MixedContainers(BundlePodman):
+            def run_containers(self):
+                return [{"name": "aio-1", "state": "running"},
+                        {"name": "support-1", "state": "running"}]
+
+            def exec_bash(self, name, script, check=False, timeout=0):
+                if name != "aio-1":
+                    raise AssertionError("support container must not supply product facts")
+                return super().exec_bash(name, script, check=check, timeout=timeout)
+
+        product = aio.AioProduct(MixedContainers(self.context))
+        product.host = StubHost()
+        product.outcome = topology.InstallOutcome(0, "", "", 1.0, "install")
+        self.assertEqual(aio.case_diagnostic_artifacts(product)["file_mode"], "0600")
 
     def test_a_run_without_a_successful_install_collects_nothing(self):
         # The bundle is a reading of a host the installer produced. Before the
@@ -6923,35 +7544,36 @@ class TestDiagnosticArtifactsCase(unittest.TestCase):
 
     def test_a_bundle_without_the_kernel_line_is_refused(self):
         self.reject("the operator file does not carry the kernel",
-                    **{"== operating system ==": 'NAME="Ubuntu"\nID=ubuntu\nVERSION_ID="24.04"\n'})
+                    **{"uname -r": 'distribution=ubuntu\ndistribution_version=24.04\nnginx_version=1.24\n'})
 
     def test_a_bundle_without_an_installed_package_version_is_refused(self):
         self.reject("the operator file does not carry the package version",
-                    **{"== operating system ==": "Linux aio-1 6.8.0 x86_64\nID=ubuntu\n"
-                                                   'VERSION_ID="24.04"\n'})
+                    **{"uname -r": "kernel=6.8.0\ndistribution=ubuntu\ndistribution_version=24.04\n"})
 
     def test_a_bundle_without_a_unit_state_is_refused(self):
         self.reject("the service file does not carry the unit state",
-                    **{"is-active: ": "gowave\nunknown\n"})
+                    **{"systemctl is-active": "nginx=unknown\n"})
+
+    def test_unit_state_must_match_exactly(self):
+        output = BUNDLE_AREA_OUTPUT["systemctl is-active"].replace("nginx=active\n", "nginx=activeevil\n")
+        self.reject("the service file does not carry the unit state", **{"systemctl is-active": output})
 
     def test_a_bundle_without_a_firewall_verdict_is_refused(self):
         self.reject("the network file does not carry the firewall verdict",
-                    **{"ss -ltnup": "LISTEN 0 511 0.0.0.0:443 0.0.0.0:*\n-P INPUT ACCEPT\n"})
+                    **{"ss -H -ltn": "tcp_443=yes\ninput_policy=accept\n"})
 
     def test_a_bundle_without_certificate_metadata_is_refused(self):
         self.reject("the tls file does not carry the certificate subject",
-                    **{"openssl x509": "notAfter=Feb 15 10:00:00 2027 GMT\n"})
+                    **{"openssl x509": "expires_epoch=1800000000\n"})
 
     def test_a_bundle_without_the_vhost_test_verdict_is_refused(self):
         self.reject("the endpoint file does not carry the vhost test verdict",
-                    **{"nginx -t": "nginx: the configuration file /etc/nginx/nginx.conf "
-                                   "syntax is ok\n"})
+                    **{"nginx -t": "nginx_config=no\npanel_reachable=yes\n"})
 
     def test_private_key_material_in_the_bundle_fails_the_case(self):
-        self.reject("tls.txt carries private key material",
-                    **{"openssl x509": "-----BEGIN PRIVATE KEY-----\nMIIE\n"
-                                       "subject=CN = panel.testbed.internal\n"
-                                       "notAfter=Feb 15 10:00:00 2027 GMT\n"})
+        self.run_case(**{"openssl x509": "-----BEGIN PRIVATE KEY-----\nMIIE\n"
+                                         "subject_hash=1234abcd\nexpires_epoch=1800000000\n"})
+        self.assertNotIn("PRIVATE KEY", self.read("tls"))
 
     def test_a_bundle_written_world_readable_fails_the_case(self):
         class WorldReadable:
@@ -6982,7 +7604,131 @@ class TestDiagnosticArtifactsCase(unittest.TestCase):
         with self.assertRaises(AssertionError) as caught:
             aio.case_diagnostic_artifacts(product)
         self.assertIn("the operator file does not carry the kernel", str(caught.exception))
-        self.assertIn("[probe could not run: TimeoutError", self.read("operator"))
+        self.assertIn("[probe could not run]", self.read("operator"))
+
+
+class TestDiagnosticFailureCase(unittest.TestCase):
+    """RED-03: a hostile diagnostic source reaches the bundle as a category.
+
+    The harness supplies the one input a live VPS cannot be asked for on demand —
+    a command that raises, one that exits outside the accepted set, and one that
+    succeeds with marker stdout — and the production collector is asked what it
+    wrote down.
+    """
+
+    def setUp(self):
+        self.context, self.tmp = make_context()
+        self.addCleanup(self.tmp.cleanup)
+        self.addCleanup(self.context.run_cleanup)
+
+    def bundle_dir(self):
+        return self.context.artifact_dir / "evidence" / aio.DIAGNOSTIC_FAILURE_CASE_ID
+
+    def run_case(self):
+        product = aio.AioProduct(BundlePodman(self.context))
+        return aio.case_diagnostic_failure(product)
+
+    def facts(self, role):
+        path = self.bundle_dir() / "diagnostics" / role / "facts.json"
+        return json.loads(path.read_text(encoding="utf-8"))
+
+    def answers_with(self, needle, code, output):
+        return [(name, code, output) if name == needle else (name, kept_code, kept_output)
+                for name, kept_code, kept_output in aio.DIAGNOSTIC_HOSTILE_ANSWERS]
+
+    def reject(self, *expected, answers=None):
+        with mock.patch.object(aio, "DIAGNOSTIC_HOSTILE_ANSWERS",
+                               aio.DIAGNOSTIC_HOSTILE_ANSWERS if answers is None else answers):
+            with self.assertRaises(AssertionError) as caught:
+                self.run_case()
+        for fragment in expected:
+            self.assertIn(fragment, str(caught.exception))
+
+    def baseline_facts(self):
+        return {"kernel": "6.8.0-gowave", "package_nginx": "1.24.0-2ubuntu7",
+                "gowave_active": "unavailable", "tcp_443": "unavailable",
+                "os_id": "unavailable", "nginx_config": "no"}
+
+    def blank_facts(self):
+        return {name: "unavailable" for name in self.baseline_facts()}
+
+    def install_collector(self, master=None, worker=None, mode=0o600, omit=()):
+        written = {"master": master, "worker": worker}
+
+        def collect(directory, master_ssh=None, worker_ssh=None):
+            for role, facts in written.items():
+                if role in omit:
+                    continue
+                path = Path(directory) / "diagnostics" / role / "facts.json"
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(json.dumps(facts or {}), encoding="utf-8")
+                path.chmod(mode)
+
+        patcher = mock.patch.object(aio, "collect_live_diagnostics", collect)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_the_marker_never_reaches_the_bundle(self):
+        evidence = self.run_case()
+        self.assertEqual(evidence["marker_occurrences"], 0)
+        self.assertEqual(evidence["kept_values"], 2)
+        self.assertEqual(evidence["file_mode"], "0o600")
+        self.assertEqual(evidence["result_document"], "result.json")
+        for path in self.bundle_dir().rglob("*"):
+            if path.is_file():
+                self.assertNotIn(aio.DIAGNOSTIC_MARKER, path.read_text(encoding="utf-8"))
+
+    def test_the_allow_list_keeps_the_values_it_describes(self):
+        self.run_case()
+        facts = self.facts("master")
+        self.assertEqual(facts["kernel"], "6.8.0-gowave")
+        self.assertEqual(facts["package_nginx"], "1.24.0-2ubuntu7")
+        self.assertEqual(facts["gowave_active"], "unavailable")
+        self.assertEqual(facts["tcp_443"], "unavailable")
+        self.assertEqual(facts["os_id"], "unavailable")
+        self.assertEqual(facts["nginx_config"], "no")
+
+    def test_a_command_that_raised_must_not_be_read_as_a_state(self):
+        self.reject("classified 'yes' instead of unavailable",
+                    answers=self.answers_with("systemctl is-active --quiet gowave", 0, ""))
+
+    def test_an_exit_outside_the_accepted_set_must_not_be_a_verdict(self):
+        self.reject("classified 'yes' instead of unavailable",
+                    answers=self.answers_with("sport = :443", 0, ""))
+
+    def test_marker_stdout_must_not_be_accepted_as_a_value(self):
+        self.reject("accepted as 'ubuntu'", answers=self.answers_with('"$ID"', 0, "ubuntu"))
+
+    def test_a_collector_that_kept_nothing_fails_the_case(self):
+        self.reject("dropped the kernel",
+                    answers=self.answers_with("uname -r", 0, aio.DIAGNOSTIC_MARKER))
+
+    def test_marker_text_copied_into_a_facts_file_fails_the_case(self):
+        leaked = dict(self.baseline_facts(), raw_output=aio.DIAGNOSTIC_MARKER)
+        self.install_collector(master=leaked, worker=self.blank_facts())
+        with self.assertRaises(AssertionError) as caught:
+            self.run_case()
+        self.assertIn("occurrence(s) of the synthetic marker", str(caught.exception))
+
+    def test_a_collector_that_wrote_no_facts_fails_the_case(self):
+        self.install_collector(omit=("master", "worker"))
+        with self.assertRaises(AssertionError) as caught:
+            self.run_case()
+        self.assertIn("wrote no facts file", str(caught.exception))
+
+    def test_a_world_readable_facts_file_fails_the_case(self):
+        self.install_collector(master=self.baseline_facts(), worker=self.blank_facts(),
+                               mode=0o644)
+        with self.assertRaises(AssertionError) as caught:
+            self.run_case()
+        self.assertIn("is mode 0o644, not 0o600", str(caught.exception))
+
+    def test_a_worker_answer_is_not_forgiven_as_missing_evidence(self):
+        self.install_collector(master=self.baseline_facts(),
+                               worker=dict(self.blank_facts(), tcp_443="yes"))
+        with self.assertRaises(AssertionError) as caught:
+            self.run_case()
+        self.assertIn("was not reported as unavailable", str(caught.exception))
 
 
 class FakeClock:
@@ -7379,6 +8125,172 @@ class TestDomainChangeCase(unittest.TestCase):
         )
         with self.assertRaisesRegex(AssertionError, "success sentence"):
             aio.case_domain_change_negative(product)
+
+
+class TestHttpLogCase(unittest.TestCase):
+    """NGX-LOG-SAFE: the records a managed host writes carry no request text."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.context = RunContext(
+            topology="aio", artifact_root=Path(self.tmp.name), budget_seconds=600,
+            run_id="podman-http-log-test-000000",
+        )
+        self.addCleanup(self.context.run_cleanup)
+
+    def facts(self):
+        files = (
+            "access.log", "error.log", "gowave-http-refusal.log",
+            "gowave-decoy-access.log", "gowave-edge-access.log",
+        )
+        counts = {name: {"marker": 0, "refusal": 0, "lines": 0} for name in files}
+        counts["gowave-http-refusal.log"] = {"marker": 0, "refusal": 1, "lines": 1}
+        counts["gowave-decoy-access.log"] = {"marker": 0, "refusal": 0, "lines": 1}
+        counts["gowave-edge-access.log"] = {"marker": 0, "refusal": 0, "lines": 1}
+        return {
+            "requests": {
+                "port_80": {"status": 301},
+                "primary_https": {"status": 200},
+                "cover": {"status": 200},
+                "vision": {"status": None},
+                "missing_resource": {"status": 404},
+                "refusal": {"status": 0},
+                "parser_error": {"status": 400},
+                "upstream_down": {"status": 502, "restored": True, "stopped": True},
+            },
+            "windows": {name: {"complete": True, "bytes": 0} for name in files},
+            "counts": counts,
+            "journal": {"complete": True, "bytes": 0, "marker": 0},
+        }
+
+    def product(self, facts=None, returncode=0, vision=None):
+        self_context = self.context
+        default_facts = self.facts() if facts is None else facts
+
+        class ProbePodman:
+            def __init__(self):
+                self.context = self_context
+                self.scripts = []
+
+            def run_containers(self):
+                return [{"name": "aio-1", "state": "running"}]
+
+            def exec_bash(self, name, script, check=False, timeout=0):
+                self.scripts.append(script)
+                stdout = default_facts if isinstance(default_facts, str) else json.dumps(default_facts)
+                return subprocess.CompletedProcess(["bash", "-lc", script], returncode, stdout, "")
+
+        podman = ProbePodman()
+        product = aio.AioProduct(podman)
+        host = StubHost()
+        host.vision_domain = vision
+        product.host = host
+        product.outcome = topology.InstallOutcome(0, "", "", 1.0, "install")
+        return product, podman
+
+    def merge(self, base, overrides):
+        for key, value in overrides.items():
+            if isinstance(value, dict) and isinstance(base.get(key), dict):
+                self.merge(base[key], value)
+            else:
+                base[key] = value
+        return base
+
+    def reject(self, expected, overrides):
+        product, _ = self.product(self.merge(self.facts(), overrides))
+        with self.assertRaises(AssertionError) as caught:
+            aio.case_ngx_log_safe(product)
+        self.assertIn(expected, str(caught.exception))
+
+    def test_a_clean_host_publishes_counts_only(self):
+        product, podman = self.product()
+        evidence = aio.case_ngx_log_safe(product)
+        self.assertEqual(evidence["marker_occurrences"], 0)
+        self.assertEqual(evidence["refusal_events"], 1)
+        self.assertEqual(evidence["parser_status"], 400)
+        self.assertEqual(evidence["missing_resource_status"], 404)
+        self.assertEqual(evidence["upstream_down_status"], 502)
+        self.assertTrue(evidence["upstream_restored"])
+        self.assertIn("--fault-upstream", podman.scripts[0])
+        self.assertFalse(evidence["vision_exercised"])
+        self.assertIn(aio.HTTP_LOG_PROBE_SCRIPT, podman.scripts[0])
+        self.assertIn("--cover reality.testbed.internal", podman.scripts[0])
+        for value in evidence.values():
+            self.assertIsInstance(value, (str, int, float, bool, type(None)))
+
+    def test_the_vision_name_is_exercised_when_the_deployment_has_one(self):
+        product, podman = self.product(vision="vision.testbed.internal")
+        evidence = aio.case_ngx_log_safe(product)
+        self.assertTrue(evidence["vision_exercised"])
+        self.assertIn("--vision vision.testbed.internal", podman.scripts[0])
+
+    def test_the_probe_opens_the_panel_path_not_the_prefixed_root(self):
+        product, podman = self.product()
+        product.outcome = topology.InstallOutcome(
+            0, "Panel Web UI: https://panel.testbed.internal/ab12cd34/\n", "", 1.0, "install",
+        )
+        aio.case_ngx_log_safe(product)
+        self.assertIn("--path /ab12cd34/", podman.scripts[0])
+
+    def test_a_marker_in_a_managed_log_fails_the_case(self):
+        self.reject("carry the plant marker",
+                    {"counts": {"access.log": {"marker": 1, "refusal": 0, "lines": 1}}})
+
+    def test_a_truncated_window_cannot_pass(self):
+        self.reject("window was truncated",
+                    {"windows": {"error.log": {"complete": False, "bytes": 0}}})
+
+    def test_a_journal_window_that_cannot_be_read_cannot_pass(self):
+        self.reject("service journal window was truncated",
+                    {"journal": {"complete": False, "bytes": 0, "marker": -1}})
+
+    def test_a_refusal_that_left_no_fixed_event_cannot_pass(self):
+        self.reject("no fixed refusal event",
+                    {"counts": {"gowave-http-refusal.log": {"marker": 0, "refusal": 0, "lines": 0}}})
+
+    def test_a_cover_audit_that_did_not_grow_cannot_pass(self):
+        self.reject("cover audit did not grow",
+                    {"counts": {"gowave-decoy-access.log": {"marker": 0, "refusal": 0, "lines": 0}}})
+
+    def test_a_stream_log_that_did_not_grow_cannot_pass(self):
+        self.reject("Stream edge log did not grow",
+                    {"counts": {"gowave-edge-access.log": {"marker": 0, "refusal": 0, "lines": 0}}})
+
+    def test_a_port_80_answer_that_is_not_a_redirect_cannot_pass(self):
+        self.reject("port 80 answered", {"requests": {"port_80": {"status": 404}}})
+
+    def test_a_refusal_answered_with_a_status_cannot_pass(self):
+        self.reject("instead of closing", {"requests": {"refusal": {"status": 444}}})
+
+    def test_a_parser_error_that_answered_normally_cannot_pass(self):
+        self.reject("past the header buffer", {"requests": {"parser_error": {"status": 200}}})
+
+    def test_an_upstream_that_did_not_come_back_fails_the_case(self):
+        self.reject("did not answer again after the probe",
+                    {"requests": {"upstream_down": {"status": 502, "restored": False,
+                                                    "stopped": True}}})
+
+    def test_a_missing_resource_answered_with_content_fails_the_case(self):
+        self.reject("missing static resource answered",
+                    {"requests": {"missing_resource": {"status": 200}}})
+
+    def test_an_upstream_fault_that_answered_normally_fails_the_case(self):
+        self.reject("instead of a gateway error",
+                    {"requests": {"upstream_down": {"status": 200, "restored": True,
+                                                    "stopped": True}}})
+
+    def test_a_probe_that_did_not_print_json_names_the_failure(self):
+        product, _ = self.product("not json")
+        with self.assertRaises(AssertionError) as caught:
+            aio.case_ngx_log_safe(product)
+        self.assertIn("did not print JSON", str(caught.exception))
+
+    def test_a_probe_that_exited_non_zero_names_its_output(self):
+        product, _ = self.product("boom", returncode=2)
+        with self.assertRaises(AssertionError) as caught:
+            aio.case_ngx_log_safe(product)
+        self.assertIn("exited 2", str(caught.exception))
 
 
 if __name__ == "__main__":

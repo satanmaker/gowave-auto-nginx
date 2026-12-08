@@ -582,6 +582,9 @@ class TestJustifiedExclusions(unittest.TestCase):
                 # The add-node refusal runs in this topology too: the Panel exists
                 # here and the mutation boundary is crossed nowhere.
                 "MN-ADD-NODE-REFUSED",
+                # The host also proves the bytes it runs: the mounted runtime
+                # inventory and its refusal are measured here like everywhere.
+                "DIST-RUNTIME", "DIST-RUNTIME-REFUSED",
             },
         )
 
@@ -708,7 +711,7 @@ class TestPodmanFirstPromotion(unittest.TestCase):
     def test_every_podman_first_case_names_an_owner_and_a_target_the_specs_state(self):
         vocabulary = self.vocabulary()
         self.assertEqual(len(self.extras), self.document["counts"]["podman_first"])
-        self.assertEqual(len(self.extras), 145)
+        self.assertEqual(len(self.extras), 160)
         for case in self.extras:
             self.assertEqual(case["runs_in"], ["podman"], case["id"])
             self.assertEqual(case["state"], "incubating", case["id"])
@@ -765,8 +768,8 @@ class TestScenarioClassification(unittest.TestCase):
 
     def test_every_live_scenario_is_classified_and_the_counts_agree(self):
         scenarios = catalog.parse_live_spec()
-        self.assertEqual(len(scenarios), 130)
-        self.assertEqual(len(self.table), 130)
+        self.assertEqual(len(scenarios), 131)
+        self.assertEqual(len(self.table), 131)
         counted = {"container": 0, "partial": 0, "live-only": 0}
         for scenario in scenarios:
             environment, note = catalog.classify(scenario.requirement, scenario.title, self.table)

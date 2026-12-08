@@ -244,6 +244,11 @@ class RunContext:
         self.labels.update(labels or {})
         self.cleanup_actions: List[Callable[[], None]] = []
         self.environment: Dict[str, Any] = {}
+        # Runtime mode supplies the product as verified archive bytes, so the
+        # container's /repo is not this checkout and the test-only probes move
+        # to their own mount. Both stay ``None`` for a source-tree run.
+        self.product_root: Optional[Path] = None
+        self.harness_root: Optional[Path] = None
         # Every evidence file is listed here as it is written, so a case result can
         # name the files it produced instead of only inlining their content.
         self.evidence_files: List[str] = []
@@ -265,6 +270,7 @@ class RunContext:
         if self.owns_secret_dir:
             self.add_cleanup(lambda: shutil.rmtree(self.secret_dir, ignore_errors=True))
         self._previous_signal_handlers: Dict[int, Any] = {}
+        self._case_deadline: Optional[float] = None
 
     def install_signal_handlers(self) -> None:
         """Turn SIGINT/SIGTERM into an in-band abort so cleanup and reporting still run."""
@@ -290,6 +296,16 @@ class RunContext:
 
     def remaining(self) -> float:
         return self.budget_seconds - self.elapsed()
+
+    def set_case_deadline(self, deadline: Optional[float]) -> None:
+        """Record the active case's monotonic deadline while the runner executes it."""
+        self._case_deadline = deadline
+
+    def case_remaining(self) -> Optional[float]:
+        """Seconds left in the active case's declared timeout, or None outside a case."""
+        if self._case_deadline is None:
+            return None
+        return self._case_deadline - time.monotonic()
 
     def add_cleanup(self, action: Callable[[], None]) -> None:
         self.cleanup_actions.append(action)
@@ -381,12 +397,15 @@ class Runner:
                 started = time.monotonic()
                 evidence_before = len(self.context.evidence_files)
                 timeout, capped_by_budget = self._case_timeout(case)
+                case_deadline = (started + case.timeout_seconds) if case.timeout_seconds > 0 else None
                 try:
+                    self.context.set_case_deadline(case_deadline)
                     self._arm_timeout(timeout)
                     try:
                         evidence = case.run(self.context) or {}
                     finally:
                         self._disarm_timeout()
+                        self.context.set_case_deadline(None)
                     result = CaseResult(case.id, case.topology, PASS, evidence=evidence)
                 except RunAborted as exc:
                     abort_message = str(exc)
@@ -483,10 +502,8 @@ class Runner:
                 # than spending the rest of the budget on the next cases.
                 self._pending_abort = str(exc)
                 return
-            except Exception as exc:
-                result.message = (
-                    f"{result.message}\n[failure diagnostics: {type(exc).__name__}: {exc}]"
-                )
+            except Exception:
+                result.message = f"{result.message}\n[failure diagnostics: collector failed]"
 
     def _finish(self, result: CaseResult, started: float, evidence_before: int) -> CaseResult:
         """Stamp the duration and the evidence files this case produced."""

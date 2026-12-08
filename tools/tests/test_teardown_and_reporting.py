@@ -23,7 +23,7 @@ from live_vps.teardown import (
     execute_teardown,
     validate_restore_hook,
 )
-from live_vps.reporting import write_result_json, write_junit_report, write_summary_txt
+from live_vps.reporting import collect_diagnostics, write_result_json, write_junit_report, write_summary_txt
 from live_vps.redaction import register_secret, clear_secrets
 
 
@@ -165,11 +165,11 @@ class TestTeardownAndReporting(unittest.TestCase):
             self.assertIn("Invalid restore hook", result["error"])
             run_hook.assert_not_called()
 
-    @patch("live_vps.teardown.time.sleep")
+    @patch("live_vps.teardown.time")
     @patch("live_vps.teardown.check_disposable_gate", return_value=(True, []))
     @patch("live_vps.teardown.collect_remote_baseline")
     def test_execute_teardown_restore_snapshot_is_not_false_pass(
-        self, collect_baseline, gate, sleep
+        self, collect_baseline, gate, clock
     ):
         hook = self.td_path / "valid_hook.sh"
         hook_resp = {
@@ -212,7 +212,7 @@ class TestTeardownAndReporting(unittest.TestCase):
         self.assertEqual(res["policy"], "RESTORE_SNAPSHOT")
         self.assertEqual(res["captured_baseline_comparison"], "MATCHED")
         self.assertEqual(res["pair_lock_reacquisition"], "NOT_IMPLEMENTED")
-        sleep.assert_called_once_with(5)
+        clock.sleep.assert_called_once_with(5)
         self.assertEqual(collect_baseline.call_count, 2)
         self.assertEqual(gate.call_count, 2)
 
@@ -404,6 +404,77 @@ class TestTeardownAndReporting(unittest.TestCase):
                     self.assertNotIn(secret, content)
                 self.assertEqual(output_path.stat().st_mode & 0o777, 0o600)
                 self.assertIn("[REDACTED]", content)
+
+    def test_diagnostics_discard_remote_output_and_exceptions(self):
+        ssh = MagicMock()
+        ssh.run.side_effect = [
+            SimpleNamespace(returncode=0, stdout="PRIVATE-PATH", stderr="PRIVATE-HEADER"),
+            SimpleNamespace(returncode=1, stdout="PRIVATE-PATH", stderr="PRIVATE-HEADER"),
+            RuntimeError("PRIVATE-EXCEPTION"),
+        ] + [SimpleNamespace(returncode=255, stdout="PRIVATE-PATH", stderr="PRIVATE-HEADER")] * 8
+        collect_diagnostics(self.td_path, master_ssh=ssh)
+        master = self.td_path / "diagnostics" / "master" / "facts.json"
+        worker = self.td_path / "diagnostics" / "worker" / "facts.json"
+        facts = json.loads(master.read_text())
+        self.assertEqual(facts["nginx_config"], "yes")
+        self.assertEqual(facts["gowave_active"], "no")
+        self.assertEqual(facts["gowave-node_active"], "unavailable")
+        self.assertEqual(json.loads(worker.read_text())["tcp_443"], "unavailable")
+        self.assertEqual(facts["credential_ADMIN_PASSWORD_present"], "unavailable")
+        self.assertIn("udp_443", facts)
+        self.assertTrue(any("grep -q '^ADMIN_PASSWORD='" in call.args[0] for call in ssh.run.call_args_list))
+        firewall = next(call.args[0] for call in ssh.run.call_args_list if "ufw status" in call.args[0])
+        self.assertNotIn("systemctl", firewall)
+        self.assertIn("Status: inactive", firewall)
+        for path in (master, worker):
+            self.assertNotIn("PRIVATE", path.read_text())
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
+    def test_diagnostics_accept_only_bounded_version_fields(self):
+        ssh = MagicMock()
+
+        def run(command):
+            if command == "uname -r":
+                return SimpleNamespace(returncode=0, stdout="6.1.0-test\n", stderr="PRIVATE")
+            if '"$ID"' in command:
+                return SimpleNamespace(returncode=0, stdout="ubuntu", stderr="PRIVATE")
+            if '"$VERSION_ID"' in command:
+                return SimpleNamespace(returncode=0, stdout="24.04", stderr="PRIVATE")
+            if "dpkg-query" in command:
+                return SimpleNamespace(returncode=0, stdout="PRIVATE REQUEST /secret", stderr="PRIVATE")
+            return SimpleNamespace(returncode=0, stdout="PRIVATE", stderr="PRIVATE")
+
+        ssh.run.side_effect = run
+        collect_diagnostics(self.td_path, master_ssh=ssh)
+        path = self.td_path / "diagnostics" / "master" / "facts.json"
+        facts = json.loads(path.read_text())
+        self.assertEqual(facts["kernel"], "6.1.0-test")
+        self.assertEqual(facts["os_id"], "ubuntu")
+        self.assertEqual(facts["os_version"], "24.04")
+        self.assertEqual(facts["package_nginx"], "unavailable")
+        self.assertNotIn("PRIVATE", path.read_text())
+
+    def test_firewall_diagnostic_classifies_ufw_output(self):
+        ssh = MagicMock()
+        ssh.run.return_value = SimpleNamespace(returncode=0, stdout="", stderr="")
+        collect_diagnostics(self.td_path, master_ssh=ssh)
+        command = next(call.args[0] for call in ssh.run.call_args_list if "ufw status" in call.args[0])
+        ufw = self.td_path / "ufw"
+        ufw.write_text('#!/bin/sh\nprintf "%s\\n" "$UFW_OUTPUT"\nexit "${UFW_EXIT:-0}"\n')
+        ufw.chmod(0o700)
+        for output, exit_code, expected in (
+            ("Status: active", "0", 0),
+            ("Status: inactive", "0", 1),
+            ("unexpected private text", "0", 2),
+            ("Status: active", "3", 2),
+        ):
+            with self.subTest(output=output, exit_code=exit_code):
+                env = {**os.environ, "PATH": f"{self.td_path}:{os.environ['PATH']}",
+                       "UFW_OUTPUT": output, "UFW_EXIT": exit_code}
+                result = subprocess.run(["sh", "-c", command], env=env, capture_output=True)
+                self.assertEqual(result.returncode, expected)
+                self.assertEqual(result.stdout, b"")
+                self.assertEqual(result.stderr, b"")
 
     def test_summary_reports_actual_production_acme_mode(self):
         txt_path = write_summary_txt(self.td_path, {
