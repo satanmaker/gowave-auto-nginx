@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 import sys
-from unittest.mock import MagicMock, call, patch
+from unittest.mock import MagicMock, patch
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(REPO_ROOT / "tools"))
@@ -165,11 +165,11 @@ class TestTeardownAndReporting(unittest.TestCase):
             self.assertIn("Invalid restore hook", result["error"])
             run_hook.assert_not_called()
 
-    @patch("live_vps.teardown.time.sleep")
+    @patch("live_vps.teardown.time")
     @patch("live_vps.teardown.check_disposable_gate", return_value=(True, []))
     @patch("live_vps.teardown.collect_remote_baseline")
     def test_execute_teardown_restore_snapshot_is_not_false_pass(
-        self, collect_baseline, gate, sleep
+        self, collect_baseline, gate, clock
     ):
         hook = self.td_path / "valid_hook.sh"
         hook_resp = {
@@ -212,8 +212,7 @@ class TestTeardownAndReporting(unittest.TestCase):
         self.assertEqual(res["policy"], "RESTORE_SNAPSHOT")
         self.assertEqual(res["captured_baseline_comparison"], "MATCHED")
         self.assertEqual(res["pair_lock_reacquisition"], "NOT_IMPLEMENTED")
-        self.assertEqual(sleep.call_args_list.count(call(5)), 1)
-        self.assertTrue(all(invocation.args in ((5,), (0.05,)) for invocation in sleep.call_args_list))
+        clock.sleep.assert_called_once_with(5)
         self.assertEqual(collect_baseline.call_count, 2)
         self.assertEqual(gate.call_count, 2)
 

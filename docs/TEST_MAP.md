@@ -1147,39 +1147,39 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestDiagnosticsRefuseAMismatchedHostKey` | 2 | 4505 | The diagnostics probe never accepts a key the operator did not trust. |
-| `TestWizardCatalog` | 8 | 214 | — (no docstring; methods: `test_both_catalogs_declare_the_same_keys`, `test_a_missing_russian_entry_falls_back_to_english`,… |
-| `TestVariantMenu` | 5 | 925 | The scheme menu states where the Panel and the nodes run, in both languages. |
-| `TestHostnameValidation` | 4 | 350 | — (no docstring; methods: `test_valid_names_are_accepted`, `test_invalid_names_are_rejected`, `test_a_name_longer_than_the_dns_limit_is_rejected`, …) |
-| `TestNodeNameValidation` | 3 | 404 | A node name is the operator's words: non-blank, no control character, 64 long. |
-| `TestPlanRegistration` | 4 | 574 | — (no docstring; methods: `test_a_duplicate_camouflage_name_is_refused_without_mutating_the_plan`, `test_the_same_name_twice_for_one_host_is_refused`,… |
-| `TestCollectPlan` | 13 | 645 | → `test_an_unresolvable_name_re_asks_only_its_own_field`: A name the resolver cannot answer sends the operator back to that field. |
-| `TestCertificateBudget` | 2 | 1276 | — (no docstring; methods: `test_the_four_ceilings_match_the_published_table`, `test_the_count_formula_sits_on_each_boundary`) |
-| `TestCertificatePreflight` | 3 | 1321 | — (no docstring; methods: `test_separate_registered_domains_proceed_silently`, `test_a_shared_domain_above_the_ceiling_is_refused_with_count_and_ceiling`,… |
-| `TestWizardEntry` | 8 | 1366 | — (no docstring; methods: `test_an_argument_less_install_without_a_terminal_names_the_arguments`,… |
-| `TestInteractiveMenu` | 4 | 1005 | The menu holds a result on screen until Enter, then redraws once. |
-| `TestMenuActionStrictness` | 5 | 1165 | A menu-startable mutation keeps its own errexit; the menu outlives it. |
-| `TestRoutingQuestion` | 6 | 3906 | The client-routing choice, and the plan line that carries it. |
-| `TestPlanReview` | 25 | 4066 | The review screen: start, edit the Panel, edit one node, or cancel. |
-| `TestLocalNodeName` | 3 | 4451 | The local node's name is the one its onboarding asked for. |
-| `TestNodeNameReader` | 14 | 455 | The name is proposed, not demanded: `<code> <N>`, then the next free one. |
-| `TestWizardDocumentation` | 9 | 3754 | The three domain limits and the two SSH variables are policy, not prose. |
-| `TestSSHReachability` | 7 | 4566 | Tests for the SSH reachability check using ssh-keyscan. |
-| `TestOnboardingOutcomes` | 15 | 1529 | wizard_onboard_nodes: the exit codes, the verified readback, one scratch tree. |
-| `TestDeploymentDraftPersistence` | 7 | 1924 | The draft across processes: restored answers, review and abandonment. |
-| `TestResumedCollection` | 4 | 2140 | wizard_collect_plan over a saved plan: only the unanswered questions. |
-| `TestResumedOnboarding` | 12 | 2296 | wizard_onboard_nodes on a resumed plan: verify what stands, build the rest. |
-| `TestResumePanelReuse` | 26 | 2619 | The install's resumed Panel: read it back, or install it as pending work. |
-| `TestNodeRegistrationReadback` | 6 | 3402 | wizard_verify_node_registration: the Panel's list decides, not the exit code. |
-| `TestInstallCompletionScreen` | 5 | 3472 | The install tail: Panel progress first, completion only when nothing remains. |
-| `TestSelectiveRetry` | 10 | 3525 | The failed-node retry: inspected, confirmed, and alone in what it reruns. |
-| `TestPanelApiVerification` | 13 | 4921 | wizard_verify_panel_api talks to this host's Panel over the loopback. |
-| `TestCertificateConsentScope` | 4 | 3999 | A shared-domain consent covers the SAN set it reviewed, not just a count. |
-| `TestXtlsLabel` | 3 | 4704 | One introduction, then the short name, in both languages. |
-| `TestCoverApex` | 9 | 4755 | One reviewed apex, and a `www` decided by DNS rather than by a question. |
-| `TestWorkerAddressResolution` | 5 | 4856 | A Worker address is decided once, before any key is authorised. |
-| `TestPanelWorkerName` | 6 | 5179 | The name question holds the Panel's inventory, not a guess. |
-| `TestPanelInventoryRead` | 6 | 5267 | What the inventory read answers, and what it refuses to guess. |
+| `TestDiagnosticsRefuseAMismatchedHostKey` | 2 | 4508 | The diagnostics probe never accepts a key the operator did not trust. |
+| `TestWizardCatalog` | 8 | 217 | — (no docstring; methods: `test_both_catalogs_declare_the_same_keys`, `test_a_missing_russian_entry_falls_back_to_english`,… |
+| `TestVariantMenu` | 5 | 928 | The scheme menu states where the Panel and the nodes run, in both languages. |
+| `TestHostnameValidation` | 4 | 353 | — (no docstring; methods: `test_valid_names_are_accepted`, `test_invalid_names_are_rejected`, `test_a_name_longer_than_the_dns_limit_is_rejected`, …) |
+| `TestNodeNameValidation` | 3 | 407 | A node name is the operator's words: non-blank, no control character, 64 long. |
+| `TestPlanRegistration` | 4 | 577 | — (no docstring; methods: `test_a_duplicate_camouflage_name_is_refused_without_mutating_the_plan`, `test_the_same_name_twice_for_one_host_is_refused`,… |
+| `TestCollectPlan` | 13 | 648 | → `test_an_unresolvable_name_re_asks_only_its_own_field`: A name the resolver cannot answer sends the operator back to that field. |
+| `TestCertificateBudget` | 2 | 1279 | — (no docstring; methods: `test_the_four_ceilings_match_the_published_table`, `test_the_count_formula_sits_on_each_boundary`) |
+| `TestCertificatePreflight` | 3 | 1324 | — (no docstring; methods: `test_separate_registered_domains_proceed_silently`, `test_a_shared_domain_above_the_ceiling_is_refused_with_count_and_ceiling`,… |
+| `TestWizardEntry` | 8 | 1369 | — (no docstring; methods: `test_an_argument_less_install_without_a_terminal_names_the_arguments`,… |
+| `TestInteractiveMenu` | 4 | 1008 | The menu holds a result on screen until Enter, then redraws once. |
+| `TestMenuActionStrictness` | 5 | 1168 | A menu-startable mutation keeps its own errexit; the menu outlives it. |
+| `TestRoutingQuestion` | 6 | 3909 | The client-routing choice, and the plan line that carries it. |
+| `TestPlanReview` | 25 | 4069 | The review screen: start, edit the Panel, edit one node, or cancel. |
+| `TestLocalNodeName` | 3 | 4454 | The local node's name is the one its onboarding asked for. |
+| `TestNodeNameReader` | 14 | 458 | The name is proposed, not demanded: `<code> <N>`, then the next free one. |
+| `TestWizardDocumentation` | 9 | 3757 | The three domain limits and the two SSH variables are policy, not prose. |
+| `TestSSHReachability` | 7 | 4570 | Tests for the SSH reachability check using ssh-keyscan. |
+| `TestOnboardingOutcomes` | 15 | 1532 | wizard_onboard_nodes: the exit codes, the verified readback, one scratch tree. |
+| `TestDeploymentDraftPersistence` | 7 | 1927 | The draft across processes: restored answers, review and abandonment. |
+| `TestResumedCollection` | 4 | 2143 | wizard_collect_plan over a saved plan: only the unanswered questions. |
+| `TestResumedOnboarding` | 12 | 2299 | wizard_onboard_nodes on a resumed plan: verify what stands, build the rest. |
+| `TestResumePanelReuse` | 26 | 2622 | The install's resumed Panel: read it back, or install it as pending work. |
+| `TestNodeRegistrationReadback` | 6 | 3405 | wizard_verify_node_registration: the Panel's list decides, not the exit code. |
+| `TestInstallCompletionScreen` | 5 | 3475 | The install tail: Panel progress first, completion only when nothing remains. |
+| `TestSelectiveRetry` | 10 | 3528 | The failed-node retry: inspected, confirmed, and alone in what it reruns. |
+| `TestPanelApiVerification` | 13 | 4925 | wizard_verify_panel_api talks to this host's Panel over the loopback. |
+| `TestCertificateConsentScope` | 4 | 4002 | A shared-domain consent covers the SAN set it reviewed, not just a count. |
+| `TestXtlsLabel` | 3 | 4708 | One introduction, then the short name, in both languages. |
+| `TestCoverApex` | 9 | 4759 | One reviewed apex, and a `www` decided by DNS rather than by a question. |
+| `TestWorkerAddressResolution` | 5 | 4860 | A Worker address is decided once, before any key is authorised. |
+| `TestPanelWorkerName` | 6 | 5183 | The name question holds the Panel's inventory, not a guess. |
+| `TestPanelInventoryRead` | 6 | 5271 | What the inventory read answers, and what it refuses to guess. |
 
 ### `tests/test_worker_journal_reconcile.py` — Suite nonroot: reconcile refuses a transaction whose residue no image covers.
 
