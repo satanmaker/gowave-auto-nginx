@@ -104,6 +104,15 @@ def verify(archive, results, catalog_path=None):
     catalog = yaml.safe_load((catalog_path or ROOT / 'tests/cases/catalog.yaml').read_text())
     expected = {(topology, distro) for topology in TOPOLOGIES for distro in DISTRIBUTIONS}
     cells = {}
+    if catalog_path is None:
+        from tools.podman_e2e.trace import declared_cases
+        required_cases = {topology: set(names) for topology, names in declared_cases().items()}
+    else:
+        required_cases = {
+            topology: {case['id'] for case in catalog['cases']
+                       if topology in case.get('topology', []) and 'podman' in case.get('runs_in', [])}
+            for topology in TOPOLOGIES
+        }
     results = Path(results)
     for path in sorted(results.rglob('result.json')):
         if 'evidence' in path.relative_to(results).parts:
@@ -131,7 +140,9 @@ def verify(archive, results, catalog_path=None):
         # Every cell must have measured the product it claims: the archive
         # inventory case and its refusal exist in every topology, and the
         # bootstrap belongs to the All-in-One cell.
-        measured = {'DIST-RUNTIME', 'DIST-RUNTIME-REFUSED'} | ({'DIST-BOOTSTRAP'} if key[0] == 'aio' else set())
+        measured = required_cases[key[0]] | {'DIST-RUNTIME', 'DIST-RUNTIME-REFUSED'}
+        if key[0] == 'aio':
+            measured.add('DIST-BOOTSTRAP')
         missing = sorted(measured - set(observed))
         require(not missing, 'the cell did not measure the runtime product: ' + ', '.join(missing))
         require(set(record.get('executed') or []) >= set(observed), 'a case is missing from executed')
