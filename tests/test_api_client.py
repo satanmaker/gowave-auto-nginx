@@ -2656,7 +2656,7 @@ class TestDomainChangeRecords(unittest.TestCase):
         self.assertNotIn("vless-vision-local-node", tags)
         hy2 = next(inb for inb in parsed["inbounds"] if inb["tag"] == "hysteria2-local-node")
         self.assertEqual(hy2["protocol"], "hysteria")
-        self.assertEqual(hy2["port"], 8443)
+        self.assertEqual(hy2["port"], 443)
         self.assertEqual(hy2["settings"]["version"], 2)
         stream = hy2["streamSettings"]
         self.assertEqual(stream["network"], "hysteria")

@@ -366,22 +366,21 @@ if data.get("installationMode") == "panel-only":
 hy2 = data.get("hysteria2")
 if isinstance(hy2, dict) and hy2.get("enabled") is True:
     ipv6 = "1" if hy2.get("ipv6") is True else "0"
-    port = hy2.get("port") if isinstance(hy2.get("port"), int) else 8443
-    print(f"enabled {ipv6} {port}")
+    print(f"enabled {ipv6}")
 PY
     )
     if [[ -z "$hy2_meta" ]]; then
         return 0
     fi
-    local _status require_ipv6 hy2_port
-    read -r _status require_ipv6 hy2_port <<< "$hy2_meta"
+    local _status require_ipv6
+    read -r _status require_ipv6 <<< "$hy2_meta"
 
     local udp_lines=""
     if command -v ss >/dev/null 2>&1; then
-        udp_lines=$(ss -Hlunp "sport = :${hy2_port}" 2>/dev/null || true)
+        udp_lines=$(ss -Hlunp "sport = :443" 2>/dev/null || true)
     fi
     if [[ -z "$udp_lines" ]]; then
-        echo "[FAIL] Managed Hysteria2 UDP/${hy2_port} listener is not listening." >&2
+        echo "[FAIL] Managed Hysteria2 UDP/443 listener is not listening." >&2
         return 1
     fi
 
@@ -400,30 +399,30 @@ PY
         done <<< "$pids"
         if (( line_managed == 1 )); then
             # Dual-stack wildcard `[::]:443` or `*:443` serves IPv4 and IPv6 on Linux (IPV6_V6ONLY=0).
-            if [[ "$line" == *"[::]:${hy2_port}"* || "$line" == *"*:${hy2_port}"* ]]; then
+            if [[ "$line" == *"[::]:443"* || "$line" == *"*:443"* ]]; then
                 has_v4=1
                 has_v6=1
-            elif [[ "$line" == *"0.0.0.0:${hy2_port}"* || "$line" =~ [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:${hy2_port} ]]; then
+            elif [[ "$line" == *"0.0.0.0:443"* || "$line" =~ [0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:443 ]]; then
                 has_v4=1
-            elif [[ "$line" == *"]:${hy2_port}"* ]]; then
+            elif [[ "$line" == *"]:443"* ]]; then
                 has_v6=1
             fi
         fi
     done <<< "$udp_lines"
 
     if (( managed_owner == 0 )); then
-        echo "[FAIL] Managed Hysteria2 UDP/${hy2_port} listener is not owned by the managed Node service." >&2
+        echo "[FAIL] Managed Hysteria2 UDP/443 listener is not owned by the managed Node service." >&2
         return 1
     fi
     if (( has_v4 == 0 )); then
-        echo "[FAIL] Managed Hysteria2 UDP/${hy2_port} IPv4 listener is missing." >&2
+        echo "[FAIL] Managed Hysteria2 UDP/443 IPv4 listener is missing." >&2
         return 1
     fi
     if [[ "$require_ipv6" == "1" ]] && (( has_v6 == 0 )); then
-        echo "[FAIL] Managed Hysteria2 UDP/${hy2_port} IPv6 listener is missing." >&2
+        echo "[FAIL] Managed Hysteria2 UDP/443 IPv6 listener is missing." >&2
         return 1
     fi
-    echo "[PASS] Managed Hysteria2 UDP/${hy2_port} listener is active."
+    echo "[PASS] Managed Hysteria2 UDP/443 listener is active."
     return 0
 }
 
@@ -671,7 +670,7 @@ cmd_install() {
     elif [[ -n "$vision_domain" ]]; then
         echo "Vision Domain:  $vision_domain (Optional VLESS + XTLS Vision enabled)"
     else
-        echo "XTLS Domain:  Disabled (default 5-inbound configuration, including Hysteria2 on UDP/8443)"
+        echo "XTLS Domain:  Disabled (default 5-inbound configuration, including Hysteria2 on UDP/443)"
     fi
     if [[ -n "$cover_domain" ]]; then
         echo "Cover Site:     ${cover_names//$'\n'/, } — camouflage website on the selected apex"
@@ -695,7 +694,7 @@ cmd_install() {
     fi
     run_preflight_panel
     if [[ "$install_mode" == "all-in-one" ]]; then
-        check_udp_port_availability "${GOWAVE_HYSTERIA2_PORT:-8443}" || return 1
+        check_udp_port_availability 443 || return 1
     fi
 
     # Step 2: System Prerequisites
@@ -1251,7 +1250,6 @@ hysteria2_record = {
     "primaryDomain": panel_domain,
     "primaryCertDir": primary_cert_dir,
     "ipv6": os.environ.get("GOWAVE_IPV6_ENABLED") == "1",
-    "port": int(os.environ.get("GOWAVE_HYSTERIA2_PORT") or 8443),
 }
 local_node_entry = {
     "name": local_node_name,
@@ -2094,7 +2092,6 @@ node_entry = {
         "enabled": True,
         "primaryDomain": worker_domain,
         "primaryCertDir": worker_primary_cert_dir,
-        "port": int(os.environ.get("GOWAVE_HYSTERIA2_PORT") or 8443),
     },
 }
 if vision_domain:

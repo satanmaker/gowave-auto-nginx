@@ -245,9 +245,8 @@ class TestHostProjection(unittest.TestCase):
                 self.assertEqual(posted["sni"], DOMAINS[record["sni_role"]],
                                  "the matrix names a different SNI")
                 self.assertEqual(record["port"], posted["port"])
-                expected_port = 8443 if inbound["protocol"] == "hysteria" else 443
-                self.assertEqual(posted["port"], expected_port,
-                                 "the Host record is dialled on the transport's own port")
+                self.assertEqual(posted["port"], 443,
+                                 "every Host record is dialled on public port 443")
                 self.assertRegex(inbound["listener"], r"^\d+/(tcp|udp)$",
                                  "the matrix listener no longer names a transport")
                 if inbound["optional"]:
