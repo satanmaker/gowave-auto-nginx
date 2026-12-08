@@ -35,7 +35,7 @@
 
 - [x] 4.1 Создать `tools/verify_distribution.py --archive ... --results ...` по D6: проверить runtime/sidecar и 12 exact topology/distro результатов; самостоятельно вычислить `runtime_manifest_sha256` из проверенного архива и сверить его с каждой ячейкой, не доверяя только согласию отчётов между собой; 0=PASS, 1=invalid/FAIL, 2=missing prerequisite/INCOMPLETE; сформировать детерминированный acceptance.json без локальных приватных путей. Проверка: tests на full matrix, пропуск/дубли cell, mixed identity, fail/incomplete, rebuild digest mismatch и согласованные между собой, но неверные суммы манифеста.
 - [x] 4.2 Зарегистрировать новые verifier TestCase в `tests/run_ci.py` и дополнить `docs/DISTRIBUTION.md` exact runbook сборки, verifier, ручного draft upload и readback. Проверка: completeness, целевые verifier tests, существующие isolation tests зелёные; инструмент не имеет remote write side effects и не требует токенов в argv.
-- [ ] 4.3 Проверить совместное поведение source/runtime после полного завершения предыдущих групп: targeted unittest, shell syntax, ShellCheck, required full suites и `openspec validate separate-source-and-distribution --strict`. Проверка: сохранить команды, количество тестов и итоговый статус; падение не маскируется skip, отсутствие инструмента не считается PASS.
+- [x] 4.3 Проверить совместное поведение source/runtime после полного завершения предыдущих групп: targeted unittest, shell syntax, ShellCheck, required full suites и `openspec validate separate-source-and-distribution --strict`. Проверка: сохранить команды, количество тестов и итоговый статус; падение не маскируется skip, отсутствие инструмента не считается PASS.
 
 ## 5. Полная интеграционная проверка и публичное переключение
 
