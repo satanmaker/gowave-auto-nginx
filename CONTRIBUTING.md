@@ -10,6 +10,22 @@
 
 ---
 
+## Developer checkout versus installation package
+
+End users follow the installation-package commands in README. To change the
+installer or run its tests, clone the complete source tree instead:
+
+```bash
+git clone --branch develop https://github.com/satanmaker/gowave-auto-nginx.git
+cd gowave-auto-nginx
+```
+
+Keep product code and tests in the same commit. Only exact reviewed paths in
+`packaging/runtime-files.txt` enter the user package; adding a runtime dependency
+requires updating that list and testing the unpacked package without source-tree
+fallback. Release formats, verification and the explicit publication procedure
+are documented in [DISTRIBUTION.md](docs/DISTRIBUTION.md).
+
 ## Code & Engineering Standards
 
 ### 1. Shell Script Standards
@@ -20,7 +36,7 @@
 - Always use `local` variables inside functions.
 
 ### 2. Python Standards
-- Python code must be compatible with Python 3.10+ (standard in Ubuntu 22.04/24.04 and Debian 12).
+- Python code must be compatible with Python 3.10+; CI runs it on 3.12 (the default in Ubuntu 24.04).
 - Use standard library modules wherever possible; minimize third-party pip dependencies.
 - Follow PEP 8 style conventions.
 
@@ -53,6 +69,13 @@ host with the prerequisites in [the Podman guide](docs/PODMAN_E2E.md#prerequisit
 Do not treat a privilege check or a container boundary as proof of safety on a
 production host.
 
+0. **Prepare the Python environment** (the suite imports PyYAML; the CI job
+   installs it explicitly, so a bare interpreter may lack it):
+   ```bash
+   python3 -m venv .venv && . .venv/bin/activate
+   python3 -m pip install PyYAML
+   ```
+
 1. **Syntax & Completeness**:
    ```bash
    for s in *.sh modules/*.sh assets/**/*.sh; do [ -f "$s" ] && bash -n "$s"; done
@@ -64,6 +87,12 @@ production host.
    python3 tests/run_ci.py --suite nonroot
    python3 tests/run_ci.py --suite integration
    ```
+   Every class of both suites is listed with the behaviour it proves, its file
+   and its line in [the test map](docs/TEST_MAP.md); read that page before
+   searching `tests/` for the class that covers a change. The page is generated
+   from `tests/run_ci.py` — `python3 -m tools.test_map generate` after adding a
+   class, and `python3 -m tools.test_map check` is the gate that notices a stale
+   page.
 
 3. **Local Podman Product Acceptance** (dedicated test host only):
    ```bash
@@ -73,7 +102,7 @@ production host.
    ```
    These are the product-acceptance entrypoints used by CI; the older transport
    testbed under `tests/` remains separate and is not a substitute for them. The
-   default distribution is `ubuntu-24.04`; use `--distribution`
+   default distribution is `debian-13`; use `--distribution`
    explicitly for the other targets. See [the invocation reference](docs/PODMAN_E2E.md#invocation)
    for the supported aliases, matrix-defined budget ceilings and artifact checks.
    A passing run proves only the selected topology, distribution and options,

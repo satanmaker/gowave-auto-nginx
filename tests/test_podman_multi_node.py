@@ -912,6 +912,44 @@ class TestWorkerRegistrationCase(unittest.TestCase):
             self._evidence(_RegistrationProduct(core_binary="26.11.90"))
         self.assertIn("the Worker's binary reports", str(caught.exception))
 
+    def test_worker_renewal_dry_run_evidence_checks_worker_lineages(self):
+        stdout = (
+            "Verifying renewal of the worker.testbed.internal lineage with a dry run...\n"
+            "Congratulations, all simulated renewals succeeded:\n"
+            "  /etc/letsencrypt/live/worker.testbed.internal/fullchain.pem (success)\n"
+            "Verifying renewal of the worker-reality.testbed.internal lineage with a dry run...\n"
+            "Congratulations, all simulated renewals succeeded:\n"
+            "  /etc/letsencrypt/live/worker-reality.testbed.internal/fullchain.pem (success)\n"
+        )
+        probe = {
+            "invocations": [
+                {
+                    "lineage": "worker.testbed.internal",
+                    "server": "https://pebble.testbed.internal:14000/dir",
+                    "no_random_sleep_flag": True,
+                    "non_interactive": True,
+                    "elapsed_seconds": 1.1,
+                    "succeeded": True,
+                },
+                {
+                    "lineage": "worker-reality.testbed.internal",
+                    "server": "https://pebble.testbed.internal:14000/dir",
+                    "no_random_sleep_flag": True,
+                    "non_interactive": True,
+                    "elapsed_seconds": 1.3,
+                    "succeeded": True,
+                },
+            ],
+            "random_delay_messages": [],
+        }
+        facts = aio.parse_renewal_dry_run_evidence(
+            stdout, probe, ["worker.testbed.internal", "worker-reality.testbed.internal"],
+        )
+        self.assertEqual(facts["missing_stdout_lineages"], [])
+        self.assertEqual(facts["missing_certbot_lineages"], [])
+        self.assertTrue(facts["all_have_no_random_sleep_flag"])
+        self.assertEqual(facts["total_elapsed_seconds"], 2.4)
+
 
 class TestRunnerEntrypoint(unittest.TestCase):
     """The CLI's flags must reach the suite; a dropped flag is a silent coverage gap."""
@@ -1035,10 +1073,10 @@ class TestMultiNodeCounts(unittest.TestCase):
 
     def test_the_four_vision_combinations_are_named_and_counted(self):
         expected = {
-            (False, False): ("neither", 16),
-            (True, False): ("master-only", 18),
-            (False, True): ("worker-only", 18),
-            (True, True): ("both", 20),
+            (False, False): ("neither", 20),
+            (True, False): ("master-only", 22),
+            (False, True): ("worker-only", 22),
+            (True, True): ("both", 24),
         }
         for flags, (name, count) in expected.items():
             product = self._product(*flags)
@@ -1046,10 +1084,10 @@ class TestMultiNodeCounts(unittest.TestCase):
             self.assertEqual(product.positive_case_count, count)
 
     def test_the_inbound_total_follows_the_per_node_configuration(self):
-        self.assertEqual(self._product().expected_inbound_total, 8)
-        self.assertEqual(self._product(vision=True).expected_inbound_total, 9)
-        self.assertEqual(self._product(worker_vision=True).expected_inbound_total, 9)
-        self.assertEqual(self._product(True, True).expected_inbound_total, 10)
+        self.assertEqual(self._product().expected_inbound_total, 10)
+        self.assertEqual(self._product(vision=True).expected_inbound_total, 11)
+        self.assertEqual(self._product(worker_vision=True).expected_inbound_total, 11)
+        self.assertEqual(self._product(True, True).expected_inbound_total, 12)
 
     def test_the_count_comes_from_the_matrix_not_from_this_module(self):
         data = matrix.load()
@@ -1120,28 +1158,28 @@ class TestMatrixCase(unittest.TestCase):
             multi_node.case_matrix(product)
         self.assertIn(expected_text, str(caught.exception))
 
-    def test_the_vision_less_run_owes_the_sixteen_tuples_on_both_clients(self):
+    def test_the_vision_less_run_owes_the_twenty_tuples_on_both_clients(self):
         product, expected = self.product()
         evidence = multi_node.case_matrix(product)
-        self.assertEqual(len(expected), 16)
+        self.assertEqual(len(expected), 20)
         self.assertEqual(evidence["vision"], "neither")
-        self.assertEqual(evidence["inbounds"], 8)
+        self.assertEqual(evidence["inbounds"], 10)
         self.assertEqual(evidence["clients"], 2)
-        self.assertEqual(evidence["expected_positive_cases"], 16)
-        self.assertEqual(evidence["declared_cases"], 16)
-        self.assertEqual(evidence["executed_cases"], 16)
-        self.assertEqual(evidence["passed_cases"], 16)
+        self.assertEqual(evidence["expected_positive_cases"], 20)
+        self.assertEqual(evidence["declared_cases"], 20)
+        self.assertEqual(evidence["executed_cases"], 20)
+        self.assertEqual(evidence["passed_cases"], 20)
         self.assertEqual(evidence["per_node"]["master"],
-                         {"inbounds": 4, "clients": ["mihomo", "xray"], "cases": 8})
+                         {"inbounds": 5, "clients": ["mihomo", "xray"], "cases": 10})
         self.assertEqual(evidence["per_node"]["worker"],
-                         {"inbounds": 4, "clients": ["mihomo", "xray"], "cases": 8})
+                         {"inbounds": 5, "clients": ["mihomo", "xray"], "cases": 10})
 
     def test_each_vision_combination_owes_its_own_positive_count(self):
         expected = {
-            (False, False): ("neither", 16, 4, 4),
-            (True, False): ("master-only", 18, 5, 4),
-            (False, True): ("worker-only", 18, 4, 5),
-            (True, True): ("both", 20, 5, 5),
+            (False, False): ("neither", 20, 5, 5),
+            (True, False): ("master-only", 22, 6, 5),
+            (False, True): ("worker-only", 22, 5, 6),
+            (True, True): ("both", 24, 6, 6),
         }
         for flags, (name, count, master_inbounds, worker_inbounds) in expected.items():
             product, expected_ids = self.product(*flags)
@@ -1195,7 +1233,7 @@ class TestMatrixCase(unittest.TestCase):
         _, expected = self.product()
         results = {case_id: "PASS" for case_id in expected}
         results["MN-DP-master-EXTRA-mihomo"] = "PASS"
-        self.reject("but the matrix declares 16", results=results)
+        self.reject("but the matrix declares 20", results=results)
 
     def test_a_matrix_count_its_own_inbounds_do_not_produce_fails_the_run(self):
         product, _expected = self.product()
@@ -1295,14 +1333,14 @@ class TestEgressCase(unittest.TestCase):
         product, expected = self.product()
         plan = product.topology.plan
         evidence = multi_node.case_egress(product)
-        self.assertEqual(len(expected), 16)
+        self.assertEqual(len(expected), 20)
         self.assertEqual(evidence["master_identity"], plan.data_target_ip)
         self.assertEqual(evidence["worker_identity"], plan.data_worker_ip)
-        self.assertEqual(evidence["attributed_cases"], 16)
+        self.assertEqual(evidence["attributed_cases"], 20)
         self.assertEqual(evidence["per_node"]["master"],
-                         {"identity": plan.data_target_ip, "cases": 8})
+                         {"identity": plan.data_target_ip, "cases": 10})
         self.assertEqual(evidence["per_node"]["worker"],
-                         {"identity": plan.data_worker_ip, "cases": 8})
+                         {"identity": plan.data_worker_ip, "cases": 10})
         self.assertEqual(evidence["payload_sources"],
                          sorted({plan.data_target_ip, plan.data_worker_ip}))
         self.assertEqual(evidence["denied_sources"],
@@ -1315,10 +1353,10 @@ class TestEgressCase(unittest.TestCase):
         product, expected = self.product(vision=True, worker_vision=True)
         plan = product.topology.plan
         evidence = multi_node.case_egress(product)
-        self.assertEqual(len(expected), 20)
-        self.assertEqual(evidence["attributed_cases"], 20)
-        self.assertEqual(evidence["per_node"]["master"]["cases"], 10)
-        self.assertEqual(evidence["per_node"]["worker"]["cases"], 10)
+        self.assertEqual(len(expected), 24)
+        self.assertEqual(evidence["attributed_cases"], 24)
+        self.assertEqual(evidence["per_node"]["master"]["cases"], 12)
+        self.assertEqual(evidence["per_node"]["worker"]["cases"], 12)
 
     def test_a_worker_tuple_that_left_from_the_master_fails_by_name(self):
         product, expected = self.product()
@@ -2125,12 +2163,12 @@ class TestMultiNodeSuite(unittest.TestCase):
             for node in (matrix.load()["topologies"]["multi-node"]["nodes"])
             for inbound, client in matrix.tuples(data, vision=False)
         }
-        self.assertEqual(len(expected), 16)
+        self.assertEqual(len(expected), 20)
         self.assertTrue(expected <= ids, f"missing: {sorted(expected - ids)}")
 
     def test_the_data_plane_count_is_the_matrix_positive_count(self):
         for vision, worker_vision, count in (
-            (False, False, 16), (True, False, 18), (False, True, 18), (True, True, 20),
+            (False, False, 20), (True, False, 22), (False, True, 22), (True, True, 24),
         ):
             suite = multi_node.cases(self.podman, vision=vision, worker_vision=worker_vision)
             data_plane = [case.id for case in suite if case.id.startswith("MN-DP-")]
@@ -2145,7 +2183,7 @@ class TestMultiNodeSuite(unittest.TestCase):
         self.assertIn("MN-DP-worker-VISION-xray", worker_only)
         self.assertNotIn("MN-DP-master-VISION-xray", worker_only)
         self.assertEqual(
-            len([case_id for case_id in worker_only if case_id.startswith("MN-DP-")]), 18,
+            len([case_id for case_id in worker_only if case_id.startswith("MN-DP-")]), 22,
         )
 
     def test_the_suite_declares_exactly_the_data_plane_cases_it_runs(self):
@@ -2175,11 +2213,11 @@ class TestMultiNodeSuite(unittest.TestCase):
         # count and still precedes revocation, which would revoke a client.
         ids = [case.id for case in multi_node.cases(self.podman)]
         self.assertEqual(
-            ids[ids.index(multi_node.MATRIX_CASE_ID) - 1], "MN-DP-worker-TROJAN-GRPC-mihomo",
+            ids[ids.index(multi_node.MATRIX_CASE_ID) - 1], "MN-DP-worker-HYSTERIA2-mihomo",
             "the count case no longer follows the last data-plane tuple",
         )
         for earlier, later in (
-            ("MN-DP-worker-TROJAN-GRPC-mihomo", multi_node.MATRIX_CASE_ID),
+            ("MN-DP-worker-HYSTERIA2-mihomo", multi_node.MATRIX_CASE_ID),
             (multi_node.MATRIX_CASE_ID, multi_node.EGRESS_CASE_ID),
             (multi_node.EGRESS_CASE_ID, multi_node.SSH_DOWN_CASE_ID),
             (multi_node.SSH_DOWN_CASE_ID, "SUB-SERVED"),
@@ -3110,7 +3148,6 @@ class _DecoyRouteHost:
     def __init__(self, pages=None, status=None, sans=None, paths=None, insecure=None):
         self.pages = pages if pages is not None else {
             "testbed.internal": _DECOY_ROUTE_INDEX,
-            "www.testbed.internal": _DECOY_ROUTE_INDEX,
             "reality.testbed.internal": _DECOY_ROUTE_INDEX,
             "probe.testbed.internal": _DECOY_ROUTE_INDEX,
             "panel.testbed.internal": b"<html>panel login</html>",
@@ -3132,19 +3169,27 @@ class _DecoyRouteHost:
         name, _, path = url.split("://", 1)[1].partition("/")
         path = f"/{path}"
         answer = self.paths.get(f"{name}{path}")
+        redirect = None
         if answer is None:
             if path == "/":
-                answer = (self.status.get(name, 200), self.pages.get(name, b""))
+                if name == "www.testbed.internal" and name not in self.status and name not in self.pages:
+                    answer = (301, b"")
+                    redirect = "https://testbed.internal/"
+                else:
+                    answer = (self.status.get(name, 200), self.pages.get(name, b""))
             elif name == self.panel_domain and path == "/api/nodes":
                 answer = (401, _DECOY_ROUTE_PANEL_API)
             else:
                 answer = (404, _DECOY_ROUTE_404)
         status, payload = answer
+        headers = {"content-type": "text/html"}
+        if redirect:
+            headers["location"] = redirect
         probe = {
             "url": url,
             "method": "GET",
             "status": status,
-            "headers": {"content-type": "text/html"},
+            "headers": headers,
             "body_length": len(payload),
             "body_sha256": hashlib.sha256(payload).hexdigest(),
             "body_snippet": payload[:300].decode("utf-8", "replace"),
@@ -3189,14 +3234,18 @@ class TestDecoyRouteCase(unittest.TestCase):
             "/etc/letsencrypt/live/worker-reality.testbed.internal/cert.pem"],
             ["worker.testbed.internal", "worker-reality.testbed.internal"])
 
-    def test_the_client_sees_the_rendered_page_on_all_three_names(self):
+    def test_the_client_sees_the_page_on_the_site_names_and_a_redirect_on_www(self):
         evidence = self.run_case()
-        for key in ("apex", "www", "reality"):
+        for key in ("apex", "reality"):
             with self.subTest(name=key):
                 self.assertEqual(evidence["client"][key]["status"], 200)
                 self.assertEqual(evidence["client"][key]["body_sha256"], _DECOY_ROUTE_INDEX_SHA)
                 self.assertIn("testbed.internal", evidence["client"][key]["san"])
                 self.assertIn("www.testbed.internal", evidence["client"][key]["san"])
+        www = evidence["client"]["www"]
+        self.assertEqual(www["status"], 301)
+        self.assertEqual(www["location"], "https://testbed.internal/")
+        self.assertIn("www.testbed.internal", www["san"])
         self.assertNotEqual(evidence["client"]["panel"]["body_sha256"], _DECOY_ROUTE_INDEX_SHA)
 
     def test_both_client_networks_reach_443_and_neither_reaches_the_decoy(self):
@@ -3367,7 +3416,7 @@ class TestDecoyRouteCase(unittest.TestCase):
         })
         with self.assertRaises(AssertionError) as caught:
             self.run_case(host=host)
-        self.assertIn("instead of the rendered cover page", str(caught.exception))
+        self.assertIn("instead of a redirect to the apex", str(caught.exception))
         self.assertIn("www.testbed.internal", str(caught.exception))
 
     def test_a_certificate_that_does_not_name_www_is_rejected(self):
@@ -3380,9 +3429,10 @@ class TestDecoyRouteCase(unittest.TestCase):
         host = _DecoyRouteHost()
         evidence = self.run_case(host=host)
         names = evidence["management"]["names"]
+        # The alias redirects before a management path can be asked, so it is
+        # not one of the names whose own 404 is read.
         self.assertEqual(sorted(names), sorted([
-            topology.COVER_APEX, f"www.{topology.COVER_APEX}",
-            topology.REALITY_DOMAIN, topology.PROBE_UNMAPPED_SNI,
+            topology.COVER_APEX, topology.REALITY_DOMAIN, topology.PROBE_UNMAPPED_SNI,
         ]))
         for name, paths in names.items():
             with self.subTest(name=name):
@@ -3446,7 +3496,6 @@ class TestDecoyRouteCase(unittest.TestCase):
     def test_a_panel_name_serving_the_decoy_page_is_rejected(self):
         host = _DecoyRouteHost(pages={
             "testbed.internal": _DECOY_ROUTE_INDEX,
-            "www.testbed.internal": _DECOY_ROUTE_INDEX,
             "reality.testbed.internal": _DECOY_ROUTE_INDEX,
             "probe.testbed.internal": _DECOY_ROUTE_INDEX,
             "panel.testbed.internal": _DECOY_ROUTE_INDEX,
@@ -5390,7 +5439,7 @@ _ACME_MASTER_VHOST_LINES = (
     "14:        root /var/www/gowave-acme;",
 )
 _ACME_WORKER_VHOST_LINES = (
-    "3:    listen 80;",
+    "3:    listen 80 default_server;",
     "4:    server_name worker.testbed.internal worker-reality.testbed.internal;",
     "6:        root /var/www/gowave-acme;",
 )
@@ -8335,16 +8384,16 @@ Select language / Выберите язык [en/ru]: Select deployment scheme (w
 1) Panel and one node on this server — for evaluation and personal use. Losing this server loses the Panel and its only node.
 2) Panel here, nodes on separate servers — recommended for failure isolation. This server manages the nodes and carries no client traffic.
 3) Panel and one node here, more nodes elsewhere — not recommended: losing this server takes out the Panel and one of the nodes.
-> Panel domain (the address you open in a browser): Camouflage domain (a different host that answers probes to the Panel domain): Enable Vision for panel.invalid? [y/N]: Email for Let's Encrypt notices (not the Panel login): How many remote nodes should be onboarded? Node 1 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 1 camouflage domain (the REALITY SNI): Enable Vision for worker-1.invalid? [y/N]: Node 2 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 2 camouflage domain (the REALITY SNI): worker-2.invalid is already used by an answer you already gave in this card in this plan.
+> Panel domain (the address you open in a browser): Camouflage domain (a different host that answers probes to the Panel domain): Enable VLESS + XTLS Vision for panel.invalid? [y/N]: Email for Let's Encrypt notices (not the Panel login): How many remote nodes should be onboarded? Node 1 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 1 camouflage domain (the REALITY SNI): Enable VLESS + XTLS Vision for worker-1.invalid? [y/N]: Node 2 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 2 camouflage domain (the REALITY SNI): worker-2.invalid is already used by an answer you already gave in this card in this plan.
 Node 2 camouflage domain (the REALITY SNI): cdn1.invalid is already used by node 1 camouflage domain in this plan.
-Node 2 camouflage domain (the REALITY SNI): Enable Vision for worker-2.invalid? [y/N]: Do all hosts share one registered domain? [y/N]: Choice: Retry onboarding for worker-2.invalid now? [y/N]: Choice: Select option [0-9]: """
+Node 2 camouflage domain (the REALITY SNI): Enable VLESS + XTLS Vision for worker-2.invalid? [y/N]: Do all hosts share one registered domain? [y/N]: Choice: Retry onboarding for worker-2.invalid now? [y/N]: Choice: Select option [0-9]: """
 
 WIZARD_FLOW_OUTPUT = f"""\
 PLAN-BEGIN
 Installation plan:
-  Panel: panel=panel.invalid camouflage=cdn.invalid vision=none
-  node 1: transport=worker-1.invalid camouflage=cdn1.invalid vision=none
-  node 2: transport=worker-2.invalid camouflage=cdn2.invalid vision=none
+  Panel: panel=panel.invalid camouflage=cdn.invalid XTLS=none
+  node 1: transport=worker-1.invalid camouflage=cdn1.invalid XTLS=none
+  node 2: transport=worker-2.invalid camouflage=cdn2.invalid XTLS=none
 Certificates this plan spends: 6
 Exit country: asked of each node after it serves, so nothing here contacts a country service
 Node names: asked of each node during its onboarding, after its exit country
@@ -9157,6 +9206,7 @@ server {
     error_page 404 /404.html;
 
     location ^~ /api/ {
+        access_log /var/log/nginx/gowave-http-refusal.log gowave_worker_refusal;
         return 444;
     }
 
@@ -9214,7 +9264,7 @@ _WORKER_EDGE_ACME_CHALLENGE_SHA = hashlib.sha256(
     multi_node.ACME_CHALLENGE_TOKEN.encode("utf-8")).hexdigest()
 _WORKER_EDGE_ACME_VHOST = (
     "present\t1\n"
-    "line\t1:    listen 80;\n"
+    "line\t1:    listen 80 default_server;\n"
     f"line\t2:    server_name {_WORKER_EDGE_DOMAIN} {_WORKER_EDGE_REALITY};\n"
     f"line\t3:    root {multi_node.ACME_WEBROOT};\n"
     "webroot\t1\n"
@@ -10039,6 +10089,94 @@ class TestNginxPinCase(unittest.TestCase):
 
         with self.assertRaisesRegex(Exception, "has no approved NGINX suite"):
             multi_node.case_nginx_pin(Product())
+
+
+class TestLogSafeBothNodes(unittest.TestCase):
+    """MN-LOG-SAFE: neither role's records carry the text its listeners received."""
+
+    def facts(self):
+        files = (
+            "access.log", "error.log", "gowave-http-refusal.log",
+            "gowave-decoy-access.log", "gowave-edge-access.log",
+        )
+        counts = {name: {"marker": 0, "refusal": 0, "lines": 0} for name in files}
+        counts["gowave-http-refusal.log"] = {"marker": 0, "refusal": 1, "lines": 1}
+        counts["gowave-decoy-access.log"] = {"marker": 0, "refusal": 0, "lines": 1}
+        counts["gowave-edge-access.log"] = {"marker": 0, "refusal": 0, "lines": 1}
+        return {
+            "requests": {
+                "port_80": {"status": 301},
+                "primary_https": {"status": 200},
+                "refusal": {"status": 0},
+                "parser_error": {"status": 400},
+            },
+            "windows": {name: {"complete": True, "bytes": 0} for name in files},
+            "counts": counts,
+            "journal": {"complete": True, "bytes": 0, "marker": 0},
+        }
+
+    def product(self, master=None, worker=None):
+        class Podman:
+            def __init__(self):
+                self.calls = []
+
+            def exec_bash(self, container, script, check=False, timeout=0):
+                self.calls.append((container, script))
+                body = master if container == "master-1" else worker
+                return subprocess.CompletedProcess(
+                    ["bash", "-lc", script], 0, json.dumps(body), "",
+                )
+
+        host = types.SimpleNamespace(
+            target_name="master-1",
+            worker_name="worker-1",
+            panel_domain="panel.testbed.internal",
+            reality_domain="reality.testbed.internal",
+            vision_domain=multi_node.topology.VISION_DOMAIN,
+            worker_domain=multi_node.topology.WORKER_DOMAIN,
+            worker_reality_domain=multi_node.topology.WORKER_REALITY_DOMAIN,
+            worker_vision_domain=None,
+        )
+        master_product = types.SimpleNamespace(dashboard_path=lambda: "/pfx/")
+        product = types.SimpleNamespace(
+            podman=Podman(), require_worker=lambda: host, master=master_product,
+        )
+        return product
+
+    def test_both_roles_are_probed_with_their_own_names(self):
+        product = self.product(self.facts(), self.facts())
+        evidence = multi_node.case_log_safe_both_nodes(product)
+        self.assertEqual(evidence["master_marker_occurrences"], 0)
+        self.assertEqual(evidence["worker_marker_occurrences"], 0)
+        self.assertTrue(evidence["master_vision_exercised"])
+        self.assertFalse(evidence["worker_vision_exercised"])
+        commands = {container: script for container, script in product.podman.calls}
+        self.assertIn("--name panel.testbed.internal", commands["master-1"])
+        self.assertIn("--cover reality.testbed.internal", commands["master-1"])
+        self.assertIn("--vision vision.testbed.internal", commands["master-1"])
+        self.assertIn("--name worker.testbed.internal", commands["worker-1"])
+        self.assertIn("--cover worker-reality.testbed.internal", commands["worker-1"])
+        self.assertIn("--insecure", commands["worker-1"])
+        self.assertNotIn("--vision", commands["worker-1"])
+        self.assertIn("--ca ", commands["master-1"])
+        self.assertNotIn("--insecure", commands["master-1"])
+
+    def test_a_marker_in_the_worker_records_names_the_worker(self):
+        worker = self.facts()
+        worker["counts"]["access.log"] = {"marker": 2, "refusal": 0, "lines": 2}
+        product = self.product(self.facts(), worker)
+        with self.assertRaises(AssertionError) as caught:
+            multi_node.case_log_safe_both_nodes(product)
+        self.assertIn("worker:", str(caught.exception))
+        self.assertIn("carry the plant marker", str(caught.exception))
+
+    def test_a_marker_in_the_master_records_names_the_master(self):
+        master = self.facts()
+        master["counts"]["error.log"] = {"marker": 1, "refusal": 0, "lines": 1}
+        product = self.product(master, self.facts())
+        with self.assertRaises(AssertionError) as caught:
+            multi_node.case_log_safe_both_nodes(product)
+        self.assertIn("master:", str(caught.exception))
 
 
 if __name__ == "__main__":

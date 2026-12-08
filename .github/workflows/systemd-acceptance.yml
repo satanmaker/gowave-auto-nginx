@@ -46,10 +46,14 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install system Python YAML dependency
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends python3-yaml
+
       - name: Run systemd static unit contract tests
         run: |
           sudo python3 tests/run_ci.py --suite systemd
-
 
   multi-node-podman:
     name: Multi-Node Podman Transport Acceptance
@@ -57,10 +61,26 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v6
+
       - name: Install rootful Podman
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends podman
+          sudo apt-get install -y --no-install-recommends podman python3-yaml
+
+      # Reuse the digest-pinned base-image cache when present (read-only restore)
+      # to avoid redundant anonymous Docker Hub layer downloads without coupling
+      # this independent workflow to podman-acceptance.yml.
+      - name: Restore cached base images (read-only)
+        id: base-images
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/gowave-base-images
+          key: gowave-base-images-${{ hashFiles('tests/cases/images.lock.yaml') }}
+
+      - name: Load cached base images
+        if: steps.base-images.outputs.cache-hit == 'true'
+        run: sudo python3 -m tools.podman_e2e.image_cache --load /tmp/gowave-base-images
+
       - name: Execute isolated Master/Worker transport acceptance
         run: sudo tests/podman_testbed.sh multi-node
 

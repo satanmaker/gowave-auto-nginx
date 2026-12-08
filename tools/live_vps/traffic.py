@@ -77,8 +77,10 @@ def resolve_attribution_source(
     return master_ip, None
 
 
-def start_ingress_capture(ssh: SSHClient, target_port: int) -> Optional[Dict[str, str]]:
-    """Start header-only capture of inbound TCP to the tested proxy service port.
+def start_ingress_capture(
+    ssh: SSHClient, target_port: int, protocol: str = "tcp",
+) -> Optional[Dict[str, str]]:
+    """Start header-only capture of inbound TCP or UDP to the tested proxy service port.
 
     The filter deliberately does not name a source address: a VPN or carrier NAT can
     present a different public address per flow, and a filter built from any of them
@@ -87,12 +89,17 @@ def start_ingress_capture(ssh: SSHClient, target_port: int) -> Optional[Dict[str
     """
     if type(target_port) is not int or not 1 <= target_port <= 65535:
         return None
-    if target_port == ssh.port:
+    if protocol not in ("tcp", "udp"):
+        return None
+    if protocol == "tcp" and target_port == ssh.port:
         return None
     token = uuid.uuid4().hex
     base = CAPTURE_PATH_PREFIX + token
     log_path, pid_path = base + ".log", base + ".pid"
-    capture_filter = "tcp and dst port " + str(target_port) + " and not dst port " + str(ssh.port)
+    if protocol == "udp":
+        capture_filter = "udp and dst port " + str(target_port)
+    else:
+        capture_filter = "tcp and dst port " + str(target_port) + " and not dst port " + str(ssh.port)
     command = (
         "set -eu; umask 077; command -v tcpdump >/dev/null 2>&1 || exit 127; command -v timeout >/dev/null 2>&1 || exit 127; "
         "nohup timeout --signal=INT 45s tcpdump -nn -i any -Q in -l " + shlex.quote(capture_filter) +
@@ -168,13 +175,13 @@ def sweep_stale_captures(ssh: SSHClient) -> None:
 
 
 def capture_pair_ingress(
-    master_ssh: SSHClient, worker_ssh: SSHClient, target_port: int,
+    master_ssh: SSHClient, worker_ssh: SSHClient, target_port: int, protocol: str = "tcp",
 ) -> Optional[Tuple[Dict[str, str], Dict[str, str]]]:
     """Start both target captures before one request to the exact proxy service port."""
-    master_capture = start_ingress_capture(master_ssh, target_port)
+    master_capture = start_ingress_capture(master_ssh, target_port, protocol=protocol)
     if master_capture is None:
         return None
-    worker_capture = start_ingress_capture(worker_ssh, target_port)
+    worker_capture = start_ingress_capture(worker_ssh, target_port, protocol=protocol)
     if worker_capture is None:
         stop_ingress_capture(master_ssh, master_capture)
         return None
@@ -184,7 +191,7 @@ def capture_pair_ingress(
 def finish_pair_ingress(
     master_ssh: SSHClient, worker_ssh: SSHClient,
     captures: Tuple[Dict[str, str], Dict[str, str]], is_worker_endpoint: bool,
-    expected_source: str,
+    expected_source: str, protocol: str = "tcp",
 ) -> Optional[Dict[str, Any]]:
     """Stop both captures and attribute matching packets to the control-machine address."""
     master = stop_ingress_capture(master_ssh, captures[0])
@@ -200,6 +207,7 @@ def finish_pair_ingress(
         for address, count in side["sources"].items():
             if address != expected_source:
                 foreign[address] = foreign.get(address, 0) + count
+    proto_label = "UDP" if protocol == "udp" else "TCP"
     return {
         "master_packets": master_packets,
         "worker_packets": worker_packets,
@@ -211,7 +219,7 @@ def finish_pair_ingress(
         "offload_packets": offload_packets,
         "target_ingress_ok": target_packets > 0,
         "offload_ok": offload_packets == 0,
-        "evidence_method": "tcpdump inbound TCP by destination port, attributed to the control IPv4 the target reports",
+        "evidence_method": f"tcpdump inbound {proto_label} by destination port, attributed to the control IPv4 the target reports",
     }
 
 
@@ -248,6 +256,8 @@ def get_remote_egress_ip(ssh: SSHClient) -> Optional[str]:
 def classify_xray_outbound(outbound: Dict[str, Any], config: LiveVPSConfig) -> Optional[bool]:
     """Return True for Worker, False for Master; unknown endpoints fail closed."""
     settings = outbound.get("settings") or {}
+    if isinstance(settings, dict) and settings.get("address"):
+        return classify_server_host(settings.get("address"), config)
     servers = settings.get("vnext") or settings.get("servers") or []
     host = servers[0].get("address") if servers and isinstance(servers[0], dict) else None
     return classify_server_host(host, config)
@@ -301,6 +311,12 @@ def get_xray_server_port(outbound: Dict[str, Any]) -> Optional[int]:
     settings = outbound.get("settings") or {}
     if not isinstance(settings, dict):
         return None
+    if settings.get("port") is not None:
+        try:
+            port = int(settings.get("port"))
+        except (TypeError, ValueError):
+            return None
+        return port if 1 <= port <= 65535 else None
     for key in ("vnext", "servers"):
         servers = settings.get(key) or []
         if isinstance(servers, list) and servers and isinstance(servers[0], dict):
@@ -408,7 +424,8 @@ def run_xray_endpoint_test(
             return {"status": "INCOMPLETE", "tag": tag,
                     "error": "Target VPS did not report the control machine's IPv4 for per-case ingress capture"}
         server_port = get_xray_server_port(outbound) or 0
-        captures = capture_pair_ingress(master_ssh, worker_ssh, server_port)
+        capture_protocol = "udp" if str(outbound.get("protocol") or "").lower() == "hysteria" else "tcp"
+        captures = capture_pair_ingress(master_ssh, worker_ssh, server_port, protocol=capture_protocol)
         if captures is None:
             return {"status": "INCOMPLETE", "tag": tag,
                     "error": "Cannot start per-case tcpdump capture on both VPS"}
@@ -420,6 +437,7 @@ def run_xray_endpoint_test(
         finally:
             ingress_evidence = finish_pair_ingress(
                 master_ssh, worker_ssh, captures, is_worker_endpoint, source_ip,
+                protocol=capture_protocol,
             )
 
         if curl_res.returncode != 0:
@@ -669,7 +687,8 @@ def run_mihomo_traffic_suite(
                 target_port = int(p.get("port"))
             except (TypeError, ValueError):
                 target_port = 0
-            captures = capture_pair_ingress(master_ssh, worker_ssh, target_port)
+            capture_protocol = "udp" if str(p.get("type") or "").lower() == "hysteria2" else "tcp"
+            captures = capture_pair_ingress(master_ssh, worker_ssh, target_port, protocol=capture_protocol)
             if captures is None:
                 case_results.append({
                     "status": "INCOMPLETE", "proxy": p_name,
@@ -684,6 +703,7 @@ def run_mihomo_traffic_suite(
             finally:
                 ingress_evidence = finish_pair_ingress(
                     master_ssh, worker_ssh, captures, is_worker, source_ip,
+                    protocol=capture_protocol,
                 )
 
             if curl_res.returncode != 0:
@@ -746,7 +766,7 @@ def evaluate_traffic_suite_status(
 ) -> str:
     """Evaluate overall status for traffic suite.
     Enforces that disabling traffic verification or Mihomo traffic forces INCOMPLETE, not PASS.
-    Enforces the expected active case count (8, 9, or 10 per client depending on the number of independently configured Vision domains).
+    Enforces the expected active case count (10, 11, or 12 per client depending on the number of independently configured Vision domains).
     """
     if test_traffic_verification is not True:
         return "INCOMPLETE"

@@ -32,7 +32,7 @@ def verdict(status: str, recovery: str, policy: str = "best-effort") -> str:
     return json.dumps({"status": status, "dot": policy, "policy": policy,
                        "recovery": recovery, "warnings": [
                            "DNS preparation failed during DNS-over-TLS verification: "
-                           "Command failed (exit 1): resolvectl query --cache=no debian.org",
+                           "Command failed (exit 1): resolvectl query --cache=no nginx.org",
                            "rollback=" + status]})
 
 
@@ -189,6 +189,19 @@ class TestChainIsClosedWhenOpeningFails(unittest.TestCase):
 
 
 class TestBlockedEncryptedPath(unittest.TestCase):
+    def test_each_policy_starts_without_the_package_and_with_working_dns(self):
+        answers = {"/proc/net/if_inet6": "false", "getent ahostsv4 nginx.org": "203.0.113.1 STREAM",
+                   "--security-report": BEST_READY,
+                   "printf 'dropin=": [f"dropin={mode}\nservice=active\n"
+                                       for mode in ("absent", "opportunistic", "yes")]}
+        for policy in ("off", "best-effort", "required"):
+            answers[f"GOWAVE_DOT_POLICY={policy} python3"] = verdict("configured", "not-needed", policy)
+        podman = FakePodman(answers)
+        dot_policy.case_package_transition(FakeProduct(podman))
+        steps = ["purge" if "purge systemd-resolved" in script else "baseline" if script == "getent ahostsv4 nginx.org" else "prepare"
+                 for script in podman.calls if "purge systemd-resolved" in script or script == "getent ahostsv4 nginx.org" or "--prepare-dns" in script]
+        self.assertEqual(steps, ["purge", "baseline", "prepare"] * 3 + ["prepare"])
+
     def test_a_blocked_path_degrades_the_optional_policy_without_claiming_it(self):
         product = FakeProduct(FakePodman(host_answers(
             best=[BEST_FAILED, BEST_WARNING, BEST_RESTORED, BEST_READY],

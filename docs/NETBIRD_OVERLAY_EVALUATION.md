@@ -300,8 +300,8 @@ netbird_ssh_bootstrap_onboard() {
 
 | Module | Function | Change |
 |--------|----------|--------|
-| `gowave-auto.sh` | `install_panel()` | Call `netbird_onboard_panel()` after Panel systemd start |
-| `gowave-auto.sh` | `install_local_node()` | Call `netbird_onboard_local_node()` before Node registration |
+| `gowave-auto.sh` | `cmd_install()` / `modules/panel.sh` `configure_panel_systemd()` | Call `netbird_onboard_panel()` after Panel systemd start |
+| `modules/node.sh` | `install_local_node()` | Call `netbird_onboard_local_node()` before Node registration |
 | `modules/ssh_bootstrap.sh` | `ssh_bootstrap_onboard_one()` | Add `netbird_ssh_bootstrap_onboard()` fast path |
 | `modules/firewall.sh` | `firewall_prepare()` | If NetBird: allow overlay CIDR (100.64.0.0/10) instead of Panel IP |
 | `modules/node.sh` | `configure_node_env()` | If NetBird: set `NODE_API_LISTEN=wt0:3002` (overlay interface) |

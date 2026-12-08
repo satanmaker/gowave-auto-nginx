@@ -25,6 +25,26 @@ Not for running the suites: that is a separate, root-only action (see Reporting)
 
 `tests/cases/PARITY.md`, `docs/PODMAN_E2E_BEHAVIORS.md`, and `docs/PODMAN_E2E_TRACEABILITY.md` are generated. Never edit them by hand.
 
+## A scenario becomes live the minute its delta is archived
+
+`openspec archive <change> -y` applies each delta to `openspec/specs/<capability>/spec.md` and moves the directory. The next `catalog check` calls every new sentence a live scenario: `tests/cases/scenarios.yaml` has no classification for it, `catalog.yaml` has no case, and `trace --strict` prints `no row for the scenario`. That red is the archive telling the truth, not a bug in it — the scenario needs its case before the change is done. Finish steps 1–8 first, archive second; if the change was archived with a scenario unowned, treat the red gate as the open task it is and add the case now (`safe-http-logs` → `RED-03`, 2026-12-06).
+
+A case is not the only number a new case moves. Three places hold the catalog's
+size as a written literal, and each fails with a bare count mismatch rather than
+a missing-case message:
+
+- `tests/test_podman_docs.py` — `len(catalog["cases"])` and the per-environment
+  counts in the `container` / `partial` / `live-only` row.
+- `docs/PODMAN_E2E_DISCOVERY.md` — the prose total, the table's `container`
+  row, and the `the other N entries are Podman-first` sentence.
+- `tests/test_podman_catalog.py` — `len(self.extras)` for the Podman-first
+  total, in `TestPodmanFirstPromotion`.
+
+The `evidence:` list of a driver is read back from that driver's source: keep
+every fact a literal `evidence["key"] = …` assignment. A helper that returns a
+computed dictionary collapses the derived list and reddens both topologies, and
+a new key needs `catalog generate` before `catalog check` can pass.
+
 The message names the artifact that is missing:
 
 - `Case is mapped to no behavior` / `no suite declares the case` → 2 or 6.
@@ -40,6 +60,13 @@ A case that cannot go red is not coverage. Every assertion names the input that 
 - write evidence from what was read on the side the claim is about — an observed status code, a parsed payload, a process's own exit status — never from a constant the fixture also asserts, or from a harness wrapper's status.
 - a claim that a signal ended the product names the process or process group it signalled and records that process's own status; a wrapper's death is not evidence the product died.
 - record the mutation probe in the case evidence: the mutation applied, and the failure it produced (or an explicit inapplicable rationale). A touched case without a probe is unfinished.
+- a case that faults the host — stops a unit, closes a port, removes a file —
+  restores it inside the same case and asserts the restoration before returning.
+  The host outlives the case: one that leaves a unit down fails every case after
+  it, and the run then reports a product defect the harness caused.
+- a probe that waits for a record to land polls a bounded window; a fixed
+  `time.sleep` is refused by `tests/test_podman_readiness.py` unless it sits in
+  a helper whose name starts with `wait_`. Wait for growth, then read.
 
 ## Procedure
 

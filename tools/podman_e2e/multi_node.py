@@ -33,6 +33,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 from tools.podman_e2e import (
     acme_fixture, acme_mode, aio, argv_probe, budget, denial, environment_gate,
     firewall_runtime, hook_ownership,
+    dot_policy,
     ingress, ingress_matrix, local_ci,
     lock_cases, matrix as matrix_data, mtls, operator_access, ownership,
     firewall_image, gate_tiers, mutation_baseline,
@@ -223,6 +224,7 @@ ACME_CHALLENGE_TOKEN = "gowave-e2e-http01-token"
 # SNI before NGINX or a transport sees a byte, so a scanning client meets the
 # site, the refusals and the handshake behaviour installed for its own name.
 WORKER_EDGE_CASE_ID = "MN-WORKER-EDGE"
+LOG_SAFE_BOTH_CASE_ID = "MN-LOG-SAFE"
 WORKER_EDGE_TIMEOUT_SECONDS = 480
 WORKER_EDGE_PROBE_TIMEOUT_SECONDS = 30
 WORKER_EDGE_PATH_TIMEOUT_SECONDS = 5
@@ -235,7 +237,12 @@ WORKER_EDGE_REALITY_PORT = 8443
 WORKER_EDGE_VISION_PORT = 8444
 # A management path is closed before static handling, so the exact block is the
 # refusal: a second `/api/` location would be the route that publishes it.
-WORKER_EDGE_API_BLOCK = "location ^~ /api/ {\n        return 444;\n    }"
+WORKER_EDGE_API_BLOCK = (
+    "location ^~ /api/ {\n"
+    "        access_log /var/log/nginx/gowave-http-refusal.log gowave_worker_refusal;\n"
+    "        return 444;\n"
+    "    }"
+)
 WORKER_EDGE_MANAGEMENT_PATHS: Sequence[str] = (
     "/api/", "/api/sub/", "/api/nodes", "/api/auth/login",
 )
@@ -273,6 +280,10 @@ WORKER_MIGRATION_TIMEOUT_ONE_RUN_SECONDS = 1200
 # both checks, 2 when any Worker fails or cannot be confirmed.
 WORKER_RESUME_CASE_ID = "MN-WORKER-RESUME"
 WORKER_RESUME_TIMEOUT_SECONDS = 900
+# MN-RESUME-IDENTITY: a resume holds the replaced Worker and leaves its sibling
+# on its own checkpoint key, without registering or reinstalling either.
+RESUME_IDENTITY_CASE_ID = "MN-RESUME-IDENTITY"
+RESUME_IDENTITY_TIMEOUT_SECONDS = 600
 
 # MN-COMPOSED-MIXED: a full mixed-topology deployment (Panel + local Node + 1 remote
 # Worker) with country entry, failure, retry, interruption and restart.
@@ -1084,7 +1095,7 @@ def inbound_key(spec: Dict[str, Any]) -> tuple:
     )
 
 
-def vision_identity(data: Dict[str, Any]) -> Dict[str, Any]:
+def vision_identity(data: Dict[str, Any], product_root: Optional[Path] = None) -> Dict[str, Any]:
     """The Vision inbound's identity, taken from the matrix and its shipped template.
 
     The inbound is identified by the fields the node loads — protocol, internal
@@ -1094,7 +1105,7 @@ def vision_identity(data: Dict[str, Any]) -> Dict[str, Any]:
     """
     entry = matrix_data.inbound(data, matrix_data.VISION_INBOUND)
     template = json.loads(
-        (matrix_data.REPO_ROOT / str(entry["template"])).read_text(encoding="utf-8")
+        ((product_root or matrix_data.REPO_ROOT) / str(entry["template"])).read_text(encoding="utf-8")
     )
     stream = template.get("streamSettings")
     stream = stream if isinstance(stream, dict) else {}
@@ -1271,6 +1282,10 @@ class MultiNodeProduct:
         # belong to this topology: a cluster case names its node, because both
         # nodes serve the same transport/security pairs.
         self.master.case_topology = matrix_data.MULTI_NODE
+        # The product tree a host-side case sources resources from: the verified
+        # archive in runtime mode, this checkout otherwise. It is not the harness
+        # root, which carries only test helpers.
+        self.repo = self.master.repo
         # The default client's subscription carries every node in its squad, so
         # the Panel publishes both nodes' inbounds, not only the Master's.
         self.master.subscription_inbounds_override = (
@@ -1453,6 +1468,13 @@ class MultiNodeProduct:
             outcome.ok,
             f"the operator node add failed with exit {outcome.returncode}:\n{outcome.tail(6000)}",
         )
+        expected_lineages = [host.worker_domain, host.worker_reality_domain]
+        if getattr(host, "worker_vision_domain", None):
+            expected_lineages.append(host.worker_vision_domain)
+        renewal_dry_run = aio.collect_renewal_dry_run_evidence(
+            self.podman, host.worker_name, NODE_ADD_CASE_ID,
+            outcome.stdout or "", expected_lineages,
+        )
         return {
             "node_add_returncode": outcome.returncode,
             "node_add_duration_seconds": round(outcome.duration, 1),
@@ -1461,6 +1483,7 @@ class MultiNodeProduct:
             "worker_domain": host.worker_domain,
             "worker_reality_domain": host.worker_reality_domain,
             "core_host_block": block,
+            "renewal_dry_run": renewal_dry_run,
         }
 
     def worker_core_binary(self, case_id: str) -> Dict[str, Any]:
@@ -3546,7 +3569,7 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
         f"reusing node 1's cover domain for node 2 did not name the role it belongs to:\n"
         f"{stderr[-4000:]}",
     )
-    vision_prompt = f"Enable Vision for {node2}?"
+    vision_prompt = f"Enable VLESS + XTLS Vision for {node2}?"
     for prompt, expected in (
         ("Select deployment scheme", 1),
         ("Node 2 primary domain", 1),
@@ -3604,7 +3627,7 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
         )
         require(
             WIZARD_FLOW_CASE_ID,
-            "transport=" in row and "panel=" not in row and "vision=" in row,
+            "transport=" in row and "panel=" not in row and "XTLS=" in row,
             f"the reviewed plan did not describe node {ordinal} as a transport without a Panel: "
             f"{row!r}",
         )
@@ -5485,7 +5508,13 @@ def case_cluster_hosts(product: MultiNodeProduct) -> Dict[str, Any]:
             f"active inbound ({expected_count})",
         )
 
-    fingerprints = sorted({str(record.get("fingerprint") or "") for record in records})
+    # Native Hysteria2 Host records intentionally carry no uTLS fingerprint
+    # (null/empty); REALITY and TLS-over-TCP Host records pin the fleet preset.
+    fingerprints = sorted({
+        str(record.get("fingerprint") or "")
+        for record in records
+        if record.get("fingerprint")
+    })
     require(
         "CLUS-01",
         fingerprints == [aio.EXPECTED_FINGERPRINT],
@@ -6014,7 +6043,7 @@ def case_vision_independence(product: MultiNodeProduct) -> Dict[str, Any]:
     node applied. The absent configuration is asserted as exactly as the present
     one, so a node that received its neighbour's endpoint fails.
     """
-    identity = vision_identity(product.matrix)
+    identity = vision_identity(product.matrix, product.repo)
     port = identity["port"]
     target = "127.0.0.1:{};".format(port)
     cluster = product.cluster_facts(VISION_CASE_ID)
@@ -6749,9 +6778,15 @@ def require_cover_decision(case_id: str, role: str, label: str,
 
 
 def cover_vhost_names(case_id: str, role: str, path: str, text: str) -> List[str]:
-    match = re.search(r"^[ \t]*server_name[ \t]+([^;]+);", text, re.MULTILINE)
-    require(case_id, match, f"{role}'s cover vhost {path} declares no server_name")
-    return match.group(1).split()
+    # The verified alias is its own redirect block, so every server_name line
+    # belongs to the cover bindings; reading only the first block would call a
+    # correctly bound apex unbound.
+    matches = re.findall(r"^[ \t]*server_name[ \t]+([^;]+);", text, re.MULTILINE)
+    require(case_id, matches, f"{role}'s cover vhost {path} declares no server_name")
+    names: List[str] = []
+    for match in matches:
+        names.extend(match.split())
+    return names
 
 
 def require_cover_binding(case_id: str, role: str, names: Sequence[str],
@@ -7306,6 +7341,31 @@ def require_cover_lineage(case_id: str, label: str, facts: Dict[str, Any],
     return covering
 
 
+def require_decoy_redirect(case_id: str, host: topology.MultiNodeTopology, name: str,
+                           apex: str, wanted: Sequence[str]) -> Dict[str, Any]:
+    """The verified alias presents the pair's lineage and redirects to the apex."""
+    probe = cover_site_fetch(case_id, host, name, "/")
+    require(
+        case_id,
+        probe.get("status") in (301, 308),
+        f"https://{name}/ answered {probe.get('status')} instead of a redirect to the apex",
+    )
+    location = str((probe.get("headers") or {}).get("location") or "")
+    require(
+        case_id,
+        location.rstrip("/") == f"https://{apex}".rstrip("/"),
+        f"https://{name}/ redirected to {location!r} instead of https://{apex}/",
+    )
+    sans = list((probe.get("peer") or {}).get("san") or [])
+    for cover_name in wanted:
+        require(
+            case_id,
+            cover_name in sans,
+            f"the certificate https://{name}/ presented does not name {cover_name}: {sans}",
+        )
+    return {"status": probe.get("status"), "location": location, "san": sans}
+
+
 def require_decoy_page(case_id: str, host: topology.MultiNodeTopology, name: str,
                        index_sha256: str, wanted: Sequence[str],
                        verify: bool = True) -> Dict[str, Any]:
@@ -7555,7 +7615,7 @@ def case_decoy_route(product: MultiNodeProduct) -> Dict[str, Any]:
     unmapped = topology.PROBE_UNMAPPED_SNI
     evidence["client"] = {
         "apex": require_decoy_page(case_id, host, apex, index_sha256, wanted),
-        "www": require_decoy_page(case_id, host, f"www.{apex}", index_sha256, wanted),
+        "www": require_decoy_redirect(case_id, host, f"www.{apex}", apex, wanted),
         "reality": require_decoy_page(
             case_id, host, host.reality_domain, index_sha256, wanted,
         ),
@@ -7587,7 +7647,6 @@ def case_decoy_route(product: MultiNodeProduct) -> Dict[str, Any]:
         case_id, host,
         (
             (apex, True),
-            (f"www.{apex}", True),
             (host.reality_domain, True),
             (unmapped, False),
         ),
@@ -7832,7 +7891,7 @@ def case_acme80(product: MultiNodeProduct) -> Dict[str, Any]:
     old_panel = host.panel_domain
     roles = (
         ("master", "the Master", host.target_name, host.panel_domain, ACME_MASTER_VHOST, True),
-        ("worker", "the Worker", host.worker_name, host.worker_domain, ACME_WORKER_VHOST, False),
+        ("worker", "the Worker", host.worker_name, host.worker_domain, ACME_WORKER_VHOST, True),
     )
     evidence: Dict[str, Any] = {"token": token, "roles": {}}
 
@@ -8437,6 +8496,72 @@ def require_worker_edge_not_found(case_id: str, label: str, observed: Dict[str, 
     }
 
 
+def case_log_safe_both_nodes(product: MultiNodeProduct) -> Dict[str, Any]:
+    """MN-LOG-SAFE: neither node of the cluster records the text it received.
+
+    The same probe that reads the All-in-One host is run once per role, because
+    the policy is emitted per role: the Master writes the Panel vhost and the
+    Worker writes its own cover and refusal vhosts from a streamed payload. One
+    marker is planted on each node's port 80, its HTTPS name, its cover, its
+    Vision fallback when that node has one, an intentional refusal and a request
+    line the parser rejects; then each node's appended records and journal are
+    counted for it, beside the positive controls that show those records were
+    written at all.
+
+    Both roles are read before either is asserted about, so a Worker that leaks
+    is not hidden by a Master that does not.
+    """
+    case = LOG_SAFE_BOTH_CASE_ID
+    host = product.require_worker()
+
+    master_facts = aio.http_log_probe_facts(
+        product.podman, host.target_name, host.panel_domain,
+        cover=host.reality_domain or "",
+        vision=host.vision_domain or "",
+        path=product.master.dashboard_path(),
+        fault_upstream=True,
+        case_id=case,
+    )
+    master = aio.require_safe_http_logs(
+        case, master_facts, role="master",
+        vision_exercised=bool(host.vision_domain),
+    )
+
+    # The refusal this probe reads is the managed worker name's own: /api/ is
+    # closed there, while the camouflage name serves a site and answers an
+    # unknown path with its own 404. Port 80, the HTTPS surface and the refusal
+    # are therefore read on the worker's managed name, and the cover beside it.
+    worker_facts = aio.http_log_probe_facts(
+        product.podman, host.worker_name, host.worker_domain,
+        cover=host.worker_reality_domain or "",
+        vision=getattr(host, "worker_vision_domain", "") or "",
+        verify=False,
+        case_id=case,
+    )
+    worker = aio.require_safe_http_logs(
+        case, worker_facts, role="worker",
+        vision_exercised=bool(getattr(host, "worker_vision_domain", None)),
+    )
+
+    return {
+        "master_marker_occurrences": master["marker_occurrences"],
+        "master_refusal_events": master["refusal_events"],
+        "master_cover_records": master["cover_records"],
+        "master_edge_records": master["edge_records"],
+        "master_vision_exercised": master["vision_exercised"],
+        "master_missing_resource_status": master["missing_resource_status"],
+        "master_upstream_down_status": master["upstream_down_status"],
+        "master_upstream_restored": master["upstream_restored"],
+        "worker_marker_occurrences": worker["marker_occurrences"],
+        "worker_refusal_events": worker["refusal_events"],
+        "worker_cover_records": worker["cover_records"],
+        "worker_edge_records": worker["edge_records"],
+        "worker_vision_exercised": worker["vision_exercised"],
+        "worker_logs_inspected": worker["logs_inspected"],
+        "worker_missing_resource_status": worker["missing_resource_status"],
+    }
+
+
 def case_worker_edge(product: MultiNodeProduct) -> Dict[str, Any]:
     """MN-WORKER-EDGE: the Worker's public 443 is the surface a scanner meets.
 
@@ -8831,7 +8956,7 @@ def worker_renewal_answer(case_id: str, product: MultiNodeProduct,
     )
     facts = require_acme_vhost(
         case_id, "the Worker", parse_acme_vhost(read.stdout or ""),
-        [host.worker_domain, host.worker_reality_domain], False,
+        [host.worker_domain, host.worker_reality_domain], True,
     )
     return {
         "vhost": ACME_WORKER_VHOST,
@@ -9287,6 +9412,209 @@ def case_worker_resume(product: MultiNodeProduct) -> Dict[str, Any]:
         "security": evidence["security"],
     }
     return evidence
+
+
+# ------------------------------------------------- MN-RESUME-IDENTITY: a held Worker does not take its sibling
+#
+# A resumed draft can hold one Worker as indeterminate and leave another
+# verified. The two promises are read here on the live cluster: the held Worker
+# is stopped before any Panel write (its recorded machine does not answer), and
+# the surviving Worker keeps the checkpoint key it was reviewed under instead of
+# being renumbered onto its sibling's key. Neither Worker is registered again or
+# reinstalled, so the Panel's UUID and the Worker's unit identity do not move.
+
+def resume_identity_script(worker_domain: str, worker_ip: str, alias_domain: str) -> str:
+    """The shipped resume path, given a replaced Worker and a healthy sibling.
+
+    One process builds the draft the interrupted run would have left: two
+    planned Workers, the first bound to a machine that does not answer, the
+    second bound to the digest this host computes from the Worker's own
+    `/etc/machine-id`. The Panel readback is the real one, and the only stub is
+    the trusted SSH observation for the alias, which has no machine to answer.
+    """
+    return "\n".join([
+        "set -Eeuo pipefail",
+        f"source {topology.REPO_IN_CONTAINER}/gowave-auto.sh",
+        "trap - ERR",
+        "set +e",
+        "GOWAVE_STATE_DIR=$(mktemp -d); export GOWAVE_STATE_DIR",
+        'export GOWAVE_DRAFT_PATH="$GOWAVE_STATE_DIR/active.json"',
+        "export GOWAVE_SSH_KNOWN_HOSTS=/root/.ssh/known_hosts",
+        "export GOWAVE_PLAN_VARIANT=multi-node",
+        "export GOWAVE_DRAFT_RESUMED=1",
+        "export STATE_FILE=/var/lib/gowave-auto-nginx/state.json",
+        "export CREDENTIALS_FILE=/root/gowave-credentials.txt",
+        f"worker_domain={shlex.quote(worker_domain)}",
+        f"worker_ip={shlex.quote(worker_ip)}",
+        f"alias_domain={shlex.quote(alias_domain)}",
+        'machine=$(timeout 10 ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes '
+        '-o ConnectTimeout=5 "root@$worker_ip" cat /etc/machine-id 2>/dev/null || true)',
+        'machine=$(printf "%s" "$machine" | tr -d "[:space:]")',
+        'digest=$(printf "gowave-worker-binding-v1\\n%s" "$machine" | sha256sum | cut -d" " -f1)',
+        'if [ ${#digest} != 64 ]; then echo "NO_DIGEST"; exit 3; fi',
+        'revision=$(draft_installer_revision)',
+        'echo "DIGEST_OK=1"',
+        "python3 - \"$worker_domain\" \"$worker_ip\" \"$alias_domain\" \"$digest\" "
+        "\"$STATE_FILE\" \"$GOWAVE_STATE_DIR\" \"$revision\" <<'PY'",
+        "import json",
+        "import sys",
+        "",
+        "worker, ip, alias, digest, state_path, out, revision = sys.argv[1:]",
+        "state = json.load(open(state_path))",
+        'entry = next(node for node in state["nodes"] if node["address"] == ip)',
+        "plan = {",
+        '    "kind": "install",',
+        '    "topology": "multi-node",',
+        '    "language": "en",',
+        '    "installer_revision": revision,',
+        '    "answers": {"primary_domain": worker},',
+        '    "nodes": {',
+        '        "node-1": {"primary_domain": alias, "ssh_port": 22},',
+        '        "node-2": {"primary_domain": worker, "reality_domain": entry.get("realityDomain", ""), "ssh_port": 22},',
+        "    },",
+        "}",
+        'open(out + "/plan.json", "w").write(json.dumps(plan))',
+        "forged = {",
+        '    "state": "verified",',
+        '    "stage": "complete",',
+        '    "attempt": 1,',
+        '    "node_uuid": "deadbeef-dead-4ead-8ead-deadbeefdead",',
+        '    "machine_binding": {"version": 1, "digest": "f" * 64},',
+        "}",
+        'open(out + "/node-1.json", "w").write(json.dumps(forged))',
+        "real = {",
+        '    "state": "verified",',
+        '    "stage": "complete",',
+        '    "attempt": 1,',
+        '    "node_uuid": entry["uuid"],',
+        '    "profile_uuid": entry.get("profileUuid", ""),',
+        '    "host_uuids": entry.get("hostUuids") or [],',
+        '    "node_name": entry["name"],',
+        '    "machine_binding": {"version": 1, "digest": digest},',
+        "}",
+        'open(out + "/node-2.json", "w").write(json.dumps(real))',
+        "PY",
+        f'store() {{ PYTHONPATH={topology.REPO_IN_CONTAINER} python3 -m modules.deployment_state --path "$GOWAVE_DRAFT_PATH" "$@"; }}',
+        'store --plan < "$GOWAVE_STATE_DIR/plan.json" || { echo "PLAN_FAILED"; exit 4; }',
+        'store --checkpoint node-1 < "$GOWAVE_STATE_DIR/node-1.json" || { echo "CP1_FAILED"; exit 4; }',
+        'store --checkpoint node-2 < "$GOWAVE_STATE_DIR/node-2.json" || { echo "CP2_FAILED"; exit 4; }',
+        'echo "DRAFT_OK=1"',
+        'plan_document=$(draft_load)',
+        'draft_restore <<< "$plan_document"',
+        'expected=$(store --expectation node-2)',
+        'verdict=0; verdict_text=$(recovery_binding_verdict "$expected" "$worker_domain" 22) || verdict=$?',
+        'echo "VERDICT2=$verdict:$verdict_text"',
+        "rc=0; recovery_reconcile_resume_nodes || rc=$?",
+        'echo "RECONCILE_RC=$rc"',
+        'echo "STOPPED=${RESUME_STOPPED_NODES[*]:-}"',
+        'echo "REAPPLIED=${RESUME_REAPPLIED_NODES[*]:-}"',
+        "recovery_exclude_stopped_nodes",
+        'echo "KEYS=${GOWAVE_PLAN_NODE_KEYS[*]:-}"',
+        'echo "NAMES=${GOWAVE_PLAN_NODE_NAMES[*]:-}"',
+        'real_confirmed=0; _worker_binding_confirmed node-2 "$worker_domain" && real_confirmed=1',
+        'echo "REAL_CONFIRMED=$real_confirmed"',
+        'alias_confirmed=0; _worker_binding_confirmed node-1 "$alias_domain" && alias_confirmed=1',
+        'echo "ALIAS_CONFIRMED=$alias_confirmed"',
+        'GOWAVE_PLAN_NODE_NAMES=("$alias_domain")',
+        'GOWAVE_PLAN_NODE_CAMOUFLAGE=("cam.$alias_domain")',
+        'GOWAVE_PLAN_NODE_VISION=("")',
+        'GOWAVE_PLAN_NODE_KEYS=(node-1)',
+        'GOWAVE_PLAN_NODE_LABELS=("")',
+        'retry_rows=("$(printf "%s\\tFAILED\\tscan\\tx" "$alias_domain")")',
+        'retry_ran=0; _retry_single_node retry_rows "$alias_domain" 127.0.0.1 >/dev/null 2>&1 && retry_ran=1',
+        'echo "RETRY_RAN=$retry_ran"',
+        'echo "N1=$(draft_checkpoint_state node-1)"',
+        'echo "N2=$(draft_checkpoint_state node-2)"',
+        'echo "R1=$(draft_checkpoint_field node-1 reason_code)"',
+        'echo "R2=$(draft_checkpoint_field node-2 reason_code)"',
+    ])
+
+
+def case_resume_identity(product: MultiNodeProduct) -> Dict[str, Any]:
+    """MN-RESUME-IDENTITY: the held Worker stops, its sibling keeps its key."""
+    case_id = RESUME_IDENTITY_CASE_ID
+    host = product.require_installed()
+    worker = product.require_worker()
+    facts = product.panel_surface(case_id)
+    nodes = (facts.get("surface") or {}).get("nodes") or {}
+    uuids = nodes.get("uuids") or {}
+    worker_uuid = uuids.get(topology.WORKER_NODE_NAME) or ""
+    require(case_id, bool(worker_uuid),
+            f"the Panel does not list {topology.WORKER_NODE_NAME!r}: {nodes!r}")
+
+    before = product.podman.exec_bash(
+        worker.target_name, "systemctl show gowave-node -p MainPID -p ActiveEnterTimestamp",
+        check=False, timeout=30)
+    require(case_id, before.returncode == 0,
+            f"the Worker unit cannot be read before the resume: {before.stderr!r}")
+
+    proc = product.podman.exec_bash(
+        host.target_name,
+        resume_identity_script(worker.worker_domain, str(host.plan.worker_ip),
+                               f"worker-one.{topology.COVER_APEX}"),
+        check=False, timeout=RESUME_IDENTITY_TIMEOUT_SECONDS)
+    output = f"{proc.stdout or ''}\n{proc.stderr or ''}"
+    markers = dict(
+        line.split("=", 1) for line in (proc.stdout or "").splitlines() if "=" in line
+    )
+    require(case_id, markers.get("DRAFT_OK") == "1",
+            f"the resume draft was not written: {output[-1200:]}")
+    require(case_id, markers.get("RECONCILE_RC") in ("0", "3"),
+            f"reconciliation did not finish: {output[-1200:]}")
+    require(case_id, markers.get("STOPPED") == "node-1",
+            f"the replaced Worker was not the one held: {markers.get('STOPPED')!r}; "
+            f"verdict={markers.get('VERDICT2')!r} reason1={markers.get('R1')!r} "
+            f"reason2={markers.get('R2')!r}; {output[-800:]}")
+    require(case_id, markers.get("REAPPLIED", "") == "",
+            f"a held resume re-applied a Panel association: {markers.get('REAPPLIED')!r}")
+    require(case_id, markers.get("KEYS") == "node-2",
+            f"the surviving Worker was renumbered onto its sibling: {markers.get('KEYS')!r}")
+    require(case_id, markers.get("NAMES") == worker.worker_domain,
+            f"the batch was not left with the surviving Worker: {markers.get('NAMES')!r}")
+    require(case_id, markers.get("REAL_CONFIRMED") == "1",
+            "the surviving Worker's own machine binding was not confirmed")
+    require(case_id, markers.get("ALIAS_CONFIRMED") == "0",
+            "a Worker with no machine evidence was accepted")
+    require(case_id, markers.get("RETRY_RAN") == "0",
+            "the held Worker was offered for a blind retry")
+    require(case_id, markers.get("N1") == "indeterminate",
+            f"the held Worker's checkpoint was not stopped: {markers.get('N1')!r}")
+    require(case_id, markers.get("N2") == "verified",
+            f"the surviving Worker's checkpoint was changed: {markers.get('N2')!r}")
+
+    after = product.podman.exec_bash(
+        worker.target_name, "systemctl show gowave-node -p MainPID -p ActiveEnterTimestamp",
+        check=False, timeout=30)
+    require(case_id, (after.stdout or "") == (before.stdout or ""),
+            "the surviving Worker's unit identity moved across the held resume")
+
+    # A resume authorises no key of its own, and the onboarding that ran before it
+    # must have revoked the temporary one: the Worker keeps neither the timer nor
+    # the revoke helper.
+    leftovers = product.podman.exec_bash(
+        worker.target_name,
+        "ls /etc/systemd/system/gowave-temp-key-*.timer 2>/dev/null | wc -l",
+        check=False, timeout=30)
+    require(case_id, (leftovers.stdout or "").strip() == "0",
+            f"temporary access survives the resume: {leftovers.stdout!r}")
+
+    facts_after = product.panel_surface(case_id)
+    nodes_after = (facts_after.get("surface") or {}).get("nodes") or {}
+    require(case_id,
+            (nodes_after.get("uuids") or {}).get(topology.WORKER_NODE_NAME) == worker_uuid,
+            "the Panel's Worker registration changed during a held resume")
+    require(case_id,
+            len((nodes_after.get("names") or [])) == len((nodes.get("names") or [])),
+            "a held resume added or removed a Panel node")
+    return {
+        "topology": "multi-node",
+        "held": markers.get("STOPPED"),
+        "keys": markers.get("KEYS"),
+        "reconcile_rc": markers.get("RECONCILE_RC"),
+        "panel_uuid_unchanged": True,
+        "temporary_access_revoked": True,
+        "worker_unit_unchanged": True,
+    }
 
 
 # ------------------------------------------------- MN-COMPOSED-MIXED: failure, retry, interruption and restart
@@ -12256,9 +12584,14 @@ def cases(
         product.adopt(adopted, source_run_id, worker_registered=worker_registered)
     data_plane = data_plane_cases(product)
     product.declare_data_plane([case_id for case_id, _inbound, _client, _node in data_plane])
+    from tools.podman_e2e import distribution_cases
     suite = [
         Case(INSTALL_CASE_ID, "multi-node", lambda context: product.install(),
              timeout_seconds=aio.INSTALL_TIMEOUT_SECONDS),
+        Case(distribution_cases.CASE_ID, 'multi-node', lambda context: distribution_cases.case_runtime(product),
+             timeout_seconds=distribution_cases.TIMEOUT_SECONDS),
+        Case(distribution_cases.REFUSED_CASE_ID, 'multi-node', lambda context: distribution_cases.case_runtime_refused(product),
+             timeout_seconds=distribution_cases.TIMEOUT_SECONDS),
         Case("AIO-06", "multi-node", lambda context: case_panel_policy(product), timeout_seconds=45),
         # The trust the provisioning path depends on is proven before that path
         # runs: a wrong pin and a rotated host key must both stop the controller.
@@ -12268,6 +12601,13 @@ def cases(
         # repeats it on a disposable host with the pin opted out.
         Case(NODE_ADD_CASE_ID, "multi-node", lambda context: case_worker_registration(product),
              timeout_seconds=2 * topology.NODE_ADD_TIMEOUT_SECONDS + NODE_HEALTH_TIMEOUT_SECONDS),
+        # The Worker's own package transition: the shipped payload gains
+        # `systemd-resolved` before it downloads from nginx.org, and the policy
+        # matrix must not lose DNS or claim a mode it did not apply.
+        Case(dot_policy.DOT_TRANSITION_WORKER_CASE_ID, "multi-node",
+             lambda context: dot_policy.case_package_transition(
+                 product, role="worker", case_id=dot_policy.DOT_TRANSITION_WORKER_CASE_ID),
+             timeout_seconds=dot_policy.DOT_TRANSITION_TIMEOUT_SECONDS),
         # The environment contract: a Worker onboarded via environment variables
         # instead of positional arguments is registered correctly.
         Case(ENV_CONTRACT_CASE_ID, "multi-node", lambda context: case_env_contract(product),
@@ -12469,6 +12809,11 @@ def cases(
         Case(WORKER_EDGE_CASE_ID, "multi-node",
              lambda context: case_worker_edge(product),
              timeout_seconds=WORKER_EDGE_TIMEOUT_SECONDS),
+        # Read in the same healthy window: the logging policy is install-time
+        # state of both roles, and the case plants its own marker on each.
+        Case(LOG_SAFE_BOTH_CASE_ID, "multi-node",
+             lambda context: case_log_safe_both_nodes(product),
+             timeout_seconds=WORKER_EDGE_TIMEOUT_SECONDS),
         # The refusal case steers the fixture zone and puts it back before it
         # returns, so it runs beside the other reads of a healthy cluster.
         Case(COVER_UNRESOLVED_CASE_ID, "multi-node",
@@ -12525,6 +12870,12 @@ def cases(
         Case(aio.DIAGNOSTICS_CASE_ID, "multi-node",
              lambda context: aio.case_diagnostic_artifacts(product.master),
              timeout_seconds=aio.DIAGNOSTICS_TIMEOUT_SECONDS),
+        # The collector is one function on every contour, so the hostile answer
+        # is asked here too: a cluster run reading its own bundle applies the
+        # same output boundary as the All-in-One host.
+        Case(aio.DIAGNOSTIC_FAILURE_CASE_ID, "multi-node",
+             lambda context: aio.case_diagnostic_failure(product.master),
+             timeout_seconds=120),
         # Beside it and before the lifecycle cases: the teardown policy a cluster
         # run ends in is decided by a configuration file and a hook, not by the
         # cluster, so the case reads it here rather than after the cases that
@@ -12758,6 +13109,12 @@ def cases(
         Case(WORKER_RESUME_CASE_ID, "multi-node",
              lambda context: case_worker_resume(product),
              timeout_seconds=WORKER_RESUME_TIMEOUT_SECONDS),
+        # MN-RESUME-IDENTITY: holds one planned Worker as a replaced machine and
+        # proves the surviving Worker keeps its own checkpoint key. Reads the live
+        # Panel and Worker; it registers and reinstalls nothing.
+        Case(RESUME_IDENTITY_CASE_ID, "multi-node",
+             lambda context: case_resume_identity(product),
+             timeout_seconds=RESUME_IDENTITY_TIMEOUT_SECONDS),
         # MN-COMPOSED-MIXED: full mixed topology (Panel + local Node + 1 remote Worker)
         # with country entry, failure, retry, interruption and restart.
         # Runs after resume so the cluster is healthy, and before lifecycle cases

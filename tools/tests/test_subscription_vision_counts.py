@@ -11,19 +11,19 @@ from live_vps.subscriptions import expected_proxy_count, installed_node_count
 
 
 class TestSubscriptionVisionCounts(unittest.TestCase):
-    def test_core_topology_has_eight_endpoints(self):
-        self.assertEqual(expected_proxy_count(), 8)
-        self.assertEqual(expected_proxy_count(vision_count=0), 8)
+    def test_core_topology_has_ten_endpoints(self):
+        self.assertEqual(expected_proxy_count(), 10)
+        self.assertEqual(expected_proxy_count(vision_count=0), 10)
 
     def test_master_only_or_worker_only_vision_adds_one_endpoint(self):
-        self.assertEqual(expected_proxy_count(vision_count=1), 9)
+        self.assertEqual(expected_proxy_count(vision_count=1), 11)
 
     def test_both_vision_domains_add_two_endpoints(self):
-        self.assertEqual(expected_proxy_count(vision_count=2), 10)
+        self.assertEqual(expected_proxy_count(vision_count=2), 12)
 
     def test_legacy_boolean_contract_remains_compatible(self):
-        self.assertEqual(expected_proxy_count(has_vision=False), 8)
-        self.assertEqual(expected_proxy_count(has_vision=True), 10)
+        self.assertEqual(expected_proxy_count(has_vision=False), 10)
+        self.assertEqual(expected_proxy_count(has_vision=True), 12)
 
     def test_invalid_vision_count_is_rejected(self):
         for value in (-1, 3, True, 1.0, 2.0):
@@ -32,10 +32,10 @@ class TestSubscriptionVisionCounts(unittest.TestCase):
                     expected_proxy_count(vision_count=value)
 
     def test_a_panel_only_plan_delivers_one_traffic_plane(self):
-        # Measured on the live pair after the squad attach: the Panel-only
-        # subscription carried the Worker's five endpoints, not nine.
-        self.assertEqual(expected_proxy_count(node_count=1), 4)
-        self.assertEqual(expected_proxy_count(vision_count=1, node_count=1), 5)
+        # A Panel-only host deploys no local traffic plane, so its subscription
+        # carries only the Worker's five default endpoints (six with Vision).
+        self.assertEqual(expected_proxy_count(node_count=1), 5)
+        self.assertEqual(expected_proxy_count(vision_count=1, node_count=1), 6)
 
     def test_install_mode_decides_the_plane_count(self):
         self.assertEqual(installed_node_count("panel-only"), 1)

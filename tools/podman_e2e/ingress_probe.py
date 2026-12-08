@@ -56,6 +56,7 @@ from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 ETH_P_IP = 0x0800
 ETH_P_IPV6 = 0x86DD
 IPPROTO_TCP = 6
+IPPROTO_UDP = 17
 # ``SOL_PACKET`` and ``PACKET_STATISTICS`` are Linux-only constants Python does
 # not export; the numbers are from linux/if_packet.h and stable.
 SOL_PACKET = 263
@@ -99,6 +100,10 @@ def _open_packet_sockets() -> Dict[str, socket.socket]:
                 if family == "ipv6":
                     continue
                 raise
+            try:
+                handle.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4 * 1024 * 1024)
+            except OSError:
+                pass
             handle.setblocking(False)
             sockets[family] = handle
     except PermissionError as exc:
@@ -123,34 +128,42 @@ def _open_packet_sockets() -> Dict[str, socket.socket]:
 def _ip_header(frame: bytes, family: str) -> bytes:
     """The IP header of one frame, which may arrive with or without a link header.
 
-    A packet socket on an Ethernet device hands over the link header and one on
-    the loopback device does not, and both carry product traffic: the node dials
-    its own edge over loopback while a client reaches it over the network. The
-    version nibble is what tells the two apart, so neither shape is assumed.
+    A packet socket on an Ethernet device hands over the 14-byte link header
+    (and Linux loopback does too), while a linkless interface delivers raw IP.
+    Check the Ethernet header first: a destination MAC whose first byte starts
+    with 0x4_ (for IPv4) or 0x6_ (for IPv6) would otherwise masquerade as an IP
+    version nibble and hide every packet addressed to that container.
     """
     if not frame:
         return b""
-    if frame[0] >> 4 == (4 if family == "ipv4" else 6):
+    expected_version = 4 if family == "ipv4" else 6
+    expected_ethertype = ETH_P_IP if family == "ipv4" else ETH_P_IPV6
+    if len(frame) >= 15:
+        ethertype = struct.unpack_from("!H", frame, 12)[0]
+        if ethertype == expected_ethertype and (frame[14] >> 4) == expected_version:
+            return frame[14:]
+        # One 802.1Q tag: a product host may sit behind a VLAN sub-interface.
+        if (
+            ethertype == 0x8100
+            and len(frame) >= 19
+            and struct.unpack_from("!H", frame, 16)[0] == expected_ethertype
+            and (frame[18] >> 4) == expected_version
+        ):
+            return frame[18:]
+    if frame[0] >> 4 == expected_version:
         return frame
-    if len(frame) < 14:
-        return b""
-    ethertype = struct.unpack_from("!H", frame, 12)[0]
-    if ethertype == (ETH_P_IP if family == "ipv4" else ETH_P_IPV6):
-        return frame[14:]
-    # One 802.1Q tag: a product host may sit behind a VLAN sub-interface.
-    if ethertype == 0x8100 and len(frame) >= 18:
-        return frame[18:]
     return b""
 
 
-def _segment_source(frame: bytes, family: str, port: int) -> Optional[str]:
-    """The source address of one inbound TCP segment to ``port``, if it is one."""
+def _segment_source(frame: bytes, family: str, port: int, protocol: str = "tcp") -> Optional[str]:
+    """The source address of one inbound TCP/UDP datagram to ``port``, if it matches."""
+    expected_proto = IPPROTO_UDP if protocol == "udp" else IPPROTO_TCP
     payload = _ip_header(frame, family)
     if family == "ipv4":
         if len(payload) < 20:
             return None
         header = (payload[0] & 0x0F) * 4
-        if payload[9] != IPPROTO_TCP or len(payload) < header + 4:
+        if payload[9] != expected_proto or len(payload) < header + 4:
             return None
         destination = struct.unpack_from("!H", payload, header + 2)[0]
         if destination != port:
@@ -158,7 +171,7 @@ def _segment_source(frame: bytes, family: str, port: int) -> Optional[str]:
         return str(ipaddress.IPv4Address(payload[12:16]))
     if len(payload) < 40:
         return None
-    if payload[6] != IPPROTO_TCP or len(payload) < 44:
+    if payload[6] != expected_proto or len(payload) < 44:
         return None
     destination = struct.unpack_from("!H", payload, 42)[0]
     if destination != port:
@@ -181,24 +194,29 @@ def _next_frame(handle: socket.socket) -> bytes:
         return b""
 
 
-def _drain(handle: socket.socket, family: str, port: int, counts: Dict[str, int]) -> None:
+def _drain(handle: socket.socket, family: str, port: int, counts: Dict[str, int],
+           protocol: str = "tcp") -> None:
     frame = _next_frame(handle)
     while frame:
-        source = _segment_source(frame, family, port)
+        source = _segment_source(frame, family, port, protocol=protocol)
         if source:
             counts[source] = counts.get(source, 0) + 1
         frame = _next_frame(handle)
 
 
-def _stopped(deadline: float) -> Tuple[bool, bool]:
-    """Whether to stop, and whether the harness asked rather than the window ending."""
+def _stopped(deadline: float, watched: Iterable[socket.socket] = ()) -> Tuple[bool, bool]:
+    """Whether to stop, and whether the harness asked rather than the window ending.
+
+    Waiting on both stdin and the capture sockets drains packets as they arrive
+    instead of letting the kernel's receive buffer overflow during a fixed sleep.
+    """
     if time.monotonic() >= deadline:
         return True, False
     try:
-        ready, _, _ = select.select([sys.stdin], [], [], POLL_SECONDS)
+        ready, _, _ = select.select([sys.stdin, *watched], [], [], POLL_SECONDS)
     except (OSError, ValueError):
         return False, False
-    if not ready:
+    if sys.stdin not in ready:
         return False, False
     line = sys.stdin.readline()
     if not line or line.strip() in ("", "stop"):
@@ -206,7 +224,7 @@ def _stopped(deadline: float) -> Tuple[bool, bool]:
     return False, False
 
 
-def capture_packets(port: int, window: int) -> int:
+def capture_packets(port: int, window: int, protocol: str = "tcp") -> int:
     if not 1 <= port <= 65535:
         raise ProbeError(
             "no_endpoint_port",
@@ -219,6 +237,7 @@ def capture_packets(port: int, window: int) -> int:
         "ready": True,
         "scope": "packets",
         "port": port,
+        "protocol": protocol,
         "families": sorted(sockets),
         "window_seconds": window,
     })
@@ -226,15 +245,16 @@ def capture_packets(port: int, window: int) -> int:
     deadline = started + window
     stopped_by_harness = False
     try:
-        stop, by_harness = _stopped(deadline)
+        watched = tuple(sockets.values())
+        stop, by_harness = _stopped(deadline, watched)
         while not stop:
             for family, handle in sockets.items():
-                _drain(handle, family, port, counts)
-            stop, by_harness = _stopped(deadline)
+                _drain(handle, family, port, counts, protocol=protocol)
+            stop, by_harness = _stopped(deadline, watched)
         # The decision to stop was taken after this pass, so one more drain picks
         # up what landed while it was being made.
         for family, handle in sockets.items():
-            _drain(handle, family, port, counts)
+            _drain(handle, family, port, counts, protocol=protocol)
         stopped_by_harness = by_harness
     finally:
         drops = 0
@@ -250,6 +270,7 @@ def capture_packets(port: int, window: int) -> int:
         "captured": sum(counts.values()),
         "sources": dict(sorted(counts.items(), key=lambda item: (-item[1], item[0]))),
         "port": port,
+        "protocol": protocol,
         "seconds": round(time.monotonic() - started, 3),
         "stopped_by": "harness" if stopped_by_harness else "window",
         "drops": drops,
@@ -389,6 +410,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--peer", action="append", default=[],
                         metavar="ROLE=HOST:PORT",
                         help="One host to hold a connection to, for the hold scope")
+    parser.add_argument("--protocol", default="tcp", choices=("tcp", "udp"),
+                        help="Transport protocol to count in packets scope (tcp or udp)")
     parser.add_argument("--window", type=int, default=DEFAULT_WINDOW_SECONDS,
                         help="How long a capture may run before it stops on its own")
     parser.add_argument("--timeout", type=int, default=10,
@@ -397,7 +420,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     try:
         if args.scope == "packets":
-            return capture_packets(args.port, max(1, args.window))
+            return capture_packets(args.port, max(1, args.window), protocol=args.protocol)
         if args.scope == "peer":
             return report_peer(args.port, args.remote_port)
         return hold(_peer_arguments(args.peer), max(1, args.timeout))

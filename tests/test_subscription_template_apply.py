@@ -59,7 +59,7 @@ class FakePanel:
     def __init__(self, failing_call=None, drop=()):
         self.rows = [
             {"uuid": f"{t.lower()}-uuid", "name": "Default", "templateType": t,
-             "templateJson": "{}", "encodedTemplateYaml": base64.b64encode(b"old\n").decode()}
+             "templateJson": {}, "encodedTemplateYaml": base64.b64encode(b"old\n").decode()}
             for t in ("XRAY_JSON", "MIHOMO", "SINGBOX", "STASH")
             if t not in drop
         ]
@@ -117,7 +117,7 @@ class TestTemplatePatchShape(unittest.TestCase):
                                             template_json='{"outbounds": []}', before=before)
         method, endpoint, payload = client.request.call_args[0]
         self.assertEqual((method, endpoint), ("PATCH", "/api/subscription-templates"))
-        self.assertEqual(payload["templateJson"], '{"outbounds": []}')
+        self.assertEqual(payload["templateJson"], {"outbounds": []})
         self.assertNotIn("encodedTemplateYaml", payload)
         self.assertEqual(client.transaction_entities[-1]["type"], "template")
         self.assertEqual(client.transaction_entities[-1]["before"], before)
@@ -193,7 +193,7 @@ class TestApplyIsAllOrNothing(unittest.TestCase):
         restored = {entry["data"]["uuid"]: entry["data"] for entry in panel.restores}
         self.assertEqual(set(restored), {"xray_json-uuid", "mihomo-uuid"},
                          "the rows written before the failure were not both restored")
-        self.assertEqual(restored["xray_json-uuid"]["templateJson"], "{}")
+        self.assertEqual(restored["xray_json-uuid"]["templateJson"], {})
         self.assertEqual(base64.b64decode(restored["mihomo-uuid"]["encodedTemplateYaml"]), b"old\n")
 
     def test_a_failed_apply_leaves_every_row_exactly_as_it_was(self):

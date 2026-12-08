@@ -563,6 +563,44 @@ class TestEdgeLogWitness(unittest.TestCase):
         result, _backend = self.verdict({"master-container": "other.testbed.internal TLSv1.3 203.0.114.11 443\n"})
         self.assertEqual(result["verdict"], ingress.INCOMPLETE, result["reason"])
 
+    def test_udp_packet_capture_handles_mac_starting_with_ip_version_nibble(self):
+        """An Ethernet MAC starting with 0x4_ or 0x6_ must not be mistaken for a raw IP header."""
+        import socket as sock_mod
+        import struct
+        from tools.podman_e2e import ingress_probe
+
+        # Ethernet frame with dst MAC 42:aa:bb:cc:dd:ee (high nibble 4) carrying IPv4/UDP to port 443
+        eth_v4 = b"\x42\xaa\xbb\xcc\xdd\xee" + b"\x02\x11\x22\x33\x44\x55" + struct.pack("!H", 0x0800)
+        ipv4_hdr = struct.pack(
+            "!BBHHHBBH4s4s",
+            0x45, 0, 28, 1, 0, 64, 17, 0,
+            sock_mod.inet_aton("10.90.0.41"), sock_mod.inet_aton("10.90.0.11"),
+        )
+        udp_hdr = struct.pack("!HHHH", 54321, 443, 8, 0)
+        self.assertEqual(
+            ingress_probe._segment_source(eth_v4 + ipv4_hdr + udp_hdr, "ipv4", 443, protocol="udp"),
+            "10.90.0.41",
+        )
+        # Raw IPv4 packet (linkless) still parses too
+        self.assertEqual(
+            ingress_probe._segment_source(ipv4_hdr + udp_hdr, "ipv4", 443, protocol="udp"),
+            "10.90.0.41",
+        )
+        # UDP mode must bypass the TCP NGINX LogWitness and use packet capture
+        backend = FakeBackend(
+            summaries={"master": summary(3), "worker": summary(0)},
+            edge_lines={"master-container": f"{self.SNI} TLSv1.3 203.0.114.11 443\n"},
+        )
+        measurement = ingress.measure(
+            lambda: {"sni": self.SNI, "status": 200, "delivered": True},
+            backend=backend, hosts=fake_hosts("master", "worker"),
+            engine="client-container", port=443, intended="master", protocol="udp",
+        )
+        captures = [s for s in backend.sessions if "packets" in s.argv]
+        self.assertTrue(captures, "UDP ingress must run packet capture instead of LogWitness")
+        self.assertTrue(all("--protocol" in s.argv and "udp" in s.argv for s in captures))
+        self.assertEqual(ingress.evaluate(measurement)["verdict"], ingress.PASS)
+
 
 if __name__ == "__main__":
     unittest.main()

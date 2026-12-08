@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Enforces non-destructive host security hardening, firewall controls, automated security updates without auto-reboot, strict DNS-over-TLS, and conditional kernel optimizations.
+Enforces non-destructive host security hardening, firewall controls, automated security updates without auto-reboot, DNS-over-TLS hardening (`best-effort` by default, strict under an explicit required mode), and conditional kernel optimizations.
 
 ## Requirements
 
@@ -28,7 +28,7 @@ The security subsystem SHALL apply the same optional strict DoT control on Maste
 #### Scenario: Successful DoT deployment on Debian 12
 - **GIVEN** a clean Debian 12 host lacking `systemd-resolved`
 - **WHEN** DNS-over-TLS is selected
-- **THEN** the package is installed, the managed drop-in and resolver integration are applied, effective strict DoT and uncached system and resolver queries are verified, and the result is reported as verified.
+- **THEN** the package is installed, the managed drop-in and resolver integration are applied, the effective DoT policy (`opportunistic` for best-effort, `yes` for required) and uncached system and resolver queries are verified, and the result is reported as verified.
 
 #### Scenario: Atomic rollback on DoT network failure
 - **GIVEN** upstream port 853 is blocked and best-effort DoT is selected
@@ -249,3 +249,26 @@ A security control whose policy is disabled but whose verification failed SHALL 
 
 - **WHEN** a report containing a disabled-and-failed control is aggregated, checked for staleness or reconciled after resume
 - **THEN** it validates and is classified as failed rather than being refused or looped as an invalid report
+
+### Requirement: Resolver package preparation preserves working DNS
+Master and Worker SHALL preserve recoverable DNS state before a prerequisite can change it. After the package transition, each host SHALL verify working system resolution or restore and verify the prior resolver path before attempting any subsequent DNS-dependent install step. Unverified recovery SHALL stop the install with a resolver-specific diagnostic.
+
+#### Scenario: Clean Debian resolver transition
+- **GIVEN** working DNS through a provider-supplied resolver file and no `systemd-resolved` package
+- **WHEN** package setup redirects system resolution to a nonfunctional stub
+- **THEN** the installer verifies a working replacement or restores the previous resolver path before it fetches the NGINX signing key or repository metadata.
+
+#### Scenario: Resolver policy remains authoritative
+- **WHEN** strict DoT is disabled, best-effort, or required on either role
+- **THEN** resolver package setup does not bypass that policy, and the installer reports restoration separately from enabling strict DoT.
+
+### Requirement: UDP ingress belongs only to provisioned Hysteria2 nodes
+Managed firewall policy SHALL admit UDP/443 on each enabled address family for a node whose installation provisions Hysteria2. It SHALL NOT create this allowance on Panel-only or during binary-only updates. The allowance SHALL use the existing transactional role policy without widening Node API or SSH access.
+
+#### Scenario: Role policy applies before the new listener starts
+- **WHEN** a new All-in-One or Worker provisions Hysteria2
+- **THEN** the role policy is applied and verified before Node startup; UDP/443 is admitted on the intended families, and the previous TCP and Node API isolation rules are unchanged.
+
+#### Scenario: Firewall failure leaves no new endpoint
+- **WHEN** policy or effective enforcement cannot be verified
+- **THEN** installation fails without publishing Hysteria2, and any changed firewall configuration and activation state are restored and verified.

@@ -30,6 +30,7 @@ bind failure instead of a verdict about the product.
 """
 from __future__ import annotations
 
+import fcntl
 import ipaddress
 import json
 import os
@@ -91,6 +92,7 @@ RESOLVER_A = "127.0.0.1"
 RESOLVER_B = "127.0.0.2"
 DNS_PORT = 53
 DNS_SUFFIX = "testbed.internal"
+DNS_FIXTURE_LOCK = Path("/run/lock/gowave-podman-e2e-dns-fixture.lock")
 #: How long one fixture resolver may take to bind and announce itself. A host
 #: that already serves :53 answers sooner than this with the bind error instead.
 RESOLVER_START_TIMEOUT_SECONDS = 15
@@ -266,6 +268,32 @@ def spawn_resolver(
 
 
 @contextmanager
+def _resolver_lock(fallback_dir: Path) -> Iterator[None]:
+    """Serialize host loopback :53 resolver fixtures across concurrent cells.
+
+    Concurrent matrix cells run host-side DNS preflight cases against
+    127.0.0.1:53 and 127.0.0.2:53 in the same network namespace; without an
+    exclusive lock held until child processes are reaped, two cells collide
+    with EADDRINUSE. Unprivileged unshare unit tests fall back to a per-dir
+    lock file if /run/lock is not writable.
+    """
+    candidates = [DNS_FIXTURE_LOCK, fallback_dir / "dns-fixture.lock"]
+    lock_fd = None
+    for path in candidates:
+        try:
+            lock_fd = os.open(str(path), os.O_CREAT | os.O_NOFOLLOW | os.O_RDONLY, 0o600)
+            break
+        except (PermissionError, FileNotFoundError, OSError):
+            continue
+    if lock_fd is None:
+        yield
+        return
+    with os.fdopen(lock_fd, "rb") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+@contextmanager
 def _resolvers(directory: Path, *zones: Dict[str, Any]) -> Iterator[List[str]]:
     """Two independent resolvers answering ``zones`` from loopback :53.
 
@@ -273,32 +301,33 @@ def _resolvers(directory: Path, *zones: Dict[str, Any]) -> Iterator[List[str]]:
     two, so the pair is two processes. Each takes its own zone file, which is how
     a case publishes an answer only one of them carries.
     """
-    processes: List[subprocess.Popen] = []
-    handles: List[Any] = []
-    try:
-        for index, zone in enumerate(zones):
-            zone_path = directory / f"zone-{index + 1}.json"
-            zone_path.write_text(json.dumps(zone), encoding="utf-8")
-            process, handle = spawn_resolver(
-                f"127.0.0.{index + 1}", DNS_PORT, zone_path,
-                directory / f"resolver-{index + 1}.log",
-                directory / f"queries-{index + 1}.jsonl",
-                RESOLVER_START_TIMEOUT_SECONDS,
-            )
-            processes.append(process)
-            handles.append(handle)
-        yield [f"127.0.0.{index + 1}" for index in range(len(zones))]
-    finally:
-        for process in processes:
-            process.terminate()
-        for process in processes:
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait(timeout=10)
-        for handle in handles:
-            handle.close()
+    with _resolver_lock(directory):
+        processes: List[subprocess.Popen] = []
+        handles: List[Any] = []
+        try:
+            for index, zone in enumerate(zones):
+                zone_path = directory / f"zone-{index + 1}.json"
+                zone_path.write_text(json.dumps(zone), encoding="utf-8")
+                process, handle = spawn_resolver(
+                    f"127.0.0.{index + 1}", DNS_PORT, zone_path,
+                    directory / f"resolver-{index + 1}.log",
+                    directory / f"queries-{index + 1}.jsonl",
+                    RESOLVER_START_TIMEOUT_SECONDS,
+                )
+                processes.append(process)
+                handles.append(handle)
+            yield [f"127.0.0.{index + 1}" for index in range(len(zones))]
+        finally:
+            for process in processes:
+                process.terminate()
+            for process in processes:
+                try:
+                    process.wait(timeout=10)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait(timeout=10)
+            for handle in handles:
+                handle.close()
 
 
 def _eligibility(config, dns_ok: bool) -> Dict[str, Any]:
@@ -790,13 +819,23 @@ def case_proxy_cidr_refused(context: RunContext) -> Dict[str, Any]:
 
         # A name the resolver does not answer is refused with the resolution failure
         # named, because HTTP-01 cannot complete for it either.
-        unresolvable = direct_dns({}, PANEL_DOMAIN)
+        # The control answers, so the missing planned record is the finding.
+        unresolvable = direct_dns({"debian.org": ["203.0.113.53"]}, PANEL_DOMAIN)
         assert unresolvable.returncode != 0, f"unresolvable {PANEL_DOMAIN} was accepted"
         assert "could not resolve" in unresolvable.stderr.lower(), (
             f"the refusal does not name the resolution failure: {unresolvable.stderr!r}"
         )
         assert PANEL_DOMAIN in unresolvable.stderr, (
             f"the refusal does not name the unresolvable name: {unresolvable.stderr!r}"
+        )
+        # Nothing answers at all: that is a resolver failure, not a wrong record.
+        resolver_down = direct_dns({}, PANEL_DOMAIN)
+        assert resolver_down.returncode != 0, f"unresolvable {PANEL_DOMAIN} was accepted"
+        assert "resolver failure" in resolver_down.stderr.lower(), (
+            f"the refusal does not name the resolver failure: {resolver_down.stderr!r}"
+        )
+        assert "not proven wrong" in resolver_down.stderr, (
+            f"the refusal blames a record the resolver never answered: {resolver_down.stderr!r}"
         )
 
         # The override is the sibling case's subject; here it is the control that the

@@ -87,7 +87,7 @@ class TestPreflightInputs(unittest.TestCase):
             "install", "p.example.com", "c.example.com", "acme@example.com", "not_a_domain"
         )
         self.assertEqual(malformed.returncode, 2)
-        self.assertIn("the Vision domain", malformed.stderr)
+        self.assertIn("the XTLS domain", malformed.stderr)
 
     def test_a_complete_node_invocation_passes(self):
         result = self.contract(
@@ -107,7 +107,7 @@ class TestPreflightInputs(unittest.TestCase):
         good = ["worker-1", "203.0.113.10", "worker-1.example.com", "cdn.example.com",
                 "root", "22", ""]
         cases = (
-            (0, "bad name", "the Worker name"),
+            (0, "bad\tname", "the Worker name"),
             (1, "not-an-ip", "the Worker address"),
             (1, "999.1.1.1", "the Worker address"),
             (2, "not_a_domain", "the Worker domain"),
@@ -116,7 +116,7 @@ class TestPreflightInputs(unittest.TestCase):
             (5, "0", "the SSH port"),
             (5, "65536", "the SSH port"),
             (5, "22x", "the SSH port"),
-            (6, "not_a_domain", "the Vision domain"),
+            (6, "not_a_domain", "the XTLS domain"),
         )
         for index, value, label in cases:
             with self.subTest(field=index, value=value):
@@ -125,6 +125,29 @@ class TestPreflightInputs(unittest.TestCase):
                 result = self.contract("node", *values)
                 self.assertEqual(result.returncode, 2, result.stdout)
                 self.assertIn(label, result.stderr)
+
+    def test_a_display_name_with_an_internal_space_is_accepted(self):
+        """The wizard accepts `NL 2`; its registration contract must too."""
+        for name in ("NL 2", "DE 1", "NL-1", "US-East", "  NL 2  "):
+            with self.subTest(name=name):
+                result = self.contract(
+                    "node", name, "203.0.113.10", "worker-1.example.com",
+                    "cdn.example.com", "root", "22", "",
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_the_name_contract_trims_and_rejects_control_characters(self):
+        self.assertEqual(
+            bash(f'{SOURCE_PREFLIGHT}preflight_normalize_node_name "  NL 2  "\n').stdout,
+            "NL 2")
+        for name in ("", "   ", "bad\tname", "bad\nname", "a" * 65):
+            with self.subTest(name=repr(name)):
+                result = bash(
+                    f"{SOURCE_PREFLIGHT}"
+                    f"if preflight_validate_node_name {shlex.quote(name)}; then echo OK;"
+                    " else echo REFUSED; fi\n"
+                )
+                self.assertIn("REFUSED", result.stdout)
 
     def test_a_valid_ipv6_address_is_accepted(self):
         result = self.contract(
@@ -283,7 +306,7 @@ class TestWorkerPayloadContract(unittest.TestCase):
     def test_a_vision_name_is_validated_when_present(self):
         malformed = self.contract("worker-1.example.com", "cdn.example.com", "not_a_domain", "3002")
         self.assertEqual(malformed.returncode, 2)
-        self.assertIn("the Vision domain", malformed.stderr)
+        self.assertIn("the XTLS domain", malformed.stderr)
         duplicate = self.contract("worker-1.example.com", "cdn.example.com",
                                   "worker-1.example.com", "3002")
         self.assertEqual(duplicate.returncode, 2)
@@ -383,10 +406,25 @@ class TestPreflightProxyRefusal(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_an_unresolvable_name_is_reported_not_guessed(self):
-        result, _ = self.direct_check({"panel.example.com": "203.0.113.10"},
+        # The control name answers here, so the missing record is the finding.
+        result, _ = self.direct_check({"panel.example.com": "203.0.113.10",
+                                       "debian.org": "203.0.113.53"},
                                       extra_args=("missing.example.com",))
         self.assertEqual(result.returncode, 1)
         self.assertIn("could not resolve missing.example.com", result.stderr)
+        self.assertNotIn("resolver failure", result.stderr)
+
+    def test_a_broken_local_resolver_is_not_a_wrong_record(self):
+        # No name answers, not even the control: the planned record was never
+        # disproved, so the run stops on the resolver instead of sending the
+        # operator to edit a record that answers from elsewhere.
+        result, _ = self.direct_check({"panel.example.com": "203.0.113.10"},
+                                      extra_args=("missing.example.com",))
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("resolver failure", result.stderr)
+        self.assertIn("not proven wrong", result.stderr)
+        self.assertNotIn("could not resolve missing.example.com", result.stderr)
+        self.assertIn("Do not change records", result.stderr)
 
     def test_an_explicit_override_is_honoured(self):
         result, _ = self.direct_check(
@@ -468,6 +506,73 @@ class TestPreflightDocumentation(unittest.TestCase):
                          "GOWAVE_REALITY_DOMAIN", "GOWAVE_SSH_USER", "GOWAVE_SSH_PORT",
                          "GOWAVE_VISION_DOMAIN"):
             self.assertIn(variable, usage)
+
+
+class TestHysteria2PreflightAndHealth(unittest.TestCase):
+    def test_udp_443_conflict_refuses_unrelated_listener_and_allows_managed_node(self):
+        script = (
+            SOURCE_PREFLIGHT
+            + 'ss() { echo \'UNCONN 0 0 0.0.0.0:443 0.0.0.0:* users:(("caddy",pid=4242,fd=8))\'; }\n'
+            + 'preflight_pid_is_managed() { return 1; }\n'
+            + 'check_udp_port_availability 443\n'
+        )
+        refused = bash(script)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("UDP port 443", refused.stderr)
+        self.assertIn("4242", refused.stderr)
+
+        managed_script = (
+            SOURCE_PREFLIGHT
+            + 'ss() { echo \'UNCONN 0 0 0.0.0.0:443 0.0.0.0:* users:(("rw-core",pid=4242,fd=8))\'; }\n'
+            + 'preflight_pid_is_managed() { [[ "$1" == "4242" ]]; }\n'
+            + 'check_udp_port_availability 443\n'
+        )
+        allowed = bash(managed_script)
+        self.assertEqual(allowed.returncode, 0, allowed.stderr)
+
+    def test_hysteria2_health_checks_listener_and_preserves_legacy_and_panel_only(self):
+        health_fn = function_text("check_hysteria2_health")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state_path = Path(tmpdir) / "state.json"
+
+            # 1. Enabled Hysteria2 with missing UDP/443 listener fails non-zero
+            state_path.write_text(
+                '{"installationMode":"all-in-one","hysteria2":{"enabled":true,"port":443,"protocol":"udp","families":["ipv4"]}}',
+                encoding="utf-8",
+            )
+            missing = bash(
+                f'STATE_FILE={shlex.quote(str(state_path))}\n'
+                + 'ss() { return 0; }\n'
+                + health_fn
+                + '\ncheck_hysteria2_health\n'
+            )
+            self.assertNotEqual(missing.returncode, 0)
+            self.assertIn("UDP/443", missing.stderr)
+
+            # 2. Enabled Hysteria2 with listener owned by gowave-node.service passes
+            healthy = bash(
+                SOURCE_PREFLIGHT
+                + f'STATE_FILE={shlex.quote(str(state_path))}\n'
+                + 'ss() { echo \'UNCONN 0 0 0.0.0.0:443 0.0.0.0:* users:(("rw-core",pid=777,fd=9))\'; }\n'
+                + 'preflight_pid_is_managed() { [[ "$1" == "777" ]]; }\n'
+                + health_fn
+                + '\ncheck_hysteria2_health\n'
+            )
+            self.assertEqual(healthy.returncode, 0, healthy.stderr)
+
+            # 3. Panel-only and legacy states without hysteria2 remain unaffected
+            for payload in (
+                '{"installationMode":"panel-only"}',
+                '{"installationMode":"all-in-one","nodes":[{"name":"local-node"}]}',
+            ):
+                state_path.write_text(payload, encoding="utf-8")
+                noop = bash(
+                    f'STATE_FILE={shlex.quote(str(state_path))}\n'
+                    + 'ss() { return 0; }\n'
+                    + health_fn
+                    + '\ncheck_hysteria2_health\n'
+                )
+                self.assertEqual(noop.returncode, 0, noop.stderr)
 
 
 if __name__ == "__main__":

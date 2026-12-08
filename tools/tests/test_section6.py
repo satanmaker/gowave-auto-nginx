@@ -50,10 +50,12 @@ class TestSection6Modules(unittest.TestCase):
                 {"tag": "proxy-2", "protocol": "vless", "streamSettings": {"tlsSettings": {"fingerprint": "firefox"}}},
                 {"tag": "proxy-3", "protocol": "trojan", "streamSettings": {"tlsSettings": {"fingerprint": "firefox"}}},
                 {"tag": "proxy-4", "protocol": "vmess", "streamSettings": {"tlsSettings": {"fingerprint": "firefox"}}},
-                {"tag": "proxy-5", "protocol": "vless", "streamSettings": {"security": "reality", "realitySettings": {"fingerprint": "firefox"}}},
-                {"tag": "proxy-6", "protocol": "vless", "streamSettings": {"tlsSettings": {"fingerprint": "firefox"}}},
-                {"tag": "proxy-7", "protocol": "trojan", "streamSettings": {"tlsSettings": {"fingerprint": "firefox"}}},
-                {"tag": "proxy-8", "protocol": "vmess", "streamSettings": {"tlsSettings": {"fingerprint": "firefox"}}},
+                {"tag": "proxy-5", "protocol": "hysteria", "streamSettings": {"security": "tls", "tlsSettings": {"serverName": "panel.example.com", "alpn": ["h3"]}}},
+                {"tag": "proxy-6", "protocol": "vless", "streamSettings": {"security": "reality", "realitySettings": {"fingerprint": "firefox"}}},
+                {"tag": "proxy-7", "protocol": "vless", "streamSettings": {"tlsSettings": {"fingerprint": "firefox"}}},
+                {"tag": "proxy-8", "protocol": "trojan", "streamSettings": {"tlsSettings": {"fingerprint": "firefox"}}},
+                {"tag": "proxy-9", "protocol": "vmess", "streamSettings": {"tlsSettings": {"fingerprint": "firefox"}}},
+                {"tag": "proxy-10", "protocol": "hysteria", "streamSettings": {"security": "tls", "tlsSettings": {"serverName": "worker.example.com", "alpn": ["h3"]}}},
                 {"tag": "direct", "protocol": "freedom"},
                 {"tag": "block", "protocol": "blackhole"},
             ]
@@ -68,8 +70,8 @@ class TestSection6Modules(unittest.TestCase):
         with patch("urllib.request.urlopen", return_value=mock_resp), \
              patch("subprocess.run", return_value=MagicMock(returncode=0)):
             ok, res = fetch_and_validate_xray_subscription("panel.example.com", "uuid", ctx, has_vision=False)
-            self.assertTrue(ok)
-            self.assertEqual(res["proxy_outbounds_count"], 8)
+            self.assertTrue(ok, res)
+            self.assertEqual(res["proxy_outbounds_count"], 10)
             self.assertEqual(res["fingerprint"], "firefox")
             self.assertEqual(res["reality_fingerprint"], "firefox")
 
@@ -108,17 +110,21 @@ proxies:
     type: vmess
     client-fingerprint: firefox
   - name: p5
-    type: vless
-    client-fingerprint: firefox
+    type: hysteria2
   - name: p6
     type: vless
     client-fingerprint: firefox
   - name: p7
-    type: trojan
+    type: vless
     client-fingerprint: firefox
   - name: p8
+    type: trojan
+    client-fingerprint: firefox
+  - name: p9
     type: vmess
     client-fingerprint: firefox
+  - name: p10
+    type: hysteria2
 rules:
   - GEOIP,private,DIRECT,no-resolve
   - MATCH,DIRECT
@@ -132,8 +138,8 @@ rules:
         with patch("urllib.request.urlopen", return_value=mock_resp), \
              patch("subprocess.run", return_value=MagicMock(returncode=0)):
             ok, res = fetch_and_validate_mihomo_subscription("panel.example.com", "uuid", ctx, has_vision=False)
-            self.assertTrue(ok)
-            self.assertEqual(res["proxies_count"], 8)
+            self.assertTrue(ok, res)
+            self.assertEqual(res["proxies_count"], 10)
             self.assertTrue(res["has_geoip_rule"])
 
     def _mihomo_subscription_with_reality(self, reality_opts: str, fingerprint: str = "firefox") -> str:
@@ -148,6 +154,11 @@ rules:
                 f"  - name: p{index}",
                 "    type: vless",
                 "    client-fingerprint: firefox",
+            ])
+        for index in range(9, 11):
+            proxies.extend([
+                f"  - name: p{index}",
+                "    type: hysteria2",
             ])
         return "\n".join(["proxies:"] + proxies + [
             "rules:",

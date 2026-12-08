@@ -59,10 +59,11 @@ entrypoint is unimportant.
 - **Panel-only** — `gowave-auto.sh install --panel-only` on one host installs
   the Panel and the static camouflage site and stops there: no GoWave Node, no
   Xray and no inbound listener, so the stream map sends `default` to the decoy
-  at `:9443`. Eight cases run against that one host: `PO-INSTALL`, `PO-HOST`,
-  `PO-API`, `PO-SQUAD`, `PO-SQUAD-REFUSED`, `PO-FIREWALL`, `PO-UNREACHABLE` and
-  `MN-ADD-NODE-REFUSED`; `panel-only-podman-acceptance` runs them on all four
-  base images and `panel-only-required` gates the run.
+  at `:9443`. Ten cases run against that one host: `PO-INSTALL`, `PO-HOST`,
+  `PO-API`, `PO-SQUAD`, `PO-SQUAD-REFUSED`, `PO-FIREWALL`, `PO-UNREACHABLE`,
+  `MN-ADD-NODE-REFUSED`, `DIST-RUNTIME` and `DIST-RUNTIME-REFUSED`;
+  `panel-only-podman-acceptance` runs them on all four base images and
+  `panel-only-required` gates the run.
 - **Channel switching** — a host installed on `stable` can move to `dev` and
   back; the product snapshots before it switches and rolls back a release that
   cannot start (`AIO-CHANNEL-DEV`, `AIO-CHANNEL-ROLLBACK`), and an operator
@@ -137,9 +138,9 @@ sudo python3 -m tools.run_podman_e2e --topology aio --distribution ubuntu-24.04
 ```
 
 **Deadlines.** One `runtime_budget_seconds` per topology, applied per runner and
-never raised by the runner itself: `aio` 2700 s, `multi-node` 6300 s and
-`panel-only` 4500 s. `runtime_budget.pre_push_total_seconds` is 9600 s and
-`runtime_budget.pr_total_seconds` is 12600 s. `--budget-seconds` may only
+never raised by the runner itself: `aio` 3600 s, `multi-node` 6300 s and
+`panel-only` 2700 s. `runtime_budget.pre_push_total_seconds` is 10500 s and
+`runtime_budget.pr_total_seconds` is 7200 s. `--budget-seconds` may only
 tighten a deadline, never raise it past the declared value, and a suite that
 reaches its deadline reports what it did not reach as `INCOMPLETE` instead of a
 pass. The multi-node figure covers the four-cell concurrent mode, where the
@@ -270,7 +271,8 @@ install creates, and the suite drives the configuration one: the journal writes
 back the profile, node, squad and host it changed when it rolls a failed
 provisioning step back (`modules/api_client.py:1619`-`1627`), and
 `provision_config_profile` patches an existing profile instead of replacing it.
-API-04's `configuration update` is that path.
+That is the `configuration update` path the archived plan called `API-04`; it is
+exercised through the client rather than through a case of its own.
 
 | Area | Endpoint | Declared at | Client caller |
 | --- | --- | --- | --- |
@@ -345,16 +347,17 @@ without the matrix, or the reverse, fails the nonroot suite.
 | `XHTTP` | panel domain | panel domain | `h2,http/1.1` | `/xhttp-down/` | `TLS` |
 | `WS` | panel domain | panel domain | `http/1.1` | `/ws` | `TLS` |
 | `TROJAN-GRPC` | panel domain | panel domain | `h2` | `trojan-grpc` | `TLS` |
-| `VISION` | Vision domain | Vision domain | `http/1.1` | — | `TLS` |
+| `HYSTERIA2` | panel domain | panel domain | `h3` | — | `TLS` |
+| `VISION` | XTLS domain | XTLS domain | `http/1.1` | — | `TLS` |
 
 REALITY is the one row where the dialled name and the presented name differ:
 clients connect to the panel's public address and present the REALITY domain as
 SNI, which is what the loopback fallback in `modules/nginx.sh` demultiplexes. A
-matrix that collapsed the two would name a tuple no client dials. Every row
-pins the `firefox` uTLS fingerprint — `reality_fingerprint()` for REALITY and
-the literal for the TLS transports — which is the value the subscription
-importer carries into `tlsSettings` or `realitySettings`, and the `host` field
-stays `null`, so the client's Host header follows the dialled address.
+matrix that collapsed the two would name a tuple no client dials. REALITY and
+the TLS-over-TCP rows pin the `firefox` uTLS fingerprint — `reality_fingerprint()`
+for REALITY and the literal for TLS-over-TCP — while native Hysteria2 carries no
+uTLS fingerprint (`null`), and the `host` field stays `null`, so the client's Host
+header follows the dialled address.
 
 ### Which client family consumes which representation
 
@@ -433,7 +436,7 @@ emit `GEOIP,private,DIRECT,no-resolve`. Its Mihomo template carries
 (`internal/database/default_data.go:108`), which is the same intent — keep
 private destinations off the proxy — under the rule name that template uses.
 The live runner accepts either family, a GEOIP rule or a MATCH rule
-(`tools/live_vps/subscriptions.py:419`), and the container case asserts that a
+(`tools/live_vps/subscriptions.py:435`), and the container case asserts that a
 `MATCH` rule exists so a client would route something at all, because a
 representation the engine loads but never routes through is not a working
 subscription. Restating the live sentence's literal line would fail against the
@@ -867,9 +870,9 @@ more, what it must not be quoted as proving.
 | `tests/podman_testbed.sh` | eight stages per base image from `tests/Containerfile.testbed`, all inside a `--systemd=always --privileged` container: `check_os`, `detect_nginx_version`, `check_port_availability 80 443`, systemd readiness, `test_api_client.py`, `test_nginx_routing.py`, `test_services.py`, and a `modules/recovery.py --validate-journal` round trip | a product install: it sources `modules/*.sh` and runs unit modules in an image that already carries systemd, SSH and python3, and the product is never invoked |
 | `tests/multi_node_testbed.sh` | real SSH between three containers, TLS 1.3 mTLS on `rw-v1`, and TCP `:3002` reachable only from the source it allows | Panel or Node installation and subscription delivery — its own header says it "deliberately does not claim to install GoWave Panel/Node or validate subscriptions", and that sentence is the scope |
 | `tests/systemd/boot.sh` | `tests/run_ci.py --suite systemd` inside the guest, under a real systemd PID 1 on all four base images, booted from a `Containerfile.testbed` rootfs | an operator install; `qemu-cold-boot` never runs `gowave-auto.sh install`, which is the split §The OS matrix describes |
-| `.github/workflows/podman-acceptance.yml` | the product install, the traffic plane, the five representations and the recovery contract, as five jobs — `aio-podman-acceptance`, `multi-node-podman-acceptance`, `panel-only-podman-acceptance`, `aio-lifecycle-recovery` and `multi-node-lifecycle-recovery` | the transport scaffold's claims, and any row other than `ubuntu-24.04` |
+| `.github/workflows/podman-acceptance.yml` | the product install, the traffic plane, the five representations and the recovery contract, as three jobs — `aio-podman-acceptance`, `multi-node-podman-acceptance` and `panel-only-podman-acceptance` (with `--require-group recovery` on the two traffic-plane matrices and artifact-backed `aio-recovery-required` / `multi-node-recovery-required` audit jobs) | the transport scaffold's claims, and any row other than `ubuntu-24.04` |
 | `.github/workflows/systemd-acceptance.yml` | four jobs that are not an install: `services` and the static `systemd` unit contracts on the runner, `multi-node-podman` running the transport scaffold, and `qemu-cold-boot` booting all four images | a product install: none of the four invokes the installer, which is what `qemu-cold-boot` is checked against |
-| `.github/workflows/lint-and-nonroot.yml` | `--check-completeness` then `--suite nonroot` on a runner that installs nothing | acceptance: no container is started |
+| `.github/workflows/lint-and-nonroot.yml` | fast-fail `static-lint-and-contracts` (`shellcheck`, pinned `openspec`, `--check-completeness`, `catalog`, `trace`, `gate`, `test_map`) followed by parallel `--suite nonroot --workers 4` on a runner that installs nothing | acceptance: no container is started |
 | `.github/workflows/root-integration.yml` | `--suite root` with sudo, then `--suite integration` without | acceptance, for the same reason |
 | `.github/workflows/live-vps-unit.yml` | the live runner's unit tests | the live suite: nothing in this job reaches a VPS |
 | `.github/workflows/main-release-guard.yml` | a pull request into `main` comes from this repository's `develop` branch | product acceptance: the job checks the PR source, not an installation or a deployment |
@@ -907,16 +910,16 @@ image.
 
 `tests/cases/catalog.yaml` defines each scenario once and stamps it with an
 `environment`, so the boundary between the contours is a checked field rather
-than a sentence in a document. The catalog holds 275 entries:
+than a sentence in a document. The catalog holds 291 entries:
 
 | Environment | Entries | Which contour answers it |
 | --- | ---: | --- |
-| `container` | 261 | A rootful Podman run on a pinned image, because nothing in the case needs a provider, a reboot or a public address. The run executes the subset its gates select, and an entry whose driver is still planned appears in no `result.json` case list — `python3 -m tools.podman_e2e.catalog gaps` keeps that visible rather than letting it read as a pass. |
+| `container` | 277 | A rootful Podman run on a pinned image, because nothing in the case needs a provider, a reboot or a public address. The run executes the subset its gates select, and an entry whose driver is still planned appears in no `result.json` case list — `python3 -m tools.podman_e2e.catalog gaps` keeps that visible rather than letting it read as a pass. |
 | `partial` | 12 | Both: the container half runs here against a fixture, and the live half stays in `live-vps-e2e`. The sentence that splits each one is generated from the catalog into `tests/cases/PARITY.md` (§Partial splits), not copied into this page. |
 | `live-only` | 2 | Only the live suite. Every Podman run prints both as justified exclusions and records them in `result.json` as `environment.justified_exclusions`, each carrying the catalog's own limitation; `tools/podman_e2e/catalog.py` refuses a catalog that lets one run here, or that leaves one without a written reason. |
 
-Of the 130 live scenarios projected into this catalog, 116 are container, 12 are
-partial and 2 are live-only; the other 145 entries are Podman-first cases with a
+Of the 131 live scenarios projected into this catalog, 117 are container, 12 are
+partial and 2 are live-only; the other 160 entries are Podman-first cases with a
 promotion target, which `tests/cases/PARITY.md` lists separately. That file also
 answers per scenario rather than per group: one row names the live scenario, the
 catalog case that covers it, the environment classification and the gate that

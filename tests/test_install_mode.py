@@ -259,7 +259,7 @@ class TestInstallArgumentContract(unittest.TestCase):
             "--panel-only", "p.example.com", "c.example.com", "o@example.com", "v.example.com"
         )
         self.assertNotEqual(finished.returncode, 0)
-        self.assertIn("no Vision domain", finished.stderr)
+        self.assertIn("no XTLS domain", finished.stderr)
 
 
 class TestPanelOnlyNginxRendering(unittest.TestCase):
@@ -327,13 +327,46 @@ class TestPanelOnlyNginxRendering(unittest.TestCase):
             self.assertIn("ssl_certificate /etc/letsencrypt/live/cdn.example.com/fullchain.pem;", content)
             self.assertIn("ssl_certificate_key /etc/letsencrypt/live/cdn.example.com/privkey.pem;", content)
 
+    def test_a_selected_www_alias_redirects_to_the_apex(self):
+        """The alias is one certificate and one redirect, not a second site."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out = Path(tmpdir) / "gowave-decoy.conf"
+            cover = Path(tmpdir) / "cover-reality"
+            command = (
+                f'source "{NGINX_SH}" && export GOWAVE_COVER_WWW=yes && generate_decoy_vhost '
+                f'{_quote("cdn.example.com", out, "nginx", cover, "example.com")}'
+            )
+            finished = _run_bash(command)
+            self.assertEqual(finished.returncode, 0, finished.stderr)
+            content = out.read_text(encoding="utf-8")
+        self.assertIn("server_name cdn.example.com example.com;", content)
+        self.assertIn("server_name www.example.com;", content)
+        self.assertIn("return 301 https://example.com$request_uri;", content)
+        # One certificate serves both names; the redirect block does not render
+        # the site a second time.
+        self.assertEqual(content.count("root /"), 1)
+
+    def test_without_the_alias_no_www_block_is_rendered(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            out = Path(tmpdir) / "gowave-decoy.conf"
+            cover = Path(tmpdir) / "cover-reality"
+            command = (
+                f'source "{NGINX_SH}" && export GOWAVE_COVER_WWW=no && generate_decoy_vhost '
+                f'{_quote("cdn.example.com", out, "nginx", cover, "example.com")}'
+            )
+            finished = _run_bash(command)
+            self.assertEqual(finished.returncode, 0, finished.stderr)
+            content = out.read_text(encoding="utf-8")
+        self.assertNotIn("www.example.com", content)
+        self.assertNotIn("return 301", content)
+
 
 class TestInstallSourceContract(unittest.TestCase):
     def test_panel_only_skips_the_vision_fallback_and_the_local_node(self):
         text = GOWAVE_AUTO.read_text(encoding="utf-8")
         self.assertRegex(
             text,
-            r'if \[\[ "\$install_mode" == "all-in-one" && -n "\$vision_domain" \]\]; then\s*\n\s*generate_vision_fallback_vhost',
+            r'\[\[ "\$mode" != all-in-one \|\| -z "\$vision" \]\] \|\| generate_vision_fallback_vhost',
         )
         self.assertRegex(
             text,
@@ -364,6 +397,156 @@ class TestInstallSourceContract(unittest.TestCase):
         )
         self.assertIn('reality_cert_args+=(-d "$cover_name")', text)
         self.assertIn("reality_cert_flags+=(--expand)", text)
+
+    def test_renewal_dry_run_separates_endpoint_and_skips_random_delay(self):
+        """Issuance and dry-run endpoints are separated, and only dry runs skip random sleep.
+
+        Default or explicit production issuance must keep targeting production
+        without `--no-random-sleep-on-renew`, while installation-time renewal
+        dry runs always target Let's Encrypt staging (or the validated pinned
+        Pebble fixture with its CA trust intact) with `--no-random-sleep-on-renew`.
+        Scheduled renewal files and deploy hooks must remain untouched.
+        """
+        import hashlib
+        text = GOWAVE_AUTO.read_text(encoding="utf-8")
+        nginx_text = (REPO_ROOT / "modules" / "nginx.sh").read_text(encoding="utf-8")
+        install = text[text.index("cmd_install() {"):]
+        install = install[:install.index("\n}\n")]
+
+        # Call site passes only the lineage; issuance args are never forwarded.
+        dry_run = install.index("verify_renewal_dry_run")
+        self.assertIn('verify_renewal_dry_run "$owned_lineage"', install[dry_run:dry_run + 120])
+        self.assertNotIn('"${certbot_extra_args[@]}"', install[dry_run:dry_run + 120])
+
+        # Scheduled renewal configuration and deploy hooks are not modified with the flag.
+        self.assertNotIn("--no-random-sleep-on-renew", text)
+        hook_body = nginx_text[nginx_text.index("install_managed_deploy_hook() {"):]
+        hook_body = hook_body[:hook_body.index("\n}\n")]
+        self.assertNotIn("--no-random-sleep-on-renew", hook_body)
+        self.assertNotIn("cli.ini", nginx_text)
+        self.assertNotIn("certbot.timer", text)
+
+        staging = "https://acme-staging-v02.api.letsencrypt.org/directory"
+        production = "https://acme-v02.api.letsencrypt.org/directory"
+        pebble = "https://pebble.testbed.internal:14000/dir"
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            bin_dir = tmp / "bin"
+            bin_dir.mkdir()
+            calls = tmp / "calls.jsonl"
+            fake_certbot = bin_dir / "certbot"
+            fake_certbot.write_text(
+                "#!/usr/bin/env python3\n"
+                "import json, os, sys\n"
+                f"with open({str(calls)!r}, 'a', encoding='utf-8') as f:\n"
+                "    f.write(json.dumps({\n"
+                "        'argv': sys.argv[1:],\n"
+                "        'REQUESTS_CA_BUNDLE': os.environ.get('REQUESTS_CA_BUNDLE', ''),\n"
+                "        'SSL_CERT_FILE': os.environ.get('SSL_CERT_FILE', ''),\n"
+                "    }) + '\\n')\n",
+                encoding="utf-8",
+            )
+            fake_certbot.chmod(0o755)
+
+            ca_file = tmp / "pebble-ca.pem"
+            ca_file.write_bytes(b"-----BEGIN CERTIFICATE-----\nTESTCA\n-----END CERTIFICATE-----\n")
+            ca_sha = hashlib.sha256(ca_file.read_bytes()).hexdigest()
+
+            def run_pair(extra_env: dict[str, str]):
+                if calls.exists():
+                    calls.unlink()
+                env = os.environ.copy()
+                env["PATH"] = f"{bin_dir}:{env['PATH']}"
+                for key in (
+                    "GOWAVE_ACME_SERVER",
+                    "GOWAVE_ACME_TEST_MODE",
+                    "GOWAVE_ACME_TEST_CA_FILE",
+                    "GOWAVE_ACME_TEST_CA_SHA256",
+                ):
+                    env.pop(key, None)
+                env.update(extra_env)
+                script = (
+                    f'source "{REPO_ROOT / "modules" / "nginx.sh"}"\n'
+                    'certbot_extra_args=()\n'
+                    'if [[ -n "${GOWAVE_ACME_SERVER:-}" ]]; then\n'
+                    '    certbot_extra_args+=(--server "$GOWAVE_ACME_SERVER")\n'
+                    'fi\n'
+                    'run_certbot certonly --webroot -w /var/www/gowave-acme '
+                    '-d panel.example.com --cert-name panel.example.com '
+                    '--non-interactive --agree-tos -m ops@example.com --keep-until-expiring '
+                    '"${certbot_extra_args[@]}"\n'
+                    'verify_renewal_dry_run "panel.example.com"\n'
+                )
+                res = subprocess.run(["bash", "-Eeuo", "pipefail", "-c", script],
+                                     capture_output=True, text=True, env=env)
+                records = (
+                    [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines()]
+                    if calls.exists() else []
+                )
+                return res, records
+
+            # 1. Default issuance: certonly uses Certbot's production default, dry run uses staging.
+            res, records = run_pair({})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(len(records), 2, records)
+            certonly, dryrun = records
+            self.assertEqual(certonly["argv"][0], "certonly")
+            self.assertNotIn("--server", certonly["argv"])
+            self.assertNotIn("--no-random-sleep-on-renew", certonly["argv"])
+            self.assertEqual(dryrun["argv"][:2], ["renew", "--dry-run"])
+            self.assertIn("--no-random-sleep-on-renew", dryrun["argv"])
+            self.assertEqual(dryrun["argv"][dryrun["argv"].index("--server") + 1], staging)
+            self.assertEqual(dryrun["REQUESTS_CA_BUNDLE"], "")
+
+            # 2. Explicit production issuance: certonly uses production, dry run still uses staging.
+            res, records = run_pair({"GOWAVE_ACME_SERVER": production})
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(len(records), 2, records)
+            certonly, dryrun = records
+            self.assertEqual(certonly["argv"][certonly["argv"].index("--server") + 1], production)
+            self.assertNotIn("--no-random-sleep-on-renew", certonly["argv"])
+            self.assertIn("--no-random-sleep-on-renew", dryrun["argv"])
+            self.assertEqual(dryrun["argv"][dryrun["argv"].index("--server") + 1], staging)
+            self.assertEqual(dryrun["REQUESTS_CA_BUNDLE"], "")
+
+            # 3. Fixture mode: both target pinned Pebble with CA trust intact; flag only on dry run.
+            res, records = run_pair({
+                "GOWAVE_ACME_TEST_MODE": "1",
+                "GOWAVE_ACME_SERVER": pebble,
+                "GOWAVE_ACME_TEST_CA_FILE": str(ca_file),
+                "GOWAVE_ACME_TEST_CA_SHA256": ca_sha,
+            })
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(len(records), 2, records)
+            certonly, dryrun = records
+            self.assertEqual(certonly["argv"][certonly["argv"].index("--server") + 1], pebble)
+            self.assertNotIn("--no-random-sleep-on-renew", certonly["argv"])
+            self.assertEqual(certonly["REQUESTS_CA_BUNDLE"], str(ca_file))
+            self.assertEqual(certonly["SSL_CERT_FILE"], str(ca_file))
+            self.assertIn("--no-random-sleep-on-renew", dryrun["argv"])
+            self.assertEqual(dryrun["argv"][dryrun["argv"].index("--server") + 1], pebble)
+            self.assertEqual(dryrun["REQUESTS_CA_BUNDLE"], str(ca_file))
+            self.assertEqual(dryrun["SSL_CERT_FILE"], str(ca_file))
+
+            # 4. Fixture mode with bad CA digest fails closed before invoking certbot for dry run.
+            if calls.exists():
+                calls.unlink()
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env['PATH']}"
+            env.update({
+                "GOWAVE_ACME_TEST_MODE": "1",
+                "GOWAVE_ACME_SERVER": pebble,
+                "GOWAVE_ACME_TEST_CA_FILE": str(ca_file),
+                "GOWAVE_ACME_TEST_CA_SHA256": "0" * 64,
+            })
+            bad = subprocess.run(
+                ["bash", "-Eeuo", "pipefail", "-c",
+                 f'source "{REPO_ROOT / "modules" / "nginx.sh"}" && verify_renewal_dry_run "panel.example.com"'],
+                capture_output=True, text=True, env=env,
+            )
+            self.assertNotEqual(bad.returncode, 0)
+            self.assertFalse(calls.exists(), "bad CA digest must refuse before running certbot")
 
     def test_domain_change_reads_the_recorded_mode(self):
         text = GOWAVE_AUTO.read_text(encoding="utf-8")

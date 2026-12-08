@@ -5,8 +5,9 @@
 Defines the observable behavior contract for the Live VPS E2E Test Runner — an automated acceptance tool that
 validates the complete GoWave Auto NGINX distributed infrastructure lifecycle on real disposable servers over the
 public internet, from bare OS through deployment, mTLS control plane, subscription delivery, and Data Plane VPN
-traffic through eight logical endpoints by default (four core protocols on each VPS), nine when Vision is enabled
-on only one VPS, or ten when Vision is enabled on both. Master and Worker Vision domains are independent.
+traffic through ten logical endpoints by default (five default protocols on each fresh VPS, including Hysteria2),
+eleven when Vision is enabled on only one VPS, or twelve when Vision is enabled on both. Master and Worker Vision
+domains are independent.
 
 ## Requirements
 
@@ -147,63 +148,39 @@ The runner SHALL target two distinct public VPS IPv4 addresses and SHALL reject 
 ---
 
 ### Requirement: Independent Optional Vision Domains
-
-The runner SHALL accept `MASTER_VISION_DOMAIN` and `WORKER_VISION_DOMAIN` independently. Each configured
-domain SHALL be provisioned and verified only on its corresponding VPS, including certificate, inbound,
-Panel host, NGINX route, and fallback. A Vision installation failure SHALL fail the relevant host install
-phase. When a host's Vision domain is absent, its default four-inbound topology remains unchanged.
+The runner SHALL accept `MASTER_VISION_DOMAIN` and `WORKER_VISION_DOMAIN` independently. It SHALL verify each configured Vision certificate, inbound, Host, route and fallback only on its owning VPS. A Vision failure SHALL fail that host's install. Without Vision, each fresh traffic node SHALL keep all five default inbounds, including Hysteria2 using its own primary certificate.
 
 #### Scenario: Master-only Vision configuration
-
-- **GIVEN** `MASTER_VISION_DOMAIN` is configured and `WORKER_VISION_DOMAIN` is absent
-- **WHEN** the whitelist configuration parser validates the E2E config
-- **THEN** validation succeeds and the Master Vision endpoint is provisioned independently; the total endpoint count is nine
+- **WHEN** only `MASTER_VISION_DOMAIN` is configured
+- **THEN** only Master adds Vision, and the fresh pair has eleven endpoints.
 
 #### Scenario: Worker-only Vision configuration
-
-- **GIVEN** `WORKER_VISION_DOMAIN` is configured and `MASTER_VISION_DOMAIN` is absent
-- **WHEN** the whitelist configuration parser validates the E2E config
-- **THEN** validation succeeds and the Worker Vision endpoint is provisioned independently; the total endpoint count is nine
+- **WHEN** only `WORKER_VISION_DOMAIN` is configured
+- **THEN** only Worker adds Vision, and the fresh pair has eleven endpoints.
 
 #### Scenario: Both Vision domains are configured
-
-- **GIVEN** both Vision domains are configured and valid DNS records resolve to their respective VPS addresses
-- **WHEN** Master and Worker installation and Panel provisioning complete
-- **THEN** each VPS has a valid certificate for its Vision domain, each node has five inbounds, the Panel has five matching hosts per node with correct node/inbound associations, and NGINX routes Vision SNI to 8444; Xray's `xver: 1` non-VLESS HTTP fallback reaches a loopback-only cleartext HTTP vhost on `127.0.0.1:9444` that accepts PROXY protocol and serves decoy content, not Panel/API content; the total endpoint count is ten
+- **WHEN** both Vision domains resolve to their respective VPSs and installation completes
+- **THEN** each VPS has a valid Vision certificate and six associated inbounds and Hosts, for twelve endpoints total. NGINX routes Vision to 8444; `xver: 1` fallback reaches the loopback cleartext PROXY-protocol vhost on 9444 and serves only cover content.
 
 #### Scenario: Vision domains are unique
-
-- **GIVEN** any subset of Vision domains is configured
-- **WHEN** the whitelist configuration parser validates the E2E config
-- **THEN** every configured Vision domain MUST differ from every other configured Vision domain and all four mandatory Panel/REALITY domains; duplicates fail preflight before SSH or remote modification
+- **WHEN** the runner validates configured Vision domains
+- **THEN** any duplicate across Vision and the four required Panel/Worker primary and REALITY names fails before SSH or mutation.
 
 #### Scenario: Vision certificate failure aborts the relevant host installation
-
-- **GIVEN** Vision is enabled but issuance, ACME-lineage validation, certificate hostname validation, or
-  certificate/key verification fails on Master or Worker
-- **WHEN** that host's installation stage executes
-- **THEN** the stage fails and rolls back; no profile, host, certificate lineage created by the failed transaction, bootstrap name, stream-map entry,
-  9444 fallback vhost, or deploy-hook side effect may be left advertising or serving an unusable Vision endpoint;
-  pre-existing certificate lineages and unrelated resources MUST NOT be deleted by rollback
+- **WHEN** Vision issuance, lineage, hostname or key verification fails on either host
+- **THEN** that install fails and rolls back its profile/Host changes, transaction-created lineage, bootstrap name, route, fallback and hook changes without deleting pre-existing lineages or unrelated resources.
 
 #### Scenario: Incomplete Vision compensation is reported, not hidden
-
-- **GIVEN** Worker remote rollback or Panel API rollback fails after a Vision provisioning failure
-- **WHEN** the orchestrator performs compensation
-- **THEN** it checks both rollback results, returns nonzero, retains the recovery journal and records rollback/run status as incomplete; it MUST NOT suppress the remote rollback error or report cleanup PASS
+- **WHEN** Worker or Panel compensation fails after Vision provisioning fails
+- **THEN** both results are checked, the journal remains, and the run exits nonzero with incomplete rollback, not cleanup `PASS`.
 
 #### Scenario: Vision disabled preserves the four-inbound topology
-
-- **GIVEN** both Vision domain fields are absent
-- **WHEN** Master and Worker are installed
-- **THEN** each node has exactly four inbounds and four hosts, no Vision certificate or route is created, and
-  the mandatory Data Plane matrix contains sixteen runtime cases
+- **WHEN** Master and Worker are freshly installed without Vision domains
+- **THEN** each node has four TCP inbounds plus Hysteria2 and five Hosts, no Vision certificate or route, and the mandatory traffic matrix contains twenty cases.
 
 #### Scenario: Vision port gate applies only to the Vision-enabled host
-
-- **GIVEN** exactly one of `MASTER_VISION_DOMAIN` or `WORKER_VISION_DOMAIN` is configured
-- **WHEN** the disposable baseline gate evaluates each VPS
-- **THEN** only the VPS whose own Vision domain is configured is required to keep the Vision ports `8444` and `9444` free, while the other VPS is evaluated against the default port set alone
+- **WHEN** the baseline gate evaluates the pair with Vision configured on one host
+- **THEN** only that host needs Vision ports 8444 and 9444 free; both fresh traffic roles require UDP/443 free.
 
 ### Requirement: Pinned Version Fidelity
 
@@ -417,80 +394,38 @@ optional constructor parameters passed to `urllib.request.urlopen`, preserving e
 ---
 
 ### Requirement: Panel API Cluster Structure Audit
-
-The runner SHALL verify the complete Panel API object graph against the real GoWave Panel using authenticated
-REST API calls. On a clean test environment the runner SHALL confirm node count, inbound count, config profile
-correctness, Internal Squad membership by set equality, and all Host record fields — with no duplicates.
+The runner SHALL verify the complete Panel API object graph against the real GoWave Panel using authenticated REST API calls. On a clean test environment it SHALL confirm node count, inbound count, profile correctness, exact Internal Squad membership and all Host fields without duplicates.
 
 #### Scenario: Hosts present with correct node and inbound associations
-
-- **GIVEN** Master installed and Worker deployed on a clean test environment
-- **WHEN** runner queries `GET /api/hosts`
-- **THEN** exactly eight, nine, or ten according to the number of configured Vision domains Host records exist; four (or five) reference `local-node` UUID and four (or five) reference `worker-1`
-  UUID; each Host's `inbound UUID` matches one of the inbounds in the corresponding node's config profile; REALITY hosts carry the configured REALITY fingerprint (`firefox` by
-default, overridable via `REALITY_FINGERPRINT`) and every TLS host carries `fingerprint: firefox`
+- **WHEN** the runner reads Hosts on a newly installed clean pair
+- **THEN** each node owns five Hosts plus its optional Vision Host, with the correct inbound UUID, public hostname and protocol fields. REALITY retains its configured fingerprint and TLS-over-TCP retains `firefox`; Hysteria2 uses the node's primary hostname, `securityLayer: "TLS"` and no TCP path.
 
 #### Scenario: Internal Squad contains all provisioned inbound UUIDs
-
-- **GIVEN** both nodes are registered with four inbounds each, and five on a host that carries a Vision domain
-- **WHEN** runner queries `GET /api/internal-squads` for `Default MVP Squad`
-- **THEN** the squad's inbound list contains exactly eight, nine or ten UUIDs — four from each profile plus one
-  for every Vision domain the pair enables — with no duplicates, verified by set equality
+- **WHEN** the runner reads `Default MVP Squad` for a new pair
+- **THEN** it contains exactly the union of each node's five default inbound UUIDs plus each enabled Vision inbound UUID, without duplicates.
 
 #### Scenario: Two nodes and two config profiles with correct structure
-
-- **GIVEN** Master installed and Worker deployed on a clean test environment
-- **WHEN** runner queries `GET /api/nodes` and `GET /api/config-profiles`
-- **THEN** exactly two nodes exist (`local-node` at `127.0.0.1:3002` and `worker-1` at `WORKER_IP:3002`),
-  each with four (or five with vision) active inbounds and unique UUIDs; two config profiles each have four (or five) inbounds and valid
-  computed JSON config; Node API address for Worker is `WORKER_IP` and VPN client address is `WORKER_DOMAIN`
-
----
+- **WHEN** the runner reads nodes and profiles on a newly installed clean pair
+- **THEN** `local-node` at `127.0.0.1:3002` and `worker-1` at `WORKER_IP:3002` have unique UUIDs, distinct profiles with valid computed JSON and five or six inbounds each. Worker client addressing remains `WORKER_DOMAIN` rather than its management tuple.
 
 ### Requirement: Real Subscription Delivery and User-Agent Policy
-
-The runner SHALL retrieve `shortUuid` via `GET /api/users/by-username/default-user` from the real Panel, then
-fetch Xray JSON and Mihomo YAML subscriptions using the public HTTPS endpoint. No mock server responses are
-permitted. Content SHALL be validated with real Xray and Mihomo binaries. User-Agent policy SHALL be verified
-against the real Panel; actual HTTP response codes SHALL be used (not mock assumptions).
+The runner SHALL retrieve the default user's short UUID from the real Panel and fetch its Xray JSON and Mihomo YAML from public HTTPS. The runner SHALL validate both with real clients and check actual User-Agent response codes, not mocked responses.
 
 #### Scenario: Subscription rejected with absent User-Agent
-
-- **GIVEN** a valid shortUuid for the default user
-- **WHEN** `GET /api/sub/{shortUuid}/v2ray-json` is requested without a User-Agent header
-- **THEN** the real Panel returns the HTTP status code mandated by the upstream User-Agent policy at the
-  installed GoWave version; if that is 403, the runner records a pass; if the Panel behavior differs, the
-  runner records the actual response and fails the assertion
+- **WHEN** the runner requests `/api/sub/{shortUuid}/v2ray-json` without a User-Agent
+- **THEN** it records the actual upstream response and fails if it violates the installed version's policy, including when a required 403 is absent.
 
 #### Scenario: Proxy-capable outbounds in Xray JSON
-
-- **GIVEN** subscription fetched with valid Xray User-Agent
-- **WHEN** runner parses the JSON and counts proxy-capable outbounds
-- **THEN** exactly eight, nine, or ten according to the number of configured Vision domains outbounds are identified by protocol/transport tag (VLESS REALITY, VLESS XHTTP
-  TLS, VLESS WS TLS, Trojan gRPC TLS, and optional VLESS XTLS Vision TLS) for Master and Worker; REALITY
-  outbounds carry the configured REALITY fingerprint (`firefox` by default) and TLS outbounds carry
-  `fingerprint: "firefox"`; `direct`, `block`, and routing-only entries
-  are excluded from the count
+- **WHEN** the runner classifies a fresh pair's served Xray JSON
+- **THEN** ten, eleven or twelve proxy outbounds match the node and transport inventory, excluding direct, block and routing-only entries. REALITY keeps its configured fingerprint and TLS-over-TCP keeps `firefox`; Hysteria2 is identified as a QUIC/TLS outbound.
 
 #### Scenario: Xray JSON subscription headers and content verified
-
-- **GIVEN** subscription fetched with valid Xray User-Agent
-- **WHEN** runner validates HTTP response and parses JSON
-- **THEN** HTTP 200 is returned with correct Content-Type, `Cache-Control: no-store` and all mandatory
-  response headers; addresses and SNI match the corresponding Host API records; no server-side private secrets
-  appear in the subscription content; real `xray run -test` validates the config
+- **WHEN** the runner validates the Xray response
+- **THEN** it is HTTP 200 with correct Content-Type, `Cache-Control: no-store` and mandatory headers. Address and SNI match Host readback, no server-side private secrets appear, and real `xray run -test` accepts it.
 
 #### Scenario: Mihomo YAML subscription verified
-
-- **GIVEN** subscription fetched with valid Mihomo User-Agent
-- **WHEN** runner validates HTTP response and parses YAML
-- **THEN** HTTP 200 is returned with correct Content-Type; eight, nine, or ten according to the number of configured Vision domains proxy entries with correct protocol and
-  transport parameters are present; REALITY entries carry `client-fingerprint` equal to the configured REALITY
-  fingerprint (`firefox` by default) and the TLS transports carry `client-fingerprint: "firefox"`;
-  `GEOIP,private,DIRECT,no-resolve` rule is present; no duplicates; real
-  `mihomo -t` validates the config
-
----
+- **WHEN** the runner validates the Mihomo response
+- **THEN** it is HTTP 200 with correct Content-Type and ten, eleven or twelve distinct proxies, with correct transport parameters, the configured REALITY fingerprint, `firefox` for TLS-over-TCP and `GEOIP,private,DIRECT,no-resolve`. Real `mihomo -t` accepts it.
 
 ### Requirement: UFW Firewall Isolation Verification
 
@@ -557,114 +492,67 @@ Cover-reality assets and fallbacks SHALL be present and PROXY protocol SHALL be 
 ---
 
 ### Requirement: Data Plane E2E Traffic Through All VPN Endpoints
-
-The runner SHALL verify all logical endpoints (four core protocols on Master and Worker by default; plus optional
-VLESS XTLS Vision when configured). Each active endpoint MUST be exercised independently by both a real Xray
-client process and a real Mihomo client process, yielding sixteen, eighteen, or twenty mandatory runtime cases.
-All tests SHALL use actual subscription data and verify client-observed egress plus target-VPS ingress evidence;
-syntax checks do not count.
+The runner SHALL exercise each provisioned endpoint independently using the real pinned Xray and Mihomo clients and actual subscriptions. It SHALL verify client egress and target ingress, including UDP/443 for Hysteria2. A fresh pair has twenty, twenty-two or twenty-four mandatory cases according to the independently enabled Vision inbounds. Syntax checks do not count.
 
 #### Scenario: All active logical endpoints are exercised by both clients
-
-- **GIVEN** the real Xray JSON and Mihomo YAML subscriptions each contain four or five Master and four or five Worker proxy entries
-- **WHEN** the runner executes the Data Plane phase
-- **THEN** it runs Xray and Mihomo independently against each of the active logical endpoints (16, 18, or 20 cases total), both clients using the configured REALITY fingerprint (`firefox` by default); all cases must pass for overall `PASS`
+- **WHEN** the runner executes the traffic phase
+- **THEN** Xray and Mihomo independently test the expected endpoint inventory including Hysteria2 and use the configured REALITY fingerprint for REALITY. Every case must pass for overall `PASS`.
 
 #### Scenario: Tunnel setup tolerates one cold resolver stall
-
-- **GIVEN** `TRAFFIC_TIMEOUT` bounds every Xray and Mihomo egress request
-- **WHEN** a client must resolve the target hostname without a cached answer
-- **THEN** the curl connect budget is at least half of `TRAFFIC_TIMEOUT` and never below 10 seconds, so a single 5-second resolver stall cannot fail an otherwise healthy endpoint
+- **WHEN** a client resolves a target without a cached answer
+- **THEN** its curl connect budget is at least half of `TRAFFIC_TIMEOUT` and never below ten seconds.
 
 #### Scenario: Clients are the cores deployed by Panel and Node
-
-- **GIVEN** the pinned `XRAY_CLIENT_VERSION` and `MIHOMO_CLIENT_VERSION` binaries on the Control Machine
-- **WHEN** the runner executes the Data Plane phase
-- **THEN** exactly those two pinned cores are exercised against the subscription (no alternative or
-  replacement client binaries), matching the server cores that GoWave Panel and GoWave Node deploy
+- **WHEN** the traffic phase runs
+- **THEN** it exercises exactly the pinned `XRAY_CLIENT_VERSION` and `MIHOMO_CLIENT_VERSION`, without substitute binaries.
 
 #### Scenario: Xray runtime request traverses the selected Master endpoint
-
-- **GIVEN** a Master endpoint outbound has been extracted from the real Xray subscription
-- **WHEN** a real Xray process exposes a local SOCKS5 listener and the runner sends an HTTPS request through that selected outbound
-- **THEN** the request succeeds, egress matches the configured Master expectation (or documented direct-egress baseline), and isolated packet evidence increases on Master during the request window
+- **WHEN** real Xray sends an HTTPS request through the selected Master subscription outbound via local SOCKS5
+- **THEN** it succeeds, matches expected egress or its documented direct-egress baseline, and increases attributable Master ingress during the request window.
 
 #### Scenario: Mihomo runtime configuration is isolated on Control Machine
-
-- **GIVEN** a real Mihomo subscription YAML fetched from the Panel
-- **WHEN** the runner prepares the per-run Mihomo config
-- **THEN** it preserves all proxy definitions and routing rules but assigns collision-free loopback-only
-  mixed/SOCKS/redir/controller listeners, verifies `allow-lan: false` and controller binding to `127.0.0.1`,
-  and refuses to launch if any control endpoint would bind to a non-loopback interface
+- **WHEN** the runner prepares its Mihomo config
+- **THEN** it retains proxy definitions and routing rules, assigns collision-free loopback-only listeners, checks `allow-lan: false` and refuses non-loopback control binding.
 
 #### Scenario: Mihomo runtime request traverses the selected Master endpoint
-
-- **GIVEN** a Master proxy has been selected from the real Mihomo subscription
-- **WHEN** a real Mihomo process is running and the runner selects that proxy through its supported controller/API or a dedicated generated config
-- **THEN** the HTTPS request succeeds through the selected proxy, egress is verified, and Master ingress evidence increases during the isolated window
+- **WHEN** real Mihomo sends the request through the selected Master subscription proxy
+- **THEN** it succeeds with verified egress and attributable Master ingress.
 
 #### Scenario: Xray runtime request traverses the selected Worker endpoint
-
-- **GIVEN** a Worker endpoint outbound has been extracted from the real Xray subscription
-- **WHEN** a real Xray process sends an HTTPS request through the selected Worker outbound
-- **THEN** the request succeeds, egress matches the configured Worker expectation (or documented direct-egress baseline), Worker ingress evidence increases, and Master ingress evidence does not increase for that controlled request
+- **WHEN** real Xray sends the request through the selected Worker subscription outbound
+- **THEN** it succeeds with expected Worker egress or its documented direct-egress baseline, attributable Worker ingress and no corresponding Master ingress.
 
 #### Scenario: Mihomo runtime request traverses the selected Worker endpoint
-
-- **GIVEN** a Worker proxy has been selected from the real Mihomo subscription
-- **WHEN** a real Mihomo process sends an HTTPS request through the selected Worker proxy
-- **THEN** the request succeeds, egress is verified, Worker ingress evidence increases, and Master ingress evidence does not increase for that controlled request
+- **WHEN** real Mihomo sends the request through the selected Worker subscription proxy
+- **THEN** it succeeds with verified egress, attributable Worker ingress and no corresponding Master ingress.
 
 #### Scenario: Staging and public CA chains are both trusted without bypass
-
-- **GIVEN** `ACME_MODE=staging` and the runner has built its scoped combined CA bundle
-- **WHEN** Python, curl, Xray and Mihomo perform their respective TLS requests
-- **THEN** each client validates both a Let's Encrypt Staging endpoint and an ordinary public-CA endpoint
-  (including the public HTTPS egress probe); an untrusted test CA is rejected; `allowInsecure` and
-  `skip-cert-verify` are prohibited
+- **WHEN** Python, curl, Xray and Mihomo perform TLS requests in staging mode
+- **THEN** the scoped trust configuration validates a Let's Encrypt Staging endpoint and ordinary public CA endpoint, rejects an untrusted CA, and does not use `allowInsecure` or `skip-cert-verify`.
 
 #### Scenario: Xray TLS outbounds carry explicit Staging trust anchors
-
-- **GIVEN** `ACME_MODE=staging` and the runner has built its scoped combined CA bundle
-- **WHEN** the runner prepares an Xray outbound whose `streamSettings.security` is `tls`
-- **THEN** it appends one `{"usage": "verify", "certificateFile": <staged bundle path>}` entry per pinned
-  Staging root to `streamSettings.tlsSettings.certificates`, because Xray ignores `SSL_CERT_FILE` and reads
-  only hardcoded system CA paths; REALITY outbounds are left unmodified since they trust the pinned key
-  instead of a CA chain; `allowInsecure` stays absent, and in `ACME_MODE=production` no anchors are injected
+- **WHEN** the runner prepares a TLS Xray outbound in staging mode
+- **THEN** it adds a `usage: verify` certificate entry for each pinned Staging root, leaves REALITY untouched, and never injects those anchors in production mode.
 
 #### Scenario: Staging CA material is pinned and reproducible
-
-- **GIVEN** `ACME_MODE=staging`
-- **WHEN** TLS preflight loads `tools/certs/letsencrypt-staging/`
-- **THEN** exactly the four official self-signed Staging roots identified in design D9 are present and
-  individually match the DER SHA-256 values in `pins.json`; no intermediate is treated as a trust anchor,
-  no certificate is downloaded at runtime, and a missing or mismatched pin fails preflight before any
-  remote modification
+- **WHEN** staging preflight loads the trust material from `tools/certs/letsencrypt-staging/`
+- **THEN** exactly the four official self-signed roots match their individual DER SHA-256 pins, no intermediate is trusted or downloaded, and mismatch or absence fails before remote mutation.
 
 #### Scenario: Production mode does not add Staging roots to trust
-
-- **GIVEN** `ACME_MODE=production`
-- **WHEN** the runner constructs the mode-specific TLS bundle
-- **THEN** the bundle contains the complete public CA roots and no Let's Encrypt Staging roots; a Staging-only
-  chain remains untrusted, and ordinary public-CA endpoints continue to validate
+- **WHEN** production trust is configured
+- **THEN** the bundle includes complete public roots, omits Staging roots and rejects Staging-only chains.
 
 #### Scenario: Ingress evidence is ambiguous
-
-- **GIVEN** unrelated background traffic changes the same listener counters during the test window
-- **WHEN** the runner cannot attribute ingress evidence to the controlled request
-- **THEN** that case is `INCOMPLETE`, not `PASS`
+- **WHEN** background traffic makes ingress attribution ambiguous
+- **THEN** that case is `INCOMPLETE`, not `PASS`.
 
 #### Scenario: Data Plane is explicitly disabled
-
-- **GIVEN** `TEST_TRAFFIC_VERIFICATION=false` or Mihomo runtime testing is disabled
-- **WHEN** the full run completes the remaining phases
-- **THEN** the skipped cases are recorded as `SKIP` and overall status is `INCOMPLETE`, never `PASS`
+- **WHEN** traffic verification or mandatory Mihomo testing is disabled
+- **THEN** skipped cases are recorded as `SKIP` and overall status cannot be `PASS`; with remaining phases passing it is `INCOMPLETE`.
 
 #### Scenario: One or more mandatory runtime cases fail
-
-- **GIVEN** the sixteen-, eighteen-, or twenty-case runtime matrix is required
-- **WHEN** any Xray or Mihomo case fails
-- **THEN** the corresponding case is `FAIL` and overall status is `FAIL`
+- **WHEN** any mandatory Xray or Mihomo runtime case fails
+- **THEN** the corresponding case and overall status are `FAIL`.
 
 ### Requirement: Negative Scenario and Fault Injection Tests
 
@@ -953,65 +841,37 @@ or persist credentials, tokens, or secret keys.
 ---
 
 ### Requirement: Redacted Diagnostic Artifact Collection
-
-The runner SHALL write per-run artifacts to `artifacts/live-vps/<TEST_RUN_ID>/` including `result.json`,
-`junit.xml`, `summary.txt`, and structured log files. The following data SHALL NOT appear in any artifact:
-credentials file content, `.env` file content, `SECRET_KEY`, private keys, admin password, scoped API
-token, raw `shortUuid`, or subscription content containing private parameters.
+The runner SHALL write `result.json`, `junit.xml`, `summary.txt`, and structured diagnostics to `artifacts/live-vps/<TEST_RUN_ID>/`. Artifacts SHALL exclude credentials, `.env` values, private keys, passwords, scoped tokens, private subscription parameters, raw subscription identifiers, dashboard prefixes, raw HTTP requests and sensitive headers. Diagnostic collection SHALL export only explicitly allowed facts, not raw logs or command transcripts followed by redaction.
 
 #### Scenario: Redacted copy of credentials file
-
 - **GIVEN** diagnostics collection runs on Master
-- **WHEN** runner reads `/root/gowave-credentials.txt` for diagnostic summary
-- **THEN** only field names (e.g., `ADMIN_USERNAME`, `ADMIN_PASSWORD`, `SCOPED_API_TOKEN`) are recorded as
-  present/absent; actual values are replaced with `[REDACTED]`; no plaintext secret appears in any artifact
+- **WHEN** the runner checks `/root/gowave-credentials.txt` for a diagnostic summary
+- **THEN** only known field names and presence or absence are recorded; no credential value appears in any artifact.
 
 #### Scenario: Diagnostic files contain required safe fields
-
 - **GIVEN** a completed test run (any outcome)
-- **WHEN** runner writes diagnostic files to the artifacts directory
-- **THEN** diagnostic files contain: OS/kernel/version, package versions, systemd unit statuses, journal
-  snippets, listener inventory, `nginx -t` output, firewall status and relevant rules, certificate metadata
-  (without private keys), API object summaries, traffic test results, and timing metrics
+- **WHEN** the runner writes diagnostic files to the artifacts directory
+- **THEN** they record structured OS/kernel and package versions, managed unit state, listener protocols and ports, NGINX validation outcome, firewall facts, public certificate metadata, API object summaries, traffic outcomes and timing metrics.
+- **AND** unavailable facts are identified without copying journal messages or command output into the artifacts.
 
----
+#### Scenario: Collector failure cannot publish request data
+- **WHEN** a collected source contains synthetic request markers or a remote diagnostic command fails with arbitrary text
+- **THEN** the exported diagnostics and enclosing result files retain only allowed facts or a bounded failure category; no raw output or request marker appears.
 
 ### Requirement: Result Status Semantics
-
-The runner SHALL use exactly the status values: `PASS`, `FAIL`, `SKIP`, `NOT_RUN`, `PARTIAL`, `INCOMPLETE`,
-and `TEARDOWN_FAILED`. Overall `PASS` requires all mandatory phases completed, all sixteen, eighteen, or twenty Data Plane
-runtime cases verified according to the configured Vision domains, verified temporary SSH-key cleanup, and
-the declared teardown policy completed. `SKIP` and `NOT_RUN` are non-passing.
-`shortUuid` SHALL NOT appear in JUnit XML or any CI-published artifact.
+The runner SHALL use only `PASS`, `FAIL`, `SKIP`, `NOT_RUN`, `PARTIAL`, `INCOMPLETE` and `TEARDOWN_FAILED`. `PASS` requires every mandatory phase, all inventory-derived runtime cases, verified temporary SSH-key cleanup and the declared teardown. `SKIP` and `NOT_RUN` are non-passing. CI artifacts SHALL omit raw short UUIDs.
 
 #### Scenario: PASS requires all active Data Plane runtime cases
-
-- **GIVEN** Vision is disabled and all installation, API, subscription, firewall, and NGINX phases are `PASS`
-- **WHEN** only fourteen of sixteen runtime cases pass (two fail)
-- **THEN** overall status is `FAIL`, not `PASS`; the failing protocol/client cases are identified individually in `result.json`
+- **WHEN** a fresh pair without Vision has failing runtime cases but other phases pass
+- **THEN** overall status is `FAIL`, and `result.json` identifies the individual failures among twenty required cases.
 
 #### Scenario: Vision-enabled PASS requires all active runtime cases
-
-- **GIVEN** one or both Vision domains are configured and all installation, API, subscription, firewall, and NGINX phases are `PASS`
-- **WHEN** any active runtime case fails
-- **THEN** overall status is `FAIL`, not `PASS`; each failed Vision or core protocol/client case is identified individually in `result.json` and JUnit XML
+- **WHEN** one or both Vision domains are configured and any active runtime case fails
+- **THEN** overall status is `FAIL`; both `result.json` and JUnit XML identify the failed cases individually.
 
 #### Scenario: result.json schema fields present
-
-- **GIVEN** a completed test run (any outcome)
-- **WHEN** `result.json` is written
-- **THEN** it contains: `test_run_id`, `repository_commit`, `started_at`, `finished_at`, `control_machine`, `master`,
-  `worker`, `trust`, `results`, `traffic`, and `overall`. `control_machine` records OS/kernel, Python, OpenSSL,
-  Xray client and Mihomo versions plus installed-binary SHA256 values. `master` records OS/kernel, Panel and Node
-  versions, Node installer commit and SHA256, Node-managed Xray/rw-core version, NGINX/OpenSSL versions,
-  egress IP and installed-binary SHA256 values. `worker` records OS/kernel, Node version, the same Node installer
-  commit and SHA256, Node-managed Xray/rw-core version, NGINX/OpenSSL versions, egress IP and installed-binary
-  SHA256 values. `trust` records ACME mode and, for staging, the public CA bundle SHA256, Staging pin-manifest
-  SHA256 and validated root subjects. `results` contains all mandatory phase keys; `traffic` contains
-  Master/Worker sub-objects for each of the provisioned protocols (four core protocols, plus optional VLESS Vision)
-  and separate Xray/Mihomo case results per protocol;
-  `overall` is the status string. All version and digest values are required to satisfy Pinned Version Fidelity;
-  no secret, raw shortUuid, subscription content or private key is included.
+- **WHEN** a completed test run writes `result.json`
+- **THEN** it contains `test_run_id`, `repository_commit`, `started_at`, `finished_at`, `control_machine`, `master`, `worker`, `trust`, `results`, `traffic` and `overall`. Preserve platform, software version, installed-artifact and Node installer provenance, egress, trust and mandatory phase evidence. Traffic records every provisioned protocol, including Hysteria2, by node and Xray/Mihomo result. No secret, raw short UUID, subscription body or private key is included.
 
 ### Requirement: Local Operator Credential Bootstrap and Cleanup
 
