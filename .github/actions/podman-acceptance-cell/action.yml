@@ -1,0 +1,121 @@
+name: Podman Acceptance Cell
+description: >-
+  Run one distribution cell of the GoWave Podman E2E acceptance suite with
+  cached digest-pinned base images, runtime verification, positive-case count
+  readback, and artifact upload. Callers must run actions/checkout@v6 first so
+  GitHub Actions can resolve this local composite action.
+
+inputs:
+  distribution:
+    description: Target distribution alias from tests/cases/images.lock.yaml
+    required: true
+  topology:
+    description: Acceptance topology (aio, multi-node, or panel-only)
+    required: true
+  require-group:
+    description: Optional case group to require in the run (e.g. recovery)
+    required: false
+    default: ""
+  artifact-prefix:
+    description: Artifact name prefix before distribution, run_id, and run_attempt
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Set up Python
+      uses: actions/setup-python@v6
+      with:
+        python-version: "3.12"
+
+    # Rootful Podman gives the suite a real systemd PID 1 plus the network and
+    # mount namespaces it drives; netavark supplies the run networks, nftables
+    # the rules the firewall cases read back, and python3-yaml ensures sudo
+    # python3 resolves PyYAML from system Python deterministically.
+    - name: Install rootful Podman and test dependencies
+      shell: bash
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends podman iproute2 nftables iputils-ping python3-yaml
+        python3 -m pip install --disable-pip-version-check PyYAML
+
+    - name: Restore the cached bases
+      uses: actions/cache@v4
+      with:
+        path: /tmp/gowave-base-images
+        key: gowave-base-images-${{ hashFiles('tests/cases/images.lock.yaml') }}
+
+    - name: Load the cached bases
+      shell: bash
+      run: sudo python3 -m tools.podman_e2e.image_cache --load /tmp/gowave-base-images
+
+    # A cgroup v1 host silently changes what a systemd container can do, and
+    # `network create --disable-dns` is a netavark option: with CNI the run
+    # network would answer from its own resolver and the fixture zone would
+    # stop being authoritative. Both are read from `podman info` as JSON
+    # because the Go-template field names differ between Podman majors.
+    - name: Verify the runtime the suite depends on
+      shell: bash
+      run: |
+        sudo podman version
+        sudo podman info --format json | tee "${RUNNER_TEMP}/podman-info.json" >/dev/null
+        python3 - "${RUNNER_TEMP}/podman-info.json" <<'PY'
+        import json
+        import sys
+
+        host = json.load(open(sys.argv[1]))["host"]
+        print(f"podman host: cgroup={host['cgroupVersion']} network={host['networkBackend']}")
+        assert host["cgroupVersion"] == "v2", "the suite needs a cgroup v2 host"
+        assert host["networkBackend"] == "netavark", "the suite needs the netavark network backend"
+        PY
+
+    - name: Download the exact installer candidate
+      uses: actions/download-artifact@v4
+      with:
+        name: installer-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+        path: ${{ runner.temp }}/installer-runtime
+
+    - name: Resolve the runtime archive
+      shell: bash
+      run: |
+        shopt -s nullglob
+        archives=("${RUNNER_TEMP}"/installer-runtime/gowave-auto-nginx-runtime-*.tar.gz)
+        test "${#archives[@]}" -eq 1
+        printf 'GOWAVE_RUNTIME_ARCHIVE=%s\n' "${archives[0]}" >> "$GITHUB_ENV"
+
+    - name: Execute acceptance suite with required group
+      if: inputs.require-group != ''
+      shell: bash
+      env:
+        GOWAVE_DISTRIBUTION: ${{ inputs.distribution }}
+        GOWAVE_TOPOLOGY: ${{ inputs.topology }}
+        GOWAVE_REQUIRE_GROUP: ${{ inputs.require-group }}
+      run: sudo python3 -m tools.run_podman_e2e --distribution "$GOWAVE_DISTRIBUTION" --topology "$GOWAVE_TOPOLOGY" --require-group "$GOWAVE_REQUIRE_GROUP" --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE"
+
+    - name: Execute acceptance suite
+      if: inputs.require-group == ''
+      shell: bash
+      env:
+        GOWAVE_DISTRIBUTION: ${{ inputs.distribution }}
+        GOWAVE_TOPOLOGY: ${{ inputs.topology }}
+      run: sudo python3 -m tools.run_podman_e2e --distribution "$GOWAVE_DISTRIBUTION" --topology "$GOWAVE_TOPOLOGY" --runtime-archive "$GOWAVE_RUNTIME_ARCHIVE"
+
+    # `overall: PASS` is an aggregate: it would stay PASS if a data-plane case
+    # stopped being declared, because the shorter suite is still all-green.
+    # This reads the run's own case list back against the count the matrix owes
+    # for the Vision configuration the run recorded.
+    - name: Verify the positive-case counts the matrix owes
+      if: success()
+      shell: bash
+      run: sudo python3 -m tools.podman_e2e.trace --verify-run artifacts/podman-e2e
+
+    # result.json, junit.xml and the evidence files are the debugging surface
+    # of a failed case, so they are kept even when the step above exited 1.
+    - name: Upload the run artifacts
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: ${{ inputs.artifact-prefix }}${{ inputs.distribution }}-${{ github.run_id }}-${{ github.run_attempt }}
+        path: artifacts/podman-e2e/
+        if-no-files-found: warn
+        retention-days: 14

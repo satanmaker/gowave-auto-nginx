@@ -96,9 +96,15 @@ def ssh_ports(effective, socket_listen=''):
     return sorted(ports)
 
 
-def firewall_policy(role, ports, node_port=3002, master_sources=(), ipv6=False):
+def firewall_policy(role, ports, node_port=3002, master_sources=(), ipv6=False, hysteria2=None):
     if role not in {'panel-only', 'aio', 'worker'} or type(ipv6) is not bool:
         raise ValueError('Invalid firewall role or family')
+    if hysteria2 is None:
+        hysteria2 = role in {'aio', 'worker'}
+    if type(hysteria2) is not bool:
+        raise ValueError('Invalid Hysteria2 policy')
+    if role == 'panel-only' and hysteria2:
+        raise ValueError('Hysteria2 UDP allowance is not permitted for panel-only')
     if not isinstance(ports, (list, tuple)) or not ports:
         raise ValueError('Discovered SSH ports are required')
     if any(type(port) is not int or not 1 <= port <= 65535 for port in ports):
@@ -122,6 +128,8 @@ def firewall_policy(role, ports, node_port=3002, master_sources=(), ipv6=False):
         raise ValueError('Master source exceptions are Worker-only')
     commands = [['default', 'deny', 'incoming'], ['default', 'allow', 'outgoing']]
     commands.extend(['allow', f'{port}/tcp'] for port in sorted(set(ports) | {80, 443}))
+    if hysteria2:
+        commands.append(['allow', '443/udp'])
     commands.extend(['deny', f'{port}/tcp'] for port in protected)
     if role == 'worker':
         commands.extend(['allow', 'proto', 'tcp', 'from', source, 'to', 'any', 'port', str(node_port)]
@@ -131,6 +139,7 @@ def firewall_policy(role, ports, node_port=3002, master_sources=(), ipv6=False):
     return {'role': role, 'ipv6': ipv6, 'ssh_ports': sorted(set(ports)),
             'node_port': None if role == 'panel-only' else node_port,
             'master_sources': sorted(set(sources)), 'internal_ports': protected,
+            'hysteria2': hysteria2, 'udp_ports': [443] if hysteria2 else [],
             'commands': commands}
 
 
@@ -163,7 +172,7 @@ def _input_rules(content, family):
         # ``comment`` is a construct this module writes itself, so a rule that
         # carries one is still a rule it understands: refusing them would make
         # the second run of this installer reject its own firewall.
-        supported_tokens = {'-A', chain, '-p', 'tcp', 'all', '6', '-m', 'multiport',
+        supported_tokens = {'-A', chain, '-p', 'tcp', 'udp', 'all', '6', '17', '-m', 'multiport',
                             'comment', '-s', '-d', '-j', 'ACCEPT', 'DROP', 'REJECT', 'LOG', 'RETURN',
                             '--dport', '--dports', '-i', '--syn', '--comment'}
         value_options = {'-s', '-d', '--dport', '--dports', '-i', '--comment'}
@@ -171,11 +180,18 @@ def _input_rules(content, family):
         entry = {'family': family, 'line': number, 'target': target, 'protocol': 'tcp',
                  'ports': None, 'source': None, 'interface': None,
                  'supported': all(token in supported_tokens | values for token in tokens)}
-        protocol = tokens[tokens.index('-p') + 1] if '-p' in tokens else 'all'
-        if protocol not in {'tcp', 'all', '6'}:
-            entry['protocol'] = protocol
+        raw_protocol = tokens[tokens.index('-p') + 1] if '-p' in tokens else 'all'
+        if raw_protocol in {'tcp', '6'}:
+            protocol = 'tcp'
+        elif raw_protocol in {'udp', '17'}:
+            protocol = 'udp'
+        elif raw_protocol == 'all':
+            protocol = 'all'
+        else:
+            entry['protocol'] = raw_protocol
             entries.append(entry)
             continue
+        entry['protocol'] = protocol
         if '-i' in tokens:
             entry['interface'] = tokens[tokens.index('-i') + 1]
         option = '--dports' if '--dports' in tokens else '--dport'
@@ -199,10 +215,10 @@ def _input_rules(content, family):
     return entries
 
 
-def _public_allow(entry):
+def _public_allow(entry, protocol='tcp'):
     """An allow that reaches every host, not one whitelisted source."""
     source = entry['source']
-    return (entry['target'] == 'ACCEPT' and entry['protocol'] == 'tcp'
+    return (entry['target'] == 'ACCEPT' and entry['protocol'] in {protocol, 'all'}
             and entry['interface'] != 'lo'
             and (source is None or source.prefixlen < source.max_prefixlen))
 
@@ -215,14 +231,36 @@ def firewall_conflicts(policy, rules, active_managers=()):
     protected = set(policy['internal_ports'])
     if policy['node_port'] is not None:
         protected.add(policy['node_port'])
+    public_udp = set(policy.get('udp_ports') or ())
     for family, content in rules.items():
         if family not in {4, 6}:
             raise ValueError('Invalid firewall rule family')
         for entry in _input_rules(content, family):
+            if entry['target'] in {'DROP', 'REJECT'}:
+                if (public_udp and entry['protocol'] in {'udp', 'all'}
+                        and entry['interface'] != 'lo' and entry['source'] is None):
+                    blocked_udp = public_udp if entry['ports'] is None else public_udp & entry['ports']
+                    if blocked_udp:
+                        conflicts.append({
+                            'family': entry['family'],
+                            'line': entry['line'],
+                            'ports': sorted(blocked_udp),
+                            'protocol': 'udp',
+                        })
+                continue
             if entry['target'] != 'ACCEPT':
                 continue
             located = {'family': entry['family'], 'line': entry['line']}
-            if entry['protocol'] != 'tcp':
+            if entry['protocol'] == 'udp':
+                if not entry['supported']:
+                    raise ValueError('Unsupported UFW allow rule; manual inspection required')
+                if entry['interface'] == 'lo':
+                    continue
+                if entry['ports'] is not None and entry['ports'] <= public_udp:
+                    continue
+                exceptions.append(located)
+                continue
+            if entry['protocol'] not in {'tcp', 'all'}:
                 exceptions.append(located)
                 continue
             if not entry['supported']:
@@ -302,14 +340,18 @@ def firewall_effective(policy, dumps, status_verbose='', declaration=''):
             missing.append({'family': family, 'rule': 'default policy'})
         rules = [entry for entry in _input_rules(content, family) if entry['supported']]
         for port in sorted(set(policy['ssh_ports']) | {80, 443}):
-            if not any(_public_allow(entry) and (entry['ports'] is None or port in entry['ports'])
+            if not any(_public_allow(entry, 'tcp') and (entry['ports'] is None or port in entry['ports'])
                        for entry in rules):
                 missing.append({'family': family, 'rule': 'allow ' + str(port)})
+        for port in sorted(policy.get('udp_ports') or ()):
+            if not any(_public_allow(entry, 'udp') and (entry['ports'] is None or port in entry['ports'])
+                       for entry in rules):
+                missing.append({'family': family, 'rule': f'allow {port}/udp'})
         denied = set(policy['internal_ports'])
         if policy['node_port'] is not None:
             denied.add(policy['node_port'])
         for port in sorted(denied):
-            if not any(entry['target'] in {'DROP', 'REJECT'} and entry['protocol'] == 'tcp'
+            if not any(entry['target'] in {'DROP', 'REJECT'} and entry['protocol'] in {'tcp', 'all'}
                        and (entry['ports'] is None or port in entry['ports']) for entry in rules):
                 missing.append({'family': family, 'rule': 'deny ' + str(port)})
         if policy['role'] == 'worker':
@@ -618,7 +660,7 @@ def verify_dns(policy=None):
         # read back; only resolution itself is provable.
         command('resolvectl', 'flush-caches')
         command('resolvectl', 'query', '--cache=no', 'cloudflare.com')
-        command('getent', 'ahosts', 'debian.org')
+        command('getent', 'ahosts', 'nginx.org')
         return
     mode = command('busctl', 'get-property', 'org.freedesktop.resolve1',
                    '/org/freedesktop/resolve1', 'org.freedesktop.resolve1.Manager', 'DNSOverTLS')
@@ -630,14 +672,14 @@ def verify_dns(policy=None):
         raise ValueError('Effective TLS names/DNS servers differ')
     command('resolvectl', 'flush-caches')
     command('resolvectl', 'query', '--cache=no', 'cloudflare.com')
-    command('resolvectl', 'query', '--cache=no', 'debian.org')
-    command('getent', 'ahosts', 'debian.org')
+    command('resolvectl', 'query', '--cache=no', 'nginx.org')
+    command('getent', 'ahosts', 'nginx.org')
 
 
 def prepare_dns(root=Path('/'), state=None, policy=None):
     policy = dot_policy(policy)
     preflight(root, files=FILES[-1:], services=SERVICES[-1:])
-    command('getent', 'ahosts', 'debian.org')
+    command('getent', 'ahosts', 'nginx.org')
     txn = Transaction(root, services=('systemd-resolved.service',), files=FILES[-1:])
     try:
         stage = 'saving DNS checkpoint'
@@ -677,7 +719,7 @@ def prepare_dns(root=Path('/'), state=None, policy=None):
         rollback_error = ''
         try:
             txn.rollback()
-            command('getent', 'ahosts', 'debian.org')
+            command('getent', 'ahosts', 'nginx.org')
         except Exception as failure:
             status = 'failed_unverified'
             rollback_error = '; rollback error: ' + str(failure)
@@ -704,7 +746,7 @@ def rollback_dns_checkpoint(state, root=Path('/')):
             raise ValueError('Prepared DNS no longer has canonical project ownership')
         txn = Transaction.load_dns(state, root)
         txn.rollback()
-        command('getent', 'ahosts', 'debian.org')
+        command('getent', 'ahosts', 'nginx.org')
         return {'status': 'failed_rolled_back', 'warnings': ['Original DNS and resolver state restored; package changes remain.']}
     except Exception as error:
         return {'status': 'failed_unverified', 'warnings': ['Original DNS rollback not verified: ' + str(error)]}
@@ -984,7 +1026,7 @@ if __name__ == '__main__':
             result = verify_firewall(policy, root)
         elif sys.argv[1:] == ['--firewall-policy']:
             request = json.load(sys.stdin)
-            if not isinstance(request, dict) or set(request) != {'role', 'node_port', 'master_sources', 'ipv6'}:
+            if not isinstance(request, dict) or (set(request) - {'hysteria2'}) != {'role', 'node_port', 'master_sources', 'ipv6'}:
                 raise ValueError('Invalid firewall policy request')
             result = {'status': 'success', 'policy': firewall_policy(ports=inspect_ssh_ports(), **request)}
         elif sys.argv[1:] == ['--configure-fail2ban']:

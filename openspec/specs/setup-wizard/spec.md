@@ -118,19 +118,19 @@ The wizard SHALL ask each node's display name once, during that node's own onboa
 - **THEN** that name is accepted as typed, and no ISO code or flag is added to it.
 
 ### Requirement: Domain questions explain role and observable routing
-The wizard SHALL distinguish explicit Master cover apex, Panel UI hostname, Worker transport hostname, REALITY SNI and optional Vision hostname in RU and EN. It SHALL explain browser and protocol behavior before collection, never describe a Worker transport hostname as a Panel, and preserve the four mandatory profiles when Vision is disabled.
+The wizard SHALL distinguish the Master cover apex, Panel UI hostname, Worker transport hostname, REALITY and optional Vision in RU and EN. It SHALL explain each name before collection and never describe the Worker transport name as a Panel. Hysteria2 SHALL use the node's primary name without requiring another hostname or Vision.
 
 #### Scenario: Master domain explanation
 - **WHEN** the operator plans `example.com`, `panel.example.com`, `reality.example.com` and optional `xtls.example.com`
-- **THEN** the wizard identifies apex as static cover, panel as UI/API/subscriptions and shared TLS transports, and REALITY/Vision as protocol endpoints whose unauthenticated fallback exposes only cover content.
+- **THEN** the wizard identifies apex as static cover, panel as UI/API/subscriptions and shared TLS transports, and REALITY/Vision as protocol endpoints whose unauthenticated fallback exposes only cover content. With a local node, it also identifies the Panel hostname as the Hysteria2 endpoint over UDP.
 
 #### Scenario: Worker domain explanation
 - **WHEN** a Worker with Vision is planned
-- **THEN** the wizard asks for three distinct names, explains the primary name as XHTTP/WS/gRPC plus static cover, the second as REALITY and the third as Vision, and states that no Panel is installed there.
+- **THEN** the wizard asks for three distinct names: the primary for XHTTP/WS/gRPC, static cover and Hysteria2 over UDP, the second for REALITY and the third for Vision. It states that no Panel is installed there.
 
 #### Scenario: Worker without Vision
 - **WHEN** Vision is disabled for a Worker
-- **THEN** only primary transport and REALITY names are required; XHTTP, WS, Trojan/gRPC and REALITY remain available and no Vision certificate or listener is planned.
+- **THEN** only primary transport and REALITY names are required; all five default inbounds remain available and no Vision certificate or listener is planned.
 
 ### Requirement: Domain and certificate ownership review
 Before mutation the plan SHALL show each hostname's target host, role, expected ordinary-client behavior, protocol address versus SNI, and certificate SAN ownership. Cover names SHALL be explicit rather than guessed from DNS suffix labels. A same-zone Worker SHALL NOT implicitly claim the Master's apex or www certificate names.
@@ -186,3 +186,62 @@ The wizard SHALL take a local node and a remote node through one order: the node
 #### Scenario: Country cannot be established
 - **WHEN** the node's exit country lookup fails or returns no assigned code
 - **THEN** the wizard asks the operator for a code, accepts manual input, and proceeds only with a country the operator supplied.
+
+### Requirement: New installations review a required cover apex and a DNS-verified www alias
+The new-Panel wizard SHALL require a distinct registered cover apex, and SHALL show the name and destination before deployment. An unambiguous suggestion can be accepted with Enter. The wizard SHALL preselect `www` only when DNS verifies it belongs to the same host and it does not conflict with another role. Review SHALL show the decision and allow exclusion without a separate required prompt.
+
+#### Scenario: An eligible www alias redirects to the apex
+- **WHEN** a new Panel plan with the required apex and its verified `www` alias is approved
+- **THEN** the apex serves the built-in cover site, the certificate covers both names, and browser HTTPS requests to `www` redirect to the apex while HTTP-01 challenges remain reachable.
+
+#### Scenario: Missing, conflicting or foreign www does not block the apex
+- **WHEN** the apex is valid but `www` is absent, unverified, assigned to another role or resolves to another host
+- **THEN** the wizard explains the omission and deploys the apex without claiming `www` in routes or certificates.
+
+#### Scenario: No suggestion requires an explicit apex
+- **WHEN** no unambiguous apex can be suggested during initial collection
+- **THEN** the wizard requires a nonempty explicit answer and rejects a conflicting name or wrong DNS destination before issuance.
+
+#### Scenario: Review can exclude a verified alias
+- **WHEN** the operator excludes a preselected `www` alias before approving the plan
+- **THEN** the apex is still deployed and `www` is not claimed in routes or certificates.
+
+#### Scenario: Existing cover ownership is preserved
+- **WHEN** the operator resumes a reviewed plan, adds a node, or repeats an existing installation without requesting a cover change
+- **THEN** the wizard does not recollect reviewed cover ownership or silently adopt `www`.
+
+### Requirement: Both entry points use the same remote-node card
+Initial deployment and add-to-existing-Panel SHALL ask for the same remote-node fields in the same order and use the same labels in collection, review and correction. The card SHALL distinguish primary domain, REALITY domain, optional XTLS domain and SSH address. The Panel domain and static cover domain SHALL NOT be described as the REALITY domain.
+
+#### Scenario: An existing Panel supports the same Worker XTLS choice
+- **WHEN** a remote-node card is entered by either route
+- **THEN** the operator sees the same field names and can select XTLS in both; Panel-specific choices are not requested when adding only a Worker.
+
+### Requirement: Wizard inputs reach registration without changing their meaning
+The wizard SHALL normalize a Worker SSH hostname to a validated registration IP before granting temporary access, pin the intended SSH identity, and use that validated IP at registration. Display names SHALL use a shared wizard and registration contract, preserving internal spaces after trimming surrounding whitespace.
+
+#### Scenario: An SSH hostname is not passed as an IP
+- **WHEN** the operator enters a resolvable SSH hostname
+- **THEN** the wizard displays the selected address before access and supplies the same validated IP to registration; an unavailable or ambiguous address is corrected before issuing a key.
+
+#### Scenario: A display name accepted in the wizard reaches the Panel
+- **WHEN** the operator confirms exit country and gives an unused display name such as `NL 2`
+- **THEN** the wizard and CLI accept it and the exact display name is read back from the Panel separately from the country code.
+
+### Requirement: Operator-facing XTLS terminology is consistent
+Operator-facing prompts, review, retry, and documentation SHALL introduce VLESS + XTLS Vision at first mention and use XTLS as the short label. Existing CLI options, saved-plan fields, and Xray flow values SHALL retain their meanings and compatibility.
+
+#### Scenario: An existing plan keeps its XTLS selection under the new labels
+- **WHEN** an existing plan with `--vision-domain`-equivalent settings is restored
+- **THEN** the wizard displays the configured XTLS domain under the new label without changing its selection or Xray flow.
+
+### Requirement: Keeping XTLS and disabling XTLS are different actions
+In review or preflight correction the wizard SHALL preserve the current XTLS selection on an empty answer. Replacing the domain and disabling XTLS SHALL be explicit actions on either role.
+
+#### Scenario: Retrying a XTLS name keeps XTLS enabled
+- **WHEN** the operator presses Enter at a XTLS correction question with a current value
+- **THEN** XTLS remains enabled with the same domain and certificate count.
+
+#### Scenario: Explicit disabling updates the plan
+- **WHEN** the operator explicitly disables XTLS on a Panel host or Worker
+- **THEN** the reviewed plan drops that XTLS name and updates the certificate count before deployment.

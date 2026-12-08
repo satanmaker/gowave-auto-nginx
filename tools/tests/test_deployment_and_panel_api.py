@@ -101,12 +101,17 @@ class TestDeploymentAndPanelAPI(unittest.TestCase):
         certbot_step = install.index("if ! command -v certbot", reload_failure)
         bootstrap = install[generate_failure:certbot_step]
 
-        self.assertIn("rollback_acme_lineages", bootstrap)
+        # The bootstrap failures return to the acquisition wrapper, which owns
+        # the single safe rollback for every attempt; the branch itself no
+        # longer calls it, so a retry cannot roll back twice.
+        self.assertNotIn("rollback_acme_lineages", bootstrap)
         self.assertIn("Failed to generate bootstrap ACME NGINX configuration", bootstrap)
         self.assertIn("Failed to activate bootstrap ACME NGINX configuration", bootstrap)
         self.assertIn("return 1", bootstrap)
         self.assertEqual(bootstrap.count("generate_bootstrap_acme_vhost"), 1)
         self.assertEqual(bootstrap.count("reload_nginx_strict"), 1)
+        wrapper = install.index("acme_acquire_with_contact_correction acquire_certificates")
+        self.assertIn("rollback_acme_lineages", install[wrapper:wrapper + 220])
 
     def test_repeat_install_leaves_managed_nginx_running(self):
         """A repeat install must not take down the vhost that already serves the target."""
@@ -116,10 +121,9 @@ class TestDeploymentAndPanelAPI(unittest.TestCase):
         install = script[install_start:install_end]
 
         guard = install.index("local managed_nginx_in_place=0")
-        stop = install.index("systemctl stop nginx")
         preflight = install.index("run_preflight_panel")
-        self.assertLess(guard, stop, "the managed-config probe must precede the NGINX stop")
-        self.assertLess(stop, preflight, "the NGINX stop belongs to the preflight step")
+        self.assertLess(guard, preflight)
+        self.assertNotIn("systemctl stop nginx", install[:preflight])
 
         self.assertIn(
             "[[ -f /etc/nginx/stream-enabled/gowave-stream.conf && -f /etc/nginx/conf.d/gowave-http.conf ]]",

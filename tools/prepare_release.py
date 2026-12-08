@@ -14,7 +14,9 @@ import argparse
 import gzip
 import hashlib
 import io
+import json
 import os
+import tempfile
 from pathlib import Path
 import re
 import subprocess
@@ -165,15 +167,157 @@ def prepare_release(tag, commit, output_dir):
     return sha256
 
 
+RUNTIME_ROOT_FILES = frozenset({
+    "gowave-auto.sh", "gowave-node-auto.sh", "gowave-cleanup.sh", "install.sh",
+    "LICENSE", "THIRD_PARTY_NOTICES.md", "README.md", "README.ru.md",
+})
+RUNTIME_FORBIDDEN = frozenset({
+    ".git", ".github", ".agents", ".qwen", ".idea", "tests", "tools", "openspec",
+    "skills", "artifacts", ".venv", "__pycache__", ".env", "AGENTS.md", "QWEN.md",
+})
+
+
+def runtime_path(path: str) -> None:
+    parts = path.split("/")
+    if (not path or any(part in ("", ".", "..") for part in parts)
+            or "\\" in path or any(ord(char) < 32 or ord(char) == 127 for char in path)
+            or any(char in path for char in "*?[]")
+            or any(part in RUNTIME_FORBIDDEN for part in parts)
+            or any(part.endswith((".pyc", ".pem", ".key")) or part.startswith(".env.")
+                   or part in {"id_rsa", "id_ed25519"} for part in parts)
+            or (path not in RUNTIME_ROOT_FILES and parts[0] not in {"modules", "assets"})):
+        raise ReleaseRefused(f"forbidden runtime path: {path!r}")
+
+
+def runtime_tree(commit: str, release_id: str) -> tuple[bytes, dict]:
+    try:
+        selection = git_bytes("show", f"{commit}:packaging/runtime-files.txt")
+    except subprocess.CalledProcessError:
+        raise ReleaseRefused("target commit has no packaging/runtime-files.txt") from None
+    if b"\r" in selection:
+        raise ReleaseRefused("runtime selection must use LF line endings")
+    paths = []
+    for line in selection.decode("utf-8").splitlines():
+        if not line or line.startswith("#"):
+            continue
+        runtime_path(line)
+        if line in paths:
+            raise ReleaseRefused(f"duplicate runtime path: {line}")
+        paths.append(line)
+    if not paths:
+        raise ReleaseRefused("empty runtime selection")
+    tree_id = git("rev-parse", f"{commit}^{{tree}}")
+    inventory = []
+    payloads = {}
+    directories = set()
+    total = 0
+    for path in sorted(paths):
+        entry = git_bytes("ls-tree", "-z", commit, "--", path).split(b"\0")
+        if len(entry) != 2 or not entry[0]:
+            raise ReleaseRefused(f"runtime file is missing: {path}")
+        metadata, actual = entry[0].split(b"\t", 1)
+        mode, kind, object_id = metadata.decode().split()
+        if actual.decode() != path or mode not in {"100644", "100755"} or kind != "blob":
+            raise ReleaseRefused(f"runtime file is not a regular Git blob: {path}")
+        size = int(git("cat-file", "-s", object_id))
+        total += size
+        if size > 32 * 1024 * 1024 or total > 128 * 1024 * 1024:
+            raise ReleaseRefused("runtime payload exceeds size limits")
+        payload = git_bytes("cat-file", "blob", object_id)
+        payloads[path] = payload
+        inventory.append({"path": path, "size": size, "mode": mode[2:],
+                          "sha256": hashlib.sha256(payload).hexdigest()})
+        directories.update(str(parent) for parent in Path(path).parents if str(parent) != ".")
+    manifest = {
+        "format_version": 1, "kind": "runtime", "release_id": release_id,
+        "commit": commit, "tree": tree_id,
+        "selection_sha256": hashlib.sha256(selection).hexdigest(), "files": inventory,
+    }
+    manifest_bytes = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode("utf-8")
+    if len(manifest_bytes) > 2 * 1024 * 1024 or len(paths) + len(directories) + 1 > 4096:
+        raise ReleaseRefused("runtime manifest or member count exceeds limits")
+    payloads["distribution.json"] = manifest_bytes
+    modes = {record["path"]: int(record["mode"], 8) for record in inventory}
+    modes["distribution.json"] = 0o644
+    tree = io.BytesIO()
+    with tarfile.open(fileobj=tree, mode="w", format=TAR_FORMAT) as target:
+        for path in sorted(set(payloads) | directories):
+            info = tarfile.TarInfo(path)
+            if path in directories:
+                info.type = tarfile.DIRTYPE
+                info.mode = 0o755
+                target.addfile(info)
+            else:
+                info.mode = modes[path]
+                info.size = len(payloads[path])
+                target.addfile(info, io.BytesIO(payloads[path]))
+    print(f"Runtime payload: {len(paths)} files, {total} bytes")
+    print(f"Manifest SHA-256: {hashlib.sha256(manifest_bytes).hexdigest()}")
+    return tree.getvalue(), manifest
+
+
+def prepare_runtime_release(release_id, commit, output_dir):
+    stable = re.fullmatch(r"v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)", release_id)
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("Expected an exact 40-character lowercase hex commit SHA")
+    if not stable and release_id != f"installer-dev-{commit}":
+        raise ValueError("Expected a semantic version or installer-dev-<exact commit>")
+    changes = working_tree_changes()
+    if changes:
+        raise ReleaseRefused("the working tree has uncommitted changes: " + ", ".join(changes))
+    resolved = resolve_commit(commit)
+    epoch = source_date_epoch(resolved)
+    tree_tar, manifest = runtime_tree(resolved, release_id)
+    out = Path(output_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    archive_name = f"gowave-auto-nginx-runtime-{release_id}-{resolved[:12]}.tar.gz"
+    archive = out / archive_name
+    sidecar = out / (archive_name + ".sha256")
+    with tempfile.TemporaryDirectory(prefix=".runtime-build-", dir=out) as scratch:
+        candidate = Path(scratch) / archive_name
+        write_archive(candidate, tree_tar, epoch)
+        if candidate.stat().st_size > 64 * 1024 * 1024:
+            raise ReleaseRefused("compressed runtime exceeds 64 MiB")
+        data = candidate.read_bytes()
+        digest = hashlib.sha256(data).hexdigest()
+        checksum = (f"{digest}  {archive_name}\n# commit {resolved}\n"
+                    f"# tree {manifest['tree']}\n# kind runtime\n# release {release_id}\n").encode()
+        for destination, content in ((archive, data), (sidecar, checksum)):
+            if destination.is_symlink() or (destination.exists() and (
+                    not destination.is_file() or destination.read_bytes() != content)):
+                raise ReleaseRefused(f"refusing to overwrite different artifact: {destination.name}")
+        candidate_sidecar = Path(scratch) / sidecar.name
+        with candidate_sidecar.open("xb") as stream:
+            stream.write(checksum)
+            stream.flush()
+            os.fsync(stream.fileno())
+        for source, destination in ((candidate, archive), (candidate_sidecar, sidecar)):
+            os.chmod(source, 0o644)
+            try:
+                os.link(source, destination)
+            except FileExistsError:
+                if destination.is_symlink() or not destination.is_file() or destination.read_bytes() != source.read_bytes():
+                    raise ReleaseRefused(f"artifact appeared with different bytes: {destination.name}") from None
+        directory = os.open(out, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+    print(f"Release Archive: {archive}\nSHA-256 Checksum: {digest}")
+    return digest
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("tag", help="Release tag (e.g. v1.0.0)")
     parser.add_argument("commit", help="40-hex commit SHA")
     parser.add_argument("output", help="Output directory for release assets")
+    parser.add_argument("--kind", choices=("source", "runtime"), default="source")
     args = parser.parse_args()
 
     try:
-        prepare_release(args.tag, args.commit, args.output)
+        builder = prepare_runtime_release if args.kind == "runtime" else prepare_release
+        builder(args.tag, args.commit, args.output)
     except Exception as e:
         print(f"Error preparing release: {e}", file=sys.stderr)
         return 1

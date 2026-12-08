@@ -2,7 +2,7 @@
 
 Generated from `tests/cases/catalog.yaml`; do not edit by hand.
 
-Live scenarios: 130 — container 116, partial 12, live-only 2.
+Live scenarios: 131 — container 117, partial 12, live-only 2.
 
 | Live requirement group | Scenarios | Container | Partial | Live-only |
 |---|---:|---:|---:|---:|
@@ -29,7 +29,7 @@ Live scenarios: 130 — container 116, partial 12, live-only 2.
 | Pair-Wide Run Locking | 2 | 2 | 0 | 0 |
 | Shared Mutation Lock Across All Management Entry Points | 3 | 3 | 0 | 0 |
 | Durable Run State for Partial CLI Modes | 2 | 2 | 0 | 0 |
-| Redacted Diagnostic Artifact Collection | 2 | 2 | 0 | 0 |
+| Redacted Diagnostic Artifact Collection | 3 | 3 | 0 | 0 |
 | Result Status Semantics | 3 | 3 | 0 | 0 |
 | Local Operator Credential Bootstrap and Cleanup | 2 | 0 | 2 | 0 |
 | Per-Case Data-Plane Packet Evidence | 3 | 3 | 0 | 0 |
@@ -159,6 +159,7 @@ be published.
 | STATE-02 | container | pre-push | Partial mode cannot resume a different run or repeat completed installation | Durable Run State for Partial CLI Modes |
 | RED-01 | container | pre-push | Redacted copy of credentials file | Redacted Diagnostic Artifact Collection |
 | RED-02 | container | pre-push | Diagnostic files contain required safe fields | Redacted Diagnostic Artifact Collection |
+| RED-03 | container | pre-push | Collector failure cannot publish request data | Redacted Diagnostic Artifact Collection |
 | RES-01 | container | pre-push | PASS requires all active Data Plane runtime cases | Result Status Semantics |
 | RES-02 | container | pre-push | Vision-enabled PASS requires all active runtime cases | Result Status Semantics |
 | RES-03 | container | pre-push | result.json schema fields present | Result Status Semantics |
@@ -205,6 +206,9 @@ be published.
 ## Podman-first cases awaiting live promotion
 
 - **AIO-INSTALL** — promotion target: All-in-One Master VPS Installation Verification
+- **DIST-RUNTIME** — promotion target: Trustworthy result and diagnostics
+- **DIST-RUNTIME-REFUSED** — promotion target: Trustworthy result and diagnostics
+- **DIST-BOOTSTRAP** — promotion target: Trustworthy result and diagnostics
 - **PO-UNREACHABLE** — promotion target: Independent Panel-only acceptance topology
 - **AIO-UNREACHABLE** — promotion target: Independent All-in-One acceptance topology
 - **MN-NODE-NAME** — promotion target: Distributed Worker VPS Deployment Verification
@@ -213,6 +217,7 @@ be published.
 - **AIO-AUTH** — promotion target: All-in-One Master VPS Installation Verification
 - **AIO-CLIENT** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-SERVED** — promotion target: Real Subscription Delivery and User-Agent Policy
+- **SUB-COMPAT** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-B64** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-UA-ABSENT** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-UA-BLANK** — promotion target: Real Subscription Delivery and User-Agent Policy
@@ -220,6 +225,8 @@ be published.
 - **SUB-EDGE-BAD** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **NGX-HYGIENE** — promotion target: All-in-One Master VPS Installation Verification
 - **NGX-SCANNER** — promotion target: All-in-One Master VPS Installation Verification
+- **MN-LOG-SAFE** — promotion target: All-in-One Master VPS Installation Verification
+- **NGX-LOG-SAFE** — promotion target: All-in-One Master VPS Installation Verification
 - **PRE-INPUTS** — promotion target: All-in-One Master VPS Installation Verification
 - **PRE-INPUTS-BAD** — promotion target: All-in-One Master VPS Installation Verification
 - **SUB-JSON-SHAPES** — promotion target: Real Subscription Delivery and User-Agent Policy
@@ -311,8 +318,11 @@ be published.
 - **FW-07** — promotion target: Security and network isolation verification
 - **DOT-853** — promotion target: Security and network isolation verification
 - **DOT-RESTORE** — promotion target: Security and network isolation verification
+- **DOT-TRANSITION** — promotion target: Security and network isolation verification
+- **MN-DOT-TRANSITION** — promotion target: Security and network isolation verification
 - **NGX-PIN** — promotion target: Independent Multi-Node acceptance topology
 - **MN-WORKER-RESUME** — promotion target: Distributed Worker VPS Deployment Verification
+- **MN-RESUME-IDENTITY** — promotion target: Distributed Worker VPS Deployment Verification
 - **MN-COMPOSED-MIXED** — promotion target: Distributed Worker VPS Deployment Verification
 - **AIO-DP-REALITY-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-REALITY-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
@@ -322,6 +332,8 @@ be published.
 - **AIO-DP-WS-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-TROJAN-GRPC-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-TROJAN-GRPC-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **AIO-DP-HYSTERIA2-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **AIO-DP-HYSTERIA2-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-VISION-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-VISION-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-MATRIX** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
@@ -333,6 +345,8 @@ be published.
 - **MN-DP-master-WS-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-master-TROJAN-GRPC-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-master-TROJAN-GRPC-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-master-HYSTERIA2-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-master-HYSTERIA2-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-master-VISION-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-master-VISION-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-worker-REALITY-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
@@ -343,6 +357,8 @@ be published.
 - **MN-DP-worker-WS-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-worker-TROJAN-GRPC-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-worker-TROJAN-GRPC-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-worker-HYSTERIA2-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-worker-HYSTERIA2-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-worker-VISION-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-DP-worker-VISION-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-MATRIX** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints

@@ -117,10 +117,10 @@ class TestClusterSubscriptionInventory(unittest.TestCase):
 
     def test_the_protocol_split_follows_the_per_node_configuration(self):
         expected = {
-            (False, False): {"vless": 6, "trojan": 2},
-            (True, False): {"vless": 7, "trojan": 2},
-            (False, True): {"vless": 7, "trojan": 2},
-            (True, True): {"vless": 8, "trojan": 2},
+            (False, False): {"vless": 6, "trojan": 2, "hysteria2": 2},
+            (True, False): {"vless": 7, "trojan": 2, "hysteria2": 2},
+            (False, True): {"vless": 7, "trojan": 2, "hysteria2": 2},
+            (True, True): {"vless": 8, "trojan": 2, "hysteria2": 2},
         }
         for flags, counts in expected.items():
             product = self._product(*flags)
@@ -129,8 +129,9 @@ class TestClusterSubscriptionInventory(unittest.TestCase):
     def test_the_single_node_product_keeps_its_own_inventory(self):
         product = aio.AioProduct(FakePodman())
         self.assertIsNone(product.subscription_inbounds_override)
-        self.assertEqual(product.subscription_inbound_count, 4)
-        self.assertEqual(aio.subscription_protocol_counts(product), {"vless": 3, "trojan": 1})
+        self.assertEqual(product.subscription_inbound_count, 5)
+        self.assertEqual(aio.subscription_protocol_counts(product),
+                         {"vless": 3, "trojan": 1, "hysteria2": 1})
 
 
 class _ClusterHost(StubEngineHost):
@@ -235,22 +236,24 @@ class TestWorkerSubscriptionCases(unittest.TestCase):
             record["sni"] = (topology.WORKER_REALITY_DOMAIN
                              if record["sni"] == topology.REALITY_DOMAIN else topology.WORKER_DOMAIN)
         engine = engine_representations({
-            "base64.link_count": 8,
-            "xray_json.entries": 8,
+            "base64.link_count": 10,
+            "xray_json.entries": 10,
             "xray_json.dials": dials + worker_dials,
-            "mihomo.proxies": 8,
+            "mihomo.proxies": 10,
             "mihomo.proxy_endpoints": [
                 {"name": "REALITY", "type": "vless", "server": topology.PANEL_DOMAIN},
                 {"name": "XHTTP", "type": "vless", "server": topology.PANEL_DOMAIN},
                 {"name": "WS", "type": "vless", "server": topology.PANEL_DOMAIN},
                 {"name": "TROJAN", "type": "trojan", "server": topology.PANEL_DOMAIN},
+                {"name": "HYSTERIA2", "type": "hysteria2", "server": topology.PANEL_DOMAIN},
                 {"name": "REALITY-worker", "type": "vless", "server": topology.WORKER_DOMAIN},
                 {"name": "XHTTP-worker", "type": "vless", "server": topology.WORKER_DOMAIN},
                 {"name": "WS-worker", "type": "vless", "server": topology.WORKER_DOMAIN},
                 {"name": "TROJAN-worker", "type": "trojan", "server": topology.WORKER_DOMAIN},
+                {"name": "HYSTERIA2-worker", "type": "hysteria2", "server": topology.WORKER_DOMAIN},
             ],
             "clash.proxies": 2,
-            "singbox.outbounds": 8,
+            "singbox.outbounds": 10,
         })
         product = self._product(
             engine, served_facts({"hosts.records": records + worker_records}),
@@ -258,8 +261,8 @@ class TestWorkerSubscriptionCases(unittest.TestCase):
         product.subscription_inbounds_override = cluster
         evidence = aio.case_subscriptions(product)
         self.assertEqual(evidence["clash_proxies"], 2)
-        self.assertEqual(evidence["mihomo_proxies"], 8)
-        self.assertEqual(evidence["host_records"], 8)
+        self.assertEqual(evidence["mihomo_proxies"], 10)
+        self.assertEqual(evidence["host_records"], 10)
         self.assertEqual(evidence["host_record_mismatches"], 0)
 
 

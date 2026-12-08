@@ -184,6 +184,290 @@ def map_lookup(entries, subject):
 
 
 class TestNginxRouting(unittest.TestCase):
+    def test_renderers_propagate_write_failure_in_conditional(self):
+        commands = (
+            'generate_stream_config panel.example reality.example /dev/full /nonexistent',
+            'generate_bootstrap_acme_vhost panel.example reality.example /dev/full /nonexistent',
+            'generate_production_http_vhost panel.example reality.example /dev/full /nonexistent',
+            'generate_panel_https_vhost panel.example /dev/full nginx /tmp',
+        )
+        for command in commands:
+            with self.subTest(renderer=command.split()[0]):
+                script = f'source "{NGINX_SH}"; if {command}; then exit 9; fi'
+                result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_production_transaction_restores_config_after_generation_or_activation_failure(self):
+        source = (REPO_ROOT / "gowave-auto.sh").read_text()
+        start = source.index("activate_production_nginx() (")
+        end = source.index("\n)\n", start) + 2
+        function = source[start:end]
+        for failure in ("generation", "activation"):
+            with self.subTest(failure=failure), tempfile.TemporaryDirectory() as tmpdir:
+                root = Path(tmpdir) / "nginx"
+                (root / "conf.d").mkdir(parents=True)
+                (root / "stream-enabled").mkdir()
+                (root / "modules-enabled").mkdir()
+                module_target = root / "modules-enabled/stream.conf"
+                module_target.write_text("load_module modules/ngx_stream_module.so;")
+                module_link = root / "modules-enabled/50-mod-stream.conf"
+                module_link.symlink_to(module_target.name)
+                original = root / "conf.d/gowave-http.conf"
+                original.write_text("old managed config")
+                foreign = root / "conf.d/foreign.conf"
+                foreign.write_text("foreign")
+                log = Path(tmpdir) / "old.log"
+                log.write_text("historic log")
+                cover = Path(tmpdir) / "cover"
+                cover.mkdir()
+                (cover / "index.html").write_text("old cover")
+                script = f'''source "{REPO_ROOT}/modules/tempdir.sh"
+{function}
+COVER_REALITY_ROOT="{cover}"
+systemctl() {{ return 0; }}
+ensure_nginx_stream_block() {{ printf changed > "$1"; }}
+generate_stream_config() {{ printf stream > "$3"; }}
+generate_production_http_vhost() {{ printf new > "$3"; [[ {failure} != generation ]]; }}
+generate_panel_https_vhost() {{ printf panel > "$2"; }}
+generate_decoy_vhost() {{ printf decoy > "$2"; printf changed > "$COVER_REALITY_ROOT/index.html"; }}
+generate_vision_fallback_vhost() {{ printf vision > "$2"; }}
+reload_nginx_strict() {{ [[ {failure} != activation ]] || [[ $(cat "{original}") == 'old managed config' ]]; }}
+if activate_production_nginx "{root}" panel reality vision cover all-in-one p r; then exit 9; fi
+'''
+                result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(original.read_text(), "old managed config")
+                self.assertEqual(foreign.read_text(), "foreign")
+                self.assertTrue(module_link.is_symlink())
+                self.assertEqual(module_target.read_text(), "load_module modules/ngx_stream_module.so;")
+                self.assertEqual(log.read_text(), "historic log")
+                self.assertEqual((cover / "index.html").read_text(), "old cover")
+                self.assertFalse((root / "nginx.conf").exists())
+                self.assertFalse((root / "stream-enabled/gowave-stream.conf").exists())
+                self.assertFalse((root / "conf.d/gowave-panel.conf").exists())
+                self.assertFalse((root / "conf.d/gowave-vision-fallback.conf").exists())
+
+    def test_transaction_reports_extra_cover_files_without_discarding_snapshot(self):
+        source = (REPO_ROOT / "gowave-auto.sh").read_text()
+        start = source.index("activate_production_nginx() (")
+        function = source[start:source.index("\n)\n", start) + 2]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "nginx"
+            for name in ("conf.d", "stream-enabled", "modules-enabled"):
+                (root / name).mkdir(parents=True, exist_ok=True)
+            cover = Path(tmpdir) / "cover"
+            cover.mkdir()
+            (cover / "index.html").write_text("old")
+            script = f'''source "{REPO_ROOT}/modules/tempdir.sh"
+{function}
+COVER_REALITY_ROOT="{cover}"
+systemctl() {{ return 0; }}
+ensure_nginx_stream_block() {{ :; }}
+generate_stream_config() {{ :; }}
+generate_production_http_vhost() {{ :; }}
+generate_panel_https_vhost() {{ :; }}
+generate_decoy_vhost() {{ printf new > "$COVER_REALITY_ROOT/extra"; }}
+generate_vision_fallback_vhost() {{ :; }}
+reload_nginx_strict() {{ return 1; }}
+mkdir() {{ if [[ "$1" == -p && "$2" == /var/lib/gowave-auto-nginx/recovery ]]; then return 1; fi; command mkdir "$@"; }}
+if activate_production_nginx "{root}" panel reality vision cover all-in-one p r; then exit 9; fi
+'''
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                                    env={**os.environ, "TMPDIR": tmpdir})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("cover contents differ", result.stderr)
+            self.assertIn("snapshot retained at", result.stderr)
+            snapshots = list(Path(tmpdir).glob("tmp.*/cover/index.html"))
+            self.assertEqual(len(snapshots), 1)
+            self.assertEqual(snapshots[0].read_text(), "old")
+            self.assertEqual((cover / "extra").read_text(), "new")
+
+    def test_transaction_refuses_cover_symlink_created_during_activation(self):
+        source = (REPO_ROOT / "gowave-auto.sh").read_text()
+        start = source.index("activate_production_nginx() (")
+        function = source[start:source.index("\n)\n", start) + 2]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "nginx"
+            for name in ("conf.d", "stream-enabled", "modules-enabled"):
+                (root / name).mkdir(parents=True, exist_ok=True)
+            cover = Path(tmpdir) / "cover"
+            cover.mkdir()
+            (cover / "index.html").write_text("old")
+            foreign = Path(tmpdir) / "foreign"
+            foreign.mkdir()
+            (foreign / "index.html").write_text("foreign")
+            script = f'''source "{REPO_ROOT}/modules/tempdir.sh"
+{function}
+COVER_REALITY_ROOT="{cover}"
+systemctl() {{ return 0; }}
+ensure_nginx_stream_block() {{ :; }}
+generate_stream_config() {{ :; }}
+generate_production_http_vhost() {{ :; }}
+generate_panel_https_vhost() {{ :; }}
+generate_decoy_vhost() {{ mv "$COVER_REALITY_ROOT" "${{COVER_REALITY_ROOT}}.saved"; ln -s "{foreign}" "$COVER_REALITY_ROOT"; }}
+generate_vision_fallback_vhost() {{ :; }}
+reload_nginx_strict() {{ return 1; }}
+mkdir() {{ if [[ "$1" == -p && "$2" == /var/lib/gowave-auto-nginx/recovery ]]; then return 1; fi; command mkdir "$@"; }}
+if activate_production_nginx "{root}" panel reality vision cover all-in-one p r; then exit 9; fi
+'''
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                                    env={**os.environ, "TMPDIR": tmpdir})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("cover root changed type", result.stderr)
+            self.assertIn("snapshot retained at", result.stderr)
+            self.assertEqual((foreign / "index.html").read_text(), "foreign")
+            self.assertTrue(cover.is_symlink())
+            snapshots = list(Path(tmpdir).glob("tmp.*/cover/index.html"))
+            self.assertEqual(len(snapshots), 1)
+            self.assertEqual(snapshots[0].read_text(), "old")
+
+    def test_transaction_refuses_nested_cover_symlink(self):
+        source = (REPO_ROOT / "gowave-auto.sh").read_text()
+        start = source.index("activate_production_nginx() (")
+        function = source[start:source.index("\n)\n", start) + 2]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "nginx"
+            for name in ("conf.d", "stream-enabled", "modules-enabled"):
+                (root / name).mkdir(parents=True, exist_ok=True)
+            cover = Path(tmpdir) / "cover"
+            (cover / "assets").mkdir(parents=True)
+            (cover / "assets/index.html").write_text("old")
+            foreign = Path(tmpdir) / "foreign"
+            foreign.mkdir()
+            (foreign / "index.html").write_text("foreign")
+            script = f'''source "{REPO_ROOT}/modules/tempdir.sh"
+{function}
+COVER_REALITY_ROOT="{cover}"
+systemctl() {{ return 0; }}
+ensure_nginx_stream_block() {{ :; }}
+generate_stream_config() {{ :; }}
+generate_production_http_vhost() {{ :; }}
+generate_panel_https_vhost() {{ :; }}
+generate_decoy_vhost() {{ mv "$COVER_REALITY_ROOT/assets" "$COVER_REALITY_ROOT/saved"; ln -s "{foreign}" "$COVER_REALITY_ROOT/assets"; }}
+generate_vision_fallback_vhost() {{ :; }}
+reload_nginx_strict() {{ return 1; }}
+mkdir() {{ if [[ "$1" == -p && "$2" == /var/lib/gowave-auto-nginx/recovery ]]; then return 1; fi; command mkdir "$@"; }}
+if activate_production_nginx "{root}" panel reality vision cover all-in-one p r; then exit 9; fi
+'''
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                                    env={**os.environ, "TMPDIR": tmpdir})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("cover tree contains a symlink", result.stderr)
+            self.assertIn("snapshot retained at", result.stderr)
+            self.assertEqual((foreign / "index.html").read_text(), "foreign")
+            self.assertEqual(len(list(Path(tmpdir).glob("tmp.*/cover/assets/index.html"))), 1)
+
+    def test_transaction_refuses_cover_restore_when_inspection_fails(self):
+        source = (REPO_ROOT / "gowave-auto.sh").read_text()
+        start = source.index("activate_production_nginx() (")
+        function = source[start:source.index("\n)\n", start) + 2]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "nginx"
+            for name in ("conf.d", "stream-enabled", "modules-enabled"):
+                (root / name).mkdir(parents=True, exist_ok=True)
+            cover = Path(tmpdir) / "cover"
+            cover.mkdir()
+            (cover / "index.html").write_text("old")
+            script = f'''source "{REPO_ROOT}/modules/tempdir.sh"
+{function}
+COVER_REALITY_ROOT="{cover}"
+systemctl() {{ return 0; }}
+ensure_nginx_stream_block() {{ :; }}
+generate_stream_config() {{ :; }}
+generate_production_http_vhost() {{ :; }}
+generate_panel_https_vhost() {{ :; }}
+generate_decoy_vhost() {{ printf changed > "$COVER_REALITY_ROOT/index.html"; }}
+generate_vision_fallback_vhost() {{ :; }}
+reload_nginx_strict() {{ return 1; }}
+find() {{ return 1; }}
+mkdir() {{ if [[ "$1" == -p && "$2" == /var/lib/gowave-auto-nginx/recovery ]]; then return 1; fi; command mkdir "$@"; }}
+if activate_production_nginx "{root}" panel reality vision cover all-in-one p r; then exit 9; fi
+'''
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                                    env={**os.environ, "TMPDIR": tmpdir})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("cover tree could not be inspected", result.stderr)
+            self.assertIn("snapshot retained at", result.stderr)
+            self.assertEqual((cover / "index.html").read_text(), "changed")
+            snapshots = list(Path(tmpdir).glob("tmp.*/cover/index.html"))
+            self.assertEqual(len(snapshots), 1)
+            self.assertEqual(snapshots[0].read_text(), "old")
+
+    def test_transaction_retains_snapshot_when_interrupted(self):
+        source = (REPO_ROOT / "gowave-auto.sh").read_text()
+        start = source.index("activate_production_nginx() (")
+        function = source[start:source.index("\n)\n", start) + 2]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "nginx"
+            for name in ("conf.d", "stream-enabled", "modules-enabled"):
+                (root / name).mkdir(parents=True, exist_ok=True)
+            original = root / "conf.d/gowave-http.conf"
+            original.write_text("old")
+            cover = Path(tmpdir) / "cover"
+            cover.mkdir()
+            (cover / "index.html").write_text("cover-before")
+            script = f'''source "{REPO_ROOT}/modules/tempdir.sh"
+{function}
+COVER_REALITY_ROOT="{cover}"
+systemctl() {{ return 0; }}
+ensure_nginx_stream_block() {{ kill -TERM "$BASHPID"; }}
+if activate_production_nginx "{root}" panel reality vision cover all-in-one p r; then exit 9; fi
+'''
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                                    env={**os.environ, "TMPDIR": tmpdir})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("activation interrupted; snapshot retained at", result.stderr)
+            self.assertEqual(original.read_text(), "old")
+            snapshots = list(Path(tmpdir).glob("tmp.*/cover/index.html"))
+            self.assertEqual(len(snapshots), 1)
+            self.assertEqual(snapshots[0].read_text(), "cover-before")
+            snapshot = snapshots[0].parent.parent
+            paths = snapshot.joinpath("paths.nul").read_bytes().split(b"\0")
+            index = paths.index(os.fsencode(original))
+            self.assertEqual(snapshot.joinpath(str(index)).read_text(), "old")
+            self.assertEqual(snapshot.joinpath("cover-root").read_text().strip(), str(cover))
+            self.assertEqual(snapshot.joinpath("nginx-was-active").read_text().strip(), "1")
+
+    def test_transaction_refuses_mutation_when_snapshot_sync_fails(self):
+        source = (REPO_ROOT / "gowave-auto.sh").read_text()
+        start = source.index("activate_production_nginx() (")
+        function = source[start:source.index("\n)\n", start) + 2]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir) / "nginx"
+            for name in ("conf.d", "stream-enabled", "modules-enabled"):
+                (root / name).mkdir(parents=True, exist_ok=True)
+            original = root / "conf.d/gowave-http.conf"
+            original.write_text("old")
+            cover = Path(tmpdir) / "cover"
+            cover.mkdir()
+            script = f'''source "{REPO_ROOT}/modules/tempdir.sh"
+{function}
+COVER_REALITY_ROOT="{cover}"
+sync() {{ return 1; }}
+ensure_nginx_stream_block() {{ printf modified > "{original}"; }}
+if activate_production_nginx "{root}" panel reality vision cover all-in-one p r; then exit 9; fi
+'''
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
+                                    env={**os.environ, "TMPDIR": tmpdir})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(original.read_text(), "old")
+
+    def test_reload_refuses_invalid_configuration_even_in_conditional(self):
+        source = (REPO_ROOT / "gowave-auto.sh").read_text()
+        start = source.index("reload_nginx_strict() {")
+        end = source.index("\n}\n", start) + 2
+        function = source[start:end]
+        with tempfile.TemporaryDirectory() as tmpdir:
+            marker = Path(tmpdir) / "reloaded"
+            script = f'''{function}
+nginx() {{ return 1; }}
+systemctl() {{ touch "{marker}"; return 0; }}
+if reload_nginx_strict; then exit 9; fi
+'''
+            result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertFalse(marker.exists())
+
     def test_ensure_nginx_stream_block(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
@@ -351,10 +635,15 @@ class TestNginxRouting(unittest.TestCase):
                 if "add_header" in line:
                     self.assertIn("always", line, f"header without `always`: {line.strip()}")
 
-    def test_panel_vhost_subscription_access_log_is_off(self):
+    def test_panel_vhost_subscription_logs_only_safe_refusals(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             c = render_panel_vhost(tmpdir)
-            self.assertIn("access_log off;", nginx_block(c, "location ^~ /api/sub/"))
+            self.assertIn("log_format gowave_panel_refusal 'refusal $status';", c)
+            self.assertIn("set $gowave_panel_refused 0;", c)
+            self.assertIn("set $gowave_panel_refused 1;", nginx_block(c, "if ($gowave_sub_path_bad)"))
+            self.assertIn("set $gowave_panel_refused 1;\n        return 444;", c)
+            self.assertNotIn("map $status $gowave_panel_refused", c)
+            self.assertIn("access_log /var/log/nginx/gowave-http-refusal.log gowave_panel_refusal if=$gowave_panel_refused;", nginx_block(c, "location ^~ /api/sub/"))
             # The transports keep the suppression they already had.
             self.assertIn("access_log off;", nginx_block(c, "location ^~ /xhttp-down/"))
             self.assertIn("access_log off;", nginx_block(c, "location = /ws {"))
@@ -518,7 +807,9 @@ class TestNginxRouting(unittest.TestCase):
             c = out.read_text()
             self.assertIn("server_name reality.example.com;", c)
             self.assertIn("ssl_protocols TLSv1.3;", c)
-            self.assertIn("access_log /var/log/nginx/gowave-decoy-access.log combined;", c)
+            self.assertIn("log_format gowave_cover 'cover $time_iso8601 $remote_addr $status';", c)
+            self.assertIn("access_log /var/log/nginx/gowave-decoy-access.log gowave_cover;", c)
+            self.assertIn("error_log /dev/null;", c)
             self.assertIn(f"root {cover_dir};", c)
             # The decoy is a static site, not an nginx: a response that names the
             # build and the distribution is a fingerprint the site does not need.
@@ -745,7 +1036,10 @@ class TestNginxRouting(unittest.TestCase):
             self.assertIn("return 301 https://$host$request_uri;", http_conf)
 
             decoy_conf = decoy.read_text()
-            self.assertIn("server_name reality.example.com example.com www.example.com;", decoy_conf)
+            # The site names are one block; the verified alias is a redirect.
+            self.assertIn("server_name reality.example.com example.com;", decoy_conf)
+            self.assertIn("server_name www.example.com;", decoy_conf)
+            self.assertIn("return 301 https://example.com$request_uri;", decoy_conf)
             self.assertIn("error_page 404 /404.html;", decoy_conf)
             self.assertTrue((cover_dir / "index.html").exists())
             self.assertNotIn("{{", (cover_dir / "index.html").read_text())
@@ -794,6 +1088,14 @@ class TestNginxRouting(unittest.TestCase):
             self.assertEqual(res2.returncode, 0, res2.stderr)
             c2 = out.read_text()
             self.assertIn("server_name panel.example.com reality.example.com vision.example.com;", c2)
+            self.assertIn("listen 80 default_server;", c2)
+            self.assertIn("error_log /dev/null;", c2)
+
+            cmd3 = f'source "{NGINX_SH}" && generate_bootstrap_acme_vhost "panel.example.com" "reality.example.com" "{out}" "{inet6}" "" "" no'
+            res3 = subprocess.run(["bash", "-c", cmd3], capture_output=True, text=True)
+            self.assertEqual(res3.returncode, 0, res3.stderr)
+            self.assertIn("listen 80;", out.read_text())
+            self.assertNotIn("default_server", out.read_text())
 
     def test_generate_production_http_vhost(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1014,38 +1316,66 @@ class TestNginxRouting(unittest.TestCase):
             self.assertIn(f"SSL_CERT_FILE={ca_file}", res.stdout)
 
     def test_renewal_dry_run_proves_one_named_lineage(self):
-        """A dry run stores nothing, so it names only the lineages this run owns."""
+        """A dry run stores nothing, targets staging without random sleep, and names one owned lineage."""
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             bin_dir = tmp / "bin"
             bin_dir.mkdir()
-            calls = tmp / "calls.log"
+            calls = tmp / "calls.jsonl"
             fake_certbot = bin_dir / "certbot"
             fake_certbot.write_text(
-                "#!/usr/bin/env bash\n"
-                f'printf "%s\\n" "$*" >> "{calls}"\n'
-                'exit "${FAKE_CERTBOT_STATUS:-0}"\n'
+                "#!/usr/bin/env python3\n"
+                "import json, os, sys\n"
+                f"with open({str(calls)!r}, 'a', encoding='utf-8') as f:\n"
+                "    f.write(json.dumps({\n"
+                "        'argv': sys.argv[1:],\n"
+                "        'REQUESTS_CA_BUNDLE': os.environ.get('REQUESTS_CA_BUNDLE', ''),\n"
+                "        'SSL_CERT_FILE': os.environ.get('SSL_CERT_FILE', ''),\n"
+                "    }) + '\\n')\n"
+                "raise SystemExit(int(os.environ.get('FAKE_CERTBOT_STATUS', '0')))\n",
+                encoding="utf-8",
             )
             fake_certbot.chmod(0o755)
 
             env = os.environ.copy()
             env["PATH"] = f"{bin_dir}:{env['PATH']}"
+            env.pop("GOWAVE_ACME_SERVER", None)
+            env.pop("GOWAVE_ACME_TEST_MODE", None)
             command = (f'source "{NGINX_SH}" && verify_renewal_dry_run '
-                       '"cover2.example.net-0001" '
-                       '"--server" "https://acme-v02.api.letsencrypt.org/directory"')
+                       '"cover2.example.net-0001"')
             result = subprocess.run(["bash", "-c", command],
                                     capture_output=True, text=True, env=env)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("Verifying renewal of the cover2.example.net-0001 lineage",
                           result.stdout)
-            argv = calls.read_text().splitlines()
-            self.assertEqual(len(argv), 1, argv)
-            self.assertIn("renew --dry-run", argv[0])
-            self.assertIn("--cert-name cover2.example.net-0001", argv[0])
-            self.assertIn("--non-interactive", argv[0])
-            self.assertIn("--server https://acme-v02.api.letsencrypt.org/directory", argv[0])
-            self.assertNotIn("certonly", argv[0],
-                             "a dry run renews, it does not issue")
+            records = [json.loads(line) for line in calls.read_text(encoding="utf-8").splitlines()]
+            self.assertEqual(len(records), 1, records)
+            argv = records[0]["argv"]
+            self.assertEqual(argv[:2], ["renew", "--dry-run"])
+            self.assertIn("--cert-name", argv)
+            self.assertEqual(argv[argv.index("--cert-name") + 1], "cover2.example.net-0001")
+            self.assertIn("--non-interactive", argv)
+            self.assertIn("--no-random-sleep-on-renew", argv)
+            self.assertIn("--server", argv)
+            self.assertEqual(
+                argv[argv.index("--server") + 1],
+                "https://acme-staging-v02.api.letsencrypt.org/directory",
+            )
+            self.assertNotIn("certonly", argv, "a dry run renews, it does not issue")
+            self.assertNotIn("--run-deploy-hooks", argv)
+            self.assertEqual(records[0]["REQUESTS_CA_BUNDLE"], "")
+            self.assertEqual(records[0]["SSL_CERT_FILE"], "")
+
+            # Extra arbitrary issuance arguments must not be forwarded to renew --dry-run.
+            extra_cmd = (f'source "{NGINX_SH}" && verify_renewal_dry_run '
+                         '"cover2.example.net-0001" '
+                         '"--server" "https://acme-v02.api.letsencrypt.org/directory"')
+            extra = subprocess.run(["bash", "-c", extra_cmd],
+                                   capture_output=True, text=True, env=env)
+            self.assertNotEqual(extra.returncode, 0,
+                                "verify_renewal_dry_run must reject arbitrary forwarded arguments")
+            self.assertEqual(len(calls.read_text(encoding="utf-8").splitlines()), 1,
+                             "rejected extra arguments must not invoke certbot")
 
             env["FAKE_CERTBOT_STATUS"] = "7"
             refused = subprocess.run(["bash", "-c", command],
@@ -1058,10 +1388,12 @@ class TestNginxRouting(unittest.TestCase):
         script = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
         body = script[script.index("cmd_install() {"):]
         body = body[:body.index("\n}\n")]
-        production = body.index('generate_panel_https_vhost "$panel_domain"')
-        live = body.index("reload_nginx_strict", production)
+        production = body.index('activate_production_nginx /etc/nginx')
+        transaction = script[script.index('activate_production_nginx() ('):script.index('\n)\n', script.index('activate_production_nginx() ('))]
+        self.assertIn('generate_panel_https_vhost "$panel"', transaction)
+        self.assertIn('reload_nginx_strict', transaction)
         dry_run = body.index("verify_renewal_dry_run")
-        self.assertLess(live, dry_run, "the renewal path is the live production vhost")
+        self.assertLess(production, dry_run, "the renewal path is the live production vhost")
         self.assertLess(dry_run, body.index("# Step 6: GoWave Panel Native Installation"))
         self.assertIn('for owned_lineage in "$panel_lineage" "$reality_lineage" '
                       '${vision_lineage:+"$vision_lineage"}; do', body)
@@ -1456,8 +1788,9 @@ class TestNginxRouting(unittest.TestCase):
             '--cert-name "$reality_lineage"',
             '--cert-name "$vision_lineage"',
             'verify_acme_certificate "$panel_domain" "$panel_live"',
-            'generate_panel_https_vhost "$panel_domain" "/etc/nginx/conf.d/gowave-panel.conf" nginx "$panel_live"',
-            '"$cover_domain" "$reality_live"',
+            'activate_production_nginx /etc/nginx "$panel_domain" "$reality_domain" "$vision_domain" "$cover_domain" "$install_mode" "$panel_live" "$reality_live"',
+            'generate_panel_https_vhost "$panel" "$root/conf.d/gowave-panel.conf" nginx "$panel_live"',
+            '"$cover" "$reality_live"',
             'GOWAVE_VISION_CERT_DIR="${vision_live}"',
         ):
             self.assertIn(expected, installer)

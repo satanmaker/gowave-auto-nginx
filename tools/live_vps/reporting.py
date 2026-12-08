@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -127,37 +128,60 @@ def collect_diagnostics(
     master_ssh: Optional[SSHClient] = None,
     worker_ssh: Optional[SSHClient] = None,
 ) -> None:
-    """Collect diagnostic dumps from Master and Worker VPS, redacting all sensitive output."""
-    diag_dir = artifact_dir / "diagnostics"
-
-    dump_cmds = {
-        "uname.txt": "uname -a",
-        "os-release.txt": "cat /etc/os-release",
-        "systemd-status.txt": "systemctl status gowave gowave-node nginx fail2ban 2>/dev/null || true",
-        "listeners.txt": "ss -tlnp",
-        "nginx-test.txt": "nginx -t 2>&1 || true",
-        "ufw-status.txt": "ufw status verbose 2>/dev/null || iptables -S 2>/dev/null || true",
-        "cert-metadata.txt": "openssl x509 -in /etc/letsencrypt/live/*/fullchain.pem -noout -subject -issuer -dates 2>/dev/null || true",
+    """Collect bounded service and listener facts without exporting remote output."""
+    commands = {
+        "nginx_config": "nginx -t >/dev/null 2>&1",
+        **{f"{unit}_active": f"systemctl is-active --quiet {unit}"
+           for unit in ("gowave", "gowave-node", "nginx", "fail2ban")},
+        **{f"tcp_{port}": f"out=$(ss -H -ltn 'sport = :{port}' 2>/dev/null) || exit 2; [ -n \"$out\" ]"
+           for port in (22, 80, 443, 3000, 3002)},
+        **{f"udp_{port}": f"out=$(ss -H -lun 'sport = :{port}' 2>/dev/null) || exit 2; [ -n \"$out\" ]"
+           for port in (443,)},
+        "panel_health": "curl --fail --silent --max-time 5 --output /dev/null http://127.0.0.1:3000/api/system/health",
+        "firewall_active": "out=$(ufw status 2>/dev/null) || exit 2; case \"$out\" in 'Status: active'*) exit 0;; 'Status: inactive'*) exit 1;; *) exit 2;; esac",
+        **{f"credential_{key}_present": f"test -f /root/gowave-credentials.txt && grep -q '^{key}=' /root/gowave-credentials.txt"
+           for key in ("ADMIN_USERNAME", "ADMIN_PASSWORD", "SCOPED_API_TOKEN")},
     }
-
-    if master_ssh:
-        m_dir = diag_dir / "master"
-        m_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        m_dir.chmod(0o700)
-        for fname, cmd in dump_cmds.items():
-            r = master_ssh.run(cmd)
-            content = redact(r.stdout + ("\n" + r.stderr if r.stderr else ""))
-            dump_path = m_dir / fname
-            dump_path.write_text(content, encoding="utf-8")
-            dump_path.chmod(0o600)
-
-    if worker_ssh:
-        w_dir = diag_dir / "worker"
-        w_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-        w_dir.chmod(0o700)
-        for fname, cmd in dump_cmds.items():
-            r = worker_ssh.run(cmd)
-            content = redact(r.stdout + ("\n" + r.stderr if r.stderr else ""))
-            dump_path = w_dir / fname
-            dump_path.write_text(content, encoding="utf-8")
-            dump_path.chmod(0o600)
+    for role, ssh in (("master", master_ssh), ("worker", worker_ssh)):
+        directory = artifact_dir / "diagnostics" / role
+        directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+        directory.chmod(0o700)
+        facts = {}
+        for name, command in commands.items():
+            if ssh is None:
+                facts[name] = "unavailable"
+                continue
+            try:
+                result = ssh.run(command)
+            except Exception:
+                facts[name] = "unavailable"
+                continue
+            if getattr(result, "environment_error", None):
+                facts[name] = "unavailable"
+            elif result.returncode == 0:
+                facts[name] = "yes"
+            elif result.returncode in (1, 3):
+                facts[name] = "no"
+            else:
+                facts[name] = "unavailable"
+        versions = {
+            "os_id": (". /etc/os-release && printf '%s' \"$ID\"", r"(?:debian|ubuntu)"),
+            "os_version": (". /etc/os-release && printf '%s' \"$VERSION_ID\"", r"[0-9]{1,2}(?:\.[0-9]{1,2})?"),
+            "kernel": ("uname -r", r"[0-9][A-Za-z0-9._+~-]{0,79}"),
+            **{f"package_{package}": (f"dpkg-query -W -f='${{Version}}' {package}", r"[0-9][A-Za-z0-9.+:~_-]{0,79}")
+               for package in ("nginx", "certbot", "python3", "ufw", "fail2ban")},
+        }
+        for name, (command, pattern) in versions.items():
+            facts[name] = "unavailable"
+            if ssh is None:
+                continue
+            try:
+                result = ssh.run(command)
+                value = result.stdout.strip()
+                if not getattr(result, "environment_error", None) and result.returncode == 0 and re.fullmatch(pattern, value):
+                    facts[name] = value
+            except Exception:
+                pass
+        path = directory / "facts.json"
+        path.write_text(json.dumps(facts, indent=2) + "\n", encoding="utf-8")
+        path.chmod(0o600)

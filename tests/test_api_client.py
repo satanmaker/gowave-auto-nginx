@@ -538,17 +538,21 @@ class TestAPIClient(unittest.TestCase):
         self.assertEqual(token_info["token"], "gowave-scoped-api-token-xyz")
 
     def test_optional_vision_provisioning_flow(self):
-        """When vision_domain is provided, exactly 5 inbounds and 5 hosts are provisioned."""
+        """When panel_domain and vision_domain are provided, 6 inbounds (including Hysteria2 and Vision) are provisioned."""
         self.client.login("admin", "admin-pass-12345")
         x25519 = self.client.generate_x25519()
 
         raw_cfg = self.client.compile_config_profile(
-            "vision-node", "cdn.example.com", x25519["privateKey"], vision_domain="vision.example.com"
+            "vision-node", "cdn.example.com", x25519["privateKey"],
+            vision_domain="vision.example.com", panel_domain="panel.example.com",
         )
         profile_info = self.client.provision_config_profile("GoWave Vision Profile", raw_cfg)
         prof_uuid = profile_info["profile_uuid"]
         inbounds = profile_info["inbounds"]
-        self.assertEqual(len(inbounds), 5)
+        self.assertEqual(len(inbounds), 6)
+        tags = [inb["tag"] for inb in inbounds]
+        self.assertIn("hysteria2-vision-node", tags)
+        self.assertIn("vless-vision-vision-node", tags)
 
         inb_uuids = [inb["uuid"] for inb in inbounds]
         node_uuid = self.client.associate_node("vision-node", "127.0.0.1", 3002, prof_uuid, inb_uuids)
@@ -558,13 +562,17 @@ class TestAPIClient(unittest.TestCase):
             prof_uuid, inbounds, node_uuid, squad_uuid, "vpn.example.com", "cdn.example.com",
             node_name="vision-node", vision_domain="vision.example.com"
         )
-        self.assertEqual(len(hosts), 5)
+        self.assertEqual(len(hosts), 6)
         remarks = {MockGoWaveServer.hosts[h].get("remark") for h in hosts}
         self.assertIn(host_label("vless-vision", "vision-node"), remarks)
+        self.assertIn(host_label("hysteria2", "vision-node"), remarks)
         self.assertEqual(remarks, {host_label(key, "vision-node") for key in PROFILE_LABELS})
         fps = {MockGoWaveServer.hosts[h].get("remark"): MockGoWaveServer.hosts[h].get("fingerprint") for h in hosts}
         for remark, fp in fps.items():
-            self.assertEqual(fp, "firefox")
+            if remark == host_label("hysteria2", "vision-node"):
+                self.assertIsNone(fp)
+            else:
+                self.assertEqual(fp, "firefox")
 
     def test_provision_hosts_idempotent_patch(self):
         """Re-provisioning existing hosts must execute PATCH /api/hosts with uuid in body without 405 error."""
@@ -891,10 +899,14 @@ class TestAPIClient(unittest.TestCase):
 
         # 2. Step A: Provision Master Node (local-node)
         x25519_master = self.client.generate_x25519()
-        raw_master = self.client.compile_config_profile("local-node", "reality.example.com", x25519_master["privateKey"])
+        raw_master = self.client.compile_config_profile(
+            "local-node", "reality.example.com", x25519_master["privateKey"],
+            panel_domain="panel.example.com",
+        )
         master_prof = self.client.provision_config_profile("GoWave MVP Unified Profile - local-node", raw_master)
         master_prof_uuid = master_prof["profile_uuid"]
         master_inbounds = master_prof["inbounds"]
+        self.assertEqual(len(master_inbounds), 5)
         master_inb_uuids = [inb["uuid"] for inb in master_inbounds]
 
         master_node_uuid = self.client.associate_node("local-node", "127.0.0.1", 3002, master_prof_uuid, master_inb_uuids)
@@ -902,11 +914,14 @@ class TestAPIClient(unittest.TestCase):
 
         squad_uuid = self.client.provision_internal_squad("Default MVP Squad", master_inb_uuids)
         master_hosts = self.client.provision_hosts(master_prof_uuid, master_inbounds, master_node_uuid, squad_uuid, "vpn.example.com", "reality.example.com", "local-node")
-        self.assertEqual(len(master_hosts), 4)
+        self.assertEqual(len(master_hosts), 5)
 
         # 3. Step B: Provision Worker Node (worker-1) on separate address
         x25519_worker = self.client.generate_x25519()
-        raw_worker = self.client.compile_config_profile("worker-1", "worker-reality.example.com", x25519_worker["privateKey"])
+        raw_worker = self.client.compile_config_profile(
+            "worker-1", "worker-reality.example.com", x25519_worker["privateKey"],
+            panel_domain="worker.example.com",
+        )
         worker_prof = self.client.provision_config_profile("GoWave Worker worker-1 Profile", raw_worker)
         worker_prof_uuid = worker_prof["profile_uuid"]
         worker_inbounds = worker_prof["inbounds"]
@@ -921,7 +936,7 @@ class TestAPIClient(unittest.TestCase):
         self.assertEqual(squad_uuid, updated_squad_uuid)
 
         worker_hosts = self.client.provision_hosts(worker_prof_uuid, worker_inbounds, worker_node_uuid, squad_uuid, "worker.example.com", "worker-reality.example.com", "worker-1")
-        self.assertEqual(len(worker_hosts), 4)
+        self.assertEqual(len(worker_hosts), 5)
 
         # 4. Step C: Query GoWave Panel API GET /api/nodes and assert panel sees BOTH nodes
         nodes_res = self.client.request("GET", "/api/nodes")
@@ -1532,9 +1547,10 @@ class TestHostLabels(unittest.TestCase):
         "vless-xhttp": "\U0001F1F3\U0001F1F1 ams-01 VLESS-XHTTP",
         "vless-ws": "\U0001F1F3\U0001F1F1 ams-01 VLESS-WS",
         "trojan-grpc": "\U0001F1F3\U0001F1F1 ams-01 TROJAN-GRPC",
+        "hysteria2": "\U0001F1F3\U0001F1F1 ams-01 HYSTERIA2",
     }
 
-    def test_the_five_profiles_render_the_documented_forms(self):
+    def test_the_six_profiles_render_the_documented_forms(self):
         self.assertEqual(set(PROFILE_LABELS), set(self.EXPECTED))
         self.assertEqual({key: host_label(key, "ams-01", "NL") for key in PROFILE_LABELS},
                          self.EXPECTED)
@@ -1558,7 +1574,7 @@ class TestHostLabels(unittest.TestCase):
             with self.subTest(code=junk):
                 self.assertEqual(country_flag(junk), "")
 
-    def test_the_five_tokens_are_literal_and_transport_only(self):
+    def test_the_six_tokens_are_literal_and_transport_only(self):
         """The label is `<flag> <node name> <token>`, and the token is the transport.
 
         The damage this pins: a label built from the old prose form, or one that
@@ -1573,6 +1589,7 @@ class TestHostLabels(unittest.TestCase):
                 "vless-xhttp": "VLESS-XHTTP",
                 "vless-ws": "VLESS-WS",
                 "trojan-grpc": "TROJAN-GRPC",
+                "hysteria2": "HYSTERIA2",
             },
         )
         self.assertEqual(host_label("vless-reality", "ams-01", "NL"),
@@ -2625,6 +2642,103 @@ class TestDomainChangeRecords(unittest.TestCase):
             stored["inbounds"][0]["streamSettings"]["realitySettings"]["serverNames"],
             [self.OLD_REALITY],
         )
+
+    def test_hysteria2_profile_uses_primary_cert_lineage_without_vision_lookup(self):
+        raw_cfg = self.client.compile_config_profile(
+            "local-node", "reality.example.com", "privkey-123",
+            panel_domain="panel.example.com",
+            primary_cert_dir="/etc/letsencrypt/live/panel.example.com-0001",
+        )
+        parsed = json.loads(raw_cfg)
+        tags = [inb["tag"] for inb in parsed["inbounds"]]
+        self.assertEqual(len(parsed["inbounds"]), 5)
+        self.assertIn("hysteria2-local-node", tags)
+        self.assertNotIn("vless-vision-local-node", tags)
+        hy2 = next(inb for inb in parsed["inbounds"] if inb["tag"] == "hysteria2-local-node")
+        self.assertEqual(hy2["protocol"], "hysteria")
+        self.assertEqual(hy2["port"], 443)
+        self.assertEqual(hy2["settings"]["version"], 2)
+        stream = hy2["streamSettings"]
+        self.assertEqual(stream["network"], "hysteria")
+        self.assertEqual(stream["security"], "tls")
+        tls = stream["tlsSettings"]
+        self.assertEqual(tls["serverName"], "panel.example.com")
+        self.assertEqual(tls["alpn"], ["h3"])
+        self.assertTrue(tls["rejectUnknownSni"])
+        cert = tls["certificates"][0]
+        self.assertEqual(cert["certificateFile"], "/etc/letsencrypt/live/panel.example.com-0001/fullchain.pem")
+        self.assertEqual(cert["keyFile"], "/etc/letsencrypt/live/panel.example.com-0001/privkey.pem")
+        self.assertEqual(cert["ocspStapling"], 0)
+        self.assertIs(cert["oneTimeLoading"], False)
+
+    def test_domain_change_repoints_hysteria2_identity_and_preserves_legacy(self):
+        self.seed()
+        # Inject a Hysteria2 inbound into the local profile and state
+        stored = json.loads(MockGoWaveServer.profiles["profile-local"]["config"])
+        stored["inbounds"].append({
+            "tag": "hysteria2-local-node",
+            "protocol": "hysteria",
+            "port": 443,
+            "streamSettings": {
+                "network": "hysteria",
+                "security": "tls",
+                "tlsSettings": {
+                    "serverName": self.OLD_PANEL,
+                    "alpn": ["h3"],
+                    "certificates": [{
+                        "certificateFile": f"/etc/letsencrypt/live/{self.OLD_PANEL}/fullchain.pem",
+                        "keyFile": f"/etc/letsencrypt/live/{self.OLD_PANEL}/privkey.pem",
+                    }],
+                },
+            },
+        })
+        MockGoWaveServer.profiles["profile-local"]["config"] = json.dumps(stored)
+        rename_profile_domains(
+            self.client, self.identity(), self.OLD_REALITY, self.NEW_REALITY,
+            previous_panel=self.OLD_PANEL, new_panel=self.NEW_PANEL,
+            new_primary_cert_dir=f"/etc/letsencrypt/live/{self.NEW_PANEL}-0001",
+        )
+        updated = json.loads(MockGoWaveServer.profiles["profile-local"]["config"])
+        hy2 = next(inb for inb in updated["inbounds"] if inb.get("protocol") == "hysteria")
+        self.assertEqual(hy2["streamSettings"]["tlsSettings"]["serverName"], self.NEW_PANEL)
+        self.assertEqual(
+            hy2["streamSettings"]["tlsSettings"]["certificates"][0]["certificateFile"],
+            f"/etc/letsencrypt/live/{self.NEW_PANEL}-0001/fullchain.pem",
+        )
+
+        # State identity follows for enabled hysteria2 and stays absent for legacy state
+        enabled_state = {
+            "panelDomain": self.OLD_PANEL,
+            "realityDomain": self.OLD_REALITY,
+            "hysteria2": {
+                "enabled": True,
+                "port": 443,
+                "protocol": "udp",
+                "primaryDomain": self.OLD_PANEL,
+                "primaryCertDir": f"/etc/letsencrypt/live/{self.OLD_PANEL}",
+            },
+            "nodes": [{"uuid": "node-local", "name": "local-node", "address": "127.0.0.1",
+                       "hysteria2": {"enabled": True, "primaryDomain": self.OLD_PANEL,
+                                     "primaryCertDir": f"/etc/letsencrypt/live/{self.OLD_PANEL}"}}],
+        }
+        rewrite_state_identity(
+            enabled_state, self.OLD_PANEL, self.OLD_REALITY, self.NEW_PANEL, self.NEW_REALITY,
+            new_primary_cert_dir=f"/etc/letsencrypt/live/{self.NEW_PANEL}-0001",
+        )
+        self.assertEqual(enabled_state["hysteria2"]["primaryDomain"], self.NEW_PANEL)
+        self.assertEqual(enabled_state["hysteria2"]["primaryCertDir"], f"/etc/letsencrypt/live/{self.NEW_PANEL}-0001")
+        self.assertEqual(enabled_state["nodes"][0]["hysteria2"]["primaryDomain"], self.NEW_PANEL)
+
+        legacy_state = {
+            "panelDomain": self.OLD_PANEL,
+            "realityDomain": self.OLD_REALITY,
+            "nodes": [{"uuid": "node-local", "name": "local-node", "address": "127.0.0.1"}],
+        }
+        rewrite_state_identity(
+            legacy_state, self.OLD_PANEL, self.OLD_REALITY, self.NEW_PANEL, self.NEW_REALITY,
+        )
+        self.assertNotIn("hysteria2", legacy_state)
+        self.assertNotIn("hysteria2", legacy_state["nodes"][0])
 
 
 if __name__ == "__main__":

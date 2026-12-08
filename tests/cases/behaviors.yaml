@@ -25,6 +25,17 @@ areas:
   - lifecycle
   - failure-injection
 behaviors:
+  - name: Runtime evidence measures the mounted product and refuses missing provenance
+    area: installation
+    description: >-
+      The container reads the runtime inventory and provenance on its own side
+      of the mount, without development files or product fallback in the harness;
+      the missing-manifest mutation must fail.
+    topology: [aio, multi-node, panel-only]
+    gate: pr
+    cases: [DIST-RUNTIME]
+    error_paths: [DIST-RUNTIME-REFUSED]
+
   # ---------------------------------------------------------------- installation
   - name: A disposable host is accepted or refused before it is touched
     area: installation
@@ -49,7 +60,7 @@ behaviors:
     topology: [aio]
     gate: pre-push
     cases: [AIO-INSTALL, AIO-PACKAGES, AIO-PRESTART-WINDOW]
-    error_paths: [AIO-NEG-PORT, AIO-UNREACHABLE]
+    error_paths: [AIO-NEG-PORT, AIO-UNREACHABLE, DIST-BOOTSTRAP]
 
   - name: The installed host keeps serving across a restart and a repeated install
     area: installation
@@ -113,7 +124,7 @@ behaviors:
     cases: [PO-INSTALL, PO-HOST, PO-FIREWALL, PO-API, PO-SQUAD]
     error_paths: [PO-SQUAD-REFUSED, MN-ADD-NODE-REFUSED, PO-UNREACHABLE]
 
-  - name: The public edge hides its build and hands the Panel only the peer address
+  - name: The public edge hides its build, hands the Panel only the peer address and records no request text
     area: installation
     description: >-
       The panel vhost answers a product route, and a path the Panel has no route
@@ -122,14 +133,17 @@ behaviors:
       no version either; a subscription request carrying any of the headers the
       Panel prefers over the connection's peer has each of them replaced by the
       address NGINX observed, so the Panel's own record of that request names the
-      peer and never the forged value; and the scanner targets the edge refuses —
+      peer and never the forged value; the scanner targets the edge refuses —
       dotfiles, package-manager and panel paths and the health endpoint — are
       answered by dropping the connection with no bytes, while the same client on
       every product route, the dashboard and both inbound transports included,
-      still reaches the Panel.
+      still reaches the Panel; and one marker sent through port 80, the primary
+      HTTPS vhost, the cover, the Vision fallback and the refusal and parser-error
+      paths appears in none of the records that host appended, while the fixed
+      refusal record, the cover audit and the Stream log each grow.
     topology: [aio]
     gate: pre-push
-    cases: [NGX-HYGIENE]
+    cases: [NGX-HYGIENE, NGX-LOG-SAFE]
     error_paths: [NGX-SCANNER]
 
   - name: An incomplete install request is refused before the installed host is touched
@@ -299,10 +313,12 @@ behaviors:
       The base64 share-link list, the Xray JSON profile list and the Mihomo
       YAML are fetched with the consuming client's User-Agent and loaded by the
       pinned binaries, while an absent or blank User-Agent is refused for every
-      representation.
+      representation. The RU-split preset is applied to all four `Default` rows
+      and the same endpoints are read again: each must parse with an exit route,
+      and every row must be restored to the bytes the run started with.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [SUB-SERVED, SUB-B64, SUB-JSON-SHAPES, SUB-02, SUB-03, SUB-04]
+    cases: [SUB-SERVED, SUB-COMPAT, SUB-B64, SUB-JSON-SHAPES, SUB-02, SUB-03, SUB-04]
     error_paths: [SUB-01, SUB-UA-ABSENT, SUB-UA-BLANK]
 
   - name: The public edge serves the subscription without advertising it
@@ -340,6 +356,8 @@ behaviors:
       - AIO-DP-WS-mihomo
       - AIO-DP-TROJAN-GRPC-xray
       - AIO-DP-TROJAN-GRPC-mihomo
+      - AIO-DP-HYSTERIA2-xray
+      - AIO-DP-HYSTERIA2-mihomo
       - AIO-DP-VISION-xray
       - AIO-DP-VISION-mihomo
       - AIO-MATRIX
@@ -362,6 +380,8 @@ behaviors:
       - MN-DP-master-WS-mihomo
       - MN-DP-master-TROJAN-GRPC-xray
       - MN-DP-master-TROJAN-GRPC-mihomo
+      - MN-DP-master-HYSTERIA2-xray
+      - MN-DP-master-HYSTERIA2-mihomo
       - MN-DP-master-VISION-xray
       - MN-DP-master-VISION-mihomo
       - MN-DP-worker-REALITY-xray
@@ -372,6 +392,8 @@ behaviors:
       - MN-DP-worker-WS-mihomo
       - MN-DP-worker-TROJAN-GRPC-xray
       - MN-DP-worker-TROJAN-GRPC-mihomo
+      - MN-DP-worker-HYSTERIA2-xray
+      - MN-DP-worker-HYSTERIA2-mihomo
       - MN-DP-worker-VISION-xray
       - MN-DP-worker-VISION-mihomo
       - MN-MATRIX
@@ -430,16 +452,23 @@ behaviors:
     area: decoy
     description: >-
       The stream map sends the cover apex and its www to the decoy listener and
-      nothing else does, the listener answers every cover name with the cover
-      site, and it refuses every panel, API and subscription path with that
-      site's own 404 while the Panel still answers on its own name. On a Worker
+      nothing else does, the apex answers with the cover site, the www alias
+      presents a certificate naming it and redirects to the apex, and every
+      panel, API and subscription path is refused with that site's own 404 while
+      the Panel still answers on its own name. On a Worker
       the public 443 is the same claim read from the client: the primary name
       serves the site and closes the management paths without a status, an
       unknown name and a handshake with no SNI end on the camouflage site, and a
-      malformed ClientHello is closed rather than answered.
+      malformed ClientHello is closed rather than answered. Neither role's
+      listeners write the request text down: one marker sent through port 80,
+      the HTTPS name, the cover, the Vision fallback, a refusal and a
+      parser-rejected request line appears in no appended record or journal
+      entry, while the fixed refusal record, the cover audit and the Stream
+      log each grow.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [NGX-01, NGX-04, NGX-DECOY-ROUTE, DECOY-01, MN-WORKER-EDGE]
+    cases: [NGX-01, NGX-04, NGX-DECOY-ROUTE, DECOY-01, MN-WORKER-EDGE,
+            MN-LOG-SAFE]
     error_paths: [NGX-02]
 
   # --------------------------------------------------------------- tls-dns-acme
@@ -454,10 +483,14 @@ behaviors:
       readiness, and a rollback whose own resolution probe is refused blocks
       every policy instead of being rounded into a warning. Both readings come
       from the host's own security report, and the cases leave the rule sets and
-      the installed policy as they found them.
-    topology: [aio]
+      the installed policy as they found them. On a host that must first gain
+      the resolver package, the same step runs before the shipped install's next
+      download: disabled leaves no strict document, best-effort applies its mode
+      or continues only after a verified restoration, required never passes on a
+      rollback, and the vendor key is fetched under each policy on both roles.
+    topology: [aio, multi-node]
     gate: pre-push
-    cases: [DOT-853]
+    cases: [DOT-853, DOT-TRANSITION, MN-DOT-TRANSITION]
     error_paths: [DOT-RESTORE]
 
   - name: Names resolve to the declared address from both vantages or are refused
@@ -632,10 +665,12 @@ behaviors:
     description: >-
       Diagnostic files carry the required safe fields and a credentials summary
       that records field names rather than values, inside an artifact root that
-      neither a crafted run id nor a resumed partial mode can escape.
+      neither a crafted run id nor a resumed partial mode can escape, and a
+      source that prints request text or fails with its own text reaches the
+      bundle as a bounded category only.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [RED-01, RED-02, REDWRITE-01, REDWRITE-02]
+    cases: [RED-01, RED-02, RED-03, REDWRITE-01, REDWRITE-02]
     error_paths: [STATE-01, STATE-02, RUNID-01, RESUME-01]
 
   - name: An overall PASS is never reported for a run that lost a case
@@ -676,7 +711,7 @@ behaviors:
       Worker is re-verified on resume.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [NEG-01-15, AIO-FAULT-DISK, AIO-FAULT-PANEL, AIO-FAULT-XRAY, AIO-FAULT-LATENCY, MN-OUTAGE, MN-RESTART, MN-SSH-DOWN, MN-DUP-ADD, MN-ENV-CONTRACT, MN-COMPOSED-MIXED, MN-WORKER-RESUME]
+    cases: [NEG-01-15, AIO-FAULT-DISK, AIO-FAULT-PANEL, AIO-FAULT-XRAY, AIO-FAULT-LATENCY, MN-OUTAGE, MN-RESTART, MN-SSH-DOWN, MN-DUP-ADD, MN-ENV-CONTRACT, MN-COMPOSED-MIXED, MN-WORKER-RESUME, MN-RESUME-IDENTITY]
     error_paths: [NEG-14, NEG-13, NEG-01-10, NEG-11-12]
 
   - name: An interrupted mutation stays recoverable and its compensation is honest

@@ -203,39 +203,6 @@ EOF
     fi
 }
 
-ensure_systemd_resolved() {
-    local os_release="${1:-/etc/os-release}"
-    detect_os "$os_release" || true
-
-    if [[ "$OS_ID" == "debian" && ( "$OS_VERSION_ID" == "12" || "$OS_VERSION_ID" == "13" ) ]]; then
-        mkdir -p /etc/systemd/resolved.conf.d
-        if [[ ! -f /etc/systemd/resolved.conf.d/90-gowave-auto-nginx.conf ]]; then
-            cat > /etc/systemd/resolved.conf.d/90-gowave-auto-nginx.conf << 'EOF'
-# Managed by GoWave Auto NGINX: VPS Security
-[Resolve]
-DNS=
-DNS=1.1.1.1#one.one.one.one 1.0.0.1#one.one.one.one 8.8.8.8#dns.google 8.8.4.4#dns.google
-FallbackDNS=
-Domains=
-Domains=~.
-DNSOverTLS=yes
-DNSSEC=no
-LLMNR=no
-MulticastDNS=no
-Cache=yes
-DNSStubListener=yes
-EOF
-        fi
-        if ! command -v resolvectl >/dev/null 2>&1; then
-            echo "Installing systemd-resolved on Debian ${OS_VERSION_ID}..."
-            DEBIAN_FRONTEND=noninteractive apt-get update -qq && \
-            DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends systemd-resolved
-            systemctl enable --now systemd-resolved || true
-        fi
-        systemctl restart systemd-resolved 2>/dev/null || true
-    fi
-}
-
 get_required_packages() {
     # NGINX is deliberately absent: the approved official package replaces the
     # distribution's nginx-full/nginx-common, so requiring either here would
@@ -253,7 +220,6 @@ gzip
 openssl
 ufw
 fail2ban
-systemd-resolved
 iproute2
 ca-certificates
 openssh-client
@@ -321,8 +287,7 @@ install_prerequisites() {
     fi
     # The NGINX package is owned by the pin, not by `check_prerequisites`: it is
     # verified on every run, including a rerun whose other packages are present.
+    configure_dot || return 1
     detect_os || return 1
-    install_pinned_nginx "$OS_ID" "$OS_CODENAME" || return 1
-    ensure_systemd_resolved
-    return 0
+    install_pinned_nginx "$OS_ID" "$OS_CODENAME"
 }

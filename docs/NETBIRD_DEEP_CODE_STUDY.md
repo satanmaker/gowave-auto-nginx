@@ -75,7 +75,7 @@ Phase: prepare_key → resolve_ip → reachability → scan → fingerprint
 | `modules/node.sh` | Bind Node API to `wt0` overlay interface | **Modified** |
 | `modules/nginx.sh` | Internal SNI routing via overlay | **Modified** |
 | `modules/ssh_bootstrap.sh` | Fast path: setup key via stdin, no password/pinning | **Modified** |
-| `modules/state.sh` / `deployment_state.py` | Track NetBird config in state | **Modified** |
+| `modules/deployment_state.py` | Track NetBird config in state | **Modified** |
 | `assets/security/managed.py` | Firewall policy generator for overlay CIDR | **Modified** |
 
 ### 2.2 Management Server Deployment
@@ -138,7 +138,7 @@ echo "NETBIRD_OVERLAY_IP=$overlay_ip" >> /opt/gowave-node/.env
 
 ### 2.6 Worker Onboarding (SSH Bootstrap Fast Path)
 
-**Current**: `ssh_bootstrap_onboard_one()` — 14 phases, password auth, host-key pinning
+**Current**: `ssh_bootstrap_onboard_one()` — phases announced through `ssh_bootstrap_phase_notice()`, password auth, host-key pinning
 
 **NetBird path** (new function `netbird_ssh_bootstrap_onboard()`):
 ```bash
@@ -225,7 +225,7 @@ if netbird_enabled():
 
 ### 5.1 Current State Schema (Runtime)
 
-**File**: `modules/api_client.py` → `atomic_write_state()` and `load_state()`
+**File**: `modules/api_client.py` → `atomic_write_state()` and `_read_state_document()`
 
 Current fields:
 ```json
@@ -278,7 +278,7 @@ Current fields:
 
 - Add `netbird` object only when `NETBIRD_ENABLED=true`
 - Backward compatible: absent = disabled
-- Backup/restore includes new fields (Format v1 already captures entire state dir)
+- Backup/restore includes new fields only on the host whose archive carries the file: Format v1 stores `var/lib/gowave-auto-nginx/state.json` in the Panel archive and only `opt/gowave-node/.env` in the Worker archive (`assets/backup/gowave-backup.sh:48-66`), so a `netbird` block written to Worker state would not be backed up.
 
 ---
 

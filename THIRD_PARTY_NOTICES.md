@@ -35,6 +35,16 @@ GoWave Auto NGINX interacts with separately obtained and deployed upstream compo
 - **License**: Apache License 2.0
 - **Attribution**: Copyright (C) Electronic Frontier Foundation and other contributors.
 
+### MetaCubeX/mihomo (fetched by the acceptance suite, never redistributed)
+- **Upstream Project**: [MetaCubeX/mihomo](https://github.com/MetaCubeX/mihomo)
+- **License**: GNU General Public License v3.0 (GNU GPL-3.0)
+- **Use**: the Podman acceptance suite downloads a pinned release to carry real client traffic through a subscription. The binary is never shipped, vendored or redistributed by this project or by the installer.
+
+### SagerNet/sing-box (fetched by the acceptance suite, never redistributed)
+- **Upstream Project**: [SagerNet/sing-box](https://github.com/SagerNet/sing-box)
+- **License**: GNU General Public License v3.0 (GNU GPL-3.0)
+- **Use**: same as mihomo — a pinned release fetched by the acceptance suite for a real client, never shipped or redistributed.
+
 ---
 
 ## Retained Upstream Attributions

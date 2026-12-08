@@ -596,7 +596,7 @@ class TestPanelOnlyTopology(unittest.TestCase):
     def test_the_mode_refuses_a_vision_domain_it_cannot_terminate(self):
         with self.assertRaises(ValueError) as caught:
             self.make(vision_domain="vision.testbed.internal")
-        self.assertIn("no Vision domain", str(caught.exception))
+        self.assertIn("no XTLS domain", str(caught.exception))
 
     def test_install_and_reinstall_keep_their_own_evidence(self):
         instance, podman = self.make(install_output="panel-only ok")
@@ -619,12 +619,13 @@ class TestPanelOnlyTopology(unittest.TestCase):
         self.assertEqual(record["install_command"], instance.install_script())
         self.assertEqual(record["vision_domain"], "")
 
-    def test_the_topology_declares_the_eight_panel_only_cases(self):
+    def test_the_topology_declares_its_panel_only_cases(self):
         suite = panel_only.cases(FakePodman())
         self.assertEqual(
             [case.id for case in suite],
             [
-                "PO-INSTALL", "PO-HOST", "PO-UNREACHABLE", "PO-FIREWALL", "PO-API",
+                "PO-INSTALL", "DIST-RUNTIME", "DIST-RUNTIME-REFUSED",
+                "PO-HOST", "PO-UNREACHABLE", "PO-FIREWALL", "PO-API",
                 "PO-SQUAD", "PO-SQUAD-REFUSED",
                 # The add-node refusal needs a Panel and no Worker, so both
                 # topologies run it: Panel-only is where the mutation boundary it
@@ -662,7 +663,8 @@ class TestPanelOnlyTopology(unittest.TestCase):
         self.assertEqual(
             [case.id for case in suite],
             [
-                "PO-INSTALL", "PO-HOST", "PO-UNREACHABLE", "PO-FIREWALL", "PO-API",
+                "PO-INSTALL", "DIST-RUNTIME", "DIST-RUNTIME-REFUSED", "PO-HOST",
+                "PO-UNREACHABLE", "PO-FIREWALL", "PO-API",
                 "PO-SQUAD", "PO-SQUAD-REFUSED", "MN-ADD-NODE-REFUSED",
             ],
         )

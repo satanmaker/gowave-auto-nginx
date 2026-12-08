@@ -27,9 +27,16 @@ source "$_wizard_dir/draft.sh"
 
 GOWAVE_PLAN_VARIANT=""
 GOWAVE_PLAN_SHARED_DOMAIN="no"
+# 1 when the operator has answered the shared-domain question, either in this
+# run or in the restored draft. `no` on its own is also the initial value, so a
+# resume must be able to tell an answer from a default.
+GOWAVE_PLAN_SHARED_ANSWERED=0
 # The certificate count whose shared-domain consent the operator already gave,
 # so re-running the checks at review does not ask the same question twice.
 GOWAVE_PLAN_SHARED_CONFIRMED_COUNT=""
+# The reviewed names the consent was given for. A domain edit that keeps the
+# certificate count would otherwise reuse a yes for a different SAN set.
+GOWAVE_PLAN_SHARED_CONFIRMED_SCOPE=""
 GOWAVE_PLAN_PANEL_VISION="no"
 GOWAVE_PLAN_PANEL_NAME=""
 GOWAVE_PLAN_CAMOUFLAGE_NAME=""
@@ -43,6 +50,15 @@ GOWAVE_PLAN_NODE_COUNT=0
 GOWAVE_PLAN_NODE_NAMES=()
 GOWAVE_PLAN_NODE_CAMOUFLAGE=()
 GOWAVE_PLAN_NODE_VISION=()
+# The draft identity each planned node was reviewed under. It travels beside
+# the other node arrays because a node held out of a resumed batch compacts
+# them: a key derived from the remaining position would name a sibling.
+GOWAVE_PLAN_NODE_KEYS=()
+# Components a resumed reconciliation held out of the batch, as summary rows.
+# They are shown and stored with the batch they were removed from, but they are
+# not failures: offering a blind retry would mutate a Worker whose identity the
+# resume could not confirm.
+GOWAVE_HELD_NODES=()
 # Display names for the Panel and the subscriptions, independent of DNS: the
 # local node's name and one per remote node. Empty means "the product default".
 GOWAVE_PLAN_LOCAL_LABEL=""
@@ -63,6 +79,7 @@ wizard_reset_plan() {
     GOWAVE_PLAN_ROUTING_PRESET=""
     GOWAVE_PLAN_SHARED_DOMAIN="no"
     GOWAVE_PLAN_SHARED_CONFIRMED_COUNT=""
+    GOWAVE_PLAN_SHARED_CONFIRMED_SCOPE=""
     GOWAVE_PLAN_PANEL_VISION="no"
     GOWAVE_PLAN_PANEL_NAME=""
     GOWAVE_PLAN_CAMOUFLAGE_NAME=""
@@ -74,6 +91,7 @@ wizard_reset_plan() {
     GOWAVE_PLAN_NODE_NAMES=()
     GOWAVE_PLAN_NODE_CAMOUFLAGE=()
     GOWAVE_PLAN_NODE_VISION=()
+    GOWAVE_PLAN_NODE_KEYS=()
     GOWAVE_PLAN_LOCAL_LABEL=""
     GOWAVE_PLAN_NODE_LABELS=()
     GOWAVE_PLAN_UNRESOLVED=()
@@ -473,6 +491,96 @@ wizard_register_label() {
     fi
 }
 
+# The retry wrapper in `modules/acme.sh` is language-neutral; the wizard
+# supplies its message so the positional path renders no catalog entry of its
+# own.
+wizard_acme_contact_message() {
+    t wizard.acme.contact_rejected
+}
+
+# The registered domain of the Panel, only when it can be read without guessing.
+#
+# A Panel name under a role label (`panel.`, `ui.`, `admin.`, …) names its
+# registered domain in the remainder, and that remainder keeps every label it
+# had, so `panel.example.co.uk` suggests `example.co.uk`. Any other name offers
+# no guess: taking the last two labels would turn `panel.example.co.uk` into
+# `co.uk`, which is a public suffix and not a registration.
+wizard_cover_apex_suggestion() {
+    local panel="$1" first rest
+    first="${panel%%.*}"
+    rest="${panel#*.}"
+    [[ "$rest" != "$panel" ]] || return 0
+    case "${first,,}" in
+        panel | ui | admin | cp | dashboard | control) ;;
+        *) return 0 ;;
+    esac
+    [[ "$rest" == *.* ]] || return 0
+    printf '%s' "$rest"
+}
+
+# Decides `www` from DNS, never from the operator's answer: the alias is added
+# only when it answers on the same addresses as the apex and no other planned
+# role already owns it. Every omission carries its reason.
+wizard_cover_alias_decision() {
+    local apex="$1" www="www.$1" apex_ips="" www_ips="" owner=""
+    GOWAVE_PLAN_COVER_WWW="no"
+    apex_ips=$(wizard_resolve_ipv4_all "$apex" | paste -sd' ' -)
+    if [[ -z "$apex_ips" ]]; then
+        printf '%s\n' "$(tf wizard.cover.www_omitted "$apex" "$(t wizard.cover.reason_apex)")"
+        return 0
+    fi
+    if ! owner=$(wizard_plan_name_owner "$www"); then
+        printf '%s\n' "$(tf wizard.cover.www_omitted "$apex" "$(tf wizard.cover.reason_role "$owner")")"
+        return 0
+    fi
+    www_ips=$(wizard_resolve_ipv4_all "$www" | paste -sd' ' -)
+    if [[ -z "$www_ips" ]]; then
+        printf '%s\n' "$(tf wizard.cover.www_omitted "$apex" "$(t wizard.cover.reason_missing)")"
+        return 0
+    fi
+    if [[ "$www_ips" != "$apex_ips" ]]; then
+        printf '%s\n' "$(tf wizard.cover.www_omitted "$apex" "$(t wizard.cover.reason_foreign)")"
+        return 0
+    fi
+    GOWAVE_PLAN_COVER_WWW="yes"
+    printf '%s\n' "$(tf wizard.cover.www_added "$apex" "$apex")"
+}
+
+# One input, no second question: the apex is required for a new Panel that runs a
+# static cover, and the alias is a reviewed consequence of its DNS.
+wizard_read_cover_apex() {
+    local suggestion="" answer="" owner=""
+    suggestion=$(wizard_cover_apex_suggestion "$GOWAVE_PLAN_PANEL_NAME")
+    while true; do
+        if [[ -n "$suggestion" ]]; then
+            answer=$(_wizard_prompt_read "$(tf wizard.cover.suggestion "$suggestion")") || return 1
+            [[ -z "$answer" ]] && answer="$suggestion"
+        else
+            answer=$(_wizard_prompt_read "$(t wizard.cover.prompt)") || return 1
+            if [[ -z "$answer" ]]; then
+                printf '%s\n' "$(t wizard.cover.required)" >&2
+                continue
+            fi
+        fi
+        answer=$(wizard_normalize_name "$answer")
+        if ! wizard_validate_hostname "$answer"; then
+            printf '%s\n' "$(tf wizard.name.invalid "$answer")" >&2
+            continue
+        fi
+        if ! wizard_resolve_ipv4_all "$answer" | grep -q .; then
+            printf '%s\n' "$(tf wizard.cover.unresolved "$answer")" >&2
+            continue
+        fi
+        if ! owner=$(wizard_plan_name_owner "$answer"); then
+            printf '%s\n' "$(tf wizard.name.duplicate "$answer" "$owner")" >&2
+            continue
+        fi
+        GOWAVE_PLAN_COVER_NAME="$answer"
+        wizard_cover_alias_decision "$answer"
+        return 0
+    done
+}
+
 wizard_read_email() {
     local answer
     while true; do
@@ -544,26 +652,45 @@ wizard_read_node_count() {
 # The client-routing choice. A number rather than a name, because the answer
 # decides which Panel templates change and the operator should not have to spell
 # a file. An answer outside the list repeats only this question.
+# The routing choices in one table: the printed options, the accepted range and
+# the stored value all come from here, so a fourth line cannot be added to the
+# menu without the prompt learning to accept it.
+_wizard_routing_table() {
+    printf '%s\t%s\n' "none" "wizard.routing.option_none"
+    printf '%s\t%s\n' "full-tunnel" "wizard.routing.option_full"
+    printf '%s\t%s\n' "split-ru" "wizard.routing.option_split"
+}
+
 wizard_read_routing_preset() {
-    local answer
+    local answer="" value="" key="" index=0 count=0
+    local -a values=() keys=()
+    while IFS=$'\t' read -r value key; do
+        values+=("$value")
+        keys+=("$key")
+    done < <(_wizard_routing_table)
+    count=${#values[@]}
     printf '%s\n' "$(t wizard.routing.intro)" >&2
-    printf '%s\n' "$(t wizard.routing.option_none)" >&2
-    printf '%s\n' "$(t wizard.routing.option_full)" >&2
-    printf '%s\n' "$(t wizard.routing.option_split)" >&2
+    for key in "${keys[@]}"; do
+        printf '%s\n' "$(t "$key")" >&2
+    done
     while true; do
         # End of input is the no-change answer: the default leaves every Panel
         # template alone, so a scripted plan that never reaches this question
         # behaves exactly as one that answered 1.
-        if ! answer=$(_wizard_prompt_read "$(t wizard.routing.prompt)"); then
+        if ! answer=$(_wizard_prompt_read "$(tf wizard.routing.prompt "$count")"); then
             printf '%s' "none"
             return 0
         fi
-        case "$answer" in
-            1|"") printf '%s' "none"; return 0 ;;
-            2) printf '%s' "full-tunnel"; return 0 ;;
-            3) printf '%s' "split-ru"; return 0 ;;
-            *) printf '%s\n' "$(t wizard.routing.invalid)" >&2 ;;
-        esac
+        if [[ -z "$answer" ]]; then
+            printf '%s' "none"
+            return 0
+        fi
+        if [[ "$answer" =~ ^[0-9]+$ ]] && (( 10#$answer >= 1 && 10#$answer <= count )); then
+            index=$((10#$answer - 1))
+            printf '%s' "${values[$index]}"
+            return 0
+        fi
+        printf '%s\n' "$(tf wizard.routing.invalid "$count")" >&2
     done
 }
 
@@ -580,7 +707,7 @@ wizard_register_host() {
     owners+=("$(_wizard_owner_label "$role" "camouflage")")
     if [[ -n "$vision" ]]; then
         names+=("$vision")
-        owners+=("$(_wizard_owner_label "$role" "Vision")")
+        owners+=("$(_wizard_owner_label "$role" "XTLS")")
     fi
 
     for i in "${!names[@]}"; do
@@ -615,6 +742,9 @@ wizard_register_host() {
             GOWAVE_PLAN_PANEL_VISION="no"
         fi
     else
+        # The key is the position this node is being planned at, captured before
+        # the append so a later compaction cannot renumber it.
+        GOWAVE_PLAN_NODE_KEYS+=("node-$(( ${#GOWAVE_PLAN_NODE_NAMES[@]} + 1 ))")
         GOWAVE_PLAN_NODE_NAMES+=("${names[0]}")
         GOWAVE_PLAN_NODE_CAMOUFLAGE+=("${names[1]}")
         GOWAVE_PLAN_NODE_VISION+=("${names[2]:-}")
@@ -700,10 +830,29 @@ wizard_plan_certificate_ceiling() {
 # the whole cluster inside the 50-per-7-days limit, and even then it needs an
 # explicit confirmation because the rest of that domain competes for the same
 # budget. The consent belongs to the plan it was given for, so it is recorded
-# against the certificate count: review re-runs this check, and a yes for twelve
-# certificates must not be read as a yes for twenty.
+# against the reviewed names and the certificate count: review re-runs this
+# check, and a yes for twelve certificates on one SAN set must not be read as a
+# yes for twenty, or for the same count after a domain changed.
+wizard_plan_certificate_scope() {
+    local index
+    {
+        printf 'panel=%s\n' "$GOWAVE_PLAN_PANEL_NAME"
+        printf 'camouflage=%s\n' "$GOWAVE_PLAN_CAMOUFLAGE_NAME"
+        printf 'vision=%s\n' "$GOWAVE_PLAN_VISION_NAME"
+        printf 'cover=%s\n' "$GOWAVE_PLAN_COVER_NAME"
+        printf 'cover_www=%s\n' "$GOWAVE_PLAN_COVER_WWW"
+        for index in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
+            printf 'node=%s|%s|%s\n' \
+                "${GOWAVE_PLAN_NODE_NAMES[$index]}" \
+                "${GOWAVE_PLAN_NODE_CAMOUFLAGE[$index]}" \
+                "${GOWAVE_PLAN_NODE_VISION[$index]:-}"
+        done
+        printf 'count=%s\n' "$(wizard_plan_certificate_count)"
+    } | sha256sum | cut -d' ' -f1
+}
+
 wizard_certificate_preflight() {
-    local count ceiling message
+    local count ceiling message scope
     count=$(wizard_plan_certificate_count)
     if [[ "$GOWAVE_PLAN_SHARED_DOMAIN" != "yes" ]]; then
         printf '%s\n' "$(t wizard.cert.separate)"
@@ -715,14 +864,17 @@ wizard_certificate_preflight() {
         printf '%s\n' "$(tf wizard.cert.shared_refused "$count")" >&2
         printf '%s\n' "$(tf wizard.cert.ceiling "$ceiling")" >&2
         GOWAVE_PLAN_SHARED_CONFIRMED_COUNT=""
+        GOWAVE_PLAN_SHARED_CONFIRMED_SCOPE=""
         return 1
     fi
-    if [[ "$GOWAVE_PLAN_SHARED_CONFIRMED_COUNT" == "$count" ]]; then
+    scope=$(wizard_plan_certificate_scope)
+    if [[ "$GOWAVE_PLAN_SHARED_CONFIRMED_SCOPE" == "$scope" ]]; then
         return 0
     fi
     message=$(tf wizard.cert.shared_within "$count" "$ceiling")
     if wizard_read_yes_no "$message" no; then
         GOWAVE_PLAN_SHARED_CONFIRMED_COUNT="$count"
+        GOWAVE_PLAN_SHARED_CONFIRMED_SCOPE="$scope"
         return 0
     fi
     return 1
@@ -734,14 +886,63 @@ wizard_resolve_name() {
     "$resolver" ahostsv4 "$name" >/dev/null 2>&1
 }
 
+# Control names answer from the same resolver the plan names use. A planned name
+# that fails while these answer is a record to fix; when none answers, the
+# installing host's resolver is the problem and the plan is unproven, not wrong.
+wizard_resolver_works() {
+    local probe
+    local -a controls=(debian.org nginx.org)
+    if [[ -n "${GOWAVE_WIZARD_CONTROL_NAMES:-}" ]]; then
+        read -r -a controls <<< "$GOWAVE_WIZARD_CONTROL_NAMES"
+    fi
+    for probe in "${controls[@]}"; do
+        [[ -z "$probe" ]] && continue
+        if wizard_resolve_name "$probe"; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+# Every IPv4 answer a name gives, each once. The onboarding refuses to pick one
+# from a set, so this keeps the whole answer instead of the first line.
+wizard_resolve_ipv4_all() {
+    local name="$1"
+    local resolver="${GOWAVE_WIZARD_RESOLVER:-getent}"
+    "$resolver" ahostsv4 "$name" 2>/dev/null | awk 'NF { print $1 }' | sort -u
+}
+
+# The one IPv4 the caller may act on.
+#
+# 0 — prints exactly one address (a literal address is returned without a lookup)
+# 2 — the name answers with several addresses; the caller must not choose one
+# 1 — the name does not resolve, or no address was given
+#
+# A name that answers with several addresses is ambiguous: pinning one while
+# SSH reaches another is the mismatch this decision prevents. Choosing the first
+# line, as an earlier version did, made that mismatch possible.
 wizard_resolve_ipv4() {
     local name="$1" address=""
-    local resolver="${GOWAVE_WIZARD_RESOLVER:-getent}"
-    address=$("$resolver" ahostsv4 "$name" 2>/dev/null | awk 'NR == 1 { print $1 }')
-    if [[ -z "$address" ]]; then
+    local -a answers=()
+    if [[ "$name" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]]; then
+        if preflight_validate_address "$name"; then
+            printf '%s' "$name"
+            return 0
+        fi
+        printf '%s\n' "$(tf wizard.ssh.address_invalid "$name")" >&2
         return 1
     fi
-    printf '%s' "$address"
+    while IFS= read -r address; do
+        [[ -n "$address" ]] && answers+=("$address")
+    done < <(wizard_resolve_ipv4_all "$name" || true)
+    case "${#answers[@]}" in
+        0) return 1 ;;
+        1) printf '%s' "${answers[0]}"; return 0 ;;
+        *)
+            printf '%s\n' "$(tf wizard.ssh.address_ambiguous "$name" "${answers[*]}")" >&2
+            return 2
+            ;;
+    esac
 }
 
 # Every planned name with the review field that owns it, one "field<TAB>name"
@@ -806,9 +1007,19 @@ wizard_check_plan_names() {
     done
     GOWAVE_PLAN_UNRESOLVED=("${failed[@]}")
     if (( ${#failed[@]} > 0 )); then
+        # A resolver that answers nothing makes every planned name fail; that is
+        # not evidence a record is wrong, so the operator is offered a recheck
+        # instead of being sent to edit answers that may already be correct.
+        if ! wizard_resolver_works; then
+            GOWAVE_PLAN_DNS_STATE="resolver"
+            printf '%s\n' "$(tf wizard.dns.resolver "${failed[*]}")" >&2
+            return 2
+        fi
+        GOWAVE_PLAN_DNS_STATE="record"
         printf '%s\n' "$(tf wizard.dns.failed "${failed[*]}")" >&2
         return 1
     fi
+    GOWAVE_PLAN_DNS_STATE="ok"
     return 0
 }
 
@@ -845,7 +1056,21 @@ wizard_authorize_plan() {
             return 1
         fi
     fi
-    if wizard_check_plan_names; then
+    local names_rc=0
+    wizard_check_plan_names || names_rc=$?
+    if (( names_rc == 0 )); then
+        return 0
+    fi
+    # A resolver failure preserves every answer: recheck it, and only a real
+    # failure after a successful lookup is routed back to the field it names.
+    while (( names_rc == 2 )); do
+        if ! wizard_read_yes_no "$(tf wizard.dns.recheck)" yes; then
+            return 1
+        fi
+        names_rc=0
+        wizard_check_plan_names || names_rc=$?
+    done
+    if (( names_rc == 0 )); then
         return 0
     fi
     _wizard_repair_unresolved_names || return 1
@@ -921,12 +1146,28 @@ wizard_check_ssh_reachable() {
 wizard_verify_panel_api() {
     local panel_address="${1:-127.0.0.1}"
     local health="http://127.0.0.1:3000/api/system/health"
+    local inventory_rc=0
 
     printf '%s\n' "$(tf wizard.add_node.panel_checking "$panel_address")"
     if ! curl -fsS --max-time 10 -o /dev/null "$health" 2>/dev/null; then
         printf '%s\n' "$(t wizard.add_node.panel_unreachable)" >&2
         return 1
     fi
+    # A health response proves the listener, not this Panel's own state. The
+    # credentials file and the node list are what an add-node action needs, and
+    # a Worker password or key is not requested until both are readable.
+    wizard_panel_inventory_names >/dev/null || inventory_rc=$?
+    case "$inventory_rc" in
+        0) ;;
+        3)
+            printf '%s\n' "$(t wizard.add_node.panel_inventory_unreadable)" >&2
+            return 1
+            ;;
+        *)
+            printf '%s\n' "$(t wizard.add_node.panel_not_provisioned)" >&2
+            return 1
+            ;;
+    esac
     printf '%s\n' "$(tf wizard.add_node.panel_verified "$panel_address")"
     return 0
 }
@@ -982,12 +1223,51 @@ wizard_routing_notice() {
     fi
 }
 
+# One row per choice and family: the value the draft stores, the family, how
+# that family changes, and the name the summary prints. `subscription_presets.py`
+# holds the module's own table; a test compares the two, so a family added to
+# one cannot be missing from the other.
+_wizard_routing_effects() {
+    printf '%s\t%s\t%s\t%s\n' "none" "xray-json" "unchanged" "Xray JSON"
+    printf '%s\t%s\t%s\t%s\n' "none" "mihomo" "unchanged" "Mihomo"
+    printf '%s\t%s\t%s\t%s\n' "none" "singbox" "unchanged" "sing-box"
+    printf '%s\t%s\t%s\t%s\n' "none" "stash" "unchanged" "Stash"
+    printf '%s\t%s\t%s\t%s\n' "full-tunnel" "xray-json" "unchanged" "Xray JSON"
+    printf '%s\t%s\t%s\t%s\n' "full-tunnel" "mihomo" "changed" "Mihomo"
+    printf '%s\t%s\t%s\t%s\n' "full-tunnel" "singbox" "unchanged" "sing-box"
+    printf '%s\t%s\t%s\t%s\n' "full-tunnel" "stash" "unchanged" "Stash"
+    printf '%s\t%s\t%s\t%s\n' "split-ru" "xray-json" "changed" "Xray JSON"
+    printf '%s\t%s\t%s\t%s\n' "split-ru" "mihomo" "changed" "Mihomo"
+    printf '%s\t%s\t%s\t%s\n' "split-ru" "singbox" "changed" "sing-box"
+    printf '%s\t%s\t%s\t%s\n' "split-ru" "stash" "changed" "Stash"
+}
+
+_wizard_join_labels() {
+    local out="" item
+    for item in "$@"; do
+        out+="${out:+, }$item"
+    done
+    printf '%s' "$out"
+}
+
 wizard_routing_plan_line() {
-    case "${GOWAVE_PLAN_ROUTING_PRESET:-none}" in
+    local choice="${GOWAVE_PLAN_ROUTING_PRESET:-none}" value="" family="" effect="" label=""
+    local -a changed=() unchanged=()
+    while IFS=$'\t' read -r value family effect label; do
+        [[ "$value" == "$choice" ]] || continue
+        if [[ "$effect" == "changed" ]]; then
+            changed+=("$label")
+        else
+            unchanged+=("$label")
+        fi
+    done < <(_wizard_routing_effects)
+    case "$choice" in
         full-tunnel)
-            tf wizard.plan.routing_full "Mihomo" "Xray JSON, sing-box, Stash" ;;
+            tf wizard.plan.routing_full \
+                "$(_wizard_join_labels "${changed[@]}")" \
+                "$(_wizard_join_labels "${unchanged[@]}")" ;;
         split-ru)
-            tf wizard.plan.routing_split "Mihomo, Stash" ;;
+            tf wizard.plan.routing_split "$(_wizard_join_labels "${changed[@]}")" ;;
         *)
             t wizard.plan.routing_none ;;
     esac
@@ -1134,6 +1414,14 @@ wizard_collect_plan() {
         wizard_register_host panel "$panel" "$camouflage" "$vision" || return 1
         draft_save_plan || true
     fi
+    # The cover apex is required for a Panel that runs the static camouflage
+    # site: it is the domain the built-in site answers on, not a property of the
+    # Panel's own name. A Panel-only host runs no such site and asks nothing, and
+    # a plan fed from a pipe keeps the documented non-interactive default.
+    if [[ "$GOWAVE_PLAN_VARIANT" != "panel-only" && -z "$GOWAVE_PLAN_COVER_NAME" && -t 0 ]]; then
+        wizard_read_cover_apex || return 1
+        draft_save_plan || true
+    fi
     if [[ -z "$GOWAVE_PLAN_EMAIL" ]]; then
         GOWAVE_PLAN_EMAIL=$(wizard_read_email) || return 1
         draft_save_plan || true
@@ -1167,10 +1455,15 @@ wizard_collect_plan() {
         done
     fi
 
-    if wizard_read_yes_no "$(t wizard.shared_domain.prompt)" no; then
-        GOWAVE_PLAN_SHARED_DOMAIN="yes"
-    else
-        GOWAVE_PLAN_SHARED_DOMAIN="no"
+    # A restored draft already holds these two answers; asking again would be
+    # the one part of the plan a resume recollected.
+    if (( GOWAVE_PLAN_SHARED_ANSWERED == 0 )); then
+        if wizard_read_yes_no "$(t wizard.shared_domain.prompt)" no; then
+            GOWAVE_PLAN_SHARED_DOMAIN="yes"
+        else
+            GOWAVE_PLAN_SHARED_DOMAIN="no"
+        fi
+        GOWAVE_PLAN_SHARED_ANSWERED=1
     fi
 
     # Asked last, so the plan review shows the choice next to everything it
@@ -1178,7 +1471,7 @@ wizard_collect_plan() {
     # that reads answers and it runs only when stdin is a terminal, so a plan
     # fed from a pipe keeps the no-change default instead of hanging on a
     # prompt nobody can see.
-    if [[ -t 0 ]]; then
+    if [[ -z "${GOWAVE_PLAN_ROUTING_PRESET:-}" && -t 0 ]]; then
         GOWAVE_PLAN_ROUTING_PRESET=$(wizard_read_routing_preset) || return 1
     fi
 
@@ -1239,8 +1532,9 @@ _wizard_review_label() {
 }
 
 # Applies one reviewed answer: 0 changed, 1 refused with the reason printed, 2
-# nothing to change. An empty answer keeps the current value everywhere except a
-# Vision domain, where it removes Vision — the one field where empty is a value.
+# nothing to change. An empty answer keeps the current value everywhere,
+# including XTLS: the selection the operator already made survives Enter, and
+# turning XTLS off is the explicit `off` answer, never an accidental blank line.
 _wizard_review_apply() {
     local field="$1" new_value="$2" node_idx taken owner checkpoint="" state
     if (( GOWAVE_DRAFT_RESUMED == 1 )); then
@@ -1260,11 +1554,17 @@ _wizard_review_apply() {
     fi
     if [[ -z "$new_value" ]]; then
         case "$field" in
-            vision_domain|node_vision_*) ;;
             cover_domain) ;;
             *) return 2 ;;
         esac
     fi
+    case "$field" in
+        vision_domain|node_vision_*)
+            case "${new_value,,}" in
+                off|none|no|нет|-) new_value="" ;;
+            esac
+            ;;
+    esac
     case "$field" in
         cover_domain)
             # Empty is a value here: it is how a plan that selected no cover
@@ -1605,14 +1905,14 @@ try:
             if sep and not key.lstrip().startswith("#"):
                 values[key.strip()] = value.strip()
 except OSError:
-    raise SystemExit(1)
+    raise SystemExit(2)
 username = values.get("ADMIN_USERNAME", "")
 password = values.get("ADMIN_PASSWORD", "")
 if not username or not password:
-    raise SystemExit(1)
+    raise SystemExit(2)
 client = GoWaveClient("http://127.0.0.1:3000")
-try:
-    if len(sys.argv) == 4:
+if len(sys.argv) == 4:
+    try:
         with open(sys.argv[2], encoding="utf-8") as handle:
             state = json.load(handle)
         node_uuid = sys.argv[3]
@@ -1625,10 +1925,19 @@ try:
             profile_uuid = state.get("profileUuid")
         client.login(username, password)
         raise SystemExit(0 if client.verify_node_associations(node_uuid, profile_uuid, node.get("hostUuids")) else 1)
+    except (GoWaveAPIError, OSError, ValueError, KeyError, AttributeError, TypeError):
+        raise SystemExit(1)
+# Distinct exits for the add-node readiness check: credentials this host cannot
+# use are a provisioning problem, while an authenticated Panel that cannot list
+# its nodes is an unreadable inventory. Neither is a wrong Worker.
+try:
     client.login(username, password)
+except (GoWaveAPIError, OSError, ValueError):
+    raise SystemExit(2)
+try:
     nodes = client.list_nodes()
 except (GoWaveAPIError, OSError, ValueError, KeyError, AttributeError, TypeError):
-    raise SystemExit(1)
+    raise SystemExit(3)
 for node in nodes:
     if isinstance(node, dict) and node.get("name"):
         print("%s\t%s\t%s\t%s\t%s" % (
@@ -1800,6 +2109,7 @@ _onboard_tally() {
     _ONBOARD_UNVERIFIED=0
     _ONBOARD_FAILED=0
     _ONBOARD_SKIPPED=0
+    _ONBOARD_HELD=0
     for result in "${tally_results[@]}"; do
         state=""
         IFS=$'\t' read -r _ state _ _ <<< "$result"
@@ -1807,6 +2117,7 @@ _onboard_tally() {
             VERIFIED) _ONBOARD_VERIFIED=$((_ONBOARD_VERIFIED + 1)) ;;
             UNVERIFIED) _ONBOARD_UNVERIFIED=$((_ONBOARD_UNVERIFIED + 1)) ;;
             SKIPPED) _ONBOARD_SKIPPED=$((_ONBOARD_SKIPPED + 1)) ;;
+            HELD) _ONBOARD_HELD=$((_ONBOARD_HELD + 1)) ;;
             *) _ONBOARD_FAILED=$((_ONBOARD_FAILED + 1)) ;;
         esac
     done
@@ -1832,6 +2143,13 @@ wizard_onboard_nodes() {
     local -a node_results=()
     local record=""
 
+    # A component the resume held out of the batch belongs on the same screen as
+    # the nodes that were attempted: it is why the run is partial, and leaving it
+    # out made the summary describe a smaller deployment than the plan.
+    if (( ${#GOWAVE_HELD_NODES[@]} > 0 )); then
+        node_results=("${GOWAVE_HELD_NODES[@]}")
+    fi
+
     for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         host="${GOWAVE_PLAN_NODE_NAMES[$i]}"
         camouflage="${GOWAVE_PLAN_NODE_CAMOUFLAGE[$i]}"
@@ -1839,7 +2157,7 @@ wizard_onboard_nodes() {
         label="${GOWAVE_PLAN_NODE_LABELS[$i]:-}"
 
         record=""
-        local identity_key="node-$((i + 1))" checkpoint_state
+        local identity_key="${GOWAVE_PLAN_NODE_KEYS[$i]:-node-$((i + 1))}" checkpoint_state
         # The plan holds no display name; a resumed run reads the one the Panel
         # registered from the checkpoint that recorded it, and only a node that
         # never reached a verdict falls back to its transport name.
@@ -1886,7 +2204,8 @@ wizard_onboard_nodes() {
         _onboard_tally node_results
     fi
 
-    if (( _ONBOARD_FAILED == 0 && _ONBOARD_UNVERIFIED == 0 && _ONBOARD_SKIPPED == 0 )); then
+    if (( _ONBOARD_FAILED == 0 && _ONBOARD_UNVERIFIED == 0 && _ONBOARD_SKIPPED == 0 \
+        && _ONBOARD_HELD == 0 )); then
         return 0
     fi
     # A ready Panel with any failed or unconfirmed node is a partial run, even
@@ -1943,7 +2262,7 @@ _wizard_onboard_record() {
     # hold this function in a `||` list.
     result=0
     stdout_output=$(ssh_bootstrap_onboard_one "$host" "$camouflage" "$vision" "$label" "$node_ip" \
-        2>"$stderr_file") || result=$?
+        "$identity_key" 2>"$stderr_file") || result=$?
     stderr_output=$(cat "$stderr_file" 2>/dev/null || true)
     : > "$stderr_file"
     if declare -F release_temp_dir >/dev/null 2>&1; then
@@ -1982,7 +2301,7 @@ _wizard_onboard_record() {
         return 1
     fi
     if (( result != 0 )); then
-        phase=$(printf '%s\n' "$stderr_output" | sed -nE 's/^FAILED-PHASE:(add_node|revoke)$/\1/p' | tail -1)
+        phase=$(printf '%s\n' "$stderr_output" | sed -nE 's/^FAILED-PHASE:(add_node|revoke|machine_binding)$/\1/p' | tail -1)
         if [[ -z "$phase" ]]; then
             phase=$(printf '%s\n' "$stderr_output" | sed -n 's/^PHASE://p' | tail -1)
         fi
@@ -2066,6 +2385,14 @@ _wizard_recheck_verified_node() {
     local host="$2" panel_address="$3" identity_key="$4" registered_name="$5"
     local camouflage="$6" vision="$7" domain
     local readback="" rc=0 expected_uuid reason=""
+    # The machine is checked before the Panel is read in this node's favour: a
+    # verification that adopted whatever answered would defeat the binding.
+    if ! _worker_binding_confirmed "$identity_key" "$host"; then
+        recheck_out=$(printf '%s\t%s\t%s\t%s' "$host" "UNVERIFIED" "machine" "${host}:-")
+        draft_checkpoint "$identity_key" indeterminate verification 1 || true
+        printf '%s\n' "$(tf wizard.summary.held_binding "$host")" >&2
+        return 1
+    fi
     expected_uuid=$(draft_checkpoint_field "$identity_key" node_uuid)
     readback=$(wizard_verify_node_registration "$registered_name" "" "") || rc=$?
     # The verdict starts undecided: `2` is a Panel that did not answer and `1` is
@@ -2145,11 +2472,22 @@ _redact_secrets() {
 # is the final screen of a run that stopped at a node.
 #
 # Args: array_name (reference to array of results), panel display
+# The operator-facing reason a resume held a component out of the batch. The
+# checkpoint records a schema reason code; the screen says what to inspect.
+_wizard_held_reason() {
+    case "$1" in
+        AMBIGUOUS | INCOMPATIBLE) printf '%s' "$(t wizard.summary.held_identity)" ;;
+        REAPPLY_FAILED) printf '%s' "$(t wizard.summary.held_reapply)" ;;
+        MISSING | MISSING_UUID | MISSING_EVIDENCE) printf '%s' "$(t wizard.summary.held_missing)" ;;
+        *) printf '%s' "$(t wizard.summary.held_unknown)" ;;
+    esac
+}
+
 _print_onboarding_summary() {
     local -n results="$1"
     local panel_display="${2:-}"
     local result host state first second reason
-    local verified=0 failed=0 total=0 unverified_registration=0
+    local verified=0 failed=0 total=0 unverified_registration=0 held=0
 
     printf '\n%s\n' "$(t wizard.summary.header)"
     if [[ -n "$panel_display" ]]; then
@@ -2169,6 +2507,11 @@ _print_onboarding_summary() {
             STOPPED)
                 printf '  %s: %s\n' "$host" "$(t wizard.summary.stopped)"
                 ;;
+            HELD)
+                held=$((held + 1))
+                printf '  %s: %s\n' "$host" \
+                    "$(tf wizard.summary.held "$(_wizard_held_reason "$first")")"
+                ;;
             UNVERIFIED)
                 case "$first" in
                     identity) printf '  %s: %s\n' "$host" "$(t wizard.summary.resume_identity)" ;;
@@ -2177,6 +2520,9 @@ _print_onboarding_summary() {
                         printf '  %s: %s\n' "$host" "$(t wizard.summary.resume_unreadable)"
                         ;;
                     tls) printf '  %s: %s\n' "$host" "$(t wizard.summary.resume_tls)" ;;
+                    machine)
+                        printf '  %s: %s\n' "$host" "$(t wizard.summary.resume_machine)"
+                        ;;
                     security) printf '  %s: %s\n' "$host" "$(t wizard.summary.resume_security)" ;;
                     *)
                         unverified_registration=1
@@ -2203,6 +2549,10 @@ _print_onboarding_summary() {
         # Nothing failed, but a registration this host could not confirm is not
         # readiness either: the exit code is nonzero, so the screen says why.
         printf '%s\n' "$(t wizard.summary.next_unverified)"
+    elif (( held > 0 )); then
+        # A held component was not attempted, so it is not offered for retry:
+        # the operator reconciles it explicitly before the next resume.
+        printf '%s\n' "$(t wizard.summary.next_held)"
     fi
 }
 
@@ -2253,6 +2603,46 @@ _retry_held_registration() {
     printf '%s\t%s\t%s' "$held_uuid" "$held_address" "$held_port"
 }
 
+# The management address a node was registered at, read from the deployment
+# state. Trusted SSH is pinned by that address, so a client hostname is only the
+# fallback when the record does not carry one.
+_worker_management_address() {
+    local uuid="$1" state_file="${GOWAVE_STATE_FILE:-${STATE_FILE:-/var/lib/gowave-auto-nginx/state.json}}"
+    [[ -n "$uuid" && -f "$state_file" ]] || return 1
+    python3 - "$state_file" "$uuid" <<'PYADDR'
+import json
+import sys
+
+state = json.load(open(sys.argv[1]))
+for node in state.get("nodes") or []:
+    if node.get("uuid") == sys.argv[2]:
+        print(node.get("address") or "", end="")
+        break
+PYADDR
+}
+
+# Whether a retry may touch this Worker: its checkpoint records a machine the
+# trusted readback still answers with. A missing or unreadable record is a
+# refusal — a retry mutates a host, and the wrong host is a second Worker.
+_worker_binding_confirmed() {
+    local identity="$1" host="$2" recorded observed digest target
+    [[ -n "$identity" ]] || return 1
+    declare -F draft_checkpoint_binding_digest >/dev/null 2>&1 || return 1
+    declare -F recovery_observe_worker_binding >/dev/null 2>&1 || return 1
+    recorded=$(draft_checkpoint_binding_digest "$identity") || return 1
+    [[ -n "$recorded" ]] || return 1
+    target=$(_worker_management_address "$(draft_checkpoint_field "$identity" node_uuid)") || true
+    [[ -n "$target" ]] || target="$host"
+    observed=$(recovery_observe_worker_binding "$target" "${GOWAVE_SSH_PORT:-22}") || return 1
+    digest=$(printf '%s' "$observed" | python3 -c '
+import json
+import sys
+
+print(json.load(sys.stdin).get("digest", ""), end="")
+' 2>/dev/null) || digest=""
+    [[ "$digest" == "$recorded" ]]
+}
+
 # Retry a single failed node and put its new record back in the result list.
 #
 # Only the chosen node is onboarded again: the sibling's record, the Panel step
@@ -2280,6 +2670,7 @@ _retry_single_node() {
                     break
                 fi
             done
+            local pre_mutation=0
             case "$phase" in
                 add_node | revoke | stop_agent)
                     if held=$(_retry_held_registration "$host"); then
@@ -2289,11 +2680,24 @@ _retry_single_node() {
                         return 1
                     fi
                     ;;
+                scan | authorise)
+                    # The attempt stopped before a key was granted or a
+                    # registration written, so there is no machine to bind and
+                    # nothing on the Worker a retry could collide with.
+                    pre_mutation=1
+                    ;;
             esac
             record=""
+            if (( pre_mutation == 0 )) && ! _worker_binding_confirmed \
+                "${GOWAVE_PLAN_NODE_KEYS[$i]:-node-$((i + 1))}" "$host"; then
+                # A retry mutates the Worker; without a recorded machine that
+                # still answers, the operator reconciles it explicitly.
+                printf '%s\n' "$(tf wizard.retry.held_binding "$host")" >&2
+                return 1
+            fi
             _wizard_onboard_record record "$host" "${GOWAVE_PLAN_NODE_CAMOUFLAGE[$i]}" \
                 "${GOWAVE_PLAN_NODE_VISION[$i]:-}" "${GOWAVE_PLAN_NODE_LABELS[$i]:-}" "" \
-                "$panel_address" "node-$((i + 1))" || true
+                "$panel_address" "${GOWAVE_PLAN_NODE_KEYS[$i]:-node-$((i + 1))}" || true
             state=""
             IFS=$'\t' read -r _ state _ _ <<< "$record"
             for j in "${!retry_results[@]}"; do

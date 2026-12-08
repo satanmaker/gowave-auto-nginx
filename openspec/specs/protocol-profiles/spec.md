@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Defines the configuration standards, GoWave API provisioning lifecycle, transport parameters, Host record entities, deterministic per-user subscription links (Xray and Mihomo), and verification scenarios for the 4 native VPN transport profiles supported in the MVP release.
+Defines the configuration standards, GoWave API provisioning lifecycle, transport parameters, Host record entities, deterministic per-user subscription links (Xray and Mihomo), and verification scenarios for the five default native VPN transport profiles (plus optional VLESS XTLS Vision) supported in the MVP release.
 
 ## Requirements
 
@@ -47,73 +47,66 @@ The system SHALL support Trojan protocol over gRPC transport with TLS multiplexe
 The system SHALL support an optional VLESS with direct XTLS-Vision flow (`xtls-rprx-vision`) routed through NGINX Stream port 443 into Xray port 8444 when a dedicated 3rd domain/subdomain (`vision_domain`) is provided.
 
 #### Scenario: Optional VLESS XTLS Vision provisioning with 3rd domain
-- **GIVEN** a deployment invocation with a valid `vision_domain`
-- **WHEN** provisioning executes
-- **THEN** Let's Encrypt issues certificates for `vision_domain`, Xray terminates TLS on port 8444 with `acceptProxyProtocol: true`, NGINX stream multiplexes `vision_domain` to 8444, non-VLESS HTTP fallback routes to loopback 9444, and a 5th inbound and Host record are provisioned.
+- **WHEN** a node is provisioned with `vision_domain`
+- **THEN** Let's Encrypt issues certificates for `vision_domain`, Xray terminates TLS on port 8444 with `acceptProxyProtocol: true`, NGINX routes that domain to 8444, and non-VLESS HTTP fallback reaches loopback 9444. Vision adds one inbound and one Host to the five defaults.
 
 #### Scenario: Default provisioning without optional Vision
-- **GIVEN** a deployment invocation without `vision_domain`
-- **WHEN** provisioning executes
-- **THEN** exactly 4 core inbounds (`vless-reality`, `vless-xhttp`, `vless-ws`, `trojan-grpc`) and 4 Host records are provisioned, skipping Vision certificate acquisition, stream route, and fallback vhost.
+- **WHEN** a new node is provisioned without `vision_domain`
+- **THEN** exactly five default inbounds and five Hosts are provisioned, including Hysteria2; no Vision certificate, route or fallback vhost is created.
 
 ### Requirement: Automated Profile Provisioning via GoWave API
-The installer SHALL provision the protocol profiles (4 core profiles by default; 5 profiles when optional Vision is enabled with a dedicated 3rd domain) by creating a single unified Config Profile via `POST /api/config-profiles`, associating the profile and its inbounds to active nodes, and verifying `GET /api/config-profiles/{uuid}/computed-config`.
+The installer SHALL provision five default inbounds plus optional Vision in one managed Config Profile per new node using the GoWave API. It SHALL associate exactly those inbounds to the node and verify the computed and applied Xray configuration.
 
 #### Scenario: Single unified Config Profile provisioning with 5 inbounds
 - **GIVEN** a newly installed GoWave Panel and registered Node
 - **WHEN** the provisioning script executes
-- **THEN** it creates one managed Config Profile embedding all 5 inbounds with unique node-scoped tags (`*-<node-name>`), `acceptProxyProtocol: true` strictly on REALITY 8443 and Vision 8444, outbound routing rules blocking loopback and cloud metadata, and random shortIds, retrieves the 5 generated inbound UUIDs, links them to the Node, and verifies the compiled Xray config via `GET /api/config-profiles/{uuid}/computed-config`.
+- **THEN** it creates one profile containing five default inbounds, or six with Vision, with unique node-scoped tags, `acceptProxyProtocol: true` only on REALITY 8443 and optional Vision 8444, loopback and cloud metadata egress blocks and random REALITY short IDs. It associates all generated inbound UUIDs and verifies `/api/config-profiles/{uuid}/computed-config` and the node's applied configuration.
 
 #### Scenario: Cross-profile inbound association rejection (negative test)
 - **GIVEN** an active GoWave Node associated with a primary Config Profile
 - **WHEN** an API request attempts to link an inbound UUID belonging to a different Config Profile into `configProfile.activeInbounds`
-- **THEN** GoWave rejects the transaction with an error indicating the inbound does not belong to the active config profile, and leaves the Node's active profile and inbounds unmutated.
+- **THEN** GoWave rejects the transaction and leaves the Node's active profile and inbounds unmutated.
 
 ### Requirement: Managed Internal Squad and User Lifecycle Provisioning
-The system SHALL manage user inbound access and credential propagation through GoWave Internal Squads, linking all 5 MVP inbound UUIDs to a managed squad and provisioning an active user assigned to this squad.
+The system SHALL manage per-user inbound access and credential propagation through GoWave Internal Squads, linking all managed inbound UUIDs to the managed squad and provisioning an active user assigned to it.
 
 #### Scenario: Automated Internal Squad creation linking all MVP inbounds
-- **GIVEN** a provisioned unified Config Profile with 5 inbound UUIDs
+- **GIVEN** a provisioned unified Config Profile
 - **WHEN** Internal Squad provisioning executes
-- **THEN** `POST /api/internal-squads` creates a managed squad containing all 5 inbound UUIDs, and read-back via `GET /api/internal-squads/{uuid}` confirms the squad and its inbound associations.
+- **THEN** `POST /api/internal-squads` creates the managed squad with the provisioned inbound UUIDs, and readback verifies exact associations without duplicates.
 
 #### Scenario: Initial active user provisioning and squad assignment
-- **GIVEN** an active GoWave Panel with a managed Internal Squad
-- **WHEN** user provisioning executes via `POST /api/users` with mandatory `expireAt` timestamp and `activeInternalSquads` containing the managed squad UUID
-- **THEN** GoWave creates the user with status `ACTIVE`, assigns a random nanoid `shortUuid`, and emits `user.created`.
+- **WHEN** provisioning creates a user via `POST /api/users` with `expireAt` and the managed squad in `activeInternalSquads`
+- **THEN** GoWave creates the user with status `ACTIVE`, assigns a random nanoid `shortUuid` and emits `user.created`.
 
 #### Scenario: User credential sync to Node for all active inbounds
-- **GIVEN** a newly created active user assigned to the managed Internal Squad
-- **WHEN** GoWave's user synchronization worker executes `syncUserToSingleNode()`
-- **THEN** GoWave resolves all 5 inbounds for the user via squad membership and dispatches the user's VLESS UUID and Trojan password to `gowave-node`, enabling client authentication across all 5 inbounds.
+- **GIVEN** an active user in the managed Internal Squad
+- **WHEN** GoWave synchronizes the user to the node
+- **THEN** GoWave enables authentication on every eligible inbound with the corresponding individual credentials; Hysteria2 uses the same per-user credential in the applied profile and the served subscription.
 
 ### Requirement: Automatic GoWave Host Record Provisioning
-For each provisioned MVP protocol profile, the provisioning system SHALL automatically create and verify a corresponding Host entity via GoWave API (`POST /api/hosts`) with public endpoints, node associations, squad permissions, and a `fingerprint` matching the transport: `firefox` by default for REALITY and `firefox` for every TLS transport.
+The system SHALL create and verify one corresponding Host through GoWave API for each provisioned inbound, with its public endpoint, node, profile, squad and transport settings. It SHALL keep the existing REALITY and TLS-over-TCP fingerprint policy.
 
 #### Scenario: Automated creation of Host entities with Node and Squad links
-- **GIVEN** an active GoWave Panel with provisioned Config Profiles, Inbounds, and Node
-- **WHEN** Host provisioning executes for each of the 5 MVP protocols
-- **THEN** `POST /api/hosts` is invoked with `inbound.configProfileUuid`, `inbound.configProfileInboundUuid`, canonical `remark` (`<PROTO>@<node-name>`), `address` set to the public hostname, `port` set to 443, `sni`, `path`, the transport-appropriate `"fingerprint"` (`firefox` by default on REALITY, `firefox` elsewhere), `"nodes": ["<node-uuid>"]`, `"internalSquads"` policy, and appropriate `securityLayer` (`DEFAULT` for REALITY, `TLS` for Vision, XHTTP, WS, and Trojan gRPC), and the created hosts are confirmed via `GET /api/hosts`.
+- **WHEN** provisioning publishes the node's managed inbounds
+- **THEN** each Host carries the correct profile and inbound UUIDs, node UUID, managed squad policy and public address on 443. Hysteria2 uses the node's primary hostname for address and SNI, stores `securityLayer: "TLS"`, and has no TCP proxy path. Readback confirms the records.
 
 #### Scenario: Host securityLayer resolution verification
-- **GIVEN** provisioned Host records in GoWave
-- **WHEN** Host records are retrieved via `GET /api/hosts` and subscription configurations are rendered
-- **THEN** the REALITY Host record has `securityLayer: "DEFAULT"` resolving to client `security: reality`, while Vision, XHTTP, WS, and Trojan gRPC Host records have `securityLayer: "TLS"` resolving to client `security: tls`, with REALITY carrying the REALITY fingerprint (`firefox` by default) and Vision, XHTTP, WS, and Trojan gRPC carrying `fingerprint: "firefox"`.
+- **WHEN** the Panel renders the managed Hosts into subscriptions
+- **THEN** REALITY resolves from `DEFAULT` to `reality` and retains its configured fingerprint; Vision, XHTTP, WS and Trojan gRPC resolve to TLS with `firefox`. Hysteria2 stores `TLS` as the security layer and renders as QUIC with TLS hostname verification; QUIC is the transport, not a new Host security layer.
 
 #### Scenario: REALITY Host records advertise the X25519MLKEM768 key share
-- **GIVEN** an Xray server core v26.9.9 or newer, whose REALITY server rejects ClientHellos without an X25519MLKEM768 key share
-- **WHEN** the installer provisions the REALITY Host record
-- **THEN** the Host record carries `mihomoX25519: true` so the generated Mihomo subscription emits `reality-opts.support-x25519mlkem768: true`, while for pinned server cores older than v26.9.9 the flag remains `false` and is omitted from the payload.
+- **GIVEN** server Xray v26.9.9 or newer
+- **WHEN** the installer provisions REALITY
+- **THEN** `mihomoX25519: true` causes Mihomo to receive `reality-opts.support-x25519mlkem768: true`; earlier cores omit the flag.
 
 #### Scenario: Host record presence in subscription output
-- **GIVEN** provisioned Host records for VLESS-REALITY, VLESS-Vision, VLESS-XHTTP, VLESS-WS, and Trojan-gRPC
-- **WHEN** subscription endpoints are queried for an active user belonging to the managed squad
-- **THEN** all 5 configured Host endpoints appear in the generated client configurations with correct public hostnames, port 443, paths, `client-fingerprint: "firefox"` on REALITY, and `client-fingerprint: "firefox"` on the TLS transports.
+- **WHEN** an eligible user retrieves a supported subscription representation
+- **THEN** it contains each eligible supported endpoint exactly once with the correct public hostname and port, including Hysteria2 where supported, and preserves existing endpoint paths and settings. Formats unable to represent Hysteria2 retain their existing compatible entries.
 
 #### Scenario: Idempotent Host provisioning and atomic rollback
-- **GIVEN** a provisioning operation that experiences an interruption or failure while creating Host records
-- **WHEN** the provisioning script detects a failure or is re-executed
-- **THEN** partially created Host records are cleanly deleted or existing matching records are updated in place without leaving orphan or duplicate host entries.
+- **WHEN** provisioning repeats or fails after creating or modifying Hosts
+- **THEN** matching owned Hosts retain their UUIDs on repeat, and failure removes newly created Hosts or restores modified Hosts without leaving duplicates or orphans.
 
 ### Requirement: Automatic Per-User Xray and Mihomo Subscription Links
 The system SHALL provide two deterministic, per-user subscription URLs for every user: an Xray subscription URL (`GET /api/sub/{shortUuid}/v2ray-json`) and a Mihomo subscription URL (`GET /api/sub/{shortUuid}/mihomo`), ensuring Response Rules, templates, and User-Agent policies are properly configured, and displaying both links in the installer summary and CLI management commands.
@@ -165,9 +158,23 @@ The system SHALL support issuing long-lived API tokens via `POST /api/tokens` wi
 - **THEN** GoWave generates a persistent API token, returns the bearer token, and the installer records the token and panel endpoint into `/root/gowave-credentials.txt` with mode `0600`.
 
 ### Requirement: Formal Scope Boundaries for Auxiliary Protocols
-The installer SHALL NOT configure Hysteria 2 or AmneziaWG in the MVP release.
+The installer SHALL NOT provision AmneziaWG. Native Hysteria2 SHALL belong to the default profile set, independently of optional Vision.
 
 #### Scenario: Rejection of deferred non-MVP protocol options
-- **GIVEN** an MVP deployment
-- **WHEN** protocol profile configuration is evaluated
-- **THEN** only the 4 core profiles (and optional 5th VLESS-Vision profile if a 3rd domain is provided) are provisioned, and Hysteria 2 and AmneziaWG are documented as deferred non-goals.
+- **WHEN** a new node's managed protocol profile is evaluated
+- **THEN** it contains the five defaults and Vision only when selected, and AmneziaWG remains a documented non-goal.
+
+### Requirement: Native Hysteria2 profile is provisioned by default
+Every newly provisioned local Node and Worker SHALL have one native Xray Hysteria2 inbound, one corresponding Host and managed Internal Squad access for eligible users. Authentication SHALL use GoWave per-user credentials. Hysteria2 SHALL work without Vision. A binary-only update SHALL preserve whether Hysteria2 was already provisioned; Panel-only SHALL have no local Hysteria2.
+
+#### Scenario: An eligible user transfers traffic from the served subscription
+- **WHEN** an eligible user imports the Panel-issued Hysteria2 entry
+- **THEN** a supported client connects to that node's primary public name over UDP/443, verifies its TLS identity and transfers traffic through that node without changing the existing TCP entries.
+
+#### Scenario: Revoked and unrelated users cannot use the inbound
+- **WHEN** a user without membership attempts a new connection, or an eligible user's access is revoked and synchronization completes
+- **THEN** a new Hysteria2 connection with that user's credentials is rejected; another eligible user retains access.
+
+#### Scenario: Existing inventory survives update and recovery
+- **WHEN** a deployment is updated without provisioning a new node, resumed or recovered from a supported backup
+- **THEN** no new Hysteria2 endpoint is implicitly added to a node that previously lacked it; any already managed Hysteria2 entry remains usable with its original associations and intended certificate identity.

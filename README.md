@@ -9,15 +9,24 @@ subscription into a compatible client and verify traffic—not just service stat
 
 ## Quick start
 
-Run this in an SSH terminal on the Panel VPS as root. The first line installs Git and `ca-certificates`,
-which the clone needs; you also need [DNS records pointing to the VPS](#domains). A `sudo` user prefixes
-both commands with `sudo`; on a host without `sudo`, sign in with `su -` and run them as root.
+Run this in an SSH terminal on the Panel VPS as root (`sudo -i`, or `su -` without sudo).
+You need [DNS records pointing to the VPS](#domains). The loader downloads and verifies only the
+installation package: no Git history, tests or development tools. It runs from a temporary file,
+not a pipe, so the interactive menu keeps your terminal input. The loader below comes from v0.2.1;
+by default it selects the latest stable package. See [distribution details](docs/DISTRIBUTION.md)
+for exact versions, dev builds, checksum trust and offline reentry.
 
 ```bash
-apt-get update && apt-get install -y git ca-certificates &&
-  git clone --branch main https://github.com/satanmaker/gowave-auto-nginx.git &&
-  cd gowave-auto-nginx &&
-  ./gowave-auto.sh
+(
+  set -e
+  apt-get update && apt-get install -y python3 curl ca-certificates util-linux
+  installer=$(mktemp)
+  trap 'rm -f -- "$installer"' EXIT
+  curl --fail --show-error --location --proto '=https' --proto-redir '=https' \
+    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.2.1/install.sh \
+    --output "$installer"
+  bash "$installer"
+)
 ```
 
 Choose a language, then select **Deploy a new Panel (and optional nodes)**.
@@ -71,7 +80,7 @@ services, certificates, provisioning and recovery. It sets `GOWAVE_PROXY=externa
 - NGINX Stream SNI routing on public TCP 443, TLS termination for web transports, and a static camouflage
   site/REALITY loopback fallback. The decoy is not an open proxy.
 - Per-node profiles and Host records, per-user subscriptions, optional confirmed egress-country labels.
-- Certificate renewal integration, UFW, Fail2ban, strict DNS-over-TLS, swap and BBR configuration.
+- Certificate renewal integration, UFW, Fail2ban, DNS-over-TLS (opportunistic `best-effort` by default; `GOWAVE_DOT_POLICY=required` for strict), swap and BBR configuration.
 - Mutation locking, snapshots, SQLite Online Backup, recovery journals and Format v1 backup/restore.
   These reduce failure risk; they do not guarantee reversal of every external or host-side change.
 
@@ -176,7 +185,7 @@ A domain argument is a hostname, not a URL, path or IP address.
 | Worker entry | `node1.example.net` | Worker VPS, e.g. `203.0.113.20` | Remote client endpoint, not another Panel UI |
 | Worker camouflage | `cover1.example.net` | Same Worker VPS | Worker REALITY SNI/static decoy |
 | Optional Worker Vision | `vision1.example.net` | Same Worker VPS | Worker's TLS Vision endpoint |
-| Optional Master cover apex | `example.com` | The Master VPS you select | Static cover site for the bare address; selected explicitly, never inferred |
+| Master cover apex | `example.com` | The Master VPS you select | Static cover site for the bare address; required in the interactive new-Panel plan, optional for a positional run via `GOWAVE_COVER_DOMAIN`; selected explicitly, never inferred |
 | Optional Master `www` alias | `www.example.com` | Same Master VPS | Second cover name, only when enabled with `GOWAVE_COVER_WWW=yes` (default `no`) |
 
 Use distinct entry, camouflage and optional Vision names for each host. The wizard refuses duplicate
@@ -209,13 +218,14 @@ names, and the certificate would be issued on the wrong machine.
 
 ### Port plan
 
-All ports listed here are TCP. These are roles, not instructions to expose every listener publicly.
+All ports listed here are TCP unless noted as UDP. These are roles, not instructions to expose every listener publicly.
 
 | Port | Host/role | Allowed reachability |
 | --- | --- | --- |
 | SSH port, normally `22` | Every host | Your administrative source; Panel-to-Worker for provisioning |
 | `80` | Every deployed web/traffic host | Public HTTP-01 challenge and web handling; allow at provider firewall too |
-| `443` | Panel and Workers | Public HTTPS/SNI/client traffic |
+| `443` (TCP) | Panel and Workers | Public HTTPS/SNI/client traffic |
+| `443` (UDP) | All-in-One and Workers (not Panel-only) | Public native Xray Hysteria2 QUIC/TLS traffic on the node's primary hostname (reuses the selected primary certificate; no Vision domain required) |
 | `3000` | Panel HTTP API/UI backend | Loopback behind NGINX; do not expose directly |
 | `3002` | Node management API | Local node: isolated from external access. Worker: allow only the Panel's address, with mTLS |
 | `7443` | NGINX TLS frontend | Loopback, behind the stream entrypoint |
@@ -315,15 +325,21 @@ the Certbot logs, the renewal configuration and the port 80 path first.
 **Prerequisites:** the checklist and DNS/port plan above. This procedure installs packages and changes
 host services/firewall; do not run it merely to inspect the menu on an unrelated production server.
 
-Obtain the **complete repository**: `gowave-auto.sh` sources sibling modules and uses assets. Downloading
-only that script is insufficient. The root-first block below installs Git and CA certificates, then clones
-the tree and starts the installer — the same commands as the Quick start:
+Obtain the **installation package**: `gowave-auto.sh` needs its sibling modules and assets,
+so downloading that script alone is insufficient. The verified package includes those dependencies,
+but not tests, development tools or Git history. The root-first block below is the same as Quick start:
 
 ```bash
-apt-get update && apt-get install -y git ca-certificates &&
-  git clone --branch main https://github.com/satanmaker/gowave-auto-nginx.git &&
-  cd gowave-auto-nginx &&
-  ./gowave-auto.sh
+(
+  set -e
+  apt-get update && apt-get install -y python3 curl ca-certificates util-linux
+  installer=$(mktemp)
+  trap 'rm -f -- "$installer"' EXIT
+  curl --fail --show-error --location --proto '=https' --proto-redir '=https' \
+    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.2.1/install.sh \
+    --output "$installer"
+  bash "$installer"
+)
 ```
 
 1. Select English or Russian, then the deployment action. An argument-less `install` on a terminal
@@ -331,9 +347,9 @@ apt-get update && apt-get install -y git ca-certificates &&
 2. Choose topology. For production isolation, choose **Panel-only** and request remote nodes; for
    evaluation, All-in-One gives one local traffic node.
 3. Enter Panel/camouflage domains, ACME email and optional Vision where a traffic node exists. Give
-   each node a unique name (letters/digits/dot/underscore/hyphen, starting with a letter or digit).
-   The wizard trims names, rejects blanks and case-insensitive duplicates, and asks country confirmation
-   for labels when applicable.
+   each node a unique name: any non-blank text up to 64 characters without control characters, spaces
+   included. The wizard trims names, rejects blanks and case-insensitive duplicates, and asks country
+   confirmation for labels when applicable.
 4. Enter remote node cards and prepare their SSH access. The temporary password/key flow is described
    in [Remote nodes](#remote-nodes); verify fingerprints through an independent trusted channel.
 5. Review **every host, domain, topology, name and certificate count**. Edit the relevant card if wrong.
@@ -353,8 +369,9 @@ journal before another mutation.
 ### Complete positional installations
 
 Run these **alternative** examples on a prepared Panel VPS, not one after another. The positional path
-is prompt-free for installation inputs; partial arguments are refused, not completed interactively.
-Without a terminal, bare `install` prints usage and exits rather than guessing a plan.
+asks nothing when every installation input is given; in a terminal the missing ones are prompted for
+rather than the run being refused. Without a terminal, bare `install` prints usage and exits rather than
+guessing a plan.
 
 ```bash
 # Panel-only; add remote traffic nodes separately.
@@ -441,8 +458,8 @@ the same routing. The installer offers a preset at review and applies it to thos
 | Choice | What changes |
 | --- | --- |
 | 1 — leave the templates alone (default) | Nothing; the Panel's own templates keep serving |
-| 2 — full tunnel | Mihomo only: all traffic through the exit node |
-| 3 — RU split | Mihomo and Stash: RU domains direct, everything else through the exit |
+| 2 — full tunnel | Mihomo only: all traffic through the exit node; the other three families keep their templates |
+| 3 — RU split | All four families — Xray JSON, Mihomo, sing-box and Stash: RU domains direct, everything else through the exit |
 
 The bodies come from the [legiz-ru](https://github.com/remnawave/templates) collection on its `main`
 branch, fetched at install time at your request: nothing is vendored, nothing is redistributed, and
@@ -450,12 +467,12 @@ the installer records the SHA-256 of exactly what it applied in `/var/lib/gowave
 and in the install evidence. There is no pinned digest, because the upstream rules grow daily — a
 changed file is applied and its digest recorded, not refused.
 
-Two caveats travel with the choice. **The Xray JSON and sing-box rows are never replaced.** Both
-representations are rendered from the Panel's own profile blocks, so a preset applied there answered zero
-bytes on a real install — the two rows keep the Panel's templates, and an Xray client imports its JSON as a
-configuration rather than adding it as a subscription link. **sing-box still needs 1.14.0 or newer** to read
-the Panel's own template, which is why the acceptance matrix pins 1.14.6 and checks the served body with
-that binary.
+Two caveats travel with the choice. **The split's Xray JSON is a list of complete configurations**, so a
+client imports it as a configuration rather than adding it as a subscription link; the ordinary share
+links of every profile are unchanged by any preset. The Xray template carries explicit domains and no
+geosite or geoip lists, so a client needs no geodata files beside the binary. **sing-box needs 1.14.6
+or newer**: the split template uses remote SRS rule sets, and the acceptance matrix loads the served
+body with that pinned binary rather than only parsing it.
 
 A preset is applied after the Panel answered a login and before the completion summary. A body that
 fails its contract stops the step before the first write, and a write that fails restores the rows
@@ -564,15 +581,18 @@ no controlling terminal exists, safe events go to the documented event sink inst
 | Stage | Budget | Description | Recovery on timeout/failure |
 | --- | --- | --- | --- |
 | `prepare_key` | 2 min | Generate temporary Ed25519 key for bootstrap | Retry; key is disposable |
+| `resolve_ip` | 2 min | DNS resolve Worker address | Fix DNS; retry |
+| `reachability` | 5 min | Confirm the resolved address answers on the SSH port | Check firewall/route; retry |
 | `scan` | 2 min | Read Worker SSH host public key | Verify network/DNS; retry |
 | `fingerprint` | 1 min | Compute SHA256 fingerprint | Retry; local operation |
 | `confirm_fingerprint` | 5 min | Wait for operator fingerprint confirmation | Operator action required |
-| `resolve_ip` | 2 min | DNS resolve Worker address | Fix DNS; retry |
 | `pin_host_key` | 1 min | Pin confirmed host key to known_hosts | Retry; local operation |
 | `prepare_password` | 3 min | Read SSH password for key authorization | Provide password file 0600 |
 | `authorise` | 3 min | Authorize temporary key on Worker | Verify password/key; retry |
 | `start_agent` | 2 min | Load key into SSH agent | Retry; local operation |
 | `country` | 3 min | Collect country entry for GeoIP | Operator input required |
+| `name` | no budget | Collect the display name when the plan has none | Operator input required |
+| `machine_binding` | no budget | Record the onboarded machine identity in the checkpoint | Retry; an unreadable identity stays unverified |
 | `registration` | 2 min | Register Worker in Panel API | Check Panel health; retry |
 | `add_node` | 3 min | Panel node provisioning call | Verify Panel API; retry |
 | `deployment` | 60 min | Full SSH payload deployment | Check network; worker logs; budget notice |
@@ -581,6 +601,9 @@ no controlling terminal exists, safe events go to the documented event sink inst
 | `verification` | 5 min | Service checks and security readback | Check service status; SSH access |
 | `revoke` | 2 min | Revoke temporary key on Worker | Automatic; timer cleanup ≤ 2 h |
 | `stop_agent` | 1 min | Unload temporary key from agent | Automatic |
+
+A stage absent from the budget map (`name`, `machine_binding`) has no timeout; every stage listed above
+is bounded.
 
 ### Multi-node onboarding progress display
 
@@ -664,8 +687,9 @@ sudo ./gowave-auto.sh node list
 ```
 
 `status` prints services, selected listeners and certificate expiry. In Panel-only mode an absent local
-Node is expected. `health` checks the local Panel HTTP listener (with a root-page fallback) and warns
-about the Node listener; **HEALTHY is not a public TLS, Worker, subscription or traffic test**.
+Node is expected. `health` checks the local Panel HTTP listener (with a root-page fallback) and reports
+UNHEALTHY when a node-mode host's Node listener is silent; **HEALTHY is not a public TLS, Worker,
+subscription or traffic test**.
 `node list` prints stored node state, not an independent live traffic measurement. Combine these with
 the Panel UI and a real client connection after every meaningful change.
 
@@ -814,7 +838,7 @@ menu; positional commands remain a separate automation interface.
 | `install` | Interactive installation wizard on a terminal; without one, usage/refusal |
 | `install [--panel-only \| --mode panel-only] <panel-domain> <camouflage-domain> <acme-email> [vision-domain]` | Complete positional install; optional Vision only with local traffic node |
 | `status` | Local service/listener/certificate report |
-| `health` | Local Panel health; Node listener warning is not an end-to-end failure verdict |
+| `health` | Local Panel health; a silent Node listener makes a node-mode host UNHEALTHY, which is still not an end-to-end verdict |
 | `node add [--vision-domain <domain>] <worker-name> <worker-ip> <worker-domain> <reality-domain> [ssh-user] [ssh-port]` | Provision/register a Worker using existing trusted key-only SSH; defaults `root`, `22` |
 | `node list` | Read stored node inventory |
 | `node reapply <worker-name> [ssh-user] [ssh-port]` | Reapply the stored Worker's deployment; mutates that host and needs working SSH/DNS |
@@ -913,7 +937,8 @@ for the pinned pair, and a deployment that follows upstream can change under you
 | `gowave-recover.service`, `gowave-recover-provision.service` | Boot recovery integration |
 | `nginx.service`, `fail2ban.service`, `systemd-resolved.service` | Public routing, SSH abuse protection and DNS resolution |
 
-Installation also enables/configures UFW, Fail2ban with the systemd backend, strict DoT and resolver
+Installation also enables/configures UFW, Fail2ban with the systemd backend, DoT (`best-effort` by
+default; `GOWAVE_DOT_POLICY=required` makes it strict) and resolver
 settings, BBR/sysctl tuning, conditional swap, log rotation and unattended security updates without
 automatic reboot. SSH is inspected without rewriting its authentication policy. These are host-wide
 side effects: applications outside GoWave may be affected by firewall, DNS or kernel-setting changes.
@@ -963,9 +988,10 @@ external API effects, upstream schema migrations, disk failures and lost hosts c
 undone. Keep independent backups and provider recovery access.
 
 Panel release assets are verified against release `SHA256SUMS`; Node installer content is pinned by
-commit/digest, and the default Xray archive by version/digest. Panel and Node **release versions** still
-default to `latest`. Checksums establish correspondence with the selected source, not an independent
-security audit. This repository neither vendors nor modifies the upstream binaries.
+commit/digest, and the default Xray archive by version/digest. Panel and Node **release versions** are
+pinned by default (`1.4.1` and `1.1.7`); `latest` is the explicit opt-out. Checksums establish
+correspondence with the selected source, not an independent security audit. This repository neither
+vendors nor modifies the upstream binaries.
 
 <a id="troubleshooting"></a>
 ## 12. Troubleshooting
@@ -1077,8 +1103,8 @@ that a later change works, and a clean exit alone is not readback from the affec
 
 The [Podman acceptance workflow](.github/workflows/podman-acceptance.yml) covers PRs into `develop`,
 pushes to `develop` and manual dispatch; do not assume every repository workflow has the same triggers.
-Its product-acceptance invocations use the default Ubuntu 24.04 target; support for four distributions
-and separate compatibility/systemd checks must not be described as a full product E2E run on each.
+Its product-acceptance invocations run `aio`, `multi-node` and `panel-only` on all four pinned
+distributions; the separate compatibility and systemd checks are not a substitute for a live VPS run.
 See [discovery](docs/PODMAN_E2E_DISCOVERY.md), [behavior index](docs/PODMAN_E2E_BEHAVIORS.md) and
 [traceability guide](docs/PODMAN_E2E_TRACEABILITY.md) for the maintained coverage route rather than
 relying on a prose scenario total.

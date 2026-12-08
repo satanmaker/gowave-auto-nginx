@@ -1,0 +1,40 @@
+{
+  "tag": "hysteria2-TEMPLATE",
+  "port": 443,
+  "protocol": "hysteria",
+  "settings": {
+    "version": 2,
+    "clients": []
+  },
+  "streamSettings": {
+    "network": "hysteria",
+    "security": "tls",
+    "hysteriaSettings": {
+      "version": 2,
+      "udpIdleTimeout": 60
+    },
+    "tlsSettings": {
+      "serverName": "DOMAIN_PLACEHOLDER",
+      "alpn": [
+        "h3"
+      ],
+      "rejectUnknownSni": true,
+      "certificates": [
+        {
+          "certificateFile": "CERT_FILE_PLACEHOLDER",
+          "keyFile": "KEY_FILE_PLACEHOLDER",
+          "ocspStapling": 0,
+          "oneTimeLoading": false,
+          "usage": "encipherment",
+          "buildChain": false
+        }
+      ]
+    }
+  },
+  "sniffing": {
+    "enabled": true,
+    "destOverride": ["http", "tls", "quic", "fakedns"],
+    "metadataOnly": false,
+    "routeOnly": false
+  }
+}

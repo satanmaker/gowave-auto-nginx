@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Suite nonroot: the required checks, the workflow and the ruleset are one name.
 
-`tests/test_ci_workflows.py` already pins the four job names and their commands.
+`tests/test_ci_workflows.py` already pins the five required check names and their commands.
 This suite holds the other two copies: the checked-in gate contract
 (`tests/cases/gates.yaml`) and, through a stubbed API payload, the live ruleset.
 Every refusal is driven by damaging a document the audit just read, so a rule
@@ -22,11 +22,11 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from tools.podman_e2e import gate, matrix, trace  # noqa: E402
+from tools.podman_e2e import gate, groups, matrix, target_image, trace  # noqa: E402
 
 
 def live_payload(contract):
-    """The ruleset 27258177 as the API returns it, built from the contract."""
+    """The ruleset 28304491 as the API returns it, built from the contract."""
     ruleset = contract["ruleset"]
     return {
         "id": ruleset["id"],
@@ -65,11 +65,17 @@ class TestPodmanGateContract(unittest.TestCase):
             document if document is not None else self.document,
         )
 
-    def job(self, document, name):
+    def direct_job(self, document, name):
         for job in (document.get("jobs") or {}).values():
             if (job or {}).get("name") == name:
-                return document["jobs"][job["needs"]] if "needs" in job else job
+                return job
         raise AssertionError(f"no job named {name!r}")
+
+    def job(self, document, name):
+        target = self.direct_job(document, name)
+        if "needs" in target and target.get("steps") and len(target["steps"]) == 1:
+            return document["jobs"][target["needs"]]
+        return target
 
     def test_missing_distribution_and_failure_masking_are_refused(self):
         document = copy.deepcopy(self.document)
@@ -79,6 +85,23 @@ class TestPodmanGateContract(unittest.TestCase):
         problems = self.problems(document=document)
         self.assertTrue(any("must run all four distributions" in problem for problem in problems), problems)
         self.assertTrue(any("must require success from its complete matrix" in problem for problem in problems), problems)
+
+    def test_runtime_evidence_requires_the_same_product_identity(self):
+        identity = {
+            "product_source_kind": "runtime", "product_commit": "a" * 40,
+            "runtime_archive_sha256": "b" * 64, "runtime_manifest_sha256": "c" * 64,
+        }
+        record = {"environment": {"product": identity}}
+        self.assertEqual(gate.product_identity_problems([record, copy.deepcopy(record)]), [])
+        self.assertEqual(gate.product_identity_problems([{}, {}]), [])
+        self.assertTrue(gate.product_identity_problems([record, {}]))
+        for field in ("product_commit", "runtime_archive_sha256", "runtime_manifest_sha256"):
+            with self.subTest(field=field):
+                changed = copy.deepcopy(record)
+                changed["environment"]["product"][field] = "d" * len(identity[field])
+                self.assertTrue(gate.product_identity_problems([record, changed]))
+                changed["environment"]["product"][field] = ""
+                self.assertTrue(gate.product_identity_problems([changed]))
 
     def test_the_contract_agrees_with_the_workflow(self):
         self.assertEqual(
@@ -142,7 +165,9 @@ class TestPodmanGateContract(unittest.TestCase):
         document = copy.deepcopy(self.document)
         job = self.job(document, "Multi-Node Podman Acceptance")
         for step in job["steps"]:
-            if "--topology multi-node" in str(step.get("run") or ""):
+            if str(step.get("uses") or "").startswith("./.github/actions/"):
+                step["with"]["topology"] = "aio"
+            elif "--topology multi-node" in str(step.get("run") or ""):
                 step["run"] = str(step["run"]).replace("--topology multi-node", "--topology aio")
         problems = self.problems(document=document)
         self.assertTrue(
@@ -165,7 +190,7 @@ class TestPodmanGateContract(unittest.TestCase):
 
     def test_a_recovery_job_that_also_runs_on_push_is_refused(self):
         document = copy.deepcopy(self.document)
-        job = self.job(document, "All-in-One Lifecycle and Recovery Acceptance")
+        job = self.direct_job(document, "All-in-One Lifecycle and Recovery Acceptance")
         job["if"] = f"{job['if']} || github.event_name == 'push'"
         problems = self.problems(document=document)
         self.assertTrue(
@@ -183,9 +208,45 @@ class TestPodmanGateContract(unittest.TestCase):
         check["group"] = None
         problems = self.problems(contract)
         self.assertTrue(
-            any("the job runs" in problem or "no required check runs the aio recovery" in problem
+            any("declares no group" in problem or "no required check runs the aio recovery" in problem
                 for problem in problems),
             problems,
+        )
+
+    def test_omitting_require_group_recovery_on_traffic_matrix_is_refused(self):
+        document = copy.deepcopy(self.document)
+        job = self.job(document, "All-in-One Podman Acceptance")
+        for step in job["steps"]:
+            if str(step.get("uses") or "").startswith("./.github/actions/"):
+                step["with"].pop("require-group", None)
+        problems = self.problems(document=document)
+        self.assertTrue(
+            any("does not run --require-group recovery" in problem for problem in problems),
+            problems,
+        )
+
+    def test_recovery_audit_job_omitting_download_or_verify_group_is_refused(self):
+        document = copy.deepcopy(self.document)
+        job = self.direct_job(document, "All-in-One Lifecycle and Recovery Acceptance")
+        job["steps"] = [
+            step for step in job["steps"]
+            if not str(step.get("uses") or "").startswith("actions/download-artifact")
+        ]
+        problems = self.problems(document=document)
+        self.assertTrue(
+            any("does not download primary matrix artifacts" in problem for problem in problems),
+            problems,
+        )
+
+        document2 = copy.deepcopy(self.document)
+        job2 = self.direct_job(document2, "Multi-Node Lifecycle and Recovery Acceptance")
+        for step in job2["steps"]:
+            if "tools.podman_e2e.gate" in str(step.get("run") or ""):
+                step["run"] = "echo skipped"
+        problems2 = self.problems(document=document2)
+        self.assertTrue(
+            any("does not run tools.podman_e2e.gate --verify-group" in problem for problem in problems2),
+            problems2,
         )
 
     def test_a_raised_timeout_is_refused(self):
@@ -260,7 +321,12 @@ class TestPodmanGateContract(unittest.TestCase):
     def test_a_topology_budget_that_breaks_the_pull_request_wave_is_refused(self):
         manifest = gate.matrix.load()
         total = matrix.tier_budget_seconds(manifest, "pr")
-        raised = total // 2 + 1
+        audit_seconds = max(
+            int(check["timeout_minutes"]) * 60
+            for check in self.contract["checks"]
+            if check.get("mode") == "recovery-audit"
+        )
+        raised = total - audit_seconds + 1
         self.assertGreater(
             raised, matrix.runtime_budget_seconds(manifest, "multi-node"),
             "the doctored value has to raise the topology, not cut it",
@@ -269,8 +335,7 @@ class TestPodmanGateContract(unittest.TestCase):
             raised,
             max(matrix.runtime_budget_seconds(manifest, name)
                 for name in manifest["topologies"] if name != "multi-node"),
-            "the wave is the larger of the two overlapping budgets, so the doctored one "
-            "has to be the larger",
+            "the wave is the larger full topology budget plus audit headroom",
         )
         problems = self.budget_problems(
             lambda doctored: doctored["topologies"]["multi-node"].__setitem__(
@@ -278,7 +343,7 @@ class TestPodmanGateContract(unittest.TestCase):
             )
         )
         self.assertTrue(
-            any(f"one full wave plus one recovery wave declares {2 * raised}s" in problem
+            any(f"one full wave plus recovery audit headroom declares {raised + audit_seconds}s" in problem
                 and f"pr_total_seconds = {total}s" in problem
                 for problem in problems),
             problems,
@@ -337,7 +402,9 @@ class TestPodmanGateContract(unittest.TestCase):
         document = copy.deepcopy(self.document)
         job = self.job(document, "All-in-One Podman Acceptance")
         for step in job["steps"]:
-            if str(step.get("uses") or "").startswith("actions/upload-artifact"):
+            if str(step.get("uses") or "").startswith("./.github/actions/"):
+                step["with"]["artifact-prefix"] = "podman-run-"
+            elif str(step.get("uses") or "").startswith("actions/upload-artifact"):
                 step["with"]["name"] = "podman-run-${{ github.run_id }}"
         problems = self.problems(document=document)
         self.assertTrue(
@@ -490,12 +557,13 @@ class TestPodmanGateContract(unittest.TestCase):
         )
 
     def test_the_aggregate_refuses_a_short_suite(self):
+        expected = matrix.positive_count(matrix.load(), "aio", vision=False)
         with tempfile.TemporaryDirectory() as directory:
             self.make_run(directory, "aio", count=7)
             self.make_run(directory, "multi-node")
             problems = gate.aggregate_problems(Path(directory))
         self.assertTrue(
-            any("owes 8 positive cases for aio/disabled" in problem for problem in problems),
+            any(f"owes {expected} positive cases for aio/disabled" in problem for problem in problems),
             problems,
         )
 
@@ -571,6 +639,255 @@ class TestPodmanGateContract(unittest.TestCase):
             with contextlib.redirect_stdout(io.StringIO()) as printed:
                 self.assertEqual(gate.main(["--artifacts", directory]), 1)
             self.assertIn("overall is 'FAIL'", printed.getvalue())
+
+
+    def make_distro_run(self, root, topology, distribution, overall="PASS",
+                        commit="a" * 40, drop=(), fail_cases=(), with_evidence_result=False):
+        declared = trace.declared_cases()[topology]
+        vision = "disabled" if topology == "aio" else "neither"
+        cases = []
+        for case_id in declared:
+            if case_id in drop:
+                continue
+            status = "FAIL" if case_id in fail_cases else "PASS"
+            cases.append({"id": case_id, "status": status})
+        required = list(groups.required_ids("recovery", topology))
+        result = {
+            "schema": "gowave-podman-e2e-result/v1",
+            "run_id": f"podman-{topology}-{distribution}-stub",
+            "topology": topology,
+            "distribution": distribution,
+            "environment": {
+                "vision": vision,
+                "repository": {"commit": commit, "tree": "clean"},
+                "required_groups": {
+                    "recovery": {
+                        "topology": topology,
+                        "required": required,
+                        "unmet": [],
+                    }
+                },
+            },
+            "cases": cases,
+            "overall": overall,
+        }
+        run = Path(root) / f"podman-{topology}-{distribution}-123-1" / f"podman-{topology}-stub"
+        run.mkdir(parents=True, exist_ok=True)
+        (run / "result.json").write_text(json.dumps(result), encoding="utf-8")
+        if with_evidence_result:
+            ev = run / "evidence" / "RED-03"
+            ev.mkdir(parents=True, exist_ok=True)
+            (ev / "result.json").write_text(json.dumps({"overall": "UNKNOWN"}), encoding="utf-8")
+        return run
+
+    def test_verify_group_accepts_all_four_passing_distributions_and_ignores_evidence_json(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for distro in target_image.DISTRIBUTIONS:
+                self.make_distro_run(directory, "aio", distro, with_evidence_result=True)
+            self.assertEqual(gate.verify_group_problems(Path(directory), "recovery", "aio"), [])
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                rc = gate.main(["--verify-group", "recovery", "--topology", "aio", "--artifacts", directory])
+            self.assertEqual(rc, 0)
+            self.assertIn("recovery/aio passed across all 4 distributions", printed.getvalue())
+
+    def test_verify_group_refuses_missing_distribution(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for distro in list(target_image.DISTRIBUTIONS)[:-1]:
+                self.make_distro_run(directory, "aio", distro)
+            missing_distro = list(target_image.DISTRIBUTIONS)[-1]
+            problems = gate.verify_group_problems(Path(directory), "recovery", "aio")
+        self.assertTrue(
+            any(f"missing distribution {missing_distro!r}" in problem for problem in problems),
+            problems,
+        )
+
+    def test_verify_group_refuses_deleted_or_failing_recovery_case(self):
+        first_case = groups.required_ids("recovery", "aio")[0]
+        with tempfile.TemporaryDirectory() as directory:
+            for distro in target_image.DISTRIBUTIONS:
+                drop = (first_case,) if distro == "debian-12" else ()
+                fail = (first_case,) if distro == "ubuntu-24.04" else ()
+                self.make_distro_run(directory, "aio", distro, drop=drop, fail_cases=fail)
+            problems = gate.verify_group_problems(Path(directory), "recovery", "aio")
+        self.assertTrue(
+            any("debian-12" in p and f"{first_case}: not declared" in p for p in problems),
+            problems,
+        )
+        self.assertTrue(
+            any("ubuntu-24.04" in p and f"{first_case}: FAIL" in p for p in problems),
+            problems,
+        )
+
+    def test_verify_group_refuses_non_pass_overall_and_commit_mismatch(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for distro in target_image.DISTRIBUTIONS:
+                commit = "b" * 40 if distro == "debian-13" else "a" * 40
+                overall = "FAIL" if distro == "ubuntu-26.04" else "PASS"
+                self.make_distro_run(directory, "multi-node", distro, overall=overall, commit=commit)
+            with contextlib.redirect_stdout(io.StringIO()) as printed:
+                rc = gate.main(["--verify-group", "recovery", "--topology", "multi-node", "--artifacts", directory])
+        self.assertEqual(rc, 1)
+        output = printed.getvalue()
+        self.assertIn("ubuntu-26.04", output)
+        self.assertIn("overall is 'FAIL'", output)
+        self.assertIn("measured different commits", output)
+
+    def test_verify_group_refuses_duplicate_distribution_runs_and_malformed_required_groups(self):
+        with tempfile.TemporaryDirectory() as directory:
+            for distro in target_image.DISTRIBUTIONS:
+                self.make_distro_run(directory, "aio", distro)
+            # Duplicate failing run for debian-12 that sorts before the passing one.
+            dup_dir = Path(directory) / "00-fail-debian-12"
+            dup_dir.mkdir(parents=True)
+            declared = trace.declared_cases()["aio"]
+            (dup_dir / "result.json").write_text(
+                json.dumps({
+                    "schema": "gowave-podman-e2e-result/v1",
+                    "run_id": "podman-aio-debian-12-fail",
+                    "topology": "aio",
+                    "distribution": "debian-12",
+                    "environment": {
+                        "vision": "disabled",
+                        "repository": {"commit": "a" * 40, "tree": "clean"},
+                    },
+                    "cases": [{"id": cid, "status": "FAIL"} for cid in declared],
+                    "overall": "FAIL",
+                }),
+                encoding="utf-8",
+            )
+            problems = gate.verify_group_problems(Path(directory), "recovery", "aio")
+        self.assertTrue(any("debian-12: multiple runs found" in p for p in problems), problems)
+        self.assertTrue(any("overall is 'FAIL'" in p for p in problems), problems)
+
+        with tempfile.TemporaryDirectory() as directory:
+            for distro in target_image.DISTRIBUTIONS:
+                run = self.make_distro_run(directory, "aio", distro)
+                data = json.loads((run / "result.json").read_text(encoding="utf-8"))
+                if distro == "debian-12":
+                    data["environment"]["required_groups"] = "corrupt"
+                elif distro == "debian-13":
+                    data["environment"]["required_groups"] = {}
+                elif distro == "ubuntu-24.04":
+                    data["environment"]["required_groups"]["recovery"]["topology"] = "multi-node"
+                (run / "result.json").write_text(json.dumps(data), encoding="utf-8")
+            problems2 = gate.verify_group_problems(Path(directory), "recovery", "aio")
+        self.assertTrue(any("debian-12" in p and "malformed environment.required_groups" in p for p in problems2), problems2)
+        self.assertTrue(any("debian-13" in p and "omits 'recovery'" in p for p in problems2), problems2)
+        self.assertTrue(any("ubuntu-24.04" in p and "topology='multi-node'" in p for p in problems2), problems2)
+
+    def test_composite_action_expression_conditions_and_env_backslashes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            act_dir = root / ".github" / "actions" / "probe"
+            act_dir.mkdir(parents=True)
+            (act_dir / "action.yml").write_text(
+                "name: probe\n"
+                "inputs:\n"
+                "  require-group:\n"
+                "    default: ''\n"
+                "runs:\n"
+                "  using: composite\n"
+                "  steps:\n"
+                "    - if: ${{ inputs.require-group != '' }}\n"
+                "      shell: bash\n"
+                "      run: echo with-group\n"
+                "    - if: ${{ inputs.require-group == '' }}\n"
+                "      shell: bash\n"
+                "      run: echo without-group\n"
+                "    - if: ${{ false }}\n"
+                "      shell: bash\n"
+                "      run: echo disabled\n",
+                encoding="utf-8",
+            )
+            empty_job = {"steps": [{"uses": "./.github/actions/probe", "with": {}}]}
+            self.assertEqual(
+                [s.get("run") for s in gate.resolved_steps(empty_job, root=root)],
+                ["echo without-group"],
+            )
+            group_job = {"steps": [{"uses": "./.github/actions/probe", "with": {"require-group": "recovery"}}]}
+            self.assertEqual(
+                [s.get("run") for s in gate.resolved_steps(group_job, root=root)],
+                ["echo with-group"],
+            )
+        expanded = gate._expand_env_in_run({"env": {"X": r"\1\g<foo>"}, "run": "echo $X"})
+        self.assertEqual(expanded, r"echo \1\g<foo>")
+
+    def test_recovery_audit_refuses_single_distro_pattern_or_failure_masking_or_disjunctive_always(self):
+        # Single-distribution download pattern must be refused
+        doc1 = copy.deepcopy(self.document)
+        for step in self.direct_job(doc1, "All-in-One Lifecycle and Recovery Acceptance")["steps"]:
+            if str(step.get("uses") or "").startswith("actions/download-artifact"):
+                step["with"]["pattern"] = "podman-aio-debian-12-${{ github.run_id }}-${{ github.run_attempt }}"
+        problems1 = self.problems(document=doc1)
+        self.assertTrue(any("does not match all distributions" in p for p in problems1), problems1)
+
+        # continue-on-error on recovery audit steps must be refused
+        doc2 = copy.deepcopy(self.document)
+        for step in self.direct_job(doc2, "All-in-One Lifecycle and Recovery Acceptance")["steps"]:
+            if "MATRIX_RESULT" in str(step.get("env") or ""):
+                step["continue-on-error"] = True
+            if str(step.get("uses") or "").startswith("actions/download-artifact"):
+                step["continue-on-error"] = True
+            if "tools.podman_e2e.gate" in str(step.get("run") or ""):
+                step["continue-on-error"] = True
+        problems2 = self.problems(document=doc2)
+        self.assertTrue(any("must require success from its source matrix" in p for p in problems2), problems2)
+        self.assertTrue(any("must not mask download-artifact failures" in p for p in problems2), problems2)
+        self.assertTrue(any("must not mask tools.podman_e2e.gate failures" in p for p in problems2), problems2)
+
+        # always() || ... must be refused
+        doc3 = copy.deepcopy(self.document)
+        self.direct_job(doc3, "All-in-One Lifecycle and Recovery Acceptance")["if"] = (
+            "always() || (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch')"
+        )
+        problems3 = self.problems(document=doc3)
+        self.assertTrue(any("must conjoin always()" in p for p in problems3), problems3)
+
+        # continue-on-error on matrix composite step must be refused
+        doc4 = copy.deepcopy(self.document)
+        for step in self.job(doc4, "All-in-One Podman Acceptance")["steps"]:
+            if str(step.get("uses") or "").startswith("./.github/actions/"):
+                step["continue-on-error"] = True
+        problems4 = self.problems(document=doc4)
+        self.assertTrue(any("masks failures with continue-on-error" in p for p in problems4), problems4)
+
+    def test_conditional_step_if_on_required_matrix_or_recovery_steps_is_refused(self):
+        # if: failure() on recovery download & verify steps must be refused
+        doc1 = copy.deepcopy(self.document)
+        for step in self.direct_job(doc1, "All-in-One Lifecycle and Recovery Acceptance")["steps"]:
+            if str(step.get("uses") or "").startswith("actions/download-artifact"):
+                step["if"] = "failure()"
+            if "tools.podman_e2e.gate" in str(step.get("run") or ""):
+                step["if"] = "failure()"
+        problems1 = self.problems(document=doc1)
+        self.assertTrue(any("does not download primary matrix artifacts" in p for p in problems1), problems1)
+        self.assertTrue(any("does not run tools.podman_e2e.gate" in p for p in problems1), problems1)
+
+        # Arbitrary conditional if: on recovery download & verify steps must be refused
+        doc2 = copy.deepcopy(self.document)
+        for step in self.direct_job(doc2, "All-in-One Lifecycle and Recovery Acceptance")["steps"]:
+            if str(step.get("uses") or "").startswith("actions/download-artifact"):
+                step["if"] = "github.ref == 'refs/heads/never'"
+            if "tools.podman_e2e.gate" in str(step.get("run") or ""):
+                step["if"] = "github.ref == 'refs/heads/never'"
+        problems2 = self.problems(document=doc2)
+        self.assertTrue(any("must not gate download-artifact behind conditional if" in p for p in problems2), problems2)
+        self.assertTrue(any("must not gate tools.podman_e2e.gate behind conditional if" in p for p in problems2), problems2)
+
+        # if: failure() or arbitrary conditional if: on matrix composite step must be refused
+        doc3 = copy.deepcopy(self.document)
+        for step in self.job(doc3, "All-in-One Podman Acceptance")["steps"]:
+            if str(step.get("uses") or "").startswith("./.github/actions/"):
+                step["if"] = "failure()"
+        problems3 = self.problems(document=doc3)
+        self.assertTrue(any("no job named 'All-in-One Podman Acceptance' runs the acceptance suite" in p for p in problems3), problems3)
+
+        doc4 = copy.deepcopy(self.document)
+        for step in self.job(doc4, "All-in-One Podman Acceptance")["steps"]:
+            if str(step.get("uses") or "").startswith("./.github/actions/"):
+                step["if"] = "github.ref == 'refs/heads/never'"
+        problems4 = self.problems(document=doc4)
+        self.assertTrue(any("gates required step" in p and "behind conditional if" in p for p in problems4), problems4)
 
 
 if __name__ == "__main__":

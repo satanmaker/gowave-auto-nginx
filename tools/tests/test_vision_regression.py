@@ -275,6 +275,10 @@ vision_lineage=vision.example.test
 panel_domain=panel.example.test
 reality_domain=reality.example.test
 vision_domain=vision.example.test
+managed_nginx_in_place=0
+bootstrap_nginx_activated=0
+bootstrap_nginx_created=1
+nginx_was_active=0
 '''
         with tempfile.TemporaryDirectory() as td:
             log = Path(td) / "restored.txt"
@@ -297,6 +301,39 @@ vision_domain=vision.example.test
                 log.read_text().split(),
                 ["panel.example.test", "reality.example.test", "vision.example.test"],
             )
+
+    def test_acme_rollback_restores_preexisting_nginx_service_state(self):
+        script = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
+        acquire = script[script.index("    acquire_certificates() {"):script.index("    acme_acquire_with_contact_correction acquire_certificates")]
+        self.assertLess(acquire.index("bootstrap_nginx_activated=1"), acquire.index("if ! reload_nginx_strict"))
+        match = re.search(r"(?ms)^    rollback_acme_lineages\(\) \{\n.*?^    \}", script)
+        self.assertIsNotNone(match)
+        function = textwrap.dedent(match.group(0))
+        harness = '''
+rollback_managed_deploy_hook() { :; }
+restore_acme_lineage() { :; }
+rm() { :; }
+reload_nginx_strict() { printf reload >> "$ACTION_LOG"; }
+systemctl() { printf '%s' "$1" >> "$ACTION_LOG"; }
+acme_tx_id=test
+panel_lineage=panel
+reality_lineage=reality
+vision_domain=''
+managed_nginx_in_place=0
+bootstrap_nginx_activated=1
+bootstrap_nginx_created=1
+nginx_was_active="$WAS_ACTIVE"
+'''
+        with tempfile.TemporaryDirectory() as td:
+            action = Path(td) / "action"
+            for previous, expected in (("1", "reload"), ("0", "stop")):
+                with self.subTest(previous=previous):
+                    action.write_text("")
+                    result = subprocess.run(["bash", "-c", harness + "\n" + function + "\nrollback_acme_lineages"],
+                                            env={**os.environ, "ACTION_LOG": str(action), "WAS_ACTIVE": previous},
+                                            text=True, capture_output=True)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(action.read_text(), expected)
 
     def test_snapshot_acme_lineage_fails_when_directory_permissions_cannot_be_hardened(self):
         with tempfile.TemporaryDirectory() as td:

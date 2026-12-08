@@ -327,6 +327,65 @@ class TestPreflightLocalCases(unittest.TestCase):
         _, refusal = run_case("ADDR-03", "aio", "order-inverted")
         self.assertIn(EXPECTED_REFUSALS[("ADDR-03", "order-inverted")], refusal)
 
+    def test_concurrent_resolvers_serialize_through_lock(self):
+        import tempfile
+        import threading
+        import time
+        from unittest import mock
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            lock_path = root / "dns.lock"
+            state_lock = threading.Lock()
+            active = {"count": 0, "max": 0, "completed": 0}
+            entered_first = threading.Event()
+
+            class FakeProc:
+                def terminate(self):
+                    pass
+
+                def wait(self, timeout=None):
+                    return 0
+
+                def kill(self):
+                    pass
+
+            class FakeHandle:
+                def close(self):
+                    pass
+
+            def fake_spawn(*_args, **_kwargs):
+                return FakeProc(), FakeHandle()
+
+            def worker(idx):
+                workdir = root / f"w{idx}"
+                workdir.mkdir()
+                with preflight_cases._resolvers(workdir, {}, {}):
+                    with state_lock:
+                        active["count"] += 1
+                        active["max"] = max(active["max"], active["count"])
+                    entered_first.set()
+                    time.sleep(0.15)
+                    with state_lock:
+                        active["count"] -= 1
+                        active["completed"] += 1
+
+            with (
+                mock.patch.object(preflight_cases, "DNS_FIXTURE_LOCK", lock_path),
+                mock.patch.object(preflight_cases, "spawn_resolver", side_effect=fake_spawn),
+            ):
+                t1 = threading.Thread(target=worker, args=(1,))
+                t2 = threading.Thread(target=worker, args=(2,))
+                t1.start()
+                self.assertTrue(entered_first.wait(timeout=5))
+                t2.start()
+                t1.join(timeout=10)
+                t2.join(timeout=10)
+
+            self.assertEqual(active["completed"], 2)
+            self.assertEqual(active["max"], 1, "concurrent _resolvers calls overlapped on host :53")
+            self.assertEqual(active["count"], 0)
+
 
 class TestPreflightDnsCases(unittest.TestCase):
     """The four cases that need a resolver pair on :53, run where :53 is ours."""
