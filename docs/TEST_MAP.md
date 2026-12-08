@@ -397,16 +397,16 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestDivergenceGuardSwappedCounts` | 1 | 967 | A swap of two configurations' counts is a divergence, not a permutation. |
+| `TestDivergenceGuardSwappedCounts` | 1 | 970 | A swap of two configurations' counts is a divergence, not a permutation. |
 | `TestImplementationRegistry` | 21 | 33 | What the code runs and what the catalog claims are one set, not two. |
-| `TestDivergenceGuard` | 6 | 992 | A result proves which case ran; its digest proves what the case asserted. |
+| `TestDivergenceGuard` | 6 | 995 | A result proves which case ran; its digest proves what the case asserted. |
 | `TestEntrypointRefusesAnUnknownSuite` | 1 | 424 | A case the catalog cannot see must be refused before the install starts. |
 | `TestJustifiedExclusions` | 9 | 487 | What a run leaves out is printed, and the catalog is what says why. |
-| `TestParityInventory` | 5 | 1071 | The published inventory answers per scenario, and a stale copy is refused. |
-| `TestPodmanFirstPromotion` | 4 | 674 | A Podman-first case is a promise to promote, and the promise names an owner. |
-| `TestPromotionPath` | 9 | 841 | `incubating` → `podman-stable` → `live-parity`, and only that way round. |
+| `TestParityInventory` | 5 | 1074 | The published inventory answers per scenario, and a stale copy is refused. |
+| `TestPodmanFirstPromotion` | 4 | 677 | A Podman-first case is a promise to promote, and the promise names an owner. |
+| `TestPromotionPath` | 9 | 844 | `incubating` → `podman-stable` → `live-parity`, and only that way round. |
 | `TestRunStarts` | 7 | 299 | A run starts a fixed sequence of containers, and the catalog states it. |
-| `TestScenarioClassification` | 5 | 750 | A live scenario is answered where the checked table says, not by default. |
+| `TestScenarioClassification` | 5 | 753 | A live scenario is answered where the checked table says, not by default. |
 
 ### `tests/test_podman_cleanup.py` — Suite nonroot: stale-run reclamation for the Podman E2E (label ownership only).
 
@@ -771,15 +771,15 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestCredentialKeyCountScript` | 3 | 897 | One line, always: grep's own 0 and the fallback used to be two. |
+| `TestCredentialKeyCountScript` | 3 | 898 | One line, always: grep's own 0 and the fallback used to be two. |
 | `TestUnreachableDecisionCase` | 5 | 329 | PO-UNREACHABLE / AIO-UNREACHABLE: skipping an unreachable address touches nothing. |
 | `TestPanelOnlySuite` | 8 | 380 | The suite is the declaration: five ids, one install, one registration. |
-| `TestPanelOnlyInstallCase` | 4 | 467 | PO-INSTALL: the install stops after the Panel, and says which Panel it deployed. |
-| `TestPanelOnlyHostCase` | 14 | 518 | PO-HOST: the Panel and the decoy answer; nothing listens for a tunnel. |
-| `TestPanelOnlyApiCase` | 8 | 642 | PO-API: the install stops after the Panel's own bootstrap. |
-| `TestPanelOnlySquadCase` | 10 | 703 | PO-SQUAD: the first registration after a Panel-only install owns a real squad. |
-| `TestPanelOnlyRefusalProbe` | 11 | 777 | PO-SQUAD-REFUSED: a null squad is never turned into a usable grant. |
-| `TestPanelOnlyAddNodeRefusedCase` | 7 | 931 | PO-ADD-NODE-REFUSED (MN-ADD-NODE-REFUSED): refused before any Worker mutation. |
+| `TestPanelOnlyInstallCase` | 4 | 468 | PO-INSTALL: the install stops after the Panel, and says which Panel it deployed. |
+| `TestPanelOnlyHostCase` | 14 | 519 | PO-HOST: the Panel and the decoy answer; nothing listens for a tunnel. |
+| `TestPanelOnlyApiCase` | 8 | 643 | PO-API: the install stops after the Panel's own bootstrap. |
+| `TestPanelOnlySquadCase` | 10 | 704 | PO-SQUAD: the first registration after a Panel-only install owns a real squad. |
+| `TestPanelOnlyRefusalProbe` | 11 | 778 | PO-SQUAD-REFUSED: a null squad is never turned into a usable grant. |
+| `TestPanelOnlyAddNodeRefusedCase` | 7 | 932 | PO-ADD-NODE-REFUSED (MN-ADD-NODE-REFUSED): refused before any Worker mutation. |
 
 ### `tests/test_podman_pre_push.py` — Suite nonroot: the pre-push gate is a contract, not a convenience.
 

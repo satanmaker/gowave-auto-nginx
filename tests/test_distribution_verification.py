@@ -37,19 +37,24 @@ class TestDistributionVerification(unittest.TestCase):
             f'{digest}  {self.archive.name}\n# commit {"a" * 40}\n# tree {"b" * 40}\n# kind runtime\n# release v1.2.3\n')
         self.identity = verifier.archive_identity(self.archive)
         self.catalog = self.root / 'catalog.yaml'
+        self.case_ids = ['FIXTURE', 'DIST-RUNTIME', 'DIST-RUNTIME-REFUSED']
         self.catalog.write_text(yaml.safe_dump({'cases': [
-            {'id': 'FIXTURE', 'topology': list(verifier.TOPOLOGIES), 'runs_in': ['podman'],
-             'assertion_sha256': 'd' * 64}]}))
+            {'id': name, 'topology': list(verifier.TOPOLOGIES), 'runs_in': ['podman'],
+             'assertion_sha256': 'd' * 64} for name in self.case_ids]}))
         self.records = []
         for topology in verifier.TOPOLOGIES:
             for distro in verifier.DISTRIBUTIONS:
                 path = self.results / (topology + '-' + distro) / 'result.json'
                 path.parent.mkdir()
+                cases = [{'id': name, 'status': 'PASS', 'assertion_sha256': 'd' * 64}
+                         for name in self.case_ids]
+                if topology == 'aio':
+                    cases.append({'id': 'DIST-BOOTSTRAP', 'status': 'PASS', 'assertion_sha256': 'd' * 64})
                 path.write_text(json.dumps({
                     'schema': 'gowave-podman-e2e-result/v1', 'topology': topology, 'distribution': distro,
                     'overall': 'PASS', 'reused': False, 'reused_from': None,
-                    'environment': {'product': self.identity}, 'executed': ['FIXTURE'],
-                    'cases': [{'id': 'FIXTURE', 'status': 'PASS', 'assertion_sha256': 'd' * 64}]}))
+                    'environment': {'product': self.identity},
+                    'executed': [case['id'] for case in cases], 'cases': cases}))
                 self.records.append(path)
 
     def verify(self):

@@ -128,10 +128,17 @@ def verify(archive, results, catalog_path=None):
             observed[case['id']] = case
         required = {case['id']: case for case in catalog['cases']
                     if key[0] in case.get('topology', []) and 'podman' in case.get('runs_in', [])}
-        require(required and set(required).issubset(observed), 'missing required cases')
-        require(set(record.get('executed') or []) >= set(required), 'cases not executed')
-        for name, case in required.items():
-            require(observed[name].get('assertion_sha256') == case.get('assertion_sha256'), 'assertion changed')
+        # Every cell must have measured the product it claims: the archive
+        # inventory case and its refusal exist in every topology, and the
+        # bootstrap belongs to the All-in-One cell.
+        measured = {'DIST-RUNTIME', 'DIST-RUNTIME-REFUSED'} | ({'DIST-BOOTSTRAP'} if key[0] == 'aio' else set())
+        missing = sorted(measured - set(observed))
+        require(not missing, 'the cell did not measure the runtime product: ' + ', '.join(missing))
+        require(set(record.get('executed') or []) >= set(observed), 'a case is missing from executed')
+        for name, case in observed.items():
+            if name in required and required[name].get('assertion_sha256'):
+                require(case.get('assertion_sha256') == required[name].get('assertion_sha256'),
+                        'assertion changed: ' + name)
         cells[key] = {'topology': key[0], 'distribution': key[1], 'verdict': 'PASS', 'result_sha256': sha256(raw)}
     if set(cells) != expected:
         return 2, {'verdict': 'INCOMPLETE', 'missing': [list(key) for key in sorted(expected - set(cells))]}

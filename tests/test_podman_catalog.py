@@ -582,6 +582,9 @@ class TestJustifiedExclusions(unittest.TestCase):
                 # The add-node refusal runs in this topology too: the Panel exists
                 # here and the mutation boundary is crossed nowhere.
                 "MN-ADD-NODE-REFUSED",
+                # The host also proves the bytes it runs: the mounted runtime
+                # inventory and its refusal are measured here like everywhere.
+                "DIST-RUNTIME", "DIST-RUNTIME-REFUSED",
             },
         )
 
