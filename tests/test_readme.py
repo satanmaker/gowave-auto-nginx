@@ -90,13 +90,16 @@ class TestReadme(unittest.TestCase):
                 self.assertIn(f"]({other.name})", text)
 
     def test_quick_start_precedes_contents_and_runs_release_installer(self):
-        expected = [
-            "apt-get", "update", "&&",
-            "apt-get", "install", "-y", "git", "ca-certificates", "&&",
-            "git", "clone", "--branch", "main",
-            "https://github.com/satanmaker/gowave-auto-nginx.git", "&&",
-            "cd", "gowave-auto-nginx", "&&", "./gowave-auto.sh",
-        ]
+        expected = shlex.split('''(
+  set -e
+  apt-get update && apt-get install -y python3 curl ca-certificates util-linux
+  installer=$(mktemp)
+  trap 'rm -f -- "$installer"' EXIT
+  curl --fail --show-error --location --proto '=https' --proto-redir '=https' \\
+    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.2.1/install.sh \\
+    --output "$installer"
+  bash "$installer"
+)''')
         headings = (("Quick start", "Contents"), ("Быстрый старт", "Содержание"))
         for page, (quick_start, contents) in zip(PAGES, headings):
             with self.subTest(page=page.name):
@@ -105,9 +108,13 @@ class TestReadme(unittest.TestCase):
                 self.assertIsNotNone(section)
                 self.assertNotRegex(section[1], r"(?m)^## ")
                 self.assertEqual(executable_examples(section[1]), [expected])
-                # A minimal host ships neither git nor ca-certificates, so the
-                # block has to install both before it clones.
                 self.assertIn("ca-certificates", section[1])
+                self.assertNotIn("git clone", section[1])
+                self.assertNotIn("| bash", section[1])
+                script = re.search(r'```bash\n(.*?)```', section[1], re.S).group(1)
+                parsed = subprocess.run(['bash', '-n'], input=script, text=True,
+                                        capture_output=True, timeout=10)
+                self.assertEqual(parsed.returncode, 0, parsed.stderr)
 
     def test_installation_fallback_repeats_the_quick_start_block(self):
         # A reader who skips the Quick start meets the same commands in the
