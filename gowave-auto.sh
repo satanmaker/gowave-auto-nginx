@@ -366,21 +366,22 @@ if data.get("installationMode") == "panel-only":
 hy2 = data.get("hysteria2")
 if isinstance(hy2, dict) and hy2.get("enabled") is True:
     ipv6 = "1" if hy2.get("ipv6") is True else "0"
-    print(f"enabled {ipv6}")
+    port = hy2.get("port") if isinstance(hy2.get("port"), int) else 8443
+    print(f"enabled {ipv6} {port}")
 PY
     )
     if [[ -z "$hy2_meta" ]]; then
         return 0
     fi
-    local _status require_ipv6
-    read -r _status require_ipv6 <<< "$hy2_meta"
+    local _status require_ipv6 hy2_port
+    read -r _status require_ipv6 hy2_port <<< "$hy2_meta"
 
     local udp_lines=""
     if command -v ss >/dev/null 2>&1; then
-        udp_lines=$(ss -Hlunp "sport = :443" 2>/dev/null || true)
+        udp_lines=$(ss -Hlunp "sport = :${hy2_port}" 2>/dev/null || true)
     fi
     if [[ -z "$udp_lines" ]]; then
-        echo "[FAIL] Managed Hysteria2 UDP/443 listener is not listening." >&2
+        echo "[FAIL] Managed Hysteria2 UDP/${hy2_port} listener is not listening." >&2
         return 1
     fi
 
@@ -694,7 +695,7 @@ cmd_install() {
     fi
     run_preflight_panel
     if [[ "$install_mode" == "all-in-one" ]]; then
-        check_udp_port_availability 443 || return 1
+        check_udp_port_availability "${GOWAVE_HYSTERIA2_PORT:-8443}" || return 1
     fi
 
     # Step 2: System Prerequisites
@@ -1250,6 +1251,7 @@ hysteria2_record = {
     "primaryDomain": panel_domain,
     "primaryCertDir": primary_cert_dir,
     "ipv6": os.environ.get("GOWAVE_IPV6_ENABLED") == "1",
+    "port": int(os.environ.get("GOWAVE_HYSTERIA2_PORT") or 8443),
 }
 local_node_entry = {
     "name": local_node_name,
@@ -2092,6 +2094,7 @@ node_entry = {
         "enabled": True,
         "primaryDomain": worker_domain,
         "primaryCertDir": worker_primary_cert_dir,
+        "port": int(os.environ.get("GOWAVE_HYSTERIA2_PORT") or 8443),
     },
 }
 if vision_domain:
