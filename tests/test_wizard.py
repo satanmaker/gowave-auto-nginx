@@ -122,8 +122,11 @@ def change_document(name, filename):
     return archived[-1]
 
 
-def bash(script, stdin="", env=None):
-    merged = dict(os.environ)
+def bash(script, stdin="", env=None, scrub=False):
+    # ``scrub`` starts from a minimal environment: a case that pins a decision
+    # the shell makes must not inherit a variable a sibling test left behind in
+    # the shared process environment.
+    merged = {"PATH": os.environ.get("PATH", "/usr/local/bin:/usr/bin:/bin")} if scrub else dict(os.environ)
     merged.pop("GOWAVE_WIZARD_LANG", None)
     merged.update(env or {})
     return subprocess.run(
@@ -4543,6 +4546,7 @@ class TestDiagnosticsRefuseAMismatchedHostKey(unittest.TestCase):
                 "GOWAVE_WIZARD_LANG": "en",
                 "SSH_KNOWN_HOSTS": str(known_hosts),
             },
+            scrub=True,
         )
         return result, ssh_log.exists(), known_hosts.read_text(encoding="utf-8")
 
