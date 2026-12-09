@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 install_pinned_nginx() (
-    # The Worker payload runs with umask 077; APT verifies Signed-By as _apt, so
+    # The Node payload runs with umask 077; APT verifies Signed-By as _apt, so
     # the public key, the source list and the index must be world-readable.
     umask 022
     local distro="$1" codename="$2"
@@ -28,7 +28,7 @@ install_pinned_nginx() (
 
     scratch=$(mktemp -d) || return 1
     # The body is one subshell, so this EXIT trap fires on every return path and
-    # keeps the module usable in the Worker payload, which ships without
+    # keeps the module usable in the Node payload, which ships without
     # modules/tempdir.sh.
     trap 'rm -rf -- "$scratch"' EXIT
     # APT's sandbox must be able to traverse the workspace to read Signed-By.
@@ -46,7 +46,7 @@ install_pinned_nginx() (
     apt_uri="https://nginx.org/packages/${distro}/"
     printf 'deb [arch=%s signed-by=%s] %s %s nginx\n' \
         "$arch" "$scratch/vendor.gpg" "$apt_uri" "$codename" > "$scratch/vendor.list" || return 1
-    # A re-apply over a serving Worker must not fail on one dropped connection to
+    # A re-apply over a serving Node must not fail on one dropped connection to
     # the vendor: the refresh, the download and the install are the same
     # authenticated fetch, so the retry budget belongs to all of them. Exhausting
     # it is still a refusal, and still no distribution fallback.

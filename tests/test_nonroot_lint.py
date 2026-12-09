@@ -73,7 +73,7 @@ source "{REPO_ROOT}/modules/os.sh"
 source "{REPO_ROOT}/modules/nginx.sh"
 export OVERRIDE_NGINX_VERSION="1.24.0"
 generate_panel_https_vhost "vpn.legacy.example" "{conf_d}/legacy-panel.conf"
-generate_decoy_vhost "decoy.legacy.example" "{conf_d}/legacy-decoy.conf"
+generate_cover_vhost "cover.legacy.example" "{conf_d}/legacy-cover.conf"
 """
             res = subprocess.run(["bash", "-c", legacy_script], env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
@@ -87,7 +87,7 @@ source "{REPO_ROOT}/modules/os.sh"
 source "{REPO_ROOT}/modules/nginx.sh"
 export OVERRIDE_NGINX_VERSION="1.26.3"
 generate_panel_https_vhost "vpn.modern.example" "{conf_d}/modern-panel.conf"
-generate_decoy_vhost "decoy.modern.example" "{conf_d}/modern-decoy.conf"
+generate_cover_vhost "cover.modern.example" "{conf_d}/modern-cover.conf"
 """
             res = subprocess.run(["bash", "-c", modern_script], env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
@@ -104,7 +104,7 @@ generate_decoy_vhost "decoy.modern.example" "{conf_d}/modern-decoy.conf"
         body = body[: body.index("def test_malicious_archive_rejection")]
         self.assertNotIn("test_script", body)
         self.assertNotIn("PANEL_HTTPS_CONF", body)
-        self.assertNotIn("REALITY_DECOY_CONF", body)
+        self.assertNotIn("REALITY_COVER_CONF", body)
         self.assertNotIn("NGINX_HTTP2_DIRECTIVE", body)
         self.assertEqual(body.count("subprocess.run"), 2, "one executed script per syntax")
         self.assertIn('OVERRIDE_NGINX_VERSION="1.24.0"', body)
@@ -262,11 +262,11 @@ if [[ -d "$dir" ]]; then printf 'LEAK\\n'; else printf 'GONE\\n'; fi
     def test_caller_scratch_dir_survives_a_callee_that_tracks_its_own(self):
         """A child's EXIT trap must not delete the directory its caller is still reading.
 
-        `wizard_onboard_nodes` captures the Worker's output through a tracked
+        `wizard_onboard_nodes` captures the Node's output through a tracked
         scratch directory and reads the stderr file afterwards. The callee that
         tracks a directory of its own installs an EXIT trap inside the command
         substitution, so an unscoped cleanup runs over the caller's entries and
-        takes the Worker's diagnostic with it.
+        takes the Node's diagnostic with it.
         """
         script = """
 set -Eeuo pipefail

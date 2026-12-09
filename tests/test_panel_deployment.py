@@ -581,7 +581,7 @@ class TestPanelDeployment(unittest.TestCase):
             self.assertIn("did not prove TLS for panel.testbed.internal", res.stderr)
 
     def test_public_tls_probe_waits_for_a_reload_to_settle(self):
-        """A reload only signals the master; the old workers answer for a moment.
+        """A reload only signals the NGINX master process; the old worker processes answer for a moment.
 
         The first handshake therefore still gets the previous certificate, and a
         single-shot probe would abort a domain change whose listener is already
@@ -808,7 +808,7 @@ class TestDomainChangeSnapshot(unittest.TestCase):
             "realityDomain": "oldcam.example.com",
             "profileUuid": "profile-local",
             "domainOwnership": {
-                "role": "master",
+                "role": "panel",
                 "names": {"panel": "old.example.com", "reality": "oldcam.example.com"},
             },
             "nodes": [
@@ -821,7 +821,7 @@ class TestDomainChangeSnapshot(unittest.TestCase):
                 },
                 {
                     "name": "edge",
-                    "workerDomain": "edge.example.com",
+                    "nodeDomain": "edge.example.com",
                     "realityDomain": "edgecam.example.com",
                     "uuid": "node-edge",
                     "hostUuids": ["host-edge"],

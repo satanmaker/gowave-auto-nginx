@@ -82,13 +82,13 @@ class TestThePanelOnlyPathCreatesNoNode(unittest.TestCase):
                       "the early policy call does not fail closed")
 
 
-class TestTheWorkerAppliesItsPolicyFirst(unittest.TestCase):
-    def test_the_worker_configures_the_firewall_before_the_installer(self):
+class TestTheNodeAppliesItsPolicyFirst(unittest.TestCase):
+    def test_the_node_configures_the_firewall_before_the_installer(self):
         text = GOWAVE_NODE_AUTO.read_text(encoding="utf-8")
         configure = text.index("    configure_firewall </dev/null")
         installer = text.index("run_upstream_node_installer </dev/null", configure)
         self.assertLess(configure, installer,
-                        "the Worker starts its installer before the policy is applied")
+                        "the Node starts its installer before the policy is applied")
         between = text[configure:installer]
         self.assertNotIn("run_upstream_node_installer", between)
 

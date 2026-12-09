@@ -168,18 +168,18 @@ def verify_all_domains(
     """Verify exact A/AAAA DNS targets (or the absence of AAAA) for both VPS."""
     results: Dict[str, DNSCheckResult] = {}
     domain_targets = {
-        "MASTER_PANEL_DOMAIN": (config.MASTER_PANEL_DOMAIN, config.MASTER_IP, config.MASTER_IPV6),
-        "MASTER_REALITY_DOMAIN": (config.MASTER_REALITY_DOMAIN, config.MASTER_IP, config.MASTER_IPV6),
-        "WORKER_DOMAIN": (config.WORKER_DOMAIN, config.WORKER_IP, config.WORKER_IPV6),
-        "WORKER_REALITY_DOMAIN": (config.WORKER_REALITY_DOMAIN, config.WORKER_IP, config.WORKER_IPV6),
+        "PANEL_DOMAIN": (config.PANEL_DOMAIN, config.PANEL_IP, config.PANEL_IPV6),
+        "PANEL_REALITY_DOMAIN": (config.PANEL_REALITY_DOMAIN, config.PANEL_IP, config.PANEL_IPV6),
+        "NODE_DOMAIN": (config.NODE_DOMAIN, config.NODE_IP, config.NODE_IPV6),
+        "NODE_REALITY_DOMAIN": (config.NODE_REALITY_DOMAIN, config.NODE_IP, config.NODE_IPV6),
     }
-    if config.MASTER_VISION_DOMAIN:
-        domain_targets["MASTER_VISION_DOMAIN"] = (
-            config.MASTER_VISION_DOMAIN, config.MASTER_IP, config.MASTER_IPV6
+    if config.PANEL_VISION_DOMAIN:
+        domain_targets["PANEL_VISION_DOMAIN"] = (
+            config.PANEL_VISION_DOMAIN, config.PANEL_IP, config.PANEL_IPV6
         )
-    if config.WORKER_VISION_DOMAIN:
-        domain_targets["WORKER_VISION_DOMAIN"] = (
-            config.WORKER_VISION_DOMAIN, config.WORKER_IP, config.WORKER_IPV6
+    if config.NODE_VISION_DOMAIN:
+        domain_targets["NODE_VISION_DOMAIN"] = (
+            config.NODE_VISION_DOMAIN, config.NODE_IP, config.NODE_IPV6
         )
 
     for key, (domain, ipv4, ipv6) in domain_targets.items():

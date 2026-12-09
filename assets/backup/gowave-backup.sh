@@ -303,7 +303,7 @@ create_panel_backup() {
     fi
 
     echo "==> Creating GoWave Central Panel Backup (Format v1)..."
-    echo "SECURITY WARNING: Archive is UNENCRYPTED and contains master credentials, database, and TLS certificates." >&2
+    echo "SECURITY WARNING: Archive is UNENCRYPTED and contains Panel credentials, database, and TLS certificates." >&2
     echo "Files will be protected with POSIX permissions 0600 (root-only access)."
 
     local tmp_staging
@@ -436,15 +436,15 @@ create_node_backup() {
     local output_file="$1"
     local node_dir="${2:-$DEFAULT_NODE_DIR}"
 
-    # NODE_REQUIRED_MEMBERS: the Worker's environment carries its keys, and a
+    # NODE_REQUIRED_MEMBERS: the Node's environment carries its keys, and a
     # backup without it is refused here rather than at restore time.
     if [[ ! -f "$node_dir/.env" ]]; then
-        echo "Error: $node_dir/.env is missing, so a Worker backup would not restore. Nothing was published." >&2
+        echo "Error: $node_dir/.env is missing, so a Node backup would not restore. Nothing was published." >&2
         return 1
     fi
 
-    echo "==> Creating GoWave Worker Node Backup (Format v1)..."
-    echo "SECURITY WARNING: Archive is UNENCRYPTED and contains worker credentials." >&2
+    echo "==> Creating GoWave Node Node Backup (Format v1)..."
+    echo "SECURITY WARNING: Archive is UNENCRYPTED and contains Node credentials." >&2
 
     local tmp_staging
     tmp_staging=$(mktemp -d "/tmp/gowave-node-backup-XXXXXX")
@@ -621,7 +621,7 @@ PY
         fi
     else
         if [[ -f "$DEFAULT_NODE_DIR/.env" ]]; then
-            cp -p "$DEFAULT_NODE_DIR/.env" "$restore_snap/.env" || fail_snapshot_preflight "Could not snapshot the Worker environment"
+            cp -p "$DEFAULT_NODE_DIR/.env" "$restore_snap/.env" || fail_snapshot_preflight "Could not snapshot the Node environment"
         fi
     fi
 
@@ -779,7 +779,7 @@ PY
             cp -a "$staging_dir"/files/etc/letsencrypt/. /etc/letsencrypt/
         fi
     else
-        # Worker node restore
+        # Node node restore
         if [[ -f "$staging_dir/files/opt/gowave-node/.env" ]]; then
             mkdir -p "$DEFAULT_NODE_DIR"
             cp "$staging_dir/files/opt/gowave-node/.env" "$DEFAULT_NODE_DIR/.env.restoring"

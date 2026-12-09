@@ -1041,19 +1041,19 @@ for identity, checkpoint in sorted(document["checkpoints"].items()):
 # The operator sentence a held binding verdict produces.
 _recovery_binding_detail() {
     case "$1" in
-        mismatch) printf '%s' "the machine answering is not the one this Worker was registered from; inspect the original machine and the Panel records, then reconcile this Worker explicitly." ;;
-        missing) printf '%s' "this Worker has no recorded machine binding; inspect the original machine and its Panel records, then reconcile it explicitly." ;;
+        mismatch) printf '%s' "the machine answering is not the one this Node was registered from; inspect the original machine and the Panel records, then reconcile this Node explicitly." ;;
+        missing) printf '%s' "this Node has no recorded machine binding; inspect the original machine and its Panel records, then reconcile it explicitly." ;;
         *) printf '%s' "the machine identity could not be read over trusted SSH; restore trusted access and retry." ;;
     esac
 }
 
-# Observe a resumed Worker's current machine binding over trusted SSH.
+# Observe a resumed Node's current machine binding over trusted SSH.
 #
 # Trusted means a pinned host key and a non-interactive session: a resume must
-# not authorise a new key or teach itself to trust a new host, so a Worker it
+# not authorise a new key or teach itself to trust a new host, so a Node it
 # cannot ask is held rather than guessed. Absence of trusted access is a
 # refusal, not a verdict about the machine.
-recovery_observe_worker_binding() {
+recovery_observe_node_binding() {
     local host="$1" port="${2:-22}"
     [[ -n "$host" ]] || return 1
     declare -F ssh_bootstrap_machine_binding >/dev/null 2>&1 || return 1
@@ -1063,7 +1063,7 @@ recovery_observe_worker_binding() {
 
 # The management address the Panel records for one node.
 #
-# The trusted SSH target is the address the operator added the Worker by, not a
+# The trusted SSH target is the address the operator added the Node by, not a
 # client hostname: the pinned host key on this host is written for that address,
 # and a domain would be checked against a different known-hosts entry.
 recovery_node_management_address() {
@@ -1081,7 +1081,7 @@ for node in answer.get("nodes") or []:
 ' "$node_uuid"
 }
 
-# Compare a recorded Worker binding with the machine answering now.
+# Compare a recorded Node binding with the machine answering now.
 #
 # 0 — the recorded digest matches (prints `match`).
 # 1 — another machine answers (prints `mismatch`).
@@ -1098,7 +1098,7 @@ recovery_binding_verdict() {
         printf '%s' "missing"
         return 2
     fi
-    if ! observed=$(recovery_observe_worker_binding "$host" "$port"); then
+    if ! observed=$(recovery_observe_node_binding "$host" "$port"); then
         printf '%s' "unreadable"
         return 3
     fi
@@ -1134,7 +1134,7 @@ recovery_recorded_host() {
 recovery_exclude_stopped_nodes() {
     (( ${#RESUME_STOPPED_NODES[@]} > 0 )) || return 0
     [[ -n "${GOWAVE_PLAN_NODE_NAMES+x}" ]] || return 0
-    local -a names=() camouflage=() vision=() labels=() keys=()
+    local -a names=() cover=() vision=() labels=() keys=()
     local index identity stopped skipped
     for index in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         identity="${GOWAVE_PLAN_NODE_KEYS[$index]:-node-$((index + 1))}"
@@ -1150,13 +1150,13 @@ recovery_exclude_stopped_nodes() {
         fi
         keys+=("$identity")
         names+=("${GOWAVE_PLAN_NODE_NAMES[$index]}")
-        camouflage+=("${GOWAVE_PLAN_NODE_CAMOUFLAGE[$index]}")
+        cover+=("${GOWAVE_PLAN_NODE_COVER[$index]}")
         vision+=("${GOWAVE_PLAN_NODE_VISION[$index]:-}")
         labels+=("${GOWAVE_PLAN_NODE_LABELS[$index]:-}")
     done
     GOWAVE_PLAN_NODE_KEYS=("${keys[@]}")
     GOWAVE_PLAN_NODE_NAMES=("${names[@]}")
-    GOWAVE_PLAN_NODE_CAMOUFLAGE=("${camouflage[@]}")
+    GOWAVE_PLAN_NODE_COVER=("${cover[@]}")
     GOWAVE_PLAN_NODE_VISION=("${vision[@]}")
     GOWAVE_PLAN_NODE_LABELS=("${labels[@]}")
 }

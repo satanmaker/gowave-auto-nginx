@@ -108,7 +108,7 @@ class TestRoot(unittest.TestCase):
         self.assertIn('chown -R root:gowave "$target_dir"', source)
 
     def test_zero_leak_secret_delivery(self):
-        """The Worker secret reaches the remote side over stdin, never in argv.
+        """The Node secret reaches the remote side over stdin, never in argv.
 
         The product's own ``remote_payload`` is executed here with a fake ``ssh``
         that records its argv and its stdin. The old test ran ``cat`` and then
@@ -134,7 +134,7 @@ class TestRoot(unittest.TestCase):
                 (bin_dir / stub).chmod(0o755)
             known_hosts = root / "known_hosts"
             known_hosts.write_text(
-                "worker.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample\n",
+                "node.example ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExample\n",
                 encoding="utf-8",
             )
             env = {
@@ -150,7 +150,7 @@ class TestRoot(unittest.TestCase):
             result = subprocess.run(
                 [
                     "bash", str(REPO_ROOT / "gowave-node-auto.sh"), "remote_payload",
-                    "10.0.0.2", "22", "worker.example", "reality.example", "root",
+                    "10.0.0.2", "22", "node.example", "reality.example", "root",
                 ],
                 capture_output=True,
                 text=True,
@@ -165,7 +165,7 @@ class TestRoot(unittest.TestCase):
         self.assertTrue(ssh_stdin, "the payload never reached ssh's stdin")
         self.assertIn(f"_NODE_SECRET_KEY={secret}", ssh_stdin,
                       "the secret did not travel on the stdin stream")
-        self.assertNotIn(secret, ssh_argv, "the Worker secret reached the ssh command line")
+        self.assertNotIn(secret, ssh_argv, "the Node secret reached the ssh command line")
 
     def test_ipv6_disabled_stream(self):
         """When kernel IPv6 is disabled, generate_stream_config must NOT output [::]:443."""
@@ -295,20 +295,20 @@ generate_stream_config "panel.example.com" "reality.example.com" "{out_stream}" 
         }
         record_node_in_state(
             state,
-            {"name": "worker-1", "address": "10.89.0.20", "port": 3002, "uuid": "node-2"},
+            {"name": "node-1", "address": "10.89.0.20", "port": 3002, "uuid": "node-2"},
         )
         record_node_in_state(
             state,
-            {"name": "worker-2", "address": "10.89.0.21", "port": 3002, "uuid": "node-3"},
+            {"name": "node-2", "address": "10.89.0.21", "port": 3002, "uuid": "node-3"},
         )
         self.assertEqual(
             [node["name"] for node in state["nodes"]],
-            ["local-node", "worker-1", "worker-2"],
+            ["local-node", "node-1", "node-2"],
         )
-        # A retry of worker-1 updates its record instead of adding a second one.
+        # A retry of node-1 updates its record instead of adding a second one.
         record_node_in_state(
             state,
-            {"name": "worker-1", "address": "10.89.0.20", "port": 3002,
+            {"name": "node-1", "address": "10.89.0.20", "port": 3002,
              "uuid": "node-2", "country": "NL"},
             existing_index=1,
         )

@@ -1400,8 +1400,8 @@ def transfer_one(
     case and a missing one are both count drift.
 
     ``host`` narrows the tuple to one node. A cluster serves the same transport
-    and security layer on both nodes, so without it a Worker tuple would match
-    the Master's outbound and prove the wrong node. The verdict stays with the
+    and security layer on both nodes, so without it a Node tuple would match
+    the Panel's outbound and prove the wrong node. The verdict stays with the
     caller — this returns what the endpoint recorded.
 
     ``expect_refusal`` reports a refused connection as the result instead of

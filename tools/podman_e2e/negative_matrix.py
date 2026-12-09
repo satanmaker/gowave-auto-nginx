@@ -8,7 +8,7 @@ is therefore a property of the suite's case list, and the case list is what thes
 two cases read.
 
 Each row here names the container case that witnesses that boundary, and the
-contour able to produce it: a Worker observed offline by the Panel needs a second
+contour able to produce it: a Node observed offline by the Panel needs a second
 node, and a closed SSH daemon needs a host whose daemon this suite can stop. The
 witness does not have to live under the same requirement — ``NEG-13``'s
 interrupted deploy is the boundary ``NEG-13`` (the partial-deployment journal
@@ -66,7 +66,7 @@ MATRIX: Tuple[Row, ...] = (
         "PRE-01 refuses a host whose key is absent from the configured known_hosts "
         "before the first remote command."),
     Row("NEG-02", "Preflight SSH", "multi-node", "MN-SSH-DOWN",
-        "MN-SSH-DOWN stops the Worker's ssh daemon and reads the transport refusal "
+        "MN-SSH-DOWN stops the Node's ssh daemon and reads the transport refusal "
         "before the remote command runs."),
     Row("NEG-03", "Preflight DNS", "aio", "PRE-02",
         "PRE-02 gives a domain an A record for an address that is not the configured "
@@ -79,17 +79,17 @@ MATRIX: Tuple[Row, ...] = (
     Row("NEG-06", "NGINX Config", "aio", "NGX-05",
         "NGX-05 hands the deploy hook a snippet that fails `nginx -t` and requires the "
         "hook not to reload NGINX."),
-    Row("NEG-07", "Worker Node", "multi-node", "MN-OUTAGE",
-        "MN-OUTAGE stops gowave-node on the Worker and requires the Panel to report that "
-        "node offline while the Master stays connected."),
-    Row("NEG-08", "Worker Node", "multi-node", "MN-OUTAGE",
+    Row("NEG-07", "Node", "multi-node", "MN-OUTAGE",
+        "MN-OUTAGE stops gowave-node on the Node and requires the Panel to report that "
+        "node offline while the Panel stays connected."),
+    Row("NEG-08", "Node", "multi-node", "MN-OUTAGE",
         "The same case starts the unit again and requires the node to reconnect and carry "
         "the captured payload once more."),
     Row("NEG-09", "Subscription", "aio", "SUB-UA-ABSENT",
         "SUB-UA-ABSENT sends a subscription request with no User-Agent at all and "
         "requires the Panel's own refusal code for every representation."),
     Row("NEG-10", "mTLS Control", "multi-node", "MTLS-04",
-        "MTLS-04 presents a self-signed client certificate and requires the Worker to "
+        "MTLS-04 presents a self-signed client certificate and requires the Node to "
         "reject it during the handshake, before any HTTP handler."),
     Row("NEG-11", "Backup Restore", "multi-node", "MN-BACKUP-BAD",
         "MN-BACKUP-BAD feeds the product's own restore an archive it did not write and "
@@ -97,10 +97,10 @@ MATRIX: Tuple[Row, ...] = (
     Row("NEG-12", "Backup Restore", "multi-node", "MN-BACKUP-BAD",
         "The same case ships a checksum-valid archive whose SQLite database does not open, "
         "so the integrity gate is the only thing left to refuse it."),
-    Row("NEG-13", "Worker Deploy", "aio", "NEG-13",
-        "NEG-13 interrupts a Worker deployment and requires the recovery journal never to "
+    Row("NEG-13", "Node Deploy", "aio", "NEG-13",
+        "NEG-13 interrupts a Node deployment and requires the recovery journal never to "
         "reach COMMITTED."),
-    Row("NEG-14", "Worker Deploy", "multi-node", "MN-DUP-ADD",
+    Row("NEG-14", "Node Deploy", "multi-node", "MN-DUP-ADD",
         "MN-DUP-ADD pins a second address, claims the committed pair's name there, and "
         "requires the refusal to name the address the record holds, before the Panel client exists."),
     Row("NEG-15", "Panel API Auth", "aio", "AIO-AUTH-NEG",

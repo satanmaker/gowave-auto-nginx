@@ -9,8 +9,8 @@ completes under ``TEST_TEARDOWN_POLICY=PRESERVE``, the report records the
 package changes as retained residual state and distinguishes transaction
 compensation from restoration of the original OS baseline.
 
-The record is ``record_worker_package_baseline`` and
-``record_worker_package_changes`` in ``gowave-node-auto.sh``: the baseline is
+The record is ``record_node_package_baseline`` and
+``record_node_package_changes`` in ``gowave-node-auto.sh``: the baseline is
 taken while the journal's directory is the only thing written, the delta once
 every package-mutating step is behind the transaction, and both land in the
 transaction's own recovery directory, atomic and mode 0600. The reader is
@@ -45,7 +45,7 @@ from tools.podman_e2e.runner import CaseBlocked  # noqa: E402
 TOPOLOGIES = ("aio", "multi-node")
 DRIVERS = {
     "aio": package_residual.case_panel_package_residuals,
-    "multi-node": package_residual.case_worker_package_residuals,
+    "multi-node": package_residual.case_node_package_residuals,
 }
 
 #: The record block is spliced into the top-level library, the payload and the
@@ -88,10 +88,10 @@ EXPECTED_REFUSALS = {
 
 #: The functions the block the three copies share is made of.
 RECORD_FUNCTIONS = (
-    "worker_package_record_dir() {",
-    "worker_package_inventory() {",
-    "record_worker_package_baseline() {",
-    "record_worker_package_changes() {",
+    "node_package_record_dir() {",
+    "node_package_inventory() {",
+    "record_node_package_baseline() {",
+    "record_node_package_changes() {",
 )
 
 _BASELINE_GUARD = (
@@ -168,11 +168,11 @@ class _LocalPodman:
 
 
 class _LocalProduct:
-    def __init__(self, worker=True):
+    def __init__(self, node=True):
         self.host_script = _LocalHost().host_script
         self.podman = _LocalPodman()
         self.topology = (
-            type("Topology", (), {"worker_name": "worker-1"})() if worker else None
+            type("Topology", (), {"node_name": "node-1"})() if node else None
         )
 
 
@@ -206,7 +206,7 @@ def _damaged_teardown(damage, workdir):
 
 def _damage_source(damage):
     """The product with one clause of the package record rewritten."""
-    source = package_residual.WORKER_INSTALLER
+    source = package_residual.NODE_INSTALLER
 
     if damage == "baseline-is-world-readable":
         return _rewritten(
@@ -277,7 +277,7 @@ def _damage_source(damage):
 
 def run_case(topology_name, damage=None, workdir=None):
     """Run one contour, optionally with one damaged clause of the product."""
-    product = _LocalProduct(worker=topology_name == "multi-node")
+    product = _LocalProduct(node=topology_name == "multi-node")
     patchers = []
     if damage in _TEARDOWN_DAMAGES:
         patchers.append(mock.patch.object(
@@ -285,7 +285,7 @@ def run_case(topology_name, damage=None, workdir=None):
     elif damage:
         broken = Path(workdir) / "gowave-node-auto-damaged.sh"
         broken.write_text(_damage_source(damage), encoding="utf-8")
-        patchers.append(mock.patch.object(package_residual, "WORKER_INSTALLER", broken))
+        patchers.append(mock.patch.object(package_residual, "NODE_INSTALLER", broken))
     for patcher in patchers:
         patcher.start()
     try:
@@ -340,7 +340,7 @@ class TestPackageResidualCase(unittest.TestCase):
                     sorted(facts), registry[package_residual.CASE_ID][name]["evidence"])
 
     def test_all_three_copies_of_the_block_agree(self):
-        body = package_residual.WORKER_INSTALLER.read_text(encoding="utf-8")
+        body = package_residual.NODE_INSTALLER.read_text(encoding="utf-8")
         self.assertEqual(body.count(package_residual.BLOCK_BANNER), BLOCK_COPIES)
         reference = package_residual.record_block_body()
         for signature in RECORD_FUNCTIONS:
@@ -348,7 +348,7 @@ class TestPackageResidualCase(unittest.TestCase):
         self.assertEqual(body.count(reference), BLOCK_COPIES)
 
     def test_the_record_belongs_to_its_transaction(self):
-        body = package_residual.WORKER_INSTALLER.read_text(encoding="utf-8")
+        body = package_residual.NODE_INSTALLER.read_text(encoding="utf-8")
         # One directory per transaction, so a record never outlives the journal
         # it belongs to or answers for another transaction's packages.
         self.assertEqual(
@@ -357,28 +357,28 @@ class TestPackageResidualCase(unittest.TestCase):
         )
 
     def test_the_baseline_is_written_after_the_journal_and_before_the_first_mutation(self):
-        body = package_residual.WORKER_INSTALLER.read_text(encoding="utf-8")
-        captured = '    record_worker_package_baseline "$_ACME_TX_ID" || return 1\n'
+        body = package_residual.NODE_INSTALLER.read_text(encoding="utf-8")
+        captured = '    record_node_package_baseline "$_ACME_TX_ID" || return 1\n'
         self.assertEqual(body.count(captured), 1)
         written = body.index(captured)
         # The baseline and the journal name the same transaction: a record that
         # outlives its journal is a record of nothing.
         self.assertLess(
-            body.index('    record_worker_transaction_journal "$_ACME_TX_ID" || return 1\n'),
+            body.index('    record_node_transaction_journal "$_ACME_TX_ID" || return 1\n'),
             written,
         )
         for mutation in ("    setup_system_prereqs </dev/null\n",
                          "    configure_host_security </dev/null\n",
                          "    configure_firewall </dev/null\n",
                          "    unpack_cover_reality </dev/null\n",
-                         "    configure_edge_nginx \"$_WORKER_LIVE_DIR\" \"$_REALITY_LIVE_DIR\" \"${_VISION_LIVE_DIR:-}\" </dev/null\n",
+                         "    configure_edge_nginx \"$_NODE_LIVE_DIR\" \"$_REALITY_LIVE_DIR\" \"${_VISION_LIVE_DIR:-}\" </dev/null\n",
                          "    SECRET_KEY=\"$_NODE_SECRET_KEY\" run_upstream_node_installer </dev/null\n"):
             with self.subTest(mutation=mutation):
                 self.assertLess(written, body.index(mutation))
 
     def test_the_changes_are_written_before_the_install_claims_its_paths(self):
-        body = package_residual.WORKER_INSTALLER.read_text(encoding="utf-8")
-        changes = '    record_worker_package_changes "$_ACME_TX_ID" || return 1\n'
+        body = package_residual.NODE_INSTALLER.read_text(encoding="utf-8")
+        changes = '    record_node_package_changes "$_ACME_TX_ID" || return 1\n'
         self.assertEqual(body.count(changes), 1)
         written = body.index(changes)
         self.assertLess(
@@ -386,29 +386,29 @@ class TestPackageResidualCase(unittest.TestCase):
                 "    SECRET_KEY=\"$_NODE_SECRET_KEY\" run_upstream_node_installer </dev/null\n"),
             written,
         )
-        self.assertLess(written, body.index("    record_worker_mutation_targets\n"))
+        self.assertLess(written, body.index("    record_node_mutation_targets\n"))
         self.assertLess(
             written,
-            body.index('    mark_worker_transaction_state installed "$_ACME_TX_ID" || return 1\n'),
+            body.index('    mark_node_transaction_state installed "$_ACME_TX_ID" || return 1\n'),
         )
 
     def test_a_compensation_records_the_residue_before_it_restores_paths(self):
-        body = package_residual.WORKER_INSTALLER.read_text(encoding="utf-8")
-        residue = '    record_worker_package_changes "$_ACME_TX_ID" "$state_root" ||\n'
+        body = package_residual.NODE_INSTALLER.read_text(encoding="utf-8")
+        residue = '    record_node_package_changes "$_ACME_TX_ID" "$state_root" ||\n'
         self.assertEqual(body.count(residue), 1)
         recorded = body.index(residue)
         # A run refused before its first mutation captured no before-image, so
         # it exits early and has no package change to state; one that did get
         # that far records the residue before the paths are put back.
         self.assertLess(
-            body.index("No Worker before-image was captured; nothing to compensate."),
+            body.index("No Node before-image was captured; nothing to compensate."),
             recorded,
         )
-        self.assertLess(body.index("compensate_remote_worker() {"), recorded)
+        self.assertLess(body.index("compensate_remote_node() {"), recorded)
         self.assertLess(
             recorded,
-            body.index('    restore_worker_targets_before_image \\\n'
-                       '        "$host_root" "$(worker_targets_before_image "$state_root" '
+            body.index('    restore_node_targets_before_image \\\n'
+                       '        "$host_root" "$(node_targets_before_image "$state_root" '
                        '"$_ACME_TX_ID")" ||\n'
                        '        rollback_failed=1\n', recorded),
         )
@@ -421,8 +421,8 @@ class TestPackageResidualCase(unittest.TestCase):
     def test_every_evidence_key_has_a_sentence(self):
         self.assertEqual(sorted(package_residual._SENTENCES), sorted(package_residual.EVIDENCE))
 
-    def test_a_contour_without_a_worker_is_blocked_not_passed(self):
-        product = _LocalProduct(worker=False)
+    def test_a_contour_without_a_node_is_blocked_not_passed(self):
+        product = _LocalProduct(node=False)
         with self.assertRaises(CaseBlocked):
             DRIVERS["multi-node"](product, object())
 

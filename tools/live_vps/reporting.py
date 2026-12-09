@@ -125,8 +125,8 @@ def write_summary_txt(artifact_dir: Path, data: Dict[str, Any]) -> Path:
 
 def collect_diagnostics(
     artifact_dir: Path,
-    master_ssh: Optional[SSHClient] = None,
-    worker_ssh: Optional[SSHClient] = None,
+    panel_ssh: Optional[SSHClient] = None,
+    node_ssh: Optional[SSHClient] = None,
 ) -> None:
     """Collect bounded service and listener facts without exporting remote output."""
     commands = {
@@ -142,7 +142,7 @@ def collect_diagnostics(
         **{f"credential_{key}_present": f"test -f /root/gowave-credentials.txt && grep -q '^{key}=' /root/gowave-credentials.txt"
            for key in ("ADMIN_USERNAME", "ADMIN_PASSWORD", "SCOPED_API_TOKEN")},
     }
-    for role, ssh in (("master", master_ssh), ("worker", worker_ssh)):
+    for role, ssh in (("panel", panel_ssh), ("node", node_ssh)):
         directory = artifact_dir / "diagnostics" / role
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         directory.chmod(0o700)

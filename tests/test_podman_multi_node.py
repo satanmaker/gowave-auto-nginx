@@ -4,8 +4,8 @@
 The Multi-Node suite runs two real installed hosts, so most of what can go
 wrong there cannot be reproduced in a unit test. What *can* be held here is the
 part the live run depends on being right: which roles the topology creates,
-which addresses they own, what command provisions the Worker, and how the
-Worker's own report is read. A mistake in any of them turns a real product
+which addresses they own, what command provisions the Node, and how the
+Node's own report is read. A mistake in any of them turns a real product
 defect into a harness failure — or worse, a wrong node into a passing case.
 """
 import base64
@@ -73,7 +73,7 @@ class _StubPodman:
         return kwargs["name"]
 
     def exec_bash(self, name, script, check=True, input_text=None, timeout=300):
-        """The Worker's own status report, naming the core the matrix pinned.
+        """The Node's own status report, naming the core the matrix pinned.
 
         A tuple names the core its node deployed, so the stub answers that read
         from the manifest: a hard-coded version would keep the fake answering
@@ -93,34 +93,34 @@ class TestMultiNodePlan(unittest.TestCase):
         plan = topology.allocate_plan([])
         control = {
             "dns": plan.dns_ip,
-            "master": plan.target_ip,
+            "panel": plan.target_ip,
             "pebble": plan.pebble_ip,
             "echo": plan.echo_ip,
             "client": plan.client_ip,
             "engine": plan.engine_client_ip,
-            "worker": plan.worker_ip,
+            "node": plan.node_ip,
             "untrusted": plan.untrusted_ip,
         }
         self.assertEqual(len(set(control.values())), len(control),
                          "two roles sharing an address would make attribution impossible")
-        data = {"master": plan.data_target_ip, "echo": plan.data_echo_ip,
-                "worker": plan.data_worker_ip}
+        data = {"panel": plan.data_target_ip, "echo": plan.data_echo_ip,
+                "node": plan.data_node_ip}
         self.assertEqual(len(set(data.values())), len(data))
         for address in data.values():
             self.assertTrue(address.startswith("203.") or address.startswith("198."),
                             f"{address} is outside the data plane's global ranges")
 
-    def test_the_worker_is_not_the_master(self):
+    def test_the_node_is_not_the_panel(self):
         plan = topology.allocate_plan([])
-        self.assertNotEqual(plan.worker_ip, plan.target_ip)
-        self.assertNotEqual(plan.data_worker_ip, plan.data_target_ip)
+        self.assertNotEqual(plan.node_ip, plan.target_ip)
+        self.assertNotEqual(plan.data_node_ip, plan.data_target_ip)
 
     def test_the_second_node_address_belongs_to_no_other_role(self):
         # The Panel keys a node by its address, so the address a second
         # registration needs has to be one no role already holds.
         plan = topology.allocate_plan([])
         addresses = [
-            plan.target_ip, plan.worker_ip, plan.second_node_ip,
+            plan.target_ip, plan.node_ip, plan.second_node_ip,
             plan.dns_ip, plan.pebble_ip, plan.echo_ip,
             plan.client_ip, plan.engine_client_ip, plan.untrusted_ip,
         ]
@@ -164,7 +164,7 @@ class TestMultiNodeRoles(unittest.TestCase):
         self.assertEqual(len(started), 6, "the change declares six roles")
         self.assertIn(host.client_name, started)
         self.assertIn(host.target_name, started)
-        self.assertIn(host.worker_name, started)
+        self.assertIn(host.node_name, started)
         self.assertIn(host.untrusted_name, started)
         self.assertIn(host.echo_name, started)
         self.assertIn(host.engine_client_name, started)
@@ -180,21 +180,21 @@ class TestMultiNodeRoles(unittest.TestCase):
     def test_only_the_two_nodes_are_product_installed(self):
         host = self._create()
         installed = {role["role"] for role in host.roles() if role["product_installed"]}
-        self.assertEqual(installed, {"master", "worker"})
+        self.assertEqual(installed, {"panel", "node"})
 
-    def test_the_worker_and_the_master_start_before_the_denial_vantage_is_used(self):
+    def test_the_node_and_the_panel_start_before_the_denial_vantage_is_used(self):
         host = self._create()
         order = list(host.started)
-        self.assertLess(order.index(host.target_name), order.index(host.worker_name),
-                        "the Worker is provisioned from the Master, so the Master is first")
-        self.assertLess(order.index(host.worker_name), order.index(host.untrusted_name),
+        self.assertLess(order.index(host.target_name), order.index(host.node_name),
+                        "the Node is provisioned from the Panel, so the Panel is first")
+        self.assertLess(order.index(host.node_name), order.index(host.untrusted_name),
                         "a denial runs after both nodes exist, or it proves nothing")
 
-    def test_the_worker_is_a_privileged_systemd_host_and_the_denial_role_is_not(self):
+    def test_the_node_is_a_privileged_systemd_host_and_the_denial_role_is_not(self):
         self._create()
         runs = self._runs()
-        self.assertTrue(runs[self.host.worker_name]["privileged"])
-        self.assertEqual(runs[self.host.worker_name]["systemd"], "always")
+        self.assertTrue(runs[self.host.node_name]["privileged"])
+        self.assertEqual(runs[self.host.node_name]["systemd"], "always")
         self.assertFalse(runs[self.host.untrusted_name]["privileged"])
         self.assertEqual(runs[self.host.untrusted_name]["systemd"], "false")
 
@@ -217,27 +217,27 @@ class TestMultiNodeRoles(unittest.TestCase):
 
     def test_a_role_that_never_started_is_refused_by_name(self):
         host = self._create()
-        host.started.remove(host.worker_name)
+        host.started.remove(host.node_name)
         with self.assertRaises(topology.TopologyError) as caught:
             host.require_roles()
-        self.assertIn(host.worker_name, str(caught.exception))
+        self.assertIn(host.node_name, str(caught.exception))
 
-    def test_the_master_is_the_runs_dual_stack_host_and_the_worker_is_not(self):
+    def test_the_panel_is_the_runs_dual_stack_host_and_the_node_is_not(self):
         # 6.7: the product reads the kernel rather than a flag, so the two branches
         # only exist if both roles are given opposite answers before either install
         # runs. Swapping them would make the case inspect one branch twice.
         host = self._create()
-        master = "".join(script for name, script in self.podman.scripts
+        panel = "".join(script for name, script in self.podman.scripts
                          if name == host.target_name)
-        worker = "".join(script for name, script in self.podman.scripts
-                         if name == host.worker_name)
-        self.assertIn("echo 0 > /proc/sys/net/ipv6/conf/all/disable_ipv6", master)
-        self.assertIn("echo 0 > /proc/sys/net/ipv6/conf/lo/disable_ipv6", master)
-        self.assertIn("readarray -t addresses < /proc/net/if_inet6", master)
-        self.assertNotIn("echo 1 > /proc/sys/net/ipv6", master)
-        self.assertIn("echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6", worker)
-        self.assertIn("echo 1 > /proc/sys/net/ipv6/conf/lo/disable_ipv6", worker)
-        self.assertNotIn("echo 0 > /proc/sys/net/ipv6", worker)
+        node = "".join(script for name, script in self.podman.scripts
+                         if name == host.node_name)
+        self.assertIn("echo 0 > /proc/sys/net/ipv6/conf/all/disable_ipv6", panel)
+        self.assertIn("echo 0 > /proc/sys/net/ipv6/conf/lo/disable_ipv6", panel)
+        self.assertIn("readarray -t addresses < /proc/net/if_inet6", panel)
+        self.assertNotIn("echo 1 > /proc/sys/net/ipv6", panel)
+        self.assertIn("echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6", node)
+        self.assertIn("echo 1 > /proc/sys/net/ipv6/conf/lo/disable_ipv6", node)
+        self.assertNotIn("echo 0 > /proc/sys/net/ipv6", node)
         self.assertEqual(host.ipv6_address, topology.IPV6_HOST_ADDRESS)
         self.assertIn(
             (host.target_name, ["cat", "/proc/net/if_inet6"]),
@@ -250,24 +250,24 @@ class TestMultiNodeRoles(unittest.TestCase):
         self.assertNotIn(host.engine_client_name, host.started)
         host.require_roles()
 
-    def test_the_second_worker_is_a_clean_systemd_host_on_the_address_it_registers(self):
+    def test_the_second_node_is_a_clean_systemd_host_on_the_address_it_registers(self):
         # The registration needs a host the pair does not hold, and the case that
         # needs it starts it: the same image, resolver and SSH preparation the
-        # Worker had, on the address no role owns, with the second node's names.
+        # Node had, on the address no role owns, with the second node's names.
         host = self._create()
         address = host.plan.second_node_ip
-        domains = ("worker-two.testbed.internal", "worker-two-reality.testbed.internal")
-        started = host.start_secondary_worker("second-worker", address, domains)
-        run = self._runs()["second-worker"]
+        domains = ("node-two.testbed.internal", "node-two-reality.testbed.internal")
+        started = host.start_secondary_node("second-node", address, domains)
+        run = self._runs()["second-node"]
         self.assertTrue(run["privileged"])
         self.assertEqual(run["systemd"], "always")
         self.assertIn(address, list(run["extra_args"]))
         self.assertIn(host.plan.dns_ip, list(run["extra_args"]))
         self.assertEqual(list(run["aliases"]), list(domains))
-        self.assertIn("second-worker", host.started)
-        scripts = [script for name, script in self.podman.scripts if name == "second-worker"]
+        self.assertIn("second-node", host.started)
+        scripts = [script for name, script in self.podman.scripts if name == "second-node"]
         self.assertTrue(any("disable_ipv6" in script for script in scripts),
-                        "the second Worker has to take the same IPv4-only branch as the first")
+                        "the second Node has to take the same IPv4-only branch as the first")
         self.assertTrue(any("ssh-keygen -A" in script for script in scripts),
                         "a shared image carries one host key for every container it starts")
         self.assertEqual(started["address"], address)
@@ -279,8 +279,8 @@ def _ssh_ed25519(seed, comment):
     return f"ssh-ed25519 {base64.b64encode(blob).decode('ascii')} {comment}"
 
 
-MASTER_PUBLIC_KEY = _ssh_ed25519(b"m" * 32, "root@master")
-WORKER_HOST_KEY = _ssh_ed25519(b"w" * 32, "root@worker")
+PANEL_PUBLIC_KEY = _ssh_ed25519(b"m" * 32, "root@panel")
+NODE_HOST_KEY = _ssh_ed25519(b"w" * 32, "root@node")
 
 
 def _append_targets(script):
@@ -309,7 +309,7 @@ class _TrustPodman(_StubPodman):
 
     def exec_bash(self, name, script, check=True, input_text=None, timeout=300):
         if "ssh-keygen" in script:
-            self.files[(name, "/root/.ssh/id_ed25519.pub")] = MASTER_PUBLIC_KEY + "\n"
+            self.files[(name, "/root/.ssh/id_ed25519.pub")] = PANEL_PUBLIC_KEY + "\n"
             return subprocess.CompletedProcess(["bash"], 0, "", "")
         return self.exec(name, ["bash", "-c", script], check=check, input_text=input_text, timeout=timeout)
 
@@ -329,7 +329,7 @@ class _TrustPodman(_StubPodman):
         raise AssertionError(f"unexpected exec: {argv}")
 
 
-class TestWorkerTrustPin(unittest.TestCase):
+class TestNodeTrustPin(unittest.TestCase):
     """5.2: the trust the product preflight checks is proven, never assumed."""
 
     def setUp(self):
@@ -339,57 +339,57 @@ class TestWorkerTrustPin(unittest.TestCase):
     def host(self, **kwargs):
         podman = _TrustPodman(Path(self.tmp.name), **kwargs)
         host = topology.MultiNodeTopology(podman, egress_resolvers=["192.0.2.53"])
-        podman.files[(host.worker_name, "/etc/ssh/ssh_host_ed25519_key.pub")] = WORKER_HOST_KEY + "\n"
+        podman.files[(host.node_name, "/etc/ssh/ssh_host_ed25519_key.pub")] = NODE_HOST_KEY + "\n"
         return host
 
     def test_the_pin_is_reported_and_present_on_both_sides(self):
         host = self.host()
-        evidence = host.pin_worker_trust()
+        evidence = host.pin_node_trust()
         files = host.podman.files
-        self.assertIn(topology.MultiNodeTopology._key_blob(MASTER_PUBLIC_KEY),
-                      files[(host.worker_name, "/root/.ssh/authorized_keys")])
-        self.assertIn(topology.MultiNodeTopology._key_blob(WORKER_HOST_KEY),
+        self.assertIn(topology.MultiNodeTopology._key_blob(PANEL_PUBLIC_KEY),
+                      files[(host.node_name, "/root/.ssh/authorized_keys")])
+        self.assertIn(topology.MultiNodeTopology._key_blob(NODE_HOST_KEY),
                       files[(host.target_name, "/root/.ssh/known_hosts")])
-        self.assertEqual(evidence["known_hosts_entry"], host.plan.worker_ip)
-        self.assertTrue(evidence["master_key_fingerprint"].startswith("SHA256:"))
+        self.assertEqual(evidence["known_hosts_entry"], host.plan.node_ip)
+        self.assertTrue(evidence["panel_key_fingerprint"].startswith("SHA256:"))
 
     def test_a_lost_authorized_key_write_is_refused_by_name(self):
         host = self.host(drop_stdin=("authorized_keys",))
         with self.assertRaises(topology.TopologyError) as caught:
-            host.pin_worker_trust()
+            host.pin_node_trust()
         self.assertIn("authorized_keys", str(caught.exception))
-        self.assertIn(host.worker_name, str(caught.exception))
+        self.assertIn(host.node_name, str(caught.exception))
 
     def test_a_lost_known_hosts_write_is_refused_before_the_product_preflight(self):
         host = self.host(drop_stdin=("known_hosts",))
         with self.assertRaises(topology.TopologyError) as caught:
-            host.pin_worker_trust()
+            host.pin_node_trust()
         self.assertIn("known_hosts", str(caught.exception))
         self.assertIn(host.target_name, str(caught.exception))
 
-    def test_a_second_address_is_pinned_under_the_key_the_worker_presents_now(self):
+    def test_a_second_address_is_pinned_under_the_key_the_node_presents_now(self):
         host = self.host()
-        host.pin_worker_trust()
-        rotated = _ssh_ed25519(b"r" * 32, "root@worker")
-        host.podman.files[(host.worker_name, "/etc/ssh/ssh_host_ed25519_key.pub")] = rotated + "\n"
-        entry = host.pin_worker_address(host.plan.second_node_ip)
+        host.pin_node_trust()
+        rotated = _ssh_ed25519(b"r" * 32, "root@node")
+        host.podman.files[(host.node_name, "/etc/ssh/ssh_host_ed25519_key.pub")] = rotated + "\n"
+        entry = host.pin_node_address(host.plan.second_node_ip)
         pinned = host.podman.files[(host.target_name, "/root/.ssh/known_hosts")]
         self.assertIn(f"{host.plan.second_node_ip} {rotated}", pinned)
-        self.assertNotIn(f"{host.plan.second_node_ip} {WORKER_HOST_KEY}", pinned)
+        self.assertNotIn(f"{host.plan.second_node_ip} {NODE_HOST_KEY}", pinned)
         self.assertTrue(entry.startswith(host.plan.second_node_ip))
 
     def test_the_second_host_pin_reaches_both_sides_of_the_handshake(self):
         host = self.host()
         address = host.plan.second_node_ip
-        host.podman.files[("second", "/etc/ssh/ssh_host_ed25519_key.pub")] = WORKER_HOST_KEY + "\n"
+        host.podman.files[("second", "/etc/ssh/ssh_host_ed25519_key.pub")] = NODE_HOST_KEY + "\n"
         evidence = host.pin_secondary_trust("second", address)
         files = host.podman.files
         self.assertIn(
-            topology.MultiNodeTopology._key_blob(MASTER_PUBLIC_KEY),
+            topology.MultiNodeTopology._key_blob(PANEL_PUBLIC_KEY),
             files[("second", "/root/.ssh/authorized_keys")],
         )
         self.assertIn(
-            f"{address} {WORKER_HOST_KEY}",
+            f"{address} {NODE_HOST_KEY}",
             files[(host.target_name, "/root/.ssh/known_hosts")],
         )
         self.assertEqual(evidence["address"], address)
@@ -401,23 +401,23 @@ class TestWorkerTrustPin(unittest.TestCase):
             host.pin_secondary_trust("second", host.plan.second_node_ip)
         self.assertIn("second", str(caught.exception))
 
-    def test_an_address_is_refused_by_name_when_the_worker_has_no_host_key(self):
+    def test_an_address_is_refused_by_name_when_the_node_has_no_host_key(self):
         host = self.host()
-        del host.podman.files[(host.worker_name, "/etc/ssh/ssh_host_ed25519_key.pub")]
+        del host.podman.files[(host.node_name, "/etc/ssh/ssh_host_ed25519_key.pub")]
         with self.assertRaises(topology.TopologyError) as caught:
-            host.pin_worker_address(host.plan.second_node_ip)
+            host.pin_node_address(host.plan.second_node_ip)
         self.assertIn("no ed25519 host key", str(caught.exception))
         self.assertIn(host.plan.second_node_ip, str(caught.exception))
 
     def test_a_lost_second_address_write_is_refused_by_name(self):
         host = self.host(drop_stdin=("known_hosts",))
-        # The key is already pinned under the Worker's own address, so only a
+        # The key is already pinned under the Node's own address, so only a
         # check of the address line itself can notice that this write was lost.
         host.podman.files[(host.target_name, "/root/.ssh/known_hosts")] = (
-            f"{host.plan.worker_ip} {WORKER_HOST_KEY}\n"
+            f"{host.plan.node_ip} {NODE_HOST_KEY}\n"
         )
         with self.assertRaises(topology.TopologyError) as caught:
-            host.pin_worker_address(host.plan.second_node_ip)
+            host.pin_node_address(host.plan.second_node_ip)
         self.assertIn("did not land", str(caught.exception))
         self.assertIn(host.plan.second_node_ip, str(caught.exception))
 
@@ -447,22 +447,22 @@ class TestPodmanExecAttachesStdin(unittest.TestCase):
 
     def test_an_append_travels_over_attached_stdin(self):
         podman, calls = self.podman()
-        podman.exec("worker", ["bash", "-c", "cat >> /root/.ssh/authorized_keys"],
-                    input_text=MASTER_PUBLIC_KEY + "\n")
+        podman.exec("node", ["bash", "-c", "cat >> /root/.ssh/authorized_keys"],
+                    input_text=PANEL_PUBLIC_KEY + "\n")
         argv, delivered = calls[0]
-        self.assertEqual(argv[:5], ["exec", "-i", "worker", "bash", "-c"])
-        self.assertEqual(delivered, MASTER_PUBLIC_KEY + "\n")
+        self.assertEqual(argv[:5], ["exec", "-i", "node", "bash", "-c"])
+        self.assertEqual(delivered, PANEL_PUBLIC_KEY + "\n")
 
     def test_a_command_without_input_does_not_attach_stdin(self):
         podman, calls = self.podman()
-        podman.exec("worker", ["cat", "/etc/ssh/ssh_host_ed25519_key.pub"])
+        podman.exec("node", ["cat", "/etc/ssh/ssh_host_ed25519_key.pub"])
         argv, delivered = calls[0]
         self.assertNotIn("-i", argv)
         self.assertIsNone(delivered)
 
 
 class TestMultiNodeZone(unittest.TestCase):
-    """The fixture zone has to answer for the Worker's names as well."""
+    """The fixture zone has to answer for the Node's names as well."""
 
     def setUp(self):
         import tempfile
@@ -471,24 +471,24 @@ class TestMultiNodeZone(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.podman = _StubPodman(Path(self.tmp.name))
 
-    def test_the_zone_resolves_the_worker_names_to_the_worker(self):
+    def test_the_zone_resolves_the_node_names_to_the_node(self):
         host = topology.MultiNodeTopology(self.podman, egress_resolvers=["192.0.2.53"])
         records = host.zone()["records"]
-        self.assertEqual(records[topology.WORKER_DOMAIN]["A"], [host.plan.worker_ip])
-        self.assertEqual(records[topology.WORKER_REALITY_DOMAIN]["A"], [host.plan.worker_ip])
-        self.assertNotIn(topology.WORKER_VISION_DOMAIN, records,
+        self.assertEqual(records[topology.NODE_DOMAIN]["A"], [host.plan.node_ip])
+        self.assertEqual(records[topology.NODE_REALITY_DOMAIN]["A"], [host.plan.node_ip])
+        self.assertNotIn(topology.NODE_VISION_DOMAIN, records,
                          "an unconfigured Vision domain must not resolve at all")
 
-    def test_the_worker_vision_domain_appears_only_when_configured(self):
+    def test_the_node_vision_domain_appears_only_when_configured(self):
         host = topology.MultiNodeTopology(
             self.podman,
             egress_resolvers=["192.0.2.53"],
-            worker_vision_domain=topology.WORKER_VISION_DOMAIN,
+            node_vision_domain=topology.NODE_VISION_DOMAIN,
         )
         records = host.zone()["records"]
-        self.assertEqual(records[topology.WORKER_VISION_DOMAIN]["A"], [host.plan.worker_ip])
+        self.assertEqual(records[topology.NODE_VISION_DOMAIN]["A"], [host.plan.node_ip])
 
-    def test_the_master_names_keep_pointing_at_the_master(self):
+    def test_the_panel_names_keep_pointing_at_the_panel(self):
         host = topology.MultiNodeTopology(self.podman, egress_resolvers=["192.0.2.53"])
         records = host.zone()["records"]
         self.assertEqual(records[topology.PANEL_DOMAIN]["A"], [host.plan.target_ip])
@@ -497,14 +497,14 @@ class TestMultiNodeZone(unittest.TestCase):
     def test_the_endpoint_accepts_payloads_only_from_both_node_identities(self):
         host = topology.MultiNodeTopology(self.podman, egress_resolvers=["192.0.2.53"])
         self.assertEqual(host.echo_allow_sources(),
-                         [host.plan.data_target_ip, host.plan.data_worker_ip])
+                         [host.plan.data_target_ip, host.plan.data_node_ip])
         for client_ip in (host.plan.client_ip, host.plan.engine_client_ip):
             self.assertNotIn(client_ip, host.echo_allow_sources(),
                              "a client vantage cannot own a node's egress identity")
 
 
-class TestWorkerProvisioningCommand(unittest.TestCase):
-    """The Worker is provisioned by the operator's own command, not by the harness."""
+class TestNodeProvisioningCommand(unittest.TestCase):
+    """The Node is provisioned by the operator's own command, not by the harness."""
 
     def setUp(self):
         import tempfile
@@ -515,30 +515,30 @@ class TestWorkerProvisioningCommand(unittest.TestCase):
 
     def test_the_command_is_the_operator_entrypoint_with_positional_roles(self):
         host = topology.MultiNodeTopology(self.podman, egress_resolvers=["192.0.2.53"])
-        script = host.node_add_script("worker-1")
+        script = host.node_add_script("node-1")
         self.assertTrue(script.startswith(f"bash {topology.REPO_IN_CONTAINER}/gowave-auto.sh node add"))
-        self.assertIn(f"'{host.plan.worker_ip}'", script)
-        self.assertIn(f"'{host.worker_domain}'", script)
-        self.assertIn(f"'{host.worker_reality_domain}'", script)
+        self.assertIn(f"'{host.plan.node_ip}'", script)
+        self.assertIn(f"'{host.node_domain}'", script)
+        self.assertIn(f"'{host.node_reality_domain}'", script)
         self.assertNotIn("--vision-domain", script)
 
     def test_the_vision_flag_is_opt_in_per_node(self):
         host = topology.MultiNodeTopology(
             self.podman,
             egress_resolvers=["192.0.2.53"],
-            worker_vision_domain=topology.WORKER_VISION_DOMAIN,
+            node_vision_domain=topology.NODE_VISION_DOMAIN,
         )
         script = host.node_add_script()
-        self.assertIn(f"--vision-domain '{topology.WORKER_VISION_DOMAIN}'", script)
+        self.assertIn(f"--vision-domain '{topology.NODE_VISION_DOMAIN}'", script)
 
     def test_the_registered_node_name_is_not_the_container_name(self):
-        # The Panel knows the Worker as worker-1 while the container that runs
+        # The Panel knows the Node as node-1 while the container that runs
         # its image carries the run's own name, so a command that addresses the
         # registered node has to be handed the former.
         host = topology.MultiNodeTopology(self.podman, egress_resolvers=["192.0.2.53"])
-        self.assertEqual(host.worker_node_name, topology.WORKER_NODE_NAME)
-        self.assertNotEqual(host.worker_node_name, host.worker_name)
-        self.assertIn(f"'{host.worker_node_name}'", host.node_add_script())
+        self.assertEqual(host.node_node_name, topology.NODE_NODE_NAME)
+        self.assertNotEqual(host.node_node_name, host.node_name)
+        self.assertIn(f"'{host.node_node_name}'", host.node_add_script())
 
     def test_the_command_carries_no_secret(self):
         host = topology.MultiNodeTopology(self.podman, egress_resolvers=["192.0.2.53"])
@@ -547,12 +547,12 @@ class TestWorkerProvisioningCommand(unittest.TestCase):
             self.assertNotIn(forbidden, script)
 
     def test_an_operator_environment_is_written_before_the_product_command(self):
-        # The Master's shell is what forwards the variable over the SSH stdin
+        # The Panel's shell is what forwards the variable over the SSH stdin
         # stream, so the control's opt-out has to be on this line rather than in
         # the container's creation environment.
         host = topology.MultiNodeTopology(self.podman, egress_resolvers=["192.0.2.53"])
         script = host.node_add_script(
-            "worker-core-hole", environment={"XRAY_SERVER_VERSION": "latest"},
+            "node-core-hole", environment={"XRAY_SERVER_VERSION": "latest"},
         )
         self.assertTrue(script.startswith("XRAY_SERVER_VERSION=latest "))
         self.assertIn(f"bash {topology.REPO_IN_CONTAINER}/gowave-auto.sh node add", script)
@@ -564,19 +564,19 @@ class TestWorkerProvisioningCommand(unittest.TestCase):
     def test_another_hosts_address_and_names_replace_the_topology_defaults(self):
         host = topology.MultiNodeTopology(self.podman, egress_resolvers=["192.0.2.53"])
         script = host.node_add_script(
-            "worker-core-hole", address="203.0.113.9",
-            worker_domain="hole.example", reality_domain="hole-reality.example",
+            "node-core-hole", address="203.0.113.9",
+            node_domain="hole.example", reality_domain="hole-reality.example",
             vision_domain="",
         )
         self.assertIn("'203.0.113.9'", script)
         self.assertIn("'hole.example'", script)
         self.assertIn("'hole-reality.example'", script)
         self.assertNotIn("--vision-domain", script)
-        self.assertNotIn(str(host.plan.worker_ip), script)
+        self.assertNotIn(str(host.plan.node_ip), script)
 
 
-class TestWorkerControlReport(unittest.TestCase):
-    """The Worker's own report is the evidence the Master address case asserts on."""
+class TestNodeControlReport(unittest.TestCase):
+    """The Node's own report is the evidence the Panel address case asserts on."""
 
     REPORT = """\
 == node service ==
@@ -594,21 +594,21 @@ Status: active
 """
 
     def test_the_report_is_split_into_the_sections_the_cases_assert_on(self):
-        facts = multi_node.parse_worker_control(self.REPORT)
+        facts = multi_node.parse_node_control(self.REPORT)
         self.assertEqual(facts["node_service"], "active")
         self.assertEqual(facts["listeners"], ["0.0.0.0:3002"])
 
     def test_only_control_port_peers_are_reported(self):
-        facts = multi_node.parse_worker_control(self.REPORT)
+        facts = multi_node.parse_node_control(self.REPORT)
         self.assertEqual(facts["peers"], ["10.89.0.10"],
                          "a data-plane connection to :443 is not a control-plane peer")
 
     def test_duplicate_peers_are_collapsed(self):
-        facts = multi_node.parse_worker_control(self.REPORT)
+        facts = multi_node.parse_node_control(self.REPORT)
         self.assertEqual(len(facts["peers"]), 1)
 
-    def test_a_dual_stack_socket_reports_the_master_as_plain_ipv4(self):
-        # The node binds ``::``, so an IPv4 Master arrives on an IPv6 socket and
+    def test_a_dual_stack_socket_reports_the_panel_as_plain_ipv4(self):
+        # The node binds ``::``, so an IPv4 Panel arrives on an IPv6 socket and
         # ``ss`` prints the peer as ``[::ffff:10.89.0.10]:port``. Comparing that
         # text with the plan's address would fail on notation, not on routing.
         report = self.REPORT.replace(
@@ -618,7 +618,7 @@ Status: active
             "10.89.0.11:3002     10.89.0.10:54124",
             "[::ffff:10.89.0.11]:3002     [::ffff:10.89.0.10]:54124",
         )
-        facts = multi_node.parse_worker_control(report)
+        facts = multi_node.parse_node_control(report)
         self.assertEqual(facts["peers"], ["10.89.0.10"])
 
     def test_a_plain_ipv6_peer_keeps_its_own_notation(self):
@@ -626,10 +626,10 @@ Status: active
         self.assertEqual(multi_node.normalize_peer_host("[::ffff:203.0.113.9]"), "203.0.113.9")
         self.assertEqual(multi_node.normalize_peer_host("[not-an-address]"), "[not-an-address]")
 
-    def test_the_firewall_rule_names_the_master_address(self):
-        facts = multi_node.parse_worker_control(self.REPORT)
+    def test_the_firewall_rule_names_the_panel_address(self):
+        facts = multi_node.parse_node_control(self.REPORT)
         self.assertEqual(
-            multi_node.firewall_master_sources(facts["firewall"]), ["10.89.0.10"],
+            multi_node.firewall_panel_sources(facts["firewall"]), ["10.89.0.10"],
         )
 
     def test_a_generic_rule_is_not_mistaken_for_a_control_plane_rule(self):
@@ -637,10 +637,10 @@ Status: active
             "3002                       ALLOW       Anywhere",
             "3002/tcp                   ALLOW       Anywhere",
         ]
-        self.assertEqual(multi_node.firewall_master_sources(rules), [])
+        self.assertEqual(multi_node.firewall_panel_sources(rules), [])
 
     def test_an_empty_report_is_an_empty_report(self):
-        facts = multi_node.parse_worker_control("")
+        facts = multi_node.parse_node_control("")
         self.assertEqual(facts, {"node_service": "", "listeners": [], "peers": [], "firewall": []})
 
 
@@ -655,14 +655,14 @@ class _ReadbackPodman:
 
 
 class _ReadbackProduct:
-    """A Master whose only job is to carry the readback command and answer it."""
+    """A Panel whose only job is to carry the readback command and answer it."""
 
-    def __init__(self, master_ip):
+    def __init__(self, panel_ip):
         self.scripts = []
         self.document = {
             "schema_version": 1,
-            "host_id": "worker.testbed.internal",
-            "role": "worker",
+            "host_id": "node.testbed.internal",
+            "role": "node",
             "installer_revision": "local",
             "observed_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
             "controls": {
@@ -675,41 +675,41 @@ class _ReadbackProduct:
                          "recovery": "not-needed", "evidence_codes": ["DOT_DISABLED"]}},
         }
         self.podman = _ReadbackPodman(self)
-        self.worker = types.SimpleNamespace(
-            plan=types.SimpleNamespace(worker_ip=master_ip[:-1] + "11", target_ip=master_ip))
+        self.node = types.SimpleNamespace(
+            plan=types.SimpleNamespace(node_ip=panel_ip[:-1] + "11", target_ip=panel_ip))
 
     def require_installed(self):
         return types.SimpleNamespace(target_name="aio-test")
 
 
-class TestWorkerSecurityReadback(unittest.TestCase):
+class TestNodeSecurityReadback(unittest.TestCase):
     """The readback asks for the policy the install applied, not for a fixed pool.
 
-    The Worker's allow rule is derived from the Master's own control address, and
+    The Node's allow rule is derived from the Panel's own control address, and
     the subnet each cell draws is chosen per run. A literal address matched only
-    the cell that drew that pool: every other cell verified a policy its Worker
+    the cell that drew that pool: every other cell verified a policy its Node
     had never been given and reported a firewall it had actually configured as
     `FW_NOT_EFFECTIVE`.
     """
 
-    def test_the_readback_asks_for_the_runs_own_master_address(self):
-        for master_ip in ("10.90.0.10", "10.91.0.10", "10.89.0.10"):
-            with self.subTest(master_ip=master_ip):
-                product = _ReadbackProduct(master_ip)
-                facts = multi_node.verify_worker_security_readback_via_ssh(
-                    product, multi_node.WORKER_RESUME_CASE_ID, product.worker)
+    def test_the_readback_asks_for_the_runs_own_panel_address(self):
+        for panel_ip in ("10.90.0.10", "10.91.0.10", "10.89.0.10"):
+            with self.subTest(panel_ip=panel_ip):
+                product = _ReadbackProduct(panel_ip)
+                facts = multi_node.verify_node_security_readback_via_ssh(
+                    product, multi_node.NODE_RESUME_CASE_ID, product.node)
                 self.assertEqual(facts.get("ready"), "ready",
                                  f"the readback could not read a ready report: {facts}")
                 script = product.scripts[-1][1]
-                self.assertIn(f"--worker-security-readback 3002 {master_ip} ", script)
+                self.assertIn(f"--node-security-readback 3002 {panel_ip} ", script)
                 for other in ("10.89.0.10", "10.90.0.10", "10.91.0.10"):
-                    if other != master_ip:
+                    if other != panel_ip:
                         self.assertNotIn(other, script,
                                          "the readback still names an address the install never used")
 
 
 class _AddressProduct:
-    """A product stub: it reports what the Worker said and what the plan expects."""
+    """A product stub: it reports what the Node said and what the plan expects."""
 
     def __init__(self, peers, sources, service="active", listeners=("0.0.0.0:3002",)):
         self.reported = {
@@ -726,52 +726,52 @@ class _AddressProduct:
     def require_installed(self):
         return self.topology
 
-    def worker_control_facts(self, case_id, timeout=120):
+    def node_control_facts(self, case_id, timeout=120):
         return self.reported
 
 
-class TestMasterAddressCase(unittest.TestCase):
-    """PODNET-MASTER-ADDR fails closed on every way the Worker could talk to the wrong host."""
+class TestPanelAddressCase(unittest.TestCase):
+    """PODNET-PANEL-ADDR fails closed on every way the Node could talk to the wrong host."""
 
     def _run(self, product):
-        return multi_node.MultiNodeProduct.worker_address_facts(
-            product, multi_node.MASTER_ADDRESS_CASE_ID,
+        return multi_node.MultiNodeProduct.node_address_facts(
+            product, multi_node.PANEL_ADDRESS_CASE_ID,
         )
 
-    def _master(self, product):
+    def _panel(self, product):
         return product.topology.plan.target_ip
 
-    def test_the_run_address_is_accepted_when_the_worker_uses_it(self):
+    def test_the_run_address_is_accepted_when_the_node_uses_it(self):
         product = _AddressProduct([], [])
-        product.reported["peers"] = [self._master(product)]
+        product.reported["peers"] = [self._panel(product)]
         product.reported["firewall"] = [
-            f"3002  ALLOW  {self._master(product)}  # GoWave Auto NGINX"
+            f"3002  ALLOW  {self._panel(product)}  # GoWave Auto NGINX"
         ]
         facts = self._run(product)
-        self.assertEqual(facts["master_address"], self._master(product))
-        self.assertEqual(facts["firewall_sources"], [self._master(product)])
+        self.assertEqual(facts["panel_address"], self._panel(product))
+        self.assertEqual(facts["firewall_sources"], [self._panel(product)])
 
     def test_a_public_source_is_rejected(self):
         product = _AddressProduct([], ["203.0.113.9"])
-        product.reported["peers"] = [self._master(product)]
+        product.reported["peers"] = [self._panel(product)]
         with self.assertRaises(AssertionError) as caught:
             self._run(product)
-        self.assertIn("instead of only the Master's run address", str(caught.exception))
+        self.assertIn("instead of only the Panel's run address", str(caught.exception))
 
-    def test_no_live_connection_from_the_master_is_rejected(self):
+    def test_no_live_connection_from_the_panel_is_rejected(self):
         product = _AddressProduct(["10.89.0.99"], [])
         product.reported["firewall"] = [
-            f"3002  ALLOW  {self._master(product)}  # GoWave Auto NGINX"
+            f"3002  ALLOW  {self._panel(product)}  # GoWave Auto NGINX"
         ]
         with self.assertRaises(AssertionError) as caught:
             self._run(product)
-        self.assertIn("no live Master-to-Worker connection", str(caught.exception))
+        self.assertIn("no live Panel-to-Node connection", str(caught.exception))
 
     def test_a_peer_outside_the_run_network_is_rejected(self):
         product = _AddressProduct([], [])
-        product.reported["peers"] = [self._master(product), "185.0.0.9"]
+        product.reported["peers"] = [self._panel(product), "185.0.0.9"]
         product.reported["firewall"] = [
-            f"3002  ALLOW  {self._master(product)}  # GoWave Auto NGINX"
+            f"3002  ALLOW  {self._panel(product)}  # GoWave Auto NGINX"
         ]
         with self.assertRaises(AssertionError) as caught:
             self._run(product)
@@ -780,7 +780,7 @@ class TestMasterAddressCase(unittest.TestCase):
     def test_an_inactive_node_service_is_rejected(self):
         product = _AddressProduct([], [])
         product.reported["node_service"] = "failed"
-        product.reported["peers"] = [self._master(product)]
+        product.reported["peers"] = [self._panel(product)]
         with self.assertRaises(AssertionError) as caught:
             self._run(product)
         self.assertIn("instead of active", str(caught.exception))
@@ -788,14 +788,14 @@ class TestMasterAddressCase(unittest.TestCase):
     def test_a_missing_control_listener_is_rejected(self):
         product = _AddressProduct([], [])
         product.reported["listeners"] = []
-        product.reported["peers"] = [self._master(product)]
+        product.reported["peers"] = [self._panel(product)]
         with self.assertRaises(AssertionError) as caught:
             self._run(product)
         self.assertIn("listens on no control port", str(caught.exception))
 
 
 class _RegistrationProduct:
-    """A product stub: it reports the Panel's node table and the Worker's core."""
+    """A product stub: it reports the Panel's node table and the Node's core."""
 
     combination = "neither"
     expected_inbound_total = 8
@@ -804,7 +804,7 @@ class _RegistrationProduct:
                  inbound_count=8, core_status=None, core_binary=None, control=None):
         plan = topology.allocate_plan([])
         self.topology = type("Host", (), {"plan": plan})()
-        name = name or topology.WORKER_NODE_NAME
+        name = name or topology.NODE_NODE_NAME
         self.matrix = matrix.load()
         pin = matrix.product(self.matrix).get("xray_version", "")
         # Both readings default to the pin the matrix configures, so a test has to
@@ -822,7 +822,7 @@ class _RegistrationProduct:
                 "names": sorted(["local-node", name]),
                 "endpoints": sorted([
                     "127.0.0.1:3002",
-                    f"{plan.worker_ip}:{endpoint_port}",
+                    f"{plan.node_ip}:{endpoint_port}",
                 ]),
                 "connected": {"local-node": True, name: connected},
                 "count": 2,
@@ -837,16 +837,16 @@ class _RegistrationProduct:
     def require_installed(self):
         return self.topology
 
-    def add_worker(self):
+    def add_node(self):
         return {"node_add_returncode": 0}
 
-    def worker_core_version(self, case_id):
+    def node_core_version(self, case_id):
         return self.core_status
 
-    def worker_core_binary(self, case_id):
+    def node_core_binary(self, case_id):
         return {"binary": "/opt/gowave-node/rw-core", "version": self.core_binary}
 
-    def worker_core_control(self, case_id):
+    def node_core_control(self, case_id):
         return self.control
 
     def wait_for_nodes(self, case_id, expected):
@@ -856,31 +856,31 @@ class _RegistrationProduct:
         return {"surface": self.surface}
 
 
-class TestWorkerRegistrationCase(unittest.TestCase):
-    """WRK-04 names the registered Worker instead of counting nodes."""
+class TestNodeRegistrationCase(unittest.TestCase):
+    """NODE-04 names the registered Node instead of counting nodes."""
 
     def _evidence(self, product):
-        return multi_node.case_worker_registration(product)
+        return multi_node.case_node_registration(product)
 
-    def test_the_registered_worker_is_named_with_its_endpoint_and_connection(self):
+    def test_the_registered_node_is_named_with_its_endpoint_and_connection(self):
         product = _RegistrationProduct()
         evidence = self._evidence(product)
-        self.assertEqual(evidence["worker_endpoint"],
-                         f"{product.topology.plan.worker_ip}:3002")
-        self.assertIn(topology.WORKER_NODE_NAME, evidence["panel_node_names"])
-        self.assertIs(evidence["panel_node_connected"][topology.WORKER_NODE_NAME], True)
+        self.assertEqual(evidence["node_endpoint"],
+                         f"{product.topology.plan.node_ip}:3002")
+        self.assertIn(topology.NODE_NODE_NAME, evidence["panel_node_names"])
+        self.assertIs(evidence["panel_node_connected"][topology.NODE_NODE_NAME], True)
 
-    def test_two_nodes_without_the_worker_name_are_rejected(self):
+    def test_two_nodes_without_the_node_name_are_rejected(self):
         with self.assertRaises(AssertionError) as caught:
-            self._evidence(_RegistrationProduct(name="worker-2"))
-        self.assertIn("none of them is the registered Worker", str(caught.exception))
+            self._evidence(_RegistrationProduct(name="node-2"))
+        self.assertIn("none of them is the registered Node", str(caught.exception))
 
-    def test_a_worker_registered_on_the_wrong_port_is_rejected(self):
+    def test_a_node_registered_on_the_wrong_port_is_rejected(self):
         with self.assertRaises(AssertionError) as caught:
             self._evidence(_RegistrationProduct(endpoint_port=3003))
-        self.assertIn("instead of registering the Worker at", str(caught.exception))
+        self.assertIn("instead of registering the Node at", str(caught.exception))
 
-    def test_a_registered_but_disconnected_worker_is_rejected(self):
+    def test_a_registered_but_disconnected_node_is_rejected(self):
         with self.assertRaises(AssertionError) as caught:
             self._evidence(_RegistrationProduct(connected=False))
         self.assertIn("rather than connected", str(caught.exception))
@@ -890,41 +890,41 @@ class TestWorkerRegistrationCase(unittest.TestCase):
             self._evidence(_RegistrationProduct(inbound_count=7))
         self.assertIn("active inbounds in total", str(caught.exception))
 
-    def test_the_worker_core_is_read_from_both_the_status_and_the_binary(self):
+    def test_the_node_core_is_read_from_both_the_status_and_the_binary(self):
         product = _RegistrationProduct()
         evidence = self._evidence(product)
         pin = matrix.product(product.matrix)["xray_version"]
-        self.assertEqual(evidence["worker_core_version_from_status"], pin)
-        self.assertEqual(evidence["worker_core_version_from_binary"], pin)
-        self.assertEqual(evidence["worker_core_binary"]["binary"],
-                         multi_node.WORKER_CORE_BINARY)
+        self.assertEqual(evidence["node_core_version_from_status"], pin)
+        self.assertEqual(evidence["node_core_version_from_binary"], pin)
+        self.assertEqual(evidence["node_core_binary"]["binary"],
+                         multi_node.NODE_CORE_BINARY)
         self.assertEqual(evidence["core_hole_control"], product.control)
 
-    def test_a_worker_status_naming_another_core_is_rejected(self):
+    def test_a_node_status_naming_another_core_is_rejected(self):
         with self.assertRaises(AssertionError) as caught:
             self._evidence(_RegistrationProduct(core_status="Xray 25.1.1"))
         message = str(caught.exception)
-        self.assertIn("the Worker's status reports", message)
+        self.assertIn("the Node's status reports", message)
         self.assertIn("25.1.1", message)
 
-    def test_a_worker_binary_naming_another_core_is_rejected(self):
+    def test_a_node_binary_naming_another_core_is_rejected(self):
         with self.assertRaises(AssertionError) as caught:
             self._evidence(_RegistrationProduct(core_binary="26.11.90"))
-        self.assertIn("the Worker's binary reports", str(caught.exception))
+        self.assertIn("the Node's binary reports", str(caught.exception))
 
-    def test_worker_renewal_dry_run_evidence_checks_worker_lineages(self):
+    def test_node_renewal_dry_run_evidence_checks_node_lineages(self):
         stdout = (
-            "Verifying renewal of the worker.testbed.internal lineage with a dry run...\n"
+            "Verifying renewal of the node.testbed.internal lineage with a dry run...\n"
             "Congratulations, all simulated renewals succeeded:\n"
-            "  /etc/letsencrypt/live/worker.testbed.internal/fullchain.pem (success)\n"
-            "Verifying renewal of the worker-reality.testbed.internal lineage with a dry run...\n"
+            "  /etc/letsencrypt/live/node.testbed.internal/fullchain.pem (success)\n"
+            "Verifying renewal of the node-reality.testbed.internal lineage with a dry run...\n"
             "Congratulations, all simulated renewals succeeded:\n"
-            "  /etc/letsencrypt/live/worker-reality.testbed.internal/fullchain.pem (success)\n"
+            "  /etc/letsencrypt/live/node-reality.testbed.internal/fullchain.pem (success)\n"
         )
         probe = {
             "invocations": [
                 {
-                    "lineage": "worker.testbed.internal",
+                    "lineage": "node.testbed.internal",
                     "server": "https://pebble.testbed.internal:14000/dir",
                     "no_random_sleep_flag": True,
                     "non_interactive": True,
@@ -932,7 +932,7 @@ class TestWorkerRegistrationCase(unittest.TestCase):
                     "succeeded": True,
                 },
                 {
-                    "lineage": "worker-reality.testbed.internal",
+                    "lineage": "node-reality.testbed.internal",
                     "server": "https://pebble.testbed.internal:14000/dir",
                     "no_random_sleep_flag": True,
                     "non_interactive": True,
@@ -943,7 +943,7 @@ class TestWorkerRegistrationCase(unittest.TestCase):
             "random_delay_messages": [],
         }
         facts = aio.parse_renewal_dry_run_evidence(
-            stdout, probe, ["worker.testbed.internal", "worker-reality.testbed.internal"],
+            stdout, probe, ["node.testbed.internal", "node-reality.testbed.internal"],
         )
         self.assertEqual(facts["missing_stdout_lineages"], [])
         self.assertEqual(facts["missing_certbot_lineages"], [])
@@ -991,10 +991,10 @@ class TestRunnerEntrypoint(unittest.TestCase):
             def execute(self):
                 return 0
 
-        def suite(podman, topology, distribution, vision=False, worker_vision=False, **kwargs):
+        def suite(podman, topology, distribution, vision=False, node_vision=False, **kwargs):
             captured.update(
                 topology=topology, distribution=distribution,
-                vision=vision, worker_vision=worker_vision,
+                vision=vision, node_vision=node_vision,
             )
             return []
 
@@ -1011,15 +1011,15 @@ class TestRunnerEntrypoint(unittest.TestCase):
         return captured
 
     def test_both_vision_flags_reach_the_multi_node_suite(self):
-        captured = self._main(["--topology", "multi-node", "--vision", "--worker-vision"])
+        captured = self._main(["--topology", "multi-node", "--vision", "--node-vision"])
         self.assertEqual(captured["topology"], "multi-node")
         self.assertTrue(captured["vision"])
-        self.assertTrue(captured["worker_vision"])
+        self.assertTrue(captured["node_vision"])
 
     def test_an_unset_flag_reaches_the_suite_as_false(self):
         captured = self._main(["--topology", "multi-node"])
         self.assertFalse(captured["vision"])
-        self.assertFalse(captured["worker_vision"])
+        self.assertFalse(captured["node_vision"])
 
     def test_the_artifact_names_the_vision_combination_the_flags_select(self):
         """`result.json` has to say which of the four Multi-Node configurations ran.
@@ -1032,10 +1032,10 @@ class TestRunnerEntrypoint(unittest.TestCase):
             (["--topology", "aio"], "disabled"),
             (["--topology", "aio", "--vision"], "enabled"),
             (["--topology", "multi-node"], "neither"),
-            (["--topology", "multi-node", "--vision"], "master-only"),
-            (["--topology", "multi-node", "--worker-vision"], "worker-only"),
+            (["--topology", "multi-node", "--vision"], "panel-only"),
+            (["--topology", "multi-node", "--node-vision"], "node-only"),
             (
-                ["--topology", "multi-node", "--vision", "--worker-vision"],
+                ["--topology", "multi-node", "--vision", "--node-vision"],
                 "both",
             ),
         )
@@ -1050,9 +1050,9 @@ class TestRunnerEntrypoint(unittest.TestCase):
             "a red case must leave the diagnostics the entrypoint is responsible for wiring",
         )
 
-    def test_the_aio_topology_rejects_the_worker_vision_flag(self):
+    def test_the_aio_topology_rejects_the_node_vision_flag(self):
         with self.assertRaises(SystemExit) as caught:
-            self._main(["--topology", "aio", "--worker-vision"])
+            self._main(["--topology", "aio", "--node-vision"])
         self.assertEqual(caught.exception.code, 2)
 
 
@@ -1066,16 +1066,16 @@ class TestMultiNodeCounts(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.podman = _StubPodman(Path(self.tmp.name))
 
-    def _product(self, vision=False, worker_vision=False):
+    def _product(self, vision=False, node_vision=False):
         return multi_node.MultiNodeProduct(
-            self.podman, vision=vision, worker_vision=worker_vision,
+            self.podman, vision=vision, node_vision=node_vision,
         )
 
     def test_the_four_vision_combinations_are_named_and_counted(self):
         expected = {
             (False, False): ("neither", 20),
-            (True, False): ("master-only", 22),
-            (False, True): ("worker-only", 22),
+            (True, False): ("panel-only", 22),
+            (False, True): ("node-only", 22),
             (True, True): ("both", 24),
         }
         for flags, (name, count) in expected.items():
@@ -1086,7 +1086,7 @@ class TestMultiNodeCounts(unittest.TestCase):
     def test_the_inbound_total_follows_the_per_node_configuration(self):
         self.assertEqual(self._product().expected_inbound_total, 10)
         self.assertEqual(self._product(vision=True).expected_inbound_total, 11)
-        self.assertEqual(self._product(worker_vision=True).expected_inbound_total, 11)
+        self.assertEqual(self._product(node_vision=True).expected_inbound_total, 11)
         self.assertEqual(self._product(True, True).expected_inbound_total, 12)
 
     def test_the_count_comes_from_the_matrix_not_from_this_module(self):
@@ -1096,7 +1096,7 @@ class TestMultiNodeCounts(unittest.TestCase):
             matrix.positive_count(data, "multi-node", False, False),
         )
         with self.assertRaises(KeyError):
-            matrix.combination("aio", vision=False, worker_vision=True)
+            matrix.combination("aio", vision=False, node_vision=True)
 
 
 class _MatrixProduct(multi_node.MultiNodeProduct):
@@ -1107,13 +1107,13 @@ class _MatrixProduct(multi_node.MultiNodeProduct):
     same count path the live suite does.
     """
 
-    def __init__(self, vision=False, worker_vision=False):
+    def __init__(self, vision=False, node_vision=False):
         self._root = tempfile.TemporaryDirectory()
         super().__init__(_StubPodman(Path(self._root.name)),
-                         vision=vision, worker_vision=worker_vision)
+                         vision=vision, node_vision=node_vision)
         plan = topology.allocate_plan([])
         self.topology = type(
-            "Host", (), {"plan": plan, "worker_name": "worker-test"},
+            "Host", (), {"plan": plan, "node_name": "node-test"},
         )()
 
     def cleanup(self):
@@ -1122,7 +1122,7 @@ class _MatrixProduct(multi_node.MultiNodeProduct):
     def require_installed(self):
         return self.topology
 
-    def require_worker(self):
+    def require_node(self):
         return self.topology
 
 
@@ -1131,7 +1131,7 @@ class TestMatrixCase(unittest.TestCase):
 
     def expected_ids(self, product):
         expected = []
-        for node, node_vision in (("master", product.vision), ("worker", product.worker_vision)):
+        for node, node_vision in (("panel", product.vision), ("node", product.node_vision)):
             for inbound, client in matrix.tuples(product.matrix, node_vision):
                 expected.append(matrix.case_id(
                     product.matrix, multi_node.matrix_data.MULTI_NODE, str(inbound["id"]),
@@ -1139,20 +1139,20 @@ class TestMatrixCase(unittest.TestCase):
                 ))
         return expected
 
-    def product(self, vision=False, worker_vision=False, declared=None, results=None):
-        product = _MatrixProduct(vision=vision, worker_vision=worker_vision)
+    def product(self, vision=False, node_vision=False, declared=None, results=None):
+        product = _MatrixProduct(vision=vision, node_vision=node_vision)
         self.addCleanup(product.cleanup)
         expected = self.expected_ids(product)
         product.declare_data_plane(expected if declared is None else declared)
-        product.master.data_plane_results = dict(
+        product.panel.data_plane_results = dict(
             results if results is not None else {case_id: "PASS" for case_id in expected}
         )
         return product, expected
 
-    def reject(self, expected_text, vision=False, worker_vision=False, declared=None,
+    def reject(self, expected_text, vision=False, node_vision=False, declared=None,
                results=None):
         product, _expected = self.product(
-            vision=vision, worker_vision=worker_vision, declared=declared, results=results,
+            vision=vision, node_vision=node_vision, declared=declared, results=results,
         )
         with self.assertRaises(AssertionError) as caught:
             multi_node.case_matrix(product)
@@ -1169,26 +1169,26 @@ class TestMatrixCase(unittest.TestCase):
         self.assertEqual(evidence["declared_cases"], 20)
         self.assertEqual(evidence["executed_cases"], 20)
         self.assertEqual(evidence["passed_cases"], 20)
-        self.assertEqual(evidence["per_node"]["master"],
+        self.assertEqual(evidence["per_node"]["panel"],
                          {"inbounds": 5, "clients": ["mihomo", "xray"], "cases": 10})
-        self.assertEqual(evidence["per_node"]["worker"],
+        self.assertEqual(evidence["per_node"]["node"],
                          {"inbounds": 5, "clients": ["mihomo", "xray"], "cases": 10})
 
     def test_each_vision_combination_owes_its_own_positive_count(self):
         expected = {
             (False, False): ("neither", 20, 5, 5),
-            (True, False): ("master-only", 22, 6, 5),
-            (False, True): ("worker-only", 22, 5, 6),
+            (True, False): ("panel-only", 22, 6, 5),
+            (False, True): ("node-only", 22, 5, 6),
             (True, True): ("both", 24, 6, 6),
         }
-        for flags, (name, count, master_inbounds, worker_inbounds) in expected.items():
+        for flags, (name, count, panel_inbounds, node_inbounds) in expected.items():
             product, expected_ids = self.product(*flags)
             evidence = multi_node.case_matrix(product)
             self.assertEqual(len(expected_ids), count, flags)
             self.assertEqual(evidence["vision"], name)
             self.assertEqual(evidence["expected_positive_cases"], count)
-            self.assertEqual(evidence["per_node"]["master"]["cases"], master_inbounds * 2)
-            self.assertEqual(evidence["per_node"]["worker"]["cases"], worker_inbounds * 2)
+            self.assertEqual(evidence["per_node"]["panel"]["cases"], panel_inbounds * 2)
+            self.assertEqual(evidence["per_node"]["node"]["cases"], node_inbounds * 2)
             self.assertEqual(evidence["passed_cases"], count)
 
     def test_a_node_that_never_ran_one_client_fails_the_run(self):
@@ -1202,37 +1202,37 @@ class TestMatrixCase(unittest.TestCase):
         with unittest.mock.patch.object(multi_node.matrix_data, "tuples", xray_only):
             with self.assertRaises(AssertionError) as caught:
                 multi_node.case_matrix(product)
-        self.assertIn("the master node ran ['xray'] instead of every matrix client "
+        self.assertIn("the panel node ran ['xray'] instead of every matrix client "
                       "['mihomo', 'xray']", str(caught.exception))
 
     def test_a_declared_case_the_matrix_never_enumerates_fails_the_run(self):
         _, expected = self.product()
-        self.reject("unexplained ['MN-DP-master-REALITY-singbox']",
-                    declared=expected + ["MN-DP-master-REALITY-singbox"])
+        self.reject("unexplained ['MN-DP-panel-REALITY-singbox']",
+                    declared=expected + ["MN-DP-panel-REALITY-singbox"])
 
     def test_a_matrix_tuple_the_suite_never_declared_fails_the_run(self):
         _, expected = self.product()
-        self.reject("missing ['MN-DP-worker-TROJAN-GRPC-mihomo']",
+        self.reject("missing ['MN-DP-node-TROJAN-GRPC-mihomo']",
                     declared=[case_id for case_id in expected
-                              if case_id != "MN-DP-worker-TROJAN-GRPC-mihomo"])
+                              if case_id != "MN-DP-node-TROJAN-GRPC-mihomo"])
 
     def test_a_declared_case_that_produced_no_result_fails_the_run(self):
         _product, expected = self.product()
         results = {case_id: "PASS" for case_id in expected}
-        del results["MN-DP-master-XHTTP-mihomo"]
-        self.reject("produced no result: MN-DP-master-XHTTP-mihomo", results=results)
+        del results["MN-DP-panel-XHTTP-mihomo"]
+        self.reject("produced no result: MN-DP-panel-XHTTP-mihomo", results=results)
 
     def test_a_failed_tuple_fails_the_run_even_when_the_count_matches(self):
-        _product, expected = self.product(worker_vision=True)
+        _product, expected = self.product(node_vision=True)
         results = {case_id: "PASS" for case_id in expected}
-        results["MN-DP-worker-VISION-xray"] = "FAIL"
-        self.reject("did not pass: MN-DP-worker-VISION-xray",
-                    worker_vision=True, results=results)
+        results["MN-DP-node-VISION-xray"] = "FAIL"
+        self.reject("did not pass: MN-DP-node-VISION-xray",
+                    node_vision=True, results=results)
 
     def test_a_case_outside_the_matrix_is_not_counted_as_a_green_one(self):
         _, expected = self.product()
         results = {case_id: "PASS" for case_id in expected}
-        results["MN-DP-master-EXTRA-mihomo"] = "PASS"
+        results["MN-DP-panel-EXTRA-mihomo"] = "PASS"
         self.reject("but the matrix declares 20", results=results)
 
     def test_a_matrix_count_its_own_inbounds_do_not_produce_fails_the_run(self):
@@ -1263,7 +1263,7 @@ class _Completed:
 def _denial_facts(plan, vantage, **overrides):
     """What the endpoint should report for one refused direct attempt."""
     identity = plan.client_ip if vantage == "control" else plan.engine_client_ip
-    node_ids = sorted({plan.data_target_ip, plan.data_worker_ip})
+    node_ids = sorted({plan.data_target_ip, plan.data_node_ip})
     facts = {
         "endpoint": f"{plan.echo_ip}:18080",
         "accepted": False,
@@ -1291,8 +1291,8 @@ class _EgressHost:
 
     def node_data_ip(self, node=""):
         return str({
-            "master": self.plan.data_target_ip,
-            "worker": self.plan.data_worker_ip,
+            "panel": self.plan.data_target_ip,
+            "node": self.plan.data_node_ip,
         }[node])
 
     def direct_egress_facts(self, vantage, timeout=300):
@@ -1303,16 +1303,16 @@ class _EgressHost:
 
 
 class _EgressProduct(_MatrixProduct):
-    def __init__(self, facts_for=None, vision=False, worker_vision=False):
-        super().__init__(vision=vision, worker_vision=worker_vision)
+    def __init__(self, facts_for=None, vision=False, node_vision=False):
+        super().__init__(vision=vision, node_vision=node_vision)
         self.topology = _EgressHost(self.topology.plan, facts_for)
 
 
 class TestEgressCase(unittest.TestCase):
     """MN-EGRESS: the endpoint's observed source is the attribution evidence."""
 
-    def product(self, vision=False, worker_vision=False, sources=None, facts_for=None):
-        product = _EgressProduct(facts_for, vision=vision, worker_vision=worker_vision)
+    def product(self, vision=False, node_vision=False, sources=None, facts_for=None):
+        product = _EgressProduct(facts_for, vision=vision, node_vision=node_vision)
         self.addCleanup(product.cleanup)
         expected = {
             case_id: product.topology.node_data_ip(node)
@@ -1334,15 +1334,15 @@ class TestEgressCase(unittest.TestCase):
         plan = product.topology.plan
         evidence = multi_node.case_egress(product)
         self.assertEqual(len(expected), 20)
-        self.assertEqual(evidence["master_identity"], plan.data_target_ip)
-        self.assertEqual(evidence["worker_identity"], plan.data_worker_ip)
+        self.assertEqual(evidence["panel_identity"], plan.data_target_ip)
+        self.assertEqual(evidence["node_identity"], plan.data_node_ip)
         self.assertEqual(evidence["attributed_cases"], 20)
-        self.assertEqual(evidence["per_node"]["master"],
+        self.assertEqual(evidence["per_node"]["panel"],
                          {"identity": plan.data_target_ip, "cases": 10})
-        self.assertEqual(evidence["per_node"]["worker"],
-                         {"identity": plan.data_worker_ip, "cases": 10})
+        self.assertEqual(evidence["per_node"]["node"],
+                         {"identity": plan.data_node_ip, "cases": 10})
         self.assertEqual(evidence["payload_sources"],
-                         sorted({plan.data_target_ip, plan.data_worker_ip}))
+                         sorted({plan.data_target_ip, plan.data_node_ip}))
         self.assertEqual(evidence["denied_sources"],
                          sorted({plan.client_ip, plan.engine_client_ip}))
         self.assertEqual(product.topology.probes, ["control", "engine"])
@@ -1350,37 +1350,37 @@ class TestEgressCase(unittest.TestCase):
         self.assertIn("source-not-allowed", evidence["denials"]["control"]["reason"])
 
     def test_the_vision_combination_does_not_change_the_attribution(self):
-        product, expected = self.product(vision=True, worker_vision=True)
+        product, expected = self.product(vision=True, node_vision=True)
         plan = product.topology.plan
         evidence = multi_node.case_egress(product)
         self.assertEqual(len(expected), 24)
         self.assertEqual(evidence["attributed_cases"], 24)
-        self.assertEqual(evidence["per_node"]["master"]["cases"], 12)
-        self.assertEqual(evidence["per_node"]["worker"]["cases"], 12)
+        self.assertEqual(evidence["per_node"]["panel"]["cases"], 12)
+        self.assertEqual(evidence["per_node"]["node"]["cases"], 12)
 
-    def test_a_worker_tuple_that_left_from_the_master_fails_by_name(self):
+    def test_a_node_tuple_that_left_from_the_panel_fails_by_name(self):
         product, expected = self.product()
         plan = product.topology.plan
         sources = dict(expected)
-        sources["MN-DP-worker-REALITY-xray"] = plan.data_target_ip
+        sources["MN-DP-node-REALITY-xray"] = plan.data_target_ip
         self.reject(
-            "MN-DP-worker-REALITY-xray left from "
-            f"{plan.data_target_ip} instead of the worker node {plan.data_worker_ip}",
+            "MN-DP-node-REALITY-xray left from "
+            f"{plan.data_target_ip} instead of the node {plan.data_node_ip}",
             sources=sources,
         )
 
     def test_a_matrix_case_without_egress_evidence_fails_the_run(self):
         product, expected = self.product()
         sources = dict(expected)
-        del sources["MN-DP-master-REALITY-xray"]
-        self.reject("left no egress evidence: MN-DP-master-REALITY-xray", sources=sources)
+        del sources["MN-DP-panel-REALITY-xray"]
+        self.reject("left no egress evidence: MN-DP-panel-REALITY-xray", sources=sources)
 
     def test_a_cluster_whose_nodes_share_an_identity_fails_the_run(self):
         with unittest.mock.patch.object(
-            topology.NetworkPlan, "data_worker_ip",
+            topology.NetworkPlan, "data_node_ip",
             new=property(lambda self: self.data_target_ip),
         ):
-            self.reject("the Master and the Worker share the egress identity")
+            self.reject("the Panel and the Node share the egress identity")
 
     def test_a_direct_attempt_the_endpoint_accepted_fails_the_run(self):
         def accepted(plan, vantage):
@@ -1391,7 +1391,7 @@ class TestEgressCase(unittest.TestCase):
 
     def test_a_denial_attributed_to_a_node_fails_the_run(self):
         def misattributed(plan, vantage):
-            return _denial_facts(plan, vantage, denied_source_ip=plan.data_worker_ip)
+            return _denial_facts(plan, vantage, denied_source_ip=plan.data_node_ip)
 
         self.reject("instead of the control vantage", facts_for=misattributed)
 
@@ -1403,14 +1403,14 @@ class TestEgressCase(unittest.TestCase):
 
     def test_an_allowlist_wider_than_the_two_nodes_fails_the_run(self):
         def wide(plan, vantage):
-            allowed = sorted({plan.data_target_ip, plan.data_worker_ip, plan.client_ip})
+            allowed = sorted({plan.data_target_ip, plan.data_node_ip, plan.client_ip})
             return _denial_facts(plan, vantage, allowed_sources=allowed)
 
         self.reject("the endpoint accepts payloads from", facts_for=wide)
 
     def test_a_payload_the_fixture_recorded_from_a_client_fails_the_run(self):
         def leaked(plan, vantage):
-            sources = sorted({plan.data_target_ip, plan.data_worker_ip, plan.client_ip})
+            sources = sorted({plan.data_target_ip, plan.data_node_ip, plan.client_ip})
             return _denial_facts(plan, vantage, payload_sources=sources)
 
         self.reject("the endpoint's own record shows payloads from", facts_for=leaked)
@@ -1443,16 +1443,16 @@ class TestDataPlaneSourceEvidence(unittest.TestCase):
         inbound, client = matrix.tuples(product.matrix, vision=False)[0]
         case_id = matrix.case_id(
             product.matrix, multi_node.matrix_data.MULTI_NODE, str(inbound["id"]), client,
-            node="worker",
+            node="node",
         )
         with unittest.mock.patch.object(
             multi_node.aio, "_data_plane_case",
-            return_value={"source_ip": product.topology.plan.data_worker_ip},
+            return_value={"source_ip": product.topology.plan.data_node_ip},
         ):
-            evidence = multi_node.data_plane_case(product, inbound, client, "worker")
-        self.assertEqual(evidence["source_ip"], product.topology.plan.data_worker_ip)
+            evidence = multi_node.data_plane_case(product, inbound, client, "node")
+        self.assertEqual(evidence["source_ip"], product.topology.plan.data_node_ip)
         self.assertEqual(product.data_plane_sources[case_id],
-                         product.topology.plan.data_worker_ip)
+                         product.topology.plan.data_node_ip)
 
     def test_a_failed_tuple_records_no_attribution(self):
         product = self.product()
@@ -1461,7 +1461,7 @@ class TestDataPlaneSourceEvidence(unittest.TestCase):
             multi_node.aio, "_data_plane_case", side_effect=AssertionError("no delivery"),
         ):
             with self.assertRaises(AssertionError):
-                multi_node.data_plane_case(product, inbound, client, "master")
+                multi_node.data_plane_case(product, inbound, client, "panel")
         self.assertEqual(product.data_plane_sources, {})
 
 
@@ -1473,7 +1473,7 @@ class _SshCompleted:
 
 
 class _SshTrustPodman:
-    """A two-host stand-in for OpenSSH, the Worker's filesystem, and the remote script.
+    """A two-host stand-in for OpenSSH, the Node's filesystem, and the remote script.
 
     It encodes the three rules the case depends on: a connection succeeds only
     when the pinned key equals the host's current key, the remote script deletes
@@ -1481,7 +1481,7 @@ class _SshTrustPodman:
     the case has to refuse it.
     """
 
-    DECOY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDecoyDecoyDecoyDecoyDecoyDecoy"
+    COVER = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICoverCoverCoverCoverCoverCover"
     KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOriginalOriginalOriginalOriginal"
     ROTATED = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIRotatedRotatedRotatedRotatedRotated"
 
@@ -1490,8 +1490,8 @@ class _SshTrustPodman:
         leaks_command=False, refusal="Host key verification failed.",
         delete_on_success=True,
     ):
-        self.worker_ip = ""
-        self.worker_key = self.KEY
+        self.node_ip = ""
+        self.node_key = self.KEY
         self.original_key = self.KEY
         self.rotated = False
         self.pins = {}
@@ -1505,27 +1505,27 @@ class _SshTrustPodman:
 
     # ------------------------------------------------------------ podman API
     def exec(self, name, argv, check=True, input_text=None, timeout=None):
-        if name == "master" and argv[:2] == ["bash", "-c"] and "cat > " in argv[2]:
+        if name == "panel" and argv[:2] == ["bash", "-c"] and "cat > " in argv[2]:
             self.pins[argv[2].split("cat > ", 1)[1]] = input_text or ""
             return _SshCompleted(0)
-        if name == "worker" and argv[:2] == ["test", "-f"]:
+        if name == "node" and argv[:2] == ["test", "-f"]:
             return _SshCompleted(0 if self.sentinel else 1)
-        if name == "worker" and argv[:1] == ["cat"]:
-            return _SshCompleted(0, self.worker_key + "\n")
+        if name == "node" and argv[:1] == ["cat"]:
+            return _SshCompleted(0, self.node_key + "\n")
         raise AssertionError(f"unexpected exec on {name}: {argv}")
 
     def exec_bash(self, name, script, check=True, input_text=None, timeout=None):
-        if name == "worker" and "install -d" in script:
+        if name == "node" and "install -d" in script:
             self.sentinel = True
             return _SshCompleted(0)
-        if name == "master" and "mn-sshkey-decoy.pub" in script:
-            return _SshCompleted(0, self.DECOY + "\n")
-        if name == "worker" and "ssh-keygen -A" in script:
+        if name == "panel" and "mn-sshkey-cover.pub" in script:
+            return _SshCompleted(0, self.COVER + "\n")
+        if name == "node" and "ssh-keygen -A" in script:
             if self.rotate:
-                self.worker_key = self.ROTATED
+                self.node_key = self.ROTATED
                 self.rotated = True
             return _SshCompleted(0)
-        if name == "master" and "remote_finalize" in script:
+        if name == "panel" and "remote_finalize" in script:
             return self._remote_finalize(script)
         raise AssertionError(f"unexpected bash script on {name}: {script[:200]!r}")
 
@@ -1535,14 +1535,14 @@ class _SshTrustPodman:
         if path in self.pins:
             pinned = self.pins[path]
         elif path == "/root/.ssh/known_hosts":
-            # The harness pinned the Worker's original key before node add.
-            pinned = f"{self.worker_ip} {self.original_key}\n"
+            # The harness pinned the Node's original key before node add.
+            pinned = f"{self.node_ip} {self.original_key}\n"
         else:
             pinned = ""
         fields = pinned.split()
         # A known_hosts line is "<host> <type> <blob>", so the blob is third.
         key = fields[2] if len(fields) > 2 else ""
-        accepted = key and key == self.worker_key.split()[1]
+        accepted = key and key == self.node_key.split()[1]
         if not accepted and path.endswith("wrong-key") and self.wrong_pin_opens:
             accepted = True
         if not accepted and self.rotated and self.stale_pin_opens and key == self.original_key.split()[1]:
@@ -1551,12 +1551,12 @@ class _SshTrustPodman:
             if self.leaks_command:
                 self.sentinel = False
                 return _SshCompleted(
-                    255, "Worker ACME recovery snapshot finalized.\n", self.refusal + "\n",
+                    255, "Node ACME recovery snapshot finalized.\n", self.refusal + "\n",
                 )
             return _SshCompleted(255, "", self.refusal + "\n")
         if self.delete_on_success:
             self.sentinel = False
-        return _SshCompleted(0, "Worker ACME recovery snapshot finalized.\n")
+        return _SshCompleted(0, "Node ACME recovery snapshot finalized.\n")
 
 
 class _SshKeyProduct:
@@ -1566,10 +1566,10 @@ class _SshKeyProduct:
         self.podman = podman
         self.host = type("Host", (), {
             "plan": topology.allocate_plan([]),
-            "target_name": "master",
-            "worker_name": "worker",
+            "target_name": "panel",
+            "node_name": "node",
         })()
-        podman.worker_ip = self.host.plan.worker_ip
+        podman.node_ip = self.host.plan.node_ip
 
     def require_installed(self):
         return self.host
@@ -1595,11 +1595,11 @@ class TestSshHostKeyCase(unittest.TestCase):
         self.assertIs(evidence["old_key_executed_remotely"], False)
         self.assertIs(evidence["new_key_accepted"], True)
         self.assertIs(evidence["new_key_executed_remotely"], True)
-        self.assertNotEqual(evidence["worker_host_key_before"],
-                            evidence["worker_host_key_after"])
+        self.assertNotEqual(evidence["node_host_key_before"],
+                            evidence["node_host_key_after"])
         self.assertIs(product.podman.sentinel, False)
         for path in ("/root/.ssh/known_hosts", "/root/.ssh/known_hosts-wrong-key"):
-            self.assertTrue(product.podman.pins[path].startswith(evidence["worker_ip"]))
+            self.assertTrue(product.podman.pins[path].startswith(evidence["node_ip"]))
 
     def test_a_wrong_pin_that_still_connects_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
@@ -1609,7 +1609,7 @@ class TestSshHostKeyCase(unittest.TestCase):
     def test_a_refusal_that_still_runs_the_script_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
             self._run(leaks_command=True)
-        self.assertIn("ran although the pinned host key was not the Worker's",
+        self.assertIn("ran although the pinned host key was not the Node's",
                       str(caught.exception))
 
     def test_a_refusal_without_the_ssh_verification_message_is_refused(self):
@@ -1628,10 +1628,10 @@ class TestSshHostKeyCase(unittest.TestCase):
             self._run(stale_pin_opens=True)
         self.assertIn("stale pin was accepted", str(caught.exception))
 
-    def test_a_re_pinned_key_that_never_reaches_the_worker_is_refused(self):
+    def test_a_re_pinned_key_that_never_reaches_the_node_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
             self._run(delete_on_success=False)
-        self.assertIn("still on the Worker", str(caught.exception))
+        self.assertIn("still on the Node", str(caught.exception))
 
     def test_the_suite_runs_the_trust_case_before_the_provisioning_path(self):
         ids = [case.id for case in stub_suite(self)]
@@ -1640,13 +1640,13 @@ class TestSshHostKeyCase(unittest.TestCase):
 
 
 class _SshDownPodman:
-    """A two-host stand-in for OpenSSH, the Worker's units, and its data plane.
+    """A two-host stand-in for OpenSSH, the Node's units, and its data plane.
 
     Six rules the case depends on are encoded here: the daemon is a unit plus a
     socket unit and *either* of them can put a daemon on 22 for the next
     connection, so both have to go down; the node is a different unit that the
     daemon cannot take with it; the planted snapshot disappears only when a
-    remote command really runs; and the Worker keeps carrying payload while its
+    remote command really runs; and the Node keeps carrying payload while its
     own SSH is down. Each flag below breaks exactly one rule.
     """
 
@@ -1654,7 +1654,7 @@ class _SshDownPodman:
         self, *, stop_leaves_active=False, socket_leaves_active=False,
         leaks_command=False,
         refusal="ssh: connect to host 10.89.0.12 port 22: Connection refused",
-        worker_unit="active", down_delivered=True, down_status=200,
+        node_unit="active", down_delivered=True, down_status=200,
         down_source_ip=None, start_fails=False, delete_on_recovery=True,
     ):
         self.ssh_active = True
@@ -1666,7 +1666,7 @@ class _SshDownPodman:
         self.socket_leaves_active = socket_leaves_active
         self.leaks_command = leaks_command
         self.refusal = refusal
-        self.worker_unit = worker_unit
+        self.node_unit = node_unit
         self.down_delivered = down_delivered
         self.down_status = down_status
         self.down_source_ip = down_source_ip
@@ -1675,34 +1675,34 @@ class _SshDownPodman:
 
     # ------------------------------------------------------------ podman API
     def exec(self, name, argv, check=True, input_text=None, timeout=None):
-        if name == "worker" and argv[:2] == ["test", "-f"]:
+        if name == "node" and argv[:2] == ["test", "-f"]:
             return _SshCompleted(0 if self.sentinel else 1)
         raise AssertionError(f"unexpected exec on {name}: {argv}")
 
     def exec_bash(self, name, script, check=True, input_text=None, timeout=None):
         ssh_unit = multi_node.SSH_UNIT
         ssh_socket = multi_node.SSH_SOCKET_UNIT
-        if name == "worker" and "install -d" in script:
+        if name == "node" and "install -d" in script:
             self.sentinel = True
             self.state_calls.append("plant")
             return _SshCompleted(0)
-        if name == "worker" and f"systemctl stop {ssh_socket}" in script:
+        if name == "node" and f"systemctl stop {ssh_socket}" in script:
             self.state_calls.append("stop")
             if not self.stop_leaves_active:
                 self.ssh_active = False
             if not self.socket_leaves_active:
                 self.ssh_socket_active = False
             return _SshCompleted(0, self._ssh_states())
-        if name == "worker" and f"systemctl start {ssh_socket}" in script:
+        if name == "node" and f"systemctl start {ssh_socket}" in script:
             self.state_calls.append("start")
             if self.start_fails:
                 return _SshCompleted(0, self._ssh_states())
             self.ssh_active = True
             self.ssh_socket_active = True
             return _SshCompleted(0, self._ssh_states())
-        if name == "worker" and f"systemctl is-active {multi_node.WORKER_UNIT}" in script:
-            return _SshCompleted(0, self.worker_unit + "\n")
-        if name == "master" and "remote_finalize" in script:
+        if name == "node" and f"systemctl is-active {multi_node.NODE_UNIT}" in script:
+            return _SshCompleted(0, self.node_unit + "\n")
+        if name == "panel" and "remote_finalize" in script:
             return self._remote_finalize()
         raise AssertionError(f"unexpected bash script on {name}: {script[:200]!r}")
 
@@ -1720,12 +1720,12 @@ class _SshDownPodman:
             if self.leaks_command:
                 self.sentinel = False
                 return _SshCompleted(
-                    255, "Worker ACME recovery snapshot finalized.\n", self.refusal + "\n",
+                    255, "Node ACME recovery snapshot finalized.\n", self.refusal + "\n",
                 )
             return _SshCompleted(255, "", self.refusal + "\n")
         if self.delete_on_recovery:
             self.sentinel = False
-        return _SshCompleted(0, "Worker ACME recovery snapshot finalized.\n")
+        return _SshCompleted(0, "Node ACME recovery snapshot finalized.\n")
 
 
 class _SshDownProduct:
@@ -1735,21 +1735,21 @@ class _SshDownProduct:
         self.podman = podman
         self.host = type("Host", (), {
             "plan": topology.allocate_plan([]),
-            "target_name": "master",
-            "worker_name": "worker",
+            "target_name": "panel",
+            "node_name": "node",
         })()
-        self.master = type("Master", (), {
+        self.panel = type("Panel", (), {
             "subscription_payloads": lambda _self, case_id: {},
         })()
         self.transfers = 0
         self.asserted_transfer = ()
         if podman.down_source_ip is None:
-            podman.down_source_ip = self.host.plan.data_worker_ip
+            podman.down_source_ip = self.host.plan.data_node_ip
 
     def require_installed(self):
         return self.host
 
-    def worker_tuple(self):
+    def node_tuple(self):
         return {"id": 1}, "v2rayNG/1.10.0"
 
     def node_transfer(self, case_id, node, inbound, client, expect_refusal=False):
@@ -1760,7 +1760,7 @@ class _SshDownProduct:
         # is the fault's to degrade.
         delivered = True if self.transfers == 1 else self.podman.down_delivered
         status = 200 if self.transfers == 1 else self.podman.down_status
-        source_ip = (self.host.plan.data_worker_ip if self.transfers == 1
+        source_ip = (self.host.plan.data_node_ip if self.transfers == 1
                      else self.podman.down_source_ip)
         return {
             "delivered": delivered,
@@ -1784,7 +1784,7 @@ class TestSshServiceDownCase(unittest.TestCase):
         product = _SshDownProduct(_SshDownPodman(**flags))
         return multi_node.case_ssh_service_down(product), product
 
-    def test_a_worker_without_sshd_refuses_the_operation_and_keeps_serving(self):
+    def test_a_node_without_sshd_refuses_the_operation_and_keeps_serving(self):
         evidence, product = self._run()
         self.assertEqual(evidence["ssh_unit_after_stop"], "inactive")
         self.assertEqual(evidence["ssh_socket_after_stop"], "inactive")
@@ -1793,14 +1793,14 @@ class TestSshServiceDownCase(unittest.TestCase):
         self.assertNotEqual(evidence["refused_returncode"], 0)
         self.assertEqual(evidence["refusal_names_transport"], "true")
         self.assertEqual(evidence["remote_effect_during_fault"], "false")
-        self.assertEqual(evidence["worker_unit_with_sshd_down"], "active")
-        self.assertEqual(evidence["worker_status_with_sshd_down"], 200)
-        self.assertEqual(evidence["worker_source_ip_with_sshd_down"],
-                         product.host.plan.data_worker_ip)
+        self.assertEqual(evidence["node_unit_with_sshd_down"], "active")
+        self.assertEqual(evidence["node_status_with_sshd_down"], 200)
+        self.assertEqual(evidence["node_source_ip_with_sshd_down"],
+                         product.host.plan.data_node_ip)
         self.assertEqual(evidence["recovered_returncode"], 0)
         self.assertEqual(evidence["remote_effect_after_restore"], "true")
-        self.assertEqual(evidence["worker_ip"], product.host.plan.worker_ip)
-        self.assertEqual(product.asserted_transfer[1], "worker")
+        self.assertEqual(evidence["node_ip"], product.host.plan.node_ip)
+        self.assertEqual(product.asserted_transfer[1], "node")
         self.assertIs(product.asserted_transfer[4], True)
         self.assertEqual(product.podman.state_calls, ["plant", "stop", "start"])
         self.assertEqual(product.podman.remote_calls, 2)
@@ -1811,7 +1811,7 @@ class TestSshServiceDownCase(unittest.TestCase):
     def test_a_stop_that_leaves_the_daemon_active_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
             self._run(stop_leaves_active=True)
-        self.assertIn("the Worker still answers for SSH after", str(caught.exception))
+        self.assertIn("the Node still answers for SSH after", str(caught.exception))
 
     def test_a_stop_that_leaves_the_socket_activating_is_refused(self):
         # Ubuntu 24.04 answers on 22 through ssh.socket even with ssh.service
@@ -1823,7 +1823,7 @@ class TestSshServiceDownCase(unittest.TestCase):
     def test_a_refusal_that_still_runs_the_script_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
             self._run(leaks_command=True)
-        self.assertIn("the remote script ran although the Worker's sshd was stopped",
+        self.assertIn("the remote script ran although the Node's sshd was stopped",
                       str(caught.exception))
 
     def test_a_refusal_that_does_not_name_the_transport_is_refused(self):
@@ -1843,7 +1843,7 @@ class TestSshServiceDownCase(unittest.TestCase):
 
     def test_losing_ssh_that_takes_the_node_with_it_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
-            self._run(worker_unit="inactive")
+            self._run(node_unit="inactive")
         self.assertIn("losing SSH took the node with it", str(caught.exception))
 
     def test_a_node_that_stops_carrying_payload_is_refused(self):
@@ -1855,12 +1855,12 @@ class TestSshServiceDownCase(unittest.TestCase):
     def test_a_payload_that_left_from_another_address_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
             self._run(down_source_ip="10.89.0.2")
-        self.assertIn("instead of the Worker's data address", str(caught.exception))
+        self.assertIn("instead of the Node's data address", str(caught.exception))
 
     def test_a_fault_that_does_not_restore_the_daemon_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
             self._run(start_fails=True)
-        self.assertIn("left the Worker's daemon 'inactive'", str(caught.exception))
+        self.assertIn("left the Node's daemon 'inactive'", str(caught.exception))
 
     def test_a_recovery_that_leaves_the_snapshot_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
@@ -1870,14 +1870,14 @@ class TestSshServiceDownCase(unittest.TestCase):
 
     def test_a_failed_check_still_brings_the_daemon_back(self):
         # Every later case needs the controller's SSH path, so a red here must
-        # not leave the Worker unreachable.
-        product = _SshDownProduct(_SshDownPodman(worker_unit="inactive"))
+        # not leave the Node unreachable.
+        product = _SshDownProduct(_SshDownPodman(node_unit="inactive"))
         with self.assertRaises(AssertionError):
             multi_node.case_ssh_service_down(product)
         self.assertIs(product.podman.ssh_active, True)
         self.assertIn("start", product.podman.state_calls)
 
-    def test_the_suite_runs_the_fault_after_the_worker_it_faults(self):
+    def test_the_suite_runs_the_fault_after_the_node_it_faults(self):
         ids = [case.id for case in stub_suite(self)]
         self.assertLess(ids.index(multi_node.SSH_KEY_CASE_ID),
                         ids.index(multi_node.SSH_DOWN_CASE_ID))
@@ -1895,7 +1895,7 @@ class TestSuiteOrderRoots(unittest.TestCase):
             ("ssh-key", TestSshHostKeyCase(
                 "test_the_suite_runs_the_trust_case_before_the_provisioning_path")),
             ("ssh-down", TestSshServiceDownCase(
-                "test_the_suite_runs_the_fault_after_the_worker_it_faults")),
+                "test_the_suite_runs_the_fault_after_the_node_it_faults")),
             ("packet", TestPacketWrongHostCase("test_the_case_is_registered_after_the_matrix_case")),
         ):
             with self.subTest(case=name):
@@ -1957,7 +1957,7 @@ class TestDataPlaneBlockOrder(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.case = TestMultiNodeSuite(
-            "test_the_data_plane_cases_follow_the_worker_audit")
+            "test_the_data_plane_cases_follow_the_node_audit")
         # The guard reads the suite the case's own setUp builds, so that setUp has
         # to run here too.
         self.case.setUp()
@@ -1970,7 +1970,7 @@ class TestDataPlaneBlockOrder(unittest.TestCase):
             return transform(list(original(podman)))
 
         with unittest.mock.patch.object(multi_node, "cases", patched):
-            self.case.test_the_data_plane_cases_follow_the_worker_audit()
+            self.case.test_the_data_plane_cases_follow_the_node_audit()
 
     def test_an_unrelated_insertion_that_keeps_the_order_passes(self):
         def insert(cases):
@@ -2016,7 +2016,7 @@ class TestMultiNodeSuite(unittest.TestCase):
                 return
         self.fail(f"{list(expected)} does not appear consecutively in {ids}")
 
-    def test_the_suite_starts_with_the_install_and_then_provisions_the_worker(self):
+    def test_the_suite_starts_with_the_install_and_then_provisions_the_node(self):
         suite = multi_node.cases(self.podman)
         self.assertIsInstance(suite[0], Case)
         ids = [case.id for case in suite]
@@ -2031,12 +2031,12 @@ class TestMultiNodeSuite(unittest.TestCase):
             (multi_node.SSH_KEY_CASE_ID, multi_node.NODE_ADD_CASE_ID),
             (multi_node.NODE_ADD_CASE_ID, multi_node.ARGV_OBSERVER_CASE_ID),
             (multi_node.ARGV_OBSERVER_CASE_ID, multi_node.DUPLICATE_ADD_CASE_ID),
-            (multi_node.DUPLICATE_ADD_CASE_ID, multi_node.MASTER_ADDRESS_CASE_ID),
+            (multi_node.DUPLICATE_ADD_CASE_ID, multi_node.PANEL_ADDRESS_CASE_ID),
         ):
             with self.subTest(order=f"{earlier} before {later}"):
                 self.assertLess(ids.index(earlier), ids.index(later))
         # The pair-wide lock cases start the product's own holder over SSH into
-        # both containers, and the Worker carries a python3 only once the
+        # both containers, and the Node carries a python3 only once the
         # provisioning above has run there.
         self.assertSequence(ids, [
             lock_cases.LOCK_CASE_ID, lock_cases.LOCK_LOSS_CASE_ID,
@@ -2062,31 +2062,31 @@ class TestMultiNodeSuite(unittest.TestCase):
 
     def test_the_management_denial_pair_follows_the_control_plane_proof(self):
         # 5.8: an untrusted vantage and the allowed one are measured after the
-        # Master's mTLS path is proven, so a refusal can be told from an outage.
+        # Panel's mTLS path is proven, so a refusal can be told from an outage.
         ids = [case.id for case in multi_node.cases(self.podman)]
         self.assertSequence(ids, [f"MTLS-0{number}" for number in range(1, 9)]
                             + ["FW-01", "FW-02"])
 
-    def test_the_master_access_case_follows_the_denial_pair(self):
-        # 6.6: FW-03 asks the same question of the Master's own rules that the
-        # pair above asked of the Worker's, so it reads them while the cluster
+    def test_the_panel_access_case_follows_the_denial_pair(self):
+        # 6.6: FW-03 asks the same question of the Panel's own rules that the
+        # pair above asked of the Node's, so it reads them while the cluster
         # is healthy and before the cases that only observe the Panel.
         ids = [case.id for case in multi_node.cases(self.podman)]
-        self.assertSequence(ids, ["FW-01", "FW-02", multi_node.MASTER_ACCESS_CASE_ID])
-        self.assertLess(ids.index(multi_node.MASTER_ACCESS_CASE_ID), ids.index("CLUS-01"))
+        self.assertSequence(ids, ["FW-01", "FW-02", multi_node.PANEL_ACCESS_CASE_ID])
+        self.assertLess(ids.index(multi_node.PANEL_ACCESS_CASE_ID), ids.index("CLUS-01"))
         suite = {case.id: case for case in multi_node.cases(self.podman)}
-        self.assertEqual(suite[multi_node.MASTER_ACCESS_CASE_ID].timeout_seconds,
+        self.assertEqual(suite[multi_node.PANEL_ACCESS_CASE_ID].timeout_seconds,
                          multi_node.FIREWALL_TIMEOUT_SECONDS)
-        self.assertEqual(suite[multi_node.MASTER_ACCESS_CASE_ID].topology, "multi-node")
+        self.assertEqual(suite[multi_node.PANEL_ACCESS_CASE_ID].topology, "multi-node")
 
     def test_the_ipv6_case_follows_the_firewall_pair(self):
         # 6.7: FW-04 re-reads the same decisions through the other address family
         # while both roles are healthy, so a later change to either install cannot
         # be read as an IPv6 effect.
         ids = [case.id for case in multi_node.cases(self.podman)]
-        self.assertSequence(ids, ["FW-02", multi_node.MASTER_ACCESS_CASE_ID,
+        self.assertSequence(ids, ["FW-02", multi_node.PANEL_ACCESS_CASE_ID,
                                   multi_node.IPV6_CASE_ID])
-        self.assertLess(ids.index(multi_node.MASTER_ACCESS_CASE_ID),
+        self.assertLess(ids.index(multi_node.PANEL_ACCESS_CASE_ID),
                         ids.index(multi_node.IPV6_CASE_ID))
         self.assertLess(ids.index(multi_node.IPV6_CASE_ID), ids.index("CLUS-01"))
         suite = {case.id: case for case in multi_node.cases(self.podman)}
@@ -2096,39 +2096,39 @@ class TestMultiNodeSuite(unittest.TestCase):
 
     def test_the_cluster_audit_follows_the_control_plane_proof(self):
         # FW-04 re-reads the firewall decisions over IPv6 and FW-06 reads the
-        # Worker half of the same pair, so both run while the hosts are healthy
+        # Node half of the same pair, so both run while the hosts are healthy
         # and before the cases that only observe the Panel.
         ids = [case.id for case in multi_node.cases(self.podman)]
-        self.assertSequence(ids, [multi_node.IPV6_CASE_ID, ingress_matrix.WORKER_CASE_ID,
+        self.assertSequence(ids, [multi_node.IPV6_CASE_ID, ingress_matrix.NODE_CASE_ID,
                                   "CLUS-01", "CLUS-02", "CLUS-03"])
 
-    def test_the_worker_state_audit_follows_the_cluster_audit(self):
+    def test_the_node_state_audit_follows_the_cluster_audit(self):
         ids = [case.id for case in multi_node.cases(self.podman)]
-        self.assertSequence(ids, ["CLUS-01", "CLUS-02", "CLUS-03", "WRK-05", "WRK-06"])
+        self.assertSequence(ids, ["CLUS-01", "CLUS-02", "CLUS-03", "NODE-05", "NODE-06"])
 
-    def test_the_vision_independence_case_follows_the_worker_config(self):
-        # 5.10: the per-node Vision proof reads the config WRK-06 has just
+    def test_the_vision_independence_case_follows_the_node_config(self):
+        # 5.10: the per-node Vision proof reads the config NODE-06 has just
         # compared, so it runs once that assignment is established and before any
         # data plane traffic.
         ids = [case.id for case in multi_node.cases(self.podman)]
-        self.assertSequence(ids, ["WRK-05", "WRK-06", multi_node.VISION_CASE_ID])
+        self.assertSequence(ids, ["NODE-05", "NODE-06", multi_node.VISION_CASE_ID])
 
-    def test_the_data_plane_cases_follow_the_worker_audit(self):
-        # 5.7: a payload has to traverse the Worker too, so the matrix tuples of
-        # both nodes run once the Worker's own config is applied. The block is
-        # named from the matrix — master's tuples, then the worker's, in the
+    def test_the_data_plane_cases_follow_the_node_audit(self):
+        # 5.7: a payload has to traverse the Node too, so the matrix tuples of
+        # both nodes run once the Node's own config is applied. The block is
+        # named from the matrix — panel's tuples, then the node's, in the
         # order the matrix declares them — rather than counted with `ids[start +
         # 7]`, which shifted under every insertion and could not see a swap.
         ids = [case.id for case in multi_node.cases(self.podman)]
         expected = [multi_node.VISION_CASE_ID] + self.data_plane_ids(vision=False,
-                                                                     worker_vision=False)
+                                                                     node_vision=False)
         self.assertSequence(ids, expected)
 
-    def data_plane_ids(self, vision=False, worker_vision=False):
+    def data_plane_ids(self, vision=False, node_vision=False):
         """Every data-plane case id, derived from the matrix rather than the suite."""
         data = matrix.load()
         ids = []
-        for node, node_vision in (("master", vision), ("worker", worker_vision)):
+        for node, node_vision in (("panel", vision), ("node", node_vision)):
             for inbound, client in matrix.tuples(data, node_vision):
                 ids.append(matrix.case_id(
                     data, multi_node.matrix_data.MULTI_NODE, str(inbound["id"]),
@@ -2167,23 +2167,23 @@ class TestMultiNodeSuite(unittest.TestCase):
         self.assertTrue(expected <= ids, f"missing: {sorted(expected - ids)}")
 
     def test_the_data_plane_count_is_the_matrix_positive_count(self):
-        for vision, worker_vision, count in (
+        for vision, node_vision, count in (
             (False, False, 20), (True, False, 22), (False, True, 22), (True, True, 24),
         ):
-            suite = multi_node.cases(self.podman, vision=vision, worker_vision=worker_vision)
+            suite = multi_node.cases(self.podman, vision=vision, node_vision=node_vision)
             data_plane = [case.id for case in suite if case.id.startswith("MN-DP-")]
-            self.assertEqual(len(data_plane), count, (vision, worker_vision))
+            self.assertEqual(len(data_plane), count, (vision, node_vision))
             self.assertEqual(len(set(data_plane)), count, "no tuple may be counted twice")
 
     def test_the_vision_tuples_are_only_on_the_node_that_was_configured(self):
-        master_only = [case.id for case in multi_node.cases(self.podman, vision=True)]
-        self.assertIn("MN-DP-master-VISION-xray", master_only)
-        self.assertNotIn("MN-DP-worker-VISION-xray", master_only)
-        worker_only = [case.id for case in multi_node.cases(self.podman, worker_vision=True)]
-        self.assertIn("MN-DP-worker-VISION-xray", worker_only)
-        self.assertNotIn("MN-DP-master-VISION-xray", worker_only)
+        panel_only = [case.id for case in multi_node.cases(self.podman, vision=True)]
+        self.assertIn("MN-DP-panel-VISION-xray", panel_only)
+        self.assertNotIn("MN-DP-node-VISION-xray", panel_only)
+        node_only = [case.id for case in multi_node.cases(self.podman, node_vision=True)]
+        self.assertIn("MN-DP-node-VISION-xray", node_only)
+        self.assertNotIn("MN-DP-panel-VISION-xray", node_only)
         self.assertEqual(
-            len([case_id for case_id in worker_only if case_id.startswith("MN-DP-")]), 22,
+            len([case_id for case_id in node_only if case_id.startswith("MN-DP-")]), 22,
         )
 
     def test_the_suite_declares_exactly_the_data_plane_cases_it_runs(self):
@@ -2196,15 +2196,15 @@ class TestMultiNodeSuite(unittest.TestCase):
             {case.id for case in suite if case.id.startswith("MN-DP-")},
         )
 
-    def test_the_declared_cases_live_in_one_registry_on_the_master(self):
+    def test_the_declared_cases_live_in_one_registry_on_the_panel(self):
         product = multi_node.MultiNodeProduct(self.podman)
-        product.declare_data_plane(["MN-DP-master-REALITY-xray"])
-        self.assertEqual(product.declared_data_plane, ["MN-DP-master-REALITY-xray"])
-        self.assertEqual(product.master.declared_data_plane,
-                         ["MN-DP-master-REALITY-xray"])
-        product.record_data_plane("MN-DP-master-REALITY-xray", "PASS")
+        product.declare_data_plane(["MN-DP-panel-REALITY-xray"])
+        self.assertEqual(product.declared_data_plane, ["MN-DP-panel-REALITY-xray"])
+        self.assertEqual(product.panel.declared_data_plane,
+                         ["MN-DP-panel-REALITY-xray"])
+        product.record_data_plane("MN-DP-panel-REALITY-xray", "PASS")
         self.assertEqual(product.data_plane_results,
-                         {"MN-DP-master-REALITY-xray": "PASS"})
+                         {"MN-DP-panel-REALITY-xray": "PASS"})
 
     def test_the_count_case_closes_the_matrix_before_the_subscriptions(self):
         # 5.11: the count case reads the verdicts the tuples recorded, so it runs
@@ -2213,11 +2213,11 @@ class TestMultiNodeSuite(unittest.TestCase):
         # count and still precedes revocation, which would revoke a client.
         ids = [case.id for case in multi_node.cases(self.podman)]
         self.assertEqual(
-            ids[ids.index(multi_node.MATRIX_CASE_ID) - 1], "MN-DP-worker-HYSTERIA2-mihomo",
+            ids[ids.index(multi_node.MATRIX_CASE_ID) - 1], "MN-DP-node-HYSTERIA2-mihomo",
             "the count case no longer follows the last data-plane tuple",
         )
         for earlier, later in (
-            ("MN-DP-worker-HYSTERIA2-mihomo", multi_node.MATRIX_CASE_ID),
+            ("MN-DP-node-HYSTERIA2-mihomo", multi_node.MATRIX_CASE_ID),
             (multi_node.MATRIX_CASE_ID, multi_node.EGRESS_CASE_ID),
             (multi_node.EGRESS_CASE_ID, multi_node.SSH_DOWN_CASE_ID),
             (multi_node.SSH_DOWN_CASE_ID, "SUB-SERVED"),
@@ -2230,7 +2230,7 @@ class TestMultiNodeSuite(unittest.TestCase):
         self.assertEqual(suite[multi_node.EGRESS_CASE_ID].timeout_seconds,
                          multi_node.EGRESS_TIMEOUT_SECONDS)
 
-    def test_the_panel_client_trust_case_reads_the_master_beside_the_refusal_case(self):
+    def test_the_panel_client_trust_case_reads_the_panel_beside_the_refusal_case(self):
         # APIC-01 asks the controller's own HTTPS client about the Panel the
         # refusal case has just proven is serving, and both run on the healthy
         # pair before the lifecycle cases restart it.
@@ -2241,12 +2241,12 @@ class TestMultiNodeSuite(unittest.TestCase):
         self.assertEqual(suite[aio.PANEL_API_CLIENT_CASE_ID].topology, "multi-node")
         self.assertEqual(suite[aio.PANEL_API_CLIENT_CASE_ID].timeout_seconds, 300)
 
-    def test_the_lifecycle_cases_run_last_because_they_fault_the_worker(self):
-        # 5.9: revocation and the Worker's own stop/start/restart change the
+    def test_the_lifecycle_cases_run_last_because_they_fault_the_node(self):
+        # 5.9: revocation and the Node's own stop/start/restart change the
         # cluster under the suite, so nothing that observes a healthy cluster may
-        # run after them. 6.12 then re-provisions that Worker and renames the
-        # Master, so it closes the install-facing run instead of reading what they
-        # left behind. 9.2's VIS-06 follows it because it needs that Worker whole
+        # run after them. 6.12 then re-provisions that Node and renames the
+        # Panel, so it closes the install-facing run instead of reading what they
+        # left behind. 9.2's VIS-06 follows it because it needs that Node whole
         # before it provisions a second node onto it and observes the compensation
         # that tears it down. The cases after them start no container: the run's
         # own record is read from the state it wrote, the three gates read the
@@ -2267,10 +2267,10 @@ class TestMultiNodeSuite(unittest.TestCase):
              gate_tiers.DIVERGENCE_CASE_ID, budget.BUDGET_CASE_ID],
         )
 
-    def test_the_incomplete_compensation_case_follows_the_worker_reprovision(self):
-        # 9.2 VIS-06: the case provisions a second node onto the Worker and lets
+    def test_the_incomplete_compensation_case_follows_the_node_reprovision(self):
+        # 9.2 VIS-06: the case provisions a second node onto the Node and lets
         # the failed compensation tear it down, so it may not run before ACME80 —
-        # which needs that Worker whole — and nothing that reads a healthy cluster
+        # which needs that Node whole — and nothing that reads a healthy cluster
         # may run after it.
         ids = [case.id for case in multi_node.cases(self.podman)]
         self.assertEqual(ids.index(multi_node.VIS_COMPENSATION_CASE_ID),
@@ -2296,7 +2296,7 @@ class TestMultiNodeSuite(unittest.TestCase):
 
     def test_the_tls_surface_case_precedes_the_lifecycle_cases(self):
         # 6.2: both roles' certificates are read from a healthy cluster, so a
-        # later Worker shutdown cannot be blamed for what the client saw here.
+        # later Node shutdown cannot be blamed for what the client saw here.
         ids = [case.id for case in multi_node.cases(self.podman)]
         self.assertLess(ids.index(multi_node.NGINX_CONFIG_CASE_ID), ids.index(aio.TLS_CASE_ID))
         self.assertLess(ids.index(aio.TLS_CASE_ID), ids.index(multi_node.REVOCATION_CASE_ID))
@@ -2307,8 +2307,8 @@ class TestMultiNodeSuite(unittest.TestCase):
 
     def test_the_vision_route_case_precedes_the_lifecycle_cases(self):
         # 9.2 NGX-04: both nodes' contours are read from the running cluster and
-        # from the traffic each name receives, so a later Worker shutdown or a
-        # renamed Master cannot be blamed for what the client saw here.
+        # from the traffic each name receives, so a later Node shutdown or a
+        # renamed Panel cannot be blamed for what the client saw here.
         ids = [case.id for case in multi_node.cases(self.podman)]
         self.assertLess(ids.index(aio.VISION_ROUTE_CASE_ID),
                         ids.index(multi_node.REVOCATION_CASE_ID))
@@ -2331,10 +2331,10 @@ class _VisionRoutePodman:
 
 
 class _VisionRouteHost:
-    """The Master's client role: one fetch per URL, answered in order."""
+    """The Panel's client role: one fetch per URL, answered in order."""
 
-    target_name = "aio-master"
-    worker_name = "worker-01"
+    target_name = "aio-panel"
+    node_name = "node-01"
 
     def __init__(self, reports):
         self.client_reports = list(reports)
@@ -2355,36 +2355,36 @@ class _VisionRouteProduct:
     broke.
     """
 
-    def __init__(self, vision=False, worker_vision=False, answers=(), reports=()):
+    def __init__(self, vision=False, node_vision=False, answers=(), reports=()):
         self.vision = vision
-        self.worker_vision = worker_vision
+        self.node_vision = node_vision
         self.matrix = matrix.load()
         self.podman = _VisionRoutePodman(answers)
         self.host = _VisionRouteHost(reports)
 
-    def require_worker(self):
+    def require_node(self):
         return self.host
 
     @property
-    def master_inbound_count(self) -> int:
+    def panel_inbound_count(self) -> int:
         return len(matrix.inbounds(self.matrix, vision=self.vision))
 
     @property
-    def worker_inbound_count(self) -> int:
-        return len(matrix.inbounds(self.matrix, vision=self.worker_vision))
+    def node_inbound_count(self) -> int:
+        return len(matrix.inbounds(self.matrix, vision=self.node_vision))
 
     @property
     def positive_case_count(self) -> int:
         return matrix.positive_count(
-            self.matrix, matrix.MULTI_NODE, self.vision, self.worker_vision,
+            self.matrix, matrix.MULTI_NODE, self.vision, self.node_vision,
         )
 
     def cluster_facts(self, case_id):
         records = [
-            {"name": multi_node.LOCAL_NODE_NAME, "uuid": "master-uuid",
-             "inbounds": [f"master-{index}" for index in range(self.master_inbound_count)]},
-            {"name": topology.WORKER_NODE_NAME, "uuid": "worker-uuid",
-             "inbounds": [f"worker-{index}" for index in range(self.worker_inbound_count)]},
+            {"name": multi_node.LOCAL_NODE_NAME, "uuid": "panel-uuid",
+             "inbounds": [f"panel-{index}" for index in range(self.panel_inbound_count)]},
+            {"name": topology.NODE_NODE_NAME, "uuid": "node-uuid",
+             "inbounds": [f"node-{index}" for index in range(self.node_inbound_count)]},
         ]
         hosts = [
             {"inbound": value, "nodes": [record["uuid"]]}
@@ -2399,20 +2399,20 @@ class _VisionRouteProduct:
 class TestVisionRouteCase(unittest.TestCase):
     """NGX-04 on a cluster: each node's own contour, or its own absence."""
 
-    def _reports(self, name=topology.WORKER_VISION_DOMAIN, sha=VISION_ROUTED_SHA):
+    def _reports(self, name=topology.NODE_VISION_DOMAIN, sha=VISION_ROUTED_SHA):
         return [
-            decoy_vision_report(f"https://{name}/", 200, sha, [name]),
-            decoy_vision_report(f"https://{topology.COVER_APEX}/", 200, sha,
-                                [topology.COVER_APEX]),
-            decoy_vision_report(f"https://{name}/api/nodes", 404, VISION_OTHER_SHA, [name]),
+            cover_vision_report(f"https://{name}/", 200, sha, [name]),
+            cover_vision_report(f"https://{topology.COVER_DOMAIN}/", 200, sha,
+                                [topology.COVER_DOMAIN]),
+            cover_vision_report(f"https://{name}/api/nodes", 404, VISION_OTHER_SHA, [name]),
         ]
 
-    def _product(self, vision=False, worker_vision=True, answers=None, reports=None):
+    def _product(self, vision=False, node_vision=True, answers=None, reports=None):
         return _VisionRouteProduct(
-            vision=vision, worker_vision=worker_vision,
+            vision=vision, node_vision=node_vision,
             answers=answers if answers is not None else [
                 vision_contour(target=None, listen=0, bound=(), root=""),
-                vision_contour(domain=topology.WORKER_VISION_DOMAIN),
+                vision_contour(domain=topology.NODE_VISION_DOMAIN),
                 vision_answer(),
                 vision_answer("HTTP/1.1 400 Bad Request", ""),
             ],
@@ -2422,55 +2422,55 @@ class TestVisionRouteCase(unittest.TestCase):
     def test_each_node_is_read_against_its_own_name_and_its_own_answer(self):
         product = self._product()
         evidence = multi_node.case_vision_route(product)
-        self.assertEqual(evidence["master"]["combination"], "disabled")
-        self.assertEqual(evidence["worker"]["combination"], "enabled")
-        self.assertEqual(evidence["master"]["vision_domain"], topology.VISION_DOMAIN)
-        self.assertEqual(evidence["worker"]["vision_domain"], topology.WORKER_VISION_DOMAIN)
-        self.assertEqual(evidence["worker"]["route_status"], 200)
-        self.assertEqual(evidence["worker"]["proxied_sha256"], VISION_ROUTED_SHA)
+        self.assertEqual(evidence["panel"]["combination"], "disabled")
+        self.assertEqual(evidence["node"]["combination"], "enabled")
+        self.assertEqual(evidence["panel"]["vision_domain"], topology.VISION_DOMAIN)
+        self.assertEqual(evidence["node"]["vision_domain"], topology.NODE_VISION_DOMAIN)
+        self.assertEqual(evidence["node"]["route_status"], 200)
+        self.assertEqual(evidence["node"]["proxied_sha256"], VISION_ROUTED_SHA)
         self.assertEqual([call[0] for call in product.podman.calls],
-                         ["aio-master", "worker-01", "worker-01", "worker-01"])
+                         ["aio-panel", "node-01", "node-01", "node-01"])
         self.assertIn(topology.VISION_DOMAIN, product.podman.calls[0][1])
-        self.assertIn(topology.WORKER_VISION_DOMAIN, product.podman.calls[1][1])
+        self.assertIn(topology.NODE_VISION_DOMAIN, product.podman.calls[1][1])
         self.assertIn(aio.VISION_FALLBACK_LISTEN, product.podman.calls[1][1])
         self.assertEqual(
             [call["url"] for call in product.host.client_calls],
-            [f"https://{topology.WORKER_VISION_DOMAIN}/",
-             f"https://{topology.COVER_APEX}/",
-             f"https://{topology.WORKER_VISION_DOMAIN}/api/nodes"],
+            [f"https://{topology.NODE_VISION_DOMAIN}/",
+             f"https://{topology.COVER_DOMAIN}/",
+             f"https://{topology.NODE_VISION_DOMAIN}/api/nodes"],
         )
 
-    def test_the_masters_absence_cannot_satisfy_the_workers_contour(self):
-        # A Worker installed without the domain is the common case, and the case
-        # has to prove that absence rather than let the Master's route answer for
+    def test_the_panels_absence_cannot_satisfy_the_nodes_contour(self):
+        # A Node installed without the domain is the common case, and the case
+        # has to prove that absence rather than let the Panel's route answer for
         # it: flipping only the flags leaves the contour's own answers in place,
         # and each node must be refused for what it actually runs.
         product = self._product(
-            vision=True, worker_vision=False,
+            vision=True, node_vision=False,
             answers=[vision_contour(), vision_answer(), vision_answer(
                 "HTTP/1.1 400 Bad Request", ""),
-                vision_contour(domain=topology.WORKER_VISION_DOMAIN)],
+                vision_contour(domain=topology.NODE_VISION_DOMAIN)],
             reports=self._reports(name=topology.VISION_DOMAIN),
         )
         with self.assertRaises(AssertionError) as caught:
             multi_node.case_vision_route(product)
-        self.assertIn("the Worker is installed without a Vision domain and still routes",
+        self.assertIn("the Node is installed without a Vision domain and still routes",
                       str(caught.exception))
 
-    def test_a_worker_whose_own_contour_fails_is_named_as_the_worker(self):
+    def test_a_node_whose_own_contour_fails_is_named_as_the_node(self):
         product = self._product(
             answers=[
                 vision_contour(target=None, listen=0, bound=(), root=""),
-                vision_contour(domain=topology.WORKER_VISION_DOMAIN,
+                vision_contour(domain=topology.NODE_VISION_DOMAIN,
                                target="127.0.0.1:8443"),
             ],
         )
         with self.assertRaises(AssertionError) as caught:
             multi_node.case_vision_route(product)
-        self.assertIn("the Worker routes", str(caught.exception))
+        self.assertIn("the Node routes", str(caught.exception))
 
 
-def decoy_vision_report(url, status, sha, san=(), version="TLSv1.3", length=1024):
+def cover_vision_report(url, status, sha, san=(), version="TLSv1.3", length=1024):
     """One independent-client fetch, in the shape the probe prints it."""
     probe = {
         "url": url,
@@ -2483,25 +2483,25 @@ def decoy_vision_report(url, status, sha, san=(), version="TLSv1.3", length=1024
     return {"returncode": 0, "probe": probe, "stdout": json.dumps(probe), "stderr": ""}
 
 
-_COVER_MASTER_IP = "10.89.0.10"
-_COVER_WORKER_IP = "10.89.0.11"
+_COVER_PANEL_IP = "10.89.0.10"
+_COVER_NODE_IP = "10.89.0.11"
 
 
 class _CoverPodman:
     """A stub that answers with a role's decision output and its rendered vhost."""
 
-    ROLES = {"aio-master": "master", "worker-01": "worker"}
+    ROLES = {"aio-panel": "panel", "node-01": "node"}
 
     def __init__(self, decisions=None, configs=None, decision_returncode=0):
         self.decisions = decisions if decisions is not None else {
-            "master": _cover_decision_output(
-                resolved=_COVER_MASTER_IP, own=(_COVER_MASTER_IP, "172.16.0.5")),
-            "worker": _cover_worker_output(),
+            "panel": _cover_decision_output(
+                resolved=_COVER_PANEL_IP, own=(_COVER_PANEL_IP, "172.16.0.5")),
+            "node": _cover_node_output(),
         }
         self.decision_returncode = decision_returncode
         self.configs = configs if configs is not None else {
-            "master": _cover_vhost("reality.testbed.internal"),
-            "worker": _cover_vhost("worker-reality.testbed.internal", ""),
+            "panel": _cover_vhost("reality.testbed.internal"),
+            "node": _cover_vhost("node-reality.testbed.internal", ""),
         }
         self.scripts = {}
 
@@ -2525,13 +2525,13 @@ class _CoverProduct:
     def __init__(self, podman):
         self.podman = podman
 
-    def require_worker(self):
-        return type("Worker", (), {
-            "target_name": "aio-master",
-            "worker_name": "worker-01",
-            "worker_domain": topology.WORKER_DOMAIN,
+    def require_node(self):
+        return type("Node", (), {
+            "target_name": "aio-panel",
+            "node_name": "node-01",
+            "node_domain": topology.NODE_DOMAIN,
             "reality_domain": topology.REALITY_DOMAIN,
-            "worker_reality_domain": topology.WORKER_REALITY_DOMAIN,
+            "node_reality_domain": topology.NODE_REALITY_DOMAIN,
         })()
 
 
@@ -2545,11 +2545,11 @@ def _cover_vhost(reality_domain, names="testbed.internal www.testbed.internal"):
     )
 
 
-_COVER_MASTER_REFUSALS = {
+_COVER_PANEL_REFUSALS = {
     "": "",
-    topology.COVER_APEX: "",
+    topology.COVER_DOMAIN: "",
     topology.PANEL_DOMAIN:
-        "Error: the cover apex and the Panel domain are the same name; "
+        "Error: the cover domain and the Panel domain are the same name; "
         "the Panel keeps its own route.",
     "not_a_name":
         "Error: GOWAVE_COVER_DOMAIN 'not_a_name' is not a fully qualified domain name.",
@@ -2558,63 +2558,63 @@ _COVER_MASTER_REFUSALS = {
 
 def _cover_decision_output(resolved="10.89.0.10", own=("10.89.0.10",),
                            answers=None, refusals=None):
-    """The Master's table: every documented selection, and the apex it resolves to."""
-    answers = multi_node.MASTER_COVER_SELECTIONS if answers is None else answers
-    refusals = _COVER_MASTER_REFUSALS if refusals is None else refusals
+    """The Panel's table: every documented selection, and the cover domain it resolves to."""
+    answers = multi_node.PANEL_COVER_SELECTIONS if answers is None else answers
+    refusals = _COVER_PANEL_REFUSALS if refusals is None else refusals
     lines = [f"apex\t{resolved}"] + [f"self\t{address}" for address in own]
-    lines += [f"derived\t{domain}\t{apex}" for domain, apex in answers.items()]
+    lines += [f"derived\t{domain}\t{cover_domain}" for domain, cover_domain in answers.items()]
     lines += [f"refusals\t{domain}\t{message}" for domain, message in refusals.items()]
     return "\n".join(lines) + "\n"
 
 
-def _cover_worker_output(*defined):
-    """The Worker's answer: no apex, and any apex function its payload still defines."""
+def _cover_node_output(*defined):
+    """The Node's answer: no cover domain, and any cover domain function its payload still defines."""
     lines = [f"apexdef\t{name}" for name in defined]
     lines.append("apex\t")
     return "\n".join(lines) + "\n"
 
 
 class TestCoverDeriveCase(unittest.TestCase):
-    """NGX-COVER-DERIVE: the Master carries the selected apex, the Worker none."""
+    """NGX-COVER-DERIVE: the Panel carries the selected cover domain, the Node none."""
 
     def _run(self, podman):
         return multi_node.case_cover_derive(_CoverProduct(podman))
 
-    def test_the_master_binds_the_selected_apex_and_the_worker_names_only_its_own(self):
+    def test_the_panel_binds_the_selected_cover_domain_and_the_node_names_only_its_own(self):
         evidence = self._run(_CoverPodman())
-        self.assertEqual(evidence["master"]["derived"],
-                         multi_node.MASTER_COVER_SELECTIONS)
-        self.assertEqual(evidence["master"]["cover_domain"], "testbed.internal")
-        self.assertTrue(evidence["master"]["cover_names_bound"])
-        self.assertIn("www.testbed.internal", evidence["master"]["server_names"])
-        # The Worker owns no apex at all: its decoy carries only the camouflage
+        self.assertEqual(evidence["panel"]["derived"],
+                         multi_node.PANEL_COVER_SELECTIONS)
+        self.assertEqual(evidence["panel"]["cover_domain"], "testbed.internal")
+        self.assertTrue(evidence["panel"]["cover_names_bound"])
+        self.assertIn("www.testbed.internal", evidence["panel"]["server_names"])
+        # The Node owns no cover domain at all: its cover carries only the cover
         # name its site was rendered for, which is also its REALITY SNI.
-        self.assertEqual(evidence["worker"]["cover_name"], topology.WORKER_REALITY_DOMAIN)
-        self.assertEqual(evidence["worker"]["apex_defined"], [])
-        self.assertEqual(evidence["worker"]["apex_decided"], "")
-        self.assertEqual(evidence["worker"]["server_names"],
-                         [topology.WORKER_REALITY_DOMAIN])
-        self.assertEqual(evidence["master"]["vhost"],
-                         "/etc/nginx/conf.d/gowave-decoy.conf")
-        self.assertEqual(evidence["worker"]["vhost"],
-                         "/etc/nginx/conf.d/gowave-worker-decoy.conf")
+        self.assertEqual(evidence["node"]["cover_name"], topology.NODE_REALITY_DOMAIN)
+        self.assertEqual(evidence["node"]["apex_defined"], [])
+        self.assertEqual(evidence["node"]["apex_decided"], "")
+        self.assertEqual(evidence["node"]["server_names"],
+                         [topology.NODE_REALITY_DOMAIN])
+        self.assertEqual(evidence["panel"]["vhost"],
+                         "/etc/nginx/conf.d/gowave-cover.conf")
+        self.assertEqual(evidence["node"]["vhost"],
+                         "/etc/nginx/conf.d/gowave-node-cover.conf")
 
-    def test_the_worker_asks_its_payload_whether_it_still_defines_an_apex(self):
+    def test_the_node_asks_its_payload_whether_it_still_defines_an_cover_domain(self):
         podman = _CoverPodman()
         self._run(podman)
         self.assertIn(f"source {topology.REPO_IN_CONTAINER}/modules/nginx.sh",
-                      podman.scripts["master"])
-        self.assertIn(multi_node.WORKER_PAYLOAD, podman.scripts["worker"])
+                      podman.scripts["panel"])
+        self.assertIn(multi_node.NODE_PAYLOAD, podman.scripts["node"])
         for function in multi_node.COVER_DECISION_FUNCTIONS:
-            self.assertIn(function, podman.scripts["worker"])
-        self.assertNotIn("modules/nginx.sh", podman.scripts["worker"])
+            self.assertIn(function, podman.scripts["node"])
+        self.assertNotIn("modules/nginx.sh", podman.scripts["node"])
 
     def test_the_generated_tables_run_the_shipped_decisions(self):
-        # The payload read is the fragile half of the Worker probe, so both roles'
-        # scripts are executed against the files this checkout ships. The Master's
-        # selected apex does not resolve on a developer host, so its table is the
-        # refusal branch; the Worker's half is host-independent.
-        for role in ("master", "worker"):
+        # The payload read is the fragile half of the Node probe, so both roles'
+        # scripts are executed against the files this checkout ships. The Panel's
+        # selected cover domain does not resolve on a developer host, so its table is the
+        # refusal branch; the Node's half is host-independent.
+        for role in ("panel", "node"):
             with self.subTest(role=role):
                 script = multi_node.cover_decision_script(
                     role, topology.PANEL_DOMAIN).replace(
@@ -2630,19 +2630,19 @@ class TestCoverDeriveCase(unittest.TestCase):
         with self.assertRaises(ValueError):
             multi_node.cover_decision_script("denial", topology.PANEL_DOMAIN)
 
-    def test_a_worker_that_still_defines_an_apex_is_rejected(self):
+    def test_a_node_that_still_defines_an_cover_domain_is_rejected(self):
         podman = _CoverPodman(decisions={
-            "master": _cover_decision_output(own=(_COVER_MASTER_IP,)),
-            "worker": _cover_worker_output("cover_domain_for"),
+            "panel": _cover_decision_output(own=(_COVER_PANEL_IP,)),
+            "node": _cover_node_output("cover_domain_for"),
         })
         with self.assertRaises(AssertionError) as caught:
             self._run(podman)
-        self.assertIn("still defines the cover-apex decision", str(caught.exception))
+        self.assertIn("still defines the cover-domain decision", str(caught.exception))
 
     def test_a_silent_refusal_is_rejected(self):
         podman = _CoverPodman(decisions={
-            "master": _cover_decision_output(own=(_COVER_MASTER_IP,), refusals={}),
-            "worker": _cover_worker_output(),
+            "panel": _cover_decision_output(own=(_COVER_PANEL_IP,), refusals={}),
+            "node": _cover_node_output(),
         })
         with self.assertRaises(AssertionError) as caught:
             self._run(podman)
@@ -2650,32 +2650,32 @@ class TestCoverDeriveCase(unittest.TestCase):
 
     def test_a_first_two_label_derivation_is_rejected(self):
         podman = _CoverPodman(configs={
-            "master": _cover_vhost("reality.testbed.internal",
+            "panel": _cover_vhost("reality.testbed.internal",
                                    "panel.testbed www.panel.testbed"),
-            "worker": _cover_vhost("worker-reality.testbed.internal", ""),
+            "node": _cover_vhost("node-reality.testbed.internal", ""),
         })
         with self.assertRaises(AssertionError) as caught:
             self._run(podman)
         self.assertIn("first-two-label derivation", str(caught.exception))
 
-    def test_a_role_that_resolves_the_apex_must_name_it(self):
+    def test_a_role_that_resolves_the_cover_domain_must_name_it(self):
         podman = _CoverPodman(configs={
-            "master": _cover_vhost("reality.testbed.internal", ""),
-            "worker": _cover_vhost("worker-reality.testbed.internal", ""),
+            "panel": _cover_vhost("reality.testbed.internal", ""),
+            "node": _cover_vhost("node-reality.testbed.internal", ""),
         })
         with self.assertRaises(AssertionError) as caught:
             self._run(podman)
-        self.assertIn("so its decoy has to carry", str(caught.exception))
+        self.assertIn("so its cover has to carry", str(caught.exception))
 
-    def test_a_worker_decoy_that_claims_the_master_apex_is_rejected(self):
+    def test_a_node_cover_that_claims_the_panel_cover_domain_is_rejected(self):
         podman = _CoverPodman(configs={
-            "master": _cover_vhost("reality.testbed.internal"),
-            "worker": _cover_vhost("worker-reality.testbed.internal",
+            "panel": _cover_vhost("reality.testbed.internal"),
+            "node": _cover_vhost("node-reality.testbed.internal",
                                    "testbed.internal www.testbed.internal"),
         })
         with self.assertRaises(AssertionError) as caught:
             self._run(podman)
-        self.assertIn("has to name only its own camouflage name", str(caught.exception))
+        self.assertIn("has to name only its own cover name", str(caught.exception))
 
     def test_a_decision_that_cannot_run_is_rejected(self):
         podman = _CoverPodman(decision_returncode=127)
@@ -2684,10 +2684,10 @@ class TestCoverDeriveCase(unittest.TestCase):
         self.assertIn("could not run its own cover-domain decision", str(caught.exception))
 
     def test_a_missing_vhost_is_rejected_by_path(self):
-        podman = _CoverPodman(configs={"master": None, "worker": _cover_vhost("w.testbed.internal")})
+        podman = _CoverPodman(configs={"panel": None, "node": _cover_vhost("w.testbed.internal")})
         with self.assertRaises(AssertionError) as caught:
             self._run(podman)
-        self.assertIn("/etc/nginx/conf.d/gowave-decoy.conf", str(caught.exception))
+        self.assertIn("/etc/nginx/conf.d/gowave-cover.conf", str(caught.exception))
 
     def test_the_case_runs_after_the_tls_surface_and_before_the_lifecycle_cases(self):
         tmp = tempfile.TemporaryDirectory()
@@ -2717,7 +2717,7 @@ _COVER_SITE_ASSETS = (
 class _CoverSiteHost:
     """The Control Machine's answer: one rendered tree, served by path."""
 
-    target_name = "aio-master"
+    target_name = "aio-panel"
 
     def __init__(self, files, overrides=None, types=None, unreachable=None):
         self.files = files
@@ -2760,7 +2760,7 @@ class _CoverSiteHost:
 
 
 class _CoverSitePodman:
-    """The Master's role: answer with the script's own output, nothing else."""
+    """The Panel's role: answer with the script's own output, nothing else."""
 
     def __init__(self, output, returncode=0, stderr=""):
         self.output = output
@@ -2781,19 +2781,19 @@ class _CoverSiteProduct:
         self.podman = podman
         self.host = host
 
-    def require_worker(self):
+    def require_node(self):
         return self.host
 
 
 class TestCoverSiteCase(unittest.TestCase):
-    """NGX-COVER-SITE: the apex serves one complete, plausibly branded site.
+    """NGX-COVER-SITE: the cover domain serves one complete, plausibly branded site.
 
     The rendered tree is produced by the *shipped* render function into a
     temporary root, so the assertions run against the template and the brand
     rule as they are deployed rather than against a fixture that repeats them.
     """
 
-    apex = topology.COVER_APEX
+    cover_domain = topology.COVER_DOMAIN
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -2807,7 +2807,7 @@ class TestCoverSiteCase(unittest.TestCase):
         script = (
             "set -eu\n"
             f"source \"{REPO_ROOT}/modules/nginx.sh\"\n"
-            f"{prefix}render_cover_site \"{self.root}\" \"{self.apex}\"\n"
+            f"{prefix}render_cover_site \"{self.root}\" \"{self.cover_domain}\"\n"
         )
         result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -2820,8 +2820,8 @@ class TestCoverSiteCase(unittest.TestCase):
         }
 
     def output(self):
-        """What the Master's own script prints for this tree."""
-        script = multi_node.cover_site_script(self.apex)
+        """What the Panel's own script prints for this tree."""
+        script = multi_node.cover_site_script(self.cover_domain)
         script = script.replace(multi_node.COVER_SITE_ROOT, str(self.root))
         script = script.replace(topology.REPO_IN_CONTAINER, str(REPO_ROOT))
         result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
@@ -2837,7 +2837,7 @@ class TestCoverSiteCase(unittest.TestCase):
 
     def test_the_shipped_site_passes_every_assertion(self):
         evidence, host = self.run_case()
-        self.assertEqual(evidence["apex"], self.apex)
+        self.assertEqual(evidence["cover_domain"], self.cover_domain)
         self.assertEqual(evidence["brand"], "Testbed")
         self.assertEqual(sorted(evidence["documents"]), sorted(multi_node.COVER_SITE_DOCUMENTS))
         self.assertEqual(evidence["placeholders"], [])
@@ -2848,7 +2848,7 @@ class TestCoverSiteCase(unittest.TestCase):
             self.assertEqual(evidence["pages"][path]["content_type"], "text/html")
         self.assertTrue(host.requests)
         for url in host.requests:
-            self.assertTrue(url.startswith(f"https://{self.apex}/"), url)
+            self.assertTrue(url.startswith(f"https://{self.cover_domain}/"), url)
 
     def test_every_asset_the_pages_reference_is_fetched_with_its_type(self):
         evidence, _ = self.run_case()
@@ -2870,7 +2870,7 @@ class TestCoverSiteCase(unittest.TestCase):
                         multi_node.COVER_SITE_TIMEOUT_SECONDS)
 
     def test_the_script_reads_the_root_the_product_renders(self):
-        script = multi_node.cover_site_script(self.apex)
+        script = multi_node.cover_site_script(self.cover_domain)
         self.assertIn(f"root={multi_node.COVER_SITE_ROOT}", script)
         self.assertIn(f"source {topology.REPO_IN_CONTAINER}/modules/nginx.sh", script)
         self.assertIn("cover_brand_from_domain", script)
@@ -2883,34 +2883,34 @@ class TestCoverSiteCase(unittest.TestCase):
         self.assertEqual(shipped.stdout, multi_node.COVER_SITE_ROOT)
 
     def test_the_brand_mirror_matches_the_shipped_function(self):
-        apexes = ("testbed.internal", "vision.testbed.internal",
+        cover_domains = ("testbed.internal", "vision.testbed.internal",
                   "my-cool.brand.example", "example.com")
         script = (
             "set -eu\n"
             f"source \"{REPO_ROOT}/modules/nginx.sh\"\n"
-            + "".join(f"cover_brand_from_domain {apex}\n" for apex in apexes)
+            + "".join(f"cover_brand_from_domain {cover_domain}\n" for cover_domain in cover_domains)
         )
         result = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
         shipped = result.stdout.splitlines()
-        self.assertEqual(shipped, [multi_node.cover_brand_from_apex(apex) for apex in apexes])
-        # The second-to-last label is the brand, not the whole apex.
+        self.assertEqual(shipped, [multi_node.cover_brand_from_apex(cover_domain) for cover_domain in cover_domains])
+        # The second-to-last label is the brand, not the whole cover domain.
         self.assertEqual(multi_node.cover_brand_from_apex("testbed.internal"), "Testbed")
         self.assertEqual(multi_node.cover_brand_from_apex("my-cool.brand.example"),
                          "Brand")
 
     def test_a_site_branded_for_another_name_is_rejected(self):
         # GOWAVE_COVER_BRAND lets an operator override the brand, and the site
-        # then no longer says the name the apex derives; the pages show it.
+        # then no longer says the name the cover domain derives; the pages show it.
         self.render(brand="Copperline")
         with self.assertRaises(AssertionError) as caught:
             self.run_case()
         self.assertIn("not titled with the brand 'Testbed'", str(caught.exception))
         self.assertIn("Copperline", str(caught.exception))
 
-    def test_a_derivation_that_disagrees_with_the_apex_is_rejected(self):
+    def test_a_derivation_that_disagrees_with_the_cover_domain_is_rejected(self):
         output = self.output().replace(
-            f"brand\t{self.apex}\tTestbed", f"brand\t{self.apex}\tTestbed Internal")
+            f"brand\t{self.cover_domain}\tTestbed", f"brand\t{self.cover_domain}\tTestbed Internal")
         with self.assertRaises(AssertionError) as caught:
             self.run_case(output=output)
         self.assertIn("second-to-last label", str(caught.exception))
@@ -2979,7 +2979,7 @@ class TestCoverSiteCase(unittest.TestCase):
         self.assertIn("produced no report", str(caught.exception))
         self.assertIn("Connection refused", str(caught.exception))
 
-    def test_a_master_that_cannot_read_its_tree_is_rejected(self):
+    def test_a_panel_that_cannot_read_its_tree_is_rejected(self):
         podman = _CoverSitePodman("", returncode=1, stderr="cd: no such file")
         with self.assertRaises(AssertionError) as caught:
             self.run_case(podman=podman)
@@ -3000,12 +3000,12 @@ class TestCoverSiteCase(unittest.TestCase):
         self.assertEqual(case.topology, "multi-node")
 
 
-_DECOY_ROUTE_INDEX = b"<html><title>A home for considered work | Testbed</title></html>"
-_DECOY_ROUTE_INDEX_SHA = hashlib.sha256(_DECOY_ROUTE_INDEX).hexdigest()
-_DECOY_ROUTE_404 = b"<html><title>Not found | Testbed</title></html>"
-_DECOY_ROUTE_404_SHA = hashlib.sha256(_DECOY_ROUTE_404).hexdigest()
-_DECOY_ROUTE_PANEL_API = b'{"error":"unauthorized"}'
-_DECOY_ROUTE_MASTER_MAP = (
+_COVER_ROUTE_INDEX = b"<html><title>A home for considered work | Testbed</title></html>"
+_COVER_ROUTE_INDEX_SHA = hashlib.sha256(_COVER_ROUTE_INDEX).hexdigest()
+_COVER_ROUTE_404 = b"<html><title>Not found | Testbed</title></html>"
+_COVER_ROUTE_404_SHA = hashlib.sha256(_COVER_ROUTE_404).hexdigest()
+_COVER_ROUTE_PANEL_API = b'{"error":"unauthorized"}'
+_COVER_ROUTE_PANEL_MAP = (
     "map $ssl_preread_server_name $sni_backend {",
     "    panel.testbed.internal 127.0.0.1:7443;",
     "    reality.testbed.internal 127.0.0.1:8443;",
@@ -3014,7 +3014,7 @@ _DECOY_ROUTE_MASTER_MAP = (
     "    default 127.0.0.1:8443;",
     "}",
 )
-_DECOY_ROUTE_VISION_MAP = (
+_COVER_ROUTE_VISION_MAP = (
     "map $ssl_preread_server_name $sni_backend {",
     "    panel.testbed.internal 127.0.0.1:7443;",
     "    reality.testbed.internal 127.0.0.1:8443;",
@@ -3024,33 +3024,33 @@ _DECOY_ROUTE_VISION_MAP = (
     "    default 127.0.0.1:8443;",
     "}",
 )
-_DECOY_ROUTE_WORKER_MAP = (
-    "map $ssl_preread_server_name $worker_dest {",
-    "    worker.testbed.internal 127.0.0.1:7443;",
-    "    worker-reality.testbed.internal 127.0.0.1:8443;",
+_COVER_ROUTE_NODE_MAP = (
+    "map $ssl_preread_server_name $node_dest {",
+    "    node.testbed.internal 127.0.0.1:7443;",
+    "    node-reality.testbed.internal 127.0.0.1:8443;",
     "    default 127.0.0.1:8443;",
     "}",
 )
-_DECOY_ROUTE_MASTER_LINEAGES = {
+_COVER_ROUTE_PANEL_LINEAGES = {
     "/etc/letsencrypt/live/reality.testbed.internal/cert.pem": [
         "reality.testbed.internal", "testbed.internal", "www.testbed.internal",
     ],
 }
-_DECOY_ROUTE_WORKER_LINEAGES = {
-    "/etc/letsencrypt/live/worker-reality.testbed.internal/cert.pem": [
-        "worker.testbed.internal", "worker-reality.testbed.internal",
+_COVER_ROUTE_NODE_LINEAGES = {
+    "/etc/letsencrypt/live/node-reality.testbed.internal/cert.pem": [
+        "node.testbed.internal", "node-reality.testbed.internal",
     ],
 }
 
 
-def _decoy_route_output(map_lines=None, listens=None, bound=None, lineages=None):
+def _cover_route_output(map_lines=None, listens=None, bound=None, lineages=None):
     """One role's route script output, in the shape the parser reads."""
-    map_lines = _DECOY_ROUTE_MASTER_MAP if map_lines is None else map_lines
+    map_lines = _COVER_ROUTE_PANEL_MAP if map_lines is None else map_lines
     listens = ["7:    listen 127.0.0.1:9443 ssl proxy_protocol;"] if listens is None else listens
     bound = bound if bound is not None else {"443": ["0.0.0.0", "[::]"], "9443": ["127.0.0.1"]}
-    lineages = _DECOY_ROUTE_MASTER_LINEAGES if lineages is None else lineages
+    lineages = _COVER_ROUTE_PANEL_LINEAGES if lineages is None else lineages
     lines = [f"mapraw\t{line}" for line in map_lines]
-    lines += [f"decoy\t{line}" for line in listens]
+    lines += [f"cover\t{line}" for line in listens]
     for port, addresses in bound.items():
         lines += [f"bound\t{port}\t{address}:{port}" for address in addresses]
     for path, sans in lineages.items():
@@ -3058,8 +3058,8 @@ def _decoy_route_output(map_lines=None, listens=None, bound=None, lineages=None)
     return "\n".join(lines) + "\n"
 
 
-def _decoy_decision_output(domain, apex, reason=""):
-    return f"decision\t{domain}\t{apex}\t{reason}\n"
+def _cover_route_decision_output(domain, cover_domain, reason=""):
+    return f"decision\t{domain}\t{cover_domain}\t{reason}\n"
 
 
 def _shell_attempts(script):
@@ -3071,28 +3071,28 @@ def _shell_attempts(script):
     ]
 
 
-class _DecoyRoutePodman:
+class _CoverRoutePodman:
     """Both roles' own scripts, plus the client's TCP attempts."""
 
-    ROLES = {"aio-master": "master", "worker-01": "worker"}
+    ROLES = {"aio-panel": "panel", "node-01": "node"}
     CLIENT = {"client-01": "client", "untrusted-01": "untrusted"}
 
     def __init__(self, routes=None, decisions=None, site_output=None, outcomes=None,
                  scripts=None):
         self.routes = routes if routes is not None else {
-            "master": _decoy_route_output(),
-            "worker": _decoy_route_output(
-                _DECOY_ROUTE_WORKER_MAP, lineages=_DECOY_ROUTE_WORKER_LINEAGES,
+            "panel": _cover_route_output(),
+            "node": _cover_route_output(
+                _COVER_ROUTE_NODE_MAP, lineages=_COVER_ROUTE_NODE_LINEAGES,
             ),
         }
         self.decisions = decisions if decisions is not None else {
-            "master": _decoy_decision_output("panel.testbed.internal", "testbed.internal"),
-            # The Worker owns no apex: its answer is an empty apex and no reason.
-            "worker": _decoy_decision_output("worker.testbed.internal", ""),
+            "panel": _cover_route_decision_output("panel.testbed.internal", "testbed.internal"),
+            # The Node owns no cover domain: its answer is an empty cover domain and no reason.
+            "node": _cover_route_decision_output("node.testbed.internal", ""),
         }
         self.site_output = site_output if site_output is not None else (
-            f"file\tindex.html\t{_DECOY_ROUTE_INDEX_SHA}\t{len(_DECOY_ROUTE_INDEX)}\n"
-            f"file\t404.html\t{_DECOY_ROUTE_404_SHA}\t{len(_DECOY_ROUTE_404)}\n"
+            f"file\tindex.html\t{_COVER_ROUTE_INDEX_SHA}\t{len(_COVER_ROUTE_INDEX)}\n"
+            f"file\t404.html\t{_COVER_ROUTE_404_SHA}\t{len(_COVER_ROUTE_404)}\n"
         )
         self.outcomes = outcomes or {}
         self.scripts = {} if scripts is None else scripts
@@ -3131,25 +3131,25 @@ class _DecoyRoutePodman:
         raise AssertionError(f"unexpected python probe in {container}: {argv}")
 
 
-class _DecoyRouteHost:
+class _CoverRouteHost:
     """The client role and the two hosts' addresses, as the case reads them."""
 
-    target_name = "aio-master"
+    target_name = "aio-panel"
     panel_domain = topology.PANEL_DOMAIN
     reality_domain = topology.REALITY_DOMAIN
     vision_domain = None
-    worker_name = "worker-01"
-    worker_domain = "worker.testbed.internal"
-    worker_reality_domain = "worker-reality.testbed.internal"
-    worker_vision_domain = ""
+    node_name = "node-01"
+    node_domain = "node.testbed.internal"
+    node_reality_domain = "node-reality.testbed.internal"
+    node_vision_domain = ""
     client_name = "client-01"
     untrusted_name = "untrusted-01"
 
     def __init__(self, pages=None, status=None, sans=None, paths=None, insecure=None):
         self.pages = pages if pages is not None else {
-            "testbed.internal": _DECOY_ROUTE_INDEX,
-            "reality.testbed.internal": _DECOY_ROUTE_INDEX,
-            "probe.testbed.internal": _DECOY_ROUTE_INDEX,
+            "testbed.internal": _COVER_ROUTE_INDEX,
+            "reality.testbed.internal": _COVER_ROUTE_INDEX,
+            "probe.testbed.internal": _COVER_ROUTE_INDEX,
             "panel.testbed.internal": b"<html>panel login</html>",
         }
         self.status = status or {}
@@ -3159,9 +3159,9 @@ class _DecoyRouteHost:
         self.paths = paths or {}
         self.insecure = [] if insecure is None else insecure
         self.sans = sans if sans is not None else list(
-            _DECOY_ROUTE_MASTER_LINEAGES[
+            _COVER_ROUTE_PANEL_LINEAGES[
                 "/etc/letsencrypt/live/reality.testbed.internal/cert.pem"])
-        self.plan = type("Plan", (), {"target_ip": "10.89.0.10", "worker_ip": "10.89.0.11"})()
+        self.plan = type("Plan", (), {"target_ip": "10.89.0.10", "node_ip": "10.89.0.11"})()
 
     def client_http(self, url, timeout=30, **kwargs):
         if kwargs.get("insecure"):
@@ -3178,9 +3178,9 @@ class _DecoyRouteHost:
                 else:
                     answer = (self.status.get(name, 200), self.pages.get(name, b""))
             elif name == self.panel_domain and path == "/api/nodes":
-                answer = (401, _DECOY_ROUTE_PANEL_API)
+                answer = (401, _COVER_ROUTE_PANEL_API)
             else:
-                answer = (404, _DECOY_ROUTE_404)
+                answer = (404, _COVER_ROUTE_404)
         status, payload = answer
         headers = {"content-type": "text/html"}
         if redirect:
@@ -3199,57 +3199,57 @@ class _DecoyRouteHost:
                 "stderr": "", "probe": probe}
 
 
-class _DecoyRouteProduct:
+class _CoverRouteProduct:
     def __init__(self, podman, host):
         self.podman = podman
         self.host = host
 
-    def require_worker(self):
+    def require_node(self):
         return self.host
 
 
-class TestDecoyRouteCase(unittest.TestCase):
-    """NGX-DECOY-ROUTE: the decoy is a loopback target, never a network surface."""
+class TestCoverRouteCase(unittest.TestCase):
+    """NGX-COVER-ROUTE: the cover is a loopback target, never a network surface."""
 
     def run_case(self, podman=None, host=None):
-        podman = podman if podman is not None else _DecoyRoutePodman()
-        host = host if host is not None else _DecoyRouteHost()
-        return multi_node.case_decoy_route(_DecoyRouteProduct(podman, host))
+        podman = podman if podman is not None else _CoverRoutePodman()
+        host = host if host is not None else _CoverRouteHost()
+        return multi_node.case_cover_route(_CoverRouteProduct(podman, host))
 
-    def test_both_roles_keep_the_decoy_on_the_loopback_and_route_every_name(self):
+    def test_both_roles_keep_the_cover_on_the_loopback_and_route_every_name(self):
         evidence = self.run_case()
         self.assertEqual(evidence["apex"], "testbed.internal")
-        master = evidence["roles"]["master"]
-        self.assertEqual(master["cover_names"],
+        panel = evidence["roles"]["panel"]
+        self.assertEqual(panel["cover_names"],
                          ["testbed.internal", "www.testbed.internal"])
-        self.assertEqual(master["routes"]["testbed.internal"], "127.0.0.1:9443")
-        self.assertEqual(master["routes"]["www.testbed.internal"], "127.0.0.1:9443")
-        self.assertEqual(master["routes"]["default"], "127.0.0.1:8443")
-        self.assertEqual(master["bindings"]["bound_9443"], ["127.0.0.1"])
-        self.assertTrue(master["lineage"])
-        worker = evidence["roles"]["worker"]
-        self.assertEqual(worker["cover_names"], [])
-        self.assertNotIn("127.0.0.1:9443", worker["routes"].values())
-        self.assertEqual(worker["lineage"][
-            "/etc/letsencrypt/live/worker-reality.testbed.internal/cert.pem"],
-            ["worker.testbed.internal", "worker-reality.testbed.internal"])
+        self.assertEqual(panel["routes"]["testbed.internal"], "127.0.0.1:9443")
+        self.assertEqual(panel["routes"]["www.testbed.internal"], "127.0.0.1:9443")
+        self.assertEqual(panel["routes"]["default"], "127.0.0.1:8443")
+        self.assertEqual(panel["bindings"]["bound_9443"], ["127.0.0.1"])
+        self.assertTrue(panel["lineage"])
+        node = evidence["roles"]["node"]
+        self.assertEqual(node["cover_names"], [])
+        self.assertNotIn("127.0.0.1:9443", node["routes"].values())
+        self.assertEqual(node["lineage"][
+            "/etc/letsencrypt/live/node-reality.testbed.internal/cert.pem"],
+            ["node.testbed.internal", "node-reality.testbed.internal"])
 
     def test_the_client_sees_the_page_on_the_site_names_and_a_redirect_on_www(self):
         evidence = self.run_case()
         for key in ("apex", "reality"):
             with self.subTest(name=key):
                 self.assertEqual(evidence["client"][key]["status"], 200)
-                self.assertEqual(evidence["client"][key]["body_sha256"], _DECOY_ROUTE_INDEX_SHA)
+                self.assertEqual(evidence["client"][key]["body_sha256"], _COVER_ROUTE_INDEX_SHA)
                 self.assertIn("testbed.internal", evidence["client"][key]["san"])
                 self.assertIn("www.testbed.internal", evidence["client"][key]["san"])
         www = evidence["client"]["www"]
         self.assertEqual(www["status"], 301)
         self.assertEqual(www["location"], "https://testbed.internal/")
         self.assertIn("www.testbed.internal", www["san"])
-        self.assertNotEqual(evidence["client"]["panel"]["body_sha256"], _DECOY_ROUTE_INDEX_SHA)
+        self.assertNotEqual(evidence["client"]["panel"]["body_sha256"], _COVER_ROUTE_INDEX_SHA)
 
-    def test_both_client_networks_reach_443_and_neither_reaches_the_decoy(self):
-        podman = _DecoyRoutePodman()
+    def test_both_client_networks_reach_443_and_neither_reaches_the_cover(self):
+        podman = _CoverRoutePodman()
         evidence = self.run_case(podman=podman)
         self.assertEqual(sorted(evidence["paths"]), ["client", "untrusted"])
         for origin, attempts in podman.attempts:
@@ -3259,68 +3259,68 @@ class TestDecoyRouteCase(unittest.TestCase):
             if isinstance(entry, dict) and entry.get("port") == 9443:
                 self.assertEqual(entry["outcome"], "REFUSED")
 
-    def test_a_role_that_decides_an_apex_must_route_it_to_the_decoy(self):
-        routes = _decoy_route_output(tuple(
-            line for line in _DECOY_ROUTE_MASTER_MAP
+    def test_a_role_that_decides_an_cover_domain_must_route_it_to_the_cover(self):
+        routes = _cover_route_output(tuple(
+            line for line in _COVER_ROUTE_PANEL_MAP
             if line.strip().split(" ", 1)[0]
             not in ("testbed.internal", "www.testbed.internal")
         ))
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(_DecoyRoutePodman(routes={"master": routes,
-                                                    "worker": _decoy_route_output(
-                                                        _DECOY_ROUTE_WORKER_MAP,
-                                                        lineages=_DECOY_ROUTE_WORKER_LINEAGES)}))
-        self.assertIn("instead of the loopback decoy 127.0.0.1:9443", str(caught.exception))
+            self.run_case(_CoverRoutePodman(routes={"panel": routes,
+                                                    "node": _cover_route_output(
+                                                        _COVER_ROUTE_NODE_MAP,
+                                                        lineages=_COVER_ROUTE_NODE_LINEAGES)}))
+        self.assertIn("instead of the loopback cover 127.0.0.1:9443", str(caught.exception))
 
-    def test_a_worker_that_decides_an_apex_owes_a_route_it_cannot_serve(self):
+    def test_a_node_that_decides_an_cover_domain_owes_a_route_it_cannot_serve(self):
         decisions = {
-            "master": _decoy_decision_output("panel.testbed.internal", "testbed.internal"),
-            "worker": _decoy_decision_output("worker.testbed.internal",
+            "panel": _cover_route_decision_output("panel.testbed.internal", "testbed.internal"),
+            "node": _cover_route_decision_output("node.testbed.internal",
                                              "testbed.internal"),
         }
-        podman = _DecoyRoutePodman(decisions=decisions)
+        podman = _CoverRoutePodman(decisions=decisions)
         with self.assertRaises(AssertionError) as caught:
             self.run_case(podman)
-        self.assertIn("decided a cover apex it does not own", str(caught.exception))
+        self.assertIn("decided a cover domain it does not own", str(caught.exception))
 
-    def test_a_vpn_name_sent_to_the_decoy_is_rejected(self):
-        routes = _decoy_route_output(tuple(
+    def test_a_vpn_name_sent_to_the_cover_is_rejected(self):
+        routes = _cover_route_output(tuple(
             "    reality.testbed.internal 127.0.0.1:9443;" if line.strip().startswith(
                 "reality.testbed.internal") else line
-            for line in _DECOY_ROUTE_MASTER_MAP
+            for line in _COVER_ROUTE_PANEL_MAP
         ))
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(_DecoyRoutePodman(routes={
-                "master": routes,
-                "worker": _decoy_route_output(_DECOY_ROUTE_WORKER_MAP,
-                                              lineages=_DECOY_ROUTE_WORKER_LINEAGES),
+            self.run_case(_CoverRoutePodman(routes={
+                "panel": routes,
+                "node": _cover_route_output(_COVER_ROUTE_NODE_MAP,
+                                              lineages=_COVER_ROUTE_NODE_LINEAGES),
             }))
-        self.assertIn("to the camouflage listener", str(caught.exception))
+        self.assertIn("to the cover listener", str(caught.exception))
 
     def test_a_default_that_is_not_the_nodes_own_reality_is_rejected(self):
-        routes = _decoy_route_output(tuple(
+        routes = _cover_route_output(tuple(
             "    default 127.0.0.1:9443;" if line.strip().startswith("default") else line
-            for line in _DECOY_ROUTE_MASTER_MAP
+            for line in _COVER_ROUTE_PANEL_MAP
         ))
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(_DecoyRoutePodman(routes={
-                "master": routes,
-                "worker": _decoy_route_output(_DECOY_ROUTE_WORKER_MAP,
-                                              lineages=_DECOY_ROUTE_WORKER_LINEAGES),
+            self.run_case(_CoverRoutePodman(routes={
+                "panel": routes,
+                "node": _cover_route_output(_COVER_ROUTE_NODE_MAP,
+                                              lineages=_COVER_ROUTE_NODE_LINEAGES),
             }))
         self.assertIn("defaults to '127.0.0.1:9443'", str(caught.exception))
 
     def test_a_vpn_name_on_another_port_is_rejected(self):
-        routes = _decoy_route_output(tuple(
+        routes = _cover_route_output(tuple(
             "    reality.testbed.internal 127.0.0.1:7443;" if line.strip().startswith(
                 "reality.testbed.internal") else line
-            for line in _DECOY_ROUTE_MASTER_MAP
+            for line in _COVER_ROUTE_PANEL_MAP
         ))
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(_DecoyRoutePodman(routes={
-                "master": routes,
-                "worker": _decoy_route_output(_DECOY_ROUTE_WORKER_MAP,
-                                              lineages=_DECOY_ROUTE_WORKER_LINEAGES),
+            self.run_case(_CoverRoutePodman(routes={
+                "panel": routes,
+                "node": _cover_route_output(_COVER_ROUTE_NODE_MAP,
+                                              lineages=_COVER_ROUTE_NODE_LINEAGES),
             }))
         self.assertIn("does not keep its own route", str(caught.exception))
 
@@ -3329,89 +3329,89 @@ class TestDecoyRouteCase(unittest.TestCase):
         # name; demanding one would fail a healthy host.
         evidence = self.run_case()
         self.assertNotIn("vision.testbed.internal",
-                         evidence["roles"]["master"]["routes"])
-        self.assertEqual(evidence["roles"]["master"]["routes"]["default"], "127.0.0.1:8443")
+                         evidence["roles"]["panel"]["routes"])
+        self.assertEqual(evidence["roles"]["panel"]["routes"]["default"], "127.0.0.1:8443")
 
     def test_a_run_with_vision_routes_the_vision_name(self):
-        host = _DecoyRouteHost()
+        host = _CoverRouteHost()
         host.vision_domain = "vision.testbed.internal"
-        podman = _DecoyRoutePodman(routes={
-            "master": _decoy_route_output(_DECOY_ROUTE_VISION_MAP),
-            "worker": _decoy_route_output(_DECOY_ROUTE_WORKER_MAP,
-                                          lineages=_DECOY_ROUTE_WORKER_LINEAGES),
+        podman = _CoverRoutePodman(routes={
+            "panel": _cover_route_output(_COVER_ROUTE_VISION_MAP),
+            "node": _cover_route_output(_COVER_ROUTE_NODE_MAP,
+                                          lineages=_COVER_ROUTE_NODE_LINEAGES),
         })
         evidence = self.run_case(podman=podman, host=host)
-        self.assertEqual(evidence["roles"]["master"]["routes"]["vision.testbed.internal"],
+        self.assertEqual(evidence["roles"]["panel"]["routes"]["vision.testbed.internal"],
                          "127.0.0.1:8444")
 
     def test_a_run_with_vision_must_route_the_vision_name(self):
-        host = _DecoyRouteHost()
+        host = _CoverRouteHost()
         host.vision_domain = "vision.testbed.internal"
         with self.assertRaises(AssertionError) as caught:
             self.run_case(host=host)
         self.assertIn("vision.testbed.internal", str(caught.exception))
         self.assertIn("does not keep its own route", str(caught.exception))
 
-    def test_a_decoy_bound_beyond_the_loopback_is_rejected(self):
-        routes = _decoy_route_output(bound={"443": ["0.0.0.0"], "9443": ["0.0.0.0"]})
+    def test_a_cover_bound_beyond_the_loopback_is_rejected(self):
+        routes = _cover_route_output(bound={"443": ["0.0.0.0"], "9443": ["0.0.0.0"]})
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(_DecoyRoutePodman(routes={
-                "master": routes,
-                "worker": _decoy_route_output(_DECOY_ROUTE_WORKER_MAP,
-                                              lineages=_DECOY_ROUTE_WORKER_LINEAGES),
+            self.run_case(_CoverRoutePodman(routes={
+                "panel": routes,
+                "node": _cover_route_output(_COVER_ROUTE_NODE_MAP,
+                                              lineages=_COVER_ROUTE_NODE_LINEAGES),
             }))
-        self.assertIn("binds its decoy to ['0.0.0.0']", str(caught.exception))
+        self.assertIn("binds its cover to ['0.0.0.0']", str(caught.exception))
 
-    def test_a_role_without_a_decoy_listener_is_rejected(self):
-        routes = _decoy_route_output(bound={"443": ["0.0.0.0"], "9443": []})
+    def test_a_role_without_a_cover_listener_is_rejected(self):
+        routes = _cover_route_output(bound={"443": ["0.0.0.0"], "9443": []})
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(_DecoyRoutePodman(routes={
-                "master": routes,
-                "worker": _decoy_route_output(_DECOY_ROUTE_WORKER_MAP,
-                                              lineages=_DECOY_ROUTE_WORKER_LINEAGES),
+            self.run_case(_CoverRoutePodman(routes={
+                "panel": routes,
+                "node": _cover_route_output(_COVER_ROUTE_NODE_MAP,
+                                              lineages=_COVER_ROUTE_NODE_LINEAGES),
             }))
         self.assertIn("has no 9443 listener", str(caught.exception))
 
-    def test_a_decoy_vhost_listening_in_the_clear_is_rejected(self):
-        routes = _decoy_route_output(listens=["7:    listen 9443 ssl proxy_protocol;"])
+    def test_a_cover_vhost_listening_in_the_clear_is_rejected(self):
+        routes = _cover_route_output(listens=["7:    listen 9443 ssl proxy_protocol;"])
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(_DecoyRoutePodman(routes={
-                "master": routes,
-                "worker": _decoy_route_output(_DECOY_ROUTE_WORKER_MAP,
-                                              lineages=_DECOY_ROUTE_WORKER_LINEAGES),
+            self.run_case(_CoverRoutePodman(routes={
+                "panel": routes,
+                "node": _cover_route_output(_COVER_ROUTE_NODE_MAP,
+                                              lineages=_COVER_ROUTE_NODE_LINEAGES),
             }))
         self.assertIn("listens outside the loopback listener", str(caught.exception))
 
     def test_a_host_whose_443_is_not_public_is_rejected(self):
-        routes = _decoy_route_output(bound={"443": ["127.0.0.1"], "9443": ["127.0.0.1"]})
+        routes = _cover_route_output(bound={"443": ["127.0.0.1"], "9443": ["127.0.0.1"]})
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(_DecoyRoutePodman(routes={
-                "master": routes,
-                "worker": _decoy_route_output(_DECOY_ROUTE_WORKER_MAP,
-                                              lineages=_DECOY_ROUTE_WORKER_LINEAGES),
+            self.run_case(_CoverRoutePodman(routes={
+                "panel": routes,
+                "node": _cover_route_output(_COVER_ROUTE_NODE_MAP,
+                                              lineages=_COVER_ROUTE_NODE_LINEAGES),
             }))
         self.assertIn("does not accept 443 on a wildcard address", str(caught.exception))
 
     def test_a_lineage_that_does_not_cover_the_pair_is_rejected(self):
-        routes = _decoy_route_output(lineages={
+        routes = _cover_route_output(lineages={
             "/etc/letsencrypt/live/reality.testbed.internal/cert.pem": [
                 "reality.testbed.internal", "testbed.internal",
             ],
         })
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(_DecoyRoutePodman(routes={
-                "master": routes,
-                "worker": _decoy_route_output(_DECOY_ROUTE_WORKER_MAP,
-                                              lineages=_DECOY_ROUTE_WORKER_LINEAGES),
+            self.run_case(_CoverRoutePodman(routes={
+                "panel": routes,
+                "node": _cover_route_output(_COVER_ROUTE_NODE_MAP,
+                                              lineages=_COVER_ROUTE_NODE_LINEAGES),
             }))
         self.assertIn("certificate lineage naming ['testbed.internal', "
                       "'www.testbed.internal']", str(caught.exception))
 
     def test_a_name_that_serves_another_page_is_rejected(self):
-        host = _DecoyRouteHost(pages={
-            "testbed.internal": _DECOY_ROUTE_INDEX,
+        host = _CoverRouteHost(pages={
+            "testbed.internal": _COVER_ROUTE_INDEX,
             "www.testbed.internal": b"<html>other site</html>",
-            "reality.testbed.internal": _DECOY_ROUTE_INDEX,
+            "reality.testbed.internal": _COVER_ROUTE_INDEX,
             "panel.testbed.internal": b"<html>panel login</html>",
         })
         with self.assertRaises(AssertionError) as caught:
@@ -3420,132 +3420,132 @@ class TestDecoyRouteCase(unittest.TestCase):
         self.assertIn("www.testbed.internal", str(caught.exception))
 
     def test_a_certificate_that_does_not_name_www_is_rejected(self):
-        host = _DecoyRouteHost(sans=["reality.testbed.internal", "testbed.internal"])
+        host = _CoverRouteHost(sans=["reality.testbed.internal", "testbed.internal"])
         with self.assertRaises(AssertionError) as caught:
             self.run_case(host=host)
         self.assertIn("does not name www.testbed.internal", str(caught.exception))
 
-    def test_every_name_that_terminates_on_the_decoy_refuses_management_paths(self):
-        host = _DecoyRouteHost()
+    def test_every_name_that_terminates_on_the_cover_refuses_management_paths(self):
+        host = _CoverRouteHost()
         evidence = self.run_case(host=host)
         names = evidence["management"]["names"]
         # The alias redirects before a management path can be asked, so it is
         # not one of the names whose own 404 is read.
         self.assertEqual(sorted(names), sorted([
-            topology.COVER_APEX, topology.REALITY_DOMAIN, topology.PROBE_UNMAPPED_SNI,
+            topology.COVER_DOMAIN, topology.REALITY_DOMAIN, topology.PROBE_UNMAPPED_SNI,
         ]))
         for name, paths in names.items():
             with self.subTest(name=name):
-                self.assertEqual(sorted(paths), sorted(aio.DECOY_MANAGEMENT_PATHS))
+                self.assertEqual(sorted(paths), sorted(aio.COVER_MANAGEMENT_PATHS))
                 for path, fact in paths.items():
                     self.assertEqual(fact["status"], 404, path)
-                    self.assertEqual(fact["sha256"], _DECOY_ROUTE_404_SHA, path)
+                    self.assertEqual(fact["sha256"], _COVER_ROUTE_404_SHA, path)
         self.assertEqual(evidence["management"]["panel_anonymous_api_status"], 401)
         self.assertNotEqual(
-            evidence["management"]["panel_anonymous_api_sha256"], _DECOY_ROUTE_404_SHA)
+            evidence["management"]["panel_anonymous_api_sha256"], _COVER_ROUTE_404_SHA)
 
     def test_the_unlisted_sni_is_read_without_a_name_pin(self):
-        host = _DecoyRouteHost()
+        host = _CoverRouteHost()
         evidence = self.run_case(host=host)
         self.assertEqual(evidence["client"]["unmapped"]["body_sha256"],
-                         _DECOY_ROUTE_INDEX_SHA)
+                         _COVER_ROUTE_INDEX_SHA)
         self.assertIn(f"https://{topology.PROBE_UNMAPPED_SNI}/", host.insecure)
 
-    def test_a_management_path_answered_on_the_decoy_fails_the_run(self):
-        host = _DecoyRouteHost(paths={
-            f"{topology.COVER_APEX}/api/": (200, b'{"nodes":[]}'),
+    def test_a_management_path_answered_on_the_cover_fails_the_run(self):
+        host = _CoverRouteHost(paths={
+            f"{topology.COVER_DOMAIN}/api/": (200, b'{"nodes":[]}'),
         })
         with self.assertRaises(AssertionError) as caught:
             self.run_case(host=host)
         self.assertIn("published a management interface", str(caught.exception))
 
     def test_a_management_path_refused_with_another_body_fails_the_run(self):
-        host = _DecoyRouteHost(paths={
-            f"{topology.COVER_APEX}/api/nodes": (404, b"<html>nginx</html>"),
+        host = _CoverRouteHost(paths={
+            f"{topology.COVER_DOMAIN}/api/nodes": (404, b"<html>nginx</html>"),
         })
         with self.assertRaises(AssertionError) as caught:
             self.run_case(host=host)
         self.assertIn("not the cover site's own 404.html", str(caught.exception))
 
     def test_a_panel_that_answers_the_management_read_fails_the_control(self):
-        host = _DecoyRouteHost(paths={
+        host = _CoverRouteHost(paths={
             f"{topology.PANEL_DOMAIN}/api/nodes": (200, b'{"nodes":[]}'),
         })
         with self.assertRaises(AssertionError) as caught:
             self.run_case(host=host)
-        self.assertIn("control that tells the Panel from the decoy is gone",
+        self.assertIn("control that tells the Panel from the cover is gone",
                       str(caught.exception))
 
-    def test_a_panel_name_served_by_the_decoy_fails_the_control(self):
-        host = _DecoyRouteHost(paths={
-            f"{topology.PANEL_DOMAIN}/api/nodes": (403, _DECOY_ROUTE_404),
+    def test_a_panel_name_served_by_the_cover_fails_the_control(self):
+        host = _CoverRouteHost(paths={
+            f"{topology.PANEL_DOMAIN}/api/nodes": (403, _COVER_ROUTE_404),
         })
         with self.assertRaises(AssertionError) as caught:
             self.run_case(host=host)
-        self.assertIn("is served by the decoy rather than by the Panel",
+        self.assertIn("is served by the cover rather than by the Panel",
                       str(caught.exception))
 
     def test_a_site_without_a_404_document_is_rejected(self):
-        podman = _DecoyRoutePodman(site_output=(
-            f"file\tindex.html\t{_DECOY_ROUTE_INDEX_SHA}\t{len(_DECOY_ROUTE_INDEX)}\n"
+        podman = _CoverRoutePodman(site_output=(
+            f"file\tindex.html\t{_COVER_ROUTE_INDEX_SHA}\t{len(_COVER_ROUTE_INDEX)}\n"
         ))
         with self.assertRaises(AssertionError) as caught:
             self.run_case(podman=podman)
         self.assertIn("rendered no 404.html", str(caught.exception))
 
-    def test_a_panel_name_serving_the_decoy_page_is_rejected(self):
-        host = _DecoyRouteHost(pages={
-            "testbed.internal": _DECOY_ROUTE_INDEX,
-            "reality.testbed.internal": _DECOY_ROUTE_INDEX,
-            "probe.testbed.internal": _DECOY_ROUTE_INDEX,
-            "panel.testbed.internal": _DECOY_ROUTE_INDEX,
+    def test_a_panel_name_serving_the_cover_page_is_rejected(self):
+        host = _CoverRouteHost(pages={
+            "testbed.internal": _COVER_ROUTE_INDEX,
+            "reality.testbed.internal": _COVER_ROUTE_INDEX,
+            "probe.testbed.internal": _COVER_ROUTE_INDEX,
+            "panel.testbed.internal": _COVER_ROUTE_INDEX,
         })
         with self.assertRaises(AssertionError) as caught:
             self.run_case(host=host)
         self.assertIn("does not keep its own route", str(caught.exception))
 
-    def test_a_decoy_reachable_from_a_client_network_is_rejected(self):
-        podman = _DecoyRoutePodman(outcomes={"untrusted-master-9443": "CONNECTED"})
+    def test_a_cover_reachable_from_a_client_network_is_rejected(self):
+        podman = _CoverRoutePodman(outcomes={"untrusted-panel-9443": "CONNECTED"})
         with self.assertRaises(AssertionError) as caught:
             self.run_case(podman=podman)
         self.assertIn("reached 10.89.0.10:9443", str(caught.exception))
         self.assertIn("exposed to a client network", str(caught.exception))
 
     def test_a_network_that_cannot_reach_443_proves_nothing(self):
-        podman = _DecoyRoutePodman(outcomes={"client-worker-443": "TIMEOUT"})
+        podman = _CoverRoutePodman(outcomes={"client-node-443": "TIMEOUT"})
         with self.assertRaises(AssertionError) as caught:
             self.run_case(podman=podman)
         self.assertIn("could not reach 10.89.0.11:443", str(caught.exception))
 
     def test_the_scripts_run_the_shipped_decisions_and_read_the_running_tree(self):
-        podman = _DecoyRoutePodman()
+        podman = _CoverRoutePodman()
         self.run_case(podman=podman)
-        for role in ("master", "worker"):
+        for role in ("panel", "node"):
             with self.subTest(role=role):
                 route = podman.scripts[role]["route"]
                 self.assertIn("nginx -T", route)
                 self.assertIn("sport = :9443", route)
                 self.assertIn("openssl x509", route)
                 self.assertNotIn("zone", route)
-        self.assertIn("gowave-decoy.conf", podman.scripts["master"]["route"])
-        self.assertIn("gowave-worker-decoy.conf", podman.scripts["worker"]["route"])
-        self.assertIn("source", podman.scripts["master"]["decision"])
-        self.assertIn("gowave-node-auto.sh", podman.scripts["worker"]["decision"])
+        self.assertIn("gowave-cover.conf", podman.scripts["panel"]["route"])
+        self.assertIn("gowave-node-cover.conf", podman.scripts["node"]["route"])
+        self.assertIn("source", podman.scripts["panel"]["decision"])
+        self.assertIn("gowave-node-auto.sh", podman.scripts["node"]["decision"])
         self.assertIn(f"cover_domain_for {topology.PANEL_DOMAIN} 10.89.0.10",
-                      podman.scripts["master"]["decision"])
+                      podman.scripts["panel"]["decision"])
 
     def test_the_case_runs_after_the_cover_site_and_before_the_refusal_case(self):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         suite = multi_node.cases(_StubPodman(Path(tmp.name)))
         ids = [case.id for case in suite]
-        self.assertEqual(ids.count(multi_node.DECOY_ROUTE_CASE_ID), 1)
+        self.assertEqual(ids.count(multi_node.COVER_ROUTE_CASE_ID), 1)
         self.assertLess(ids.index(multi_node.COVER_SITE_CASE_ID),
-                        ids.index(multi_node.DECOY_ROUTE_CASE_ID))
-        self.assertLess(ids.index(multi_node.DECOY_ROUTE_CASE_ID),
+                        ids.index(multi_node.COVER_ROUTE_CASE_ID))
+        self.assertLess(ids.index(multi_node.COVER_ROUTE_CASE_ID),
                         ids.index(multi_node.COVER_UNRESOLVED_CASE_ID))
-        case = {case.id: case for case in suite}[multi_node.DECOY_ROUTE_CASE_ID]
-        self.assertEqual(case.timeout_seconds, multi_node.DECOY_ROUTE_TIMEOUT_SECONDS)
+        case = {case.id: case for case in suite}[multi_node.COVER_ROUTE_CASE_ID]
+        self.assertEqual(case.timeout_seconds, multi_node.COVER_ROUTE_TIMEOUT_SECONDS)
         self.assertEqual(case.topology, "multi-node")
 
 
@@ -3565,11 +3565,11 @@ def _cover_probe_output(probe, answers=None, apex_rendered="", reason=None):
     return "\n".join(lines) + "\n"
 
 
-_COVER_PROBE_IPS = {"master": _COVER_MASTER_IP, "worker": _COVER_WORKER_IP}
+_COVER_PROBE_IPS = {"panel": _COVER_PANEL_IP, "node": _COVER_NODE_IP}
 
 
-def _cover_worker_probe_output(probe, answers=None):
-    """The Worker's probe answer: the steered pair, and no apex decision at all."""
+def _cover_node_probe_output(probe, answers=None):
+    """The Node's probe answer: the steered pair, and no cover domain decision at all."""
     answers = probe["answers"] if answers is None else answers
     lines = [f"resolved\t{name}\t{value}" for name, value in answers.items()]
     lines.append(f"decision\t{probe['domain']}\t\t")
@@ -3579,7 +3579,7 @@ def _cover_worker_probe_output(probe, answers=None):
 def _cover_probe_outputs(override=None):
     """Every role's probe outputs, in the order the case runs them.
 
-    The overrides are the Master's, because a Worker has no decision to render or
+    The overrides are the Panel's, because a Node has no decision to render or
     to word: only a steered answer applies to its half.
     """
     override = override or {}
@@ -3588,23 +3588,23 @@ def _cover_probe_outputs(override=None):
         entries = []
         for probe in multi_node.cover_probe_matrix(server_ip, _COVER_OTHER_IP):
             changed = override.get(probe["label"], {})
-            if role == "master":
+            if role == "panel":
                 entries.append(_cover_probe_output(probe, **changed))
             else:
-                entries.append(_cover_worker_probe_output(
+                entries.append(_cover_node_probe_output(
                     probe, answers=changed.get("answers"),
                 ))
         outputs[role] = entries
     return outputs
 
 
-def _cover_state_output(domain, apex, answers, own, apex_rendered, reason,
+def _cover_state_output(domain, cover_domain, answers, own, apex_rendered, reason,
                         claims=(), lineages=None, site_bytes="4096"):
     """One role's state script output; `claims` may be a single line or a tuple."""
     if isinstance(claims, str):
         claims = (claims,)
     lines = [f"resolved\t{name}\t{answers.get(name, '')}"
-             for name in (apex, f"www.{apex}")]
+             for name in (cover_domain, f"www.{cover_domain}")]
     lines += [f"self\t{address}" for address in own]
     lines.append(f"decision\t{domain}\t{apex_rendered}\t{reason}")
     lines.append(f"site\t{multi_node.COVER_SITE_INDEX}\t{site_bytes}")
@@ -3615,42 +3615,42 @@ def _cover_state_output(domain, apex, answers, own, apex_rendered, reason,
 
 
 def _cover_default_states():
-    """One rendered Master and one Worker that owns no apex, as a healthy run leaves them."""
-    apex = topology.COVER_APEX
-    both = {apex: _COVER_MASTER_IP, f"www.{apex}": _COVER_MASTER_IP}
-    master = _cover_state_output(
-        topology.PANEL_DOMAIN, apex, both,
-        (_COVER_MASTER_IP, "203.0.114.10"), apex, "",
-        claims=(f"/etc/nginx/conf.d/gowave-decoy.conf:12:    server_name "
-                f"reality.{apex} {apex} www.{apex};"),
+    """One rendered Panel and one Node that owns no cover domain, as a healthy run leaves them."""
+    cover_domain = topology.COVER_DOMAIN
+    both = {cover_domain: _COVER_PANEL_IP, f"www.{cover_domain}": _COVER_PANEL_IP}
+    panel = _cover_state_output(
+        topology.PANEL_DOMAIN, cover_domain, both,
+        (_COVER_PANEL_IP, "203.0.114.10"), cover_domain, "",
+        claims=(f"/etc/nginx/conf.d/gowave-cover.conf:12:    server_name "
+                f"reality.{cover_domain} {cover_domain} www.{cover_domain};"),
         lineages={_COVER_LINEAGE: "X509v3 Subject Alternative Name:   "
-                                  f"DNS:reality.{apex}, DNS:{apex}, DNS:www.{apex}"},
+                                  f"DNS:reality.{cover_domain}, DNS:{cover_domain}, DNS:www.{cover_domain}"},
     )
-    worker = _cover_state_output(
-        topology.WORKER_DOMAIN, apex, both,
-        (_COVER_WORKER_IP,), "", "",
-        claims=("/etc/nginx/conf.d/gowave-worker-decoy.conf:12:    server_name "
-                f"worker-reality.{apex};",),
+    node = _cover_state_output(
+        topology.NODE_DOMAIN, cover_domain, both,
+        (_COVER_NODE_IP,), "", "",
+        claims=("/etc/nginx/conf.d/gowave-node-cover.conf:12:    server_name "
+                f"node-reality.{cover_domain};",),
         lineages={
-            "/etc/letsencrypt/live/worker-reality.testbed.internal/cert.pem":
-                "X509v3 Subject Alternative Name:   DNS:worker-reality.testbed.internal",
+            "/etc/letsencrypt/live/node-reality.testbed.internal/cert.pem":
+                "X509v3 Subject Alternative Name:   DNS:node-reality.testbed.internal",
         },
         site_bytes="4096",
     )
-    return {"master": master, "worker": worker}
+    return {"panel": panel, "node": node}
 
 
 class _CoverHost:
     """The topology surface the refusal case reads: zone, plan, and role names."""
 
-    target_name = "aio-master"
-    worker_name = "worker-01"
-    worker_domain = topology.WORKER_DOMAIN
-    worker_reality_domain = topology.WORKER_REALITY_DOMAIN
+    target_name = "aio-panel"
+    node_name = "node-01"
+    node_domain = topology.NODE_DOMAIN
+    node_reality_domain = topology.NODE_REALITY_DOMAIN
 
     class plan:
-        target_ip = _COVER_MASTER_IP
-        worker_ip = _COVER_WORKER_IP
+        target_ip = _COVER_PANEL_IP
+        node_ip = _COVER_NODE_IP
         echo_ip = _COVER_OTHER_IP
 
     def __init__(self):
@@ -3659,7 +3659,7 @@ class _CoverHost:
     def zone(self):
         return {
             "ttl": 60,
-            "records": {topology.PANEL_DOMAIN: {"A": [_COVER_MASTER_IP]}},
+            "records": {topology.PANEL_DOMAIN: {"A": [_COVER_PANEL_IP]}},
             "behavior": {"mode": "answer", "delay_ms": 0},
         }
 
@@ -3670,7 +3670,7 @@ class _CoverHost:
 class _CoverUnresolvedPodman:
     """Answers the steered probes in order and the role state from per-role facts."""
 
-    ROLES = {"aio-master": "master", "worker-01": "worker"}
+    ROLES = {"aio-panel": "panel", "node-01": "node"}
 
     def __init__(self, probe_outputs=None, states=None,
                  probe_returncode=0, state_returncode=0):
@@ -3679,7 +3679,7 @@ class _CoverUnresolvedPodman:
         self.probe_returncode = probe_returncode
         self.state_returncode = state_returncode
         self.scripts = {}
-        self.probes_run = {"master": 0, "worker": 0}
+        self.probes_run = {"panel": 0, "node": 0}
 
     def exec_bash(self, container, script, check=True, input_text=None, timeout=120):
         role = self.ROLES[container]
@@ -3702,12 +3702,12 @@ class _CoverUnresolvedProduct:
         self.podman = podman
         self.host = host or _CoverHost()
 
-    def require_worker(self):
+    def require_node(self):
         return self.host
 
 
 class TestCoverUnresolvedCase(unittest.TestCase):
-    """NGX-COVER-UNRESOLVED steers the apex pair and reads both roles' state."""
+    """NGX-COVER-UNRESOLVED steers the cover domain pair and reads both roles' state."""
 
     def _run(self, podman, host=None):
         product = _CoverUnresolvedProduct(podman, host)
@@ -3715,33 +3715,33 @@ class TestCoverUnresolvedCase(unittest.TestCase):
 
     def test_every_probe_refuses_and_names_the_records_it_withheld(self):
         evidence, _ = self._run(_CoverUnresolvedPodman())
-        apex = topology.COVER_APEX
-        www = f"www.{apex}"
-        probes = evidence["probes"]["master"]
+        cover_domain = topology.COVER_DOMAIN
+        www = f"www.{cover_domain}"
+        probes = evidence["probes"]["panel"]
         self.assertEqual(sorted(probes),
                          ["apex_missing", "both_elsewhere", "www_missing"])
         self.assertEqual([probe["apex_rendered"] for probe in probes.values()],
                          ["", "", ""])
         self.assertEqual(probes["www_missing"]["steered"],
-                         {apex: _COVER_MASTER_IP, www: ""})
+                         {cover_domain: _COVER_PANEL_IP, www: ""})
         self.assertEqual(probes["apex_missing"]["steered"],
-                         {apex: "", www: _COVER_MASTER_IP})
+                         {cover_domain: "", www: _COVER_PANEL_IP})
         self.assertEqual(probes["both_elsewhere"]["steered"],
-                         {apex: _COVER_OTHER_IP, www: _COVER_OTHER_IP})
-        self.assertIn(f"{www} does not resolve to {_COVER_MASTER_IP}",
+                         {cover_domain: _COVER_OTHER_IP, www: _COVER_OTHER_IP})
+        self.assertIn(f"{www} does not resolve to {_COVER_PANEL_IP}",
                       probes["www_missing"]["refusal"])
-        self.assertIn(f"— {apex} does not resolve",
+        self.assertIn(f"— {cover_domain} does not resolve",
                       probes["apex_missing"]["refusal"])
-        self.assertNotIn(f"www.{apex}", probes["apex_missing"]["refusal"],
-                         "the apex-only refusal named a record that did resolve")
-        self.assertIn(f"{apex} {www} do not resolve to {_COVER_MASTER_IP}",
+        self.assertNotIn(f"www.{cover_domain}", probes["apex_missing"]["refusal"],
+                         "the refusal for the cover domain alone named a record that did resolve")
+        self.assertIn(f"{cover_domain} {www} do not resolve to {_COVER_PANEL_IP}",
                       probes["both_elsewhere"]["refusal"])
 
-    def test_every_worker_probe_reports_no_apex_and_no_refusal(self):
+    def test_every_node_probe_reports_no_cover_domain_and_no_refusal(self):
         evidence, _ = self._run(_CoverUnresolvedPodman())
-        apex = topology.COVER_APEX
-        www = f"www.{apex}"
-        probes = evidence["probes"]["worker"]
+        cover_domain = topology.COVER_DOMAIN
+        www = f"www.{cover_domain}"
+        probes = evidence["probes"]["node"]
         self.assertEqual(sorted(probes),
                          ["apex_missing", "both_elsewhere", "www_missing"])
         self.assertEqual([probe["apex_rendered"] for probe in probes.values()],
@@ -3749,51 +3749,51 @@ class TestCoverUnresolvedCase(unittest.TestCase):
         self.assertEqual([probe["refusal"] for probe in probes.values()],
                          ["", "", ""])
         self.assertEqual(probes["www_missing"]["steered"],
-                         {apex: _COVER_WORKER_IP, www: ""})
+                         {cover_domain: _COVER_NODE_IP, www: ""})
         self.assertEqual(probes["apex_missing"]["steered"],
-                         {apex: "", www: _COVER_WORKER_IP})
+                         {cover_domain: "", www: _COVER_NODE_IP})
         self.assertEqual(probes["both_elsewhere"]["steered"],
-                         {apex: _COVER_OTHER_IP, www: _COVER_OTHER_IP})
+                         {cover_domain: _COVER_OTHER_IP, www: _COVER_OTHER_IP})
 
-    def test_the_master_that_holds_the_apex_shows_it_rendered(self):
+    def test_the_panel_that_holds_the_cover_domain_shows_it_rendered(self):
         evidence, _ = self._run(_CoverUnresolvedPodman())
-        master = evidence["master"]
-        self.assertEqual(master["server_ip"], _COVER_MASTER_IP)
-        self.assertEqual(master["apex_rendered"], topology.COVER_APEX)
-        self.assertEqual(master["cover_page_bytes"], 4096)
-        self.assertEqual(master["covered_by"], [_COVER_LINEAGE])
+        panel = evidence["panel"]
+        self.assertEqual(panel["server_ip"], _COVER_PANEL_IP)
+        self.assertEqual(panel["apex_rendered"], topology.COVER_DOMAIN)
+        self.assertEqual(panel["cover_page_bytes"], 4096)
+        self.assertEqual(panel["covered_by"], [_COVER_LINEAGE])
 
-    def test_the_worker_claims_neither_half_of_the_master_apex(self):
+    def test_the_node_claims_neither_half_of_the_panel_cover_domain(self):
         evidence, _ = self._run(_CoverUnresolvedPodman())
-        worker = evidence["worker"]
-        self.assertEqual(worker["apex_rendered"], "")
-        self.assertEqual(worker["decoy_names"], [topology.WORKER_REALITY_DOMAIN])
-        self.assertNotIn(topology.COVER_APEX, worker["claimed_names"])
-        self.assertNotIn(f"www.{topology.COVER_APEX}", worker["claimed_names"])
+        node = evidence["node"]
+        self.assertEqual(node["apex_rendered"], "")
+        self.assertEqual(node["cover_names"], [topology.NODE_REALITY_DOMAIN])
+        self.assertNotIn(topology.COVER_DOMAIN, node["claimed_names"])
+        self.assertNotIn(f"www.{topology.COVER_DOMAIN}", node["claimed_names"])
 
     def test_the_zone_is_steered_per_probe_and_then_restored(self):
         evidence, product = self._run(_CoverUnresolvedPodman())
         self.assertTrue(evidence["zone_restored"])
-        apex = topology.COVER_APEX
-        www = f"www.{apex}"
+        cover_domain = topology.COVER_DOMAIN
+        www = f"www.{cover_domain}"
         zones = product.host.zones
         # Six steered writes — one per role and probe — then the restore that the
         # state read needs and the restore the case guarantees.
         self.assertEqual(len(zones), 8)
-        www_missing, apex_missing, both_elsewhere, worker_first = zones[:4]
+        www_missing, apex_missing, both_elsewhere, node_first = zones[:4]
         self.assertNotIn(www, www_missing["records"])
-        self.assertEqual(www_missing["records"][apex], {"A": [_COVER_MASTER_IP]})
-        self.assertNotIn(apex, apex_missing["records"])
-        self.assertEqual(apex_missing["records"][www], {"A": [_COVER_MASTER_IP]})
-        self.assertEqual(both_elsewhere["records"][apex], {"A": [_COVER_OTHER_IP]})
+        self.assertEqual(www_missing["records"][cover_domain], {"A": [_COVER_PANEL_IP]})
+        self.assertNotIn(cover_domain, apex_missing["records"])
+        self.assertEqual(apex_missing["records"][www], {"A": [_COVER_PANEL_IP]})
+        self.assertEqual(both_elsewhere["records"][cover_domain], {"A": [_COVER_OTHER_IP]})
         self.assertEqual(both_elsewhere["records"][www], {"A": [_COVER_OTHER_IP]})
-        self.assertEqual(worker_first["records"][apex], {"A": [_COVER_WORKER_IP]},
+        self.assertEqual(node_first["records"][cover_domain], {"A": [_COVER_NODE_IP]},
                          "the probe must be steered towards the role that runs it")
         # The deployment domain keeps the answer the install published, and the
         # installed pair comes back, so a later case cannot inherit a steered zone.
         for zone in zones:
             self.assertEqual(zone["records"][topology.PANEL_DOMAIN],
-                             {"A": [_COVER_MASTER_IP]})
+                             {"A": [_COVER_PANEL_IP]})
         self.assertEqual(zones[-1], product.host.zone())
 
     def test_the_zone_is_restored_when_a_check_fails(self):
@@ -3805,19 +3805,19 @@ class TestCoverUnresolvedCase(unittest.TestCase):
         self.assertEqual(product.host.zones[-1], product.host.zone())
 
     def test_a_probe_the_fixture_answered_differently_is_rejected(self):
-        apex = topology.COVER_APEX
+        cover_domain = topology.COVER_DOMAIN
         podman = _CoverUnresolvedPodman(probe_outputs=_cover_probe_outputs({
-            "www_missing": {"answers": {apex: _COVER_MASTER_IP,
-                                        f"www.{apex}": _COVER_MASTER_IP}},
+            "www_missing": {"answers": {cover_domain: _COVER_PANEL_IP,
+                                        f"www.{cover_domain}": _COVER_PANEL_IP}},
         }))
         with self.assertRaises(AssertionError) as caught:
             self._run(podman)
         self.assertIn("cannot stand for the pair it was steered to withhold",
                       str(caught.exception))
 
-    def test_a_probe_that_renders_the_apex_is_rejected(self):
+    def test_a_probe_that_renders_the_cover_domain_is_rejected(self):
         podman = _CoverUnresolvedPodman(probe_outputs=_cover_probe_outputs({
-            "www_missing": {"apex_rendered": topology.COVER_APEX},
+            "www_missing": {"apex_rendered": topology.COVER_DOMAIN},
         }))
         with self.assertRaises(AssertionError) as caught:
             self._run(podman)
@@ -3825,11 +3825,11 @@ class TestCoverUnresolvedCase(unittest.TestCase):
                       str(caught.exception))
 
     def test_a_refusal_that_blames_the_wrong_record_is_rejected(self):
-        apex = topology.COVER_APEX
+        cover_domain = topology.COVER_DOMAIN
         podman = _CoverUnresolvedPodman(probe_outputs=_cover_probe_outputs({
             "www_missing": {"reason":
-                            f"Camouflage apex disabled — {apex} does not resolve "
-                            f"to {_COVER_MASTER_IP}, so HTTP-01 would fail."},
+                            f"Cover domain disabled — {cover_domain} does not resolve "
+                            f"to {_COVER_PANEL_IP}, so HTTP-01 would fail."},
         }))
         with self.assertRaises(AssertionError) as caught:
             self._run(podman)
@@ -3838,15 +3838,15 @@ class TestCoverUnresolvedCase(unittest.TestCase):
 
     def test_a_rendered_role_without_a_claiming_vhost_is_rejected(self):
         podman = _CoverUnresolvedPodman()
-        apex = topology.COVER_APEX
+        cover_domain = topology.COVER_DOMAIN
         states = dict(podman.states)
-        states["master"] = _cover_state_output(
-            topology.PANEL_DOMAIN, apex,
-            {apex: _COVER_MASTER_IP, f"www.{apex}": _COVER_MASTER_IP},
-            (_COVER_MASTER_IP,), apex, "",
-            claims=(f"/etc/nginx/conf.d/gowave-decoy.conf:12:    server_name "
-                    f"reality.{apex};",),
-            lineages={_COVER_LINEAGE: f"DNS:reality.{apex}, DNS:{apex}, DNS:www.{apex}"},
+        states["panel"] = _cover_state_output(
+            topology.PANEL_DOMAIN, cover_domain,
+            {cover_domain: _COVER_PANEL_IP, f"www.{cover_domain}": _COVER_PANEL_IP},
+            (_COVER_PANEL_IP,), cover_domain, "",
+            claims=(f"/etc/nginx/conf.d/gowave-cover.conf:12:    server_name "
+                    f"reality.{cover_domain};",),
+            lineages={_COVER_LINEAGE: f"DNS:reality.{cover_domain}, DNS:{cover_domain}, DNS:www.{cover_domain}"},
         )
         podman.states = states
         with self.assertRaises(AssertionError) as caught:
@@ -3855,15 +3855,15 @@ class TestCoverUnresolvedCase(unittest.TestCase):
 
     def test_a_rendered_role_without_a_lineage_for_the_pair_is_rejected(self):
         podman = _CoverUnresolvedPodman()
-        apex = topology.COVER_APEX
+        cover_domain = topology.COVER_DOMAIN
         states = dict(podman.states)
-        states["master"] = _cover_state_output(
-            topology.PANEL_DOMAIN, apex,
-            {apex: _COVER_MASTER_IP, f"www.{apex}": _COVER_MASTER_IP},
-            (_COVER_MASTER_IP,), apex, "",
-            claims=(f"/etc/nginx/conf.d/gowave-decoy.conf:12:    server_name "
-                    f"reality.{apex} {apex} www.{apex};",),
-            lineages={_COVER_LINEAGE: f"DNS:reality.{apex}"},
+        states["panel"] = _cover_state_output(
+            topology.PANEL_DOMAIN, cover_domain,
+            {cover_domain: _COVER_PANEL_IP, f"www.{cover_domain}": _COVER_PANEL_IP},
+            (_COVER_PANEL_IP,), cover_domain, "",
+            claims=(f"/etc/nginx/conf.d/gowave-cover.conf:12:    server_name "
+                    f"reality.{cover_domain} {cover_domain} www.{cover_domain};",),
+            lineages={_COVER_LINEAGE: f"DNS:reality.{cover_domain}"},
         )
         podman.states = states
         with self.assertRaises(AssertionError) as caught:
@@ -3872,15 +3872,15 @@ class TestCoverUnresolvedCase(unittest.TestCase):
 
     def test_a_rendered_role_without_a_page_is_rejected(self):
         podman = _CoverUnresolvedPodman()
-        apex = topology.COVER_APEX
+        cover_domain = topology.COVER_DOMAIN
         states = dict(podman.states)
-        states["master"] = _cover_state_output(
-            topology.PANEL_DOMAIN, apex,
-            {apex: _COVER_MASTER_IP, f"www.{apex}": _COVER_MASTER_IP},
-            (_COVER_MASTER_IP,), apex, "",
-            claims=(f"gowave-decoy.conf:12:    server_name reality.{apex} {apex} "
-                    f"www.{apex};",),
-            lineages={_COVER_LINEAGE: f"DNS:{apex}, DNS:www.{apex}"},
+        states["panel"] = _cover_state_output(
+            topology.PANEL_DOMAIN, cover_domain,
+            {cover_domain: _COVER_PANEL_IP, f"www.{cover_domain}": _COVER_PANEL_IP},
+            (_COVER_PANEL_IP,), cover_domain, "",
+            claims=(f"gowave-cover.conf:12:    server_name reality.{cover_domain} {cover_domain} "
+                    f"www.{cover_domain};",),
+            lineages={_COVER_LINEAGE: f"DNS:{cover_domain}, DNS:www.{cover_domain}"},
             site_bytes="",
         )
         podman.states = states
@@ -3888,55 +3888,55 @@ class TestCoverUnresolvedCase(unittest.TestCase):
             self._run(podman)
         self.assertIn("left no rendered cover page", str(caught.exception))
 
-    def test_a_worker_probe_that_decides_an_apex_is_rejected(self):
-        apex = topology.COVER_APEX
+    def test_a_node_probe_that_decides_an_cover_domain_is_rejected(self):
+        cover_domain = topology.COVER_DOMAIN
         outputs = _cover_probe_outputs()
-        probe = multi_node.cover_probe_matrix(_COVER_WORKER_IP, _COVER_OTHER_IP)[0]
-        outputs["worker"][0] = _cover_worker_probe_output(probe).replace(
+        probe = multi_node.cover_probe_matrix(_COVER_NODE_IP, _COVER_OTHER_IP)[0]
+        outputs["node"][0] = _cover_node_probe_output(probe).replace(
             f"decision\t{probe['domain']}\t\t",
-            f"decision\t{probe['domain']}\t{apex}\t",
+            f"decision\t{probe['domain']}\t{cover_domain}\t",
         )
         podman = _CoverUnresolvedPodman(probe_outputs=outputs)
         with self.assertRaises(AssertionError) as caught:
             self._run(podman)
-        self.assertIn("decided a cover apex it does not own", str(caught.exception))
+        self.assertIn("decided a cover domain it does not own", str(caught.exception))
 
-    def test_a_worker_decoy_that_names_the_master_apex_is_rejected(self):
+    def test_a_node_cover_that_names_the_panel_cover_domain_is_rejected(self):
         podman = _CoverUnresolvedPodman()
-        apex = topology.COVER_APEX
+        cover_domain = topology.COVER_DOMAIN
         states = dict(podman.states)
-        states["worker"] = states["worker"].replace(
-            f"server_name worker-reality.{apex};",
-            f"server_name worker-reality.{apex} {apex} www.{apex};",
+        states["node"] = states["node"].replace(
+            f"server_name node-reality.{cover_domain};",
+            f"server_name node-reality.{cover_domain} {cover_domain} www.{cover_domain};",
         )
         podman.states = states
         with self.assertRaises(AssertionError) as caught:
             self._run(podman)
         self.assertIn("owns no apex but a vhost still claims", str(caught.exception))
 
-    def test_a_worker_that_already_issued_the_lineage_is_rejected(self):
+    def test_a_node_that_already_issued_the_lineage_is_rejected(self):
         podman = _CoverUnresolvedPodman()
-        apex = topology.COVER_APEX
+        cover_domain = topology.COVER_DOMAIN
         states = dict(podman.states)
-        states["worker"] += (f"lineage\t/etc/letsencrypt/live/worker-reality.{apex}/cert.pem\t"
-                             f"DNS:worker-reality.{apex}, DNS:{apex}\n")
+        states["node"] += (f"lineage\t/etc/letsencrypt/live/node-reality.{cover_domain}/cert.pem\t"
+                             f"DNS:node-reality.{cover_domain}, DNS:{cover_domain}\n")
         podman.states = states
         with self.assertRaises(AssertionError) as caught:
             self._run(podman)
         self.assertIn("owns no apex but holds a lineage naming it", str(caught.exception))
 
-    def test_a_worker_decoy_naming_anything_else_is_rejected(self):
+    def test_a_node_cover_naming_anything_else_is_rejected(self):
         podman = _CoverUnresolvedPodman()
-        apex = topology.COVER_APEX
+        cover_domain = topology.COVER_DOMAIN
         states = dict(podman.states)
-        states["worker"] = states["worker"].replace(
-            f"server_name worker-reality.{apex};",
-            f"server_name worker-alias.{apex};",
+        states["node"] = states["node"].replace(
+            f"server_name node-reality.{cover_domain};",
+            f"server_name node-alias.{cover_domain};",
         )
         podman.states = states
         with self.assertRaises(AssertionError) as caught:
             self._run(podman)
-        self.assertIn("camouflage vhost has to name only", str(caught.exception))
+        self.assertIn("cover vhost has to name only", str(caught.exception))
 
     def test_a_state_that_cannot_be_read_is_rejected(self):
         podman = _CoverUnresolvedPodman(state_returncode=2)
@@ -3947,7 +3947,7 @@ class TestCoverUnresolvedCase(unittest.TestCase):
     def test_the_probe_scripts_run_the_shipped_decisions(self):
         # The installed payload is the fragile half, so both roles' scripts are
         # executed against the files this checkout ships.
-        apex = topology.COVER_APEX
+        cover_domain = topology.COVER_DOMAIN
         for role, server_ip in _COVER_PROBE_IPS.items():
             for probe in multi_node.cover_probe_matrix(server_ip, _COVER_OTHER_IP):
                 with self.subTest(role=role, probe=probe["label"]):
@@ -3960,13 +3960,13 @@ class TestCoverUnresolvedCase(unittest.TestCase):
                                          capture_output=True, text=True)
                     self.assertEqual(res.returncode, 0, res.stderr)
                     facts = multi_node.parse_cover_state(res.stdout)
-                    self.assertEqual(set(facts["resolved"]), {apex, f"www.{apex}"})
+                    self.assertEqual(set(facts["resolved"]), {cover_domain, f"www.{cover_domain}"})
                     self.assertEqual(list(facts["decisions"]), [probe["domain"]])
                     decision = facts["decisions"][probe["domain"]]
                     self.assertEqual(decision["apex"], "")
                     self.assertEqual(facts["apexdef"], [])
-                    if role == "master":
-                        self.assertIn("Camouflage apex disabled", decision["reason"])
+                    if role == "panel":
+                        self.assertIn("Cover domain disabled", decision["reason"])
                     else:
                         self.assertEqual(decision["reason"], "")
 
@@ -3974,42 +3974,42 @@ class TestCoverUnresolvedCase(unittest.TestCase):
         # The install already resolved these names through the same resolver, and
         # the fixture reloads its zone on a poll, so a probe that read once would
         # decide on the previous zone's answers.
-        probe = multi_node.cover_probe_matrix(_COVER_MASTER_IP, _COVER_OTHER_IP)[0]
-        script = multi_node.cover_probe_script("master", probe)
+        probe = multi_node.cover_probe_matrix(_COVER_PANEL_IP, _COVER_OTHER_IP)[0]
+        script = multi_node.cover_probe_script("panel", probe)
         self.assertIn(f"{{1..{multi_node.COVER_PROBE_SETTLE_ATTEMPTS}}}", script)
         self.assertIn(f"sleep {multi_node.COVER_PROBE_SETTLE_SECONDS}", script)
         self.assertIn("flush-caches", script)
         self.assertLess(script.index("flush-caches"), script.index("apex_ip=$(read_half"))
-        self.assertIn(f"want_apex={_COVER_MASTER_IP}", script)
+        self.assertIn(f"want_apex={_COVER_PANEL_IP}", script)
         self.assertIn("want_www=''", script)
         state = multi_node.cover_state_script(
-            "master", topology.PANEL_DOMAIN, _COVER_MASTER_IP,
-            {topology.COVER_APEX: _COVER_MASTER_IP,
-             f"www.{topology.COVER_APEX}": _COVER_MASTER_IP})
+            "panel", topology.PANEL_DOMAIN, _COVER_PANEL_IP,
+            {topology.COVER_DOMAIN: _COVER_PANEL_IP,
+             f"www.{topology.COVER_DOMAIN}": _COVER_PANEL_IP})
         self.assertLess(state.index("flush-caches"), state.index('apex_ip=$(read_half'))
 
     def test_the_installed_pair_is_read_from_the_published_zone(self):
         zone = _CoverHost().zone()
-        apex = topology.COVER_APEX
-        zone["records"][apex] = {"A": [_COVER_MASTER_IP]}
+        cover_domain = topology.COVER_DOMAIN
+        zone["records"][cover_domain] = {"A": [_COVER_PANEL_IP]}
         self.assertEqual(multi_node.cover_published_answers(zone),
-                         {apex: _COVER_MASTER_IP, f"www.{apex}": ""},
+                         {cover_domain: _COVER_PANEL_IP, f"www.{cover_domain}": ""},
                          "an absent half must be read as unanswered, not as unknown")
 
-    def test_the_state_script_reads_the_files_a_rendered_apex_leaves(self):
+    def test_the_state_script_reads_the_files_a_rendered_cover_domain_leaves(self):
         script = multi_node.cover_state_script(
-            "master", topology.PANEL_DOMAIN, _COVER_MASTER_IP,
+            "panel", topology.PANEL_DOMAIN, _COVER_PANEL_IP,
             multi_node.cover_published_answers(_CoverHost().zone()))
         for fragment in (multi_node.COVER_SITE_INDEX, "server_name", "subjectAltName",
                          "hostname -I", "getent ahostsv4"):
             self.assertIn(fragment, script)
         self.assertIn(f"source {topology.REPO_IN_CONTAINER}/modules/nginx.sh", script)
 
-    def test_the_worker_state_script_reads_the_payload_it_must_not_decide_from(self):
+    def test_the_node_state_script_reads_the_payload_it_must_not_decide_from(self):
         script = multi_node.cover_state_script(
-            "worker", topology.WORKER_DOMAIN, _COVER_WORKER_IP,
+            "node", topology.NODE_DOMAIN, _COVER_NODE_IP,
             multi_node.cover_published_answers(_CoverHost().zone()))
-        self.assertIn(multi_node.WORKER_PAYLOAD, script)
+        self.assertIn(multi_node.NODE_PAYLOAD, script)
         self.assertNotIn("$(cover_domain_for", script)
         self.assertNotIn("modules/nginx.sh", script)
         for fragment in (multi_node.COVER_SITE_INDEX, "server_name", "subjectAltName"):
@@ -4107,14 +4107,14 @@ class TestMtlsNegativeReport(unittest.TestCase):
         self.assertEqual(mtls.parse_negative_report("Traceback (most recent call last):\n{"), {})
         self.assertEqual(mtls.parse_negative_report(""), {})
 
-    def test_the_negative_script_targets_the_worker_and_keeps_the_payload_local(self):
+    def test_the_negative_script_targets_the_node_and_keeps_the_payload_local(self):
         script = mtls.negative_script("10.89.0.11", 3002)
-        self.assertIn('worker_ip = "10.89.0.11"', script)
+        self.assertIn('node_ip = "10.89.0.11"', script)
         self.assertIn("port = 3002", script)
         self.assertIn("extract_secret_key", script,
-                      "the Master's own extractor is the only accepted source")
+                      "the Panel's own extractor is the only accepted source")
         self.assertIn("SERVER_CERT_REJECTED", script,
-                      "a server-trust failure must not be reported as a Worker rejection")
+                      "a server-trust failure must not be reported as a Node rejection")
 
 
 class _MtlsProduct:
@@ -4149,7 +4149,7 @@ class _MtlsProduct:
         }
         self.connected = connected
 
-    def require_worker(self):
+    def require_node(self):
         return None
 
     def mtls_positive(self):
@@ -4166,7 +4166,7 @@ class _MtlsProduct:
 
     def panel_surface(self, case_id):
         return {"surface": {
-            "nodes": {"connected": {topology.WORKER_NODE_NAME: self.connected}},
+            "nodes": {"connected": {topology.NODE_NODE_NAME: self.connected}},
             "unauthenticated_nodes_status": 401,
         }}
 
@@ -4199,7 +4199,7 @@ class TestMtlsCases(unittest.TestCase):
     def test_http_200_sets_both_flags(self):
         facts = self._run(multi_node.case_mtls_http_classification, _MtlsProduct())
         self.assertTrue(facts["mtls_handshake_pass"])
-        self.assertTrue(facts["worker_http_health_pass"])
+        self.assertTrue(facts["node_http_health_pass"])
 
     def test_http_401_is_a_handshake_without_health(self):
         product = _MtlsProduct({"response": "unauthenticated",
@@ -4208,7 +4208,7 @@ class TestMtlsCases(unittest.TestCase):
             self._run(multi_node.case_mtls_http_classification, product)
         message = str(caught.exception)
         self.assertIn("MTLS_HANDSHAKE_PASS", message)
-        self.assertIn("WORKER_HTTP_HEALTH_PASS is not", message)
+        self.assertIn("NODE_HTTP_HEALTH_PASS is not", message)
 
     def test_a_handshake_that_never_happened_says_nothing_about_http(self):
         product = _MtlsProduct({"handshake_pass": False})
@@ -4218,7 +4218,7 @@ class TestMtlsCases(unittest.TestCase):
 
     def test_the_panel_registry_is_the_only_panel_authentication_proof(self):
         facts = self._run(multi_node.case_mtls_panel_auth, _MtlsProduct(connected=True))
-        self.assertTrue(facts["panel_worker_auth_pass"])
+        self.assertTrue(facts["panel_node_auth_pass"])
         for state in (False, None):
             product = _MtlsProduct(connected=state)
             with self.assertRaises(AssertionError) as caught:
@@ -4258,7 +4258,7 @@ class TestMtlsCases(unittest.TestCase):
             self._run(multi_node.case_mtls_mismatched_pair, accepted)
         self.assertIn("does not match", str(caught.exception))
 
-    def test_an_untrusted_ca_is_a_client_side_failure_not_a_worker_rejection(self):
+    def test_an_untrusted_ca_is_a_client_side_failure_not_a_node_rejection(self):
         facts = self._run(multi_node.case_mtls_untrusted_ca, _MtlsProduct())
         self.assertEqual(facts["untrusted_ca"]["outcome"], "SERVER_CERT_REJECTED")
         misclassified = _MtlsProduct(report=dict(
@@ -4292,7 +4292,7 @@ class TestMtlsCases(unittest.TestCase):
 
 
 class _RecordingPodman:
-    """A Podman stand-in that records what the mTLS probes ask the Master to run."""
+    """A Podman stand-in that records what the mTLS probes ask the Panel to run."""
 
     def __init__(self):
         self.exec_bash_calls = []
@@ -4310,7 +4310,7 @@ class _RecordingPodman:
 
 
 class TestMtlsProbeMemoization(unittest.TestCase):
-    """The probes run once per run, on the Master, and never carry the payload."""
+    """The probes run once per run, on the Panel, and never carry the payload."""
 
     def _product(self):
         import types
@@ -4320,12 +4320,12 @@ class TestMtlsProbeMemoization(unittest.TestCase):
         product.podman = podman
         product.topology = types.SimpleNamespace(
             target_name="aio-test",
-            plan=types.SimpleNamespace(worker_ip="10.89.0.11"),
+            plan=types.SimpleNamespace(node_ip="10.89.0.11"),
         )
         product.node_add_outcome = types.SimpleNamespace(ok=True)
         product.mtls_positive_facts = None
         product.mtls_negative_facts = None
-        product.master = types.SimpleNamespace(require_installed=lambda: None)
+        product.panel = types.SimpleNamespace(require_installed=lambda: None)
         return product, podman
 
     def test_the_positive_probe_runs_once_for_both_cases(self):
@@ -4337,7 +4337,7 @@ class TestMtlsProbeMemoization(unittest.TestCase):
         self.assertEqual(name, "aio-test")
         self.assertIn("extract_secret_key", script)
         self.assertIn("10.89.0.11", script)
-        self.assertIsNone(input_text, "the payload is extracted inside the Master")
+        self.assertIsNone(input_text, "the payload is extracted inside the Panel")
 
     def test_the_negative_probe_runs_once_and_keeps_the_payload_out_of_argv(self):
         product, podman = self._product()
@@ -4351,12 +4351,12 @@ class TestMtlsProbeMemoization(unittest.TestCase):
         self.assertIsNone(input_text)
 
 
-def worker_record(name=None, connected=True, uuid="uuid-digest", inbounds=("in-1", "in-2"),
+def node_record(name=None, connected=True, uuid="uuid-digest", inbounds=("in-1", "in-2"),
                   versions=None, status_message=""):
     """One Panel registry record, shaped like the cluster probe's own output."""
     return {
-        "name": name or topology.WORKER_NODE_NAME,
-        "address": topology.allocate_plan([]).worker_ip,
+        "name": name or topology.NODE_NODE_NAME,
+        "address": topology.allocate_plan([]).node_ip,
         "port": multi_node.NODE_PORT,
         "connected": connected,
         "uuid": uuid,
@@ -4388,7 +4388,7 @@ class _LifecycleProduct(multi_node.MultiNodeProduct):
     Only the network- and systemd-facing methods are replaced: the tuple
     selection, the Panel record reads and every assertion stay the product's own,
     so a test drives the same decision path the live run does and can script the
-    states a real Worker takes seconds or minutes to reach.
+    states a real Node takes seconds or minutes to reach.
     """
 
     def __init__(self, transfers=(), services=(), panel_connected=True, before=None,
@@ -4397,25 +4397,25 @@ class _LifecycleProduct(multi_node.MultiNodeProduct):
         super().__init__(_StubPodman(Path(self._root.name)))
         self.topology = type("Host", (), {
             "plan": topology.allocate_plan([]),
-            "worker_name": "worker-test",
-            "target_name": "master-test",
+            "node_name": "node-test",
+            "target_name": "panel-test",
         })()
         self.node_add_outcome = topology.InstallOutcome(0, "", "", 1.0, "node add")
-        self.before_record = dict(before or worker_record())
-        self.worker_template = dict(self.before_record)
+        self.before_record = dict(before or node_record())
+        self.node_template = dict(self.before_record)
         self.panel_connected = panel_connected
         self.main_pid = main_pid
-        self.master_address = self.topology.plan.target_ip
-        self.healthy = healthy or {"peers": [self.master_address], "node_service": "active"}
+        self.panel_address = self.topology.plan.target_ip
+        self.healthy = healthy or {"peers": [self.panel_address], "node_service": "active"}
         # One entry per control-probe poll; the last entry repeats, so a test scripts
         # "down, then up" by giving two sets and a permanent state by giving one.
-        self.peer_sets = [list(entry) for entry in (peer_sets or [[self.master_address]])]
+        self.peer_sets = [list(entry) for entry in (peer_sets or [[self.panel_address]])]
         self.peer_calls = 0
         self._transfers = list(transfers)
         self._services = list(services)
         self.transfer_calls = []
         self.service_calls = []
-        self.master.subscription_payloads = lambda case_id: {}
+        self.panel.subscription_payloads = lambda case_id: {}
 
     def cleanup(self):
         self._root.cleanup()
@@ -4424,26 +4424,26 @@ class _LifecycleProduct(multi_node.MultiNodeProduct):
     def require_installed(self):
         return self.topology
 
-    def require_worker(self):
+    def require_node(self):
         return self.topology
 
-    def set_worker_connected(self, connected):
+    def set_node_connected(self, connected):
         self.panel_connected = connected
 
     def cluster_facts(self, case_id):
-        worker = dict(self.worker_template)
-        worker["connected"] = self.panel_connected
-        master = dict(self.worker_template)
-        master.update({"name": multi_node.LOCAL_NODE_NAME, "connected": True})
-        return {"nodes": {"records": [worker, master]}}
+        node = dict(self.node_template)
+        node["connected"] = self.panel_connected
+        panel = dict(self.node_template)
+        panel.update({"name": multi_node.LOCAL_NODE_NAME, "connected": True})
+        return {"nodes": {"records": [node, panel]}}
 
-    def wait_for_worker_report(self, case_id):
+    def wait_for_node_report(self, case_id):
         return dict(self.before_record)
 
-    def worker_main_pid(self, case_id):
+    def node_main_pid(self, case_id):
         return self.main_pid
 
-    def worker_control_facts(self, case_id, timeout=120):
+    def node_control_facts(self, case_id, timeout=120):
         self.peer_calls += 1
         peers = self.peer_sets.pop(0) if len(self.peer_sets) > 1 else self.peer_sets[0]
         return {
@@ -4451,7 +4451,7 @@ class _LifecycleProduct(multi_node.MultiNodeProduct):
             "listeners": [str(multi_node.NODE_PORT)], "firewall": {},
         }
 
-    def worker_address_facts(self, case_id):
+    def node_address_facts(self, case_id):
         return dict(self.healthy)
 
     def node_transfer(self, case_id, node, inbound, client, expect_refusal=False):
@@ -4460,7 +4460,7 @@ class _LifecycleProduct(multi_node.MultiNodeProduct):
             raise AssertionError("the case made an unscripted transfer")
         return dict(self._transfers.pop(0))
 
-    def worker_service(self, action, case_id):
+    def node_service(self, action, case_id):
         self.service_calls.append(action)
         if not self._services:
             raise AssertionError(f"the case ran an unscripted systemctl {action}")
@@ -4475,7 +4475,7 @@ def stop_and_start(stop_state="inactive", start_state="active", start_returncode
     ]
 
 
-class TestWorkerOutageCase(unittest.TestCase):
+class TestNodeOutageCase(unittest.TestCase):
     """MN-OUTAGE fails closed on every way the degradation could be misread."""
 
     def product(self, **kwargs):
@@ -4500,7 +4500,7 @@ class TestWorkerOutageCase(unittest.TestCase):
     def test_the_degradation_is_observed_and_the_same_subscription_recovers(self):
         product = self.product(
             transfers=[
-                delivered(product_ip := topology.allocate_plan([]).data_worker_ip),
+                delivered(product_ip := topology.allocate_plan([]).data_node_ip),
                 refused(),
                 delivered(topology.allocate_plan([]).data_target_ip),
                 delivered(product_ip),
@@ -4509,84 +4509,84 @@ class TestWorkerOutageCase(unittest.TestCase):
         )
         with unittest.mock.patch.object(
             multi_node, "wait_until",
-            self.transition(lambda: product.set_worker_connected(False),
-                            lambda: product.set_worker_connected(True)),
+            self.transition(lambda: product.set_node_connected(False),
+                            lambda: product.set_node_connected(True)),
         ):
-            evidence = multi_node.case_worker_outage(product)
+            evidence = multi_node.case_node_outage(product)
         self.assertEqual([call[1] for call in product.transfer_calls],
-                         ["worker", "worker", "master", "worker"])
+                         ["node", "node", "panel", "node"])
         self.assertTrue(all(call[4] for call in product.transfer_calls),
                         "every fault-time transfer has to be refusal-tolerant")
         self.assertEqual(product.service_calls, ["stop", "start"])
-        self.assertTrue(evidence["panel_worker_offline"])
-        self.assertTrue(evidence["panel_master_connected"])
+        self.assertTrue(evidence["panel_node_offline"])
+        self.assertTrue(evidence["panel_panel_connected"])
         self.assertIsNone(evidence["refused_status"])
-        self.assertEqual(evidence["master_control_source_ip"],
+        self.assertEqual(evidence["panel_control_source_ip"],
                          topology.allocate_plan([]).data_target_ip)
         self.assertEqual(evidence["recovered_source_ip"],
-                         topology.allocate_plan([]).data_worker_ip)
+                         topology.allocate_plan([]).data_node_ip)
 
-    def test_a_worker_that_keeps_delivering_after_stopping_fails_the_case(self):
+    def test_a_node_that_keeps_delivering_after_stopping_fails_the_case(self):
         product = self.product(
-            transfers=[delivered(topology.allocate_plan([]).data_worker_ip),
-                       delivered(topology.allocate_plan([]).data_worker_ip)],
+            transfers=[delivered(topology.allocate_plan([]).data_node_ip),
+                       delivered(topology.allocate_plan([]).data_node_ip)],
             services=stop_and_start(),
         )
         with unittest.mock.patch.object(
             multi_node, "wait_until",
-            self.transition(lambda: product.set_worker_connected(False),
-                            lambda: product.set_worker_connected(True)),
+            self.transition(lambda: product.set_node_connected(False),
+                            lambda: product.set_node_connected(True)),
         ):
             with self.assertRaises(AssertionError) as caught:
-                multi_node.case_worker_outage(product)
+                multi_node.case_node_outage(product)
         self.assertIn("still carried a payload", str(caught.exception))
 
-    def test_a_fault_the_master_cannot_survive_is_not_attributed_to_the_worker(self):
+    def test_a_fault_the_panel_cannot_survive_is_not_attributed_to_the_node(self):
         product = self.product(
-            transfers=[delivered(topology.allocate_plan([]).data_worker_ip),
+            transfers=[delivered(topology.allocate_plan([]).data_node_ip),
                        refused(), refused()],
             services=stop_and_start(),
         )
         with unittest.mock.patch.object(
             multi_node, "wait_until",
-            self.transition(lambda: product.set_worker_connected(False),
-                            lambda: product.set_worker_connected(True)),
+            self.transition(lambda: product.set_node_connected(False),
+                            lambda: product.set_node_connected(True)),
         ):
             with self.assertRaises(AssertionError) as caught:
-                multi_node.case_worker_outage(product)
-        self.assertIn("cannot be attributed to the Worker", str(caught.exception))
+                multi_node.case_node_outage(product)
+        self.assertIn("cannot be attributed to the Node", str(caught.exception))
 
     def test_the_fault_is_removed_even_when_a_check_fails(self):
         product = self.product(
-            transfers=[delivered(topology.allocate_plan([]).data_worker_ip),
-                       delivered(topology.allocate_plan([]).data_worker_ip)],
+            transfers=[delivered(topology.allocate_plan([]).data_node_ip),
+                       delivered(topology.allocate_plan([]).data_node_ip)],
             services=stop_and_start(),
         )
         with unittest.mock.patch.object(
             multi_node, "wait_until",
-            self.transition(lambda: product.set_worker_connected(False),
-                            lambda: product.set_worker_connected(True)),
+            self.transition(lambda: product.set_node_connected(False),
+                            lambda: product.set_node_connected(True)),
         ):
             with self.assertRaises(AssertionError):
-                multi_node.case_worker_outage(product)
+                multi_node.case_node_outage(product)
         self.assertEqual(product.service_calls, ["stop", "start"],
                          "a failed case must still start the unit it stopped")
 
     def test_a_unit_that_does_not_come_back_fails_the_case(self):
         product = self.product(
-            transfers=[delivered(topology.allocate_plan([]).data_worker_ip),
+            transfers=[delivered(topology.allocate_plan([]).data_node_ip),
                        refused(),
                        delivered(topology.allocate_plan([]).data_target_ip)],
             services=stop_and_start(start_state="failed", start_returncode=1),
         )
         with unittest.mock.patch.object(
             multi_node, "wait_until",
-            self.transition(lambda: product.set_worker_connected(False),
-                            lambda: product.set_worker_connected(True)),
+            self.transition(lambda: product.set_node_connected(False),
+                            lambda: product.set_node_connected(True)),
         ):
             with self.assertRaises(AssertionError) as caught:
-                multi_node.case_worker_outage(product)
-        self.assertIn("left the Worker at 'failed'", str(caught.exception))
+                multi_node.case_node_outage(product)
+        self.assertIn("left the Node at 'failed'", str(caught.exception))
 
     def panel_and_dead_data_plane(self, *actions):
         """Let the connection waits follow a scripted state, but never let the data plane return."""
@@ -4601,9 +4601,9 @@ class TestWorkerOutageCase(unittest.TestCase):
 
         return poll
 
-    def test_a_worker_that_never_carries_the_subscription_again_fails_the_case(self):
+    def test_a_node_that_never_carries_the_subscription_again_fails_the_case(self):
         product = self.product(
-            transfers=[delivered(topology.allocate_plan([]).data_worker_ip),
+            transfers=[delivered(topology.allocate_plan([]).data_node_ip),
                        refused(),
                        delivered(topology.allocate_plan([]).data_target_ip)],
             services=stop_and_start(),
@@ -4611,23 +4611,23 @@ class TestWorkerOutageCase(unittest.TestCase):
         with unittest.mock.patch.object(
             multi_node, "wait_until",
             self.panel_and_dead_data_plane(
-                lambda: product.set_worker_connected(False),
-                lambda: product.set_worker_connected(True),
+                lambda: product.set_node_connected(False),
+                lambda: product.set_node_connected(True),
             ),
         ):
             with self.assertRaises(AssertionError) as caught:
-                multi_node.case_worker_outage(product)
+                multi_node.case_node_outage(product)
         self.assertIn("never carried the same subscription again", str(caught.exception))
 
-    def test_a_panel_that_never_reports_the_worker_offline_fails_the_wait(self):
+    def test_a_panel_that_never_reports_the_node_offline_fails_the_wait(self):
         product = self.product()
         with unittest.mock.patch.object(multi_node, "wait_until", lambda *args, **kwargs: False):
             with self.assertRaises(AssertionError) as caught:
-                product.wait_for_worker_connection(multi_node.OUTAGE_CASE_ID, False, 1)
+                product.wait_for_node_connection(multi_node.OUTAGE_CASE_ID, False, 1)
         self.assertIn("still reports", str(caught.exception))
 
 
-class TestWorkerPeerWait(unittest.TestCase):
+class TestNodePeerWait(unittest.TestCase):
     """The control dial is waited for, never inferred from the Panel's flag."""
 
     def product(self, **kwargs):
@@ -4644,26 +4644,26 @@ class TestWorkerPeerWait(unittest.TestCase):
 
         return poll
 
-    def test_the_dial_is_polled_until_the_masters_address_appears(self):
-        master = topology.allocate_plan([]).target_ip
-        product = self.product(peer_sets=[[], ["10.89.0.44"], [master]])
+    def test_the_dial_is_polled_until_the_panels_address_appears(self):
+        panel = topology.allocate_plan([]).target_ip
+        product = self.product(peer_sets=[[], ["10.89.0.44"], [panel]])
         with unittest.mock.patch.object(multi_node, "wait_until", self.poll()):
-            facts = product.wait_for_worker_peer(multi_node.RESTART_CASE_ID, 30)
-        self.assertEqual(product.peer_calls, 3, "a peer set without the Master is not the answer")
-        self.assertEqual(facts["peers"], [master])
+            facts = product.wait_for_node_peer(multi_node.RESTART_CASE_ID, 30)
+        self.assertEqual(product.peer_calls, 3, "a peer set without the Panel is not the answer")
+        self.assertEqual(facts["peers"], [panel])
         self.assertIn("peer_wait_seconds", facts)
 
     def test_a_dial_that_never_returns_fails_with_the_peers_it_saw(self):
         product = self.product(peer_sets=[[]])
         with unittest.mock.patch.object(multi_node, "wait_until", self.poll()):
             with self.assertRaises(AssertionError) as caught:
-                product.wait_for_worker_peer(multi_node.RESTART_CASE_ID, 30)
+                product.wait_for_node_peer(multi_node.RESTART_CASE_ID, 30)
         message = str(caught.exception)
         self.assertIn("did not come back within 30s", message)
         self.assertIn("peers none", message)
 
 
-class TestWorkerRestartCase(unittest.TestCase):
+class TestNodeRestartCase(unittest.TestCase):
     """MN-RESTART proves a new process came up without a new registration."""
 
     def product(self, **kwargs):
@@ -4681,63 +4681,63 @@ class TestWorkerRestartCase(unittest.TestCase):
     def test_the_restart_keeps_the_node_and_the_subscription_transfers(self):
         plan = topology.allocate_plan([])
         product = self.product(
-            transfers=[delivered(plan.data_worker_ip)],
+            transfers=[delivered(plan.data_node_ip)],
             services=[self.restart()],
         )
         with unittest.mock.patch.object(multi_node, "wait_until", self.poll_once()):
-            evidence = multi_node.case_worker_restart(product)
+            evidence = multi_node.case_node_restart(product)
         self.assertEqual(product.service_calls, ["restart"])
         self.assertEqual(evidence["unit_after_restart"], "active")
         self.assertEqual(evidence["main_pid_before"], "4242")
         self.assertEqual(evidence["main_pid_after"], "5151")
         self.assertEqual(evidence["panel_node_endpoint"],
-                         f"{plan.worker_ip}:{multi_node.NODE_PORT}")
-        self.assertEqual(evidence["recovered_source_ip"], plan.data_worker_ip)
+                         f"{plan.node_ip}:{multi_node.NODE_PORT}")
+        self.assertEqual(evidence["recovered_source_ip"], plan.data_node_ip)
 
     def test_a_process_that_was_not_replaced_fails_the_case(self):
         product = self.product(services=[self.restart(pid="4242")])
         with unittest.mock.patch.object(multi_node, "wait_until", self.poll_once()):
             with self.assertRaises(AssertionError) as caught:
-                multi_node.case_worker_restart(product)
+                multi_node.case_node_restart(product)
         self.assertIn("kept main PID", str(caught.exception))
 
     def test_a_failed_restart_fails_the_case(self):
         product = self.product(services=[self.restart(state="failed", returncode=1)])
         with self.assertRaises(AssertionError) as caught:
-            multi_node.case_worker_restart(product)
+            multi_node.case_node_restart(product)
         self.assertIn("systemctl restart gowave-node.service", str(caught.exception))
 
     def test_a_unit_that_is_not_active_after_the_restart_fails_the_case(self):
         product = self.product(services=[self.restart(state="activating")])
         with self.assertRaises(AssertionError) as caught:
-            multi_node.case_worker_restart(product)
+            multi_node.case_node_restart(product)
         self.assertIn("right after the restart", str(caught.exception))
 
-    def test_a_restart_that_re_registers_the_worker_fails_the_case(self):
+    def test_a_restart_that_re_registers_the_node_fails_the_case(self):
         product = self.product(transfers=[], services=[self.restart()])
-        product.worker_template["uuid"] = "another-uuid"
+        product.node_template["uuid"] = "another-uuid"
         with unittest.mock.patch.object(multi_node, "wait_until", self.poll_once()):
             with self.assertRaises(AssertionError) as caught:
-                multi_node.case_worker_restart(product)
-        self.assertIn("re-registered the Worker instead of restarting it",
+                multi_node.case_node_restart(product)
+        self.assertIn("re-registered the Node instead of restarting it",
                       str(caught.exception))
 
     def test_a_changed_inbound_assignment_fails_the_case(self):
         product = self.product(services=[self.restart()])
-        product.worker_template["inbounds"] = ["in-1"]
+        product.node_template["inbounds"] = ["in-1"]
         with unittest.mock.patch.object(multi_node, "wait_until", self.poll_once()):
             with self.assertRaises(AssertionError) as caught:
-                multi_node.case_worker_restart(product)
-        self.assertIn("now assigns the Worker", str(caught.exception))
+                multi_node.case_node_restart(product)
+        self.assertIn("now assigns the Node", str(caught.exception))
 
     def test_a_rejected_config_after_the_restart_fails_the_case(self):
         product = self.product(services=[self.restart()])
-        product.worker_template["state"] = {
+        product.node_template["state"] = {
             "connecting": False, "disabled": False, "status_message": "config rejected",
         }
         with unittest.mock.patch.object(multi_node, "wait_until", self.poll_once()):
             with self.assertRaises(AssertionError) as caught:
-                multi_node.case_worker_restart(product)
+                multi_node.case_node_restart(product)
         self.assertIn("node status message", str(caught.exception))
 
     def panel_and_dead_data_plane(self, *actions):
@@ -4761,13 +4761,13 @@ class TestWorkerRestartCase(unittest.TestCase):
             multi_node, "wait_until", self.panel_and_dead_data_plane(),
         ):
             with self.assertRaises(AssertionError) as caught:
-                multi_node.case_worker_restart(product)
+                multi_node.case_node_restart(product)
         self.assertIn("never carried the subscription captured before the restart",
                       str(caught.exception))
 
 
 class _ScriptedPodman:
-    """A podman stub that answers the Worker's unit commands with a fixed script output."""
+    """A podman stub that answers the Node's unit commands with a fixed script output."""
 
     def __init__(self, stdout, returncode=0, stderr=""):
         self.stdout = stdout
@@ -4782,17 +4782,17 @@ class _ScriptedPodman:
         })()
 
 
-class TestWorkerUnitControl(unittest.TestCase):
+class TestNodeUnitControl(unittest.TestCase):
     """The unit action is the operator's own and its exit code is never lost."""
 
     def product(self, stdout, returncode=0, stderr=""):
         product = multi_node.MultiNodeProduct.__new__(multi_node.MultiNodeProduct)
         product.podman = _ScriptedPodman(stdout, returncode, stderr)
         product.topology = type("Host", (), {
-            "worker_name": "worker-test", "plan": topology.allocate_plan([]),
+            "node_name": "node-test", "plan": topology.allocate_plan([]),
         })()
         product.node_add_outcome = topology.InstallOutcome(0, "", "", 1.0, "node add")
-        product.master = type("Master", (), {"require_installed": lambda self: None})()
+        product.panel = type("Panel", (), {"require_installed": lambda self: None})()
         return product, product.podman
 
     REPORT = (
@@ -4801,11 +4801,11 @@ class TestWorkerUnitControl(unittest.TestCase):
         "==mainpid\n0\n"
     )
 
-    def test_the_action_runs_against_the_workers_own_unit(self):
+    def test_the_action_runs_against_the_nodes_own_unit(self):
         product, podman = self.product(self.REPORT)
-        facts = product.worker_service("stop", multi_node.OUTAGE_CASE_ID)
+        facts = product.node_service("stop", multi_node.OUTAGE_CASE_ID)
         name, script = podman.scripts[0]
-        self.assertEqual(name, "worker-test")
+        self.assertEqual(name, "node-test")
         self.assertIn("systemctl stop gowave-node.service </dev/null", script)
         self.assertIn("rc=$?", script)
         self.assertEqual(facts["action"], "stop")
@@ -4818,14 +4818,14 @@ class TestWorkerUnitControl(unittest.TestCase):
             "==returncode\n1\n==active\nfailed\n==mainpid\n0\n",
             stderr="Job for gowave-node.service failed because the control process exited",
         )
-        facts = product.worker_service("restart", multi_node.RESTART_CASE_ID)
+        facts = product.node_service("restart", multi_node.RESTART_CASE_ID)
         self.assertEqual(facts["returncode"], 1)
         self.assertEqual(facts["state"], "failed")
         self.assertIn("control process exited", facts["detail"])
 
     def test_an_output_without_a_return_code_is_not_a_success(self):
         product, _ = self.product("")
-        facts = product.worker_service("start", multi_node.OUTAGE_CASE_ID)
+        facts = product.node_service("start", multi_node.OUTAGE_CASE_ID)
         self.assertIsNone(facts["returncode"])
         self.assertEqual(facts["detail"], "")
 
@@ -4837,13 +4837,13 @@ class _NginxConfigProduct(multi_node.MultiNodeProduct):
         self._root = tempfile.TemporaryDirectory()
         super().__init__(_StubPodman(Path(self._root.name)))
         self.topology = type("Host", (), {
-            "target_name": "master-test",
-            "worker_name": "worker-test",
-            "worker_domain": topology.WORKER_DOMAIN,
+            "target_name": "panel-test",
+            "node_name": "node-test",
+            "node_domain": topology.NODE_DOMAIN,
         })()
         self.node_add_outcome = topology.InstallOutcome(0, "", "", 1.0, "node add")
-        self.master.host = type("Host", (), {"target_name": "master-test"})()
-        self.master.outcome = topology.InstallOutcome(0, "", "", 1.0, "install")
+        self.panel.host = type("Host", (), {"target_name": "panel-test"})()
+        self.panel.outcome = topology.InstallOutcome(0, "", "", 1.0, "install")
         self.results = list(results)
         self.calls = []
         self.podman.exec_bash = self._exec_bash
@@ -4874,46 +4874,46 @@ class TestNginxConfigCase(unittest.TestCase):
                                     domain=container_domain)), 0),
         ]
 
-    def test_the_case_runs_the_contract_on_the_master_and_on_the_worker(self):
+    def test_the_case_runs_the_contract_on_the_panel_and_on_the_node(self):
         product = self.product(
-            self.phases(topology.PANEL_DOMAIN) + self.phases(topology.WORKER_DOMAIN),
+            self.phases(topology.PANEL_DOMAIN) + self.phases(topology.NODE_DOMAIN),
         )
         evidence = multi_node.case_nginx_config(product)
         self.assertEqual([call[0] for call in product.calls],
-                         ["master-test"] * 3 + ["worker-test"] * 3)
-        self.assertEqual(set(evidence), {"master", "worker"})
-        self.assertEqual(evidence["master"]["primary_domain"], topology.PANEL_DOMAIN)
-        self.assertEqual(evidence["worker"]["primary_domain"], topology.WORKER_DOMAIN)
+                         ["panel-test"] * 3 + ["node-test"] * 3)
+        self.assertEqual(set(evidence), {"panel", "node"})
+        self.assertEqual(evidence["panel"]["primary_domain"], topology.PANEL_DOMAIN)
+        self.assertEqual(evidence["node"]["primary_domain"], topology.NODE_DOMAIN)
         self.assertTrue(all(record["role"] for record in evidence.values()))
 
-    def test_the_master_is_validated_before_the_worker_is_touched(self):
+    def test_the_panel_is_validated_before_the_node_is_touched(self):
         product = self.product(
-            self.phases(topology.PANEL_DOMAIN) + self.phases(topology.WORKER_DOMAIN),
+            self.phases(topology.PANEL_DOMAIN) + self.phases(topology.NODE_DOMAIN),
         )
         multi_node.case_nginx_config(product)
         self.assertIn(topology.PANEL_DOMAIN, product.calls[0][1])
-        self.assertIn(topology.WORKER_DOMAIN, product.calls[3][1])
+        self.assertIn(topology.NODE_DOMAIN, product.calls[3][1])
 
-    def test_a_worker_finding_names_the_worker_and_the_reason(self):
-        broken_worker = nginx_probe("break", test=1, tail=BROKEN_TAIL, present=True,
-                                    domain=topology.WORKER_DOMAIN)
-        broken_worker["after_hook"]["worker_pids"] = ["4300"]
+    def test_a_node_finding_names_the_node_and_the_reason(self):
+        broken_node = nginx_probe("break", test=1, tail=BROKEN_TAIL, present=True,
+                                    domain=topology.NODE_DOMAIN)
+        broken_node["after_hook"]["worker_pids"] = ["4300"]
         product = self.product(
             self.phases(topology.PANEL_DOMAIN)
-            + [(json.dumps(nginx_probe("before", domain=topology.WORKER_DOMAIN)), 0),
-               (json.dumps(broken_worker), 0),
+            + [(json.dumps(nginx_probe("before", domain=topology.NODE_DOMAIN)), 0),
+               (json.dumps(broken_node), 0),
                (json.dumps(nginx_probe("restore", after_workers=("5100",),
-                                       domain=topology.WORKER_DOMAIN)), 0)]
+                                       domain=topology.NODE_DOMAIN)), 0)]
         )
         with self.assertRaises(AssertionError) as caught:
             multi_node.case_nginx_config(product)
         message = str(caught.exception)
-        self.assertIn("the Worker", message)
+        self.assertIn("the Node", message)
         self.assertIn("reloaded NGINX with an invalid configuration", message)
-        self.assertEqual(product.calls[-1][0], "worker-test",
-                         "the Worker's own tree has to be restored")
+        self.assertEqual(product.calls[-1][0], "node-test",
+                         "the Node's own tree has to be restored")
 
-    def test_a_case_without_a_provisioned_worker_is_blocked(self):
+    def test_a_case_without_a_provisioned_node_is_blocked(self):
         product = self.product([])
         product.node_add_outcome = None
         with self.assertRaises(CaseBlocked) as caught:
@@ -4947,29 +4947,29 @@ class TestTlsSurfaceCase(unittest.TestCase):
         calls = []
         with unittest.mock.patch.object(aio, "tls_surface_contract", self.contract(calls)):
             evidence = multi_node.case_tls_surface(product)
-        self.assertEqual([call["role"] for call in calls], ["the Master", "the Worker"])
+        self.assertEqual([call["role"] for call in calls], ["the Panel", "the Node"])
         self.assertEqual([call["domain"] for call in calls],
-                         [topology.PANEL_DOMAIN, topology.WORKER_DOMAIN])
+                         [topology.PANEL_DOMAIN, topology.NODE_DOMAIN])
         # Both roles answer their own cover page on `/`; the certificate SAN pin
         # is what still proves which role's vhost terminated the connection.
         self.assertEqual([call["status"] for call in calls], [200, 200])
-        self.assertEqual([call["container"] for call in calls], ["", "worker-test"])
+        self.assertEqual([call["container"] for call in calls], ["", "node-test"])
         self.assertEqual(set(call["case_id"] for call in calls), {aio.TLS_CASE_ID})
-        self.assertEqual(set(evidence), {"master", "worker"})
+        self.assertEqual(set(evidence), {"panel", "node"})
 
     def test_the_handshake_is_always_driven_from_the_control_machine(self):
         product = self.product()
         calls = []
         with unittest.mock.patch.object(aio, "tls_surface_contract", self.contract(calls)):
             multi_node.case_tls_surface(product)
-        self.assertTrue(all(call["host"] is product.master for call in calls),
+        self.assertTrue(all(call["host"] is product.panel for call in calls),
                         "no role may be probed from the host it runs on")
 
-    def test_a_worker_finding_names_the_worker_and_the_reason(self):
+    def test_a_node_finding_names_the_node_and_the_reason(self):
         product = self.product()
 
         def refuse(host, case_id, role, domain, expected_status, container="", path="/"):
-            if role == "the Worker":
+            if role == "the Node":
                 aio.require(case_id, False, f"{role}: the certificate names "
                             f"{domain!r} instead of {domain!r}")
             return {"role": role, "domain": domain}
@@ -4977,9 +4977,9 @@ class TestTlsSurfaceCase(unittest.TestCase):
         with unittest.mock.patch.object(aio, "tls_surface_contract", refuse):
             with self.assertRaises(AssertionError) as caught:
                 multi_node.case_tls_surface(product)
-        self.assertIn("the Worker", str(caught.exception))
+        self.assertIn("the Node", str(caught.exception))
 
-    def test_a_case_without_a_provisioned_worker_is_blocked(self):
+    def test_a_case_without_a_provisioned_node_is_blocked(self):
         product = self.product()
         product.node_add_outcome = None
         with self.assertRaises(CaseBlocked) as caught:
@@ -4987,10 +4987,10 @@ class TestTlsSurfaceCase(unittest.TestCase):
         self.assertIn(multi_node.NODE_ADD_CASE_ID, str(caught.exception))
 
 
-class TestMasterAccessCase(unittest.TestCase):
+class TestPanelAccessCase(unittest.TestCase):
     """FW-03 is only a firewall verdict when the denials are attributable.
 
-    The Master's rule set is read once here and the three origins report what
+    The Panel's rule set is read once here and the three origins report what
     they observed; every failure below is a way a green-looking case could in
     fact have proven nothing — a firewall that is off, a service that is down, a
     port nobody filtered, or a rule that never saw the packet.
@@ -5078,9 +5078,9 @@ class TestMasterAccessCase(unittest.TestCase):
                 "status": 200, "peer": {"tls_version": "TLSv1.3"},
             }},
             "http": {"returncode": 0, "probe": {
-                "status": 301, "headers": {"location": f"https://{topology.COVER_APEX}/"},
+                "status": 301, "headers": {"location": f"https://{topology.COVER_DOMAIN}/"},
             }},
-            "cover": topology.COVER_APEX,
+            "cover": topology.COVER_DOMAIN,
             "addresses": {
                 multi_node.ORIGIN_CONTROL_MACHINE: "10.89.0.11",
                 multi_node.ORIGIN_PUBLISHED: "203.0.114.11",
@@ -5089,7 +5089,7 @@ class TestMasterAccessCase(unittest.TestCase):
         }
 
     def contract(self, facts=None):
-        return multi_node.master_access_contract(facts or self.facts(), "FW-03")
+        return multi_node.panel_access_contract(facts or self.facts(), "FW-03")
 
     def test_the_four_origins_and_their_counters_are_evidence(self):
         evidence = self.contract()
@@ -5201,7 +5201,7 @@ class TestIpv6PolicyCase(unittest.TestCase):
                                 "line": f"-A {chain} -p tcp -m tcp --dport {port} -j DROP"}]
         return {"allows": allow_map, "blocks": block_map}
 
-    def master(self):
+    def panel(self):
         """The dual-stack role: both families carry the same decisions."""
         v6 = self.rules("ufw6-user-input", allows=(22, 80, 443), blocks=(3002,))
         v4 = self.rules("ufw-user-input", allows=(22, 80, 443), blocks=(3002,))
@@ -5231,7 +5231,7 @@ class TestIpv6PolicyCase(unittest.TestCase):
             },
         }
 
-    def worker(self):
+    def node(self):
         """The IPv4-only role: no address, no v6 chain, unchanged v4 rules."""
         v6 = self.rules("ufw6-user-input")
         v4 = self.rules("ufw-user-input", allows=(22, 80, 443), scoped={3002: "10.89.0.10"})
@@ -5272,10 +5272,10 @@ class TestIpv6PolicyCase(unittest.TestCase):
 
     def facts(self):
         return {
-            "master": self.master(),
-            "worker": self.worker(),
+            "panel": self.panel(),
+            "node": self.node(),
             "address": topology.IPV6_HOST_ADDRESS,
-            "master_paths": {
+            "panel_paths": {
                 "https": self.path("CONNECTED", port=443),
                 "http": self.path("CONNECTED", port=80),
                 # The node binds a wildcard on both families, so a probe from the
@@ -5284,7 +5284,7 @@ class TestIpv6PolicyCase(unittest.TestCase):
                 "node": self.path("CONNECTED", port=3002),
                 "panel-api": self.path("REFUSED", port=7443),
             },
-            "worker_paths": {
+            "node_paths": {
                 "ssh-port": self.path("UNREACHABLE", address="::1", port=22,
                                  detail="[Errno 99] Cannot assign requested address"),
             },
@@ -5296,33 +5296,33 @@ class TestIpv6PolicyCase(unittest.TestCase):
 
     def test_the_two_branches_are_evidence(self):
         evidence = self.contract()
-        self.assertTrue(evidence["master"]["v6_chain"])
-        self.assertEqual(evidence["master"]["declared"], "yes")
-        self.assertEqual(sorted(evidence["master"]["v6_listens"]),
+        self.assertTrue(evidence["panel"]["v6_chain"])
+        self.assertEqual(evidence["panel"]["declared"], "yes")
+        self.assertEqual(sorted(evidence["panel"]["v6_listens"]),
                          ["[::]:443", "[::]:80"])
-        self.assertEqual(evidence["master"]["paths"]["node"]["outcome"], "CONNECTED")
-        self.assertTrue(evidence["worker"]["kernel_disabled"])
-        self.assertEqual(evidence["worker"]["declared"], "no")
-        self.assertEqual(evidence["worker"]["v6_rules"]["allows"]["3002"], [])
+        self.assertEqual(evidence["panel"]["paths"]["node"]["outcome"], "CONNECTED")
+        self.assertTrue(evidence["node"]["kernel_disabled"])
+        self.assertEqual(evidence["node"]["declared"], "no")
+        self.assertEqual(evidence["node"]["v6_rules"]["allows"]["3002"], [])
         self.assertEqual(evidence["limitation"]["status"], "NOT_APPLICABLE")
 
     def test_a_host_with_ipv6_whose_firewall_declares_it_off_is_a_finding(self):
         facts = self.facts()
-        facts["master"]["ipv6"]["declared"] = "no"
+        facts["panel"]["ipv6"]["declared"] = "no"
         with self.assertRaises(AssertionError) as caught:
             self.contract(facts)
         self.assertIn("IPV6=no", str(caught.exception))
 
     def test_an_enabled_host_without_a_v6_chain_is_unfiltered(self):
         facts = self.facts()
-        facts["master"]["ipv6"]["active"] = False
+        facts["panel"]["ipv6"]["active"] = False
         with self.assertRaises(AssertionError) as caught:
             self.contract(facts)
         self.assertIn("no ufw6-user-input chain", str(caught.exception))
 
     def test_the_node_port_may_not_be_accepted_on_the_v6_stack(self):
         facts = self.facts()
-        facts["master"]["ipv6"]["allows"][3002] = self.rules(
+        facts["panel"]["ipv6"]["allows"][3002] = self.rules(
             "ufw6-user-input", allows=(3002,),
         )["allows"][3002]
         with self.assertRaises(AssertionError) as caught:
@@ -5331,21 +5331,21 @@ class TestIpv6PolicyCase(unittest.TestCase):
 
     def test_a_v6_chain_without_the_node_block_is_not_a_mirror(self):
         facts = self.facts()
-        facts["master"]["ipv6"]["blocks"][3002] = []
+        facts["panel"]["ipv6"]["blocks"][3002] = []
         with self.assertRaises(AssertionError) as caught:
             self.contract(facts)
         self.assertIn("no block for the local node port", str(caught.exception))
 
     def test_an_internal_port_published_on_v6_is_a_finding(self):
         facts = self.facts()
-        facts["master"]["ipv6"]["listens"]["[::]:7443"] = ["panel.conf"]
+        facts["panel"]["ipv6"]["listens"]["[::]:7443"] = ["panel.conf"]
         with self.assertRaises(AssertionError) as caught:
             self.contract(facts)
         self.assertIn("listen [::]` for the internal port 7443", str(caught.exception))
 
     def test_an_enabled_host_that_renders_no_v6_listener_did_not_read_the_kernel(self):
         facts = self.facts()
-        del facts["master"]["ipv6"]["listens"]["[::]:443"]
+        del facts["panel"]["ipv6"]["listens"]["[::]:443"]
         with self.assertRaises(AssertionError) as caught:
             self.contract(facts)
         self.assertIn("renders no `listen [::]` for port 443", str(caught.exception))
@@ -5354,7 +5354,7 @@ class TestIpv6PolicyCase(unittest.TestCase):
         # A rendered ``listen [::]:443`` that never became a socket is a config
         # file, not a service: the case has to read the live socket table.
         facts = self.facts()
-        facts["master"]["listeners"][443] = ["0.0.0.0"]
+        facts["panel"]["listeners"][443] = ["0.0.0.0"]
         with self.assertRaises(AssertionError) as caught:
             self.contract(facts)
         self.assertIn("binds no wildcard IPv6 socket", str(caught.exception))
@@ -5364,7 +5364,7 @@ class TestIpv6PolicyCase(unittest.TestCase):
         # the default policy between it and the node port, which is not the
         # decision the IPv4 rules make.
         facts = self.facts()
-        facts["master"]["ipv6"]["blocks"][3002] = [
+        facts["panel"]["ipv6"]["blocks"][3002] = [
             {"target": "DROP", "source": "::1",
              "line": "-A ufw6-user-input -s ::1/128 -p tcp -m tcp --dport 3002 -j DROP"},
         ]
@@ -5374,83 +5374,83 @@ class TestIpv6PolicyCase(unittest.TestCase):
 
     def test_a_panel_api_answered_over_v6_is_published(self):
         facts = self.facts()
-        facts["master_paths"]["panel-api"] = self.path("CONNECTED", port=7443)
+        facts["panel_paths"]["panel-api"] = self.path("CONNECTED", port=7443)
         with self.assertRaises(AssertionError) as caught:
             self.contract(facts)
         self.assertIn("keeps it unpublished", str(caught.exception))
 
     def test_a_v6_timeout_is_not_the_same_observation_as_no_socket(self):
         facts = self.facts()
-        facts["master_paths"]["panel-api"] = self.path("TIMEOUT", port=7443)
+        facts["panel_paths"]["panel-api"] = self.path("TIMEOUT", port=7443)
         with self.assertRaises(AssertionError) as caught:
             self.contract(facts)
         self.assertIn("timeout would mean the v6 rule set dropped a packet",
                       str(caught.exception))
 
-    def test_a_master_without_an_address_never_exercised_the_enabled_branch(self):
+    def test_a_panel_without_an_address_never_exercised_the_enabled_branch(self):
         facts = self.facts()
-        facts["master"]["ipv6"]["kernel_addresses"] = []
+        facts["panel"]["ipv6"]["kernel_addresses"] = []
         with self.assertRaises(AssertionError) as caught:
             self.contract(facts)
         self.assertIn("enabled branch was never reachable", str(caught.exception))
 
-    def test_an_ipv4_only_worker_declaring_v6_was_misread_by_the_install(self):
+    def test_an_ipv4_only_node_declaring_v6_was_misread_by_the_install(self):
         facts = self.facts()
-        facts["worker"]["ipv6"]["declared"] = "yes"
+        facts["node"]["ipv6"]["declared"] = "yes"
         with self.assertRaises(AssertionError) as caught:
             self.contract(facts)
         self.assertIn("misread the host", str(caught.exception))
 
-    def test_a_worker_with_v6_listeners_is_not_an_ipv4_only_host(self):
+    def test_a_node_with_v6_listeners_is_not_an_ipv4_only_host(self):
         facts = self.facts()
-        facts["worker"]["ipv6"]["listens"]["[::]:443"] = ["stream.conf"]
+        facts["node"]["ipv6"]["listens"]["[::]:443"] = ["stream.conf"]
         with self.assertRaises(AssertionError) as caught:
             self.contract(facts)
         self.assertIn("renders `listen [::]` entries", str(caught.exception))
 
-    def test_a_reachable_worker_over_v6_means_the_stack_was_never_absent(self):
+    def test_a_reachable_node_over_v6_means_the_stack_was_never_absent(self):
         facts = self.facts()
-        facts["worker_paths"]["ssh-port"] = self.path("CONNECTED", address="::1", port=22)
+        facts["node_paths"]["ssh-port"] = self.path("CONNECTED", address="::1", port=22)
         with self.assertRaises(AssertionError) as caught:
             self.contract(facts)
         self.assertIn("no IPv6' from 'IPv6 blocked", str(caught.exception))
 
     def test_enabling_v6_may_not_close_the_ipv4_port(self):
         facts = self.facts()
-        facts["master"]["allows"][443] = []
+        facts["panel"]["allows"][443] = []
         with self.assertRaises(AssertionError) as caught:
             self.contract(facts)
         self.assertIn("stopped publishing port 443 on IPv4", str(caught.exception))
 
-    def test_the_worker_keeps_its_scoped_control_port_allow(self):
+    def test_the_node_keeps_its_scoped_control_port_allow(self):
         facts = self.facts()
-        facts["worker"]["allows"][3002] = []
+        facts["node"]["allows"][3002] = []
         with self.assertRaises(AssertionError) as caught:
             self.contract(facts)
         self.assertIn("control port 3002", str(caught.exception))
 
 
 _ACME_TOKEN_SHA = hashlib.sha256(multi_node.ACME_CHALLENGE_TOKEN.encode("utf-8")).hexdigest()
-_ACME_MASTER_VHOST_LINES = (
+_ACME_PANEL_VHOST_LINES = (
     "7:    listen 80 default_server;",
     "8:    listen [::]:80;",
     "9:    server_name panel.testbed.internal reality.testbed.internal "
     "testbed.internal www.testbed.internal;",
     "14:        root /var/www/gowave-acme;",
 )
-_ACME_WORKER_VHOST_LINES = (
+_ACME_NODE_VHOST_LINES = (
     "3:    listen 80 default_server;",
-    "4:    server_name worker.testbed.internal worker-reality.testbed.internal;",
+    "4:    server_name node.testbed.internal node-reality.testbed.internal;",
     "6:        root /var/www/gowave-acme;",
 )
-_ACME_POST_CHANGE_MASTER_VHOST_LINES = (
+_ACME_POST_CHANGE_PANEL_VHOST_LINES = (
     "7:    listen 80 default_server;",
     "8:    listen [::]:80;",
     "9:    server_name panel2.testbed.internal reality2.testbed.internal "
     "testbed.internal www.testbed.internal;",
     "14:        root /var/www/gowave-acme;",
 )
-_ACME_POST_CHANGE_MASTER_MAP = (
+_ACME_POST_CHANGE_PANEL_MAP = (
     "map $ssl_preread_server_name $sni_backend {",
     "    panel2.testbed.internal 127.0.0.1:7443;",
     "    reality2.testbed.internal 127.0.0.1:8443;",
@@ -5477,14 +5477,14 @@ def _acme_vhost_output(lines, enabled=("gowave",), stale=(), webroot=True, prese
 class _Acme80Podman:
     """Both roles' port 80 trees, the client's probes, and the domain change."""
 
-    def __init__(self, master=None, master_after=None, worker=None, decoy=None,
+    def __init__(self, panel=None, panel_after=None, node=None, cover=None,
                  change_returncode=0, reapply_returncode=0):
-        self.master = master if master is not None else _acme_vhost_output(_ACME_MASTER_VHOST_LINES)
-        self.master_after = master_after if master_after is not None else (
-            _acme_vhost_output(_ACME_POST_CHANGE_MASTER_VHOST_LINES)
+        self.panel = panel if panel is not None else _acme_vhost_output(_ACME_PANEL_VHOST_LINES)
+        self.panel_after = panel_after if panel_after is not None else (
+            _acme_vhost_output(_ACME_POST_CHANGE_PANEL_VHOST_LINES)
         )
-        self.worker = worker if worker is not None else _acme_vhost_output(_ACME_WORKER_VHOST_LINES)
-        self.decoy = decoy if decoy is not None else (
+        self.node = node if node is not None else _acme_vhost_output(_ACME_NODE_VHOST_LINES)
+        self.cover = cover if cover is not None else (
             "9:    server_name reality2.testbed.internal testbed.internal "
             "www.testbed.internal;\n"
             "12:    ssl_certificate /etc/letsencrypt/live/reality2.testbed.internal/"
@@ -5495,15 +5495,15 @@ class _Acme80Podman:
         self.changed = False
         self.scripts = []
 
-    def master_tree(self):
-        return self.master_after if self.changed else self.master
+    def panel_tree(self):
+        return self.panel_after if self.changed else self.panel
 
     def exec_bash(self, container, script, check=True, input_text=None, timeout=120):
         self.scripts.append((container, script))
         if "node reapply" in script:
             return subprocess.CompletedProcess(
                 ["bash", "-lc"], self.reapply_returncode,
-                "", "state.json node 'worker-1' is missing address.\n"
+                "", "state.json node 'node-1' is missing address.\n"
                 if self.reapply_returncode else "")
         if "domain-change" in script:
             if self.change_returncode == 0:
@@ -5514,22 +5514,22 @@ class _Acme80Podman:
                 ["bash", "-lc"], 0,
                 f"challenge\t/var/www/gowave-acme\t{_ACME_TOKEN_SHA}\n", "")
         if "sites-enabled" in script:
-            output = self.master_tree() if container == "aio-master" else self.worker
+            output = self.panel_tree() if container == "aio-panel" else self.node
             return subprocess.CompletedProcess(["bash", "-lc"], 0, output, "")
         if "mapraw" in script:
-            if container == "worker-01":
-                map_lines = _DECOY_ROUTE_WORKER_MAP
-                lineages = _DECOY_ROUTE_WORKER_LINEAGES
+            if container == "node-01":
+                map_lines = _COVER_ROUTE_NODE_MAP
+                lineages = _COVER_ROUTE_NODE_LINEAGES
                 bound = {"443": ["0.0.0.0"], "9443": ["127.0.0.1"]}
             else:
-                map_lines = _ACME_POST_CHANGE_MASTER_MAP
+                map_lines = _ACME_POST_CHANGE_PANEL_MAP
                 lineages = _ACME_POST_CHANGE_LINEAGES
                 bound = {"443": ["0.0.0.0", "[::]"], "9443": ["127.0.0.1"]}
             return subprocess.CompletedProcess(
                 ["bash", "-lc"], 0,
-                _decoy_route_output(map_lines, lineages=lineages, bound=bound), "")
+                _cover_route_output(map_lines, lineages=lineages, bound=bound), "")
         if "ssl_certificate" in script:
-            return subprocess.CompletedProcess(["bash", "-lc"], 0, self.decoy, "")
+            return subprocess.CompletedProcess(["bash", "-lc"], 0, self.cover, "")
         return subprocess.CompletedProcess(["bash", "-lc"], 0, "", "")
 
     def exec(self, container, argv, check=True, input_text=None, timeout=120):
@@ -5539,18 +5539,18 @@ class _Acme80Podman:
 class _Acme80Host:
     """The two roles, their names, and the re-provision the case asks for."""
 
-    target_name = "aio-master"
+    target_name = "aio-panel"
     panel_domain = topology.PANEL_DOMAIN
     reality_domain = topology.REALITY_DOMAIN
-    worker_name = "worker-01"
-    worker_node_name = topology.WORKER_NODE_NAME
-    worker_domain = "worker.testbed.internal"
-    worker_reality_domain = "worker-reality.testbed.internal"
+    node_name = "node-01"
+    node_node_name = topology.NODE_NODE_NAME
+    node_domain = "node.testbed.internal"
+    node_reality_domain = "node-reality.testbed.internal"
 
     def __init__(self, status=None):
         self.status = status or {}
         self.zone_writes = []
-        self.plan = type("Plan", (), {"target_ip": "10.89.0.10", "worker_ip": "10.89.0.11"})()
+        self.plan = type("Plan", (), {"target_ip": "10.89.0.10", "node_ip": "10.89.0.11"})()
         self._zone = {"ttl": 60, "records": {}, "behavior": {"mode": "answer"}}
 
     def client_http(self, url, timeout=30, **kwargs):
@@ -5582,12 +5582,12 @@ class _Acme80Product:
         self.podman = podman
         self.host = host
 
-    def require_worker(self):
+    def require_node(self):
         return self.host
 
 
 class TestAcme80Case(unittest.TestCase):
-    """NGX-WORKER-ACME80: port 80 keeps renewing across a re-provision."""
+    """NGX-NODE-ACME80: port 80 keeps renewing across a re-provision."""
 
     def run_case(self, podman=None, host=None):
         podman = podman if podman is not None else _Acme80Podman()
@@ -5595,7 +5595,7 @@ class TestAcme80Case(unittest.TestCase):
         return multi_node.case_acme80(_Acme80Product(podman, host))
 
     def test_the_vhost_parser_reads_every_directive_it_checks(self):
-        facts = multi_node.parse_acme_vhost(_acme_vhost_output(_ACME_MASTER_VHOST_LINES))
+        facts = multi_node.parse_acme_vhost(_acme_vhost_output(_ACME_PANEL_VHOST_LINES))
         self.assertTrue(facts["present"])
         self.assertEqual(facts["listen"], ["80 default_server", "[::]:80"])
         self.assertIn("panel.testbed.internal", facts["server_name"])
@@ -5604,36 +5604,36 @@ class TestAcme80Case(unittest.TestCase):
         self.assertEqual(facts["enabled"], ["gowave"])
 
     def test_a_vhost_that_does_not_listen_on_80_is_rejected(self):
-        facts = multi_node.parse_acme_vhost(_acme_vhost_output(_ACME_MASTER_VHOST_LINES))
+        facts = multi_node.parse_acme_vhost(_acme_vhost_output(_ACME_PANEL_VHOST_LINES))
         facts["listen"] = ["443 ssl"]
         with self.assertRaises(AssertionError) as caught:
-            multi_node.require_acme_vhost("NGX-WORKER-ACME80", "the Master", facts,
+            multi_node.require_acme_vhost("NGX-NODE-ACME80", "the Panel", facts,
                                           ["panel.testbed.internal"], True)
         self.assertIn("does not listen on 80", str(caught.exception))
 
-    def test_a_master_vhost_without_default_server_is_rejected(self):
+    def test_a_panel_vhost_without_default_server_is_rejected(self):
         lines = tuple(line.replace(" default_server", "")
-                      for line in _ACME_MASTER_VHOST_LINES)
+                      for line in _ACME_PANEL_VHOST_LINES)
         facts = multi_node.parse_acme_vhost(_acme_vhost_output(lines))
         with self.assertRaises(AssertionError) as caught:
-            multi_node.require_acme_vhost("NGX-WORKER-ACME80", "the Master", facts,
+            multi_node.require_acme_vhost("NGX-NODE-ACME80", "the Panel", facts,
                                           ["panel.testbed.internal"], True)
         self.assertIn("default-server role is missing", str(caught.exception))
 
     def test_a_vhost_that_does_not_name_the_installed_domain_is_rejected(self):
-        facts = multi_node.parse_acme_vhost(_acme_vhost_output(_ACME_MASTER_VHOST_LINES))
+        facts = multi_node.parse_acme_vhost(_acme_vhost_output(_ACME_PANEL_VHOST_LINES))
         with self.assertRaises(AssertionError) as caught:
-            multi_node.require_acme_vhost("NGX-WORKER-ACME80", "the Master", facts,
+            multi_node.require_acme_vhost("NGX-NODE-ACME80", "the Panel", facts,
                                           ["panel2.testbed.internal"], True)
         self.assertIn("does not answer for ['panel2.testbed.internal']",
                       str(caught.exception))
 
     def test_a_vhost_serving_another_root_is_rejected(self):
         lines = tuple(line.replace("/var/www/gowave-acme", "/var/www/html")
-                      for line in _ACME_MASTER_VHOST_LINES)
+                      for line in _ACME_PANEL_VHOST_LINES)
         facts = multi_node.parse_acme_vhost(_acme_vhost_output(lines))
         with self.assertRaises(AssertionError) as caught:
-            multi_node.require_acme_vhost("NGX-WORKER-ACME80", "the Master", facts,
+            multi_node.require_acme_vhost("NGX-NODE-ACME80", "the Panel", facts,
                                           ["panel.testbed.internal"], True)
         self.assertIn("/var/www/html", str(caught.exception))
 
@@ -5648,18 +5648,18 @@ class TestAcme80Case(unittest.TestCase):
         host = _Acme80Host()
         evidence = self.run_case(podman=podman, host=host)
         reapply = [script for container, script in podman.scripts
-                   if container == "aio-master" and "node reapply" in script]
+                   if container == "aio-panel" and "node reapply" in script]
         self.assertEqual(len(reapply), 1)
         self.assertIn("gowave-auto.sh node reapply", reapply[0])
         self.assertEqual(evidence["reapply"]["returncode"], 0)
-        for role in ("master", "worker"):
+        for role in ("panel", "node"):
             with self.subTest(role=role):
                 self.assertEqual(evidence["roles"][role]["challenge"]["status"], 200)
                 self.assertEqual(evidence["roles"][role]["challenge"]["body_sha256"],
                                  _ACME_TOKEN_SHA)
                 self.assertEqual(
                     evidence["roles"][role]["after_reconfigure"]["challenge"]["status"], 200)
-        self.assertTrue(evidence["roles"]["worker"]["routes_unchanged"])
+        self.assertTrue(evidence["roles"]["node"]["routes_unchanged"])
 
     def test_a_re_apply_that_fails_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
@@ -5673,28 +5673,28 @@ class TestAcme80Case(unittest.TestCase):
         self.run_case(podman=podman, host=host)
         reapply = [script for container, script in podman.scripts if "node reapply" in script]
         self.assertEqual(len(reapply), 1)
-        self.assertIn(f"node reapply {host.worker_node_name}", reapply[0])
-        self.assertNotIn(host.worker_name, reapply[0])
+        self.assertIn(f"node reapply {host.node_node_name}", reapply[0])
+        self.assertNotIn(host.node_name, reapply[0])
 
-    def test_a_re_provision_that_moves_the_workers_routes_is_rejected(self):
+    def test_a_re_provision_that_moves_the_nodes_routes_is_rejected(self):
         class MovingPodman(_Acme80Podman):
             calls = 0
 
             def exec_bash(self, container, script, check=True, input_text=None, timeout=120):
-                if container == "worker-01" and "mapraw" in script:
+                if container == "node-01" and "mapraw" in script:
                     type(self).calls += 1
-                    map_lines = (_DECOY_ROUTE_WORKER_MAP if type(self).calls == 1 else (
-                        "map $ssl_preread_server_name $worker_dest {",
-                        "    worker.testbed.internal 127.0.0.1:7443;",
-                        "    worker-reality.testbed.internal 127.0.0.1:8443;",
+                    map_lines = (_COVER_ROUTE_NODE_MAP if type(self).calls == 1 else (
+                        "map $ssl_preread_server_name $node_dest {",
+                        "    node.testbed.internal 127.0.0.1:7443;",
+                        "    node-reality.testbed.internal 127.0.0.1:8443;",
                         "    testbed.internal 127.0.0.1:9443;",
                         "    default 127.0.0.1:8443;",
                         "}",
                     ))
                     return subprocess.CompletedProcess(
                         ["bash", "-lc"], 0,
-                        _decoy_route_output(map_lines,
-                                            lineages=_DECOY_ROUTE_WORKER_LINEAGES,
+                        _cover_route_output(map_lines,
+                                            lineages=_COVER_ROUTE_NODE_LINEAGES,
                                             bound={"443": ["0.0.0.0"], "9443": ["127.0.0.1"]}),
                         "")
                 return super().exec_bash(container, script, check=check,
@@ -5704,7 +5704,7 @@ class TestAcme80Case(unittest.TestCase):
             self.run_case(podman=MovingPodman())
         self.assertIn("reconfiguration changed a tree", str(caught.exception))
 
-    def test_the_domain_change_re_renders_the_decoy_and_drops_the_old_name(self):
+    def test_the_domain_change_re_renders_the_cover_and_drops_the_old_name(self):
         podman = _Acme80Podman()
         host = _Acme80Host()
         evidence = self.run_case(podman=podman, host=host)
@@ -5715,13 +5715,13 @@ class TestAcme80Case(unittest.TestCase):
         self.assertIn(multi_node.ACME_NEW_REALITY_DOMAIN,
                       evidence["after_domain_change"]["server_name"])
         self.assertEqual(evidence["after_domain_change"]["challenge"]["status"], 200)
-        self.assertEqual(evidence["decoy"]["certificate"],
+        self.assertEqual(evidence["cover"]["certificate"],
                          "/etc/letsencrypt/live/reality2.testbed.internal/fullchain.pem")
-        self.assertIn("reality2.testbed.internal", evidence["decoy"]["server_lines"][0])
+        self.assertIn("reality2.testbed.internal", evidence["cover"]["server_lines"][0])
 
     def test_a_stale_sites_enabled_entry_is_rejected(self):
-        podman = _Acme80Podman(master_after=_acme_vhost_output(
-            _ACME_POST_CHANGE_MASTER_VHOST_LINES,
+        podman = _Acme80Podman(panel_after=_acme_vhost_output(
+            _ACME_POST_CHANGE_PANEL_VHOST_LINES,
             enabled=("gowave", "old-panel"),
             stale=("/etc/nginx/sites-available/old-panel",),
         ))
@@ -5740,14 +5740,14 @@ class TestAcme80Case(unittest.TestCase):
         self.run_case(podman=podman, host=host)
         scripts = {container: [script for target, script in podman.scripts
                                if target == container] for container in
-                   ("aio-master", "worker-01")}
-        self.assertTrue(any(multi_node.ACME_MASTER_VHOST in script
-                            for script in scripts["aio-master"]))
-        self.assertTrue(any(multi_node.ACME_WORKER_VHOST in script
-                            for script in scripts["worker-01"]))
+                   ("aio-panel", "node-01")}
+        self.assertTrue(any(multi_node.ACME_PANEL_VHOST in script
+                            for script in scripts["aio-panel"]))
+        self.assertTrue(any(multi_node.ACME_NODE_VHOST in script
+                            for script in scripts["node-01"]))
         self.assertTrue(any(multi_node.ACME_CHALLENGE_TOKEN in script
-                            for script in scripts["worker-01"]))
-        change = [script for script in scripts["aio-master"] if "domain-change" in script]
+                            for script in scripts["node-01"]))
+        change = [script for script in scripts["aio-panel"] if "domain-change" in script]
         self.assertEqual(len(change), 1)
         self.assertIn("gowave-auto.sh domain-change", change[0])
         self.assertIn(multi_node.ACME_NEW_PANEL_DOMAIN, change[0])
@@ -5916,7 +5916,7 @@ class TestBackupProbeScript(unittest.TestCase):
 class _BackupPodman:
     """Both roles' archive creation, the probe, and the product's validator."""
 
-    ROLES = {"aio-master": "panel", "worker-01": "node"}
+    ROLES = {"aio-panel": "panel", "node-01": "node"}
 
     def __init__(self, facts=None, backup_returncode=None, verify_returncode=None,
                  verify_stdout="15-point preflight archive validation PASSED.\n"):
@@ -5957,8 +5957,8 @@ class _BackupPodman:
 
 
 class _BackupHost:
-    target_name = "aio-master"
-    worker_name = "worker-01"
+    target_name = "aio-panel"
+    node_name = "node-01"
 
 
 class _BackupProduct:
@@ -5966,7 +5966,7 @@ class _BackupProduct:
         self.podman = podman
         self.host = host
 
-    def require_worker(self):
+    def require_node(self):
         return self.host
 
 
@@ -5981,19 +5981,19 @@ class TestBackupCase(unittest.TestCase):
     def test_it_records_both_archives_and_only_their_inventory(self):
         podman = _BackupPodman()
         evidence = self.run_case(podman=podman)
-        master = evidence["roles"]["master"]
-        worker = evidence["roles"]["worker"]
-        self.assertEqual(master["type"], "panel")
-        self.assertEqual(master["path"], _BACKUP_PANEL_ARCHIVE)
-        self.assertEqual(master["mode"], "0o600")
-        self.assertEqual(master["members"], sorted(_BACKUP_PANEL_PATHS))
-        self.assertEqual(master["secret_keys"], {"opt/gowave/.env": ["APP_SECRET", "GOWAVE_PROXY"]})
-        self.assertEqual([path.rsplit("/", 1)[-1] for path in master["private_key_members"]],
+        panel = evidence["roles"]["panel"]
+        node = evidence["roles"]["node"]
+        self.assertEqual(panel["type"], "panel")
+        self.assertEqual(panel["path"], _BACKUP_PANEL_ARCHIVE)
+        self.assertEqual(panel["mode"], "0o600")
+        self.assertEqual(panel["members"], sorted(_BACKUP_PANEL_PATHS))
+        self.assertEqual(panel["secret_keys"], {"opt/gowave/.env": ["APP_SECRET", "GOWAVE_PROXY"]})
+        self.assertEqual([path.rsplit("/", 1)[-1] for path in panel["private_key_members"]],
                          ["privkey1.pem"])
-        self.assertIn("PASSED", master["validation"][0])
-        self.assertEqual(worker["type"], "node")
-        self.assertEqual(worker["members"], sorted(_BACKUP_NODE_PATHS))
-        self.assertEqual(worker["secret_keys"],
+        self.assertIn("PASSED", panel["validation"][0])
+        self.assertEqual(node["type"], "node")
+        self.assertEqual(node["members"], sorted(_BACKUP_NODE_PATHS))
+        self.assertEqual(node["secret_keys"],
                          {"opt/gowave-node/.env": ["NODE_PORT", "SECRET_KEY", "SNI_VERIFICATION"]})
         self.assertNotIn(_BACKUP_SECRET_SENTINEL, json.dumps(evidence))
 
@@ -6003,13 +6003,13 @@ class TestBackupCase(unittest.TestCase):
         created = [(container, script) for container, script in podman.scripts
                    if "gowave-auto.sh backup" in script]
         self.assertEqual([container for container, _ in created],
-                         ["aio-master", "worker-01"])
+                         ["aio-panel", "node-01"])
         self.assertIn("backup --type panel", created[0][1])
         self.assertIn("backup --type node", created[1][1])
         verified = [(container, script) for container, script in podman.scripts
                     if "gowave-backup.sh verify" in script]
         self.assertEqual([container for container, _ in verified],
-                         ["aio-master", "worker-01"])
+                         ["aio-panel", "node-01"])
         self.assertIn(f"verify {_BACKUP_PANEL_ARCHIVE} panel", verified[0][1])
         self.assertIn(f"verify {_BACKUP_NODE_ARCHIVE} node", verified[1][1])
 
@@ -6050,7 +6050,7 @@ class TestBackupCase(unittest.TestCase):
             self.run_case(podman=_BackupPodman(facts={"panel": _panel_facts(paths=paths)}))
         self.assertIn("forbids", str(caught.exception))
 
-    def test_a_panel_archive_that_sweeps_in_the_worker_fails_the_case(self):
+    def test_a_panel_archive_that_sweeps_in_the_node_fails_the_case(self):
         paths = _BACKUP_PANEL_PATHS + ("opt/gowave-node/.env",)
         with self.assertRaises(AssertionError) as caught:
             self.run_case(podman=_BackupPodman(facts={"panel": _panel_facts(paths=paths)}))
@@ -6062,13 +6062,13 @@ class TestBackupCase(unittest.TestCase):
                 env_keys={"opt/gowave/.env": ["GOWAVE_PROXY"]})}))
         self.assertIn("APP_SECRET", str(caught.exception))
 
-    def test_a_worker_archive_carrying_anything_else_fails_the_case(self):
+    def test_a_node_archive_carrying_anything_else_fails_the_case(self):
         paths = _BACKUP_NODE_PATHS + ("opt/gowave-node/gowave-node",)
         with self.assertRaises(AssertionError) as caught:
             self.run_case(podman=_BackupPodman(facts={"node": _node_facts(paths=paths)}))
         self.assertIn("credentials-only", str(caught.exception))
 
-    def test_a_worker_archive_without_its_secret_fails_the_case(self):
+    def test_a_node_archive_without_its_secret_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
             self.run_case(podman=_BackupPodman(facts={"node": _node_facts(
                 env_keys={"opt/gowave-node/.env": ["NODE_PORT"]})}))
@@ -6121,7 +6121,7 @@ class TestBackupCase(unittest.TestCase):
             def exec_bash(self, container, script, check=True, input_text=None, timeout=120):
                 result = super().exec_bash(container, script, check=check,
                                            input_text=input_text, timeout=timeout)
-                if "gowave-auto.sh backup" in script and container == "aio-master":
+                if "gowave-auto.sh backup" in script and container == "aio-panel":
                     return subprocess.CompletedProcess(
                         result.args, 0,
                         "Panel backup created successfully: "
@@ -6132,10 +6132,10 @@ class TestBackupCase(unittest.TestCase):
             path="/var/backups/gowave/custom-panel.tar.gz")})
         evidence = self.run_case(podman=podman)
         probed = [script for container, script in podman.scripts
-                  if container == "aio-master" and "tarfile" in script]
+                  if container == "aio-panel" and "tarfile" in script]
         self.assertEqual(len(probed), 1)
         self.assertIn("/var/backups/gowave/custom-panel.tar.gz", probed[0])
-        self.assertEqual(evidence["roles"]["master"]["path"],
+        self.assertEqual(evidence["roles"]["panel"]["path"],
                          "/var/backups/gowave/custom-panel.tar.gz")
 
     def test_the_case_reads_its_archives_before_the_lifecycle_block(self):
@@ -6200,8 +6200,8 @@ class _VolumeContext:
 class _VolumePodman:
     """The archive store as the container sees it, and the product's own writes."""
 
-    ROLES = {"aio-master": "master", "worker-01": "worker"}
-    LABELS = {"master": "Panel", "worker": "Node"}
+    ROLES = {"aio-panel": "panel", "node-01": "node"}
+    LABELS = {"panel": "Panel", "node": "Node"}
 
     def __init__(self, context, mountpoints, labelled, probes=None,
                  backup_returncode=None, archive_override=None,
@@ -6219,8 +6219,8 @@ class _VolumePodman:
     @property
     def archives(self):
         return {
-            "master": f"{topology.BACKUP_STORE}/{_VOLUME_PANEL_ARCHIVE}",
-            "worker": f"{topology.BACKUP_STORE}/{_VOLUME_NODE_ARCHIVE}",
+            "panel": f"{topology.BACKUP_STORE}/{_VOLUME_PANEL_ARCHIVE}",
+            "node": f"{topology.BACKUP_STORE}/{_VOLUME_NODE_ARCHIVE}",
         }
 
     def labelled_volumes(self):
@@ -6248,8 +6248,8 @@ class _VolumePodman:
 
 
 class _VolumeHost:
-    target_name = "aio-master"
-    worker_name = "worker-01"
+    target_name = "aio-panel"
+    node_name = "node-01"
 
     def __init__(self, volumes):
         self.backup_volumes = volumes
@@ -6260,7 +6260,7 @@ class _VolumeProduct:
         self.podman = podman
         self.host = host
 
-    def require_worker(self):
+    def require_node(self):
         return self.host
 
 
@@ -6276,14 +6276,14 @@ class TestBackupVolumeProbe(unittest.TestCase):
             self.assertIn(f"{field}=", script)
 
     def test_a_root_only_mount_of_its_own_is_accepted(self):
-        multi_node.require_backup_volume("MN-BACKUP-VOL", "the Master", {
+        multi_node.require_backup_volume("MN-BACKUP-VOL", "the Panel", {
             "target_type": "ext4", "root_type": "overlay",
             "owner": "root", "mode": "700", "mounts": "1",
         })
 
     def test_a_store_on_the_container_filesystem_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            multi_node.require_backup_volume("MN-BACKUP-VOL", "the Master", {
+            multi_node.require_backup_volume("MN-BACKUP-VOL", "the Panel", {
                 "target_type": "overlay", "root_type": "overlay",
                 "owner": "root", "mode": "700", "mounts": "1",
             })
@@ -6291,7 +6291,7 @@ class TestBackupVolumeProbe(unittest.TestCase):
 
     def test_a_missing_store_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            multi_node.require_backup_volume("MN-BACKUP-VOL", "the Master", {
+            multi_node.require_backup_volume("MN-BACKUP-VOL", "the Panel", {
                 "target_type": "missing", "root_type": "overlay",
                 "owner": "missing", "mode": "missing", "mounts": "0",
             })
@@ -6299,7 +6299,7 @@ class TestBackupVolumeProbe(unittest.TestCase):
 
     def test_a_store_readable_by_another_user_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            multi_node.require_backup_volume("MN-BACKUP-VOL", "the Master", {
+            multi_node.require_backup_volume("MN-BACKUP-VOL", "the Panel", {
                 "target_type": "ext4", "root_type": "overlay",
                 "owner": "root", "mode": "755", "mounts": "1",
             })
@@ -6307,7 +6307,7 @@ class TestBackupVolumeProbe(unittest.TestCase):
 
     def test_a_store_owned_by_a_normal_user_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            multi_node.require_backup_volume("MN-BACKUP-VOL", "the Master", {
+            multi_node.require_backup_volume("MN-BACKUP-VOL", "the Panel", {
                 "target_type": "ext4", "root_type": "overlay",
                 "owner": "gowave", "mode": "700", "mounts": "1",
             })
@@ -6315,7 +6315,7 @@ class TestBackupVolumeProbe(unittest.TestCase):
 
     def test_a_store_that_is_not_a_single_mount_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            multi_node.require_backup_volume("MN-BACKUP-VOL", "the Master", {
+            multi_node.require_backup_volume("MN-BACKUP-VOL", "the Panel", {
                 "target_type": "ext4", "root_type": "overlay",
                 "owner": "root", "mode": "700", "mounts": "0",
             })
@@ -6382,12 +6382,12 @@ class TestBackupVolumeCase(unittest.TestCase):
         self.artifact_dir = base / "artifacts"
         self.artifact_dir.mkdir()
         self.mountpoints = {}
-        for role in ("master", "worker"):
+        for role in ("panel", "node"):
             mountpoint = base / f"volume-{role}"
             mountpoint.mkdir()
             os.chmod(mountpoint, 0o700)
             self.mountpoints[role] = mountpoint
-        self.names = {role: f"backups-{role}-{_VOLUME_SUFFIX}" for role in ("master", "worker")}
+        self.names = {role: f"backups-{role}-{_VOLUME_SUFFIX}" for role in ("panel", "node")}
 
     def run_case(self, volumes=None, labelled=None, mountpoints=None, modes=None, **kwargs):
         mountpoints = mountpoints if mountpoints is not None else self.mountpoints
@@ -6396,7 +6396,7 @@ class TestBackupVolumeCase(unittest.TestCase):
         if volumes is None:
             volumes = {
                 role: {"name": self.names[role], "mountpoint": str(mountpoints[role])}
-                for role in ("master", "worker")
+                for role in ("panel", "node")
             }
         podman = _VolumePodman(
             _VolumeContext(self.artifact_dir), mountpoints,
@@ -6408,45 +6408,45 @@ class TestBackupVolumeCase(unittest.TestCase):
 
     def test_it_proves_both_roles_store_their_archive_on_a_run_owned_volume(self):
         evidence, _ = self.run_case()
-        master = evidence["roles"]["master"]
-        worker = evidence["roles"]["worker"]
-        self.assertEqual(master["volume"], self.names["master"])
-        self.assertEqual(master["filesystem"], "ext4")
-        self.assertEqual(master["root_filesystem"], "overlay")
-        self.assertEqual(master["owner"], "root")
-        self.assertEqual(master["directory_mode"], "700")
-        self.assertEqual(master["archive"], f"{topology.BACKUP_STORE}/{_VOLUME_PANEL_ARCHIVE}")
-        self.assertTrue(master["archive_on_volume"])
-        self.assertEqual(worker["archive"], f"{topology.BACKUP_STORE}/{_VOLUME_NODE_ARCHIVE}")
+        panel = evidence["roles"]["panel"]
+        node = evidence["roles"]["node"]
+        self.assertEqual(panel["volume"], self.names["panel"])
+        self.assertEqual(panel["filesystem"], "ext4")
+        self.assertEqual(panel["root_filesystem"], "overlay")
+        self.assertEqual(panel["owner"], "root")
+        self.assertEqual(panel["directory_mode"], "700")
+        self.assertEqual(panel["archive"], f"{topology.BACKUP_STORE}/{_VOLUME_PANEL_ARCHIVE}")
+        self.assertTrue(panel["archive_on_volume"])
+        self.assertEqual(node["archive"], f"{topology.BACKUP_STORE}/{_VOLUME_NODE_ARCHIVE}")
         self.assertEqual(evidence["artifacts"]["files"], 0)
         self.assertEqual(evidence["cleanup"]["labelled_volumes"], sorted(self.names.values()))
 
     def test_the_volume_is_inspected_before_the_product_writes_into_it(self):
         _, podman = self.run_case()
-        master = [script for container, script in podman.scripts
-                  if container == "aio-master"]
-        self.assertEqual(len(master), 2)
-        self.assertIn("root_type=", master[0])
-        self.assertIn("gowave-auto.sh backup", master[1])
-        self.assertIn("backup --type panel", master[1])
-        worker = [script for container, script in podman.scripts
-                  if container == "worker-01"]
-        self.assertIn("backup --type node", worker[1])
+        panel = [script for container, script in podman.scripts
+                  if container == "aio-panel"]
+        self.assertEqual(len(panel), 2)
+        self.assertIn("root_type=", panel[0])
+        self.assertIn("gowave-auto.sh backup", panel[1])
+        self.assertIn("backup --type panel", panel[1])
+        node = [script for container, script in podman.scripts
+                  if container == "node-01"]
+        self.assertIn("backup --type node", node[1])
 
     def test_a_store_that_is_part_of_the_image_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(probes={"master": _volume_probe_report(target_type="overlay")})
+            self.run_case(probes={"panel": _volume_probe_report(target_type="overlay")})
         self.assertIn("container layer", str(caught.exception))
 
     def test_a_store_readable_by_others_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(probes={"worker": _volume_probe_report(mode="755")})
+            self.run_case(probes={"node": _volume_probe_report(mode="755")})
         self.assertIn("readable by another user", str(caught.exception))
 
     def test_a_volume_named_outside_this_run_fails_the_case(self):
         volumes = {
             role: {"name": f"backups-{role}", "mountpoint": str(self.mountpoints[role])}
-            for role in ("master", "worker")
+            for role in ("panel", "node")
         }
         with self.assertRaises(AssertionError) as caught:
             self.run_case(volumes=volumes)
@@ -6459,26 +6459,26 @@ class TestBackupVolumeCase(unittest.TestCase):
 
     def test_a_host_mountpoint_readable_by_others_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(modes={"master": 0o755})
+            self.run_case(modes={"panel": 0o755})
         self.assertIn("not root-only", str(caught.exception))
 
     def test_a_role_without_an_archive_volume_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(volumes={"master": {
-                "name": self.names["master"],
-                "mountpoint": str(self.mountpoints["master"]),
+            self.run_case(volumes={"panel": {
+                "name": self.names["panel"],
+                "mountpoint": str(self.mountpoints["panel"]),
             }})
         self.assertIn("do not each carry an archive volume", str(caught.exception))
 
     def test_a_failed_creation_fails_the_case_with_the_product_error(self):
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(backup_returncode={"worker": 1})
+            self.run_case(backup_returncode={"node": 1})
         self.assertIn("could not write a node archive", str(caught.exception))
         self.assertIn("backup root is missing", str(caught.exception))
 
     def test_an_archive_outside_the_store_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(archive_override={"master": "/tmp/panel.tar.gz"})
+            self.run_case(archive_override={"panel": "/tmp/panel.tar.gz"})
         self.assertIn("not inside the archive store", str(caught.exception))
 
     def test_an_archive_that_never_reached_the_volume_fails_the_case(self):
@@ -6570,13 +6570,13 @@ def _write_format_archive(path, type_name, members):
 class _RejectPodman:
     """The product's archive verbs, with a configurable refusal per variant."""
 
-    def __init__(self, store, worker_store, state=None, node_state=None,
+    def __init__(self, store, node_store, state=None, node_state=None,
                  verify_returncode=0,
                  verify_stdout="15-point preflight archive validation PASSED.\n",
                  restore_returncode=None, restore_output=None, mutate_state=None,
                  node_digest_after=None):
         self.store = Path(store)
-        self.worker_store = Path(worker_store)
+        self.node_store = Path(node_store)
         self.state = dict(state or {"unit": "active", "nginx": "active",
                                     "env": "a" * 64, "db": "b" * 64, "snapshots": "0"})
         self.node_state = dict(node_state or {"digest": "c" * 64, "sentinel": "0",
@@ -6645,12 +6645,12 @@ class TestBackupRejectCase(unittest.TestCase):
         self.addCleanup(stack.close)
         base = Path(stack.enter_context(tempfile.TemporaryDirectory()))
         self.base = base
-        self.store = base / "volume-master"
-        self.worker_store = base / "volume-worker"
+        self.store = base / "volume-panel"
+        self.node_store = base / "volume-node"
         self.store.mkdir()
-        self.worker_store.mkdir()
+        self.node_store.mkdir()
         os.chmod(self.store, 0o700)
-        os.chmod(self.worker_store, 0o700)
+        os.chmod(self.node_store, 0o700)
         self.panel = _write_format_archive(
             self.store / _REJECT_PANEL_ARCHIVE, "panel", (
                 ("opt/gowave/gowave.db", b"SQLite format 3\x00" + b"\x00" * 512),
@@ -6658,21 +6658,21 @@ class TestBackupRejectCase(unittest.TestCase):
                 ("var/lib/gowave-auto-nginx/state.json", b'{"version": 1}\n'),
             ))
         self.node = _write_format_archive(
-            self.worker_store / _REJECT_NODE_ARCHIVE, "node", (
+            self.node_store / _REJECT_NODE_ARCHIVE, "node", (
                 ("opt/gowave-node/.env", b"SECRET_KEY=original\nNODE_PORT=2096\n"),
             ))
         self.volumes = {
-            "master": {"name": "backups-master-deadbeef", "mountpoint": str(self.store)},
-            "worker": {"name": "backups-worker-deadbeef", "mountpoint": str(self.worker_store)},
+            "panel": {"name": "backups-panel-deadbeef", "mountpoint": str(self.store)},
+            "node": {"name": "backups-node-deadbeef", "mountpoint": str(self.node_store)},
         }
 
     def run_case(self, **kwargs):
-        podman = _RejectPodman(self.store, self.worker_store, **kwargs)
+        podman = _RejectPodman(self.store, self.node_store, **kwargs)
         evidence = multi_node.case_backup_rejected(
             _VolumeProduct(podman, _VolumeHost(self.volumes)))
         return evidence, podman
 
-    def test_it_refuses_every_variant_and_leaves_the_master_untouched(self):
+    def test_it_refuses_every_variant_and_leaves_the_panel_untouched(self):
         evidence, _ = self.run_case()
         refused = {entry["variant"]: entry for entry in evidence["refused"]}
         self.assertEqual(sorted(refused), sorted(name for name, _ in multi_node.REJECT_VARIANTS))
@@ -6685,7 +6685,7 @@ class TestBackupRejectCase(unittest.TestCase):
         self.assertIn("required member: opt/gowave/gowave.db", refused["no-database"]["message"])
         self.assertIn("Checksum mismatch", refused["checksum"]["message"])
         self.assertIn("database integrity check", refused["sqlite"]["message"])
-        self.assertEqual(evidence["master_state"]["snapshots"], "0")
+        self.assertEqual(evidence["panel_state"]["snapshots"], "0")
         self.assertEqual(evidence["node_refused"]["returncode"], 1)
         self.assertEqual(evidence["control"]["panel"],
                          f"{topology.BACKUP_STORE}/{_REJECT_PANEL_ARCHIVE}")
@@ -6771,27 +6771,27 @@ class TestBackupRejectCase(unittest.TestCase):
             })
         self.assertIn("crashed the validator", str(caught.exception))
 
-    def test_a_refusal_that_changes_the_master_fails_the_case(self):
+    def test_a_refusal_that_changes_the_panel_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
             self.run_case(mutate_state={"rejected-checksum.tar.gz"})
-        self.assertIn("changed the Master", str(caught.exception))
+        self.assertIn("changed the Panel", str(caught.exception))
 
     def test_an_archive_the_product_refuses_before_the_case_corrupts_it_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
             self.run_case(verify_returncode=1)
         self.assertIn("would prove nothing", str(caught.exception))
 
-    def test_a_master_that_is_not_running_fails_the_case(self):
+    def test_a_panel_that_is_not_running_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
             self.run_case(state={"unit": "inactive", "nginx": "active", "env": "a" * 64,
                                  "db": "b" * 64, "snapshots": "0"})
         self.assertIn("a service that stays up afterwards would prove nothing",
                       str(caught.exception))
 
-    def test_a_worker_that_stops_answering_after_a_refusal_fails_the_case(self):
+    def test_a_node_that_stops_answering_after_a_refusal_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
             self.run_case(node_digest_after="e" * 64)
-        self.assertIn("after a refused Worker restore", str(caught.exception))
+        self.assertIn("after a refused Node restore", str(caught.exception))
 
     def test_the_case_runs_between_the_volume_proof_and_the_restore(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -6810,8 +6810,8 @@ _DUPLICATE_STATE = {
     "state_digest": "1" * 64,
     "journal_digest": "2" * 64,
     "journal_state": "NODE_ADD_COMMITTED",
-    "journal_node_name": topology.WORKER_NODE_NAME,
-    "state_nodes": ["local-node", topology.WORKER_NODE_NAME],
+    "journal_node_name": topology.NODE_NODE_NAME,
+    "state_nodes": ["local-node", topology.NODE_NODE_NAME],
     "state_addresses": ["10.0.0.1", "10.0.0.2"],
 }
 
@@ -6821,9 +6821,9 @@ _DUPLICATE_SURFACE = {
         "connected_count": 2,
         "inbound_count": 6,
         "inbound_digest": "d" * 64,
-        "names": ["local-node", topology.WORKER_NODE_NAME],
+        "names": ["local-node", topology.NODE_NODE_NAME],
         "endpoints": ["10.0.0.1:3002", "10.0.0.2:3002"],
-        "connected": {"local-node": True, topology.WORKER_NODE_NAME: True},
+        "connected": {"local-node": True, topology.NODE_NODE_NAME: True},
     },
     "profiles": {"count": 2, "inbound_digest": "e" * 64},
     "squads": {"count": 1, "mvp_inbound_digest": "f" * 64},
@@ -6833,10 +6833,10 @@ _DUPLICATE_SURFACE = {
 
 
 class _DuplicatePodman:
-    """The Master's registration record, its known_hosts and the operator's second `node add`."""
+    """The Panel's registration record, its known_hosts and the operator's second `node add`."""
 
     def __init__(self, record=None, returncode=1,
-                 output=f"{multi_node.DUPLICATE_ADD_REFUSAL} {topology.WORKER_NODE_NAME} "
+                 output=f"{multi_node.DUPLICATE_ADD_REFUSAL} {topology.NODE_NODE_NAME} "
                         f"for the node at 10.0.0.2; choose another name or remove that "
                         f"entry first.\n",
                  mutate=None, on_attempt=None):
@@ -6874,27 +6874,27 @@ class _DuplicatePodman:
 
 
 class _DuplicatePlan:
-    worker_ip = "10.0.0.2"
+    node_ip = "10.0.0.2"
     second_node_ip = "10.0.0.9"
 
 
 class _DuplicateHost:
-    target_name = "aio-master"
+    target_name = "aio-panel"
     plan = _DuplicatePlan()
 
     def __init__(self):
         self.pinned = []
 
     def node_add_script(self, name=None, address=None):
-        name = name or topology.WORKER_NODE_NAME
-        address = address or self.plan.worker_ip
+        name = name or topology.NODE_NODE_NAME
+        address = address or self.plan.node_ip
         return (
             f"bash {topology.REPO_IN_CONTAINER}/gowave-auto.sh node add "
             f"'{name}' '{address}' "
-            "'worker.testbed.internal' 'reality.testbed.internal'"
+            "'node.testbed.internal' 'reality.testbed.internal'"
         )
 
-    def pin_worker_address(self, address):
+    def pin_node_address(self, address):
         entry = f"{address} ssh-ed25519 AAAApinned"
         self.pinned.append(entry)
         return entry
@@ -6906,7 +6906,7 @@ class _DuplicateProduct:
         self.surface = surface
         self.host = _DuplicateHost()
 
-    def require_worker(self):
+    def require_node(self):
         return self.host
 
     def panel_surface(self, case_id):
@@ -6930,7 +6930,7 @@ class TestDuplicateAddCase(unittest.TestCase):
         container, script = podman.attempts[0]
         self.assertEqual(container, _DuplicateHost.target_name)
         self.assertIn("gowave-auto.sh node add", script)
-        self.assertIn(topology.WORKER_NODE_NAME, script)
+        self.assertIn(topology.NODE_NODE_NAME, script)
         self.assertEqual(evidence["refusal"], multi_node.DUPLICATE_ADD_REFUSAL)
         self.assertEqual(evidence["journal_state"], "NODE_ADD_COMMITTED")
         self.assertTrue(evidence["state_unchanged"])
@@ -6944,9 +6944,9 @@ class TestDuplicateAddCase(unittest.TestCase):
         evidence, podman = self.run_case()
         _container, script = podman.attempts[0]
         self.assertIn(f"'{_DuplicatePlan.second_node_ip}'", script)
-        self.assertNotIn(f"'{_DuplicatePlan.worker_ip}'", script)
+        self.assertNotIn(f"'{_DuplicatePlan.node_ip}'", script)
         self.assertEqual(evidence["second_address"], _DuplicatePlan.second_node_ip)
-        self.assertEqual(evidence["recorded_address"], _DuplicatePlan.worker_ip)
+        self.assertEqual(evidence["recorded_address"], _DuplicatePlan.node_ip)
 
     def test_the_second_address_is_pinned_and_the_pin_taken_out_again(self):
         evidence, podman = self.run_case()
@@ -6957,7 +6957,7 @@ class TestDuplicateAddCase(unittest.TestCase):
     def test_a_refusal_that_does_not_name_the_recorded_address_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
             self.run_case(output=f"{multi_node.DUPLICATE_ADD_REFUSAL} "
-                                 f"{topology.WORKER_NODE_NAME} for the node at 10.0.0.9\n")
+                                 f"{topology.NODE_NODE_NAME} for the node at 10.0.0.9\n")
         self.assertIn("does not name the address the record holds", str(caught.exception))
 
     def test_the_record_probe_reads_the_product_own_files(self):
@@ -6973,13 +6973,13 @@ class TestDuplicateAddCase(unittest.TestCase):
         self.assertNotIn("connected", inventory)
         self.assertNotIn("connected_count", inventory)
         flapped = copy.deepcopy(_DUPLICATE_SURFACE)
-        flapped["nodes"]["connected"][topology.WORKER_NODE_NAME] = False
+        flapped["nodes"]["connected"][topology.NODE_NODE_NAME] = False
         flapped["nodes"]["connected_count"] = 1
         self.assertEqual(multi_node.panel_inventory(flapped), inventory)
 
     def test_a_duplicate_that_is_accepted_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(returncode=0, output="Worker 'worker-1' successfully added and deployed.\n")
+            self.run_case(returncode=0, output="Node 'node-1' successfully added and deployed.\n")
         self.assertIn("exited 0", str(caught.exception))
 
     def test_a_refusal_without_the_existing_name_fails_the_case(self):
@@ -6990,7 +6990,7 @@ class TestDuplicateAddCase(unittest.TestCase):
     def test_a_traceback_instead_of_the_refusal_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
             self.run_case(output=f"{multi_node.DUPLICATE_ADD_REFUSAL}: "
-                                 f"{topology.WORKER_NODE_NAME} for the node at 10.0.0.2\n"
+                                 f"{topology.NODE_NODE_NAME} for the node at 10.0.0.2\n"
                                  "Traceback (most recent call last):\n"
                                  "KeyError: 'nodes'\n")
         self.assertIn("crashed instead of being refused", str(caught.exception))
@@ -7020,12 +7020,12 @@ class TestDuplicateAddCase(unittest.TestCase):
         self.assertIn("no completed registration", str(caught.exception))
 
     def test_a_journal_naming_another_node_fails_the_case(self):
-        record = dict(_DUPLICATE_STATE, journal_node_name="worker-9")
+        record = dict(_DUPLICATE_STATE, journal_node_name="node-9")
         with self.assertRaises(AssertionError) as caught:
             self.run_case(record=record)
         self.assertIn("instead of", str(caught.exception))
 
-    def test_a_state_file_without_the_worker_fails_the_case(self):
+    def test_a_state_file_without_the_node_fails_the_case(self):
         record = dict(_DUPLICATE_STATE, state_nodes=["local-node"])
         with self.assertRaises(AssertionError) as caught:
             self.run_case(record=record)
@@ -7357,11 +7357,11 @@ def _restore_verify_facts(**overrides):
 
 
 class _RestorePodman:
-    """Both roles' backups and restores, the Panel steps, and a Worker environment.
+    """Both roles' backups and restores, the Panel steps, and a Node environment.
 
-    The Worker's environment file is modelled rather than scripted: the marker
+    The Node's environment file is modelled rather than scripted: the marker
     append changes its digest, and a successful node restore puts the captured
-    bytes back, so a case that never restarted the Worker cannot pass.
+    bytes back, so a case that never restarted the Node cannot pass.
     """
 
     ENV_DIGEST = "a" * 64
@@ -7437,7 +7437,7 @@ class _RestorePodman:
         raise AssertionError(f"unexpected script in {container}: {script}")
 
 
-class _RestoreMaster:
+class _RestorePanel:
     def __init__(self, delivered=None):
         self.delivered = delivered or {"base64": 1, "xray-json": 2}
         self.tunnel_calls = []
@@ -7453,18 +7453,18 @@ class _RestoreMaster:
 
 
 class _RestoreHost:
-    target_name = "aio-master"
-    worker_name = "worker-01"
+    target_name = "aio-panel"
+    node_name = "node-01"
 
 
 class _RestoreProduct:
-    def __init__(self, podman, host=None, master=None):
+    def __init__(self, podman, host=None, panel=None):
         self.podman = podman
         self.host = host if host is not None else _RestoreHost()
-        self.master = master if master is not None else _RestoreMaster()
+        self.panel = panel if panel is not None else _RestorePanel()
         self.waits = []
 
-    def require_worker(self):
+    def require_node(self):
         return self.host
 
     def wait_for_nodes(self, case_id, expected):
@@ -7480,7 +7480,7 @@ class TestRestoreCase(unittest.TestCase):
         product = _RestoreProduct(podman)
         return multi_node.case_backup_restore(product), podman, product
 
-    def fail(self, **kwargs):
+    def refuse(self, **kwargs):
         with self.assertRaises(AssertionError) as caught:
             self.run_case(**kwargs)
         return str(caught.exception)
@@ -7488,28 +7488,28 @@ class TestRestoreCase(unittest.TestCase):
     def test_it_records_both_roles_and_the_restored_panel_state(self):
         evidence, podman, product = self.run_case()
 
-        master = evidence["roles"]["master"]
-        self.assertEqual(master["users_in_archive"], 3)
-        self.assertEqual(master["create_status"], 201)
-        self.assertEqual(sorted(master["representations"]), sorted(_RESTORE_REPRESENTATIONS))
-        worker = evidence["roles"]["worker"]
-        self.assertEqual(worker["environment_sha256"], _RestorePodman.ENV_DIGEST)
-        self.assertIs(worker["environment_restored"], True)
-        self.assertEqual(worker["unit"], "active")
-        self.assertEqual(sorted(evidence["restore"]), ["master", "worker"])
-        self.assertEqual(evidence["restore"]["master"]["type"], "panel")
-        self.assertEqual(evidence["restore"]["master"]["archive"], _RESTORE_PANEL_ARCHIVE)
-        self.assertEqual(evidence["restore"]["worker"]["type"], "node")
+        panel = evidence["roles"]["panel"]
+        self.assertEqual(panel["users_in_archive"], 3)
+        self.assertEqual(panel["create_status"], 201)
+        self.assertEqual(sorted(panel["representations"]), sorted(_RESTORE_REPRESENTATIONS))
+        node = evidence["roles"]["node"]
+        self.assertEqual(node["environment_sha256"], _RestorePodman.ENV_DIGEST)
+        self.assertIs(node["environment_restored"], True)
+        self.assertEqual(node["unit"], "active")
+        self.assertEqual(sorted(evidence["restore"]), ["node", "panel"])
+        self.assertEqual(evidence["restore"]["panel"]["type"], "panel")
+        self.assertEqual(evidence["restore"]["panel"]["archive"], _RESTORE_PANEL_ARCHIVE)
+        self.assertEqual(evidence["restore"]["node"]["type"], "node")
         self.assertIn("Restore completed and verified successfully.",
-                      evidence["restore"]["worker"]["tail"][-1])
+                      evidence["restore"]["node"]["tail"][-1])
         self.assertIs(evidence["panel"]["identity_restored"], True)
         self.assertEqual(evidence["panel"]["users_restored"], 4)
         self.assertTrue(all(evidence["panel"]["representations_identical"].values()))
         self.assertEqual(evidence["nodes"], {"count": 2, "connected_count": 2})
         self.assertEqual(evidence["data_plane"], {"base64": 1, "xray-json": 2})
         self.assertEqual(product.waits, [(multi_node.RESTORE_CASE_ID, 2)])
-        self.assertEqual(product.master.payload_calls, [multi_node.RESTORE_CASE_ID])
-        self.assertEqual(product.master.tunnel_calls, [(multi_node.RESTORE_CASE_ID, None)])
+        self.assertEqual(product.panel.payload_calls, [multi_node.RESTORE_CASE_ID])
+        self.assertEqual(product.panel.tunnel_calls, [(multi_node.RESTORE_CASE_ID, None)])
         self.assertEqual(podman.env_sentinel, "0")
 
     def test_it_captures_before_the_archive_and_verifies_after_the_restore(self):
@@ -7535,12 +7535,12 @@ class TestRestoreCase(unittest.TestCase):
         _, podman, _ = self.run_case()
         created = [(container, script) for container, script in podman.scripts
                    if "gowave-auto.sh backup" in script]
-        self.assertEqual([container for container, _ in created], ["aio-master", "worker-01"])
+        self.assertEqual([container for container, _ in created], ["aio-panel", "node-01"])
         self.assertIn("backup --type panel", created[0][1])
         self.assertIn("backup --type node", created[1][1])
         restored = [(container, script) for container, script in podman.scripts
                     if "gowave-auto.sh restore" in script]
-        self.assertEqual([container for container, _ in restored], ["aio-master", "worker-01"])
+        self.assertEqual([container for container, _ in restored], ["aio-panel", "node-01"])
         self.assertIn(f"restore {_RESTORE_PANEL_ARCHIVE} --type panel", restored[0][1])
         self.assertIn(f"restore {_RESTORE_NODE_ARCHIVE} --type node", restored[1][1])
 
@@ -7551,7 +7551,7 @@ class TestRestoreCase(unittest.TestCase):
         self.assertIn("--step verify", script)
         self.assertIn(f"--payload-dir {topology.PAYLOAD_MOUNT}", script)
 
-    def test_the_worker_probe_reports_a_fingerprint_rather_than_the_file(self):
+    def test_the_node_probe_reports_a_fingerprint_rather_than_the_file(self):
         script = multi_node.node_env_probe_script()
         self.assertIn(f"sha256sum {multi_node.RESTORE_NODE_ENV}", script)
         self.assertIn(f"grep -c '^{multi_node.RESTORE_SENTINEL_KEY}='", script)
@@ -7560,84 +7560,84 @@ class TestRestoreCase(unittest.TestCase):
         self.assertNotIn("cat ", script)
 
     def test_a_capture_that_did_not_create_the_client_fails_the_case(self):
-        message = self.fail(capture=_restore_capture_facts(create_status=400))
+        message = self.refuse(capture=_restore_capture_facts(create_status=400))
         self.assertIn("instead of 201", message)
 
     def test_a_capture_the_panel_did_not_read_back_fails_the_case(self):
-        message = self.fail(capture=_restore_capture_facts(readback_username_matches=False))
+        message = self.refuse(capture=_restore_capture_facts(readback_username_matches=False))
         self.assertIn("did not read back the client", message)
 
     def test_a_client_served_no_representation_fails_the_case(self):
-        message = self.fail(capture=_restore_capture_facts(
+        message = self.refuse(capture=_restore_capture_facts(
             representations=_restore_served(status=404)))
         self.assertIn("not served every representation", message)
 
     def test_a_delete_that_was_not_a_success_fails_the_case(self):
-        message = self.fail(mutate=_restore_mutate_facts(delete_status=500))
+        message = self.refuse(mutate=_restore_mutate_facts(delete_status=500))
         self.assertIn("instead of 204", message)
 
     def test_a_client_the_panel_still_lists_after_the_delete_fails_the_case(self):
-        message = self.fail(mutate=_restore_mutate_facts(user_present_after_delete=True))
+        message = self.refuse(mutate=_restore_mutate_facts(user_present_after_delete=True))
         self.assertIn("still lists the client", message)
 
     def test_a_subscription_that_survives_the_delete_fails_the_case(self):
-        message = self.fail(mutate=_restore_mutate_facts(
+        message = self.refuse(mutate=_restore_mutate_facts(
             subscription_after_delete_status=200))
         self.assertIn("still answered 200", message)
 
     def test_a_marker_that_could_not_be_written_fails_the_case(self):
-        message = self.fail(marker_returncode=1)
-        self.assertIn("could not mark the Worker environment", message)
+        message = self.refuse(marker_returncode=1)
+        self.assertIn("could not mark the Node environment", message)
 
     def test_a_marker_that_did_not_change_the_environment_fails_the_case(self):
-        message = self.fail(marker_changes=False)
+        message = self.refuse(marker_changes=False)
         self.assertIn("did not change after the injected marker", message)
 
     def test_a_backup_that_failed_fails_the_case_before_anything_is_destroyed(self):
-        message = self.fail(backup_returncode={"panel": 1})
+        message = self.refuse(backup_returncode={"panel": 1})
         self.assertIn("backup root is missing", message)
 
     def test_a_backup_that_named_no_archive_fails_the_case(self):
-        message = self.fail(silent_archives=True)
+        message = self.refuse(silent_archives=True)
         self.assertIn("did not name the archive", message)
 
     def test_a_restore_that_exited_unsuccessfully_fails_the_case(self):
-        message = self.fail(restore_returncode={"node": 1})
+        message = self.refuse(restore_returncode={"node": 1})
         self.assertIn("archive validation failed", message)
 
     def test_a_restore_that_did_not_report_its_own_success_fails_the_case(self):
-        message = self.fail(restore_stdout={"panel": "Restoring...\n"})
+        message = self.refuse(restore_stdout={"panel": "Restoring...\n"})
         self.assertIn("did not report its own success", message)
 
     def test_a_client_that_did_not_come_back_fails_the_case(self):
-        message = self.fail(verify=_restore_verify_facts(readback_status=404))
+        message = self.refuse(verify=_restore_verify_facts(readback_status=404))
         self.assertIn("did not come back", message)
 
     def test_a_restored_client_with_another_identity_fails_the_case(self):
-        message = self.fail(verify=_restore_verify_facts(short_uuid_restored=False))
+        message = self.refuse(verify=_restore_verify_facts(short_uuid_restored=False))
         self.assertIn("rather than the captured identity", message)
 
     def test_an_inventory_that_was_not_restored_fails_the_case(self):
-        message = self.fail(verify=_restore_verify_facts(
+        message = self.refuse(verify=_restore_verify_facts(
             inventory_restored=False, users_restored=2))
         self.assertIn("instead of the inventory the archive captured", message)
 
     def test_bytes_that_differ_after_the_restore_fail_the_case(self):
-        message = self.fail(verify=_restore_verify_facts(
+        message = self.refuse(verify=_restore_verify_facts(
             representations_identical={"base64": True, "xray-json": False,
                                        "mihomo": True, "clash": True, "singbox": True}))
         self.assertIn("not served the bytes it was served before", message)
 
-    def test_a_worker_environment_that_was_not_restored_fails_the_case(self):
-        message = self.fail(env_digest_restored=False)
+    def test_a_node_environment_that_was_not_restored_fails_the_case(self):
+        message = self.refuse(env_digest_restored=False)
         self.assertIn("did not restore its credentials", message)
 
-    def test_a_worker_environment_still_carrying_the_marker_fails_the_case(self):
-        message = self.fail(env_marker_cleared=False)
+    def test_a_node_environment_still_carrying_the_marker_fails_the_case(self):
+        message = self.refuse(env_marker_cleared=False)
         self.assertIn("still carries the injected", message)
 
-    def test_a_worker_that_is_not_active_after_the_restore_fails_the_case(self):
-        message = self.fail(unit="failed")
+    def test_a_node_that_is_not_active_after_the_restore_fails_the_case(self):
+        message = self.refuse(unit="failed")
         self.assertIn("gowave-node.service is 'failed'", message)
 
     def test_the_case_is_registered_after_the_backup_it_depends_on(self):
@@ -7652,7 +7652,7 @@ class TestRestoreCase(unittest.TestCase):
 
 
 class TestNodeEnvProbe(unittest.TestCase):
-    """The Worker fingerprint is one line of key=value facts, and nothing else."""
+    """The Node fingerprint is one line of key=value facts, and nothing else."""
 
     def test_it_reads_the_three_fields_the_probe_prints(self):
         facts = multi_node.parse_node_env_probe("digest=abc sentinel=0 active=active\n")
@@ -7688,27 +7688,27 @@ CLIENT_ADDRESS = "198.51.100.7"
 
 
 class TestPacketWrongHostCase(unittest.TestCase):
-    """MN-PKT-03: a correct Worker payload judged as the Master's has to fail.
+    """MN-PKT-03: a correct Node payload judged as the Panel's has to fail.
 
     Everything the egress half of the live sentence asks for is right in this
-    case — a 200, the right SNI, the Worker's own address — so the only thing
+    case — a 200, the right SNI, the Node's own address — so the only thing
     that can refuse it is the packet comparison. What this class holds is that
     the comparison is what decides, and that the case does not settle for
     computing FAIL without the harness actually refusing the case.
     """
 
-    def product(self, *, master_matched=0, worker_matched=3, status=200, worker_ip=True):
+    def product(self, *, panel_matched=0, node_matched=3, status=200, node_ip=True):
         product = _MatrixProduct()
         self.addCleanup(product.cleanup)
-        product.master.host = product.topology
-        product.master.outcome = topology.InstallOutcome(0, "", "", 1.0, "install")
+        product.panel.host = product.topology
+        product.panel.outcome = topology.InstallOutcome(0, "", "", 1.0, "install")
         inbound = matrix.inbound(product.matrix, "REALITY")
         port = ingress.listener_port(inbound)
         egress = (
-            str(product.topology.plan.data_worker_ip) if worker_ip
+            str(product.topology.plan.data_node_ip) if node_ip
             else str(product.topology.plan.data_target_ip)
         )
-        product.master.transfer_facts = lambda *args, **kwargs: {
+        product.panel.transfer_facts = lambda *args, **kwargs: {
             "status": status, "source_ip": egress,
         }
 
@@ -7716,34 +7716,34 @@ class TestPacketWrongHostCase(unittest.TestCase):
                     intended="", identity_port=ingress.IDENTITY_PORT,
                     probe_script=ingress.PROBE_SCRIPT, identity_engine=""):
             return ingress.Measurement(
-                port=port, intended=intended or "master", client=CLIENT_ADDRESS,
+                port=port, intended=intended or "panel", client=CLIENT_ADDRESS,
                 captures={
-                    "master": {"captured": master_matched,
-                               "sources": {CLIENT_ADDRESS: master_matched},
+                    "panel": {"captured": panel_matched,
+                               "sources": {CLIENT_ADDRESS: panel_matched},
                                "stopped_by": "harness", "drops": 0},
-                    "worker": {"captured": worker_matched,
-                               "sources": {CLIENT_ADDRESS: worker_matched},
+                    "node": {"captured": node_matched,
+                               "sources": {CLIENT_ADDRESS: node_matched},
                                "stopped_by": "harness", "drops": 0},
                 },
                 request=request(),
             )
 
-        product.master.bracket_request = bracket
+        product.panel.bracket_request = bracket
         return product
 
-    def test_a_worker_payload_the_master_did_not_carry_is_a_fail(self):
+    def test_a_node_payload_the_panel_did_not_carry_is_a_fail(self):
         evidence = multi_node.case_packet_wrong_host(self.product())
         self.assertEqual(evidence["verdict"], ingress.FAIL)
-        self.assertEqual(evidence["intended_host"], "master")
-        self.assertEqual(evidence["capturing_host"], "worker")
+        self.assertEqual(evidence["intended_host"], "panel")
+        self.assertEqual(evidence["capturing_host"], "node")
         self.assertEqual(evidence["intended_matched"], 0)
         self.assertEqual(evidence["capturing_matched"], 3)
         self.assertEqual(evidence["egress_source_ip"], evidence["egress_expected"])
-        self.assertEqual(evidence["worker_tuple"], "MN-DP-worker-REALITY-xray")
+        self.assertEqual(evidence["node_tuple"], "MN-DP-node-REALITY-xray")
 
-    def test_a_payload_that_also_reached_the_master_is_not_this_case(self):
+    def test_a_payload_that_also_reached_the_panel_is_not_this_case(self):
         with self.assertRaises(AssertionError) as caught:
-            multi_node.case_packet_wrong_host(self.product(master_matched=2))
+            multi_node.case_packet_wrong_host(self.product(panel_matched=2))
         self.assertIn("so the request was not the mislabelled one", str(caught.exception))
 
     def test_a_broken_transfer_is_refused_before_the_verdict(self):
@@ -7751,14 +7751,14 @@ class TestPacketWrongHostCase(unittest.TestCase):
             multi_node.case_packet_wrong_host(self.product(status=502))
         self.assertIn("would be reporting a broken transfer", str(caught.exception))
 
-    def test_an_egress_from_the_master_does_not_meet_the_sentence(self):
+    def test_an_egress_from_the_panel_does_not_meet_the_sentence(self):
         with self.assertRaises(AssertionError) as caught:
-            multi_node.case_packet_wrong_host(self.product(worker_ip=False))
+            multi_node.case_packet_wrong_host(self.product(node_ip=False))
         self.assertIn("the egress half of the sentence is not met", str(caught.exception))
 
     def test_no_capture_at_all_cannot_stand_in_for_a_wrong_host(self):
         with self.assertRaises(AssertionError) as caught:
-            multi_node.case_packet_wrong_host(self.product(worker_matched=0))
+            multi_node.case_packet_wrong_host(self.product(node_matched=0))
         self.assertIn("instead of FAIL", str(caught.exception))
 
     def test_a_fail_that_was_not_raised_is_refused(self):
@@ -7801,12 +7801,12 @@ class _CompensationContext:
 
 
 class _CompensationHost:
-    """The Worker the case addresses, with the fixture zone it steers."""
+    """The Node the case addresses, with the fixture zone it steers."""
 
     def __init__(self, root):
         self.plan = topology.allocate_plan([])
-        self.target_name = "master-test"
-        self.worker_name = "worker-test"
+        self.target_name = "panel-test"
+        self.node_name = "node-test"
         self.dns_dir = Path(root) / "dns"
         self.dns_dir.mkdir(parents=True, exist_ok=True)
         self.dns_zone_file().write_text(
@@ -7819,22 +7819,22 @@ class _CompensationHost:
     def write_dns_zone(self, data):
         self.dns_zone_file().write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
 
-    def pin_worker_address(self, address):
+    def pin_node_address(self, address):
         self.pinned = address
-        return f"{address} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIworkerkey"
+        return f"{address} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAInodekey"
 
 
 def compensation_cluster(host):
-    """A fresh Panel cluster: the Master, the Worker, and the node left behind."""
+    """A fresh Panel cluster: the Panel, the Node, and the node left behind."""
     return {
         "nodes": {
             "status": 200,
             "records": [
                 {"name": multi_node.LOCAL_NODE_NAME, "address": "127.0.0.1",
                  "port": multi_node.NODE_PORT, "connected": True},
-                {"name": topology.WORKER_NODE_NAME, "address": str(host.plan.worker_ip),
+                {"name": topology.NODE_NODE_NAME, "address": str(host.plan.node_ip),
                  "port": multi_node.NODE_PORT, "connected": True},
-                {"name": multi_node.SECOND_WORKER_NODE_NAME,
+                {"name": multi_node.SECOND_NODE_NODE_NAME,
                  "address": str(host.plan.second_node_ip), "port": multi_node.NODE_PORT,
                  "connected": True},
             ],
@@ -7842,9 +7842,9 @@ def compensation_cluster(host):
         "hosts": {
             "status": 200,
             "records": [
-                {"address": multi_node.SECOND_WORKER_DOMAIN, "sni": ""},
-                {"address": multi_node.SECOND_WORKER_REALITY_DOMAIN,
-                 "sni": multi_node.SECOND_WORKER_REALITY_DOMAIN},
+                {"address": multi_node.SECOND_NODE_DOMAIN, "sni": ""},
+                {"address": multi_node.SECOND_NODE_REALITY_DOMAIN,
+                 "sni": multi_node.SECOND_NODE_REALITY_DOMAIN},
             ],
         },
     }
@@ -7855,7 +7855,7 @@ class _CompensationPodman:
 
     Each answer is replaceable, so a test damages exactly the field its guard
     reads: the resolver's reply, the watcher's start, the operator's output, the
-    journal it left behind, or the Worker's own aftermath.
+    journal it left behind, or the Node's own aftermath.
     """
 
     def __init__(self, root, host):
@@ -7863,13 +7863,13 @@ class _CompensationPodman:
         self.host = host
         self.scripts = []
         self.resolution = {
-            multi_node.SECOND_WORKER_DOMAIN: [str(host.plan.second_node_ip)],
-            multi_node.SECOND_WORKER_REALITY_DOMAIN: [str(host.plan.second_node_ip)],
-            multi_node.SECOND_WORKER_VISION_DOMAIN: ["gaierror"],
+            multi_node.SECOND_NODE_DOMAIN: [str(host.plan.second_node_ip)],
+            multi_node.SECOND_NODE_REALITY_DOMAIN: [str(host.plan.second_node_ip)],
+            multi_node.SECOND_NODE_VISION_DOMAIN: ["gaierror"],
         }
         self.address = subprocess.CompletedProcess(
             ["bash"], 0,
-            f"2: eth0    inet {host.plan.worker_ip}/24 scope global eth0\n"
+            f"2: eth0    inet {host.plan.node_ip}/24 scope global eth0\n"
             f"2: eth0    inet {host.plan.second_node_ip}/24 scope global secondary eth0\n",
             "",
         )
@@ -7881,26 +7881,26 @@ class _CompensationPodman:
             "journal": {
                 "op": "node_add",
                 "state": "NODE_ADD_ROLLBACK_REQUIRED",
-                "transaction_id": f"node_add_{multi_node.SECOND_WORKER_NODE_NAME}",
-                "node_name": multi_node.SECOND_WORKER_NODE_NAME,
+                "transaction_id": f"node_add_{multi_node.SECOND_NODE_NODE_NAME}",
+                "node_name": multi_node.SECOND_NODE_NODE_NAME,
                 "rollback_error": multi_node.LEDGER_REFUSAL,
                 "entities": {},
             },
             "journal_present": True,
-            "state_nodes": [multi_node.LOCAL_NODE_NAME, topology.WORKER_NODE_NAME,
-                            multi_node.SECOND_WORKER_NODE_NAME],
-            "watcher_log": f"emptied the ledger for {multi_node.SECOND_WORKER_NODE_NAME}",
+            "state_nodes": [multi_node.LOCAL_NODE_NAME, topology.NODE_NODE_NAME,
+                            multi_node.SECOND_NODE_NODE_NAME],
+            "watcher_log": f"emptied the ledger for {multi_node.SECOND_NODE_NODE_NAME}",
         }
         self.aftermath = (
             "service=inactive\ninstall_root=absent\nacme_vhost=absent\n"
-            "worker_vhost=absent\nstream_map=absent\nnginx_test=0\n"
+            "node_vhost=absent\nstream_map=absent\nnginx_test=0\n"
         )
 
     @staticmethod
     def attempt_stdout():
         return (
             f"{multi_node.VISION_STAGE_LINE}\n"
-            "[ROLLBACK] Remote worker deployment failed (exit code: 1). Initiating "
+            "[ROLLBACK] Remote node deployment failed (exit code: 1). Initiating "
             "automated compensating rollback...\n"
             "ACME certificate lineage rollback completed successfully.\n"
         )
@@ -7942,7 +7942,7 @@ class _CompensationProduct:
         self.host = host
         self.cluster = compensation_cluster(host) if cluster is None else cluster
 
-    def require_worker(self):
+    def require_node(self):
         return self.host
 
     def cluster_facts(self, case_id):
@@ -7953,7 +7953,7 @@ class TestVisionCompensationCase(unittest.TestCase):
     """VIS-06: an incomplete compensation is reported, not hidden.
 
     The case reads six answers -- the resolver, the watcher's start, the
-    operator's output, the retained journal, the Panel and the Worker -- so each
+    operator's output, the retained journal, the Panel and the Node -- so each
     guard is proven by damaging exactly the answer it reads, and the happy path
     proves that nothing else was needed to pass.
     """
@@ -7976,17 +7976,17 @@ class TestVisionCompensationCase(unittest.TestCase):
     def test_the_failed_compensation_is_reported_and_the_journal_is_retained(self):
         evidence, product = self.run_case()
         self.assertEqual(evidence["attempt_returncode"], 1)
-        self.assertEqual(evidence["node_name"], multi_node.SECOND_WORKER_NODE_NAME)
+        self.assertEqual(evidence["node_name"], multi_node.SECOND_NODE_NODE_NAME)
         self.assertEqual(evidence["journal"]["state"], "NODE_ADD_ROLLBACK_REQUIRED")
         self.assertEqual(evidence["journal"]["rollback_error"], multi_node.LEDGER_REFUSAL)
         self.assertEqual(evidence["journal"]["entities"], {})
         self.assertEqual(evidence["panel"]["nodes"], sorted([
-            multi_node.LOCAL_NODE_NAME, topology.WORKER_NODE_NAME,
-            multi_node.SECOND_WORKER_NODE_NAME,
+            multi_node.LOCAL_NODE_NAME, topology.NODE_NODE_NAME,
+            multi_node.SECOND_NODE_NODE_NAME,
         ]))
-        self.assertEqual(evidence["worker_aftermath"]["service"], "inactive")
+        self.assertEqual(evidence["node_aftermath"]["service"], "inactive")
         self.assertEqual(evidence["watcher_log"],
-                         f"emptied the ledger for {multi_node.SECOND_WORKER_NODE_NAME}")
+                         f"emptied the ledger for {multi_node.SECOND_NODE_NODE_NAME}")
         # The attempt's own two streams are handed back as evidence, not summarised.
         self.assertEqual(
             sorted(product.context.evidence),
@@ -7994,28 +7994,28 @@ class TestVisionCompensationCase(unittest.TestCase):
              "mn-node-add-vision-incomplete.stdout.log"],
         )
 
-    def test_the_case_asks_the_operator_for_a_second_node_on_the_worker(self):
+    def test_the_case_asks_the_operator_for_a_second_node_on_the_node(self):
         _evidence, product = self.run_case()
         commands = [script for _name, script in product.podman.scripts
                     if "gowave-auto.sh node add" in script]
         self.assertEqual(len(commands), 1, "the case dispatched something else as well")
-        self.assertIn(f"'{multi_node.SECOND_WORKER_NODE_NAME}'", commands[0])
-        self.assertIn(f"--vision-domain '{multi_node.SECOND_WORKER_VISION_DOMAIN}'", commands[0])
+        self.assertIn(f"'{multi_node.SECOND_NODE_NODE_NAME}'", commands[0])
+        self.assertIn(f"--vision-domain '{multi_node.SECOND_NODE_VISION_DOMAIN}'", commands[0])
         self.assertIn(f"'{self.host.plan.second_node_ip}'", commands[0])
-        self.assertNotIn(f"'{self.host.plan.worker_ip}'", commands[0])
+        self.assertNotIn(f"'{self.host.plan.node_ip}'", commands[0])
 
-    def test_the_second_record_reaches_the_worker_through_its_own_address(self):
+    def test_the_second_record_reaches_the_node_through_its_own_address(self):
         evidence, product = self.run_case()
         address = str(self.host.plan.second_node_ip)
         aliases = [(name, script) for name, script in product.podman.scripts
                    if "ip addr add" in script]
         self.assertEqual(len(aliases), 1, "the case did not add exactly one address")
         name, script = aliases[0]
-        self.assertEqual(name, self.host.worker_name,
-                         "the alias was added somewhere other than the Worker")
+        self.assertEqual(name, self.host.node_name,
+                         "the alias was added somewhere other than the Node")
         self.assertIn(f"'{address}'", script)
         # The prefix length comes from the interface that already carries the
-        # Worker, so the alias lands in the same subnet without being assumed.
+        # Node, so the alias lands in the same subnet without being assumed.
         self.assertIn("ip -4 -o addr show scope global", script)
         self.assertIn("${cidr#*/}", script)
         self.assertEqual(self.host.pinned, address,
@@ -8034,18 +8034,18 @@ class TestVisionCompensationCase(unittest.TestCase):
         bin_dir.mkdir()
         log = Path(self.tmp.name) / "ip.log"
         alias = str(self.host.plan.second_node_ip)
-        worker = str(self.host.plan.worker_ip)
+        node = str(self.host.plan.node_ip)
         (bin_dir / "ip").write_text(
             "#!/usr/bin/env bash\n"
             f'printf \'%s\\n\' "$*" >> {log}\n'
             'case "$*" in\n'
             '  "-4 -o addr show scope global")\n'
-            f'    printf \'2: eth0    inet {worker}/24 scope global eth0\\n\'\n'
+            f'    printf \'2: eth0    inet {node}/24 scope global eth0\\n\'\n'
             "    printf '3: eth1    inet 203.0.114.11/24 scope global eth1\\n'\n"
             "    ;;\n"
             '  "addr add "*) ;;\n'
             '  "-4 -o addr show dev eth0")\n'
-            f'    printf \'2: eth0    inet {worker}/24 scope global eth0\\n\'\n'
+            f'    printf \'2: eth0    inet {node}/24 scope global eth0\\n\'\n'
             f'    printf \'2: eth0    inet {alias}/24 scope global secondary eth0\\n\'\n'
             "    ;;\n"
             "  *) exit 64 ;;\n"
@@ -8061,19 +8061,19 @@ class TestVisionCompensationCase(unittest.TestCase):
         self.assertEqual(completed.returncode, 0, completed.stderr)
         self.assertIn(f"addr add {alias}/24 dev eth0", log.read_text(encoding="utf-8"))
         self.assertIn(alias, completed.stdout)
-        self.assertIn(worker, completed.stdout)
+        self.assertIn(node, completed.stdout)
 
     def test_the_zone_the_case_writes_answers_for_the_node_and_not_for_its_vision(self):
         self.run_case()
         zone = json.loads(self.host.dns_zone_file().read_text(encoding="utf-8"))
         records = zone["records"]
-        self.assertEqual(records[multi_node.SECOND_WORKER_DOMAIN]["A"],
+        self.assertEqual(records[multi_node.SECOND_NODE_DOMAIN]["A"],
                          [str(self.host.plan.second_node_ip)])
-        self.assertNotIn(multi_node.SECOND_WORKER_VISION_DOMAIN, records)
+        self.assertNotIn(multi_node.SECOND_NODE_VISION_DOMAIN, records)
 
-    def test_the_case_fails_when_the_worker_does_not_hold_the_second_address(self):
+    def test_the_case_fails_when_the_node_does_not_hold_the_second_address(self):
         self.podman.address = subprocess.CompletedProcess(
-            ["bash"], 0, f"2: eth0    inet {self.host.plan.worker_ip}/24 scope global eth0\n",
+            ["bash"], 0, f"2: eth0    inet {self.host.plan.node_ip}/24 scope global eth0\n",
             "",
         )
         self.damage("does not hold the second address")
@@ -8134,7 +8134,7 @@ class TestVisionCompensationCase(unittest.TestCase):
         self.podman.add = subprocess.CompletedProcess(
             ["bash"], 1, self.podman.attempt_stdout(), stderr,
         )
-        self.damage("reports the Worker as added and deployed")
+        self.damage("reports the Node as added and deployed")
 
     def test_the_case_fails_when_the_journal_was_removed(self):
         self.podman.facts["journal_present"] = False
@@ -8149,7 +8149,7 @@ class TestVisionCompensationCase(unittest.TestCase):
         self.damage("does not carry the refusal as its reason")
 
     def test_the_case_fails_when_the_journal_names_another_node(self):
-        self.podman.facts["journal"]["node_name"] = topology.WORKER_NODE_NAME
+        self.podman.facts["journal"]["node_name"] = topology.NODE_NODE_NAME
         self.damage("the retained journal names")
 
     def test_the_case_fails_when_the_ledger_it_emptied_is_back(self):
@@ -8162,20 +8162,20 @@ class TestVisionCompensationCase(unittest.TestCase):
         cluster = compensation_cluster(self.host)
         cluster["nodes"]["records"] = [
             record for record in cluster["nodes"]["records"]
-            if record["name"] != multi_node.SECOND_WORKER_NODE_NAME
+            if record["name"] != multi_node.SECOND_NODE_NODE_NAME
         ]
         self.damage("lists no node named", cluster=cluster)
 
     def test_the_case_fails_when_the_panel_lists_another_count(self):
         cluster = compensation_cluster(self.host)
         cluster["nodes"]["records"].append({
-            "name": "worker-3", "address": str(self.host.plan.worker_ip),
+            "name": "node-3", "address": str(self.host.plan.node_ip),
             "port": multi_node.NODE_PORT, "connected": False,
         })
-        self.damage("instead of the Master, the Worker", cluster=cluster)
+        self.damage("instead of the Panel, the Node", cluster=cluster)
 
-    def test_the_case_fails_when_the_vision_name_resolves_to_the_worker(self):
-        self.podman.resolution[multi_node.SECOND_WORKER_VISION_DOMAIN] = [
+    def test_the_case_fails_when_the_vision_name_resolves_to_the_node(self):
+        self.podman.resolution[multi_node.SECOND_NODE_VISION_DOMAIN] = [
             str(self.host.plan.second_node_ip),
         ]
         self.damage("would have validated")
@@ -8184,32 +8184,32 @@ class TestVisionCompensationCase(unittest.TestCase):
         self.podman.watcher_start = subprocess.CompletedProcess(
             ["bash"], 1, "", "setsid: not found",
         )
-        self.damage("could not be started on the Master")
+        self.damage("could not be started on the Panel")
 
 
 PARTIAL_SUCCESS_UUID = "3d5c9a71-6f24-4b8e-9c07-2a1f5e8d4b63"
 
 PARTIAL_SUCCESS_OUTPUT = f"""\
-==> Onboarding worker-1
+==> Onboarding node-1
 
-Could not read the SSH host key of worker-2.
+Could not read the SSH host key of node-2.
 
 === Node Onboarding Summary ===
-  worker-1: registered and verified in the Panel (uuid {PARTIAL_SUCCESS_UUID})
-  worker-2: failed (phase: scan, reason: Could not read the SSH host key of worker-2.)
+  node-1: registered and verified in the Panel (uuid {PARTIAL_SUCCESS_UUID})
+  node-2: failed (phase: scan, reason: Could not read the SSH host key of node-2.)
   Registered and verified in the Panel: 1 of 2.
 The Panel and the verified nodes stay as they are. Retry a failed node from the list below, or add one from the menu (option 3).
 
-=== Retry Diagnostics for worker-2 ===
+=== Retry Diagnostics for node-2 ===
 No recovery journal found at /opt/gowave/recovery/journal.json
 SSH reachability check...
-SSH unreachable: worker-2
+SSH unreachable: node-2
 VPS managed state check...
 VPS not managed (no SSH key auth).
 === End Diagnostics ===
 
 Some nodes failed. Select a node to retry, or skip:
-  1) worker-2
+  1) node-2
   2) Skip retry for all failed nodes
 Choice: Retry skipped.
 GOWAVE_ONBOARD_EXIT=2
@@ -8222,8 +8222,8 @@ GOWAVE_WIZARD_EXIT=1
 
 
 class _WizardCaseTarget:
-    target_name = "master-test"
-    # The address the deployment plan registered its Worker under. The script
+    target_name = "panel-test"
+    # The address the deployment plan registered its Node under. The script
     # the wizard cases run is text, so the value only has to be an address the
     # identity marker can carry.
     plan = topology.NetworkPlan(subnet="10.99.1.0/24")
@@ -8248,7 +8248,7 @@ class _WizardCasePodman:
 class _WizardCaseProduct:
     """The product surface the wizard-orchestration cases use: a shell run and the Panel.
 
-    Neither case provisions a role: both drive code inside the Master and compare
+    Neither case provisions a role: both drive code inside the Panel and compare
     the Panel's node list around it, so a fake that answers the script once and
     hands back the recorded surfaces in order is the whole environment they need.
     """
@@ -8282,17 +8282,17 @@ def panel_nodes(names, connected=None, uuids=None):
 
 
 class TestPartialSuccessCase(unittest.TestCase):
-    """MN-PARTIAL-SUCCESS: one Worker fails, its sibling survives, the code says so."""
+    """MN-PARTIAL-SUCCESS: one Node fails, its sibling survives, the code says so."""
 
     def partial(self, *, stdout=PARTIAL_SUCCESS_OUTPUT, returncode=2,
-                before=("worker-1",), after=("worker-1",),
+                before=("node-1",), after=("node-1",),
                 connected_before=None, connected_after=None, uuids=None):
         product = _WizardCaseProduct(
             stdout,
             returncode,
             surfaces=[
-                panel_nodes(before, connected_before or {"worker-1": True}, uuids),
-                panel_nodes(after, connected_after or {"worker-1": True}),
+                panel_nodes(before, connected_before or {"node-1": True}, uuids),
+                panel_nodes(after, connected_after or {"node-1": True}),
             ],
         )
         return multi_node.case_partial_success(product), product
@@ -8300,8 +8300,8 @@ class TestPartialSuccessCase(unittest.TestCase):
     def test_a_partial_success_is_reported_with_its_phase_diagnostic_and_exit_code(self):
         facts, product = self.partial()
         self.assertEqual(facts.get("partial_success_exit_code"), 2)
-        self.assertEqual(facts.get("successful_sibling"), topology.WORKER_NODE_NAME)
-        self.assertEqual(facts.get("failed_node"), "worker-2")
+        self.assertEqual(facts.get("successful_sibling"), topology.NODE_NODE_NAME)
+        self.assertEqual(facts.get("failed_node"), "node-2")
         self.assertEqual(facts.get("failed_phase"), "scan")
         self.assertTrue(facts.get("selective_retry_named_only_the_failed_node"))
         self.assertIs(facts.get("successful_sibling_connected_before"), True)
@@ -8321,7 +8321,7 @@ class TestPartialSuccessCase(unittest.TestCase):
 
     def test_a_summary_without_the_failed_phase_fails_the_case(self):
         damaged = PARTIAL_SUCCESS_OUTPUT.replace(
-            "worker-2: failed (phase: scan, reason:", "worker-2: failed (reason:",
+            "node-2: failed (phase: scan, reason:", "node-2: failed (reason:",
         )
         with self.assertRaises(AssertionError) as caught:
             self.partial(stdout=damaged)
@@ -8329,8 +8329,8 @@ class TestPartialSuccessCase(unittest.TestCase):
 
     def test_a_summary_that_calls_the_sibling_a_success_fails_the_case(self):
         damaged = PARTIAL_SUCCESS_OUTPUT.replace(
-            f"worker-1: registered and verified in the Panel (uuid {PARTIAL_SUCCESS_UUID})",
-            "worker-1: success",
+            f"node-1: registered and verified in the Panel (uuid {PARTIAL_SUCCESS_UUID})",
+            "node-1: success",
         )
         with self.assertRaises(AssertionError) as caught:
             self.partial(stdout=damaged)
@@ -8355,12 +8355,12 @@ class TestPartialSuccessCase(unittest.TestCase):
 
     def test_a_panel_that_answers_no_uuid_leaves_nothing_to_compare(self):
         with self.assertRaises(AssertionError) as caught:
-            self.partial(uuids={"worker-1": ""})
+            self.partial(uuids={"node-1": ""})
         self.assertIn("reports no uuid", str(caught.exception))
 
     def test_a_retry_offer_that_names_the_successful_sibling_fails_the_case(self):
         damaged = PARTIAL_SUCCESS_OUTPUT.replace(
-            "  1) worker-2\n", "  1) worker-2\n  2) worker-1\n",
+            "  1) node-2\n", "  1) node-2\n  2) node-1\n",
         )
         with self.assertRaises(AssertionError) as caught:
             self.partial(stdout=damaged)
@@ -8368,7 +8368,7 @@ class TestPartialSuccessCase(unittest.TestCase):
 
     def test_a_sibling_that_stopped_being_connected_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.partial(connected_after={"worker-1": False})
+            self.partial(connected_after={"node-1": False})
         self.assertIn("stopped being connected", str(caught.exception))
 
     def test_the_case_needs_the_deployed_sibling_to_compare_against(self):
@@ -8384,16 +8384,16 @@ Select language / Выберите язык [en/ru]: Select deployment scheme (w
 1) Panel and one node on this server — for evaluation and personal use. Losing this server loses the Panel and its only node.
 2) Panel here, nodes on separate servers — recommended for failure isolation. This server manages the nodes and carries no client traffic.
 3) Panel and one node here, more nodes elsewhere — not recommended: losing this server takes out the Panel and one of the nodes.
-> Panel domain (the address you open in a browser): Camouflage domain (a different host that answers probes to the Panel domain): Enable VLESS + XTLS Vision for panel.invalid? [y/N]: Email for Let's Encrypt notices (not the Panel login): How many remote nodes should be onboarded? Node 1 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 1 camouflage domain (the REALITY SNI): Enable VLESS + XTLS Vision for worker-1.invalid? [y/N]: Node 2 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 2 camouflage domain (the REALITY SNI): worker-2.invalid is already used by an answer you already gave in this card in this plan.
-Node 2 camouflage domain (the REALITY SNI): cdn1.invalid is already used by node 1 camouflage domain in this plan.
-Node 2 camouflage domain (the REALITY SNI): Enable VLESS + XTLS Vision for worker-2.invalid? [y/N]: Do all hosts share one registered domain? [y/N]: Choice: Retry onboarding for worker-2.invalid now? [y/N]: Choice: Select option [0-9]: """
+> Panel domain (the address you open in a browser): Cover domain (a different host that answers probes to the Panel domain): Enable VLESS + XTLS Vision for panel.invalid? [y/N]: Email for Let's Encrypt notices (not the Panel login): How many remote nodes should be onboarded? Node 1 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 1 cover domain (the REALITY SNI): Enable VLESS + XTLS Vision for node-1.invalid? [y/N]: Node 2 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 2 cover domain (the REALITY SNI): node-2.invalid is already used by an answer you already gave in this card in this plan.
+Node 2 cover domain (the REALITY SNI): cdn1.invalid is already used by node 1 cover domain in this plan.
+Node 2 cover domain (the REALITY SNI): Enable VLESS + XTLS Vision for node-2.invalid? [y/N]: Do all hosts share one registered domain? [y/N]: Choice: Retry onboarding for node-2.invalid now? [y/N]: Choice: Select option [0-9]: """
 
 WIZARD_FLOW_OUTPUT = f"""\
 PLAN-BEGIN
 Installation plan:
-  Panel: panel=panel.invalid camouflage=cdn.invalid XTLS=none
-  node 1: transport=worker-1.invalid camouflage=cdn1.invalid XTLS=none
-  node 2: transport=worker-2.invalid camouflage=cdn2.invalid XTLS=none
+  Panel: panel=panel.invalid cover=cdn.invalid XTLS=none
+  node 1: transport=node-1.invalid cover=cdn1.invalid XTLS=none
+  node 2: transport=node-2.invalid cover=cdn2.invalid XTLS=none
 Certificates this plan spends: 6
 Exit country: asked of each node after it serves, so nothing here contacts a country service
 Node names: asked of each node during its onboarding, after its exit country
@@ -8404,51 +8404,51 @@ PLAN-END rc=0
 PLAN-VARIANT\tmulti-node
 PLAN-PANEL\tpanel.invalid\tcdn.invalid\tadmin@example.invalid
 PLAN-COUNT\t2
-PLAN-NODES\tworker-1.invalid worker-2.invalid
+PLAN-NODES\tnode-1.invalid node-2.invalid
 PLAN-COVERS\tcdn1.invalid cdn2.invalid
 ONBOARD-BEGIN
 
-Could not read the SSH host key of worker-2.invalid.
+Could not read the SSH host key of node-2.invalid.
 
 === Node Onboarding Summary ===
   Panel installed: https://panel.invalid
-  worker-1.invalid: registered and verified in the Panel (uuid {WIZARD_FLOW_UUID})
-  worker-2.invalid: failed (phase: scan, reason: Could not read the SSH host key of worker-2.invalid.)
+  node-1.invalid: registered and verified in the Panel (uuid {WIZARD_FLOW_UUID})
+  node-2.invalid: failed (phase: scan, reason: Could not read the SSH host key of node-2.invalid.)
   Registered and verified in the Panel: 1 of 2.
 The Panel and the verified nodes stay as they are. Retry a failed node from the list below, or add one from the menu (option 3).
 
-=== Retry Diagnostics for worker-2.invalid ===
+=== Retry Diagnostics for node-2.invalid ===
 No recovery journal found at /tmp/wizard-flow/journal-absent.json
 SSH reachability check...
-SSH host key: worker-2.invalid SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+SSH host key: node-2.invalid SHA256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
 VPS managed state check...
 VPS not managed (no SSH key auth).
 === End Diagnostics ===
 
 Some nodes failed. Select a node to retry, or skip:
-  1) worker-2.invalid
+  1) node-2.invalid
   2) Skip retry for all failed nodes
-Retrying worker-2.invalid...
+Retrying node-2.invalid...
 
-Permission denied (publickey) on worker-2.invalid.
+Permission denied (publickey) on node-2.invalid.
 
 === Node Onboarding Summary ===
   Panel installed: https://panel.invalid
-  worker-1.invalid: registered and verified in the Panel (uuid {WIZARD_FLOW_UUID})
-  worker-2.invalid: failed (phase: authorise, reason: Permission denied (publickey) on worker-2.invalid.)
+  node-1.invalid: registered and verified in the Panel (uuid {WIZARD_FLOW_UUID})
+  node-2.invalid: failed (phase: authorise, reason: Permission denied (publickey) on node-2.invalid.)
   Registered and verified in the Panel: 1 of 2.
 The Panel and the verified nodes stay as they are. Retry a failed node from the list below, or add one from the menu (option 3).
 
 Some nodes failed. Select a node to retry, or skip:
-  1) worker-2.invalid
+  1) node-2.invalid
   2) Skip retry for all failed nodes
 Retry skipped.
 
 ONBOARD-END rc=2
 CALLS-BEGIN
-worker-1.invalid\tscan add_node\tok
-worker-2.invalid\tscan\tfailed
-worker-2.invalid\tauthorise\tfailed
+node-1.invalid\tscan add_node\tok
+node-2.invalid\tscan\tfailed
+node-2.invalid\tauthorise\tfailed
 CALLS-END
 MENU-BEGIN
 GoWave Auto NGINX Manager
@@ -8485,7 +8485,7 @@ class _NodeNameProduct:
     def require_installed(self):
         return _WizardCaseTarget()
 
-    def require_worker(self):
+    def require_node(self):
         return _WizardCaseTarget()
 
     def panel_surface(self, case_id):
@@ -8496,8 +8496,8 @@ class TestNodeNameCase(unittest.TestCase):
     """MN-NODE-NAME: the proposal counts the Panel, the record keeps the country."""
 
     CREATE = (
-        '{"created": true, "fixture_uuid": "uuid-fixture", "worker_name": "worker-1", '
-        '"worker_uuid": "uuid-worker", "worker_country": "XX"}'
+        '{"created": true, "fixture_uuid": "uuid-fixture", "node_name": "node-1", '
+        '"node_uuid": "uuid-node", "node_country": "XX"}'
     )
     FINISH = '{"after": "NL", "restored": "XX", "deleted": true}'
     DELETE = '{"deleted": true}'
@@ -8506,7 +8506,7 @@ class TestNodeNameCase(unittest.TestCase):
     COLLISION = "NAME\tNL 1 1\nHOLDER\talready used by the Panel\n"
 
     def case(self, *, first=FIRST, second=SECOND, collision=COLLISION,
-             finish=FINISH, names=("worker-1",), reader_rc=0):
+             finish=FINISH, names=("node-1",), reader_rc=0):
         product = _NodeNameProduct(
             [(first, reader_rc), (self.CREATE, 0), (second, 0), (collision, 0),
              (finish, 0), (self.DELETE, 0)],
@@ -8551,7 +8551,7 @@ class TestNodeNameCase(unittest.TestCase):
 
     def test_a_fixture_left_in_the_inventory_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.case(names=("worker-1", "NL 1"))
+            self.case(names=("node-1", "NL 1"))
         self.assertIn("still in the Panel inventory", str(caught.exception))
 
     def test_a_reader_that_failed_is_not_read_as_a_proposal(self):
@@ -8563,7 +8563,7 @@ class TestNodeNameCase(unittest.TestCase):
         product = _NodeNameProduct(
             [(self.FIRST, 0), (self.CREATE, 0), ("NAME\tNL 9\nHOLDER\t\n", 0),
              (self.COLLISION, 0), (self.FINISH, 0), (self.DELETE, 0)],
-            names=("worker-1",),
+            names=("node-1",),
         )
         with self.assertRaises(AssertionError):
             multi_node.case_node_name(product)
@@ -8575,15 +8575,15 @@ class TestWizardFlowCase(unittest.TestCase):
     """MN-WIZARD-FLOW: one plan card, a mixed batch, one retry, the menu."""
 
     def flow(self, *, stdout=WIZARD_FLOW_OUTPUT, stderr=WIZARD_FLOW_STDERR,
-             returncode=2, before=("worker-1",), after=("worker-1",), uuids=None):
+             returncode=2, before=("node-1",), after=("node-1",), uuids=None):
         product = _WizardCaseProduct(
             stdout,
             returncode,
             stderr=stderr,
             surfaces=[
-                panel_nodes(before, {"worker-1": True},
-                            uuids if uuids is not None else {"worker-1": WIZARD_FLOW_UUID}),
-                panel_nodes(after, {"worker-1": True}),
+                panel_nodes(before, {"node-1": True},
+                            uuids if uuids is not None else {"node-1": WIZARD_FLOW_UUID}),
+                panel_nodes(after, {"node-1": True}),
             ],
         )
         return multi_node.case_wizard_flow(product), product
@@ -8591,19 +8591,19 @@ class TestWizardFlowCase(unittest.TestCase):
     def test_the_flow_corrects_one_field_registers_one_node_and_retries_one(self):
         facts, product = self.flow()
         self.assertEqual(facts.get("plan_variant"), "multi-node")
-        self.assertEqual(facts.get("plan_nodes"), ["worker-1.invalid", "worker-2.invalid"])
+        self.assertEqual(facts.get("plan_nodes"), ["node-1.invalid", "node-2.invalid"])
         self.assertEqual(facts.get("plan_cover_domains"), ["cdn1.invalid", "cdn2.invalid"])
         self.assertEqual(facts.get("registered_uuid"), WIZARD_FLOW_UUID)
-        self.assertEqual(facts.get("failed_worker"), "worker-2.invalid")
-        self.assertEqual(facts.get("retry_attempted_only_for"), "worker-2.invalid")
+        self.assertEqual(facts.get("failed_node"), "node-2.invalid")
+        self.assertEqual(facts.get("retry_attempted_only_for"), "node-2.invalid")
         self.assertEqual(facts.get("final_verified_count"), "1 of 2")
         self.assertEqual(facts.get("menu_returncode"), 0)
-        self.assertEqual(facts.get("panel_node_names_after"), ["worker-1"])
+        self.assertEqual(facts.get("panel_node_names_after"), ["node-1"])
         self.assertEqual(
             facts.get("onboarding_calls"),
-            ["worker-1.invalid\tscan add_node\tok",
-             "worker-2.invalid\tscan\tfailed",
-             "worker-2.invalid\tauthorise\tfailed"],
+            ["node-1.invalid\tscan add_node\tok",
+             "node-2.invalid\tscan\tfailed",
+             "node-2.invalid\tauthorise\tfailed"],
         )
         script = product.podman.scripts[-1]
         self.assertIn("wizard_collect_plan", script)
@@ -8618,7 +8618,7 @@ class TestWizardFlowCase(unittest.TestCase):
         _facts, product = self.flow()
         script = product.podman.scripts[-1]
         self.assertIn(
-            "\nworker-2.invalid\nworker-2.invalid\ncdn1.invalid\ncdn2.invalid\n", script,
+            "\nnode-2.invalid\nnode-2.invalid\ncdn1.invalid\ncdn2.invalid\n", script,
             "the card has to enter node 2's own domain as its cover answer and node 1's cover "
             "domain before the corrected one",
         )
@@ -8635,7 +8635,7 @@ class TestWizardFlowCase(unittest.TestCase):
 
     def test_a_refusal_that_does_not_name_the_colliding_role_fails_the_case(self):
         damaged = WIZARD_FLOW_STDERR.replace(
-            "cdn1.invalid is already used by node 1 camouflage domain in this plan.", "",
+            "cdn1.invalid is already used by node 1 cover domain in this plan.", "",
         )
         with self.assertRaises(AssertionError) as caught:
             self.flow(stderr=damaged)
@@ -8644,7 +8644,7 @@ class TestWizardFlowCase(unittest.TestCase):
     def test_a_plan_that_kept_the_duplicate_cover_fails_the_case(self):
         damaged = WIZARD_FLOW_OUTPUT.replace(
             "PLAN-COVERS\tcdn1.invalid cdn2.invalid",
-            "PLAN-COVERS\tcdn1.invalid worker-2.invalid",
+            "PLAN-COVERS\tcdn1.invalid node-2.invalid",
         )
         with self.assertRaises(AssertionError) as caught:
             self.flow(stdout=damaged)
@@ -8658,11 +8658,11 @@ class TestWizardFlowCase(unittest.TestCase):
 
     def test_a_retry_that_onboards_the_successful_node_again_fails_the_case(self):
         damaged = WIZARD_FLOW_OUTPUT.replace(
-            "worker-1.invalid\tscan add_node\tok\n"
-            "worker-2.invalid\tscan\tfailed\n",
-            "worker-1.invalid\tscan add_node\tok\n"
-            "worker-1.invalid\tscan add_node\tok\n"
-            "worker-2.invalid\tscan\tfailed\n",
+            "node-1.invalid\tscan add_node\tok\n"
+            "node-2.invalid\tscan\tfailed\n",
+            "node-1.invalid\tscan add_node\tok\n"
+            "node-1.invalid\tscan add_node\tok\n"
+            "node-2.invalid\tscan\tfailed\n",
         )
         with self.assertRaises(AssertionError) as caught:
             self.flow(stdout=damaged)
@@ -8676,10 +8676,10 @@ class TestWizardFlowCase(unittest.TestCase):
             self.flow(stdout=damaged)
         self.assertIn("Panel's own uuid", str(caught.exception))
 
-    def test_a_retry_offer_that_names_the_registered_worker_fails_the_case(self):
+    def test_a_retry_offer_that_names_the_registered_node_fails_the_case(self):
         damaged = WIZARD_FLOW_OUTPUT.replace(
-            "  1) worker-2.invalid\n",
-            "  1) worker-2.invalid\n  1) worker-1.invalid\n",
+            "  1) node-2.invalid\n",
+            "  1) node-2.invalid\n  1) node-1.invalid\n",
         )
         with self.assertRaises(AssertionError) as caught:
             self.flow(stdout=damaged)
@@ -8693,15 +8693,15 @@ class TestWizardFlowCase(unittest.TestCase):
 
     def test_a_plan_that_was_applied_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.flow(after=("worker-1", "worker-2.invalid"))
+            self.flow(after=("node-1", "node-2.invalid"))
         self.assertIn("applied the plan", str(caught.exception))
 
     def test_a_panel_that_answers_no_uuid_leaves_nothing_to_compare(self):
         with self.assertRaises(AssertionError) as caught:
-            self.flow(uuids={"worker-1": ""})
+            self.flow(uuids={"node-1": ""})
         self.assertIn("reports no uuid", str(caught.exception))
 
-    def test_a_worker_absent_before_the_flow_blocks_with_its_name(self):
+    def test_a_node_absent_before_the_flow_blocks_with_its_name(self):
         with self.assertRaises(AssertionError) as caught:
             self.flow(before=("local-node",))
         self.assertIn("is absent before the flow", str(caught.exception))
@@ -8719,16 +8719,16 @@ def stub_suite(case):
 
 
 class TestAddNodeRefusedCase(unittest.TestCase):
-    """MN-ADD-NODE-REFUSED: refused before any Worker mutation."""
+    """MN-ADD-NODE-REFUSED: refused before any Node mutation."""
 
     def refused(self, *, stdout=REFUSED_OUTPUT, returncode=1,
-                before=("worker-1",), after=("worker-1",)):
+                before=("node-1",), after=("node-1",)):
         product = _WizardCaseProduct(
             stdout,
             returncode,
             surfaces=[
-                panel_nodes(before, {"worker-1": True}),
-                panel_nodes(after, {"worker-1": True}),
+                panel_nodes(before, {"node-1": True}),
+                panel_nodes(after, {"node-1": True}),
             ],
         )
         return multi_node.case_add_node_refused(product), product
@@ -8745,8 +8745,8 @@ class TestAddNodeRefusedCase(unittest.TestCase):
         self.assertTrue(facts.get("refusal_reported"))
         self.assertEqual(facts.get("wizard_returncode"), 1)
         self.assertFalse(facts.get("mutation_boundary_reached"))
-        self.assertEqual(facts.get("panel_node_names_before"), ["worker-1"])
-        self.assertEqual(facts.get("panel_node_names_after"), ["worker-1"])
+        self.assertEqual(facts.get("panel_node_names_before"), ["node-1"])
+        self.assertEqual(facts.get("panel_node_names_after"), ["node-1"])
         self.assertNotIn("node add", self.wizard_script(product))
 
     def test_the_case_feeds_empty_input_and_stubs_only_the_detection(self):
@@ -8777,7 +8777,7 @@ class TestAddNodeRefusedCase(unittest.TestCase):
 
     def test_a_changed_panel_node_list_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.refused(after=("worker-1", "worker-invalid"))
+            self.refused(after=("node-1", "node-invalid"))
         self.assertIn("changed the Panel's node list", str(caught.exception))
 
 
@@ -8786,19 +8786,19 @@ ENV_CONTRACT_ADDRESS = "192.0.2.12"
 ENV_CONTRACT_BEFORE_STATE = json.dumps({
     "nodes": [
         {"name": "local-node", "address": "192.0.2.10"},
-        {"name": "worker-1", "address": "192.0.2.11"},
+        {"name": "node-1", "address": "192.0.2.11"},
     ],
 })
 ENV_CONTRACT_BEFORE_JOURNAL = json.dumps({
     "op": "node_add",
     "state": "NODE_ADD_COMMITTED",
-    "node_name": "worker-1",
+    "node_name": "node-1",
     "entities": [{"action": "created", "type": "node", "uuid": "node-1"}],
 })
 ENV_CONTRACT_BEFORE_ZONE = {
     "records": {
-        "master.example": {"A": ["192.0.2.10"]},
-        "worker.example": {"A": ["192.0.2.11"]},
+        "panel.example": {"A": ["192.0.2.10"]},
+        "node.example": {"A": ["192.0.2.11"]},
         "reality.example": {"A": ["192.0.2.11"]},
     },
 }
@@ -8817,12 +8817,12 @@ class _EnvContractContext:
 class _EnvContractHost:
     """The pair as the case addresses it: the record files and a spare host."""
 
-    target_name = "master-test"
+    target_name = "panel-test"
 
     def __init__(self, product):
         self.product = product
         self.plan = type("Plan", (), {
-            "worker_ip": "192.0.2.11",
+            "node_ip": "192.0.2.11",
             "second_node_ip": ENV_CONTRACT_ADDRESS,
         })()
         self.context = type("Context", (), {
@@ -8837,7 +8837,7 @@ class _EnvContractHost:
         self.zone_path = self.product.zone_path
         self.zone_path.write_text(json.dumps(data, sort_keys=True), encoding="utf-8")
 
-    def start_secondary_worker(self, container, address, domains):
+    def start_secondary_node(self, container, address, domains):
         self.product.podman.containers.append(container)
         return {
             "container": container,
@@ -8855,7 +8855,7 @@ class _EnvContractHost:
 
 
 class _EnvContractPodman:
-    """The Master's shell, answering what this case's runs actually ask for.
+    """The Panel's shell, answering what this case's runs actually ask for.
 
     Three answers come back over one connection — the record probe, the resolver's
     answer and the product's own compensation report — and the record files change
@@ -8868,11 +8868,11 @@ class _EnvContractPodman:
         self.files = {
             multi_node.NODE_ADD_STATE: ENV_CONTRACT_BEFORE_STATE,
             multi_node.NODE_ADD_JOURNAL: ENV_CONTRACT_BEFORE_JOURNAL,
-            ENV_CONTRACT_KNOWN_HOSTS: "192.0.2.11 ssh-ed25519 AAAAworker\n",
+            ENV_CONTRACT_KNOWN_HOSTS: "192.0.2.11 ssh-ed25519 AAAAnode\n",
         }
         self.before = dict(self.files)
         self.scripts = []
-        self.containers = ["master-test", "worker-test"]
+        self.containers = ["panel-test", "node-test"]
         self.stopped = []
         self.removed = []
 
@@ -8938,9 +8938,9 @@ class _EnvContractPodman:
 
 
 class _EnvContractProduct:
-    """The Master's Panel and the product's own answers around one registration."""
+    """The Panel's Panel and the product's own answers around one registration."""
 
-    def __init__(self, *, zone_path, add_returncode=0, registered_name="worker-env", resolves=True,
+    def __init__(self, *, zone_path, add_returncode=0, registered_name="node-env", resolves=True,
                  connected=None, undo_refusal=False, restore=True):
         self.context = _EnvContractContext()
         self.podman = _EnvContractPodman(self)
@@ -8949,7 +8949,7 @@ class _EnvContractProduct:
         self.zone_writes = []
         self.nodes = [
             {"name": "local-node", "address": "192.0.2.10"},
-            {"name": "worker-1", "address": "192.0.2.11"},
+            {"name": "node-1", "address": "192.0.2.11"},
         ]
         self.add_returncode = add_returncode
         self.registered_name = registered_name
@@ -9004,13 +9004,13 @@ class _EnvContractProduct:
         return self.add_returncode, ""
 
     def compensate(self, podman):
-        """``rollback_provisioning`` as the Master runs it: both records move back."""
+        """``rollback_provisioning`` as the Panel runs it: both records move back."""
         self.compensations += 1
         if self.undo_refusal:
             return 3, json.dumps({
                 "refused": True,
                 "state": "NODE_ADD_COMMITTED",
-                "node_name": "worker-1",
+                "node_name": "node-1",
             })
         journal = json.loads(podman.files[multi_node.NODE_ADD_JOURNAL])
         journal["state"] = "NODE_ADD_ROLLED_BACK"
@@ -9030,9 +9030,9 @@ class _EnvContractProduct:
     def resolution(self):
         address = ENV_CONTRACT_ADDRESS if self.resolves else "192.0.2.99"
         return {
-            multi_node.SECOND_WORKER_DOMAIN: [address],
-            multi_node.SECOND_WORKER_REALITY_DOMAIN: [address],
-            multi_node.SECOND_WORKER_VISION_DOMAIN: ["NXDOMAIN"],
+            multi_node.SECOND_NODE_DOMAIN: [address],
+            multi_node.SECOND_NODE_REALITY_DOMAIN: [address],
+            multi_node.SECOND_NODE_VISION_DOMAIN: ["NXDOMAIN"],
         }
 
     def _connected(self, names):
@@ -9079,10 +9079,10 @@ class TestEnvContractCase(unittest.TestCase):
         script = self.add_script(product)
         self.assertIn(f"bash {topology.REPO_IN_CONTAINER}/gowave-auto.sh node add", script)
         for export in (
-            "GOWAVE_NODE_NAME='worker-env'",
+            "GOWAVE_NODE_NAME='node-env'",
             f"GOWAVE_NODE_IP='{ENV_CONTRACT_ADDRESS}'",
-            f"GOWAVE_WORKER_DOMAIN='{multi_node.SECOND_WORKER_DOMAIN}'",
-            f"GOWAVE_REALITY_DOMAIN='{multi_node.SECOND_WORKER_REALITY_DOMAIN}'",
+            f"GOWAVE_NODE_DOMAIN='{multi_node.SECOND_NODE_DOMAIN}'",
+            f"GOWAVE_REALITY_DOMAIN='{multi_node.SECOND_NODE_REALITY_DOMAIN}'",
             "GOWAVE_SSH_USER='root'",
             "GOWAVE_SSH_PORT='22'",
             "GOWAVE_VISION_DOMAIN=''",
@@ -9090,51 +9090,51 @@ class TestEnvContractCase(unittest.TestCase):
             self.assertIn(export, script)
         self.assertTrue(facts.get("environment_contract_used"))
         self.assertEqual(facts.get("node_add_returncode"), 0)
-        self.assertEqual(facts.get("env_worker_name"), "worker-env")
-        self.assertEqual(facts.get("env_worker_address"), ENV_CONTRACT_ADDRESS)
-        self.assertEqual(facts.get("worker_endpoint"), f"{ENV_CONTRACT_ADDRESS}:{multi_node.NODE_PORT}")
+        self.assertEqual(facts.get("env_node_name"), "node-env")
+        self.assertEqual(facts.get("env_node_address"), ENV_CONTRACT_ADDRESS)
+        self.assertEqual(facts.get("node_endpoint"), f"{ENV_CONTRACT_ADDRESS}:{multi_node.NODE_PORT}")
         self.assertIn(
             f"{ENV_CONTRACT_ADDRESS}:{multi_node.NODE_PORT}",
             facts.get("panel_node_endpoints") or [],
         )
-        self.assertIs(facts.get("panel_node_connected", {}).get("worker-env"), True)
+        self.assertIs(facts.get("panel_node_connected", {}).get("node-env"), True)
 
-    def test_the_registration_does_not_borrow_the_workers_own_address(self):
-        # The Panel keys a node by its address, so registering the Worker's address
+    def test_the_registration_does_not_borrow_the_nodes_own_address(self):
+        # The Panel keys a node by its address, so registering the Node's address
         # again is refused — the refusal `MN-DUP-ADD` owns, not this case.
         facts, product = self.run_case()
-        self.assertEqual(product.host.plan.second_node_ip, facts["env_worker_address"])
-        self.assertNotEqual(facts["env_worker_address"], product.host.plan.worker_ip)
+        self.assertEqual(product.host.plan.second_node_ip, facts["env_node_address"])
+        self.assertNotEqual(facts["env_node_address"], product.host.plan.node_ip)
 
     def test_a_disabled_vision_domain_is_exported_empty_not_as_none(self):
-        # The second Worker publishes no Vision inbound: its zone carries no record
+        # The second Node publishes no Vision inbound: its zone carries no record
         # for the Vision name, so asking for one would make this host compete with
-        # the Worker for a certificate that name already answers for.
+        # the Node for a certificate that name already answers for.
         facts, product = self.run_case()
         script = self.add_script(product)
         self.assertIn("GOWAVE_VISION_DOMAIN=''", script)
         self.assertNotIn("None", script)
         self.assertNotIn(
-            multi_node.SECOND_WORKER_VISION_DOMAIN,
+            multi_node.SECOND_NODE_VISION_DOMAIN,
             product.zone_writes[0].get("records") or {},
         )
         self.assertTrue(facts.get("environment_contract_used"))
 
-    def test_the_second_worker_is_its_own_host_for_its_own_names(self):
+    def test_the_second_node_is_its_own_host_for_its_own_names(self):
         facts, product = self.run_case()
-        second = facts["second_worker"]
+        second = facts["second_node"]
         self.assertEqual(second["address"], ENV_CONTRACT_ADDRESS)
         self.assertEqual(
             second["domains"],
-            sorted([multi_node.SECOND_WORKER_DOMAIN, multi_node.SECOND_WORKER_REALITY_DOMAIN]),
+            sorted([multi_node.SECOND_NODE_DOMAIN, multi_node.SECOND_NODE_REALITY_DOMAIN]),
         )
-        self.assertEqual(second["resolved"][multi_node.SECOND_WORKER_DOMAIN], [ENV_CONTRACT_ADDRESS])
+        self.assertEqual(second["resolved"][multi_node.SECOND_NODE_DOMAIN], [ENV_CONTRACT_ADDRESS])
         self.assertGreaterEqual(facts["panel_hosts"]["count"], 3)
 
     def test_the_case_puts_the_pair_back_the_way_it_found_it(self):
         facts, product = self.run_case()
         self.assertEqual(product.podman.files, product.podman.before)
-        self.assertIn("worker-env-test", product.podman.removed)
+        self.assertIn("node-env-test", product.podman.removed)
         self.assertEqual(product.zone_writes[-1], ENV_CONTRACT_BEFORE_ZONE)
         cleanup = facts["cleanup"]
         self.assertTrue(cleanup["container_removed"])
@@ -9142,23 +9142,23 @@ class TestEnvContractCase(unittest.TestCase):
         self.assertTrue(cleanup["journal_digest_restored"])
         self.assertTrue(cleanup["known_hosts_restored"])
         self.assertEqual(cleanup["undo"]["state_after"], "NODE_ADD_ROLLED_BACK")
-        self.assertEqual(sorted(cleanup["nodes_after"]["names"]), ["local-node", "worker-1"])
+        self.assertEqual(sorted(cleanup["nodes_after"]["names"]), ["local-node", "node-1"])
         self.assertEqual(facts["panel_inventory_after"], facts["panel_inventory_before"])
 
     def test_a_failed_node_add_fails_the_case_after_undoing_what_it_left(self):
         product, error = self.run_failing(add_returncode=1)
         self.assertIn("exit 1", str(error))
         self.assertEqual(product.compensations, 1)
-        self.assertIn("worker-env-test", product.podman.removed)
+        self.assertIn("node-env-test", product.podman.removed)
         self.assertEqual(product.podman.files, product.podman.before)
         self.assertEqual(product.zone_writes[-1], ENV_CONTRACT_BEFORE_ZONE)
 
-    def test_a_panel_that_does_not_register_the_worker_fails_the_case(self):
-        product, error = self.run_failing(registered_name="worker-2")
+    def test_a_panel_that_does_not_register_the_node_fails_the_case(self):
+        product, error = self.run_failing(registered_name="node-2")
         self.assertIn("none of them is", str(error))
 
-    def test_a_worker_that_is_not_connected_fails_the_case(self):
-        product, error = self.run_failing(connected={"worker-env": False})
+    def test_a_node_that_is_not_connected_fails_the_case(self):
+        product, error = self.run_failing(connected={"node-env": False})
         self.assertIn("rather than connected", str(error))
 
     def test_the_second_address_must_answer_for_the_second_names(self):
@@ -9176,29 +9176,29 @@ class TestEnvContractCase(unittest.TestCase):
         self.assertIn("is not the one this case started with", str(error))
 
 
-_WORKER_EDGE_DOMAIN = "worker.testbed.internal"
-_WORKER_EDGE_REALITY = "worker-reality.testbed.internal"
-_WORKER_EDGE_INDEX = (
-    b'<html><head><title>Worker camouflage | Testbed</title>'
+_NODE_EDGE_DOMAIN = "node.testbed.internal"
+_NODE_EDGE_REALITY = "node-reality.testbed.internal"
+_NODE_EDGE_INDEX = (
+    b'<html><head><title>Node cover | Testbed</title>'
     b'<link rel="stylesheet" href="/static/css/site.css"></head>'
     b'<body><img src="/static/svg/logo.svg"></body></html>'
 )
-_WORKER_EDGE_404 = b"<html><title>Not found | Testbed</title></html>"
-_WORKER_EDGE_INDEX_SHA = hashlib.sha256(_WORKER_EDGE_INDEX).hexdigest()
-_WORKER_EDGE_404_SHA = hashlib.sha256(_WORKER_EDGE_404).hexdigest()
-_WORKER_EDGE_ASSETS = {
+_NODE_EDGE_404 = b"<html><title>Not found | Testbed</title></html>"
+_NODE_EDGE_INDEX_SHA = hashlib.sha256(_NODE_EDGE_INDEX).hexdigest()
+_NODE_EDGE_404_SHA = hashlib.sha256(_NODE_EDGE_404).hexdigest()
+_NODE_EDGE_ASSETS = {
     "static/css/site.css": b"body{font-family:serif}",
     "static/svg/logo.svg": b'<svg xmlns="http://www.w3.org/2000/svg"></svg>',
 }
-_WORKER_EDGE_TYPES = {
+_NODE_EDGE_TYPES = {
     "static/css/site.css": "text/css",
     "static/svg/logo.svg": "image/svg+xml",
 }
-_WORKER_EDGE_HTTPS_VHOST = """# Managed by GoWave Auto NGINX: Worker Edge HTTPS
+_NODE_EDGE_HTTPS_VHOST = """# Managed by GoWave Auto NGINX: Node Edge HTTPS
 server {
     listen 127.0.0.1:7443 ssl proxy_protocol;
     http2 on;
-    server_name worker.testbed.internal;
+    server_name node.testbed.internal;
     server_tokens off;
 
     root /var/www/gowave-auto-nginx/cover-reality;
@@ -9206,7 +9206,7 @@ server {
     error_page 404 /404.html;
 
     location ^~ /api/ {
-        access_log /var/log/nginx/gowave-http-refusal.log gowave_worker_refusal;
+        access_log /var/log/nginx/gowave-http-refusal.log gowave_node_refusal;
         return 444;
     }
 
@@ -9227,17 +9227,17 @@ server {
     }
 }
 """
-_WORKER_EDGE_DECOY_VHOST = """# Managed by GoWave Auto NGINX: Worker Edge Decoy
+_NODE_EDGE_COVER_VHOST = """# Managed by GoWave Auto NGINX: Node Edge Cover
 server {
     listen 127.0.0.1:9443 ssl proxy_protocol;
-    server_name worker-reality.testbed.internal;
+    server_name node-reality.testbed.internal;
     ssl_protocols TLSv1.3;
     root /var/www/gowave-auto-nginx/cover-reality;
     index index.html;
     error_page 404 /404.html;
 }
 """
-_WORKER_EDGE_VISION_VHOST = """# Managed by GoWave Auto NGINX: Worker Edge Vision Fallback Decoy
+_NODE_EDGE_VISION_VHOST = """# Managed by GoWave Auto NGINX: Node Edge Vision Fallback Cover
 server {
     listen 127.0.0.1:9444 proxy_protocol;
     server_name vision.testbed.internal;
@@ -9245,52 +9245,52 @@ server {
     index index.html;
 }
 """
-_WORKER_EDGE_PREVIEW = (
-    "Edge migration preview for Worker worker-1:\n"
-    "  Primary name (XHTTP/WS/gRPC + static cover): worker.testbed.internal -> 127.0.0.1:7443\n"
-    "  Camouflage name (REALITY SNI):              "
-    "worker-reality.testbed.internal -> 127.0.0.1:8443\n"
+_NODE_EDGE_PREVIEW = (
+    "Edge migration preview for Node node-1:\n"
+    "  Primary name (XHTTP/WS/gRPC + static cover): node.testbed.internal -> 127.0.0.1:7443\n"
+    "  Cover name (REALITY SNI):              "
+    "node-reality.testbed.internal -> 127.0.0.1:8443\n"
     "  Management and subscription paths are refused; Node API stays on 3002.\n"
 )
-_WORKER_EDGE_REFUSAL = (
-    "Error: re-applying a Worker rewrites its edge configuration, and there is no terminal "
+_NODE_EDGE_REFUSAL = (
+    "Error: re-applying a Node rewrites its edge configuration, and there is no terminal "
     "to confirm it on.\n"
     "Rerun `gowave-auto.sh node reapply <name>` from a terminal, or pass "
-    "GOWAVE_MIGRATE_EXISTING=yes to confirm; either way the Worker is left unchanged until then.\n"
+    "GOWAVE_MIGRATE_EXISTING=yes to confirm; either way the Node is left unchanged until then.\n"
 )
-# The port 80 vhost a Worker carries, and the token its webroot answers with: the
+# The port 80 vhost a Node carries, and the token its webroot answers with: the
 # renewal path is read through both, so a migration that takes it away is visible.
-_WORKER_EDGE_ACME_CHALLENGE_SHA = hashlib.sha256(
+_NODE_EDGE_ACME_CHALLENGE_SHA = hashlib.sha256(
     multi_node.ACME_CHALLENGE_TOKEN.encode("utf-8")).hexdigest()
-_WORKER_EDGE_ACME_VHOST = (
+_NODE_EDGE_ACME_VHOST = (
     "present\t1\n"
     "line\t1:    listen 80 default_server;\n"
-    f"line\t2:    server_name {_WORKER_EDGE_DOMAIN} {_WORKER_EDGE_REALITY};\n"
+    f"line\t2:    server_name {_NODE_EDGE_DOMAIN} {_NODE_EDGE_REALITY};\n"
     f"line\t3:    root {multi_node.ACME_WEBROOT};\n"
     "webroot\t1\n"
     "enabled\tgowave\n"
 )
 
 
-def _worker_edge_stream(routes=None):
+def _node_edge_stream(routes=None):
     """The stream map the payload renders, with the routes the caller asks for."""
     routes = dict(routes or {
-        _WORKER_EDGE_DOMAIN: "127.0.0.1:7443",
-        _WORKER_EDGE_REALITY: "127.0.0.1:8443",
+        _NODE_EDGE_DOMAIN: "127.0.0.1:7443",
+        _NODE_EDGE_REALITY: "127.0.0.1:8443",
         "default": "127.0.0.1:8443",
     })
-    lines = ["# Managed by GoWave Auto NGINX: Worker Edge Stream",
-             "map $ssl_preread_server_name $worker_dest {"]
+    lines = ["# Managed by GoWave Auto NGINX: Node Edge Stream",
+             "map $ssl_preread_server_name $node_dest {"]
     lines += [f"    {name} {backend};" for name, backend in routes.items()]
     lines += [
         "}", "", "server {", "    listen 443 so_keepalive=on;",
         "    ssl_preread on;", "    proxy_protocol on;",
-        "    proxy_pass $worker_dest;", "}",
+        "    proxy_pass $node_dest;", "}",
     ]
     return "\n".join(lines) + "\n"
 
 
-def _worker_edge_routes_from_text(text):
+def _node_edge_routes_from_text(text):
     """The map's entries, read the way the case's own parser reads them."""
     return {
         match.group(1): match.group(2)
@@ -9298,22 +9298,22 @@ def _worker_edge_routes_from_text(text):
     }
 
 
-def _worker_edge_facts_output(https=None, decoy=None, vision=None, stream=None,
-                              routes=None, cover=None, bodies=None, assets=None):
-    """One Worker edge read, in the shape the facts script prints it."""
-    https = _WORKER_EDGE_HTTPS_VHOST if https is None else https
-    decoy = _WORKER_EDGE_DECOY_VHOST if decoy is None else decoy
-    stream = _worker_edge_stream(routes) if stream is None else stream
+def _node_edge_facts_output(https=None, cover_vhost=None, vision=None, stream=None,
+                            routes=None, cover=None, bodies=None, assets=None):
+    """One Node edge read, in the shape the facts script prints it."""
+    https = _NODE_EDGE_HTTPS_VHOST if https is None else https
+    cover_vhost = _NODE_EDGE_COVER_VHOST if cover_vhost is None else cover_vhost
+    stream = _node_edge_stream(routes) if stream is None else stream
     cover = cover if cover is not None else {
-        "index.html": hashlib.sha256(_WORKER_EDGE_INDEX).hexdigest(),
-        "404.html": hashlib.sha256(_WORKER_EDGE_404).hexdigest(),
+        "index.html": hashlib.sha256(_NODE_EDGE_INDEX).hexdigest(),
+        "404.html": hashlib.sha256(_NODE_EDGE_404).hexdigest(),
     }
     bodies = bodies if bodies is not None else {
-        "index.html": _WORKER_EDGE_INDEX, "404.html": _WORKER_EDGE_404,
+        "index.html": _NODE_EDGE_INDEX, "404.html": _NODE_EDGE_404,
     }
-    assets = assets if assets is not None else dict(_WORKER_EDGE_ASSETS)
+    assets = assets if assets is not None else dict(_NODE_EDGE_ASSETS)
     lines = []
-    for key, text in (("https", https), ("decoy", decoy), ("vision", vision)):
+    for key, text in (("https", https), ("cover", cover_vhost), ("vision", vision)):
         if text is None:
             lines.append(f"vhost\t{key}\t0")
             continue
@@ -9323,7 +9323,7 @@ def _worker_edge_facts_output(https=None, decoy=None, vision=None, stream=None,
         lines.append(f"text\t{key}\t{base64.b64encode(raw).decode('ascii')}")
     raw = stream.encode("utf-8")
     lines.append(
-        f"stream\tgowave-worker-stream.conf\t{base64.b64encode(raw).decode('ascii')}")
+        f"stream\tgowave-node-stream.conf\t{base64.b64encode(raw).decode('ascii')}")
     lines.append(f"sha\tstream\t{hashlib.sha256(raw).hexdigest()}")
     for document, digest in cover.items():
         lines.append(f"cover\t{document}\t{digest}")
@@ -9331,13 +9331,13 @@ def _worker_edge_facts_output(https=None, decoy=None, vision=None, stream=None,
         lines.append(f"body\t{document}\t{base64.b64encode(payload).decode('ascii')}")
     for name, payload in sorted(assets.items()):
         lines.append(f"asset\t{name}\t{hashlib.sha256(payload).hexdigest()}")
-    for name, backend in _worker_edge_routes_from_text(stream).items():
+    for name, backend in _node_edge_routes_from_text(stream).items():
         lines.append(f"sni\t{name}\t{backend}")
     return "\n".join(lines) + "\n"
 
 
-class _WorkerEdgePodman:
-    """The Worker's own edge files, the client's sockets, and the operator's re-apply.
+class _NodeEdgePodman:
+    """The Node's own edge files, the client's sockets, and the operator's re-apply.
 
     The map write is applied to the fake host's state instead of being echoed, so
     the read that follows a write reports what was written: a case that never
@@ -9345,19 +9345,19 @@ class _WorkerEdgePodman:
     than passing on a fixture that answered for it.
     """
 
-    ROLES = {"aio-master": "master", "worker-01": "worker"}
+    ROLES = {"aio-panel": "panel", "node-01": "node"}
 
     def __init__(self, facts=None, routes=None, refused_returncode=1, preview=None,
                  refusal=None, extra_output="", confirmed_returncode=0,
                  confirmed_stream=None, outcomes=None, replies=None, writes=None,
                  acme_dropped=False):
-        self.stream_text = (_worker_edge_stream(routes) if routes is not None
-                            else _worker_edge_stream())
+        self.stream_text = (_node_edge_stream(routes) if routes is not None
+                            else _node_edge_stream())
         self.facts = facts
         self.acme_dropped = acme_dropped
         self.refused_returncode = refused_returncode
-        self.preview = _WORKER_EDGE_PREVIEW if preview is None else preview
-        self.refusal = _WORKER_EDGE_REFUSAL if refusal is None else refusal
+        self.preview = _NODE_EDGE_PREVIEW if preview is None else preview
+        self.refusal = _NODE_EDGE_REFUSAL if refusal is None else refusal
         self.extra_output = extra_output
         self.confirmed_returncode = confirmed_returncode
         self.confirmed_stream = confirmed_stream
@@ -9367,15 +9367,15 @@ class _WorkerEdgePodman:
         self.refusals = []
         self.confirmations = []
 
-    def primary_on_decoy(self):
-        routes = _worker_edge_routes_from_text(self.stream_text)
-        return routes.get(_WORKER_EDGE_DOMAIN) == f"127.0.0.1:{multi_node.DECOY_LISTENER_PORT}"
+    def primary_on_cover(self):
+        routes = _node_edge_routes_from_text(self.stream_text)
+        return routes.get(_NODE_EDGE_DOMAIN) == f"127.0.0.1:{multi_node.COVER_LISTENER_PORT}"
 
     def exec_bash(self, container, script, check=True, input_text=None, timeout=120):
-        if multi_node.WORKER_EDGE_FACTS.strip() == script.strip():
+        if multi_node.NODE_EDGE_FACTS.strip() == script.strip():
             if self.facts is not None:
                 return subprocess.CompletedProcess(["bash", "-lc"], 0, self.facts, "")
-            return subprocess.CompletedProcess(["bash", "-lc"], 0, _worker_edge_facts_output(
+            return subprocess.CompletedProcess(["bash", "-lc"], 0, _node_edge_facts_output(
                 stream=self.stream_text,
             ), "")
         if "base64 -d >" in script:
@@ -9388,14 +9388,14 @@ class _WorkerEdgePodman:
         if "acme-challenge" in script and "sha256sum" in script:
             return subprocess.CompletedProcess(
                 ["bash", "-lc"], 0,
-                f"challenge\t{multi_node.ACME_WEBROOT}\t{_WORKER_EDGE_ACME_CHALLENGE_SHA}\n", "")
+                f"challenge\t{multi_node.ACME_WEBROOT}\t{_NODE_EDGE_ACME_CHALLENGE_SHA}\n", "")
         if "sites-enabled" in script:
             # A migration is allowed to rewrite the edge; taking the renewal
             # vhost with it is a defect, so the fake can be told to lose it.
             if self.acme_dropped and self.confirmations:
                 return subprocess.CompletedProcess(["bash", "-lc"], 0, "present\t0\n", "")
             return subprocess.CompletedProcess(
-                ["bash", "-lc"], 0, _WORKER_EDGE_ACME_VHOST, "")
+                ["bash", "-lc"], 0, _NODE_EDGE_ACME_VHOST, "")
         if "node reapply" in script:
             if "GOWAVE_MIGRATE_EXISTING=yes" in script:
                 self.confirmations.append(script)
@@ -9403,10 +9403,10 @@ class _WorkerEdgePodman:
                     return subprocess.CompletedProcess(
                         ["bash", "-lc"], self.confirmed_returncode, "", "re-apply failed\n")
                 self.stream_text = (
-                    _worker_edge_stream() if self.confirmed_stream is None
+                    _node_edge_stream() if self.confirmed_stream is None
                     else self.confirmed_stream)
                 return subprocess.CompletedProcess(
-                    ["bash", "-lc"], 0, "Worker 'worker-1' re-applied.\n", "")
+                    ["bash", "-lc"], 0, "Node 'node-1' re-applied.\n", "")
             self.refusals.append(script)
             return subprocess.CompletedProcess(
                 ["bash", "-lc"], self.refused_returncode,
@@ -9438,18 +9438,18 @@ class _WorkerEdgePodman:
         return subprocess.CompletedProcess(argv, 0, json.dumps(entries), "")
 
 
-class _WorkerEdgeHost:
+class _NodeEdgeHost:
     """The client role, both addresses, and the fixture zone the case steers."""
 
-    target_name = "aio-master"
+    target_name = "aio-panel"
     panel_domain = topology.PANEL_DOMAIN
     reality_domain = topology.REALITY_DOMAIN
     vision_domain = None
-    worker_name = "worker-01"
-    worker_domain = _WORKER_EDGE_DOMAIN
-    worker_reality_domain = _WORKER_EDGE_REALITY
-    worker_vision_domain = ""
-    worker_node_name = "worker-1"
+    node_name = "node-01"
+    node_domain = _NODE_EDGE_DOMAIN
+    node_reality_domain = _NODE_EDGE_REALITY
+    node_vision_domain = ""
+    node_node_name = "node-1"
     client_name = "client-01"
     untrusted_name = "untrusted-01"
 
@@ -9464,7 +9464,7 @@ class _WorkerEdgeHost:
         self.insecure = []
         self.zone_writes = []
         self._zone = {"records": {topology.PANEL_DOMAIN: {"A": ["10.89.0.10"]}}}
-        self.plan = type("Plan", (), {"target_ip": "10.89.0.10", "worker_ip": "10.89.0.11"})()
+        self.plan = type("Plan", (), {"target_ip": "10.89.0.10", "node_ip": "10.89.0.11"})()
 
     def zone(self):
         return copy.deepcopy(self._zone)
@@ -9479,47 +9479,47 @@ class _WorkerEdgeHost:
         name, _, path = url.split("://", 1)[1].partition("/")
         path = f"/{path}"
         hosts = [str(header) for header in kwargs.get("headers") or ()]
-        if name == str(self.plan.worker_ip):
+        if name == str(self.plan.node_ip):
             if self.absent_sni == "closed":
                 return self._closed(url, "ConnectionResetError: [Errno 104]")
-            return self._answer(url, 200, _WORKER_EDGE_INDEX, self._lineage(_WORKER_EDGE_REALITY))
-        if name.split(".")[0] == "probe-worker":
-            sans = self.unmapped_lineage or self._lineage(_WORKER_EDGE_REALITY)
-            return self._answer(url, 200, _WORKER_EDGE_INDEX, sans)
+            return self._answer(url, 200, _NODE_EDGE_INDEX, self._lineage(_NODE_EDGE_REALITY))
+        if name.split(".")[0] == "probe-node":
+            sans = self.unmapped_lineage or self._lineage(_NODE_EDGE_REALITY)
+            return self._answer(url, 200, _NODE_EDGE_INDEX, sans)
         if path.startswith(multi_node.ACME_CHALLENGE_DIR + "/"):
             token = path.rsplit("/", 1)[-1].encode("utf-8")
-            return self._answer(url, 200, token, self._lineage(_WORKER_EDGE_DOMAIN),
+            return self._answer(url, 200, token, self._lineage(_NODE_EDGE_DOMAIN),
                                 content_type="text/plain")
-        legacy = self.podman is not None and self.podman.primary_on_decoy()
+        legacy = self.podman is not None and self.podman.primary_on_cover()
         if path in self.overrides:
             return self._answer(url, 200, self.overrides[path], self._lineage(
-                _WORKER_EDGE_DOMAIN))
-        if path.lstrip("/") in _WORKER_EDGE_ASSETS and path != "/":
+                _NODE_EDGE_DOMAIN))
+        if path.lstrip("/") in _NODE_EDGE_ASSETS and path != "/":
             asset = path.lstrip("/")
             return self._answer(
-                url, 200, _WORKER_EDGE_ASSETS[asset], self._lineage(_WORKER_EDGE_DOMAIN),
-                content_type=_WORKER_EDGE_TYPES[asset],
+                url, 200, _NODE_EDGE_ASSETS[asset], self._lineage(_NODE_EDGE_DOMAIN),
+                content_type=_NODE_EDGE_TYPES[asset],
             )
         if path == "/":
-            return self._answer(url, 200, _WORKER_EDGE_INDEX, self._lineage(_WORKER_EDGE_DOMAIN))
+            return self._answer(url, 200, _NODE_EDGE_INDEX, self._lineage(_NODE_EDGE_DOMAIN))
         if path.startswith("/api/"):
             if legacy or self.management_open:
                 return self._answer(
-                    url, 404, _WORKER_EDGE_404, self._lineage(_WORKER_EDGE_REALITY),
+                    url, 404, _NODE_EDGE_404, self._lineage(_NODE_EDGE_REALITY),
                 )
             return self._closed(url, "ConnectionResetError: [Errno 104] Connection reset")
-        if path in multi_node.WORKER_EDGE_SCANNER_PATHS and self.scanner_body is not None:
+        if path in multi_node.NODE_EDGE_SCANNER_PATHS and self.scanner_body is not None:
             return self._answer(
-                url, 404, self.scanner_body, self._lineage(_WORKER_EDGE_DOMAIN))
-        return self._answer(url, 404, _WORKER_EDGE_404, self._lineage(_WORKER_EDGE_DOMAIN))
+                url, 404, self.scanner_body, self._lineage(_NODE_EDGE_DOMAIN))
+        return self._answer(url, 404, _NODE_EDGE_404, self._lineage(_NODE_EDGE_DOMAIN))
 
     @staticmethod
     def _lineage(name):
-        # Both lineages of this fixture name the primary and camouflage names, so
+        # Both lineages of this fixture name the primary and cover names, so
         # a SAN list alone cannot tell the two listeners apart; what separates
         # them is where the request landed, which is what the body and the
         # closure are read for.
-        return [_WORKER_EDGE_DOMAIN, _WORKER_EDGE_REALITY]
+        return [_NODE_EDGE_DOMAIN, _NODE_EDGE_REALITY]
 
     def _answer(self, url, status, payload, sans, content_type="text/html"):
         probe = {
@@ -9541,19 +9541,19 @@ class _WorkerEdgeHost:
                 "stderr": "", "probe": probe}
 
 
-class _WorkerEdgeProduct:
-    """The Worker the case reads, its Panel inventory, and the connection it waits on."""
+class _NodeEdgeProduct:
+    """The Node the case reads, its Panel inventory, and the connection it waits on."""
 
     def __init__(self, podman, host, cluster=None, clusters=None, connected=True):
         self.podman = podman
         self.host = host
-        self.cluster = cluster if cluster is not None else _worker_edge_cluster()
+        self.cluster = cluster if cluster is not None else _node_edge_cluster()
         self.clusters = list(clusters or [])
         self.cluster_reads = 0
         self.connected = connected
         self.waits = []
 
-    def require_worker(self):
+    def require_node(self):
         return self.host
 
     def cluster_facts(self, case_id):
@@ -9562,216 +9562,216 @@ class _WorkerEdgeProduct:
             return self.clusters[min(self.cluster_reads - 1, len(self.clusters) - 1)]
         return self.cluster
 
-    def wait_for_worker_connection(self, case_id, expected, timeout_seconds):
+    def wait_for_node_connection(self, case_id, expected, timeout_seconds):
         """The real poll refuses when the Panel still reports the other state."""
         self.waits.append((case_id, expected, timeout_seconds))
         if bool(self.connected) is not expected:
             raise AssertionError(
-                f"{case_id}: the Panel still reports {topology.WORKER_NODE_NAME!r} as "
+                f"{case_id}: the Panel still reports {topology.NODE_NODE_NAME!r} as "
                 f"{self.connected!r} after {timeout_seconds}s, expected "
                 f"{'connected' if expected else 'offline'}"
             )
         return {"connected": bool(self.connected)}
 
 
-def _worker_edge_cluster(worker_uuid="d-node-worker", worker_profile="d-prof-worker"):
+def _node_edge_cluster(node_uuid="d-node-node", node_profile="d-prof-node"):
     return {
         "nodes": {"status": 200, "records": [
             {"name": "local-node", "uuid": "d-node-local", "profile": "d-prof-local",
              "inbounds": ["d-in-1"], "connected": True},
-            {"name": topology.WORKER_NODE_NAME, "uuid": worker_uuid,
-             "profile": worker_profile, "inbounds": ["d-in-2"], "connected": True},
+            {"name": topology.NODE_NODE_NAME, "uuid": node_uuid,
+             "profile": node_profile, "inbounds": ["d-in-2"], "connected": True},
         ]},
         "hosts": {"status": 200, "records": [
-            {"uuid": "d-host-1", "remark": "worker-reality", "sni": _WORKER_EDGE_REALITY,
-             "inbound": "d-in-2", "nodes": [worker_uuid]},
+            {"uuid": "d-host-1", "remark": "node-reality", "sni": _NODE_EDGE_REALITY,
+             "inbound": "d-in-2", "nodes": [node_uuid]},
             {"uuid": "d-host-0", "remark": "local", "sni": topology.REALITY_DOMAIN,
              "inbound": "d-in-1", "nodes": ["d-node-local"]},
         ]},
     }
 
 
-class TestWorkerEdgeCase(unittest.TestCase):
-    """MN-WORKER-EDGE: the Worker's public 443 is what a scanning client meets."""
+class TestNodeEdgeCase(unittest.TestCase):
+    """MN-NODE-EDGE: the Node's public 443 is what a scanning client meets."""
 
     def run_case(self, podman=None, host=None):
-        podman = podman if podman is not None else _WorkerEdgePodman()
+        podman = podman if podman is not None else _NodeEdgePodman()
         if host is None:
-            host = _WorkerEdgeHost(podman=podman)
-        return multi_node.case_worker_edge(_WorkerEdgeProduct(podman, host))
+            host = _NodeEdgeHost(podman=podman)
+        return multi_node.case_node_edge(_NodeEdgeProduct(podman, host))
 
     def test_the_client_meets_the_site_the_refusals_and_the_fallback(self):
         evidence = self.run_case()
-        self.assertEqual(evidence["routes"][_WORKER_EDGE_DOMAIN], "127.0.0.1:7443")
-        self.assertEqual(evidence["routes"][_WORKER_EDGE_REALITY], "127.0.0.1:8443")
-        self.assertNotIn(f"127.0.0.1:{multi_node.DECOY_LISTENER_PORT}",
+        self.assertEqual(evidence["routes"][_NODE_EDGE_DOMAIN], "127.0.0.1:7443")
+        self.assertEqual(evidence["routes"][_NODE_EDGE_REALITY], "127.0.0.1:8443")
+        self.assertNotIn(f"127.0.0.1:{multi_node.COVER_LISTENER_PORT}",
                          evidence["routes"].values())
         self.assertEqual(evidence["site"]["root"]["status"], 200)
-        self.assertEqual(evidence["site"]["root"]["body_sha256"], _WORKER_EDGE_INDEX_SHA)
-        self.assertIn(_WORKER_EDGE_DOMAIN, evidence["site"]["root"]["san"])
+        self.assertEqual(evidence["site"]["root"]["body_sha256"], _NODE_EDGE_INDEX_SHA)
+        self.assertIn(_NODE_EDGE_DOMAIN, evidence["site"]["root"]["san"])
         self.assertEqual(evidence["assets"]["/static/css/site.css"]["content_type"], "text/css")
         self.assertEqual(evidence["assets"]["/static/svg/logo.svg"]["content_type"],
                          "image/svg+xml")
-        self.assertEqual(evidence["unknown_path"]["body_sha256"], _WORKER_EDGE_404_SHA)
-        for path in multi_node.WORKER_EDGE_MANAGEMENT_PATHS:
+        self.assertEqual(evidence["unknown_path"]["body_sha256"], _NODE_EDGE_404_SHA)
+        for path in multi_node.NODE_EDGE_MANAGEMENT_PATHS:
             with self.subTest(path=path):
                 self.assertTrue(evidence["management"][path]["closed"])
-        for path in multi_node.WORKER_EDGE_SCANNER_PATHS:
+        for path in multi_node.NODE_EDGE_SCANNER_PATHS:
             with self.subTest(path=path):
                 self.assertEqual(evidence["scanners"][path]["status"], 404)
                 self.assertEqual(evidence["scanners"][path]["body_sha256"],
-                                 _WORKER_EDGE_404_SHA)
+                                 _NODE_EDGE_404_SHA)
         self.assertEqual(evidence["mismatch"]["host_header"], topology.PANEL_DOMAIN)
         self.assertNotIn(topology.PANEL_DOMAIN, evidence["mismatch"]["site"]["san"])
         self.assertTrue(evidence["mismatch"]["management"]["closed"])
         self.assertEqual(evidence["absent_sni"]["status"], 200)
-        self.assertIn(_WORKER_EDGE_REALITY, evidence["absent_sni"]["san"])
+        self.assertIn(_NODE_EDGE_REALITY, evidence["absent_sni"]["san"])
         self.assertEqual(evidence["unmapped_sni"]["name"],
-                         multi_node.WORKER_EDGE_UNMAPPED_SNI)
-        self.assertIn(_WORKER_EDGE_REALITY, evidence["unmapped_sni"]["san"])
+                         multi_node.NODE_EDGE_UNMAPPED_SNI)
+        self.assertIn(_NODE_EDGE_REALITY, evidence["unmapped_sni"]["san"])
         self.assertTrue(evidence["paths"]["malformed"]["reply_closed"])
-        self.assertEqual(evidence["paths"][str(multi_node.DECOY_LISTENER_PORT)]["outcome"],
+        self.assertEqual(evidence["paths"][str(multi_node.COVER_LISTENER_PORT)]["outcome"],
                          "REFUSED")
         self.assertEqual(evidence["still_serving"]["status"], 200)
 
     def test_the_probe_name_is_written_into_the_zone_and_put_back(self):
-        podman = _WorkerEdgePodman()
-        host = _WorkerEdgeHost(podman=podman)
+        podman = _NodeEdgePodman()
+        host = _NodeEdgeHost(podman=podman)
         self.run_case(podman=podman, host=host)
-        self.assertIn(multi_node.WORKER_EDGE_UNMAPPED_SNI, host.zone_writes[0]["records"])
-        self.assertNotIn(multi_node.WORKER_EDGE_UNMAPPED_SNI, host.zone_writes[-1]["records"])
+        self.assertIn(multi_node.NODE_EDGE_UNMAPPED_SNI, host.zone_writes[0]["records"])
+        self.assertNotIn(multi_node.NODE_EDGE_UNMAPPED_SNI, host.zone_writes[-1]["records"])
         self.assertEqual(host.zone_writes[-1]["records"][topology.PANEL_DOMAIN],
                          {"A": ["10.89.0.10"]})
 
     def test_a_management_path_that_answers_instead_of_closing_is_rejected(self):
-        host = _WorkerEdgeHost(management_open=True)
+        host = _NodeEdgeHost(management_open=True)
         with self.assertRaises(AssertionError) as caught:
             self.run_case(host=host)
         self.assertIn("instead of closing the connection", str(caught.exception))
         self.assertIn("/api/", str(caught.exception))
 
     def test_a_scanner_path_answered_by_a_server_default_is_rejected(self):
-        host = _WorkerEdgeHost(scanner_body=b"<html>nginx</html>")
+        host = _NodeEdgeHost(scanner_body=b"<html>nginx</html>")
         with self.assertRaises(AssertionError) as caught:
             self.run_case(host=host)
         self.assertIn("instead of the cover site's own 404.html", str(caught.exception))
         self.assertIn("/metrics", str(caught.exception))
 
     def test_a_vhost_with_a_second_management_block_is_rejected(self):
-        https = _WORKER_EDGE_HTTPS_VHOST.replace(
+        https = _NODE_EDGE_HTTPS_VHOST.replace(
             "    location / {",
             "    location ^~ /api/sub/ {\n        return 444;\n    }\n\n    location / {",
         )
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(_WorkerEdgePodman(facts=_worker_edge_facts_output(https=https)))
+            self.run_case(_NodeEdgePodman(facts=_node_edge_facts_output(https=https)))
         self.assertIn("declares 2 `location ^~ /api/` block(s)", str(caught.exception))
 
-    def test_a_camouflage_vhost_with_a_location_is_rejected(self):
-        decoy = _WORKER_EDGE_DECOY_VHOST.replace(
+    def test_a_cover_vhost_with_a_location_is_rejected(self):
+        cover = _NODE_EDGE_COVER_VHOST.replace(
             "    error_page 404 /404.html;",
             "    error_page 404 /404.html;\n    location = /healthz { return 200; }",
         )
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(_WorkerEdgePodman(facts=_worker_edge_facts_output(decoy=decoy)))
+            self.run_case(_NodeEdgePodman(facts=_node_edge_facts_output(cover_vhost=cover)))
         self.assertIn("publishes routes it owes no handler for", str(caught.exception))
 
-    def test_a_name_routed_straight_to_the_camouflage_listener_is_rejected(self):
-        # A Worker owns no route to 9443: REALITY reaches that site on its own.
+    def test_a_name_routed_straight_to_the_cover_listener_is_rejected(self):
+        # A Node owns no route to 9443: REALITY reaches that site on its own.
         routes = {
-            _WORKER_EDGE_DOMAIN: "127.0.0.1:7443",
-            _WORKER_EDGE_REALITY: "127.0.0.1:8443",
-            "www.worker.testbed.internal": f"127.0.0.1:{multi_node.DECOY_LISTENER_PORT}",
+            _NODE_EDGE_DOMAIN: "127.0.0.1:7443",
+            _NODE_EDGE_REALITY: "127.0.0.1:8443",
+            "www.node.testbed.internal": f"127.0.0.1:{multi_node.COVER_LISTENER_PORT}",
             "default": "127.0.0.1:8443",
         }
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(_WorkerEdgePodman(routes=routes))
-        self.assertIn("straight to the camouflage listener", str(caught.exception))
+            self.run_case(_NodeEdgePodman(routes=routes))
+        self.assertIn("straight to the cover listener", str(caught.exception))
 
     def test_a_vision_vhost_without_a_vision_name_is_rejected(self):
-        facts = _worker_edge_facts_output(vision=_WORKER_EDGE_VISION_VHOST)
+        facts = _node_edge_facts_output(vision=_NODE_EDGE_VISION_VHOST)
         with self.assertRaises(AssertionError) as caught:
-            self.run_case(_WorkerEdgePodman(facts=facts))
+            self.run_case(_NodeEdgePodman(facts=facts))
         self.assertIn("although this deployment has no Vision name", str(caught.exception))
 
     def test_a_vision_name_without_its_vhost_is_rejected(self):
-        host = _WorkerEdgeHost()
-        host.worker_vision_domain = "vision.testbed.internal"
+        host = _NodeEdgeHost()
+        host.node_vision_domain = "vision.testbed.internal"
         with self.assertRaises(AssertionError) as caught:
             self.run_case(host=host)
-        self.assertIn("has no /etc/nginx/conf.d/gowave-worker-vision-fallback.conf",
+        self.assertIn("has no /etc/nginx/conf.d/gowave-node-vision-fallback.conf",
                       str(caught.exception))
 
     def test_a_malformed_handshake_answered_with_http_is_rejected(self):
-        podman = _WorkerEdgePodman(replies={
-            "worker-443-malformed": (b"HTTP/1.1 400 Bad Request\r\n", True, False),
+        podman = _NodeEdgePodman(replies={
+            "node-443-malformed": (b"HTTP/1.1 400 Bad Request\r\n", True, False),
         })
         with self.assertRaises(AssertionError) as caught:
             self.run_case(podman=podman)
         self.assertIn("was answered with an HTTP response", str(caught.exception))
 
     def test_an_unconfigured_name_served_by_another_lineage_is_rejected(self):
-        host = _WorkerEdgeHost(unmapped_lineage=["panel.testbed.internal"])
+        host = _NodeEdgeHost(unmapped_lineage=["panel.testbed.internal"])
         with self.assertRaises(AssertionError) as caught:
             self.run_case(host=host)
-        self.assertIn("the fallback did not reach the decoy", str(caught.exception))
+        self.assertIn("the fallback did not reach the cover", str(caught.exception))
 
 
-class TestWorkerMigrationCase(unittest.TestCase):
-    """MN-MIGRATE: a legacy Worker edge is rewritten only on the operator's word."""
+class TestNodeMigrationCase(unittest.TestCase):
+    """MN-MIGRATE: a legacy Node edge is rewritten only on the operator's word."""
 
     def run_case(self, podman=None, host=None, clusters=None, connected=True):
-        podman = podman if podman is not None else _WorkerEdgePodman()
+        podman = podman if podman is not None else _NodeEdgePodman()
         if host is None:
-            host = _WorkerEdgeHost(podman=podman)
-        product = _WorkerEdgeProduct(
+            host = _NodeEdgeHost(podman=podman)
+        product = _NodeEdgeProduct(
             podman, host, clusters=clusters, connected=connected,
         )
-        return multi_node.case_worker_migration(product), product
+        return multi_node.case_node_migration(product), product
 
     def test_the_legacy_edge_is_read_and_only_the_confirmed_run_adopts_it(self):
-        podman = _WorkerEdgePodman()
+        podman = _NodeEdgePodman()
         evidence, product = self.run_case(podman=podman)
         self.assertEqual(
-            evidence["legacy"]["routes"][_WORKER_EDGE_DOMAIN],
-            f"127.0.0.1:{multi_node.DECOY_LISTENER_PORT}",
+            evidence["legacy"]["routes"][_NODE_EDGE_DOMAIN],
+            f"127.0.0.1:{multi_node.COVER_LISTENER_PORT}",
         )
         self.assertEqual(evidence["legacy"]["management_path"]["status"], 404)
         self.assertEqual(evidence["legacy"]["management_path"]["body_sha256"],
-                         _WORKER_EDGE_404_SHA)
+                         _NODE_EDGE_404_SHA)
         self.assertEqual(evidence["refused"]["returncode"], 1)
         self.assertEqual(len(podman.refusals), 1)
         self.assertNotIn("GOWAVE_MIGRATE_EXISTING=yes", podman.refusals[0])
         self.assertEqual(len(podman.confirmations), 1)
         self.assertIn("GOWAVE_MIGRATE_EXISTING=yes", podman.confirmations[0])
-        self.assertEqual(evidence["adopted"]["routes"][_WORKER_EDGE_DOMAIN], "127.0.0.1:7443")
+        self.assertEqual(evidence["adopted"]["routes"][_NODE_EDGE_DOMAIN], "127.0.0.1:7443")
         self.assertTrue(evidence["adopted"]["management"]["closed"])
         self.assertEqual(evidence["renewal"]["challenge"]["status"], 200)
         self.assertEqual(evidence["renewal"]["challenge"]["body_sha256"],
-                         _WORKER_EDGE_ACME_CHALLENGE_SHA)
+                         _NODE_EDGE_ACME_CHALLENGE_SHA)
         self.assertTrue(evidence["renewal_unchanged"])
         self.assertTrue(evidence["identity_unchanged"])
         self.assertTrue(evidence["connected"])
         self.assertEqual(podman.writes, [
             multi_node.legacy_map_text(
-                multi_node.WORKER_MIGRATION_CASE_ID, _worker_edge_stream(), _WORKER_EDGE_DOMAIN,
+                multi_node.NODE_MIGRATION_CASE_ID, _node_edge_stream(), _NODE_EDGE_DOMAIN,
             ),
         ])
-        self.assertEqual(product.waits, [(multi_node.WORKER_MIGRATION_CASE_ID, True,
+        self.assertEqual(product.waits, [(multi_node.NODE_MIGRATION_CASE_ID, True,
                                           multi_node.RESTART_TIMEOUT_SECONDS)])
 
     def test_a_refused_reapply_that_streams_the_payload_is_rejected(self):
-        podman = _WorkerEdgePodman(
-            extra_output="Re-applying the Worker payload to 'worker-1' (10.89.0.11:22)...\n",
+        podman = _NodeEdgePodman(
+            extra_output="Re-applying the Node payload to 'node-1' (10.89.0.11:22)...\n",
         )
         with self.assertRaises(AssertionError) as caught:
             self.run_case(podman=podman)
         self.assertIn("streamed the payload anyway", str(caught.exception))
 
     def test_a_refusal_without_the_promised_route_is_rejected(self):
-        podman = _WorkerEdgePodman(preview=(
-            "Edge migration preview for Worker worker-1:\n"
-            "  Camouflage name (REALITY SNI): "
-            "worker-reality.testbed.internal -> 127.0.0.1:8443\n"
+        podman = _NodeEdgePodman(preview=(
+            "Edge migration preview for Node node-1:\n"
+            "  Cover name (REALITY SNI): "
+            "node-reality.testbed.internal -> 127.0.0.1:8443\n"
         ))
         with self.assertRaises(AssertionError) as caught:
             self.run_case(podman=podman)
@@ -9779,41 +9779,41 @@ class TestWorkerMigrationCase(unittest.TestCase):
 
     def test_a_confirmed_run_that_changes_the_registration_is_rejected(self):
         clusters = [
-            _worker_edge_cluster(),
-            _worker_edge_cluster(worker_uuid="d-node-recreated"),
+            _node_edge_cluster(),
+            _node_edge_cluster(node_uuid="d-node-recreated"),
         ]
         with self.assertRaises(AssertionError) as caught:
             self.run_case(clusters=clusters)
         self.assertIn("changed what the Panel publishes about it", str(caught.exception))
 
-    def test_a_worker_that_does_not_reconnect_fails_the_case(self):
+    def test_a_node_that_does_not_reconnect_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
             self.run_case(connected=False)
-        self.assertIn("still reports 'worker-1' as False", str(caught.exception))
+        self.assertIn("still reports 'node-1' as False", str(caught.exception))
 
     def test_a_failed_confirmed_run_restores_the_map_it_replaced(self):
-        podman = _WorkerEdgePodman(confirmed_returncode=1)
+        podman = _NodeEdgePodman(confirmed_returncode=1)
         with self.assertRaises(AssertionError) as caught:
             self.run_case(podman=podman)
         self.assertIn("the confirmed `node reapply` exited 1", str(caught.exception))
-        self.assertEqual(podman.stream_text, _worker_edge_stream())
+        self.assertEqual(podman.stream_text, _node_edge_stream())
         self.assertEqual(len(podman.writes), 2)
-        self.assertEqual(podman.writes[-1], _worker_edge_stream())
+        self.assertEqual(podman.writes[-1], _node_edge_stream())
 
     def test_a_map_without_the_primary_line_is_refused_before_it_is_rewritten(self):
         routes = {
-            _WORKER_EDGE_REALITY: "127.0.0.1:8443",
+            _NODE_EDGE_REALITY: "127.0.0.1:8443",
             "default": "127.0.0.1:8443",
         }
         with self.assertRaises(AssertionError) as caught:
             multi_node.legacy_map_text(
-                multi_node.WORKER_MIGRATION_CASE_ID, _worker_edge_stream(routes),
-                _WORKER_EDGE_DOMAIN,
+                multi_node.NODE_MIGRATION_CASE_ID, _node_edge_stream(routes),
+                _NODE_EDGE_DOMAIN,
             )
         self.assertIn("instead of exactly one", str(caught.exception))
 
     def test_a_migration_that_drops_the_renewal_vhost_is_rejected(self):
-        podman = _WorkerEdgePodman(acme_dropped=True)
+        podman = _NodeEdgePodman(acme_dropped=True)
         with self.assertRaises(AssertionError) as caught:
             self.run_case(podman=podman)
         self.assertIn("no port 80 ACME vhost", str(caught.exception))
@@ -9823,20 +9823,20 @@ class TestWorkerMigrationCase(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         suite = multi_node.cases(_StubPodman(Path(tmp.name)))
         ids = [case.id for case in suite]
-        self.assertEqual(ids.count(multi_node.WORKER_EDGE_CASE_ID), 1)
-        self.assertEqual(ids.count(multi_node.WORKER_MIGRATION_CASE_ID), 1)
-        self.assertLess(ids.index(multi_node.DECOY_ROUTE_CASE_ID),
-                        ids.index(multi_node.WORKER_EDGE_CASE_ID))
-        self.assertLess(ids.index(multi_node.WORKER_EDGE_CASE_ID),
-                        ids.index(multi_node.WORKER_MIGRATION_CASE_ID))
-        self.assertLess(ids.index(multi_node.WORKER_MIGRATION_CASE_ID),
+        self.assertEqual(ids.count(multi_node.NODE_EDGE_CASE_ID), 1)
+        self.assertEqual(ids.count(multi_node.NODE_MIGRATION_CASE_ID), 1)
+        self.assertLess(ids.index(multi_node.COVER_ROUTE_CASE_ID),
+                        ids.index(multi_node.NODE_EDGE_CASE_ID))
+        self.assertLess(ids.index(multi_node.NODE_EDGE_CASE_ID),
+                        ids.index(multi_node.NODE_MIGRATION_CASE_ID))
+        self.assertLess(ids.index(multi_node.NODE_MIGRATION_CASE_ID),
                         ids.index(multi_node.ACME80_CASE_ID))
         cases = {case.id: case for case in suite}
-        self.assertEqual(cases[multi_node.WORKER_EDGE_CASE_ID].timeout_seconds,
-                         multi_node.WORKER_EDGE_TIMEOUT_SECONDS)
-        self.assertEqual(cases[multi_node.WORKER_MIGRATION_CASE_ID].timeout_seconds,
-                         multi_node.WORKER_MIGRATION_TIMEOUT_SECONDS)
-        self.assertEqual(cases[multi_node.WORKER_EDGE_CASE_ID].topology, "multi-node")
+        self.assertEqual(cases[multi_node.NODE_EDGE_CASE_ID].timeout_seconds,
+                         multi_node.NODE_EDGE_TIMEOUT_SECONDS)
+        self.assertEqual(cases[multi_node.NODE_MIGRATION_CASE_ID].timeout_seconds,
+                         multi_node.NODE_MIGRATION_TIMEOUT_SECONDS)
+        self.assertEqual(cases[multi_node.NODE_EDGE_CASE_ID].topology, "multi-node")
 
 
 class TestInsecurePeerSan(unittest.TestCase):
@@ -9844,8 +9844,8 @@ class TestInsecurePeerSan(unittest.TestCase):
 
     The no-SNI and unmapped-SNI reads run with verification off, and CPython's
     `getpeercert()` returns an empty mapping under CERT_NONE. Reading that as "the
-    certificate names nothing" failed MN-WORKER-EDGE while the Worker served its
-    camouflage lineage: the names are on the wire in the DER, so the probe
+    certificate names nothing" failed MN-NODE-EDGE while the Node served its
+    cover lineage: the names are on the wire in the DER, so the probe
     decodes them instead.
     """
 
@@ -9858,7 +9858,7 @@ class TestInsecurePeerSan(unittest.TestCase):
                 ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
                  "-keyout", str(key), "-out", str(certificate), "-days", "1",
                  "-subj", "/CN=",
-                 "-addext", "subjectAltName=DNS:worker-reality.testbed.internal"],
+                 "-addext", "subjectAltName=DNS:node-reality.testbed.internal"],
                 check=True, capture_output=True,
             )
             der = ssl.PEM_cert_to_DER_cert(certificate.read_text(encoding="ascii"))
@@ -9871,15 +9871,15 @@ class TestInsecurePeerSan(unittest.TestCase):
                 return "TLSv1.3"
 
         report = http_probe.peer_report(UnverifiedPeer())
-        self.assertIn("worker-reality.testbed.internal", report.get("san") or [])
+        self.assertIn("node-reality.testbed.internal", report.get("san") or [])
 
 
-class TestWorkerResumeAndComposedMixedCase(unittest.TestCase):
-    """MN-WORKER-RESUME and MN-COMPOSED-MIXED are declared once, in their windows.
+class TestNodeResumeAndComposedMixedCase(unittest.TestCase):
+    """MN-NODE-RESUME and MN-COMPOSED-MIXED are declared once, in their windows.
 
     Both observe a healthy cluster, so they must run after the edge is adopted
     (migration) and before the lifecycle cases that revoke a client and fault the
-    Worker's own unit — no case observing a healthy cluster may run after those.
+    Node's own unit — no case observing a healthy cluster may run after those.
     """
 
     def _suite(self):
@@ -9890,23 +9890,23 @@ class TestWorkerResumeAndComposedMixedCase(unittest.TestCase):
     def test_both_cases_run_once_in_their_own_windows(self):
         suite = self._suite()
         ids = [case.id for case in suite]
-        self.assertEqual(ids.count(multi_node.WORKER_RESUME_CASE_ID), 1)
+        self.assertEqual(ids.count(multi_node.NODE_RESUME_CASE_ID), 1)
         self.assertEqual(ids.count(multi_node.COMPOSED_MIXED_CASE_ID), 1)
-        self.assertLess(ids.index(multi_node.WORKER_MIGRATION_CASE_ID),
-                        ids.index(multi_node.WORKER_RESUME_CASE_ID))
-        self.assertLess(ids.index(multi_node.WORKER_RESUME_CASE_ID),
+        self.assertLess(ids.index(multi_node.NODE_MIGRATION_CASE_ID),
+                        ids.index(multi_node.NODE_RESUME_CASE_ID))
+        self.assertLess(ids.index(multi_node.NODE_RESUME_CASE_ID),
                         ids.index(multi_node.COMPOSED_MIXED_CASE_ID))
         self.assertLess(ids.index(multi_node.COMPOSED_MIXED_CASE_ID),
                         ids.index(multi_node.REVOCATION_CASE_ID))
 
     def test_each_case_keeps_its_topology_and_ceiling(self):
         cases = {case.id: case for case in self._suite()}
-        resume = cases[multi_node.WORKER_RESUME_CASE_ID]
+        resume = cases[multi_node.NODE_RESUME_CASE_ID]
         composed = cases[multi_node.COMPOSED_MIXED_CASE_ID]
         self.assertEqual(resume.topology, "multi-node")
         self.assertEqual(composed.topology, "multi-node")
         self.assertEqual(resume.timeout_seconds,
-                         multi_node.WORKER_RESUME_TIMEOUT_SECONDS)
+                         multi_node.NODE_RESUME_TIMEOUT_SECONDS)
         self.assertEqual(composed.timeout_seconds,
                          multi_node.COMPOSED_MIXED_TIMEOUT_SECONDS)
         self.assertGreater(resume.timeout_seconds, 0)
@@ -10059,7 +10059,7 @@ class TestNginxPinCase(unittest.TestCase):
                     command, 0, answers[command], ""),
             )
 
-        return multi_node.nginx_pin_facts(Product(), "NGX-PIN", "master", "aio-x", "trixie")
+        return multi_node.nginx_pin_facts(Product(), "NGX-PIN", "panel", "aio-x", "trixie")
 
     def test_the_pinned_revision_stream_build_and_origin_are_read_back(self):
         self.assertEqual(self.facts(), {
@@ -10097,11 +10097,11 @@ class TestLogSafeBothNodes(unittest.TestCase):
     def facts(self):
         files = (
             "access.log", "error.log", "gowave-http-refusal.log",
-            "gowave-decoy-access.log", "gowave-edge-access.log",
+            "gowave-cover-access.log", "gowave-edge-access.log",
         )
         counts = {name: {"marker": 0, "refusal": 0, "lines": 0} for name in files}
         counts["gowave-http-refusal.log"] = {"marker": 0, "refusal": 1, "lines": 1}
-        counts["gowave-decoy-access.log"] = {"marker": 0, "refusal": 0, "lines": 1}
+        counts["gowave-cover-access.log"] = {"marker": 0, "refusal": 0, "lines": 1}
         counts["gowave-edge-access.log"] = {"marker": 0, "refusal": 0, "lines": 1}
         return {
             "requests": {
@@ -10115,68 +10115,68 @@ class TestLogSafeBothNodes(unittest.TestCase):
             "journal": {"complete": True, "bytes": 0, "marker": 0},
         }
 
-    def product(self, master=None, worker=None):
+    def product(self, panel=None, node=None):
         class Podman:
             def __init__(self):
                 self.calls = []
 
             def exec_bash(self, container, script, check=False, timeout=0):
                 self.calls.append((container, script))
-                body = master if container == "master-1" else worker
+                body = panel if container == "panel-1" else node
                 return subprocess.CompletedProcess(
                     ["bash", "-lc", script], 0, json.dumps(body), "",
                 )
 
         host = types.SimpleNamespace(
-            target_name="master-1",
-            worker_name="worker-1",
+            target_name="panel-1",
+            node_name="node-1",
             panel_domain="panel.testbed.internal",
             reality_domain="reality.testbed.internal",
             vision_domain=multi_node.topology.VISION_DOMAIN,
-            worker_domain=multi_node.topology.WORKER_DOMAIN,
-            worker_reality_domain=multi_node.topology.WORKER_REALITY_DOMAIN,
-            worker_vision_domain=None,
+            node_domain=multi_node.topology.NODE_DOMAIN,
+            node_reality_domain=multi_node.topology.NODE_REALITY_DOMAIN,
+            node_vision_domain=None,
         )
-        master_product = types.SimpleNamespace(dashboard_path=lambda: "/pfx/")
+        panel_product = types.SimpleNamespace(dashboard_path=lambda: "/pfx/")
         product = types.SimpleNamespace(
-            podman=Podman(), require_worker=lambda: host, master=master_product,
+            podman=Podman(), require_node=lambda: host, panel=panel_product,
         )
         return product
 
     def test_both_roles_are_probed_with_their_own_names(self):
         product = self.product(self.facts(), self.facts())
         evidence = multi_node.case_log_safe_both_nodes(product)
-        self.assertEqual(evidence["master_marker_occurrences"], 0)
-        self.assertEqual(evidence["worker_marker_occurrences"], 0)
-        self.assertTrue(evidence["master_vision_exercised"])
-        self.assertFalse(evidence["worker_vision_exercised"])
+        self.assertEqual(evidence["panel_marker_occurrences"], 0)
+        self.assertEqual(evidence["node_marker_occurrences"], 0)
+        self.assertTrue(evidence["panel_vision_exercised"])
+        self.assertFalse(evidence["node_vision_exercised"])
         commands = {container: script for container, script in product.podman.calls}
-        self.assertIn("--name panel.testbed.internal", commands["master-1"])
-        self.assertIn("--cover reality.testbed.internal", commands["master-1"])
-        self.assertIn("--vision vision.testbed.internal", commands["master-1"])
-        self.assertIn("--name worker.testbed.internal", commands["worker-1"])
-        self.assertIn("--cover worker-reality.testbed.internal", commands["worker-1"])
-        self.assertIn("--insecure", commands["worker-1"])
-        self.assertNotIn("--vision", commands["worker-1"])
-        self.assertIn("--ca ", commands["master-1"])
-        self.assertNotIn("--insecure", commands["master-1"])
+        self.assertIn("--name panel.testbed.internal", commands["panel-1"])
+        self.assertIn("--cover reality.testbed.internal", commands["panel-1"])
+        self.assertIn("--vision vision.testbed.internal", commands["panel-1"])
+        self.assertIn("--name node.testbed.internal", commands["node-1"])
+        self.assertIn("--cover node-reality.testbed.internal", commands["node-1"])
+        self.assertIn("--insecure", commands["node-1"])
+        self.assertNotIn("--vision", commands["node-1"])
+        self.assertIn("--ca ", commands["panel-1"])
+        self.assertNotIn("--insecure", commands["panel-1"])
 
-    def test_a_marker_in_the_worker_records_names_the_worker(self):
-        worker = self.facts()
-        worker["counts"]["access.log"] = {"marker": 2, "refusal": 0, "lines": 2}
-        product = self.product(self.facts(), worker)
+    def test_a_marker_in_the_node_records_names_the_node(self):
+        node = self.facts()
+        node["counts"]["access.log"] = {"marker": 2, "refusal": 0, "lines": 2}
+        product = self.product(self.facts(), node)
         with self.assertRaises(AssertionError) as caught:
             multi_node.case_log_safe_both_nodes(product)
-        self.assertIn("worker:", str(caught.exception))
+        self.assertIn("node:", str(caught.exception))
         self.assertIn("carry the plant marker", str(caught.exception))
 
-    def test_a_marker_in_the_master_records_names_the_master(self):
-        master = self.facts()
-        master["counts"]["error.log"] = {"marker": 1, "refusal": 0, "lines": 1}
-        product = self.product(master, self.facts())
+    def test_a_marker_in_the_panel_records_names_the_panel(self):
+        panel = self.facts()
+        panel["counts"]["error.log"] = {"marker": 1, "refusal": 0, "lines": 1}
+        product = self.product(panel, self.facts())
         with self.assertRaises(AssertionError) as caught:
             multi_node.case_log_safe_both_nodes(product)
-        self.assertIn("master:", str(caught.exception))
+        self.assertIn("panel:", str(caught.exception))
 
 
 if __name__ == "__main__":

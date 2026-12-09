@@ -74,13 +74,13 @@ CLIENT_OFFSET = 40
 # The engine client runs the real xray/mihomo binaries; it is a second, distinct
 # role from the standard-library Control Machine above.
 ENGINE_CLIENT_OFFSET = 41
-# Multi-Node roles. The Worker is a second installed node, so it needs its own
-# control and data-plane addresses: sharing the Master's would make the run
+# Multi-Node roles. The Node is a second installed node, so it needs its own
+# control and data-plane addresses: sharing the Panel's would make the run
 # unable to tell which node a payload actually left from.
-WORKER_OFFSET = 11
+NODE_OFFSET = 11
 # The Panel keys a node record by its address (`uniqueIndex` on `nodes.address`),
 # so a second node that has to reach the same host needs a second address on it.
-# This one is an alias of the Worker's own interface, added by the case that
+# This one is an alias of the Node's own interface, added by the case that
 # needs it: the host is one, the records the Panel holds are two.
 SECOND_NODE_OFFSET = 12
 UNTRUSTED_OFFSET = 44
@@ -119,7 +119,7 @@ ECHO_KEY_NAME = "echo.key"
 PANEL_DOMAIN = "panel.testbed.internal"
 REALITY_DOMAIN = "reality.testbed.internal"
 VISION_DOMAIN = "vision.testbed.internal"
-COVER_APEX = "testbed.internal"
+COVER_DOMAIN = "testbed.internal"
 # A name the run resolves into the host but the product was never configured
 # with. Probing it is what a scan of the address looks like: the stream map has
 # no entry for it, so it is answered by the REALITY fallback rather than by any
@@ -127,15 +127,15 @@ COVER_APEX = "testbed.internal"
 PROBE_UNMAPPED_SNI = "probe.testbed.internal"
 ECHO_HOST = "echo.testbed.internal"
 CLIENT_HOST = "client.testbed.internal"
-# The Worker owns its names as well: the operator is asked for a Worker domain
+# The Node owns its names as well: the operator is asked for a Node domain
 # and a REALITY domain per node, and the matrix identifies a Multi-Node tuple by
 # the node whose SNI it dials.
-WORKER_DOMAIN = "worker.testbed.internal"
-WORKER_REALITY_DOMAIN = "worker-reality.testbed.internal"
-WORKER_VISION_DOMAIN = "worker-vision.testbed.internal"
-# The node name the operator registers the Worker under; the Panel reports it
+NODE_DOMAIN = "node.testbed.internal"
+NODE_REALITY_DOMAIN = "node-reality.testbed.internal"
+NODE_VISION_DOMAIN = "node-vision.testbed.internal"
+# The node name the operator registers the Node under; the Panel reports it
 # back, so the cases match the registered node instead of counting nodes.
-WORKER_NODE_NAME = "worker-1"
+NODE_NODE_NAME = "node-1"
 
 # The product reads the kernel, not a flag, to decide whether it publishes IPv6
 # listeners and mirrors its firewall rules onto ip6tables. A run that has to
@@ -232,16 +232,16 @@ class NetworkPlan:
         return self._address(TARGET_OFFSET, self.data_subnet)
 
     @property
-    def worker_ip(self) -> str:
-        return self._address(WORKER_OFFSET)
+    def node_ip(self) -> str:
+        return self._address(NODE_OFFSET)
 
     @property
     def second_node_ip(self) -> str:
         return self._address(SECOND_NODE_OFFSET)
 
     @property
-    def data_worker_ip(self) -> str:
-        return self._address(WORKER_OFFSET, self.data_subnet)
+    def data_node_ip(self) -> str:
+        return self._address(NODE_OFFSET, self.data_subnet)
 
     @property
     def untrusted_ip(self) -> str:
@@ -363,8 +363,8 @@ def zone(plan: NetworkPlan) -> Dict[str, Any]:
             PANEL_DOMAIN: {"A": [plan.target_ip]},
             REALITY_DOMAIN: {"A": [plan.target_ip]},
             VISION_DOMAIN: {"A": [plan.target_ip]},
-            COVER_APEX: {"A": [plan.target_ip]},
-            f"www.{COVER_APEX}": {"A": [plan.target_ip]},
+            COVER_DOMAIN: {"A": [plan.target_ip]},
+            f"www.{COVER_DOMAIN}": {"A": [plan.target_ip]},
             PROBE_UNMAPPED_SNI: {"A": [plan.target_ip]},
             acme_fixture.FIXTURE_HOST: {"A": [plan.pebble_ip]},
             ECHO_HOST: {"A": [plan.echo_ip]},
@@ -482,7 +482,7 @@ class AioTopology:
     def _setup_extra_containers(self) -> Dict[str, str]:
         """The containers this contour adds beyond the shared fixtures.
 
-        The All-in-One host has none; a cluster's Worker and denial vantage are
+        The All-in-One host has none; a cluster's Node and denial vantage are
         appended by the subclass, so the same record builder serves both.
         """
         return {}
@@ -498,7 +498,7 @@ class AioTopology:
         of being omitted, so an incomplete record is visible as such rather than
         mistaken for a complete one with a shorter schema.
         """
-        worker_vision = getattr(self, "worker_vision_domain", None)
+        node_vision = getattr(self, "node_vision_domain", None)
         containers = {
             "dns": self.dns_name,
             "target": self.target_name,
@@ -515,11 +515,11 @@ class AioTopology:
             "distribution": self.distribution,
             "vision": {
                 "enabled": self.vision_domain is not None,
-                "worker_enabled": worker_vision is not None,
+                "node_enabled": node_vision is not None,
                 "combination": matrix.combination(
                     self.setup_topology,
                     self.vision_domain is not None,
-                    worker_vision is not None,
+                    node_vision is not None,
                 ),
             },
             # Where the record itself lives, so a copy of the directory can be
@@ -554,8 +554,8 @@ class AioTopology:
                 "client": self.plan.client_ip,
                 "engine_client": self.plan.engine_client_ip,
                 "engine_client_data": self.plan.data_engine_client_ip,
-                "worker": self.plan.worker_ip,
-                "worker_data": self.plan.data_worker_ip,
+                "node": self.plan.node_ip,
+                "node_data": self.plan.data_node_ip,
                 "second_node": self.plan.second_node_ip,
                 "untrusted": self.plan.untrusted_ip,
             },
@@ -576,10 +576,10 @@ class AioTopology:
                 "panel": self.panel_domain,
                 "reality": self.reality_domain,
                 "vision": self.vision_domain or "",
-                "worker": getattr(self, "worker_domain", "") or "",
-                "worker_reality": getattr(self, "worker_reality_domain", "") or "",
-                "worker_vision": worker_vision or "",
-                "cover_apex": COVER_APEX,
+                "node": getattr(self, "node_domain", "") or "",
+                "node_reality": getattr(self, "node_reality_domain", "") or "",
+                "node_vision": node_vision or "",
+                "cover_domain": COVER_DOMAIN,
                 "dns_zone": DNS_ZONE_SUFFIX,
             },
             "admin_email": self.admin_email,
@@ -596,7 +596,7 @@ class AioTopology:
                 if self.acme is not None and self.acme.management_host_port else 0,
             },
             "pre_install": dict(self._clean_facts),
-            "pre_install_worker": dict(getattr(self, "worker_clean_facts", {}) or {}),
+            "pre_install_node": dict(getattr(self, "node_clean_facts", {}) or {}),
         }
 
     def persist_setup(self) -> Path:
@@ -668,7 +668,7 @@ class AioTopology:
         # A single host never reads this, and a cluster reads it as the evidence
         # its creation recorded; both keep the key so the attribute exists on
         # either contour instead of only on the one that created its own hosts.
-        self.worker_clean_facts = dict(record.get("pre_install_worker") or {})
+        self.node_clean_facts = dict(record.get("pre_install_node") or {})
         self.adopted_from = str(record["run_id"])
         return self
 
@@ -1196,7 +1196,7 @@ class AioTopology:
 
         ``host`` names the node the tuple belongs to. A cluster serves the same
         transport/security pair on both nodes, so without it the probe would run
-        the Master's outbound and call it the Worker's.
+        the Panel's outbound and call it the Node's.
 
         ``expect_refusal`` turns a refused connection into the returned result,
         which is how a case observes a node that was deliberately taken down.
@@ -1348,7 +1348,7 @@ class AioTopology:
             ),
             "GOWAVE_TLS_CA_FILE": f"{CA_MOUNT}/{ISSUED_ROOT_NAME}",
             "GOWAVE_PODMAN_TEST_MODE": "1",
-            "GOWAVE_PODMAN_MASTER_ADDRESS": self.plan.target_ip,
+            "GOWAVE_PODMAN_PANEL_ADDRESS": self.plan.target_ip,
             "GOWAVE_PODMAN_NETWORK_CIDR": self.plan.subnet,
             # The versions this deployment configures. Passed to the install
             # rather than only observed afterwards, so the case that compares the
@@ -1357,9 +1357,9 @@ class AioTopology:
             "GOWAVE_PANEL_VERSION": self.panel_version or pins.get("panel_version", "latest"),
             "GOWAVE_NODE_VERSION": pins.get("node_version", "latest"),
             "XRAY_SERVER_VERSION": pins.get("xray_version", ""),
-            # The cover apex is the name the operator selects, so the installed
+            # The cover domain is the name the operator selects, so the installed
             # host is given one explicitly instead of relying on a suffix guess.
-            "GOWAVE_COVER_DOMAIN": COVER_APEX,
+            "GOWAVE_COVER_DOMAIN": COVER_DOMAIN,
             "GOWAVE_COVER_WWW": "yes",
             "DEBIAN_FRONTEND": "noninteractive",
         }
@@ -1477,7 +1477,7 @@ class AioTopology:
 
 
 NODE_ADD_TIMEOUT_SECONDS = 5400
-WORKER_SSH_SETUP_SCRIPT = r"""
+NODE_SSH_SETUP_SCRIPT = r"""
 set -eu
 umask 077
 mkdir -p /root/.ssh
@@ -1493,24 +1493,24 @@ systemctl restart ssh.service
 
 @dataclass
 class MultiNodeTopology(AioTopology):
-    """One Master, one Worker, the Control Machine, and an untrusted client.
+    """One Panel, one Node, the Control Machine, and an untrusted client.
 
-    The Master is the All-in-One host: the operator installs Panel, the local
+    The Panel is the All-in-One host: the operator installs Panel, the local
     GoWave Node, NGINX and Xray there through the same command the All-in-One
-    suite uses. The Worker is a *separate* clean systemd host, provisioned only
+    suite uses. The Node is a *separate* clean systemd host, provisioned only
     through the operator's real ``gowave-auto.sh node add`` path, so nothing in
     the harness reproduces a product installation step.
     """
 
-    worker_domain: str = WORKER_DOMAIN
-    worker_reality_domain: str = WORKER_REALITY_DOMAIN
-    worker_vision_domain: Optional[str] = None
-    # The Master runs with its IPv6 stack switched on and the Worker without one,
+    node_domain: str = NODE_DOMAIN
+    node_reality_domain: str = NODE_REALITY_DOMAIN
+    node_vision_domain: Optional[str] = None
+    # The Panel runs with its IPv6 stack switched on and the Node without one,
     # so a single run covers both branches the product can take. The split is
     # declared here rather than inherited from whatever the container runtime
     # happens to enable.
     ipv6_host: bool = True
-    target_role: str = "master"
+    target_role: str = "panel"
     setup_topology = "multi-node"
     # The prefix the registration's own two evidence files are named under. A
     # topology that reuses this command names them after itself, so a run
@@ -1519,77 +1519,77 @@ class MultiNodeTopology(AioTopology):
 
     def __post_init__(self) -> None:
         super().__post_init__()
-        self.worker_name = self.context.resource_name("worker")
+        self.node_name = self.context.resource_name("node")
         self.untrusted_name = self.context.resource_name("untrusted")
-        # What the Master's argv observer reported before the dispatch ran: the
+        # What the Panel's argv observer reported before the dispatch ran: the
         # strace it found or installed, its version, the -s limit and any reason
         # the observer was unusable. ``None`` means the dispatch never ran.
         self.argv_observer: Optional[Dict[str, Any]] = None
 
     def zone(self) -> Dict[str, Any]:
-        """The base zone plus the Worker's own names, which only this topology has."""
+        """The base zone plus the Node's own names, which only this topology has."""
         data = zone(self.plan)
         records = data["records"]
-        records[self.worker_domain] = {"A": [self.plan.worker_ip]}
-        records[self.worker_reality_domain] = {"A": [self.plan.worker_ip]}
-        if self.worker_vision_domain:
-            records[self.worker_vision_domain] = {"A": [self.plan.worker_ip]}
+        records[self.node_domain] = {"A": [self.plan.node_ip]}
+        records[self.node_reality_domain] = {"A": [self.plan.node_ip]}
+        if self.node_vision_domain:
+            records[self.node_vision_domain] = {"A": [self.plan.node_ip]}
         return data
 
-    def worker_domains(self) -> Set[str]:
-        """The names the Worker is published under, if the run configured them."""
+    def node_domains(self) -> Set[str]:
+        """The names the Node is published under, if the run configured them."""
         return {
             domain for domain in (
-                self.worker_domain, self.worker_reality_domain, self.worker_vision_domain,
+                self.node_domain, self.node_reality_domain, self.node_vision_domain,
             )
             if domain
         }
 
     def engine_hosts(self) -> Dict[str, str]:
-        """The Master's names plus the Worker's, each pinned to the node serving it."""
+        """The Panel's names plus the Node's, each pinned to the node serving it."""
         hosts = super().engine_hosts()
-        for domain in self.worker_domains():
-            hosts[domain] = str(self.plan.worker_ip)
+        for domain in self.node_domains():
+            hosts[domain] = str(self.plan.node_ip)
         return hosts
 
     def subscription_domains(self) -> Dict[str, Set[str]]:
-        """A subscription for this cluster has to publish the Worker, not just the Master."""
+        """A subscription for this cluster has to publish the Node, not just the Panel."""
         domains = super().subscription_domains()
-        domains["required_hosts"] = set(domains["required_hosts"]) | {self.worker_domain}
-        domains["required_snis"] = set(domains["required_snis"]) | {self.worker_reality_domain}
-        if self.worker_vision_domain:
-            domains["required_hosts"].add(self.worker_vision_domain)
-            domains["required_snis"].add(self.worker_vision_domain)
+        domains["required_hosts"] = set(domains["required_hosts"]) | {self.node_domain}
+        domains["required_snis"] = set(domains["required_snis"]) | {self.node_reality_domain}
+        if self.node_vision_domain:
+            domains["required_hosts"].add(self.node_vision_domain)
+            domains["required_snis"].add(self.node_vision_domain)
         return domains
 
     def node_names(self, node: str = "") -> Dict[str, str]:
         """The names the named node is dialled by, and the SNI its REALITY inbound presents.
 
         Both nodes carry the same inbounds, so the names are what tell their
-        tuples apart: a Worker case that dialled the Master's name would prove
-        the Master.
+        tuples apart: a Node case that dialled the Panel's name would prove
+        the Panel.
         """
-        if node in ("", "master"):
+        if node in ("", "panel"):
             return super().node_names()
-        if node == "worker":
+        if node == "node":
             return {
-                "dial": self.worker_domain,
-                "reality": self.worker_reality_domain,
-                "vision": self.worker_vision_domain or "",
+                "dial": self.node_domain,
+                "reality": self.node_reality_domain,
+                "vision": self.node_vision_domain or "",
             }
-        raise TopologyError(f"the Multi-Node topology has a Master and a Worker, not {node!r}")
+        raise TopologyError(f"the Multi-Node topology has a Panel and a Node, not {node!r}")
 
     def node_data_ip(self, node: str = "") -> str:
         """The source address the named node's inbounds have to leave from."""
-        if node in ("", "master"):
+        if node in ("", "panel"):
             return super().node_data_ip()
-        if node == "worker":
-            return str(self.plan.data_worker_ip)
-        raise TopologyError(f"the Multi-Node topology has a Master and a Worker, not {node!r}")
+        if node == "node":
+            return str(self.plan.data_node_ip)
+        raise TopologyError(f"the Multi-Node topology has a Panel and a Node, not {node!r}")
 
     def echo_allow_sources(self) -> List[str]:
         """Both node identities, and only those: the endpoint has two egress peers."""
-        return [str(self.plan.data_target_ip), str(self.plan.data_worker_ip)]
+        return [str(self.plan.data_target_ip), str(self.plan.data_node_ip)]
 
     def ingress_hosts(self) -> List["ingress.Host"]:
         """Both nodes, each under the name a client dials to reach it.
@@ -1600,21 +1600,21 @@ class MultiNodeTopology(AioTopology):
         fact that contour can produce.
         """
         return [
-            ingress.Host(role="master", container=self.target_name, name=self.panel_domain),
-            ingress.Host(role="worker", container=self.worker_name, name=self.worker_domain),
+            ingress.Host(role="panel", container=self.target_name, name=self.panel_domain),
+            ingress.Host(role="node", container=self.node_name, name=self.node_domain),
         ]
 
     def ingress_role(self, node: str = "") -> str:
         """The capture host a node's traffic belongs to, as the evidence names it."""
-        if node in ("", "master"):
-            return "master"
-        if node == "worker":
-            return "worker"
-        raise TopologyError(f"the Multi-Node topology has a Master and a Worker, not {node!r}")
+        if node in ("", "panel"):
+            return "panel"
+        if node == "node":
+            return "node"
+        raise TopologyError(f"the Multi-Node topology has a Panel and a Node, not {node!r}")
 
     def create(self) -> "MultiNodeTopology":
         super().create()
-        self._start_worker()
+        self._start_node()
         self._start_untrusted_client()
         # The base write happened before these two roles existed; this second,
         # atomic write is what makes the record describe the whole contour.
@@ -1622,11 +1622,11 @@ class MultiNodeTopology(AioTopology):
         return self
 
     def _setup_extra_containers(self) -> Dict[str, str]:
-        return {"worker": self.worker_name, "untrusted": self.untrusted_name}
+        return {"node": self.node_name, "untrusted": self.untrusted_name}
 
     def _restore_container_names(self, containers: Dict[str, Any]) -> None:
         super()._restore_container_names(containers)
-        for attribute, role in (("worker_name", "worker"), ("untrusted_name", "untrusted")):
+        for attribute, role in (("node_name", "node"), ("untrusted_name", "untrusted")):
             name = str(containers.get(role) or "")
             if name:
                 setattr(self, attribute, name)
@@ -1650,18 +1650,18 @@ class MultiNodeTopology(AioTopology):
                 "purpose": "Independent Control Machine: standard-library probes, no product code.",
             },
             {
-                "role": "master",
+                "role": "panel",
                 "container": self.target_name,
                 "addresses": [self.plan.target_ip, self.plan.data_target_ip],
                 "product_installed": True,
                 "trust_anchor": True,
                 "on_demand": False,
-                "purpose": "Master/Panel host the operator installs: Panel, local Node, NGINX, Xray.",
+                "purpose": "Panel/Panel host the operator installs: Panel, local Node, NGINX, Xray.",
             },
             {
-                "role": "worker",
-                "container": self.worker_name,
-                "addresses": [self.plan.worker_ip, self.plan.data_worker_ip],
+                "role": "node",
+                "container": self.node_name,
+                "addresses": [self.plan.node_ip, self.plan.data_node_ip],
                 "product_installed": True,
                 "trust_anchor": False,
                 "on_demand": False,
@@ -1709,37 +1709,37 @@ class MultiNodeTopology(AioTopology):
             raise TopologyError(f"the run declares roles that never started: {', '.join(missing)}")
         return inventory
 
-    def _start_worker(self) -> None:
+    def _start_node(self) -> None:
         image_tag = target_image.build(self.podman, self.distribution)
         self.podman.run(
-            name=self.worker_name,
+            name=self.node_name,
             image_alias=image_tag,
             network=self.network,
-            aliases=(self.worker_domain,),
+            aliases=(self.node_domain,),
             privileged=True,
-            # The Worker's archives are as secret-bearing as the Master's, so they
+            # The Node's archives are as secret-bearing as the Panel's, so they
             # get their own run-owned volume and the same closed directory.
-            volumes=(f"{self._backup_volume('worker')}:{BACKUP_STORE}:Z",),
-            # The Worker installs its own packages and manages its own units, so
-            # it needs the same egress resolver path the Master has.
+            volumes=(f"{self._backup_volume('node')}:{BACKUP_STORE}:Z",),
+            # The Node installs its own packages and manages its own units, so
+            # it needs the same egress resolver path the Panel has.
             environment={"DEBIAN_FRONTEND": "noninteractive"},
             systemd="always",
             extra_args=(
-                "--ip", self.plan.worker_ip,
+                "--ip", self.plan.node_ip,
                 "--dns", self.plan.dns_ip,
                 *[option for resolver in self.egress_resolvers for option in ("--dns", resolver)],
             ),
         )
-        self.started.append(self.worker_name)
-        self.podman.wait_systemd(self.worker_name, timeout_seconds=180)
-        # The Worker is the run's IPv4-only host: the product has to take its
+        self.started.append(self.node_name)
+        self.podman.wait_systemd(self.node_name, timeout_seconds=180)
+        # The Node is the run's IPv4-only host: the product has to take its
         # disabled branch there no matter what the container runtime defaults to.
-        self.podman.exec_bash(self.worker_name, DISABLE_IPV6_SCRIPT, timeout=120)
-        self.podman.exec_bash(self.worker_name, WORKER_SSH_SETUP_SCRIPT, timeout=120)
-        # The Worker's public address, for the egress-attribution cases: the
-        # endpoint must see Worker traffic leave from Worker, not from Master.
-        self.podman.network_connect(self.worker_name, self.data_network, ip=self.plan.data_worker_ip)
-        self.worker_clean_facts = target_image.assert_clean(self.podman, self.worker_name)
+        self.podman.exec_bash(self.node_name, DISABLE_IPV6_SCRIPT, timeout=120)
+        self.podman.exec_bash(self.node_name, NODE_SSH_SETUP_SCRIPT, timeout=120)
+        # The Node's public address, for the egress-attribution cases: the
+        # endpoint must see Node traffic leave from Node, not from Panel.
+        self.podman.network_connect(self.node_name, self.data_network, ip=self.plan.data_node_ip)
+        self.node_clean_facts = target_image.assert_clean(self.podman, self.node_name)
 
     def _start_untrusted_client(self) -> None:
         """A client role with the run CA and nothing else.
@@ -1749,7 +1749,7 @@ class MultiNodeTopology(AioTopology):
         from here rather than from the Control Machine, which owns the topology.
 
         The clean target image carries an SSH client, which the denial cases need
-        to attempt a real login against the Worker's open SSH port; the fixture
+        to attempt a real login against the Node's open SSH port; the fixture
         image has none. It still holds no product package, credential, or node
         identity, so the vantage stays untrusted. ``target_image.build`` has
         already tagged it for this run, so ``Podman.ensure_image`` resolves it
@@ -1771,8 +1771,8 @@ class MultiNodeTopology(AioTopology):
         self.started.append(self.untrusted_name)
 
     # ------------------------------------------------------------------- trust
-    def _master_public_key(self) -> str:
-        """The Master's own SSH identity, created once and reused by every pin.
+    def _panel_public_key(self) -> str:
+        """The Panel's own SSH identity, created once and reused by every pin.
 
         Key generation is idempotent on purpose: a host the run pins later must be
         reached with the key the earlier pins already carry, not a fresh one that
@@ -1789,23 +1789,23 @@ class MultiNodeTopology(AioTopology):
             self.target_name, ["cat", "/root/.ssh/id_ed25519.pub"],
         ).stdout.strip()
         if not public_key:
-            raise TopologyError("the Master did not produce an SSH identity for the pins")
+            raise TopologyError("the Panel did not produce an SSH identity for the pins")
         return public_key
 
-    def pin_worker_trust(self) -> Dict[str, Any]:
-        """Give the Master key access to the Worker and pin the Worker's host key.
+    def pin_node_trust(self) -> Dict[str, Any]:
+        """Give the Panel key access to the Node and pin the Node's host key.
 
         The operator refuses an unpinned host key on purpose, so the run pins one:
-        the key is read from the Worker's own filesystem, which is the trusted
+        the key is read from the Node's own filesystem, which is the trusted
         local control plane here, exactly as an operator would verify it out of
         band before adding the node. Nothing is learned from an unauthenticated
         ``ssh-keyscan``.
         """
-        public_key = self._master_public_key()
+        public_key = self._panel_public_key()
         # The key travels over stdin: an argv copy would be visible in the
         # container's process list for as long as the exec lasts.
         self.podman.exec(
-            self.worker_name,
+            self.node_name,
             ["bash", "-c",
              "umask 077; mkdir -p /root/.ssh; chmod 0700 /root/.ssh; "
              "cat >> /root/.ssh/authorized_keys; chmod 0600 /root/.ssh/authorized_keys"],
@@ -1816,18 +1816,18 @@ class MultiNodeTopology(AioTopology):
         # pin is proven by reading it back: an unverified pin would surface much
         # later as the product's own "host key is not pre-pinned" refusal.
         authorized = self.podman.exec(
-            self.worker_name, ["cat", "/root/.ssh/authorized_keys"], check=False,
+            self.node_name, ["cat", "/root/.ssh/authorized_keys"], check=False,
         ).stdout
         if self._key_blob(public_key) not in authorized:
             raise TopologyError(
-                f"the Master key did not land in {self.worker_name}:/root/.ssh/authorized_keys"
+                f"the Panel key did not land in {self.node_name}:/root/.ssh/authorized_keys"
             )
-        worker_host_key = self.podman.exec(
-            self.worker_name, ["cat", "/etc/ssh/ssh_host_ed25519_key.pub"],
+        node_host_key = self.podman.exec(
+            self.node_name, ["cat", "/etc/ssh/ssh_host_ed25519_key.pub"],
         ).stdout.strip()
-        if not worker_host_key.startswith("ssh-ed25519 "):
-            raise TopologyError("the Worker has no ed25519 host key to pin")
-        known_hosts = f"{self.plan.worker_ip} {worker_host_key}\n"
+        if not node_host_key.startswith("ssh-ed25519 "):
+            raise TopologyError("the Node has no ed25519 host key to pin")
+        known_hosts = f"{self.plan.node_ip} {node_host_key}\n"
         self.podman.exec(
             self.target_name,
             ["bash", "-c", "umask 077; mkdir -p /root/.ssh; cat >> /root/.ssh/known_hosts"],
@@ -1837,37 +1837,37 @@ class MultiNodeTopology(AioTopology):
         pinned = self.podman.exec(
             self.target_name, ["cat", "/root/.ssh/known_hosts"], check=False,
         ).stdout
-        if self._key_blob(worker_host_key) not in pinned:
+        if self._key_blob(node_host_key) not in pinned:
             raise TopologyError(
-                f"the Worker host key did not land in {self.target_name}:/root/.ssh/known_hosts"
+                f"the Node host key did not land in {self.target_name}:/root/.ssh/known_hosts"
             )
-        self._worker_host_key = worker_host_key
-        self._worker_public_key = public_key
+        self._node_host_key = node_host_key
+        self._node_public_key = public_key
         return {
-            "worker_host_key": worker_host_key.split()[0] + " " + worker_host_key.split()[1][:16] + "…",
-            "known_hosts_entry": f"{self.plan.worker_ip}",
-            "master_key_fingerprint": self._key_fingerprint(public_key),
+            "node_host_key": node_host_key.split()[0] + " " + node_host_key.split()[1][:16] + "…",
+            "known_hosts_entry": f"{self.plan.node_ip}",
+            "panel_key_fingerprint": self._key_fingerprint(public_key),
         }
 
-    def pin_worker_address(self, address: str) -> str:
-        """Pin the Worker's own host key under a second address on the Master.
+    def pin_node_address(self, address: str) -> str:
+        """Pin the Node's own host key under a second address on the Panel.
 
         A second node record reaches the same host through its own address, and
         the operator's rule that a key is verified out of band and pinned before
-        use applies to that address too. The key is read from the Worker's own
+        use applies to that address too. The key is read from the Node's own
         filesystem at the moment of the pin rather than reused from an earlier
-        read: the suite's own SSH host-key case rotates the Worker's keys, so a
+        read: the suite's own SSH host-key case rotates the Node's keys, so a
         key captured before it is a pin of a key the host no longer presents,
         which OpenSSH refuses as a changed key instead of a new address.
         """
-        worker_host_key = self.podman.exec(
-            self.worker_name, ["cat", "/etc/ssh/ssh_host_ed25519_key.pub"],
+        node_host_key = self.podman.exec(
+            self.node_name, ["cat", "/etc/ssh/ssh_host_ed25519_key.pub"],
         ).stdout.strip()
-        if not worker_host_key.startswith("ssh-ed25519 "):
+        if not node_host_key.startswith("ssh-ed25519 "):
             raise TopologyError(
-                f"the Worker has no ed25519 host key to pin for {address}"
+                f"the Node has no ed25519 host key to pin for {address}"
             )
-        entry = f"{address} {worker_host_key}\n"
+        entry = f"{address} {node_host_key}\n"
         self.podman.exec(
             self.target_name,
             ["bash", "-c", "umask 077; mkdir -p /root/.ssh; cat >> /root/.ssh/known_hosts"],
@@ -1879,22 +1879,22 @@ class MultiNodeTopology(AioTopology):
         ).stdout
         if entry.strip() not in pinned:
             raise TopologyError(
-                f"{address} with the Worker host key did not land in "
+                f"{address} with the Node host key did not land in "
                 f"{self.target_name}:/root/.ssh/known_hosts"
             )
-        self._worker_host_key = worker_host_key
+        self._node_host_key = node_host_key
         return entry.strip()
 
-    # -------------------------------------------------- secondary Worker host
-    def start_secondary_worker(
+    # -------------------------------------------------- secondary Node host
+    def start_secondary_node(
         self, container: str, address: str, domains: Sequence[str],
     ) -> Dict[str, Any]:
-        """Start a clean systemd host beside the Worker, for a second registration.
+        """Start a clean systemd host beside the Node, for a second registration.
 
         ``MN-ENV-CONTRACT`` drives the product's own ``node add`` a second time, and
         the Panel keys a node by its address, so that registration needs a host the
         first one does not already hold. The container gets the run's image,
-        resolver and SSH preparation the Worker had — the product's preflight reads
+        resolver and SSH preparation the Node had — the product's preflight reads
         both hosts the same way — but it is not one of the topology's declared
         roles: the case that needs it creates it, and its own teardown removes it.
         """
@@ -1915,10 +1915,10 @@ class MultiNodeTopology(AioTopology):
         )
         self.started.append(container)
         self.podman.wait_systemd(container, timeout_seconds=180)
-        # The second Worker is IPv4-only like the first one, so the product takes
+        # The second Node is IPv4-only like the first one, so the product takes
         # the same branch on both hosts rather than one the runtime chose.
         self.podman.exec_bash(container, DISABLE_IPV6_SCRIPT, timeout=120)
-        self.podman.exec_bash(container, WORKER_SSH_SETUP_SCRIPT, timeout=120)
+        self.podman.exec_bash(container, NODE_SSH_SETUP_SCRIPT, timeout=120)
         return {
             "container": container,
             "address": address,
@@ -1927,14 +1927,14 @@ class MultiNodeTopology(AioTopology):
         }
 
     def pin_secondary_trust(self, container: str, address: str) -> Dict[str, str]:
-        """Give the Master access to a second Worker host and pin its host key.
+        """Give the Panel access to a second Node host and pin its host key.
 
-        The rule the first Worker is held to applies to every address the operator
+        The rule the first Node is held to applies to every address the operator
         provisions: the key is read from the host's own filesystem, pinned under
         the address the registration will use, and read back — an append that never
         arrived exits 0 and leaves an empty file.
         """
-        public_key = self._master_public_key()
+        public_key = self._panel_public_key()
         self.podman.exec(
             container,
             ["bash", "-c",
@@ -1948,7 +1948,7 @@ class MultiNodeTopology(AioTopology):
         ).stdout
         if self._key_blob(public_key) not in authorized:
             raise TopologyError(
-                f"the Master key did not land in {container}:/root/.ssh/authorized_keys"
+                f"the Panel key did not land in {container}:/root/.ssh/authorized_keys"
             )
         host_key = self.podman.exec(
             container, ["cat", "/etc/ssh/ssh_host_ed25519_key.pub"],
@@ -1974,7 +1974,7 @@ class MultiNodeTopology(AioTopology):
             "container": container,
             "address": address,
             "host_key_fingerprint": self._key_fingerprint(host_key),
-            "master_key_fingerprint": self._key_fingerprint(public_key),
+            "panel_key_fingerprint": self._key_fingerprint(public_key),
         }
 
     @staticmethod
@@ -1994,33 +1994,33 @@ class MultiNodeTopology(AioTopology):
         return fields[1] if len(fields) > 1 else ""
 
     # --------------------------------------------------------------- node add
-    # The Panel registers the Worker under this name; the container that runs
-    # the Worker image is named separately, so a later command that addresses
+    # The Panel registers the Node under this name; the container that runs
+    # the Node image is named separately, so a later command that addresses
     # the registered node must not be handed the container's name.
-    worker_node_name = WORKER_NODE_NAME
+    node_node_name = NODE_NODE_NAME
 
     def node_add_script(
-        self, name: str = WORKER_NODE_NAME, environment: Optional[Dict[str, str]] = None,
-        address: Optional[str] = None, worker_domain: Optional[str] = None,
+        self, name: str = NODE_NODE_NAME, environment: Optional[Dict[str, str]] = None,
+        address: Optional[str] = None, node_domain: Optional[str] = None,
         reality_domain: Optional[str] = None, vision_domain: Optional[str] = None,
     ) -> str:
-        """The operator's ``node add`` for one Worker, with optional inputs.
+        """The operator's ``node add`` for one Node, with optional inputs.
 
-        The defaults address the topology's own Worker; a case that provisions a
+        The defaults address the topology's own Node; a case that provisions a
         disposable second host passes that host's address and names instead. An
         ``environment`` mapping becomes a command prefix, because a variable set
-        in the container's creation environment never reaches the Worker: the
-        Master's own shell is what forwards these over the SSH stdin stream.
+        in the container's creation environment never reaches the Node: the
+        Panel's own shell is what forwards these over the SSH stdin stream.
         """
-        address = address or self.plan.worker_ip
-        worker_domain = worker_domain or self.worker_domain
-        reality_domain = reality_domain or self.worker_reality_domain
+        address = address or self.plan.node_ip
+        node_domain = node_domain or self.node_domain
+        reality_domain = reality_domain or self.node_reality_domain
         if vision_domain is None:
-            vision_domain = self.worker_vision_domain
+            vision_domain = self.node_vision_domain
         arguments = [
             f"'{name}'",
             f"'{address}'",
-            f"'{worker_domain}'",
+            f"'{node_domain}'",
             f"'{reality_domain}'",
         ]
         vision = f"--vision-domain '{vision_domain}' " if vision_domain else ""
@@ -2031,21 +2031,21 @@ class MultiNodeTopology(AioTopology):
         return f"{prefix} {command}" if prefix else command
 
     def node_add(
-        self, name: str = WORKER_NODE_NAME, *,
+        self, name: str = NODE_NODE_NAME, *,
         environment: Optional[Dict[str, str]] = None,
-        address: Optional[str] = None, worker_domain: Optional[str] = None,
+        address: Optional[str] = None, node_domain: Optional[str] = None,
         reality_domain: Optional[str] = None, vision_domain: Optional[str] = None,
         observe: bool = True, evidence_prefix: Optional[str] = None,
     ) -> InstallOutcome:
-        """Provision the Worker through the operator's real ``node add`` path.
+        """Provision the Node through the operator's real ``node add`` path.
 
-        The command runs on the Master, over the same SSH transport and Panel API
+        The command runs on the Panel, over the same SSH transport and Panel API
         registration an operator uses; the harness only supplies the trusted
         host-key pin and the SSH identity the operator would establish first.
 
-        The dispatch runs under the Master-side argv observer, so this is the
+        The dispatch runs under the Panel-side argv observer, so this is the
         same observation the live runner makes: strace is installed on the
-        Master first, the trace is written there, and ``MN-ARGV-OBSERVER`` scans
+        Panel first, the trace is written there, and ``MN-ARGV-OBSERVER`` scans
         and removes it there. ``envp`` therefore never leaves this host. An
         observer that cannot be installed is recorded in the facts rather than
         raised — an unobserved deployment is still a deployment — and the case
@@ -2057,7 +2057,7 @@ class MultiNodeTopology(AioTopology):
         """
         script = self.node_add_script(
             name, environment=environment, address=address,
-            worker_domain=worker_domain, reality_domain=reality_domain,
+            node_domain=node_domain, reality_domain=reality_domain,
             vision_domain=vision_domain,
         )
         if observe:
@@ -2088,39 +2088,39 @@ class MultiNodeTopology(AioTopology):
     def evidence(self, outcome: Optional[InstallOutcome] = None) -> Dict[str, Any]:
         record = super().evidence(outcome)
         record.update({
-            "worker_ip": self.plan.worker_ip,
-            "worker_container": self.worker_name,
-            "worker_domain": self.worker_domain,
-            "worker_reality_domain": self.worker_reality_domain,
-            "worker_vision_domain": self.worker_vision_domain or "",
-            "data_worker_ip": self.plan.data_worker_ip,
+            "node_ip": self.plan.node_ip,
+            "node_container": self.node_name,
+            "node_domain": self.node_domain,
+            "node_reality_domain": self.node_reality_domain,
+            "node_vision_domain": self.node_vision_domain or "",
+            "data_node_ip": self.plan.data_node_ip,
             "untrusted_ip": self.plan.untrusted_ip,
             "untrusted_container": self.untrusted_name,
             "role_inventory": self.roles(),
             "roles_started": list(self.started),
-            "pre_install_worker": getattr(self, "worker_clean_facts", {}),
+            "pre_install_node": getattr(self, "node_clean_facts", {}),
         })
         return record
 
 
 @dataclass
 class PanelOnlyTopology(MultiNodeTopology):
-    """The Panel and the static decoy on one host, its workers somewhere else.
+    """The Panel and the static cover on one host, its nodes somewhere else.
 
-    ``gowave-auto.sh install --panel-only`` deploys the Panel, the decoy and
+    ``gowave-auto.sh install --panel-only`` deploys the Panel, the cover and
     nothing that listens for tunnel traffic: no GoWave Node, no Xray, no inbound
-    port. A Panel-only deployment has no local node, so every worker it ever has
+    port. A Panel-only deployment has no local node, so every node it ever has
     arrives through the operator's own ``node add`` — which is why this topology
-    starts the same clean Worker host the Multi-Node one does. A registration
+    starts the same clean Node host the Multi-Node one does. A registration
     that no host could receive cannot be proven, and the first registration after
     this install is exactly what the squad fix has to answer for.
 
-    What it keeps from the Master contour is the Panel, the resolver, the ACME
+    What it keeps from the Panel contour is the Panel, the resolver, the ACME
     fixture and the API; what it drops is the traffic plane and the Vision
     lineage, which this mode has nowhere to terminate.
     """
 
-    # The Master's IPv6 stack is not part of what this mode claims, so the host
+    # The Panel's IPv6 stack is not part of what this mode claims, so the host
     # keeps the plain IPv4 shape the All-in-One contour installs.
     ipv6_host: bool = False
     target_role: str = "panel-only"
@@ -2130,9 +2130,9 @@ class PanelOnlyTopology(MultiNodeTopology):
     node_add_evidence_prefix: str = "panel-only-node-add"
 
     def __post_init__(self) -> None:
-        if self.vision_domain is not None or self.worker_vision_domain is not None:
+        if self.vision_domain is not None or self.node_vision_domain is not None:
             raise ValueError(
-                "the Panel-only topology deploys no traffic plane, so it has no XTLS domain"
+                "the Panel-only topology deploys no traffic plane, so it has no Vision domain"
             )
         super().__post_init__()
         # The host is not an All-in-One one, and two topologies in one run
@@ -2140,13 +2140,13 @@ class PanelOnlyTopology(MultiNodeTopology):
         self.target_name = self.context.resource_name("panel")
 
     def roles(self) -> List[Dict[str, Any]]:
-        """The Multi-Node inventory with the Master described as what it now is."""
+        """The Multi-Node inventory with the Panel described as what it now is."""
         inventory = super().roles()
         for role in inventory:
-            if role["role"] == "master":
+            if role["role"] == "panel":
                 role["role"] = "panel"
                 role["purpose"] = (
-                    "Panel-only host the operator installs: Panel, NGINX and the static decoy, "
+                    "Panel-only host the operator installs: Panel, NGINX and the static cover, "
                     "with no Node, Xray or inbound listener."
                 )
         return inventory
@@ -2161,7 +2161,7 @@ class PanelOnlyTopology(MultiNodeTopology):
         """
         if vision_domain is not None:
             raise ValueError(
-                "the Panel-only topology deploys no traffic plane, so it has no XTLS domain"
+                "the Panel-only topology deploys no traffic plane, so it has no Vision domain"
             )
         arguments = [self.panel_domain, self.reality_domain, self.admin_email]
         quoted = " ".join(f"'{value}'" for value in arguments)
@@ -2194,8 +2194,8 @@ ADOPTABLE = {
 # that stopped halfway, and adopting it would run cases against a half-built cell.
 SETUP_CONTAINER_ROLES: Dict[str, Sequence[str]] = {
     "aio": ("dns", "target", "echo", "client", "acme"),
-    "multi-node": ("dns", "target", "echo", "client", "acme", "worker", "untrusted"),
-    "panel-only": ("dns", "target", "echo", "client", "acme", "worker", "untrusted"),
+    "multi-node": ("dns", "target", "echo", "client", "acme", "node", "untrusted"),
+    "panel-only": ("dns", "target", "echo", "client", "acme", "node", "untrusted"),
 }
 
 
@@ -2266,9 +2266,9 @@ def adopt_topology(podman: Any, record: Dict[str, Any]) -> AioTopology:
     else:
         host = ADOPTABLE[kind](
             podman,
-            worker_domain=str(domains["worker"]),
-            worker_reality_domain=str(domains["worker_reality"]),
-            worker_vision_domain=str(domains["worker_vision"]) or None,
+            node_domain=str(domains["node"]),
+            node_reality_domain=str(domains["node_reality"]),
+            node_vision_domain=str(domains["node_vision"]) or None,
             **shared,
         )
     return host._restore_from_setup(record)

@@ -1,6 +1,6 @@
 """The one rule both contours use to compare a reported version to a configured one.
 
-The live runner interrogates the Master's Panel, Node and Node-managed core over
+The live runner interrogates the Panel's Panel, Node and Node-managed core over
 SSH, and the container suite interrogates the same three binaries inside its
 target. A second copy of the matching rule would let the two contours disagree
 about what "the configured version" means — an explicit pin is an exact token,

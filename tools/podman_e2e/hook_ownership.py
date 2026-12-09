@@ -86,21 +86,21 @@ def _restore_hook(directory: Path) -> SimpleNamespace:
         "cat >/dev/null\n"
         "cat <<'JSON'\n"
         '{"schema_version": 1, "status": "RESTORED", '
-        '"master": {"snapshot_id": "snap-master", "restored": true}, '
-        '"worker": {"snapshot_id": "snap-worker", "restored": true}}\n'
+        '"panel": {"snapshot_id": "snap-panel", "restored": true}, '
+        '"node": {"snapshot_id": "snap-node", "restored": true}}\n'
         "JSON\n",
         encoding="utf-8",
     )
     os.chmod(path, 0o700)
     return SimpleNamespace(
         test_teardown_policy="RESTORE_SNAPSHOT",
-        master_snapshot_id="snap-master",
-        worker_snapshot_id="snap-worker",
+        panel_snapshot_id="snap-panel",
+        node_snapshot_id="snap-node",
         restore_hook_path=str(path),
         restore_hook_sha256=_sha256(path),
         restore_timeout=30,
-        master_ip="192.0.2.10",
-        worker_ip="198.51.100.20",
+        panel_ip="192.0.2.10",
+        node_ip="198.51.100.20",
     )
 
 
@@ -162,9 +162,9 @@ def case_hook_is_removed_only_while_the_journal_owns_it(
                 mock.patch.object(teardown.time, "sleep", lambda _seconds: None):
             snapshot = teardown.execute_teardown(
                 _restore_hook(workdir), run_id="run-hook-02",
-                master_ssh=object(), worker_ssh=object(),
-                pre_baseline_master=dict(_BASELINE),
-                pre_baseline_worker=dict(_BASELINE),
+                panel_ssh=object(), node_ssh=object(),
+                pre_baseline_panel=dict(_BASELINE),
+                pre_baseline_node=dict(_BASELINE),
             )
 
         evidence = {

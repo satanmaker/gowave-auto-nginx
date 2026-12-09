@@ -18,12 +18,12 @@ class TestLiveVPSConfig(unittest.TestCase):
         self.tmpdir = tempfile.TemporaryDirectory()
         self.tmp = Path(self.tmpdir.name)
         self.valid_content = """
-MASTER_IP=93.184.216.34
-MASTER_PANEL_DOMAIN=panel.example.com
-MASTER_REALITY_DOMAIN=reality.example.com
-WORKER_IP=93.184.216.35
-WORKER_DOMAIN=worker.example.com
-WORKER_REALITY_DOMAIN=reality-worker.example.com
+PANEL_IP=93.184.216.34
+PANEL_DOMAIN=panel.example.com
+PANEL_REALITY_DOMAIN=reality.example.com
+NODE_IP=93.184.216.35
+NODE_DOMAIN=node.example.com
+NODE_REALITY_DOMAIN=reality-node.example.com
 SSH_KEY_PATH=/tmp/id_rsa
 SSH_KNOWN_HOSTS=/tmp/known_hosts
 GOWAVE_PANEL_VERSION=latest
@@ -59,41 +59,41 @@ TEST_TEARDOWN_POLICY=PRESERVE
     def test_valid_config_loading(self):
         p = self._write_config(self.valid_content)
         cfg = load_config(p)
-        self.assertEqual(cfg.MASTER_IP, "93.184.216.34")
-        self.assertEqual(cfg.WORKER_IP, "93.184.216.35")
-        self.assertEqual(cfg.MASTER_PANEL_DOMAIN, "panel.example.com")
+        self.assertEqual(cfg.PANEL_IP, "93.184.216.34")
+        self.assertEqual(cfg.NODE_IP, "93.184.216.35")
+        self.assertEqual(cfg.PANEL_DOMAIN, "panel.example.com")
         self.assertEqual(cfg.ACME_MODE, "staging")
         self.assertTrue(cfg.TEST_TRAFFIC_VERIFICATION)
         self.assertEqual(cfg.NODE_READY_TIMEOUT, 120)
 
     def test_lowercase_attributes_and_per_host_ssh_paths(self):
         content = self._config_content(
-            MASTER_SSH_KEY_PATH="/tmp/master_key",
-            WORKER_SSH_KEY_PATH="/tmp/worker_key",
-            MASTER_KNOWN_HOSTS_PATH="/tmp/master_known",
-            WORKER_KNOWN_HOSTS_PATH="/tmp/worker_known",
+            PANEL_SSH_KEY_PATH="/tmp/panel_key",
+            NODE_SSH_KEY_PATH="/tmp/node_key",
+            PANEL_KNOWN_HOSTS_PATH="/tmp/panel_known",
+            NODE_KNOWN_HOSTS_PATH="/tmp/node_known",
         )
         cfg = load_config(self._write_config(content))
-        self.assertEqual(cfg.master_ip, "93.184.216.34")
-        self.assertEqual(cfg.worker_ip, "93.184.216.35")
-        self.assertEqual(cfg.master_ssh_key_path, "/tmp/master_key")
-        self.assertEqual(cfg.worker_ssh_key_path, "/tmp/worker_key")
-        self.assertEqual(cfg.master_known_hosts_path, "/tmp/master_known")
-        self.assertEqual(cfg.worker_known_hosts_path, "/tmp/worker_known")
+        self.assertEqual(cfg.panel_ip, "93.184.216.34")
+        self.assertEqual(cfg.node_ip, "93.184.216.35")
+        self.assertEqual(cfg.panel_ssh_key_path, "/tmp/panel_key")
+        self.assertEqual(cfg.node_ssh_key_path, "/tmp/node_key")
+        self.assertEqual(cfg.panel_known_hosts_path, "/tmp/panel_known")
+        self.assertEqual(cfg.node_known_hosts_path, "/tmp/node_known")
 
     def test_shared_ssh_paths_remain_backward_compatible(self):
         cfg = load_config(self._write_config(self.valid_content))
-        self.assertEqual(cfg.master_ssh_key_path, "/tmp/id_rsa")
-        self.assertEqual(cfg.worker_ssh_key_path, "/tmp/id_rsa")
-        self.assertEqual(cfg.master_known_hosts_path, "/tmp/known_hosts")
-        self.assertEqual(cfg.worker_known_hosts_path, "/tmp/known_hosts")
+        self.assertEqual(cfg.panel_ssh_key_path, "/tmp/id_rsa")
+        self.assertEqual(cfg.node_ssh_key_path, "/tmp/id_rsa")
+        self.assertEqual(cfg.panel_known_hosts_path, "/tmp/known_hosts")
+        self.assertEqual(cfg.node_known_hosts_path, "/tmp/known_hosts")
 
     def test_reality_fingerprint_defaults_to_firefox(self):
         # The fixture already holds the addresses this case is about; the two
         # replaces that used to sit here rewrote strings it never contained.
         content = self.valid_content
-        self.assertIn("MASTER_IP=93.184.216.34", content)
-        self.assertIn("WORKER_IP=93.184.216.35", content)
+        self.assertIn("PANEL_IP=93.184.216.34", content)
+        self.assertIn("NODE_IP=93.184.216.35", content)
         cfg = load_config(self._write_config(content))
         self.assertEqual(cfg.reality_fingerprint, "firefox")
 
@@ -101,8 +101,8 @@ TEST_TEARDOWN_POLICY=PRESERVE
         # The fixture already holds the addresses this case is about; the two
         # replaces that used to sit here rewrote strings it never contained.
         content = self.valid_content
-        self.assertIn("MASTER_IP=93.184.216.34", content)
-        self.assertIn("WORKER_IP=93.184.216.35", content)
+        self.assertIn("PANEL_IP=93.184.216.34", content)
+        self.assertIn("NODE_IP=93.184.216.35", content)
         content += "\nREALITY_FINGERPRINT=Chrome\n"
         cfg = load_config(self._write_config(content))
         self.assertEqual(cfg.reality_fingerprint, "chrome")
@@ -111,8 +111,8 @@ TEST_TEARDOWN_POLICY=PRESERVE
         # The fixture already holds the addresses this case is about; the two
         # replaces that used to sit here rewrote strings it never contained.
         content = self.valid_content
-        self.assertIn("MASTER_IP=93.184.216.34", content)
-        self.assertIn("WORKER_IP=93.184.216.35", content)
+        self.assertIn("PANEL_IP=93.184.216.34", content)
+        self.assertIn("NODE_IP=93.184.216.35", content)
         content += "\nREALITY_FINGERPRINT=opera\n"
         with self.assertRaises(ValueError):
             load_config(self._write_config(content))
@@ -142,23 +142,23 @@ TEST_TEARDOWN_POLICY=PRESERVE
         self.assertIn("Unknown configuration key", str(ctx.exception))
 
     def test_duplicate_key_rejected(self):
-        content = self.valid_content + "\nMASTER_IP=93.184.216.34\n"
+        content = self.valid_content + "\nPANEL_IP=93.184.216.34\n"
         p = self._write_config(content)
         with self.assertRaises(ValueError) as ctx:
             load_config(p)
         self.assertIn("Duplicate configuration key", str(ctx.exception))
 
-    def test_non_public_master_addresses_are_rejected(self):
+    def test_non_public_panel_addresses_are_rejected(self):
         invalid_addresses = (
             "192.168.1.1",  # RFC 1918
             "127.0.0.1",    # loopback
             "203.0.113.1",  # documentation range
         )
         for address in invalid_addresses:
-            with self.subTest(master_ip=address):
+            with self.subTest(panel_ip=address):
                 with self.assertRaisesRegex(ValueError, "not a public routable address"):
                     load_config(
-                        self._write_config(self._config_content(MASTER_IP=address))
+                        self._write_config(self._config_content(PANEL_IP=address))
                     )
 
     def test_missing_mandatory_key_rejected(self):
@@ -191,36 +191,36 @@ TEST_TEARDOWN_POLICY=PRESERVE
         content = self._config_content(
             SSH_KEY_PATH="",
             SSH_KNOWN_HOSTS="",
-            MASTER_SSH_KEY_PATH="/tmp/master_key",
-            WORKER_SSH_KEY_PATH="/tmp/worker_key",
-            MASTER_KNOWN_HOSTS_PATH="/tmp/master_known",
-            WORKER_KNOWN_HOSTS_PATH="/tmp/worker_known",
+            PANEL_SSH_KEY_PATH="/tmp/panel_key",
+            NODE_SSH_KEY_PATH="/tmp/node_key",
+            PANEL_KNOWN_HOSTS_PATH="/tmp/panel_known",
+            NODE_KNOWN_HOSTS_PATH="/tmp/node_known",
         )
         cfg = load_config(self._write_config(content))
-        self.assertEqual(cfg.master_ssh_key_path, "/tmp/master_key")
-        self.assertEqual(cfg.worker_ssh_key_path, "/tmp/worker_key")
+        self.assertEqual(cfg.panel_ssh_key_path, "/tmp/panel_key")
+        self.assertEqual(cfg.node_ssh_key_path, "/tmp/node_key")
 
-    def test_same_master_and_worker_ip_rejected(self):
-        content = self._config_content(WORKER_IP="93.184.216.34")
+    def test_same_panel_and_node_ip_rejected(self):
+        content = self._config_content(NODE_IP="93.184.216.34")
         with self.assertRaisesRegex(ValueError, "different VPS hosts"):
             load_config(self._write_config(content))
 
     def test_non_root_ssh_user_rejected(self):
-        content = self._config_content(WORKER_SSH_USER="ubuntu")
-        with self.assertRaisesRegex(ValueError, "requires MASTER_SSH_USER=root"):
+        content = self._config_content(NODE_SSH_USER="ubuntu")
+        with self.assertRaisesRegex(ValueError, "requires PANEL_SSH_USER=root"):
             load_config(self._write_config(content))
 
-    def test_master_only_vision_configuration_is_supported(self):
-        content = self._config_content(MASTER_VISION_DOMAIN="vision-master.example.com")
+    def test_panel_only_vision_configuration_is_supported(self):
+        content = self._config_content(PANEL_VISION_DOMAIN="vision-panel.example.com")
         cfg = load_config(self._write_config(content))
-        self.assertEqual(cfg.master_vision_domain, "vision-master.example.com")
-        self.assertIsNone(cfg.worker_vision_domain)
+        self.assertEqual(cfg.panel_vision_domain, "vision-panel.example.com")
+        self.assertIsNone(cfg.node_vision_domain)
 
-    def test_worker_only_vision_configuration_is_supported(self):
-        content = self._config_content(WORKER_VISION_DOMAIN="vision-worker.example.com")
+    def test_node_only_vision_configuration_is_supported(self):
+        content = self._config_content(NODE_VISION_DOMAIN="vision-node.example.com")
         cfg = load_config(self._write_config(content))
-        self.assertIsNone(cfg.master_vision_domain)
-        self.assertEqual(cfg.worker_vision_domain, "vision-worker.example.com")
+        self.assertIsNone(cfg.panel_vision_domain)
+        self.assertEqual(cfg.node_vision_domain, "vision-node.example.com")
 
     def test_install_mode_defaults_to_all_in_one(self):
         cfg = load_config(self._write_config(self._config_content()))
@@ -235,22 +235,22 @@ TEST_TEARDOWN_POLICY=PRESERVE
         with self.assertRaisesRegex(ValueError, "Invalid INSTALL_MODE"):
             load_config(self._write_config(content))
 
-    def test_panel_only_with_master_vision_is_rejected(self):
-        # The mode deploys no traffic plane on the Master, so a Vision domain there
+    def test_panel_only_with_panel_vision_is_rejected(self):
+        # The mode deploys no traffic plane on the Panel, so a Vision domain there
         # has nowhere to terminate; refusing beats silently dropping the argument.
         content = self._config_content(
-            INSTALL_MODE="panel-only", MASTER_VISION_DOMAIN="vision-master.example.com"
+            INSTALL_MODE="panel-only", PANEL_VISION_DOMAIN="vision-panel.example.com"
         )
         with self.assertRaisesRegex(ValueError, "requires a traffic plane"):
             load_config(self._write_config(content))
 
     def test_global_domain_collision_rejected(self):
-        content = self._config_content(WORKER_DOMAIN="panel.example.com")
+        content = self._config_content(NODE_DOMAIN="panel.example.com")
         with self.assertRaisesRegex(ValueError, "globally distinct"):
             load_config(self._write_config(content))
 
     def test_expected_egress_ip_must_be_public_ipv4(self):
-        content = self._config_content(EXPECTED_WORKER_EGRESS_IP="192.168.1.10")
+        content = self._config_content(EXPECTED_NODE_EGRESS_IP="192.168.1.10")
         with self.assertRaisesRegex(ValueError, "not a public routable address"):
             load_config(self._write_config(content))
 

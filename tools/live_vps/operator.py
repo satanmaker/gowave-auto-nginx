@@ -556,18 +556,18 @@ def run_interactive(acme_mode: str, mode: str = "full") -> int:
     else:
         print("Full mode installs GoWave on both disposable VPS instances.")
     print("The SSH account must be root. Passwords are hidden and are not written to disk.")
-    master_ip = input("Master public IPv4: ").strip()
-    master_port = int(input("Master SSH port [22]: ").strip() or "22")
-    master_user = input("Master SSH login [root]: ").strip() or "root"
-    master_panel = input("Master Panel subdomain: ").strip()
-    master_reality = input("Master REALITY subdomain: ").strip()
-    master_vision = input("Master Vision domain (optional; Enter to disable): ").strip()
-    worker_ip = input("Worker public IPv4: ").strip()
-    worker_port = int(input("Worker SSH port [22]: ").strip() or "22")
-    worker_user = input("Worker SSH login [root]: ").strip() or "root"
-    worker_domain = input("Worker NGINX subdomain: ").strip()
-    worker_reality = input("Worker REALITY subdomain: ").strip()
-    worker_vision = input("Worker Vision domain (optional; Enter to disable): ").strip()
+    panel_ip = input("Panel public IPv4: ").strip()
+    panel_port = int(input("Panel SSH port [22]: ").strip() or "22")
+    panel_user = input("Panel SSH login [root]: ").strip() or "root"
+    panel_panel = input("Panel Panel subdomain: ").strip()
+    panel_reality = input("Panel REALITY subdomain: ").strip()
+    panel_vision = input("Panel Vision domain (optional; Enter to disable): ").strip()
+    node_ip = input("Node public IPv4: ").strip()
+    node_port = int(input("Node SSH port [22]: ").strip() or "22")
+    node_user = input("Node SSH login [root]: ").strip() or "root"
+    node_domain = input("Node NGINX subdomain: ").strip()
+    node_reality = input("Node REALITY subdomain: ").strip()
+    node_vision = input("Node Vision domain (optional; Enter to disable): ").strip()
     admin_email = input("ACME registration email" + (" (required)" if mode == "full" else " (optional for preflight)") + ": ").strip()
     if mode == "full" and not admin_email:
         raise ValueError("A real ACME registration email is required for full deployment.")
@@ -604,20 +604,20 @@ def run_interactive(acme_mode: str, mode: str = "full") -> int:
             # Validate addresses, domains, versions, and topology before opening either SSH connection.
             validation_path = runtime_dir / "validation.env"
             validation_values = {
-                "MASTER_IP": master_ip, "MASTER_PANEL_DOMAIN": master_panel,
-                "MASTER_REALITY_DOMAIN": master_reality,
-                "MASTER_SSH_PORT": str(master_port), "MASTER_SSH_USER": master_user,
-                "WORKER_IP": worker_ip, "WORKER_DOMAIN": worker_domain,
-                "WORKER_REALITY_DOMAIN": worker_reality, "WORKER_SSH_PORT": str(worker_port),
-                "WORKER_SSH_USER": worker_user, "SSH_KEY_PATH": "/tmp/not-used",
+                "PANEL_IP": panel_ip, "PANEL_DOMAIN": panel_panel,
+                "PANEL_REALITY_DOMAIN": panel_reality,
+                "PANEL_SSH_PORT": str(panel_port), "PANEL_SSH_USER": panel_user,
+                "NODE_IP": node_ip, "NODE_DOMAIN": node_domain,
+                "NODE_REALITY_DOMAIN": node_reality, "NODE_SSH_PORT": str(node_port),
+                "NODE_SSH_USER": node_user, "SSH_KEY_PATH": "/tmp/not-used",
                 "SSH_KNOWN_HOSTS": "/tmp/not-used", "ACME_MODE": acme_mode,
                 "INSTALL_MODE": install_mode,
                 "ADMIN_EMAIL": admin_email,
             }
-            if master_vision:
-                validation_values["MASTER_VISION_DOMAIN"] = master_vision
-            if worker_vision:
-                validation_values["WORKER_VISION_DOMAIN"] = worker_vision
+            if panel_vision:
+                validation_values["PANEL_VISION_DOMAIN"] = panel_vision
+            if node_vision:
+                validation_values["NODE_VISION_DOMAIN"] = node_vision
             _build_config(TOOLS_DIR / "live_vps_config.env.example", validation_path, validation_values)
             validation_config = load_config(validation_path)
             tool_checks = check_control_machine_tools(validation_config)
@@ -629,41 +629,41 @@ def run_interactive(acme_mode: str, mode: str = "full") -> int:
             if failed_dns:
                 raise RuntimeError("DNS preflight failed before SSH: " + "; ".join(failed_dns))
             targets.append(_bootstrap_one(
-                label="MASTER", host=master_ip, port=master_port, username=master_user,
+                label="PANEL", host=panel_ip, port=panel_port, username=panel_user,
                 run_id=run_id, runtime_dir=runtime_dir,
             ))
             targets.append(_bootstrap_one(
-                label="WORKER", host=worker_ip, port=worker_port, username=worker_user,
+                label="NODE", host=node_ip, port=node_port, username=node_user,
                 run_id=run_id, runtime_dir=runtime_dir,
             ))
 
             template = TOOLS_DIR / "live_vps_config.env.example"
             config_path = runtime_dir / "live_vps_config.env"
             values = {
-                "MASTER_IP": master_ip,
-                "MASTER_PANEL_DOMAIN": master_panel,
-                "MASTER_REALITY_DOMAIN": master_reality,
-                "MASTER_SSH_PORT": str(master_port),
-                "MASTER_SSH_USER": master_user,
-                "WORKER_IP": worker_ip,
-                "WORKER_DOMAIN": worker_domain,
-                "WORKER_REALITY_DOMAIN": worker_reality,
-                "WORKER_SSH_PORT": str(worker_port),
-                "WORKER_SSH_USER": worker_user,
+                "PANEL_IP": panel_ip,
+                "PANEL_DOMAIN": panel_panel,
+                "PANEL_REALITY_DOMAIN": panel_reality,
+                "PANEL_SSH_PORT": str(panel_port),
+                "PANEL_SSH_USER": panel_user,
+                "NODE_IP": node_ip,
+                "NODE_DOMAIN": node_domain,
+                "NODE_REALITY_DOMAIN": node_reality,
+                "NODE_SSH_PORT": str(node_port),
+                "NODE_SSH_USER": node_user,
                 "SSH_KEY_PATH": str(targets[0]["key_path"]),
                 "SSH_KNOWN_HOSTS": str(targets[0]["known_hosts"]),
-                "MASTER_SSH_KEY_PATH": str(targets[0]["key_path"]),
-                "WORKER_SSH_KEY_PATH": str(targets[1]["key_path"]),
-                "MASTER_KNOWN_HOSTS_PATH": str(targets[0]["known_hosts"]),
-                "WORKER_KNOWN_HOSTS_PATH": str(targets[1]["known_hosts"]),
+                "PANEL_SSH_KEY_PATH": str(targets[0]["key_path"]),
+                "NODE_SSH_KEY_PATH": str(targets[1]["key_path"]),
+                "PANEL_KNOWN_HOSTS_PATH": str(targets[0]["known_hosts"]),
+                "NODE_KNOWN_HOSTS_PATH": str(targets[1]["known_hosts"]),
                 "ACME_MODE": acme_mode,
                 "INSTALL_MODE": install_mode,
                 "ADMIN_EMAIL": admin_email,
             }
-            if master_vision:
-                values["MASTER_VISION_DOMAIN"] = master_vision
-            if worker_vision:
-                values["WORKER_VISION_DOMAIN"] = worker_vision
+            if panel_vision:
+                values["PANEL_VISION_DOMAIN"] = panel_vision
+            if node_vision:
+                values["NODE_VISION_DOMAIN"] = node_vision
             _build_config(template, config_path, values)
             result_code = _run_runner(_build_runner_command(config_path, run_id, mode), cwd=REPO_ROOT)
         except KeyboardInterrupt:

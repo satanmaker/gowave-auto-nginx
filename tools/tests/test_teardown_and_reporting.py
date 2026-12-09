@@ -142,8 +142,8 @@ class TestTeardownAndReporting(unittest.TestCase):
     def test_execute_teardown_restore_snapshot_failures_before_hook(self, run_hook):
         config = SimpleNamespace(
             test_teardown_policy="RESTORE_SNAPSHOT",
-            master_snapshot_id="",
-            worker_snapshot_id="snap-worker",
+            panel_snapshot_id="",
+            node_snapshot_id="snap-node",
             restore_hook_path="/nonexistent/hook.sh",
             restore_hook_sha256="123",
         )
@@ -151,15 +151,15 @@ class TestTeardownAndReporting(unittest.TestCase):
         with self.subTest(reason="missing snapshot ID"):
             result = execute_teardown(config, "run-123")
             self.assertEqual(result["status"], "TEARDOWN_FAILED")
-            self.assertIn("Missing master_snapshot_id", result["error"])
+            self.assertIn("Missing panel_snapshot_id", result["error"])
             run_hook.assert_not_called()
 
-        config.master_snapshot_id = "snap-master"
+        config.panel_snapshot_id = "snap-panel"
         with self.subTest(reason="invalid hook"):
             result = execute_teardown(
                 config, "run-123",
-                master_ssh=MagicMock(), worker_ssh=MagicMock(),
-                pre_baseline_master={}, pre_baseline_worker={},
+                panel_ssh=MagicMock(), node_ssh=MagicMock(),
+                pre_baseline_panel={}, pre_baseline_node={},
             )
             self.assertEqual(result["status"], "TEARDOWN_FAILED")
             self.assertIn("Invalid restore hook", result["error"])
@@ -175,8 +175,8 @@ class TestTeardownAndReporting(unittest.TestCase):
         hook_resp = {
             "schema_version": 1,
             "status": "RESTORED",
-            "master": {"snapshot_id": "snap-m-1", "restored": True},
-            "worker": {"snapshot_id": "snap-w-1", "restored": True},
+            "panel": {"snapshot_id": "snap-m-1", "restored": True},
+            "node": {"snapshot_id": "snap-w-1", "restored": True},
         }
         hook.write_text(f"#!/bin/sh\ncat >/dev/null\necho '{json.dumps(hook_resp)}'\n")
         hook.chmod(0o755)
@@ -184,10 +184,10 @@ class TestTeardownAndReporting(unittest.TestCase):
 
         config = MagicMock()
         config.test_teardown_policy = "RESTORE_SNAPSHOT"
-        config.master_ip = "198.51.100.1"
-        config.worker_ip = "198.51.100.2"
-        config.master_snapshot_id = "snap-m-1"
-        config.worker_snapshot_id = "snap-w-1"
+        config.panel_ip = "198.51.100.1"
+        config.node_ip = "198.51.100.2"
+        config.panel_snapshot_id = "snap-m-1"
+        config.node_snapshot_id = "snap-w-1"
         config.restore_hook_path = str(hook)
         config.restore_hook_sha256 = sha
         config.restore_timeout = 10
@@ -205,8 +205,8 @@ class TestTeardownAndReporting(unittest.TestCase):
         collect_baseline.side_effect = [dict(baseline), dict(baseline)]
         res = execute_teardown(
             config, "run-123",
-            master_ssh=MagicMock(), worker_ssh=MagicMock(),
-            pre_baseline_master=baseline, pre_baseline_worker=baseline,
+            panel_ssh=MagicMock(), node_ssh=MagicMock(),
+            pre_baseline_panel=baseline, pre_baseline_node=baseline,
         )
         self.assertEqual(res["status"], "INCOMPLETE")
         self.assertEqual(res["policy"], "RESTORE_SNAPSHOT")
@@ -227,12 +227,12 @@ class TestTeardownAndReporting(unittest.TestCase):
         sha = hashlib.sha256(hook.read_bytes()).hexdigest()
         config = SimpleNamespace(
             test_teardown_policy="RESTORE_SNAPSHOT",
-            master_snapshot_id="snap-master",
-            worker_snapshot_id="snap-worker",
+            panel_snapshot_id="snap-panel",
+            node_snapshot_id="snap-node",
             restore_hook_path=str(hook),
             restore_hook_sha256=sha,
-            master_ip="192.0.2.10",
-            worker_ip="192.0.2.20",
+            panel_ip="192.0.2.10",
+            node_ip="192.0.2.20",
             restore_timeout=10,
         )
         ssh = MagicMock()
@@ -252,8 +252,8 @@ class TestTeardownAndReporting(unittest.TestCase):
                 subprocess.CompletedProcess([], 0, json.dumps({
                     "schema_version": 1,
                     "status": "RESTORED",
-                    "master": {"snapshot_id": "wrong-master", "restored": True},
-                    "worker": {"snapshot_id": "snap-worker", "restored": True},
+                    "panel": {"snapshot_id": "wrong-panel", "restored": True},
+                    "node": {"snapshot_id": "snap-node", "restored": True},
                 }), ""),
                 "snapshot IDs mismatch",
             ),
@@ -265,8 +265,8 @@ class TestTeardownAndReporting(unittest.TestCase):
                 run_hook.return_value = response
                 result = execute_teardown(
                     config, "run-restore-failure",
-                    master_ssh=ssh, worker_ssh=ssh,
-                    pre_baseline_master=baseline, pre_baseline_worker=baseline,
+                    panel_ssh=ssh, node_ssh=ssh,
+                    pre_baseline_panel=baseline, pre_baseline_node=baseline,
                 )
                 self.assertEqual(result["status"], "TEARDOWN_FAILED")
                 self.assertIn(expected_error, result["error"])
@@ -283,19 +283,19 @@ class TestTeardownAndReporting(unittest.TestCase):
         hook.chmod(0o755)
         config = SimpleNamespace(
             test_teardown_policy="RESTORE_SNAPSHOT",
-            master_snapshot_id="snap-master",
-            worker_snapshot_id="snap-worker",
+            panel_snapshot_id="snap-panel",
+            node_snapshot_id="snap-node",
             restore_hook_path=str(hook),
             restore_hook_sha256=hashlib.sha256(hook.read_bytes()).hexdigest(),
-            master_ip="192.0.2.10",
-            worker_ip="192.0.2.20",
+            panel_ip="192.0.2.10",
+            node_ip="192.0.2.20",
             restore_timeout=10,
         )
         baseline = {"os_kernel": "Linux"}
         result = execute_teardown(
             config, "run-restore-timeout",
-            master_ssh=MagicMock(), worker_ssh=MagicMock(),
-            pre_baseline_master=baseline, pre_baseline_worker=baseline,
+            panel_ssh=MagicMock(), node_ssh=MagicMock(),
+            pre_baseline_panel=baseline, pre_baseline_node=baseline,
         )
         self.assertEqual(result["status"], "TEARDOWN_FAILED")
         self.assertIn("timed out after 10s", result["error"])
@@ -312,12 +312,12 @@ class TestTeardownAndReporting(unittest.TestCase):
         hook.chmod(0o755)
         config = SimpleNamespace(
             test_teardown_policy="RESTORE_SNAPSHOT",
-            master_snapshot_id="snap-master",
-            worker_snapshot_id="snap-worker",
+            panel_snapshot_id="snap-panel",
+            node_snapshot_id="snap-node",
             restore_hook_path=str(hook),
             restore_hook_sha256=hashlib.sha256(hook.read_bytes()).hexdigest(),
-            master_ip="192.0.2.10",
-            worker_ip="192.0.2.20",
+            panel_ip="192.0.2.10",
+            node_ip="192.0.2.20",
             restore_timeout=10,
         )
         outputs = ("[]", "null", '"RESTORED"', "42")
@@ -326,8 +326,8 @@ class TestTeardownAndReporting(unittest.TestCase):
                 run_hook.return_value = subprocess.CompletedProcess([], 0, output, "")
                 result = execute_teardown(
                     config, "run-json-shape",
-                    master_ssh=MagicMock(), worker_ssh=MagicMock(),
-                    pre_baseline_master={}, pre_baseline_worker={},
+                    panel_ssh=MagicMock(), node_ssh=MagicMock(),
+                    pre_baseline_panel={}, pre_baseline_node={},
                 )
                 self.assertEqual(result["status"], "TEARDOWN_FAILED")
                 self.assertIn("must be an object", result["error"])
@@ -336,15 +336,15 @@ class TestTeardownAndReporting(unittest.TestCase):
     def test_execute_teardown_restore_requires_both_baselines_before_hook(self):
         config = MagicMock()
         config.test_teardown_policy = "RESTORE_SNAPSHOT"
-        config.master_snapshot_id = "snap-m"
-        config.worker_snapshot_id = "snap-w"
+        config.panel_snapshot_id = "snap-m"
+        config.node_snapshot_id = "snap-w"
         config.restore_hook_path = "/not-invoked"
         config.restore_hook_sha256 = "0" * 64
-        config.master_ip = "198.51.100.1"
-        config.worker_ip = "198.51.100.2"
+        config.panel_ip = "198.51.100.1"
+        config.node_ip = "198.51.100.2"
         config.restore_timeout = 10
-        result = execute_teardown(config, "run-123", master_ssh=MagicMock(),
-                                  worker_ssh=MagicMock(), pre_baseline_master={}, pre_baseline_worker=None)
+        result = execute_teardown(config, "run-123", panel_ssh=MagicMock(),
+                                  node_ssh=MagicMock(), pre_baseline_panel={}, pre_baseline_node=None)
         self.assertEqual(result["status"], "TEARDOWN_FAILED")
         self.assertIn("both SSH clients and both saved preflight baselines", result["error"])
 
@@ -412,21 +412,21 @@ class TestTeardownAndReporting(unittest.TestCase):
             SimpleNamespace(returncode=1, stdout="PRIVATE-PATH", stderr="PRIVATE-HEADER"),
             RuntimeError("PRIVATE-EXCEPTION"),
         ] + [SimpleNamespace(returncode=255, stdout="PRIVATE-PATH", stderr="PRIVATE-HEADER")] * 8
-        collect_diagnostics(self.td_path, master_ssh=ssh)
-        master = self.td_path / "diagnostics" / "master" / "facts.json"
-        worker = self.td_path / "diagnostics" / "worker" / "facts.json"
-        facts = json.loads(master.read_text())
+        collect_diagnostics(self.td_path, panel_ssh=ssh)
+        panel = self.td_path / "diagnostics" / "panel" / "facts.json"
+        node = self.td_path / "diagnostics" / "node" / "facts.json"
+        facts = json.loads(panel.read_text())
         self.assertEqual(facts["nginx_config"], "yes")
         self.assertEqual(facts["gowave_active"], "no")
         self.assertEqual(facts["gowave-node_active"], "unavailable")
-        self.assertEqual(json.loads(worker.read_text())["tcp_443"], "unavailable")
+        self.assertEqual(json.loads(node.read_text())["tcp_443"], "unavailable")
         self.assertEqual(facts["credential_ADMIN_PASSWORD_present"], "unavailable")
         self.assertIn("udp_443", facts)
         self.assertTrue(any("grep -q '^ADMIN_PASSWORD='" in call.args[0] for call in ssh.run.call_args_list))
         firewall = next(call.args[0] for call in ssh.run.call_args_list if "ufw status" in call.args[0])
         self.assertNotIn("systemctl", firewall)
         self.assertIn("Status: inactive", firewall)
-        for path in (master, worker):
+        for path in (panel, node):
             self.assertNotIn("PRIVATE", path.read_text())
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
@@ -445,8 +445,8 @@ class TestTeardownAndReporting(unittest.TestCase):
             return SimpleNamespace(returncode=0, stdout="PRIVATE", stderr="PRIVATE")
 
         ssh.run.side_effect = run
-        collect_diagnostics(self.td_path, master_ssh=ssh)
-        path = self.td_path / "diagnostics" / "master" / "facts.json"
+        collect_diagnostics(self.td_path, panel_ssh=ssh)
+        path = self.td_path / "diagnostics" / "panel" / "facts.json"
         facts = json.loads(path.read_text())
         self.assertEqual(facts["kernel"], "6.1.0-test")
         self.assertEqual(facts["os_id"], "ubuntu")
@@ -457,7 +457,7 @@ class TestTeardownAndReporting(unittest.TestCase):
     def test_firewall_diagnostic_classifies_ufw_output(self):
         ssh = MagicMock()
         ssh.run.return_value = SimpleNamespace(returncode=0, stdout="", stderr="")
-        collect_diagnostics(self.td_path, master_ssh=ssh)
+        collect_diagnostics(self.td_path, panel_ssh=ssh)
         command = next(call.args[0] for call in ssh.run.call_args_list if "ufw status" in call.args[0])
         ufw = self.td_path / "ufw"
         ufw.write_text('#!/bin/sh\nprintf "%s\\n" "$UFW_OUTPUT"\nexit "${UFW_EXIT:-0}"\n')

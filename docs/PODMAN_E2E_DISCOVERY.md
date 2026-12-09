@@ -35,12 +35,12 @@ entrypoint is unimportant.
 | `status` | Prints what the operator installed and whether its units are up. | none — `AIO-04` asserts the underlying facts directly (unit states and the listening sockets) instead of trusting a summary |
 | `health` | Checks the Panel's health endpoint. | none — `AIO-01` calls the same API from the client container |
 | `install` | Installs the product on this host, with the domain, ACME contact and REALITY domain the operator passes. | `AIO-INSTALL`, `AIO-IDEMPOTENT` |
-| `node add` | Registers a Worker from the Master and installs the Worker payload over SSH. | `MN-INSTALL` |
-| `node list` | Lists the Workers the Master manages. | none |
-| `node reapply` | Re-sends the Worker payload without re-registering the node. | `NGX-WORKER-ACME80` |
-| `node rollback` | Rolls a Worker back to a previous payload. | none |
+| `node add` | Registers a Node from the Panel server and installs the Node payload over SSH. | `MN-INSTALL` |
+| `node list` | Lists the Nodes the Panel server manages. | none |
+| `node reapply` | Re-sends the Node payload without re-registering the node. | `NGX-NODE-ACME80` |
+| `node rollback` | Rolls a Node back to a previous payload. | none |
 | `channel` | Switches between the `stable` and `dev` release channels, taking a snapshot first. | `AIO-CHANNEL-NOOP`, `AIO-CHANNEL-DEV`, `AIO-CHANNEL-ROLLBACK`, `AIO-INTERRUPT` |
-| `domain-change` | Changes the Panel and REALITY domains and re-renders what depends on them. | `NGX-WORKER-ACME80` |
+| `domain-change` | Changes the Panel and REALITY domains and re-renders what depends on them. | `NGX-NODE-ACME80` |
 | `backup` | Writes a Panel or Node archive through the operator's own interface. | `MN-BACKUP`, `MN-BACKUP-VOL`, `MN-BACKUP-BAD` |
 | `restore` | Restores an archive the operator produced. | `MN-RESTORE`, `MN-BACKUP-BAD` |
 | `uninstall` | Removes the product's managed units from this host. | none |
@@ -53,12 +53,12 @@ entrypoint is unimportant.
   a local GoWave Node together, with NGINX owning 443 and demultiplexing by SNI.
   `AIO-INSTALL` covers the clean path and `AIO-IDEMPOTENT` covers running it a
   second time on the same host.
-- **Multi-Node** — the Master runs the All-in-One install and then registers
-  each Worker with `node add`, which provisions the Worker over SSH over the
-  private network the Master actually reaches (`MN-INSTALL`, `MN-EGRESS`).
+- **Multi-Node** — the Panel server runs the All-in-One install and then registers
+  each Node with `node add`, which provisions the Node over SSH over the
+  private network the Panel server actually reaches (`MN-INSTALL`, `MN-EGRESS`).
 - **Panel-only** — `gowave-auto.sh install --panel-only` on one host installs
-  the Panel and the static camouflage site and stops there: no GoWave Node, no
-  Xray and no inbound listener, so the stream map sends `default` to the decoy
+  the Panel and the static cover site and stops there: no GoWave Node, no
+  Xray and no inbound listener, so the stream map sends `default` to the cover
   at `:9443`. Ten cases run against that one host: `PO-INSTALL`, `PO-HOST`,
   `PO-API`, `PO-SQUAD`, `PO-SQUAD-REFUSED`, `PO-FIREWALL`, `PO-UNREACHABLE`,
   `MN-ADD-NODE-REFUSED`, `DIST-RUNTIME` and `DIST-RUNTIME-REFUSED`;
@@ -79,11 +79,11 @@ describes what each one represents. The suite accepts:
 
 - `aio` — one disposable systemd host running the complete All-in-One product,
   with the fixtures and the client containers outside it.
-- `multi-node` — a Master and a Worker as two disposable systemd hosts, with the
-  Worker provisioned through the Master's own `node add` path, plus per-node
-  Vision: neither, master-only, worker-only, or both.
+- `multi-node` — a Panel server and a Node as two disposable systemd hosts, with the
+  Node provisioned through the Panel server's own `node add` path, plus per-node
+  Vision: neither, panel-only, node-only, or both.
 - `panel-only` — one disposable systemd host running the Panel and the static
-  camouflage site, with no node, no Xray and no inbound listener, installed
+  cover site, with no node, no Xray and no inbound listener, installed
   through `install --panel-only`. Its manifest entry declares no data-plane
   tuple and no Vision combination, because the mode has neither, and it names
   no gate tier: no workflow runs it yet.
@@ -218,8 +218,8 @@ creating a second one.
 **Node registration.** The node record and its REALITY key material are made
 through the Panel, which is why `AIO-INSTALL`, `AIO-IDEMPOTENT` and `MN-INSTALL`
 are the cases that exercise this area: an AIO install registers its local node,
-and a Multi-Node Master registers each Worker over the same route before it
-provisions the Worker.
+and a Multi-Node Panel server registers each Node over the same route before it
+provisions the Node.
 
 | Area | Endpoint | Declared at | Client caller |
 | --- | --- | --- | --- |
@@ -348,7 +348,7 @@ without the matrix, or the reverse, fails the nonroot suite.
 | `WS` | panel domain | panel domain | `http/1.1` | `/ws` | `TLS` |
 | `TROJAN-GRPC` | panel domain | panel domain | `h2` | `trojan-grpc` | `TLS` |
 | `HYSTERIA2` | panel domain | panel domain | `h3` | — | `TLS` |
-| `VISION` | XTLS domain | XTLS domain | `http/1.1` | — | `TLS` |
+| `VISION` | Vision domain | Vision domain | `http/1.1` | — | `TLS` |
 
 REALITY is the one row where the dialled name and the presented name differ:
 clients connect to the panel's public address and present the REALITY domain as
@@ -426,7 +426,7 @@ of quietly asserting the weaker half.
 | Live scenario | Container case | Where the two differ |
 | --- | --- | --- |
 | `Subscription rejected with absent User-Agent` | `SUB-UA-ABSENT`, `SUB-UA-BLANK` | The live contract passes on whatever status the installed Panel returns and fails only if it differs from the upstream policy; the container suite pins `403` because the pinned Panel answers `403`, and asks every served path rather than `/v2ray-json` alone. |
-| `Proxy-capable outbounds in Xray JSON` | `SUB-SERVED`, `SUB-B64` | The live contract counts 8, 9 or 10 outbounds because it always runs a Master and a Worker; an All-in-One subscription carries 4 (5 with Vision) and a Multi-Node one carries 8, 9 or 10. The count is per subscription, so the topology explains the smaller number and the product does not change. |
+| `Proxy-capable outbounds in Xray JSON` | `SUB-SERVED`, `SUB-B64` | The live contract counts 8, 9 or 10 outbounds because it always runs a Panel server and a Node; an All-in-One subscription carries 4 (5 with Vision) and a Multi-Node one carries 8, 9 or 10. The count is per subscription, so the topology explains the smaller number and the product does not change. |
 | `Xray JSON subscription headers and content verified` | `SUB-SERVED`, `SUB-B64` | `SUB-SERVED` requires HTTP 200, the media type each representation is served with, `Cache-Control: no-store`, every served outbound recorded by `GET /api/hosts` on address, SNI and path, no server-side secret in any representation and no private key field, and `xray run -test` over each served profile; `SUB-B64` decodes the link list and proves the Xray-family importer consumes it. The header is read through the public edge, because the Panel process itself sends none. The live text's "all mandatory response headers" is claimed only for the header it names itself; the rest are recorded, not asserted, because no container case reads one. |
 | `Mihomo YAML subscription verified` | `SUB-SERVED` | Both require HTTP 200, a media type, one proxy per served inbound and `mihomo -t`. The live text also names the rule `GEOIP,private,DIRECT,no-resolve`; see below. |
 
@@ -468,7 +468,7 @@ header naming no family (`curl/8.5.0`), an absent header and all twelve preview
 families through `https://<panel_domain>` with the run's CA bundle, and requires
 the client's bytes to be the ones the Panel issued while every preview answer is
 empty and still carries both headers. The family list is compared with the map
-itself in `TestDecoyCase`, so a pattern removed from `modules/nginx.sh` or a
+itself in `TestCoverCase`, so a pattern removed from `modules/nginx.sh` or a
 header the probe stops sending fails the nonroot suite rather than silently
 reading as a served preview.
 
@@ -593,7 +593,7 @@ pin and `v1.19.34-linux` does satisfy a `1.19.34` one.
 | `VER-01` a version mismatch detected after installation fails the install | `AIO-INSTALL`, `MN-INSTALL` | The live sentence pins `GOWAVE_PANEL_VERSION=1.2.3` and fails on the Panel's mismatch. The container pins the Panel and the Node in `product.panel_version` and `product.node_version` and compares them against the installed binaries, so a cell installs a named release instead of whatever upstream published overnight; a mismatch is made by moving a matrix pin, never by floating a channel. |
 | `VER-02` a floating installer branch or an installer digest mismatch is rejected before installation | `AIO-NEG-PIN` | The live runner validates the pin in `tools/live_vps/config.py` before it opens an SSH session. The container asks the product's own `validate_node_installer_pin`, `pinned_node_installer_url` and `verify_node_installer_digest`, then calls `install_local_node` with a scratch `SCRIPT_DIR` so the pinned branch — not the bundled installer this workstation bind-mounts into `/repo` — is the branch refused, and requires the node binary and its unit to be byte-identical afterwards. |
 | `VER-03` server and client Xray versions are independently pinned | the REALITY/xray tuple of each contour — the same tuple `DP-02` is observed through | The live runner records both versions in preflight and again after installation. The container compares them where they meet — the client engine's own version against the core the node reports it deployed — on every matrix tuple, and the install case carries the other half: the core is read through `rw-core` rather than through the node binary. |
-| `DP-03` the clients are the cores Panel and Node deploy | the same REALITY/xray tuple of each contour | One engine container per run, read through its own version argument and required to carry the configured pin before it carries a payload; the deployed core is the Xray core the node supervises, so the equality is asserted on the Xray tuple only. Both sides of that equality are reduced by `tools/live_vps/versions.version_token`: a Worker reports its core as a whole sentence (`Xray 26.11.9 (Xray, Penetrates Everything.) 676eaf6 …`) while the install reads the Master's as the token alone, and comparing the two strings refused every Worker tuple until the shapes were normalised. |
+| `DP-03` the clients are the cores Panel and Node deploy | the same REALITY/xray tuple of each contour | One engine container per run, read through its own version argument and required to carry the configured pin before it carries a payload; the deployed core is the Xray core the node supervises, so the equality is asserted on the Xray tuple only. Both sides of that equality are reduced by `tools/live_vps/versions.version_token`: a Node reports its core as a whole sentence (`Xray 26.11.9 (Xray, Penetrates Everything.) 676eaf6 …`) while the install reads the Panel server's as the token alone, and comparing the two strings refused every Node tuple until the shapes were normalised. |
 
 ### The data plane: the request budget and the Mihomo config
 
@@ -637,8 +637,8 @@ port>` — it cannot pollute a capture filtered on the proxy port.
 
 | Live sentence | Where it is witnessed | How the container differs |
 | --- | --- | --- |
-| The intended host saw the request | `PKT-01`, observed through the Master's REALITY/xray tuple — the catalog entry names that case; `DP-04` in both contours | Same tuple, same port; the count is per source address rather than the live runner's delta of an aggregate counter across the request window. |
-| No matching ingress on the other host | `PKT-01` (Multi-Node); `PKT-03` is the negative control — a Worker request whose payload, SNI and egress are all correct, judged as the Master's, which the Worker's own capture refuses | Only a cluster has an "other VPS". A single All-in-One host has no second place the traffic could have arrived, so `DP-07`/`DP-08` and `PKT-01`/`PKT-03` are witnessed on the Multi-Node contour and the All-in-One contour is absent by construction. |
+| The intended host saw the request | `PKT-01`, observed through the Panel server's REALITY/xray tuple — the catalog entry names that case; `DP-04` in both contours | Same tuple, same port; the count is per source address rather than the live runner's delta of an aggregate counter across the request window. |
+| No matching ingress on the other host | `PKT-01` (Multi-Node); `PKT-03` is the negative control — a Node request whose payload, SNI and egress are all correct, judged as the Panel server's, which the Node's own capture refuses | Only a cluster has an "other VPS". A single All-in-One host has no second place the traffic could have arrived, so `DP-07`/`DP-08` and `PKT-01`/`PKT-03` are witnessed on the Multi-Node contour and the All-in-One contour is absent by construction. |
 | Missing evidence is INCOMPLETE, never a PASS | `PKT-02` (`AIO-PKT-02`) | Four degradations against a real request: no capture tool, no source-IP identity, a window that expired before the harness stopped it, and an identity channel that did not travel the request's path. The last is the container's NAT: the target reports the client's address from one vantage and captures the other, so a source that is counted is not the source the target named. Every one comes back INCOMPLETE with a reason. |
 | Aggregate counters are not a fallback | `PKT-02`, plus the unit branch in `tests/test_podman_ingress.py` where a count exists and no attribution does | The tool-missing run is required to have counted nothing at all yet still be INCOMPLETE, which is the sentence in the only form a container can state it. |
 | No PCAP or payload is persisted | the probe's source is audited for write-mode file opens, and `PKT-02` searches the hosts for a capture file after the four degradations | Same rule; the live runner keeps its captures in `/tmp` only for the length of the case, the container probe never creates one. |
@@ -682,8 +682,8 @@ of the aggregation.
 | `result.json schema fields present` | `GATE-STATUS` | The two reports answer the same questions under different names — see the mapping below. The case requires every field the container schema promises, and every field of every case in it. |
 
 **One vocabulary, two spellings.** The live report names `test_run_id`,
-`repository_commit`, `started_at`, `finished_at`, `control_machine`, `master`,
-`worker`, `trust`, `results`, `traffic` and `overall`. This suite writes
+`repository_commit`, `started_at`, `finished_at`, `control_machine`, `panel`,
+`node`, `trust`, `results`, `traffic` and `overall`. This suite writes
 `schema`, `run_id`, `topology`, `started`, `duration`, `budget_seconds`,
 `environment`, `cases` and `overall`, and each case carries `id`, `topology`,
 `status`, `duration`, `message`, `evidence` and `evidence_files`:
@@ -693,7 +693,7 @@ of the aggregation.
 | `test_run_id` | `run_id`, `topology` | A run belongs to one topology here, so the topology travels beside the id instead of being implied. |
 | `repository_commit` | `environment.repository.commit` and `.tree` | The tree state is recorded too: a run started on a dirty tree is evidence for the commit it started on, not for its contents. |
 | `started_at`, `finished_at` | `started`, `duration` | The start and the window are recorded; the end is the sum, so a run that was killed before it wrote a finish time still has one. |
-| `control_machine`, `master`, `worker`, `trust` | `environment` | The two hosts of a cluster run are containers this run started, and no ACME trust material is installed; the block carries what the run measured about its own environment instead. |
+| `control_machine`, `panel`, `node`, `trust` | `environment` | The two hosts of a cluster run are containers this run started, and no ACME trust material is installed; the block carries what the run measured about its own environment instead. |
 | `results` | `cases` | One entry per case, each with its own status and evidence. |
 | `traffic` | the `*-DP-*` cases | Traffic is the Data Plane cases themselves rather than a second section about them. |
 | `overall` | `overall` | The same string, computed by `overall_status`. |
@@ -805,7 +805,7 @@ report section gives: a container run has no teardown phase to name.
 eight scenarios over two optional fields, and most of what it states is already
 witnessed here: per-node counts and hosts by `CLUS-01` and `CLUS-03`, each node's
 certificate, route and absence by `MN-VISION`, and the stream route to
-`127.0.0.1:8444` with its PROXY-only decoy on `127.0.0.1:9444` by `NGX-04`. What
+`127.0.0.1:8444` with its PROXY-only cover on `127.0.0.1:9444` by `NGX-04`. What
 those could not witness is the two sentences decided *before* a packet leaves the
 control machine: that the two fields are configured independently and that every
 configured name differs from every other name the run carries, and that only the
@@ -831,14 +831,14 @@ Panel that declared the wrong count cannot both be true.
 
 | Live scenario | Container case | Where the two differ |
 | --- | --- | --- |
-| `Master-only Vision configuration` | `MN-VISION` | One node's own configuration, read by the same case that asks it of the Worker: the Master declares exactly one Vision inbound and one host under its own name and the Worker has neither, in the combination where only the Master was configured. The requirement is a cluster requirement, so no single-container run carries this case. |
-| `Worker-only Vision configuration` | `MN-VISION` | The same case in the combination where only the Worker was configured, which is the one that fails if the two nodes' fields are read from one switch. |
-| `Both Vision domains are configured` | `NGX-04` | The route, the decoy and the fallback are read per host, and the endpoint arithmetic is asserted beside them: five inbounds and five published hosts per node, ten in all, and the matrix's runtime count as that total times its clients. |
-| `Vision domains are unique` | `VIS-CONFIG` | Four accepted combinations — neither, Master only, Worker only, both — and eight duplicate classes refused, each naming what collided: the two Vision names equal, a Vision name repeating any of the four mandatory names, the two nodes' Vision names equal to each other's mandatory names, and the same name in two letter cases. The runner itself is run on the same duplicate and has to exit reporting a configuration error without creating a run directory, because that is what "before SSH or remote modification" means where there is no remote yet. |
+| `Panel-only Vision configuration` | `MN-VISION` | One node's own configuration, read by the same case that asks it of the Node: the Panel server declares exactly one Vision inbound and one host under its own name and the Node has neither, in the combination where only the Panel server was configured. The requirement is a cluster requirement, so no single-container run carries this case. |
+| `Node-only Vision configuration` | `MN-VISION` | The same case in the combination where only the Node was configured, which is the one that fails if the two nodes' fields are read from one switch. |
+| `Both Vision domains are configured` | `NGX-04` | The route, the cover and the fallback are read per host, and the endpoint arithmetic is asserted beside them: five inbounds and five published hosts per node, ten in all, and the matrix's runtime count as that total times its clients. |
+| `Vision domains are unique` | `VIS-CONFIG` | Four accepted combinations — neither, Panel server only, Node only, both — and eight duplicate classes refused, each naming what collided: the two Vision names equal, a Vision name repeating any of the four mandatory names, the two nodes' Vision names equal to each other's mandatory names, and the same name in two letter cases. The runner itself is run on the same duplicate and has to exit reporting a configuration error without creating a run directory, because that is what "before SSH or remote modification" means where there is no remote yet. |
 | `Vision certificate failure aborts the relevant host installation` | `VIS-05` | The fault is a second install of the host the first one already provisioned, asking for a name the fixture resolver answers with `NXDOMAIN`: HTTP-01 cannot validate, so the Vision stage is the one that fails. The install exits nonzero and prints the lineage rollback line rather than a `CRITICAL` one, and the digests of the Panel and REALITY lineages, the deploy hook and its ownership record, the stream map, the HTTP vhost, the `9444` fallback vhost and the bootstrap vhost are identical before and after — so the rollback deleted nothing it did not create, and the failed name is mentioned nowhere under the NGINX tree. The install the later cases read is untouched because the fault runs on a host that is already installed. |
 | `Vision disabled preserves the four-inbound topology` | `MN-VISION` | The absent branch of the same case: with both fields empty each node declares exactly four inbounds and four hosts, holds no certificate for the name, routes nothing and has no vhost, so a node that kept its neighbour's contour fails. |
 | `Vision port gate applies only to the Vision-enabled host` | `VIS-GATE` | Which host is refused is read from the runner's own decision over two manifests. With both hosts holding `8444` and `9444` the configured one is refused naming the port and the unconfigured one is accepted, the reverse holds for the other combination, and a run in which only the unconfigured host holds them reports `PASS` — the clause a gate widened to the whole run would fail. The exempt host is still held to the default port set, so it is refused when it holds `443`. |
-| `Incomplete Vision compensation is reported, not hidden` | `VIS-06` | Two faults at once, neither in the code under test. The first is a second `node add` of the Worker the earlier cases already provisioned, naming a Vision domain the fixture resolver answers with `NXDOMAIN`: the stage that runs last on the Worker — `Acquiring Let's Encrypt TLS certificate for Vision (...)` — fails after that node's own and REALITY lineages exist. The Panel holds one node per address, so that second record reaches the same host through an address the case adds to the Worker's interface and pins the Worker's existing host key under. The second fault is a detached watcher on the Master that empties the journal's `entities` once `state` reaches `NODE_ADD_VERIFYING`, so `rollback_provisioning` refuses to enumerate and returns `False`. The install then exits nonzero and prints the remote-failure line, the refusal text, the API-rollback `CRITICAL` line and the aggregate `CRITICAL: Rollback failed for Worker 'worker-2'; recovery journal retained.` — and neither the success line nor the remote-rollback `CRITICAL`, because the remote half is the one that succeeded. The journal survives with `state = NODE_ADD_ROLLBACK_REQUIRED` and its `rollback_error` holding the refusal, and the Panel still lists three nodes with the new one at the address the case gave it and the Worker's port: what the requirement forbids is reporting cleanup `PASS`, not leaving the journal behind. The case runs last but one because its compensation removes the Worker the earlier cases read. Not exercised: the branch where the *remote* rollback is the one that fails. |
+| `Incomplete Vision compensation is reported, not hidden` | `VIS-06` | Two faults at once, neither in the code under test. The first is a second `node add` of the Node the earlier cases already provisioned, naming a Vision domain the fixture resolver answers with `NXDOMAIN`: the stage that runs last on the Node — `Acquiring Let's Encrypt TLS certificate for Vision (...)` — fails after that node's own and REALITY lineages exist. The Panel holds one node per address, so that second record reaches the same host through an address the case adds to the Node's interface and pins the Node's existing host key under. The second fault is a detached watcher on the Panel server that empties the journal's `entities` once `state` reaches `NODE_ADD_VERIFYING`, so `rollback_provisioning` refuses to enumerate and returns `False`. The install then exits nonzero and prints the remote-failure line, the refusal text, the API-rollback `CRITICAL` line and the aggregate `CRITICAL: Rollback failed for Node 'node-2'; recovery journal retained.` — and neither the success line nor the remote-rollback `CRITICAL`, because the remote half is the one that succeeded. The journal survives with `state = NODE_ADD_ROLLBACK_REQUIRED` and its `rollback_error` holding the refusal, and the Panel still lists three nodes with the new one at the address the case gave it and the Node's port: what the requirement forbids is reporting cleanup `PASS`, not leaving the journal behind. The case runs last but one because its compensation removes the Node the earlier cases read. Not exercised: the branch where the *remote* rollback is the one that fails. |
 
 ### What is declared but not driven
 
@@ -872,7 +872,7 @@ more, what it must not be quoted as proving.
 | `tests/systemd/boot.sh` | `tests/run_ci.py --suite systemd` inside the guest, under a real systemd PID 1 on all four base images, booted from a `Containerfile.testbed` rootfs | an operator install; `qemu-cold-boot` never runs `gowave-auto.sh install`, which is the split §The OS matrix describes |
 | `.github/workflows/podman-acceptance.yml` | the product install, the traffic plane, the five representations and the recovery contract, as three jobs — `aio-podman-acceptance`, `multi-node-podman-acceptance` and `panel-only-podman-acceptance` (with `--require-group recovery` on the two traffic-plane matrices and artifact-backed `aio-recovery-required` / `multi-node-recovery-required` audit jobs) | the transport scaffold's claims, and any row other than `ubuntu-24.04` |
 | `.github/workflows/systemd-acceptance.yml` | four jobs that are not an install: `services` and the static `systemd` unit contracts on the runner, `multi-node-podman` running the transport scaffold, and `qemu-cold-boot` booting all four images | a product install: none of the four invokes the installer, which is what `qemu-cold-boot` is checked against |
-| `.github/workflows/lint-and-nonroot.yml` | fast-fail `static-lint-and-contracts` (`shellcheck`, pinned `openspec`, `--check-completeness`, `catalog`, `trace`, `gate`, `test_map`) followed by parallel `--suite nonroot --workers 4` on a runner that installs nothing | acceptance: no container is started |
+| `.github/workflows/lint-and-nonroot.yml` | fast-fail `static-lint-and-contracts` (`shellcheck`, pinned `openspec`, `--check-completeness`, `catalog`, `trace`, `gate`, `test_map`) followed by parallel `--suite nonroot --nodes 4` on a runner that installs nothing | acceptance: no container is started |
 | `.github/workflows/root-integration.yml` | `--suite root` with sudo, then `--suite integration` without | acceptance, for the same reason |
 | `.github/workflows/live-vps-unit.yml` | the live runner's unit tests | the live suite: nothing in this job reaches a VPS |
 | `.github/workflows/main-release-guard.yml` | a pull request into `main` comes from this repository's `develop` branch | product acceptance: the job checks the PR source, not an installation or a deployment |
@@ -884,7 +884,7 @@ wrongly" about a resolver that was swapped underneath it:
 | --- | --- | --- | --- |
 | `ubuntu-24.04`, `ubuntu-26.04`, `debian-12`, `debian-13` | the operator's VPS | role `base`: one manifest digest per row in `tests/cases/images.lock.yaml`, resolved to `repository@sha256:…` before Podman runs | every case; `AIO-INSTALL` records the digest and the `assert_clean` fact set |
 | `acme-pebble` (`ghcr.io/letsencrypt/pebble:2.10.3`) and `tests/fixtures/acme/pebble-config.json` | the Let's Encrypt directory | role `acme-fixture`: digest in the lock, config template copied into the run's own directory at mode `0600`, fixture CA mounted read-only | `ACME-01`, `ACME-02`, and the first certificate the install obtains |
-| `fixture-echo` (`docker.io/library/python:3.12-slim`) running `tests/fixtures/echo_server.py` | an upstream site and an egress peer | role `egress-fixture`: digest in the lock plus a per-run source allowlist, so only the vantage under test is answered | the egress and decoy cases |
+| `fixture-echo` (`docker.io/library/python:3.12-slim`) running `tests/fixtures/echo_server.py` | an upstream site and an egress peer | role `egress-fixture`: digest in the lock plus a per-run source allowlist, so only the vantage under test is answered | the egress and cover cases |
 | `client-base` (`docker.io/library/python:3.12-slim`) built from `tests/Containerfile.client` through `tests/install_client_artifact.py` | the client devices | role `client-base`: digest for the base, SHA-256 for each release artifact, and the version the binary prints for itself (`Xray 26.11.9`, `v1.19.34`) | `SUB-SERVED`, `SUB-B64`, `SUB-JSON-SHAPES` and the data-plane cases that dial from the client |
 | `tests/fixtures/dns_server.py` | authoritative DNS for `testbed.internal` | its own container from the `fixture-echo` alias at the run's `dns_ip`, with the zone in a writable volume; the script never forwards and never reads `/etc/resolv.conf` | `DNS-01` and every case that resolves a hostname |
 
@@ -1013,35 +1013,35 @@ be reproducible; a run that needs another build sets the version explicitly
 instead of letting one side follow a channel. It is recorded in §The live
 contract, capability by capability.
 
-## How the Master's own command line is observed
+## How the Panel server's own command line is observed
 
-Three of those contracts assert a negative — that the Worker deployment never
+Three of those contracts assert a negative — that the Node deployment never
 puts `SECRET_KEY` in a process argument — and a container answers them by
 tracing the command an operator runs rather than a reconstruction of it.
-`WRK-01`, `WRK-02` and `WRK-03` are observed by `MN-ARGV-OBSERVER` in the
+`NODE-01`, `NODE-02` and `NODE-03` are observed by `MN-ARGV-OBSERVER` in the
 Multi-Node contour, and `tests/cases/catalog.yaml` records that as an observer on
 those three entries rather than as a second driver: one deployment per run, one
 trace, three assertions.
 
-The trace is taken inside the Master container, wrapped around
-`bash /repo/gowave-auto.sh node add '<worker>' …` — the same dispatch `WRK-04`
+The trace is taken inside the Panel server container, wrapped around
+`bash /repo/gowave-auto.sh node add '<node>' …` — the same dispatch `NODE-04`
 then judges — as `strace -f -v -s 131072 -e trace=execve,execveat -o
 /run/gowave_e2e_strace/node_add.trace`, where `131072` is
-`32 * os.sysconf("SC_PAGE_SIZE")` read from the Master, so the limit follows the
+`32 * os.sysconf("SC_PAGE_SIZE")` read from the Panel server, so the limit follows the
 host's page size instead of a constant. `strace` is installed at run time in the
-Master for the same reason it is installed on a VPS: the target image is built
+Panel server for the same reason it is installed on a VPS: the target image is built
 clean, `target_image.PRODUCT_PACKAGES` refuses a package the product is
 responsible for, and the observer must not become an installed part of the image
-under test. A Master where `strace` cannot be installed is not a failed
+under test. A Panel server where `strace` cannot be installed is not a failed
 deployment: `node add` runs untraced, the facts say so, `MN-ARGV-OBSERVER` fails
-and `WRK-04` still judges what the deployment produced.
+and `NODE-04` still judges what the deployment produced.
 
 Dropping the trace of an earlier dispatch belongs to the dispatch, not to the
 directory: the case delivers the probe into that same directory *after* the
 deployment has written its trace, so a preparation step that also cleared "an
 earlier trace" would delete the file the case reads. That is what the first live
 run of this case reported — `the dispatch trace is INCOMPLETE: ['the trace file
-is absent, so nothing was observed']` — while `WRK-04` passed on the same
+is absent, so nothing was observed']` — while `NODE-04` passed on the same
 deployment, whose dispatch therefore ran under the prefix and opened its trace;
 the delivery that ran between them was the only step removing that path, which
 is why the preparation and the reset are separate functions.
@@ -1061,21 +1061,21 @@ The scan rejoins records that `-f` split across `<unfinished ...>` and
 and it decodes strace's octal escapes before looking for the secret, because a
 value containing a quote or a backslash is invisible to a text search. The
 client whose exec record has to be present is the one `command -v` resolves on
-the Master — `basename "$(command -v ssh)"` — so a host that names its client
+the Panel server — `basename "$(command -v ssh)"` — so a host that names its client
 differently is still observed rather than reported as a trace that missed the
 deployment. The secret itself is read through the product's own
-`modules/node.sh:extract_secret_key` on the Master and handed to the scanner on
+`modules/node.sh:extract_secret_key` on the Panel server and handed to the scanner on
 `stdin`; the probe source is streamed over `stdin` as well, only counts come
 back, and the trace file is removed inside the container before the verdict is
 printed.
 
-**What this does not observe.** The trace covers the Master-side descendant
-process tree, including the local SSH client; the Worker's processes beyond the
+**What this does not observe.** The trace covers the Panel server-side descendant
+process tree, including the local SSH client; the Node's processes beyond the
 SSH boundary are not traced, which the owning requirement states in the same
-words (`openspec/specs/live-vps-e2e/spec.md`, §Distributed Worker VPS Deployment
+words (`openspec/specs/live-vps-e2e/spec.md`, §Distributed Node VPS Deployment
 Verification). It says nothing about `envp`, by design — the contract is about
 arguments. And it observes the one deployment the run makes: the observer is
-wrapped around the dispatch `WRK-04` depends on, so a second `node add` in the
+wrapped around the dispatch `NODE-04` depends on, so a second `node add` in the
 same run would not be traced.
 
 ## What the suite does not drive, and why

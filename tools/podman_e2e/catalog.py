@@ -52,7 +52,7 @@ BEHAVIOR_AREAS: Tuple[str, ...] = (
     "provisioning",
     "subscription-representations",
     "data-plane",
-    "decoy",
+    "cover",
     "tls-dns-acme",
     "network-policy",
     "lifecycle",
@@ -147,15 +147,15 @@ REQUIREMENT_PREFIX = {
     "Target Address, Domain, and SSH Identity Safety": "ADDR",
     "Independent Optional Vision Domains": "VIS",
     "Pinned Version Fidelity": "VER",
-    "All-in-One Master VPS Installation Verification": "AIO",
-    "Effective Panel service policy on the Master": "AIO",
-    "Distributed Worker VPS Deployment Verification": "WRK",
-    "Public mTLS Control Plane Verification (Master → Worker)": "MTLS",
+    "All-in-One Panel VPS Installation Verification": "AIO",
+    "Effective Panel service policy on the Panel": "AIO",
+    "Distributed Node VPS Deployment Verification": "NODE",
+    "Public mTLS Control Plane Verification (Panel → Node)": "MTLS",
     "TLS-aware Bounded Panel API Client": "APIC",
     "Panel API Cluster Structure Audit": "CLUS",
     "Real Subscription Delivery and User-Agent Policy": "SUB",
     "UFW Firewall Isolation Verification": "FW",
-    "NGINX SNI Routing and REALITY Decoy Verification": "NGX",
+    "NGINX SNI Routing and REALITY Cover Verification": "NGX",
     "Data Plane E2E Traffic Through All VPN Endpoints": "DP",
     "Negative Scenario and Fault Injection Tests": "NEG",
     "Global Certbot Deploy Hook Ownership": "HOOK",
@@ -178,8 +178,8 @@ REQUIREMENT_PREFIX = {
 }
 
 MULTI_NODE_ONLY = {
-    "Distributed Worker VPS Deployment Verification",
-    "Public mTLS Control Plane Verification (Master → Worker)",
+    "Distributed Node VPS Deployment Verification",
+    "Public mTLS Control Plane Verification (Panel → Node)",
     "Panel API Cluster Structure Audit",
     "UFW Firewall Isolation Verification",
     "Pair-Wide Run Locking",
@@ -190,10 +190,10 @@ MULTI_NODE_ONLY = {
 PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "AIO-INSTALL",
-        "requirement": "All-in-One Master VPS Installation Verification",
+        "requirement": "All-in-One Panel VPS Installation Verification",
         "assertion": "The real operator runs its documented All-in-One install on a clean supported systemd host that offers only what a VPS offers, exits successfully, and needs no test-side product provisioning.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "DIST-RUNTIME",
@@ -232,35 +232,35 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     },
     {
         "id": "MN-NODE-NAME",
-        "requirement": "Distributed Worker VPS Deployment Verification",
+        "requirement": "Distributed Node VPS Deployment Verification",
         "assertion": "The shipped name reader proposes `<code> 1` when the Panel holds no node of that country, proposes `<code> 2` once one does, refuses a typed taken name by naming the Panel as its holder and re-proposing it on its own base, and the country written through the shipped client is read back from `GET /api/nodes` and restored.",
         "topology": ["multi-node"],
-        "promotion_target": "Distributed Worker VPS Deployment Verification",
+        "promotion_target": "Distributed Node VPS Deployment Verification",
     },
     {
         "id": "MN-INSTALL",
-        "requirement": "Distributed Worker VPS Deployment Verification",
-        "assertion": "The real operator runs its documented All-in-One install on a clean Master host while a second clean supported systemd host sits beside it untouched, and the Worker stays unprovisioned until the operator registers it.",
+        "requirement": "Distributed Node VPS Deployment Verification",
+        "assertion": "The real operator runs its documented All-in-One install on a clean Panel host while a second clean supported systemd host sits beside it untouched, and the Node stays unprovisioned until the operator registers it.",
         "topology": ["multi-node"],
-        "promotion_target": "Distributed Worker VPS Deployment Verification",
+        "promotion_target": "Distributed Node VPS Deployment Verification",
     },
     {
         "id": "AIO-PACKAGES",
-        "requirement": "All-in-One Master VPS Installation Verification",
+        "requirement": "All-in-One Panel VPS Installation Verification",
         "assertion": "Every prerequisite the operator documents as its own responsibility is installed by that operator on a clean host, checked against a harness-owned package list rather than the product's own claim.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "AIO-AUTH",
-        "requirement": "All-in-One Master VPS Installation Verification",
+        "requirement": "All-in-One Panel VPS Installation Verification",
         "assertion": "The documented admin login returns a bearer token that the real Panel API accepts while the same call is refused anonymously, and the authenticated read surface reports one local node, one config profile, the default squad, and one host per inbound that all describe the same five-inbound set for a Vision-less All-in-One install.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "AIO-CLIENT",
-        "requirement": "All-in-One Master VPS Installation Verification",
+        "requirement": "All-in-One Panel VPS Installation Verification",
         "assertion": "A client is created through POST /api/users into the default squad, read back by username and by id with the same shortUuid, and deleted with DELETE /api/users/{id} returning 204 after which the username is no longer served.",
         "topology": ["aio"],
         "promotion_target": "Real Subscription Delivery and User-Agent Policy",
@@ -319,42 +319,42 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "requirement": "Independent All-in-One acceptance topology",
         "assertion": "The panel vhost answers from the edge without naming its build in Server or in the error page NGINX writes for a request line past its header buffer, the Panel records the peer address for a subscription request that carries each header it would otherwise prefer, with the forged address appearing in no record, and every product surface — the REST API, the subscription route, the dashboard, both inbound transports and the gRPC inbound — is still proxied.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "NGX-SCANNER",
         "requirement": "Independent All-in-One acceptance topology",
         "assertion": "Every path in the shipped scanner set is answered by closing the connection with no bytes, while the same client on a proxied route reaches the Panel and reads its own refusal, so a rule that closed every request cannot pass as the scan defence.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "MN-LOG-SAFE",
         "requirement": "Independent All-in-One acceptance topology",
-        "assertion": "The same plant marker is sent through port 80, the primary HTTPS name, the cover, the Vision fallback when that node has one, an intentional refusal and a request line past the header buffer on both the Master and the Worker, and neither node's appended managed access or error records, fixed refusal record, cover audit, Stream edge log or service journal contains it; each role's windows are complete and its refusal record, cover audit and Stream log grow, so the silence of one role is not read as the whole cluster's.",
+        "assertion": "The same plant marker is sent through port 80, the primary HTTPS name, the cover, the Vision fallback when that node has one, an intentional refusal and a request line past the header buffer on both the Panel and the Node, and neither node's appended managed access or error records, fixed refusal record, cover audit, Stream edge log or service journal contains it; each role's windows are complete and its refusal record, cover audit and Stream log grow, so the silence of one role is not read as the whole cluster's.",
         "topology": ["multi-node"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "NGX-LOG-SAFE",
         "requirement": "Independent All-in-One acceptance topology",
         "assertion": "One plant marker sent through port 80, the primary HTTPS vhost, the managed cover, the Vision fallback when the deployment has one, an intentional refusal, a request line past the header buffer, a missing static resource and a request whose Panel unit is stopped for the moment it takes to answer appears in none of the managed access or error records, the fixed refusal record, the cover audit, the Stream edge log or the service journal; every window is complete, the refusal record, cover audit and Stream log each grow, the stopped unit answers again, and the case publishes only counts, statuses and boundaries.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "PRE-INPUTS",
         "requirement": "Independent All-in-One acceptance topology",
         "assertion": "The operator's install command, run again against the installed host with the ACME contact left out, is refused before the NGINX stop and before any managed path is written: the refusal names the missing input, the host's unit files and digested NGINX configuration are unchanged, and the Panel still answers its documented authenticated calls.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "PRE-INPUTS-BAD",
         "requirement": "Independent All-in-One acceptance topology",
         "assertion": "The same command carrying a complete argument list with a malformed ACME contact is refused on that field, quoting the rejected value, while the same unchanged inventory and the same serving Panel are read, so a contract that accepted any non-empty argument cannot pass as input validation.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "SUB-JSON-SHAPES",
@@ -372,17 +372,17 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     },
     {
         "id": "AIO-RESTART",
-        "requirement": "All-in-One Master VPS Installation Verification",
+        "requirement": "All-in-One Panel VPS Installation Verification",
         "assertion": "Restarting the product's own systemd units leaves every declared unit active, the Panel answering the documented authenticated call again inside one bounded deadline, every served outbound carrying a payload to the endpoint before the matrix runs, and both pinned clients transferring a unique payload through every core transport with the installed host as the source.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "AIO-IDEMPOTENT",
-        "requirement": "All-in-One Master VPS Installation Verification",
+        "requirement": "All-in-One Panel VPS Installation Verification",
         "assertion": "The real operator install is executed a second time against the installed target and leaves the Panel inventory — nodes, config profiles, squads, hosts and API tokens — and the host inventory — systemd unit files and digested NGINX configuration — unchanged, the credentials file root-owned 0600 and still authenticating, the already served subscription carrying the same credentials, every served outbound reaching receiver-confirmed data-plane readiness inside one bounded window with a sanitized readiness summary retained on every outcome, and both pinned clients still transferring payloads independently.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "AIO-NEG-DEST",
@@ -393,10 +393,10 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     },
     {
         "id": "AIO-NEG-PORT",
-        "requirement": "All-in-One Master VPS Installation Verification",
+        "requirement": "All-in-One Panel VPS Installation Verification",
         "assertion": "On the installed host the product's port preflight reports a declared port held by a process outside the managed units as a conflict, does not report 443 held by the product's own NGINX as one, and stops reporting the borrowed port once the foreign listener exits.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "AIO-NEG-ACME",
@@ -410,7 +410,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "requirement": "Security and network isolation verification",
         "assertion": "With the product's NGINX unit stopped, the public HTTPS surface stops answering from the independent Control Machine while the Panel's loopback API still authenticates, and after the unit is started the same public call succeeds again inside one bounded deadline.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "AIO-NEG-PIN",
@@ -421,17 +421,17 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     },
     {
         "id": "AIO-PRESTART-WINDOW",
-        "requirement": "All-in-One Master VPS Installation Verification",
+        "requirement": "All-in-One Panel VPS Installation Verification",
         "assertion": "With the Node's start held open after the unit is up and before the installer returns, a foreign container on the host's own network is refused on the Node API port while loopback still accepts, the host's own tables carry the deny, and the install finishes once the stall is removed.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "AIO-CHANNEL-NOOP",
-        "requirement": "All-in-One Master VPS Installation Verification",
+        "requirement": "All-in-One Panel VPS Installation Verification",
         "assertion": "The channel command invoked for the channel the host is already on reports that nothing changed, exits successfully, and takes no snapshot, rewrites no environment file or journal, and leaves the Panel process in place, so a repeated lifecycle call is a no-op rather than a restart.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "AIO-CHANNEL-ROLLBACK",
@@ -449,17 +449,17 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     },
     {
         "id": "AIO-CHANNEL-DEV",
-        "requirement": "All-in-One Master VPS Installation Verification",
+        "requirement": "All-in-One Panel VPS Installation Verification",
         "assertion": "The documented stable-to-dev transition is a snapshot, an environment rewrite and a restart: the journal ends COMMITTED with the target channel recorded, exactly one snapshot holds the pre-switch tree, the Panel answers its health route and serves every representation, both pinned clients transfer a payload through every served outbound, and the guarded dev-to-stable direction is still refused without --force and changes nothing.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "AIO-DOMAIN-CHANGE",
         "requirement": "Lifecycle recovery acceptance",
         "assertion": "After the operator's own `domain-change` on an installed All-in-One host, state.json records the new panel and REALITY domains, every owned Panel Host record and the compiled profile name them, `gowave-auto.sh user links` hands out subscription links for the new Panel domain, the journal ends COMMITTED naming the identity it replaced, and the pre-change snapshot carries that identity with the Host and profile records the rename may rewrite.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "AIO-DOMAIN-CHANGE-NEG",
@@ -480,7 +480,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "requirement": "Failure injection and recovery",
         "assertion": "With gowave.service stopped, NGINX keeps answering on 443 for the Panel's own name and its routes return the gateway error rather than a Panel or subscription response, the data plane the node already configured still carries a payload through every served outbound, no operator-owned file or database row moves while the unit is down, and starting it again restores the health route and serves the same client inventory and byte-identical representations.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "AIO-FAULT-XRAY",
@@ -498,29 +498,29 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     },
     {
         "id": "NGX-05",
-        "requirement": "NGINX SNI Routing and REALITY Decoy Verification",
-        "assertion": "On every role the product installs, the generated NGINX tree passes `nginx -t`, its dump carries that role's own server name and its ssl_preread SNI routing, the product's managed ACME deploy hook does not reload NGINX when an invalid snippet makes `nginx -t` fail — leaving the master, its workers and the 443 listener untouched — and the same hook does reload it, without replacing the master, once the snippet is removed.",
+        "requirement": "NGINX SNI Routing and REALITY Cover Verification",
+        "assertion": "On every role the product installs, the generated NGINX tree passes `nginx -t`, its dump carries that role's own server name and its ssl_preread SNI routing, the product's managed ACME deploy hook does not reload NGINX when an invalid snippet makes `nginx -t` fail — leaving the panel, its nodes and the 443 listener untouched — and the same hook does reload it, without replacing the panel, once the snippet is removed.",
         "topology": ["aio", "multi-node"],
-        "promotion_target": "NGINX SNI Routing and REALITY Decoy Verification",
+        "promotion_target": "NGINX SNI Routing and REALITY Cover Verification",
     },
     {
         "id": "TLS-01",
-        "requirement": "NGINX SNI Routing and REALITY Decoy Verification",
+        "requirement": "NGINX SNI Routing and REALITY Cover Verification",
         "assertion": "On every role the product exposes over HTTPS, an independent client that trusts only the fixture CA completes a TLSv1.3 handshake whose certificate names exactly that role's domain, is inside its validity window with renewal headroom, and chains to the issuing CA; the same client still negotiates TLSv1.2, is refused when it pins TLSv1.1, and fails chain verification when the CA is withheld — while the role's generated vhost states its protocol list itself instead of inheriting the distribution default.",
         "topology": ["aio", "multi-node"],
-        "promotion_target": "NGINX SNI Routing and REALITY Decoy Verification",
+        "promotion_target": "NGINX SNI Routing and REALITY Cover Verification",
     },
     {
-        "id": "DECOY-01",
-        "requirement": "NGINX SNI Routing and REALITY Decoy Verification",
-        "assertion": "From an independent Control Machine, the camouflage listener answers the cover apex, the REALITY name without REALITY authentication and an SNI the stream map does not list with the same rendered cover site; the verified www alias presents a certificate naming it and redirects to the apex instead of serving a second copy. Every route refuses every path the panel vhost serves — /api/, /api/sub/, /api/nodes, /api/auth/login, /xhttp-down/, /ws, /trojan-grpc and the scanned /metrics and /server-status — with that site's own 404 document rather than any management response, while the Panel's management surface still authenticates over loopback and refuses an anonymous /api/nodes call on its own name. An HTTP-01 token placed in the webroot is served with 200 by both cover names over plain HTTP, so the challenge path is not redirected to HTTPS.",
+        "id": "COVER-01",
+        "requirement": "NGINX SNI Routing and REALITY Cover Verification",
+        "assertion": "From an independent Control Machine, the cover listener answers the cover domain, the REALITY name without REALITY authentication and an SNI the stream map does not list with the same rendered cover site; the verified www alias presents a certificate naming it and redirects to the apex instead of serving a second copy. Every route refuses every path the panel vhost serves — /api/, /api/sub/, /api/nodes, /api/auth/login, /xhttp-down/, /ws, /trojan-grpc and the scanned /metrics and /server-status — with that site's own 404 document rather than any management response, while the Panel's management surface still authenticates over loopback and refuses an anonymous /api/nodes call on its own name. An HTTP-01 token placed in the webroot is served with 200 by both cover names over plain HTTP, so the challenge path is not redirected to HTTPS.",
         "topology": ["aio"],
-        "promotion_target": "NGINX SNI Routing and REALITY Decoy Verification",
+        "promotion_target": "NGINX SNI Routing and REALITY Cover Verification",
     },
     {
         "id": "ACME-01",
         "requirement": "Global Certbot Deploy Hook Ownership",
-        "assertion": "On the installed host the certificate serving the Panel domain was issued during this run by the pinned ACME directory, Certbot's own renewal record names the webroot method and that webroot, a token written into the webroot is fetched through the product's port 80 vhost from an independent client, and a forced renewal performs an HTTP-01 challenge and yields a new serial whose leaf the independent client receives after the product's deploy hook reloads NGINX without replacing the master.",
+        "assertion": "On the installed host the certificate serving the Panel domain was issued during this run by the pinned ACME directory, Certbot's own renewal record names the webroot method and that webroot, a token written into the webroot is fetched through the product's port 80 vhost from an independent client, and a forced renewal performs an HTTP-01 challenge and yields a new serial whose leaf the independent client receives after the product's deploy hook reloads NGINX without replacing the panel.",
         "topology": ["aio"],
         "promotion_target": "Global Certbot Deploy Hook Ownership",
     },
@@ -540,45 +540,45 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     },
     {
         "id": "NGX-COVER-DERIVE",
-        "requirement": "Camouflage decoy and certificate lineage",
-        "assertion": "No role derives a cover apex. The Master's is the name the deployment selected: its decision echoes no selection, the selected apex only when that apex resolves to the host itself, refuses the Panel's own name as a conflict and a value that is not a fully qualified domain name as such, and refuses an apex whose records do not resolve here while naming them; its rendered decoy claims the apex pair exactly when its own resolver points there and never carries the first-two-label derivation. A Worker owns no apex at all: the payload it is installed from defines none of the four decision functions, and its camouflage vhost names only the camouflage name its site was rendered for.",
+        "requirement": "Cover site and certificate lineage",
+        "assertion": "No role derives a cover domain. The Panel's is the name the deployment selected: its decision echoes no selection, the selected apex only when that apex resolves to the host itself, refuses the Panel's own name as a conflict and a value that is not a fully qualified domain name as such, and refuses an apex whose records do not resolve here while naming them; its rendered cover claims the apex pair exactly when its own resolver points there and never carries the first-two-label derivation. A Node owns no apex at all: the payload it is installed from defines none of the four decision functions, and its cover vhost names only the cover name its site was rendered for.",
         "topology": ["aio", "multi-node"],
-        "promotion_target": "NGINX SNI Routing and REALITY Decoy Verification",
+        "promotion_target": "NGINX SNI Routing and REALITY Cover Verification",
     },
     {
         "id": "NGX-COVER-SITE",
-        "requirement": "Camouflage decoy and certificate lineage",
-        "assertion": "The rendered cover site is a complete branded site: every template document is present, the brand is derived from the apex's second-to-last label and appears in the front page's title, header and footer, no document keeps a template placeholder, no document names the panel, its API routes or the loopback decoy listeners, and an independent client fetching every page and every asset the pages reference from the apex receives byte-identical copies of the files the host rendered with the MIME type NGINX assigns each asset kind.",
+        "requirement": "Cover site and certificate lineage",
+        "assertion": "The rendered cover site is a complete branded site: every template document is present, the brand is derived from the apex's second-to-last label and appears in the front page's title, header and footer, no document keeps a template placeholder, no document names the panel, its API routes or the loopback cover listeners, and an independent client fetching every page and every asset the pages reference from the apex receives byte-identical copies of the files the host rendered with the MIME type NGINX assigns each asset kind.",
         "topology": ["aio", "multi-node"],
-        "promotion_target": "NGINX SNI Routing and REALITY Decoy Verification",
+        "promotion_target": "NGINX SNI Routing and REALITY Cover Verification",
     },
     {
-        "id": "NGX-DECOY-ROUTE",
-        "requirement": "Camouflage decoy and certificate lineage",
-        "assertion": "On both roles the running stream map sends the cover apex and www.<apex> to the loopback listener 127.0.0.1:9443 — and no other name to it — while every VPN and panel name keeps its own local port and an unmatched SNI falls back to the node's own REALITY listener; the camouflage socket is bound to 127.0.0.1 only and refuses a real TCP connection from both client networks that reach 443 on the same host, and an independent client receives the rendered cover page from the apex and from the REALITY name without REALITY authentication, while www.<apex> presents the same installed lineage and redirects to the apex; the lineage's SAN list names both cover names.",
+        "id": "NGX-COVER-ROUTE",
+        "requirement": "Cover site and certificate lineage",
+        "assertion": "On both roles the running stream map sends the cover domain and www.<apex> to the loopback listener 127.0.0.1:9443 — and no other name to it — while every VPN and panel name keeps its own local port and an unmatched SNI falls back to the node's own REALITY listener; the cover socket is bound to 127.0.0.1 only and refuses a real TCP connection from both client networks that reach 443 on the same host, and an independent client receives the rendered cover page from the apex and from the REALITY name without REALITY authentication, while www.<apex> presents the same installed lineage and redirects to the apex; the lineage's SAN list names both cover names.",
         "topology": ["multi-node"],
-        "promotion_target": "NGINX SNI Routing and REALITY Decoy Verification",
+        "promotion_target": "NGINX SNI Routing and REALITY Cover Verification",
     },
     {
-        "id": "MN-WORKER-EDGE",
-        "requirement": "Camouflage decoy and certificate lineage",
-        "assertion": "The Worker's public 443 is read twice — where the host keeps it and where a client meets it: the primary vhost names only the primary name, serves the rendered cover root with the brand's own 404 page and declares exactly one `/api/` refusal beside its three transport locations, the camouflage vhost carries the site and no location at all, and the Vision vhost exists exactly when the deployment names one, while the stream map sends each configured name to its own loopback port and no name straight to 9443; an independent client fetching the primary name receives the Worker's own front page and every asset it references byte for byte with the MIME type NGINX assigns, an unknown path and the scanned /metrics and /server-status are answered by the site's own 404 document, and the four management paths are closed without any HTTP status; the same client still receives the cover page and the closure while sending the Panel's name in its Host header, over a certificate that names the SNI it asked for and never that header, and a handshake with no SNI at all and an SNI the product never configured both end on the camouflage site over the REALITY lineage; a malformed ClientHello is answered by a closure or a TLS alert and never by an HTTP response, and public 443 still serves the site afterwards.",
+        "id": "MN-NODE-EDGE",
+        "requirement": "Cover site and certificate lineage",
+        "assertion": "The Node's public 443 is read twice — where the host keeps it and where a client meets it: the primary vhost names only the primary name, serves the rendered cover root with the brand's own 404 page and declares exactly one `/api/` refusal beside its three transport locations, the cover vhost carries the site and no location at all, and the Vision vhost exists exactly when the deployment names one, while the stream map sends each configured name to its own loopback port and no name straight to 9443; an independent client fetching the primary name receives the Node's own front page and every asset it references byte for byte with the MIME type NGINX assigns, an unknown path and the scanned /metrics and /server-status are answered by the site's own 404 document, and the four management paths are closed without any HTTP status; the same client still receives the cover page and the closure while sending the Panel's name in its Host header, over a certificate that names the SNI it asked for and never that header, and a handshake with no SNI at all and an SNI the product never configured both end on the cover site over the REALITY lineage; a malformed ClientHello is answered by a closure or a TLS alert and never by an HTTP response, and public 443 still serves the site afterwards.",
         "topology": ["multi-node"],
-        "promotion_target": "NGINX SNI Routing and REALITY Decoy Verification",
+        "promotion_target": "NGINX SNI Routing and REALITY Cover Verification",
     },
     {
         "id": "NGX-COVER-UNRESOLVED",
-        "requirement": "Camouflage decoy and certificate lineage",
-        "assertion": "When the apex or www.<apex> does not resolve to the host IPv4, the operator refuses before issuing the lineage and leaves no partial decoy or stale sites-enabled entry.",
+        "requirement": "Cover site and certificate lineage",
+        "assertion": "When the apex or www.<apex> does not resolve to the host IPv4, the operator refuses before issuing the lineage and leaves no partial cover or stale sites-enabled entry.",
         "topology": ["aio", "multi-node"],
-        "promotion_target": "NGINX SNI Routing and REALITY Decoy Verification",
+        "promotion_target": "NGINX SNI Routing and REALITY Cover Verification",
     },
     {
-        "id": "NGX-WORKER-ACME80",
-        "requirement": "Camouflage decoy and certificate lineage",
-        "assertion": "A Worker install or reconfiguration keeps its port 80 ACME vhost reachable so renewal retains a working HTTP-01 path.",
+        "id": "NGX-NODE-ACME80",
+        "requirement": "Cover site and certificate lineage",
+        "assertion": "A Node install or reconfiguration keeps its port 80 ACME vhost reachable so renewal retains a working HTTP-01 path.",
         "topology": ["multi-node"],
-        "promotion_target": "Distributed Worker VPS Deployment Verification",
+        "promotion_target": "Distributed Node VPS Deployment Verification",
     },
     {
         "id": "TLS-VERIFY-ANCHORS",
@@ -590,7 +590,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-BACKUP",
         "requirement": "Lifecycle recovery acceptance",
-        "assertion": "Both archive types are produced through the operator's own interface — --type panel on Master and --type node on Worker — as mode-0600 Format v1 archives whose actual contents match their documented allowlists: the Panel archive carries the database, environment, NGINX vhosts, the complete certificate lineage and run state with every declared checksum present and no binary, while the Worker archive carries exactly its environment file, and the product's own validator accepts both.",
+        "assertion": "Both archive types are produced through the operator's own interface — --type panel on Panel and --type node on Node — as mode-0600 Format v1 archives whose actual contents match their documented allowlists: the Panel archive carries the database, environment, NGINX vhosts, the complete certificate lineage and run state with every declared checksum present and no binary, while the Node archive carries exactly its environment file, and the product's own validator accepts both.",
         "topology": ["multi-node"],
         "promotion_target": "Signal-Safe and Verifiable Transaction Compensation",
     },
@@ -604,14 +604,14 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-BACKUP-BAD",
         "requirement": "Lifecycle recovery acceptance",
-        "assertion": "An archive the product did not write, or wrote incompletely, is refused by the product's own restore on the role it names — truncated, garbage, checksum-mismatched, missing a member its manifest declares, missing the member its type requires, and of the wrong type are each rejected with their own message and no traceback, while the untouched archives of both roles still pass the 15-point preflight; every refusal leaves Master's unit state, NGINX, environment and database bytes and snapshot count, and the Worker's environment digest and unit, exactly as they were, so a partially applied restore can never be mistaken for a refused one.",
+        "assertion": "An archive the product did not write, or wrote incompletely, is refused by the product's own restore on the role it names — truncated, garbage, checksum-mismatched, missing a member its manifest declares, missing the member its type requires, and of the wrong type are each rejected with their own message and no traceback, while the untouched archives of both roles still pass the 15-point preflight; every refusal leaves Panel's unit state, NGINX, environment and database bytes and snapshot count, and the Node's environment digest and unit, exactly as they were, so a partially applied restore can never be mistaken for a refused one.",
         "topology": ["multi-node"],
         "promotion_target": "Signal-Safe and Verifiable Transaction Compensation",
     },
     {
         "id": "MN-RESTORE",
         "requirement": "Lifecycle recovery acceptance",
-        "assertion": "A Panel archive and a Worker archive, both written by the product on the roles this run provisioned, are restored by the product's own restore command on those roles: a client created through the Panel API and then deleted comes back with its identity, the inventory and the exact bytes of every representation it was served, the Worker's environment file returns to the bytes the archive captured (the injected marker gone) with its unit active, and both nodes reconnect and carry data-plane payload through every served outbound afterwards.",
+        "assertion": "A Panel archive and a Node archive, both written by the product on the roles this run provisioned, are restored by the product's own restore command on those roles: a client created through the Panel API and then deleted comes back with its identity, the inventory and the exact bytes of every representation it was served, the Node's environment file returns to the bytes the archive captured (the injected marker gone) with its unit active, and both nodes reconnect and carry data-plane payload through every served outbound afterwards.",
         "topology": ["multi-node"],
         "promotion_target": "Signal-Safe and Verifiable Transaction Compensation",
     },
@@ -639,7 +639,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-LOCK-CLI",
         "requirement": "Shared Mutation Lock Across All Management Entry Points",
-        "assertion": "While the run holds both hosts, the shipped management commands — `install`, `node add`, `node rollback`, `node reapply`, `domain-change`, `channel`, `uninstall` and `backup restore` — each exit nonzero with the lock's own sentence naming the canonical path and without printing the sentence they print once they are past the lock, so a command that kept a private lock or took none could not pass; the Master's environment, state, NGINX configuration and unit files keep their digests, `/run/lock` still holds exactly the protocol's two files, the holder's own session survives every refusal, and the Worker's canonical lock file is the one the run holds.",
+        "assertion": "While the run holds both hosts, the shipped management commands — `install`, `node add`, `node rollback`, `node reapply`, `domain-change`, `channel`, `uninstall` and `backup restore` — each exit nonzero with the lock's own sentence naming the canonical path and without printing the sentence they print once they are past the lock, so a command that kept a private lock or took none could not pass; the Panel's environment, state, NGINX configuration and unit files keep their digests, `/run/lock` still holds exactly the protocol's two files, the holder's own session survives every refusal, and the Node's canonical lock file is the one the run holds.",
         "topology": ["multi-node"],
         "promotion_target": "Shared Mutation Lock Across All Management Entry Points",
     },
@@ -660,28 +660,28 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "RESUME-01",
         "requirement": "Durable Run State for Partial CLI Modes",
-        "assertion": "A run state written by the product's own writer at mode 0600 is read back by its own reader, and the resume gate accepts a phase whose prerequisites all reported PASS while refusing another run id, another repository commit, another non-secret configuration identity, a phase that already has a terminal result, and each phase whose prerequisite is not PASS, each with a sentence naming the reason; teardown is refused without both preflight baselines; the baseline comparison reports drift on a host that grew a GoWave directory, started listening on a required port or lost a required tool, tolerates the volatile fields no gate reads, and the runner re-collects it before it copies the repository to the Master.",
+        "assertion": "A run state written by the product's own writer at mode 0600 is read back by its own reader, and the resume gate accepts a phase whose prerequisites all reported PASS while refusing another run id, another repository commit, another non-secret configuration identity, a phase that already has a terminal result, and each phase whose prerequisite is not PASS, each with a sentence naming the reason; teardown is refused without both preflight baselines; the baseline comparison reports drift on a host that grew a GoWave directory, started listening on a required port or lost a required tool, tolerates the volatile fields no gate reads, and the runner re-collects it before it copies the repository to the Panel.",
         "topology": ["aio", "multi-node"],
         "promotion_target": "Durable Run State for Partial CLI Modes",
     },
     {
-        "id": "PODNET-MASTER-ADDR",
-        "requirement": "Podman-only Master address selection for Worker provisioning",
-        "assertion": "The real node add path uses the validated private Master address on the run-scoped network, Worker observes that source, and the override is rejected without the explicit opt-in or when the address is not assigned to Master.",
+        "id": "PODNET-PANEL-ADDR",
+        "requirement": "Podman-only Panel address selection for Node provisioning",
+        "assertion": "The real node add path uses the validated private Panel address on the run-scoped network, Node observes that source, and the override is rejected without the explicit opt-in or when the address is not assigned to Panel.",
         "topology": ["multi-node"],
-        "promotion_target": "Distributed Worker VPS Deployment Verification",
+        "promotion_target": "Distributed Node VPS Deployment Verification",
     },
     {
-        "id": "WRK-06",
-        "requirement": "Distributed Worker VPS Deployment Verification",
-        "assertion": "The config the Worker node actually applied is the one the Panel assigned to it, read from the Node's own internal get-config route or from the runtime file a release writes: every declared inbound matches on tag, protocol, port, transport, and security layer, the applied config carries the node's own API inbound and StatsService and declares outbounds, the runtime directory is 0700, whichever file carries the config or the token that returns it is 0600, and the settings file is private.",
+        "id": "NODE-06",
+        "requirement": "Distributed Node VPS Deployment Verification",
+        "assertion": "The config the Node node actually applied is the one the Panel assigned to it, read from the Node's own internal get-config route or from the runtime file a release writes: every declared inbound matches on tag, protocol, port, transport, and security layer, the applied config carries the node's own API inbound and StatsService and declares outbounds, the runtime directory is 0700, whichever file carries the config or the token that returns it is 0600, and the settings file is private.",
         "topology": ["multi-node"],
-        "promotion_target": "Distributed Worker VPS Deployment Verification",
+        "promotion_target": "Distributed Node VPS Deployment Verification",
     },
     {
         "id": "ACME-REJECT-ARB",
         "requirement": "Fail-closed local ACME test mode",
-        "assertion": "Arbitrary ACME directory URLs are rejected by Master and Worker both outside and inside the test-only opt-in; only the pinned fixture endpoint and the Let's Encrypt allowlist are accepted.",
+        "assertion": "Arbitrary ACME directory URLs are rejected by Panel and Node both outside and inside the test-only opt-in; only the pinned fixture endpoint and the Let's Encrypt allowlist are accepted.",
         "topology": ["aio", "multi-node"],
         "promotion_target": "Global Certbot Deploy Hook Ownership",
     },
@@ -702,7 +702,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "GATE-TEARDOWN",
         "requirement": "Teardown Policy Enforcement",
-        "assertion": "`TEST_TEARDOWN_POLICY=DESTROY` and an invented policy are refused by configuration preflight before any host is read, naming the value and the policies v1 has; `PRESERVE` reports `PASS` while reading no host and restates no test outcome; every declared `RESTORE_SNAPSHOT` precondition is refused — a missing snapshot ID, hook path or digest, a relative, symlinked, absent, non-executable, group-writable or foreign-owned hook, a malformed digest — and a hook whose bytes changed after preflight is refused at execution; the request the hook receives on stdin is executed as its own program with no arguments and carries `schema_version: 1`, `action: \"restore\"`, the run id and one `master`/`worker` object per host with its address and snapshot ID, while an answer missing the version, missing a host object, reporting a host unrestored or naming another ID is refused; a conforming hook with matching baselines reports `INCOMPLETE` with the baseline comparison matched and the pair-lock and ownership comparisons still unimplemented, a differing baseline is `TEARDOWN_FAILED` naming the field, and a hook that times out, exits nonzero or answers non-JSON, a host that comes back unclean, are `TEARDOWN_FAILED`, which the contour's own report writes as a JUnit error beside a passing acceptance case.",
+        "assertion": "`TEST_TEARDOWN_POLICY=DESTROY` and an invented policy are refused by configuration preflight before any host is read, naming the value and the policies v1 has; `PRESERVE` reports `PASS` while reading no host and restates no test outcome; every declared `RESTORE_SNAPSHOT` precondition is refused — a missing snapshot ID, hook path or digest, a relative, symlinked, absent, non-executable, group-writable or foreign-owned hook, a malformed digest — and a hook whose bytes changed after preflight is refused at execution; the request the hook receives on stdin is executed as its own program with no arguments and carries `schema_version: 1`, `action: \"restore\"`, the run id and one `panel`/`node` object per host with its address and snapshot ID, while an answer missing the version, missing a host object, reporting a host unrestored or naming another ID is refused; a conforming hook with matching baselines reports `INCOMPLETE` with the baseline comparison matched and the pair-lock and ownership comparisons still unimplemented, a differing baseline is `TEARDOWN_FAILED` naming the field, and a hook that times out, exits nonzero or answers non-JSON, a host that comes back unclean, are `TEARDOWN_FAILED`, which the contour's own report writes as a JUnit error beside a passing acceptance case.",
         "topology": ["aio", "multi-node"],
         "promotion_target": "Teardown Policy Enforcement",
     },
@@ -737,28 +737,28 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-OUTAGE",
         "requirement": "Failure injection and recovery",
-        "assertion": "A subscription captured while the cluster is healthy carries a payload through the Worker, `systemctl stop gowave-node.service` on the Worker is observed by the Panel as that node offline while the Master stays connected and still delivers, the same captured payload is refused through the Worker, and after the unit is started again the node reconnects with its control plane established and the same subscription transfers through the Worker once more.",
+        "assertion": "A subscription captured while the cluster is healthy carries a payload through the Node, `systemctl stop gowave-node.service` on the Node is observed by the Panel as that node offline while the Panel stays connected and still delivers, the same captured payload is refused through the Node, and after the unit is started again the node reconnects with its control plane established and the same subscription transfers through the Node once more.",
         "topology": ["multi-node"],
         "promotion_target": "Negative Scenario and Fault Injection Tests",
     },
     {
         "id": "MN-RESTART",
         "requirement": "Failure injection and recovery",
-        "assertion": "`systemctl restart gowave-node.service` on the Worker starts a new node process, leaves the unit active, and leaves the Panel's registry record unchanged in uuid, endpoint, assigned inbounds and recorded version with the node connected again, and the subscription captured before the restart transfers through the Worker without a client re-import or a resync.",
+        "assertion": "`systemctl restart gowave-node.service` on the Node starts a new node process, leaves the unit active, and leaves the Panel's registry record unchanged in uuid, endpoint, assigned inbounds and recorded version with the node connected again, and the subscription captured before the restart transfers through the Node without a client re-import or a resync.",
         "topology": ["multi-node"],
         "promotion_target": "Negative Scenario and Fault Injection Tests",
     },
     {
         "id": "MN-SSHKEY",
         "requirement": "Preflight SSH Trust and DNS Verification",
-        "assertion": "Through the controller's own remote-finalize SSH operation, a known_hosts entry holding a key that is not the Worker's is refused by OpenSSH host-key verification before the remote command runs, and after the Worker rotates its host key the stale pin is refused the same way while re-pinning the new key lets the same command run and take its observable effect.",
+        "assertion": "Through the controller's own remote-finalize SSH operation, a known_hosts entry holding a key that is not the Node's is refused by OpenSSH host-key verification before the remote command runs, and after the Node rotates its host key the stale pin is refused the same way while re-pinning the new key lets the same command run and take its observable effect.",
         "topology": ["multi-node"],
         "promotion_target": "Preflight SSH Trust and DNS Verification",
     },
     {
         "id": "MN-SSH-DOWN",
         "requirement": "Failure injection and recovery",
-        "assertion": "With `ssh.service` stopped on the Worker, the controller's remote-finalize operation is refused by the transport before the remote command runs, naming the connection failure rather than host-key verification, while the Worker's node unit stays active and the same captured subscription still carries a payload from the Worker's own data address; starting the daemon again lets the very operation that was refused run and remove the planted snapshot.",
+        "assertion": "With `ssh.service` stopped on the Node, the controller's remote-finalize operation is refused by the transport before the remote command runs, naming the connection failure rather than host-key verification, while the Node's node unit stays active and the same captured subscription still carries a payload from the Node's own data address; starting the daemon again lets the very operation that was refused run and remove the planted snapshot.",
         "topology": ["multi-node"],
         "promotion_target": "Negative Scenario and Fault Injection Tests",
     },
@@ -772,22 +772,22 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "VIS-CONFIG",
         "requirement": "Independent Optional Vision Domains",
-        "assertion": "All four Vision combinations — neither, Master only, Worker only, both — are accepted by the whitelist parser and each optional field is restated exactly as configured, including an absent one staying absent; eight duplicate classes are refused, each naming what collided: the two Vision names equal, a Vision name repeating the Master Panel or Master REALITY name, a Vision name repeating the Worker or Worker REALITY name, the Master Vision name taking the Worker's name, the Worker Vision name taking the Master Panel name, and the same name in two letter cases; and the runner itself, given the same duplicate, exits nonzero reporting a configuration parse error and creates no run directory, so the refusal precedes any host being read.",
+        "assertion": "All four Vision combinations — neither, Panel only, Node only, both — are accepted by the whitelist parser and each optional field is restated exactly as configured, including an absent one staying absent; eight duplicate classes are refused, each naming what collided: the two Vision names equal, a Vision name repeating the Panel Panel or Panel REALITY name, a Vision name repeating the Node or Node REALITY name, the Panel Vision name taking the Node's name, the Node Vision name taking the Panel Panel name, and the same name in two letter cases; and the runner itself, given the same duplicate, exits nonzero reporting a configuration parse error and creates no run directory, so the refusal precedes any host being read.",
         "topology": ["aio", "multi-node"],
         "promotion_target": "Independent Optional Vision Domains",
     },
     {
         "id": "VIS-GATE",
         "requirement": "Independent Optional Vision Domains",
-        "assertion": "The Vision port set (8444 and 9444) is owed only by the host whose own Vision domain is configured: with both hosts holding both ports, the configured Master is refused naming 8444 and the unconfigured Worker is accepted, the reverse holds with only the Worker configured, both are refused when both are configured, and neither is refused when neither is — while a run in which only the unconfigured host holds the two ports reports PASS, and a host exempt from the Vision ports is still evaluated against the default set and refused when it holds 443.",
+        "assertion": "The Vision port set (8444 and 9444) is owed only by the host whose own Vision domain is configured: with both hosts holding both ports, the configured Panel is refused naming 8444 and the unconfigured Node is accepted, the reverse holds with only the Node configured, both are refused when both are configured, and neither is refused when neither is — while a run in which only the unconfigured host holds the two ports reports PASS, and a host exempt from the Vision ports is still evaluated against the default set and refused when it holds 443.",
         "topology": ["aio", "multi-node"],
         "promotion_target": "Independent Optional Vision Domains",
     },
     {
         "id": "MN-ARGV-OBSERVER",
-        "requirement": "Distributed Worker VPS Deployment Verification",
+        "requirement": "Distributed Node VPS Deployment Verification",
         "assertion": (
-            "The Master traces its own dispatch of `gowave-auto.sh node add` with "
+            "The Panel traces its own dispatch of `gowave-auto.sh node add` with "
             "`strace -f -v -s 32*PAGE_SIZE -e trace=execve,execveat`, and before that "
             "trace is read the observer proves on the same host that a sentinel after "
             "byte 32 of an argument survives in both an `execve` and an `execveat` "
@@ -796,11 +796,11 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
             "last and no omission marker; the dispatch trace then counts as complete "
             "only if every argv vector is whole, holds the SSH client's own exec "
             "record and carries no `SECRET_KEY` in raw or encoded form in any argv, "
-            "and the file is removed on the Master so the `envp` strace printed never "
+            "and the file is removed on the Panel so the `envp` strace printed never "
             "leaves that host."
         ),
         "topology": ["multi-node"],
-        "promotion_target": "Distributed Worker VPS Deployment Verification",
+        "promotion_target": "Distributed Node VPS Deployment Verification",
     },
     {
         "id": "AIO-AUTH-NEG",
@@ -838,16 +838,16 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     },
     {
         "id": "MN-ENV-CONTRACT",
-        "requirement": "Distributed Worker VPS Deployment Verification",
+        "requirement": "Distributed Node VPS Deployment Verification",
         "assertion": (
-            "A Worker onboarded through the environment contract "
-            "(GOWAVE_NODE_NAME, GOWAVE_NODE_IP, GOWAVE_WORKER_DOMAIN, GOWAVE_REALITY_DOMAIN, "
+            "A Node onboarded through the environment contract "
+            "(GOWAVE_NODE_NAME, GOWAVE_NODE_IP, GOWAVE_NODE_DOMAIN, GOWAVE_REALITY_DOMAIN, "
             "GOWAVE_SSH_USER, GOWAVE_SSH_PORT, GOWAVE_VISION_DOMAIN) instead of positional "
-            "arguments is registered by the Master, appears in the Panel with the correct "
+            "arguments is registered by the Panel, appears in the Panel with the correct "
             "endpoint, and reports as connected."
         ),
         "topology": ["multi-node"],
-        "promotion_target": "Distributed Worker VPS Deployment Verification",
+        "promotion_target": "Distributed Node VPS Deployment Verification",
     },
     {
         "id": "PO-INSTALL",
@@ -866,14 +866,14 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "id": "PO-HOST",
         "requirement": "Independent Panel-only acceptance topology",
         "assertion": (
-            "The installed host is a Panel and a camouflage site and nothing else: "
+            "The installed host is a Panel and a cover site and nothing else: "
             "`gowave.service`, `nginx.service` and `fail2ban.service` active, no "
             "`gowave-node.service` unit file, no listener on 8443 or 8444, no `rw-core` or "
-            "`xray` process, no worker binary on disk, the Panel listening on "
+            "`xray` process, no node binary on disk, the Panel listening on "
             "127.0.0.1:3000 and NGINX publicly on 443, `nginx -t` accepting the rendered "
             "configuration, the credentials file `600 root root` holding the three "
             "documented keys, exactly two certificate lineages (the Panel and the "
-            "camouflage name), a public handshake for each, and a decoy that answers with "
+            "cover name), a public handshake for each, and a cover that answers with "
             "the static site rather than any product content."
         ),
         "topology": ["panel-only"],
@@ -902,7 +902,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
             "leaves the identifier it resolved in `state.json`, one internal squad named "
             "`Default MVP Squad` that allows at least one inbound, one host record per "
             "matching inbound whose `ALLOW_ONLY` squad list names exactly that identifier, "
-            "and the registered Worker as the Panel's only node — the state a later "
+            "and the registered Node as the Panel's only node — the state a later "
             "subscription depends on, because a host record carrying no squad grants "
             "access to none."
         ),
@@ -960,10 +960,10 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "id": "FW-06",
         "requirement": "Security and network isolation verification",
         "assertion": (
-            "The pair's two rule sets answer one question: the Master denies its local Node "
-            "port to every source, and the Worker grants that port to exactly the Master "
+            "The pair's two rule sets answer one question: the Panel denies its local Node "
+            "port to every source, and the Node grants that port to exactly the Panel "
             "address it was registered with and to nobody else. The shipped renderer asked "
-            "for the Worker's installed port and for a port the run never used answers with "
+            "for the Node's installed port and for a port the run never used answers with "
             "the same source-scoped grant and the same deny — the deny after the grant, so "
             "the one permitted source still connects — and both hosts keep every discovered "
             "SSH port public, mirror the decision on IPv6 where the kernel offers it, and "
@@ -978,84 +978,84 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "requirement": "Independent All-in-One acceptance topology",
         "assertion": "A requested name that resolves to an address inside the dated Cloudflare CIDR snapshot is refused before any certificate request: the preflight check names the domain, the proxied address, and the CIDR it falls in, and HTTP-01 is not attempted. An override GOWAVE_PREFLIGHT_ALLOW_PROXIED=1 is honoured, and an unresolvable name is likewise refused with the resolution failure named.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "PRE-PROXY-CIDR-OVERRIDE",
         "requirement": "Independent All-in-One acceptance topology",
         "assertion": "A name that resolves to a Cloudflare proxy address is accepted when GOWAVE_PREFLIGHT_ALLOW_PROXIED=1 is explicitly set, recording the operator's decision to continue despite the proxy. The same DNS check passes, and the policy layer allows the request through.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "TLS-LINEAGE",
         "requirement": "Explicit ACME Endpoint Selection and Certificate Lineage Isolation",
         "assertion": "A repeated install adopts an existing suffixed ACME lineage (e.g. panel.example.com-0001) that covers the panel domain instead of creating a second lineage: select_acme_lineage returns the adopted lineage's live directory, prints the adoption message, and the same tree answers the same way on a second call.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "TLS-LINEAGE-BAD",
         "requirement": "Explicit ACME Endpoint Selection and Certificate Lineage Isolation",
         "assertion": "An expired lineage or a lineage from a mismatched ACME directory is not adopted by select_acme_lineage: the function returns empty stdout and prints a refusal message naming the expiry or directory mismatch.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "FAIL-STEP",
         "requirement": "Independent All-in-One acceptance topology",
         "assertion": "The ERR trap with CURRENT_STEP prints a located failure naming the step, the failing command and its status, prints it exactly once, and exits with the step's status; a step that succeeds prints no report.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "PANEL-ASSET-VERIFICATION",
         "requirement": "Independent All-in-One acceptance topology",
         "assertion": "A release asset is checked against SHA256SUMS before the next URL is tried; a mismatched asset aborts without falling through, the binary is not left behind, and no release API fallback occurs.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "PINNED-INSTALLER-HOSTS",
         "requirement": "Independent All-in-One acceptance topology",
         "assertion": "The commit is tried on GitHub first and jsDelivr second; the order is fixed and the environment variable GOWAVE_NODE_INSTALLER_COMMIT selects the exact commit.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "VERIFIED-ARTIFACT-FETCH",
         "requirement": "Independent All-in-One acceptance topology",
         "assertion": "A pinned artifact is fetched from ordered hosts; a host that cannot deliver falls through to the next, a mismatch is terminal and the next host is never asked, no host delivering leaves nothing behind, a destination is replaced only after its bytes are verified, an unusable digest is refused before any download, and a missing host list is refused.",
         "topology": ["aio"],
-        "promotion_target": "All-in-One Master VPS Installation Verification",
+        "promotion_target": "All-in-One Panel VPS Installation Verification",
     },
     {
         "id": "MN-PARTIAL-SUCCESS",
-        "requirement": "Distributed Worker VPS Deployment Verification",
-        "assertion": "A multi-node deployment where one Worker fails onboarding continues the Panel deployment and the successful sibling, records the failed node with its target, phase and diagnostic reason, exits with the partial-success code distinct from a failed Panel installation, and prints a per-node summary that names the successful node as registered and verified only with the uuid the Panel's own node list answered for it, while the failed node keeps its stage and reason.",
+        "requirement": "Distributed Node VPS Deployment Verification",
+        "assertion": "A multi-node deployment where one Node fails onboarding continues the Panel deployment and the successful sibling, records the failed node with its target, phase and diagnostic reason, exits with the partial-success code distinct from a failed Panel installation, and prints a per-node summary that names the successful node as registered and verified only with the uuid the Panel's own node list answered for it, while the failed node keeps its stage and reason.",
         "topology": ["multi-node"],
-        "promotion_target": "Distributed Worker VPS Deployment Verification",
+        "promotion_target": "Distributed Node VPS Deployment Verification",
     },
     {
         "id": "MN-ADD-NODE-REFUSED",
-        "requirement": "Distributed Worker VPS Deployment Verification",
-        "assertion": "An add-node attempt against a Panel whose API identity or reachability verification fails reports the failed verification and does not begin any remote node mutation; no Worker-side deployment is attempted and no credentials are transmitted.",
+        "requirement": "Distributed Node VPS Deployment Verification",
+        "assertion": "An add-node attempt against a Panel whose API identity or reachability verification fails reports the failed verification and does not begin any remote node mutation; no Node-side deployment is attempted and no credentials are transmitted.",
         "topology": ["multi-node", "panel-only"],
-        "promotion_target": "Distributed Worker VPS Deployment Verification",
+        "promotion_target": "Distributed Node VPS Deployment Verification",
     },
     {
         "id": "MN-WIZARD-FLOW",
         "requirement": "Independent Multi-Node acceptance topology",
-        "assertion": "Entering a plan whose second Worker's cover domain repeats a name the plan already holds re-asks that field alone and keeps every earlier answer; the composed batch that follows onboards one Worker and prints it as registered and verified only with the uuid the Panel's own node list answered for it, records the other with its phase and diagnostic, offers the retry for the failed Worker alone, exits with the partial-success code, and returns to the menu, while the Panel's node list stays as it was because the plan was never applied.",
+        "assertion": "Entering a plan whose second Node's cover domain repeats a name the plan already holds re-asks that field alone and keeps every earlier answer; the composed batch that follows onboards one Node and prints it as registered and verified only with the uuid the Panel's own node list answered for it, records the other with its phase and diagnostic, offers the retry for the failed Node alone, exits with the partial-success code, and returns to the menu, while the Panel's node list stays as it was because the plan was never applied.",
         "topology": ["multi-node"],
-        "promotion_target": "Distributed Worker VPS Deployment Verification",
+        "promotion_target": "Distributed Node VPS Deployment Verification",
     },
     {
         "id": "MN-MIGRATE",
-        "requirement": "Distributed Worker VPS Deployment Verification",
-        "assertion": "A Worker that still carries the legacy edge — its primary name terminating on 127.0.0.1:9443, so a management path is answered by the site's own 404 page instead of being closed — is re-provisioned through the operator's own `node reapply`: with no terminal and no confirmation the command exits non-zero after printing the preview that names the identity it would serve and the GOWAVE_MIGRATE_EXISTING=yes it needs, streams no payload and leaves the host's stream map byte-identical, while the confirmed run adopts the edge so that the stream map, the three vhosts and the cover site return byte for byte to the digests the product rendered, the management path is closed again, the port 80 vhost still answers that Worker's own HTTP-01 challenge from the client, and the Panel still publishes the same node uuid, profile, inbounds and Host records for that Worker, which is connected again afterwards.",
+        "requirement": "Distributed Node VPS Deployment Verification",
+        "assertion": "A Node that still carries the legacy edge — its primary name terminating on 127.0.0.1:9443, so a management path is answered by the site's own 404 page instead of being closed — is re-provisioned through the operator's own `node reapply`: with no terminal and no confirmation the command exits non-zero after printing the preview that names the identity it would serve and the GOWAVE_MIGRATE_EXISTING=yes it needs, streams no payload and leaves the host's stream map byte-identical, while the confirmed run adopts the edge so that the stream map, the three vhosts and the cover site return byte for byte to the digests the product rendered, the management path is closed again, the port 80 vhost still answers that Node's own HTTP-01 challenge from the client, and the Panel still publishes the same node uuid, profile, inbounds and Host records for that Node, which is connected again afterwards.",
         "topology": ["multi-node"],
-        "promotion_target": "Distributed Worker VPS Deployment Verification",
+        "promotion_target": "Distributed Node VPS Deployment Verification",
     },
     {
         "id": "FW-08",
@@ -1067,7 +1067,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "FW-07",
         "requirement": "Security and network isolation verification",
-        "assertion": "Reloading the Worker's firewall ruleset does not cut the control path it runs over: an established multiplexed SSH session from the Master answers `-O check` after the Worker's own ruleset is reloaded from that same session, and the Worker's SSH unit is still active. A refusal that tears the session down, or a session that survives while the transport underneath is dead, fails the case — a fresh login is not evidence, because the policy allows the Master.",
+        "assertion": "Reloading the Node's firewall ruleset does not cut the control path it runs over: an established multiplexed SSH session from the Panel answers `-O check` after the Node's own ruleset is reloaded from that same session, and the Node's SSH unit is still active. A refusal that tears the session down, or a session that survives while the transport underneath is dead, fails the case — a fresh login is not evidence, because the policy allows the Panel.",
         "topology": ["multi-node"],
         "promotion_target": "Security and network isolation verification",
     },
@@ -1095,37 +1095,37 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-DOT-TRANSITION",
         "requirement": "Security and network isolation verification",
-        "assertion": "The Worker's own package transition preserves DNS: with the resolver package purged on an installed Worker and the managed drop-in absent, the shipped payload's DoT step installs `systemd-resolved` before the NGINX download, and the vendor key is fetched under disabled, best-effort and required. Disabled writes no strict document, best-effort applies `opportunistic` or continues only after a verified restoration, and required never passes on a rollback. The Worker is left on the installed `best-effort` policy with its unit active, and the case removes its checkpoint directory.",
+        "assertion": "The Node's own package transition preserves DNS: with the resolver package purged on an installed Node and the managed drop-in absent, the shipped payload's DoT step installs `systemd-resolved` before the NGINX download, and the vendor key is fetched under disabled, best-effort and required. Disabled writes no strict document, best-effort applies `opportunistic` or continues only after a verified restoration, and required never passes on a rollback. The Node is left on the installed `best-effort` policy with its unit active, and the case removes its checkpoint directory.",
         "topology": ["multi-node"],
         "promotion_target": "Security and network isolation verification",
     },
     {
         "id": "NGX-PIN",
         "requirement": "Independent Multi-Node acceptance topology",
-        "assertion": "Both roles carry the approved NGINX installation and not the distribution build: `dpkg-query -W nginx` on the Master and on the Worker reports exactly the suite-suffixed revision `1.30.8-1~<bookworm|trixie|noble|resolute>`, `nginx -V` shows both a static `--with-stream` and `--with-stream_ssl_preread_module` so the Stream SNI plane is really built in, and the host's APT history holds the download of `nginx_1.30.8-1~<suite>_<arch>.deb`, which the distribution archive cannot produce at that revision. A host left on its archive version, a build without the Stream SNI module, or an install with no record of the approved package fails the case instead of passing as configured.",
+        "assertion": "Both roles carry the approved NGINX installation and not the distribution build: `dpkg-query -W nginx` on the Panel and on the Node reports exactly the suite-suffixed revision `1.30.8-1~<bookworm|trixie|noble|resolute>`, `nginx -V` shows both a static `--with-stream` and `--with-stream_ssl_preread_module` so the Stream SNI plane is really built in, and the host's APT history holds the download of `nginx_1.30.8-1~<suite>_<arch>.deb`, which the distribution archive cannot produce at that revision. A host left on its archive version, a build without the Stream SNI module, or an install with no record of the approved package fails the case instead of passing as configured.",
         "topology": ["multi-node"],
         "promotion_target": "Independent Multi-Node acceptance topology",
     },
     {
-        "id": "MN-WORKER-RESUME",
-        "requirement": "Distributed Worker VPS Deployment Verification",
-        "assertion": "A Worker that was successfully provisioned and deployed is re-verified on resume: the public TLS certificate for each planned SNI (primary, REALITY camouflage, optional Vision) is verified at the Worker's primary endpoint, and the security report is read back via trusted, non-interactive SSH to confirm role, DoT policy, firewall, Fail2ban, security updates and DNS policy freshness. A TLS or security readback failure holds only that Worker as indeterminate without repeating registration or affecting siblings. No temporary key is installed and no report is written remotely by the readback.",
+        "id": "MN-NODE-RESUME",
+        "requirement": "Distributed Node VPS Deployment Verification",
+        "assertion": "A Node that was successfully provisioned and deployed is re-verified on resume: the public TLS certificate for each planned SNI (primary, REALITY cover, optional Vision) is verified at the Node's primary endpoint, and the security report is read back via trusted, non-interactive SSH to confirm role, DoT policy, firewall, Fail2ban, security updates and DNS policy freshness. A TLS or security readback failure holds only that Node as indeterminate without repeating registration or affecting siblings. No temporary key is installed and no report is written remotely by the readback.",
         "topology": ["multi-node"],
-        "promotion_target": "Distributed Worker VPS Deployment Verification",
+        "promotion_target": "Distributed Node VPS Deployment Verification",
     },
     {
         "id": "MN-RESUME-IDENTITY",
-        "requirement": "Distributed Worker VPS Deployment Verification",
-        "assertion": "A resumed draft holds one planned Worker whose recorded machine does not answer and leaves another Worker bound to the machine this host observes. The held Worker stops as indeterminate before any Panel write, is never offered for a blind retry, and the surviving Worker keeps the checkpoint key it was reviewed under instead of being renumbered onto its sibling's key. Neither Worker is registered again or reinstalled: the Panel's node UUID and count and the Worker unit's MainPID and start time do not move.",
+        "requirement": "Distributed Node VPS Deployment Verification",
+        "assertion": "A resumed draft holds one planned Node whose recorded machine does not answer and leaves another Node bound to the machine this host observes. The held Node stops as indeterminate before any Panel write, is never offered for a blind retry, and the surviving Node keeps the checkpoint key it was reviewed under instead of being renumbered onto its sibling's key. Neither Node is registered again or reinstalled: the Panel's node UUID and count and the Node unit's MainPID and start time do not move.",
         "topology": ["multi-node"],
-        "promotion_target": "Distributed Worker VPS Deployment Verification",
+        "promotion_target": "Distributed Node VPS Deployment Verification",
     },
     {
         "id": "MN-COMPOSED-MIXED",
-        "requirement": "Distributed Worker VPS Deployment Verification",
-        "assertion": "A full mixed-topology deployment (Panel + local Node + 1 remote Worker) runs through the real wizard flow with country entry, installs successfully, then simulates a Worker onboarding failure by breaking SSH connectivity, verifies the failure is clean, restores SSH and retries the Worker, sends SIGTERM to the process group the retry recorded for itself and requires the product's own exit status rather than the launcher's, applies that same assertion to a retry that traps SIGTERM and requires it to fail, restarts the Worker service, and finally verifies the Panel readback shows the Worker as connected with TLS verified, security report ready, and all identities (node name, credentials) preserved across the failure/retry/interrupt/restart cycle.",
+        "requirement": "Distributed Node VPS Deployment Verification",
+        "assertion": "A full mixed-topology deployment (Panel + local Node + 1 remote Node) runs through the real wizard flow with country entry, installs successfully, then simulates a Node onboarding failure by breaking SSH connectivity, verifies the failure is clean, restores SSH and retries the Node, sends SIGTERM to the process group the retry recorded for itself and requires the product's own exit status rather than the launcher's, applies that same assertion to a retry that traps SIGTERM and requires it to fail, restarts the Node service, and finally verifies the Panel readback shows the Node as connected with TLS verified, security report ready, and all identities (node name, credentials) preserved across the failure/retry/interrupt/restart cycle.",
         "topology": ["multi-node"],
-        "promotion_target": "Distributed Worker VPS Deployment Verification",
+        "promotion_target": "Distributed Node VPS Deployment Verification",
     },
 ]
 
@@ -1209,7 +1209,7 @@ def data_plane_cases() -> List[Dict[str, Any]]:
         "id": "MN-EGRESS",
         "requirement": "Non-bypassable node egress attribution",
         "assertion": (
-            "The Master and the Worker own distinct egress identities, every matrix payload is "
+            "The Panel and the Node own distinct egress identities, every matrix payload is "
             "recorded by the external endpoint under the identity of the node its case names, and "
             "a payload sent straight at the endpoint from the Control Machine or the pinned-engine "
             "client is refused with the denial recorded under that client's own source, so a "
@@ -1237,10 +1237,10 @@ def data_plane_cases() -> List[Dict[str, Any]]:
         "id": "MN-PKT-03",
         "requirement": "Per-Case Data-Plane Packet Evidence",
         "assertion": (
-            "A real Worker request is bracketed by captures on both nodes and judged as if the "
-            "Master had carried it: the payload returns 200, the SNI is the inbound's, and the "
-            "egress address is the Worker's, so the case can only be refused by the packet evidence "
-            "— the Worker captured the client's packets, the Master captured none, and the harness "
+            "A real Node request is bracketed by captures on both nodes and judged as if the "
+            "Panel had carried it: the payload returns 200, the SNI is the inbound's, and the "
+            "egress address is the Node's, so the case can only be refused by the packet evidence "
+            "— the Node captured the client's packets, the Panel captured none, and the harness "
             "raises the failure instead of recording a pass."
         ),
         "topology": ["multi-node"],
@@ -1632,7 +1632,7 @@ def run_starts(path: Path = REPO_ROOT / "tools" / "podman_e2e" / "topology.py") 
     why this records the whole sequence with the markers it does have instead of
     a guessed classification: the client container is started with
     `image_alias=FIXTURE_IMAGE`, so that marker does not separate the
-    `dns`/`echo` fixtures from it, and `target`, `untrusted_client` and `worker`
+    `dns`/`echo` fixtures from it, and `target`, `untrusted_client` and `node`
     carry no marker at all. What the source does prove is which steps
     `create()` performs, and that is what is recorded.
     """
@@ -1813,13 +1813,13 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # so the REALITY tuple of either contour is the case that reads the numbers
     # back. What it states is the container's analogue — one request's budget —
     # and docs/PODMAN_E2E_DISCOVERY.md records that difference.
-    "DP-02": {"aio": "AIO-DP-REALITY-xray", "multi-node": "MN-DP-master-REALITY-xray"},
+    "DP-02": {"aio": "AIO-DP-REALITY-xray", "multi-node": "MN-DP-panel-REALITY-xray"},
     # The Mihomo YAML the probe launches is read back from the file Mihomo loads:
     # every served proxy, group and rule preserved, each listener on a free
     # loopback port, and the controller pinned to 127.0.0.1 with `allow-lan`
     # false. Any Mihomo tuple reports the same document, because the document is
     # the served profile rather than the tuple; the REALITY one is named.
-    "DP-05": {"aio": "AIO-DP-REALITY-mihomo", "multi-node": "MN-DP-master-REALITY-mihomo"},
+    "DP-05": {"aio": "AIO-DP-REALITY-mihomo", "multi-node": "MN-DP-panel-REALITY-mihomo"},
     # A real engine process sends one request through the selected outbound, and
     # the live sentence asks for two more facts beside the 200: the egress address
     # and packet evidence that grew on that VPS during the request window. Every
@@ -1829,22 +1829,22 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # attribution in place of the live runner's delta of an aggregate counter,
     # which the same requirement refuses as a PASS fallback; the difference is
     # recorded in docs/PODMAN_E2E_DISCOVERY.md.
-    "DP-04": {"aio": "AIO-DP-REALITY-xray", "multi-node": "MN-DP-master-REALITY-xray"},
+    "DP-04": {"aio": "AIO-DP-REALITY-xray", "multi-node": "MN-DP-panel-REALITY-xray"},
     # The Mihomo half of the same tuple: the YAML the Panel served is the document
     # the engine dialled, and the capture brackets the request it carried.
-    "DP-06": {"aio": "AIO-DP-REALITY-mihomo", "multi-node": "MN-DP-master-REALITY-mihomo"},
-    # A Worker request is the same body with the node named, and the sentence's
-    # whole content is that the Worker served it rather than the Master, so these
+    "DP-06": {"aio": "AIO-DP-REALITY-mihomo", "multi-node": "MN-DP-panel-REALITY-mihomo"},
+    # A Node request is the same body with the node named, and the sentence's
+    # whole content is that the Node served it rather than the Panel, so these
     # two are witnessed only where a second node exists. The All-in-One contour is
-    # absent by construction: one host has no Worker to be confused with.
-    "DP-07": {"multi-node": "MN-DP-worker-REALITY-xray"},
-    "DP-08": {"multi-node": "MN-DP-worker-REALITY-mihomo"},
+    # absent by construction: one host has no Node to be confused with.
+    "DP-07": {"multi-node": "MN-DP-node-REALITY-xray"},
+    "DP-08": {"multi-node": "MN-DP-node-REALITY-mihomo"},
     # The live contract asks for the status an absent User-Agent produces. The
     # container case asks every served path rather than `/v2ray-json` alone and
     # pins the code the pinned Panel answers, which is the same product rule read
     # more strictly; the divergence is recorded in docs/PODMAN_E2E_DISCOVERY.md.
     "SUB-01": {"aio": "SUB-UA-ABSENT"},
-    # 8/9/10 is the count a Master and a Worker together serve; an All-in-One
+    # 8/9/10 is the count a Panel and a Node together serve; an All-in-One
     # install serves one per inbound as well, 4 or 5, and the page records that
     # the topology, not the product, explains the number. SUB-SERVED reads the
     # profiles back from the pinned Xray binary and requires one per inbound,
@@ -1874,32 +1874,32 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # answers. AIO-01 asserts all three — an authenticated `/api/nodes` call on
     # the host and a client-side fetch pinned to the panel's SAN over TLS 1.3 —
     # so it is read as the stricter form. The Multi-Node contour is deliberately
-    # absent: TLS-01 proves the Master's public HTTPS and its certificate policy,
+    # absent: TLS-01 proves the Panel's public HTTPS and its certificate policy,
     # but no case there calls the Panel API over the public name (CLUS-01/02/03
     # read it over the loopback), so the third clause would be claimed, not
     # witnessed.
     "NGX-01": {"aio": "AIO-01"},
-    # The decoy must hand out the cover site and never a management interface.
-    # DECOY-01 asks nine management paths on four ways into the camouflage
+    # The cover must hand out the cover site and never a management interface.
+    # COVER-01 asks nine management paths on four ways into the cover
     # listener and requires the site's own 404 page on every one, with the panel
     # name as the control where the same read is refused by the Panel.
-    # NGX-DECOY-ROUTE is the cluster's version of that claim after the same
+    # NGX-COVER-ROUTE is the cluster's version of that claim after the same
     # probe was added there: the cover pair, the REALITY name without REALITY
     # authentication and an SNI the stream map does not list each refuse all
     # nine paths with the rendered 404.html.
-    "NGX-02": {"aio": "DECOY-01", "multi-node": "NGX-DECOY-ROUTE"},
+    "NGX-02": {"aio": "COVER-01", "multi-node": "NGX-COVER-ROUTE"},
     # The fallback half: a client that reaches the node with an unrecognised
     # REALITY handshake, or with a name the stream map does not list, lands on
     # the rendered cover page rather than on anything the deployment manages.
     # Both cases serve that page byte for byte from the client, over the REALITY
     # lineage for the REALITY name and without a name pin for the unlisted one.
-    "NGX-03": {"aio": "DECOY-01", "multi-node": "NGX-DECOY-ROUTE"},
+    "NGX-03": {"aio": "COVER-01", "multi-node": "NGX-COVER-ROUTE"},
     # Both halves of the sentence in one verdict: the intended host recorded at
     # least one matching packet and the other recorded none, with the egress
     # address asserted beside them. Only a cluster has an "other VPS", so this is
     # witnessed in the Multi-Node contour and the All-in-One host is absent by
     # construction rather than by omission.
-    "PKT-01": {"multi-node": "MN-DP-master-REALITY-xray"},
+    "PKT-01": {"multi-node": "MN-DP-panel-REALITY-xray"},
     # Four degradations against a real request — no capture tool, no identity, a
     # window that ran out before the harness stopped it, and an identity channel
     # that did not travel the request's path, which is what a NAT looks like from
@@ -1907,23 +1907,23 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # recorded for the last one, no counter is read as an answer, and no capture
     # file or payload is left on any host.
     "PKT-02": {"aio": "AIO-PKT-02"},
-    # A real Worker request judged as the Master's: the payload is right, the SNI
-    # is right, the egress address is right, and the capture at the Worker still
+    # A real Node request judged as the Panel's: the payload is right, the SNI
+    # is right, the egress address is right, and the capture at the Node still
     # refuses the case.
     "PKT-03": {"multi-node": "MN-PKT-03"},
-    # The Worker dispatch is traced on the Master the way the live runner traces
+    # The Node dispatch is traced on the Panel the way the live runner traces
     # its own: strace installed there, the trace written there, the scan and the
     # removal there, so ``envp`` never leaves the host. One case holds all three
     # sentences: the acceptance fixtures say this host's observer captures a long
     # argument whole under both execve and execveat and keeps a 128-element argv
     # unabbreviated, and the scan says the dispatch's own vectors are complete and
     # carry no raw or base64 SECRET_KEY. The live sentence also covers the remote
-    # Worker's processes up to the SSH boundary; this contour observes the same
+    # Node's processes up to the SSH boundary; this contour observes the same
     # local tree and records in docs/PODMAN_E2E_DISCOVERY.md that the remote side
     # is beyond it.
-    "WRK-01": {"multi-node": "MN-ARGV-OBSERVER"},
-    "WRK-02": {"multi-node": "MN-ARGV-OBSERVER"},
-    "WRK-03": {"multi-node": "MN-ARGV-OBSERVER"},
+    "NODE-01": {"multi-node": "MN-ARGV-OBSERVER"},
+    "NODE-02": {"multi-node": "MN-ARGV-OBSERVER"},
+    "NODE-03": {"multi-node": "MN-ARGV-OBSERVER"},
     # The install case is where a configured version is compared with an installed
     # one: it interrogates the Panel, the node and the Xray core through their own
     # binaries, records all three against the pin this deployment configured, and
@@ -1949,13 +1949,13 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # components read through one binary is refused — so the divergence recorded in
     # docs/PODMAN_E2E_DISCOVERY.md is that the client/server comparison is a
     # data-plane tuple here rather than a post-install phase.
-    "VER-03": {"aio": "AIO-DP-REALITY-xray", "multi-node": "MN-DP-master-REALITY-xray"},
+    "VER-03": {"aio": "AIO-DP-REALITY-xray", "multi-node": "MN-DP-panel-REALITY-xray"},
     # The sentence's subject is the two client cores, and the container's engine
     # container is one binary per run, read through its own version argument and
     # required to carry the configured pin before it is used. The clause that the
     # client must match the core the node deployed is asserted only on the Xray
     # tuple, because the deployed core is the Xray core the node supervises.
-    "DP-03": {"aio": "AIO-DP-REALITY-xray", "multi-node": "MN-DP-master-REALITY-xray"},
+    "DP-03": {"aio": "AIO-DP-REALITY-xray", "multi-node": "MN-DP-panel-REALITY-xray"},
     # The live sentence is about a delta of listener counters that unrelated
     # background traffic makes unattributable, and the verdict it demands is
     # INCOMPLETE with the non-matching sources recorded. The container refuses
@@ -1991,7 +1991,7 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # `<failure>` in junit.xml, which is all a CI reader sees.
     "RES-02": {"aio": "GATE-STATUS", "multi-node": "GATE-STATUS"},
     # The schema itself. The live report names `test_run_id`, `repository_commit`,
-    # `started_at`/`finished_at`, `control_machine`, `master`, `worker`, `trust`,
+    # `started_at`/`finished_at`, `control_machine`, `panel`, `node`, `trust`,
     # `results`, `traffic` and `overall`; this suite writes `run_id`,
     # `environment.repository`, `started` plus `duration`, `cases` and `overall`,
     # because the two hosts of a cluster run are its own containers and it has no
@@ -2058,8 +2058,8 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # The commands, not the lock: the shipped `gowave-auto.sh` and
     # `gowave-backup.sh` entry points are run against the holder and each has to
     # print the lock's own refusal instead of its own post-lock sentence, with the
-    # host's digests and the protocol's files unchanged. The Worker half of the
-    # sentence is named as not driven — a valid Worker lease would reinstall it.
+    # host's digests and the protocol's files unchanged. The Node half of the
+    # sentence is named as not driven — a valid Node lease would reinstall it.
     "MLOCK-01": {"multi-node": "MN-LOCK-CLI"},
     # The lease the run hands its own child, in both transports it supports, and
     # the three ways it must stop authorizing: released, terminated, replayed.
@@ -2078,8 +2078,8 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # with the volatile fields tolerated because no gate reads them.
     "STATE-02": {"aio": "RESUME-01", "multi-node": "RESUME-01"},
     # Vision is two optional domains. Three of its scenarios are one node's own
-    # configuration, which is `MN-VISION`'s question: the Master-only and the
-    # Worker-only combinations ask it of each field in turn, and the disabled
+    # configuration, which is `MN-VISION`'s question: the Panel-only and the
+    # Node-only combinations ask it of each field in turn, and the disabled
     # combination is the same case's absent branch — exactly four inbounds and four
     # hosts per node, no certificate and no route. `MN-VISION` now also reads the
     # configuration the run was given back through the whitelist parser, so the
@@ -2090,7 +2090,7 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # The both-configured combination adds the endpoint arithmetic to the same
     # per-node facts: five inbounds and five published hosts per node, ten in all.
     # `NGX-04` reads that beside its route on both contours, because the route to
-    # 8444 and the decoy fallback on 9444 are the scenario's other half.
+    # 8444 and the cover fallback on 9444 are the scenario's other half.
     "VIS-03": {"aio": "NGX-04", "multi-node": "NGX-04"},
     # The two fields are configured independently and a duplicate is refused. That
     # clause is decided by the parser, so `VIS-CONFIG` writes the configuration
@@ -2117,10 +2117,10 @@ LIVE_PARITY_OBSERVERS: Dict[str, Dict[str, str]] = {
     # the administrator record it names — and `AIO-AUTH-NEG` sends four tokens
     # that are copies of the real one and each fail exactly one clause, then
     # reads the same route with the real token before and after. The Panel is the
-    # Master's on both contours, so one case answers for both.
+    # Panel's on both contours, so one case answers for both.
     "NEG-15": {"aio": "AIO-AUTH-NEG", "multi-node": "AIO-AUTH-NEG"},
     # The duplicate is refused from `state.json` before the Panel client exists,
-    # which is a fact about the Master's own registration record: `MN-DUP-ADD`
+    # which is a fact about the Panel's own registration record: `MN-DUP-ADD`
     # runs the operator's verb a second time over a committed pair and reads the
     # journal, the state file and the Panel inventory on both sides of it. The
     # registration it duplicates is `node add`, which only a cluster performs —
@@ -2965,7 +2965,7 @@ def assertion_digests(path: Path = CATALOG_PATH) -> Dict[str, str]:
 
 #: Catalog keys whose matrix counterpart is more than the stripped name.
 _MATRIX_ALIASES = {
-    "vision_one_node": ("master-only", "worker-only"),
+    "vision_one_node": ("panel-only", "node-only"),
 }
 
 

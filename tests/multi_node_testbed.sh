@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Isolated three-container transport acceptance: Control -> Master -> Worker.
+# Isolated three-container transport acceptance: Control -> Panel -> Node.
 # This validates real SSH, TLS 1.3 mTLS, and source-restricted TCP/3002.
 # It deliberately does not claim to install GoWave Panel/Node or validate subscriptions.
 set -Eeuo pipefail
@@ -10,13 +10,13 @@ SUFFIX="${BASHPID}-$(date +%s)"
 NETWORK="gowave-multinode-$SUFFIX"
 IMAGE="gowave-multinode-testbed:local"
 CONTROL="gowave-control-$SUFFIX"
-MASTER="gowave-master-$SUFFIX"
-WORKER="gowave-worker-$SUFFIX"
+PANEL="gowave-panel-$SUFFIX"
+NODE="gowave-node-$SUFFIX"
 CREATED=()
 
 cleanup() {
     local name
-    for name in "$WORKER" "$MASTER" "$CONTROL"; do
+    for name in "$NODE" "$PANEL" "$CONTROL"; do
         podman rm -f "$name" >/dev/null 2>&1 || true
     done
     podman network rm "$NETWORK" >/dev/null 2>&1 || true
@@ -44,9 +44,9 @@ echo "[1/7] Build isolated systemd test image"
 podman build -t "$IMAGE" -f "$SCRIPT_DIR/Containerfile.testbed" \
     --build-arg BASE_IMAGE=docker.io/library/ubuntu:24.04 "$SCRIPT_DIR"
 
-echo "[2/7] Create isolated Control, Master, and Worker nodes"
+echo "[2/7] Create isolated Control, Panel, and Node containers"
 podman network create "$NETWORK" >/dev/null
-for spec in "$CONTROL:control" "$MASTER:master" "$WORKER:worker"; do
+for spec in "$CONTROL:control" "$PANEL:panel" "$NODE:node"; do
     name="${spec%%:*}"
     alias_name="${spec#*:}"
     podman run -d --name "$name" --hostname "$alias_name" --network "$NETWORK" \
@@ -65,37 +65,37 @@ wait_systemd() {
     podman logs "$name" >&2 || true
     fail "systemd did not become ready in $name (last state: ${state:-unknown})."
 }
-for name in "$CONTROL" "$MASTER" "$WORKER"; do
+for name in "$CONTROL" "$PANEL" "$NODE"; do
     wait_systemd "$name"
     # The image is shared, so discard any build-time host keys and generate unique per-node keys.
     podman exec "$name" bash -lc 'mkdir -p /run/sshd /root/.ssh && chmod 0700 /root/.ssh && rm -f /etc/ssh/ssh_host_* && ssh-keygen -A && /usr/sbin/sshd'
 done
 
-echo "[3/7] Verify real Master-to-Worker SSH transport"
-podman exec "$MASTER" ssh-keygen -q -t ed25519 -N '' -f /tmp/master_to_worker
-podman exec "$MASTER" cat /tmp/master_to_worker.pub |
-    podman exec -i "$WORKER" bash -lc 'cat >> /root/.ssh/authorized_keys && chmod 0600 /root/.ssh/authorized_keys'
-# Pin the host key from the Worker container filesystem, not an unauthenticated
+echo "[3/7] Verify real Panel-to-Node SSH transport"
+podman exec "$PANEL" ssh-keygen -q -t ed25519 -N '' -f /tmp/panel_to_node
+podman exec "$PANEL" cat /tmp/panel_to_node.pub |
+    podman exec -i "$NODE" bash -lc 'cat >> /root/.ssh/authorized_keys && chmod 0600 /root/.ssh/authorized_keys'
+# Pin the host key from the Node container filesystem, not an unauthenticated
 # ssh-keyscan result. The testbed orchestrator is the trusted local control plane.
-WORKER_HOST_KEY="$(podman exec "$WORKER" cat /etc/ssh/ssh_host_ed25519_key.pub)"
-[[ "$WORKER_HOST_KEY" == ssh-ed25519\ * ]] || fail "Worker Ed25519 host public key is unavailable."
-printf 'worker %s\n' "$WORKER_HOST_KEY" > /tmp/gowave-worker-known-hosts-"$SUFFIX"
-podman cp /tmp/gowave-worker-known-hosts-"$SUFFIX" "$MASTER":/tmp/known_hosts
-rm -f /tmp/gowave-worker-known-hosts-"$SUFFIX"
-podman exec "$MASTER" ssh -i /tmp/master_to_worker -o BatchMode=yes \
+NODE_HOST_KEY="$(podman exec "$NODE" cat /etc/ssh/ssh_host_ed25519_key.pub)"
+[[ "$NODE_HOST_KEY" == ssh-ed25519\ * ]] || fail "Node Ed25519 host public key is unavailable."
+printf 'node %s\n' "$NODE_HOST_KEY" > /tmp/gowave-node-known-hosts-"$SUFFIX"
+podman cp /tmp/gowave-node-known-hosts-"$SUFFIX" "$PANEL":/tmp/known_hosts
+rm -f /tmp/gowave-node-known-hosts-"$SUFFIX"
+podman exec "$PANEL" ssh -i /tmp/panel_to_node -o BatchMode=yes \
     -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/tmp/known_hosts \
-    root@worker 'test "$(id -u)" -eq 0 && printf "SSH_WORKER_ROOT_PASS\\n"' |
-    grep -q 'SSH_WORKER_ROOT_PASS' || fail "Master could not execute a root command on Worker over pinned SSH."
+    root@node 'test "$(id -u)" -eq 0 && printf "SSH_NODE_ROOT_PASS\\n"' |
+    grep -q 'SSH_NODE_ROOT_PASS' || fail "Panel could not execute a root command on Node over pinned SSH."
 
-echo "[4/7] Create ephemeral test PKI and start a TLS 1.3 mTLS Worker endpoint"
+echo "[4/7] Create ephemeral test PKI and start a TLS 1.3 mTLS Node endpoint"
 podman exec "$CONTROL" bash -lc '
 set -e
 mkdir -p /tmp/pki && cd /tmp/pki
 openssl req -x509 -newkey rsa:2048 -nodes -keyout ca.key -out ca.crt -days 2 -subj "/CN=GoWave Testbed CA"
-openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=worker"
-printf "subjectAltName=DNS:worker\\nextendedKeyUsage=serverAuth\\n" > server.ext
+openssl req -newkey rsa:2048 -nodes -keyout server.key -out server.csr -subj "/CN=node"
+printf "subjectAltName=DNS:node\\nextendedKeyUsage=serverAuth\\n" > server.ext
 openssl x509 -req -in server.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out server.crt -days 2 -sha256 -extfile server.ext
-openssl req -newkey rsa:2048 -nodes -keyout client.key -out client.csr -subj "/CN=master"
+openssl req -newkey rsa:2048 -nodes -keyout client.key -out client.csr -subj "/CN=panel"
 printf "extendedKeyUsage=clientAuth\\n" > client.ext
 openssl x509 -req -in client.csr -CA ca.crt -CAkey ca.key -CAcreateserial -out client.crt -days 2 -sha256 -extfile client.ext
 openssl req -x509 -newkey rsa:2048 -nodes -keyout rogue-ca.key -out rogue-ca.crt -days 2 -subj "/CN=Untrusted Testbed CA"
@@ -103,13 +103,13 @@ openssl req -newkey rsa:2048 -nodes -keyout rogue-client.key -out rogue-client.c
 openssl x509 -req -in rogue-client.csr -CA rogue-ca.crt -CAkey rogue-ca.key -CAcreateserial -out rogue-client.crt -days 2 -sha256
 '
 for file in ca.crt client.crt client.key rogue-client.crt rogue-client.key; do
-    podman cp "$CONTROL:/tmp/pki/$file" "$MASTER:/tmp/$file"
+    podman cp "$CONTROL:/tmp/pki/$file" "$PANEL:/tmp/$file"
 done
 for file in ca.crt server.crt server.key; do
-    podman cp "$CONTROL:/tmp/pki/$file" "$WORKER:/tmp/$file"
+    podman cp "$CONTROL:/tmp/pki/$file" "$NODE:/tmp/$file"
 done
-podman exec "$WORKER" chmod 0600 /tmp/server.key
-podman exec -i "$WORKER" bash -c 'cat > /tmp/mtls_server.py' <<'PY'
+podman exec "$NODE" chmod 0600 /tmp/server.key
+podman exec -i "$NODE" bash -c 'cat > /tmp/mtls_server.py' <<'PY'
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ssl
 
@@ -135,16 +135,16 @@ context.load_verify_locations("/tmp/ca.crt")
 server.socket = context.wrap_socket(server.socket, server_side=True)
 server.serve_forever()
 PY
-podman exec -d "$WORKER" python3 -u /tmp/mtls_server.py
+podman exec -d "$NODE" python3 -u /tmp/mtls_server.py
 for attempt in $(seq 1 20); do
-    if podman exec "$MASTER" bash -lc 'timeout 1 bash -c "</dev/tcp/worker/3002"' 2>/dev/null; then break; fi
+    if podman exec "$PANEL" bash -lc 'timeout 1 bash -c "</dev/tcp/node/3002"' 2>/dev/null; then break; fi
     sleep 1
 done
-podman exec "$MASTER" bash -lc 'timeout 1 bash -c "</dev/tcp/worker/3002"' 2>/dev/null ||
-    fail "Worker mTLS listener did not open TCP/3002."
+podman exec "$PANEL" bash -lc 'timeout 1 bash -c "</dev/tcp/node/3002"' 2>/dev/null ||
+    fail "Node mTLS listener did not open TCP/3002."
 
 echo "[5/7] Assert positive and negative mutual-TLS handshakes"
-podman exec -i "$MASTER" bash -c 'cat > /tmp/mtls_client.py' <<'PY'
+podman exec -i "$PANEL" bash -c 'cat > /tmp/mtls_client.py' <<'PY'
 import http.client
 import ssl
 import sys
@@ -159,7 +159,7 @@ if mode == "positive" or mode == "negative-forged":
     context.load_cert_chain(cert, key)
 
 try:
-    connection = http.client.HTTPSConnection("worker", 3002, context=context, timeout=5)
+    connection = http.client.HTTPSConnection("node", 3002, context=context, timeout=5)
     connection.request("GET", "/")
     response = connection.getresponse()
     body = response.read()
@@ -171,38 +171,38 @@ except (ssl.SSLError, OSError, http.client.HTTPException):
     raise SystemExit(0)
 
 if mode != "positive":
-    raise SystemExit(f"FAIL: Worker accepted {mode}")
+    raise SystemExit(f"FAIL: Node accepted {mode}")
 if response.status != 200 or body != b"mTLS_OK\n":
     raise SystemExit(f"FAIL: unexpected HTTP response: {response.status} {body!r}")
 print("PASS: trusted client completed TLS 1.3 mTLS and received HTTP 200")
 PY
-podman exec "$MASTER" python3 /tmp/mtls_client.py positive ||
+podman exec "$PANEL" python3 /tmp/mtls_client.py positive ||
     fail "Valid client certificate did not complete TLS 1.3 mTLS and receive HTTP 200."
-podman exec "$MASTER" python3 /tmp/mtls_client.py negative-missing ||
-    fail "Worker accepted a client without a certificate."
-podman exec "$MASTER" python3 /tmp/mtls_client.py negative-forged ||
-    fail "Worker accepted a client certificate signed by an untrusted CA."
+podman exec "$PANEL" python3 /tmp/mtls_client.py negative-missing ||
+    fail "Node accepted a client without a certificate."
+podman exec "$PANEL" python3 /tmp/mtls_client.py negative-forged ||
+    fail "Node accepted a client certificate signed by an untrusted CA."
 
-echo "[6/7] Enforce Worker TCP/3002 source allowlist and verify from two nodes"
-MASTER_IP="$(podman inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$MASTER")"
+echo "[6/7] Enforce Node TCP/3002 source allowlist and verify from two nodes"
+PANEL_IP="$(podman inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$PANEL")"
 CONTROL_IP="$(podman inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$CONTROL")"
-[[ -n "$MASTER_IP" && -n "$CONTROL_IP" && "$MASTER_IP" != "$CONTROL_IP" ]] ||
-    fail "Could not establish distinct Master and Control source addresses."
-podman exec "$WORKER" iptables -I INPUT 1 -i eth0 -p tcp --dport 3002 -s "$MASTER_IP" -j ACCEPT
-podman exec "$WORKER" iptables -I INPUT 2 -i eth0 -p tcp --dport 3002 -j DROP
-podman exec "$WORKER" iptables -C INPUT -i eth0 -p tcp --dport 3002 -s "$MASTER_IP" -j ACCEPT
-podman exec "$WORKER" iptables -C INPUT -i eth0 -p tcp --dport 3002 -j DROP
+[[ -n "$PANEL_IP" && -n "$CONTROL_IP" && "$PANEL_IP" != "$CONTROL_IP" ]] ||
+    fail "Could not establish distinct Panel and Control source addresses."
+podman exec "$NODE" iptables -I INPUT 1 -i eth0 -p tcp --dport 3002 -s "$PANEL_IP" -j ACCEPT
+podman exec "$NODE" iptables -I INPUT 2 -i eth0 -p tcp --dport 3002 -j DROP
+podman exec "$NODE" iptables -C INPUT -i eth0 -p tcp --dport 3002 -s "$PANEL_IP" -j ACCEPT
+podman exec "$NODE" iptables -C INPUT -i eth0 -p tcp --dport 3002 -j DROP
 
-podman exec "$MASTER" python3 /tmp/mtls_client.py positive ||
-    fail "Master source allowlist blocked valid mTLS traffic."
-if podman exec "$CONTROL" python3 -c 'import socket; s=socket.create_connection(("worker", 3002), timeout=2); s.close()' >/dev/null 2>&1; then
-    fail "Untrusted Control node reached Worker TCP/3002."
+podman exec "$PANEL" python3 /tmp/mtls_client.py positive ||
+    fail "Panel source allowlist blocked valid mTLS traffic."
+if podman exec "$CONTROL" python3 -c 'import socket; s=socket.create_connection(("node", 3002), timeout=2); s.close()' >/dev/null 2>&1; then
+    fail "Untrusted Control node reached Node TCP/3002."
 fi
 
 echo "[7/7] Acceptance summary"
 printf '%s\n' \
-    "PASS: Master-to-Worker root SSH command over pinned host key" \
+    "PASS: Panel-to-Node root SSH command over pinned host key" \
     "PASS: TLS 1.3 mTLS with trusted client certificate" \
     "PASS: missing and untrusted client certificates rejected" \
-    "PASS: Worker TCP/3002 allows Master source and drops Control source" \
+    "PASS: Node TCP/3002 allows Panel source and drops Control source" \
     "NOTE: This is transport/firewall integration, not GoWave Panel/Node installation, API registration, subscription, or Xray/Mihomo client data-plane acceptance."

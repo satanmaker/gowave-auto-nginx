@@ -997,7 +997,7 @@ class TestResultStatusContract(unittest.TestCase):
         text = LIVE_SPEC.read_text(encoding="utf-8")
         start = text.index(RESULT_REQUIREMENT)
         block = text[start : text.find("\n### Requirement: ", start + 1)]
-        fields = set(re.findall(r"`(test_run_id|repository_commit|started_at|finished_at|control_machine|master|worker|trust|results|traffic|overall)`", block))
+        fields = set(re.findall(r"`(test_run_id|repository_commit|started_at|finished_at|control_machine|panel|node|trust|results|traffic|overall)`", block))
         for field in sorted(fields):
             self.assertIn(f"`{field}`", self.prose, f"the page does not map the live field {field!r}")
 

@@ -15,7 +15,7 @@
 
 ## Заключительные проверки исходников
 
-- `python3 tests/run_ci.py --suite nonroot --workers 4`: 4378 тестов, 545 классов, 1198.167 секунды, `OK (skipped=6)`, код 0.
+- `python3 tests/run_ci.py --suite nonroot --nodes 4`: 4378 тестов, 545 классов, 1198.167 секунды, `OK (skipped=6)`, код 0.
 - `python3 -m unittest discover -s tools/tests -q`: 287 тестов, OK.
 - Целевые проверки README, загрузчика, сборщика и допуска к публикации: 59 тестов, OK.
 - `python3 -m tools.test_map check`: PASS; `python3 tests/run_ci.py --check-completeness`: PASS.

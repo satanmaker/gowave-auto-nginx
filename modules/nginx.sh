@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# modules/nginx.sh - NGINX Stream SNI demultiplexing, TLS termination, and camouflage fallback
+# modules/nginx.sh - NGINX Stream SNI demultiplexing, TLS termination, and cover fallback
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -9,14 +9,14 @@ fi
 
 ACME_WEBROOT="${ACME_WEBROOT:-/var/www/gowave-acme}"
 COVER_REALITY_ROOT="${COVER_REALITY_ROOT:-/var/www/gowave-auto-nginx/cover-reality}"
-DECOY_ACCESS_LOG="${DECOY_ACCESS_LOG:-/var/log/nginx/gowave-decoy-access.log}"
+COVER_ACCESS_LOG="${COVER_ACCESS_LOG:-/var/log/nginx/gowave-cover-access.log}"
 COVER_ACCENT="${GOWAVE_COVER_ACCENT:-#0f6b5c}"
 COVER_ACCENT2="${GOWAVE_COVER_ACCENT2:-#14876f}"
 COVER_SOFT="${GOWAVE_COVER_SOFT:-#e7f3ee}"
 COVER_HEADLINE="${GOWAVE_COVER_HEADLINE:-Plan the work, keep the context, move on.}"
 COVER_LEDE="${GOWAVE_COVER_LEDE:-Projects, notes and next steps in one calm place, with just enough structure to keep everyone oriented.}"
 
-# Legacy read-only candidate: the registrable apex of a transport domain, as the
+# Legacy read-only candidate: the registrable domain of a transport domain, as the
 # installer used to guess it. Nothing decides a cover site from this any more --
 # the last-two-label rule names whatever zone a transport happens to sit in, so
 # a panel hosted in a zone it does not own asked for a certificate it could never
@@ -34,7 +34,7 @@ derive_cover_domain() {
     printf '%s.%s\n' "${labels[count - 2]}" "${labels[count - 1]}"
 }
 
-# Cover-site brand is the site label of the deployment domain, so the decoy
+# Cover-site brand is the site label of the deployment domain, so the cover
 # names itself after its own domain instead of shipping a placeholder.
 cover_brand_from_domain() {
     local domain="${1:-}"
@@ -54,7 +54,7 @@ cover_brand_from_domain() {
     printf '%s\n' "${out% }"
 }
 
-# The www alias of the cover apex is a name of its own, not an assumption: a
+# The www alias of the cover domain is a name of its own, not an assumption: a
 # record that points at another host would make HTTP-01 answer somewhere else.
 # GOWAVE_COVER_WWW carries the operator's choice, and an unreadable value is
 # refused instead of defaulting to a name nobody selected.
@@ -70,7 +70,7 @@ cover_alias_enabled() {
 }
 
 # Every name the cover site answers to. Certificates, port 80, the stream map
-# and the decoy vhost all read this list, so a selected alias cannot reach one
+# and the cover vhost all read this list, so a selected alias cannot reach one
 # of them and miss another.
 cover_site_names() {
     local cover_domain="${1:-}"
@@ -121,11 +121,11 @@ cover_domains_resolve_here() {
     [[ -z "$(cover_domains_not_resolving "$cover_domain" "$server_ip" "$server_ipv6")" ]]
 }
 
-# The single cover-site decision: the apex to use on stdout, nothing when the
-# operator selected none, and a reason on stderr either way. The apex is an
+# The single cover-site decision: the domain to use on stdout, nothing when the
+# operator selected none, and a reason on stderr either way. The domain is an
 # owned name from GOWAVE_COVER_DOMAIN -- the documented non-interactive input,
 # which the wizard sets from the reviewed plan. There is no suffix fallback: a
-# deployment that names no cover apex serves no cover site rather than asking
+# deployment that names no cover domain serves no cover site rather than asking
 # for a certificate for a zone it may not own.
 cover_domain_for() {
     local panel_domain="${1:-}"
@@ -145,22 +145,22 @@ cover_domain_for() {
     panel_name="${panel_domain,,}"
     panel_name="${panel_name%.}"
     if [[ -n "$panel_name" && "$cover_domain" == "$panel_name" ]]; then
-        echo "Error: the cover apex and the Panel domain are the same name; the Panel keeps its own route." >&2
+        echo "Error: the cover domain and the Panel domain are the same name; the Panel keeps its own route." >&2
         return 1
     fi
     unresolved=$(cover_domains_not_resolving "$cover_domain" "$server_ip" "$server_ipv6") || return 1
     if [[ -n "$unresolved" ]]; then
         if [[ "$unresolved" == *$'\n'* ]]; then
-            echo "Camouflage apex disabled — ${unresolved//$'\n'/ } do not resolve to ${server_ip:-this host}${server_ipv6:+ ($server_ipv6)}, so HTTP-01 would fail." >&2
+            echo "Cover domain disabled — ${unresolved//$'\n'/ } do not resolve to ${server_ip:-this host}${server_ipv6:+ ($server_ipv6)}, so HTTP-01 would fail." >&2
         else
-            echo "Camouflage apex disabled — $unresolved does not resolve to ${server_ip:-this host}${server_ipv6:+ ($server_ipv6)}, so HTTP-01 would fail." >&2
+            echo "Cover domain disabled — $unresolved does not resolve to ${server_ip:-this host}${server_ipv6:+ ($server_ipv6)}, so HTTP-01 would fail." >&2
         fi
         return 0
     fi
     printf '%s\n' "$cover_domain"
 }
 
-# Copy the camouflage template into the webroot and substitute its placeholders.
+# Copy the cover template into the webroot and substitute its placeholders.
 # Files are rewritten through temporary siblings so a reader never sees a
 # half-rendered page.
 render_cover_site() {
@@ -169,7 +169,7 @@ render_cover_site() {
     local source_dir="$SCRIPT_DIR/assets/cover-sites/cover-reality"
 
     [[ -d "$cover_root" ]] || mkdir -p "$cover_root" || return 1
-    # The Worker receives the template in its payload instead of a checkout, so
+    # The Node receives the template in its payload instead of a checkout, so
     # a missing source directory means "render what is already in the webroot".
     if [[ -d "$source_dir" ]]; then
         cp -r "$source_dir/." "$cover_root/" || return 1
@@ -201,10 +201,10 @@ render_cover_site() {
     done < <(find "$cover_root" -type f \( -name '*.html' -o -name '*.css' -o -name '*.svg' \) -print)
 
     if grep -rq '{{' "$cover_root" --include='*.html' --include='*.css' --include='*.svg'; then
-        echo "Error: camouflage site still contains unrendered placeholders under $cover_root" >&2
+        echo "Error: cover site still contains unrendered placeholders under $cover_root" >&2
         return 1
     fi
-    echo "Rendered camouflage site for ${domain:-unknown domain} into $cover_root."
+    echo "Rendered cover site for ${domain:-unknown domain} into $cover_root."
 }
 
 ensure_nginx_stream_block() {
@@ -256,8 +256,8 @@ generate_stream_config() {
     fi
 
     # Panel-only has no traffic plane to route to: the Panel name keeps its
-    # listener, while the camouflage name and every unknown name reach the
-    # static decoy instead of a closed 8443/8444 port.
+    # listener, while the REALITY name and every unknown name reach the
+    # static cover instead of a closed 8443/8444 port.
     local vision_entry="" reality_entry="" default_backend="127.0.0.1:8443"
     if [[ "$install_mode" == "panel-only" ]]; then
         reality_entry="    $reality_domain 127.0.0.1:9443;"
@@ -269,7 +269,7 @@ generate_stream_config() {
         fi
     fi
 
-    # The camouflage apex terminates on the decoy listener directly: no reason
+    # The cover domain terminates on the cover listener directly: no reason
     # to expose an Xray fingerprint on a name that is meant to look like a
     # plain static website. The alias is selected, not assumed, so the map
     # carries exactly the names the certificate was issued for.
@@ -674,19 +674,19 @@ EOF
     echo "Generated $out_file."
 }
 
-generate_decoy_vhost() {
+generate_cover_vhost() {
     local reality_domain="$1"
-    local out_file="${2:-/etc/nginx/conf.d/gowave-decoy.conf}"
+    local out_file="${2:-/etc/nginx/conf.d/gowave-cover.conf}"
     local nginx_bin="${3:-nginx}"
     local cover_root="${4:-$COVER_REALITY_ROOT}"
     local cover_domain="${5:-}"
-    # Same reason as the panel vhost: the camouflage certificate can live in a
+    # Same reason as the panel vhost: the REALITY certificate can live in a
     # lineage named differently from the name it covers.
     local live_dir="${6:-/etc/letsencrypt/live/$reality_domain}"
 
     mkdir -p "$(dirname "$out_file")" || return 1
     if [[ "$(id -u)" -eq 0 ]] || [[ -w "/var/www" ]] || [[ -w "$(dirname "$cover_root")" ]] || [[ -d "$cover_root" && -w "$cover_root" ]]; then
-        # The decoy is the visible face of the deployment, so it is always
+        # The cover is the visible face of the deployment, so it is always
         # rendered: an unsubstituted template is an obvious tell.
         render_cover_site "$cover_root" "${cover_domain:-$reality_domain}" || return 1
     fi
@@ -695,7 +695,7 @@ generate_decoy_vhost() {
         while IFS= read -r cover_name; do
             [[ -n "$cover_name" ]] || continue
             # The alias is a browser convenience, not a second site: it answers
-            # with a redirect to the apex, so one canonical cover name serves
+            # with a redirect to the domain, so one canonical cover name serves
             # the page and the certificate carries both.
             if [[ "$cover_name" == "www.$cover_domain" ]]; then
                 cover_alias="$cover_name"
@@ -708,7 +708,7 @@ generate_decoy_vhost() {
     listen_directive=$(render_nginx_listen_ssl_http2 "127.0.0.1:9443" "proxy_protocol" "$nginx_bin") || return 1
 
     cat > "$out_file" <<EOF || return 1
-# Managed by GoWave Auto NGINX: REALITY Fallback Camouflage Decoy
+# Managed by GoWave Auto NGINX: REALITY Fallback Cover Site
 log_format gowave_cover 'cover \$time_iso8601 \$remote_addr \$status';
 server {
     $listen_directive
@@ -727,7 +727,7 @@ server {
     error_page 404 /404.html;
 
     # Dedicated probe security audit log recording PROXY-restored remote_addr
-    access_log $DECOY_ACCESS_LOG gowave_cover;
+    access_log $COVER_ACCESS_LOG gowave_cover;
     error_log /dev/null;
 
     location / {
@@ -738,7 +738,7 @@ EOF
     if [[ -n "$cover_alias" ]]; then
         cat >> "$out_file" <<EOF || return 1
 
-# The verified alias redirects to the apex. The certificate still names it, and
+# The verified alias redirects to the domain. The certificate still names it, and
 # a challenge over port 80 is answered by the port-80 vhost, not here.
 server {
     $listen_directive
@@ -752,7 +752,7 @@ server {
     ssl_certificate $live_dir/fullchain.pem;
     ssl_certificate_key $live_dir/privkey.pem;
 
-    access_log $DECOY_ACCESS_LOG gowave_cover;
+    access_log $COVER_ACCESS_LOG gowave_cover;
     error_log /dev/null;
 
     location / {
@@ -775,7 +775,7 @@ generate_vision_fallback_vhost() {
     fi
 
     cat > "$out_file" <<EOF || return 1
-# Managed by GoWave Auto NGINX: VLESS XTLS Vision Fallback Cover Site
+# Managed by GoWave Auto NGINX: VLESS TLS Vision Fallback Cover Site
 log_format gowave_vision_cover 'cover \$time_iso8601 \$remote_addr \$status';
 server {
     listen 127.0.0.1:9444 proxy_protocol;
@@ -1214,7 +1214,7 @@ PY
 }
 
 configure_certbot_deploy_hook() {
-    local tx_id="${1:-master_install}"
+    local tx_id="${1:-panel_install}"
     local hook_dir="/etc/letsencrypt/renewal-hooks/deploy"
     local hook_file="$hook_dir/gowave-nginx.sh"
 
@@ -1521,7 +1521,7 @@ PY
 # record_domain_ownership STATE_FILE ROLE PANEL_NAME REALITY_NAME VISION_NAME COVER_NAME COVER_WWW
 #
 # Records which owned name serves which role and which certificate carries it,
-# so a migration or resume reads the selection instead of re-deriving an apex
+# so a migration or resume reads the selection instead of re-deriving a domain
 # from a transport name. Nothing here is a secret: names and the alias choice
 # are exactly what the operator already sees on the review screen.
 record_domain_ownership() {
@@ -1550,8 +1550,8 @@ if os.path.exists(state_path):
         state = json.load(handle)
 if not isinstance(state, dict):
     raise SystemExit("state.json is not an object; refusing to record domain ownership.")
-if role not in {"master", "worker"}:
-    raise SystemExit("domain ownership records a master or a worker role.")
+if role not in {"panel", "node"}:
+    raise SystemExit("domain ownership records a panel or a node role.")
 cover_alias = "www." + cover_name if cover_name and cover_www == "yes" else ""
 names = {"panel": panel_name, "reality": reality_name}
 if vision_name:
@@ -1572,8 +1572,8 @@ PY
 }
 
 # The domain names this host recorded when it was installed, one TAB-separated
-# line: panel, reality, vision, cover apex, cover alias choice. A domain change
-# repoints the Panel and REALITY names only; the cover apex stays the name that
+# line: panel, reality, vision, cover domain, cover alias choice. A domain change
+# repoints the Panel and REALITY names only; the cover domain stays the name that
 # was recorded, because it may be the only owned name the deployment has. Prints
 # nothing when no ownership was ever recorded or the file is unreadable.
 recorded_domain_names() {

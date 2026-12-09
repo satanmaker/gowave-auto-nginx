@@ -2,21 +2,21 @@
 """Suite nonroot: a failed node add is INCOMPLETE until both sides are verified.
 
 ``TXN-03`` is §Signal-Safe and Verifiable Transaction Compensation in
-``openspec/specs/podman-e2e/spec.md``: when the Worker
+``openspec/specs/podman-e2e/spec.md``: when the Node
 compensation succeeds but the Panel API rollback fails, or the other way round,
-Master retains both recovery records, reports the overall operation as
+Panel retains both recovery records, reports the overall operation as
 INCOMPLETE, and MUST NOT mark the transaction rolled back or committed until both
 sides are verified.
 
-The Master answers that with ``finalize_failed_node_add``, which asks each side
+The Panel answers that with ``finalize_failed_node_add``, which asks each side
 for its verdict and hands both to ``modules.recovery.record_rollback_sides``. The
 order is the substance: the API rollback finalizes a clean rollback as
-``NODE_ADD_ROLLED_BACK`` itself, so a Worker failure recorded afterwards would be
+``NODE_ADD_ROLLED_BACK`` itself, so a Node failure recorded afterwards would be
 hidden behind that state unless the later writer is allowed to undo it.
 
-The case drives the shipped finalizer over a scratch tree, with a stub Worker
+The case drives the shipped finalizer over a scratch tree, with a stub Node
 script on one side and the product's own ``rollback_provisioning`` on the other.
-Each clause is damaged on its own — a Worker side that is never asked, one asked
+Each clause is damaged on its own — a Node side that is never asked, one asked
 for a different transaction, an API side that is never asked, a writer that
 marks the transaction rolled back regardless, one that records no sides, one that
 drops the API's refusal, one that keeps no record at all, a finalizer that
@@ -42,28 +42,28 @@ from modules import recovery  # noqa: E402
 from tools.podman_e2e import catalog, rollback_sides  # noqa: E402
 
 TOPOLOGIES = ("aio", "multi-node")
-DRIVER = rollback_sides.case_worker_and_api_rollback_are_both_required
+DRIVER = rollback_sides.case_node_and_api_rollback_are_both_required
 
 #: What each damage is meant to make the case say, so a probe that went red on
 #: an unrelated assertion is not read as a held clause.
 EXPECTED_REFUSALS = {
-    "finalizer-skips-the-worker-side":
-        "a verified Panel API rollback over a failed Worker restore was not left INCOMPLETE",
+    "finalizer-skips-the-node-side":
+        "a verified Panel API rollback over a failed Node restore was not left INCOMPLETE",
     "finalizer-skips-the-api-side":
-        "a verified Worker restore over a failed Panel API rollback was not left INCOMPLETE",
+        "a verified Node restore over a failed Panel API rollback was not left INCOMPLETE",
     "finalizer-reports-nothing":
         "the operation was not reported INCOMPLETE naming both sides",
     "finalizer-reports-success":
-        "a verified Panel API rollback over a failed Worker restore was not left INCOMPLETE",
+        "a verified Panel API rollback over a failed Node restore was not left INCOMPLETE",
     "finalizer-drops-the-aggregate-refusal":
         "the aggregate refusal an operator reads was not reported",
     "finalizer-forgets-the-transaction":
-        "the Worker rollback was asked to compensate a different transaction than the one "
+        "the Node rollback was asked to compensate a different transaction than the one "
         "the journal records",
     "finalizer-removes-the-journal":
         "the recovery record of the incomplete transaction was not retained",
     "writer-marks-rolled-back-anyway":
-        "a verified Panel API rollback over a failed Worker restore was not left INCOMPLETE",
+        "a verified Panel API rollback over a failed Node restore was not left INCOMPLETE",
     "writer-drops-the-sides":
         "the journal does not record both compensation sides",
     "writer-drops-the-api-refusal":
@@ -73,7 +73,7 @@ EXPECTED_REFUSALS = {
 }
 
 _SCRIPT_DAMAGES = (
-    "finalizer-skips-the-worker-side",
+    "finalizer-skips-the-node-side",
     "finalizer-skips-the-api-side",
     "finalizer-reports-nothing",
     "finalizer-reports-success",
@@ -88,13 +88,13 @@ _MODULE_DAMAGES = (
     "writer-keeps-no-record",
 )
 
-_WORKER_ATTEMPT = """    if ACME_TX_ID="$acme_tx_id" PANEL_IP="$panel_ip" PANEL_IPV6="$panel_ipv6" NODE_PORT="$node_port" SSH_KNOWN_HOSTS="$known_hosts" \\
+_NODE_ATTEMPT = """    if ACME_TX_ID="$acme_tx_id" PANEL_IP="$panel_ip" PANEL_IPV6="$panel_ipv6" NODE_PORT="$node_port" SSH_KNOWN_HOSTS="$known_hosts" \\
         VISION_DOMAIN="$vision_domain" \\
-        GOWAVE_WORKER_LEASE_TOKEN="${GOWAVE_WORKER_LEASE_TOKEN:-}" \\
-        "$SCRIPT_DIR/gowave-node-auto.sh" remote_rollback "$ip" "$ssh_port" "$worker_domain" "$reality_domain" "$ssh_user"; then
-        worker_status="ROLLED_BACK"
+        GOWAVE_NODE_LEASE_TOKEN="${GOWAVE_NODE_LEASE_TOKEN:-}" \\
+        "$SCRIPT_DIR/gowave-node-auto.sh" remote_rollback "$ip" "$ssh_port" "$node_domain" "$reality_domain" "$ssh_user"; then
+        node_status="ROLLED_BACK"
     else
-        echo "CRITICAL: Remote Worker host rollback failed; manual inspection required." >&2
+        echo "CRITICAL: Remote Node host rollback failed; manual inspection required." >&2
     fi
 """
 
@@ -110,11 +110,11 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
 """
 
 _INCOMPLETE_LINE = (
-    '        echo "CRITICAL: Node add \'$name\' is INCOMPLETE: Worker $worker_status, '
+    '        echo "CRITICAL: Node add \'$name\' is INCOMPLETE: Node $node_status, '
     'Panel API $api_status; both sides recorded in $JOURNAL_FILE." >&2\n'
 )
 _AGGREGATE_LINE = (
-    '        echo "CRITICAL: Rollback failed for Worker \'$name\'; recovery journal retained." >&2\n'
+    '        echo "CRITICAL: Rollback failed for Node \'$name\'; recovery journal retained." >&2\n'
 )
 
 
@@ -149,8 +149,8 @@ def _damage_script(damage):
     """The finalizer with one clause rewritten."""
     body = rollback_sides.AUTO_SCRIPT.read_text(encoding="utf-8")
 
-    if damage == "finalizer-skips-the-worker-side":
-        return _rewritten(body, _WORKER_ATTEMPT, '    worker_status="ROLLED_BACK"\n')
+    if damage == "finalizer-skips-the-node-side":
+        return _rewritten(body, _NODE_ATTEMPT, '    node_status="ROLLED_BACK"\n')
     if damage == "finalizer-skips-the-api-side":
         return _rewritten(body, _API_ATTEMPT, '    api_status="ROLLED_BACK"\n')
     if damage == "finalizer-reports-nothing":
@@ -175,19 +175,19 @@ def _damage_recovery(source, damage):
     if damage == "writer-marks-rolled-back-anyway":
         return _rewritten(
             source,
-            '    verified = worker_status == "ROLLED_BACK" and api_status == "ROLLED_BACK"\n',
+            '    verified = node_status == "ROLLED_BACK" and api_status == "ROLLED_BACK"\n',
             "    verified = True\n")
     if damage == "writer-drops-the-sides":
         return _rewritten(
             source,
-            '    data["rollback_sides"] = {"worker": worker_status, "api": api_status}\n',
+            '    data["rollback_sides"] = {"node": node_status, "api": api_status}\n',
             "")
     if damage == "writer-drops-the-api-refusal":
         return _rewritten(
             source,
-            '    data["rollback_sides"] = {"worker": worker_status, "api": api_status}\n',
+            '    data["rollback_sides"] = {"node": node_status, "api": api_status}\n',
             '    data.pop("rollback_error", None)\n'
-            '    data["rollback_sides"] = {"worker": worker_status, "api": api_status}\n')
+            '    data["rollback_sides"] = {"node": node_status, "api": api_status}\n')
     if damage == "writer-keeps-no-record":
         return _rewritten(
             source,
@@ -253,12 +253,12 @@ class TestRollbackSidesCase(unittest.TestCase):
     def test_both_failure_paths_go_through_one_finalizer(self):
         text = rollback_sides.AUTO_SCRIPT.read_text(encoding="utf-8")
         # The remote failure and the commit-record failure are the two ways a
-        # node add can end after the Worker was dispatched, and neither may
+        # node add can end after the Node was dispatched, and neither may
         # compensate on its own: a second copy is a second place to forget a side.
         self.assertEqual(text.count('finalize_failed_node_add "'), 2)
         cmd_node = text[text.index("cmd_node() {"):text.index("\ncmd_domain_change() {")]
         self.assertEqual(cmd_node.count('finalize_failed_node_add "'), 2)
-        # The registration failure runs before any Worker mutation, so it keeps
+        # The registration failure runs before any Node mutation, so it keeps
         # its own API-only rollback: the one inline call is that one, and it is
         # above the dispatch.
         dispatch = cmd_node.index("# 4. Dispatch remote deployment strictly via SSH stdin")
@@ -281,10 +281,10 @@ class TestRollbackSideRecord(unittest.TestCase):
 
     def _write(self, state):
         recovery.write_journal_atomically(self.journal, {
-            "transaction_id": "node_add_worker-1",
+            "transaction_id": "node_add_node-1",
             "op": "node_add",
             "state": state,
-            "node_name": "worker-1",
+            "node_name": "node-1",
             "timestamp": "2026-11-18T00:00:00Z",
             "entities": [],
         })
@@ -300,10 +300,10 @@ class TestRollbackSideRecord(unittest.TestCase):
     def test_an_unknown_side_status_is_refused(self):
         self._write("NODE_ADD_APPLYING")
         before = self.journal.read_text(encoding="utf-8")
-        for worker, api in (("PARTIAL", "ROLLED_BACK"), ("ROLLED_BACK", "DONE")):
-            with self.subTest(worker=worker, api=api):
+        for node, api in (("PARTIAL", "ROLLED_BACK"), ("ROLLED_BACK", "DONE")):
+            with self.subTest(node=node, api=api):
                 with self.assertRaises(recovery.JournalValidationError):
-                    recovery.record_rollback_sides(str(self.journal), worker, api)
+                    recovery.record_rollback_sides(str(self.journal), node, api)
         self.assertEqual(self.journal.read_text(encoding="utf-8"), before)
 
     def test_both_verified_finalizes_and_one_side_does_not(self):
@@ -317,7 +317,7 @@ class TestRollbackSideRecord(unittest.TestCase):
             str(self.journal), "ROLLED_BACK", "ROLLED_BACK"))
         data = json.loads(self.journal.read_text(encoding="utf-8"))
         self.assertEqual(data["state"], "NODE_ADD_ROLLED_BACK")
-        self.assertEqual(data["rollback_sides"], {"worker": "ROLLED_BACK", "api": "ROLLED_BACK"})
+        self.assertEqual(data["rollback_sides"], {"node": "ROLLED_BACK", "api": "ROLLED_BACK"})
 
 
 class TestRollbackSidesDamage(unittest.TestCase):
@@ -333,8 +333,8 @@ class TestRollbackSidesDamage(unittest.TestCase):
         self.assertIsNotNone(refusal, f"{damage} did not make TXN-03 refuse")
         self.assertIn(EXPECTED_REFUSALS[damage], refusal)
 
-    def test_a_finalizer_that_skips_the_worker_side_is_refused(self):
-        self.assert_refused("finalizer-skips-the-worker-side")
+    def test_a_finalizer_that_skips_the_node_side_is_refused(self):
+        self.assert_refused("finalizer-skips-the-node-side")
 
     def test_a_finalizer_that_skips_the_api_side_is_refused(self):
         self.assert_refused("finalizer-skips-the-api-side")

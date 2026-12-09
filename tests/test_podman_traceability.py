@@ -314,7 +314,7 @@ class TestTraceabilityRules(unittest.TestCase):
 
     def test_a_case_id_naming_an_undeclared_node_is_refused(self):
         table = copy.deepcopy(self.table)
-        self.row_in(table, "Worker data-plane traffic cannot bypass Worker")["cases"] = [
+        self.row_in(table, "Node data-plane traffic cannot bypass Node")["cases"] = [
             "MN-DP-edge-REALITY-xray"
         ]
         declared = dict(self.declared)
@@ -324,7 +324,7 @@ class TestTraceabilityRules(unittest.TestCase):
 
     def test_a_data_plane_id_without_a_client_is_refused(self):
         table = copy.deepcopy(self.table)
-        self.row_in(table, "Worker data-plane traffic cannot bypass Worker")["cases"] = [
+        self.row_in(table, "Node data-plane traffic cannot bypass Node")["cases"] = [
             "MN-DP-REALITY"
         ]
         declared = dict(self.declared)
@@ -349,8 +349,8 @@ class TestTraceabilityRules(unittest.TestCase):
             line for line in report.splitlines()
             if line.startswith("| Non-bypassable node egress attribution |")
         )
-        self.assertIn("`worker/REALITY/xray`", multi_row)
-        self.assertNotIn("`master/REALITY/xray`", multi_row)
+        self.assertIn("`node/REALITY/xray`", multi_row)
+        self.assertNotIn("`panel/REALITY/xray`", multi_row)
 
     def make_run(self, directory, count=10, status="PASS", vision="disabled"):
         """A run directory with the shape ``result.json`` actually has."""
@@ -555,8 +555,8 @@ class TestNamedBehaviours(unittest.TestCase):
                 cited.add(case_id)
         for case_id in (
             "SUB-SERVED", "SUB-UA-ABSENT", "SUB-UA-BLANK", "SUB-B64",
-            "SUB-JSON-SHAPES", "PODNET-MASTER-ADDR", "MN-SSHKEY", "MN-VISION",
-            "NGX-COVER-DERIVE", "NGX-COVER-UNRESOLVED", "DECOY-01",
+            "SUB-JSON-SHAPES", "PODNET-PANEL-ADDR", "MN-SSHKEY", "MN-VISION",
+            "NGX-COVER-DERIVE", "NGX-COVER-UNRESOLVED", "COVER-01",
             "NGX-COVER-SITE", "DNS-01",
         ):
             with self.subTest(case=case_id):

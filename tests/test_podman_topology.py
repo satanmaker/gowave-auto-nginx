@@ -362,7 +362,7 @@ class TestPodmanTopology(unittest.TestCase):
         self.assertEqual(environment["GOWAVE_ACME_TEST_CA_FILE"], "/fixtures/ca/acme-trust.pem")
         self.assertRegex(environment["GOWAVE_ACME_TEST_CA_SHA256"], r"^[0-9a-f]{64}$")
         self.assertEqual(environment["GOWAVE_TLS_CA_FILE"], "/fixtures/ca/issued-root.pem")
-        self.assertEqual(environment["GOWAVE_PODMAN_MASTER_ADDRESS"], instance.plan.target_ip)
+        self.assertEqual(environment["GOWAVE_PODMAN_PANEL_ADDRESS"], instance.plan.target_ip)
         self.assertEqual(environment["GOWAVE_PODMAN_NETWORK_CIDR"], instance.plan.subnet)
 
         target = run_for(podman.runs, instance.target_name)
@@ -596,7 +596,7 @@ class TestPanelOnlyTopology(unittest.TestCase):
     def test_the_mode_refuses_a_vision_domain_it_cannot_terminate(self):
         with self.assertRaises(ValueError) as caught:
             self.make(vision_domain="vision.testbed.internal")
-        self.assertIn("no XTLS domain", str(caught.exception))
+        self.assertIn("no Vision domain", str(caught.exception))
 
     def test_install_and_reinstall_keep_their_own_evidence(self):
         instance, podman = self.make(install_output="panel-only ok")
@@ -627,7 +627,7 @@ class TestPanelOnlyTopology(unittest.TestCase):
                 "PO-INSTALL", "DIST-RUNTIME", "DIST-RUNTIME-REFUSED",
                 "PO-HOST", "PO-UNREACHABLE", "PO-FIREWALL", "PO-API",
                 "PO-SQUAD", "PO-SQUAD-REFUSED",
-                # The add-node refusal needs a Panel and no Worker, so both
+                # The add-node refusal needs a Panel and no Node, so both
                 # topologies run it: Panel-only is where the mutation boundary it
                 # asserts stays crossed by construction.
                 "MN-ADD-NODE-REFUSED",
@@ -650,7 +650,7 @@ class TestPanelOnlyTopology(unittest.TestCase):
         return caught.exception.code, err.getvalue()
 
     def test_the_vision_flags_are_refused_before_any_container(self):
-        for flag in ("--vision", "--worker-vision"):
+        for flag in ("--vision", "--node-vision"):
             with self.subTest(flag=flag):
                 code, err = self._refused(["--topology", "panel-only", flag])
                 self.assertEqual(code, 2)

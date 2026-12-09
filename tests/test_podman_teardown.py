@@ -62,7 +62,7 @@ class TestTeardownCase(unittest.TestCase):
                 self.assertEqual(evidence["request_schema_version"], 1)
                 self.assertEqual(
                     evidence["request_keys"],
-                    "action,master,schema_version,test_run_id,worker",
+                    "action,node,panel,schema_version,test_run_id",
                 )
                 self.assertEqual(evidence["restored_status"], "INCOMPLETE")
                 self.assertEqual(evidence["baseline_comparison"], "MATCHED")
@@ -98,7 +98,7 @@ class TestTeardownCase(unittest.TestCase):
         def contacts_the_host(config, run_id, **kwargs):
             result = real(config, run_id, **kwargs)
             if result.get("policy") == "PRESERVE":
-                kwargs["master_ssh"].master_ip
+                kwargs["panel_ssh"].panel_ip
             return result
 
         refusal = self.refuse(
@@ -160,7 +160,7 @@ class TestTeardownCase(unittest.TestCase):
 
         def accepts_an_unrestored_host(config, run_id, **kwargs):
             result = real(config, run_id, **kwargs)
-            if "did not report the master as restored" in str(result.get("error") or ""):
+            if "did not report the panel as restored" in str(result.get("error") or ""):
                 return {**result, "status": "INCOMPLETE", "error": ""}
             return result
 

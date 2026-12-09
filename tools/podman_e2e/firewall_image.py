@@ -8,7 +8,7 @@ them as they were — every original rule, every default policy and the enabled
 state — and not merely the four rules this install added removed from whatever
 is left.
 
-The Worker payload answers that with a before-image taken inside
+The Node payload answers that with a before-image taken inside
 ``configure_firewall`` before the first rule changes: ``firewall_image capture``
 writes the enabled state, the three default policies, the rule text, the IPv4
 and IPv6 kernel dumps and the UFW configuration files it may rewrite into the
@@ -33,7 +33,7 @@ from tools.podman_e2e.runner import CaseBlocked, require
 CASE_ID = "OWN-03"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-WORKER_INSTALLER = REPO_ROOT / "gowave-node-auto.sh"
+NODE_INSTALLER = REPO_ROOT / "gowave-node-auto.sh"
 
 _SENTENCES = {
     "image_is_per_transaction":
@@ -87,7 +87,7 @@ render() {
         # A firewall that was never switched on answers with its status and
         # nothing else: no Default line and no rule table, because no policy is
         # in force. Printing them here would hide a capture that cannot read a
-        # host whose UFW has never been enabled — the state of every new Worker.
+        # host whose UFW has never been enabled — the state of every new Node.
         printf 'Status: inactive\n'
         return
     fi
@@ -305,9 +305,9 @@ config_before=$(digest "$FAKE_ROOT/etc/default/ufw")
 ufw status verbose > "$work/status.before"
 
 # 1. The image belongs to the transaction, and taking it changes nothing.
-ACME_TX_ID="worker_install_casetx"
+ACME_TX_ID="node_install_casetx"
 image=$(firewall_before_image "$FAKE_ROOT/var/lib/gowave-auto-nginx")
-report image_is_per_transaction "$(case "$image" in */var/lib/gowave-auto-nginx/recovery/worker_install_casetx/firewall-before-image) echo 1;; *) echo 0;; esac)"
+report image_is_per_transaction "$(case "$image" in */var/lib/gowave-auto-nginx/recovery/node_install_casetx/firewall-before-image) echo 1;; *) echo 0;; esac)"
 record_firewall_before_image "$FAKE_ROOT" "$image" >/dev/null 2>"$work/capture.err"
 capture_rc=$?
 report capture_mutates_nothing "$([[ "$capture_rc" -eq 0 && ! -s "$FAKE_STATE/mutations.log" ]] && echo 1 || echo 0)"
@@ -484,13 +484,13 @@ def _function_body(path: Path, signature: str) -> str:
 
 def guard_functions(path: Path = None) -> str:
     """The four shipped functions the case drives, in the order they appear."""
-    source = path or WORKER_INSTALLER
+    source = path or NODE_INSTALLER
     return "".join(_function_body(source, signature) for signature in _FUNCTION_SIGNATURES)
 
 
 def image_body(path: Path = None) -> str:
     """The one heredoc the payload and the rollback script must agree on."""
-    source = (path or WORKER_INSTALLER).read_text(encoding="utf-8")
+    source = (path or NODE_INSTALLER).read_text(encoding="utf-8")
     start = source.index("<<'FIREWALL_IMAGE_PY'\n") + len("<<'FIREWALL_IMAGE_PY'\n")
     end = source.index("\nFIREWALL_IMAGE_PY\n", start)
     return source[start:end]
@@ -592,15 +592,15 @@ def case_panel_firewall_policy_is_preserved(product: Any, run: Any) -> Dict[str,
     return evidence
 
 
-def case_worker_firewall_policy_is_preserved(product: Any, run: Any) -> Dict[str, Any]:
-    """OWN-03 on the multi-node contour: the before-image run on the Worker."""
+def case_node_firewall_policy_is_preserved(product: Any, run: Any) -> Dict[str, Any]:
+    """OWN-03 on the multi-node contour: the before-image run on the Node."""
     host = getattr(product, "topology", None)
-    if host is None or not getattr(host, "worker_name", ""):
+    if host is None or not getattr(host, "node_name", ""):
         raise CaseBlocked(
-            f"{CASE_ID}: this case needs the worker container the run created, and no "
-            "topology with a worker exists yet"
+            f"{CASE_ID}: this case needs the node container the run created, and no "
+            "topology with a node exists yet"
         )
-    result = product.podman.exec_bash(host.worker_name, driver_script(), check=False, timeout=300)
+    result = product.podman.exec_bash(host.node_name, driver_script(), check=False, timeout=300)
     facts = _facts(result, list(EVIDENCE))
     evidence = {
         "image_is_per_transaction": facts["image_is_per_transaction"],
