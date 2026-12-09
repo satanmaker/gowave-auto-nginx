@@ -8384,16 +8384,16 @@ Select language / Выберите язык [en/ru]: Select deployment scheme (w
 1) Panel and one node on this server — for evaluation and personal use. Losing this server loses the Panel and its only node.
 2) Panel here, nodes on separate servers — recommended for failure isolation. This server manages the nodes and carries no client traffic.
 3) Panel and one node here, more nodes elsewhere — not recommended: losing this server takes out the Panel and one of the nodes.
-> Panel domain (the address you open in a browser): Cover domain (a different host that answers probes to the Panel domain): Enable VLESS + XTLS Vision for panel.invalid? [y/N]: Email for Let's Encrypt notices (not the Panel login): How many remote nodes should be onboarded? Node 1 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 1 cover domain (the REALITY SNI): Enable VLESS + XTLS Vision for node-1.invalid? [y/N]: Node 2 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 2 cover domain (the REALITY SNI): node-2.invalid is already used by an answer you already gave in this card in this plan.
-Node 2 cover domain (the REALITY SNI): cdn1.invalid is already used by node 1 cover domain in this plan.
-Node 2 cover domain (the REALITY SNI): Enable VLESS + XTLS Vision for node-2.invalid? [y/N]: Do all hosts share one registered domain? [y/N]: Choice: Retry onboarding for node-2.invalid now? [y/N]: Choice: Select option [0-9]: """
+> Panel domain (browser address; API, subscriptions, shared TLS transports, and local Hysteria2 over UDP/443): REALITY domain (SNI; unauthenticated probes receive the Cover site): Enable VLESS TLS Vision for panel.invalid? [y/N]: Email for Let's Encrypt notices (not the Panel login): How many remote nodes should be onboarded? Node 1 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 1 REALITY domain (the REALITY SNI): Enable VLESS TLS Vision for node-1.invalid? [y/N]: Node 2 primary domain (XHTTP, WS and gRPC plus its static cover; no Panel runs here): Node 2 REALITY domain (the REALITY SNI): node-2.invalid is already used by an answer you already gave in this card in this plan.
+Node 2 REALITY domain (the REALITY SNI): cdn1.invalid is already used by node 1 REALITY domain in this plan.
+Node 2 REALITY domain (the REALITY SNI): Enable VLESS TLS Vision for node-2.invalid? [y/N]: Do all hosts share one registered domain? [y/N]: Choice: Retry onboarding for node-2.invalid now? [y/N]: Choice: Select option [0-9]: """
 
 WIZARD_FLOW_OUTPUT = f"""\
 PLAN-BEGIN
 Installation plan:
-  Panel: panel=panel.invalid cover=cdn.invalid XTLS=none
-  node 1: transport=node-1.invalid cover=cdn1.invalid XTLS=none
-  node 2: transport=node-2.invalid cover=cdn2.invalid XTLS=none
+  Panel: panel=panel.invalid reality=cdn.invalid Vision=none
+  node 1: transport=node-1.invalid reality=cdn1.invalid Vision=none
+  node 2: transport=node-2.invalid reality=cdn2.invalid Vision=none
 Certificates this plan spends: 6
 Exit country: asked of each node after it serves, so nothing here contacts a country service
 Node names: asked of each node during its onboarding, after its exit country
@@ -8625,9 +8625,9 @@ class TestWizardFlowCase(unittest.TestCase):
 
     def test_a_refusal_that_repeats_the_whole_card_fails_the_case(self):
         damaged = WIZARD_FLOW_STDERR.replace(
-            "Panel domain (the address you open in a browser): ",
-            "Panel domain (the address you open in a browser): "
-            "Panel domain (the address you open in a browser): ",
+            "Panel domain (browser address; API, subscriptions, shared TLS transports, and local Hysteria2 over UDP/443): ",
+            "Panel domain (browser address; API, subscriptions, shared TLS transports, and local Hysteria2 over UDP/443): "
+            "Panel domain (browser address; API, subscriptions, shared TLS transports, and local Hysteria2 over UDP/443): ",
         )
         with self.assertRaises(AssertionError) as caught:
             self.flow(stderr=damaged)
@@ -8635,7 +8635,7 @@ class TestWizardFlowCase(unittest.TestCase):
 
     def test_a_refusal_that_does_not_name_the_colliding_role_fails_the_case(self):
         damaged = WIZARD_FLOW_STDERR.replace(
-            "cdn1.invalid is already used by node 1 cover domain in this plan.", "",
+            "cdn1.invalid is already used by node 1 REALITY domain in this plan.", "",
         )
         with self.assertRaises(AssertionError) as caught:
             self.flow(stderr=damaged)
