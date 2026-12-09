@@ -9,7 +9,7 @@ The live two-VPS acceptance run is launched from the operator's Linux workstatio
 - OpenSSH client tools (ssh, ssh-keygen), curl, dig, openssl, and timeout.
 - Xray and Mihomo client binaries on the Control Machine. The example config pins `XRAY_CLIENT_VERSION=26.11.9` and `MIHOMO_CLIENT_VERSION=1.19.34`, so preflight requires exactly those builds; set a different tag (or `latest`) there to accept another one.
 - Both freshly provisioned disposable VPS instances must be reachable over SSH and have tcpdump and coreutils timeout installed and executable by root. The controller does not install these target-side tools; preflight rejects a target that lacks either one instead of failing later in the traffic phase.
-- DNS records for the four required domains must resolve to the corresponding target IPv4 addresses. Optional Master and Worker Vision domains are independent.
+- DNS records for the four required domains must resolve to the corresponding target IPv4 addresses. Optional Panel server and Node Vision domains are independent.
 
 ## Install and launch
 
@@ -20,7 +20,7 @@ python -m pip install -r tools/requirements-live-vps.txt
 python3 tools/run_live_vps.py
 ```
 
-The interactive entrypoint collects Master and Worker public IPv4 addresses, SSH ports and root logins, the required Master Panel/REALITY and Worker NGINX/REALITY domains, and independent optional Master/Worker Vision domains. The controller defaults to Let's Encrypt staging. Production requires an explicit mode selection and a second typed confirmation.
+The interactive entrypoint collects Panel server and Node public IPv4 addresses, SSH ports and root logins, the required Panel server Panel/REALITY and Node NGINX/REALITY domains, and independent optional Panel server/Node Vision domains. The controller defaults to Let's Encrypt staging. Production requires an explicit mode selection and a second typed confirmation.
 
 Run a non-deploying eligibility check first with `python3 tools/run_live_vps.py --mode preflight`. This performs local tool/DNS checks, bootstraps temporary SSH access only after out-of-band host-key confirmation, executes the runner's read-only remote baseline checks, then revokes the temporary keys. It does not install GoWave or modify GoWave services. Use `--mode full` (the default) only after preflight passes and both targets are confirmed disposable.
 
@@ -51,7 +51,7 @@ Panel and Node are pinned like the core: an unset `GOWAVE_PANEL_VERSION` install
 - Use freshly provisioned disposable VPS instances only. Preflight rejects occupied GoWave directories, conflicting services, and required listeners before deployment.
 - DNS validation checks all configured domains and rejects unexpected A/AAAA answers or resolver disagreement.
 - The runner requires pinned software versions, TLS trust, and a clean repository worktree. The local Xray and Mihomo binaries must match their configured versions.
-- Every Xray and Mihomo proxy request is bracketed by simultaneous inbound tcpdump captures on Master and Worker. The capture filter names only the exact destination port of the tested proxy service (excluding each host's SSH destination port); it deliberately contains no source address. Attribution is decided after the capture from the source addresses tcpdump actually saw, compared against the control machine's IPv4 as each target reports it on its own SSH session (`SSH_CONNECTION`). This is what makes the check independent of VPN split tunnelling and carrier-grade NAT, where different destinations — and sometimes different flows — leave through different public addresses. A public echo service such as api.ipify.org is never consulted: it answers from an address that does not reach the VPS.
+- Every Xray and Mihomo proxy request is bracketed by simultaneous inbound tcpdump captures on Panel server and Node. The capture filter names only the exact destination port of the tested proxy service (excluding each host's SSH destination port); it deliberately contains no source address. Attribution is decided after the capture from the source addresses tcpdump actually saw, compared against the control machine's IPv4 as each target reports it on its own SSH session (`SSH_CONNECTION`). This is what makes the check independent of VPN split tunnelling and carrier-grade NAT, where different destinations — and sometimes different flows — leave through different public addresses. A public echo service such as api.ipify.org is never consulted: it answers from an address that does not reach the VPS.
 - A traffic case is PASS only when the intended VPS receives at least one matching inbound packet, the other VPS receives zero matching packets, and the observed egress IPv4 matches the expected VPS egress. Traffic observed on the wrong VPS is FAIL; an empty capture, or a capture whose packets all came from an address other than the reported control IPv4, is INCOMPLETE. Non-matching source addresses are recorded as `observed_other_sources`, so a rotated VPN exit shows up as an explicit address mismatch instead of a silent zero.
 - Captures have a 45-second hard lifetime as a crash-safety bound. Only packet counts and evidence metadata are persisted; packet payloads and PCAP files are not.
 - `TRAFFIC_TIMEOUT` bounds each Xray and Mihomo egress request and also derives the curl connect budget (half the timeout, never below 10 seconds). Xray and Go cache no resolver answers, so a single dropped UDP/53 query costs a full 5-second stall; both VPS receive the same DNS-over-TLS hardening as a normal install — `best-effort` by default, strict only when `GOWAVE_DOT_POLICY=required` — so tunnel setup does not race the resolver.
@@ -60,9 +60,9 @@ Panel and Node are pinned like the core: an unset `GOWAVE_PANEL_VERSION` install
 
 ## Local Multi-Node Podman transport acceptance
 
-Run `sudo tests/podman_testbed.sh multi-node` on a Linux host with rootful Podman. The target builds the systemd test image and creates an isolated three-container network (Control, Master, Worker). It verifies a pinned-key Master-to-Worker root SSH command, a real TLS 1.3 mTLS request, rejection of absent and untrusted client certificates, and Worker TCP/3002 source filtering (Master allowed, Control dropped). The workflow executes this test on GitHub Actions as a separate job.
+Run `sudo tests/podman_testbed.sh multi-node` on a Linux host with rootful Podman. The target builds the systemd test image and creates an isolated three-container network (Control, Panel server, Node). It verifies a pinned-key Panel server-to-Node root SSH command, a real TLS 1.3 mTLS request, rejection of absent and untrusted client certificates, and Node TCP/3002 source filtering (Panel server allowed, Control dropped). The workflow executes this test on GitHub Actions as a separate job.
 
-This is a transport/firewall integration test, not a substitute for live GoWave acceptance: it does not install the GoWave Panel/Node binaries, register a Worker through the Panel API, validate subscription payloads, or exercise Xray/Mihomo client proxy traffic. Those assertions remain in the two-disposable-VPS Live E2E.
+This is a transport/firewall integration test, not a substitute for live GoWave acceptance: it does not install the GoWave Panel/Node binaries, register a Node through the Panel API, validate subscription payloads, or exercise Xray/Mihomo client proxy traffic. Those assertions remain in the two-disposable-VPS Live E2E.
 
 ## Results and acceptance boundary
 

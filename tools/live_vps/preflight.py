@@ -23,10 +23,10 @@ from .deployment import output_matches_expected_version
 REQUIRED_PORTS_DEFAULT = [80, 443, 3000, 3001, 3002, 7443, 8443, 9443, 10001, 10002, 10003]
 VISION_PORTS = [8444, 9444]
 
-#: Paths a Master-side install leaves behind that the product does not state in
-#: one place. The Worker side is read from the product instead (see
-#: `declared_worker_paths`).
-MASTER_RESIDUE_PATHS = [
+#: Paths a Panel-side install leaves behind that the product does not state in
+#: one place. The Node side is read from the product instead (see
+#: `declared_node_paths`).
+PANEL_RESIDUE_PATHS = [
     "/opt/gowave",
     "/opt/gowave-auto-nginx",
     "/var/lib/gowave-auto-nginx",
@@ -35,10 +35,10 @@ MASTER_RESIDUE_PATHS = [
 ]
 
 
-def declared_worker_paths() -> List[str]:
-    """The Worker paths the product says it creates and its rollback removes.
+def declared_node_paths() -> List[str]:
+    """The Node paths the product says it creates and its rollback removes.
 
-    `worker_mutation_targets()` in `gowave-node-auto.sh` is the product's own
+    `node_mutation_targets()` in `gowave-node-auto.sh` is the product's own
     answer to "what does an install touch", and the gate needs the same answer:
     a copy restated here drifted twice, and `/var/lib/gowave-auto-nginx` and
     `/usr/local/bin/gowave-node` each reached a live run as residue the gate had
@@ -47,14 +47,14 @@ def declared_worker_paths() -> List[str]:
     not something to paper over here.
     """
     script = (Path(__file__).resolve().parents[2] / "gowave-node-auto.sh").read_text(encoding="utf-8")
-    blocks = re.findall(r"cat <<'WORKER_TARGETS'\n(.*?)\nWORKER_TARGETS\n", script, re.S)
+    blocks = re.findall(r"cat <<'NODE_TARGETS'\n(.*?)\nNODE_TARGETS\n", script, re.S)
     if not blocks:
-        raise AssertionError("worker_mutation_targets() no longer declares a 'WORKER_TARGETS' block")
+        raise AssertionError("node_mutation_targets() no longer declares a 'NODE_TARGETS' block")
     declared = blocks[0].split()
     for index, block in enumerate(blocks[1:], start=2):
         if block.split() != declared:
             raise AssertionError(
-                f"WORKER_TARGETS copy {index} disagrees with the product's first copy: "
+                f"NODE_TARGETS copy {index} disagrees with the product's first copy: "
                 f"{sorted(set(block.split()) ^ set(declared))}"
             )
     return [path for path in declared if path.startswith("/")]
@@ -241,10 +241,10 @@ def collect_remote_baseline(ssh: SSHClient) -> Dict[str, Any]:
     manifest["listening_ports"] = sorted(listening_ports)
 
     # 4. Existing GoWave paths. A stale install leaves paths the next install
-    #    refuses — its recovery root, an unowned Worker binary — so a host that
-    #    carries any of them is not disposable. The Worker side is read from the
+    #    refuses — its recovery root, an unowned Node binary — so a host that
+    #    carries any of them is not disposable. The Node side is read from the
     #    product's own target list rather than restated here.
-    gowave_dirs = list(dict.fromkeys(MASTER_RESIDUE_PATHS + declared_worker_paths()))
+    gowave_dirs = list(dict.fromkeys(PANEL_RESIDUE_PATHS + declared_node_paths()))
     r = ssh.run(f"for d in {' '.join(gowave_dirs)}; do if [ -e \"$d\" ]; then echo \"$d\"; fi; done")
     existing_dirs = [d.strip() for d in r.stdout.splitlines() if d.strip()]
     manifest["existing_gowave_dirs"] = existing_dirs
@@ -438,12 +438,12 @@ while os.read(0, 1):
 
 
 class RemotePairLock:
-    """Authoritative remote locks on Master and Worker held over dedicated SSH sessions.
+    """Authoritative remote locks on Panel and Node held over dedicated SSH sessions.
     Acquires locks in deterministic host address order and generates re-entrant leases.
     """
 
-    def __init__(self, master_ssh: SSHClient, worker_ssh: SSHClient, run_id: str = "live_vps_run"):
-        self.clients = [master_ssh, worker_ssh]
+    def __init__(self, panel_ssh: SSHClient, node_ssh: SSHClient, run_id: str = "live_vps_run"):
+        self.clients = [panel_ssh, node_ssh]
         # Sort in deterministic address order to avoid deadlocks
         self.clients.sort(key=lambda c: c.host)
         self.run_id = run_id

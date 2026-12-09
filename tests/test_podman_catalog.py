@@ -68,7 +68,7 @@ class TestImplementationRegistry(unittest.TestCase):
             ("aio", {}),
             ("aio", {"vision": True}),
             ("multi-node", {}),
-            ("multi-node", {"vision": True, "worker_vision": True}),
+            ("multi-node", {"vision": True, "node_vision": True}),
         ):
             with self.subTest(topology=topology, **kwargs):
                 built = self.suite_ids(topology, **kwargs)
@@ -95,7 +95,7 @@ class TestImplementationRegistry(unittest.TestCase):
         self.assertEqual(
             self.registry["AIO-DP-REALITY-xray"]["aio"]["driver"], "aio:_data_plane_case",
         )
-        for node in ("master", "worker"):
+        for node in ("panel", "node"):
             with self.subTest(node=node):
                 self.assertEqual(
                     self.registry[f"MN-DP-{node}-REALITY-xray"]["multi-node"]["driver"],
@@ -460,7 +460,7 @@ class TestEntrypointRefusesAnUnknownSuite(unittest.TestCase):
                 executed["ran"] = True
                 return 0
 
-        def suite(podman, topology, distribution, vision=False, worker_vision=False, **kwargs):
+        def suite(podman, topology, distribution, vision=False, node_vision=False, **kwargs):
             return [Case("AIO-NOT-A-CASE", "aio", lambda context: {})]
 
         patchers = [

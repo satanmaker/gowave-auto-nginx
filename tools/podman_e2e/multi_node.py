@@ -1,13 +1,13 @@
-"""Multi-Node product E2E: one Master, one Worker, real clients, no mocks.
+"""Multi-Node product E2E: one Panel, one Node, real clients, no mocks.
 
-The Master is the All-in-One host the operator installs in the single-node
-suite; the Worker is a separate clean systemd host, provisioned only through
-``gowave-auto.sh node add`` from the Master. Nothing here reproduces a product
+The Panel is the All-in-One host the operator installs in the single-node
+suite; the Node is a separate clean systemd host, provisioned only through
+``gowave-auto.sh node add`` from the Panel. Nothing here reproduces a product
 installation or registration step: the harness creates disposable hosts, pins
 the SSH identity an operator would establish out of band, and then observes.
 
 The cases are split the way the product operations are: the install provisions
-the Master, ``node add`` registers and deploys the Worker, and everything after
+the Panel, ``node add`` registers and deploys the Node, and everything after
 them only observes. A case that would need to provision something itself blocks
 instead, because a second provisioning path would stop being the product the
 operator ships.
@@ -47,25 +47,25 @@ from tools.podman_e2e import (
     signal_compensation,
     skip_policy, staging_trust, status, teardown, tls_anchors, topology, transaction_recovery,
     trust_bundle,
-    vision as vision_policy, worker_journal,
+    vision as vision_policy, node_journal,
 )
 from tools.podman_e2e.podman import wait_until
 from tools.podman_e2e.runner import Case, CaseBlocked, CaseIncomplete, require
-# The same rule the live runner applies to a pin it configured, so the Worker's
-# core and the Master's are held to one definition of "the configured version".
+# The same rule the live runner applies to a pin it configured, so the Node's
+# core and the Panel's are held to one definition of "the configured version".
 from tools.live_vps.versions import output_matches_expected_version, version_token
 
 INSTALL_CASE_ID = "MN-INSTALL"
-NODE_ADD_CASE_ID = "WRK-04"
+NODE_ADD_CASE_ID = "NODE-04"
 ARGV_OBSERVER_CASE_ID = "MN-ARGV-OBSERVER"
-WORKER_STATE_CASE_ID = "WRK-05"
-WORKER_CONFIG_CASE_ID = "WRK-06"
-MASTER_ADDRESS_CASE_ID = "PODNET-MASTER-ADDR"
+NODE_STATE_CASE_ID = "NODE-05"
+NODE_CONFIG_CASE_ID = "NODE-06"
+PANEL_ADDRESS_CASE_ID = "PODNET-PANEL-ADDR"
 MANAGEMENT_DENIAL_CASE_ID = "FW-01"
 DENIAL_CLASSIFICATION_CASE_ID = "FW-02"
-# FW-03 asks the same question of the Master's own rule set that FW-01 asks of
-# the Worker's: which origin reaches which port, proven by real connections.
-MASTER_ACCESS_CASE_ID = "FW-03"
+# FW-03 asks the same question of the Panel's own rule set that FW-01 asks of
+# the Node's: which origin reaches which port, proven by real connections.
+PANEL_ACCESS_CASE_ID = "FW-03"
 REVOCATION_CASE_ID = "MN-REVOKE"
 OUTAGE_CASE_ID = "MN-OUTAGE"
 RESTART_CASE_ID = "MN-RESTART"
@@ -74,7 +74,7 @@ SSH_KEY_CASE_ID = "MN-SSHKEY"
 MATRIX_CASE_ID = "MN-MATRIX"
 EGRESS_CASE_ID = "MN-EGRESS"
 ENV_CONTRACT_CASE_ID = "MN-ENV-CONTRACT"
-# Partial success: one Worker fails, another succeeds, Panel continues.
+# Partial success: one Node fails, another succeeds, Panel continues.
 PARTIAL_SUCCESS_CASE_ID = "MN-PARTIAL-SUCCESS"
 # Add-node refused by Panel API verification failure.
 ADD_NODE_REFUSED_CASE_ID = "MN-ADD-NODE-REFUSED"
@@ -84,15 +84,15 @@ WIZARD_FLOW_CASE_ID = "MN-WIZARD-FLOW"
 # One requirement, one case id: the AIO suite runs the same contract on its own
 # host, and a cluster runs it on both roles.
 NGINX_CONFIG_CASE_ID = aio.NGX_CONFIG_CASE_ID
-# A cluster renders two decoys from two scripts, so the apex decision is asserted
-# on both roles instead of on whichever one is cheaper to read: the Master has
-# one, and the Worker must not.
+# A cluster renders two covers from two scripts, so the apex decision is asserted
+# on both roles instead of on whichever one is cheaper to read: the Panel has
+# one, and the Node must not.
 COVER_DERIVE_CASE_ID = "NGX-COVER-DERIVE"
 MTLS_TIMEOUT_SECONDS = 300
 MATRIX_TIMEOUT_SECONDS = 120
 EGRESS_TIMEOUT_SECONDS = 300
 DENIAL_TIMEOUT_SECONDS = 300
-# Every port the Master install's own rule set names, plus the panel vhost it
+# Every port the Panel install's own rule set names, plus the panel vhost it
 # never publishes: the operator's SSH port, the ACME/web pair, the local node
 # port the All-in-One install isolates, and the loopback-only panel API.
 FIREWALL_PORTS: Sequence[int] = (
@@ -109,8 +109,8 @@ FIREWALL_ATTEMPT_TIMEOUT_SECONDS = 5
 FIREWALL_TIMEOUT_SECONDS = 300
 # FW-04 asks the same question through the other address family. The product
 # decides from the kernel whether to publish IPv6 listeners and to mirror its
-# rules onto ip6tables, so the run keeps one dual-stack role (the Master) and one
-# IPv4-only role (the Worker) and reads both branches in a single run.
+# rules onto ip6tables, so the run keeps one dual-stack role (the Panel) and one
+# IPv4-only role (the Node) and reads both branches in a single run.
 IPV6_CASE_ID = "FW-04"
 IPV6_PUBLISHED_PORTS: Sequence[int] = (denial.SSH_PORT, denial.HTTP_PORT, denial.HTTPS_PORT)
 IPV6_ATTEMPT_TIMEOUT_SECONDS = 5
@@ -118,32 +118,32 @@ IPV6_TIMEOUT_SECONDS = 300
 # The cover case runs one function table and reads one vhost per role; the ceiling
 # is a hang guard for those four `podman exec` calls, not a budget.
 COVER_DERIVE_TIMEOUT_SECONDS = 180
-# The Master's cover apex is the name the operator selected, so the deployed
+# The Panel's cover domain is the name the operator selected, so the deployed
 # decision is asked with each documented input rather than with a derived one:
 # no selection, the selected apex, the Panel's own name and a value that is not
 # a hostname. Nothing here is a suffix guess.
-MASTER_COVER_SELECTIONS: Dict[str, str] = {
+PANEL_COVER_SELECTIONS: Dict[str, str] = {
     "": "",
-    topology.COVER_APEX: topology.COVER_APEX,
+    topology.COVER_DOMAIN: topology.COVER_DOMAIN,
     topology.PANEL_DOMAIN: "",
     "not_a_name": "",
 }
-MASTER_COVER_REFUSALS: Dict[str, str] = {
+PANEL_COVER_REFUSALS: Dict[str, str] = {
     topology.PANEL_DOMAIN: "same name",
     "not_a_name": "not a fully qualified domain name",
 }
-# A Worker owns no cover apex: the camouflage site it serves is rendered for its
-# own camouflage name, which is also its REALITY SNI, so the payload it is
+# A Node owns no cover domain: the cover site it serves is rendered for its
+# own cover name, which is also its REALITY SNI, so the payload it is
 # installed from must carry no apex decision at all. These four functions are the
-# whole decision the Master sources from modules/nginx.sh, so finding any of them
-# defined in the Worker's payload is a Worker that could still decide an apex.
+# whole decision the Panel sources from modules/nginx.sh, so finding any of them
+# defined in the Node's payload is a Node that could still decide an apex.
 COVER_DECISION_FUNCTIONS: Sequence[str] = (
     "derive_cover_domain", "cover_domains_not_resolving", "cover_domains_resolve_here",
     "cover_domain_for",
 )
-WORKER_PAYLOAD = f"{topology.REPO_IN_CONTAINER}/gowave-node-auto.sh"
+NODE_PAYLOAD = f"{topology.REPO_IN_CONTAINER}/gowave-node-auto.sh"
 # One requirement, one case id: a cluster that refuses the apex has to leave no
-# certificate, vhost or site claiming it on the Master, and a Worker that was
+# certificate, vhost or site claiming it on the Panel, and a Node that was
 # never given the apex has to stay that way while the zone is steered.
 COVER_UNRESOLVED_CASE_ID = "NGX-COVER-UNRESOLVED"
 # The refusal case rewrites the fixture zone and runs the steered matrix on both
@@ -183,74 +183,74 @@ COVER_SITE_ASSET_TYPES: Dict[str, str] = {
     ".ico": "image/x-icon",
     ".js": "application/javascript",
 }
-# A camouflage page may say the word "API" in prose, but it must never carry the
+# A cover page may say the word "API" in prose, but it must never carry the
 # panel's routes or the management addresses a scanner tries next.
 COVER_SITE_LEAKS: Sequence[str] = (
     "/api", "127.0.0.1", "9443", "9444", "panel", "gowave", "xhttp", "trojan",
     "server-status", "/metrics",
 )
 COVER_VHOST_DIRS: Sequence[str] = ("/etc/nginx/sites-enabled", "/etc/nginx/conf.d")
-# The decoy is only reachable through a loopback listener, so the route case
+# The cover is only reachable through a loopback listener, so the route case
 # reads the stream map and that socket's bindings instead of the public surface.
-DECOY_ROUTE_CASE_ID = "NGX-DECOY-ROUTE"
-DECOY_ROUTE_TIMEOUT_SECONDS = 300
-DECOY_LISTENER_PORT = 9443
+COVER_ROUTE_CASE_ID = "NGX-COVER-ROUTE"
+COVER_ROUTE_TIMEOUT_SECONDS = 300
+COVER_LISTENER_PORT = 9443
 # The product's own local ports, in the stream map's own numbering: the panel
-# vhost, the REALITY and Vision inbounds, and the camouflage decoy.
-DECOY_ROUTE_BACKENDS: Dict[str, int] = {"panel": 7443, "reality": 8443, "vision": 8444}
+# vhost, the REALITY and Vision inbounds, and the cover site.
+COVER_ROUTE_BACKENDS: Dict[str, int] = {"panel": 7443, "reality": 8443, "vision": 8444}
 # A refused connection answers at once and a filtered one has to be waited out,
 # so each attempt from a client network is bounded by its own short timeout.
-DECOY_ROUTE_PATH_TIMEOUT_SECONDS = 5
+COVER_ROUTE_PATH_TIMEOUT_SECONDS = 5
 # The ACME vhost on port 80 is what certbot's HTTP-01 renewal revalidates
-# through, so it has to outlive a Worker re-provision and a domain change.
-ACME80_CASE_ID = "NGX-WORKER-ACME80"
-# The case re-provisions the Worker and then changes the domain on the Master,
+# through, so it has to outlive a Node re-provision and a domain change.
+ACME80_CASE_ID = "NGX-NODE-ACME80"
+# The case re-provisions the Node and then changes the domain on the Panel,
 # so its ceiling has to clear one re-apply budget rather than sit below it: a
 # 900 s ceiling killed the case mid-reapply on a CI runner and left the
 # in-container installer holding the mutation lock for VIS-06.
 ACME80_TIMEOUT_SECONDS = 1500
-# A Worker re-provision re-streams the whole payload, and the domain change
+# A Node re-provision re-streams the whole payload, and the domain change
 # re-issues two lineages, so each half is bounded on its own.
 ACME80_REAPPLY_TIMEOUT_SECONDS = 1200
 ACME80_DOMAIN_CHANGE_TIMEOUT_SECONDS = 420
 ACME_WEBROOT = "/var/www/gowave-acme"
-ACME_MASTER_VHOST = "/etc/nginx/conf.d/gowave-http.conf"
-ACME_WORKER_VHOST = "/etc/nginx/conf.d/00-worker-acme-challenge.conf"
+ACME_PANEL_VHOST = "/etc/nginx/conf.d/gowave-http.conf"
+ACME_NODE_VHOST = "/etc/nginx/conf.d/00-node-acme-challenge.conf"
 ACME_CHALLENGE_DIR = "/.well-known/acme-challenge"
-# The token is the whole file: a 404, the redirect, or the decoy page all hash
+# The token is the whole file: a 404, the redirect, or the cover page all hash
 # differently, so a served challenge cannot be mistaken for any of them.
 ACME_CHALLENGE_TOKEN = "gowave-e2e-http01-token"
-# The Worker's public 443 is a surface in its own right: the stream map reads the
+# The Node's public 443 is a surface in its own right: the stream map reads the
 # SNI before NGINX or a transport sees a byte, so a scanning client meets the
 # site, the refusals and the handshake behaviour installed for its own name.
-WORKER_EDGE_CASE_ID = "MN-WORKER-EDGE"
+NODE_EDGE_CASE_ID = "MN-NODE-EDGE"
 LOG_SAFE_BOTH_CASE_ID = "MN-LOG-SAFE"
-WORKER_EDGE_TIMEOUT_SECONDS = 480
-WORKER_EDGE_PROBE_TIMEOUT_SECONDS = 30
-WORKER_EDGE_PATH_TIMEOUT_SECONDS = 5
-WORKER_EDGE_HTTPS_VHOST = "/etc/nginx/conf.d/gowave-worker-https.conf"
-WORKER_EDGE_DECOY_VHOST = "/etc/nginx/conf.d/gowave-worker-decoy.conf"
-WORKER_EDGE_VISION_VHOST = "/etc/nginx/conf.d/gowave-worker-vision-fallback.conf"
-WORKER_EDGE_STREAM = "/etc/nginx/stream-enabled/gowave-worker-stream.conf"
-WORKER_EDGE_PRIMARY_PORT = 7443
-WORKER_EDGE_REALITY_PORT = 8443
-WORKER_EDGE_VISION_PORT = 8444
+NODE_EDGE_TIMEOUT_SECONDS = 480
+NODE_EDGE_PROBE_TIMEOUT_SECONDS = 30
+NODE_EDGE_PATH_TIMEOUT_SECONDS = 5
+NODE_EDGE_HTTPS_VHOST = "/etc/nginx/conf.d/gowave-node-https.conf"
+NODE_EDGE_COVER_VHOST = "/etc/nginx/conf.d/gowave-node-cover.conf"
+NODE_EDGE_VISION_VHOST = "/etc/nginx/conf.d/gowave-node-vision-fallback.conf"
+NODE_EDGE_STREAM = "/etc/nginx/stream-enabled/gowave-node-stream.conf"
+NODE_EDGE_PRIMARY_PORT = 7443
+NODE_EDGE_REALITY_PORT = 8443
+NODE_EDGE_VISION_PORT = 8444
 # A management path is closed before static handling, so the exact block is the
 # refusal: a second `/api/` location would be the route that publishes it.
-WORKER_EDGE_API_BLOCK = (
+NODE_EDGE_API_BLOCK = (
     "location ^~ /api/ {\n"
-    "        access_log /var/log/nginx/gowave-http-refusal.log gowave_worker_refusal;\n"
+    "        access_log /var/log/nginx/gowave-http-refusal.log gowave_node_refusal;\n"
     "        return 444;\n"
     "    }"
 )
-WORKER_EDGE_MANAGEMENT_PATHS: Sequence[str] = (
+NODE_EDGE_MANAGEMENT_PATHS: Sequence[str] = (
     "/api/", "/api/sub/", "/api/nodes", "/api/auth/login",
 )
 # Ordinary paths a scanner tries next: they are unknown to the site, so the
 # brand's own 404 page answers them instead of a server default.
-WORKER_EDGE_SCANNER_PATHS: Sequence[str] = ("/metrics", "/server-status")
-WORKER_EDGE_UNKNOWN_PATH = "/this-page-does-not-exist"
-WORKER_EDGE_TRANSPORT_BLOCKS: Sequence[str] = (
+NODE_EDGE_SCANNER_PATHS: Sequence[str] = ("/metrics", "/server-status")
+NODE_EDGE_UNKNOWN_PATH = "/this-page-does-not-exist"
+NODE_EDGE_TRANSPORT_BLOCKS: Sequence[str] = (
     "location ^~ /xhttp-down/ {",
     "location = /ws {",
     "location /trojan-grpc {",
@@ -259,35 +259,35 @@ WORKER_EDGE_TRANSPORT_BLOCKS: Sequence[str] = (
 # written into the fixture zone for the length of the case, because the fallback
 # can only be read as "this host answered an unknown name" if the name resolves
 # to this host.
-WORKER_EDGE_UNMAPPED_SNI = f"probe-worker.{topology.COVER_APEX}"
+NODE_EDGE_UNMAPPED_SNI = f"probe-node.{topology.COVER_DOMAIN}"
 # A TLS record header announcing a handshake body it does not carry: the stream
 # listener reads it for an SNI, finds none, and the fallback closes the
 # handshake. What a malformed client receives is a closure, never an HTTP answer.
 MALFORMED_CLIENT_HELLO = b"\x16\x03\x01\x02\x00\x00\xf8\x01\x00\x00\xf4\x03\x03"
-# Re-provisioning an installed Worker rewrites the edge it serves, so the case
+# Re-provisioning an installed Node rewrites the edge it serves, so the case
 # simulates the identity a legacy host still carried, refuses the migration until
 # it is confirmed and observes the adopted edge from the client. Two payload
 # streams and three client reads are its budget.
-WORKER_MIGRATION_CASE_ID = "MN-MIGRATE"
-WORKER_MIGRATION_TIMEOUT_SECONDS = 1200
-WORKER_MIGRATION_TIMEOUT_ONE_RUN_SECONDS = 1200
+NODE_MIGRATION_CASE_ID = "MN-MIGRATE"
+NODE_MIGRATION_TIMEOUT_SECONDS = 1200
+NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS = 1200
 
-# MN-WORKER-RESUME: a resumed run re-verifies each Worker's TLS and security state
-# without reinstalling it. A Worker whose TLS verification fails is held as
-# indeterminate without repeating registration or affecting siblings; a Worker
+# MN-NODE-RESUME: a resumed run re-verifies each Node's TLS and security state
+# without reinstalling it. A Node whose TLS verification fails is held as
+# indeterminate without repeating registration or affecting siblings; a Node
 # whose security report readback fails is held the same way. The Panel is
-# verified first, and the run returns 0 only when every planned Worker passes
-# both checks, 2 when any Worker fails or cannot be confirmed.
-WORKER_RESUME_CASE_ID = "MN-WORKER-RESUME"
-WORKER_RESUME_TIMEOUT_SECONDS = 900
-# MN-RESUME-IDENTITY: a resume holds the replaced Worker and leaves its sibling
+# verified first, and the run returns 0 only when every planned Node passes
+# both checks, 2 when any Node fails or cannot be confirmed.
+NODE_RESUME_CASE_ID = "MN-NODE-RESUME"
+NODE_RESUME_TIMEOUT_SECONDS = 900
+# MN-RESUME-IDENTITY: a resume holds the replaced Node and leaves its sibling
 # on its own checkpoint key, without registering or reinstalling either.
 RESUME_IDENTITY_CASE_ID = "MN-RESUME-IDENTITY"
 RESUME_IDENTITY_TIMEOUT_SECONDS = 600
 
 # MN-COMPOSED-MIXED: a full mixed-topology deployment (Panel + local Node + 1 remote
-# Worker) with country entry, failure, retry, interruption and restart.
-# The case runs the real multi-node install, then simulates a Worker onboarding
+# Node) with country entry, failure, retry, interruption and restart.
+# The case runs the real multi-node install, then simulates a Node onboarding
 # failure, retries it, sends SIGTERM during the retry to test interruption,
 # restarts and verifies the final Panel readback and preserved identities.
 COMPOSED_MIXED_CASE_ID = "MN-COMPOSED-MIXED"
@@ -308,25 +308,25 @@ ACME_NEW_REALITY_DOMAIN = "reality2.testbed.internal"
 # are removed from the journal, so `rollback_provisioning` refuses to delete
 # what it can no longer enumerate and leaves the journal asking for an operator.
 #
-# It is a *second* node, addressed to the Worker the run already provisioned,
+# It is a *second* node, addressed to the Node the run already provisioned,
 # because `state.json` refuses a name it has registered and because the payload
-# it re-streams is the same operator path a new Worker takes. The Panel keys a
+# it re-streams is the same operator path a new Node takes. The Panel keys a
 # node by its address, so the second record reaches the same host through an
-# alias the case adds to the Worker's interface. The case is placed after every
-# case that reads a healthy cluster: the Worker it fails is torn down by the very
+# alias the case adds to the Node's interface. The case is placed after every
+# case that reads a healthy cluster: the Node it fails is torn down by the very
 # compensation being observed.
 VIS_COMPENSATION_CASE_ID = "VIS-06"
-SECOND_WORKER_NODE_NAME = "worker-2"
-SECOND_WORKER_DOMAIN = "worker-two.testbed.internal"
-SECOND_WORKER_REALITY_DOMAIN = "worker-two-reality.testbed.internal"
+SECOND_NODE_NODE_NAME = "node-2"
+SECOND_NODE_DOMAIN = "node-two.testbed.internal"
+SECOND_NODE_REALITY_DOMAIN = "node-two-reality.testbed.internal"
 # Asked for and never answered: the name sits inside the fixture zone's suffix
 # with no record behind it, so HTTP-01 cannot validate it and the stage that runs
-# last on the Worker is the one that fails.
-SECOND_WORKER_VISION_DOMAIN = "worker-two-vision.testbed.internal"
+# last on the Node is the one that fails.
+SECOND_NODE_VISION_DOMAIN = "node-two-vision.testbed.internal"
 NODE_ADD_RECOVERY_ROOT = "/var/lib/gowave-auto-nginx/recovery"
 NODE_ADD_JOURNAL = f"{NODE_ADD_RECOVERY_ROOT}/journal.json"
 NODE_ADD_STATE = "/var/lib/gowave-auto-nginx/state.json"
-# The injection is a detached process on the Master rather than an argument or a
+# The injection is a detached process on the Panel rather than an argument or a
 # stream: the dispatch stays the product's own command.
 LEDGER_WATCH_PATH = "/root/gowave-e2e-ledger-watch.py"
 LEDGER_WATCH_LOG = "/root/gowave-e2e-ledger-watch.log"
@@ -338,19 +338,19 @@ LEDGER_REFUSAL = (
     "API side effects may exist and automatic rollback is unsafe."
 )
 VISION_STAGE_LINE = (
-    f"Acquiring Let's Encrypt TLS certificate for Vision ({SECOND_WORKER_VISION_DOMAIN})..."
+    f"Acquiring Let's Encrypt TLS certificate for Vision ({SECOND_NODE_VISION_DOMAIN})..."
 )
 REMOTE_FAILURE_LINE = (
-    "Remote Worker deployment failed; rolling back Worker host configuration "
+    "Remote Node deployment failed; rolling back Node host configuration "
     "and Panel API entities."
 )
-REMOTE_CRITICAL = "CRITICAL: Remote Worker host rollback failed; manual inspection required."
+REMOTE_CRITICAL = "CRITICAL: Remote Node host rollback failed; manual inspection required."
 API_CRITICAL = "CRITICAL: API rollback incomplete; recovery journal requires operator attention."
 AGGREGATE_CRITICAL = (
-    f"CRITICAL: Rollback failed for Worker '{SECOND_WORKER_NODE_NAME}'; "
+    f"CRITICAL: Rollback failed for Node '{SECOND_NODE_NODE_NAME}'; "
     "recovery journal retained."
 )
-SUCCESS_LINE = f"Worker '{SECOND_WORKER_NODE_NAME}' successfully added and deployed."
+SUCCESS_LINE = f"Node '{SECOND_NODE_NODE_NAME}' successfully added and deployed."
 
 # Both archive types are separate contracts and both are unencrypted and
 # secret-bearing, so this case records what each archive carries -- member paths,
@@ -360,7 +360,7 @@ BACKUP_CASE_ID = "MN-BACKUP"
 BACKUP_TIMEOUT_SECONDS = 600
 BACKUP_READ_TIMEOUT_SECONDS = 180
 # One archive type per role, because that is the role each one restores.
-BACKUP_TYPES: Dict[str, str] = {"master": "panel", "worker": "node"}
+BACKUP_TYPES: Dict[str, str] = {"panel": "panel", "node": "node"}
 # A Panel archive is the Panel, not the host: the database, the environment, the
 # installation state, the managed NGINX tree and the lineages it renews.
 BACKUP_PANEL_REQUIRED_PATHS = (
@@ -375,19 +375,19 @@ BACKUP_PANEL_REQUIRED_PREFIXES = (
     "etc/letsencrypt/archive/",
     "etc/letsencrypt/renewal/",
 )
-# The Worker archive is its `.env` credentials only; it is not a system image and
+# The Node archive is its `.env` credentials only; it is not a system image and
 # it does not carry the Panel's database.
 BACKUP_NODE_PATHS = ("opt/gowave-node/.env",)
 # The key whose presence makes each archive secret-bearing. Only the name is read.
 BACKUP_SECRET_KEYS: Dict[str, str] = {"panel": "APP_SECRET", "node": "SECRET_KEY"}
 # A restore is only proven by what it undoes: this case creates a client and a
-# Worker environment edit, backs the role up, destroys both, and asks the
+# Node environment edit, backs the role up, destroys both, and asks the
 # product's own restore to bring them back byte for byte.
 RESTORE_CASE_ID = "MN-RESTORE"
 RESTORE_CASE_TIMEOUT_SECONDS = 1800
 RESTORE_STEP_TIMEOUT_SECONDS = 240
 RESTORE_COMMAND_TIMEOUT_SECONDS = 300
-# The marker an injected Worker environment edit leaves behind. It names nothing
+# The marker an injected Node environment edit leaves behind. It names nothing
 # the node reads, so the running node is undisturbed until the restore replaces
 # the file.
 RESTORE_SENTINEL_KEY = "GOWAVE_E2E_RESTORE_SENTINEL"
@@ -428,7 +428,7 @@ REJECT_VARIANTS: Tuple[Tuple[str, Tuple[str, ...]], ...] = (
     ("sqlite", (REJECT_INTEGRITY_PREFIX,)),
 )
 CLUSTER_TIMEOUT_SECONDS = 300
-WORKER_STATE_TIMEOUT_SECONDS = 300
+NODE_STATE_TIMEOUT_SECONDS = 300
 VISION_PROBE_TIMEOUT_SECONDS = 120
 SSH_TRUST_TIMEOUT_SECONDS = 240
 # The pair-wide lock cases open their own SSH sessions into both containers and
@@ -437,9 +437,9 @@ SSH_TRUST_TIMEOUT_SECONDS = 240
 LOCK_TIMEOUT_SECONDS = 600
 LOCK_PATH_TIMEOUT_SECONDS = 900
 # The transaction id only has to satisfy the product's own format; it names a
-# leftover snapshot the case plants on the Worker to observe a remote effect.
-SSH_ROTATION_TX_ID = "worker_install_sshkey_rotation"
-# The Worker's SSH daemon is what the controller speaks to; the node itself is a
+# leftover snapshot the case plants on the Node to observe a remote effect.
+SSH_ROTATION_TX_ID = "node_install_sshkey_rotation"
+# The Node's SSH daemon is what the controller speaks to; the node itself is a
 # unit and a control port, so the two can be faulted separately.
 SSH_DOWN_CASE_ID = "MN-SSH-DOWN"
 SSH_UNIT = "ssh.service"
@@ -448,7 +448,7 @@ SSH_UNIT = "ssh.service"
 # service alone leaves the port answering and prints that its triggering unit is
 # still active. Both units are the fault; neither is the node.
 SSH_SOCKET_UNIT = "ssh.socket"
-SSH_DOWN_TX_ID = "worker_install_sshdown"
+SSH_DOWN_TX_ID = "node_install_sshdown"
 SSH_DOWN_TIMEOUT_SECONDS = 900
 # OpenSSH names the reason it never reached a listener; each of these is a
 # transport failure rather than the host-key verification SSHKEY measures.
@@ -459,21 +459,21 @@ SSH_CONNECT_FAILURES: Tuple[str, ...] = (
     "No route to host",
     "Network is unreachable",
 )
-WORKER_REPORT_TIMEOUT_SECONDS = 120
+NODE_REPORT_TIMEOUT_SECONDS = 120
 # A stopped node is only reported offline once the Panel's own heartbeat window
 # has expired, and a node that starts again has to re-register and re-apply its
 # users before it carries a payload, so both waits are bounded but generous.
 OUTAGE_TIMEOUT_SECONDS = 420
 RESTART_TIMEOUT_SECONDS = 420
 RECOVERY_INTERVAL_SECONDS = 5
-WORKER_UNIT = "gowave-node.service"
+NODE_UNIT = "gowave-node.service"
 # A stop waits for the unit's own TimeoutStopSec before the cgroup is killed, so
 # the action's own budget is wider than the readiness windows above.
-WORKER_SERVICE_TIMEOUT_SECONDS = 300
+NODE_SERVICE_TIMEOUT_SECONDS = 300
 # The lifecycle cases drive one real tuple rather than the whole matrix: the
 # engine is the one whose single-transfer path the probe already reports on.
 LIFECYCLE_CLIENT = "xray"
-# Each lifecycle case pays for the Panel's two connection windows, the Master's
+# Each lifecycle case pays for the Panel's two connection windows, the Panel's
 # control dial and a baseline/recovery transfer besides the bounded waits above;
 # the case budget has to cover all of them or a slow engine start would read as a
 # product failure.
@@ -488,7 +488,7 @@ RESTART_CASE_TIMEOUT_SECONDS = (
 SUB_SERVED_TIMEOUT_SECONDS = 900
 SUB_SHARE_LINK_TIMEOUT_SECONDS = 600
 # The configuration contract runs three probes per role and, on restore, waits
-# for that role's master to replace its workers.
+# for that role's panel to replace its nodes.
 NGX_CONFIG_CASE_TIMEOUT_SECONDS = 2 * aio.NGX_CONFIG_TIMEOUT_SECONDS
 # The public certificate contract costs four client handshakes per role, and a
 # cluster has two roles with two independent lineages.
@@ -506,7 +506,7 @@ NODE_HEALTH_INTERVAL_SECONDS = 5
 # A duplicate name at a second address is refused from `state.json` before the
 # Panel client is constructed, so the case is one more `node add` against a pair
 # that is already committed: the bound covers the operator's command reaching its
-# own first check, not a Worker install. The same name at the *same* address is
+# own first check, not a Node install. The same name at the *same* address is
 # the retry of a known identity and is deliberately accepted by the product.
 DUPLICATE_ADD_CASE_ID = "MN-DUP-ADD"
 DUPLICATE_ADD_TIMEOUT_SECONDS = 300
@@ -575,10 +575,10 @@ def country_of(client, node_uuid):
 
 client = GoWaveClient("http://127.0.0.1:3000")
 client.login(*credentials())
-# The deployment's own Worker lends its profile and inbounds; it is never written
+# The deployment's own Node lends its profile and inbounds; it is never written
 # to, so nothing this case does can reach the node the later cases read.
-worker = find(client, NAME)
-profile = (worker or {}).get("configProfile") or {}
+node = find(client, NAME)
+profile = (node or {}).get("configProfile") or {}
 inbounds = [entry.get("uuid") for entry in profile.get("activeInbounds") or []]
 mode = sys.argv[1]
 
@@ -594,8 +594,8 @@ if mode == "create":
     print(json.dumps({
         "fixture_uuid": (record or {}).get("uuid"),
         "fixture_country": country_of(client, (record or {}).get("uuid")),
-        "worker_name": (worker or {}).get("name"),
-        "worker_country": country_of(client, (worker or {}).get("uuid")),
+        "node_name": (node or {}).get("name"),
+        "node_country": country_of(client, (node or {}).get("uuid")),
     }))
 elif mode == "finish":
     record = find(client, FIXTURE)
@@ -631,7 +631,7 @@ else:
 PY
 """
 
-# The two wizard-orchestration cases below run no Worker deployment: one stubs
+# The two wizard-orchestration cases below run no Node deployment: one stubs
 # the SSH onboarding at that boundary and the other points the flow at an
 # address nothing answers on. The ceiling is a hang guard, not a deployment
 # budget, so it stays far below the `node add` allowance.
@@ -786,11 +786,11 @@ def inbound_facts(config):
 '''
 
 
-# Everything the Worker can say about the Master it was told to trust. The
-# address arrives in the Worker's own firewall rule and in the peer of the live
+# Everything the Node can say about the Panel it was told to trust. The
+# address arrives in the Node's own firewall rule and in the peer of the live
 # control-plane connection, so the proof does not depend on a value the harness
 # passed to itself.
-WORKER_CONTROL_SCRIPT = r"""
+NODE_CONTROL_SCRIPT = r"""
 printf '== node service ==\n'
 systemctl is-active gowave-node.service 2>/dev/null || true
 printf '== listeners ==\n'
@@ -802,16 +802,16 @@ ufw status 2>/dev/null || true
 """
 
 
-def worker_control_script() -> str:
-    return WORKER_CONTROL_SCRIPT.replace("NODE_PORT_PLACEHOLDER", f":{NODE_PORT}")
+def node_control_script() -> str:
+    return NODE_CONTROL_SCRIPT.replace("NODE_PORT_PLACEHOLDER", f":{NODE_PORT}")
 
 
-# What the Worker says about itself, read through the product's own surfaces: the
+# What the Node says about itself, read through the product's own surfaces: the
 # CLI's version and status commands, the config the node actually loaded, and the
 # settings file it was installed with. Nothing here is written by the harness, and
 # the Panel secret in `/opt/gowave-node/.env` is never read out.
-WORKER_CORE_BINARY = "/opt/gowave-node/rw-core"
-WORKER_STATE_SCRIPT = r"""
+NODE_CORE_BINARY = "/opt/gowave-node/rw-core"
+NODE_STATE_SCRIPT = r"""
 python3 - <<'PY'
 import json
 import os
@@ -843,7 +843,7 @@ def run(*arguments):
 
 
 def options(path):
-    # The settings that describe the Worker's own serving identity. Everything
+    # The settings that describe the Node's own serving identity. Everything
     # else in this file, the Panel secret above all, stays unread.
     wanted = {"NODE_PORT", "GOWAVE_NODE_RUNTIME_DIR"}
     found = {}
@@ -890,9 +890,9 @@ PY
 """
 
 
-def worker_state_script() -> str:
-    """The Worker self-report with the shared applied-config reader spliced in."""
-    return WORKER_STATE_SCRIPT.replace("NODE_STATE_HELPERS_PLACEHOLDER", NODE_STATE_HELPERS)
+def node_state_script() -> str:
+    """The Node self-report with the shared applied-config reader spliced in."""
+    return NODE_STATE_SCRIPT.replace("NODE_STATE_HELPERS_PLACEHOLDER", NODE_STATE_HELPERS)
 
 
 # What one node provisioned for one Vision domain, read from that node itself:
@@ -1184,8 +1184,8 @@ def normalize_peer_host(host: str) -> str:
     """The peer's address as plain IPv4 when the kernel reported a mapped socket.
 
     ``ss`` prints a dual-stack connection as ``[::ffff:10.89.0.10]:port``: the node
-    binds ``::`` and accepts IPv4, so a Master-to-Worker control connection is an
-    IPv6 socket whose peer is the Master's IPv4 address in mapped form. Comparing
+    binds ``::`` and accepts IPv4, so a Panel-to-Node control connection is an
+    IPv6 socket whose peer is the Panel's IPv4 address in mapped form. Comparing
     that text to the plan's ``10.89.0.10`` would fail on notation rather than on
     routing, so the mapped address is unwrapped before anything compares it.
     """
@@ -1198,8 +1198,8 @@ def normalize_peer_host(host: str) -> str:
     return str(mapped) if mapped is not None else candidate
 
 
-def parse_worker_control(output: str) -> Dict[str, Any]:
-    """Split the Worker's report into the sections the cases assert on."""
+def parse_node_control(output: str) -> Dict[str, Any]:
+    """Split the Node's report into the sections the cases assert on."""
     sections: Dict[str, List[str]] = {}
     current = ""
     for line in output.splitlines():
@@ -1232,8 +1232,8 @@ def parse_worker_control(output: str) -> Dict[str, Any]:
     }
 
 
-def firewall_master_sources(rules: Sequence[str]) -> List[str]:
-    """The addresses the Worker's own firewall allows to reach the node port.
+def firewall_panel_sources(rules: Sequence[str]) -> List[str]:
+    """The addresses the Node's own firewall allows to reach the node port.
 
     ``ufw status`` prints the rule as a table — port, verdict, source, comment —
     so the source is the token after the verdict, and the port is the one the
@@ -1261,11 +1261,11 @@ def firewall_master_sources(rules: Sequence[str]) -> List[str]:
 
 
 class MultiNodeProduct:
-    """The Master install, the Worker provisioning, and the probes over both."""
+    """The Panel install, the Node provisioning, and the probes over both."""
 
     def __init__(
         self, podman: Any, distribution: str = "ubuntu-24.04",
-        vision: bool = False, worker_vision: bool = False,
+        vision: bool = False, node_vision: bool = False,
     ) -> None:
         self.podman = podman
         self.context = podman.context
@@ -1273,34 +1273,34 @@ class MultiNodeProduct:
         # The optional Vision inbound is configured per node, which is what makes
         # the Multi-Node matrix 16, 18 or 20 positive cases.
         self.vision = vision
-        self.worker_vision = worker_vision
+        self.node_vision = node_vision
         self.matrix = matrix_data.load()
-        self.master = aio.AioProduct(
+        self.panel = aio.AioProduct(
             podman, distribution, vision=vision, install_case_id=INSTALL_CASE_ID,
         )
         # The data-plane body is shared with the All-in-One suite, but its case ids
         # belong to this topology: a cluster case names its node, because both
         # nodes serve the same transport/security pairs.
-        self.master.case_topology = matrix_data.MULTI_NODE
+        self.panel.case_topology = matrix_data.MULTI_NODE
         # The product tree a host-side case sources resources from: the verified
         # archive in runtime mode, this checkout otherwise. It is not the harness
         # root, which carries only test helpers.
-        self.repo = self.master.repo
+        self.repo = self.panel.repo
         # The default client's subscription carries every node in its squad, so
-        # the Panel publishes both nodes' inbounds, not only the Master's.
-        self.master.subscription_inbounds_override = (
+        # the Panel publishes both nodes' inbounds, not only the Panel's.
+        self.panel.subscription_inbounds_override = (
             matrix_data.inbounds(self.matrix, vision=vision)
-            + matrix_data.inbounds(self.matrix, vision=worker_vision)
+            + matrix_data.inbounds(self.matrix, vision=node_vision)
         )
         self.topology: Optional[topology.MultiNodeTopology] = None
         self.node_add_outcome: Optional[topology.InstallOutcome] = None
         self.mtls_positive_facts: Optional[Dict[str, Any]] = None
         self.mtls_negative_facts: Optional[Dict[str, Any]] = None
         self.denial_facts_cache: Optional[Dict[str, Any]] = None
-        self.worker_state_cache: Optional[Dict[str, Any]] = None
+        self.node_state_cache: Optional[Dict[str, Any]] = None
         self._data_plane_sources: Dict[str, str] = {}
-        self.worker_report_timeout = WORKER_REPORT_TIMEOUT_SECONDS
-        self.worker_report_interval = NODE_HEALTH_INTERVAL_SECONDS
+        self.node_report_timeout = NODE_REPORT_TIMEOUT_SECONDS
+        self.node_report_interval = NODE_HEALTH_INTERVAL_SECONDS
         self.trust: Dict[str, Any] = {}
 
     # ------------------------------------------------------------- identities
@@ -1308,13 +1308,13 @@ class MultiNodeProduct:
     def combination(self) -> str:
         """The matrix key that names this run's per-node Vision configuration."""
         return matrix_data.combination(
-            matrix_data.MULTI_NODE, self.vision, self.worker_vision,
+            matrix_data.MULTI_NODE, self.vision, self.node_vision,
         )
 
     @property
     def positive_case_count(self) -> int:
         return matrix_data.positive_count(
-            self.matrix, matrix_data.MULTI_NODE, self.vision, self.worker_vision,
+            self.matrix, matrix_data.MULTI_NODE, self.vision, self.node_vision,
         )
 
     @property
@@ -1325,15 +1325,15 @@ class MultiNodeProduct:
         configured per node, so one node can carry five inbounds while the other
         carries four.
         """
-        return self.master_inbound_count + self.worker_inbound_count
+        return self.panel_inbound_count + self.node_inbound_count
 
     @property
-    def master_inbound_count(self) -> int:
+    def panel_inbound_count(self) -> int:
         return len(matrix_data.inbounds(self.matrix, vision=self.vision))
 
     @property
-    def worker_inbound_count(self) -> int:
-        return len(matrix_data.inbounds(self.matrix, vision=self.worker_vision))
+    def node_inbound_count(self) -> int:
+        return len(matrix_data.inbounds(self.matrix, vision=self.node_vision))
 
     def expected_egress_sources(self) -> List[str]:
         """The node addresses this cluster's served payloads have to leave from.
@@ -1343,35 +1343,35 @@ class MultiNodeProduct:
         proven — the same reason the revocation case counts what the Panel served
         rather than one install's own inbounds.
         """
-        host = self.require_worker()
-        return [host.plan.data_target_ip, str(host.plan.data_worker_ip)]
+        host = self.require_node()
+        return [host.plan.data_target_ip, str(host.plan.data_node_ip)]
 
     def declare_data_plane(self, case_ids: Sequence[str]) -> None:
-        """Record the declared matrix cases; the registry lives on the Master product.
+        """Record the declared matrix cases; the registry lives on the Panel product.
 
         The shared data-plane body runs against that product, so keeping one
         registry means the count case reads exactly what the cases recorded.
         """
-        self.master.declare_data_plane(case_ids)
+        self.panel.declare_data_plane(case_ids)
 
     def record_data_plane(self, case_id: str, status: str) -> None:
-        self.master.record_data_plane(case_id, status)
+        self.panel.record_data_plane(case_id, status)
 
     def record_data_plane_source(self, case_id: str, source_ip: str) -> None:
         """Record the address a matrix case's payload actually left from.
 
         The count case says the tuples ran; this registry says where each one
-        left from, so a cluster cannot attribute a Worker tuple to the Master.
+        left from, so a cluster cannot attribute a Node tuple to the Panel.
         """
         self.data_plane_sources[case_id] = source_ip
 
     @property
     def declared_data_plane(self) -> List[str]:
-        return self.master.declared_data_plane
+        return self.panel.declared_data_plane
 
     @property
     def data_plane_results(self) -> Dict[str, str]:
-        return self.master.data_plane_results
+        return self.panel.data_plane_results
 
     @property
     def data_plane_sources(self) -> Dict[str, str]:
@@ -1379,23 +1379,23 @@ class MultiNodeProduct:
 
     # ------------------------------------------------------------------ setup
     def install(self) -> Dict[str, Any]:
-        """Create every role and install the Master through the real operator."""
+        """Create every role and install the Panel through the real operator."""
         host = topology.MultiNodeTopology(
             self.podman,
             distribution=self.distribution,
             vision_domain=topology.VISION_DOMAIN if self.vision else None,
-            worker_vision_domain=topology.WORKER_VISION_DOMAIN if self.worker_vision else None,
+            node_vision_domain=topology.NODE_VISION_DOMAIN if self.node_vision else None,
         )
         host.create()
         # Every role the run declares must exist before the install is asked to
         # succeed: a missing vantage would turn later denials and probes into
         # evidence about nothing.
         host.require_roles()
-        evidence = self.master.install(host=host)
+        evidence = self.panel.install(host=host)
         self.topology = host
-        self.trust = host.pin_worker_trust()
+        self.trust = host.pin_node_trust()
         evidence.update({
-            "worker_trust": self.trust,
+            "node_trust": self.trust,
             "vision_combination": self.combination,
             "expected_positive_cases": self.positive_case_count,
         })
@@ -1406,35 +1406,35 @@ class MultiNodeProduct:
             raise CaseBlocked(
                 f"{INSTALL_CASE_ID}: this case needs the Multi-Node install, and no install has run"
             )
-        self.master.require_installed()
+        self.panel.require_installed()
         return self.topology
 
-    def require_worker(self) -> topology.MultiNodeTopology:
+    def require_node(self) -> topology.MultiNodeTopology:
         host = self.require_installed()
         if self.node_add_outcome is None:
             raise CaseBlocked(
-                f"{NODE_ADD_CASE_ID}: this case needs the Worker the operator registered"
+                f"{NODE_ADD_CASE_ID}: this case needs the Node the operator registered"
             )
         if not self.node_add_outcome.ok:
             raise CaseBlocked(
-                f"{NODE_ADD_CASE_ID}: the Worker provisioning failed with exit "
+                f"{NODE_ADD_CASE_ID}: the Node provisioning failed with exit "
                 f"{self.node_add_outcome.returncode}, so this case had nothing to verify"
             )
         return host
 
     def adopt(
         self, host: "topology.MultiNodeTopology", source_run_id: str = "",
-        worker_registered: bool = False,
+        node_registered: bool = False,
     ) -> None:
         """Attach a kept run's pair instead of installing and provisioning one.
 
-        ``worker_registered`` is read from the kept run's own result, so a cell that
-        never registered its Worker blocks the cases that need one rather than
+        ``node_registered`` is read from the kept run's own result, so a cell that
+        never registered its Node blocks the cases that need one rather than
         pretending the registration happened.
         """
-        self.master.adopt(host, source_run_id)
+        self.panel.adopt(host, source_run_id)
         self.topology = host
-        if worker_registered:
+        if node_registered:
             self.node_add_outcome = topology.InstallOutcome(
                 returncode=0,
                 stdout="",
@@ -1442,23 +1442,23 @@ class MultiNodeProduct:
                 duration=0.0,
                 command=(
                     f"adopted from run {source_run_id}" if source_run_id
-                    else "adopted kept Worker"
+                    else "adopted kept Node"
                 ),
             )
 
     # --------------------------------------------------------------- node add
-    def add_worker(self) -> Dict[str, Any]:
-        """Register and deploy the Worker through the operator's own command.
+    def add_node(self) -> Dict[str, Any]:
+        """Register and deploy the Node through the operator's own command.
 
-        The release API is blocked in the Worker before the operator's command
+        The release API is blocked in the Node before the operator's command
         runs, so the core it serves is the one the pinned step placed: an install
         that fell back to the upstream download could not finish here.
         """
         host = self.require_installed()
         block = aio.require_host_blocked(
-            NODE_ADD_CASE_ID, "the Worker",
+            NODE_ADD_CASE_ID, "the Node",
             aio.hosts_block_facts(
-                self.podman, host.worker_name, NODE_ADD_CASE_ID, role="Worker",
+                self.podman, host.node_name, NODE_ADD_CASE_ID, role="Node",
             ),
         )
         outcome = host.node_add()
@@ -1468,60 +1468,60 @@ class MultiNodeProduct:
             outcome.ok,
             f"the operator node add failed with exit {outcome.returncode}:\n{outcome.tail(6000)}",
         )
-        expected_lineages = [host.worker_domain, host.worker_reality_domain]
-        if getattr(host, "worker_vision_domain", None):
-            expected_lineages.append(host.worker_vision_domain)
+        expected_lineages = [host.node_domain, host.node_reality_domain]
+        if getattr(host, "node_vision_domain", None):
+            expected_lineages.append(host.node_vision_domain)
         renewal_dry_run = aio.collect_renewal_dry_run_evidence(
-            self.podman, host.worker_name, NODE_ADD_CASE_ID,
+            self.podman, host.node_name, NODE_ADD_CASE_ID,
             outcome.stdout or "", expected_lineages,
         )
         return {
             "node_add_returncode": outcome.returncode,
             "node_add_duration_seconds": round(outcome.duration, 1),
             "node_add_command": outcome.command,
-            "worker_ip": host.plan.worker_ip,
-            "worker_domain": host.worker_domain,
-            "worker_reality_domain": host.worker_reality_domain,
+            "node_ip": host.plan.node_ip,
+            "node_domain": host.node_domain,
+            "node_reality_domain": host.node_reality_domain,
             "core_host_block": block,
             "renewal_dry_run": renewal_dry_run,
         }
 
-    def worker_core_binary(self, case_id: str) -> Dict[str, Any]:
-        """What the Worker's core file reports, read by running it on the Worker.
+    def node_core_binary(self, case_id: str) -> Dict[str, Any]:
+        """What the Node's core file reports, read by running it on the Node.
 
-        ``worker_core_version`` reads the node's own self-report; this runs the
+        ``node_core_version`` reads the node's own self-report; this runs the
         binary the node supervises, so one reading cannot stand in for the other.
         """
-        host = self.require_worker()
+        host = self.require_node()
         proc = self.podman.exec(
-            host.worker_name, [WORKER_CORE_BINARY, "version"], check=False, timeout=120,
+            host.node_name, [NODE_CORE_BINARY, "version"], check=False, timeout=120,
         )
         output = f"{proc.stdout or ''}\n{proc.stderr or ''}".strip()
         require(
             case_id,
             proc.returncode == 0 and bool(version_token(output)),
-            f"the Worker's own {WORKER_CORE_BINARY} reports nothing usable (exit "
+            f"the Node's own {NODE_CORE_BINARY} reports nothing usable (exit "
             f"{proc.returncode}): {output[:300]!r}",
         )
         return {
-            "binary": WORKER_CORE_BINARY,
+            "binary": NODE_CORE_BINARY,
             "returncode": proc.returncode,
             "version": version_token(output),
             "output": output[:400],
         }
 
-    def worker_core_control(self, case_id: str) -> Dict[str, Any]:
+    def node_core_control(self, case_id: str) -> Dict[str, Any]:
         """The same ``node add`` on a disposable host, with the block on and the pin off.
 
-        A Worker that installs with the release API blocked proves the step placed
+        A Node that installs with the release API blocked proves the step placed
         a core, but not that the block is what made the step necessary: with
         ``XRAY_SERVER_VERSION=latest`` the step abstains, and the upstream
         installer is the one that has to buy a core. Blocked, it must fail and say
         which name it could not reach; unblocked it would succeed, which is how
         this probe's own reach is confirmed.
 
-        The variable goes on the Master's command, not into the container's
-        environment: the Master's shell is what forwards it to the Worker over the
+        The variable goes on the Panel's command, not into the container's
+        environment: the Panel's shell is what forwards it to the Node over the
         SSH stdin stream, so a variable set in the creation environment changes
         nothing. The disposable host, its trust pin, the zone records and the
         pair's registration files are all this case's own, and each is removed or
@@ -1529,20 +1529,20 @@ class MultiNodeProduct:
         checked to be the same bytes afterwards.
         """
         host = self.require_installed()
-        master = host.target_name
-        name = "worker-core-hole"
+        panel = host.target_name
+        name = "node-core-hole"
         address = str(host.plan.second_node_ip)
-        worker_domain = SECOND_WORKER_DOMAIN
-        reality_domain = SECOND_WORKER_REALITY_DOMAIN
-        container = host.context.resource_name("worker-core-hole")
+        node_domain = SECOND_NODE_DOMAIN
+        reality_domain = SECOND_NODE_REALITY_DOMAIN
+        container = host.context.resource_name("node-core-hole")
         environment = {"XRAY_SERVER_VERSION": "latest"}
 
         record_before = aio.probe_json(
-            case_id, "the Master's registration record before the control",
-            self.podman.exec_bash(master, duplicate_add_state_command(), check=False, timeout=120),
+            case_id, "the Panel's registration record before the control",
+            self.podman.exec_bash(panel, duplicate_add_state_command(), check=False, timeout=120),
         )
-        journal_before = self.podman.exec(master, ["cat", NODE_ADD_JOURNAL], check=False).stdout
-        state_before = self.podman.exec(master, ["cat", NODE_ADD_STATE], check=False).stdout
+        journal_before = self.podman.exec(panel, ["cat", NODE_ADD_JOURNAL], check=False).stdout
+        state_before = self.podman.exec(panel, ["cat", NODE_ADD_STATE], check=False).stdout
         require(
             case_id,
             bool(journal_before) and bool(state_before),
@@ -1552,15 +1552,15 @@ class MultiNodeProduct:
         zone_before = json.loads(host.dns_zone_file().read_text(encoding="utf-8"))
         known_hosts_path = "/root/.ssh/known_hosts"
         known_hosts_before = self.podman.exec(
-            master, ["cat", known_hosts_path], check=False,
+            panel, ["cat", known_hosts_path], check=False,
         ).stdout
-        trace_before = self.argv_trace_digest(master)
+        trace_before = self.argv_trace_digest(panel)
 
         evidence: Dict[str, Any] = {
             "node_name": name,
             "node_address": address,
-            "worker_domain": worker_domain,
-            "worker_reality_domain": reality_domain,
+            "node_domain": node_domain,
+            "node_reality_domain": reality_domain,
             "operator_environment": environment,
             "journal_state_before": record_before.get("journal_state"),
             "argv_trace_untouched": False,
@@ -1576,40 +1576,40 @@ class MultiNodeProduct:
                 (known_hosts_path, known_hosts_before),
             ):
                 self.podman.exec(
-                    master,
+                    panel,
                     ["bash", "-c", f"umask 077; cat > {shlex.quote(path)}"],
                     input_text=content,
                     timeout=120,
                 )
             return aio.probe_json(
-                case_id, "the Master's registration record after the control",
+                case_id, "the Panel's registration record after the control",
                 self.podman.exec_bash(
-                    master, duplicate_add_state_command(), check=False, timeout=120,
+                    panel, duplicate_add_state_command(), check=False, timeout=120,
                 ),
             )
 
         try:
-            evidence["control_host"] = host.start_secondary_worker(
-                container, address, (worker_domain, reality_domain),
+            evidence["control_host"] = host.start_secondary_node(
+                container, address, (node_domain, reality_domain),
             )
             evidence["control_host"]["trust"] = host.pin_secondary_trust(container, address)
 
             zone = copy.deepcopy(zone_before)
             records = zone.setdefault("records", {})
-            records[worker_domain] = {"A": [address]}
+            records[node_domain] = {"A": [address]}
             records[reality_domain] = {"A": [address]}
-            records.pop(SECOND_WORKER_VISION_DOMAIN, None)
+            records.pop(SECOND_NODE_VISION_DOMAIN, None)
             host.write_dns_zone(zone)
             resolution = aio.probe_json(
-                case_id, "the Master's answer for the control host's names",
-                self.podman.exec_bash(master, name_resolution_command(), check=False, timeout=120),
+                case_id, "the Panel's answer for the control host's names",
+                self.podman.exec_bash(panel, name_resolution_command(), check=False, timeout=120),
             )
             evidence["control_host"]["resolved"] = resolution
             require(
                 case_id,
-                address in (resolution.get(worker_domain) or []),
-                f"the control host's name {worker_domain} does not answer with {address}: "
-                f"{resolution.get(worker_domain)!r}",
+                address in (resolution.get(node_domain) or []),
+                f"the control host's name {node_domain} does not answer with {address}: "
+                f"{resolution.get(node_domain)!r}",
             )
             evidence["core_host_block"] = aio.require_host_blocked(
                 case_id, "the control host",
@@ -1618,7 +1618,7 @@ class MultiNodeProduct:
 
             script = host.node_add_script(
                 name, environment=environment, address=address,
-                worker_domain=worker_domain, reality_domain=reality_domain,
+                node_domain=node_domain, reality_domain=reality_domain,
                 vision_domain="",
             )
             require(
@@ -1628,7 +1628,7 @@ class MultiNodeProduct:
             )
             started = time.monotonic()
             proc = self.podman.exec_bash(
-                master, script, check=False, timeout=topology.NODE_ADD_TIMEOUT_SECONDS,
+                panel, script, check=False, timeout=topology.NODE_ADD_TIMEOUT_SECONDS,
             )
             outcome = topology.InstallOutcome(
                 returncode=proc.returncode,
@@ -1665,14 +1665,14 @@ class MultiNodeProduct:
             )
             core_path = self.podman.exec(
                 container,
-                ["bash", "-c", f"test -e {WORKER_CORE_BINARY} && echo present || echo absent"],
+                ["bash", "-c", f"test -e {NODE_CORE_BINARY} && echo present || echo absent"],
                 check=False, timeout=60,
             )
             evidence["control_core_path"] = (core_path.stdout or "").strip()
             require(
                 case_id,
                 evidence["control_core_path"] == "absent",
-                f"the control host holds {WORKER_CORE_BINARY} although its installer failed at "
+                f"the control host holds {NODE_CORE_BINARY} although its installer failed at "
                 f"the release API: {evidence['control_core_path']!r}",
             )
         except BaseException as primary:
@@ -1691,7 +1691,7 @@ class MultiNodeProduct:
         stop_host()
         host.write_dns_zone(zone_before)
         record_after = restore_records()
-        trace_after = self.argv_trace_digest(master)
+        trace_after = self.argv_trace_digest(panel)
         evidence["argv_trace_untouched"] = trace_after == trace_before
         inventory_after = panel_inventory(self.panel_surface(case_id).get("surface") or {})
         restored = self.wait_for_nodes(case_id, expected=2)
@@ -1704,7 +1704,7 @@ class MultiNodeProduct:
             "journal_digest_restored": record_after.get("journal_digest")
             == record_before.get("journal_digest"),
             "known_hosts_restored": self.podman.exec(
-                master, ["cat", known_hosts_path], check=False,
+                panel, ["cat", known_hosts_path], check=False,
             ).stdout == known_hosts_before,
             "argv_trace_untouched": evidence["argv_trace_untouched"],
             "nodes_after": restored.get("nodes", {}),
@@ -1720,7 +1720,7 @@ class MultiNodeProduct:
         require(
             case_id,
             evidence["cleanup"]["known_hosts_restored"],
-            "the Master's known_hosts still carries the control host's address",
+            "the Panel's known_hosts still carries the control host's address",
         )
         require(
             case_id,
@@ -1730,10 +1730,10 @@ class MultiNodeProduct:
         )
         return evidence
 
-    def argv_trace_digest(self, master: str) -> str:
-        """The digest of the Master-side trace, or ``missing`` when there is none."""
+    def argv_trace_digest(self, panel: str) -> str:
+        """The digest of the Panel-side trace, or ``missing`` when there is none."""
         proc = self.podman.exec(
-            master,
+            panel,
             ["bash", "-c",
              f"sha256sum {shlex.quote(argv_probe.TRACE_PATH)} 2>/dev/null || echo missing"],
             check=False, timeout=60,
@@ -1742,10 +1742,10 @@ class MultiNodeProduct:
 
     # ---------------------------------------------------------------- probes
     def panel_surface(self, case_id: str) -> Dict[str, Any]:
-        return aio.panel_probe(self.master, case_id, "surface")
+        return aio.panel_probe(self.panel, case_id, "surface")
 
     def panel_cluster(self, case_id: str) -> Dict[str, Any]:
-        return aio.panel_probe(self.master, case_id, "cluster")
+        return aio.panel_probe(self.panel, case_id, "cluster")
 
     def cluster_facts(self, case_id: str) -> Dict[str, Any]:
         """The Panel's cluster structure, refused by name when the probe returned none."""
@@ -1758,22 +1758,22 @@ class MultiNodeProduct:
             )
         return cluster
 
-    def worker_state(self, case_id: str) -> Dict[str, Any]:
-        """What the Worker says about itself, collected once per run.
+    def node_state(self, case_id: str) -> Dict[str, Any]:
+        """What the Node says about itself, collected once per run.
 
         The report is read from the product's own CLI and its own applied config,
         so no case here can be satisfied by a value the harness wrote.
         """
-        host = self.require_worker()
-        if self.worker_state_cache is None:
+        host = self.require_node()
+        if self.node_state_cache is None:
             result = self.podman.exec_bash(
-                host.worker_name, worker_state_script(), check=False,
-                timeout=WORKER_STATE_TIMEOUT_SECONDS,
+                host.node_name, node_state_script(), check=False,
+                timeout=NODE_STATE_TIMEOUT_SECONDS,
             )
             require(
                 case_id,
                 result.returncode == 0,
-                f"the Worker state probe exited {result.returncode}: "
+                f"the Node state probe exited {result.returncode}: "
                 f"{(result.stderr or result.stdout or '').strip()[-2000:]}",
             )
             parsed: Optional[Dict[str, Any]] = None
@@ -1786,26 +1786,26 @@ class MultiNodeProduct:
             require(
                 case_id,
                 parsed is not None,
-                f"the Worker state probe did not print a JSON object: "
+                f"the Node state probe did not print a JSON object: "
                 f"{(result.stdout or '')[:400]}",
             )
-            self.worker_state_cache = parsed
-        return self.worker_state_cache
+            self.node_state_cache = parsed
+        return self.node_state_cache
 
-    def worker_core_version(self, case_id: str) -> str:
-        """The Xray core the Worker's own status reports, or an empty string.
+    def node_core_version(self, case_id: str) -> str:
+        """The Xray core the Node's own status reports, or an empty string.
 
-        A Worker tuple has to compare the client core with the core that served
-        it. The Master's core is read by the install, but the Worker's is not, so
+        A Node tuple has to compare the client core with the core that served
+        it. The Panel's core is read by the install, but the Node's is not, so
         it is read here from the same cached self-report the state case uses.
 
         The self-report is a whole sentence — ``Xray 26.11.9 (Xray, Penetrates
         Everything.) 676eaf6 (go1.27.3 linux/amd64)`` — while the install reads
-        the Master's core as the version token alone. Both sides are reduced by
+        the Panel's core as the version token alone. Both sides are reduced by
         the rule in ``tools/live_vps/versions.py``, so the tuple compares the
         versions the two reports name rather than the shapes they arrive in.
         """
-        status = self.worker_state(case_id).get("status") or {}
+        status = self.node_state(case_id).get("status") or {}
         return version_token(parse_node_status(str(status.get("stdout") or "")).get("core") or "")
 
     def node_vision_facts(
@@ -1817,8 +1817,8 @@ class MultiNodeProduct:
         product wrote, so what it reports is the deployment rather than what the
         installer intended to deploy.
         """
-        host = self.require_worker() if node == "worker" else self.require_installed()
-        container = host.worker_name if node == "worker" else host.target_name
+        host = self.require_node() if node == "node" else self.require_installed()
+        container = host.node_name if node == "node" else host.target_name
         result = self.podman.exec_bash(
             container, node_vision_script(domain, port), check=False,
             timeout=VISION_PROBE_TIMEOUT_SECONDS,
@@ -1845,12 +1845,12 @@ class MultiNodeProduct:
         self, known_hosts: str, transaction: str,
         timeout: int = SSH_TRUST_TIMEOUT_SECONDS,
     ) -> Any:
-        """Run the product's own remote-finalize SSH operation on the Worker.
+        """Run the product's own remote-finalize SSH operation on the Node.
 
-        ``remote_finalize`` is the controller's documented Worker operation: it
+        ``remote_finalize`` is the controller's documented Node operation: it
         requires a pinned host key, connects with ``StrictHostKeyChecking=yes``
         against exactly that file, and deletes the named ACME recovery snapshot.
-        Because the deletion is observable on the Worker, its presence or absence
+        Because the deletion is observable on the Node, its presence or absence
         tells an executed remote command from a refused connection.
         """
         host = self.require_installed()
@@ -1858,23 +1858,23 @@ class MultiNodeProduct:
             f"ACME_TX_ID={shlex.quote(transaction)} "
             f"SSH_KNOWN_HOSTS={shlex.quote(known_hosts)} "
             f"bash {topology.REPO_IN_CONTAINER}/gowave-node-auto.sh remote_finalize "
-            f"{shlex.quote(host.plan.worker_ip)} 22 root"
+            f"{shlex.quote(host.plan.node_ip)} 22 root"
         )
         return self.podman.exec_bash(
             host.target_name, script, check=False, timeout=timeout,
         )
 
-    def worker_control_facts(self, case_id: str, timeout: int = 120) -> Dict[str, Any]:
+    def node_control_facts(self, case_id: str, timeout: int = 120) -> Dict[str, Any]:
         host = self.require_installed()
-        result = self.podman.exec_bash(host.worker_name, worker_control_script(), check=False,
+        result = self.podman.exec_bash(host.node_name, node_control_script(), check=False,
                                        timeout=timeout)
         require(
             case_id,
             result.returncode == 0,
-            f"the Worker control probe exited {result.returncode}: "
+            f"the Node control probe exited {result.returncode}: "
             f"{(result.stderr or result.stdout or '').strip()[-2000:]}",
         )
-        return parse_worker_control(result.stdout or "")
+        return parse_node_control(result.stdout or "")
 
     def direct_egress_facts(
         self, vantage: str, timeout: int = EGRESS_TIMEOUT_SECONDS,
@@ -1886,7 +1886,7 @@ class MultiNodeProduct:
         same attempt from both roles is what separates "the product's egress is
         attributable" from "one container happens to sit outside the allowlist".
         """
-        host = self.require_worker()
+        host = self.require_node()
         return aio.probe_json(
             EGRESS_CASE_ID,
             f"the {vantage} direct-egress probe",
@@ -1930,8 +1930,8 @@ class MultiNodeProduct:
         )
         return observed
 
-    def wait_for_worker_report(self, case_id: str) -> Dict[str, Any]:
-        """Wait until the Panel holds a version report from the Worker.
+    def wait_for_node_report(self, case_id: str) -> Dict[str, Any]:
+        """Wait until the Panel holds a version report from the Node.
 
         A node's versions are stored by the heartbeat that first reaches the
         Panel, so a read taken between registration and that heartbeat finds the
@@ -1940,45 +1940,45 @@ class MultiNodeProduct:
         observed: Dict[str, Any] = {}
 
         def reported() -> bool:
-            record = panel_node(self.cluster_facts(case_id), topology.WORKER_NODE_NAME, case_id)
+            record = panel_node(self.cluster_facts(case_id), topology.NODE_NODE_NAME, case_id)
             observed.clear()
             observed.update(record)
             versions = record.get("versions") or {}
             return bool(versions.get("node"))
 
         ready = wait_until(
-            reported, self.worker_report_timeout, f"{case_id} Worker self-report",
-            interval_seconds=self.worker_report_interval,
+            reported, self.node_report_timeout, f"{case_id} Node self-report",
+            interval_seconds=self.node_report_interval,
         )
         require(
             case_id,
             ready,
-            f"the Panel never recorded a node version for {topology.WORKER_NODE_NAME!r} "
-            f"within {self.worker_report_timeout}s; last record {observed.get('versions')}",
+            f"the Panel never recorded a node version for {topology.NODE_NODE_NAME!r} "
+            f"within {self.node_report_timeout}s; last record {observed.get('versions')}",
         )
         return observed
 
     # ------------------------------------------------------------------- mTLS
     def mtls_positive(self) -> Dict[str, Any]:
-        """The product's own verifier, run on the Master against the Worker.
+        """The product's own verifier, run on the Panel against the Node.
 
         One run answers MTLS-01 and MTLS-02, but neither case may lean on the
         other's conclusion: the handshake and the HTTP outcome are separate
         observations, and a 401 is a successful handshake with no health answer.
         """
-        host = self.require_worker()
+        host = self.require_node()
         if self.mtls_positive_facts is None:
             self.mtls_positive_facts = mtls.run_positive(
-                self.podman, host.target_name, host.plan.worker_ip,
+                self.podman, host.target_name, host.plan.node_ip,
             )
         return self.mtls_positive_facts
 
     def mtls_negatives(self) -> Dict[str, Any]:
-        """Every negative mTLS control, run once on the Master and shared."""
-        host = self.require_worker()
+        """Every negative mTLS control, run once on the Panel and shared."""
+        host = self.require_node()
         if self.mtls_negative_facts is None:
             self.mtls_negative_facts = mtls.run_negatives(
-                self.podman, host.target_name, host.plan.worker_ip,
+                self.podman, host.target_name, host.plan.node_ip,
             )
         return self.mtls_negative_facts
 
@@ -2011,39 +2011,39 @@ class MultiNodeProduct:
     def denial_facts(self, case_id: str = MANAGEMENT_DENIAL_CASE_ID) -> Dict[str, Any]:
         """The untrusted and trusted management paths, measured once.
 
-        FW-01 and FW-02 read the same observations — the Master's working path,
-        the untrusted attempts, and what the Worker recorded about them — so a
+        FW-01 and FW-02 read the same observations — the Panel's working path,
+        the untrusted attempts, and what the Node recorded about them — so a
         second collection would let the two cases describe different instants.
         A failed probe blocks instead of reporting a refusal, because "the probe
-        could not run" and "the Worker said no" are not the same finding.
+        could not run" and "the Node said no" are not the same finding.
         """
-        host = self.require_worker()
+        host = self.require_node()
         if self.denial_facts_cache is not None:
             return self.denial_facts_cache
 
-        master_address = host.plan.target_ip
+        panel_address = host.plan.target_ip
         untrusted_address = host.plan.untrusted_ip
-        # Both attempts dial the Worker, not the Master: the trust material the
-        # operator set up names the Worker's run address, and the control port
-        # the firewall scopes is the Worker's.
-        worker_address = host.plan.worker_ip
+        # Both attempts dial the Node, not the Panel: the trust material the
+        # operator set up names the Node's run address, and the control port
+        # the firewall scopes is the Node's.
+        node_address = host.plan.node_ip
         require(
             case_id,
-            master_address != untrusted_address,
-            f"the untrusted role runs at {untrusted_address}, the same address the Master "
-            f"uses ({master_address}); a denial from that vantage would prove nothing",
+            panel_address != untrusted_address,
+            f"the untrusted role runs at {untrusted_address}, the same address the Panel "
+            f"uses ({panel_address}); a denial from that vantage would prove nothing",
         )
 
         positive = self.mtls_positive()
         require(
             case_id,
             positive.get("returncode") == 0,
-            f"the Master's own mTLS verifier exited {positive.get('returncode')}, so a "
+            f"the Panel's own mTLS verifier exited {positive.get('returncode')}, so a "
             f"refusal seen from the untrusted role could not be told from a control plane "
             f"that was down: {positive.get('tail') or 'no output'}",
         )
-        trusted = denial.run_trusted_ssh(self.podman, host.target_name, worker_address)
-        probe = denial.run_untrusted_probe(self.podman, host.untrusted_name, worker_address)
+        trusted = denial.run_trusted_ssh(self.podman, host.target_name, node_address)
+        probe = denial.run_untrusted_probe(self.podman, host.untrusted_name, node_address)
         if not probe.get("management"):
             raise CaseBlocked(
                 f"{case_id}: the untrusted probe produced no report (exit "
@@ -2057,7 +2057,7 @@ class MultiNodeProduct:
             # trail the probe by a moment; the deadline is what makes that a poll
             # rather than an assumption.
             report = denial.sshd_observation(
-                self.podman, host.worker_name, untrusted_address,
+                self.podman, host.node_name, untrusted_address,
             )
             observed[:] = report["matches"]
             journal_tail[:] = report["tail"]
@@ -2065,26 +2065,26 @@ class MultiNodeProduct:
 
         wait_until(
             logged, denial.SSHD_OBSERVATION_TIMEOUT_SECONDS,
-            f"{case_id} Worker sshd observation", interval_seconds=2,
+            f"{case_id} Node sshd observation", interval_seconds=2,
         )
-        firewall = denial.worker_firewall(self.podman, host.worker_name)
+        firewall = denial.node_firewall(self.podman, host.node_name)
         require(
             case_id,
             firewall.get("iptables_returncode") == 0,
-            f"the Worker's firewall rules could not be read (exit "
+            f"the Node's firewall rules could not be read (exit "
             f"{firewall.get('iptables_returncode')}): "
             f"{firewall.get('iptables_error') or firewall.get('detail') or 'no output'}",
         )
         require(
             case_id,
             firewall["node_allow_sources"],
-            "the Worker allows no source to reach the control port, so there is no allowed "
+            "the Node allows no source to reach the control port, so there is no allowed "
             "management path for the trusted half of this pair",
         )
 
         self.denial_facts_cache = {
-            "master_address": master_address,
-            "worker_address": worker_address,
+            "panel_address": panel_address,
+            "node_address": node_address,
             "untrusted_address": untrusted_address,
             "trusted_mtls": positive,
             "trusted_ssh": trusted,
@@ -2093,46 +2093,46 @@ class MultiNodeProduct:
             "observed_lines": observed,
             "journal_tail": journal_tail,
             "firewall": firewall,
-            "worker_name": host.worker_name,
+            "node_name": host.node_name,
             "untrusted_name": host.untrusted_name,
         }
         return self.denial_facts_cache
 
-    def worker_address_facts(self, case_id: str) -> Dict[str, Any]:
-        """What the Worker itself says about the Master address it was given."""
+    def node_address_facts(self, case_id: str) -> Dict[str, Any]:
+        """What the Node itself says about the Panel address it was given."""
         host = self.require_installed()
-        facts = self.worker_control_facts(case_id)
-        sources = firewall_master_sources(facts["firewall"])
-        master_address = host.plan.target_ip
+        facts = self.node_control_facts(case_id)
+        sources = firewall_panel_sources(facts["firewall"])
+        panel_address = host.plan.target_ip
         require(
             case_id,
             facts["node_service"] == "active",
-            f"gowave-node.service on the Worker reports {facts['node_service']!r} instead of active",
+            f"gowave-node.service on the Node reports {facts['node_service']!r} instead of active",
         )
         require(
             case_id,
             facts["listeners"],
-            f"the Worker listens on no control port; expected :{NODE_PORT}",
+            f"the Node listens on no control port; expected :{NODE_PORT}",
         )
         require(
             case_id,
-            sources == [master_address],
-            f"the Worker's firewall allows {sources or 'nobody'} to reach :{NODE_PORT} "
-            f"instead of only the Master's run address {master_address}",
+            sources == [panel_address],
+            f"the Node's firewall allows {sources or 'nobody'} to reach :{NODE_PORT} "
+            f"instead of only the Panel's run address {panel_address}",
         )
         require(
             case_id,
-            master_address in facts["peers"],
-            f"no live Master-to-Worker connection arrives from {master_address}; "
+            panel_address in facts["peers"],
+            f"no live Panel-to-Node connection arrives from {panel_address}; "
             f"observed peers {facts['peers'] or 'none'}",
         )
         require(
             case_id,
             all(peer.startswith("10.") for peer in facts["peers"]),
-            f"the Worker saw a control-plane peer outside the run network: {facts['peers']}",
+            f"the Node saw a control-plane peer outside the run network: {facts['peers']}",
         )
         return {
-            "master_address": master_address,
+            "panel_address": panel_address,
             "firewall_sources": sources,
             "peers": facts["peers"],
             "listeners": facts["listeners"],
@@ -2140,36 +2140,36 @@ class MultiNodeProduct:
         }
 
     # ------------------------------------------------- outage and restart
-    def worker_record(self, case_id: str) -> Dict[str, Any]:
-        """The Panel's registry record for the Worker, refused by name when absent."""
-        self.require_worker()
-        return panel_node(self.cluster_facts(case_id), topology.WORKER_NODE_NAME, case_id)
+    def node_record(self, case_id: str) -> Dict[str, Any]:
+        """The Panel's registry record for the Node, refused by name when absent."""
+        self.require_node()
+        return panel_node(self.cluster_facts(case_id), topology.NODE_NODE_NAME, case_id)
 
-    def worker_tuple(self) -> Tuple[Dict[str, Any], str]:
-        """The one Worker tuple the lifecycle cases drive, in matrix order.
+    def node_tuple(self) -> Tuple[Dict[str, Any], str]:
+        """The one Node tuple the lifecycle cases drive, in matrix order.
 
         The fault cases need a real inbound to carry a payload before the fault
         and after it, so the tuple comes from the matrix the product is serving
         rather than from a port the harness picked.
         """
-        inbounds = matrix_data.inbounds(self.matrix, vision=self.worker_vision)
+        inbounds = matrix_data.inbounds(self.matrix, vision=self.node_vision)
         if not inbounds:
             raise CaseBlocked(
-                f"{OUTAGE_CASE_ID}: the matrix declares no inbound for the Worker, so no "
+                f"{OUTAGE_CASE_ID}: the matrix declares no inbound for the Node, so no "
                 "payload could traverse it"
             )
         return inbounds[0], LIFECYCLE_CLIENT
 
-    def master_tuple(self) -> Tuple[Dict[str, Any], str]:
-        """The Master tuple the outage case keeps delivering through.
+    def panel_tuple(self) -> Tuple[Dict[str, Any], str]:
+        """The Panel tuple the outage case keeps delivering through.
 
-        It is the control that separates "the Worker is down" from "the cluster is
+        It is the control that separates "the Node is down" from "the cluster is
         down": the same Panel, the same subscription, one node still serving.
         """
         inbounds = matrix_data.inbounds(self.matrix, vision=self.vision)
         if not inbounds:
             raise CaseBlocked(
-                f"{OUTAGE_CASE_ID}: the matrix declares no inbound for the Master, so the "
+                f"{OUTAGE_CASE_ID}: the matrix declares no inbound for the Panel, so the "
                 "degraded half of the outage would have no control"
             )
         return inbounds[0], LIFECYCLE_CLIENT
@@ -2184,15 +2184,15 @@ class MultiNodeProduct:
         returns the refusal instead of exiting, so the case can tell the product's
         degraded state from a probe that could not run at all.
         """
-        return self.master.transfer_facts(
+        return self.panel.transfer_facts(
             case_id, str(inbound["id"]), client, node=node,
             expect_refusal=expect_refusal,
         )
 
-    def wait_for_worker_connection(
+    def wait_for_node_connection(
         self, case_id: str, expected: bool, timeout_seconds: int,
     ) -> Dict[str, Any]:
-        """Wait until the Panel reports the Worker connected (or not) and return its record.
+        """Wait until the Panel reports the Node connected (or not) and return its record.
 
         The Panel learns a connection state from the node's own traffic, so both
         directions lag the unit's state: a stopped node keeps its flag until the
@@ -2202,82 +2202,82 @@ class MultiNodeProduct:
         observed: Dict[str, Any] = {}
 
         def matches() -> bool:
-            record = self.worker_record(case_id)
+            record = self.node_record(case_id)
             observed.clear()
             observed.update(record)
             return record.get("connected") is expected
 
         ready = wait_until(
-            matches, timeout_seconds, f"{case_id} Worker connection",
+            matches, timeout_seconds, f"{case_id} Node connection",
             interval_seconds=RECOVERY_INTERVAL_SECONDS,
         )
         require(
             case_id,
             ready,
-            f"the Panel still reports {topology.WORKER_NODE_NAME!r} as "
+            f"the Panel still reports {topology.NODE_NODE_NAME!r} as "
             f"{observed.get('connected')!r} after {timeout_seconds}s, expected "
             f"{'connected' if expected else 'offline'}",
         )
         return observed
 
-    def wait_for_worker_peer(
+    def wait_for_node_peer(
         self, case_id: str, timeout_seconds: int = RESTART_TIMEOUT_SECONDS,
     ) -> Dict[str, Any]:
-        """Wait until the Master's own dial to the Worker is live again.
+        """Wait until the Panel's own dial to the Node is live again.
 
         The Panel's connected flag is not that evidence. A short restart can
-        complete inside one heartbeat, so the flag stays set while the Master's
-        mTLS connection is still down; only the sockets on the Worker itself say
+        complete inside one heartbeat, so the flag stays set while the Panel's
+        mTLS connection is still down; only the sockets on the Node itself say
         when the control plane is back. Run 20261112T230625-a64b2235 measured
         exactly that gap: MN-OUTAGE had 10.89.0.10 among its peers after a 17.4 s
         recovery, while MN-RESTART read the peer set 1.2 s after the restart and
-        found none — the node had re-registered, the Master had not re-dialled.
+        found none — the node had re-registered, the Panel had not re-dialled.
         """
         host = self.require_installed()
-        master_address = host.plan.target_ip
+        panel_address = host.plan.target_ip
         started_at = time.monotonic()
         seen: Dict[str, Any] = {}
 
         def dialled() -> bool:
             seen.clear()
-            seen.update(self.worker_control_facts(case_id))
-            return master_address in (seen.get("peers") or [])
+            seen.update(self.node_control_facts(case_id))
+            return panel_address in (seen.get("peers") or [])
 
         ready = wait_until(
-            dialled, timeout_seconds, f"{case_id} Master control connection",
+            dialled, timeout_seconds, f"{case_id} Panel control connection",
             interval_seconds=RECOVERY_INTERVAL_SECONDS,
         )
         require(
             case_id,
             ready,
-            f"the Master's control connection to the Worker did not come back within "
-            f"{timeout_seconds}s of the unit coming up again; the Worker observed "
-            f"peers {seen.get('peers') or 'none'} from {master_address}",
+            f"the Panel's control connection to the Node did not come back within "
+            f"{timeout_seconds}s of the unit coming up again; the Node observed "
+            f"peers {seen.get('peers') or 'none'} from {panel_address}",
         )
-        facts = self.worker_address_facts(case_id)
+        facts = self.node_address_facts(case_id)
         facts["peer_wait_seconds"] = round(time.monotonic() - started_at, 1)
         return facts
 
-    def worker_service(self, action: str, case_id: str) -> Dict[str, Any]:
-        """Run the operator's own systemctl action on the Worker's supervising unit.
+    def node_service(self, action: str, case_id: str) -> Dict[str, Any]:
+        """Run the operator's own systemctl action on the Node's supervising unit.
 
         The action's exit code travels back with the state it left, because a
         shell that carried on after a failed stop would otherwise look like a
         completed outage. The caller decides what the state means: the outage case
         has to restore the unit even when its body fails, so it cannot assert here.
         """
-        host = self.require_worker()
+        host = self.require_node()
         script = (
-            f"systemctl {action} {WORKER_UNIT} </dev/null; rc=$?\n"
+            f"systemctl {action} {NODE_UNIT} </dev/null; rc=$?\n"
             "echo '==returncode'\n"
             'printf \'%s\\n\' "$rc"\n'
             "echo '==active'\n"
-            f"systemctl is-active {WORKER_UNIT} || true\n"
+            f"systemctl is-active {NODE_UNIT} || true\n"
             "echo '==mainpid'\n"
-            f"systemctl show {WORKER_UNIT} -p MainPID --value || true\n"
+            f"systemctl show {NODE_UNIT} -p MainPID --value || true\n"
         )
         result = self.podman.exec_bash(
-            host.worker_name, script, check=False, timeout=WORKER_SERVICE_TIMEOUT_SECONDS,
+            host.node_name, script, check=False, timeout=NODE_SERVICE_TIMEOUT_SECONDS,
         )
         sections = aio.inventory_sections(result.stdout or "")
         raw = (sections.get("returncode") or [""])[0]
@@ -2290,70 +2290,70 @@ class MultiNodeProduct:
             "detail": (result.stderr or "").strip()[-400:] if returncode != 0 else "",
         }
 
-    def worker_main_pid(self, case_id: str) -> str:
-        """The supervising unit's main PID, read on the Worker itself.
+    def node_main_pid(self, case_id: str) -> str:
+        """The supervising unit's main PID, read on the Node itself.
 
         A Panel that never noticed the blip would otherwise let a "restart" pass
         without one, so the process identity is observed where the process runs.
         """
-        host = self.require_worker()
+        host = self.require_node()
         result = self.podman.exec_bash(
-            host.worker_name,
-            f"systemctl show {WORKER_UNIT} -p MainPID --value || true",
+            host.node_name,
+            f"systemctl show {NODE_UNIT} -p MainPID --value || true",
             check=False, timeout=60,
         )
         require(
             case_id,
             result.returncode == 0,
-            f"reading {WORKER_UNIT}'s main PID on the Worker exited {result.returncode}: "
+            f"reading {NODE_UNIT}'s main PID on the Node exited {result.returncode}: "
             f"{(result.stderr or result.stdout or '').strip()[-400:]}",
         )
         return (result.stdout or "").strip()
 
 
 def case_ssh_host_key(product: MultiNodeProduct) -> Dict[str, Any]:
-    """MN-SSHKEY: a wrong or rotated Worker host key stops the controller before it acts.
+    """MN-SSHKEY: a wrong or rotated Node host key stops the controller before it acts.
 
-    The controller sends nothing to the Worker except over OpenSSH with
+    The controller sends nothing to the Node except over OpenSSH with
     ``StrictHostKeyChecking=yes`` against the operator's pinned ``known_hosts``,
-    so the trust has to hold in both directions: a key that is not the Worker's
+    so the trust has to hold in both directions: a key that is not the Node's
     must abort the operation before its remote effect, and a real rotation must
     be adoptable only by re-pinning the new key.
 
     Both are proven through the product's own remote-finalize operation, whose
     effect — deleting a leftover ACME recovery snapshot — is observable on the
-    Worker afterwards. The case plants that snapshot, so a refused connection and
+    Node afterwards. The case plants that snapshot, so a refused connection and
     an executed command leave different evidence, and it re-pins before asserting
     so a failure cannot leave the product path unusable for the rest of the run.
     """
     host = product.require_installed()
-    worker_ip = host.plan.worker_ip
+    node_ip = host.plan.node_ip
     transaction = f"/var/lib/gowave-auto-nginx/recovery/{SSH_ROTATION_TX_ID}"
     sentinel = f"{transaction}/sentinel"
     known_hosts = "/root/.ssh/known_hosts"
     wrong_pin = "/root/.ssh/known_hosts-wrong-key"
-    finalized = "Worker ACME recovery snapshot finalized."
+    finalized = "Node ACME recovery snapshot finalized."
 
     def snapshot_present() -> bool:
         return product.podman.exec(
-            host.worker_name, ["test", "-f", sentinel], check=False,
+            host.node_name, ["test", "-f", sentinel], check=False,
         ).returncode == 0
 
     def pin(path: str, public_key: str) -> None:
         result = product.podman.exec(
             host.target_name,
             ["bash", "-c", f"umask 077; cat > {shlex.quote(path)}"],
-            input_text=f"{worker_ip} {public_key}\n",
+            input_text=f"{node_ip} {public_key}\n",
             timeout=120,
         )
         require(
             SSH_KEY_CASE_ID,
             result.returncode == 0,
-            f"pinning a host key in {path} on the Master exited {result.returncode}: "
+            f"pinning a host key in {path} on the Panel exited {result.returncode}: "
             f"{(result.stderr or '').strip()[-500:]}",
         )
 
-    prepared = product.podman.exec_bash(host.worker_name, f"""
+    prepared = product.podman.exec_bash(host.node_name, f"""
 set -eu
 umask 077
 install -d -m 0700 {shlex.quote(transaction)}
@@ -2363,45 +2363,45 @@ test -f {shlex.quote(sentinel)}
     require(
         SSH_KEY_CASE_ID,
         prepared.returncode == 0,
-        f"planting the Worker's leftover ACME snapshot exited {prepared.returncode}: "
+        f"planting the Node's leftover ACME snapshot exited {prepared.returncode}: "
         f"{(prepared.stderr or '').strip()[-500:]}",
     )
     require(
         SSH_KEY_CASE_ID,
         snapshot_present(),
-        f"the planted snapshot {sentinel} is not readable on the Worker",
+        f"the planted snapshot {sentinel} is not readable on the Node",
     )
 
-    decoy = product.podman.exec_bash(host.target_name, """
+    cover = product.podman.exec_bash(host.target_name, """
 set -eu
 umask 077
-test -f /root/.ssh/mn-sshkey-decoy || ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/mn-sshkey-decoy
-cat /root/.ssh/mn-sshkey-decoy.pub
+test -f /root/.ssh/mn-sshkey-cover || ssh-keygen -q -t ed25519 -N '' -f /root/.ssh/mn-sshkey-cover
+cat /root/.ssh/mn-sshkey-cover.pub
 """, check=False, timeout=120)
-    decoy_key = (decoy.stdout or "").strip()
+    cover_key = (cover.stdout or "").strip()
     require(
         SSH_KEY_CASE_ID,
-        decoy.returncode == 0 and decoy_key.startswith("ssh-ed25519 "),
-        f"the Master did not produce an unrelated ed25519 key to pin instead: "
-        f"{(decoy.stderr or decoy.stdout or '').strip()[-500:]}",
+        cover.returncode == 0 and cover_key.startswith("ssh-ed25519 "),
+        f"the Panel did not produce an unrelated ed25519 key to pin instead: "
+        f"{(cover.stderr or cover.stdout or '').strip()[-500:]}",
     )
 
-    pin(wrong_pin, decoy_key)
+    pin(wrong_pin, cover_key)
     wrong = product.remote_finalize(wrong_pin, SSH_ROTATION_TX_ID)
     wrong_output = (wrong.stdout or "") + (wrong.stderr or "")
     wrong_survived = snapshot_present()
 
     before_key = product.podman.exec(
-        host.worker_name, ["cat", "/etc/ssh/ssh_host_ed25519_key.pub"], check=False,
+        host.node_name, ["cat", "/etc/ssh/ssh_host_ed25519_key.pub"], check=False,
     ).stdout.strip()
-    rotation = product.podman.exec_bash(host.worker_name, """
+    rotation = product.podman.exec_bash(host.node_name, """
 set -eu
 rm -f /etc/ssh/ssh_host_*
 ssh-keygen -A >/dev/null
 systemctl restart ssh.service
 """, check=False, timeout=180)
     after_key = product.podman.exec(
-        host.worker_name, ["cat", "/etc/ssh/ssh_host_ed25519_key.pub"], check=False,
+        host.node_name, ["cat", "/etc/ssh/ssh_host_ed25519_key.pub"], check=False,
     ).stdout.strip()
 
     stale = product.remote_finalize(known_hosts, SSH_ROTATION_TX_ID)
@@ -2409,7 +2409,7 @@ systemctl restart ssh.service
     stale_survived = snapshot_present()
 
     # Pin the new key before any assertion, so a failed expectation cannot leave
-    # the controller unable to reach the Worker it is still managing.
+    # the controller unable to reach the Node it is still managing.
     re_pinned = after_key.startswith("ssh-ed25519 ")
     if re_pinned:
         pin(known_hosts, after_key)
@@ -2420,7 +2420,7 @@ systemctl restart ssh.service
     require(
         SSH_KEY_CASE_ID,
         wrong.returncode != 0,
-        f"the controller connected while a different key was pinned for {worker_ip!r}: "
+        f"the controller connected while a different key was pinned for {node_ip!r}: "
         f"{wrong_output.strip()[-800:]}",
     )
     require(
@@ -2432,25 +2432,25 @@ systemctl restart ssh.service
     require(
         SSH_KEY_CASE_ID,
         finalized not in wrong_output and wrong_survived,
-        f"the remote script ran although the pinned host key was not the Worker's: "
+        f"the remote script ran although the pinned host key was not the Node's: "
         f"{wrong_output.strip()[-800:]!r}",
     )
     require(
         SSH_KEY_CASE_ID,
         rotation.returncode == 0,
-        f"rotating the Worker's host keys exited {rotation.returncode}: "
+        f"rotating the Node's host keys exited {rotation.returncode}: "
         f"{(rotation.stderr or '').strip()[-500:]}",
     )
     require(
         SSH_KEY_CASE_ID,
         re_pinned and after_key != before_key,
-        f"the Worker's ed25519 host key did not change, so the rotation was not "
+        f"the Node's ed25519 host key did not change, so the rotation was not "
         f"exercised: before {before_key.split()[:2]!r}, after {after_key.split()[:2]!r}",
     )
     require(
         SSH_KEY_CASE_ID,
         stale.returncode != 0,
-        f"the stale pin was accepted after the Worker rotated its host key: "
+        f"the stale pin was accepted after the Node rotated its host key: "
         f"{stale_output.strip()[-800:]}",
     )
     require(
@@ -2481,7 +2481,7 @@ systemctl restart ssh.service
         SSH_KEY_CASE_ID,
         not accepted_survived,
         f"the remote script reported success but the planted snapshot {sentinel} is "
-        f"still on the Worker",
+        f"still on the Node",
     )
 
     def fingerprint(key: str) -> str:
@@ -2491,7 +2491,7 @@ systemctl restart ssh.service
         return f"{fields[0]} …{fields[1][-12:]}" if len(fields) > 1 else "none"
 
     return {
-        "worker_ip": worker_ip,
+        "node_ip": node_ip,
         "known_hosts_entry": known_hosts,
         "wrong_key_refused": wrong.returncode != 0,
         "wrong_key_executed_remotely": not wrong_survived,
@@ -2499,15 +2499,15 @@ systemctl restart ssh.service
         "old_key_executed_remotely": not stale_survived,
         "new_key_accepted": accepted.returncode == 0,
         "new_key_executed_remotely": not accepted_survived,
-        "worker_host_key_before": fingerprint(before_key),
-        "worker_host_key_after": fingerprint(after_key),
+        "node_host_key_before": fingerprint(before_key),
+        "node_host_key_after": fingerprint(after_key),
     }
 
 
 def case_ssh_service_down(product: MultiNodeProduct) -> Dict[str, Any]:
-    """MN-SSH-DOWN: a Worker whose sshd is down is still a node, and comes back.
+    """MN-SSH-DOWN: a Node whose sshd is down is still a node, and comes back.
 
-    Everything the operator does to a Worker travels over OpenSSH, so losing the
+    Everything the operator does to a Node travels over OpenSSH, so losing the
     daemon must stop those operations before they act — and it must stop nothing
     else: the node keeps its unit and keeps carrying payload, because the control
     plane and the data plane never used that port. The fault is both units that
@@ -2515,22 +2515,22 @@ def case_ssh_service_down(product: MultiNodeProduct) -> Dict[str, Any]:
     alone leaves the socket activating a daemon on the next connection.
 
     The observation is the same one SSHKEY uses: the controller's remote-finalize
-    operation deletes a leftover ACME snapshot on the Worker, so a refused
+    operation deletes a leftover ACME snapshot on the Node, so a refused
     connection and an executed command leave different evidence. The case restores
     the unit in a ``finally`` and then repeats the very operation that was
     refused, which is what separates "the daemon came back" from "the host is
     still unreachable".
     """
     host = product.require_installed()
-    worker_ip = host.plan.worker_ip
+    node_ip = host.plan.node_ip
     transaction = f"/var/lib/gowave-auto-nginx/recovery/{SSH_DOWN_TX_ID}"
     sentinel = f"{transaction}/sentinel"
     known_hosts = "/root/.ssh/known_hosts"
-    finalized = "Worker ACME recovery snapshot finalized."
+    finalized = "Node ACME recovery snapshot finalized."
 
     def snapshot_present() -> bool:
         return product.podman.exec(
-            host.worker_name, ["test", "-f", sentinel], check=False,
+            host.node_name, ["test", "-f", sentinel], check=False,
         ).returncode == 0
 
     def ssh_state(action: str) -> Dict[str, Any]:
@@ -2538,7 +2538,7 @@ def case_ssh_service_down(product: MultiNodeProduct) -> Dict[str, Any]:
         # start a fresh per-connection daemon, and on the way back up it is the
         # listener a client actually reaches.
         result = product.podman.exec_bash(
-            host.worker_name,
+            host.node_name,
             f"systemctl {action} {SSH_SOCKET_UNIT} </dev/null >/dev/null 2>&1 || true\n"
             f"systemctl {action} {SSH_UNIT} </dev/null >/dev/null 2>&1 || true\n"
             f"echo \"service=$(systemctl is-active {SSH_UNIT} 2>/dev/null || true)\"\n"
@@ -2557,7 +2557,7 @@ def case_ssh_service_down(product: MultiNodeProduct) -> Dict[str, Any]:
             "detail": (result.stderr or "").strip()[-400:],
         }
 
-    prepared = product.podman.exec_bash(host.worker_name, f"""
+    prepared = product.podman.exec_bash(host.node_name, f"""
 set -eu
 umask 077
 install -d -m 0700 {shlex.quote(transaction)}
@@ -2567,14 +2567,14 @@ test -f {shlex.quote(sentinel)}
     require(
         SSH_DOWN_CASE_ID,
         prepared.returncode == 0 and snapshot_present(),
-        f"planting the Worker's leftover ACME snapshot exited {prepared.returncode}: "
+        f"planting the Node's leftover ACME snapshot exited {prepared.returncode}: "
         f"{(prepared.stderr or '').strip()[-500:]}",
     )
 
-    product.master.subscription_payloads(SSH_DOWN_CASE_ID)
-    inbound, client = product.worker_tuple()
+    product.panel.subscription_payloads(SSH_DOWN_CASE_ID)
+    inbound, client = product.node_tuple()
     baseline = product.node_transfer(
-        SSH_DOWN_CASE_ID, "worker", inbound, client, expect_refusal=True,
+        SSH_DOWN_CASE_ID, "node", inbound, client, expect_refusal=True,
     )
     require(
         SSH_DOWN_CASE_ID,
@@ -2582,22 +2582,22 @@ test -f {shlex.quote(sentinel)}
         and baseline.get("status") == 200
         and baseline.get("request_id_match")
         and baseline.get("body_match"),
-        f"the Worker never carried a payload before its sshd was stopped, so the "
+        f"the Node never carried a payload before its sshd was stopped, so the "
         f"degraded state would not be attributable to the fault: "
         f"{baseline.get('reason', '')}",
     )
     require(
         SSH_DOWN_CASE_ID,
-        baseline.get("source_ip") == host.plan.data_worker_ip,
+        baseline.get("source_ip") == host.plan.data_node_ip,
         f"the baseline payload left from {baseline.get('source_ip')!r} instead of the "
-        f"Worker's own data address {host.plan.data_worker_ip}",
+        f"Node's own data address {host.plan.data_node_ip}",
     )
 
     stopped = ssh_state("stop")
     require(
         SSH_DOWN_CASE_ID,
         stopped.get("service") != "active" and stopped.get("socket") != "active",
-        f"the Worker still answers for SSH after `systemctl stop {SSH_SOCKET_UNIT} {SSH_UNIT}`: "
+        f"the Node still answers for SSH after `systemctl stop {SSH_SOCKET_UNIT} {SSH_UNIT}`: "
         f"{SSH_UNIT}={stopped.get('service')!r} {SSH_SOCKET_UNIT}={stopped.get('socket')!r} "
         f"({stopped.get('detail') or 'no output'})",
     )
@@ -2612,17 +2612,17 @@ test -f {shlex.quote(sentinel)}
         refused_output = (refused.stdout or "") + (refused.stderr or "")
         refused_survived = snapshot_present()
         unit_during = (product.podman.exec_bash(
-            host.worker_name, f"systemctl is-active {WORKER_UNIT} || true",
+            host.node_name, f"systemctl is-active {NODE_UNIT} || true",
             check=False, timeout=60,
         ).stdout or "").strip()
         during = product.node_transfer(
-            SSH_DOWN_CASE_ID, "worker", inbound, client, expect_refusal=True,
+            SSH_DOWN_CASE_ID, "node", inbound, client, expect_refusal=True,
         )
 
         require(
             SSH_DOWN_CASE_ID,
             refused.returncode != 0,
-            f"the controller's remote operation exited 0 while the Worker's "
+            f"the controller's remote operation exited 0 while the Node's "
             f"{SSH_SOCKET_UNIT} and {SSH_UNIT} were stopped: "
             f"{refused_output.strip()[-800:]}",
         )
@@ -2643,13 +2643,13 @@ test -f {shlex.quote(sentinel)}
         require(
             SSH_DOWN_CASE_ID,
             finalized not in refused_output and refused_survived,
-            f"the remote script ran although the Worker's sshd was stopped: "
+            f"the remote script ran although the Node's sshd was stopped: "
             f"{refused_output.strip()[-800:]!r}",
         )
         require(
             SSH_DOWN_CASE_ID,
             unit_during == "active",
-            f"{WORKER_UNIT} is {unit_during!r} on the Worker whose SSH was stopped, "
+            f"{NODE_UNIT} is {unit_during!r} on the Node whose SSH was stopped, "
             "so losing SSH took the node with it",
         )
         require(
@@ -2658,14 +2658,14 @@ test -f {shlex.quote(sentinel)}
             and during.get("status") == 200
             and during.get("request_id_match")
             and during.get("body_match"),
-            f"the Worker stopped carrying payload while only its sshd was down "
+            f"the Node stopped carrying payload while only its sshd was down "
             f"(status {during.get('status')!r}): {during.get('reason', '')}",
         )
         require(
             SSH_DOWN_CASE_ID,
-            during.get("source_ip") == host.plan.data_worker_ip,
+            during.get("source_ip") == host.plan.data_node_ip,
             f"the payload during the fault left from {during.get('source_ip')!r} instead of "
-            f"the Worker's data address {host.plan.data_worker_ip}",
+            f"the Node's data address {host.plan.data_node_ip}",
         )
     finally:
         # The controller needs this daemon back whatever the checks above decided.
@@ -2674,7 +2674,7 @@ test -f {shlex.quote(sentinel)}
     require(
         SSH_DOWN_CASE_ID,
         started.get("service") == "active",
-        f"`systemctl start {SSH_SOCKET_UNIT} {SSH_UNIT}` left the Worker's daemon "
+        f"`systemctl start {SSH_SOCKET_UNIT} {SSH_UNIT}` left the Node's daemon "
         f"{started.get('service')!r} with its socket {started.get('socket')!r}: "
         f"{started.get('detail') or 'no output'}",
     )
@@ -2696,7 +2696,7 @@ test -f {shlex.quote(sentinel)}
     )
 
     return {
-        "worker_ip": worker_ip,
+        "node_ip": node_ip,
         "ssh_unit_after_stop": stopped.get("service"),
         "ssh_socket_after_stop": stopped.get("socket"),
         "ssh_unit_after_start": started.get("service"),
@@ -2707,29 +2707,29 @@ test -f {shlex.quote(sentinel)}
                 for marker in SSH_CONNECT_FAILURES)
         ).lower(),
         "remote_effect_during_fault": str(not refused_survived).lower(),
-        "worker_unit_with_sshd_down": unit_during,
-        "worker_status_with_sshd_down": during.get("status"),
-        "worker_source_ip_with_sshd_down": during.get("source_ip"),
+        "node_unit_with_sshd_down": unit_during,
+        "node_status_with_sshd_down": during.get("status"),
+        "node_source_ip_with_sshd_down": during.get("source_ip"),
         "recovered_returncode": recovered.returncode,
         "remote_effect_after_restore": str(not recovered_survived).lower(),
     }
 
 
-def case_worker_registration(product: MultiNodeProduct) -> Dict[str, Any]:
-    """WRK-04: the operator's node add registers and deploys the Worker.
+def case_node_registration(product: MultiNodeProduct) -> Dict[str, Any]:
+    """NODE-04: the operator's node add registers and deploys the Node.
 
-    A total node count cannot tell a registered Worker from a second copy of the
-    Master, so the case names both nodes and their endpoints, and it reads the
-    Worker's own connection state from the Panel rather than inferring it.
+    A total node count cannot tell a registered Node from a second copy of the
+    Panel, so the case names both nodes and their endpoints, and it reads the
+    Node's own connection state from the Panel rather than inferring it.
 
-    The release API is blocked in the Worker before that command runs, and the
-    core is read there twice, so "the Worker serves the pinned core" is a fact
-    about the Worker instead of an inference from the Master. A control on a
+    The release API is blocked in the Node before that command runs, and the
+    core is read there twice, so "the Node serves the pinned core" is a fact
+    about the Node instead of an inference from the Panel. A control on a
     disposable host repeats the command with the pin opted out: blocked, it must
     fail and name the host it could not reach.
     """
     host = product.require_installed()
-    evidence = product.add_worker()
+    evidence = product.add_node()
     observed = product.wait_for_nodes(NODE_ADD_CASE_ID, expected=2)
     facts = product.panel_surface(NODE_ADD_CASE_ID)
     surface = facts.get("surface") or {}
@@ -2738,23 +2738,23 @@ def case_worker_registration(product: MultiNodeProduct) -> Dict[str, Any]:
     names = nodes.get("names") or []
     endpoints = nodes.get("endpoints") or []
     connected = nodes.get("connected") or {}
-    worker_endpoint = f"{host.plan.worker_ip}:{NODE_PORT}"
+    node_endpoint = f"{host.plan.node_ip}:{NODE_PORT}"
     require(
         NODE_ADD_CASE_ID,
-        topology.WORKER_NODE_NAME in names,
+        topology.NODE_NODE_NAME in names,
         f"the Panel reports nodes {names or 'none'}, and none of them is the "
-        f"registered Worker {topology.WORKER_NODE_NAME!r}",
+        f"registered Node {topology.NODE_NODE_NAME!r}",
     )
     require(
         NODE_ADD_CASE_ID,
-        worker_endpoint in endpoints,
+        node_endpoint in endpoints,
         f"the Panel reports endpoints {endpoints or 'none'} instead of registering the "
-        f"Worker at {worker_endpoint}",
+        f"Node at {node_endpoint}",
     )
     require(
         NODE_ADD_CASE_ID,
-        connected.get(topology.WORKER_NODE_NAME) is True,
-        f"the Panel reports the Worker as {connected.get(topology.WORKER_NODE_NAME)!r} "
+        connected.get(topology.NODE_NODE_NAME) is True,
+        f"the Panel reports the Node as {connected.get(topology.NODE_NODE_NAME)!r} "
         f"rather than connected; observed {connected}",
     )
     require(
@@ -2773,7 +2773,7 @@ def case_worker_registration(product: MultiNodeProduct) -> Dict[str, Any]:
         "panel_node_names": names,
         "panel_node_endpoints": endpoints,
         "panel_node_connected": connected,
-        "worker_endpoint": worker_endpoint,
+        "node_endpoint": node_endpoint,
         "panel_hosts": {
             "count": hosts.get("count"),
             "security_layers": hosts.get("security_layers"),
@@ -2781,30 +2781,30 @@ def case_worker_registration(product: MultiNodeProduct) -> Dict[str, Any]:
         },
         "unauthenticated_nodes_status": surface.get("unauthenticated_nodes_status"),
     })
-    # The Worker's core is read twice: as the node's own status reports it, and by
+    # The Node's core is read twice: as the node's own status reports it, and by
     # running the file the node supervises. One reading cannot stand for the other,
     # and the release API was blocked when the installer ran, so both have to name
     # the version the pin supplies. The reads follow the registration, because the
     # status the node reports is only settled once the Panel lists it as connected.
     core_expected = matrix_data.product(product.matrix).get("xray_version", "")
-    core_reported = product.worker_core_version(NODE_ADD_CASE_ID)
-    core_binary = product.worker_core_binary(NODE_ADD_CASE_ID)
+    core_reported = product.node_core_version(NODE_ADD_CASE_ID)
+    core_binary = product.node_core_binary(NODE_ADD_CASE_ID)
     for label, reported in (("status", core_reported), ("binary", core_binary["version"])):
         require(
             NODE_ADD_CASE_ID,
             output_matches_expected_version(reported, core_expected),
-            f"the Worker's {label} reports {reported!r} as the core it runs while this "
+            f"the Node's {label} reports {reported!r} as the core it runs while this "
             f"deployment configured {core_expected!r}",
         )
     evidence.update({
-        "worker_core_version_from_status": core_reported,
-        "worker_core_version_from_binary": core_binary["version"],
-        "worker_core_version_expected": core_expected,
-        "worker_core_binary": core_binary,
+        "node_core_version_from_status": core_reported,
+        "node_core_version_from_binary": core_binary["version"],
+        "node_core_version_expected": core_expected,
+        "node_core_binary": core_binary,
     })
     # The positive outcome alone cannot say the blocked API was what made the step
     # necessary; the control runs the same command with the pin opted out.
-    evidence["core_hole_control"] = product.worker_core_control(NODE_ADD_CASE_ID)
+    evidence["core_hole_control"] = product.node_core_control(NODE_ADD_CASE_ID)
     return evidence
 
 
@@ -2821,7 +2821,7 @@ def read(path):
         return json.load(stream)
 
 journal = read(journal_path)
-# Only this case's own transaction is undone. A journal naming the pair's Worker
+# Only this case's own transaction is undone. A journal naming the pair's Node
 # is the record the later cases read, and undoing that one would delete the node
 # the suite is about.
 if journal.get("state") != "NODE_ADD_COMMITTED" or journal.get("node_name") != node_name:
@@ -2849,7 +2849,7 @@ raise SystemExit(0 if rolled_back else 1)
 
 
 def env_contract_add_script(
-    name: str, address: str, worker_domain: str, reality_domain: str,
+    name: str, address: str, node_domain: str, reality_domain: str,
 ) -> str:
     """The operator's own ``node add`` with every input taken from the environment.
 
@@ -2857,12 +2857,12 @@ def env_contract_add_script(
     and domains is evidence that the seven variables, and not argv defaults,
     carried the values. The Vision name is exported empty on purpose: this node
     publishes no Vision inbound, and asking for the run's Vision name would make
-    the second host compete with the Worker for a certificate that name answers for.
+    the second host compete with the Node for a certificate that name answers for.
     """
     return (
         f"export GOWAVE_NODE_NAME='{name}'\n"
         f"export GOWAVE_NODE_IP='{address}'\n"
-        f"export GOWAVE_WORKER_DOMAIN='{worker_domain}'\n"
+        f"export GOWAVE_NODE_DOMAIN='{node_domain}'\n"
         f"export GOWAVE_REALITY_DOMAIN='{reality_domain}'\n"
         "export GOWAVE_SSH_USER='root'\n"
         "export GOWAVE_SSH_PORT='22'\n"
@@ -2885,20 +2885,20 @@ def env_contract_undo_command(node_name: str) -> str:
 
 
 def case_env_contract(product: MultiNodeProduct) -> Dict[str, Any]:
-    """``MN-ENV-CONTRACT``: the environment contract alone registers a Worker.
+    """``MN-ENV-CONTRACT``: the environment contract alone registers a Node.
 
     ``node add`` takes all seven inputs from ``GOWAVE_*`` variables. Nothing here is
     positional, so a Panel record carrying this case's name, address and domains is
     evidence that the variables reached the registration.
 
     The registration needs a host the pair does not hold. The Panel keys a node by
-    its address, so re-registering the Worker's own address is refused — that
+    its address, so re-registering the Node's own address is refused — that
     refusal is ``MN-DUP-ADD``'s subject, and this case was reaching it by accident:
-    it asked the Panel for ``worker-env`` at the Worker's address, got ``HTTP 400``,
+    it asked the Panel for ``node-env`` at the Node's address, got ``HTTP 400``,
     and left the failed transaction's journal behind for a dozen later cases to
     read.
 
-    So the case starts a clean Worker of its own, registers it, and takes it back
+    So the case starts a clean Node of its own, registers it, and takes it back
     out again. The pair's inventory, its ``state.json`` and its recovery journal are
     what the later cases read, and each is asserted to be exactly what it was: the
     undo is the product's own ``rollback_provisioning``, reached by moving the
@@ -2909,23 +2909,23 @@ def case_env_contract(product: MultiNodeProduct) -> Dict[str, Any]:
 
     case_id = ENV_CONTRACT_CASE_ID
     host = product.require_installed()
-    master = host.target_name
-    env_worker_name = "worker-env"
+    panel = host.target_name
+    env_node_name = "node-env"
     address = str(host.plan.second_node_ip)
-    worker_domain = SECOND_WORKER_DOMAIN
-    reality_domain = SECOND_WORKER_REALITY_DOMAIN
-    container = host.context.resource_name("worker-env")
+    node_domain = SECOND_NODE_DOMAIN
+    reality_domain = SECOND_NODE_REALITY_DOMAIN
+    container = host.context.resource_name("node-env")
 
     surface_before = product.panel_surface(case_id).get("surface") or {}
     inventory_before = panel_inventory(surface_before)
     record_before = aio.probe_json(
-        case_id, "the Master's registration record before the case",
-        product.podman.exec_bash(master, duplicate_add_state_command(), check=False, timeout=120),
+        case_id, "the Panel's registration record before the case",
+        product.podman.exec_bash(panel, duplicate_add_state_command(), check=False, timeout=120),
     )
     journal_before = product.podman.exec(
-        master, ["cat", NODE_ADD_JOURNAL], check=False,
+        panel, ["cat", NODE_ADD_JOURNAL], check=False,
     ).stdout
-    state_before = product.podman.exec(master, ["cat", NODE_ADD_STATE], check=False).stdout
+    state_before = product.podman.exec(panel, ["cat", NODE_ADD_STATE], check=False).stdout
     require(
         case_id,
         bool(journal_before) and bool(state_before),
@@ -2938,7 +2938,7 @@ def case_env_contract(product: MultiNodeProduct) -> Dict[str, Any]:
     # next case's pin of that address contradicts.
     known_hosts_path = "/root/.ssh/known_hosts"
     known_hosts_before = product.podman.exec(
-        master, ["cat", known_hosts_path], check=False,
+        panel, ["cat", known_hosts_path], check=False,
     ).stdout
 
     def stop_host() -> None:
@@ -2952,55 +2952,55 @@ def case_env_contract(product: MultiNodeProduct) -> Dict[str, Any]:
             (known_hosts_path, known_hosts_before),
         ):
             product.podman.exec(
-                master,
+                panel,
                 ["bash", "-c", f"umask 077; cat > {shlex.quote(path)}"],
                 input_text=content,
                 timeout=120,
             )
         return aio.probe_json(
-            case_id, "the Master's registration record after the case",
-            product.podman.exec_bash(master, duplicate_add_state_command(), check=False, timeout=120),
+            case_id, "the Panel's registration record after the case",
+            product.podman.exec_bash(panel, duplicate_add_state_command(), check=False, timeout=120),
         )
 
     evidence = {
-        "env_worker_name": env_worker_name,
-        "env_worker_address": address,
-        "worker_endpoint": f"{address}:{NODE_PORT}",
+        "env_node_name": env_node_name,
+        "env_node_address": address,
+        "node_endpoint": f"{address}:{NODE_PORT}",
         "node_add_command": "gowave-auto.sh node add (via environment variables)",
         "environment_contract_used": True,
         "panel_inventory_before": inventory_before,
     }
 
     try:
-        evidence["second_worker"] = host.start_secondary_worker(
-            container, address, (worker_domain, reality_domain),
+        evidence["second_node"] = host.start_secondary_node(
+            container, address, (node_domain, reality_domain),
         )
-        evidence["second_worker"]["trust"] = host.pin_secondary_trust(container, address)
+        evidence["second_node"]["trust"] = host.pin_secondary_trust(container, address)
 
         zone = copy.deepcopy(zone_before)
         records = zone.setdefault("records", {})
-        records[worker_domain] = {"A": [address]}
+        records[node_domain] = {"A": [address]}
         records[reality_domain] = {"A": [address]}
-        records.pop(SECOND_WORKER_VISION_DOMAIN, None)
+        records.pop(SECOND_NODE_VISION_DOMAIN, None)
         host.write_dns_zone(zone)
         resolution = aio.probe_json(
-            case_id, "the Master's answer for the second node's names",
-            product.podman.exec_bash(master, name_resolution_command(), check=False, timeout=120),
+            case_id, "the Panel's answer for the second node's names",
+            product.podman.exec_bash(panel, name_resolution_command(), check=False, timeout=120),
         )
-        evidence["second_worker"]["resolved"] = resolution
+        evidence["second_node"]["resolved"] = resolution
         require(
             case_id,
-            address in (resolution.get(worker_domain) or []),
-            f"the second Worker's name {worker_domain} does not answer with {address}: "
-            f"{resolution.get(worker_domain)!r}",
+            address in (resolution.get(node_domain) or []),
+            f"the second Node's name {node_domain} does not answer with {address}: "
+            f"{resolution.get(node_domain)!r}",
         )
 
         script = env_contract_add_script(
-            env_worker_name, address, worker_domain, reality_domain,
+            env_node_name, address, node_domain, reality_domain,
         )
         started = time.monotonic()
         proc = product.podman.exec_bash(
-            master, script, check=False, timeout=NODE_ADD_TIMEOUT_SECONDS,
+            panel, script, check=False, timeout=NODE_ADD_TIMEOUT_SECONDS,
         )
         outcome = topology.InstallOutcome(
             returncode=proc.returncode,
@@ -3041,20 +3041,20 @@ def case_env_contract(product: MultiNodeProduct) -> Dict[str, Any]:
         evidence["unauthenticated_nodes_status"] = surface.get("unauthenticated_nodes_status")
         require(
             case_id,
-            env_worker_name in names,
+            env_node_name in names,
             f"the Panel reports nodes {names or 'none'}, and none of them is the "
-            f"environment contract Worker {env_worker_name!r}",
+            f"environment contract Node {env_node_name!r}",
         )
         require(
             case_id,
-            evidence["worker_endpoint"] in endpoints,
+            evidence["node_endpoint"] in endpoints,
             f"the Panel reports endpoints {endpoints or 'none'} instead of registering the "
-            f"Worker at {evidence['worker_endpoint']}",
+            f"Node at {evidence['node_endpoint']}",
         )
         require(
             case_id,
-            connected.get(env_worker_name) is True,
-            f"the Panel reports the Worker as {connected.get(env_worker_name)!r} "
+            connected.get(env_node_name) is True,
+            f"the Panel reports the Node as {connected.get(env_node_name)!r} "
             f"rather than connected; observed {connected}",
         )
         require(
@@ -3069,7 +3069,7 @@ def case_env_contract(product: MultiNodeProduct) -> Dict[str, Any]:
         try:
             stop_host()
             product.podman.exec_bash(
-                master, env_contract_undo_command(env_worker_name),
+                panel, env_contract_undo_command(env_node_name),
                 check=False, timeout=NODE_ADD_TIMEOUT_SECONDS,
             )
             host.write_dns_zone(zone_before)
@@ -3082,7 +3082,7 @@ def case_env_contract(product: MultiNodeProduct) -> Dict[str, Any]:
 
     stop_host()
     undo_proc = product.podman.exec_bash(
-        master, env_contract_undo_command(env_worker_name),
+        panel, env_contract_undo_command(env_node_name),
         check=False, timeout=NODE_ADD_TIMEOUT_SECONDS,
     )
     try:
@@ -3117,12 +3117,12 @@ def case_env_contract(product: MultiNodeProduct) -> Dict[str, Any]:
         f"{record_before.get('journal_node_name')!r}",
     )
     known_hosts_after = product.podman.exec(
-        master, ["cat", known_hosts_path], check=False,
+        panel, ["cat", known_hosts_path], check=False,
     ).stdout
     require(
         case_id,
         known_hosts_after == known_hosts_before,
-        "the Master's known_hosts still carries the second address: "
+        "the Panel's known_hosts still carries the second address: "
         f"it was {known_hosts_before.strip().splitlines()[-3:]} and is now "
         f"{known_hosts_after.strip().splitlines()[-3:]}",
     )
@@ -3152,17 +3152,17 @@ def case_env_contract(product: MultiNodeProduct) -> Dict[str, Any]:
 
 
 def partial_success_script(success_name: str, failed_name: str, success_address: str) -> str:
-    """The wizard's own onboarding loop, given one Worker that fails and one that does not.
+    """The wizard's own onboarding loop, given one Node that fails and one that does not.
 
     ``wizard_onboard_nodes`` is the subject: it is the code that decides whether a
-    single failed Worker is fatal, prints the per-node summary and offers the
+    single failed Node is fatal, prints the per-node summary and offers the
     retry. Only the SSH hop is replaced — the stub answers the same ``PHASE:``
     marker, the same identity marker and the same catalog message the real
     onboarding emits, so the phase, the diagnostic and the identity the summary
     prints are read from the shape the shipped code produces rather than from a
     structure invented here.
 
-    The successful stub names the Worker the deployment really registered, at the
+    The successful stub names the Node the deployment really registered, at the
     address the Panel holds it at, so the shipped readback runs against the live
     Panel and the summary carries the Panel's own uuid rather than a value this
     case wrote.
@@ -3175,7 +3175,7 @@ def partial_success_script(success_name: str, failed_name: str, success_address:
         "GOWAVE_STATE_DIR=$(mktemp -d)",
         "export GOWAVE_STATE_DIR",
         f"GOWAVE_PLAN_NODE_NAMES=('{success_name}' '{failed_name}')",
-        "GOWAVE_PLAN_NODE_CAMOUFLAGE=('cam-success.example' 'cam-failure.example')",
+        "GOWAVE_PLAN_NODE_COVER=('cam-success.example' 'cam-failure.example')",
         "GOWAVE_PLAN_NODE_VISION=('' '')",
         "ssh_bootstrap_onboard_one() {",
         "  case \"$1\" in",
@@ -3197,11 +3197,11 @@ def partial_success_script(success_name: str, failed_name: str, success_address:
 
 
 def case_partial_success(product: MultiNodeProduct) -> Dict[str, Any]:
-    """``MN-PARTIAL-SUCCESS``: one Worker fails, its sibling still counts, and the code says so.
+    """``MN-PARTIAL-SUCCESS``: one Node fails, its sibling still counts, and the code says so.
 
-    What the deployment already proved — a real Panel, a real Worker registered
+    What the deployment already proved — a real Panel, a real Node registered
     and connected — is read back from the Panel. This case adds the branch that
-    the install path only reaches when a Worker is broken: the failed node has to
+    the install path only reaches when a Node is broken: the failed node has to
     be named with its phase and diagnostic, the successful one has to stay a
     success, the retry has to be offered for the failed node alone, and the
     command has to exit with the partial-success code instead of reporting a
@@ -3212,25 +3212,25 @@ def case_partial_success(product: MultiNodeProduct) -> Dict[str, Any]:
     connected = nodes.get("connected") or {}
     require(
         PARTIAL_SUCCESS_CASE_ID,
-        topology.WORKER_NODE_NAME in (nodes.get("names") or []),
-        f"the deployed Worker {topology.WORKER_NODE_NAME!r} is absent before the partial run, "
+        topology.NODE_NODE_NAME in (nodes.get("names") or []),
+        f"the deployed Node {topology.NODE_NODE_NAME!r} is absent before the partial run, "
         f"so a surviving sibling cannot be observed: {nodes.get('names')!r}",
     )
-    # The Panel's own uuid for that Worker, read here and not written by the
+    # The Panel's own uuid for that Node, read here and not written by the
     # script: what the summary prints has to be this value or the screen is
     # quoting the case rather than the Panel.
-    panel_uuid = (nodes.get("uuids") or {}).get(topology.WORKER_NODE_NAME) or ""
+    panel_uuid = (nodes.get("uuids") or {}).get(topology.NODE_NODE_NAME) or ""
     require(
         PARTIAL_SUCCESS_CASE_ID,
         bool(panel_uuid),
-        f"the Panel reports no uuid for {topology.WORKER_NODE_NAME!r}, so the verified "
+        f"the Panel reports no uuid for {topology.NODE_NODE_NAME!r}, so the verified "
         f"line cannot be told apart from a value the case wrote: {nodes.get('uuids')!r}",
     )
 
-    failed_name = "worker-2"
+    failed_name = "node-2"
     host = product.require_installed()
     script = partial_success_script(
-        topology.WORKER_NODE_NAME, failed_name, str(host.plan.worker_ip),
+        topology.NODE_NODE_NAME, failed_name, str(host.plan.node_ip),
     )
     started = time.monotonic()
     proc = product.podman.exec_bash(
@@ -3249,22 +3249,22 @@ def case_partial_success(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         PARTIAL_SUCCESS_CASE_ID,
         outcome.returncode == 2,
-        f"one failed Worker and one successful sibling must exit 2, the partial-success code "
+        f"one failed Node and one successful sibling must exit 2, the partial-success code "
         f"distinct from a clean install (0) and from a failed Panel deployment (1); the "
         f"command exited {outcome.returncode}:\n{output[-4000:]}",
     )
     require(
         PARTIAL_SUCCESS_CASE_ID,
-        f"{topology.WORKER_NODE_NAME}: registered and verified in the Panel (uuid " in output,
+        f"{topology.NODE_NODE_NAME}: registered and verified in the Panel (uuid " in output,
         f"the per-node summary lost the successful sibling, or claimed it without the "
         f"Panel's own uuid:\n{output[-4000:]}",
     )
     require(
         PARTIAL_SUCCESS_CASE_ID,
-        f"{topology.WORKER_NODE_NAME}: registered and verified in the Panel "
+        f"{topology.NODE_NODE_NAME}: registered and verified in the Panel "
         f"(uuid {panel_uuid})" in output,
         f"the summary claims a registration with a uuid the Panel did not answer for "
-        f"{topology.WORKER_NODE_NAME!r} (Panel uuid {panel_uuid!r}):\n{output[-4000:]}",
+        f"{topology.NODE_NODE_NAME!r} (Panel uuid {panel_uuid!r}):\n{output[-4000:]}",
     )
     require(
         PARTIAL_SUCCESS_CASE_ID,
@@ -3274,17 +3274,17 @@ def case_partial_success(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         PARTIAL_SUCCESS_CASE_ID,
         f"{failed_name}: failed" in output,
-        f"the per-node summary lost the failed Worker:\n{output[-4000:]}",
+        f"the per-node summary lost the failed Node:\n{output[-4000:]}",
     )
     require(
         PARTIAL_SUCCESS_CASE_ID,
         "phase: scan" in output,
-        f"the failed Worker is recorded without the phase that failed:\n{output[-4000:]}",
+        f"the failed Node is recorded without the phase that failed:\n{output[-4000:]}",
     )
     require(
         PARTIAL_SUCCESS_CASE_ID,
         f"reason: Could not read the SSH host key of {failed_name}." in output,
-        f"the failed Worker is recorded without its diagnostic:\n{output[-4000:]}",
+        f"the failed Node is recorded without its diagnostic:\n{output[-4000:]}",
     )
 
     offer_marker = "Some nodes failed. Select a node to retry, or skip:"
@@ -3297,12 +3297,12 @@ def case_partial_success(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         PARTIAL_SUCCESS_CASE_ID,
         failed_name in offer,
-        f"the retry offer does not name the failed Worker:\n{offer[-2000:]}",
+        f"the retry offer does not name the failed Node:\n{offer[-2000:]}",
     )
     require(
         PARTIAL_SUCCESS_CASE_ID,
-        topology.WORKER_NODE_NAME not in offer,
-        f"the retry offer names the Worker that succeeded:\n{offer[-2000:]}",
+        topology.NODE_NODE_NAME not in offer,
+        f"the retry offer names the Node that succeeded:\n{offer[-2000:]}",
     )
     require(
         PARTIAL_SUCCESS_CASE_ID,
@@ -3321,20 +3321,20 @@ def case_partial_success(product: MultiNodeProduct) -> Dict[str, Any]:
     )
     require(
         PARTIAL_SUCCESS_CASE_ID,
-        connected_after.get(topology.WORKER_NODE_NAME) is True,
-        f"the successful Worker stopped being connected after its sibling failed; "
+        connected_after.get(topology.NODE_NODE_NAME) is True,
+        f"the successful Node stopped being connected after its sibling failed; "
         f"observed {connected_after}",
     )
 
     return {
         "partial_success_exit_code": outcome.returncode,
-        "successful_sibling": topology.WORKER_NODE_NAME,
+        "successful_sibling": topology.NODE_NODE_NAME,
         "failed_node": failed_name,
         "failed_phase": "scan",
         "selective_retry_named_only_the_failed_node": True,
         "panel_node_names": nodes_after.get("names"),
-        "successful_sibling_connected_before": connected.get(topology.WORKER_NODE_NAME),
-        "successful_sibling_connected_after": connected_after.get(topology.WORKER_NODE_NAME),
+        "successful_sibling_connected_before": connected.get(topology.NODE_NODE_NAME),
+        "successful_sibling_connected_after": connected_after.get(topology.NODE_NODE_NAME),
         "output_tail": outcome.tail(4000),
     }
 
@@ -3344,27 +3344,27 @@ def case_partial_success(product: MultiNodeProduct) -> Dict[str, Any]:
 # created for them, and the wizard's pre-flight resolver is stubbed to answer
 # them without a public zone.
 WIZARD_FLOW_PANEL_NAME = "panel.invalid"
-WIZARD_FLOW_CAMOUFLAGE_NAME = "cdn.invalid"
-WIZARD_FLOW_NODE_NAMES: Tuple[str, str] = ("worker-1.invalid", "worker-2.invalid")
+WIZARD_FLOW_COVER_NAME = "cdn.invalid"
+WIZARD_FLOW_NODE_NAMES: Tuple[str, str] = ("node-1.invalid", "node-2.invalid")
 WIZARD_FLOW_NODE_COVERS: Tuple[str, str] = ("cdn1.invalid", "cdn2.invalid")
 WIZARD_FLOW_EMAIL = "admin@example.invalid"
 WIZARD_FLOW_CERTIFICATES = "6"
 
 
-def wizard_flow_script(worker_name: str, worker_address: str, worker_port: int = NODE_PORT) -> str:
+def wizard_flow_script(node_name: str, node_address: str, node_port: int = NODE_PORT) -> str:
     """The composed wizard: one plan card, a mixed batch, one retry, the menu.
 
     Three screens of the shipped code are the subject. ``wizard_collect_plan``
     reads the card, and the only answers that need care are node 2's: its own
     primary domain entered again as its cover domain, then node 1's cover
     domain, then the correction — the two refusals have to land on that field
-    alone. ``wizard_onboard_nodes`` is given a batch where the Worker the Panel
+    alone. ``wizard_onboard_nodes`` is given a batch where the Node the Panel
     already holds registers and the second one fails, then offered the retry
     that may only name the failed node. ``cmd_interactive`` is the screen the
     operator is returned to when the batch ends.
 
     Only the SSH hop and the plan's resolver are replaced. The successful stub
-    emits the identity marker the real onboarding emits, naming the Worker the
+    emits the identity marker the real onboarding emits, naming the Node the
     deployment really registered at the address the Panel holds it at, so the
     readback that prints the uuid is the shipped one against the live Panel.
     The retry gate reads a host that a plan name addresses: the journal this run
@@ -3376,7 +3376,7 @@ def wizard_flow_script(worker_name: str, worker_address: str, worker_port: int =
         "en",
         "3",
         WIZARD_FLOW_PANEL_NAME,
-        WIZARD_FLOW_CAMOUFLAGE_NAME,
+        WIZARD_FLOW_COVER_NAME,
         "n",
         WIZARD_FLOW_EMAIL,
         "2",
@@ -3423,10 +3423,10 @@ def wizard_flow_script(worker_name: str, worker_address: str, worker_port: int =
         "printf '\\nPLAN-END rc=%d\\n' \"$plan_rc\"",
         "printf 'PLAN-VARIANT\\t%s\\n' \"${GOWAVE_PLAN_VARIANT:-}\"",
         "printf 'PLAN-PANEL\\t%s\\t%s\\t%s\\n' \"${GOWAVE_PLAN_PANEL_NAME:-}\" "
-        "\"${GOWAVE_PLAN_CAMOUFLAGE_NAME:-}\" \"${GOWAVE_PLAN_EMAIL:-}\"",
+        "\"${GOWAVE_PLAN_COVER_NAME:-}\" \"${GOWAVE_PLAN_EMAIL:-}\"",
         "printf 'PLAN-COUNT\\t%s\\n' \"${GOWAVE_PLAN_NODE_COUNT:-}\"",
         "printf 'PLAN-NODES\\t%s\\n' \"${GOWAVE_PLAN_NODE_NAMES[*]-}\"",
-        "printf 'PLAN-COVERS\\t%s\\n' \"${GOWAVE_PLAN_NODE_CAMOUFLAGE[*]-}\"",
+        "printf 'PLAN-COVERS\\t%s\\n' \"${GOWAVE_PLAN_NODE_COVER[*]-}\"",
         "",
         # The diagnostics ask a failed node's host key over SSH; the answer is
         # the shape the real scan produces, computed by the shipped fingerprint
@@ -3440,8 +3440,8 @@ def wizard_flow_script(worker_name: str, worker_address: str, worker_port: int =
         f"    {node1})",
         "      printf 'PHASE:scan\\n' >&2",
         "      printf 'PHASE:add_node\\n' >&2",
-        f"      printf 'NODE-IDENTITY:%s\\t{worker_address}\\t{worker_port}\\n'"
-        f" '{worker_name}' >&2",
+        f"      printf 'NODE-IDENTITY:%s\\t{node_address}\\t{node_port}\\n'"
+        f" '{node_name}' >&2",
         "      printf '%s\\t%s\\t%s\\n' \"$1\" 'scan add_node' 'ok' >> \"$calls\"",
         "      return 0 ;;",
         f"    {node2})",
@@ -3505,23 +3505,23 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
     node1, node2 = WIZARD_FLOW_NODE_NAMES
     require(
         WIZARD_FLOW_CASE_ID,
-        topology.WORKER_NODE_NAME in (nodes.get("names") or []),
-        f"the deployed Worker {topology.WORKER_NODE_NAME!r} is absent before the flow, so the "
+        topology.NODE_NODE_NAME in (nodes.get("names") or []),
+        f"the deployed Node {topology.NODE_NODE_NAME!r} is absent before the flow, so the "
         f"plan's first node has nothing to register: {nodes.get('names')!r}",
     )
     # Read here and not written by the script: what the summary prints has to be
     # this value or the screen is quoting the case rather than the Panel.
-    panel_uuid = (nodes.get("uuids") or {}).get(topology.WORKER_NODE_NAME) or ""
+    panel_uuid = (nodes.get("uuids") or {}).get(topology.NODE_NODE_NAME) or ""
     require(
         WIZARD_FLOW_CASE_ID,
         bool(panel_uuid),
-        f"the Panel reports no uuid for {topology.WORKER_NODE_NAME!r}, so the verified line "
+        f"the Panel reports no uuid for {topology.NODE_NODE_NAME!r}, so the verified line "
         f"cannot be told apart from a value the case wrote: {nodes.get('uuids')!r}",
     )
 
     host = product.require_installed()
     script = wizard_flow_script(
-        topology.WORKER_NODE_NAME, str(host.plan.worker_ip), NODE_PORT,
+        topology.NODE_NODE_NAME, str(host.plan.node_ip), NODE_PORT,
     )
     started = time.monotonic()
     proc = product.podman.exec_bash(
@@ -3556,7 +3556,7 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
     same_card = (
         f"{node2} is already used by an answer you already gave in this card in this plan."
     )
-    role_named = f"{WIZARD_FLOW_NODE_COVERS[0]} is already used by node 1 camouflage domain in this plan."
+    role_named = f"{WIZARD_FLOW_NODE_COVERS[0]} is already used by node 1 cover domain in this plan."
     require(
         WIZARD_FLOW_CASE_ID,
         same_card in stderr,
@@ -3573,7 +3573,7 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
     for prompt, expected in (
         ("Select deployment scheme", 1),
         ("Node 2 primary domain", 1),
-        ("Node 2 camouflage domain", 3),
+        ("Node 2 cover domain", 3),
         (vision_prompt, 1),
         ("Panel domain (", 1),
     ):
@@ -3594,7 +3594,7 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
     plan_expectations = {
         "PLAN-VARIANT": "multi-node",
         "PLAN-PANEL": "\t".join([
-            WIZARD_FLOW_PANEL_NAME, WIZARD_FLOW_CAMOUFLAGE_NAME, WIZARD_FLOW_EMAIL,
+            WIZARD_FLOW_PANEL_NAME, WIZARD_FLOW_COVER_NAME, WIZARD_FLOW_EMAIL,
         ]),
         "PLAN-COUNT": "2",
         "PLAN-NODES": " ".join(WIZARD_FLOW_NODE_NAMES),
@@ -3617,7 +3617,7 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
         f"Certificates this plan spends: {WIZARD_FLOW_CERTIFICATES}" in stdout,
         f"the reviewed plan was not costed at the corrected answers:\n{stdout[-4000:]}",
     )
-    # A Worker's first name is its transport and static cover, and the reviewed
+    # A Node's first name is its transport and static cover, and the reviewed
     # plan has to keep saying so: a row labelled `panel=` would tell the operator
     # a second Panel runs on that host.
     for ordinal in (1, 2):
@@ -3635,7 +3635,7 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         WIZARD_FLOW_CASE_ID,
         "ONBOARD-END rc=2" in stdout,
-        f"one failed Worker and one successful sibling must end the batch at the "
+        f"one failed Node and one successful sibling must end the batch at the "
         f"partial-success code 2:\n{output[-4000:]}",
     )
 
@@ -3672,7 +3672,7 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
         require(
             WIZARD_FLOW_CASE_ID,
             f"{node2}: failed (phase: {phase}, reason: {reason})" in stdout,
-            f"the failed Worker is recorded without the stage and reason it stopped at "
+            f"the failed Node is recorded without the stage and reason it stopped at "
             f"({phase}):\n{stdout[-4000:]}",
         )
     offer = "Some nodes failed. Select a node to retry, or skip:"
@@ -3730,9 +3730,9 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
         "cover_prompt_asked": 3,
         "onboarding_exit_code": 2,
         "onboarding_calls": calls.splitlines(),
-        "registered_worker": topology.WORKER_NODE_NAME,
+        "registered_node": topology.NODE_NODE_NAME,
         "registered_uuid": panel_uuid,
-        "failed_worker": node2,
+        "failed_node": node2,
         "retry_attempted_only_for": node2,
         "final_verified_count": "1 of 2",
         "menu_returncode": 0,
@@ -3745,9 +3745,9 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
 def case_add_node_refused(product: MultiNodeProduct) -> Dict[str, Any]:
     """MN-ADD-NODE-REFUSED: the add-node flow refuses where no Panel is managed.
 
-    The Master already runs the Panel, and this installer manages exactly one:
-    the mistake under test is asking the wizard to onboard a Worker from a host
-    that does not run it. The attempt has to stop before any Worker deployment
+    The Panel already runs the Panel, and this installer manages exactly one:
+    the mistake under test is asking the wizard to onboard a Node from a host
+    that does not run it. The attempt has to stop before any Node deployment
     or credential collection — the refusal sentence is printed, the mutation
     sentinel is absent, and the Panel's own node list is what it was before.
     """
@@ -3786,7 +3786,7 @@ def case_add_node_refused(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         ADD_NODE_REFUSED_CASE_ID,
         "GOWAVE_CMD_NODE_CALLED" not in output,
-        "the refused attempt reached the Worker deployment boundary, so a mutation began "
+        "the refused attempt reached the Node deployment boundary, so a mutation began "
         f"before the flow refused:\n{output[-4000:]}",
     )
 
@@ -3810,10 +3810,10 @@ def case_add_node_refused(product: MultiNodeProduct) -> Dict[str, Any]:
 
 
 def case_argv_observer(product: MultiNodeProduct) -> Dict[str, Any]:
-    """WRK-01..03: the Worker dispatch was observed completely, and without the secret.
+    """NODE-01..03: the Node dispatch was observed completely, and without the secret.
 
     Three live sentences share one observation, so one case holds them. The
-    acceptance fixtures say this Master's strace captures a long argument whole
+    acceptance fixtures say this Panel's strace captures a long argument whole
     (both ``execve`` and ``execveat``) and keeps every element of a 128-argument
     vector; the scan says the dispatch's own trace holds no cut vector and no
     ``SECRET_KEY`` — raw or base64 — in any argv.
@@ -3822,10 +3822,10 @@ def case_argv_observer(product: MultiNodeProduct) -> Dict[str, Any]:
     (``MULTI-NODE``: ``topology.node_add``), so nothing here re-runs the
     deployment. The fixtures are judged before the trace is scanned: an observer
     that cannot see a sentinel cannot be read as having seen a clean dispatch.
-    The scan removes the trace on the Master, ``envp`` included, before it
+    The scan removes the trace on the Panel, ``envp`` included, before it
     reports a single count.
     """
-    host = product.require_worker()
+    host = product.require_node()
     podman = product.podman
     observer = host.argv_observer
     client = (observer or {}).get("client", "")
@@ -3836,25 +3836,25 @@ def case_argv_observer(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         ARGV_OBSERVER_CASE_ID,
         observer is not None and observer["ok"],
-        "the Master's argv observer was not usable, so the dispatch was never "
+        "the Panel's argv observer was not usable, so the dispatch was never "
         f"traced: {(observer or {}).get('error') or 'the deployment recorded no observer state'}",
     )
     require(
         ARGV_OBSERVER_CASE_ID,
         delivered["delivered"],
-        f"the argv observer could not be placed on the Master: {delivered['error']}",
+        f"the argv observer could not be placed on the Panel: {delivered['error']}",
     )
     require(
         ARGV_OBSERVER_CASE_ID,
         fixtures.get("status") == "PASS",
-        "the argv observer failed its own acceptance fixtures on this Master, so "
+        "the argv observer failed its own acceptance fixtures on this Panel, so "
         "its verdict on the dispatch cannot be read as complete: "
         f"{fixtures.get('errors') or 'no reason recorded'}",
     )
     require(
         ARGV_OBSERVER_CASE_ID,
         secret_error == "",
-        "the Master could not print its own SECRET_KEY, so the absence of that "
+        "the Panel could not print its own SECRET_KEY, so the absence of that "
         f"value from argv cannot be observed: {secret_error}",
     )
     require(
@@ -3872,7 +3872,7 @@ def case_argv_observer(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         ARGV_OBSERVER_CASE_ID,
         verdict.get("secret_found") is False,
-        "a process argv vector in the dispatch trace carries the Master's SECRET_KEY",
+        "a process argv vector in the dispatch trace carries the Panel's SECRET_KEY",
     )
     require(
         ARGV_OBSERVER_CASE_ID,
@@ -3883,7 +3883,7 @@ def case_argv_observer(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         ARGV_OBSERVER_CASE_ID,
         verdict.get("trace_removed") is True,
-        "the trace carrying envp was not removed from the Master",
+        "the trace carrying envp was not removed from the Panel",
     )
     evidence = {
         "argv_observer_strace_version": (observer or {}).get("version", ""),
@@ -3989,7 +3989,7 @@ def case_duplicate_add(product: MultiNodeProduct) -> Dict[str, Any]:
     """NEG-14: a second server claiming a registered name is refused before any mutation.
 
     Two ``node add`` runs look alike and are not. The same name at the same
-    address is the retry of a known identity: the installer keeps that Worker's
+    address is the retry of a known identity: the installer keeps that Node's
     uuid, its Host records and its country, which is what a failed onboarding is
     retried with, and refusing it would make the menu's per-node retry
     impossible. The same name at a *different* address is a second server
@@ -3999,7 +3999,7 @@ def case_duplicate_add(product: MultiNodeProduct) -> Dict[str, Any]:
 
     The order is the assertion. Nothing a registration would rewrite can have
     moved: the journal the first registration committed, the state file that
-    names the Worker and the Panel inventory that record extends are read before
+    names the Node and the Panel inventory that record extends are read before
     and after the attempt, and a refusal that had reached the client would show
     up in at least one of them. The second address is pinned first, the way an
     operator pins a key out of band, so the run is refused for the duplicate
@@ -4013,13 +4013,13 @@ def case_duplicate_add(product: MultiNodeProduct) -> Dict[str, Any]:
     does not ship.
     """
     case_id = DUPLICATE_ADD_CASE_ID
-    host = product.require_worker()
-    master = host.target_name
+    host = product.require_node()
+    panel = host.target_name
     second_address = str(host.plan.second_node_ip)
     known_hosts_path = "/root/.ssh/known_hosts"
     before = aio.probe_json(
-        case_id, "the Master's registration record",
-        product.podman.exec_bash(master, duplicate_add_state_command(), check=False, timeout=120),
+        case_id, "the Panel's registration record",
+        product.podman.exec_bash(panel, duplicate_add_state_command(), check=False, timeout=120),
     )
     require(
         case_id,
@@ -4030,39 +4030,39 @@ def case_duplicate_add(product: MultiNodeProduct) -> Dict[str, Any]:
     )
     require(
         case_id,
-        before.get("journal_node_name") == topology.WORKER_NODE_NAME,
+        before.get("journal_node_name") == topology.NODE_NODE_NAME,
         f"the committed journal names {before.get('journal_node_name')!r} instead of "
-        f"the Worker {topology.WORKER_NODE_NAME!r}",
+        f"the Node {topology.NODE_NODE_NAME!r}",
     )
     require(
         case_id,
-        topology.WORKER_NODE_NAME in (before.get("state_nodes") or []),
+        topology.NODE_NODE_NAME in (before.get("state_nodes") or []),
         f"state.json names {before.get('state_nodes')}, and none of them is "
-        f"{topology.WORKER_NODE_NAME!r}, so the duplicate would be refused for the "
+        f"{topology.NODE_NODE_NAME!r}, so the duplicate would be refused for the "
         "wrong reason",
     )
     before_inventory = panel_inventory(product.panel_surface(case_id).get("surface") or {})
     known_hosts_before = product.podman.exec(
-        master, ["cat", known_hosts_path], check=False,
+        panel, ["cat", known_hosts_path], check=False,
     ).stdout
 
     # Pinned before the attempt so the refusal under test is the name, not a key
     # the operator never verified; taken out again in the ``finally`` below.
-    pinned = host.pin_worker_address(second_address)
+    pinned = host.pin_node_address(second_address)
 
-    # The duplicate is not `host.node_add()`: that helper resets the Master-side
+    # The duplicate is not `host.node_add()`: that helper resets the Panel-side
     # argv trace the observer case scans, and this attempt must not touch it.
     try:
         attempt = product.podman.exec_bash(
-            master,
-            host.node_add_script(name=topology.WORKER_NODE_NAME, address=second_address),
+            panel,
+            host.node_add_script(name=topology.NODE_NODE_NAME, address=second_address),
             check=False, timeout=DUPLICATE_ADD_TIMEOUT_SECONDS,
         )
         output = (attempt.stdout or "") + (attempt.stderr or "")
         require(
             case_id,
             attempt.returncode != 0,
-            f"the second registration of {topology.WORKER_NODE_NAME!r} at "
+            f"the second registration of {topology.NODE_NODE_NAME!r} at "
             f"{second_address} exited 0, so the duplicate was accepted: "
             f"{output.strip()[-600:]}",
         )
@@ -4076,9 +4076,9 @@ def case_duplicate_add(product: MultiNodeProduct) -> Dict[str, Any]:
         # anything else — an unpinned key, a bad domain — cannot pass this.
         require(
             case_id,
-            str(host.plan.worker_ip) in output,
+            str(host.plan.node_ip) in output,
             f"the refusal does not name the address the record holds "
-            f"({host.plan.worker_ip}), so it was not the duplicate-name check: "
+            f"({host.plan.node_ip}), so it was not the duplicate-name check: "
             f"{output.strip()[-600:]}",
         )
         require(
@@ -4088,13 +4088,13 @@ def case_duplicate_add(product: MultiNodeProduct) -> Dict[str, Any]:
         )
     finally:
         product.podman.exec(
-            master,
+            panel,
             ["bash", "-c", f"umask 077; cat > {shlex.quote(known_hosts_path)}"],
             input_text=known_hosts_before,
             timeout=120,
         )
     known_hosts_after = product.podman.exec(
-        master, ["cat", known_hosts_path], check=False,
+        panel, ["cat", known_hosts_path], check=False,
     ).stdout
     known_hosts_restored = known_hosts_after == known_hosts_before
     require(
@@ -4105,8 +4105,8 @@ def case_duplicate_add(product: MultiNodeProduct) -> Dict[str, Any]:
     )
 
     after = aio.probe_json(
-        case_id, "the Master's registration record after the duplicate",
-        product.podman.exec_bash(master, duplicate_add_state_command(), check=False, timeout=120),
+        case_id, "the Panel's registration record after the duplicate",
+        product.podman.exec_bash(panel, duplicate_add_state_command(), check=False, timeout=120),
     )
     require(
         case_id,
@@ -4130,7 +4130,7 @@ def case_duplicate_add(product: MultiNodeProduct) -> Dict[str, Any]:
     return {
         "refusal": DUPLICATE_ADD_REFUSAL,
         "returncode": attempt.returncode,
-        "recorded_address": str(host.plan.worker_ip),
+        "recorded_address": str(host.plan.node_ip),
         "second_address": second_address,
         "address_pinned": pinned,
         "known_hosts_restored": known_hosts_restored,
@@ -4154,10 +4154,10 @@ def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
     The country is then written through the shipped client — the same call a
     repeated onboarding makes — read back from ``GET /api/nodes`` and restored.
 
-    Every write lands on the throwaway record, never on the deployment's Worker:
+    Every write lands on the throwaway record, never on the deployment's Node:
     a config write makes the Panel push to the node, and a second write during
     that push leaves the node reporting ``Request already in progress`` to the
-    cases that read its status afterwards. The Worker only lends its profile and
+    cases that read its status afterwards. The Node only lends its profile and
     inbounds. Nothing is compared with a value the case typed: the proposals are
     what the reader printed and the country is what the Panel answered, and the
     record is removed in a ``finally`` so a failed assertion cannot leave it in
@@ -4165,8 +4165,8 @@ def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
     """
     case_id = NODE_NAME_CASE_ID
     host = product.require_installed()
-    worker = product.require_worker()
-    master = host.target_name
+    node = product.require_node()
+    panel = host.target_name
     country = NODE_NAME_COUNTRY
     fixture_name = f"{country} 1"
 
@@ -4176,7 +4176,7 @@ def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
             .replace("REPO_PLACEHOLDER", topology.REPO_IN_CONTAINER)
             .replace("ANSWERS_PLACEHOLDER", answers)
             .replace("COUNTRY_PLACEHOLDER", country)
-            .replace("ADDRESS_PLACEHOLDER", str(worker.plan.worker_ip))
+            .replace("ADDRESS_PLACEHOLDER", str(node.plan.node_ip))
         )
 
     def fixture_command(mode: str) -> str:
@@ -4184,13 +4184,13 @@ def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
             NODE_NAME_FIXTURE
             .replace("REPO_PLACEHOLDER", topology.REPO_IN_CONTAINER)
             .replace("MODE_PLACEHOLDER", mode)
-            .replace("NAME_PLACEHOLDER", topology.WORKER_NODE_NAME)
+            .replace("NAME_PLACEHOLDER", topology.NODE_NODE_NAME)
             .replace("COUNTRY_PLACEHOLDER", country)
             .replace("RESTORE_PLACEHOLDER", "XX")
         )
 
     def reader(answers: str, label: str) -> Dict[str, str]:
-        started = product.podman.exec_bash(master, reader_command(answers),
+        started = product.podman.exec_bash(panel, reader_command(answers),
                                            check=False, timeout=120)
         output = (started.stdout or "") + (started.stderr or "")
         require(
@@ -4208,13 +4208,13 @@ def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
     first = reader("\n", "with no node of this country")
     prepared = aio.probe_json(
         case_id, "the Panel before the second read",
-        product.podman.exec_bash(master, fixture_command("create"), check=False, timeout=120),
+        product.podman.exec_bash(panel, fixture_command("create"), check=False, timeout=120),
     )
     require(
         case_id,
-        prepared.get("worker_name") == topology.WORKER_NODE_NAME,
-        f"the fixture prepared for {prepared.get('worker_name')!r} rather than the deployed "
-        f"Worker {topology.WORKER_NODE_NAME!r}",
+        prepared.get("node_name") == topology.NODE_NODE_NAME,
+        f"the fixture prepared for {prepared.get('node_name')!r} rather than the deployed "
+        f"Node {topology.NODE_NODE_NAME!r}",
     )
     try:
         second = reader("\n", "with one node of this country")
@@ -4240,7 +4240,7 @@ def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
         )
         finished = aio.probe_json(
             case_id, "the Panel after the country was written",
-            product.podman.exec_bash(master, fixture_command("finish"),
+            product.podman.exec_bash(panel, fixture_command("finish"),
                                      check=False, timeout=180),
         )
         require(
@@ -4258,7 +4258,7 @@ def case_node_name(product: MultiNodeProduct) -> Dict[str, Any]:
     finally:
         # The inventory the later cases read is the deployment's own: the
         # throwaway record leaves it even when an assertion above raised.
-        product.podman.exec_bash(master, fixture_command("delete"), check=False, timeout=120)
+        product.podman.exec_bash(panel, fixture_command("delete"), check=False, timeout=120)
     nodes = ((product.panel_surface(case_id).get("surface") or {}).get("nodes") or {})
     require(
         case_id,
@@ -4289,18 +4289,18 @@ def case_panel_policy(product: MultiNodeProduct) -> Dict[str, Any]:
     return {"panel_policy": panel_policy}
 
 
-def case_master_address(product: MultiNodeProduct) -> Dict[str, Any]:
-    """PODNET-MASTER-ADDR: the Worker's control plane runs over the Master's run address.
+def case_panel_address(product: MultiNodeProduct) -> Dict[str, Any]:
+    """PODNET-PANEL-ADDR: the Node's control plane runs over the Panel's run address.
 
-    The product discovers the Master's public address through an IP echo service
+    The product discovers the Panel's public address through an IP echo service
     on a real VPS. Inside the disposable topology that address is not what the
-    Worker can reach, so the installer's narrow Podman override supplies the
-    Master's address on the run network. This case proves the Worker *observed*
+    Node can reach, so the installer's narrow Podman override supplies the
+    Panel's address on the run network. This case proves the Node *observed*
     that address — in its own firewall rule and in the live connection's peer —
     rather than trusting the value the harness passed in.
     """
-    product.require_worker()
-    return product.worker_address_facts(MASTER_ADDRESS_CASE_ID)
+    product.require_node()
+    return product.node_address_facts(PANEL_ADDRESS_CASE_ID)
 
 
 def case_mtls_verifier(product: MultiNodeProduct) -> Dict[str, Any]:
@@ -4308,7 +4308,7 @@ def case_mtls_verifier(product: MultiNodeProduct) -> Dict[str, Any]:
 
     The order is the assertion: the payload check must be printed before the
     socket attempt, because a handshake against an unverified payload would also
-    succeed. The recorded facts are the verifier's own markers and the Worker's
+    succeed. The recorded facts are the verifier's own markers and the Node's
     status line — never the payload or the HKDF-derived SNI.
     """
     facts = product.mtls_positive()
@@ -4365,24 +4365,24 @@ def case_mtls_http_classification(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         "MTLS-02",
         facts["response"] != "none",
-        "the Worker returned no status line after the handshake",
+        "the Node returned no status line after the handshake",
     )
     require(
         "MTLS-02",
         facts["response"] in ("health", "unauthenticated"),
-        f"the Worker answered {facts['status_line']!r} instead of a health or "
+        f"the Node answered {facts['status_line']!r} instead of a health or "
         f"authentication outcome",
     )
     require(
         "MTLS-02",
         facts["response"] == "health",
-        f"the mTLS handshake passed but the Worker answered {facts['status_line']!r}: "
-        "MTLS_HANDSHAKE_PASS is set, WORKER_HTTP_HEALTH_PASS is not, and the "
+        f"the mTLS handshake passed but the Node answered {facts['status_line']!r}: "
+        "MTLS_HANDSHAKE_PASS is set, NODE_HTTP_HEALTH_PASS is not, and the "
         "authenticated control plane the Panel relies on was not proven",
     )
     return {
         "mtls_handshake_pass": True,
-        "worker_http_health_pass": True,
+        "node_http_health_pass": True,
         "node_response": facts["status_line"],
     }
 
@@ -4391,31 +4391,31 @@ def case_mtls_panel_auth(product: MultiNodeProduct) -> Dict[str, Any]:
     """MTLS-03: the Panel's own connection state, not a local 401, proves authentication.
 
     A local client that happens to receive 401 has proven the handshake, not
-    that the Panel authenticates to the Worker. Only the Panel's node registry
+    that the Panel authenticates to the Node. Only the Panel's node registry
     can say that.
     """
-    product.require_worker()
+    product.require_node()
     facts = product.panel_surface("MTLS-03")
     surface = facts.get("surface") or {}
     nodes = surface.get("nodes") or {}
     connected = nodes.get("connected") or {}
-    state = connected.get(topology.WORKER_NODE_NAME)
+    state = connected.get(topology.NODE_NODE_NAME)
     require(
         "MTLS-03",
         state is True,
-        f"the Panel reports {topology.WORKER_NODE_NAME!r} as {state!r}; a local "
+        f"the Panel reports {topology.NODE_NODE_NAME!r} as {state!r}; a local "
         f"handshake outcome cannot stand in for the Panel's authenticated "
         f"connection, and the Panel registry is the only proof of it",
     )
     return {
-        "panel_worker_auth_pass": True,
+        "panel_node_auth_pass": True,
         "panel_node_connected": connected,
         "unauthenticated_nodes_status": surface.get("unauthenticated_nodes_status"),
     }
 
 
 def case_mtls_untrusted_client(product: MultiNodeProduct) -> Dict[str, Any]:
-    """MTLS-04: a client certificate the Worker's CA never issued is refused."""
+    """MTLS-04: a client certificate the Node's CA never issued is refused."""
     outcome = product.mtls_negative_outcome("MTLS-04", "untrusted_client")
     require(
         "MTLS-04",
@@ -4444,7 +4444,7 @@ def case_mtls_mismatched_pair(product: MultiNodeProduct) -> Dict[str, Any]:
     """MTLS-06: a mismatched certificate and key fails locally, before any socket.
 
     A remote rejection would be a different finding: it would mean the verifier
-    shipped the broken pair to the Worker. The socket counter is what separates
+    shipped the broken pair to the Node. The socket counter is what separates
     the two.
     """
     report = product.mtls_negative_report("MTLS-06")
@@ -4468,7 +4468,7 @@ def case_mtls_mismatched_pair(product: MultiNodeProduct) -> Dict[str, Any]:
 
 
 def case_mtls_untrusted_ca(product: MultiNodeProduct) -> Dict[str, Any]:
-    """MTLS-07: an untrusted Worker CA is this side's trust failure, not a rejection."""
+    """MTLS-07: an untrusted Node CA is this side's trust failure, not a rejection."""
     outcome = product.mtls_negative_outcome("MTLS-07", "untrusted_ca")
     require(
         "MTLS-07",
@@ -4500,48 +4500,48 @@ def case_mtls_wrong_sni(product: MultiNodeProduct) -> Dict[str, Any]:
 
 
 def case_management_denial(product: MultiNodeProduct) -> Dict[str, Any]:
-    """FW-01: an untrusted source cannot reach the Worker's management plane.
+    """FW-01: an untrusted source cannot reach the Node's management plane.
 
-    The Worker's control port is allowed from the Master's address and nowhere
+    The Node's control port is allowed from the Panel's address and nowhere
     else, and the node demands a client certificate on top of that. Both halves
     are asserted here, because one without the other is not a policy: a refusal
-    that would also happen for the Master is a broken control plane, and an
-    allow rule naming the Master proves nothing if the port is open to everyone
+    that would also happen for the Panel is a broken control plane, and an
+    allow rule naming the Panel proves nothing if the port is open to everyone
     with a certificate. The SSH attempt is the same question at the other
     boundary — the port is open to every source, so the denial has to be
-    authentication, and the Worker's own log has to name the address it refused.
+    authentication, and the Node's own log has to name the address it refused.
     """
     facts = product.denial_facts(MANAGEMENT_DENIAL_CASE_ID)
     firewall = facts["firewall"]
-    master = facts["master_address"]
+    panel = facts["panel_address"]
     untrusted = facts["untrusted_address"]
 
     require(
         MANAGEMENT_DENIAL_CASE_ID,
         firewall["active"],
-        "the Worker's UFW is not active, so the control port is not being filtered at all",
+        "the Node's UFW is not active, so the control port is not being filtered at all",
     )
     require(
         MANAGEMENT_DENIAL_CASE_ID,
         firewall["input_policy"] == "DROP",
-        f"the Worker's INPUT policy is {firewall['input_policy'] or 'unset'!r} instead of DROP",
+        f"the Node's INPUT policy is {firewall['input_policy'] or 'unset'!r} instead of DROP",
     )
     require(
         MANAGEMENT_DENIAL_CASE_ID,
         not firewall["unscoped_allows"],
-        f"the Worker allows the control port from every source: "
+        f"the Node allows the control port from every source: "
         f"{[entry['line'] for entry in firewall['unscoped_allows']]}",
     )
     require(
         MANAGEMENT_DENIAL_CASE_ID,
-        firewall["node_allow_sources"] == [master],
-        f"the Worker allows {firewall['node_allow_sources'] or 'nobody'} to reach the "
-        f"control port instead of only the Master's run address {master}",
+        firewall["node_allow_sources"] == [panel],
+        f"the Node allows {firewall['node_allow_sources'] or 'nobody'} to reach the "
+        f"control port instead of only the Panel's run address {panel}",
     )
     require(
         MANAGEMENT_DENIAL_CASE_ID,
         firewall["ssh_anywhere"],
-        "the Worker's SSH port is not open to every source, so a refused login would "
+        "the Node's SSH port is not open to every source, so a refused login would "
         "prove a closed port rather than a rejected identity",
     )
 
@@ -4552,22 +4552,22 @@ def case_management_denial(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         MANAGEMENT_DENIAL_CASE_ID,
         trusted_mtls.get("handshake_pass") is True,
-        f"the Master's mTLS handshake with the Worker failed, so the trusted management "
+        f"the Panel's mTLS handshake with the Node failed, so the trusted management "
         f"path is not working: {trusted_mtls.get('tail') or 'no output'}",
     )
     require(
         MANAGEMENT_DENIAL_CASE_ID,
         trusted_mtls.get("response") == "health",
-        f"the Master's authenticated call answered {trusted_mtls.get('status_line')!r} "
+        f"the Panel's authenticated call answered {trusted_mtls.get('status_line')!r} "
         f"instead of the Node health response",
     )
     trusted_ssh = facts["trusted_ssh"]
     require(
         MANAGEMENT_DENIAL_CASE_ID,
         trusted_ssh.get("returncode") == 0 and trusted_ssh.get("marker"),
-        f"the operator's pinned-key SSH command to the Worker exited "
+        f"the operator's pinned-key SSH command to the Node exited "
         f"{trusted_ssh.get('returncode')} without its marker; the allowed management "
-        f"client cannot reach the Worker: {trusted_ssh.get('stderr') or 'no output'}",
+        f"client cannot reach the Node: {trusted_ssh.get('stderr') or 'no output'}",
     )
 
     management = (facts["untrusted"].get("management") or {})
@@ -4575,7 +4575,7 @@ def case_management_denial(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         MANAGEMENT_DENIAL_CASE_ID,
         outcome != "CONNECTED",
-        f"the untrusted source at {untrusted} completed a TCP connection to the Worker's "
+        f"the untrusted source at {untrusted} completed a TCP connection to the Node's "
         f"control port {denial.NODE_PORT}, so the source allowlist is not in force",
     )
     require(
@@ -4597,7 +4597,7 @@ def case_management_denial(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         MANAGEMENT_DENIAL_CASE_ID,
         ssh.get("command_output") is False,
-        "the untrusted identity executed a remote command on the Worker",
+        "the untrusted identity executed a remote command on the Node",
     )
     require(
         MANAGEMENT_DENIAL_CASE_ID,
@@ -4608,17 +4608,17 @@ def case_management_denial(product: MultiNodeProduct) -> Dict[str, Any]:
 
     require(
         MANAGEMENT_DENIAL_CASE_ID,
-        untrusted != master,
-        f"the untrusted role and the Master report the same address {master}, so this "
+        untrusted != panel,
+        f"the untrusted role and the Panel report the same address {panel}, so this "
         f"denial cannot be attributed to the vantage",
     )
     if not facts["observed_source"]:
         # The refusal itself was measured and the rules are scoped, but the
-        # Worker never named the address it refused: the catalog calls that
+        # Node never named the address it refused: the catalog calls that
         # INCOMPLETE, because a missing observation is absent evidence rather
         # than a product failure the run can point at.
         raise CaseIncomplete(
-            f"{MANAGEMENT_DENIAL_CASE_ID}: the Worker never logged the untrusted source "
+            f"{MANAGEMENT_DENIAL_CASE_ID}: the Node never logged the untrusted source "
             f"{untrusted} on its SSH port, so the address that was refused is unproven: "
             f"{facts['observed_lines'] or 'no matching line'}; sshd's last lines were "
             f"{facts.get('journal_tail') or 'none'}"
@@ -4630,25 +4630,25 @@ def case_management_denial(product: MultiNodeProduct) -> Dict[str, Any]:
         "node_allow_packets": sum(
             int(entry.get("packets") or 0) for entry in firewall["counters"]
         ),
-        "master_address": master,
-        "worker_address": facts["worker_address"],
+        "panel_address": panel,
+        "node_address": facts["node_address"],
         "untrusted_address": untrusted,
         "trusted_mtls_response": trusted_mtls.get("status_line"),
         "trusted_ssh": "pinned host key, authorized identity",
         "untrusted_management": outcome,
         "untrusted_ssh": ssh.get("outcome"),
         "untrusted_ssh_returncode": ssh.get("returncode"),
-        "worker_observed_source": facts["observed_source"],
-        "worker_observation": (facts["observed_lines"] or [""])[-1][:300],
+        "node_observed_source": facts["observed_source"],
+        "node_observation": (facts["observed_lines"] or [""])[-1][:300],
     }
 
 
 def case_denial_classification(product: MultiNodeProduct) -> Dict[str, Any]:
     """FW-02: a refusal alone is not a firewall verdict.
 
-    Connection refused, a timeout, a route failure, or a missing Worker all look
+    Connection refused, a timeout, a route failure, or a missing Node all look
     identical from the vantage that was denied. The classification therefore
-    requires the working control beside the refusal and the Worker's own rule and
+    requires the working control beside the refusal and the Node's own rule and
     log evidence; anything less is INCOMPLETE rather than a pass, and an accepted
     connection is a finding of its own.
     """
@@ -4664,12 +4664,12 @@ def case_denial_classification(product: MultiNodeProduct) -> Dict[str, Any]:
             and facts["trusted_ssh"].get("returncode") == 0
             and bool(facts["trusted_ssh"].get("marker"))
         ),
-        worker_rule_scoped=(
-            firewall["node_allow_sources"] == [facts["master_address"]]
+        node_rule_scoped=(
+            firewall["node_allow_sources"] == [facts["panel_address"]]
             and not firewall["unscoped_allows"]
         ),
         observed_source=facts["observed_source"],
-        allowed_source=facts["master_address"],
+        allowed_source=facts["panel_address"],
     )
     require(
         DENIAL_CLASSIFICATION_CASE_ID,
@@ -4681,13 +4681,13 @@ def case_denial_classification(product: MultiNodeProduct) -> Dict[str, Any]:
     return {
         "verdict": verdict,
         "reason": reason,
-        "allowed_source": facts["master_address"],
+        "allowed_source": facts["panel_address"],
         "denied_source": facts["observed_source"],
-        "classification_requires": "allowed control + Worker rule + observed source",
+        "classification_requires": "allowed control + Node rule + observed source",
     }
 
 
-# The three vantages the Master can be reached from, named once because the
+# The three vantages the Panel can be reached from, named once because the
 # contract, the failure messages and the evidence all quote them.
 ORIGIN_CONTROL_MACHINE = "the Control Machine"
 ORIGIN_PUBLISHED = "the published address"
@@ -4695,7 +4695,7 @@ ORIGIN_LOCAL = "the host itself"
 
 
 def firewall_origins(plan: Any) -> List[Dict[str, Any]]:
-    """Every origin the Master can be reached from, and what each one tries.
+    """Every origin the Panel can be reached from, and what each one tries.
 
     Three vantages, none of them invented: the Control Machine on the run
     network (what the operator's own machine sees), the published address block
@@ -4707,7 +4707,7 @@ def firewall_origins(plan: Any) -> List[Dict[str, Any]]:
     ones, because that port is the one the install decides about. The denial
     suite's untrusted role is not one of them: it runs the clean target image,
     which has no Python, so it cannot report a multi-path probe — its vantage is
-    the Worker's control plane, which FW-01 and FW-02 measure.
+    the Node's control plane, which FW-01 and FW-02 measure.
     """
     return [
         {
@@ -4742,8 +4742,8 @@ def firewall_origins(plan: Any) -> List[Dict[str, Any]]:
     ]
 
 
-def master_access_facts(product: MultiNodeProduct, case_id: str) -> Dict[str, Any]:
-    """The Master's rule set read twice around real connections from every origin."""
+def panel_access_facts(product: MultiNodeProduct, case_id: str) -> Dict[str, Any]:
+    """The Panel's rule set read twice around real connections from every origin."""
     host = product.require_installed()
     containers = {
         "client": host.client_name,
@@ -4755,7 +4755,7 @@ def master_access_facts(product: MultiNodeProduct, case_id: str) -> Dict[str, An
     require(
         case_id,
         before.get("chain_returncode") == 0,
-        f"the Master's rules could not be read (exit {before.get('chain_returncode')}): "
+        f"the Panel's rules could not be read (exit {before.get('chain_returncode')}): "
         f"{before.get('error') or before.get('detail') or 'no output'}",
     )
 
@@ -4778,7 +4778,7 @@ def master_access_facts(product: MultiNodeProduct, case_id: str) -> Dict[str, An
         )
         observed[origin["name"]] = report
 
-    cover = topology.COVER_APEX
+    cover = topology.COVER_DOMAIN
     https = host.client_http(
         f"https://{cover}/", expect_status=200,
         timeout=FIREWALL_ATTEMPT_TIMEOUT_SECONDS + 10,
@@ -4799,7 +4799,7 @@ def master_access_facts(product: MultiNodeProduct, case_id: str) -> Dict[str, An
     }
 
 
-def _master_access_path(
+def _panel_access_path(
     origin: str, label: str, report: Dict[str, Any], case_id: str,
 ) -> Dict[str, Any]:
     """One origin's attempt, named when the probe never reported it."""
@@ -4813,40 +4813,40 @@ def _master_access_path(
     return entry
 
 
-def master_access_contract(facts: Dict[str, Any], case_id: str) -> Dict[str, Any]:
-    """The Master's rule set, its counters, and what each origin actually got.
+def panel_access_contract(facts: Dict[str, Any], case_id: str) -> Dict[str, Any]:
+    """The Panel's rule set, its counters, and what each origin actually got.
 
     The refusals are never read alone. A refused connection says the packet was
     answered with a reset, a silent one says it was dropped, and only the rule
     that counted the packet says the host's own policy did it — so every denial
     is paired with the loopback path to the same port (the service is up), the
     rule the install wrote for it, and the packet counter that moved while this
-    case ran. Nothing here reads the Worker: its rules say nothing about the
-    Master's.
+    case ran. Nothing here reads the Node: its rules say nothing about the
+    Panel's.
     """
     before, after = facts["before"], facts["after"]
     require(
         case_id,
         before["active"],
-        "the Master's UFW is not active, so nothing filters the ports the install publishes",
+        "the Panel's UFW is not active, so nothing filters the ports the install publishes",
     )
     require(
         case_id,
         before["default_incoming"] == "deny",
-        f"the Master's UFW default incoming policy is "
+        f"the Panel's UFW default incoming policy is "
         f"{before['default_incoming'] or 'unset'!r} instead of deny",
     )
     require(
         case_id,
         before["input_policy"] == "DROP",
-        f"the Master's INPUT policy is {before['input_policy'] or 'unset'!r} instead of DROP",
+        f"the Panel's INPUT policy is {before['input_policy'] or 'unset'!r} instead of DROP",
     )
 
     for port in (denial.SSH_PORT, denial.HTTP_PORT, denial.HTTPS_PORT):
         require(
             case_id,
             denial.open_to_every_source(before, port),
-            f"port {port} is not open to every source, so the Master does not serve the internet "
+            f"port {port} is not open to every source, so the Panel does not serve the internet "
             f"on it: {[entry['line'] for entry in before['allows'][port]]}",
         )
     require(
@@ -4878,7 +4878,7 @@ def master_access_contract(facts: Dict[str, Any], case_id: str) -> Dict[str, Any
     require(
         case_id,
         panel_listeners,
-        f"nothing listens on {denial.PANEL_API_PORT} on the Master, so the loopback control below "
+        f"nothing listens on {denial.PANEL_API_PORT} on the Panel, so the loopback control below "
         "has no socket behind it",
     )
     require(
@@ -4888,12 +4888,12 @@ def master_access_contract(facts: Dict[str, Any], case_id: str) -> Dict[str, Any
     )
 
     control = facts["origins"][ORIGIN_CONTROL_MACHINE]
-    ssh = _master_access_path("Control Machine", "operator-ssh", control, case_id)
+    ssh = _panel_access_path("Control Machine", "operator-ssh", control, case_id)
     require(
         case_id,
         ssh["outcome"] == "CONNECTED",
         f"SSH from the Control Machine ended {ssh['outcome'] or 'without a verdict'} "
-        f"({ssh['detail'] or 'no detail'}), so the Master is not administrable from outside",
+        f"({ssh['detail'] or 'no detail'}), so the Panel is not administrable from outside",
     )
     require(
         case_id,
@@ -4931,7 +4931,7 @@ def master_access_contract(facts: Dict[str, Any], case_id: str) -> Dict[str, Any
         f"the plaintext vhost answered 301 without an https Location: {location!r}",
     )
 
-    node = _master_access_path("Control Machine", "node", control, case_id)
+    node = _panel_access_path("Control Machine", "node", control, case_id)
     require(
         case_id,
         node["outcome"] != "CONNECTED",
@@ -4946,7 +4946,7 @@ def master_access_contract(facts: Dict[str, Any], case_id: str) -> Dict[str, Any
         "neither a rule nor a dropped packet",
     )
 
-    panel = _master_access_path("Control Machine", "panel-api", control, case_id)
+    panel = _panel_access_path("Control Machine", "panel-api", control, case_id)
     require(
         case_id,
         panel["outcome"] == "TIMEOUT",
@@ -4957,14 +4957,14 @@ def master_access_contract(facts: Dict[str, Any], case_id: str) -> Dict[str, Any
     )
 
     published = facts["origins"][ORIGIN_PUBLISHED]
-    served = _master_access_path("the published address", "https", published, case_id)
+    served = _panel_access_path("the published address", "https", published, case_id)
     require(
         case_id,
         served["outcome"] == "CONNECTED",
         f"the published address {served['address']} could not reach the HTTPS port "
         f"({served['outcome'] or 'without a verdict'}): {served['detail'] or 'no detail'}",
     )
-    withheld = _master_access_path("the published address", "node", published, case_id)
+    withheld = _panel_access_path("the published address", "node", published, case_id)
     require(
         case_id,
         withheld["outcome"] != "CONNECTED",
@@ -4978,11 +4978,11 @@ def master_access_contract(facts: Dict[str, Any], case_id: str) -> Dict[str, Any
         ("node", denial.NODE_PORT),
         ("panel-api", denial.PANEL_API_PORT),
     ):
-        entry = _master_access_path("host", label, local, case_id)
+        entry = _panel_access_path("host", label, local, case_id)
         require(
             case_id,
             entry["outcome"] == "CONNECTED",
-            f"the Master could not reach {label} on {port} over loopback "
+            f"the Panel could not reach {label} on {port} over loopback "
             f"({entry['outcome'] or 'without a verdict'}): {entry['detail'] or 'no detail'}; the "
             "refusals above would then say the service is down, not that the source was denied",
         )
@@ -4996,7 +4996,7 @@ def master_access_contract(facts: Dict[str, Any], case_id: str) -> Dict[str, Any
         require(
             case_id,
             after_packets > before_packets,
-            f"the Master's rule for port {port} counted no packet while this case ran "
+            f"the Panel's rule for port {port} counted no packet while this case ran "
             f"({before_packets} -> {after_packets}), so the attempts above did not traverse the "
             "rule set the install wrote",
         )
@@ -5052,56 +5052,56 @@ def master_access_contract(facts: Dict[str, Any], case_id: str) -> Dict[str, Any
     }
 
 
-def case_master_access(product: MultiNodeProduct) -> Dict[str, Any]:
-    """FW-03: the Master allows and denies the declared paths, from every origin.
+def case_panel_access(product: MultiNodeProduct) -> Dict[str, Any]:
+    """FW-03: the Panel allows and denies the declared paths, from every origin.
 
-    The Master's own install writes one rule set for the whole host: the
+    The Panel's own install writes one rule set for the whole host: the
     operator's SSH port, the ACME and HTTPS pair and the default incoming
     policy, plus a block rule for the local node port, which only the Panel
     reaches over loopback. A refusal seen from one place proves nothing about
     that policy — a stopped service, a port that was never bound, and a dropped
     packet all look refused from far away — so the case attempts every path with
     a real TCP connection from the Control Machine, from the run's published
-    address, and from the host itself, and requires the Master's rule counters
+    address, and from the host itself, and requires the Panel's rule counters
     to have counted those attempts.
     """
-    return master_access_contract(
-        master_access_facts(product, MASTER_ACCESS_CASE_ID), MASTER_ACCESS_CASE_ID,
+    return panel_access_contract(
+        panel_access_facts(product, PANEL_ACCESS_CASE_ID), PANEL_ACCESS_CASE_ID,
     )
 
 
 def ipv6_facts(product: MultiNodeProduct, case_id: str) -> Dict[str, Any]:
-    """Both roles' IPv6 declarations, and what the Master's v6 sockets answer.
+    """Both roles' IPv6 declarations, and what the Panel's v6 sockets answer.
 
-    The Master runs with its IPv6 stack switched on, the Worker without one, and
+    The Panel runs with its IPv6 stack switched on, the Node without one, and
     the product was installed on both after that was settled — so each role's own
-    surfaces say which branch its install took. The Master's v6 sockets are then
+    surfaces say which branch its install took. The Panel's v6 sockets are then
     dialled for real from the host itself: an internal port that answers there is
     published, and one that is refused has no v6 socket at all, which is a
     different observation from a packet the v6 rules dropped.
     """
-    host = product.require_worker()
+    host = product.require_node()
     ports = FIREWALL_PORTS
-    master = denial.host_firewall(product.podman, host.target_name, ports)
+    panel = denial.host_firewall(product.podman, host.target_name, ports)
     require(
         case_id,
-        master.get("chain_returncode") == 0,
-        f"the Master's IPv4 rules could not be read (exit {master.get('chain_returncode')}): "
-        f"{master.get('error') or master.get('detail') or 'no output'}",
+        panel.get("chain_returncode") == 0,
+        f"the Panel's IPv4 rules could not be read (exit {panel.get('chain_returncode')}): "
+        f"{panel.get('error') or panel.get('detail') or 'no output'}",
     )
-    worker = denial.host_firewall(product.podman, host.worker_name, ports)
+    node = denial.host_firewall(product.podman, host.node_name, ports)
     require(
         case_id,
-        worker.get("chain_returncode") == 0,
-        f"the Worker's IPv4 rules could not be read (exit {worker.get('chain_returncode')}): "
-        f"{worker.get('error') or worker.get('detail') or 'no output'}",
+        node.get("chain_returncode") == 0,
+        f"the Node's IPv4 rules could not be read (exit {node.get('chain_returncode')}): "
+        f"{node.get('error') or node.get('detail') or 'no output'}",
     )
 
     address = host.ipv6_address
     require(
         case_id,
         bool(address),
-        "the Master never received an IPv6 address, so this run cannot exercise the product's "
+        "the Panel never received an IPv6 address, so this run cannot exercise the product's "
         "enabled branch and would pass by inspecting the disabled one twice",
     )
     attempts = [
@@ -5118,16 +5118,16 @@ def ipv6_facts(product: MultiNodeProduct, case_id: str) -> Dict[str, Any]:
             ("panel-api", denial.PANEL_API_PORT),
         )
     ]
-    master_paths = denial.tcp_paths(product.podman, host.target_name, attempts)
+    panel_paths = denial.tcp_paths(product.podman, host.target_name, attempts)
     require(
         case_id,
-        any(key not in ("returncode", "detail") for key in master_paths),
-        f"the Master's IPv6 probe produced no report (exit {master_paths.get('returncode')}): "
-        f"{master_paths.get('detail') or 'no output'}",
+        any(key not in ("returncode", "detail") for key in panel_paths),
+        f"the Panel's IPv6 probe produced no report (exit {panel_paths.get('returncode')}): "
+        f"{panel_paths.get('detail') or 'no output'}",
     )
-    worker_paths = denial.tcp_paths(
+    node_paths = denial.tcp_paths(
         product.podman,
-        host.worker_name,
+        host.node_name,
         [{
             "label": "ssh-port",
             "address": "::1",
@@ -5137,16 +5137,16 @@ def ipv6_facts(product: MultiNodeProduct, case_id: str) -> Dict[str, Any]:
     )
     require(
         case_id,
-        any(key not in ("returncode", "detail") for key in worker_paths),
-        f"the Worker's IPv6 probe produced no report (exit {worker_paths.get('returncode')}): "
-        f"{worker_paths.get('detail') or 'no output'}",
+        any(key not in ("returncode", "detail") for key in node_paths),
+        f"the Node's IPv6 probe produced no report (exit {node_paths.get('returncode')}): "
+        f"{node_paths.get('detail') or 'no output'}",
     )
     return {
-        "master": master,
-        "worker": worker,
+        "panel": panel,
+        "node": node,
         "address": address,
-        "master_paths": master_paths,
-        "worker_paths": worker_paths,
+        "panel_paths": panel_paths,
+        "node_paths": node_paths,
         # Whatever the case proves, it cannot prove this: the run network is
         # IPv4-only, so there is no IPv6 origin to probe from and no AAAA record
         # to route. Saying so in the evidence is cheaper than letting a reader
@@ -5156,7 +5156,7 @@ def ipv6_facts(product: MultiNodeProduct, case_id: str) -> Dict[str, Any]:
             "reason": (
                 "the run network carries IPv4 only, so no IPv6 origin and no AAAA routing exist "
                 "for the Control Machine probe; a real external IPv6 source is live-only. The "
-                "remaining v6 attempts are self-connects from the Master itself, which "
+                "remaining v6 attempts are self-connects from the Panel itself, which "
                 "ufw-before-input accepts on `-i lo` before any user rule runs: they can show "
                 "that a socket exists, never that other peers could reach it"
             ),
@@ -5167,99 +5167,99 @@ def ipv6_facts(product: MultiNodeProduct, case_id: str) -> Dict[str, Any]:
 def ipv6_contract(facts: Dict[str, Any], case_id: str) -> Dict[str, Any]:
     """Each role's branch, read back from the surfaces the product writes.
 
-    The Master is the dual-stack host: its kernel has an address, so the install
+    The Panel is the dual-stack host: its kernel has an address, so the install
     must declare ``IPV6=yes``, mirror the same allow/deny decisions onto the v6
     chain, and publish ``[::]`` listeners for exactly the ports it publishes on
-    IPv4. The Worker is the IPv4-only host: no address, ``IPV6=no``, no v6 chain,
+    IPv4. The Node is the IPv4-only host: no address, ``IPV6=no``, no v6 chain,
     no ``[::]`` listener — and its IPv4 rule set is unchanged, which is what makes
     the branch a decision rather than a side effect.
     """
-    master, worker = facts["master"], facts["worker"]
-    master_v6, worker_v6 = master["ipv6"], worker["ipv6"]
+    panel, node = facts["panel"], facts["node"]
+    panel_v6, node_v6 = panel["ipv6"], node["ipv6"]
     ports = FIREWALL_PORTS
 
     require(
         case_id,
-        master_v6["kernel_addresses"],
-        "the Master reports no address in /proc/net/if_inet6, which is the input the product's "
+        panel_v6["kernel_addresses"],
+        "the Panel reports no address in /proc/net/if_inet6, which is the input the product's "
         "own check reads: the enabled branch was never reachable in this run",
     )
     require(
         case_id,
-        not master_v6["kernel_disabled"],
-        "the Master's kernel disables IPv6, so its install could not take the enabled branch",
+        not panel_v6["kernel_disabled"],
+        "the Panel's kernel disables IPv6, so its install could not take the enabled branch",
     )
     require(
         case_id,
-        master_v6["declared"] == "yes",
-        f"the Master has IPv6 but /etc/default/ufw declares "
-        f"IPV6={master_v6['declared'] or 'nothing'}: the firewall would not filter v6 traffic at all",
+        panel_v6["declared"] == "yes",
+        f"the Panel has IPv6 but /etc/default/ufw declares "
+        f"IPV6={panel_v6['declared'] or 'nothing'}: the firewall would not filter v6 traffic at all",
     )
     require(
         case_id,
-        master_v6["active"],
-        "the Master has no ufw6-user-input chain, so enabling IPv6 left the v6 stack unfiltered "
+        panel_v6["active"],
+        "the Panel has no ufw6-user-input chain, so enabling IPv6 left the v6 stack unfiltered "
         "instead of mirroring the rule set onto it",
     )
     for port in IPV6_PUBLISHED_PORTS:
         require(
             case_id,
-            denial.open_to_every_source(master_v6, port),
-            f"the Master's v6 rules do not open port {port} to every source, so enabling IPv6 "
+            denial.open_to_every_source(panel_v6, port),
+            f"the Panel's v6 rules do not open port {port} to every source, so enabling IPv6 "
             f"closed a port its IPv4 rules publish: "
-            f"{[entry['line'] for entry in master_v6['allows'][port]]}",
+            f"{[entry['line'] for entry in panel_v6['allows'][port]]}",
         )
     require(
         case_id,
-        not master_v6["allows"][denial.NODE_PORT],
-        f"the Master's v6 rules accept the local node port {denial.NODE_PORT}, so the isolation "
+        not panel_v6["allows"][denial.NODE_PORT],
+        f"the Panel's v6 rules accept the local node port {denial.NODE_PORT}, so the isolation "
         f"the IPv4 rules apply is missing on the v6 stack: "
-        f"{[entry['line'] for entry in master_v6['allows'][denial.NODE_PORT]]}",
+        f"{[entry['line'] for entry in panel_v6['allows'][denial.NODE_PORT]]}",
     )
     require(
         case_id,
-        master_v6["blocks"][denial.NODE_PORT],
-        f"the Master's v6 rules carry no block for the local node port {denial.NODE_PORT}, so v6 "
+        panel_v6["blocks"][denial.NODE_PORT],
+        f"the Panel's v6 rules carry no block for the local node port {denial.NODE_PORT}, so v6 "
         "traffic to it would be answered by the default policy alone rather than by a decision "
         "about that port",
     )
     require(
         case_id,
-        not master_v6["allows"][denial.PANEL_API_PORT],
-        f"the Master's v6 rules accept the panel API port {denial.PANEL_API_PORT}, so the "
+        not panel_v6["allows"][denial.PANEL_API_PORT],
+        f"the Panel's v6 rules accept the panel API port {denial.PANEL_API_PORT}, so the "
         "management interface is reachable over IPv6",
     )
     for port in (denial.HTTPS_PORT, denial.HTTP_PORT):
         require(
             case_id,
-            denial.ipv6_listens_for(master, port),
-            f"the Master renders no `listen [::]` for port {port} although the host has IPv6, so "
+            denial.ipv6_listens_for(panel, port),
+            f"the Panel renders no `listen [::]` for port {port} although the host has IPv6, so "
             "the services it publishes on IPv4 are silently IPv4-only",
         )
     for port in (denial.NODE_PORT, denial.PANEL_API_PORT):
         require(
             case_id,
-            not denial.ipv6_listens_for(master, port),
-            f"the Master renders a `listen [::]` for the internal port {port}: "
-            f"{denial.ipv6_listens_for(master, port)}",
+            not denial.ipv6_listens_for(panel, port),
+            f"the Panel renders a `listen [::]` for the internal port {port}: "
+            f"{denial.ipv6_listens_for(panel, port)}",
         )
     for port in (denial.HTTPS_PORT, denial.HTTP_PORT):
-        addresses = master["listeners"][port]
+        addresses = panel["listeners"][port]
         require(
             case_id,
             "[::]" in addresses,
-            f"the Master binds no wildcard IPv6 socket on port {port} (`ss` reports {addresses}), "
+            f"the Panel binds no wildcard IPv6 socket on port {port} (`ss` reports {addresses}), "
             "so the rendered listener never became a socket an IPv6 peer could reach",
         )
     # Enabling the v6 stack must not have displaced the v4 one: FW-03 measures
     # the same decisions in detail, so this only pins coexistence.
     require(
         case_id,
-        denial.open_to_every_source(master, denial.HTTPS_PORT),
-        "the Master stopped publishing port 443 on IPv4 once IPv6 was enabled",
+        denial.open_to_every_source(panel, denial.HTTPS_PORT),
+        "the Panel stopped publishing port 443 on IPv4 once IPv6 was enabled",
     )
 
-    https = _master_access_path("Master", "https", facts["master_paths"], case_id)
+    https = _panel_access_path("Panel", "https", facts["panel_paths"], case_id)
     require(
         case_id,
         https["outcome"] == "CONNECTED",
@@ -5267,7 +5267,7 @@ def ipv6_contract(facts: Dict[str, Any], case_id: str) -> Dict[str, Any]:
         f"{https['outcome'] or 'without a verdict'} ({https['detail'] or 'no detail'}), so the "
         "port the case says is published on IPv6 has no v6 socket",
     )
-    http = _master_access_path("Master", "http", facts["master_paths"], case_id)
+    http = _panel_access_path("Panel", "http", facts["panel_paths"], case_id)
     require(
         case_id,
         http["outcome"] == "CONNECTED",
@@ -5279,7 +5279,7 @@ def ipv6_contract(facts: Dict[str, Any], case_id: str) -> Dict[str, Any]:
     # nothing else on the host answers that port, so a refused attempt is a real
     # absence rather than a filtered packet, and a timeout is not the same
     # observation.
-    panel_api = _master_access_path("Master", "panel-api", facts["master_paths"], case_id)
+    panel_api = _panel_access_path("Panel", "panel-api", facts["panel_paths"], case_id)
     require(
         case_id,
         panel_api["outcome"] in ("REFUSED", "UNREACHABLE"),
@@ -5293,73 +5293,73 @@ def ipv6_contract(facts: Dict[str, Any], case_id: str) -> Dict[str, Any]:
     # half therefore has to be proven by the rule set, never by a self-connect —
     # ufw-before-input accepts `-i lo` before any user rule runs, so dialling
     # ::1 from the host itself always succeeds whenever a socket exists.
-    _master_access_path("Master", "node", facts["master_paths"], case_id)
+    _panel_access_path("Panel", "node", facts["panel_paths"], case_id)
     require(
         case_id,
-        any(entry["source"] == "" for entry in master_v6["blocks"][denial.NODE_PORT]),
-        f"the Master's v6 block for the node port {denial.NODE_PORT} only covers a named source, "
+        any(entry["source"] == "" for entry in panel_v6["blocks"][denial.NODE_PORT]),
+        f"the Panel's v6 block for the node port {denial.NODE_PORT} only covers a named source, "
         "so it does not keep the port off the network: "
-        f"{[entry['line'] for entry in master_v6['blocks'][denial.NODE_PORT]]}",
+        f"{[entry['line'] for entry in panel_v6['blocks'][denial.NODE_PORT]]}",
     )
     require(
         case_id,
-        worker_v6["kernel_disabled"],
-        "the Worker's kernel does not disable IPv6, so this run has no IPv4-only host and the "
+        node_v6["kernel_disabled"],
+        "the Node's kernel does not disable IPv6, so this run has no IPv4-only host and the "
         "product's disabled branch was never exercised",
     )
     require(
         case_id,
-        not worker_v6["kernel_addresses"],
-        f"the Worker reports IPv6 addresses {worker_v6['kernel_addresses']}, so it is not the "
+        not node_v6["kernel_addresses"],
+        f"the Node reports IPv6 addresses {node_v6['kernel_addresses']}, so it is not the "
         "IPv4-only host this case measures",
     )
     require(
         case_id,
-        worker_v6["declared"] == "no",
-        f"the Worker has no IPv6 but /etc/default/ufw declares "
-        f"IPV6={worker_v6['declared'] or 'nothing'}, so the install misread the host",
+        node_v6["declared"] == "no",
+        f"the Node has no IPv6 but /etc/default/ufw declares "
+        f"IPV6={node_v6['declared'] or 'nothing'}, so the install misread the host",
     )
     require(
         case_id,
-        not worker_v6["active"],
-        "the Worker carries a ufw6-user-input chain although its host has no IPv6",
+        not node_v6["active"],
+        "the Node carries a ufw6-user-input chain although its host has no IPv6",
     )
     for port in ports:
         require(
             case_id,
-            not worker_v6["allows"][port] and not worker_v6["blocks"][port],
-            f"the Worker's v6 rules name port {port} although the host has no IPv6: "
-            f"{[entry['line'] for entry in worker_v6['allows'][port] + worker_v6['blocks'][port]]}",
+            not node_v6["allows"][port] and not node_v6["blocks"][port],
+            f"the Node's v6 rules name port {port} although the host has no IPv6: "
+            f"{[entry['line'] for entry in node_v6['allows'][port] + node_v6['blocks'][port]]}",
         )
     require(
         case_id,
-        not worker_v6["listens"],
-        f"the Worker renders `listen [::]` entries although its host has no IPv6: "
-        f"{worker_v6['listens']}",
+        not node_v6["listens"],
+        f"the Node renders `listen [::]` entries although its host has no IPv6: "
+        f"{node_v6['listens']}",
     )
     for port in IPV6_PUBLISHED_PORTS:
         require(
             case_id,
-            denial.open_to_every_source(worker, port),
-            f"the Worker stopped publishing port {port} on IPv4 in its IPv4-only branch: "
-            f"{[entry['line'] for entry in worker['allows'][port]]}",
+            denial.open_to_every_source(node, port),
+            f"the Node stopped publishing port {port} on IPv4 in its IPv4-only branch: "
+            f"{[entry['line'] for entry in node['allows'][port]]}",
         )
     require(
         case_id,
-        worker["allows"][denial.NODE_PORT],
-        f"the Worker's IPv4 rules carry no allow for the control port {denial.NODE_PORT} from the "
-        "Master, so the IPv4-only branch is not the shape FW-01 measures",
+        node["allows"][denial.NODE_PORT],
+        f"the Node's IPv4 rules carry no allow for the control port {denial.NODE_PORT} from the "
+        "Panel, so the IPv4-only branch is not the shape FW-01 measures",
     )
     require(
         case_id,
-        not denial.open_to_every_source(worker, denial.NODE_PORT),
-        f"the Worker's IPv4 rules open the control port {denial.NODE_PORT} to every source",
+        not denial.open_to_every_source(node, denial.NODE_PORT),
+        f"the Node's IPv4 rules open the control port {denial.NODE_PORT} to every source",
     )
-    ssh = _master_access_path("Worker", "ssh-port", facts["worker_paths"], case_id)
+    ssh = _panel_access_path("Node", "ssh-port", facts["node_paths"], case_id)
     require(
         case_id,
         ssh["outcome"] == "UNREACHABLE",
-        f"the Worker's attempt on its own SSH port over IPv6 ended "
+        f"the Node's attempt on its own SSH port over IPv6 ended "
         f"{ssh['outcome'] or 'without a verdict'} ({ssh['detail'] or 'no detail'}): on a host "
         "where the stack is absent the attempt has to fail before it can be filtered, which is "
         "how a reader tells 'no IPv6' from 'IPv6 blocked'",
@@ -5392,26 +5392,26 @@ def ipv6_contract(facts: Dict[str, Any], case_id: str) -> Dict[str, Any]:
 
     return {
         "address": facts["address"],
-        "master": {
-            "kernel_addresses": master_v6["kernel_addresses"],
-            "kernel_disabled": master_v6["kernel_disabled"],
-            "declared": master_v6["declared"],
-            "v6_chain": master_v6["active"],
-            "v6_rules": rules(master_v6),
-            "v6_listens": master_v6["listens"],
-            "v4_rules": rules(master),
-            "v4_listeners": {str(port): master["listeners"][port] for port in ports},
-            "paths": paths(facts["master_paths"]),
+        "panel": {
+            "kernel_addresses": panel_v6["kernel_addresses"],
+            "kernel_disabled": panel_v6["kernel_disabled"],
+            "declared": panel_v6["declared"],
+            "v6_chain": panel_v6["active"],
+            "v6_rules": rules(panel_v6),
+            "v6_listens": panel_v6["listens"],
+            "v4_rules": rules(panel),
+            "v4_listeners": {str(port): panel["listeners"][port] for port in ports},
+            "paths": paths(facts["panel_paths"]),
         },
-        "worker": {
-            "kernel_addresses": worker_v6["kernel_addresses"],
-            "kernel_disabled": worker_v6["kernel_disabled"],
-            "declared": worker_v6["declared"],
-            "v6_chain": worker_v6["active"],
-            "v6_rules": rules(worker_v6),
-            "v6_listens": worker_v6["listens"],
-            "v4_rules": rules(worker),
-            "paths": paths(facts["worker_paths"]),
+        "node": {
+            "kernel_addresses": node_v6["kernel_addresses"],
+            "kernel_disabled": node_v6["kernel_disabled"],
+            "declared": node_v6["declared"],
+            "v6_chain": node_v6["active"],
+            "v6_rules": rules(node_v6),
+            "v6_listens": node_v6["listens"],
+            "v4_rules": rules(node),
+            "paths": paths(facts["node_paths"]),
         },
         "limitation": facts["limitation"],
     }
@@ -5423,8 +5423,8 @@ def case_ipv6_policy(product: MultiNodeProduct) -> Dict[str, Any]:
     The product never asks whether IPv6 should be filtered; it reads the kernel
     and either publishes ``[::]`` listeners and mirrors its rules onto ip6tables,
     or leaves the v6 stack alone. A run that only ever installs on an IPv4 host
-    proves the second branch and calls it IPv6 support. So the Master's IPv6
-    stack is switched on before the install, the Worker is pinned to an IPv4-only
+    proves the second branch and calls it IPv6 support. So the Panel's IPv6
+    stack is switched on before the install, the Node is pinned to an IPv4-only
     host, and the case reads each role's decision back from where the product
     wrote it: ``/etc/default/ufw``, the v6 chain, the rendered listeners and the
     wildcard sockets they became, and a real connection to each port.
@@ -5441,7 +5441,7 @@ def case_cluster_hosts(product: MultiNodeProduct) -> Dict[str, Any]:
     inbound that node's profile actually carries, and keep the uTLS fingerprint
     the product pins for both the REALITY and TLS transports.
     """
-    product.require_worker()
+    product.require_node()
     cluster = product.cluster_facts("CLUS-01")
     hosts = cluster.get("hosts") or {}
     require(
@@ -5494,12 +5494,12 @@ def case_cluster_hosts(product: MultiNodeProduct) -> Dict[str, Any]:
 
     require(
         "CLUS-01",
-        set(per_node) == {LOCAL_NODE_NAME, topology.WORKER_NODE_NAME},
+        set(per_node) == {LOCAL_NODE_NAME, topology.NODE_NODE_NAME},
         f"the published hosts cover {sorted(per_node)} instead of both nodes",
     )
     for name, expected_count in (
-        (LOCAL_NODE_NAME, product.master_inbound_count),
-        (topology.WORKER_NODE_NAME, product.worker_inbound_count),
+        (LOCAL_NODE_NAME, product.panel_inbound_count),
+        (topology.NODE_NODE_NAME, product.node_inbound_count),
     ):
         require(
             "CLUS-01",
@@ -5545,7 +5545,7 @@ def case_cluster_squad(product: MultiNodeProduct) -> Dict[str, Any]:
     is against the Panel's own node inventory rather than the matrix, so a
     provisioning defect cannot be signed off by the plan that caused it.
     """
-    product.require_worker()
+    product.require_node()
     cluster = product.cluster_facts("CLUS-02")
     squad = cluster.get("squad") or {}
     require(
@@ -5601,13 +5601,13 @@ def case_cluster_squad(product: MultiNodeProduct) -> Dict[str, Any]:
 def case_cluster_nodes(product: MultiNodeProduct) -> Dict[str, Any]:
     """CLUS-03: two nodes, each on its own profile and its own dial address.
 
-    The Worker exists for clients to be pointed at it, so the case separates the
-    two addresses the product maintains: the Panel reaches the Worker on its Node
-    API address (the run-network IP), while a client dials it on the Worker's own
+    The Node exists for clients to be pointed at it, so the case separates the
+    two addresses the product maintains: the Panel reaches the Node on its Node
+    API address (the run-network IP), while a client dials it on the Node's own
     VPN domain. Two profiles have to expand into loadable configs, because a node
     attached to an unexpandable profile is registered but unusable.
     """
-    host = product.require_worker()
+    host = product.require_node()
     cluster = product.cluster_facts("CLUS-03")
 
     nodes_section = cluster.get("nodes") or {}
@@ -5620,32 +5620,32 @@ def case_cluster_nodes(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         "CLUS-03",
         len(records) == 2,
-        f"the Panel reports {len(records)} nodes instead of the Master and the Worker",
+        f"the Panel reports {len(records)} nodes instead of the Panel and the Node",
     )
     by_name = {str(record.get("name") or ""): record for record in records}
     require(
         "CLUS-03",
-        set(by_name) == {LOCAL_NODE_NAME, topology.WORKER_NODE_NAME},
+        set(by_name) == {LOCAL_NODE_NAME, topology.NODE_NODE_NAME},
         f"the Panel reports nodes {sorted(by_name)} instead of "
-        f"{sorted({LOCAL_NODE_NAME, topology.WORKER_NODE_NAME})}",
+        f"{sorted({LOCAL_NODE_NAME, topology.NODE_NODE_NAME})}",
     )
     local = by_name[LOCAL_NODE_NAME]
-    worker = by_name[topology.WORKER_NODE_NAME]
+    node = by_name[topology.NODE_NODE_NAME]
     require(
         "CLUS-03",
         (local.get("address"), local.get("port")) == ("127.0.0.1", NODE_PORT),
-        f"the Master node is registered at {local.get('address')!r}:{local.get('port')!r} "
+        f"the Panel node is registered at {local.get('address')!r}:{local.get('port')!r} "
         f"instead of 127.0.0.1:{NODE_PORT}",
     )
     require(
         "CLUS-03",
-        (worker.get("address"), worker.get("port")) == (host.plan.worker_ip, NODE_PORT),
-        f"the Worker's Node API address is {worker.get('address')!r}:{worker.get('port')!r} "
-        f"instead of {host.plan.worker_ip}:{NODE_PORT}",
+        (node.get("address"), node.get("port")) == (host.plan.node_ip, NODE_PORT),
+        f"the Node's Node API address is {node.get('address')!r}:{node.get('port')!r} "
+        f"instead of {host.plan.node_ip}:{NODE_PORT}",
     )
     for record, expected_count in (
-        (local, product.master_inbound_count),
-        (worker, product.worker_inbound_count),
+        (local, product.panel_inbound_count),
+        (node, product.node_inbound_count),
     ):
         inbounds = record.get("inbounds") or []
         require(
@@ -5661,7 +5661,7 @@ def case_cluster_nodes(product: MultiNodeProduct) -> Dict[str, Any]:
         )
     require(
         "CLUS-03",
-        not set(local.get("inbounds") or []) & set(worker.get("inbounds") or []),
+        not set(local.get("inbounds") or []) & set(node.get("inbounds") or []),
         "the two nodes share an inbound UUID, so a host cannot be attributed to one of them",
     )
 
@@ -5682,7 +5682,7 @@ def case_cluster_nodes(product: MultiNodeProduct) -> Dict[str, Any]:
         len({profile.get("uuid") for profile in profiles}) == 2,
         "the two nodes are not attached to two distinct config profiles",
     )
-    for record in (local, worker):
+    for record in (local, node):
         profile = next(
             (candidate for candidate in profiles
              if candidate.get("uuid") == record.get("profile")),
@@ -5725,41 +5725,41 @@ def case_cluster_nodes(product: MultiNodeProduct) -> Dict[str, Any]:
         )
 
     hosts = (cluster.get("hosts") or {}).get("records") or []
-    worker_hosts = [
-        record for record in hosts if worker.get("uuid") in (record.get("nodes") or [])
+    node_hosts = [
+        record for record in hosts if node.get("uuid") in (record.get("nodes") or [])
     ]
     require(
         "CLUS-03",
-        worker_hosts,
-        "no published host references the Worker, so no client could be pointed at it",
+        node_hosts,
+        "no published host references the Node, so no client could be pointed at it",
     )
-    vpn_addresses = {host.worker_domain}
-    if product.worker_vision:
-        vpn_addresses.add(host.worker_vision_domain)
+    vpn_addresses = {host.node_domain}
+    if product.node_vision:
+        vpn_addresses.add(host.node_vision_domain)
     stray = sorted({
         str(record.get("address") or "")
-        for record in worker_hosts
+        for record in node_hosts
         if record.get("address") not in vpn_addresses
     })
     require(
         "CLUS-03",
         not stray,
-        f"the Worker's hosts dial {stray} instead of the Worker's own VPN address "
+        f"the Node's hosts dial {stray} instead of the Node's own VPN address "
         f"{sorted(vpn_addresses)}",
     )
     reality = [
-        record for record in worker_hosts
+        record for record in node_hosts
         if record.get("security_layer") == "DEFAULT"
     ]
     require(
         "CLUS-03",
         reality,
-        "the Worker publishes no REALITY host, so its VPN client address cannot be checked",
+        "the Node publishes no REALITY host, so its VPN client address cannot be checked",
     )
     require(
         "CLUS-03",
-        all(record.get("address") == host.worker_domain for record in reality),
-        f"the Worker's REALITY host does not dial {host.worker_domain!r}; observed "
+        all(record.get("address") == host.node_domain for record in reality),
+        f"the Node's REALITY host does not dial {host.node_domain!r}; observed "
         f"{sorted({str(record.get('address') or '') for record in reality})}",
     )
     return {
@@ -5772,108 +5772,108 @@ def case_cluster_nodes(product: MultiNodeProduct) -> Dict[str, Any]:
             name: len(record.get("inbounds") or []) for name, record in by_name.items()
         },
         "profile_count": len(profiles),
-        "worker_vpn_addresses": sorted(vpn_addresses),
-        "worker_host_count": len(worker_hosts),
+        "node_vpn_addresses": sorted(vpn_addresses),
+        "node_host_count": len(node_hosts),
     }
 
 
-def case_worker_state(product: MultiNodeProduct) -> Dict[str, Any]:
-    """WRK-05: the Worker's own health report is what the Panel records about it.
+def case_node_state(product: MultiNodeProduct) -> Dict[str, Any]:
+    """NODE-05: the Node's own health report is what the Panel records about it.
 
     The Panel does not invent a node's version strings; they arrive over that
-    node's heartbeat. Reading the same binary and the same core on the Worker is
+    node's heartbeat. Reading the same binary and the same core on the Node is
     what turns the registry entry into a fact. And a connected node whose latest
     config was rejected is not healthy, which is exactly what the registry's
     status message says and a connection count cannot.
     """
-    product.require_worker()
-    record = product.wait_for_worker_report(WORKER_STATE_CASE_ID)
+    product.require_node()
+    record = product.wait_for_node_report(NODE_STATE_CASE_ID)
     state = record.get("state") or {}
     versions = record.get("versions") or {}
     require(
-        WORKER_STATE_CASE_ID,
+        NODE_STATE_CASE_ID,
         record.get("connected") is True,
-        f"the Panel does not report {topology.WORKER_NODE_NAME!r} as connected",
+        f"the Panel does not report {topology.NODE_NODE_NAME!r} as connected",
     )
     require(
-        WORKER_STATE_CASE_ID,
+        NODE_STATE_CASE_ID,
         state.get("disabled") is not True,
-        "the Panel holds the Worker disabled, so it is registered but not serving",
+        "the Panel holds the Node disabled, so it is registered but not serving",
     )
     require(
-        WORKER_STATE_CASE_ID,
+        NODE_STATE_CASE_ID,
         state.get("connecting") is not True,
-        f"the Panel still reports the Worker as connecting after {NODE_ADD_CASE_ID}",
+        f"the Panel still reports the Node as connecting after {NODE_ADD_CASE_ID}",
     )
     require(
-        WORKER_STATE_CASE_ID,
+        NODE_STATE_CASE_ID,
         not state.get("status_message"),
         f"the Panel records a node status message {state.get('status_message')!r}, "
         f"which is how it reports a config the node refused to load",
     )
     require(
-        WORKER_STATE_CASE_ID,
+        NODE_STATE_CASE_ID,
         str(versions.get("node_type") or "").lower() == "go",
-        f"the Panel records the Worker as a {versions.get('node_type')!r} node",
+        f"the Panel records the Node as a {versions.get('node_type')!r} node",
     )
 
-    facts = product.worker_state(WORKER_STATE_CASE_ID)
+    facts = product.node_state(NODE_STATE_CASE_ID)
     binary = facts.get("binary") or {}
     require(
-        WORKER_STATE_CASE_ID,
+        NODE_STATE_CASE_ID,
         binary.get("executable") is True,
-        f"the Worker has no executable node binary at {binary.get('path') or 'the node path'}",
+        f"the Node has no executable node binary at {binary.get('path') or 'the node path'}",
     )
     version_command = facts.get("version") or {}
     version = parse_node_version(version_command.get("stdout") or "")
     require(
-        WORKER_STATE_CASE_ID,
+        NODE_STATE_CASE_ID,
         version_command.get("returncode") == 0 and bool(version),
-        f"`gowave-node version` on the Worker exited {version_command.get('returncode')} "
+        f"`gowave-node version` on the Node exited {version_command.get('returncode')} "
         f"and printed {(version_command.get('stdout') or '').strip()[:200]!r}",
     )
     require(
-        WORKER_STATE_CASE_ID,
+        NODE_STATE_CASE_ID,
         version_number(version) == version_number(versions.get("node")),
-        f"the Worker binary reports {version!r} while the Panel records "
+        f"the Node binary reports {version!r} while the Panel records "
         f"{versions.get('node')!r}",
     )
     requested = matrix_data.product(product.matrix).get("node_version", "")
     if requested and requested.lower() != "latest":
         require(
-            WORKER_STATE_CASE_ID,
+            NODE_STATE_CASE_ID,
             version_number(version) == version_number(requested),
-            f"the Worker runs {version!r} although this deployment configured {requested!r}",
+            f"the Node runs {version!r} although this deployment configured {requested!r}",
         )
 
     status_command = facts.get("status") or {}
     status = parse_node_status(status_command.get("stdout") or "")
     require(
-        WORKER_STATE_CASE_ID,
+        NODE_STATE_CASE_ID,
         status_command.get("returncode") == 0 and status["daemon_running"],
-        f"`gowave-node status` on the Worker reports "
+        f"`gowave-node status` on the Node reports "
         f"{status.get('daemon') or 'no daemon line'!r}; exit {status_command.get('returncode')}",
     )
     core = status.get("core") or ""
     require(
-        WORKER_STATE_CASE_ID,
+        NODE_STATE_CASE_ID,
         bool(core) and "NOT FOUND" not in core.upper(),
-        f"`gowave-node status` on the Worker reports no Xray core: {core!r}",
+        f"`gowave-node status` on the Node reports no Xray core: {core!r}",
     )
     panel_xray = versions.get("xray") or ""
     require(
-        WORKER_STATE_CASE_ID,
+        NODE_STATE_CASE_ID,
         bool(panel_xray) and version_number(core) == version_number(panel_xray),
-        f"the Worker's core reports {core!r} while the Panel records {panel_xray!r}",
+        f"the Node's core reports {core!r} while the Panel records {panel_xray!r}",
     )
     xray_pin = matrix_data.product(product.matrix).get("xray_version", "")
     require(
-        WORKER_STATE_CASE_ID,
+        NODE_STATE_CASE_ID,
         output_matches_expected_version(core, xray_pin),
-        f"the Worker's core reports {core!r} while this deployment configured {xray_pin!r}",
+        f"the Node's core reports {core!r} while this deployment configured {xray_pin!r}",
     )
     return {
-        "worker_version": version,
+        "node_version": version,
         "requested_version": requested or "latest",
         "panel_node_version": versions.get("node"),
         "panel_xray_version": panel_xray,
@@ -5884,47 +5884,47 @@ def case_worker_state(product: MultiNodeProduct) -> Dict[str, Any]:
     }
 
 
-def case_worker_config(product: MultiNodeProduct) -> Dict[str, Any]:
-    """WRK-06: the config the Worker loaded is the one the Panel assigned to it.
+def case_node_config(product: MultiNodeProduct) -> Dict[str, Any]:
+    """NODE-06: the config the Node loaded is the one the Panel assigned to it.
 
     An active-inbound count cannot tell a node serving its own assignment from a
     node serving another's, and it cannot tell whether the latest config was
-    applied. So the Worker's applied config — the product's own output — is
+    applied. So the Node's applied config — the product's own output — is
     compared to the Panel's declaration field by field, and the permissions that
     keep the REALITY keys and client credentials private are checked with it.
     """
-    product.require_worker()
+    product.require_node()
     record = panel_node(
-        product.cluster_facts(WORKER_CONFIG_CASE_ID),
-        topology.WORKER_NODE_NAME, WORKER_CONFIG_CASE_ID,
+        product.cluster_facts(NODE_CONFIG_CASE_ID),
+        topology.NODE_NODE_NAME, NODE_CONFIG_CASE_ID,
     )
     declared = [spec for spec in record.get("inbound_specs") or [] if isinstance(spec, dict)]
     require(
-        WORKER_CONFIG_CASE_ID,
+        NODE_CONFIG_CASE_ID,
         bool(declared),
-        f"the Panel declares no inbounds for {topology.WORKER_NODE_NAME!r}",
+        f"the Panel declares no inbounds for {topology.NODE_NODE_NAME!r}",
     )
     require(
-        WORKER_CONFIG_CASE_ID,
-        len(declared) == product.worker_inbound_count,
-        f"the Panel declares {len(declared)} inbounds for the Worker, expected "
-        f"{product.worker_inbound_count}",
+        NODE_CONFIG_CASE_ID,
+        len(declared) == product.node_inbound_count,
+        f"the Panel declares {len(declared)} inbounds for the Node, expected "
+        f"{product.node_inbound_count}",
     )
 
-    facts = product.worker_state(WORKER_CONFIG_CASE_ID)
+    facts = product.node_state(NODE_CONFIG_CASE_ID)
     paths = facts.get("paths") or {}
     applied = facts.get("applied") or {}
     source = str(applied.get("source") or "")
     require(
-        WORKER_CONFIG_CASE_ID,
+        NODE_CONFIG_CASE_ID,
         source in ("internal", "file"),
-        f"the Worker published no applied configuration: "
+        f"the Node published no applied configuration: "
         f"{(applied.get('error') or 'no reason reported')}",
     )
     require(
-        WORKER_CONFIG_CASE_ID,
+        NODE_CONFIG_CASE_ID,
         applied.get("parsed") is True,
-        f"the config the Worker applied is not a JSON object, read from "
+        f"the config the Node applied is not a JSON object, read from "
         f"{source!r}: {applied.get('error') or 'no reason reported'}",
     )
     inbounds = [entry for entry in applied.get("inbounds") or [] if isinstance(entry, dict)]
@@ -5932,45 +5932,45 @@ def case_worker_config(product: MultiNodeProduct) -> Dict[str, Any]:
     api = node_api_inbounds(inbounds)
     if has_unix_api(api_config):
         require(
-            WORKER_CONFIG_CASE_ID,
+            NODE_CONFIG_CASE_ID,
             len(api) == 1,
-            f"the Worker's config carries {len(api)} {NODE_API_INBOUND_TAG} inbounds "
+            f"the Node's config carries {len(api)} {NODE_API_INBOUND_TAG} inbounds "
             f"while its API listens on a unix socket, expected exactly one: the stats "
             f"service the Panel's traffic accounting queries",
         )
         require(
-            WORKER_CONFIG_CASE_ID,
+            NODE_CONFIG_CASE_ID,
             api[0].get("type") == "tunnel"
             and str(api[0].get("listen") or "").startswith(("/", "@")),
-            f"the Worker's {NODE_API_INBOUND_TAG} inbound is not a local unix listener: "
+            f"the Node's {NODE_API_INBOUND_TAG} inbound is not a local unix listener: "
             f"protocol {api[0].get('type')!r}, listen {api[0].get('listen')!r}",
         )
     require(
-        WORKER_CONFIG_CASE_ID,
+        NODE_CONFIG_CASE_ID,
         "StatsService" in (api_config.get("services") or []),
-        f"the Worker's config exposes no StatsService, so the traffic the Panel bills "
+        f"the Node's config exposes no StatsService, so the traffic the Panel bills "
         f"cannot be accounted: {api_config.get('services')!r}",
     )
     serving = serving_inbounds(inbounds)
     require(
-        WORKER_CONFIG_CASE_ID,
+        NODE_CONFIG_CASE_ID,
         len(serving) == len(declared),
-        f"the Worker serves {len(serving)} inbounds while the Panel assigned it "
+        f"the Node serves {len(serving)} inbounds while the Panel assigned it "
         f"{len(declared)}",
     )
     require(
-        WORKER_CONFIG_CASE_ID,
+        NODE_CONFIG_CASE_ID,
         applied.get("outbound_count", 0) > 0,
-        "the config the Worker loaded declares no outbounds",
+        "the config the Node loaded declares no outbounds",
     )
     expected = {inbound_key(spec) for spec in declared}
     actual = {inbound_key(spec) for spec in serving}
     missing = sorted(expected - actual)
     extra = sorted(actual - expected)
     require(
-        WORKER_CONFIG_CASE_ID,
+        NODE_CONFIG_CASE_ID,
         not missing and not extra,
-        f"the inbounds the Worker loaded differ from the Panel's assignment: "
+        f"the inbounds the Node loaded differ from the Panel's assignment: "
         f"missing {missing}, unexpected {extra}",
     )
 
@@ -5979,9 +5979,9 @@ def case_worker_config(product: MultiNodeProduct) -> Dict[str, Any]:
     discovery_mode = (paths.get("discovery") or {}).get("mode")
     env_mode = (paths.get("env") or {}).get("mode")
     require(
-        WORKER_CONFIG_CASE_ID,
+        NODE_CONFIG_CASE_ID,
         runtime_mode == "0o700",
-        f"the Worker's runtime directory is {runtime_mode!r} instead of 0700, so the "
+        f"the Node's runtime directory is {runtime_mode!r} instead of 0700, so the "
         f"configuration inside it is reachable by other local users",
     )
     # What carries the secret depends on the release, not on the claim: a config
@@ -5994,27 +5994,27 @@ def case_worker_config(product: MultiNodeProduct) -> Dict[str, Any]:
         else ("the discovery file that exchanged for the config", discovery_mode)
     )
     require(
-        WORKER_CONFIG_CASE_ID,
+        NODE_CONFIG_CASE_ID,
         guarded[1] == "0o600",
         f"{guarded[0]} is {guarded[1]!r} instead of 0600 although it carries the "
         f"REALITY key material, the client credentials or the token that returns them",
     )
     require(
-        WORKER_CONFIG_CASE_ID,
+        NODE_CONFIG_CASE_ID,
         env_mode == "0o600",
-        f"the Worker's settings file is {env_mode!r} instead of 0600",
+        f"the Node's settings file is {env_mode!r} instead of 0600",
     )
 
     options = facts.get("options") or {}
     require(
-        WORKER_CONFIG_CASE_ID,
+        NODE_CONFIG_CASE_ID,
         str(options.get("NODE_PORT")) == str(record.get("port")),
-        f"the Worker's settings serve port {options.get('NODE_PORT')!r} while the Panel "
+        f"the Node's settings serve port {options.get('NODE_PORT')!r} while the Panel "
         f"reaches it on {record.get('port')!r}",
     )
     return {
         "declared_inbound_count": len(declared),
-        "worker_inbound_count": len(serving),
+        "node_inbound_count": len(serving),
         "applied_inbound_count": len(inbounds),
         "applied_source": source,
         "api_inbound_tag": api[0].get("tag") if api else "",
@@ -6058,10 +6058,10 @@ def case_vision_independence(product: MultiNodeProduct) -> Dict[str, Any]:
     ]
 
     planned = (
-        ("master", LOCAL_NODE_NAME, topology.VISION_DOMAIN, bool(product.vision)),
+        ("panel", LOCAL_NODE_NAME, topology.VISION_DOMAIN, bool(product.vision)),
         (
-            "worker", topology.WORKER_NODE_NAME, topology.WORKER_VISION_DOMAIN,
-            bool(product.worker_vision),
+            "node", topology.NODE_NODE_NAME, topology.NODE_VISION_DOMAIN,
+            bool(product.node_vision),
         ),
     )
     evidence: Dict[str, Any] = {
@@ -6251,19 +6251,19 @@ def case_vision_independence(product: MultiNodeProduct) -> Dict[str, Any]:
     # hand preflight a deployment that is not the one the nodes were installed for
     # — and the endpoint total the parser's answer produces has to be the total the
     # Panel declares, which is what links the configuration to the cluster.
-    deployment = product.require_worker()
+    deployment = product.require_node()
     document = vision_policy.deployment_document(
         panel_domain=deployment.panel_domain,
         reality_domain=deployment.reality_domain,
-        worker_domain=deployment.worker_domain,
-        worker_reality_domain=deployment.worker_reality_domain,
-        master_vision=topology.VISION_DOMAIN if product.vision else None,
-        worker_vision=topology.WORKER_VISION_DOMAIN if product.worker_vision else None,
+        node_domain=deployment.node_domain,
+        node_reality_domain=deployment.node_reality_domain,
+        panel_vision=topology.VISION_DOMAIN if product.vision else None,
+        node_vision=topology.NODE_VISION_DOMAIN if product.node_vision else None,
     )
     for node, name, domain, enabled in planned:
         parsed = (
-            document.master_vision_domain if node == "master"
-            else document.worker_vision_domain
+            document.panel_vision_domain if node == "panel"
+            else document.node_vision_domain
         )
         require(
             VISION_CASE_ID,
@@ -6276,15 +6276,15 @@ def case_vision_independence(product: MultiNodeProduct) -> Dict[str, Any]:
     core = len(matrix_data.inbounds(product.matrix, vision=False))
     parsed_total = (
         2 * core
-        + int(bool(document.master_vision_domain))
-        + int(bool(document.worker_vision_domain))
+        + int(bool(document.panel_vision_domain))
+        + int(bool(document.node_vision_domain))
     )
     require(
         VISION_CASE_ID,
         parsed_total == product.expected_inbound_total,
         f"the configuration produces {parsed_total} endpoints ({core} per node plus "
-        f"{int(bool(document.master_vision_domain))} on the Master and "
-        f"{int(bool(document.worker_vision_domain))} on the Worker), while the matrix "
+        f"{int(bool(document.panel_vision_domain))} on the Panel and "
+        f"{int(bool(document.node_vision_domain))} on the Node), while the matrix "
         f"owes {product.expected_inbound_total}",
     )
     declared_total = sum(count for count in declared_counts.values())
@@ -6317,7 +6317,7 @@ def case_matrix(product: MultiNodeProduct) -> Dict[str, Any]:
     a declared tuple that produced no result or did not pass, and a result
     outside the declared matrix being counted as green.
     """
-    product.require_worker()
+    product.require_node()
     data = product.matrix
     # A data-plane client is one that imports a subscription and proxies
     # through an inbound; sing-box reads `/singbox` as a whole configuration and
@@ -6326,7 +6326,7 @@ def case_matrix(product: MultiNodeProduct) -> Dict[str, Any]:
     clients = matrix_data.clients(data, data_plane_only=True)
     expected_ids: List[str] = []
     per_node: Dict[str, Dict[str, Any]] = {}
-    for node, node_vision in (("master", product.vision), ("worker", product.worker_vision)):
+    for node, node_vision in (("panel", product.vision), ("node", product.node_vision)):
         tuples = matrix_data.tuples(data, node_vision)
         node_ids = [
             matrix_data.case_id(
@@ -6407,14 +6407,14 @@ def case_egress(product: MultiNodeProduct) -> Dict[str, Any]:
     check is what gives the first two meaning — a fixture that accepted any
     source would let a client manufacture the evidence the matrix rests on.
     """
-    host = product.require_worker()
-    master_ip = str(host.plan.data_target_ip)
-    worker_ip = str(host.plan.data_worker_ip)
-    node_ids = sorted({master_ip, worker_ip})
+    host = product.require_node()
+    panel_ip = str(host.plan.data_target_ip)
+    node_ip = str(host.plan.data_node_ip)
+    node_ids = sorted({panel_ip, node_ip})
     require(
         EGRESS_CASE_ID,
         len(node_ids) == 2,
-        f"the Master and the Worker share the egress identity {master_ip!r}, so the address "
+        f"the Panel and the Node share the egress identity {panel_ip!r}, so the address "
         "the endpoint records cannot attribute a payload to the node that carried it",
     )
 
@@ -6435,7 +6435,7 @@ def case_egress(product: MultiNodeProduct) -> Dict[str, Any]:
         observed = sources.get(case_id, "")
         if observed != expected:
             wrong.append(
-                f"{case_id} left from {observed or 'nowhere'} instead of the {node} node "
+                f"{case_id} left from {observed or 'nowhere'} instead of the {node} "
                 f"{expected}"
             )
             continue
@@ -6535,8 +6535,8 @@ def case_egress(product: MultiNodeProduct) -> Dict[str, Any]:
     )
 
     return {
-        "master_identity": master_ip,
-        "worker_identity": worker_ip,
+        "panel_identity": panel_ip,
+        "node_identity": node_ip,
         "attributed_cases": len(cases),
         "per_node": per_node,
         "payload_sources": sorted(payload_sources),
@@ -6548,17 +6548,17 @@ def case_egress(product: MultiNodeProduct) -> Dict[str, Any]:
 def case_nginx_config(product: MultiNodeProduct) -> Dict[str, Any]:
     """NGX-05: both roles validate their own generated NGINX tree and reload safely.
 
-    A cluster generates two independent configurations — the Master's and the
-    Worker's, written by two different scripts — so proving one says nothing about
+    A cluster generates two independent configurations — the Panel's and the
+    Node's, written by two different scripts — so proving one says nothing about
     the other. Each role runs the full contract against its own server name: the
     tree it generated passes `nginx -t`, a broken snippet in the tree it reads
     makes the product's own deploy hook refuse to reload, and removing the
-    snippet makes the same hook reload without replacing the master.
+    snippet makes the same hook reload without replacing the panel.
     """
-    host = product.require_worker()
+    host = product.require_node()
     roles = (
-        ("master", "the Master", host.target_name, topology.PANEL_DOMAIN),
-        ("worker", "the Worker", host.worker_name, host.worker_domain),
+        ("panel", "the Panel", host.target_name, topology.PANEL_DOMAIN),
+        ("node", "the Node", host.node_name, host.node_domain),
     )
     evidence: Dict[str, Any] = {}
     for key, label, container, domain in roles:
@@ -6571,71 +6571,71 @@ def case_nginx_config(product: MultiNodeProduct) -> Dict[str, Any]:
 def case_tls_surface(product: MultiNodeProduct) -> Dict[str, Any]:
     """TLS-01: each role's own certificate is validated by the independent client.
 
-    The Master and the Worker are issued separate lineages by separate scripts
+    The Panel and the Node are issued separate lineages by separate scripts
     and terminate TLS for different names, so a certificate read on one says
     nothing about the other. Each role's HTTPS vhost is read on the host that
     generated it, and the handshake is driven from the Control Machine, which
     resolves each name through the fixture zone to the node that serves it.
 
-    The Worker serves its cover site on its own primary name, so `/` answers
+    The Node serves its cover site on its own primary name, so `/` answers
     `200` from the same vhost that terminates its transport paths; the
     certificate SAN pin is what proves which role's vhost answered.
     """
-    host = product.require_worker()
+    host = product.require_node()
     return {
-        "master": aio.tls_surface_contract(
-            product.master, aio.TLS_CASE_ID, "the Master", topology.PANEL_DOMAIN, 200,
-            path=product.master.dashboard_path(),
+        "panel": aio.tls_surface_contract(
+            product.panel, aio.TLS_CASE_ID, "the Panel", topology.PANEL_DOMAIN, 200,
+            path=product.panel.dashboard_path(),
         ),
-        "worker": aio.tls_surface_contract(
-            product.master, aio.TLS_CASE_ID, "the Worker", host.worker_domain, 200,
-            container=host.worker_name,
+        "node": aio.tls_surface_contract(
+            product.panel, aio.TLS_CASE_ID, "the Node", host.node_domain, 200,
+            container=host.node_name,
         ),
     }
 
 
 def cover_decision_loader(role: str) -> str:
-    """The lines that put the Master's own copy of the decision in scope.
+    """The lines that put the Panel's own copy of the decision in scope.
 
-    Only the Master carries one, and its copy is sourced from the `modules/nginx.sh`
-    its install ships. A Worker has no apex to decide, so asking for its loader is
+    Only the Panel carries one, and its copy is sourced from the `modules/nginx.sh`
+    its install ships. A Node has no apex to decide, so asking for its loader is
     an error rather than an empty scope that would silently pass every check.
     """
-    if role != "master":
+    if role != "panel":
         raise ValueError(f"unknown cover-domain role: {role!r}")
     return f"source {topology.REPO_IN_CONTAINER}/modules/nginx.sh"
 
 
-def worker_apex_absence_lines() -> str:
-    """The Worker's payload must not define the apex decision at all.
+def node_apex_absence_lines() -> str:
+    """The Node's payload must not define the apex decision at all.
 
     The four functions are the decision itself, so one definition left in the
-    payload is a Worker that could still name an apex it cannot validate over
+    payload is a Node that could still name an apex it cannot validate over
     HTTP-01 from its own port 80. The text read is the installed payload, which is
     what that role actually runs, not a file it never wrote to its disk.
     """
     names = " ".join(shlex.quote(name) for name in COVER_DECISION_FUNCTIONS)
     return (
-        f"if [ ! -f {shlex.quote(WORKER_PAYLOAD)} ]; then\n"
+        f"if [ ! -f {shlex.quote(NODE_PAYLOAD)} ]; then\n"
         "    printf 'apexfile\\tmissing\\n'\n"
         "fi\n"
         f"for name in {names}; do\n"
         "    if grep -qE \"^${name}\\(\\) \\{\" "
-        f"{shlex.quote(WORKER_PAYLOAD)}; then\n"
+        f"{shlex.quote(NODE_PAYLOAD)}; then\n"
         "        printf 'apexdef\\t%s\\n' \"$name\"\n"
         "    fi\n"
         "done"
     )
 
 
-def cover_selection_exports(role: str, apex: str = topology.COVER_APEX) -> str:
-    """The documented inputs the Master's install sets for its selected cover.
+def cover_selection_exports(role: str, apex: str = topology.COVER_DOMAIN) -> str:
+    """The documented inputs the Panel's install sets for its selected cover.
 
-    A Worker has no cover inputs at all — it owns no apex — so only the Master's
-    half gets any environment, and a Worker script that asked for these would be
+    A Node has no cover inputs at all — it owns no apex — so only the Panel's
+    half gets any environment, and a Node script that asked for these would be
     testing an install surface the product does not have.
     """
-    if role != "master":
+    if role != "panel":
         return ""
     return (
         f"export GOWAVE_COVER_DOMAIN={shlex.quote(apex)}\n"
@@ -6646,22 +6646,22 @@ def cover_selection_exports(role: str, apex: str = topology.COVER_APEX) -> str:
 def cover_decision_script(role: str, domain: str) -> str:
     """The cover decision this role ships, run against the choices it accepts.
 
-    The Master's apex is the name the operator selected, so its table asks the
+    The Panel's apex is the name the operator selected, so its table asks the
     same decision once per documented input, with the deployment's own address
     in scope: the selection is echoed back only when it is a hostname that is
     not the Panel and that resolves here.
 
-    The Worker ships no decision at all, so its half reports the absence of one:
+    The Node ships no decision at all, so its half reports the absence of one:
     the payload must carry none of the four functions and the role must answer no
-    apex question, which is the whole contract a Worker has for this requirement.
+    apex question, which is the whole contract a Node has for this requirement.
 
     Both runs also report which addresses the role holds, because the product
-    only binds the decoy to names that resolve here: a role whose apex points at
-    another host keeps a nameless decoy instead of a certificate it cannot issue.
+    only binds the cover to names that resolve here: a role whose apex points at
+    another host keeps a nameless cover instead of a certificate it cannot issue.
     """
-    if role == "master":
+    if role == "panel":
         selections = " ".join(
-            shlex.quote(selection) for selection in MASTER_COVER_SELECTIONS
+            shlex.quote(selection) for selection in PANEL_COVER_SELECTIONS
         )
         return f"""set -eu
 {cover_decision_loader(role)}
@@ -6674,15 +6674,15 @@ for selection in {selections}; do
     printf 'derived\\t%s\\t%s\\n' "$selection" "$apex"
     printf 'refusals\\t%s\\t%s\\n' "$selection" "$reason"
 done
-apex=$(GOWAVE_COVER_DOMAIN={shlex.quote(topology.COVER_APEX)} GOWAVE_COVER_WWW=yes \\
+apex=$(GOWAVE_COVER_DOMAIN={shlex.quote(topology.COVER_DOMAIN)} GOWAVE_COVER_WWW=yes \\
     cover_domain_for {shlex.quote(domain)} "$server_ip" 2>/dev/null || true)
 printf 'apex\\t%s\\n' "$(getent ahostsv4 "$apex" 2>/dev/null | awk 'NR==1 {{print $1}}' || true)"
 hostname -I 2>/dev/null | tr ' ' '\\n' | sed '/^$/d; s/^/self\\t/' || true
 """
-    if role != "worker":
+    if role != "node":
         raise ValueError(f"unknown cover-domain role: {role!r}")
     return f"""set -eu
-{worker_apex_absence_lines()}
+{node_apex_absence_lines()}
 printf 'apex\\t\\n'
 """
 
@@ -6710,22 +6710,22 @@ def parse_cover_decision(output: str) -> Dict[str, Any]:
 def require_cover_decision(case_id: str, role: str, label: str,
                            facts: Dict[str, Any]) -> None:
     """Each role's table has to come back with exactly the answers it accepts."""
-    if role == "master":
-        selected = topology.COVER_APEX
+    if role == "panel":
+        selected = topology.COVER_DOMAIN
         # The selection is only echoed when this host is where it resolves to:
-        # the decoy cannot be bound to a name whose HTTP-01 challenge lands on
+        # the cover cannot be bound to a name whose HTTP-01 challenge lands on
         # another machine.
         binds = bool(facts["apex"]) and facts["apex"] in facts["self"]
-        expected = dict(MASTER_COVER_SELECTIONS)
+        expected = dict(PANEL_COVER_SELECTIONS)
         if not binds:
             expected[selected] = ""
         require(
             case_id,
             facts["derived"] == expected,
-            f"{label} does not tie its cover apex to the selected name: "
+            f"{label} does not tie its cover domain to the selected name: "
             f"{facts['derived']!r} instead of {expected!r}",
         )
-        for selection, fragment in MASTER_COVER_REFUSALS.items():
+        for selection, fragment in PANEL_COVER_REFUSALS.items():
             message = facts["refusals"].get(selection, "")
             require(
                 case_id,
@@ -6759,20 +6759,20 @@ def require_cover_decision(case_id: str, role: str, label: str,
     require(
         case_id,
         facts["apexfile"] == "",
-        f"{label} could not read its installed payload {WORKER_PAYLOAD!r}, so "
+        f"{label} could not read its installed payload {NODE_PAYLOAD!r}, so "
         "'no apex function' would be an answer about a missing file",
     )
     require(
         case_id,
         facts["apexdef"] == [],
-        f"{label}'s payload still defines the cover-apex decision "
+        f"{label}'s payload still defines the cover-domain decision "
         f"{facts['apexdef']!r}, so this role could name an apex it cannot validate "
         "over HTTP-01 from its own port 80",
     )
     require(
         case_id,
         derived == {} and facts["refusals"] == {} and facts["apex"] == "",
-        f"{label} answered a cover-apex question it does not have: apex="
+        f"{label} answered a cover-domain question it does not have: apex="
         f"{facts['apex']!r}, derived={derived!r}, refusals={facts['refusals']!r}",
     )
 
@@ -6792,7 +6792,7 @@ def cover_vhost_names(case_id: str, role: str, path: str, text: str) -> List[str
 def require_cover_binding(case_id: str, role: str, names: Sequence[str],
                           apex: str, domain: str, resolved: str,
                           own_addresses: Sequence[str]) -> None:
-    """The decoy names the apex exactly when this role's own resolver points there."""
+    """The cover names the apex exactly when this role's own resolver points there."""
     # A first-two-label derivation would name the deployment's own subdomain, so
     # it is checked first: its presence explains the wrong apex better than a
     # missing one does.
@@ -6809,7 +6809,7 @@ def require_cover_binding(case_id: str, role: str, names: Sequence[str],
         require(
             case_id,
             apex in names and f"www.{apex}" in names,
-            f"{role} resolves {apex} to its own {resolved}, so its decoy has to carry "
+            f"{role} resolves {apex} to its own {resolved}, so its cover has to carry "
             f"{apex} and www.{apex}: {list(names)}",
         )
     else:
@@ -6817,17 +6817,17 @@ def require_cover_binding(case_id: str, role: str, names: Sequence[str],
             case_id,
             apex not in names and f"www.{apex}" not in names,
             f"{role} does not resolve {apex} to itself ({resolved!r} against "
-            f"{list(own_addresses)}), so its decoy must not name names it cannot "
+            f"{list(own_addresses)}), so its cover must not name names it cannot "
             f"validate over HTTP-01: {list(names)}",
         )
 
 
-def require_worker_decoy_names(case_id: str, label: str, names: Sequence[str],
+def require_node_cover_names(case_id: str, label: str, names: Sequence[str],
                                reality: str) -> None:
-    """The Worker's decoy names exactly the camouflage name it renders for.
+    """The Node's cover names exactly the cover name it renders for.
 
-    A Worker owns no apex, so its camouflage vhost carries no second name: the
-    one name it does carry is the camouflage name the site was rendered for, and
+    A Node owns no apex, so its cover vhost carries no second name: the
+    one name it does carry is the cover name the site was rendered for, and
     that name is also its REALITY SNI. Anything else here — an apex, its `www`, or
     the first-two-label name a wrong implementation produces — is a name this
     host would have to validate over HTTP-01 from its own port 80 and could not.
@@ -6835,7 +6835,7 @@ def require_worker_decoy_names(case_id: str, label: str, names: Sequence[str],
     require(
         case_id,
         list(names) == [reality],
-        f"{label}'s decoy has to name only its own camouflage name {reality!r}: "
+        f"{label}'s cover has to name only its own cover name {reality!r}: "
         f"{list(names)}",
     )
 
@@ -6843,24 +6843,24 @@ def require_worker_decoy_names(case_id: str, label: str, names: Sequence[str],
 def case_cover_derive(product: MultiNodeProduct) -> Dict[str, Any]:
     """NGX-COVER-DERIVE: no role derives an apex, and neither may invent one.
 
-    The two roles are asked the question their install answers. The Master has a
+    The two roles are asked the question their install answers. The Panel has a
     decision: its apex is the name the install selected, so its table runs that
-    decision once per documented input and its real decoy must carry exactly the
+    decision once per documented input and its real cover must carry exactly the
     selected apex when that apex resolves here and neither name when it does not,
-    because ACME validates the lineage over port 80 on this machine. The Worker
+    because ACME validates the lineage over port 80 on this machine. The Node
     has no decision at all: the payload it is installed from must define none of
-    the four functions, and its camouflage vhost must carry only the camouflage
-    name its site was rendered for — the same name REALITY serves the decoy under.
+    the four functions, and its cover vhost must carry only the cover
+    name its site was rendered for — the same name REALITY serves the cover under.
 
     Neither role may carry the first-two-label derivation a wrong implementation
     produces, and neither may carry a name it cannot validate from its own host.
     """
-    host = product.require_worker()
+    host = product.require_node()
     roles = (
-        ("master", "the Master", host.target_name, topology.PANEL_DOMAIN,
-         "/etc/nginx/conf.d/gowave-decoy.conf", topology.COVER_APEX, host.reality_domain),
-        ("worker", "the Worker", host.worker_name, host.worker_domain,
-         "/etc/nginx/conf.d/gowave-worker-decoy.conf", "", host.worker_reality_domain),
+        ("panel", "the Panel", host.target_name, topology.PANEL_DOMAIN,
+         "/etc/nginx/conf.d/gowave-cover.conf", topology.COVER_DOMAIN, host.reality_domain),
+        ("node", "the Node", host.node_name, host.node_domain,
+         "/etc/nginx/conf.d/gowave-node-cover.conf", "", host.node_reality_domain),
     )
     evidence: Dict[str, Any] = {}
     for key, label, container, domain, path, selected, reality in roles:
@@ -6880,7 +6880,7 @@ def case_cover_derive(product: MultiNodeProduct) -> Dict[str, Any]:
         require(
             COVER_DERIVE_CASE_ID,
             rendered.returncode == 0,
-            f"{label} has no decoy vhost at {path}: "
+            f"{label} has no cover vhost at {path}: "
             f"{(rendered.stderr or '').strip()[-500:]}",
         )
         names = cover_vhost_names(COVER_DERIVE_CASE_ID, label, path, rendered.stdout)
@@ -6899,7 +6899,7 @@ def case_cover_derive(product: MultiNodeProduct) -> Dict[str, Any]:
                 "cover_names_bound": selected in names,
             }
         else:
-            require_worker_decoy_names(COVER_DERIVE_CASE_ID, label, names, reality)
+            require_node_cover_names(COVER_DERIVE_CASE_ID, label, names, reality)
             evidence[key] = {
                 "deployment_domain": domain,
                 "cover_name": reality,
@@ -6912,7 +6912,7 @@ def case_cover_derive(product: MultiNodeProduct) -> Dict[str, Any]:
 
 
 def cover_site_script(apex: str) -> str:
-    """The Master's own rendering: the brand it derives and every file it ships.
+    """The Panel's own rendering: the brand it derives and every file it ships.
 
     The public listener is measured separately, from the Control Machine; this
     reads the deployable tree that listener is configured with, so a page served
@@ -6920,7 +6920,7 @@ def cover_site_script(apex: str) -> str:
     """
     documents = " ".join(shlex.quote(name) for name in COVER_SITE_DOCUMENTS)
     return f"""set -u
-{cover_decision_loader("master")}
+{cover_decision_loader("panel")}
 root={shlex.quote(COVER_SITE_ROOT)}
 printf 'brand\\t%s\\t%s\\n' {shlex.quote(apex)} "$(cover_brand_from_domain {shlex.quote(apex)})"
 cd "$root" || exit 1
@@ -7004,7 +7004,7 @@ def cover_site_fetch(case_id: str, host: topology.MultiNodeTopology, apex: str,
 def require_cover_site_served(case_id: str, host: topology.MultiNodeTopology, apex: str,
                               path: str, document: str, files: Dict[str, Any],
                               expect_type: str = "") -> Dict[str, Any]:
-    """One path serves exactly the file the Master rendered, with its own type."""
+    """One path serves exactly the file the Panel rendered, with its own type."""
     require(
         case_id,
         document in files,
@@ -7020,7 +7020,7 @@ def require_cover_site_served(case_id: str, host: topology.MultiNodeTopology, ap
     require(
         case_id,
         probe.get("body_sha256") == files[document]["sha256"],
-        f"GET {path} served a document the Master's {COVER_SITE_ROOT}/{document} does not "
+        f"GET {path} served a document the Panel's {COVER_SITE_ROOT}/{document} does not "
         f"hold ({probe.get('body_sha256')} vs {files[document]['sha256']}), so the public "
         "listener is not serving the site the product rendered",
     )
@@ -7051,24 +7051,24 @@ def case_cover_site(product: MultiNodeProduct) -> Dict[str, Any]:
     template left in it and nothing that names the panel, its routes or the
     loopback listeners.
 
-    Two halves make that one claim. The Master's own rendered tree is read where
+    Two halves make that one claim. The Panel's own rendered tree is read where
     it sits, and the apex is fetched from the Control Machine over the real
-    listener; every served document must be byte for byte the file the Master
+    listener; every served document must be byte for byte the file the Panel
     rendered, and every asset the pages point at must be served with the type
     NGINX's mime table gives it. The content is then judged against the rule the
     task states — the brand comes from the apex's second-to-last label — and
     against the shipped derivation, so a page branded by anything else fails.
     """
     case_id = COVER_SITE_CASE_ID
-    host = product.require_worker()
-    apex = topology.COVER_APEX
+    host = product.require_node()
+    apex = topology.COVER_DOMAIN
     rendered = product.podman.exec_bash(
         host.target_name, cover_site_script(apex), check=False, timeout=120,
     )
     require(
         case_id,
         rendered.returncode == 0,
-        "the Master could not read its rendered cover site: "
+        "the Panel could not read its rendered cover site: "
         f"{(rendered.stderr or '').strip()[-500:]}",
     )
     facts = parse_cover_site(rendered.stdout or "")
@@ -7078,7 +7078,7 @@ def case_cover_site(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         case_id,
         facts["brand"] == brand,
-        f"the Master's own derivation for {apex} is {facts['brand']!r} instead of {brand!r}, "
+        f"the Panel's own derivation for {apex} is {facts['brand']!r} instead of {brand!r}, "
         "so the site is branded from something other than the apex's second-to-last label",
     )
     for suffix in (".html", ".css", ".svg"):
@@ -7158,7 +7158,7 @@ def case_cover_site(product: MultiNodeProduct) -> Dict[str, Any]:
         f"the site's artwork is not served as SVG: {sorted(assets)}",
     )
     return {
-        "apex": apex,
+        "cover_domain": apex,
         "brand": brand,
         "files": len(files),
         "documents": sorted(bodies),
@@ -7169,16 +7169,16 @@ def case_cover_site(product: MultiNodeProduct) -> Dict[str, Any]:
     }
 
 
-def decoy_cover_decision_script(role: str, domain: str, server_ip: str) -> str:
+def cover_cover_decision_script(role: str, domain: str, server_ip: str) -> str:
     """The cover name this role owes a route for, and nothing else.
 
     The route case only needs to know whether this role owes a cover route, so it
     asks the shipped decision instead of assuming both roles render an apex. The
-    Master answers with the apex it selected; the Worker has no decision, so it
+    Panel answers with the apex it selected; the Node has no decision, so it
     answers with an empty apex and reports any apex function its payload still
     defines — the two facts that make "this role owes no cover route" provable.
     """
-    if role == "master":
+    if role == "panel":
         return f"""set -u
 {cover_decision_loader(role)}
 {cover_selection_exports(role)}
@@ -7186,27 +7186,27 @@ apex=$(cover_domain_for {shlex.quote(domain)} {shlex.quote(server_ip)} 2>/dev/nu
 reason=$(cover_domain_for {shlex.quote(domain)} {shlex.quote(server_ip)} 2>&1 >/dev/null || true)
 printf 'decision\\t%s\\t%s\\t%s\\n' {shlex.quote(domain)} "$apex" "$reason"
 """
-    if role != "worker":
+    if role != "node":
         raise ValueError(f"unknown cover-domain role: {role!r}")
     return f"""set -u
-{worker_apex_absence_lines()}
+{node_apex_absence_lines()}
 printf 'decision\\t%s\\t\\t\\n' {shlex.quote(domain)}
 """
 
 
-def decoy_route_script(vhost: str) -> str:
-    """The stream map, the decoy vhost's listens, the sockets, and the SANs.
+def cover_route_script(vhost: str) -> str:
+    """The stream map, the cover vhost's listens, the sockets, and the SANs.
 
     ``nginx -T`` prints the configuration verbatim, so the map block is read from
     the running tree rather than from the file the product would have written;
-    ``ss`` reports where the decoy is actually bound, which is what decides
+    ``ss`` reports where the cover is actually bound, which is what decides
     whether a client network can reach it.
     """
     return f"""set -u
 nginx -T 2>/dev/null | sed -n '/^map \\$ssl_preread_server_name /,/^}}/p' | sed 's/^/mapraw\\t/'
-grep -nE '^[[:space:]]*listen[[:space:]]' {shlex.quote(vhost)} 2>/dev/null | sed 's/^/decoy\\t/' || true
+grep -nE '^[[:space:]]*listen[[:space:]]' {shlex.quote(vhost)} 2>/dev/null | sed 's/^/cover\\t/' || true
 ss -ltnH 'sport = :443' 2>/dev/null | awk '{{print "bound\\t443\\t" $4}}' || true
-ss -ltnH 'sport = :{DECOY_LISTENER_PORT}' 2>/dev/null | awk '{{print "bound\\t{DECOY_LISTENER_PORT}\\t" $4}}' || true
+ss -ltnH 'sport = :{COVER_LISTENER_PORT}' 2>/dev/null | awk '{{print "bound\\t{COVER_LISTENER_PORT}\\t" $4}}' || true
 for cert in /etc/letsencrypt/live/*/cert.pem; do
     [ -f "$cert" ] || continue
     printf 'lineage\\t%s\\t%s\\n' "$cert" "$(openssl x509 -in "$cert" -noout -ext subjectAltName 2>/dev/null | tr '\\n' ' ' || true)"
@@ -7214,9 +7214,9 @@ done
 """
 
 
-def parse_decoy_route(output: str) -> Dict[str, Any]:
-    """The map, the decoy's listens, the bound sockets, and every lineage's SANs."""
-    facts: Dict[str, Any] = {"map": {}, "decoy": [], "bound": {}, "lineages": {}}
+def parse_cover_route(output: str) -> Dict[str, Any]:
+    """The map, the cover's listens, the bound sockets, and every lineage's SANs."""
+    facts: Dict[str, Any] = {"map": {}, "cover": [], "bound": {}, "lineages": {}}
     for line in output.splitlines():
         fields = line.split("\t")
         kind = fields[0] if fields else ""
@@ -7229,8 +7229,8 @@ def parse_decoy_route(output: str) -> Dict[str, Any]:
             )
             if entry:
                 facts["map"][entry.group(1)] = entry.group(2)
-        elif kind == "decoy" and len(fields) == 2:
-            facts["decoy"].append(fields[1])
+        elif kind == "cover" and len(fields) == 2:
+            facts["cover"].append(fields[1])
         elif kind == "bound" and len(fields) == 3:
             address, _, port = fields[2].rpartition(":")
             facts["bound"].setdefault(port, []).append(address)
@@ -7239,21 +7239,21 @@ def parse_decoy_route(output: str) -> Dict[str, Any]:
     return facts
 
 
-def require_decoy_loopback(case_id: str, label: str, facts: Dict[str, Any]) -> Dict[str, Any]:
-    """The decoy listens on 127.0.0.1 only, and 443 is the public listener."""
+def require_cover_loopback(case_id: str, label: str, facts: Dict[str, Any]) -> Dict[str, Any]:
+    """The cover listens on 127.0.0.1 only, and 443 is the public listener."""
     bound = facts["bound"]
-    listeners = bound.get(str(DECOY_LISTENER_PORT)) or []
+    listeners = bound.get(str(COVER_LISTENER_PORT)) or []
     require(
         case_id,
         listeners,
-        f"{label} has no {DECOY_LISTENER_PORT} listener at all, so the camouflage page "
+        f"{label} has no {COVER_LISTENER_PORT} listener at all, so the cover page "
         "would have to be served by the public 443 vhost",
     )
     foreign = sorted(address for address in listeners if address != "127.0.0.1")
     require(
         case_id,
         not foreign,
-        f"{label} binds its decoy to {foreign} as well as 127.0.0.1, so the camouflage "
+        f"{label} binds its cover to {foreign} as well as 127.0.0.1, so the cover "
         "listener is reachable from the network instead of only through NGINX's own "
         "loopback proxy",
     )
@@ -7265,21 +7265,21 @@ def require_decoy_loopback(case_id: str, label: str, facts: Dict[str, Any]) -> D
     )
     require(
         case_id,
-        facts["decoy"],
-        f"{label}'s decoy vhost declares no listen directive",
+        facts["cover"],
+        f"{label}'s cover vhost declares no listen directive",
     )
-    stray = [line for line in facts["decoy"] if f"127.0.0.1:{DECOY_LISTENER_PORT}" not in line]
+    stray = [line for line in facts["cover"] if f"127.0.0.1:{COVER_LISTENER_PORT}" not in line]
     require(
         case_id,
         not stray,
-        f"{label}'s decoy vhost listens outside the loopback listener: {stray}",
+        f"{label}'s cover vhost listens outside the loopback listener: {stray}",
     )
-    return {"bound_9443": listeners, "bound_443": public, "decoy_listen": facts["decoy"]}
+    return {"bound_9443": listeners, "bound_443": public, "cover_listen": facts["cover"]}
 
 
-def require_decoy_routes(case_id: str, label: str, facts: Dict[str, Any],
+def require_cover_routes(case_id: str, label: str, facts: Dict[str, Any],
                          cover_names: Sequence[str], names: Dict[str, str]) -> Dict[str, str]:
-    """Only the camouflage names reach the decoy, and every VPN name keeps its port."""
+    """Only the cover names reach the cover, and every VPN name keeps its port."""
     routes = facts["map"]
     require(
         case_id,
@@ -7287,25 +7287,25 @@ def require_decoy_routes(case_id: str, label: str, facts: Dict[str, Any],
         f"{label}'s running configuration carries no ssl_preread server-name map, so no "
         "SNI has a route of its own",
     )
-    decoy = f"127.0.0.1:{DECOY_LISTENER_PORT}"
+    cover = f"127.0.0.1:{COVER_LISTENER_PORT}"
     for name in cover_names:
         require(
             case_id,
-            routes.get(name) == decoy,
-            f"{label} routes {name} to {routes.get(name)!r} instead of the loopback decoy "
-            f"{decoy}, so that name does not terminate on {decoy}",
+            routes.get(name) == cover,
+            f"{label} routes {name} to {routes.get(name)!r} instead of the loopback cover "
+            f"{cover}, so that name does not terminate on {cover}",
         )
     stray = sorted(
         name for name, backend in routes.items()
-        if backend == decoy and name not in set(cover_names) and name != "default"
+        if backend == cover and name not in set(cover_names) and name != "default"
     )
     require(
         case_id,
         not stray,
-        f"{label} sends {stray} to the camouflage listener, so a name that is not a cover "
-        "name would land on the decoy instead of keeping its own route",
+        f"{label} sends {stray} to the cover listener, so a name that is not a cover "
+        "name would land on the cover instead of keeping its own route",
     )
-    reality = f"127.0.0.1:{DECOY_ROUTE_BACKENDS['reality']}"
+    reality = f"127.0.0.1:{COVER_ROUTE_BACKENDS['reality']}"
     require(
         case_id,
         routes.get("default") == reality,
@@ -7315,7 +7315,7 @@ def require_decoy_routes(case_id: str, label: str, facts: Dict[str, Any],
     for kind, name in names.items():
         if not name:
             continue
-        expected = f"127.0.0.1:{DECOY_ROUTE_BACKENDS[kind]}"
+        expected = f"127.0.0.1:{COVER_ROUTE_BACKENDS[kind]}"
         require(
             case_id,
             routes.get(name) == expected,
@@ -7335,13 +7335,13 @@ def require_cover_lineage(case_id: str, label: str, facts: Dict[str, Any],
     require(
         case_id,
         covering,
-        f"{label} holds no certificate lineage naming {list(wanted)}, so the decoy would "
-        f"serve a lineage that does not cover the camouflage names: {facts['lineages']}",
+        f"{label} holds no certificate lineage naming {list(wanted)}, so the cover would "
+        f"serve a lineage that does not cover the cover names: {facts['lineages']}",
     )
     return covering
 
 
-def require_decoy_redirect(case_id: str, host: topology.MultiNodeTopology, name: str,
+def require_cover_redirect(case_id: str, host: topology.MultiNodeTopology, name: str,
                            apex: str, wanted: Sequence[str]) -> Dict[str, Any]:
     """The verified alias presents the pair's lineage and redirects to the apex."""
     probe = cover_site_fetch(case_id, host, name, "/")
@@ -7366,7 +7366,7 @@ def require_decoy_redirect(case_id: str, host: topology.MultiNodeTopology, name:
     return {"status": probe.get("status"), "location": location, "san": sans}
 
 
-def require_decoy_page(case_id: str, host: topology.MultiNodeTopology, name: str,
+def require_cover_page(case_id: str, host: topology.MultiNodeTopology, name: str,
                        index_sha256: str, wanted: Sequence[str],
                        verify: bool = True) -> Dict[str, Any]:
     """One name answers with the rendered cover page over a lineage naming the pair."""
@@ -7374,14 +7374,14 @@ def require_decoy_page(case_id: str, host: topology.MultiNodeTopology, name: str
     require(
         case_id,
         probe.get("status") == 200,
-        f"https://{name}/ answered {probe.get('status')} instead of the camouflage page, so "
-        "that name does not terminate on the decoy",
+        f"https://{name}/ answered {probe.get('status')} instead of the cover page, so "
+        "that name does not terminate on the cover",
     )
     require(
         case_id,
         probe.get("body_sha256") == index_sha256,
         f"https://{name}/ served {probe.get('body_sha256')} instead of the rendered cover "
-        f"page {index_sha256}, so the decoy it reached is not the site the product rendered",
+        f"page {index_sha256}, so the cover it reached is not the site the product rendered",
     )
     sans = list((probe.get("peer") or {}).get("san") or [])
     for cover_name in wanted:
@@ -7398,21 +7398,21 @@ def require_decoy_page(case_id: str, host: topology.MultiNodeTopology, name: str
     }
 
 
-def require_decoy_management(
+def require_cover_management(
     case_id: str, host: topology.MultiNodeTopology, names: Sequence[Tuple[str, bool]],
     not_found_sha256: str,
 ) -> Dict[str, Any]:
-    """No management path answers through a name the camouflage listener serves.
+    """No management path answers through a name the cover listener serves.
 
-    A scanning client asks the decoy for ``/api/`` and the transport paths next,
-    so a route that terminates on the decoy has to answer every one of them with
+    A scanning client asks the cover for ``/api/`` and the transport paths next,
+    so a route that terminates on the cover has to answer every one of them with
     the site's own 404 page. A status alone would pass a bare NGINX error page
     and a matching body alone would pass a route that served nothing, so both are
-    required together, exactly as the All-in-One decoy case requires them.
+    required together, exactly as the All-in-One cover case requires them.
 
     The panel's own name is the control: there the same read reaches the Panel
     and is refused with 401/403, which is what makes the refusals below mean
-    "this route is the decoy" instead of "nothing answers on this host". A name
+    "this route is the cover" instead of "nothing answers on this host". A name
     the stream map does not list is dialled without a name pin, because the
     fallback lineage cannot name a hostname the product was never configured
     with; what it proves is where the request lands.
@@ -7420,7 +7420,7 @@ def require_decoy_management(
     observed: Dict[str, Any] = {}
     for name, verify in names:
         paths: Dict[str, Any] = {}
-        for path in aio.DECOY_MANAGEMENT_PATHS:
+        for path in aio.COVER_MANAGEMENT_PATHS:
             probe = cover_site_fetch(case_id, host, name, path, verify=verify)
             status = probe.get("status")
             paths[path] = {"status": status, "sha256": probe.get("body_sha256")}
@@ -7446,13 +7446,13 @@ def require_decoy_management(
         case_id,
         status in (401, 403),
         f"an anonymous /api/nodes read on the panel name {host.panel_domain} answered {status} "
-        "instead of being refused, so the control that tells the Panel from the decoy is gone",
+        "instead of being refused, so the control that tells the Panel from the cover is gone",
     )
     require(
         case_id,
         panel.get("body_sha256") != not_found_sha256,
-        f"the panel name answered /api/nodes with the camouflage site's 404 page, so "
-        f"{host.panel_domain} is served by the decoy rather than by the Panel",
+        f"the panel name answered /api/nodes with the cover site's 404 page, so "
+        f"{host.panel_domain} is served by the cover rather than by the Panel",
     )
     return {
         "names": observed,
@@ -7461,22 +7461,22 @@ def require_decoy_management(
     }
 
 
-def decoy_route_paths(case_id: str, podman: Any, container: str, origin: str,
+def cover_route_paths(case_id: str, podman: Any, container: str, origin: str,
                       addresses: Dict[str, str]) -> Dict[str, Any]:
-    """Real TCP attempts from one client network: 443 answers, the decoy does not."""
+    """Real TCP attempts from one client network: 443 answers, the cover does not."""
     attempts = []
     for key, address in addresses.items():
         attempts.append({
-            "label": f"{origin}-{key}-{DECOY_LISTENER_PORT}",
+            "label": f"{origin}-{key}-{COVER_LISTENER_PORT}",
             "address": address,
-            "port": DECOY_LISTENER_PORT,
-            "timeout": DECOY_ROUTE_PATH_TIMEOUT_SECONDS,
+            "port": COVER_LISTENER_PORT,
+            "timeout": COVER_ROUTE_PATH_TIMEOUT_SECONDS,
         })
         attempts.append({
             "label": f"{origin}-{key}-443",
             "address": address,
             "port": 443,
-            "timeout": DECOY_ROUTE_PATH_TIMEOUT_SECONDS,
+            "timeout": COVER_ROUTE_PATH_TIMEOUT_SECONDS,
         })
     observed = denial.tcp_paths_shell(podman, container, attempts)
     require(
@@ -7490,55 +7490,55 @@ def decoy_route_paths(case_id: str, podman: Any, container: str, origin: str,
             case_id,
             opened.get("outcome") == "CONNECTED",
             f"{origin} could not reach {addresses[key]}:443 ({opened.get('outcome')}, "
-            f"{opened.get('detail') or 'no detail'}), so a refused decoy port would prove "
+            f"{opened.get('detail') or 'no detail'}), so a refused cover port would prove "
             "nothing about that network",
         )
-        closed = observed.get(f"{origin}-{key}-{DECOY_LISTENER_PORT}", {})
+        closed = observed.get(f"{origin}-{key}-{COVER_LISTENER_PORT}", {})
         require(
             case_id,
             closed.get("outcome") in ("REFUSED", "TIMEOUT", "UNREACHABLE"),
-            f"{origin} reached {addresses[key]}:{DECOY_LISTENER_PORT} "
-            f"({closed.get('outcome')}), so the camouflage listener is exposed to a client "
+            f"{origin} reached {addresses[key]}:{COVER_LISTENER_PORT} "
+            f"({closed.get('outcome')}), so the cover listener is exposed to a client "
             "network instead of staying on the node's own loopback",
         )
     return observed
 
 
-def case_decoy_route(product: MultiNodeProduct) -> Dict[str, Any]:
-    """NGX-DECOY-ROUTE: the decoy is a loopback target, never a public surface.
+def case_cover_route(product: MultiNodeProduct) -> Dict[str, Any]:
+    """NGX-COVER-ROUTE: the cover is a loopback target, never a public surface.
 
-    Three claims make the camouflage listener an internal detail. The running
+    Three claims make the cover listener an internal detail. The running
     stream map sends the cover pair to `127.0.0.1:9443` and every other name to
     its own local port; the socket itself is bound to the loopback address and
     refuses connections from both client networks while 443 answers them; and
     the certificate a client receives for the apex, its www and the REALITY name
-    is the installed lineage that names the pair, so the camouflage is what a
+    is the installed lineage that names the pair, so the cover is what a
     scanning client sees rather than an Xray fingerprint. A fourth claim is what
-    the scanner asks next: no name that terminates on the decoy answers a
-    management path, so the cover apex, its www, the REALITY name without
+    the scanner asks next: no name that terminates on the cover answers a
+    management path, so the cover domain, its www, the REALITY name without
     REALITY authentication and an SNI the stream map does not list each answer
     every management path with the site's own 404 page, while the panel's own
     name refuses the same read with 401/403.
 
-    The Worker owns no apex, so it owes no cover route at all: the case reads each
-    role's own answer instead of assuming both render one, and requires the Worker
+    The Node owns no apex, so it owes no cover route at all: the case reads each
+    role's own answer instead of assuming both render one, and requires the Node
     to report no apex and no apex function in its payload.
     """
-    case_id = DECOY_ROUTE_CASE_ID
-    host = product.require_worker()
-    apex = topology.COVER_APEX
+    case_id = COVER_ROUTE_CASE_ID
+    host = product.require_node()
+    apex = topology.COVER_DOMAIN
     roles = (
-        ("master", "the Master", host.target_name, host.panel_domain,
+        ("panel", "the Panel", host.target_name, host.panel_domain,
          host.reality_domain, getattr(host, "vision_domain", "") or "",
-         "/etc/nginx/conf.d/gowave-decoy.conf", host.plan.target_ip),
-        ("worker", "the Worker", host.worker_name, host.worker_domain,
-         host.worker_reality_domain, host.worker_vision_domain,
-         "/etc/nginx/conf.d/gowave-worker-decoy.conf", host.plan.worker_ip),
+         "/etc/nginx/conf.d/gowave-cover.conf", host.plan.target_ip),
+        ("node", "the Node", host.node_name, host.node_domain,
+         host.node_reality_domain, host.node_vision_domain,
+         "/etc/nginx/conf.d/gowave-node-cover.conf", host.plan.node_ip),
     )
     evidence: Dict[str, Any] = {"apex": apex, "roles": {}}
     for key, label, container, domain, reality, vision, vhost, address in roles:
         decided = product.podman.exec_bash(
-            container, decoy_cover_decision_script(key, domain, address),
+            container, cover_cover_decision_script(key, domain, address),
             check=False, timeout=120,
         )
         require(
@@ -7552,23 +7552,23 @@ def case_decoy_route(product: MultiNodeProduct) -> Dict[str, Any]:
             case_id, label, domain, decided_facts,
         ).get("apex", "")
         cover_names = [rendered_apex, f"www.{rendered_apex}"] if rendered_apex else []
-        if key == "worker":
-            require_worker_apex_absent(case_id, label, decided_facts)
+        if key == "node":
+            require_node_apex_absent(case_id, label, decided_facts)
 
         read = product.podman.exec_bash(
-            container, decoy_route_script(vhost), check=False, timeout=120,
+            container, cover_route_script(vhost), check=False, timeout=120,
         )
         require(
             case_id,
             read.returncode == 0,
-            f"{label} could not read its stream map and decoy listener: "
+            f"{label} could not read its stream map and cover listener: "
             f"{(read.stderr or '').strip()[-500:]}",
         )
-        facts = parse_decoy_route(read.stdout or "")
+        facts = parse_cover_route(read.stdout or "")
         evidence["roles"][key] = {
             "cover_names": cover_names,
-            "bindings": require_decoy_loopback(case_id, label, facts),
-            "routes": require_decoy_routes(
+            "bindings": require_cover_loopback(case_id, label, facts),
+            "routes": require_cover_routes(
                 case_id, label, facts, cover_names,
                 {"panel": domain, "reality": reality, "vision": vision},
             ),
@@ -7579,15 +7579,15 @@ def case_decoy_route(product: MultiNodeProduct) -> Dict[str, Any]:
         }
 
     # The page and the lineage are observed from the client, which trusts only
-    # the fixture CA: a name that does not terminate on the decoy cannot answer
-    # with the rendered page and the camouflage lineage.
+    # the fixture CA: a name that does not terminate on the cover cannot answer
+    # with the rendered page and the cover lineage.
     rendered = product.podman.exec_bash(
         host.target_name, cover_site_script(apex), check=False, timeout=120,
     )
     require(
         case_id,
         rendered.returncode == 0,
-        "the Master could not read its rendered cover site: "
+        "the Panel could not read its rendered cover site: "
         f"{(rendered.stderr or '').strip()[-500:]}",
     )
     rendered_site = parse_cover_site(rendered.stdout or "")
@@ -7595,14 +7595,14 @@ def case_decoy_route(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         case_id,
         index_sha256,
-        f"the Master rendered no index.html for {apex}, so there is no page the decoy "
+        f"the Panel rendered no index.html for {apex}, so there is no page the cover "
         "could be serving",
     )
     not_found_sha256 = (rendered_site["files"].get("404.html") or {}).get("sha256", "")
     require(
         case_id,
         not_found_sha256,
-        f"the Master rendered no 404.html for {apex}, so a refusal on the decoy could not be "
+        f"the Panel rendered no 404.html for {apex}, so a refusal on the cover could not be "
         "told apart from a server default",
     )
     require(
@@ -7614,15 +7614,15 @@ def case_decoy_route(product: MultiNodeProduct) -> Dict[str, Any]:
     wanted = [apex, f"www.{apex}"]
     unmapped = topology.PROBE_UNMAPPED_SNI
     evidence["client"] = {
-        "apex": require_decoy_page(case_id, host, apex, index_sha256, wanted),
-        "www": require_decoy_redirect(case_id, host, f"www.{apex}", apex, wanted),
-        "reality": require_decoy_page(
+        "apex": require_cover_page(case_id, host, apex, index_sha256, wanted),
+        "www": require_cover_redirect(case_id, host, f"www.{apex}", apex, wanted),
+        "reality": require_cover_page(
             case_id, host, host.reality_domain, index_sha256, wanted,
         ),
         # The fallback lineage cannot name a hostname the product was never
         # configured with, so this route is read without a name pin: what it
-        # proves is where an unlisted SNI lands, which is the decoy.
-        "unmapped": require_decoy_page(
+        # proves is where an unlisted SNI lands, which is the cover.
+        "unmapped": require_cover_page(
             case_id, host, unmapped, index_sha256, [], verify=False,
         ),
     }
@@ -7630,7 +7630,7 @@ def case_decoy_route(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         case_id,
         panel.get("body_sha256") != index_sha256,
-        f"https://{host.panel_domain}/ served the camouflage page, so the panel name "
+        f"https://{host.panel_domain}/ served the cover page, so the panel name "
         "does not keep its own route",
     )
     evidence["client"]["panel"] = {
@@ -7642,8 +7642,8 @@ def case_decoy_route(product: MultiNodeProduct) -> Dict[str, Any]:
     # whether the same names will answer for the deployment's own management
     # paths. The cover names, the REALITY name without REALITY authentication
     # and an SNI the stream map does not list are exactly the four ways into the
-    # camouflage listener, and none of them may answer one.
-    evidence["management"] = require_decoy_management(
+    # cover listener, and none of them may answer one.
+    evidence["management"] = require_cover_management(
         case_id, host,
         (
             (apex, True),
@@ -7654,11 +7654,11 @@ def case_decoy_route(product: MultiNodeProduct) -> Dict[str, Any]:
     )
 
     # Both client networks attempt the real TCP path: 443 has to answer from each
-    # of them, because a decoy that is unreachable only where nothing is
+    # of them, because a cover that is unreachable only where nothing is
     # reachable would prove nothing.
-    addresses = {"master": host.plan.target_ip, "worker": host.plan.worker_ip}
+    addresses = {"panel": host.plan.target_ip, "node": host.plan.node_ip}
     evidence["paths"] = {
-        origin: decoy_route_paths(case_id, product.podman, container, origin, addresses)
+        origin: cover_route_paths(case_id, product.podman, container, origin, addresses)
         for origin, container in (
             ("client", host.client_name), ("untrusted", host.untrusted_name),
         )
@@ -7670,36 +7670,36 @@ def case_vision_route(product: MultiNodeProduct) -> Dict[str, Any]:
     """NGX-04 on a cluster: each node's own contour, or its own absence.
 
     The delegated name is provisioned per node, so the same contract is asked of
-    each host separately and against its own name: a cluster where the Master
-    carries the contour and the Worker does not is a legitimate deployment, and
-    reading only the Master would call it complete. The two answers are recorded
-    under the node they belong to, because flattening them would let the Worker's
-    absence satisfy the Master's route and vice versa.
+    each host separately and against its own name: a cluster where the Panel
+    carries the contour and the Node does not is a legitimate deployment, and
+    reading only the Panel would call it complete. The two answers are recorded
+    under the node they belong to, because flattening them would let the Node's
+    absence satisfy the Panel's route and vice versa.
 
     Both nodes are asked through the operator's own host, and the traffic legs
     leave from the Control Machine, which resolves each node's name to that
-    node's address: a Worker contour proven from the Master's address would be
+    node's address: a Node contour proven from the Panel's address would be
     evidence about the wrong host.
     """
-    host = product.require_worker()
-    master = aio.vision_route_contract(
-        aio.VISION_ROUTE_CASE_ID, "the Master", topology.VISION_DOMAIN, bool(product.vision),
+    host = product.require_node()
+    panel = aio.vision_route_contract(
+        aio.VISION_ROUTE_CASE_ID, "the Panel", topology.VISION_DOMAIN, bool(product.vision),
         lambda script: product.podman.exec_bash(
             host.target_name, script, check=False,
             timeout=aio.VISION_CONTOUR_TIMEOUT_SECONDS * 2,
         ),
         host.client_http,
     )
-    worker = aio.vision_route_contract(
-        aio.VISION_ROUTE_CASE_ID, "the Worker", topology.WORKER_VISION_DOMAIN,
-        bool(product.worker_vision),
+    node = aio.vision_route_contract(
+        aio.VISION_ROUTE_CASE_ID, "the Node", topology.NODE_VISION_DOMAIN,
+        bool(product.node_vision),
         lambda script: product.podman.exec_bash(
-            host.worker_name, script, check=False,
+            host.node_name, script, check=False,
             timeout=aio.VISION_CONTOUR_TIMEOUT_SECONDS * 2,
         ),
         host.client_http,
     )
-    evidence = {"master": master, "worker": worker}
+    evidence = {"panel": panel, "node": node}
     # The route is one layer of the same endpoint: the Panel's node records, the
     # hosts published for them and the matrix's own case count have to describe
     # the combination the two contours above were just asked about.
@@ -7707,8 +7707,8 @@ def case_vision_route(product: MultiNodeProduct) -> Dict[str, Any]:
         aio.VISION_ROUTE_CASE_ID,
         product.cluster_facts(aio.VISION_ROUTE_CASE_ID),
         (
-            ("master", LOCAL_NODE_NAME, product.master_inbound_count),
-            ("worker", topology.WORKER_NODE_NAME, product.worker_inbound_count),
+            ("panel", LOCAL_NODE_NAME, product.panel_inbound_count),
+            ("node", topology.NODE_NODE_NAME, product.node_inbound_count),
         ),
         len(matrix_data.clients(product.matrix, data_plane_only=True)),
         product.positive_case_count,
@@ -7851,9 +7851,9 @@ def acme_challenge_fetch(case_id: str, host: topology.MultiNodeTopology, name: s
 
 
 def node_reapply_script(name: str, confirmed: bool = True) -> str:
-    """The operator's own Worker re-apply, unmodified and without a TTY.
+    """The operator's own Node re-apply, unmodified and without a TTY.
 
-    Re-applying an installed Worker rewrites the edge it serves, so the product
+    Re-applying an installed Node rewrites the edge it serves, so the product
     shows the identity it is about to replace and refuses without a confirmation
     when nothing can be asked. ``confirmed`` is that confirmation — the same
     `GOWAVE_MIGRATE_EXISTING=yes` the preview tells the operator to pass — and
@@ -7874,24 +7874,24 @@ def domain_change_script(panel_domain: str, reality_domain: str) -> str:
 
 
 def case_acme80(product: MultiNodeProduct) -> Dict[str, Any]:
-    """NGX-WORKER-ACME80: port 80 keeps revalidating across a re-provision.
+    """NGX-NODE-ACME80: port 80 keeps revalidating across a re-provision.
 
-    Certificate renewal revalidates through the port 80 vhost, so a Worker
+    Certificate renewal revalidates through the port 80 vhost, so a Node
     re-provision must not remove it and a domain change must re-render it for
     the new names. The case writes a token into each role's own ACME webroot
     and fetches it from the independent client, which is exactly what certbot
     asks an HTTP-01 challenge to do; it repeats that after re-applying the
-    Worker payload with the operator's `node reapply`, and after a real
-    `domain-change` on the Master, where the decoy, the lineage and the enabled
+    Node payload with the operator's `node reapply`, and after a real
+    `domain-change` on the Panel, where the cover, the lineage and the enabled
     sites are read again for the new names.
     """
     case_id = ACME80_CASE_ID
-    host = product.require_worker()
+    host = product.require_node()
     token = ACME_CHALLENGE_TOKEN
     old_panel = host.panel_domain
     roles = (
-        ("master", "the Master", host.target_name, host.panel_domain, ACME_MASTER_VHOST, True),
-        ("worker", "the Worker", host.worker_name, host.worker_domain, ACME_WORKER_VHOST, True),
+        ("panel", "the Panel", host.target_name, host.panel_domain, ACME_PANEL_VHOST, True),
+        ("node", "the Node", host.node_name, host.node_domain, ACME_NODE_VHOST, True),
     )
     evidence: Dict[str, Any] = {"token": token, "roles": {}}
 
@@ -7928,67 +7928,67 @@ def case_acme80(product: MultiNodeProduct) -> Dict[str, Any]:
             "challenge": acme_challenge_fetch(case_id, host, name, token),
         }
 
-    masters = [role for role in roles if role[0] == "master"][0]
-    workers = [role for role in roles if role[0] == "worker"][0]
-    evidence["roles"]["master"] = read_role(
-        *masters, names=[host.panel_domain, host.reality_domain],
+    panels = [role for role in roles if role[0] == "panel"][0]
+    nodes = [role for role in roles if role[0] == "node"][0]
+    evidence["roles"]["panel"] = read_role(
+        *panels, names=[host.panel_domain, host.reality_domain],
     )
-    evidence["roles"]["worker"] = read_role(
-        *workers, names=[host.worker_domain, host.worker_reality_domain],
+    evidence["roles"]["node"] = read_role(
+        *nodes, names=[host.node_domain, host.node_reality_domain],
     )
     require(
         case_id,
-        "default" not in evidence["roles"]["master"]["enabled"],
-        f"the Master still enables the distribution's default site "
-        f"({evidence['roles']['master']['enabled']}), which competes for port 80",
+        "default" not in evidence["roles"]["panel"]["enabled"],
+        f"the Panel still enables the distribution's default site "
+        f"({evidence['roles']['panel']['enabled']}), which competes for port 80",
     )
 
-    # The Worker's route is install-time state too: a re-provision may re-render
-    # it, but it may not move the decoy or the SNI routes when nothing changed.
-    def worker_route() -> Dict[str, Any]:
+    # The Node's route is install-time state too: a re-provision may re-render
+    # it, but it may not move the cover or the SNI routes when nothing changed.
+    def node_route() -> Dict[str, Any]:
         read = product.podman.exec_bash(
-            host.worker_name, decoy_route_script(ACME_WORKER_VHOST), check=False, timeout=120,
+            host.node_name, cover_route_script(ACME_NODE_VHOST), check=False, timeout=120,
         )
         require(
             case_id,
             read.returncode == 0,
-            f"the Worker could not read its stream map: {(read.stderr or '').strip()[-400:]}",
+            f"the Node could not read its stream map: {(read.stderr or '').strip()[-400:]}",
         )
-        facts = parse_decoy_route(read.stdout or "")
-        return {"map": facts["map"], "bound_9443": facts["bound"].get(str(DECOY_LISTENER_PORT), [])}
+        facts = parse_cover_route(read.stdout or "")
+        return {"map": facts["map"], "bound_9443": facts["bound"].get(str(COVER_LISTENER_PORT), [])}
 
-    before = worker_route()
+    before = node_route()
     changed = product.podman.exec_bash(
-        host.target_name, node_reapply_script(host.worker_node_name),
+        host.target_name, node_reapply_script(host.node_node_name),
         check=False, timeout=ACME80_REAPPLY_TIMEOUT_SECONDS,
     )
     require(
         case_id,
         changed.returncode == 0,
-        f"re-applying the Worker payload with `node reapply` exited {changed.returncode}: "
+        f"re-applying the Node payload with `node reapply` exited {changed.returncode}: "
         f"{(changed.stderr or changed.stdout or '').strip()[-600:]}",
     )
     evidence["reapply"] = {
-        "command": node_reapply_script(host.worker_node_name).strip(),
+        "command": node_reapply_script(host.node_node_name).strip(),
         "returncode": changed.returncode,
     }
-    after = worker_route()
+    after = node_route()
     require(
         case_id,
         before == after,
-        f"re-provisioning the Worker moved its routes: {before} became {after}, so a "
+        f"re-provisioning the Node moved its routes: {before} became {after}, so a "
         "reconfiguration changed a tree that had no domain change to apply",
     )
-    evidence["roles"]["worker"]["routes_unchanged"] = after == before
-    evidence["roles"]["worker"]["routes"] = after
-    evidence["roles"]["master"]["after_reconfigure"] = read_role(
-        *masters, names=[host.panel_domain, host.reality_domain],
+    evidence["roles"]["node"]["routes_unchanged"] = after == before
+    evidence["roles"]["node"]["routes"] = after
+    evidence["roles"]["panel"]["after_reconfigure"] = read_role(
+        *panels, names=[host.panel_domain, host.reality_domain],
     )
-    evidence["roles"]["worker"]["after_reconfigure"] = read_role(
-        *workers, names=[host.worker_domain, host.worker_reality_domain],
+    evidence["roles"]["node"]["after_reconfigure"] = read_role(
+        *nodes, names=[host.node_domain, host.node_reality_domain],
     )
 
-    # A domain change is the one flow that has to move the decoy and the
+    # A domain change is the one flow that has to move the cover and the
     # lineage; the new names are added to the fixture zone first, so the
     # product's own resolution precondition and certbot's HTTP-01 both hold.
     zone = host.zone()
@@ -8012,17 +8012,17 @@ def case_acme80(product: MultiNodeProduct) -> Dict[str, Any]:
     }
 
     post = product.podman.exec_bash(
-        host.target_name, acme_vhost_script(ACME_MASTER_VHOST, old_panel),
+        host.target_name, acme_vhost_script(ACME_PANEL_VHOST, old_panel),
         check=False, timeout=120,
     )
     facts = require_acme_vhost(
-        case_id, "the Master after the domain change", parse_acme_vhost(post.stdout or ""),
+        case_id, "the Panel after the domain change", parse_acme_vhost(post.stdout or ""),
         [ACME_NEW_PANEL_DOMAIN, ACME_NEW_REALITY_DOMAIN], True,
     )
     require(
         case_id,
         not facts["stale"],
-        f"the Master's enabled and available sites still name {old_panel}: "
+        f"the Panel's enabled and available sites still name {old_panel}: "
         f"{facts['stale']}, so the old name kept a stale entry",
     )
     require(
@@ -8040,70 +8040,70 @@ def case_acme80(product: MultiNodeProduct) -> Dict[str, Any]:
     }
 
     route = product.podman.exec_bash(
-        host.target_name, decoy_route_script("/etc/nginx/conf.d/gowave-decoy.conf"),
+        host.target_name, cover_route_script("/etc/nginx/conf.d/gowave-cover.conf"),
         check=False, timeout=120,
     )
     require(
         case_id,
         route.returncode == 0,
-        f"the Master could not read its re-rendered decoy: "
+        f"the Panel could not read its re-rendered cover: "
         f"{(route.stderr or '').strip()[-400:]}",
     )
-    rendered = parse_decoy_route(route.stdout or "")
-    apex = topology.COVER_APEX
-    require_decoy_routes(
-        case_id, "the Master after the domain change", rendered, [apex, f"www.{apex}"],
+    rendered = parse_cover_route(route.stdout or "")
+    apex = topology.COVER_DOMAIN
+    require_cover_routes(
+        case_id, "the Panel after the domain change", rendered, [apex, f"www.{apex}"],
         {"panel": ACME_NEW_PANEL_DOMAIN, "reality": ACME_NEW_REALITY_DOMAIN},
     )
     lineage = require_cover_lineage(
-        case_id, "the Master after the domain change", rendered, [apex, f"www.{apex}"],
+        case_id, "the Panel after the domain change", rendered, [apex, f"www.{apex}"],
     )
     certificate = (
         f"/etc/letsencrypt/live/{ACME_NEW_REALITY_DOMAIN}/fullchain.pem"
     )
-    decoy = product.podman.exec_bash(
+    cover = product.podman.exec_bash(
         host.target_name,
         "set -u\ngrep -nE '^[[:space:]]*(server_name|ssl_certificate)[[:space:]]' "
-        "/etc/nginx/conf.d/gowave-decoy.conf\n",
+        "/etc/nginx/conf.d/gowave-cover.conf\n",
         check=False, timeout=120,
     )
     require(
         case_id,
-        certificate in (decoy.stdout or ""),
-        f"the re-rendered decoy does not name {certificate}: {(decoy.stdout or '').strip()}",
+        certificate in (cover.stdout or ""),
+        f"the re-rendered cover does not name {certificate}: {(cover.stdout or '').strip()}",
     )
     require(
         case_id,
-        ACME_NEW_REALITY_DOMAIN in (decoy.stdout or "")
-        and apex in (decoy.stdout or ""),
-        f"the re-rendered decoy does not name the new pair: {(decoy.stdout or '').strip()}",
+        ACME_NEW_REALITY_DOMAIN in (cover.stdout or "")
+        and apex in (cover.stdout or ""),
+        f"the re-rendered cover does not name the new pair: {(cover.stdout or '').strip()}",
     )
-    evidence["decoy"] = {
+    evidence["cover"] = {
         "routes": dict(rendered["map"]),
         "lineage": lineage,
-        "server_lines": (decoy.stdout or "").splitlines(),
+        "server_lines": (cover.stdout or "").splitlines(),
         "certificate": certificate,
     }
     return evidence
 
 
-# The Worker's edge as the host holds it: the three vhosts it renders, the stream
+# The Node's edge as the host holds it: the three vhosts it renders, the stream
 # map it loads, and the site those vhosts serve. The digests are read from the
 # bytes on disk, so a case can put the same tree back and prove it came back, and
-# the document bodies are read from the Worker's own cover root rather than the
-# Master's, because each host renders its site from its own camouflage name.
-WORKER_EDGE_FACTS = r"""python3 - <<'PY'
+# the document bodies are read from the Node's own cover root rather than the
+# Panel's, because each host renders its site from its own cover name.
+NODE_EDGE_FACTS = r"""python3 - <<'PY'
 import base64
 import hashlib
 import os
 
 VHOSTS = {
-    "https": "/etc/nginx/conf.d/gowave-worker-https.conf",
-    "decoy": "/etc/nginx/conf.d/gowave-worker-decoy.conf",
-    "vision": "/etc/nginx/conf.d/gowave-worker-vision-fallback.conf",
+    "https": "/etc/nginx/conf.d/gowave-node-https.conf",
+    "cover": "/etc/nginx/conf.d/gowave-node-cover.conf",
+    "vision": "/etc/nginx/conf.d/gowave-node-vision-fallback.conf",
 }
 ROOT = "/var/www/gowave-auto-nginx/cover-reality"
-STREAM = "/etc/nginx/stream-enabled/gowave-worker-stream.conf"
+STREAM = "/etc/nginx/stream-enabled/gowave-node-stream.conf"
 DOCUMENTS = ("index.html", "404.html")
 
 
@@ -8155,7 +8155,7 @@ if os.path.isfile(STREAM):
 
     with open(STREAM, encoding="utf-8", errors="replace") as handle:
         block = re.search(
-            r"map\s+\$ssl_preread_server_name\s+\$worker_dest\s*\{(.*?)\}",
+            r"map\s+\$ssl_preread_server_name\s+\$node_dest\s*\{(.*?)\}",
             handle.read(), re.DOTALL,
         )
     for match in re.finditer(
@@ -8166,10 +8166,10 @@ PY
 """
 
 
-def parse_worker_edge_facts(output: str) -> Dict[str, Any]:
-    """The Worker's vhosts, stream map, cover documents and assets, line by line."""
+def parse_node_edge_facts(output: str) -> Dict[str, Any]:
+    """The Node's vhosts, stream map, cover documents and assets, line by line."""
     facts: Dict[str, Any] = {
-        "vhosts": {}, "stream": {"path": WORKER_EDGE_STREAM, "text": "", "sha256": ""},
+        "vhosts": {}, "stream": {"path": NODE_EDGE_STREAM, "text": "", "sha256": ""},
         "cover": {}, "bodies": {}, "assets": {}, "routes": {},
     }
     for line in (output or "").splitlines():
@@ -8198,42 +8198,42 @@ def parse_worker_edge_facts(output: str) -> Dict[str, Any]:
     return facts
 
 
-def worker_edge_facts(product: MultiNodeProduct, case_id: str) -> Dict[str, Any]:
-    """One read of the Worker's edge, refused by name when the host could not answer."""
-    host = product.require_worker()
+def node_edge_facts(product: MultiNodeProduct, case_id: str) -> Dict[str, Any]:
+    """One read of the Node's edge, refused by name when the host could not answer."""
+    host = product.require_node()
     read = product.podman.exec_bash(
-        host.worker_name, WORKER_EDGE_FACTS, check=False, timeout=WORKER_EDGE_TIMEOUT_SECONDS,
+        host.node_name, NODE_EDGE_FACTS, check=False, timeout=NODE_EDGE_TIMEOUT_SECONDS,
     )
     require(
         case_id,
         read.returncode == 0,
-        f"the Worker could not read its own edge configuration: "
+        f"the Node could not read its own edge configuration: "
         f"{(read.stderr or read.stdout or '').strip()[-600:]}",
     )
-    facts = parse_worker_edge_facts(read.stdout or "")
+    facts = parse_node_edge_facts(read.stdout or "")
     require(
         case_id,
         facts["routes"],
-        f"the Worker's stream map carries no SNI route at all: {(read.stdout or '')[:400]}",
+        f"the Node's stream map carries no SNI route at all: {(read.stdout or '')[:400]}",
     )
     return facts
 
 
-def worker_vhost_value(text: str, directive: str) -> str:
+def node_vhost_value(text: str, directive: str) -> str:
     """One directive's whole argument, as the vhost states it."""
     match = re.search(rf"^\s*{re.escape(directive)}\s+([^;]+);", text, re.MULTILINE)
     return match.group(1).strip() if match else ""
 
 
-def require_worker_edge_vhost(case_id: str, host: topology.MultiNodeTopology,
+def require_node_edge_vhost(case_id: str, host: topology.MultiNodeTopology,
                              facts: Dict[str, Any]) -> Dict[str, Any]:
     """Each of the three vhosts is the shape this deployment owes, or is absent.
 
     The primary vhost is an ordinary website plus three transport locations, with
     the management surface closed by exactly one block: a second `/api/` location
     or an extra location beside the five the payload renders would be a route
-    published on the public name. The decoy carries the site and no location at
-    all, because any location there is a route the camouflage listener does not
+    published on the public name. The cover carries the site and no location at
+    all, because any location there is a route the cover listener does not
     owe; a name it serves is answered by the site's own files. The Vision vhost
     exists exactly when the deployment has a delegated name.
     """
@@ -8243,174 +8243,174 @@ def require_worker_edge_vhost(case_id: str, host: topology.MultiNodeTopology,
         require(
             case_id,
             vhosts.get(key, {}).get("present") and vhosts.get(key, {}).get("text"),
-            f"the Worker has no {label} at all, so that part of its edge is not installed",
+            f"the Node has no {label} at all, so that part of its edge is not installed",
         )
         return vhosts[key]
 
-    primary = entry("https", f"primary vhost {WORKER_EDGE_HTTPS_VHOST}")
+    primary = entry("https", f"primary vhost {NODE_EDGE_HTTPS_VHOST}")
     text = primary["text"]
-    names = worker_vhost_value(text, "server_name").split()
+    names = node_vhost_value(text, "server_name").split()
     require(
         case_id,
-        names == [host.worker_domain],
-        f"{WORKER_EDGE_HTTPS_VHOST} answers for {names} instead of the primary name "
-        f"{host.worker_domain}, so public 443 would serve a name it does not own",
+        names == [host.node_domain],
+        f"{NODE_EDGE_HTTPS_VHOST} answers for {names} instead of the primary name "
+        f"{host.node_domain}, so public 443 would serve a name it does not own",
     )
     require(
         case_id,
-        worker_vhost_value(text, "root") == COVER_SITE_ROOT,
-        f"{WORKER_EDGE_HTTPS_VHOST} serves {worker_vhost_value(text, 'root')!r} instead of the "
+        node_vhost_value(text, "root") == COVER_SITE_ROOT,
+        f"{NODE_EDGE_HTTPS_VHOST} serves {node_vhost_value(text, 'root')!r} instead of the "
         f"rendered cover site {COVER_SITE_ROOT}",
     )
     require(
         case_id,
-        worker_vhost_value(text, "index") == "index.html",
-        f"{WORKER_EDGE_HTTPS_VHOST} indexes {worker_vhost_value(text, 'index')!r} instead of index.html",
+        node_vhost_value(text, "index") == "index.html",
+        f"{NODE_EDGE_HTTPS_VHOST} indexes {node_vhost_value(text, 'index')!r} instead of index.html",
     )
     require(
         case_id,
-        worker_vhost_value(text, "error_page") == "404 /404.html",
-        f"{WORKER_EDGE_HTTPS_VHOST} answers a missing path with "
-        f"{worker_vhost_value(text, 'error_page')!r} instead of the brand's own 404 page",
+        node_vhost_value(text, "error_page") == "404 /404.html",
+        f"{NODE_EDGE_HTTPS_VHOST} answers a missing path with "
+        f"{node_vhost_value(text, 'error_page')!r} instead of the brand's own 404 page",
     )
     require(
         case_id,
         "try_files $uri $uri/ =404;" in text,
-        f"{WORKER_EDGE_HTTPS_VHOST} has no `try_files $uri $uri/ =404;`, so an unknown path "
+        f"{NODE_EDGE_HTTPS_VHOST} has no `try_files $uri $uri/ =404;`, so an unknown path "
         "would be answered by whatever NGINX falls back to",
     )
     blocks = text.count("location ^~ /api/")
     require(
         case_id,
-        WORKER_EDGE_API_BLOCK in text and blocks == 1,
-        f"{WORKER_EDGE_HTTPS_VHOST} declares {blocks} `location ^~ /api/` block(s) and the "
-        f"refusal is {'present' if WORKER_EDGE_API_BLOCK in text else 'missing'}: the "
+        NODE_EDGE_API_BLOCK in text and blocks == 1,
+        f"{NODE_EDGE_HTTPS_VHOST} declares {blocks} `location ^~ /api/` block(s) and the "
+        f"refusal is {'present' if NODE_EDGE_API_BLOCK in text else 'missing'}: the "
         "management surface has to be closed by exactly one block that returns 444",
     )
-    missing = [block for block in WORKER_EDGE_TRANSPORT_BLOCKS if block not in text]
+    missing = [block for block in NODE_EDGE_TRANSPORT_BLOCKS if block not in text]
     require(
         case_id,
         not missing,
-        f"{WORKER_EDGE_HTTPS_VHOST} is missing the transport locations {missing}, so a client "
+        f"{NODE_EDGE_HTTPS_VHOST} is missing the transport locations {missing}, so a client "
         "dialling the primary name for its transport would not reach it",
     )
     locations = len(re.findall(r"^\s*location\s", text, re.MULTILINE))
     require(
         case_id,
-        locations == 2 + len(WORKER_EDGE_TRANSPORT_BLOCKS),
-        f"{WORKER_EDGE_HTTPS_VHOST} declares {locations} location blocks instead of the "
-        f"{2 + len(WORKER_EDGE_TRANSPORT_BLOCKS)} the payload renders (the management "
+        locations == 2 + len(NODE_EDGE_TRANSPORT_BLOCKS),
+        f"{NODE_EDGE_HTTPS_VHOST} declares {locations} location blocks instead of the "
+        f"{2 + len(NODE_EDGE_TRANSPORT_BLOCKS)} the payload renders (the management "
         "refusal, the three transports and the static site)",
     )
 
-    decoy = entry("decoy", f"camouflage vhost {WORKER_EDGE_DECOY_VHOST}")
-    decoy_text = decoy["text"]
+    cover = entry("cover", f"cover vhost {NODE_EDGE_COVER_VHOST}")
+    cover_text = cover["text"]
     require(
         case_id,
-        worker_vhost_value(decoy_text, "server_name").split() == [host.worker_reality_domain],
-        f"{WORKER_EDGE_DECOY_VHOST} answers for "
-        f"{worker_vhost_value(decoy_text, 'server_name')!r} instead of the camouflage name "
-        f"{host.worker_reality_domain}",
+        node_vhost_value(cover_text, "server_name").split() == [host.node_reality_domain],
+        f"{NODE_EDGE_COVER_VHOST} answers for "
+        f"{node_vhost_value(cover_text, 'server_name')!r} instead of the cover name "
+        f"{host.node_reality_domain}",
     )
     require(
         case_id,
-        worker_vhost_value(decoy_text, "root") == COVER_SITE_ROOT,
-        f"{WORKER_EDGE_DECOY_VHOST} serves {worker_vhost_value(decoy_text, 'root')!r} instead of "
+        node_vhost_value(cover_text, "root") == COVER_SITE_ROOT,
+        f"{NODE_EDGE_COVER_VHOST} serves {node_vhost_value(cover_text, 'root')!r} instead of "
         f"the rendered cover site {COVER_SITE_ROOT}",
     )
     require(
         case_id,
-        worker_vhost_value(decoy_text, "error_page") == "404 /404.html",
-        f"{WORKER_EDGE_DECOY_VHOST} answers a missing path with "
-        f"{worker_vhost_value(decoy_text, 'error_page')!r} instead of the brand's own 404 page",
+        node_vhost_value(cover_text, "error_page") == "404 /404.html",
+        f"{NODE_EDGE_COVER_VHOST} answers a missing path with "
+        f"{node_vhost_value(cover_text, 'error_page')!r} instead of the brand's own 404 page",
     )
-    decoy_locations = re.findall(r"^\s*location\s+([^{]+)\{", decoy_text, re.MULTILINE)
+    cover_locations = re.findall(r"^\s*location\s+([^{]+)\{", cover_text, re.MULTILINE)
     require(
         case_id,
-        not decoy_locations,
-        f"{WORKER_EDGE_DECOY_VHOST} declares the locations {decoy_locations}, so the "
-        "camouflage listener publishes routes it owes no handler for",
+        not cover_locations,
+        f"{NODE_EDGE_COVER_VHOST} declares the locations {cover_locations}, so the "
+        "cover listener publishes routes it owes no handler for",
     )
 
     vision = facts["vhosts"].get("vision") or {"present": False, "text": "", "sha256": ""}
-    if host.worker_vision_domain:
+    if host.node_vision_domain:
         require(
             case_id,
             vision["present"] and vision["text"],
-            f"the deployment carries the Vision name {host.worker_vision_domain}, but the Worker "
-            f"has no {WORKER_EDGE_VISION_VHOST}",
+            f"the deployment carries the Vision name {host.node_vision_domain}, but the Node "
+            f"has no {NODE_EDGE_VISION_VHOST}",
         )
         require(
             case_id,
-            worker_vhost_value(vision["text"], "server_name").split() == [host.worker_vision_domain],
-            f"{WORKER_EDGE_VISION_VHOST} answers for "
-            f"{worker_vhost_value(vision['text'], 'server_name')!r} instead of "
-            f"{host.worker_vision_domain}",
+            node_vhost_value(vision["text"], "server_name").split() == [host.node_vision_domain],
+            f"{NODE_EDGE_VISION_VHOST} answers for "
+            f"{node_vhost_value(vision['text'], 'server_name')!r} instead of "
+            f"{host.node_vision_domain}",
         )
         require(
             case_id,
             "location ^~ /api/" not in vision["text"],
-            f"{WORKER_EDGE_VISION_VHOST} carries a management refusal block, so the Vision "
+            f"{NODE_EDGE_VISION_VHOST} carries a management refusal block, so the Vision "
             "fallback would answer differently from the site it is meant to look like",
         )
     else:
         require(
             case_id,
             not vision["present"],
-            f"the Worker has a {WORKER_EDGE_VISION_VHOST} although this deployment has no "
+            f"the Node has a {NODE_EDGE_VISION_VHOST} although this deployment has no "
             "Vision name, so a listener serves a name the product never configured",
         )
 
     return {
         "https": {"server_name": names, "sha256": primary["sha256"]},
-        "decoy": {
-            "server_name": worker_vhost_value(decoy_text, "server_name").split(),
-            "sha256": decoy["sha256"],
+        "cover": {
+            "server_name": node_vhost_value(cover_text, "server_name").split(),
+            "sha256": cover["sha256"],
         },
         "vision": {"present": vision["present"], "sha256": vision["sha256"]},
     }
 
 
-def require_worker_edge_routes(case_id: str, host: topology.MultiNodeTopology,
+def require_node_edge_routes(case_id: str, host: topology.MultiNodeTopology,
                               facts: Dict[str, Any]) -> Dict[str, str]:
-    """Each configured name keeps its own loopback port, and nothing lands on the decoy."""
+    """Each configured name keeps its own loopback port, and nothing lands on the cover."""
     routes = dict(facts["routes"])
     wanted = {
-        host.worker_domain: f"127.0.0.1:{WORKER_EDGE_PRIMARY_PORT}",
-        host.worker_reality_domain: f"127.0.0.1:{WORKER_EDGE_REALITY_PORT}",
+        host.node_domain: f"127.0.0.1:{NODE_EDGE_PRIMARY_PORT}",
+        host.node_reality_domain: f"127.0.0.1:{NODE_EDGE_REALITY_PORT}",
     }
-    if host.worker_vision_domain:
-        wanted[host.worker_vision_domain] = f"127.0.0.1:{WORKER_EDGE_VISION_PORT}"
+    if host.node_vision_domain:
+        wanted[host.node_vision_domain] = f"127.0.0.1:{NODE_EDGE_VISION_PORT}"
     for name, backend in wanted.items():
         require(
             case_id,
             routes.get(name) == backend,
-            f"the Worker's stream map sends {name} to {routes.get(name)!r} instead of {backend}, "
+            f"the Node's stream map sends {name} to {routes.get(name)!r} instead of {backend}, "
             "so that name does not reach the listener installed for it",
         )
     require(
         case_id,
-        routes.get("default") == f"127.0.0.1:{WORKER_EDGE_REALITY_PORT}",
-        f"the Worker's unmatched SNI falls back to {routes.get('default')!r} instead of its own "
-        f"REALITY inbound 127.0.0.1:{WORKER_EDGE_REALITY_PORT}",
+        routes.get("default") == f"127.0.0.1:{NODE_EDGE_REALITY_PORT}",
+        f"the Node's unmatched SNI falls back to {routes.get('default')!r} instead of its own "
+        f"REALITY inbound 127.0.0.1:{NODE_EDGE_REALITY_PORT}",
     )
-    camouflage = sorted(
+    cover = sorted(
         name for name, backend in routes.items()
-        if backend == f"127.0.0.1:{DECOY_LISTENER_PORT}"
+        if backend == f"127.0.0.1:{COVER_LISTENER_PORT}"
     )
     require(
         case_id,
-        not camouflage,
-        f"the Worker's stream map sends {camouflage} straight to the camouflage listener; a "
-        "Worker reaches that site through REALITY's own fallback and owns no route for it",
+        not cover,
+        f"the Node's stream map sends {cover} straight to the cover listener; a "
+        "Node reaches that site through REALITY's own fallback and owns no route for it",
     )
     return routes
 
 
-def worker_edge_read(case_id: str, host: topology.MultiNodeTopology, url: str,
+def node_edge_read(case_id: str, host: topology.MultiNodeTopology, url: str,
                      **kwargs: Any) -> Dict[str, Any]:
     """One fetch from the independent client, with the probe's own report or its error."""
-    report = host.client_http(url, timeout=WORKER_EDGE_PROBE_TIMEOUT_SECONDS, **kwargs)
+    report = host.client_http(url, timeout=NODE_EDGE_PROBE_TIMEOUT_SECONDS, **kwargs)
     return {
         "url": url,
         "returncode": report.get("returncode"),
@@ -8419,9 +8419,9 @@ def worker_edge_read(case_id: str, host: topology.MultiNodeTopology, url: str,
     }
 
 
-def require_worker_edge_served(case_id: str, label: str, observed: Dict[str, Any],
+def require_node_edge_served(case_id: str, label: str, observed: Dict[str, Any],
                               expected_sha256: str, document: str = "") -> Dict[str, Any]:
-    """One path answered with exactly the document the Worker's cover root holds."""
+    """One path answered with exactly the document the Node's cover root holds."""
     probe = observed["probe"]
     require(
         case_id,
@@ -8433,7 +8433,7 @@ def require_worker_edge_served(case_id: str, label: str, observed: Dict[str, Any
     require(
         case_id,
         probe.get("body_sha256") == expected_sha256,
-        f"{observed['url']} served {probe.get('body_sha256')} instead of the Worker's own "
+        f"{observed['url']} served {probe.get('body_sha256')} instead of the Node's own "
         f"{document or 'document'} {expected_sha256}, so the answer came from somewhere other "
         f"than the cover root: {(probe.get('body_snippet') or '')[:200]}",
     )
@@ -8448,7 +8448,7 @@ def require_worker_edge_served(case_id: str, label: str, observed: Dict[str, Any
     }
 
 
-def require_worker_edge_refused(case_id: str, label: str,
+def require_node_edge_refused(case_id: str, label: str,
                                observed: Dict[str, Any]) -> Dict[str, Any]:
     """One path was closed without an HTTP status, and the closure is attributable.
 
@@ -8472,7 +8472,7 @@ def require_worker_edge_refused(case_id: str, label: str,
     }
 
 
-def require_worker_edge_not_found(case_id: str, label: str, observed: Dict[str, Any],
+def require_node_edge_not_found(case_id: str, label: str, observed: Dict[str, Any],
                                  not_found_sha256: str) -> Dict[str, Any]:
     """One path was answered by the brand's own 404 page, not a server default."""
     probe = observed["probe"]
@@ -8500,78 +8500,78 @@ def case_log_safe_both_nodes(product: MultiNodeProduct) -> Dict[str, Any]:
     """MN-LOG-SAFE: neither node of the cluster records the text it received.
 
     The same probe that reads the All-in-One host is run once per role, because
-    the policy is emitted per role: the Master writes the Panel vhost and the
-    Worker writes its own cover and refusal vhosts from a streamed payload. One
+    the policy is emitted per role: the Panel writes the Panel vhost and the
+    Node writes its own cover and refusal vhosts from a streamed payload. One
     marker is planted on each node's port 80, its HTTPS name, its cover, its
     Vision fallback when that node has one, an intentional refusal and a request
     line the parser rejects; then each node's appended records and journal are
     counted for it, beside the positive controls that show those records were
     written at all.
 
-    Both roles are read before either is asserted about, so a Worker that leaks
-    is not hidden by a Master that does not.
+    Both roles are read before either is asserted about, so a Node that leaks
+    is not hidden by a Panel that does not.
     """
     case = LOG_SAFE_BOTH_CASE_ID
-    host = product.require_worker()
+    host = product.require_node()
 
-    master_facts = aio.http_log_probe_facts(
+    panel_facts = aio.http_log_probe_facts(
         product.podman, host.target_name, host.panel_domain,
         cover=host.reality_domain or "",
         vision=host.vision_domain or "",
-        path=product.master.dashboard_path(),
+        path=product.panel.dashboard_path(),
         fault_upstream=True,
         case_id=case,
     )
-    master = aio.require_safe_http_logs(
-        case, master_facts, role="master",
+    panel = aio.require_safe_http_logs(
+        case, panel_facts, role="panel",
         vision_exercised=bool(host.vision_domain),
     )
 
-    # The refusal this probe reads is the managed worker name's own: /api/ is
-    # closed there, while the camouflage name serves a site and answers an
+    # The refusal this probe reads is the managed node name's own: /api/ is
+    # closed there, while the cover name serves a site and answers an
     # unknown path with its own 404. Port 80, the HTTPS surface and the refusal
-    # are therefore read on the worker's managed name, and the cover beside it.
-    worker_facts = aio.http_log_probe_facts(
-        product.podman, host.worker_name, host.worker_domain,
-        cover=host.worker_reality_domain or "",
-        vision=getattr(host, "worker_vision_domain", "") or "",
+    # are therefore read on the node's managed name, and the cover beside it.
+    node_facts = aio.http_log_probe_facts(
+        product.podman, host.node_name, host.node_domain,
+        cover=host.node_reality_domain or "",
+        vision=getattr(host, "node_vision_domain", "") or "",
         verify=False,
         case_id=case,
     )
-    worker = aio.require_safe_http_logs(
-        case, worker_facts, role="worker",
-        vision_exercised=bool(getattr(host, "worker_vision_domain", None)),
+    node = aio.require_safe_http_logs(
+        case, node_facts, role="node",
+        vision_exercised=bool(getattr(host, "node_vision_domain", None)),
     )
 
     return {
-        "master_marker_occurrences": master["marker_occurrences"],
-        "master_refusal_events": master["refusal_events"],
-        "master_cover_records": master["cover_records"],
-        "master_edge_records": master["edge_records"],
-        "master_vision_exercised": master["vision_exercised"],
-        "master_missing_resource_status": master["missing_resource_status"],
-        "master_upstream_down_status": master["upstream_down_status"],
-        "master_upstream_restored": master["upstream_restored"],
-        "worker_marker_occurrences": worker["marker_occurrences"],
-        "worker_refusal_events": worker["refusal_events"],
-        "worker_cover_records": worker["cover_records"],
-        "worker_edge_records": worker["edge_records"],
-        "worker_vision_exercised": worker["vision_exercised"],
-        "worker_logs_inspected": worker["logs_inspected"],
-        "worker_missing_resource_status": worker["missing_resource_status"],
+        "panel_marker_occurrences": panel["marker_occurrences"],
+        "panel_refusal_events": panel["refusal_events"],
+        "panel_cover_records": panel["cover_records"],
+        "panel_edge_records": panel["edge_records"],
+        "panel_vision_exercised": panel["vision_exercised"],
+        "panel_missing_resource_status": panel["missing_resource_status"],
+        "panel_upstream_down_status": panel["upstream_down_status"],
+        "panel_upstream_restored": panel["upstream_restored"],
+        "node_marker_occurrences": node["marker_occurrences"],
+        "node_refusal_events": node["refusal_events"],
+        "node_cover_records": node["cover_records"],
+        "node_edge_records": node["edge_records"],
+        "node_vision_exercised": node["vision_exercised"],
+        "node_logs_inspected": node["logs_inspected"],
+        "node_missing_resource_status": node["missing_resource_status"],
     }
 
 
-def case_worker_edge(product: MultiNodeProduct) -> Dict[str, Any]:
-    """MN-WORKER-EDGE: the Worker's public 443 is the surface a scanner meets.
+def case_node_edge(product: MultiNodeProduct) -> Dict[str, Any]:
+    """MN-NODE-EDGE: the Node's public 443 is the surface a scanner meets.
 
     The stream map reads the SNI before NGINX or a transport sees a byte, so
-    every claim about the Worker's edge is made twice: once where the host keeps
+    every claim about the Node's edge is made twice: once where the host keeps
     it — the three vhosts, the map, and the site those vhosts serve — and once
     from the independent client, which meets whatever the listener installed.
 
     The site is one claim: the primary name serves the cover root, every asset
-    the front page points at is the Worker's own file byte for byte with the type
+    the front page points at is the Node's own file byte for byte with the type
     NGINX's mime table gives it, and an unknown path keeps the brand's 404 page.
     The refusals are another: the four management paths are closed with no HTTP
     status at all, and the paths a scanner tries next are answered by the same
@@ -8583,45 +8583,45 @@ def case_worker_edge(product: MultiNodeProduct) -> Dict[str, Any]:
     An unlisted name is the fallback's own claim. A handshake with no SNI at all
     — an IP literal, which CPython does not name — and a name the product never
     configured, written into the fixture zone for this case, both end on the
-    camouflage site over the REALITY lineage instead of on a transport or an
+    cover site over the REALITY lineage instead of on a transport or an
     error. What a malformed ClientHello gets is a closure or a TLS alert, never
     an HTTP answer; a request that never completed a handshake may only be
     answered by the transport's own protocol. Public 443 keeps serving the site
     afterwards, so the malformed client did not take the listener with it.
     """
-    case_id = WORKER_EDGE_CASE_ID
-    host = product.require_worker()
-    domain = host.worker_domain
-    facts = worker_edge_facts(product, case_id)
-    evidence: Dict[str, Any] = {"primary": domain, "camouflage": host.worker_reality_domain}
+    case_id = NODE_EDGE_CASE_ID
+    host = product.require_node()
+    domain = host.node_domain
+    facts = node_edge_facts(product, case_id)
+    evidence: Dict[str, Any] = {"primary": domain, "cover": host.node_reality_domain}
 
-    evidence["vhost"] = require_worker_edge_vhost(case_id, host, facts)
-    evidence["routes"] = require_worker_edge_routes(case_id, host, facts)
+    evidence["vhost"] = require_node_edge_vhost(case_id, host, facts)
+    evidence["routes"] = require_node_edge_routes(case_id, host, facts)
 
     index_sha256 = facts["cover"].get("index.html") or ""
     not_found_sha256 = facts["cover"].get("404.html") or ""
     require(
         case_id,
         index_sha256 and not_found_sha256,
-        f"the Worker's cover root holds no index.html/404.html pair: {facts['cover']}",
+        f"the Node's cover root holds no index.html/404.html pair: {facts['cover']}",
     )
     require(
         case_id,
         index_sha256 != not_found_sha256,
-        "the Worker's 404.html and index.html are the same document, so a missing path "
+        "the Node's 404.html and index.html are the same document, so a missing path "
         "answered with the front page would read as a refusal",
     )
     index_text = facts["bodies"].get("index.html", "")
     require(
         case_id,
         index_text,
-        "the Worker's front page could not be read, so the assets it points at cannot be "
+        "the Node's front page could not be read, so the assets it points at cannot be "
         "measured",
     )
     evidence["site"] = {
-        "root": require_worker_edge_served(
+        "root": require_node_edge_served(
             case_id, "the primary name's front page",
-            worker_edge_read(case_id, host, f"https://{domain}/"), index_sha256, "index.html",
+            node_edge_read(case_id, host, f"https://{domain}/"), index_sha256, "index.html",
         ),
     }
     require(
@@ -8637,12 +8637,12 @@ def case_worker_edge(product: MultiNodeProduct) -> Dict[str, Any]:
         require(
             case_id,
             document in facts["assets"],
-            f"the front page points at {link}, which the Worker's cover root does not ship: "
+            f"the front page points at {link}, which the Node's cover root does not ship: "
             f"{sorted(facts['assets'])}",
         )
-        served = require_worker_edge_served(
+        served = require_node_edge_served(
             case_id, f"the asset {link}",
-            worker_edge_read(case_id, host, f"https://{domain}{link}"),
+            node_edge_read(case_id, host, f"https://{domain}{link}"),
             facts["assets"][document], document,
         )
         expected_type = COVER_SITE_ASSET_TYPES.get(os.path.splitext(document)[1].lower(), "")
@@ -8665,33 +8665,33 @@ def case_worker_edge(product: MultiNodeProduct) -> Dict[str, Any]:
         f"none of the assets the front page points at is served as SVG: {sorted(assets)}",
     )
     evidence["assets"] = assets
-    evidence["unknown_path"] = require_worker_edge_not_found(
+    evidence["unknown_path"] = require_node_edge_not_found(
         case_id, "an unknown path",
-        worker_edge_read(case_id, host, f"https://{domain}{WORKER_EDGE_UNKNOWN_PATH}"),
+        node_edge_read(case_id, host, f"https://{domain}{NODE_EDGE_UNKNOWN_PATH}"),
         not_found_sha256,
     )
 
     evidence["management"] = {
-        path: require_worker_edge_refused(
+        path: require_node_edge_refused(
             case_id, f"the management path {path}",
-            worker_edge_read(case_id, host, f"https://{domain}{path}"),
+            node_edge_read(case_id, host, f"https://{domain}{path}"),
         )
-        for path in WORKER_EDGE_MANAGEMENT_PATHS
+        for path in NODE_EDGE_MANAGEMENT_PATHS
     }
     evidence["scanners"] = {
-        path: require_worker_edge_not_found(
+        path: require_node_edge_not_found(
             case_id, f"the scanner path {path}",
-            worker_edge_read(case_id, host, f"https://{domain}{path}"),
+            node_edge_read(case_id, host, f"https://{domain}{path}"),
             not_found_sha256,
         )
-        for path in WORKER_EDGE_SCANNER_PATHS
+        for path in NODE_EDGE_SCANNER_PATHS
     }
 
     # The name decides the answer, not the header a client puts in its request:
     # the Panel's name in Host must not reach the Panel from this listener.
-    mismatched_root = require_worker_edge_served(
+    mismatched_root = require_node_edge_served(
         case_id, "the primary name carrying the Panel's Host header",
-        worker_edge_read(
+        node_edge_read(
             case_id, host, f"https://{domain}/",
             headers=(f"Host: {host.panel_domain}",),
         ),
@@ -8706,9 +8706,9 @@ def case_worker_edge(product: MultiNodeProduct) -> Dict[str, Any]:
     evidence["mismatch"] = {
         "host_header": host.panel_domain,
         "site": mismatched_root,
-        "management": require_worker_edge_refused(
+        "management": require_node_edge_refused(
             case_id, "a management path carrying the Panel's Host header",
-            worker_edge_read(
+            node_edge_read(
                 case_id, host, f"https://{domain}/api/nodes",
                 headers=(f"Host: {host.panel_domain}",),
             ),
@@ -8717,22 +8717,22 @@ def case_worker_edge(product: MultiNodeProduct) -> Dict[str, Any]:
 
     # An IP literal carries no SNI, which is the one handshake a client cannot
     # fake: whatever the fallback does with it is what an unconfigured scanner
-    # meets. Either answer is the camouflage site's — a closure or the page.
-    absent = worker_edge_read(case_id, host, f"https://{host.plan.worker_ip}/", insecure=True)
+    # meets. Either answer is the cover site's — a closure or the page.
+    absent = node_edge_read(case_id, host, f"https://{host.plan.node_ip}/", insecure=True)
     if absent["probe"].get("status") is None:
-        evidence["absent_sni"] = require_worker_edge_refused(
+        evidence["absent_sni"] = require_node_edge_refused(
             case_id, "a handshake with no SNI", absent,
         )
     else:
-        served = require_worker_edge_served(
+        served = require_node_edge_served(
             case_id, "a handshake with no SNI", absent, index_sha256, "index.html",
         )
         require(
             case_id,
-            host.worker_reality_domain in served["san"],
+            host.node_reality_domain in served["san"],
             f"a handshake with no SNI was served the cover page over a certificate for "
-            f"{served['san']}, which does not name the camouflage name "
-            f"{host.worker_reality_domain}",
+            f"{served['san']}, which does not name the cover name "
+            f"{host.node_reality_domain}",
         )
         evidence["absent_sni"] = served
 
@@ -8742,11 +8742,11 @@ def case_worker_edge(product: MultiNodeProduct) -> Dict[str, Any]:
     base_zone = host.zone()
     try:
         zone = copy.deepcopy(base_zone)
-        zone["records"][WORKER_EDGE_UNMAPPED_SNI] = {"A": [str(host.plan.worker_ip)]}
+        zone["records"][NODE_EDGE_UNMAPPED_SNI] = {"A": [str(host.plan.node_ip)]}
         host.write_dns_zone(zone)
-        unmapped = require_worker_edge_served(
+        unmapped = require_node_edge_served(
             case_id, "an SNI the product never configured",
-            worker_edge_read(case_id, host, f"https://{WORKER_EDGE_UNMAPPED_SNI}/", insecure=True),
+            node_edge_read(case_id, host, f"https://{NODE_EDGE_UNMAPPED_SNI}/", insecure=True),
             index_sha256, "index.html",
         )
     finally:
@@ -8756,22 +8756,22 @@ def case_worker_edge(product: MultiNodeProduct) -> Dict[str, Any]:
             pass
     require(
         case_id,
-        host.worker_reality_domain in unmapped["san"],
-        f"https://{WORKER_EDGE_UNMAPPED_SNI}/ was served the cover page over a certificate for "
-        f"{unmapped['san']}, which does not name the camouflage name "
-        f"{host.worker_reality_domain}: the fallback did not reach the decoy",
+        host.node_reality_domain in unmapped["san"],
+        f"https://{NODE_EDGE_UNMAPPED_SNI}/ was served the cover page over a certificate for "
+        f"{unmapped['san']}, which does not name the cover name "
+        f"{host.node_reality_domain}: the fallback did not reach the cover",
     )
-    evidence["unmapped_sni"] = dict(unmapped, name=WORKER_EDGE_UNMAPPED_SNI)
+    evidence["unmapped_sni"] = dict(unmapped, name=NODE_EDGE_UNMAPPED_SNI)
 
     # The malformed ClientHello is a TCP-level claim, so it is attempted over a
     # real socket from the client network that already reaches 443.
     attempts = [
-        {"label": "worker-443", "address": str(host.plan.worker_ip), "port": 443,
-         "timeout": WORKER_EDGE_PATH_TIMEOUT_SECONDS},
-        {"label": f"worker-{DECOY_LISTENER_PORT}", "address": str(host.plan.worker_ip),
-         "port": DECOY_LISTENER_PORT, "timeout": WORKER_EDGE_PATH_TIMEOUT_SECONDS},
-        {"label": "worker-443-malformed", "address": str(host.plan.worker_ip), "port": 443,
-         "timeout": WORKER_EDGE_PATH_TIMEOUT_SECONDS,
+        {"label": "node-443", "address": str(host.plan.node_ip), "port": 443,
+         "timeout": NODE_EDGE_PATH_TIMEOUT_SECONDS},
+        {"label": f"node-{COVER_LISTENER_PORT}", "address": str(host.plan.node_ip),
+         "port": COVER_LISTENER_PORT, "timeout": NODE_EDGE_PATH_TIMEOUT_SECONDS},
+        {"label": "node-443-malformed", "address": str(host.plan.node_ip), "port": 443,
+         "timeout": NODE_EDGE_PATH_TIMEOUT_SECONDS,
          "payload_b64": base64.b64encode(MALFORMED_CLIENT_HELLO).decode("ascii"),
          "read_reply": True},
     ]
@@ -8779,27 +8779,27 @@ def case_worker_edge(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         case_id,
         paths.get("returncode") == 0,
-        f"the client could not attempt a connection to the Worker: {paths.get('detail') or ''}",
+        f"the client could not attempt a connection to the Node: {paths.get('detail') or ''}",
     )
     require(
         case_id,
-        (paths.get("worker-443") or {}).get("outcome") == "CONNECTED",
-        f"the client could not reach the Worker's 443 at all "
-        f"({(paths.get('worker-443') or {}).get('outcome')}), so the attempts below prove "
+        (paths.get("node-443") or {}).get("outcome") == "CONNECTED",
+        f"the client could not reach the Node's 443 at all "
+        f"({(paths.get('node-443') or {}).get('outcome')}), so the attempts below prove "
         "nothing about this listener",
     )
-    decoy_path = paths.get(f"worker-{DECOY_LISTENER_PORT}") or {}
+    cover_path = paths.get(f"node-{COVER_LISTENER_PORT}") or {}
     require(
         case_id,
-        decoy_path.get("outcome") in ("REFUSED", "TIMEOUT", "UNREACHABLE"),
-        f"the client reached the Worker's {DECOY_LISTENER_PORT} ({decoy_path.get('outcome')}), "
-        "so the camouflage listener is a public surface",
+        cover_path.get("outcome") in ("REFUSED", "TIMEOUT", "UNREACHABLE"),
+        f"the client reached the Node's {COVER_LISTENER_PORT} ({cover_path.get('outcome')}), "
+        "so the cover listener is a public surface",
     )
-    malformed = paths.get("worker-443-malformed") or {}
+    malformed = paths.get("node-443-malformed") or {}
     require(
         case_id,
         malformed.get("outcome") == "CONNECTED",
-        f"the malformed ClientHello did not reach the Worker's 443 "
+        f"the malformed ClientHello did not reach the Node's 443 "
         f"({malformed.get('outcome')}), so its answer is not this listener's",
     )
     require(
@@ -8822,20 +8822,20 @@ def case_worker_edge(product: MultiNodeProduct) -> Dict[str, Any]:
         f"layer: {reply[:160]!r} ({malformed.get('reply_bytes')!r} bytes)",
     )
     evidence["paths"] = {
-        "443": paths.get("worker-443", {}),
-        f"{DECOY_LISTENER_PORT}": decoy_path,
+        "443": paths.get("node-443", {}),
+        f"{COVER_LISTENER_PORT}": cover_path,
         "malformed": malformed,
     }
 
-    evidence["still_serving"] = require_worker_edge_served(
+    evidence["still_serving"] = require_node_edge_served(
         case_id, "the primary name after the malformed handshake",
-        worker_edge_read(case_id, host, f"https://{domain}/"), index_sha256, "index.html",
+        node_edge_read(case_id, host, f"https://{domain}/"), index_sha256, "index.html",
     )
     return evidence
 
 
-def worker_edge_map_write_script(text: str) -> str:
-    """Install one exact stream-map body on the Worker and reload what reads it.
+def node_edge_map_write_script(text: str) -> str:
+    """Install one exact stream-map body on the Node and reload what reads it.
 
     The body is written as a synced sibling renamed over the managed file, and
     the reload only runs once ``nginx -t`` accepted it: a migration the case
@@ -8844,7 +8844,7 @@ def worker_edge_map_write_script(text: str) -> str:
     """
     payload = base64.b64encode(text.encode("utf-8")).decode("ascii")
     return f"""set -Eeuo pipefail
-target={shlex.quote(WORKER_EDGE_STREAM)}
+target={shlex.quote(NODE_EDGE_STREAM)}
 tmp="${{target}}.e2e.$$"
 trap 'rm -f "$tmp"' EXIT
 printf '%s' {shlex.quote(payload)} | base64 -d > "$tmp"
@@ -8859,29 +8859,29 @@ printf 'written\\t%s\\n' "$(sha256sum "$target" | cut -d' ' -f1)"
 
 
 def legacy_map_text(case_id: str, text: str, domain: str) -> str:
-    """The same map with the primary name moved to the camouflage port, counted first.
+    """The same map with the primary name moved to the cover port, counted first.
 
-    A legacy Worker is exactly this: a host whose primary name terminates on the
+    A legacy Node is exactly this: a host whose primary name terminates on the
     site listener instead of on the transport vhost, so a management path is
     answered by the site rather than closed. The substitution is anchored on the
     whole line and refused unless it matches exactly once, because the same
     shape appears once per configured name.
     """
-    old = f"    {domain} 127.0.0.1:{WORKER_EDGE_PRIMARY_PORT};"
-    new = f"    {domain} 127.0.0.1:{DECOY_LISTENER_PORT};"
+    old = f"    {domain} 127.0.0.1:{NODE_EDGE_PRIMARY_PORT};"
+    new = f"    {domain} 127.0.0.1:{COVER_LISTENER_PORT};"
     matches = text.count(old)
     require(
         case_id,
         matches == 1,
-        f"the Worker's stream map carries {matches} `{old.strip()}` lines instead of exactly "
+        f"the Node's stream map carries {matches} `{old.strip()}` lines instead of exactly "
         "one, so the legacy identity cannot be simulated without guessing which name it "
         "belonged to",
     )
     return text.replace(old, new)
 
 
-def worker_cluster_identity(case_id: str, product: MultiNodeProduct) -> Dict[str, Any]:
-    """What the Panel says the Worker is: its node record and the Hosts it owns.
+def node_cluster_identity(case_id: str, product: MultiNodeProduct) -> Dict[str, Any]:
+    """What the Panel says the Node is: its node record and the Hosts it owns.
 
     A re-provision rewrites the edge this host serves; it may not change which
     node that is or which Host records its clients were handed. The values are
@@ -8891,12 +8891,12 @@ def worker_cluster_identity(case_id: str, product: MultiNodeProduct) -> Dict[str
     cluster = product.cluster_facts(case_id)
     nodes = (cluster.get("nodes") or {}).get("records") or []
     node = next(
-        (record for record in nodes if record.get("name") == topology.WORKER_NODE_NAME), None,
+        (record for record in nodes if record.get("name") == topology.NODE_NODE_NAME), None,
     )
     require(
         case_id,
         node is not None,
-        f"GET /api/nodes lists no {topology.WORKER_NODE_NAME!r} node: "
+        f"GET /api/nodes lists no {topology.NODE_NODE_NAME!r} node: "
         f"{[record.get('name') for record in nodes]}",
     )
     hosts = (cluster.get("hosts") or {}).get("records") or []
@@ -8913,7 +8913,7 @@ def worker_cluster_identity(case_id: str, product: MultiNodeProduct) -> Dict[str
     require(
         case_id,
         owned,
-        "the Panel publishes no Host that names the Worker, so its clients would be handed "
+        "the Panel publishes no Host that names the Node, so its clients would be handed "
         "records that are not this node's",
     )
     return {
@@ -8926,53 +8926,53 @@ def worker_cluster_identity(case_id: str, product: MultiNodeProduct) -> Dict[str
     }
 
 
-def worker_renewal_answer(case_id: str, product: MultiNodeProduct,
+def node_renewal_answer(case_id: str, product: MultiNodeProduct,
                           host: topology.MultiNodeTopology) -> Dict[str, Any]:
-    """Port 80 answers an HTTP-01 challenge for the names this Worker owns.
+    """Port 80 answers an HTTP-01 challenge for the names this Node owns.
 
     A re-provision that rewrites the edge carries the renewal path with it, so
-    the case writes a token into the Worker's own webroot and fetches it through
+    the case writes a token into the Node's own webroot and fetches it through
     the product's port 80 vhost from the client — the exchange certbot performs
     when a lineage is renewed, read on the side the answer is served from.
     """
     written = product.podman.exec_bash(
-        host.worker_name, acme_challenge_script(ACME_CHALLENGE_TOKEN),
+        host.node_name, acme_challenge_script(ACME_CHALLENGE_TOKEN),
         check=False, timeout=120,
     )
     require(
         case_id,
         written.returncode == 0,
-        f"the Worker could not write its own challenge token: "
+        f"the Node could not write its own challenge token: "
         f"{(written.stderr or '').strip()[-400:]}",
     )
     read = product.podman.exec_bash(
-        host.worker_name, acme_vhost_script(ACME_WORKER_VHOST, host.panel_domain),
+        host.node_name, acme_vhost_script(ACME_NODE_VHOST, host.panel_domain),
         check=False, timeout=120,
     )
     require(
         case_id,
         read.returncode == 0,
-        f"the Worker could not read its port 80 tree: {(read.stderr or '').strip()[-400:]}",
+        f"the Node could not read its port 80 tree: {(read.stderr or '').strip()[-400:]}",
     )
     facts = require_acme_vhost(
-        case_id, "the Worker", parse_acme_vhost(read.stdout or ""),
-        [host.worker_domain, host.worker_reality_domain], True,
+        case_id, "the Node", parse_acme_vhost(read.stdout or ""),
+        [host.node_domain, host.node_reality_domain], True,
     )
     return {
-        "vhost": ACME_WORKER_VHOST,
+        "vhost": ACME_NODE_VHOST,
         "server_name": facts["server_name"],
         "listen": facts["listen"],
         "root": facts["root"],
         "challenge": acme_challenge_fetch(
-            case_id, host, host.worker_domain, ACME_CHALLENGE_TOKEN,
+            case_id, host, host.node_domain, ACME_CHALLENGE_TOKEN,
         ),
     }
 
 
-def case_worker_migration(product: MultiNodeProduct) -> Dict[str, Any]:
-    """MN-MIGRATE: re-provisioning an installed Worker rewrites its edge, on purpose.
+def case_node_migration(product: MultiNodeProduct) -> Dict[str, Any]:
+    """MN-MIGRATE: re-provisioning an installed Node rewrites its edge, on purpose.
 
-    A Worker that still carries another edge identity — a primary name that
+    A Node that still carries another edge identity — a primary name that
     terminated on the site listener — is what a host provisioned by an older
     payload looks like. The case builds that state from the running map (one
     counted line), reloads it, and reads the weaker answer from the client: the
@@ -8986,26 +8986,26 @@ def case_worker_migration(product: MultiNodeProduct) -> Dict[str, Any]:
     the routes, the three vhosts and the cover site come back byte for byte as
     the product renders them, the management path is closed again, the port 80
     vhost answers the same HTTP-01 challenge it answered before, and the Panel
-    still reports the same node and the same Host records for this Worker.
+    still reports the same node and the same Host records for this Node.
 
     The map is restored from the snapshot before the case returns, so a defect
     here cannot leave the following cases reading a host this case broke.
     """
-    case_id = WORKER_MIGRATION_CASE_ID
-    host = product.require_worker()
-    domain = host.worker_domain
-    evidence: Dict[str, Any] = {"worker": host.worker_node_name, "primary": domain}
+    case_id = NODE_MIGRATION_CASE_ID
+    host = product.require_node()
+    domain = host.node_domain
+    evidence: Dict[str, Any] = {"node": host.node_node_name, "primary": domain}
 
-    baseline = worker_edge_facts(product, case_id)
-    evidence["vhost"] = require_worker_edge_vhost(case_id, host, baseline)
-    product_routes = require_worker_edge_routes(case_id, host, baseline)
+    baseline = node_edge_facts(product, case_id)
+    evidence["vhost"] = require_node_edge_vhost(case_id, host, baseline)
+    product_routes = require_node_edge_routes(case_id, host, baseline)
     evidence["routes"] = product_routes
     original_text = baseline["stream"]["text"]
     not_found_sha256 = baseline["cover"].get("404.html") or ""
     require(
         case_id,
         original_text and baseline["stream"]["sha256"] and not_found_sha256,
-        "the Worker's stream map or its 404 page could not be read, so the migration it "
+        "the Node's stream map or its 404 page could not be read, so the migration it "
         "carried could not be compared against what it serves now",
     )
     digests = {
@@ -9014,9 +9014,9 @@ def case_worker_migration(product: MultiNodeProduct) -> Dict[str, Any]:
         "cover": dict(baseline["cover"]),
         "assets": dict(baseline["assets"]),
     }
-    identity = worker_cluster_identity(case_id, product)
+    identity = node_cluster_identity(case_id, product)
     evidence["identity"] = identity
-    renewal = worker_renewal_answer(case_id, product, host)
+    renewal = node_renewal_answer(case_id, product, host)
     evidence["renewal"] = renewal
 
     legacy_text = legacy_map_text(case_id, original_text, domain)
@@ -9024,54 +9024,54 @@ def case_worker_migration(product: MultiNodeProduct) -> Dict[str, Any]:
     restored = False
     try:
         written = product.podman.exec_bash(
-            host.worker_name, worker_edge_map_write_script(legacy_text),
-            check=False, timeout=WORKER_EDGE_TIMEOUT_SECONDS,
+            host.node_name, node_edge_map_write_script(legacy_text),
+            check=False, timeout=NODE_EDGE_TIMEOUT_SECONDS,
         )
         require(
             case_id,
             written.returncode == 0,
-            "the Worker could not be put into the legacy identity this case needs: "
+            "the Node could not be put into the legacy identity this case needs: "
             f"{(written.stderr or written.stdout or '').strip()[-600:]}",
         )
-        legacy = worker_edge_facts(product, case_id)
+        legacy = node_edge_facts(product, case_id)
         require(
             case_id,
-            legacy["routes"].get(domain) == f"127.0.0.1:{DECOY_LISTENER_PORT}",
+            legacy["routes"].get(domain) == f"127.0.0.1:{COVER_LISTENER_PORT}",
             f"the legacy map did not take effect: {domain} goes to "
             f"{legacy['routes'].get(domain)!r}",
         )
         require(
             case_id,
             legacy["stream"]["sha256"] == legacy_sha256,
-            f"the Worker reloaded a stream map that is not the legacy one "
+            f"the Node reloaded a stream map that is not the legacy one "
             f"({legacy['stream']['sha256']} vs {legacy_sha256})",
         )
-        weaker = worker_edge_read(case_id, host, f"https://{domain}/api/nodes", insecure=True)
+        weaker = node_edge_read(case_id, host, f"https://{domain}/api/nodes", insecure=True)
         evidence["legacy"] = {
             "routes": dict(legacy["routes"]),
-            "management_path": require_worker_edge_not_found(
+            "management_path": require_node_edge_not_found(
                 case_id, "the legacy edge's management path", weaker, not_found_sha256,
             ),
         }
 
         refused = product.podman.exec_bash(
-            host.target_name, node_reapply_script(host.worker_node_name, confirmed=False),
-            check=False, timeout=WORKER_MIGRATION_TIMEOUT_ONE_RUN_SECONDS,
+            host.target_name, node_reapply_script(host.node_node_name, confirmed=False),
+            check=False, timeout=NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS,
         )
         output = f"{refused.stdout or ''}{refused.stderr or ''}"
         require(
             case_id,
             refused.returncode != 0,
             f"`node reapply` with no terminal and no confirmation exited 0, so a re-provision "
-            f"rewrote this Worker's edge without the operator's word: {output.strip()[-600:]}",
+            f"rewrote this Node's edge without the operator's word: {output.strip()[-600:]}",
         )
         for token, why in (
-            (f"Edge migration preview for Worker {host.worker_node_name}",
-             "the preview that names the Worker it would rewrite"),
-            (f"{domain} -> 127.0.0.1:{WORKER_EDGE_PRIMARY_PORT}",
+            (f"Edge migration preview for Node {host.node_node_name}",
+             "the preview that names the Node it would rewrite"),
+            (f"{domain} -> 127.0.0.1:{NODE_EDGE_PRIMARY_PORT}",
              "the identity this run would serve"),
-            (f"{host.worker_reality_domain} -> 127.0.0.1:{WORKER_EDGE_REALITY_PORT}",
-             "the camouflage route this run would serve"),
+            (f"{host.node_reality_domain} -> 127.0.0.1:{NODE_EDGE_REALITY_PORT}",
+             "the cover route this run would serve"),
             ("GOWAVE_MIGRATE_EXISTING=yes", "the confirmation it asks the operator for"),
             ("there is no terminal to confirm it on", "the reason it refused"),
         ):
@@ -9083,20 +9083,20 @@ def case_worker_migration(product: MultiNodeProduct) -> Dict[str, Any]:
             )
         require(
             case_id,
-            "Re-applying the Worker payload" not in output,
+            "Re-applying the Node payload" not in output,
             f"the refused re-provision streamed the payload anyway: {output.strip()[-600:]}",
         )
-        unchanged = worker_edge_facts(product, case_id)
+        unchanged = node_edge_facts(product, case_id)
         require(
             case_id,
             unchanged["stream"]["sha256"] == legacy_sha256,
-            f"the refused re-provision still rewrote the Worker's stream map "
+            f"the refused re-provision still rewrote the Node's stream map "
             f"({unchanged['stream']['sha256']} vs {legacy_sha256}), so a run with no "
             "confirmation changed the host",
         )
         require(
             case_id,
-            unchanged["routes"].get(domain) == f"127.0.0.1:{DECOY_LISTENER_PORT}",
+            unchanged["routes"].get(domain) == f"127.0.0.1:{COVER_LISTENER_PORT}",
             f"the refused re-provision moved {domain} to "
             f"{unchanged['routes'].get(domain)!r}, so it rewrote the edge it refused to migrate",
         )
@@ -9107,8 +9107,8 @@ def case_worker_migration(product: MultiNodeProduct) -> Dict[str, Any]:
         }
 
         confirmed = product.podman.exec_bash(
-            host.target_name, node_reapply_script(host.worker_node_name),
-            check=False, timeout=WORKER_MIGRATION_TIMEOUT_ONE_RUN_SECONDS,
+            host.target_name, node_reapply_script(host.node_node_name),
+            check=False, timeout=NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS,
         )
         require(
             case_id,
@@ -9116,10 +9116,10 @@ def case_worker_migration(product: MultiNodeProduct) -> Dict[str, Any]:
             f"the confirmed `node reapply` exited {confirmed.returncode}: "
             f"{(confirmed.stderr or confirmed.stdout or '').strip()[-800:]}",
         )
-        adopted = worker_edge_facts(product, case_id)
+        adopted = node_edge_facts(product, case_id)
         evidence["adopted"] = {
-            "routes": require_worker_edge_routes(case_id, host, adopted),
-            "vhost": require_worker_edge_vhost(case_id, host, adopted),
+            "routes": require_node_edge_routes(case_id, host, adopted),
+            "vhost": require_node_edge_vhost(case_id, host, adopted),
             "stream_sha256": adopted["stream"]["sha256"],
         }
         require(
@@ -9149,11 +9149,11 @@ def case_worker_migration(product: MultiNodeProduct) -> Dict[str, Any]:
             f"{sorted(set(adopted['assets'].items()) ^ set(digests['assets'].items()))}",
         )
         restored = True
-        evidence["adopted"]["management"] = require_worker_edge_refused(
+        evidence["adopted"]["management"] = require_node_edge_refused(
             case_id, "the adopted edge's management path",
-            worker_edge_read(case_id, host, f"https://{domain}/api/nodes"),
+            node_edge_read(case_id, host, f"https://{domain}/api/nodes"),
         )
-        adopted_renewal = worker_renewal_answer(case_id, product, host)
+        adopted_renewal = node_renewal_answer(case_id, product, host)
         require(
             case_id,
             adopted_renewal == renewal,
@@ -9162,17 +9162,17 @@ def case_worker_migration(product: MultiNodeProduct) -> Dict[str, Any]:
             "would have nothing to revalidate through",
         )
         evidence["renewal_unchanged"] = adopted_renewal == renewal
-        after = worker_cluster_identity(case_id, product)
+        after = node_cluster_identity(case_id, product)
         require(
             case_id,
             after == identity,
-            "re-provisioning the Worker changed what the Panel publishes about it: "
+            "re-provisioning the Node changed what the Panel publishes about it: "
             f"{after} vs {identity}; the registration, node UUID, profile and Host records "
             "are reused, not recreated",
         )
         evidence["identity_unchanged"] = after == identity
         evidence["connected"] = bool(
-            product.wait_for_worker_connection(
+            product.wait_for_node_connection(
                 case_id, True, RESTART_TIMEOUT_SECONDS,
             ).get("connected")
         )
@@ -9183,8 +9183,8 @@ def case_worker_migration(product: MultiNodeProduct) -> Dict[str, Any]:
             # failure must not replace the error being reported.
             try:
                 product.podman.exec_bash(
-                    host.worker_name, worker_edge_map_write_script(original_text),
-                    check=False, timeout=WORKER_EDGE_TIMEOUT_SECONDS,
+                    host.node_name, node_edge_map_write_script(original_text),
+                    check=False, timeout=NODE_EDGE_TIMEOUT_SECONDS,
                 )
             except Exception:  # noqa: BLE001 - the case's own failure is the report
                 pass
@@ -9197,14 +9197,14 @@ def verify_public_tls_sni(
     """Verify a domain's public TLS certificate from the independent client.
 
     The probe runs in the client container with the run's own CA anchored, which
-    is the same vantage the data-plane cases use: the Master's system trust
+    is the same vantage the data-plane cases use: the Panel's system trust
     store does not carry the fixture CA. The URL is the
     name, not the address, so the handshake carries the SNI the certificate must
     cover; `expect_san` makes the probe fail unless the certificate names it.
     """
     host = product.require_installed()
     url = f"https://{domain}/" if port == 443 else f"https://{domain}:{port}/"
-    report = host.client_http(url, expect_san=(domain,), timeout=WORKER_EDGE_PROBE_TIMEOUT_SECONDS)
+    report = host.client_http(url, expect_san=(domain,), timeout=NODE_EDGE_PROBE_TIMEOUT_SECONDS)
     return report.get("returncode") == 0
 
 
@@ -9237,18 +9237,18 @@ def describe_security(security: Dict[str, Any]) -> str:
     return f"{security.get('ready')!r} ({detail}{age}) {(security.get('error') or '')[:300]}".strip()
 
 
-def verify_worker_security_readback_via_ssh(
-    product: MultiNodeProduct, case_id: str, worker
+def verify_node_security_readback_via_ssh(
+    product: MultiNodeProduct, case_id: str, node
 ) -> Dict[str, Any]:
-    """Read a Worker's security report via SSH using the managed.py helper.
+    """Read a Node's security report via SSH using the managed.py helper.
 
-    The transport is the Worker's public address, the one the operator added the
+    The transport is the Node's public address, the one the operator added the
     node by and the harness pinned the host key under: the containers' resolver
     is the fixture DNS, not podman's, so a container name does not resolve from
-    the Master and `ssh root@worker-<id>` fails with `Could not resolve hostname`.
+    the Panel and `ssh root@node-<id>` fails with `Could not resolve hostname`.
 
-    The Master source is the run's own control address, not a fixed one: the
-    install derived the Worker's allow rule from ``plan.target_ip``, and the
+    The Panel source is the run's own control address, not a fixed one: the
+    install derived the Node's allow rule from ``plan.target_ip``, and the
     subnet each cell draws is picked per run. A hard-coded address matched only
     the cell that drew that pool and made every other cell read a policy it had
     never been given.
@@ -9256,11 +9256,11 @@ def verify_worker_security_readback_via_ssh(
     cmd = (
         f"timeout 45 ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes "
         f"-o ConnectTimeout=5 -o ClearAllForwardings=yes -o ForwardAgent=no "
-        f"-o UpdateHostKeys=no -p 22 root@{worker.plan.worker_ip} "
-        f"'python3 - --worker-security-readback 3002 {worker.plan.target_ip} \"\" best-effort' "
+        f"-o UpdateHostKeys=no -p 22 root@{node.plan.node_ip} "
+        f"'python3 - --node-security-readback 3002 {node.plan.target_ip} \"\" best-effort' "
         f"< {topology.REPO_IN_CONTAINER}/assets/security/managed.py"
     )
-    # A re-apply next door rewrites the Worker's report, so the readback can
+    # A re-apply next door rewrites the Node's report, so the readback can
     # catch it mid-write and judge a moment instead of a host: this run read
     # `firewall=failed` while the same file said `verified` a minute later. The
     # readback therefore waits, bounded, for a report observed after the case
@@ -9269,7 +9269,7 @@ def verify_worker_security_readback_via_ssh(
     from modules.security_report import observed_at, readiness
 
     started = datetime.now(timezone.utc)
-    attempts = max(1, WORKER_REPORT_FRESH_SECONDS // WORKER_REPORT_POLL_SECONDS)
+    attempts = max(1, NODE_REPORT_FRESH_SECONDS // NODE_REPORT_POLL_SECONDS)
     last: Dict[str, Any] = {}
     for attempt in range(attempts + 1):
         result = product.podman.exec_bash(
@@ -9292,7 +9292,7 @@ def verify_worker_security_readback_via_ssh(
             # stale reading, not a failed control, and it says so.
             last["stale"] = True
             return last
-        wait_for_fresh_report(WORKER_REPORT_POLL_SECONDS)
+        wait_for_fresh_report(NODE_REPORT_POLL_SECONDS)
     return last
 
 
@@ -9308,10 +9308,10 @@ def verify_worker_security_readback_via_ssh(
 # cannot be produced by the archive at all.
 # How long a readback waits for a report the product has written since the case
 # began, and how often it re-reads while waiting. A re-apply next door rewrites
-# the Worker's report, so a verdict taken mid-write describes a moment rather
+# the Node's report, so a verdict taken mid-write describes a moment rather
 # than a host; the wait is bounded so a genuinely failed control still fails.
-WORKER_REPORT_FRESH_SECONDS = 180
-WORKER_REPORT_POLL_SECONDS = 10
+NODE_REPORT_FRESH_SECONDS = 180
+NODE_REPORT_POLL_SECONDS = 10
 
 NGINX_PIN_CASE_ID = "NGX-PIN"
 NGINX_PIN_VERSION = "1.30.8"
@@ -9353,59 +9353,59 @@ def case_nginx_pin(product: MultiNodeProduct) -> Dict[str, Any]:
     suite = NGINX_PIN_SUITE.get(product.distribution)
     require(case_id, suite is not None,
             f"the run's distribution {product.distribution!r} has no approved NGINX suite")
-    master = nginx_pin_facts(
-        product, case_id, "master", product.require_installed().target_name, suite)
-    host = product.require_worker()
-    worker = nginx_pin_facts(product, case_id, "worker", host.worker_name, suite)
-    return {"suite": suite, "master": master, "worker": worker}
+    panel = nginx_pin_facts(
+        product, case_id, "panel", product.require_installed().target_name, suite)
+    host = product.require_node()
+    node = nginx_pin_facts(product, case_id, "node", host.node_name, suite)
+    return {"suite": suite, "panel": panel, "node": node}
 
 
-# ------------------------------------------------- MN-WORKER-RESUME: Worker resume verifies TLS and security
+# ------------------------------------------------- MN-NODE-RESUME: Node resume verifies TLS and security
 #
 # A resumed run reaches `wizard_onboard_nodes` with `GOWAVE_DRAFT_RESUMED=1`:
-# the Panel is verified without a reinstall, then every Worker with a
+# the Panel is verified without a reinstall, then every Node with a
 # `verified` checkpoint is rechecked by `_wizard_recheck_verified_node` -- the
-# public TLS certificate for each name it owns (primary, camouflage, optional
-# vision) at the Worker's public 443, and the effective-state security report
-# over trusted, non-interactive SSH. A failure holds only that Worker as
-# indeterminate; it neither repeats the registration nor touches the Master.
+# public TLS certificate for each name it owns (primary, cover, optional
+# vision) at the Node's public 443, and the effective-state security report
+# over trusted, non-interactive SSH. A failure holds only that Node as
+# indeterminate; it neither repeats the registration nor touches the Panel.
 #
-# The suite's NODE_ADD case already provisioned the Worker through the
+# The suite's NODE_ADD case already provisioned the Node through the
 # operator's command, so this case verifies the live host instead of
 # reinstalling it: a reinstall would prove the install, not the re-verification
 # the resume path performs.
-def case_worker_resume(product: MultiNodeProduct) -> Dict[str, Any]:
-    """MN-WORKER-RESUME: a resumed run re-verifies Worker TLS and security state."""
-    case_id = WORKER_RESUME_CASE_ID
-    host = product.require_worker()
+def case_node_resume(product: MultiNodeProduct) -> Dict[str, Any]:
+    """MN-NODE-RESUME: a resumed run re-verifies Node TLS and security state."""
+    case_id = NODE_RESUME_CASE_ID
+    host = product.require_node()
     evidence: Dict[str, Any] = {"topology": "multi-node", "resume": True}
 
-    record = product.wait_for_worker_connection(case_id, True, RESTART_TIMEOUT_SECONDS)
+    record = product.wait_for_node_connection(case_id, True, RESTART_TIMEOUT_SECONDS)
     require(case_id, record.get("connected") is True,
-            f"the Panel does not report the Worker connected before resume: {record!r}")
+            f"the Panel does not report the Node connected before resume: {record!r}")
     evidence["connected"] = True
 
-    for label, domain in (("primary", host.worker_domain),
-                          ("reality", host.worker_reality_domain),
-                          ("vision", host.worker_vision_domain)):
+    for label, domain in (("primary", host.node_domain),
+                          ("reality", host.node_reality_domain),
+                          ("vision", host.node_vision_domain)):
         if not domain:
             continue
-        tls_ok = verify_public_tls_sni(product, case_id, domain, host.plan.worker_ip, 443)
+        tls_ok = verify_public_tls_sni(product, case_id, domain, host.plan.node_ip, 443)
         require(case_id, tls_ok,
-                f"the Worker does not serve a valid certificate for its {label} name {domain}")
+                f"the Node does not serve a valid certificate for its {label} name {domain}")
         evidence[f"tls_{label}"] = "verified"
 
-    security = verify_worker_security_readback_via_ssh(product, case_id, host)
+    security = verify_node_security_readback_via_ssh(product, case_id, host)
     require(case_id, security.get("ready") in ("ready", "ready-with-warnings"),
-            f"the Worker security readback is not ready: {describe_security(security)}")
+            f"the Node security readback is not ready: {describe_security(security)}")
     evidence["security"] = security.get("ready")
 
-    # Holding one Worker must not take the Master with it: the Panel keeps
-    # serving while the Worker is re-verified.
-    master = product.podman.exec_bash(host.target_name, "systemctl is-active gowave.service", check=False)
-    require(case_id, master.stdout.strip() == "active",
-            f"the Master Panel is {master.stdout.strip()!r} during Worker re-verification")
-    evidence["master_panel"] = "active"
+    # Holding one Node must not take the Panel with it: the Panel keeps
+    # serving while the Node is re-verified.
+    panel = product.podman.exec_bash(host.target_name, "systemctl is-active gowave.service", check=False)
+    require(case_id, panel.stdout.strip() == "active",
+            f"the Panel Panel is {panel.stdout.strip()!r} during Node re-verification")
+    evidence["panel_panel"] = "active"
     evidence["resume_verification"] = {
         "panel_verified": True,
         "tls": sorted(key for key in evidence if key.startswith("tls_")),
@@ -9414,21 +9414,21 @@ def case_worker_resume(product: MultiNodeProduct) -> Dict[str, Any]:
     return evidence
 
 
-# ------------------------------------------------- MN-RESUME-IDENTITY: a held Worker does not take its sibling
+# ------------------------------------------------- MN-RESUME-IDENTITY: a held Node does not take its sibling
 #
-# A resumed draft can hold one Worker as indeterminate and leave another
-# verified. The two promises are read here on the live cluster: the held Worker
+# A resumed draft can hold one Node as indeterminate and leave another
+# verified. The two promises are read here on the live cluster: the held Node
 # is stopped before any Panel write (its recorded machine does not answer), and
-# the surviving Worker keeps the checkpoint key it was reviewed under instead of
-# being renumbered onto its sibling's key. Neither Worker is registered again or
-# reinstalled, so the Panel's UUID and the Worker's unit identity do not move.
+# the surviving Node keeps the checkpoint key it was reviewed under instead of
+# being renumbered onto its sibling's key. Neither Node is registered again or
+# reinstalled, so the Panel's UUID and the Node's unit identity do not move.
 
-def resume_identity_script(worker_domain: str, worker_ip: str, alias_domain: str) -> str:
-    """The shipped resume path, given a replaced Worker and a healthy sibling.
+def resume_identity_script(node_domain: str, node_ip: str, alias_domain: str) -> str:
+    """The shipped resume path, given a replaced Node and a healthy sibling.
 
     One process builds the draft the interrupted run would have left: two
-    planned Workers, the first bound to a machine that does not answer, the
-    second bound to the digest this host computes from the Worker's own
+    planned Nodes, the first bound to a machine that does not answer, the
+    second bound to the digest this host computes from the Node's own
     `/etc/machine-id`. The Panel readback is the real one, and the only stub is
     the trusted SSH observation for the alias, which has no machine to answer.
     """
@@ -9444,22 +9444,22 @@ def resume_identity_script(worker_domain: str, worker_ip: str, alias_domain: str
         "export GOWAVE_DRAFT_RESUMED=1",
         "export STATE_FILE=/var/lib/gowave-auto-nginx/state.json",
         "export CREDENTIALS_FILE=/root/gowave-credentials.txt",
-        f"worker_domain={shlex.quote(worker_domain)}",
-        f"worker_ip={shlex.quote(worker_ip)}",
+        f"node_domain={shlex.quote(node_domain)}",
+        f"node_ip={shlex.quote(node_ip)}",
         f"alias_domain={shlex.quote(alias_domain)}",
         'machine=$(timeout 10 ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes '
-        '-o ConnectTimeout=5 "root@$worker_ip" cat /etc/machine-id 2>/dev/null || true)',
+        '-o ConnectTimeout=5 "root@$node_ip" cat /etc/machine-id 2>/dev/null || true)',
         'machine=$(printf "%s" "$machine" | tr -d "[:space:]")',
-        'digest=$(printf "gowave-worker-binding-v1\\n%s" "$machine" | sha256sum | cut -d" " -f1)',
+        'digest=$(printf "gowave-node-binding-v1\\n%s" "$machine" | sha256sum | cut -d" " -f1)',
         'if [ ${#digest} != 64 ]; then echo "NO_DIGEST"; exit 3; fi',
         'revision=$(draft_installer_revision)',
         'echo "DIGEST_OK=1"',
-        "python3 - \"$worker_domain\" \"$worker_ip\" \"$alias_domain\" \"$digest\" "
+        "python3 - \"$node_domain\" \"$node_ip\" \"$alias_domain\" \"$digest\" "
         "\"$STATE_FILE\" \"$GOWAVE_STATE_DIR\" \"$revision\" <<'PY'",
         "import json",
         "import sys",
         "",
-        "worker, ip, alias, digest, state_path, out, revision = sys.argv[1:]",
+        "node, ip, alias, digest, state_path, out, revision = sys.argv[1:]",
         "state = json.load(open(state_path))",
         'entry = next(node for node in state["nodes"] if node["address"] == ip)',
         "plan = {",
@@ -9467,10 +9467,10 @@ def resume_identity_script(worker_domain: str, worker_ip: str, alias_domain: str
         '    "topology": "multi-node",',
         '    "language": "en",',
         '    "installer_revision": revision,',
-        '    "answers": {"primary_domain": worker},',
+        '    "answers": {"primary_domain": node},',
         '    "nodes": {',
         '        "node-1": {"primary_domain": alias, "ssh_port": 22},',
-        '        "node-2": {"primary_domain": worker, "reality_domain": entry.get("realityDomain", ""), "ssh_port": 22},',
+        '        "node-2": {"primary_domain": node, "reality_domain": entry.get("realityDomain", ""), "ssh_port": 22},',
         "    },",
         "}",
         'open(out + "/plan.json", "w").write(json.dumps(plan))',
@@ -9502,7 +9502,7 @@ def resume_identity_script(worker_domain: str, worker_ip: str, alias_domain: str
         'plan_document=$(draft_load)',
         'draft_restore <<< "$plan_document"',
         'expected=$(store --expectation node-2)',
-        'verdict=0; verdict_text=$(recovery_binding_verdict "$expected" "$worker_domain" 22) || verdict=$?',
+        'verdict=0; verdict_text=$(recovery_binding_verdict "$expected" "$node_domain" 22) || verdict=$?',
         'echo "VERDICT2=$verdict:$verdict_text"',
         "rc=0; recovery_reconcile_resume_nodes || rc=$?",
         'echo "RECONCILE_RC=$rc"',
@@ -9511,12 +9511,12 @@ def resume_identity_script(worker_domain: str, worker_ip: str, alias_domain: str
         "recovery_exclude_stopped_nodes",
         'echo "KEYS=${GOWAVE_PLAN_NODE_KEYS[*]:-}"',
         'echo "NAMES=${GOWAVE_PLAN_NODE_NAMES[*]:-}"',
-        'real_confirmed=0; _worker_binding_confirmed node-2 "$worker_domain" && real_confirmed=1',
+        'real_confirmed=0; _node_binding_confirmed node-2 "$node_domain" && real_confirmed=1',
         'echo "REAL_CONFIRMED=$real_confirmed"',
-        'alias_confirmed=0; _worker_binding_confirmed node-1 "$alias_domain" && alias_confirmed=1',
+        'alias_confirmed=0; _node_binding_confirmed node-1 "$alias_domain" && alias_confirmed=1',
         'echo "ALIAS_CONFIRMED=$alias_confirmed"',
         'GOWAVE_PLAN_NODE_NAMES=("$alias_domain")',
-        'GOWAVE_PLAN_NODE_CAMOUFLAGE=("cam.$alias_domain")',
+        'GOWAVE_PLAN_NODE_COVER=("cam.$alias_domain")',
         'GOWAVE_PLAN_NODE_VISION=("")',
         'GOWAVE_PLAN_NODE_KEYS=(node-1)',
         'GOWAVE_PLAN_NODE_LABELS=("")',
@@ -9531,27 +9531,27 @@ def resume_identity_script(worker_domain: str, worker_ip: str, alias_domain: str
 
 
 def case_resume_identity(product: MultiNodeProduct) -> Dict[str, Any]:
-    """MN-RESUME-IDENTITY: the held Worker stops, its sibling keeps its key."""
+    """MN-RESUME-IDENTITY: the held Node stops, its sibling keeps its key."""
     case_id = RESUME_IDENTITY_CASE_ID
     host = product.require_installed()
-    worker = product.require_worker()
+    node = product.require_node()
     facts = product.panel_surface(case_id)
     nodes = (facts.get("surface") or {}).get("nodes") or {}
     uuids = nodes.get("uuids") or {}
-    worker_uuid = uuids.get(topology.WORKER_NODE_NAME) or ""
-    require(case_id, bool(worker_uuid),
-            f"the Panel does not list {topology.WORKER_NODE_NAME!r}: {nodes!r}")
+    node_uuid = uuids.get(topology.NODE_NODE_NAME) or ""
+    require(case_id, bool(node_uuid),
+            f"the Panel does not list {topology.NODE_NODE_NAME!r}: {nodes!r}")
 
     before = product.podman.exec_bash(
-        worker.target_name, "systemctl show gowave-node -p MainPID -p ActiveEnterTimestamp",
+        node.target_name, "systemctl show gowave-node -p MainPID -p ActiveEnterTimestamp",
         check=False, timeout=30)
     require(case_id, before.returncode == 0,
-            f"the Worker unit cannot be read before the resume: {before.stderr!r}")
+            f"the Node unit cannot be read before the resume: {before.stderr!r}")
 
     proc = product.podman.exec_bash(
         host.target_name,
-        resume_identity_script(worker.worker_domain, str(host.plan.worker_ip),
-                               f"worker-one.{topology.COVER_APEX}"),
+        resume_identity_script(node.node_domain, str(host.plan.node_ip),
+                               f"node-one.{topology.COVER_DOMAIN}"),
         check=False, timeout=RESUME_IDENTITY_TIMEOUT_SECONDS)
     output = f"{proc.stdout or ''}\n{proc.stderr or ''}"
     markers = dict(
@@ -9562,37 +9562,37 @@ def case_resume_identity(product: MultiNodeProduct) -> Dict[str, Any]:
     require(case_id, markers.get("RECONCILE_RC") in ("0", "3"),
             f"reconciliation did not finish: {output[-1200:]}")
     require(case_id, markers.get("STOPPED") == "node-1",
-            f"the replaced Worker was not the one held: {markers.get('STOPPED')!r}; "
+            f"the replaced Node was not the one held: {markers.get('STOPPED')!r}; "
             f"verdict={markers.get('VERDICT2')!r} reason1={markers.get('R1')!r} "
             f"reason2={markers.get('R2')!r}; {output[-800:]}")
     require(case_id, markers.get("REAPPLIED", "") == "",
             f"a held resume re-applied a Panel association: {markers.get('REAPPLIED')!r}")
     require(case_id, markers.get("KEYS") == "node-2",
-            f"the surviving Worker was renumbered onto its sibling: {markers.get('KEYS')!r}")
-    require(case_id, markers.get("NAMES") == worker.worker_domain,
-            f"the batch was not left with the surviving Worker: {markers.get('NAMES')!r}")
+            f"the surviving Node was renumbered onto its sibling: {markers.get('KEYS')!r}")
+    require(case_id, markers.get("NAMES") == node.node_domain,
+            f"the batch was not left with the surviving Node: {markers.get('NAMES')!r}")
     require(case_id, markers.get("REAL_CONFIRMED") == "1",
-            "the surviving Worker's own machine binding was not confirmed")
+            "the surviving Node's own machine binding was not confirmed")
     require(case_id, markers.get("ALIAS_CONFIRMED") == "0",
-            "a Worker with no machine evidence was accepted")
+            "a Node with no machine evidence was accepted")
     require(case_id, markers.get("RETRY_RAN") == "0",
-            "the held Worker was offered for a blind retry")
+            "the held Node was offered for a blind retry")
     require(case_id, markers.get("N1") == "indeterminate",
-            f"the held Worker's checkpoint was not stopped: {markers.get('N1')!r}")
+            f"the held Node's checkpoint was not stopped: {markers.get('N1')!r}")
     require(case_id, markers.get("N2") == "verified",
-            f"the surviving Worker's checkpoint was changed: {markers.get('N2')!r}")
+            f"the surviving Node's checkpoint was changed: {markers.get('N2')!r}")
 
     after = product.podman.exec_bash(
-        worker.target_name, "systemctl show gowave-node -p MainPID -p ActiveEnterTimestamp",
+        node.target_name, "systemctl show gowave-node -p MainPID -p ActiveEnterTimestamp",
         check=False, timeout=30)
     require(case_id, (after.stdout or "") == (before.stdout or ""),
-            "the surviving Worker's unit identity moved across the held resume")
+            "the surviving Node's unit identity moved across the held resume")
 
     # A resume authorises no key of its own, and the onboarding that ran before it
-    # must have revoked the temporary one: the Worker keeps neither the timer nor
+    # must have revoked the temporary one: the Node keeps neither the timer nor
     # the revoke helper.
     leftovers = product.podman.exec_bash(
-        worker.target_name,
+        node.target_name,
         "ls /etc/systemd/system/gowave-temp-key-*.timer 2>/dev/null | wc -l",
         check=False, timeout=30)
     require(case_id, (leftovers.stdout or "").strip() == "0",
@@ -9601,8 +9601,8 @@ def case_resume_identity(product: MultiNodeProduct) -> Dict[str, Any]:
     facts_after = product.panel_surface(case_id)
     nodes_after = (facts_after.get("surface") or {}).get("nodes") or {}
     require(case_id,
-            (nodes_after.get("uuids") or {}).get(topology.WORKER_NODE_NAME) == worker_uuid,
-            "the Panel's Worker registration changed during a held resume")
+            (nodes_after.get("uuids") or {}).get(topology.NODE_NODE_NAME) == node_uuid,
+            "the Panel's Node registration changed during a held resume")
     require(case_id,
             len((nodes_after.get("names") or [])) == len((nodes.get("names") or [])),
             "a held resume added or removed a Panel node")
@@ -9613,28 +9613,28 @@ def case_resume_identity(product: MultiNodeProduct) -> Dict[str, Any]:
         "reconcile_rc": markers.get("RECONCILE_RC"),
         "panel_uuid_unchanged": True,
         "temporary_access_revoked": True,
-        "worker_unit_unchanged": True,
+        "node_unit_unchanged": True,
     }
 
 
 # ------------------------------------------------- MN-COMPOSED-MIXED: failure, retry, interruption and restart
 #
-# A full mixed topology -- the Panel and its local Node on the Master, one remote
-# Worker -- runs through the operator's own `node reapply`. The case breaks the
-# Worker's SSH transport, proves the Master cannot reach it, restores the
+# A full mixed topology -- the Panel and its local Node on the Panel, one remote
+# Node -- runs through the operator's own `node reapply`. The case breaks the
+# Node's SSH transport, proves the Panel cannot reach it, restores the
 # transport, interrupts the confirmed retry with SIGTERM in flight, proves the
-# interruption did not damage the running Worker, retries to completion,
-# restarts the Worker's unit, and reads the cluster back: TLS on every name, the
+# interruption did not damage the running Node, retries to completion,
+# restarts the Node's unit, and reads the cluster back: TLS on every name, the
 # security report over SSH, and the Panel's own node/Host identity unchanged
 # across the whole cycle.
-def wait_for_worker_transport(product: MultiNodeProduct, host: Any,
+def wait_for_node_transport(product: MultiNodeProduct, host: Any,
                               attempts: int = 60) -> bool:
-    """Poll the Master's SSH path to the Worker until it answers or the bound ends."""
+    """Poll the Panel's SSH path to the Node until it answers or the bound ends."""
     for _ in range(attempts):
         probe = product.podman.exec_bash(
             host.target_name,
             f"timeout 5 ssh -o BatchMode=yes -o ConnectTimeout=3 -o StrictHostKeyChecking=no "
-            f"root@{host.plan.worker_ip} true", check=False)
+            f"root@{host.plan.node_ip} true", check=False)
         if probe.returncode == 0:
             return True
         time.sleep(1)
@@ -9822,55 +9822,55 @@ def interruption_mutation_probe(
 def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
     """MN-COMPOSED-MIXED: failure, retry, interruption and restart on a mixed topology."""
     case_id = COMPOSED_MIXED_CASE_ID
-    host = product.require_worker()
+    host = product.require_node()
     evidence: Dict[str, Any] = {"topology": "multi-node", "mixed": True}
 
-    record = product.wait_for_worker_connection(case_id, True, RESTART_TIMEOUT_SECONDS)
+    record = product.wait_for_node_connection(case_id, True, RESTART_TIMEOUT_SECONDS)
     require(case_id, record.get("connected") is True,
-            f"the Panel does not report the Worker connected before the cycle: {record!r}")
-    master_health = product.podman.exec_bash(
+            f"the Panel does not report the Node connected before the cycle: {record!r}")
+    panel_health = product.podman.exec_bash(
         host.target_name,
         "systemctl is-active gowave.service; systemctl is-active nginx.service", check=False)
-    require(case_id, master_health.stdout.split().count("active") == 2,
-            f"the Master services are not both active: {master_health.stdout.strip()!r}")
-    identity = worker_cluster_identity(case_id, product)
+    require(case_id, panel_health.stdout.split().count("active") == 2,
+            f"the Panel services are not both active: {panel_health.stdout.strip()!r}")
+    identity = node_cluster_identity(case_id, product)
     evidence["identity"] = identity
 
     def require_tls(stage: str) -> None:
-        for label, domain in (("primary", host.worker_domain),
-                              ("reality", host.worker_reality_domain),
-                              ("vision", host.worker_vision_domain)):
+        for label, domain in (("primary", host.node_domain),
+                              ("reality", host.node_reality_domain),
+                              ("vision", host.node_vision_domain)):
             if not domain:
                 continue
-            ok = verify_public_tls_sni(product, case_id, domain, host.plan.worker_ip, 443)
+            ok = verify_public_tls_sni(product, case_id, domain, host.plan.node_ip, 443)
             require(case_id, ok,
-                    f"the Worker does not serve a valid certificate for its {label} name "
+                    f"the Node does not serve a valid certificate for its {label} name "
                     f"{domain} {stage}")
 
     require_tls("before the cycle")
     evidence["tls_before"] = "verified"
 
-    # 1. Failure: the Worker's SSH transport goes away.
+    # 1. Failure: the Node's SSH transport goes away.
     product.podman.exec_bash(
-        host.worker_name,
+        host.node_name,
         "systemctl stop ssh.socket 2>/dev/null; systemctl stop ssh.service 2>/dev/null; true",
         check=False)
     unreachable = product.podman.exec_bash(
         host.target_name,
         f"timeout 5 ssh -o BatchMode=yes -o ConnectTimeout=3 -o StrictHostKeyChecking=no "
-        f"root@{host.plan.worker_ip} true 2>&1", check=False)
+        f"root@{host.plan.node_ip} true 2>&1", check=False)
     require(case_id, unreachable.returncode != 0,
-            "the Master still reaches the Worker over SSH after the fault: "
+            "the Panel still reaches the Node over SSH after the fault: "
             f"{(unreachable.stdout or '').strip()[-300:]!r}")
     evidence["failure"] = "ssh_stopped"
 
-    # 2. Recovery: the transport comes back and the Master can reach it again.
+    # 2. Recovery: the transport comes back and the Panel can reach it again.
     product.podman.exec_bash(
-        host.worker_name,
+        host.node_name,
         "systemctl start ssh.socket 2>/dev/null; systemctl start ssh.service 2>/dev/null; true",
         check=False)
-    recovered = wait_for_worker_transport(product, host)
-    require(case_id, recovered, "the Master could not reach the Worker after the transport restarted")
+    recovered = wait_for_node_transport(product, host)
+    require(case_id, recovered, "the Panel could not reach the Node after the transport restarted")
     evidence["recovered"] = True
 
     # 3. Retry with an interruption: the confirmed `node reapply` is killed with
@@ -9879,7 +9879,7 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
     # adopted on the retry instead of refused. The signal goes to the process
     # group the retry recorded for itself, and the assertion reads the status the
     # product exited with — the launcher's own exit says only that it waited.
-    retry_script = node_reapply_script(host.worker_node_name)
+    retry_script = node_reapply_script(host.node_node_name)
     launcher_script = interruption_launcher_script(
         f"exec env {retry_script.strip()}", state_dir=INTERRUPT_RETRY_STATE_DIR,
     )
@@ -9891,7 +9891,7 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
         # 300 s and the case would report its own deadline as a resume failure.
         interrupted["result"] = product.podman.exec_bash(
             host.target_name, launcher_script, check=False,
-            timeout=WORKER_MIGRATION_TIMEOUT_ONE_RUN_SECONDS,
+            timeout=NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS,
         )
 
     thread = threading.Thread(target=run_retry, daemon=True)
@@ -9917,16 +9917,16 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
     # running: the probe applies it to a retry that traps SIGTERM and exits 0.
     evidence["mutation_probe"] = interruption_mutation_probe(product, case_id, host)
 
-    # 4. The interruption must not damage the Worker that is already serving.
-    still = product.wait_for_worker_connection(case_id, True, RESTART_TIMEOUT_SECONDS)
+    # 4. The interruption must not damage the Node that is already serving.
+    still = product.wait_for_node_connection(case_id, True, RESTART_TIMEOUT_SECONDS)
     require(case_id, still.get("connected") is True,
-            "the Worker stopped being connected after the interrupt")
+            "the Node stopped being connected after the interrupt")
 
     # 5. Retry to completion, once the killed run has actually let go. SIGTERM
     # reaches the product inside the container, but its canceller releases the
     # mutation lock asynchronously: retrying after a fixed pause raced it and
     # failed with "Another process currently holds the mutation lock", which
-    # then left the Worker half-applied for every case after this one. The lock
+    # then left the Node half-applied for every case after this one. The lock
     # itself is the only authoritative signal, so wait on it and on nothing
     # else: a `pgrep` here would match this very script's own command line.
     #
@@ -9947,27 +9947,27 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
             "the interrupted run still holds the mutation lock 180 s after SIGTERM "
             f"({(freed.stdout or freed.stderr).strip()[:200]!r}); a retry now would "
             "measure the lock, not the resume")
-    # The retry re-provisions the Worker, which is the same work the migration
+    # The retry re-provisions the Node, which is the same work the migration
     # case budgets for: a default 300 s exec timeout cut it off mid-run and the
     # case reported its own timeout as a resume failure.
     retried = product.podman.exec_bash(
         host.target_name, retry_script, check=False,
-        timeout=WORKER_MIGRATION_TIMEOUT_ONE_RUN_SECONDS,
+        timeout=NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS,
     )
     require(case_id, retried.returncode == 0,
             f"the retry after the interrupt exited {retried.returncode}:\n"
             f"{(retried.stderr or retried.stdout or '')[-3000:]}")
     evidence["retried"] = {"returncode": retried.returncode}
 
-    # 6. Restart the Worker's own unit and read the cluster back.
-    product.podman.exec_bash(host.worker_name, "systemctl restart gowave-node.service", check=False)
-    product.wait_for_worker_connection(case_id, True, RESTART_TIMEOUT_SECONDS)
+    # 6. Restart the Node's own unit and read the cluster back.
+    product.podman.exec_bash(host.node_name, "systemctl restart gowave-node.service", check=False)
+    product.wait_for_node_connection(case_id, True, RESTART_TIMEOUT_SECONDS)
     require_tls("after the restart")
-    security = verify_worker_security_readback_via_ssh(product, case_id, host)
+    security = verify_node_security_readback_via_ssh(product, case_id, host)
     require(case_id, security.get("ready") in ("ready", "ready-with-warnings"),
-            f"the Worker security readback is not ready after the cycle: "
+            f"the Node security readback is not ready after the cycle: "
             f"{describe_security(security)}")
-    after = worker_cluster_identity(case_id, product)
+    after = node_cluster_identity(case_id, product)
     require(case_id, after == identity,
             f"the Panel's node/Host identity changed across the cycle: "
             f"before={identity!r} after={after!r}")
@@ -9978,7 +9978,7 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
 
 
 # ------------------------------------------------- VIS-06: incomplete compensation
-# The resolver is asked from the Master, because that is the host whose own
+# The resolver is asked from the Panel, because that is the host whose own
 # `node add` precondition and whose certbot both read it: an answer observed
 # anywhere else would not be the one the failing stage sees.
 NAME_RESOLUTION_SCRIPT = r"""
@@ -10076,24 +10076,24 @@ print(json.dumps({
 }, sort_keys=True))
 """
 
-# What the compensation left on the Worker itself. Recorded rather than asserted:
+# What the compensation left on the Node itself. Recorded rather than asserted:
 # the scenario is about the report, and a rollback that removed exactly what the
 # failed transaction created is VIS-05's subject, not this one's.
-WORKER_AFTERMATH_SCRIPT = r"""
+NODE_AFTERMATH_SCRIPT = r"""
 printf 'service=%s\n' "$(systemctl is-active gowave-node.service 2>/dev/null || true)"
 printf 'install_root=%s\n' "$([ -d /opt/gowave-node ] && echo present || echo absent)"
-printf 'acme_vhost=%s\n' "$([ -f /etc/nginx/conf.d/00-worker-acme-challenge.conf ] && echo present || echo absent)"
-printf 'worker_vhost=%s\n' "$([ -f /etc/nginx/conf.d/gowave-worker-https.conf ] && echo present || echo absent)"
-printf 'stream_map=%s\n' "$([ -f /etc/nginx/stream-enabled/gowave-worker-stream.conf ] && echo present || echo absent)"
+printf 'acme_vhost=%s\n' "$([ -f /etc/nginx/conf.d/00-node-acme-challenge.conf ] && echo present || echo absent)"
+printf 'node_vhost=%s\n' "$([ -f /etc/nginx/conf.d/gowave-node-https.conf ] && echo present || echo absent)"
+printf 'stream_map=%s\n' "$([ -f /etc/nginx/stream-enabled/gowave-node-stream.conf ] && echo present || echo absent)"
 printf 'nginx_test=%s\n' "$(nginx -t >/dev/null 2>&1 && echo 0 || echo 1)"
 """
 
 
 def second_node_address_script(address: str) -> str:
-    """Give the Worker a second address of its own, and report what it holds.
+    """Give the Node a second address of its own, and report what it holds.
 
     The Panel refuses two node records with one address, so the second record
-    reaches the Worker through an alias on the interface that already carries it.
+    reaches the Node through an alias on the interface that already carries it.
     The prefix length is read from that interface rather than assumed, and the
     address is printed back from the kernel: a write that never landed would
     otherwise surface as the product's own "connection refused" much later.
@@ -10110,26 +10110,26 @@ def second_node_address_script(address: str) -> str:
     )
 
 
-def second_worker_add_script(host: topology.MultiNodeTopology) -> str:
-    """The operator's own ``node add``, addressed to a second node on the Worker.
+def second_node_add_script(host: topology.MultiNodeTopology) -> str:
+    """The operator's own ``node add``, addressed to a second node on the Node.
 
-    Both Panel records reach the same Worker container, so the second add meets
+    Both Panel records reach the same Node container, so the second add meets
     the files the first install wrote. `GOWAVE_MIGRATE_EXISTING=yes` is the
-    operator's confirmation the preview asks for: it lets the Worker adopt those
+    operator's confirmation the preview asks for: it lets the Node adopt those
     regular files and reach the stage this case needs to fail (the Vision
     certificate whose name has no record), instead of stopping at the ownership
     gate and reporting a different failure.
     """
     return (
         f"GOWAVE_MIGRATE_EXISTING=yes bash {topology.REPO_IN_CONTAINER}/gowave-auto.sh node add "
-        f"--vision-domain '{SECOND_WORKER_VISION_DOMAIN}' "
-        f"'{SECOND_WORKER_NODE_NAME}' '{host.plan.second_node_ip}' "
-        f"'{SECOND_WORKER_DOMAIN}' '{SECOND_WORKER_REALITY_DOMAIN}'"
+        f"--vision-domain '{SECOND_NODE_VISION_DOMAIN}' "
+        f"'{SECOND_NODE_NODE_NAME}' '{host.plan.second_node_ip}' "
+        f"'{SECOND_NODE_DOMAIN}' '{SECOND_NODE_REALITY_DOMAIN}'"
     )
 
 
 def ledger_watch_start_script() -> str:
-    """Install the journal watcher on the Master and leave it running detached."""
+    """Install the journal watcher on the Panel and leave it running detached."""
     return (
         f"cat > {LEDGER_WATCH_PATH} <<'PY'\n{LEDGER_WATCH_SCRIPT}\nPY\n"
         f"chmod 0600 {LEDGER_WATCH_PATH}\n"
@@ -10151,7 +10151,7 @@ def journal_facts_command() -> str:
 def name_resolution_command() -> str:
     arguments = " ".join(
         shlex.quote(name) for name in (
-            SECOND_WORKER_DOMAIN, SECOND_WORKER_REALITY_DOMAIN, SECOND_WORKER_VISION_DOMAIN,
+            SECOND_NODE_DOMAIN, SECOND_NODE_REALITY_DOMAIN, SECOND_NODE_VISION_DOMAIN,
         )
     )
     return f"python3 - {arguments} <<'PY'\n{NAME_RESOLUTION_SCRIPT}\nPY"
@@ -10161,17 +10161,17 @@ def case_vision_incomplete_compensation(product: MultiNodeProduct) -> Dict[str, 
     """VIS-06: a compensation that could not finish is reported, not called clean.
 
     Two faults are injected, and neither is in the code under test. The first is
-    the product's own failure path: a second Worker provisioning asks for a
+    the product's own failure path: a second Node provisioning asks for a
     Vision name the fixture resolver answers with NXDOMAIN, so the stage that
     runs last fails after that node's own and REALITY lineages exist. The second
-    damages the record the compensation reads: a detached watcher on the Master
+    damages the record the compensation reads: a detached watcher on the Panel
     empties the transaction's action ledger once it reaches
     ``NODE_ADD_VERIFYING``, so ``rollback_provisioning`` cannot enumerate what
     the transaction created and refuses to delete anything.
 
     The second record needs an address of its own, because the Panel holds one
-    node per address: the case adds an alias to the Worker's interface and pins
-    the Worker's existing host key under it, so both records reach the same host
+    node per address: the case adds an alias to the Node's interface and pins
+    the Node's existing host key under it, so both records reach the same host
     over the same key.
 
     What is asserted is the reporting, in the order the scenario states it: the
@@ -10189,77 +10189,77 @@ def case_vision_incomplete_compensation(product: MultiNodeProduct) -> Dict[str, 
     and names the other as succeeded.
     """
     case_id = VIS_COMPENSATION_CASE_ID
-    host = product.require_worker()
-    master = host.target_name
+    host = product.require_node()
+    panel = host.target_name
     node_address = host.plan.second_node_ip
     evidence = {
-        "node_name": SECOND_WORKER_NODE_NAME,
+        "node_name": SECOND_NODE_NODE_NAME,
         "node_address": str(node_address),
-        "worker_ip": str(host.plan.worker_ip),
-        "worker_domain": SECOND_WORKER_DOMAIN,
-        "worker_reality_domain": SECOND_WORKER_REALITY_DOMAIN,
-        "vision_domain": SECOND_WORKER_VISION_DOMAIN,
+        "node_ip": str(host.plan.node_ip),
+        "node_domain": SECOND_NODE_DOMAIN,
+        "node_reality_domain": SECOND_NODE_REALITY_DOMAIN,
+        "vision_domain": SECOND_NODE_VISION_DOMAIN,
     }
 
     # The Panel keys a node by its address, so the second record needs an address
-    # the first one does not already hold. It is an alias on the Worker's own
+    # the first one does not already hold. It is an alias on the Node's own
     # interface: one host, two records, and the key the operator pinned is the
     # same key under both addresses.
     addressed = product.podman.exec_bash(
-        host.worker_name, second_node_address_script(node_address), check=False, timeout=120,
+        host.node_name, second_node_address_script(node_address), check=False, timeout=120,
     )
     require(
         case_id,
         addressed.returncode == 0 and node_address in (addressed.stdout or ""),
-        f"the Worker does not hold the second address {node_address} the Panel record "
+        f"the Node does not hold the second address {node_address} the Panel record "
         f"needs (exit {addressed.returncode}): "
         f"{(addressed.stderr or addressed.stdout or '').strip()[-600:]}",
     )
-    evidence["address_pinned"] = host.pin_worker_address(node_address)
+    evidence["address_pinned"] = host.pin_node_address(node_address)
 
     # The second node's own names answer with that address, so the bootstrap
     # vhost this transaction creates can validate them; the Vision name has no
     # record, so the stage that is supposed to fail cannot succeed.
     zone = json.loads(host.dns_zone_file().read_text(encoding="utf-8"))
     records = zone.setdefault("records", {})
-    records[SECOND_WORKER_DOMAIN] = {"A": [str(node_address)]}
-    records[SECOND_WORKER_REALITY_DOMAIN] = {"A": [str(node_address)]}
-    records.pop(SECOND_WORKER_VISION_DOMAIN, None)
+    records[SECOND_NODE_DOMAIN] = {"A": [str(node_address)]}
+    records[SECOND_NODE_REALITY_DOMAIN] = {"A": [str(node_address)]}
+    records.pop(SECOND_NODE_VISION_DOMAIN, None)
     host.write_dns_zone(zone)
 
     resolution = aio.probe_json(
-        case_id, "the Master's answer for the second node's names",
-        product.podman.exec_bash(master, name_resolution_command(), check=False, timeout=120),
+        case_id, "the Panel's answer for the second node's names",
+        product.podman.exec_bash(panel, name_resolution_command(), check=False, timeout=120),
     )
     evidence["resolved"] = resolution
     require(
         case_id,
-        str(node_address) in (resolution.get(SECOND_WORKER_DOMAIN) or []),
-        f"the Worker's own name {SECOND_WORKER_DOMAIN} does not answer with "
-        f"{node_address}: {resolution.get(SECOND_WORKER_DOMAIN)!r}",
+        str(node_address) in (resolution.get(SECOND_NODE_DOMAIN) or []),
+        f"the Node's own name {SECOND_NODE_DOMAIN} does not answer with "
+        f"{node_address}: {resolution.get(SECOND_NODE_DOMAIN)!r}",
     )
     require(
         case_id,
-        str(node_address) not in (resolution.get(SECOND_WORKER_VISION_DOMAIN) or []),
-        f"the Vision name {SECOND_WORKER_VISION_DOMAIN} answers with the Worker address, "
+        str(node_address) not in (resolution.get(SECOND_NODE_VISION_DOMAIN) or []),
+        f"the Vision name {SECOND_NODE_VISION_DOMAIN} answers with the Node address, "
         "so the stage this case needs to fail would have validated",
     )
 
     started = product.podman.exec_bash(
-        master, ledger_watch_start_script(), check=False, timeout=120,
+        panel, ledger_watch_start_script(), check=False, timeout=120,
     )
     require(
         case_id,
         started.returncode == 0 and "watcher_pid=" in (started.stdout or ""),
-        f"the ledger watcher could not be started on the Master "
+        f"the ledger watcher could not be started on the Panel "
         f"(exit {started.returncode}): {(started.stderr or started.stdout or '').strip()[-600:]}",
     )
     evidence["watcher_start"] = (started.stdout or "").strip()
 
-    command = second_worker_add_script(host)
+    command = second_node_add_script(host)
     started_at = time.monotonic()
     attempt = product.podman.exec_bash(
-        master, command, check=False, timeout=NODE_ADD_TIMEOUT_SECONDS,
+        panel, command, check=False, timeout=NODE_ADD_TIMEOUT_SECONDS,
     )
     elapsed = time.monotonic() - started_at
     stdout, stderr = attempt.stdout or "", attempt.stderr or ""
@@ -10273,13 +10273,13 @@ def case_vision_incomplete_compensation(product: MultiNodeProduct) -> Dict[str, 
     require(
         case_id,
         attempt.returncode != 0,
-        f"the second Worker provisioning exited 0, so there was no failure to "
+        f"the second Node provisioning exited 0, so there was no failure to "
         f"compensate:\n{output.strip()[-1500:]}",
     )
     require(
         case_id,
         VISION_STAGE_LINE in output,
-        f"the failure never reached the Vision certificate stage on the Worker, so this "
+        f"the failure never reached the Vision certificate stage on the Node, so this "
         f"case observed a different failure:\n{output.strip()[-1500:]}",
     )
     require(
@@ -10303,7 +10303,7 @@ def case_vision_incomplete_compensation(product: MultiNodeProduct) -> Dict[str, 
     require(
         case_id,
         REMOTE_CRITICAL not in output,
-        "the compensating rollback reports the Worker host as failed as well, so this run "
+        "the compensating rollback reports the Node host as failed as well, so this run "
         f"cannot attribute the incomplete result to the API side:\n{output.strip()[-1500:]}",
     )
     require(
@@ -10315,13 +10315,13 @@ def case_vision_incomplete_compensation(product: MultiNodeProduct) -> Dict[str, 
     require(
         case_id,
         SUCCESS_LINE not in output,
-        f"the product reports the Worker as added and deployed after a compensation that "
+        f"the product reports the Node as added and deployed after a compensation that "
         f"did not complete:\n{output.strip()[-1500:]}",
     )
 
     facts = aio.probe_json(
-        case_id, "the Master's recovery journal and installation state",
-        product.podman.exec_bash(master, journal_facts_command(), check=False, timeout=120),
+        case_id, "the Panel's recovery journal and installation state",
+        product.podman.exec_bash(panel, journal_facts_command(), check=False, timeout=120),
     )
     journal = facts.get("journal") or {}
     evidence["journal"] = {
@@ -10355,9 +10355,9 @@ def case_vision_incomplete_compensation(product: MultiNodeProduct) -> Dict[str, 
     )
     require(
         case_id,
-        journal.get("node_name") == SECOND_WORKER_NODE_NAME,
+        journal.get("node_name") == SECOND_NODE_NODE_NAME,
         f"the retained journal names {journal.get('node_name')!r} instead of "
-        f"{SECOND_WORKER_NODE_NAME!r}",
+        f"{SECOND_NODE_NODE_NAME!r}",
     )
     require(
         case_id,
@@ -10368,23 +10368,23 @@ def case_vision_incomplete_compensation(product: MultiNodeProduct) -> Dict[str, 
 
     cluster = product.cluster_facts(case_id)
     nodes = (cluster.get("nodes") or {}).get("records") or []
-    node = panel_node(cluster, SECOND_WORKER_NODE_NAME, case_id)
+    node = panel_node(cluster, SECOND_NODE_NODE_NAME, case_id)
     names = sorted(str(record.get("name") or "") for record in nodes)
     require(
         case_id,
         len(nodes) == 3,
-        f"the Panel lists {len(nodes)} nodes ({names}) instead of the Master, the Worker "
+        f"the Panel lists {len(nodes)} nodes ({names}) instead of the Panel, the Node "
         "and the node whose cleanup was refused",
     )
     require(
         case_id,
         (node.get("address"), node.get("port")) == (str(node_address), NODE_PORT),
-        f"the Panel lists {SECOND_WORKER_NODE_NAME} at {node.get('address')!r}:"
+        f"the Panel lists {SECOND_NODE_NODE_NAME} at {node.get('address')!r}:"
         f"{node.get('port')!r} instead of {node_address}:{NODE_PORT}",
     )
     hosts = [
         record for record in (cluster.get("hosts") or {}).get("records") or []
-        if str(record.get("address") or "") in (SECOND_WORKER_DOMAIN, SECOND_WORKER_REALITY_DOMAIN)
+        if str(record.get("address") or "") in (SECOND_NODE_DOMAIN, SECOND_NODE_REALITY_DOMAIN)
     ]
     evidence["panel"] = {
         "nodes": names,
@@ -10396,14 +10396,14 @@ def case_vision_incomplete_compensation(product: MultiNodeProduct) -> Dict[str, 
     }
 
     aftermath = product.podman.exec_bash(
-        host.worker_name, WORKER_AFTERMATH_SCRIPT, check=False, timeout=120,
+        host.node_name, NODE_AFTERMATH_SCRIPT, check=False, timeout=120,
     )
-    evidence["worker_aftermath"] = parse_key_value_fields(worker_aftermath_text(aftermath))
+    evidence["node_aftermath"] = parse_key_value_fields(node_aftermath_text(aftermath))
     return evidence
 
 
-def worker_aftermath_text(result: Any) -> str:
-    """The Worker probe's own lines; a probe that could not run says so."""
+def node_aftermath_text(result: Any) -> str:
+    """The Node probe's own lines; a probe that could not run says so."""
     if result.returncode != 0:
         return "probe=failed\n" + str(result.stderr or result.stdout or "").strip()[-400:]
     return result.stdout or ""
@@ -10524,11 +10524,11 @@ def case_backup_volume(product: MultiNodeProduct) -> Dict[str, Any]:
     or a line carrying a value the archive protects.
     """
     case_id = BACKUP_VOLUME_CASE_ID
-    host = product.require_worker()
+    host = product.require_node()
     volumes = getattr(host, "backup_volumes", None) or {}
     require(
         case_id,
-        {"master", "worker"} <= set(volumes),
+        {"panel", "node"} <= set(volumes),
         f"the roles do not each carry an archive volume: {sorted(volumes)}",
     )
     run_suffix = str(product.podman.context.run_id).rsplit("-", 1)[-1]
@@ -10538,8 +10538,8 @@ def case_backup_volume(product: MultiNodeProduct) -> Dict[str, Any]:
     archive_names: List[str] = []
 
     for role, container, label, type_name in (
-        ("master", host.target_name, "the Master", "panel"),
-        ("worker", host.worker_name, "the Worker", "node"),
+        ("panel", host.target_name, "the Panel", "panel"),
+        ("node", host.node_name, "the Node", "node"),
     ):
         name = str(volumes[role].get("name") or "")
         mountpoint = Path(str(volumes[role].get("mountpoint") or ""))
@@ -10645,7 +10645,7 @@ def case_backup_volume(product: MultiNodeProduct) -> Dict[str, Any]:
     return evidence
 
 
-def master_state_probe_script() -> str:
+def panel_state_probe_script() -> str:
     """What a refused restore must leave exactly as it found it.
 
     The service, its NGINX in front of it, the two files a panel archive replaces
@@ -10740,11 +10740,11 @@ def rewrite_archive(
 
 
 def rejected_archives(
-    store: Path, panel: str, worker_store: Path, node: str,
+    store: Path, panel: str, node_store: Path, node: str,
 ) -> Dict[str, Path]:
     """One broken archive per promise of the format, all written beside the real one."""
     panel_source = store / Path(panel).name
-    node_source = worker_store / Path(node).name
+    node_source = node_store / Path(node).name
     created: Dict[str, Path] = {}
 
     truncated = store / "rejected-truncated.tar.gz"
@@ -10805,24 +10805,24 @@ def case_backup_rejected(product: MultiNodeProduct) -> Dict[str, Any]:
     names every member, the manifest's checksums hold, the mandatory member is
     there, the archive is the type it is applied as, and the database it carries is
     the database the product can still open — and each attempt has to be refused
-    with a message naming that promise while the Master's service, its NGINX, its
+    with a message naming that promise while the Panel's service, its NGINX, its
     database, its environment and the recovery snapshot count stay exactly as they
     were.
     """
     case_id = REJECT_CASE_ID
-    host = product.require_worker()
+    host = product.require_node()
     volumes = getattr(host, "backup_volumes", None) or {}
     require(
         case_id,
-        {"master", "worker"} <= set(volumes),
+        {"panel", "node"} <= set(volumes),
         f"the roles do not each carry an archive volume: {sorted(volumes)}",
     )
-    stores = {role: Path(str(volumes[role].get("mountpoint") or "")) for role in ("master", "worker")}
+    stores = {role: Path(str(volumes[role].get("mountpoint") or "")) for role in ("panel", "node")}
 
     archives: Dict[str, str] = {}
     for role, container, type_name in (
-        ("master", host.target_name, "panel"),
-        ("worker", host.worker_name, "node"),
+        ("panel", host.target_name, "panel"),
+        ("node", host.node_name, "node"),
     ):
         created = product.podman.exec_bash(
             container, backup_script(type_name), check=False,
@@ -10846,8 +10846,8 @@ def case_backup_rejected(product: MultiNodeProduct) -> Dict[str, Any]:
     # The control: the archives the variants come from are accepted by the same
     # validator, so a rejection below is the corruption and not a broken fixture.
     for role, container, type_name in (
-        ("master", host.target_name, "panel"),
-        ("worker", host.worker_name, "node"),
+        ("panel", host.target_name, "panel"),
+        ("node", host.node_name, "node"),
     ):
         verified = product.podman.exec_bash(
             container, backup_verify_script(archives[role], type_name), check=False,
@@ -10862,13 +10862,13 @@ def case_backup_rejected(product: MultiNodeProduct) -> Dict[str, Any]:
         )
 
     before = product.podman.exec_bash(
-        host.target_name, master_state_probe_script(), check=False,
+        host.target_name, panel_state_probe_script(), check=False,
         timeout=REJECT_COMMAND_TIMEOUT_SECONDS,
     )
     require(
         case_id,
         before.returncode == 0,
-        f"the Master state probe exited {before.returncode}: {(before.stderr or '').strip()[-400:]}",
+        f"the Panel state probe exited {before.returncode}: {(before.stderr or '').strip()[-400:]}",
     )
     before_facts = parse_key_value_fields(before.stdout or "")
     require(
@@ -10878,8 +10878,8 @@ def case_backup_rejected(product: MultiNodeProduct) -> Dict[str, Any]:
         "service that stays up afterwards would prove nothing",
     )
 
-    variants = rejected_archives(stores["master"], archives["master"],
-                                 stores["worker"], archives["worker"])
+    variants = rejected_archives(stores["panel"], archives["panel"],
+                                 stores["node"], archives["node"])
     evidence: Dict[str, Any] = {"refused": []}
     for name, fragments in REJECT_VARIANTS:
         path = variants[name]
@@ -10914,14 +10914,14 @@ def case_backup_rejected(product: MultiNodeProduct) -> Dict[str, Any]:
             f"{output.strip()[-400:]}",
         )
         after = product.podman.exec_bash(
-            host.target_name, master_state_probe_script(), check=False,
+            host.target_name, panel_state_probe_script(), check=False,
             timeout=REJECT_COMMAND_TIMEOUT_SECONDS,
         )
         after_facts = parse_key_value_fields(after.stdout or "")
         require(
             case_id,
             after_facts == before_facts,
-            f"the refused {name} archive changed the Master: it was {before_facts} and "
+            f"the refused {name} archive changed the Panel: it was {before_facts} and "
             f"is now {after_facts}",
         )
         message = next(
@@ -10937,23 +10937,23 @@ def case_backup_rejected(product: MultiNodeProduct) -> Dict[str, Any]:
             "state": after_facts,
         })
 
-    # The Worker path is refused the same way, before its own unit is touched.
+    # The Node path is refused the same way, before its own unit is touched.
     node_before = product.podman.exec_bash(
-        host.worker_name, node_env_probe_script(), check=False,
+        host.node_name, node_env_probe_script(), check=False,
         timeout=REJECT_COMMAND_TIMEOUT_SECONDS,
     )
     node_before_facts = parse_node_env_probe(node_before.stdout or "")
     require(
         case_id,
         node_before_facts.get("active") == "active" and bool(node_before_facts.get("digest")),
-        f"the Worker is not healthy enough for a refusal to mean anything: {node_before_facts}",
+        f"the Node is not healthy enough for a refusal to mean anything: {node_before_facts}",
     )
-    node_variant = stores["worker"] / "rejected-node-truncated.tar.gz"
-    node_content = (stores["worker"] / Path(archives["worker"]).name).read_bytes()
+    node_variant = stores["node"] / "rejected-node-truncated.tar.gz"
+    node_content = (stores["node"] / Path(archives["node"]).name).read_bytes()
     node_variant.write_bytes(node_content[: max(1, len(node_content) // 3)])
     node_variant.chmod(0o600)
     refused_node = product.podman.exec_bash(
-        host.worker_name,
+        host.node_name,
         restore_command(f"{topology.BACKUP_STORE}/{node_variant.name}", "node"),
         check=False, timeout=REJECT_COMMAND_TIMEOUT_SECONDS,
     )
@@ -10961,19 +10961,19 @@ def case_backup_rejected(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         case_id,
         refused_node.returncode != 0,
-        f"the truncated Worker archive was not refused: {node_output.strip()[-400:]}",
+        f"the truncated Node archive was not refused: {node_output.strip()[-400:]}",
     )
     require(
         case_id,
         "not a readable Format v1 tar.gz" in node_output
         or "could not be read back" in node_output,
-        f"the truncated Worker archive was refused for another reason: {node_output.strip()[-400:]}",
+        f"the truncated Node archive was refused for another reason: {node_output.strip()[-400:]}",
     )
     node_after = product.podman.exec_bash(
-        host.worker_name, node_env_probe_script(), check=False,
+        host.node_name, node_env_probe_script(), check=False,
         timeout=REJECT_COMMAND_TIMEOUT_SECONDS,
     )
-    require_node_env(case_id, "after a refused Worker restore",
+    require_node_env(case_id, "after a refused Node restore",
                      parse_node_env_probe(node_after.stdout or ""),
                      node_before_facts.get("digest", ""))
 
@@ -10984,11 +10984,11 @@ def case_backup_rejected(product: MultiNodeProduct) -> Dict[str, Any]:
         "environment_unchanged": True,
     }
     evidence["control"] = {
-        "panel": archives["master"],
-        "node": archives["worker"],
+        "panel": archives["panel"],
+        "node": archives["node"],
         "validation": "15-point preflight archive validation PASSED.",
     }
-    evidence["master_state"] = before_facts
+    evidence["panel_state"] = before_facts
     return evidence
 
 
@@ -11147,14 +11147,14 @@ def require_backup_archive(case_id: str, role: str, facts: Dict[str, Any],
         require(
             case_id,
             not any(path.startswith("opt/gowave-node/") for path in paths),
-            "the Panel archive carries the Worker's credentials, so the two role "
+            "the Panel archive carries the Node's credentials, so the two role "
             "archives are mixed",
         )
     else:
         require(
             case_id,
             paths == set(BACKUP_NODE_PATHS),
-            f"{role}'s Worker archive carries {sorted(paths)} instead of exactly "
+            f"{role}'s Node archive carries {sorted(paths)} instead of exactly "
             f"{list(BACKUP_NODE_PATHS)}, so it is not the documented "
             "credentials-only archive",
         )
@@ -11177,11 +11177,11 @@ def case_backup_types(product: MultiNodeProduct) -> Dict[str, Any]:
     private keys sit -- and the archive's own digest, and never a value.
     """
     case_id = BACKUP_CASE_ID
-    host = product.require_worker()
+    host = product.require_node()
     evidence: Dict[str, Any] = {"roles": {}}
     for role, container, label in (
-        ("master", host.target_name, "the Master"),
-        ("worker", host.worker_name, "the Worker"),
+        ("panel", host.target_name, "the Panel"),
+        ("node", host.node_name, "the Node"),
     ):
         type_name = BACKUP_TYPES[role]
         created = product.podman.exec_bash(
@@ -11252,7 +11252,7 @@ def restore_step_script(step: str) -> str:
 
 
 def node_env_probe_script() -> str:
-    """The Worker environment's fingerprint, and nothing out of the file itself."""
+    """The Node environment's fingerprint, and nothing out of the file itself."""
     return (
         "set -u\n"
         f"digest=$(sha256sum {RESTORE_NODE_ENV} 2>/dev/null | awk '{{print $1}}')\n"
@@ -11285,17 +11285,17 @@ def parse_node_env_probe(output: str) -> Dict[str, str]:
 def require_node_env(
     case_id: str, label: str, facts: Dict[str, str], digest: str,
 ) -> None:
-    """The Worker environment is back to the exact bytes the archive captured."""
+    """The Node environment is back to the exact bytes the archive captured."""
     require(
         case_id,
         facts.get("digest") == digest and bool(digest),
-        f"{label}: the Worker environment hashes to {facts.get('digest')!r} instead of "
+        f"{label}: the Node environment hashes to {facts.get('digest')!r} instead of "
         f"the captured {digest!r}, so the restore did not restore its credentials",
     )
     require(
         case_id,
         facts.get("sentinel", "0") == "0",
-        f"{label}: the Worker environment still carries the injected "
+        f"{label}: the Node environment still carries the injected "
         f"{RESTORE_SENTINEL_KEY} marker, so the restore did not replace the file",
     )
     require(
@@ -11311,14 +11311,14 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
     The targets are the ones this run provisioned through the operator, so a
     restore is asked to put back state those very commands created. What the
     restore has to undo is chosen to be observable without reading a secret: a
-    client created through the Panel API and then deleted, and a Worker
+    client created through the Panel API and then deleted, and a Node
     environment file with one marker appended. Each archive is written by the
     product, each restore is the product's own command, and the verdict comes
-    from the Panel's API, the Worker's own unit, and every served outbound
+    from the Panel's API, the Node's own unit, and every served outbound
     carrying a payload again.
     """
     case_id = RESTORE_CASE_ID
-    host = product.require_worker()
+    host = product.require_node()
     evidence: Dict[str, Any] = {"roles": {}}
 
     # ---------------------------------------------------------------- capture
@@ -11360,41 +11360,41 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
         served and all(entry.get("status") == 200 for entry in served.values()),
         f"the captured client was not served every representation: {served}",
     )
-    evidence["roles"]["master"] = {
+    evidence["roles"]["panel"] = {
         "users_in_archive": capture_facts.get("users_in_archive"),
         "create_status": capture_facts.get("create_status"),
         "representations": served,
     }
 
-    # ------------------------------------------------------------- the Worker
+    # ------------------------------------------------------------- the Node
     before = product.podman.exec_bash(
-        host.worker_name, node_env_probe_script(), check=False,
+        host.node_name, node_env_probe_script(), check=False,
         timeout=RESTORE_STEP_TIMEOUT_SECONDS,
     )
     require(
         case_id,
         before.returncode == 0,
-        f"the Worker environment probe exited {before.returncode}: "
+        f"the Node environment probe exited {before.returncode}: "
         f"{(before.stderr or '').strip()[-400:]}",
     )
     env_before = parse_node_env_probe(before.stdout or "")
     require(
         case_id,
         bool(env_before.get("digest")),
-        f"the Worker environment probe reported no digest: {(before.stdout or '').strip()[:200]}",
+        f"the Node environment probe reported no digest: {(before.stdout or '').strip()[:200]}",
     )
     require(
         case_id,
         env_before.get("sentinel", "0") == "0",
-        "the Worker environment already carries the restore marker, so the case cannot "
+        "the Node environment already carries the restore marker, so the case cannot "
         "tell whether the restore replaced the file",
     )
 
     # ---------------------------------------------------------------- backups
     archives: Dict[str, str] = {}
     for role, container, type_name in (
-        ("master", host.target_name, "panel"),
-        ("worker", host.worker_name, "node"),
+        ("panel", host.target_name, "panel"),
+        ("node", host.node_name, "node"),
     ):
         created = product.podman.exec_bash(
             container, backup_script(type_name), check=False,
@@ -11452,31 +11452,31 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
     )
 
     marked = product.podman.exec_bash(
-        host.worker_name,
+        host.node_name,
         f"printf '%s\\n' '{RESTORE_SENTINEL_KEY}=1' >> {RESTORE_NODE_ENV}\n",
         check=False, timeout=RESTORE_STEP_TIMEOUT_SECONDS,
     )
     require(
         case_id,
         marked.returncode == 0,
-        f"the case could not mark the Worker environment: {(marked.stderr or '').strip()[-400:]}",
+        f"the case could not mark the Node environment: {(marked.stderr or '').strip()[-400:]}",
     )
     edited = product.podman.exec_bash(
-        host.worker_name, node_env_probe_script(), check=False,
+        host.node_name, node_env_probe_script(), check=False,
         timeout=RESTORE_STEP_TIMEOUT_SECONDS,
     )
     env_edited = parse_node_env_probe(edited.stdout or "")
     require(
         case_id,
         env_edited.get("sentinel") == "1" and env_edited.get("digest") != env_before["digest"],
-        f"the Worker environment did not change after the injected marker: {env_edited}",
+        f"the Node environment did not change after the injected marker: {env_edited}",
     )
 
     # --------------------------------------------------------------- restores
     restored: Dict[str, Any] = {}
     for role, container, type_name in (
-        ("master", host.target_name, "panel"),
-        ("worker", host.worker_name, "node"),
+        ("panel", host.target_name, "panel"),
+        ("node", host.node_name, "node"),
     ):
         result = product.podman.exec_bash(
             container,
@@ -11547,7 +11547,7 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
     )
 
     after = product.podman.exec_bash(
-        host.worker_name, node_env_probe_script(), check=False,
+        host.node_name, node_env_probe_script(), check=False,
         timeout=RESTORE_STEP_TIMEOUT_SECONDS,
     )
     require_node_env(case_id, "after the restore", parse_node_env_probe(after.stdout or ""),
@@ -11555,12 +11555,12 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
 
     # The engines are only ready when a payload really leaves: the client's
     # payloads are fetched here so the readiness wait has something to send.
-    product.master.subscription_payloads(case_id)
+    product.panel.subscription_payloads(case_id)
     nodes = product.wait_for_nodes(case_id, expected=2)
-    traffic = product.master.wait_tunnel_ready(case_id)
+    traffic = product.panel.wait_tunnel_ready(case_id)
 
     after_facts = parse_node_env_probe(after.stdout or "")
-    evidence["roles"]["worker"] = {
+    evidence["roles"]["node"] = {
         "environment_sha256": env_before["digest"],
         "environment_restored": after_facts.get("digest") == env_before["digest"],
         "unit": after_facts.get("active"),
@@ -11589,7 +11589,7 @@ def cover_probe_matrix(server_ip: str, other_ip: str) -> Sequence[Dict[str, Any]
     it, so the pair is steered towards that role's own address and the refusal
     has to name exactly the half the zone failed to answer.
     """
-    apex = topology.COVER_APEX
+    apex = topology.COVER_DOMAIN
     return (
         {
             "label": "www_missing",
@@ -11625,7 +11625,7 @@ def cover_probe_zone(host: topology.MultiNodeTopology,
     """
     data = json.loads(json.dumps(host.zone()))
     published = data["records"]
-    apex = topology.COVER_APEX
+    apex = topology.COVER_DOMAIN
     for name in (apex, f"www.{apex}"):
         published.pop(name, None)
     for name, values in records.items():
@@ -11637,7 +11637,7 @@ def cover_published_answers(zone: Dict[str, Any]) -> Dict[str, str]:
     """The zone's own A answers for the apex pair, as the resolver reports them."""
     records = zone.get("records") or {}
     answers: Dict[str, str] = {}
-    for name in (topology.COVER_APEX, f"www.{topology.COVER_APEX}"):
+    for name in (topology.COVER_DOMAIN, f"www.{topology.COVER_DOMAIN}"):
         addresses = (records.get(name) or {}).get("A") or [""]
         answers[name] = str(addresses[0])
     return answers
@@ -11654,14 +11654,14 @@ def cover_probe_script(role: str, probe: Dict[str, Any],
     handed to the decision. What the resolver finally answered is printed either
     way, so a pair that never settled is still reported rather than hidden.
 
-    The Master hands the settled pair to its decision. The Worker has none: the
+    The Panel hands the settled pair to its decision. The Node has none: the
     same probe proves that no steering of the apex makes it name one, and reports
     any apex function its payload still defines.
     """
-    apex = topology.COVER_APEX
+    apex = topology.COVER_DOMAIN
     www = f"www.{apex}"
     answers = probe["answers"]
-    if role == "master":
+    if role == "panel":
         prologue = f"{cover_decision_loader(role)}\n{cover_selection_exports(role)}"
         decision = (
             f"decided=$(cover_domain_for {shlex.quote(probe['domain'])} "
@@ -11671,8 +11671,8 @@ def cover_probe_script(role: str, probe: Dict[str, Any],
             f"printf 'decision\\t%s\\t%s\\t%s\\n' {shlex.quote(probe['domain'])} "
             "\"$decided\" \"$reason\""
         )
-    elif role == "worker":
-        prologue = worker_apex_absence_lines()
+    elif role == "node":
+        prologue = node_apex_absence_lines()
         decision = (
             f"printf 'decision\\t%s\\t\\t\\n' {shlex.quote(probe['domain'])}"
         )
@@ -11707,15 +11707,15 @@ def cover_state_script(role: str, domain: str, server_ip: str,
     The case steered the zone and then restored it, so the pair is read the same
     way a probe reads it: flushed and retried until the restored answers are live.
     The vhost claims are read from both directories NGINX loads, and the lineage
-    is read from the certificate files themselves, so "no partial decoy" and "no
+    is read from the certificate files themselves, so "no partial cover" and "no
     lineage issued" are facts about the deployable state rather than about the
     decision's wording.
 
-    Both roles read the selected apex pair: the Master decides it, and the Worker
+    Both roles read the selected apex pair: the Panel decides it, and the Node
     reads the same names to prove that nothing on it claims or received them.
     """
-    apex = topology.COVER_APEX
-    if role == "master":
+    apex = topology.COVER_DOMAIN
+    if role == "panel":
         prologue = f"{cover_decision_loader(role)}\n{cover_selection_exports(role)}"
         decide = (
             f"decision_apex=$(cover_domain_for {shlex.quote(domain)} \"$server_ip\" "
@@ -11725,8 +11725,8 @@ def cover_state_script(role: str, domain: str, server_ip: str,
             f"printf 'decision\\t%s\\t%s\\t%s\\n' {shlex.quote(domain)} "
             "\"$decision_apex\" \"$decision_reason\""
         )
-    elif role == "worker":
-        prologue = worker_apex_absence_lines()
+    elif role == "node":
+        prologue = node_apex_absence_lines()
         decide = f"printf 'decision\\t%s\\t\\t\\n' {shlex.quote(domain)}"
     else:
         raise ValueError(f"unknown cover-domain role: {role!r}")
@@ -11809,25 +11809,25 @@ def cover_decision_for(case_id: str, role: str, domain: str, facts: Dict[str, An
     return decision or {}
 
 
-def require_worker_apex_absent(case_id: str, label: str, facts: Dict[str, Any]) -> None:
-    """A Worker has no apex to decide, so neither its payload nor its answer may name one.
+def require_node_apex_absent(case_id: str, label: str, facts: Dict[str, Any]) -> None:
+    """A Node has no apex to decide, so neither its payload nor its answer may name one.
 
     The state and decision readers both feed this: an apex function left in the
-    installed payload and a decision that named an apex are the two ways a Worker
-    would take a name the Master selected, and each has to be reported as its own
+    installed payload and a decision that named an apex are the two ways a Node
+    would take a name the Panel selected, and each has to be reported as its own
     defect instead of only failing later through a missing route.
     """
     require(
         case_id,
         facts["apexfile"] == "",
-        f"{label} could not read its installed payload {WORKER_PAYLOAD!r}, so "
+        f"{label} could not read its installed payload {NODE_PAYLOAD!r}, so "
         "'no apex function' would be an answer about a missing file",
     )
     require(
         case_id,
         facts["apexdef"] == [],
-        f"{label}'s payload still defines the cover-apex decision "
-        f"{facts['apexdef']!r} although a Worker owns no apex",
+        f"{label}'s payload still defines the cover-domain decision "
+        f"{facts['apexdef']!r} although a Node owns no apex",
     )
     decided = {
         domain: entry for domain, entry in facts["decisions"].items()
@@ -11836,7 +11836,7 @@ def require_worker_apex_absent(case_id: str, label: str, facts: Dict[str, Any]) 
     require(
         case_id,
         not decided,
-        f"{label} decided a cover apex it does not own: {decided}",
+        f"{label} decided a cover domain it does not own: {decided}",
     )
 
 
@@ -11844,7 +11844,7 @@ def cover_refusal_message(names: Sequence[str], server_ip: str) -> str:
     """The operator-facing refusal, worded the way the product words it."""
     verb = "do not resolve" if len(names) > 1 else "does not resolve"
     return (
-        f"Camouflage apex disabled — {' '.join(names)} {verb} to {server_ip}, "
+        f"Cover domain disabled — {' '.join(names)} {verb} to {server_ip}, "
         "so HTTP-01 would fail."
     )
 
@@ -11903,7 +11903,7 @@ def require_cover_probe(case_id: str, role: str, probe: Dict[str, Any],
     }
 
 
-def require_worker_probe(case_id: str, role: str, probe: Dict[str, Any],
+def require_node_probe(case_id: str, role: str, probe: Dict[str, Any],
                          facts: Dict[str, Any]) -> Dict[str, Any]:
     """A steered probe on the role that has no apex: it never decides one.
 
@@ -11931,7 +11931,7 @@ def require_worker_probe(case_id: str, role: str, probe: Dict[str, Any],
         "shows no steering at all",
     )
     decision = cover_decision_for(case_id, role, probe["domain"], facts)
-    require_worker_apex_absent(case_id, role, facts)
+    require_node_apex_absent(case_id, role, facts)
     require(
         case_id,
         decision.get("reason") == "",
@@ -11948,7 +11948,7 @@ def require_worker_probe(case_id: str, role: str, probe: Dict[str, Any],
 
 def require_cover_rendered(case_id: str, role: str, domain: str, apex: str,
                            server_ip: str, facts: Dict[str, Any]) -> Dict[str, Any]:
-    """Both halves resolve here, so the decoy, the page and the lineage exist."""
+    """Both halves resolve here, so the cover, the page and the lineage exist."""
     require(
         case_id,
         server_ip in facts["self"],
@@ -11989,7 +11989,7 @@ def require_cover_rendered(case_id: str, role: str, domain: str, apex: str,
     require(
         case_id,
         covering,
-        f"{role} holds no certificate covering both {apex} and www.{apex}, so the decoy "
+        f"{role} holds no certificate covering both {apex} and www.{apex}, so the cover "
         f"would serve a lineage ACME cannot validate: {sans}",
     )
     return {
@@ -12001,17 +12001,17 @@ def require_cover_rendered(case_id: str, role: str, domain: str, apex: str,
     }
 
 
-def require_worker_owns_no_apex(case_id: str, role: str, domain: str, apex: str,
+def require_node_owns_no_apex(case_id: str, role: str, domain: str, apex: str,
                                 server_ip: str, answers: Dict[str, str],
                                 reality: str, facts: Dict[str, Any]) -> Dict[str, Any]:
-    """A Worker never takes the apex the Master selected, whatever the zone says.
+    """A Node never takes the apex the Panel selected, whatever the zone says.
 
-    This is the Worker's half of the restored read, and it is the opposite claim
-    to the Master's: not "the apex is rendered" but "nothing here is". The zone
+    This is the Node's half of the restored read, and it is the opposite claim
+    to the Panel's: not "the apex is rendered" but "nothing here is". The zone
     has to be the restored one — otherwise the run would be evidence about a
     steering, not about the installation — and then no vhost may claim either half
-    of the pair, no installed lineage may name it, and the camouflage vhost must
-    carry exactly the camouflage name its site was rendered for.
+    of the pair, no installed lineage may name it, and the cover vhost must
+    carry exactly the cover name its site was rendered for.
     """
     for name, expected in answers.items():
         require(
@@ -12020,27 +12020,27 @@ def require_worker_owns_no_apex(case_id: str, role: str, domain: str, apex: str,
             f"{role}: {name} resolves to {facts['resolved'].get(name, '')!r} instead of "
             f"{expected!r}, so this run cannot show the installed state",
         )
-    require_worker_apex_absent(case_id, role, facts)
+    require_node_apex_absent(case_id, role, facts)
     claimed = [name for claim in facts["claims"] for name in cover_claim_names(claim)]
     for name in (apex, f"www.{apex}"):
         require(
             case_id,
             name not in claimed,
             f"{role} owns no apex but a vhost still claims {name}, leaving a partial "
-            f"decoy or a stale sites-enabled entry: {claimed}",
+            f"cover or a stale sites-enabled entry: {claimed}",
         )
-    decoy = [claim for claim in facts["claims"] if "gowave-worker-decoy.conf" in claim]
+    cover = [claim for claim in facts["claims"] if "gowave-node-cover.conf" in claim]
     require(
         case_id,
-        decoy,
-        f"{role} has no camouflage vhost, so the site it serves has no name of its "
+        cover,
+        f"{role} has no cover vhost, so the site it serves has no name of its "
         f"own: {facts['claims']}",
     )
-    decoy_names = [name for claim in decoy for name in cover_claim_names(claim)]
+    cover_names = [name for claim in cover for name in cover_claim_names(claim)]
     require(
         case_id,
-        decoy_names == [reality],
-        f"{role}'s camouflage vhost has to name only {reality!r}: {decoy_names}",
+        cover_names == [reality],
+        f"{role}'s cover vhost has to name only {reality!r}: {cover_names}",
     )
     sans = {path: cover_lineage_sans(text) for path, text in facts["lineages"].items()}
     covering = [
@@ -12051,12 +12051,12 @@ def require_worker_owns_no_apex(case_id: str, role: str, domain: str, apex: str,
         case_id,
         not covering,
         f"{role} owns no apex but holds a lineage naming it ({covering}), so the "
-        f"Master's names would be issued on the wrong host: {sans}",
+        f"Panel's names would be issued on the wrong host: {sans}",
     )
     return {
         "server_ip": server_ip,
         "apex_rendered": "",
-        "decoy_names": decoy_names,
+        "cover_names": cover_names,
         "claimed_names": claimed,
         "lineages": sans,
     }
@@ -12068,34 +12068,34 @@ def case_cover_unresolved(product: MultiNodeProduct) -> Dict[str, Any]:
     The install publishes one apex pair for the cluster, so a single run cannot
     show what a half-missing pair refuses unless the fixture zone is steered. The
     apex is a name the deployment selected, so a probe domain cannot carry one of
-    its own: the probes steer the installed pair itself instead. The Master is
+    its own: the probes steer the installed pair itself instead. The Panel is
     asked three times — once with `www.<apex>` withheld, once with the apex
     withheld, once with both answered elsewhere — and every probe must refuse,
     name exactly the records that did not resolve, and render nothing.
 
-    The Worker is asked the same three steered pairs, and its answer is the same
+    The Node is asked the same three steered pairs, and its answer is the same
     each time: it has no apex decision in its payload, so no zone content makes it
-    name one. A Worker that started rendering the Master's names would be issuing
+    name one. A Node that started rendering the Panel's names would be issuing
     a lineage for a name it cannot validate from its own port 80.
 
     The installed apex is then read on both roles against the restored zone: the
-    Master holds the address and must show a rendered page, a claiming vhost and a
-    lineage covering the pair, while the Worker must claim neither half and hold
+    Panel holds the address and must show a rendered page, a claiming vhost and a
+    lineage covering the pair, while the Node must claim neither half and hold
     no lineage naming one. The zone is restored before the case returns, because
     the cases after it resolve the installed names.
     """
     case_id = COVER_UNRESOLVED_CASE_ID
-    host = product.require_worker()
-    master_ip = str(host.plan.target_ip)
-    worker_ip = str(host.plan.worker_ip)
+    host = product.require_node()
+    panel_ip = str(host.plan.target_ip)
+    node_ip = str(host.plan.node_ip)
     other_ip = str(host.plan.echo_ip)
     base_zone = host.zone()
-    evidence: Dict[str, Any] = {"installed_cover_domain": topology.COVER_APEX}
+    evidence: Dict[str, Any] = {"installed_cover_domain": topology.COVER_DOMAIN}
     try:
         probe_evidence: Dict[str, Any] = {}
         for key, label, container, server_ip in (
-            ("master", "the Master", host.target_name, master_ip),
-            ("worker", "the Worker", host.worker_name, worker_ip),
+            ("panel", "the Panel", host.target_name, panel_ip),
+            ("node", "the Node", host.node_name, node_ip),
         ):
             seen: Dict[str, Any] = {}
             for probe in cover_probe_matrix(server_ip, other_ip):
@@ -12110,8 +12110,8 @@ def case_cover_unresolved(product: MultiNodeProduct) -> Dict[str, Any]:
                     f"{(steered.stderr or '').strip()[-500:]}",
                 )
                 facts = parse_cover_state(steered.stdout or "")
-                checked = (require_cover_probe if key == "master"
-                           else require_worker_probe)
+                checked = (require_cover_probe if key == "panel"
+                           else require_node_probe)
                 seen[probe["label"]] = checked(case_id, label, probe, facts)
             probe_evidence[key] = seen
         evidence["probes"] = probe_evidence
@@ -12119,12 +12119,12 @@ def case_cover_unresolved(product: MultiNodeProduct) -> Dict[str, Any]:
         host.write_dns_zone(base_zone)
         restored = cover_published_answers(base_zone)
         for key, label, container, domain, server_ip, answers, rendered in (
-            ("master", "the Master", host.target_name, topology.PANEL_DOMAIN, master_ip,
-             {topology.COVER_APEX: master_ip,
-              f"www.{topology.COVER_APEX}": master_ip}, True),
-            ("worker", "the Worker", host.worker_name, host.worker_domain, worker_ip,
-             {topology.COVER_APEX: master_ip,
-              f"www.{topology.COVER_APEX}": master_ip}, False),
+            ("panel", "the Panel", host.target_name, topology.PANEL_DOMAIN, panel_ip,
+             {topology.COVER_DOMAIN: panel_ip,
+              f"www.{topology.COVER_DOMAIN}": panel_ip}, True),
+            ("node", "the Node", host.node_name, host.node_domain, node_ip,
+             {topology.COVER_DOMAIN: panel_ip,
+              f"www.{topology.COVER_DOMAIN}": panel_ip}, False),
         ):
             state = product.podman.exec_bash(
                 container, cover_state_script(key, domain, server_ip, restored),
@@ -12139,12 +12139,12 @@ def case_cover_unresolved(product: MultiNodeProduct) -> Dict[str, Any]:
             facts = parse_cover_state(state.stdout or "")
             if rendered:
                 evidence[key] = require_cover_rendered(
-                    case_id, label, domain, topology.COVER_APEX, server_ip, facts,
+                    case_id, label, domain, topology.COVER_DOMAIN, server_ip, facts,
                 )
             else:
-                evidence[key] = require_worker_owns_no_apex(
-                    case_id, label, domain, topology.COVER_APEX, server_ip, answers,
-                    host.worker_reality_domain, facts,
+                evidence[key] = require_node_owns_no_apex(
+                    case_id, label, domain, topology.COVER_DOMAIN, server_ip, answers,
+                    host.node_reality_domain, facts,
                 )
     finally:
         # A restore failure must not replace the error the case is reporting, and
@@ -12158,34 +12158,34 @@ def case_cover_unresolved(product: MultiNodeProduct) -> Dict[str, Any]:
     return evidence
 
 
-def case_worker_outage(product: MultiNodeProduct) -> Dict[str, Any]:
-    """MN-OUTAGE: stopping the Worker degrades the cluster, and removing the fault restores it.
+def case_node_outage(product: MultiNodeProduct) -> Dict[str, Any]:
+    """MN-OUTAGE: stopping the Node degrades the cluster, and removing the fault restores it.
 
     One subscription is seen three times. It has to carry a payload *before* the
     fault, or a refusal afterwards says nothing about the fault. It has to be
-    refused while the Worker's own unit is stopped and the Panel has noticed,
-    while the Master keeps delivering — a cluster-wide silence would be an outage
+    refused while the Node's own unit is stopped and the Panel has noticed,
+    while the Panel keeps delivering — a cluster-wide silence would be an outage
     of the test rather than the degradation this case claims. And after the unit
-    is started again the same captured payload has to transfer through the Worker
+    is started again the same captured payload has to transfer through the Node
     once more, with no client re-import and no reseeding.
 
     The fault is the case's own to remove: the unit is restored even when a
     check fails, so a defect here cannot turn every later case into evidence
     about a cluster left broken.
     """
-    host = product.require_worker()
+    host = product.require_node()
     # Nothing is re-fetched after the fault: the client's payload is the one the
     # Panel issued while the cluster was still healthy.
-    product.master.subscription_payloads(OUTAGE_CASE_ID)
-    inbound, client = product.worker_tuple()
+    product.panel.subscription_payloads(OUTAGE_CASE_ID)
+    inbound, client = product.node_tuple()
 
     baseline = product.node_transfer(
-        OUTAGE_CASE_ID, "worker", inbound, client, expect_refusal=True,
+        OUTAGE_CASE_ID, "node", inbound, client, expect_refusal=True,
     )
     require(
         OUTAGE_CASE_ID,
         baseline.get("delivered"),
-        f"the Worker never carried a payload before the fault, so a refusal afterwards "
+        f"the Node never carried a payload before the fault, so a refusal afterwards "
         f"would not be the outage's: {baseline.get('reason', '')}",
     )
     require(
@@ -12193,57 +12193,57 @@ def case_worker_outage(product: MultiNodeProduct) -> Dict[str, Any]:
         baseline.get("status") == 200
         and baseline.get("request_id_match")
         and baseline.get("body_match"),
-        f"the Worker's baseline transfer returned {baseline.get('status')!r} without the "
+        f"the Node's baseline transfer returned {baseline.get('status')!r} without the "
         "endpoint echoing the payload",
     )
     require(
         OUTAGE_CASE_ID,
-        baseline.get("source_ip") == host.plan.data_worker_ip,
+        baseline.get("source_ip") == host.plan.data_node_ip,
         f"the baseline payload left from {baseline.get('source_ip')!r} instead of the "
-        f"Worker's own data address {host.plan.data_worker_ip}, so it did not traverse it",
+        f"Node's own data address {host.plan.data_node_ip}, so it did not traverse it",
     )
 
-    stopped = product.worker_service("stop", OUTAGE_CASE_ID)
+    stopped = product.node_service("stop", OUTAGE_CASE_ID)
     require(
         OUTAGE_CASE_ID,
         stopped.get("returncode") == 0,
-        f"`systemctl stop {WORKER_UNIT}` on the Worker exited {stopped.get('returncode')!r}: "
+        f"`systemctl stop {NODE_UNIT}` on the Node exited {stopped.get('returncode')!r}: "
         f"{stopped.get('detail') or 'no output'}",
     )
     require(
         OUTAGE_CASE_ID,
         stopped.get("state") != "active",
-        f"{WORKER_UNIT} still reports {stopped.get('state')!r} after `systemctl stop`, so "
-        "the Worker was never taken down",
+        f"{NODE_UNIT} still reports {stopped.get('state')!r} after `systemctl stop`, so "
+        "the Node was never taken down",
     )
 
     offline_at = time.monotonic()
     try:
-        product.wait_for_worker_connection(OUTAGE_CASE_ID, False, OUTAGE_TIMEOUT_SECONDS)
+        product.wait_for_node_connection(OUTAGE_CASE_ID, False, OUTAGE_TIMEOUT_SECONDS)
         degraded = product.cluster_facts(OUTAGE_CASE_ID)
-        offline = panel_node(degraded, topology.WORKER_NODE_NAME, OUTAGE_CASE_ID)
-        master_record = panel_node(degraded, LOCAL_NODE_NAME, OUTAGE_CASE_ID)
+        offline = panel_node(degraded, topology.NODE_NODE_NAME, OUTAGE_CASE_ID)
+        panel_record = panel_node(degraded, LOCAL_NODE_NAME, OUTAGE_CASE_ID)
         require(
             OUTAGE_CASE_ID,
-            master_record.get("connected") is True,
-            "the Master's own node is reported offline too, so this is a cluster outage "
-            "rather than the Worker's",
+            panel_record.get("connected") is True,
+            "the Panel's own node is reported offline too, so this is a cluster outage "
+            "rather than the Node's",
         )
         offline_seconds = round(time.monotonic() - offline_at, 1)
 
         refused = product.node_transfer(
-            OUTAGE_CASE_ID, "worker", inbound, client, expect_refusal=True,
+            OUTAGE_CASE_ID, "node", inbound, client, expect_refusal=True,
         )
         require(
             OUTAGE_CASE_ID,
             refused.get("delivered") is False,
-            f"the stopped Worker still carried a payload through {inbound['id']} "
+            f"the stopped Node still carried a payload through {inbound['id']} "
             f"(status {refused.get('status')!r}), so its unit was not what served it",
         )
 
-        master_inbound, master_client = product.master_tuple()
+        panel_inbound, panel_client = product.panel_tuple()
         control = product.node_transfer(
-            OUTAGE_CASE_ID, "master", master_inbound, master_client, expect_refusal=True,
+            OUTAGE_CASE_ID, "panel", panel_inbound, panel_client, expect_refusal=True,
         )
         require(
             OUTAGE_CASE_ID,
@@ -12251,30 +12251,30 @@ def case_worker_outage(product: MultiNodeProduct) -> Dict[str, Any]:
             and control.get("status") == 200
             and control.get("request_id_match")
             and control.get("body_match"),
-            f"the Master stopped delivering at the same time as the Worker, so the "
-            f"refusal cannot be attributed to the Worker: {control.get('reason', '')}",
+            f"the Panel stopped delivering at the same time as the Node, so the "
+            f"refusal cannot be attributed to the Node: {control.get('reason', '')}",
         )
     finally:
-        restored = product.worker_service("start", OUTAGE_CASE_ID)
+        restored = product.node_service("start", OUTAGE_CASE_ID)
 
     require(
         OUTAGE_CASE_ID,
         restored.get("returncode") == 0 and restored.get("state") == "active",
-        f"`systemctl start {WORKER_UNIT}` left the Worker at {restored.get('state')!r} "
+        f"`systemctl start {NODE_UNIT}` left the Node at {restored.get('state')!r} "
         f"(exit {restored.get('returncode')!r}): {restored.get('detail') or 'no output'}",
     )
 
     recovered_at = time.monotonic()
-    product.wait_for_worker_connection(OUTAGE_CASE_ID, True, RESTART_TIMEOUT_SECONDS)
-    # A connected node is not yet a serving one: the Master's own control dial has
-    # to come back before the Panel can re-apply the Worker's users.
-    healthy = product.wait_for_worker_peer(OUTAGE_CASE_ID, RESTART_TIMEOUT_SECONDS)
+    product.wait_for_node_connection(OUTAGE_CASE_ID, True, RESTART_TIMEOUT_SECONDS)
+    # A connected node is not yet a serving one: the Panel's own control dial has
+    # to come back before the Panel can re-apply the Node's users.
+    healthy = product.wait_for_node_peer(OUTAGE_CASE_ID, RESTART_TIMEOUT_SECONDS)
 
     attempt: Dict[str, Any] = {}
 
     def delivers() -> bool:
         facts = product.node_transfer(
-            OUTAGE_CASE_ID, "worker", inbound, client, expect_refusal=True,
+            OUTAGE_CASE_ID, "node", inbound, client, expect_refusal=True,
         )
         attempt.clear()
         attempt.update(facts)
@@ -12287,36 +12287,36 @@ def case_worker_outage(product: MultiNodeProduct) -> Dict[str, Any]:
 
     delivered = wait_until(
         delivers, RESTART_TIMEOUT_SECONDS,
-        f"{OUTAGE_CASE_ID} Worker data plane after recovery",
+        f"{OUTAGE_CASE_ID} Node data plane after recovery",
         interval_seconds=RECOVERY_INTERVAL_SECONDS,
     )
     require(
         OUTAGE_CASE_ID,
         delivered,
-        f"the Worker never carried the same subscription again within "
+        f"the Node never carried the same subscription again within "
         f"{RESTART_TIMEOUT_SECONDS}s of its unit coming back: "
         f"{attempt.get('reason') or attempt.get('status') or 'no transfer completed'}",
     )
     require(
         OUTAGE_CASE_ID,
-        attempt.get("source_ip") == host.plan.data_worker_ip,
+        attempt.get("source_ip") == host.plan.data_node_ip,
         f"the recovered payload left from {attempt.get('source_ip')!r} instead of the "
-        f"Worker's data address {host.plan.data_worker_ip}",
+        f"Node's data address {host.plan.data_node_ip}",
     )
     return {
-        "worker_inbound": inbound["id"],
-        "worker_client": client,
+        "node_inbound": inbound["id"],
+        "node_client": client,
         "baseline_status": baseline.get("status"),
         "baseline_source_ip": baseline.get("source_ip"),
-        "worker_unit_after_stop": stopped.get("state"),
-        "worker_unit_after_start": restored.get("state"),
-        "panel_worker_offline": offline.get("connected") is False,
-        "panel_master_connected": master_record.get("connected") is True,
+        "node_unit_after_stop": stopped.get("state"),
+        "node_unit_after_start": restored.get("state"),
+        "panel_node_offline": offline.get("connected") is False,
+        "panel_panel_connected": panel_record.get("connected") is True,
         "offline_seconds": offline_seconds,
         "refused_status": refused.get("status"),
         "refused_reason": (refused.get("reason") or "")[:160],
-        "master_control_status": control.get("status"),
-        "master_control_source_ip": control.get("source_ip"),
+        "panel_control_status": control.get("status"),
+        "panel_control_source_ip": control.get("source_ip"),
         "control_peers": ",".join(healthy.get("peers") or []),
         "control_plane_seconds": healthy.get("peer_wait_seconds"),
         "recovered_source_ip": attempt.get("source_ip"),
@@ -12324,49 +12324,49 @@ def case_worker_outage(product: MultiNodeProduct) -> Dict[str, Any]:
     }
 
 
-def case_worker_restart(product: MultiNodeProduct) -> Dict[str, Any]:
-    """MN-RESTART: restarting the Worker's unit is maintenance, not a re-registration.
+def case_node_restart(product: MultiNodeProduct) -> Dict[str, Any]:
+    """MN-RESTART: restarting the Node's unit is maintenance, not a re-registration.
 
     The restart is bounded the way an operator would bound it, and the Panel's
     own record is what proves the node stayed the node: the same registry uuid,
     endpoint, assigned inbounds and version, connected again. The main PID is read
-    on the Worker itself, because a Panel that never noticed the blip would let
+    on the Node itself, because a Panel that never noticed the blip would let
     the whole case pass without a restart ever happening. The subscription
-    captured before the restart then has to carry a payload through the Worker
+    captured before the restart then has to carry a payload through the Node
     again — no client re-import, no new credentials, no reseeding.
     """
-    host = product.require_worker()
-    product.master.subscription_payloads(RESTART_CASE_ID)
-    inbound, client = product.worker_tuple()
-    before = product.wait_for_worker_report(RESTART_CASE_ID)
-    before_pid = product.worker_main_pid(RESTART_CASE_ID)
+    host = product.require_node()
+    product.panel.subscription_payloads(RESTART_CASE_ID)
+    inbound, client = product.node_tuple()
+    before = product.wait_for_node_report(RESTART_CASE_ID)
+    before_pid = product.node_main_pid(RESTART_CASE_ID)
     require(
         RESTART_CASE_ID,
         before_pid not in ("", "0"),
-        f"the Worker's unit reported no main PID before the restart ({before_pid!r}), so the "
+        f"the Node's unit reported no main PID before the restart ({before_pid!r}), so the "
         "restart could not be told from a unit that was never running",
     )
 
-    restarted = product.worker_service("restart", RESTART_CASE_ID)
+    restarted = product.node_service("restart", RESTART_CASE_ID)
     require(
         RESTART_CASE_ID,
         restarted.get("returncode") == 0,
-        f"`systemctl restart {WORKER_UNIT}` on the Worker exited {restarted.get('returncode')!r}: "
+        f"`systemctl restart {NODE_UNIT}` on the Node exited {restarted.get('returncode')!r}: "
         f"{restarted.get('detail') or 'no output'}",
     )
     require(
         RESTART_CASE_ID,
         restarted.get("state") == "active",
-        f"{WORKER_UNIT} reports {restarted.get('state')!r} right after the restart",
+        f"{NODE_UNIT} reports {restarted.get('state')!r} right after the restart",
     )
     require(
         RESTART_CASE_ID,
         restarted.get("main_pid") not in ("", "0", before_pid),
-        f"{WORKER_UNIT} kept main PID {before_pid!r} across the restart, so no new node "
+        f"{NODE_UNIT} kept main PID {before_pid!r} across the restart, so no new node "
         "process was started",
     )
 
-    after = product.wait_for_worker_connection(RESTART_CASE_ID, True, RESTART_TIMEOUT_SECONDS)
+    after = product.wait_for_node_connection(RESTART_CASE_ID, True, RESTART_TIMEOUT_SECONDS)
     changed = [
         f"{field}: {before.get(field)!r} -> {after.get(field)!r}"
         for field in ("uuid", "address", "port", "profile")
@@ -12375,18 +12375,18 @@ def case_worker_restart(product: MultiNodeProduct) -> Dict[str, Any]:
     require(
         RESTART_CASE_ID,
         not changed,
-        "the restart re-registered the Worker instead of restarting it: " + "; ".join(changed),
+        "the restart re-registered the Node instead of restarting it: " + "; ".join(changed),
     )
     require(
         RESTART_CASE_ID,
         (after.get("inbounds") or []) == (before.get("inbounds") or []),
-        f"the Panel now assigns the Worker {after.get('inbounds')} instead of the "
+        f"the Panel now assigns the Node {after.get('inbounds')} instead of the "
         f"{before.get('inbounds')} it was serving",
     )
     require(
         RESTART_CASE_ID,
         (after.get("versions") or {}).get("node") == (before.get("versions") or {}).get("node"),
-        f"the Panel records the Worker's node version as "
+        f"the Panel records the Node's node version as "
         f"{(after.get('versions') or {}).get('node')!r} after the restart, was "
         f"{(before.get('versions') or {}).get('node')!r}",
     )
@@ -12397,15 +12397,15 @@ def case_worker_restart(product: MultiNodeProduct) -> Dict[str, Any]:
         f"{(after.get('state') or {}).get('status_message')!r}",
     )
     # The Panel's flag survives a restart this short, so the dial has to be seen on
-    # the Worker itself before the case may call the control plane recovered.
-    healthy = product.wait_for_worker_peer(RESTART_CASE_ID, RESTART_TIMEOUT_SECONDS)
+    # the Node itself before the case may call the control plane recovered.
+    healthy = product.wait_for_node_peer(RESTART_CASE_ID, RESTART_TIMEOUT_SECONDS)
 
     recovered_at = time.monotonic()
     attempt: Dict[str, Any] = {}
 
     def delivers() -> bool:
         facts = product.node_transfer(
-            RESTART_CASE_ID, "worker", inbound, client, expect_refusal=True,
+            RESTART_CASE_ID, "node", inbound, client, expect_refusal=True,
         )
         attempt.clear()
         attempt.update(facts)
@@ -12418,25 +12418,25 @@ def case_worker_restart(product: MultiNodeProduct) -> Dict[str, Any]:
 
     delivered = wait_until(
         delivers, RESTART_TIMEOUT_SECONDS,
-        f"{RESTART_CASE_ID} Worker data plane after the restart",
+        f"{RESTART_CASE_ID} Node data plane after the restart",
         interval_seconds=RECOVERY_INTERVAL_SECONDS,
     )
     require(
         RESTART_CASE_ID,
         delivered,
-        f"the Worker never carried the subscription captured before the restart within "
+        f"the Node never carried the subscription captured before the restart within "
         f"{RESTART_TIMEOUT_SECONDS}s: "
         f"{attempt.get('reason') or attempt.get('status') or 'no transfer completed'}",
     )
     require(
         RESTART_CASE_ID,
-        attempt.get("source_ip") == host.plan.data_worker_ip,
+        attempt.get("source_ip") == host.plan.data_node_ip,
         f"the recovered payload left from {attempt.get('source_ip')!r} instead of the "
-        f"Worker's data address {host.plan.data_worker_ip}",
+        f"Node's data address {host.plan.data_node_ip}",
     )
     return {
-        "worker_inbound": inbound["id"],
-        "worker_client": client,
+        "node_inbound": inbound["id"],
+        "node_client": client,
         "unit_after_restart": restarted.get("state"),
         "main_pid_before": before_pid,
         "main_pid_after": restarted.get("main_pid"),
@@ -12458,19 +12458,19 @@ def data_plane_case(
     """Run one matrix tuple and keep the address its payload actually left from.
 
     The shared body already records the tuple's verdict for the count case; the
-    source address is the separate fact the egress case needs, so a Worker tuple
-    that left from the Master's address is caught by name instead of passing on
+    source address is the separate fact the egress case needs, so a Node tuple
+    that left from the Panel's address is caught by name instead of passing on
     the strength of a 200.
     """
-    # A Worker tuple is served by the Worker's core, not the Master's: passing it
+    # A Node tuple is served by the Node's core, not the Panel's: passing it
     # in keeps the client/server core comparison about the host that carried the
     # payload.
     case_id = matrix_data.case_id(
         product.matrix, matrix_data.MULTI_NODE, str(inbound["id"]), client, node=node,
     )
-    deployed_core = product.worker_core_version(case_id) if node == "worker" else ""
+    deployed_core = product.node_core_version(case_id) if node == "node" else ""
     evidence = aio._data_plane_case(
-        product.master, inbound, client, node=node, deployed_core=deployed_core,
+        product.panel, inbound, client, node=node, deployed_core=deployed_core,
     )
     product.record_data_plane_source(case_id, str(evidence.get("source_ip") or ""))
     return evidence
@@ -12486,38 +12486,38 @@ def case_packet_wrong_host(product: MultiNodeProduct) -> Dict[str, Any]:
     The sentence is short and absolute: if the VPS that was *not* supposed to serve
     the request captured matching inbound packets, the case is FAIL even though
     the payload left from the address the endpoint expected. Both nodes here serve
-    the same transport, so the only thing standing between a Worker tuple and a
-    Master one is which host the packets reached — and a runner that never
+    the same transport, so the only thing standing between a Node tuple and a
+    Panel one is which host the packets reached — and a runner that never
     compared the two captures would still report a 200, the right SNI, and the
     right egress address.
 
     The case produces that confusion the way the live runner would have suffered
-    it: a real Worker request, bracketed by both captures, judged as if the Master
+    it: a real Node request, bracketed by both captures, judged as if the Panel
     had carried it. Everything about the payload is correct, so a FAIL here can
     only come from the packet evidence, and the case requires both — the verdict
     and the harness assertion a failing case raises.
     """
-    host = product.master.require_installed()
+    host = product.panel.require_installed()
     inbound = matrix_data.inbound(product.matrix, "REALITY")
-    worker_tuple = matrix_data.case_id(
-        product.matrix, matrix_data.MULTI_NODE, str(inbound["id"]), "xray", node="worker",
+    node_tuple = matrix_data.case_id(
+        product.matrix, matrix_data.MULTI_NODE, str(inbound["id"]), "xray", node="node",
     )
 
-    measurement = product.master.bracket_request(
-        lambda: product.master.transfer_facts(
-            PKT_WRONG_HOST_CASE_ID, str(inbound["id"]), "xray", node="worker",
+    measurement = product.panel.bracket_request(
+        lambda: product.panel.transfer_facts(
+            PKT_WRONG_HOST_CASE_ID, str(inbound["id"]), "xray", node="node",
         ),
-        inbound, "worker", intended="master",
+        inbound, "node", intended="panel",
     )
     facts = ingress.evaluate(measurement)
     payload = measurement.request or {}
 
     require(PKT_WRONG_HOST_CASE_ID, payload.get("status") == 200,
-            f"the {worker_tuple} payload returned {payload.get('status')!r}, so this case would "
+            f"the {node_tuple} payload returned {payload.get('status')!r}, so this case would "
             "be reporting a broken transfer rather than a misplaced one")
-    require(PKT_WRONG_HOST_CASE_ID, payload.get("source_ip") == str(host.plan.data_worker_ip),
-            f"the payload left from {payload.get('source_ip')!r} instead of the Worker's "
-            f"{host.plan.data_worker_ip}, so the egress half of the sentence is not met")
+    require(PKT_WRONG_HOST_CASE_ID, payload.get("source_ip") == str(host.plan.data_node_ip),
+            f"the payload left from {payload.get('source_ip')!r} instead of the Node's "
+            f"{host.plan.data_node_ip}, so the egress half of the sentence is not met")
     require(PKT_WRONG_HOST_CASE_ID, facts["verdict"] == ingress.FAIL,
             f"a request the {facts['intended']} host did not carry came back "
             f"{facts['verdict']} instead of FAIL")
@@ -12535,13 +12535,13 @@ def case_packet_wrong_host(product: MultiNodeProduct) -> Dict[str, Any]:
             "would have been recorded as a pass")
 
     return {
-        "worker_tuple": worker_tuple,
+        "node_tuple": node_tuple,
         "intended_host": facts["intended"],
         "capturing_host": facts["other"],
         "capturing_matched": facts["other_matched"],
         "intended_matched": facts["intended_matched"],
         "egress_source_ip": payload.get("source_ip"),
-        "egress_expected": str(host.plan.data_worker_ip),
+        "egress_expected": str(host.plan.data_node_ip),
         "verdict": facts["verdict"],
         "reason": facts["reason"],
     }
@@ -12556,7 +12556,7 @@ def data_plane_cases(product: MultiNodeProduct) -> List[Tuple[str, Dict[str, Any
     Vision configuration gave it, which is what makes the count 16, 18 or 20.
     """
     cases = []
-    for node, node_vision in (("master", product.vision), ("worker", product.worker_vision)):
+    for node, node_vision in (("panel", product.vision), ("node", product.node_vision)):
         for inbound, client in matrix_data.tuples(product.matrix, node_vision):
             case_id = matrix_data.case_id(
                 product.matrix, matrix_data.MULTI_NODE, str(inbound["id"]), client, node=node,
@@ -12567,21 +12567,21 @@ def data_plane_cases(product: MultiNodeProduct) -> List[Tuple[str, Dict[str, Any
 
 def cases(
     podman: Any, distribution: str = "ubuntu-24.04",
-    vision: bool = False, worker_vision: bool = False,
+    vision: bool = False, node_vision: bool = False,
     adopted: Optional[topology.MultiNodeTopology] = None, source_run_id: str = "",
-    worker_registered: bool = False,
+    node_registered: bool = False,
 ) -> List[Case]:
-    """The Multi-Node suite: install, Worker provisioning, then observation.
+    """The Multi-Node suite: install, Node provisioning, then observation.
 
-    ``adopted`` is a kept run's Master, Worker and vantages rebuilt from its setup
-    record; the install and the Worker provisioning stay declared and an adopting
+    ``adopted`` is a kept run's Panel, Node and vantages rebuilt from its setup
+    record; the install and the Node provisioning stay declared and an adopting
     run refuses to select them, because both would provision a second time.
     """
     product = MultiNodeProduct(
-        podman, distribution, vision=vision, worker_vision=worker_vision,
+        podman, distribution, vision=vision, node_vision=node_vision,
     )
     if adopted is not None:
-        product.adopt(adopted, source_run_id, worker_registered=worker_registered)
+        product.adopt(adopted, source_run_id, node_registered=node_registered)
     data_plane = data_plane_cases(product)
     product.declare_data_plane([case_id for case_id, _inbound, _client, _node in data_plane])
     from tools.podman_e2e import distribution_cases
@@ -12599,20 +12599,20 @@ def cases(
              timeout_seconds=SSH_TRUST_TIMEOUT_SECONDS),
         # Two dispatches: the deployment the case is about, and the control that
         # repeats it on a disposable host with the pin opted out.
-        Case(NODE_ADD_CASE_ID, "multi-node", lambda context: case_worker_registration(product),
+        Case(NODE_ADD_CASE_ID, "multi-node", lambda context: case_node_registration(product),
              timeout_seconds=2 * topology.NODE_ADD_TIMEOUT_SECONDS + NODE_HEALTH_TIMEOUT_SECONDS),
-        # The Worker's own package transition: the shipped payload gains
+        # The Node's own package transition: the shipped payload gains
         # `systemd-resolved` before it downloads from nginx.org, and the policy
         # matrix must not lose DNS or claim a mode it did not apply.
-        Case(dot_policy.DOT_TRANSITION_WORKER_CASE_ID, "multi-node",
+        Case(dot_policy.DOT_TRANSITION_NODE_CASE_ID, "multi-node",
              lambda context: dot_policy.case_package_transition(
-                 product, role="worker", case_id=dot_policy.DOT_TRANSITION_WORKER_CASE_ID),
+                 product, role="node", case_id=dot_policy.DOT_TRANSITION_NODE_CASE_ID),
              timeout_seconds=dot_policy.DOT_TRANSITION_TIMEOUT_SECONDS),
-        # The environment contract: a Worker onboarded via environment variables
+        # The environment contract: a Node onboarded via environment variables
         # instead of positional arguments is registered correctly.
         Case(ENV_CONTRACT_CASE_ID, "multi-node", lambda context: case_env_contract(product),
              timeout_seconds=NODE_ADD_TIMEOUT_SECONDS + NODE_HEALTH_TIMEOUT_SECONDS),
-        # Partial success: one Worker fails, another succeeds, Panel continues.
+        # Partial success: one Node fails, another succeeds, Panel continues.
         Case(PARTIAL_SUCCESS_CASE_ID, "multi-node", lambda context: case_partial_success(product),
              timeout_seconds=WIZARD_OFFLINE_TIMEOUT_SECONDS),
         # The composed wizard above the same boundary: a plan card that refuses
@@ -12638,12 +12638,12 @@ def cases(
         # removed before it returns and the country it writes is restored.
         Case(NODE_NAME_CASE_ID, "multi-node", lambda context: case_node_name(product),
              timeout_seconds=NODE_NAME_CASE_TIMEOUT_SECONDS),
-        Case(MASTER_ADDRESS_CASE_ID, "multi-node", lambda context: case_master_address(product),
+        Case(PANEL_ADDRESS_CASE_ID, "multi-node", lambda context: case_panel_address(product),
              timeout_seconds=300),
         # The pair-wide lock every mutating command on these two hosts competes
         # for. The holder is the product's own program, started over real SSH into
-        # both containers, so the case needs a python3 on each of them: the Master
-        # gets one from its install and the Worker from `node add` above, which is
+        # both containers, so the case needs a python3 on each of them: the Panel
+        # gets one from its install and the Node from `node add` above, which is
         # why these run after the provisioning instead of beside it.
         # `MN-LOCK-PATH` replaces the canonical lock path for the length of one
         # acquisition and restores it, and `MN-LOCK-LOSS` terminates its own
@@ -12688,25 +12688,25 @@ def cases(
         Case(DENIAL_CLASSIFICATION_CASE_ID, "multi-node",
              lambda context: case_denial_classification(product),
              timeout_seconds=DENIAL_TIMEOUT_SECONDS),
-        # The Master's rule set is read twice around this case's own connections,
+        # The Panel's rule set is read twice around this case's own connections,
         # so it runs while nothing else is dialling the host and its counters only
         # move for the attempts below.
-        Case(MASTER_ACCESS_CASE_ID, "multi-node",
-             lambda context: case_master_access(product),
+        Case(PANEL_ACCESS_CASE_ID, "multi-node",
+             lambda context: case_panel_access(product),
              timeout_seconds=FIREWALL_TIMEOUT_SECONDS),
-        # Both IPv6 branches in one case: the Master was installed on a host with
-        # an address and the Worker on one without, so each role's own surfaces
+        # Both IPv6 branches in one case: the Panel was installed on a host with
+        # an address and the Node on one without, so each role's own surfaces
         # say which branch its install took.
         Case(IPV6_CASE_ID, "multi-node",
              lambda context: case_ipv6_policy(product),
              timeout_seconds=IPV6_TIMEOUT_SECONDS),
-        # Both rule sets of the pair as one ingress decision: the Master denies
-        # the local Node port to every source, the Worker grants exactly its
-        # Master, the shipped renderer answers the same way for a port the
+        # Both rule sets of the pair as one ingress decision: the Panel denies
+        # the local Node port to every source, the Node grants exactly its
+        # Panel, the shipped renderer answers the same way for a port the
         # install never used, and each host reads back its own rules after the
         # unit a reboot runs re-applies them.
-        Case(ingress_matrix.WORKER_CASE_ID, "multi-node",
-             lambda context: ingress_matrix.case_worker_ingress(product, context),
+        Case(ingress_matrix.NODE_CASE_ID, "multi-node",
+             lambda context: ingress_matrix.case_node_ingress(product, context),
              timeout_seconds=2 * (ingress_matrix.POLICY_TIMEOUT_SECONDS
                                   + 2 * ingress_matrix.FACTS_TIMEOUT_SECONDS)),
         Case("CLUS-01", "multi-node", lambda context: case_cluster_hosts(product),
@@ -12715,10 +12715,10 @@ def cases(
              timeout_seconds=CLUSTER_TIMEOUT_SECONDS),
         Case("CLUS-03", "multi-node", lambda context: case_cluster_nodes(product),
              timeout_seconds=CLUSTER_TIMEOUT_SECONDS),
-        Case(WORKER_STATE_CASE_ID, "multi-node", lambda context: case_worker_state(product),
-             timeout_seconds=WORKER_STATE_TIMEOUT_SECONDS),
-        Case(WORKER_CONFIG_CASE_ID, "multi-node", lambda context: case_worker_config(product),
-             timeout_seconds=WORKER_STATE_TIMEOUT_SECONDS),
+        Case(NODE_STATE_CASE_ID, "multi-node", lambda context: case_node_state(product),
+             timeout_seconds=NODE_STATE_TIMEOUT_SECONDS),
+        Case(NODE_CONFIG_CASE_ID, "multi-node", lambda context: case_node_config(product),
+             timeout_seconds=NODE_STATE_TIMEOUT_SECONDS),
         Case(VISION_CASE_ID, "multi-node", lambda context: case_vision_independence(product),
              timeout_seconds=CLUSTER_TIMEOUT_SECONDS),
     ]
@@ -12749,9 +12749,9 @@ def cases(
         EGRESS_CASE_ID, "multi-node", lambda context: case_egress(product),
         timeout_seconds=EGRESS_TIMEOUT_SECONDS,
     ))
-    # Losing the Worker's daemon is the same trust question as SSHKEY asked from
-    # the other side. It cannot run before the Worker is registered: its baseline
-    # payload has to traverse the Worker, which only the provisioned cluster
+    # Losing the Node's daemon is the same trust question as SSHKEY asked from
+    # the other side. It cannot run before the Node is registered: its baseline
+    # payload has to traverse the Node, which only the provisioned cluster
     # carries. It runs here because the matrix above has warmed both nodes' data
     # planes, and it restores the unit itself before returning.
     suite.append(Case(
@@ -12759,10 +12759,10 @@ def cases(
         timeout_seconds=SSH_DOWN_TIMEOUT_SECONDS,
     ))
     suite.extend([
-        # The Master's own TLS/SNI probe, asked what decides its answer: the
+        # The Panel's own TLS/SNI probe, asked what decides its answer: the
         # per-run bundle, and not what the host trusts without one. It reloads
         # nothing, so it runs here, before the cases that change the tree.
-        Case(aio.TLS_CA_CASE_ID, "multi-node", lambda context: aio.case_tls_ca_bundle(product.master),
+        Case(aio.TLS_CA_CASE_ID, "multi-node", lambda context: aio.case_tls_ca_bundle(product.panel),
              timeout_seconds=aio.TLS_CA_TIMEOUT_SECONDS),
         # Both nodes' Vision contours, read from the running configuration and
         # from the traffic each name receives, before the cases below change the
@@ -12771,21 +12771,21 @@ def cases(
         Case(aio.VISION_ROUTE_CASE_ID, "multi-node",
              lambda context: case_vision_route(product),
              timeout_seconds=2 * aio.VISION_ROUTE_TIMEOUT_SECONDS),
-        Case("SUB-SERVED", "multi-node", lambda context: aio.case_subscriptions(product.master),
+        Case("SUB-SERVED", "multi-node", lambda context: aio.case_subscriptions(product.panel),
              timeout_seconds=SUB_SERVED_TIMEOUT_SECONDS),
-        Case("SUB-B64", "multi-node", lambda context: aio.case_share_links(product.master),
+        Case("SUB-B64", "multi-node", lambda context: aio.case_share_links(product.panel),
              timeout_seconds=SUB_SHARE_LINK_TIMEOUT_SECONDS),
         # Both roles' trees are validated and reloaded before the lifecycle cases:
-        # revocation and the Worker's own outage must not be read through a
+        # revocation and the Node's own outage must not be read through a
         # configuration change this case made.
         Case(NGINX_CONFIG_CASE_ID, "multi-node", lambda context: case_nginx_config(product),
              timeout_seconds=NGX_CONFIG_CASE_TIMEOUT_SECONDS),
         # Both roles' public certificates are measured before the lifecycle cases
-        # for the same reason: a Worker outage or restart must not be read
+        # for the same reason: a Node outage or restart must not be read
         # through a handshake this case would otherwise have taken first.
         Case(aio.TLS_CASE_ID, "multi-node", lambda context: case_tls_surface(product),
              timeout_seconds=TLS_CASE_TIMEOUT_SECONDS),
-        # Both decoys are read while the cluster is healthy: the apex a vhost is
+        # Both covers are read while the cluster is healthy: the apex a vhost is
         # bound to is install-time state, so a later outage cannot change it.
         Case(COVER_DERIVE_CASE_ID, "multi-node",
              lambda context: case_cover_derive(product),
@@ -12796,24 +12796,24 @@ def cases(
         Case(COVER_SITE_CASE_ID, "multi-node",
              lambda context: case_cover_site(product),
              timeout_seconds=COVER_SITE_TIMEOUT_SECONDS),
-        # The decoy's route is install-time state on both roles, so it is read in
+        # The cover's route is install-time state on both roles, so it is read in
         # the same healthy window: the socket bindings, the stream map and the
         # lineage cannot change behind a case that faulted a role later.
-        Case(DECOY_ROUTE_CASE_ID, "multi-node",
-             lambda context: case_decoy_route(product),
-             timeout_seconds=DECOY_ROUTE_TIMEOUT_SECONDS),
-        # Public 443 on the Worker is the surface a scanning client meets, so it
+        Case(COVER_ROUTE_CASE_ID, "multi-node",
+             lambda context: case_cover_route(product),
+             timeout_seconds=COVER_ROUTE_TIMEOUT_SECONDS),
+        # Public 443 on the Node is the surface a scanning client meets, so it
         # is read in the same healthy window: the site, the refusals and the
         # fallback are install-time state of the host, and it is untouched by
         # the cases below until the migration case rewrites its edge on purpose.
-        Case(WORKER_EDGE_CASE_ID, "multi-node",
-             lambda context: case_worker_edge(product),
-             timeout_seconds=WORKER_EDGE_TIMEOUT_SECONDS),
+        Case(NODE_EDGE_CASE_ID, "multi-node",
+             lambda context: case_node_edge(product),
+             timeout_seconds=NODE_EDGE_TIMEOUT_SECONDS),
         # Read in the same healthy window: the logging policy is install-time
         # state of both roles, and the case plants its own marker on each.
         Case(LOG_SAFE_BOTH_CASE_ID, "multi-node",
              lambda context: case_log_safe_both_nodes(product),
-             timeout_seconds=WORKER_EDGE_TIMEOUT_SECONDS),
+             timeout_seconds=NODE_EDGE_TIMEOUT_SECONDS),
         # The refusal case steers the fixture zone and puts it back before it
         # returns, so it runs beside the other reads of a healthy cluster.
         Case(COVER_UNRESOLVED_CASE_ID, "multi-node",
@@ -12828,7 +12828,7 @@ def cases(
         # immediately after the archive contracts and while both roles are whole.
         Case(BACKUP_VOLUME_CASE_ID, "multi-node", lambda context: case_backup_volume(product),
              timeout_seconds=BACKUP_VOLUME_TIMEOUT_SECONDS),
-        # Every refusal below is proven against the same live Master, so it runs
+        # Every refusal below is proven against the same live Panel, so it runs
         # before the restore changes what that state is, and after the archive
         # formats it corrupts have been read.
         Case(REJECT_CASE_ID, "multi-node", lambda context: case_backup_rejected(product),
@@ -12846,40 +12846,40 @@ def cases(
         Case(status.STATUS_CASE_ID, "multi-node", status.case_status_semantics,
              timeout_seconds=120),
         # The Panel this contour installed is the same Panel the All-in-One
-        # contour asks, so the case is one body read from the Master: four
+        # contour asks, so the case is one body read from the Panel: four
         # credentials it did not issue are refused and its own still reads. It
         # mutates nothing, so it runs beside the other reads of a healthy pair.
         Case(aio.AUTH_NEGATIVE_CASE_ID, "multi-node",
-             lambda context: aio.case_panel_auth_negative(product.master),
+             lambda context: aio.case_panel_auth_negative(product.panel),
              timeout_seconds=300),
-        # The controller reaches the Master's Panel over the same public name and
+        # The controller reaches the Panel's Panel over the same public name and
         # the same run bundle whichever contour installed it, so the client's
         # trust is asked here too rather than only where the Panel was installed
         # beside its Node.
         Case(aio.PANEL_API_CLIENT_CASE_ID, "multi-node",
-             lambda context: aio.case_panel_api_client_trust(product.master),
+             lambda context: aio.case_panel_api_client_trust(product.panel),
              timeout_seconds=300),
-        # The redaction contract is one filter and one writer, so the Master asks
+        # The redaction contract is one filter and one writer, so the Panel asks
         # the same two questions the All-in-One contour asks: its credentials file
         # reaches an artifact as names only, and the bundle covers every container
-        # this run owns — the Workers included — because the collector discovers
+        # this run owns — the Nodes included — because the collector discovers
         # them from the run label rather than from the products.
         Case(aio.REDACTION_CASE_ID, "multi-node",
-             lambda context: aio.case_redacted_credentials(product.master),
+             lambda context: aio.case_redacted_credentials(product.panel),
              timeout_seconds=300),
         Case(aio.DIAGNOSTICS_CASE_ID, "multi-node",
-             lambda context: aio.case_diagnostic_artifacts(product.master),
+             lambda context: aio.case_diagnostic_artifacts(product.panel),
              timeout_seconds=aio.DIAGNOSTICS_TIMEOUT_SECONDS),
         # The collector is one function on every contour, so the hostile answer
         # is asked here too: a cluster run reading its own bundle applies the
         # same output boundary as the All-in-One host.
         Case(aio.DIAGNOSTIC_FAILURE_CASE_ID, "multi-node",
-             lambda context: aio.case_diagnostic_failure(product.master),
+             lambda context: aio.case_diagnostic_failure(product.panel),
              timeout_seconds=120),
         # Beside it and before the lifecycle cases: the teardown policy a cluster
         # run ends in is decided by a configuration file and a hook, not by the
         # cluster, so the case reads it here rather than after the cases that
-        # fault the Worker.
+        # fault the Node.
         Case(teardown.TEARDOWN_CASE_ID, "multi-node", teardown.case_teardown_policy,
              timeout_seconds=120),
         # Beside them: both decide a configuration file and a host's own port
@@ -12893,7 +12893,7 @@ def cases(
         # for the reason the single-node contour reads them: none starts a
         # container, and the cluster this contour has already installed is not an
         # input to any of them. They run before the lifecycle cases, which fault
-        # the Worker, so a resolver pair that cannot bind :53 is reported as the
+        # the Node, so a resolver pair that cannot bind :53 is reported as the
         # host's own state rather than as damage those cases caused.
         Case(preflight_cases.SSH_TRUST_CASE_ID, "multi-node", preflight_cases.case_ssh_trust,
              timeout_seconds=120),
@@ -12994,52 +12994,52 @@ def cases(
              lambda context: hook_ownership.case_preexisting_hook_is_never_adopted(
                  product, context),
              timeout_seconds=300),
-        # The Worker's own sysctl file: the payload's writer is run on the worker
+        # The Node's own sysctl file: the payload's writer is run on the node
         # container against a path the case owns, so a foreign file, an empty
         # file and a symlink are refused rather than truncated, and only a file
         # this run created is marked for the rollback to remove.
         Case(ownership.CASE_ID, "multi-node",
-             lambda context: ownership.case_worker_sysctl_is_not_adopted(product, context),
+             lambda context: ownership.case_node_sysctl_is_not_adopted(product, context),
              timeout_seconds=300),
-        # The Worker paths this install would remove on rollback: the payload's
+        # The Node paths this install would remove on rollback: the payload's
         # preflight runs here, on the host an install would run it on, so a unit
         # file, a binary directory and a symlink this install did not write are
         # refused before the first managed path is touched.
         Case(ownership_targets.CASE_ID, "multi-node",
-             lambda context: ownership_targets.case_worker_mutation_targets_are_not_adopted(
+             lambda context: ownership_targets.case_node_mutation_targets_are_not_adopted(
                  product, context),
              timeout_seconds=300),
-        # The firewall the Worker payload reconfigures: the before-image and the
-        # restore run on the Worker with ufw and iptables answered by shims, so
+        # The firewall the Node payload reconfigures: the before-image and the
+        # restore run on the Node with ufw and iptables answered by shims, so
         # the same policy comes back with the transaction that changed it.
         Case(firewall_image.CASE_ID, "multi-node",
-             lambda context: firewall_image.case_worker_firewall_policy_is_preserved(
+             lambda context: firewall_image.case_node_firewall_policy_is_preserved(
                  product, context),
              timeout_seconds=300),
-        # The same baseline on the Worker: the payload's own before-image, its
+        # The same baseline on the Node: the payload's own before-image, its
         # ownership record and its restore, over the same real tree.
         Case(mutation_baseline.CASE_ID, "multi-node",
-             lambda context: mutation_baseline.case_worker_mutation_targets_are_restored(
+             lambda context: mutation_baseline.case_node_mutation_targets_are_restored(
                  product, context),
              timeout_seconds=300),
-        # The same journal on the Worker: the install that was killed leaves the
+        # The same journal on the Node: the install that was killed leaves the
         # record, and the reconcile restores from the before-image or refuses and
         # retains it — one implementation read by both entrypoints.
-        Case(worker_journal.CASE_ID, "multi-node",
-             lambda context: worker_journal.case_worker_journal_is_reconciled(
+        Case(node_journal.CASE_ID, "multi-node",
+             lambda context: node_journal.case_node_journal_is_reconciled(
                  product, context),
              timeout_seconds=300),
-        # The same package record on the Worker: the payload's own baseline and
-        # delta, read by the same teardown report the Master's run hands them to.
+        # The same package record on the Node: the payload's own baseline and
+        # delta, read by the same teardown report the Panel's run hands them to.
         Case(package_residual.CASE_ID, "multi-node",
-             lambda context: package_residual.case_worker_package_residuals(
+             lambda context: package_residual.case_node_package_residuals(
                  product, context),
              timeout_seconds=300),
-        # The same signal block on the Worker, driven over a scratch host root:
+        # The same signal block on the Node, driven over a scratch host root:
         # one compensation per interruption, the before-image put back and
         # verified, the journal left for the next entrypoint and a nonzero exit.
         Case(signal_compensation.CASE_ID, "multi-node",
-             lambda context: signal_compensation.case_worker_signal_is_compensated_once(
+             lambda context: signal_compensation.case_node_signal_is_compensated_once(
                  product, context),
              timeout_seconds=300),
         # The same journal and the same boot recovery as the All-in-One: the
@@ -13048,18 +13048,18 @@ def cases(
              lambda context: transaction_recovery.case_interrupted_mutation_leaves_a_validated_journal(
                  product, context),
              timeout_seconds=300),
-        # The same two-sided record on the Master: a Worker restore that failed
+        # The same two-sided record on the Panel: a Node restore that failed
         # and a Panel rollback that succeeded is not a rolled-back transaction.
         Case(rollback_sides.CASE_ID, "multi-node",
-             lambda context: rollback_sides.case_worker_and_api_rollback_are_both_required(
+             lambda context: rollback_sides.case_node_and_api_rollback_are_both_required(
                  product, context),
              timeout_seconds=300),
-        # The same transaction from the other end, and on the Master the cluster
+        # The same transaction from the other end, and on the Panel the cluster
         # already owns: an unreachable address is registered and then recovered,
         # and neither the cluster's node list nor its Panel inventory may keep a
         # trace of the attempt afterwards.
         Case(negative_journal.CASE_ID, "multi-node",
-             lambda context: negative_journal.case_partial_worker_install_leaves_no_committed_journal(
+             lambda context: negative_journal.case_partial_node_install_leaves_no_committed_journal(
                  product, context),
              timeout_seconds=900),
         # Revocation is per target, so the two hosts read one controller: the
@@ -13080,25 +13080,25 @@ def cases(
         Case(negative_matrix.TEN_CASE_ID, "multi-node",
              lambda context: negative_matrix.case_ten_rows_are_witnessed(product, context),
              timeout_seconds=120),
-        # The edge a legacy Worker still carries is migrated on purpose: the case
-        # puts one name on the camouflage port, refuses an unconfirmed re-apply
+        # The edge a legacy Node still carries is migrated on purpose: the case
+        # puts one name on the cover port, refuses an unconfirmed re-apply
         # and adopts the product's edge with the confirmation. It reads the cover
         # site and the Panel's own inventory as its baseline, so it runs before
         # the lifecycle cases below fault a role, and it restores the map it
         # replaced before it returns.
-        Case(WORKER_MIGRATION_CASE_ID, "multi-node",
-             lambda context: case_worker_migration(product),
-             timeout_seconds=WORKER_MIGRATION_TIMEOUT_SECONDS),
-        # MN-WORKER-RESUME: re-verify Worker TLS and security on resume.
+        Case(NODE_MIGRATION_CASE_ID, "multi-node",
+             lambda context: case_node_migration(product),
+             timeout_seconds=NODE_MIGRATION_TIMEOUT_SECONDS),
+        # MN-NODE-RESUME: re-verify Node TLS and security on resume.
         # The ingress contract under the event that silently undoes it: the
-        # Worker's policy is re-applied over an established control session, and
+        # Node's policy is re-applied over an established control session, and
         # the session must survive. A new login is not the question — the
         # connection an operator already holds is.
         Case(firewall_runtime.SSH_SURVIVES_CASE_ID, "multi-node",
              lambda context: firewall_runtime.case_ssh_survives_firewall(product),
              timeout_seconds=firewall_runtime.RELOAD_TIMEOUT_SECONDS),
         # The package a host runs is a fact about that host, so it is read after
-        # the Worker exists and before any case that depends on the edge behaves
+        # the Node exists and before any case that depends on the edge behaves
         # as installed. It only reads: no container is mutated.
         Case(NGINX_PIN_CASE_ID, "multi-node",
              lambda context: case_nginx_pin(product),
@@ -13106,16 +13106,16 @@ def cases(
         # Runs after migration so the edge is in its adopted state, and before
         # lifecycle cases that fault the cluster. It reads the live containers
         # without modifying them.
-        Case(WORKER_RESUME_CASE_ID, "multi-node",
-             lambda context: case_worker_resume(product),
-             timeout_seconds=WORKER_RESUME_TIMEOUT_SECONDS),
-        # MN-RESUME-IDENTITY: holds one planned Worker as a replaced machine and
-        # proves the surviving Worker keeps its own checkpoint key. Reads the live
-        # Panel and Worker; it registers and reinstalls nothing.
+        Case(NODE_RESUME_CASE_ID, "multi-node",
+             lambda context: case_node_resume(product),
+             timeout_seconds=NODE_RESUME_TIMEOUT_SECONDS),
+        # MN-RESUME-IDENTITY: holds one planned Node as a replaced machine and
+        # proves the surviving Node keeps its own checkpoint key. Reads the live
+        # Panel and Node; it registers and reinstalls nothing.
         Case(RESUME_IDENTITY_CASE_ID, "multi-node",
              lambda context: case_resume_identity(product),
              timeout_seconds=RESUME_IDENTITY_TIMEOUT_SECONDS),
-        # MN-COMPOSED-MIXED: full mixed topology (Panel + local Node + 1 remote Worker)
+        # MN-COMPOSED-MIXED: full mixed topology (Panel + local Node + 1 remote Node)
         # with country entry, failure, retry, interruption and restart.
         # Runs after resume so the cluster is healthy, and before lifecycle cases
         # that fault the cluster. It exercises real orchestration boundaries.
@@ -13123,30 +13123,30 @@ def cases(
              lambda context: case_composed_mixed_topology(product),
              timeout_seconds=COMPOSED_MIXED_TIMEOUT_SECONDS),
         # The lifecycle cases run last: they revoke a client and fault the
-        # Worker's own unit, so nothing that observes a healthy cluster may run
+        # Node's own unit, so nothing that observes a healthy cluster may run
         # after them and no earlier case may be blamed for their state.
         Case(REVOCATION_CASE_ID, "multi-node",
              lambda context: aio.case_revocation(
-                 product.master, REVOCATION_CASE_ID,
+                 product.panel, REVOCATION_CASE_ID,
                  expected_sources=product.expected_egress_sources(),
              ),
              # Same body as AIO-REVOKE, so the same window on top of the two probe
              # budgets: the positive matrix is re-run when the probe reported nothing.
              timeout_seconds=aio.TUNNEL_READY_TIMEOUT_SECONDS + 2 * aio.TRAFFIC_TIMEOUT_SECONDS
              + aio.REVOCATION_TRANSFER_TIMEOUT_SECONDS),
-        Case(OUTAGE_CASE_ID, "multi-node", lambda context: case_worker_outage(product),
+        Case(OUTAGE_CASE_ID, "multi-node", lambda context: case_node_outage(product),
              timeout_seconds=OUTAGE_CASE_TIMEOUT_SECONDS),
-        Case(RESTART_CASE_ID, "multi-node", lambda context: case_worker_restart(product),
+        Case(RESTART_CASE_ID, "multi-node", lambda context: case_node_restart(product),
              timeout_seconds=RESTART_CASE_TIMEOUT_SECONDS),
-        # This case re-provisions the Worker and then changes the Master's own
+        # This case re-provisions the Node and then changes the Panel's own
         # names, so it runs after every case that reads the installed cluster:
         # nothing after it may be blamed for the domains it installs.
         Case(ACME80_CASE_ID, "multi-node", lambda context: case_acme80(product),
              timeout_seconds=ACME80_TIMEOUT_SECONDS),
         # The last case that provisions anything, and the only one that
-        # deliberately leaves the cluster incomplete: the Worker it provisions is
+        # deliberately leaves the cluster incomplete: the Node it provisions is
         # torn down by the very compensation this case observes. It therefore
-        # runs after ACME80, which needs that Worker whole, and nothing that reads
+        # runs after ACME80, which needs that Node whole, and nothing that reads
         # a healthy cluster may follow it.
         Case(VIS_COMPENSATION_CASE_ID, "multi-node",
              lambda context: case_vision_incomplete_compensation(product),
@@ -13161,7 +13161,7 @@ def cases(
         Case(runstate_cases.RESUME_CASE_ID, "multi-node",
              runstate_cases.case_resume_gate, timeout_seconds=120),
         # Both read the shipped tree rather than a host: the ACME refusal table
-        # lives in the Master's module and in two payload copies, and the trust
+        # lives in the Panel's module and in two payload copies, and the trust
         # anchor is placed by the helper the pair's data-plane cases call.
         Case(acme_mode.CASE_ID, "multi-node",
              lambda context: acme_mode.case_arbitrary_directory_is_refused(product, context),

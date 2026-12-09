@@ -63,18 +63,18 @@ _EXISTING_KEY = (
 )
 
 _VALID_INPUTS = {
-    "master_ip": "45.13.20.10",
-    "master_port": "22",
-    "master_user": "root",
-    "master_panel": "panel.example.test",
-    "master_reality": "reality.example.test",
-    "master_vision": "vision.example.test",
-    "worker_ip": "91.203.40.20",
-    "worker_port": "22",
-    "worker_user": "root",
-    "worker_domain": "worker.example.test",
-    "worker_reality": "worker-reality.example.test",
-    "worker_vision": "",
+    "panel_ip": "45.13.20.10",
+    "panel_port": "22",
+    "panel_user": "root",
+    "panel_panel": "panel.example.test",
+    "panel_reality": "reality.example.test",
+    "panel_vision": "vision.example.test",
+    "node_ip": "91.203.40.20",
+    "node_port": "22",
+    "node_user": "root",
+    "node_domain": "node.example.test",
+    "node_reality": "node-reality.example.test",
+    "node_vision": "",
     "admin_email": "ops@example.test",
 }
 
@@ -82,20 +82,20 @@ _VALID_INPUTS = {
 #: the parser sentence that has to be the reason the run stopped.
 _INVALID_INPUTS = {
     "invalid-ip": (
-        {"master_ip": "999.1.1.1"},
-        "Invalid IP address for MASTER_IP",
+        {"panel_ip": "999.1.1.1"},
+        "Invalid IP address for PANEL_IP",
     ),
     "duplicate-domain": (
-        {"master_vision": "panel.example.test"},
-        "MASTER_VISION_DOMAIN must differ from Master Panel and Reality domains",
+        {"panel_vision": "panel.example.test"},
+        "PANEL_VISION_DOMAIN must differ from Panel Panel and Reality domains",
     ),
     "invalid-fqdn": (
-        {"master_panel": "not a domain"},
-        "Invalid domain format for MASTER_PANEL_DOMAIN",
+        {"panel_panel": "not a domain"},
+        "Invalid domain format for PANEL_DOMAIN",
     ),
     "non-root-account": (
-        {"master_user": "deploy"},
-        "E2E v1 requires MASTER_SSH_USER=root",
+        {"panel_user": "deploy"},
+        "E2E v1 requires PANEL_SSH_USER=root",
     ),
 }
 
@@ -433,7 +433,7 @@ def _bootstrap(
     sink = kwargs.pop("stdout", None) or io.StringIO()
     with _patched(remote, inputs=inputs, **kwargs), contextlib.redirect_stdout(sink):
         return operator._bootstrap_one(
-            label="MASTER",
+            label="PANEL",
             host="45.13.20.10",
             port=22,
             username="root",
@@ -542,10 +542,10 @@ def _interactive(
     import unittest.mock as mock
 
     ordered = [
-        inputs["master_ip"], inputs["master_port"], inputs["master_user"],
-        inputs["master_panel"], inputs["master_reality"], inputs["master_vision"],
-        inputs["worker_ip"], inputs["worker_port"], inputs["worker_user"],
-        inputs["worker_domain"], inputs["worker_reality"], inputs["worker_vision"],
+        inputs["panel_ip"], inputs["panel_port"], inputs["panel_user"],
+        inputs["panel_panel"], inputs["panel_reality"], inputs["panel_vision"],
+        inputs["node_ip"], inputs["node_port"], inputs["node_user"],
+        inputs["node_domain"], inputs["node_reality"], inputs["node_vision"],
         inputs["admin_email"],
     ]
     queue = list(ordered)
@@ -676,7 +676,7 @@ def case_password_is_hidden_and_unpersisted(product: Any, context: Any) -> Dict[
             path.name: path.read_text(encoding="utf-8", errors="replace")
             for path in runtime_dir.iterdir() if path.is_file()
         }
-        key_mode = stat.S_IMODE((runtime_dir / "master_ephemeral_ed25519").stat().st_mode)
+        key_mode = stat.S_IMODE((runtime_dir / "panel_ephemeral_ed25519").stat().st_mode)
         environment_after = dict(os.environ)
 
     require(PASSWORD_CASE_ID, target.get("marker", "").startswith("gowave-e2e:"),
@@ -828,7 +828,7 @@ def case_unconfirmed_host_key_aborts(product: Any, context: Any) -> Dict[str, An
             )
         except RuntimeError as error:
             failure = str(error)
-        known_hosts_exists = (runtime_dir / "master_known_hosts").exists()
+        known_hosts_exists = (runtime_dir / "panel_known_hosts").exists()
 
     attempts = sum(len(transport.auth_calls) for transport in transports)
     require(
@@ -1048,11 +1048,11 @@ def case_temporary_access_is_revoked(product: Any, context: Any) -> Dict[str, An
         pair = {"45.13.20.10": _Remote(), "91.203.40.20": _Remote()}
         targets = [
             _installed(
-                pair["45.13.20.10"], runtime_dir=runtime_dir, label="MASTER",
+                pair["45.13.20.10"], runtime_dir=runtime_dir, label="PANEL",
                 host="45.13.20.10", blob=blob, run_id="run-probe-0002",
             ),
             _installed(
-                pair["91.203.40.20"], runtime_dir=runtime_dir, label="WORKER",
+                pair["91.203.40.20"], runtime_dir=runtime_dir, label="NODE",
                 host="91.203.40.20", blob=blob, run_id="run-probe-0002",
             ),
         ]
@@ -1079,7 +1079,7 @@ def case_temporary_access_is_revoked(product: Any, context: Any) -> Dict[str, An
 
         inert = _Remote(cleanup_ignored=True)
         stubborn = _installed(
-            inert, runtime_dir=runtime_dir, label="MASTER", host="45.13.20.10",
+            inert, runtime_dir=runtime_dir, label="PANEL", host="45.13.20.10",
             blob=blob, run_id="run-probe-0003",
         )
         with _revocation({"45.13.20.10": inert}), \
@@ -1091,11 +1091,11 @@ def case_temporary_access_is_revoked(product: Any, context: Any) -> Dict[str, An
         unreachable = _Remote()
         reachable = _Remote()
         blocked = _installed(
-            unreachable, runtime_dir=runtime_dir, label="MASTER", host="45.13.20.10",
+            unreachable, runtime_dir=runtime_dir, label="PANEL", host="45.13.20.10",
             blob=blob, run_id="run-probe-0004",
         )
         behind = _installed(
-            reachable, runtime_dir=runtime_dir, label="WORKER", host="91.203.40.20",
+            reachable, runtime_dir=runtime_dir, label="NODE", host="91.203.40.20",
             blob=blob, run_id="run-probe-0004",
         )
         with _revocation(

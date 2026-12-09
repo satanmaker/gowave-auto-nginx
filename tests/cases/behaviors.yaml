@@ -19,7 +19,7 @@ areas:
   - provisioning
   - subscription-representations
   - data-plane
-  - decoy
+  - cover
   - tls-dns-acme
   - network-policy
   - lifecycle
@@ -101,14 +101,14 @@ behaviors:
     cases: [VER-01, VER-03]
     error_paths: [VER-02, AIO-NEG-PIN]
 
-  - name: The Panel-only mode installs a Panel and a decoy and no traffic plane
+  - name: The Panel-only mode installs a Panel and a cover site and no traffic plane
     area: installation
     description: >-
       The operator's documented `install --panel-only` command leaves a host
-      that runs the Panel and the static camouflage site and nothing else: no
-      node unit, no traffic-engine process, no backend listener and no worker
+      that runs the Panel and the static cover site and nothing else: no
+      node unit, no traffic-engine process, no backend listener and no node
       binary, the credentials file root-owned at mode `0600`, exactly the Panel
-      and camouflage lineages, and a decoy that answers with the static site
+      and cover lineages, and a cover site that answers with the static site
       rather than any product content. The Panel API agrees — no host, node,
       profile or squad, the default user and a scoped token present — and
       `state.json` names the mode with an empty node array and no local-node
@@ -163,7 +163,7 @@ behaviors:
   - name: A Cloudflare-proxied name is refused before any certificate request
     area: installation
     description: >-
-      The preflight check resolves the panel name, the camouflage/decoy name,
+      The preflight check resolves the panel name, the cover domain name,
       and every configured Vision name, and refuses any name whose address falls
       inside the dated Cloudflare CIDR snapshot. The refusal names the domain,
       the proxied address, and the CIDR it falls in, so the operator knows which
@@ -210,7 +210,7 @@ behaviors:
   - name: An install owns only what it created
     area: provisioning
     description: >-
-      Pre-existing worker configuration, service paths and firewall policy are
+      Pre-existing node configuration, service paths and firewall policy are
       inventoried and left in place, and a failed transaction removes only the
       objects whose identity and digest still match what it created.
     topology: [aio, multi-node]
@@ -232,7 +232,7 @@ behaviors:
   - name: The controller runs only against a host key it was given
     area: provisioning
     description: >-
-      The Worker's SSH host key is pinned before the first mutation, a rotation
+      The Node's SSH host key is pinned before the first mutation, a rotation
       is adopted through the pin, and a key the controller was not given stops
       the operation before the remote command runs.
     topology: [multi-node]
@@ -275,7 +275,7 @@ behaviors:
   - name: Each Vision domain is provisioned per node or refuses the host
     area: provisioning
     description: >-
-      Vision is configured on the Master, the Worker, both or neither, the four
+      Vision is configured on the Panel, the Node, both or neither, the four
       combinations are counted separately, and a certificate the host cannot
       validate aborts that host while an incomplete compensation is reported.
     topology: [aio, multi-node]
@@ -283,28 +283,28 @@ behaviors:
     cases: [VIS-01, VIS-02, VIS-03, VIS-07, VIS-08, MN-VISION]
     error_paths: [VIS-04, VIS-CONFIG, VIS-05, VIS-06]
 
-  - name: A Worker is deployed without a secret and registered as it runs
+  - name: A Node is deployed without a secret and registered as it runs
     area: provisioning
     description: >-
-      The Worker is provisioned over an SSH stdin pipeline with no secret in
+      The Node is provisioned over an SSH stdin pipeline with no secret in
       argv and no abbreviated payload, the Panel registers it and the cluster
       inventory describes it, and a duplicate registration or an unapproved
-      Master address is refused. A multi-node deployment where one Worker fails
+      Panel address is refused. A multi-node deployment where one Node fails
       continues the Panel and the successful sibling, records the failed node
       with its phase and diagnostic, exits with the partial-success code, and
       prints a per-node summary. A node's display name is proposed from the
       Panel's own inventory - the next number for its exit country - and the
       country it was confirmed in is the record's countryCode, written by the
       same repeated-onboarding call and read back from the Panel.
-      Re-provisioning a Worker that already serves a
+      Re-provisioning a Node that already serves a
       different edge identity is a migration: without a confirmation the
       operator's own re-apply prints the preview and streams nothing, and the
       confirmed run adopts the product's edge while the Panel keeps the same
       node and Host records.
     topology: [multi-node]
     gate: pre-push
-    cases: [MN-INSTALL, NGX-PIN, MN-ARGV-OBSERVER, WRK-01, WRK-04, WRK-05, WRK-06, MN-NODE-NAME, CLUS-01, CLUS-02, CLUS-03]
-    error_paths: [WRK-02, WRK-03, PODNET-MASTER-ADDR, MN-PARTIAL-SUCCESS, MN-WIZARD-FLOW, MN-MIGRATE]
+    cases: [MN-INSTALL, NGX-PIN, MN-ARGV-OBSERVER, NODE-01, NODE-04, NODE-05, NODE-06, MN-NODE-NAME, CLUS-01, CLUS-02, CLUS-03]
+    error_paths: [NODE-02, NODE-03, PODNET-PANEL-ADDR, MN-PARTIAL-SUCCESS, MN-WIZARD-FLOW, MN-MIGRATE]
 
   # ------------------------------------------------ subscription representations
   - name: Every representation reaches the client family that consumes it
@@ -366,36 +366,36 @@ behaviors:
   - name: Both pinned clients carry a payload through every Multi-Node outbound
     area: data-plane
     description: >-
-      Every Master and Worker outbound of the Multi-Node topology is exercised
+      Every Panel and Node outbound of the Multi-Node topology is exercised
       by both pinned clients, and a revoked credential carries nothing through
       either node afterwards.
     topology: [multi-node]
     gate: pre-push
     cases:
-      - MN-DP-master-REALITY-xray
-      - MN-DP-master-REALITY-mihomo
-      - MN-DP-master-XHTTP-xray
-      - MN-DP-master-XHTTP-mihomo
-      - MN-DP-master-WS-xray
-      - MN-DP-master-WS-mihomo
-      - MN-DP-master-TROJAN-GRPC-xray
-      - MN-DP-master-TROJAN-GRPC-mihomo
-      - MN-DP-master-HYSTERIA2-xray
-      - MN-DP-master-HYSTERIA2-mihomo
-      - MN-DP-master-VISION-xray
-      - MN-DP-master-VISION-mihomo
-      - MN-DP-worker-REALITY-xray
-      - MN-DP-worker-REALITY-mihomo
-      - MN-DP-worker-XHTTP-xray
-      - MN-DP-worker-XHTTP-mihomo
-      - MN-DP-worker-WS-xray
-      - MN-DP-worker-WS-mihomo
-      - MN-DP-worker-TROJAN-GRPC-xray
-      - MN-DP-worker-TROJAN-GRPC-mihomo
-      - MN-DP-worker-HYSTERIA2-xray
-      - MN-DP-worker-HYSTERIA2-mihomo
-      - MN-DP-worker-VISION-xray
-      - MN-DP-worker-VISION-mihomo
+      - MN-DP-panel-REALITY-xray
+      - MN-DP-panel-REALITY-mihomo
+      - MN-DP-panel-XHTTP-xray
+      - MN-DP-panel-XHTTP-mihomo
+      - MN-DP-panel-WS-xray
+      - MN-DP-panel-WS-mihomo
+      - MN-DP-panel-TROJAN-GRPC-xray
+      - MN-DP-panel-TROJAN-GRPC-mihomo
+      - MN-DP-panel-HYSTERIA2-xray
+      - MN-DP-panel-HYSTERIA2-mihomo
+      - MN-DP-panel-VISION-xray
+      - MN-DP-panel-VISION-mihomo
+      - MN-DP-node-REALITY-xray
+      - MN-DP-node-REALITY-mihomo
+      - MN-DP-node-XHTTP-xray
+      - MN-DP-node-XHTTP-mihomo
+      - MN-DP-node-WS-xray
+      - MN-DP-node-WS-mihomo
+      - MN-DP-node-TROJAN-GRPC-xray
+      - MN-DP-node-TROJAN-GRPC-mihomo
+      - MN-DP-node-HYSTERIA2-xray
+      - MN-DP-node-HYSTERIA2-mihomo
+      - MN-DP-node-VISION-xray
+      - MN-DP-node-VISION-mihomo
       - MN-MATRIX
     error_paths: [MN-REVOKE]
 
@@ -435,30 +435,30 @@ behaviors:
     cases: [MN-EGRESS, PKT-01]
     error_paths: [PKT-02, PKT-03, AIO-PKT-02, MN-PKT-03]
 
-  # ----------------------------------------------------------------------- decoy
-  - name: The selected cover apex is rendered complete and refused when unresolved
-    area: decoy
+  # ----------------------------------------------------------------------- cover
+  - name: The selected cover domain is rendered complete and refused when unresolved
+    area: cover
     description: >-
-      The Master's cover apex is the name the deployment selected and a Worker
-      owns none, every template document is rendered with that apex's brand and
-      no template marker left behind, and a host whose apex does not resolve to
-      it refuses the lineage instead of publishing a partial decoy.
+      The Panel's cover domain is the name the deployment selected and a Node
+      owns none, every template document is rendered with that cover domain's brand and
+      no template marker left behind, and a host whose cover domain does not resolve to
+      it refuses the lineage instead of publishing a partial cover site.
     topology: [aio, multi-node]
     gate: pre-push
     cases: [NGX-03, NGX-COVER-DERIVE, NGX-COVER-SITE]
     error_paths: [NGX-COVER-UNRESOLVED]
 
-  - name: The camouflage listener never exposes the management surface
-    area: decoy
+  - name: The cover listener never exposes the management surface
+    area: cover
     description: >-
-      The stream map sends the cover apex and its www to the decoy listener and
-      nothing else does, the apex answers with the cover site, the www alias
-      presents a certificate naming it and redirects to the apex, and every
+      The stream map sends the cover domain and its www to the cover listener and
+      nothing else does, the cover domain answers with the cover site, the www alias
+      presents a certificate naming it and redirects to the cover domain, and every
       panel, API and subscription path is refused with that site's own 404 while
-      the Panel still answers on its own name. On a Worker
+      the Panel still answers on its own name. On a Node
       the public 443 is the same claim read from the client: the primary name
       serves the site and closes the management paths without a status, an
-      unknown name and a handshake with no SNI end on the camouflage site, and a
+      unknown name and a handshake with no SNI end on the cover site, and a
       malformed ClientHello is closed rather than answered. Neither role's
       listeners write the request text down: one marker sent through port 80,
       the HTTPS name, the cover, the Vision fallback, a refusal and a
@@ -467,7 +467,7 @@ behaviors:
       log each grow.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [NGX-01, NGX-04, NGX-DECOY-ROUTE, DECOY-01, MN-WORKER-EDGE,
+    cases: [NGX-01, NGX-04, NGX-COVER-ROUTE, COVER-01, MN-NODE-EDGE,
             MN-LOG-SAFE]
     error_paths: [NGX-02]
 
@@ -531,15 +531,15 @@ behaviors:
     cases: [ACME-01]
     error_paths: [ACME-02, AIO-NEG-ACME]
 
-  - name: A Worker keeps a working HTTP-01 path across reconfiguration
+  - name: A Node keeps a working HTTP-01 path across reconfiguration
     area: tls-dns-acme
     description: >-
-      A Worker install or reconfiguration keeps its port 80 ACME vhost
+      A Node install or reconfiguration keeps its port 80 ACME vhost
       reachable so renewal retains a challenge path, and an arbitrary ACME
       directory is refused on both roles.
     topology: [multi-node]
     gate: pre-push
-    cases: [NGX-WORKER-ACME80]
+    cases: [NGX-NODE-ACME80]
     error_paths: [ACME-REJECT-ARB]
 
   - name: The managed deploy hook is removed only while the journal owns it
@@ -559,18 +559,18 @@ behaviors:
     area: network-policy
     description: >-
       The ruleset the product installs is read from the sources that can reach
-      it: the Worker accepts its Master and drops an untrusted control machine,
-      the Master distinguishes local from external access, and a negative probe
+      it: the Node accepts its Panel and drops an untrusted control machine,
+      the Panel distinguishes local from external access, and a negative probe
       is never misclassified as an allowance. The same rules are then read as
       the Node API's own ingress decision — denied to every source on the
-      All-in-One, granted to exactly the registered Master on the Worker, and
+      All-in-One, granted to exactly the registered Panel on the Node, and
       absent with no listener on a Panel-only host — for the port the product
       installs and for a port it does not, with the operator's SSH ports still
       public, the IPv6 half mirrored wherever the kernel offers one, and both
       readings unchanged after the unit a boot runs re-applies the files. Two
       events that would silently undo the policy are measured too: a firewall
       reload and a web-server reload/restart leave the rule sets and listeners
-      byte-identical, and reloading the Worker's own ruleset from an established
+      byte-identical, and reloading the Node's own ruleset from an established
       control session leaves that session alive instead of cutting it.
     topology: [aio, multi-node]
     gate: pre-push
@@ -580,7 +580,7 @@ behaviors:
   - name: The control plane is mutual TLS and refuses anything less
     area: network-policy
     description: >-
-      The Master authenticates to the Worker's control port with its client
+      The Panel authenticates to the Node's control port with its client
       certificate, HTTP 200 is distinguished from 401, and an untrusted, absent
       or mismatched certificate is classified by which side rejected it.
     topology: [multi-node]
@@ -617,7 +617,7 @@ behaviors:
     cases: [AIO-DOMAIN-CHANGE]
     error_paths: [AIO-DOMAIN-CHANGE-NEG]
 
-  - name: Panel and Worker archives restore on the roles that wrote them
+  - name: Panel and Node archives restore on the roles that wrote them
     area: lifecycle
     description: >-
       Both archive types are produced by the operator's own interface as
@@ -703,22 +703,22 @@ behaviors:
     description: >-
       The fifteen fault scenarios are a matrix in their own right: a stopped
       unit, a killed core, a lost SSH session, a full disk, an injected delay
-      and a restarted Worker each degrade only their own layer, leave operator
+      and a restarted Node each degrade only their own layer, leave operator
       files intact and lose none of the rows the database held, and recover when
       the cause is removed, while duplicate registration, partial deployment and
       forged credentials are refused without mutation. A full mixed-topology
       deployment survives failure, retry, interruption and restart. A deployed
-      Worker is re-verified on resume.
+      Node is re-verified on resume.
     topology: [aio, multi-node]
     gate: pre-push
-    cases: [NEG-01-15, AIO-FAULT-DISK, AIO-FAULT-PANEL, AIO-FAULT-XRAY, AIO-FAULT-LATENCY, MN-OUTAGE, MN-RESTART, MN-SSH-DOWN, MN-DUP-ADD, MN-ENV-CONTRACT, MN-COMPOSED-MIXED, MN-WORKER-RESUME, MN-RESUME-IDENTITY]
+    cases: [NEG-01-15, AIO-FAULT-DISK, AIO-FAULT-PANEL, AIO-FAULT-XRAY, AIO-FAULT-LATENCY, MN-OUTAGE, MN-RESTART, MN-SSH-DOWN, MN-DUP-ADD, MN-ENV-CONTRACT, MN-COMPOSED-MIXED, MN-NODE-RESUME, MN-RESUME-IDENTITY]
     error_paths: [NEG-14, NEG-13, NEG-01-10, NEG-11-12]
 
   - name: An interrupted mutation stays recoverable and its compensation is honest
     area: failure-injection
     description: >-
       An operator killed mid-switch leaves a validated journal naming the
-      snapshot it took, an uncatchable Worker termination is recovered before
+      snapshot it took, an uncatchable Node termination is recovered before
       the next mutation, and a compensation that could not clean up reports
       INCOMPLETE instead of claiming success.
     topology: [aio, multi-node]

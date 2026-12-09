@@ -3,7 +3,7 @@
 ``PO-UNREACHABLE`` and ``AIO-UNREACHABLE`` drive the shipped add-node flow on a
 real terminal with the probe's own verdict replaced: the measurement never leaves
 the container, and what the case asserts is the product's decision. Answering the
-three-way question with *skip* has to leave the Panel inventory, the Worker and
+three-way question with *skip* has to leave the Panel inventory, the Node and
 the temporary key exactly as they were, because the node was never contacted.
 
 The terminal is a pty. The product asks this question only where an operator is
@@ -21,7 +21,7 @@ CASE_ID = "PO-UNREACHABLE"
 AIO_CASE_ID = "AIO-UNREACHABLE"
 NODE_ADDRESS = "198.51.100.250"
 NODE_DOMAIN = "unreachable.invalid"
-NODE_CAMOUFLAGE = "unreachable-cdn.invalid"
+NODE_COVER = "unreachable-cdn.invalid"
 TIMEOUT_SECONDS = 420
 
 #: The shipped flow, with the measurement's verdict and the Panel's API check
@@ -71,12 +71,12 @@ import time
 path = "/tmp/gowave-unreachable.sh"
 answers = [
     "NODE_DOMAIN_PLACEHOLDER\n",
-    "NODE_CAMOUFLAGE_PLACEHOLDER\n",
+    "NODE_COVER_PLACEHOLDER\n",
     "n\n",
     "NODE_ADDRESS_PLACEHOLDER\n",
     "2\n",
 ]
-master, slave = pty.openpty()
+panel, slave = pty.openpty()
 process = subprocess.Popen(
     ["bash", path], stdin=slave, stdout=subprocess.PIPE,
     stderr=subprocess.STDOUT, text=True,
@@ -85,11 +85,11 @@ os.close(slave)
 try:
     time.sleep(0.8)
     for answer in answers:
-        os.write(master, answer.encode())
+        os.write(panel, answer.encode())
         time.sleep(0.8)
     output, _ = process.communicate(timeout=180)
 finally:
-    os.close(master)
+    os.close(panel)
 sys.stdout.write(output or "")
 PY
 """
@@ -148,7 +148,7 @@ def runner_command() -> str:
         PTY_RUNNER
         .replace("NODE_ADDRESS_PLACEHOLDER", NODE_ADDRESS)
         .replace("NODE_DOMAIN_PLACEHOLDER", NODE_DOMAIN)
-        .replace("NODE_CAMOUFLAGE_PLACEHOLDER", NODE_CAMOUFLAGE)
+        .replace("NODE_COVER_PLACEHOLDER", NODE_COVER)
     )
     return (
         "cat > /tmp/gowave-unreachable.sh <<'HARNESS'\n"
@@ -167,13 +167,13 @@ def case_unreachable_decision(product: Any, case_id: str = CASE_ID) -> Dict[str,
     run — and the Panel's inventory has to be what it was before the flow.
     """
     host = product.require_installed()
-    master = host.target_name
+    panel = host.target_name
     before = aio.probe_json(
         case_id, "the Panel inventory before the flow",
-        product.podman.exec_bash(master, inventory_command(), check=False, timeout=120),
+        product.podman.exec_bash(panel, inventory_command(), check=False, timeout=120),
     )
     started = product.podman.exec_bash(
-        master, runner_command(), check=False, timeout=TIMEOUT_SECONDS,
+        panel, runner_command(), check=False, timeout=TIMEOUT_SECONDS,
     )
     output = (started.stdout or "") + (started.stderr or "")
     require(
@@ -211,7 +211,7 @@ def case_unreachable_decision(product: Any, case_id: str = CASE_ID) -> Dict[str,
     )
     after = aio.probe_json(
         case_id, "the Panel inventory after the flow",
-        product.podman.exec_bash(master, inventory_command(), check=False, timeout=120),
+        product.podman.exec_bash(panel, inventory_command(), check=False, timeout=120),
     )
     require(
         case_id,

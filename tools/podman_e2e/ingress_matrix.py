@@ -9,14 +9,14 @@ both address families, and again after the reload a reboot performs.
 Four facts are read, none of them inferred from another:
 
 * The role's own **applied** rules, parsed from the host's ``iptables -S``. On an
-  All-in-One or Worker host the Node API port carries a source-independent deny
-  and no public allow; a Worker names exactly its Master as the one source that
+  All-in-One or Node host the Node API port carries a source-independent deny
+  and no public allow; a Node names exactly its Panel as the one source that
   may reach it; a Panel-only host carries neither rule nor listener, because it
   has no Node at all.
 * The **declared** policy the shipped ``managed.py`` renders for the same host,
   asked for the installed port *and* for a port the install never used. The
   answer may differ in the port number and in nothing else, so an operator who
-  registers a Worker on a non-default port gets the protection the default port
+  registers a Node on a non-default port gets the protection the default port
   gets. On a Panel-only host both answers must name no node port at all.
 * The **SSH ports** the helper discovers on that host, each of which stays
   reachable from every source: the Node API's isolation must not be paid for
@@ -45,32 +45,32 @@ REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 HELPER = REPO_ROOT / "assets" / "security" / "managed.py"
 
 AIO_CASE_ID = "FW-05"
-WORKER_CASE_ID = "FW-06"
+NODE_CASE_ID = "FW-06"
 PANEL_ONLY_CASE_ID = "PO-FIREWALL"
 CASE_IDS: Dict[str, str] = {
     "aio": AIO_CASE_ID,
-    "multi-node": WORKER_CASE_ID,
+    "multi-node": NODE_CASE_ID,
     "panel-only": PANEL_ONLY_CASE_ID,
 }
-# Three installs write a rule set: the All-in-One host, a Worker, and a
+# Three installs write a rule set: the All-in-One host, a Node, and a
 # Panel-only host. They are roles, not topologies — the Multi-Node contour reads
-# an All-in-One Master and a Worker in one case.
-ROLES = ("aio", "worker", "panel-only")
+# an All-in-One Panel and a Node in one case.
+ROLES = ("aio", "node", "panel-only")
 
 DEFAULT_NODE_PORT = denial.NODE_PORT
 # The port the product never installs. Only the declared half can answer for it,
-# which is exactly the question a Worker registered off the default asks.
+# which is exactly the question a Node registered off the default asks.
 NON_DEFAULT_NODE_PORT = 3302
 
 VERDICTS = {
     "aio": "denied-to-every-source",
-    "worker": "allowed-only-from-the-master",
+    "node": "allowed-only-from-the-panel",
     "panel-only": "no-rule-and-no-listener",
 }
 
 POLICY_TIMEOUT_SECONDS = 120
 RELOAD_TIMEOUT_SECONDS = 120
-FACTS_TIMEOUT_SECONDS = denial.WORKER_REPORT_TIMEOUT_SECONDS
+FACTS_TIMEOUT_SECONDS = denial.NODE_REPORT_TIMEOUT_SECONDS
 
 # `ufw.service` is the unit a boot runs to re-apply /etc/ufw/*.rules. Restarting
 # it re-reads the files the product wrote, so the second reading below is the one
@@ -91,7 +91,7 @@ KERNEL_IPV6_SCRIPT = (
 )
 
 # The shipped renderer, executed inside the host under test. The product
-# delivers the same file over SSH stdin to a Worker, so a payload on stdin is
+# delivers the same file over SSH stdin to a Node, so a payload on stdin is
 # the delivery shape it already trusts; nothing is written to the target's disk.
 # `inspect_ssh_ports()` therefore reads *that* host's sshd, not this machine's.
 _POLICY_PROGRAM = r"""import io, json, sys
@@ -122,7 +122,7 @@ def _source_grants(commands: Sequence[Sequence[str]], port: int) -> List[List[st
             if list(command[:2]) == ["allow", "proto"] and list(command[-1:]) == [str(port)]]
 
 
-def _worker_allow(source: str, port: int) -> List[str]:
+def _node_allow(source: str, port: int) -> List[str]:
     return ["allow", "proto", "tcp", "from", source, "to", "any", "port", str(port)]
 
 
@@ -147,7 +147,7 @@ def ipv6_gaps(
     node_port: int,
     facts: Dict[str, Any],
     ssh_ports: Sequence[int],
-    master_sources: Sequence[str] = (),
+    panel_sources: Sequence[str] = (),
 ) -> List[str]:
     """What the v6 half must say whenever the kernel it read has an address.
 
@@ -172,7 +172,7 @@ def ipv6_gaps(
         gaps.append("IPV6=yes is declared but no ip6tables chain was written")
     allows = _rules(ipv6, node_port, "allows")
     blocks = _rules(ipv6, node_port, "blocks")
-    expected = sorted({str(source) for source in master_sources})
+    expected = sorted({str(source) for source in panel_sources})
     if role == "panel-only":
         if _sources(allows):
             gaps.append(f"a Panel-only host allows {node_port}/tcp over IPv6 for {_sources(allows)}")
@@ -189,10 +189,10 @@ def ipv6_gaps(
             gaps.append(f"{node_port}/tcp has no source-independent IPv6 deny rule")
         if role == "aio" and _sources(allows):
             gaps.append(f"the All-in-One grants {node_port}/tcp over IPv6 to {_sources(allows)}")
-        if role == "worker" and _sources(allows) != expected:
+        if role == "node" and _sources(allows) != expected:
             gaps.append(
-                f"the Worker allows {_sources(allows)} on {node_port}/tcp over IPv6, "
-                f"the Master's registered address is {expected}"
+                f"the Node allows {_sources(allows)} on {node_port}/tcp over IPv6, "
+                f"the Panel's registered address is {expected}"
             )
     for port in ssh_ports:
         if not _public(_rules(ipv6, int(port), "allows")):
@@ -208,7 +208,7 @@ def node_api_gaps(
     node_port: int,
     facts: Dict[str, Any],
     ssh_ports: Sequence[int],
-    master_sources: Sequence[str] = (),
+    panel_sources: Sequence[str] = (),
 ) -> List[str]:
     """Every way one host's applied IPv4 rules can fail the Node API contract."""
     if role not in ROLES:
@@ -226,7 +226,7 @@ def node_api_gaps(
     allows = _rules(facts, node_port, "allows")
     blocks = _rules(facts, node_port, "blocks")
     allow_sources = _sources(allows)
-    expected = sorted({str(source) for source in master_sources})
+    expected = sorted({str(source) for source in panel_sources})
     if role == "panel-only":
         if allow_sources:
             gaps.append(
@@ -257,13 +257,13 @@ def node_api_gaps(
                 )
         elif not expected:
             gaps.append(
-                "the Worker case has no Master address to compare against, "
+                "the Node case has no Panel address to compare against, "
                 "so a source-restricted rule cannot be judged"
             )
         elif allow_sources != expected:
             gaps.append(
-                f"the Worker allows {allow_sources} on {node_port}/tcp, "
-                f"the Master's registered address is {expected}"
+                f"the Node allows {allow_sources} on {node_port}/tcp, "
+                f"the Panel's registered address is {expected}"
             )
     for port in ssh_ports:
         if not _public(_rules(facts, int(port), "allows")):
@@ -271,14 +271,14 @@ def node_api_gaps(
                 f"SSH port {port} is no longer reachable from every source, "
                 "so the operator's own access was traded for the Node API's"
             )
-    gaps.extend(ipv6_gaps(role, node_port, facts, ssh_ports, master_sources))
+    gaps.extend(ipv6_gaps(role, node_port, facts, ssh_ports, panel_sources))
     return gaps
 
 
 def declared_policy_gaps(
     role: str,
     policies: Dict[int, Dict[str, Any]],
-    master_sources: Sequence[str] = (),
+    panel_sources: Sequence[str] = (),
 ) -> List[str]:
     """What the shipped renderer must answer for every port it is asked about.
 
@@ -292,7 +292,7 @@ def declared_policy_gaps(
     normalized_policies = {int(port): policy for port, policy in policies.items()}
     if not normalized_policies:
         return ["no declared policy was read"]
-    expected = sorted({str(source) for source in master_sources})
+    expected = sorted({str(source) for source in panel_sources})
     gaps: List[str] = []
     baseline: Optional[List[List[str]]] = None
     baseline_port: Optional[int] = None
@@ -341,23 +341,23 @@ def declared_policy_gaps(
             deny = ["deny", f"{port}/tcp"]
             if deny not in commands:
                 gaps.append(f"the declaration for {port} carries no deny for that port")
-            if role == "worker":
-                wanted = [_worker_allow(source, port) for source in expected]
+            if role == "node":
+                wanted = [_node_allow(source, port) for source in expected]
                 missing = [entry for entry in wanted if entry not in commands]
                 if missing:
                     gaps.append(
-                        f"the declaration for {port} does not grant the Master's address "
+                        f"the declaration for {port} does not grant the Panel's address "
                         f"{expected} on that port"
                     )
                 grants = _source_grants(commands, port)
                 if len(grants) != len(expected):
                     gaps.append(
                         f"the declaration for {port} carries {len(grants)} source-scoped grants "
-                        f"for {len(expected)} Master address(es)"
+                        f"for {len(expected)} Panel address(es)"
                     )
                 if wanted and deny in commands and commands.index(wanted[0]) > commands.index(deny):
                     gaps.append(
-                        f"the declaration for {port} places the deny before the Master's allow, "
+                        f"the declaration for {port} places the deny before the Panel's allow, "
                         "so the deny wins for the one source that may connect"
                     )
             elif _source_grants(commands, port):
@@ -455,7 +455,7 @@ def case_ingress_matrix(
     collect: Callable[[Sequence[int]], Dict[str, Any]],
     reload: Callable[[Sequence[int]], Dict[str, Any]],
     ssh_ports: Sequence[int],
-    master_sources: Sequence[str] = (),
+    panel_sources: Sequence[str] = (),
     declared: Optional[Dict[int, Dict[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Judge one host from two readings taken around the reload a reboot performs.
@@ -471,9 +471,9 @@ def case_ingress_matrix(
     ports = sorted({int(node_port), *ssh})
     before = collect(ports)
     require(case_id, bool(before), "the host returned no firewall facts")
-    gaps = node_api_gaps(role, node_port, before, ssh, master_sources)
+    gaps = node_api_gaps(role, node_port, before, ssh, panel_sources)
     if declared is not None:
-        gaps.extend(declared_policy_gaps(role, declared, master_sources))
+        gaps.extend(declared_policy_gaps(role, declared, panel_sources))
     after = reload(ports)
     gaps.extend(reload_gaps(before, after, ports))
     require(case_id, not gaps, "; ".join(gaps))
@@ -481,7 +481,7 @@ def case_ingress_matrix(
         "role": role,
         "node_port": int(node_port),
         "ssh_ports": ssh,
-        "master_sources": sorted({str(source) for source in master_sources}),
+        "panel_sources": sorted({str(source) for source in panel_sources}),
         "verdict": VERDICTS[role],
         "installed": decision_shape(before, ports),
         "after_reload": decision_shape(after, ports),
@@ -522,7 +522,7 @@ def read_policy(
     container: str,
     role: str,
     node_port: int,
-    master_sources: Sequence[str],
+    panel_sources: Sequence[str],
     ipv6: bool,
     timeout: int = POLICY_TIMEOUT_SECONDS,
 ) -> Dict[str, Any]:
@@ -530,7 +530,7 @@ def read_policy(
     request = {
         "role": role,
         "node_port": int(node_port),
-        "master_sources": sorted({str(source) for source in master_sources}),
+        "panel_sources": sorted({str(source) for source in panel_sources}),
         "ipv6": bool(ipv6),
     }
     result = podman.exec(
@@ -567,12 +567,12 @@ def _host_evidence(
     podman: Any,
     container: str,
     node_ports: Sequence[int],
-    master_sources: Sequence[str] = (),
+    panel_sources: Sequence[str] = (),
 ) -> Dict[str, Any]:
     """One host: the policy it declares per port, then the rules it applies twice."""
     ipv6 = kernel_ipv6(podman, container)
     declared = {
-        int(port): read_policy(podman, container, role, int(port), master_sources, ipv6)
+        int(port): read_policy(podman, container, role, int(port), panel_sources, ipv6)
         for port in node_ports
     }
     ssh_ports = sorted({
@@ -601,7 +601,7 @@ def _host_evidence(
         return facts
 
     evidence = case_ingress_matrix(
-        case_id, role, int(node_ports[0]), collect, reload, ssh_ports, master_sources, declared,
+        case_id, role, int(node_ports[0]), collect, reload, ssh_ports, panel_sources, declared,
     )
     evidence["container"] = container
     evidence["kernel_ipv6"] = ipv6
@@ -629,31 +629,31 @@ def case_aio_ingress(product: Any, context: Any) -> Dict[str, Any]:
         "status": "NOT_APPLICABLE",
         "reason": (
             "install_local_node hardwires 3002 for the local Node, so this contour has no "
-            "installed rule set on a non-default port; the Worker half (FW-06) carries that "
+            "installed rule set on a non-default port; the Node half (FW-06) carries that "
             "question, where `node add` really takes a port"
         ),
     }
     return evidence
 
 
-def case_worker_ingress(product: Any, context: Any) -> Dict[str, Any]:
-    """FW-06: both hosts of the pair — the Master denies, the Worker scopes.
+def case_node_ingress(product: Any, context: Any) -> Dict[str, Any]:
+    """FW-06: both hosts of the pair — the Panel denies, the Node scopes.
 
     One case because the two rule sets answer one question between them: who may
     reach a Node API. Running them apart would let a change that opens the
-    Master and another that mis-scopes the Worker pass as two green cases.
+    Panel and another that mis-scopes the Node pass as two green cases.
     """
-    host = product.require_worker()
-    master_sources = [host.plan.target_ip]
-    master = _host_evidence(
+    host = product.require_node()
+    panel_sources = [host.plan.target_ip]
+    panel = _host_evidence(
         CASE_IDS["multi-node"], "aio", product.podman, host.target_name,
         (DEFAULT_NODE_PORT,), (),
     )
-    worker = _host_evidence(
-        CASE_IDS["multi-node"], "worker", product.podman, host.worker_name,
-        (DEFAULT_NODE_PORT, NON_DEFAULT_NODE_PORT), master_sources,
+    node = _host_evidence(
+        CASE_IDS["multi-node"], "node", product.podman, host.node_name,
+        (DEFAULT_NODE_PORT, NON_DEFAULT_NODE_PORT), panel_sources,
     )
-    evidence = {"master": master, "worker": worker}
+    evidence = {"panel": panel, "node": node}
     return evidence
 
 

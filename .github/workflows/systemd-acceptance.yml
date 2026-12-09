@@ -81,7 +81,7 @@ jobs:
         if: steps.base-images.outputs.cache-hit == 'true'
         run: sudo python3 -m tools.podman_e2e.image_cache --load /tmp/gowave-base-images
 
-      - name: Execute isolated Master/Worker transport acceptance
+      - name: Execute isolated Panel/Node transport acceptance
         run: sudo tests/podman_testbed.sh multi-node
 
   qemu-cold-boot:

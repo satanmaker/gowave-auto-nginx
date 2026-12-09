@@ -42,7 +42,7 @@ sudo python3 -m tools.run_podman_e2e --topology aio --all-distributions --runtim
 
 ## What a run builds
 
-- One host (All-in-One) or two hosts (Master and Worker) booted as rootful
+- One host (All-in-One) or two hosts (Panel server and Node) booted as rootful
   Podman containers with systemd as PID 1.
 - A private control network carrying a stub resolver, an ACME directory pinned
   to a fixture, the client containers and both probes.
@@ -88,17 +88,17 @@ case rather than as a refusal; CI performs the same two assertions (`cgroup v2`,
 sudo python3 -m tools.run_podman_e2e --topology aio
 sudo python3 -m tools.run_podman_e2e --topology multi-node
 sudo python3 -m tools.run_podman_e2e --topology aio --distribution debian-13
-sudo python3 -m tools.run_podman_e2e --topology multi-node --vision --worker-vision
+sudo python3 -m tools.run_podman_e2e --topology multi-node --vision --node-vision
 sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery
 ```
 
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--runtime-archive PATH` | — | Verify and install the product from an exact runtime archive; `/repo` then holds only distributable files and test probes move to `/harness`. |
-| `--topology` | `aio` | `aio` (one host), `multi-node` (Master and Worker) or `panel-only` (Panel and the static decoy, no traffic plane). |
+| `--topology` | `aio` | `aio` (one host), `multi-node` (Panel server and Node) or `panel-only` (Panel and the static cover, no traffic plane). |
 | `--distribution` | `ubuntu-24.04` | Target alias from `tests/cases/images.lock.yaml`: `ubuntu-24.04`, `ubuntu-26.04`, `debian-12`, `debian-13`. |
 | `--vision` | off | Install the optional VLESS Vision inbound. The positive-case count becomes 10 instead of 8 (AIO) or 18/20 instead of 16 (Multi-Node). Refused on `panel-only`, which has no traffic plane to terminate it. |
-| `--worker-vision` | off | Configure the same optional inbound on the Multi-Node Worker. Refused on `aio`, which has no Worker, and on `panel-only`, which has no node. |
+| `--node-vision` | off | Configure the same optional inbound on the Multi-Node Node. Refused on `aio`, which has no Node, and on `panel-only`, which has no node. |
 | `--artifact-root` | `artifacts/podman-e2e` | Directory the run's own run directory is created under. |
 | `--budget-seconds` | the matrix's `runtime_budget_seconds`: `3600` (AIO), `6300` (Multi-Node), `2700` (Panel-only) | Wall-clock deadline for the whole suite. It may be lowered, never raised. On exhaustion the cases that did not run are reported `INCOMPLETE`, never dropped and never made green. |
 | `--all-distributions` | off | Run the selected suite concurrently on all four pinned distributions, each in its own run directory; the exit status is `0` only if every cell passes and left a `PASS` result. |
@@ -109,12 +109,12 @@ sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery
 | `--routing-preset {none,full-tunnel,split-ru,split-ru-strict-ads}` | `none` | Install with this client-routing preset: the install applies it to the Panel's `Default` subscription templates, and `SUB-SERVED` asserts the served bodies carry it. The choice reaches the install as `GOWAVE_PLAN_ROUTING_PRESET` in its environment, the same variable the wizard sets; omitted, the install keeps the Panel's own templates. |
 
 Exit status is `0` only when `result.json` says `overall: PASS`; every other
-state exits `1`. Argument errors, including `--worker-vision` on the AIO
+state exits `1`. Argument errors, including `--node-vision` on the AIO
 topology, `--vision` on Panel-only, an unknown group and a `--budget-seconds`
 above the declared budget, exit `2` before any container is created.
 
 `panel-only` drives the operator's own command — `gowave-auto.sh install
---panel-only <panel> <camouflage> <email>`, with no fourth positional argument
+--panel-only <panel> <cover> <email>`, with no fourth positional argument
 — and declares six cases against it: the install (`PO-INSTALL`), the shape of
 the host it leaves (`PO-HOST`), the Panel's read surface and `state.json`
 (`PO-API`), the squad the first registration creates (`PO-SQUAD`), the Panel's
@@ -173,7 +173,7 @@ into a shorter green. Each run is the same
 `python3 -m tools.run_podman_e2e --topology <t>` the acceptance jobs invoke,
 with the fixtures pinned by the matrix — no live host, no credential, no public
 DNS name — and it prints the commit and tree it judges. Neither the gate nor the
-required checks pass `--distribution`, `--vision`, `--worker-vision` or
+required checks pass `--distribution`, `--vision`, `--node-vision` or
 `--budget-seconds`, so a pushed commit is judged against the same pinned target
 image, client releases and deadline the pull request will be judged against.
 
@@ -207,7 +207,7 @@ and tree state the run measured, the image digests it resolved, the selected
 Vision configuration, the `required_groups` audit and the `redaction_audit`.
 
 `environment.vision` is the matrix's own combination key — `disabled`/`enabled`
-on All-in-One, `neither`/`master-only`/`worker-only`/`both` on Multi-Node — so a
+on All-in-One, `neither`/`panel-only`/`node-only`/`both` on Multi-Node — so a
 run can be matched to the positive-case count the matrix owes it (8/10 and
 16/18/20). `overall: PASS` is an aggregate and says nothing about how many
 data-plane cases contributed, so the count is read back from the artifact:
@@ -233,7 +233,7 @@ matrix has moved away from.
 
 Coverage is audited from the other side as well. `tests/cases/behaviors.yaml`
 maps every catalog case to exactly one behaviour — installation, provisioning,
-subscription representations, data plane, decoy, TLS/DNS/ACME, network policy,
+subscription representations, data plane, cover, TLS/DNS/ACME, network policy,
 lifecycle, failure injection — and names the cases that exercise each
 behaviour's error paths, the topologies it is proven in and the gate tier that
 blocks on it. The rendered view is

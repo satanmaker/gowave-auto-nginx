@@ -62,19 +62,19 @@ def get_control_ingress_ip(ssh: SSHClient) -> Optional[str]:
 
 
 def resolve_attribution_source(
-    master_ssh: SSHClient, worker_ssh: SSHClient,
+    panel_ssh: SSHClient, node_ssh: SSHClient,
 ) -> Tuple[Optional[str], Optional[str]]:
     """Return the shared control IPv4 and, when unusable, the reason attribution failed."""
-    master_ip = get_control_ingress_ip(master_ssh)
-    worker_ip = get_control_ingress_ip(worker_ssh)
-    if not master_ip or not worker_ip:
+    panel_ip = get_control_ingress_ip(panel_ssh)
+    node_ip = get_control_ingress_ip(node_ssh)
+    if not panel_ip or not node_ip:
         return None, "Target VPS did not report the control machine's IPv4 address"
-    if master_ip != worker_ip:
+    if panel_ip != node_ip:
         return None, (
-            "Control machine reaches Master and Worker from different public IPv4 "
-            f"addresses ({master_ip} vs {worker_ip})"
+            "Control machine reaches Panel and Node from different public IPv4 "
+            f"addresses ({panel_ip} vs {node_ip})"
         )
-    return master_ip, None
+    return panel_ip, None
 
 
 def start_ingress_capture(
@@ -175,44 +175,44 @@ def sweep_stale_captures(ssh: SSHClient) -> None:
 
 
 def capture_pair_ingress(
-    master_ssh: SSHClient, worker_ssh: SSHClient, target_port: int, protocol: str = "tcp",
+    panel_ssh: SSHClient, node_ssh: SSHClient, target_port: int, protocol: str = "tcp",
 ) -> Optional[Tuple[Dict[str, str], Dict[str, str]]]:
     """Start both target captures before one request to the exact proxy service port."""
-    master_capture = start_ingress_capture(master_ssh, target_port, protocol=protocol)
-    if master_capture is None:
+    panel_capture = start_ingress_capture(panel_ssh, target_port, protocol=protocol)
+    if panel_capture is None:
         return None
-    worker_capture = start_ingress_capture(worker_ssh, target_port, protocol=protocol)
-    if worker_capture is None:
-        stop_ingress_capture(master_ssh, master_capture)
+    node_capture = start_ingress_capture(node_ssh, target_port, protocol=protocol)
+    if node_capture is None:
+        stop_ingress_capture(panel_ssh, panel_capture)
         return None
-    return master_capture, worker_capture
+    return panel_capture, node_capture
 
 
 def finish_pair_ingress(
-    master_ssh: SSHClient, worker_ssh: SSHClient,
-    captures: Tuple[Dict[str, str], Dict[str, str]], is_worker_endpoint: bool,
+    panel_ssh: SSHClient, node_ssh: SSHClient,
+    captures: Tuple[Dict[str, str], Dict[str, str]], is_node_endpoint: bool,
     expected_source: str, protocol: str = "tcp",
 ) -> Optional[Dict[str, Any]]:
     """Stop both captures and attribute matching packets to the control-machine address."""
-    master = stop_ingress_capture(master_ssh, captures[0])
-    worker = stop_ingress_capture(worker_ssh, captures[1])
-    if master is None or worker is None:
+    panel = stop_ingress_capture(panel_ssh, captures[0])
+    node = stop_ingress_capture(node_ssh, captures[1])
+    if panel is None or node is None:
         return None
-    master_packets = master["sources"].get(expected_source, 0)
-    worker_packets = worker["sources"].get(expected_source, 0)
-    target_packets = worker_packets if is_worker_endpoint else master_packets
-    offload_packets = master_packets if is_worker_endpoint else worker_packets
+    panel_packets = panel["sources"].get(expected_source, 0)
+    node_packets = node["sources"].get(expected_source, 0)
+    target_packets = node_packets if is_node_endpoint else panel_packets
+    offload_packets = panel_packets if is_node_endpoint else node_packets
     foreign: Dict[str, int] = {}
-    for side in (master, worker):
+    for side in (panel, node):
         for address, count in side["sources"].items():
             if address != expected_source:
                 foreign[address] = foreign.get(address, 0) + count
     proto_label = "UDP" if protocol == "udp" else "TCP"
     return {
-        "master_packets": master_packets,
-        "worker_packets": worker_packets,
-        "master_captured": master["captured"],
-        "worker_captured": worker["captured"],
+        "panel_packets": panel_packets,
+        "node_packets": node_packets,
+        "panel_captured": panel["captured"],
+        "node_captured": node["captured"],
         "observed_other_sources": dict(sorted(foreign.items(), key=lambda item: -item[1])[:5]),
         "expected_source_ip": expected_source,
         "target_packets": target_packets,
@@ -254,7 +254,7 @@ def get_remote_egress_ip(ssh: SSHClient) -> Optional[str]:
 
 
 def classify_xray_outbound(outbound: Dict[str, Any], config: LiveVPSConfig) -> Optional[bool]:
-    """Return True for Worker, False for Master; unknown endpoints fail closed."""
+    """Return True for Node, False for Panel; unknown endpoints fail closed."""
     settings = outbound.get("settings") or {}
     if isinstance(settings, dict) and settings.get("address"):
         return classify_server_host(settings.get("address"), config)
@@ -266,17 +266,17 @@ def classify_xray_outbound(outbound: Dict[str, Any], config: LiveVPSConfig) -> O
 def classify_server_host(host: Optional[str], config: LiveVPSConfig) -> Optional[bool]:
     if not isinstance(host, str) or not host:
         return None
-    master_hosts = {
-        config.master_ip, config.master_panel_domain, config.master_reality_domain,
-        config.master_vision_domain, config.master_ipv6,
+    panel_hosts = {
+        config.panel_ip, config.panel_domain, config.panel_reality_domain,
+        config.panel_vision_domain, config.panel_ipv6,
     }
-    worker_hosts = {
-        config.worker_ip, config.worker_domain, config.worker_reality_domain,
-        config.worker_vision_domain, config.worker_ipv6,
+    node_hosts = {
+        config.node_ip, config.node_domain, config.node_reality_domain,
+        config.node_vision_domain, config.node_ipv6,
     }
-    if host in worker_hosts:
+    if host in node_hosts:
         return True
-    if host in master_hosts:
+    if host in panel_hosts:
         return False
     return None
 
@@ -349,9 +349,9 @@ def run_xray_endpoint_test(
     outbound: Dict[str, Any],
     ca_bundle_path: Path,
     expected_egress_ip: str,
-    master_ssh: SSHClient,
-    worker_ssh: SSHClient,
-    is_worker_endpoint: bool,
+    panel_ssh: SSHClient,
+    node_ssh: SSHClient,
+    is_node_endpoint: bool,
     timeout: int = 30,
     acme_mode: str = "production",
     source_ip: Optional[str] = None,
@@ -425,7 +425,7 @@ def run_xray_endpoint_test(
                     "error": "Target VPS did not report the control machine's IPv4 for per-case ingress capture"}
         server_port = get_xray_server_port(outbound) or 0
         capture_protocol = "udp" if str(outbound.get("protocol") or "").lower() == "hysteria" else "tcp"
-        captures = capture_pair_ingress(master_ssh, worker_ssh, server_port, protocol=capture_protocol)
+        captures = capture_pair_ingress(panel_ssh, node_ssh, server_port, protocol=capture_protocol)
         if captures is None:
             return {"status": "INCOMPLETE", "tag": tag,
                     "error": "Cannot start per-case tcpdump capture on both VPS"}
@@ -436,7 +436,7 @@ def run_xray_endpoint_test(
             curl_res = subprocess.run(curl_cmd, capture_output=True, text=True)
         finally:
             ingress_evidence = finish_pair_ingress(
-                master_ssh, worker_ssh, captures, is_worker_endpoint, source_ip,
+                panel_ssh, node_ssh, captures, is_node_endpoint, source_ip,
                 protocol=capture_protocol,
             )
 
@@ -496,8 +496,8 @@ def run_mihomo_traffic_suite(
     subscription_yaml_str: str,
     ca_bundle_path: Path,
     config: LiveVPSConfig,
-    master_ssh: SSHClient,
-    worker_ssh: SSHClient,
+    panel_ssh: SSHClient,
+    node_ssh: SSHClient,
     source_ip: Optional[str] = None,
     timeout: int = 30,
 ) -> Dict[str, Any]:
@@ -627,17 +627,17 @@ def run_mihomo_traffic_suite(
 
         for p in proxies:
             p_name = p.get("name", "proxy")
-            is_worker = classify_server_host(p.get("server"), config)
-            if is_worker is None:
+            is_node = classify_server_host(p.get("server"), config)
+            if is_node is None:
                 case_results.append({
                     "status": "INCOMPLETE", "proxy": p_name,
-                    "error": "Cannot identify Master/Worker endpoint from subscription server address",
+                    "error": "Cannot identify Panel/Node endpoint from subscription server address",
                 })
                 continue
             expected_egress = (
-                config.expected_worker_egress_ip or get_remote_egress_ip(worker_ssh)
-                if is_worker else
-                config.expected_master_egress_ip or get_remote_egress_ip(master_ssh)
+                config.expected_node_egress_ip or get_remote_egress_ip(node_ssh)
+                if is_node else
+                config.expected_panel_egress_ip or get_remote_egress_ip(panel_ssh)
             )
             if not expected_egress:
                 case_results.append({
@@ -688,7 +688,7 @@ def run_mihomo_traffic_suite(
             except (TypeError, ValueError):
                 target_port = 0
             capture_protocol = "udp" if str(p.get("type") or "").lower() == "hysteria2" else "tcp"
-            captures = capture_pair_ingress(master_ssh, worker_ssh, target_port, protocol=capture_protocol)
+            captures = capture_pair_ingress(panel_ssh, node_ssh, target_port, protocol=capture_protocol)
             if captures is None:
                 case_results.append({
                     "status": "INCOMPLETE", "proxy": p_name,
@@ -702,7 +702,7 @@ def run_mihomo_traffic_suite(
                 curl_res = subprocess.run(curl_cmd, capture_output=True, text=True)
             finally:
                 ingress_evidence = finish_pair_ingress(
-                    master_ssh, worker_ssh, captures, is_worker, source_ip,
+                    panel_ssh, node_ssh, captures, is_node, source_ip,
                     protocol=capture_protocol,
                 )
 

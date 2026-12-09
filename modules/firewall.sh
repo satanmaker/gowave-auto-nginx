@@ -8,15 +8,15 @@ MANAGED_SECURITY_PY="${MANAGED_SECURITY_PY:-${SCRIPT_DIR}/assets/security/manage
 FIREWALL_COMMENT="${FIREWALL_COMMENT:-GoWave Auto NGINX}"
 
 firewall_policy_json() {
-    local role="${1:?}" node_port="${2:-3002}" master_ipv4="${3:-}" master_ipv6="${4:-}" ipv6="${5:-false}" hysteria2="${6:-auto}"
-    python3 - "$role" "$node_port" "$master_ipv4" "$master_ipv6" "$ipv6" "$hysteria2" <<'PY' | python3 "$MANAGED_SECURITY_PY" --firewall-policy
+    local role="${1:?}" node_port="${2:-3002}" panel_ipv4="${3:-}" panel_ipv6="${4:-}" ipv6="${5:-false}" hysteria2="${6:-auto}"
+    python3 - "$role" "$node_port" "$panel_ipv4" "$panel_ipv6" "$ipv6" "$hysteria2" <<'PY' | python3 "$MANAGED_SECURITY_PY" --firewall-policy
 import json, sys
 role, port, v4, v6, ipv6, hysteria2 = sys.argv[1:]
 if ipv6 not in ('true', 'false'):
     raise SystemExit('Invalid IPv6 policy')
 if hysteria2 not in ('auto', 'true', 'false'):
     raise SystemExit('Invalid Hysteria2 policy')
-payload = {'role': role, 'node_port': int(port), 'master_sources': [value for value in (v4, v6) if value], 'ipv6': ipv6 == 'true'}
+payload = {'role': role, 'node_port': int(port), 'panel_sources': [value for value in (v4, v6) if value], 'ipv6': ipv6 == 'true'}
 if hysteria2 != 'auto':
     payload['hysteria2'] = hysteria2 == 'true'
 json.dump(payload, sys.stdout)
@@ -80,14 +80,14 @@ firewall_prepare() {
     # Derive the role policy once and refuse conflicting existing policy before
     # anything is mutated. Every later step reads the same document, so the
     # rules that were inspected are the rules that are applied.
-    local role="${1:?}" node_port="${2:-3002}" master_ipv4="${3:-}" master_ipv6="${4:-}"
+    local role="${1:?}" node_port="${2:-3002}" panel_ipv4="${3:-}" panel_ipv6="${4:-}"
     local if_inet6="${5:-/proc/net/if_inet6}" root="${6:-/}"
     local ipv6=false
     if declare -F check_kernel_ipv6 >/dev/null 2>&1 && check_kernel_ipv6 "$if_inet6" 2>/dev/null; then
         ipv6=true
     fi
     local policy_json
-    if ! policy_json=$(firewall_policy_json "$role" "$node_port" "$master_ipv4" "$master_ipv6" "$ipv6"); then
+    if ! policy_json=$(firewall_policy_json "$role" "$node_port" "$panel_ipv4" "$panel_ipv6" "$ipv6"); then
         echo "Fatal: cannot derive the $role firewall policy." >&2
         return 1
     fi

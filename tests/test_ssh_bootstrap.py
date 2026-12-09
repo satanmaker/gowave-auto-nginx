@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Suite nonroot: temporary-access bootstrap for worker onboarding.
+"""Suite nonroot: temporary-access bootstrap for node onboarding.
 
 The remote side is stubbed at the `ssh_bootstrap_exec` seam, so the test
 observes the order of timer, key and revoke payloads without a network.
@@ -68,7 +68,7 @@ def _run_on_pty(script, exchanges, stderr_path, env=None):
     merged.pop("GOWAVE_SSH_PASSWORD_FILE", None)
     merged.pop("GOWAVE_SSH_FINGERPRINT", None)
     merged.update(env or {})
-    master, slave = pty.openpty()
+    panel, slave = pty.openpty()
     with open(stderr_path, "wb") as captured:
         process = subprocess.Popen(
             ["bash", "-c", script],
@@ -80,12 +80,12 @@ def _run_on_pty(script, exchanges, stderr_path, env=None):
     seen = b""
     try:
         for answer, marker in exchanges:
-            seen += _read_until(master, marker)
-            os.write(master, answer)
-        seen += _read_until(master, b"RC=")
+            seen += _read_until(panel, marker)
+            os.write(panel, answer)
+        seen += _read_until(panel, b"RC=")
         process.wait(timeout=20)
     finally:
-        os.close(master)
+        os.close(panel)
     return seen, process
 
 
@@ -106,12 +106,12 @@ class TestFingerprintConfirmation(unittest.TestCase):
         result = bash(
             SOURCE
             + "GOWAVE_SSH_FINGERPRINT='SHA256:typed'\n"
-            "if ssh_bootstrap_confirm_fingerprint worker.example.com 'SHA256:scanned';"
+            "if ssh_bootstrap_confirm_fingerprint node.example.com 'SHA256:scanned';"
             " then echo ACCEPTED; else echo REFUSED; fi\n"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("REFUSED", result.stdout)
-        self.assertIn("worker.example.com", result.stderr)
+        self.assertIn("node.example.com", result.stderr)
         self.assertIn("does not match", result.stderr)
 
     def test_the_russian_catalog_names_the_same_two_steps(self):
@@ -119,8 +119,8 @@ class TestFingerprintConfirmation(unittest.TestCase):
         result = bash(
             f"source {shlex.quote(str(REPO_ROOT / 'modules' / 'i18n.sh'))}\n"
             "GOWAVE_WIZARD_LANG=ru\n"
-            "t wizard.ssh.fingerprint_presented worker.example.com; printf '\\n'\n"
-            "t wizard.ssh.fingerprint worker.example.com; printf '\\n'\n"
+            "t wizard.ssh.fingerprint_presented node.example.com; printf '\\n'\n"
+            "t wizard.ssh.fingerprint node.example.com; printf '\\n'\n"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("отпечаток SSH-ключа", result.stdout)
@@ -131,7 +131,7 @@ class TestFingerprintConfirmation(unittest.TestCase):
         result = bash(
             SOURCE
             + "GOWAVE_SSH_FINGERPRINT='SHA256:typed'\n"
-            "ssh_bootstrap_confirm_fingerprint worker.example.com 'SHA256:typed' && echo ACCEPTED\n",
+            "ssh_bootstrap_confirm_fingerprint node.example.com 'SHA256:typed' && echo ACCEPTED\n",
             stdin="",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -150,7 +150,7 @@ class TestFingerprintConfirmation(unittest.TestCase):
         """
         result = bash(
             SOURCE
-            + "if ssh_bootstrap_confirm_fingerprint worker.example.com 'SHA256:scanned';"
+            + "if ssh_bootstrap_confirm_fingerprint node.example.com 'SHA256:scanned';"
             " then echo ACCEPTED; else echo REFUSED; fi\n",
             stdin="SHA256:scanned\n",
         )
@@ -172,7 +172,7 @@ class TestFingerprintConfirmation(unittest.TestCase):
         """
         result = bash(
             SOURCE
-            + "if ssh_bootstrap_confirm_fingerprint worker.example.com 'SHA256:scanned';"
+            + "if ssh_bootstrap_confirm_fingerprint node.example.com 'SHA256:scanned';"
             " then echo ACCEPTED; else echo REFUSED; fi\n",
             stdin="SHA256:scanned\n",
         )
@@ -185,7 +185,7 @@ class TestFingerprintConfirmation(unittest.TestCase):
     def test_cancelling_the_prompt_authorises_nothing(self):
         result = bash(
             SOURCE
-            + "if ssh_bootstrap_confirm_fingerprint worker.example.com 'SHA256:scanned';"
+            + "if ssh_bootstrap_confirm_fingerprint node.example.com 'SHA256:scanned';"
             " then echo ACCEPTED; else echo REFUSED; fi\n",
             stdin="",
         )
@@ -201,7 +201,7 @@ class TestFingerprintConfirmation(unittest.TestCase):
         """
         result = bash(
             SOURCE
-            + "if ssh_bootstrap_confirm_fingerprint worker.example.com 'SHA256:scanned';"
+            + "if ssh_bootstrap_confirm_fingerprint node.example.com 'SHA256:scanned';"
             " then echo ACCEPTED; else echo REFUSED; fi\n",
             stdin="SHA256:typed\n",
         )
@@ -237,7 +237,7 @@ class TestPromptStreams(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             captured = Path(directory) / "stderr"
             seen, process = self._run_on_pty(
-                SOURCE + "ssh_bootstrap_confirm_fingerprint worker.example.com 'SHA256:scanned'\n"
+                SOURCE + "ssh_bootstrap_confirm_fingerprint node.example.com 'SHA256:scanned'\n"
                 "echo RC=$?\n",
                 [(b"SHA256:scanned\n", b"in full (")],
                 captured,
@@ -254,7 +254,7 @@ class TestPromptStreams(unittest.TestCase):
             captured = Path(directory) / "stderr"
             seen, process = self._run_on_pty(
                 SOURCE + "GOWAVE_SSH_TEMP_ROOT=$(mktemp -d)\n"
-                "file=$(ssh_bootstrap_prepare_password worker.example.com)\n"
+                "file=$(ssh_bootstrap_prepare_password node.example.com)\n"
                 "cat \"$file\"\n"
                 "echo\n"
                 "echo RC=$?\n",
@@ -366,8 +366,8 @@ class TestBootstrapPayloads(unittest.TestCase):
     def test_the_timer_id_is_derived_from_the_host(self):
         result = bash(
             SOURCE
-            + "printf 'a=%s\\n' \"$(ssh_bootstrap_timer_id worker.example.com)\"\n"
-            "printf 'b=%s\\n' \"$(ssh_bootstrap_timer_id worker.example.com)\"\n"
+            + "printf 'a=%s\\n' \"$(ssh_bootstrap_timer_id node.example.com)\"\n"
+            "printf 'b=%s\\n' \"$(ssh_bootstrap_timer_id node.example.com)\"\n"
             "printf 'c=%s\\n' \"$(ssh_bootstrap_timer_id other.example.com)\"\n"
         )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -388,7 +388,7 @@ class TestPasswordHandling(unittest.TestCase):
                 SOURCE
                 + f"GOWAVE_SSH_TEMP_ROOT={shlex.quote(directory)}\n"
                 + f"GOWAVE_SSH_PASSWORD_FILE={shlex.quote(str(password_file))}\n"
-                "ssh_bootstrap_prepare_password worker.example.com\n",
+                "ssh_bootstrap_prepare_password node.example.com\n",
                 env={"GOWAVE_SSH_PASSWORD_FILE": str(password_file)},
             )
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -403,7 +403,7 @@ class TestPasswordHandling(unittest.TestCase):
                 SOURCE
                 + f"GOWAVE_SSH_TEMP_ROOT={shlex.quote(directory)}\n"
                 + f"GOWAVE_SSH_PASSWORD_FILE={shlex.quote(str(password_file))}\n"
-                "if ssh_bootstrap_prepare_password worker.example.com; then echo ACCEPTED;"
+                "if ssh_bootstrap_prepare_password node.example.com; then echo ACCEPTED;"
                 " else echo REFUSED; fi\n",
                 env={"GOWAVE_SSH_PASSWORD_FILE": str(password_file)},
             )
@@ -417,7 +417,7 @@ class TestPasswordHandling(unittest.TestCase):
                 SOURCE
                 + f"GOWAVE_SSH_TEMP_ROOT={shlex.quote(directory)}\n"
                 "unset GOWAVE_SSH_PASSWORD_FILE\n"
-                "ssh_bootstrap_prepare_password worker.example.com\n"
+                "ssh_bootstrap_prepare_password node.example.com\n"
                 "printf 'file_mode=%s\\n' \"$(stat -c '%a' \"$GOWAVE_SSH_TEMP_ROOT/password\")\"\n"
                 "if [ -n \"${GOWAVE_SSH_PASSWORD:-}\" ]; then echo LEAKED_GLOBAL; else echo NO_GLOBAL; fi\n",
                 stdin="s3cret\n",
@@ -469,7 +469,7 @@ class TestPasswordHandling(unittest.TestCase):
                 SOURCE
                 + f"GOWAVE_SSH_TEMP_ROOT={shlex.quote(directory)}\n"
                 + f"GOWAVE_SSH_KNOWN_HOSTS={shlex.quote(str(known_hosts))}\n"
-                + f"ssh_bootstrap_exec worker.example.com 22 {shlex.quote(str(password_file))}"
+                + f"ssh_bootstrap_exec node.example.com 22 {shlex.quote(str(password_file))}"
                 f" {shlex.quote(str(payload))}\n",
                 env={
                     "PATH": f"{shim_dir}:{os.environ['PATH']}",
@@ -479,7 +479,7 @@ class TestPasswordHandling(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             argv = argv_log.read_text(encoding="utf-8")
-            self.assertIn("worker.example.com", argv)
+            self.assertIn("node.example.com", argv)
             self.assertNotIn("s3cret", argv)
             self.assertNotIn(str(password_file), argv)
 
@@ -545,7 +545,7 @@ class TestStageBudgetsAreMeasured(unittest.TestCase):
         self.assertIn("prepare_key\t", time_file,
                       "the transition left no start for the stage it entered")
 
-    def test_a_captured_worker_run_records_its_stage_start(self):
+    def test_a_captured_node_run_records_its_stage_start(self):
         # A captured run prints the marker instead of asking the catalog, which
         # skipped the recording entirely and left the 60-minute stage untimed.
         with tempfile.TemporaryDirectory() as workdir:
@@ -555,7 +555,7 @@ class TestStageBudgetsAreMeasured(unittest.TestCase):
                 + "export GOWAVE_SSH_NOTICE_OUT=/dev/null\n"
                 + f"export GOWAVE_SSH_STAGE_TIME_FILE={shlex.quote(str(time_file))}\n"
                 + "GOWAVE_SSH_LANG=en\n"
-                + "printf 'GOWAVE-WORKER-STAGE:hardening\\n' | ssh_bootstrap_worker_progress worker-1 0.01\n"
+                + "printf 'GOWAVE-NODE-STAGE:hardening\\n' | ssh_bootstrap_node_progress node-1 0.01\n"
             )
             finished = bash(script)
             recorded = time_file.read_text(encoding="utf-8") if time_file.exists() else ""
@@ -583,9 +583,9 @@ class TestHeartbeatsDoNotExpire(unittest.TestCase):
             + f"export HEARTBEAT_LOG={shlex.quote(str(log))}\n"
             + "tf() { if [[ \"$1\" == wizard.phase.waiting ]]; then "
             + "printf '%s\\n' \"$3\" >> \"$HEARTBEAT_LOG\"; fi; printf ''; }\n"
-            + "ssh_bootstrap_worker_progress worker-1 "
+            + "ssh_bootstrap_node_progress node-1 "
             + f"{read_timeout} < <(sleep {stage_after}; "
-            + "printf 'GOWAVE-WORKER-STAGE:hardening\\n'; "
+            + "printf 'GOWAVE-NODE-STAGE:hardening\\n'; "
             + f"sleep {tail})\n"
         )
         return bash(script), log.read_text(encoding="utf-8").splitlines()
@@ -664,7 +664,7 @@ class TestTimerGate(unittest.TestCase):
                 "printf 'ssh-ed25519 AAAATEST gowave-wizard\\n' > \"$GOWAVE_SSH_KEY.pub\"\n"
                 "ssh_bootstrap_exec() { printf 'CALL\\n' >> \"$REMOTE_LOG\"; cat \"$4\" >> \"$REMOTE_LOG\";"
                 " return 1; }\n"
-                + f"if ssh_bootstrap_authorise worker.example.com 22 {shlex.quote(str(password_file))};"
+                + f"if ssh_bootstrap_authorise node.example.com 22 {shlex.quote(str(password_file))};"
                 " then echo AUTHORISED; else echo REFUSED; fi\n"
                 "printf 'calls=%s\\n' \"$(grep -c '^CALL$' \"$REMOTE_LOG\")\"\n"
                 "if grep -q 'authorized_keys.XXXXXX' \"$REMOTE_LOG\"; then echo KEY_SENT; else echo NO_KEY; fi\n",
@@ -682,7 +682,7 @@ class TestOnboardingOrder(unittest.TestCase):
 
     The probe runs after the address is resolved and before any key is
     authorised, so an unreachable node costs no host-key question and leaves no
-    key on the Worker. The name is the last answer, asked after the country and
+    key on the Node. The name is the last answer, asked after the country and
     handed straight to `node add`.
     """
 
@@ -690,7 +690,7 @@ class TestOnboardingOrder(unittest.TestCase):
         "ssh_bootstrap_prepare_key() { GOWAVE_SSH_TEMP_ROOT=$STUB_ROOT;"
         " GOWAVE_SSH_KEY=$STUB_ROOT/id; : > \"$GOWAVE_SSH_KEY.pub\";"
         " GOWAVE_SSH_KNOWN_HOSTS=$STUB_ROOT/known_hosts; : > \"$GOWAVE_SSH_KNOWN_HOSTS\"; }\n"
-        "ssh_bootstrap_scan() { echo 'worker.example.com ssh-ed25519 AAAA'; }\n"
+        "ssh_bootstrap_scan() { echo 'node.example.com ssh-ed25519 AAAA'; }\n"
         "ssh_bootstrap_fingerprint() { echo 'SHA256:test'; }\n"
         "ssh_bootstrap_confirm_fingerprint() { return 0; }\n"
         "ssh_bootstrap_prepare_password() { echo \"$STUB_PASSWORD\"; }\n"
@@ -720,7 +720,7 @@ class TestOnboardingOrder(unittest.TestCase):
                 SOURCE
                 + self.STUB
                 + "rc=0\n"
-                + "ssh_bootstrap_onboard_one worker.example.com cdn.example.com"
+                + "ssh_bootstrap_onboard_one node.example.com cdn.example.com"
                 + " vision.example.com" + name_arg + " || rc=$?\n"
                 + 'printf "RC=%s\\n" "$rc"\n',
                 env={
@@ -747,7 +747,7 @@ class TestOnboardingOrder(unittest.TestCase):
                          f"the phases ran out of order: {phases}")
         for phase in ("resolve_ip", "reachability", "scan", "country", "name", "add_node"):
             self.assertIn(f"PHASE:{phase}", phases)
-        self.assertLess(log.index("PROBE:worker.example.com:203.0.113.7"),
+        self.assertLess(log.index("PROBE:node.example.com:203.0.113.7"),
                         log.index("AUTHORISE"))
         self.assertLess(result.stderr.index("PHASE:country"),
                         result.stderr.index("PHASE:name"))
@@ -789,7 +789,7 @@ class TestOnboardingOrder(unittest.TestCase):
                 + self.STUB
                 + "wizard_resolve_ipv4() { printf 'several: 203.0.113.7 203.0.113.8\\n' >&2; return 2; }\n"
                 + "rc=0\n"
-                + "ssh_bootstrap_onboard_one worker.example.com cdn.example.com || rc=$?\n"
+                + "ssh_bootstrap_onboard_one node.example.com cdn.example.com || rc=$?\n"
                 + 'printf "RC=%s\\n" "$rc"\n',
                 env={
                     "STUB_ROOT": directory,
@@ -816,7 +816,7 @@ class TestOnboardingLifecycle(unittest.TestCase):
         "ssh_bootstrap_prepare_key() { GOWAVE_SSH_TEMP_ROOT=$STUB_ROOT;"
         " GOWAVE_SSH_KEY=$STUB_ROOT/id; : > \"$GOWAVE_SSH_KEY.pub\";"
         " GOWAVE_SSH_KNOWN_HOSTS=$STUB_ROOT/known_hosts; : > \"$GOWAVE_SSH_KNOWN_HOSTS\"; }\n"
-        "ssh_bootstrap_scan() { echo 'worker.example.com ssh-ed25519 AAAA'; }\n"
+        "ssh_bootstrap_scan() { echo 'node.example.com ssh-ed25519 AAAA'; }\n"
         "ssh_bootstrap_fingerprint() { echo 'SHA256:test'; }\n"
         "ssh_bootstrap_confirm_fingerprint() { return 0; }\n"
         "ssh_bootstrap_prepare_password() { echo \"$STUB_PASSWORD\"; }\n"
@@ -841,7 +841,7 @@ class TestOnboardingLifecycle(unittest.TestCase):
             result = bash(
                 SOURCE
                 + self.STUB
-                + "if ssh_bootstrap_onboard_one worker.example.com cdn.example.com"
+                + "if ssh_bootstrap_onboard_one node.example.com cdn.example.com"
                 + vision_arg
                 + "; then echo RESULT_OK; else echo RESULT_FAILED; fi\n",
                 env={
@@ -860,14 +860,14 @@ class TestOnboardingLifecycle(unittest.TestCase):
         self.assertIn("AUTHORISE", log)
         self.assertIn(
             "NODE add --vision-domain vision.example.com NL 1 203.0.113.7"
-            " worker.example.com cdn.example.com",
+            " node.example.com cdn.example.com",
             log,
         )
         self.assertIn("REVOKE", log)
         self.assertIn("AGENT_STOP", log)
         self.assertLess(log.index("AUTHORISE"), log.index("NODE add"))
         self.assertLess(log.index("NODE add"), log.index("REVOKE"))
-        self.assertIn("worker.example.com ssh-ed25519 AAAA", log)
+        self.assertIn("node.example.com ssh-ed25519 AAAA", log)
         self.assertIn("203.0.113.7 ssh-ed25519 AAAA", log)
 
     def test_a_failed_registration_still_revokes_the_temporary_access(self):
@@ -887,7 +887,7 @@ class TestOnboardingLifecycle(unittest.TestCase):
         self.assertNotIn("--vision-domain", log)
 
     def test_an_explicit_name_and_address_are_used_instead_of_the_domain(self):
-        # The add-node menu collects a name and an address, and a Worker added
+        # The add-node menu collects a name and an address, and a Node added
         # before its name resolves is reachable only by that address, so the
         # onboarding has to scan and reach it rather than resolve the domain.
         with tempfile.TemporaryDirectory() as directory:
@@ -904,7 +904,7 @@ class TestOnboardingLifecycle(unittest.TestCase):
                 "wizard_resolve_ipv4_all() {"
                 ' printf \'RESOLVED %s\\n\' "$1" >> "$STUB_LOG"; echo 203.0.113.7; }\n'
                 "if ssh_bootstrap_onboard_one node.example.com cdn.example.com ''"
-                " worker-one 10.1.2.3; then echo RESULT_OK; else echo RESULT_FAILED; fi\n",
+                " node-one 10.1.2.3; then echo RESULT_OK; else echo RESULT_FAILED; fi\n",
                 env={
                     "STUB_ROOT": directory,
                     "STUB_LOG": str(log),
@@ -917,7 +917,7 @@ class TestOnboardingLifecycle(unittest.TestCase):
         self.assertIn("SCAN 10.1.2.3", written)
         self.assertNotIn("RESOLVED", written, "the domain was resolved although an address was given")
         self.assertIn(
-            "NODE add worker-one 10.1.2.3 node.example.com cdn.example.com",
+            "NODE add node-one 10.1.2.3 node.example.com cdn.example.com",
             written,
         )
 
@@ -925,7 +925,7 @@ class TestOnboardingLifecycle(unittest.TestCase):
 class TestStageNotices(unittest.TestCase):
     """A running step names its stage on the terminal, not only in the capture.
 
-    `wizard_onboard_nodes` prints a worker's captured output after the worker
+    `wizard_onboard_nodes` prints a node's captured output after the node
     returns, so a run that waits on SSH looks frozen. The notice is a catalog
     sentence for a stage the code knows by name — the allowlist is the catalog,
     not whatever a subprocess printed — and it must reach the operator before the
@@ -957,11 +957,11 @@ class TestStageNotices(unittest.TestCase):
                 + self.KEY_STUB
                 + "ssh_bootstrap_scan() {"
                 ' while [ ! -e "$RELEASE" ]; do sleep 0.05; done; return 1; }\n'
-                "if ssh_bootstrap_onboard_one worker.example.com cdn.example.com; then"
+                "if ssh_bootstrap_onboard_one node.example.com cdn.example.com; then"
                 " echo RESULT_OK; else echo RESULT_FAILED; fi\n"
                 "echo RC=0\n"
             )
-            master, slave = pty.openpty()
+            panel, slave = pty.openpty()
             try:
                 with open(captured, "wb") as sink:
                     process = subprocess.Popen(
@@ -973,13 +973,13 @@ class TestStageNotices(unittest.TestCase):
                         preexec_fn=_attach_controlling_terminal,
                     )
                 os.close(slave)
-                seen = _read_until(master, b"Reading the SSH host key of worker.example.com")
+                seen = _read_until(panel, b"Reading the SSH host key of node.example.com")
                 self.assertFalse(release.exists(), "the step ended before its stage was named")
                 release.touch()
-                seen += _read_until(master, b"RESULT_")
+                seen += _read_until(panel, b"RESULT_")
                 process.wait(timeout=20)
             finally:
-                os.close(master)
+                os.close(panel)
             self.assertIn(b"RESULT_FAILED", seen)
             self.assertIn(b"PHASE:scan", captured.read_bytes())
 
@@ -987,20 +987,20 @@ class TestStageNotices(unittest.TestCase):
         seen, process = _run_on_pty(
             SOURCE
             + "_ssh_bootstrap_bind_terminal\n"
-            "ssh_bootstrap_phase_notice scan worker.example.com\n"
+            "ssh_bootstrap_phase_notice scan node.example.com\n"
             "echo RC=0\n",
             [],
             self._stderr_sink(),
             env=self._env(GOWAVE_WIZARD_LANG="ru"),
         )
         self.assertEqual(process.returncode, 0, seen)
-        self.assertIn("Читаю SSH-ключ хоста worker.example.com".encode(), seen)
+        self.assertIn("Читаю SSH-ключ хоста node.example.com".encode(), seen)
 
     def test_a_stage_the_catalog_does_not_know_prints_nothing(self):
         seen, process = _run_on_pty(
             SOURCE
             + "_ssh_bootstrap_bind_terminal\n"
-            "ssh_bootstrap_phase_notice not_a_stage worker.example.com\n"
+            "ssh_bootstrap_phase_notice not_a_stage node.example.com\n"
             "echo RC=0\n",
             [],
             self._stderr_sink(),
@@ -1009,26 +1009,26 @@ class TestStageNotices(unittest.TestCase):
         self.assertNotIn(b"wizard.phase", seen)
         self.assertNotIn(b"not_a_stage", seen)
 
-    def test_worker_progress_renders_only_known_stages_once(self):
+    def test_node_progress_renders_only_known_stages_once(self):
         with tempfile.TemporaryDirectory() as directory:
             output = Path(directory) / "capture"
             seen, process = _run_on_pty(
                 SOURCE
                 + "_ssh_bootstrap_bind_terminal\n"
-                  "printf '%s\\n' 'GOWAVE-WORKER-STAGE:hardening' 'GOWAVE-WORKER-STAGE:hardening'"
-                  " 'GOWAVE-WORKER-STAGE:secret=value' 'captured log' 'GOWAVE-WORKER-STAGE:verification'"
-                  " | ssh_bootstrap_worker_progress worker.example.com > \"$CAPTURE\"\n"
+                  "printf '%s\\n' 'GOWAVE-NODE-STAGE:hardening' 'GOWAVE-NODE-STAGE:hardening'"
+                  " 'GOWAVE-NODE-STAGE:secret=value' 'captured log' 'GOWAVE-NODE-STAGE:verification'"
+                  " | ssh_bootstrap_node_progress node.example.com > \"$CAPTURE\"\n"
                   "echo RC=0\n",
                 [], self._stderr_sink(), env=self._env(CAPTURE=output),
             )
             self.assertEqual(process.returncode, 0, seen)
-            self.assertEqual(seen.count(b"configuring security on worker.example.com"), 1)
-            self.assertIn(b"Checking services and effective security on worker.example.com", seen)
+            self.assertEqual(seen.count(b"configuring security on node.example.com"), 1)
+            self.assertIn(b"Checking services and effective security on node.example.com", seen)
             self.assertNotIn(b"secret=value", seen)
             self.assertNotIn(b"captured log", seen)
             self.assertEqual(output.read_text(encoding="utf-8"), "captured log\n")
 
-    def test_a_silent_worker_reports_the_last_known_stage_without_partial_output(self):
+    def test_a_silent_node_reports_the_last_known_stage_without_partial_output(self):
         with tempfile.TemporaryDirectory() as directory:
             notices = Path(directory) / "notices"
             result = bash(
@@ -1036,31 +1036,31 @@ class TestStageNotices(unittest.TestCase):
 read() {
     local -n value="${@: -1}"
     case "$counter" in
-        0) value=GOWAVE-WORKER-STAGE:acme; counter=1; return 0 ;;
+        0) value=GOWAVE-NODE-STAGE:acme; counter=1; return 0 ;;
         1) value=private; counter=2; return 142 ;;
         2) value=' diagnostic'; counter=3; return 0 ;;
         *) value=''; return 1 ;;
     esac
 }
 counter=0
-ssh_bootstrap_worker_progress worker.example.com
+ssh_bootstrap_node_progress node.example.com
 ''',
                 env={"NOTICES": str(notices), "GOWAVE_WIZARD_LANG": "en"},
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertEqual(notices.read_text(), "Still waiting for worker.example.com (stage: acme).\n")
+            self.assertEqual(notices.read_text(), "Still waiting for node.example.com (stage: acme).\n")
             self.assertEqual(result.stdout, "private diagnostic\n")
             self.assertEqual(result.stderr, "")
 
-    def test_worker_progress_without_a_terminal_exposes_only_allowlisted_events(self):
+    def test_node_progress_without_a_terminal_exposes_only_allowlisted_events(self):
         result = bash(
             SOURCE + '_ssh_bootstrap_bind_terminal\n'
-            'ssh_bootstrap_worker_progress worker.example.com\n',
-            stdin=('GOWAVE-WORKER-STAGE:acme\nGOWAVE-WORKER-STAGE:arbitrary=private\n'
-                   'GOWAVE-WORKER-STAGE:acme\nretained output\n'),
+            'ssh_bootstrap_node_progress node.example.com\n',
+            stdin=('GOWAVE-NODE-STAGE:acme\nGOWAVE-NODE-STAGE:arbitrary=private\n'
+                   'GOWAVE-NODE-STAGE:acme\nretained output\n'),
         )
         self.assertEqual(result.returncode, 0)
-        self.assertEqual(result.stderr, 'GOWAVE-WORKER-STAGE:acme\n')
+        self.assertEqual(result.stderr, 'GOWAVE-NODE-STAGE:acme\n')
         self.assertEqual(result.stdout, 'retained output\n')
 
     def test_stage_timeout_attribution_on_ssh_session_end(self):
@@ -1073,13 +1073,13 @@ ssh_bootstrap_worker_progress worker.example.com
                 + '''read() {
     local -n value="${@: -1}"
     case "$counter" in
-        0) value=GOWAVE-WORKER-STAGE:hardening; counter=1; return 0 ;;
-        1) value=GOWAVE-WORKER-STAGE:acme; counter=2; return 0 ;;
+        0) value=GOWAVE-NODE-STAGE:hardening; counter=1; return 0 ;;
+        1) value=GOWAVE-NODE-STAGE:acme; counter=2; return 0 ;;
         2) value=""; return 1 ;;
     esac
 }
 counter=0
-ssh_bootstrap_worker_progress worker.example.com
+ssh_bootstrap_node_progress node.example.com
 echo RC=0
 ''',
                 [],
@@ -1088,8 +1088,8 @@ echo RC=0
             )
             self.assertEqual(process.returncode, 0, seen)
             # Both hardening and acme should have been noticed on the terminal
-            self.assertIn(b"Installing prerequisites and configuring security on worker.example.com", seen)
-            self.assertIn(b"Obtaining certificates and configuring NGINX on worker.example.com", seen)
+            self.assertIn(b"Installing prerequisites and configuring security on node.example.com", seen)
+            self.assertIn(b"Obtaining certificates and configuring NGINX on node.example.com", seen)
             # Timeout check runs on session end - hardening budget is 10 min, acme is 15 min.
             # Since this is a fast test, no timeout should be reported.
 
@@ -1103,7 +1103,7 @@ echo RC=0
                 + f'''GOWAVE_SSH_STAGE_TIME_FILE="{directory}/stage-time"
 ''' + "cat > \"$GOWAVE_SSH_STAGE_TIME_FILE\" <<'EOF'\n" +
                 f"hardening\t{int(time.time()) - 7200}\n" + "EOF\n" +
-                '''_ssh_bootstrap_check_stage_timeouts worker.example.com
+                '''_ssh_bootstrap_check_stage_timeouts node.example.com
 echo RC=0
 ''',
                 [],
@@ -1112,7 +1112,7 @@ echo RC=0
             )
             self.assertEqual(process.returncode, 0, seen)
             # Format: "Stage <node> on <stage> exceeded its budget: <elapsed> seconds elapsed (budget: <budget> minutes)."
-            self.assertIn(b"Stage hardening on worker.example.com exceeded its budget", seen)
+            self.assertIn(b"Stage hardening on node.example.com exceeded its budget", seen)
             # Accept 7200 or 7201 due to 1-second timing variance between writing the file and reading it
             self.assertTrue(
                 b"7200" in seen or b"7201" in seen,
@@ -1126,10 +1126,10 @@ echo RC=0
             seen, process = _run_on_pty(
                 SOURCE
                 + f"GOWAVE_SSH_TEMP_ROOT={shlex.quote(directory)}\n"
-                "ssh_bootstrap_prepare_password worker.example.com >"
+                "ssh_bootstrap_prepare_password node.example.com >"
                 f" {shlex.quote(str(pointer))}\n"
                 "echo RC=0\n",
-                [(b"hunter2\n", b"SSH password for worker.example.com")],
+                [(b"hunter2\n", b"SSH password for node.example.com")],
                 Path(directory) / "stderr",
             )
             self.assertEqual(process.returncode, 0, seen)
@@ -1147,7 +1147,7 @@ echo RC=0
             script = (
                 SOURCE
                 + self.KEY_STUB
-                + "ssh_bootstrap_scan() { echo 'worker.example.com ssh-ed25519 AAAA'; }\n"
+                + "ssh_bootstrap_scan() { echo 'node.example.com ssh-ed25519 AAAA'; }\n"
                 "ssh_bootstrap_fingerprint() { echo 'SHA256:test'; }\n"
                 "ssh_bootstrap_confirm_fingerprint() { return 0; }\n"
                 "ssh_bootstrap_authorise() { return 0; }\n"
@@ -1156,7 +1156,7 @@ echo RC=0
                 "ssh_bootstrap_revoke() { return 0; }\n"
                 "wizard_resolve_ipv4() { echo 203.0.113.7; }\n"
                 "cmd_node() { printf 'NODE %s\\n' \"$*\"; return 0; }\n"
-                "ssh_bootstrap_onboard_one worker.example.com cdn.example.com || true\n"
+                "ssh_bootstrap_onboard_one node.example.com cdn.example.com || true\n"
                 "echo RC=0\n"
             )
             seen, process = _run_on_pty(
@@ -1168,7 +1168,7 @@ echo RC=0
                 ),
             )
             self.assertEqual(process.returncode, 0, seen)
-            self.assertIn(b"Preparing a temporary key for worker.example.com", seen)
+            self.assertIn(b"Preparing a temporary key for node.example.com", seen)
             self.assertNotIn(b"s3cret-passphrase", seen)
             self.assertNotIn(b"s3cret-passphrase", captured.read_bytes())
 
@@ -1191,7 +1191,7 @@ echo RC=0
 
 
 class TestMachineBindingOnboarding(unittest.TestCase):
-    """The machine binding is written before the Panel hears about the Worker.
+    """The machine binding is written before the Panel hears about the Node.
 
     Every phase boundary of the onboarding is stubbed, so what is read here is
     the shipped order and the shipped refusals: a binding that cannot be read or
@@ -1228,12 +1228,12 @@ class TestMachineBindingOnboarding(unittest.TestCase):
             + 'ssh_bootstrap_machine_binding() {\n'
             + '  case "$BINDING_MODE" in\n'
             + '    ok) printf \'{"version":1,"digest":"%s"}\' "' + "b" * 64 + '";;\n'
-            + '    hostname) printf "%s" "worker-1"; return 1;;\n'
+            + '    hostname) printf "%s" "node-1"; return 1;;\n'
             + '    *) return 1 ;;\n'
             + '  esac\n'
             + '}\n'
             + 'set +e\n'
-            + 'ssh_bootstrap_onboard_one worker.example.com cam.example.com "" "NL 1" "" '
+            + 'ssh_bootstrap_onboard_one node.example.com cam.example.com "" "NL 1" "" '
             + '"$IDENTITY_KEY"\n'
             + 'printf "RC=%d\\n" "$?"\n'
         )
@@ -1260,13 +1260,13 @@ class TestMachineBindingOnboarding(unittest.TestCase):
     def test_an_unreadable_machine_identity_registers_nothing(self):
         result, calls = self.run_onboarding(binding="hostname")
         self.assertIn("RC=1", result.stdout)
-        self.assertNotIn("ADD_NODE", calls, "a Worker was registered without machine evidence")
+        self.assertNotIn("ADD_NODE", calls, "a Node was registered without machine evidence")
         self.assertIn("RELEASE", calls, "the temporary access was not released on refusal")
 
     def test_a_binding_the_store_refused_registers_nothing(self):
         result, calls = self.run_onboarding(record_rc=1)
         self.assertIn("RC=1", result.stdout)
-        self.assertNotIn("ADD_NODE", calls, "a Worker was registered without its binding")
+        self.assertNotIn("ADD_NODE", calls, "a Node was registered without its binding")
         self.assertIn("RELEASE", calls, "the temporary access was not released on refusal")
 
     def test_a_positional_install_records_nothing_and_registers(self):
@@ -1288,17 +1288,17 @@ class TestMachineBindingOnboarding(unittest.TestCase):
             + 'GOWAVE_SSH_KNOWN_HOSTS=/dev/null\n'
             + 'ssh() { printf "%s\\n" "$SSH_ANSWER"; return "$SSH_RC"; }\n'
             + 'set +e\n'
-            + 'ssh_bootstrap_machine_binding worker.example.com 22\n'
+            + 'ssh_bootstrap_machine_binding node.example.com 22\n'
             + 'printf "\\nRC=%d\\n" "$?"\n'
         )
         result = bash(script, env={"SSH_ANSWER": self.MACHINE_ID, "SSH_RC": "0"})
         digest = __import__("hashlib").sha256(
-            ("gowave-worker-binding-v1\n" + self.MACHINE_ID).encode()).hexdigest()
+            ("gowave-node-binding-v1\n" + self.MACHINE_ID).encode()).hexdigest()
         self.assertIn('{"version":1,"digest":"%s"}' % digest, result.stdout)
 
-        hostname = bash(script, env={"SSH_ANSWER": "worker-1", "SSH_RC": "0"})
+        hostname = bash(script, env={"SSH_ANSWER": "node-1", "SSH_RC": "0"})
         self.assertIn("RC=1", hostname.stdout, "a hostname was accepted as machine evidence")
-        self.assertNotIn("worker-1", hostname.stdout.replace("RC=1", ""))
+        self.assertNotIn("node-1", hostname.stdout.replace("RC=1", ""))
 
         unreadable = bash(script, env={"SSH_ANSWER": "", "SSH_RC": "1"})
         self.assertIn("RC=1", unreadable.stdout)

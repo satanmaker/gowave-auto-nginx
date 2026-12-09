@@ -17,30 +17,30 @@ PREFLIGHT_INSTALL_FIELDS=(panel_domain reality_domain acme_email vision_domain)
 PREFLIGHT_INSTALL_KINDS=(hostname hostname email optional_hostname)
 PREFLIGHT_INSTALL_LABELS=(
     "the panel domain"
-    "the camouflage (REALITY) domain"
+    "the REALITY domain"
     "the ACME contact email"
-    "the XTLS domain"
+    "the Vision domain"
 )
-PREFLIGHT_NODE_FIELDS=(name address worker_domain reality_domain ssh_user ssh_port vision_domain)
+PREFLIGHT_NODE_FIELDS=(name address node_domain reality_domain ssh_user ssh_port vision_domain)
 PREFLIGHT_NODE_KINDS=(node_name address hostname hostname ssh_user port optional_hostname)
 PREFLIGHT_NODE_LABELS=(
-    "the Worker name"
-    "the Worker address"
-    "the Worker domain"
-    "the camouflage (REALITY) domain"
+    "the Node name"
+    "the Node address"
+    "the Node domain"
+    "the REALITY domain"
     "the SSH user"
     "the SSH port"
-    "the XTLS domain"
+    "the Vision domain"
 )
-# The Worker payload has no Worker name or address: those stay on the
+# The Node payload has no Node name or address: those stay on the
 # controller. It refuses the values it has to act on, from the same module.
-PREFLIGHT_WORKER_FIELDS=(worker_domain reality_domain vision_domain node_port)
-PREFLIGHT_WORKER_KINDS=(hostname hostname optional_hostname port)
-PREFLIGHT_WORKER_LABELS=(
-    "the Worker domain"
-    "the camouflage (REALITY) domain"
-    "the XTLS domain"
-    "the Worker port"
+PREFLIGHT_NODE_PAYLOAD_FIELDS=(node_domain reality_domain vision_domain node_port)
+PREFLIGHT_NODE_PAYLOAD_KINDS=(hostname hostname optional_hostname port)
+PREFLIGHT_NODE_PAYLOAD_LABELS=(
+    "the Node domain"
+    "the REALITY domain"
+    "the Vision domain"
+    "the Node port"
 )
 
 preflight_validate_hostname() {
@@ -132,10 +132,10 @@ preflight_require_inputs() {
             kinds=("${PREFLIGHT_NODE_KINDS[@]}")
             labels=("${PREFLIGHT_NODE_LABELS[@]}")
             ;;
-        worker)
-            fields=("${PREFLIGHT_WORKER_FIELDS[@]}")
-            kinds=("${PREFLIGHT_WORKER_KINDS[@]}")
-            labels=("${PREFLIGHT_WORKER_LABELS[@]}")
+        node-payload)
+            fields=("${PREFLIGHT_NODE_PAYLOAD_FIELDS[@]}")
+            kinds=("${PREFLIGHT_NODE_PAYLOAD_KINDS[@]}")
+            labels=("${PREFLIGHT_NODE_PAYLOAD_LABELS[@]}")
             ;;
         *)
             printf 'Error: unknown preflight component: %s\n' "$component" >&2
@@ -176,36 +176,36 @@ preflight_require_inputs() {
                 return 2
             fi
             if [[ -n "$vision" && ( "$vision" == "$panel" || "$vision" == "$reality" ) ]]; then
-                printf 'Error: install requires %s to differ from the panel and camouflage domains.\n' \
+                printf 'Error: install requires %s to differ from the panel and REALITY domains.\n' \
                     "${PREFLIGHT_INSTALL_LABELS[3]}" >&2
                 return 2
             fi
             ;;
         node)
             if [[ "${values[2],,}" == "${values[3],,}" ]]; then
-                printf 'Error: node requires the Worker domain and %s to differ.\n' \
+                printf 'Error: node requires the Node domain and %s to differ.\n' \
                     "${PREFLIGHT_NODE_LABELS[3]}" >&2
                 return 2
             fi
             vision="${values[6]:-}"
             vision="${vision,,}"
             if [[ -n "$vision" && ( "$vision" == "${values[2],,}" || "$vision" == "${values[3],,}" ) ]]; then
-                printf 'Error: node requires %s to differ from the Worker and camouflage domains.\n' \
+                printf 'Error: node requires %s to differ from the Node and REALITY domains.\n' \
                     "${PREFLIGHT_NODE_LABELS[6]}" >&2
                 return 2
             fi
             ;;
-        worker)
+        node-payload)
             if [[ "${values[0],,}" == "${values[1],,}" ]]; then
-                printf 'Error: worker requires the Worker domain and %s to differ.\n' \
-                    "${PREFLIGHT_WORKER_LABELS[1]}" >&2
+                printf 'Error: node-payload requires the Node domain and %s to differ.\n' \
+                    "${PREFLIGHT_NODE_PAYLOAD_LABELS[1]}" >&2
                 return 2
             fi
             vision="${values[2]:-}"
             vision="${vision,,}"
             if [[ -n "$vision" && ( "$vision" == "${values[0],,}" || "$vision" == "${values[1],,}" ) ]]; then
-                printf 'Error: worker requires %s to differ from the Worker and camouflage domains.\n' \
-                    "${PREFLIGHT_WORKER_LABELS[2]}" >&2
+                printf 'Error: node-payload requires %s to differ from the Node and REALITY domains.\n' \
+                    "${PREFLIGHT_NODE_PAYLOAD_LABELS[2]}" >&2
                 return 2
             fi
             ;;

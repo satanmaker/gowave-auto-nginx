@@ -180,7 +180,7 @@ def resume_gate(
             return ResumeVerdict(False, f"Prerequisite {prerequisite} is not PASS")
     if phase == "teardown":
         preflight = results.get("preflight", {})
-        if not preflight.get("master_baseline") or not preflight.get("worker_baseline"):
+        if not preflight.get("panel_baseline") or not preflight.get("node_baseline"):
             return ResumeVerdict(
                 False,
                 "Prerequisite preflight baselines for both VPS are missing; refusing teardown",
@@ -211,8 +211,8 @@ def _gate_facts(manifest: Dict[str, Any], vision_enabled: bool) -> Dict[str, Any
 
 def baseline_drift(
     preflight: Dict[str, Any],
-    master_now: Dict[str, Any],
-    worker_now: Dict[str, Any],
+    panel_now: Dict[str, Any],
+    node_now: Dict[str, Any],
     *,
     vision_enabled: bool = False,
 ) -> str:
@@ -224,7 +224,7 @@ def baseline_drift(
     manifest, and a fresh baseline that no longer passes the gate is a drift even
     when every recorded field matches.
     """
-    for role, now in (("master", master_now), ("worker", worker_now)):
+    for role, now in (("panel", panel_now), ("node", node_now)):
         stored = preflight.get(f"{role}_baseline") or {}
         if not stored:
             return f"the preflight snapshot has no {role} baseline to compare against"

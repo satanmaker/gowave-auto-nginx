@@ -79,7 +79,7 @@ class TestLiveStatus(unittest.TestCase):
             {
                 "pid": 4300, "ppid": 4242, "elapsed": 12.0,
                 "cmdline": [
-                    "podman", "exec", "gowave-e2e-mn-master", "bash", "-c",
+                    "podman", "exec", "gowave-e2e-mn-panel", "bash", "-c",
                     "installer --case MN-TLS-01 --stage NODE_ADD",
                 ],
             },
@@ -89,7 +89,7 @@ class TestLiveStatus(unittest.TestCase):
         self.assertEqual(
             live_status.line(entries[0]),
             "multi-node debian-13 up=12m34s "
-            "step=podman exec gowave-e2e-mn-master bash -c installer --case... "
+            "step=podman exec gowave-e2e-mn-panel bash -c installer --case ... "
             "diag=1 verdict=none",
         )
 

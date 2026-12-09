@@ -5,14 +5,14 @@
 Resource Ownership's sentence about ``/etc/sysctl.d/99-gowave-node.conf``: a host
 file the install did not write is never truncated and then treated as
 transaction-created. Two writers can truncate such a file — the panel's
-``configure_bbr_and_mtu`` and the worker's ``configure_host_security`` — so the
+``configure_bbr_and_mtu`` and the node's ``configure_host_security`` — so the
 case runs the shipped function on the host that carries it and reads back the
 bytes, the mode and the ownership flag it leaves.
 
 Each clause is damaged on its own — a guard that adopts a symlink, one that
 adopts an empty file, one that refuses the product's own file, a writer that
-drops its marker, a refusal that does not name the path, a worker that forgets
-it created the file, and a worker that marks a foreign file as its own — so
+drops its marker, a refusal that does not name the path, a node that forgets
+it created the file, and a node that marks a foreign file as its own — so
 every assertion is seen to fail for the reason it protects.
 """
 import subprocess
@@ -31,7 +31,7 @@ from tools.podman_e2e.runner import CaseBlocked  # noqa: E402
 TOPOLOGIES = ("aio", "multi-node")
 DRIVERS = {
     "aio": ownership.case_panel_sysctl_is_not_adopted,
-    "multi-node": ownership.case_worker_sysctl_is_not_adopted,
+    "multi-node": ownership.case_node_sysctl_is_not_adopted,
 }
 
 #: What each damage is meant to make the case say, so a probe that went red on
@@ -43,8 +43,8 @@ EXPECTED_REFUSALS = {
     "panel-writes-without-the-marker":
         "the file the product created does not carry its marker",
     "panel-refusal-does-not-name-the-path": "the refusal does not name the file it refused",
-    "worker-forgets-the-created-flag": "the product did not record the file it created",
-    "worker-marks-a-foreign-file-as-created":
+    "node-forgets-the-created-flag": "the product did not record the file it created",
+    "node-marks-a-foreign-file-as-created":
         "the unmanaged file was recorded as created by this run",
 }
 
@@ -66,11 +66,11 @@ class _LocalPodman:
 
 
 class _LocalProduct:
-    def __init__(self, worker=True):
+    def __init__(self, node=True):
         self.host_script = _LocalHost().host_script
         self.podman = _LocalPodman()
         self.topology = (
-            type("Topology", (), {"worker_name": "worker-1"})() if worker else None
+            type("Topology", (), {"node_name": "node-1"})() if node else None
         )
 
 
@@ -83,7 +83,7 @@ def _rewritten(source: Path, old: str, new: str, expected: int) -> str:
 
 def run_case(topology_name, workdir, damage=None):
     """Run one contour, optionally with one damaged clause of the product."""
-    product = _LocalProduct(worker=topology_name == "multi-node")
+    product = _LocalProduct(node=topology_name == "multi-node")
     # The panel driver sources the module from the path the container holds it
     # at; on this machine the same module lives in this checkout.
     patchers = [mock.patch.object(topology, "REPO_IN_CONTAINER", str(REPO_ROOT))]
@@ -158,18 +158,18 @@ def _damages(workdir, damage):
             '            echo "Error: Pre-existing unmanaged sysctl configuration. '
             'Refusing to overwrite unmanaged host resource." >&2\n', 1, "path")
         return [mock.patch.object(topology, "REPO_IN_CONTAINER", str(repo))]
-    if damage == "worker-forgets-the-created-flag":
+    if damage == "node-forgets-the-created-flag":
         broken = Path(workdir) / "gowave-node-auto-forgot.sh"
         broken.write_text(
-            _rewritten(ownership.WORKER_INSTALLER, created_flag,
+            _rewritten(ownership.NODE_INSTALLER, created_flag,
                        "        _SYSCTL_CREATED_BY_US=0\n", 1), encoding="utf-8")
-        return [mock.patch.object(ownership, "WORKER_INSTALLER", broken)]
-    if damage == "worker-marks-a-foreign-file-as-created":
+        return [mock.patch.object(ownership, "NODE_INSTALLER", broken)]
+    if damage == "node-marks-a-foreign-file-as-created":
         broken = Path(workdir) / "gowave-node-auto-foreign.sh"
         broken.write_text(
-            _rewritten(ownership.WORKER_INSTALLER, foreign_flag,
+            _rewritten(ownership.NODE_INSTALLER, foreign_flag,
                        "            _SYSCTL_CREATED_BY_US=1\n", 1), encoding="utf-8")
-        return [mock.patch.object(ownership, "WORKER_INSTALLER", broken)]
+        return [mock.patch.object(ownership, "NODE_INSTALLER", broken)]
     raise AssertionError(f"unknown damage {damage!r}")
 
 
@@ -214,7 +214,7 @@ class TestOwnershipCase(unittest.TestCase):
         self.assertTrue(facts["own_lines_adopted"])
         self.assertTrue(facts["absent_created"])
 
-    def test_the_worker_half_holds(self):
+    def test_the_node_half_holds(self):
         facts, refusal = run_case("multi-node", self.workdir)
         self.assertIsNone(refusal)
         self.assertEqual(len(facts), 15)
@@ -230,8 +230,8 @@ class TestOwnershipCase(unittest.TestCase):
                 self.assertIsNone(refusal)
                 self.assertEqual(sorted(facts), registry[ownership.CASE_ID][name]["evidence"])
 
-    def test_a_contour_without_a_worker_is_blocked_not_passed(self):
-        product = _LocalProduct(worker=False)
+    def test_a_contour_without_a_node_is_blocked_not_passed(self):
+        product = _LocalProduct(node=False)
         with self.assertRaises(CaseBlocked):
             DRIVERS["multi-node"](product, object())
 
@@ -264,11 +264,11 @@ class TestOwnershipDamage(unittest.TestCase):
     def test_a_refusal_that_does_not_name_the_path_is_refused(self):
         self.assert_refused("panel-refusal-does-not-name-the-path", "aio")
 
-    def test_a_worker_that_forgets_it_created_the_file_is_refused(self):
-        self.assert_refused("worker-forgets-the-created-flag", "multi-node")
+    def test_a_node_that_forgets_it_created_the_file_is_refused(self):
+        self.assert_refused("node-forgets-the-created-flag", "multi-node")
 
-    def test_a_worker_that_marks_a_foreign_file_as_its_own_is_refused(self):
-        self.assert_refused("worker-marks-a-foreign-file-as-created", "multi-node")
+    def test_a_node_that_marks_a_foreign_file_as_its_own_is_refused(self):
+        self.assert_refused("node-marks-a-foreign-file-as-created", "multi-node")
 
 
 if __name__ == "__main__":

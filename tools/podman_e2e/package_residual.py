@@ -11,10 +11,10 @@ restoration of the original OS baseline — and the host is not eligible for
 another clean-baseline run until it is re-imaged or restored through the
 verified snapshot procedure.
 
-Two halves answer it. The Worker payload records what its package manager
-changed while the transaction still knows it: ``record_worker_package_baseline``
+Two halves answer it. The Node payload records what its package manager
+changed while the transaction still knows it: ``record_node_package_baseline``
 captures the inventory into the transaction's own recovery directory before the
-first package mutation, and ``record_worker_package_changes`` diffs it against
+first package mutation, and ``record_node_package_changes`` diffs it against
 the host afterwards into ``package-changes.tsv``, atomically and mode 0600. The
 teardown report reads that record: ``read_package_changes`` parses it, and
 ``execute_teardown`` under PRESERVE reports the packages as residual state,
@@ -41,7 +41,7 @@ from tools.live_vps import teardown as live_teardown
 CASE_ID = "HOOK-04"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-WORKER_INSTALLER = REPO_ROOT / "gowave-node-auto.sh"
+NODE_INSTALLER = REPO_ROOT / "gowave-node-auto.sh"
 
 _SENTENCES = {
     "baseline_is_recorded": "the package baseline the transaction starts from was not written",
@@ -73,13 +73,13 @@ _SENTENCES = {
 }
 
 _FUNCTION_SIGNATURES = (
-    "worker_transaction_journal() {",
-    "worker_journal_action() {",
-    "record_worker_transaction_journal() {",
-    "worker_package_record_dir() {",
-    "worker_package_inventory() {",
-    "record_worker_package_baseline() {",
-    "record_worker_package_changes() {",
+    "node_transaction_journal() {",
+    "node_journal_action() {",
+    "record_node_transaction_journal() {",
+    "node_package_record_dir() {",
+    "node_package_inventory() {",
+    "record_node_package_baseline() {",
+    "record_node_package_changes() {",
 )
 
 _SCENARIOS = r"""\
@@ -87,8 +87,8 @@ report() { printf '%s=%s\n' "$1" "$2"; }
 emit() { base64 -w0 "$1" 2>/dev/null || true; }
 
 state_root="$work/state"
-tx="worker_install_packages"
-record_worker_transaction_journal "$tx" "$state_root" >/dev/null 2>"$work/journal.err"
+tx="node_install_packages"
+record_node_transaction_journal "$tx" "$state_root" >/dev/null 2>"$work/journal.err"
 record_dir="$state_root/recovery/$tx"
 baseline="$record_dir/packages-before.txt"
 changes="$record_dir/package-changes.tsv"
@@ -104,7 +104,7 @@ export PATH
 
 # 1. The inventory this transaction starts from, written inside its own journal
 # directory and private to it.
-record_worker_package_baseline "$tx" "$state_root" >/dev/null 2>"$work/baseline.err"
+record_node_package_baseline "$tx" "$state_root" >/dev/null 2>"$work/baseline.err"
 baseline_rc=$?
 report baseline_is_recorded "$([[ "$baseline_rc" -eq 0 && -f "$baseline" ]] && echo 1 || echo 0)"
 report baseline_mode_is_private "$([[ "$(stat -c '%a' "$baseline" 2>/dev/null)" == "600" ]] && echo 1 || echo 0)"
@@ -117,7 +117,7 @@ cat > "$work/bin/dpkg-query" <<'STUB'
 printf 'alpha\t1.0\nbeta\t2.1\ndelta\t4.0\n'
 STUB
 chmod 0755 "$work/bin/dpkg-query"
-record_worker_package_changes "$tx" "$state_root" >/dev/null 2>"$work/changes.err"
+record_node_package_changes "$tx" "$state_root" >/dev/null 2>"$work/changes.err"
 changes_rc=$?
 report changes_are_recorded "$([[ "$changes_rc" -eq 0 && -f "$changes" ]] && echo 1 || echo 0)"
 report changes_mode_is_private "$([[ "$(stat -c '%a' "$changes" 2>/dev/null)" == "600" ]] && echo 1 || echo 0)"
@@ -128,15 +128,15 @@ report removed_package_recorded "$(awk -F'\t' '$1=="removed" && $2=="gamma" && $
 
 # 3. A package manager that cannot answer is a fact about the record, not a
 # clean host: both files say so instead of claiming nothing changed.
-tx_unavailable="worker_install_nopkg"
-record_worker_transaction_journal "$tx_unavailable" "$state_root" >/dev/null 2>&1
+tx_unavailable="node_install_nopkg"
+record_node_transaction_journal "$tx_unavailable" "$state_root" >/dev/null 2>&1
 cat > "$work/bin/dpkg-query" <<'STUB'
 #!/bin/sh
 exit 1
 STUB
 chmod 0755 "$work/bin/dpkg-query"
-record_worker_package_baseline "$tx_unavailable" "$state_root" >/dev/null 2>&1
-record_worker_package_changes "$tx_unavailable" "$state_root" >/dev/null 2>&1
+record_node_package_baseline "$tx_unavailable" "$state_root" >/dev/null 2>&1
+record_node_package_changes "$tx_unavailable" "$state_root" >/dev/null 2>&1
 unavailable_dir="$state_root/recovery/$tx_unavailable"
 report unavailable_inventory_is_stated "$([[ "$(head -n 1 "$unavailable_dir/packages-before.txt" 2>/dev/null)" == "#unavailable" && "$(head -n 2 "$unavailable_dir/package-changes.tsv" 2>/dev/null | tail -n 1)" == "#unavailable" ]] && echo 1 || echo 0)"
 report unavailable_record "$(emit "$unavailable_dir/package-changes.tsv")"
@@ -144,18 +144,18 @@ rm -rf "$unavailable_dir"
 
 # 4. Two refusals: a baseline outside a journal directory, and a change record
 # for a transaction that never wrote a baseline.
-record_worker_package_baseline "$tx" "$work/absent-root" >/dev/null 2>"$work/outside.err"
+record_node_package_baseline "$tx" "$work/absent-root" >/dev/null 2>"$work/outside.err"
 outside_rc=$?
 report baseline_refuses_outside_a_journal "$([[ "$outside_rc" -ne 0 && ! -e "$work/absent-root/recovery/$tx/packages-before.txt" ]] && echo 1 || echo 0)"
-tx_nobaseline="worker_install_nobase"
+tx_nobaseline="node_install_nobase"
 mkdir -p "$state_root/recovery/$tx_nobaseline"
-record_worker_package_changes "$tx_nobaseline" "$state_root" >/dev/null 2>"$work/nobase.err"
+record_node_package_changes "$tx_nobaseline" "$state_root" >/dev/null 2>"$work/nobase.err"
 nobase_rc=$?
 report changes_refuse_without_a_baseline "$([[ "$nobase_rc" -ne 0 && ! -e "$state_root/recovery/$tx_nobaseline/package-changes.tsv" ]] && echo 1 || echo 0)"
 rm -rf "$state_root/recovery/$tx_nobaseline"
 
 # 5. The record is the transaction's, so releasing the transaction releases it.
-worker_journal_action remove "$(worker_transaction_journal "$state_root" "$tx")" "$tx" >/dev/null 2>"$work/remove.err"
+node_journal_action remove "$(node_transaction_journal "$state_root" "$tx")" "$tx" >/dev/null 2>"$work/remove.err"
 remove_rc=$?
 report record_is_released_with_the_transaction "$([[ "$remove_rc" -eq 0 && ! -e "$record_dir" ]] && echo 1 || echo 0)"
 
@@ -168,15 +168,15 @@ BLOCK_BANNER = "# --- package change record ---"
 
 def guard_functions(path: Path = None) -> str:
     """The shipped functions the case drives, in the order they appear."""
-    source = path or WORKER_INSTALLER
+    source = path or NODE_INSTALLER
     return "".join(_function_body(source, signature) for signature in _FUNCTION_SIGNATURES)
 
 
 def record_block_body(path: Path = None) -> str:
     """The one block the three copies of the record must agree on."""
-    source = (path or WORKER_INSTALLER).read_text(encoding="utf-8")
+    source = (path or NODE_INSTALLER).read_text(encoding="utf-8")
     start = source.index(BLOCK_BANNER)
-    end = source.index("restore_worker_targets_before_image() {", start)
+    end = source.index("restore_node_targets_before_image() {", start)
     return source[start:end]
 
 
@@ -351,15 +351,15 @@ def case_panel_package_residuals(product: Any, run: Any) -> Dict[str, Any]:
     }
 
 
-def case_worker_package_residuals(product: Any, run: Any) -> Dict[str, Any]:
-    """HOOK-04 on the multi-node contour: the package record and the report on the Worker."""
+def case_node_package_residuals(product: Any, run: Any) -> Dict[str, Any]:
+    """HOOK-04 on the multi-node contour: the package record and the report on the Node."""
     host = getattr(product, "topology", None)
-    if host is None or not getattr(host, "worker_name", ""):
+    if host is None or not getattr(host, "node_name", ""):
         raise CaseBlocked(
-            f"{CASE_ID}: this case needs the worker container the run created, and no "
-            "topology with a worker exists yet"
+            f"{CASE_ID}: this case needs the node container the run created, and no "
+            "topology with a node exists yet"
         )
-    facts = _run(product.podman.exec_bash(host.worker_name, driver_script(), check=False, timeout=300))
+    facts = _run(product.podman.exec_bash(host.node_name, driver_script(), check=False, timeout=300))
     return {
         "baseline_is_recorded": facts["baseline_is_recorded"],
         "baseline_mode_is_private": facts["baseline_mode_is_private"],

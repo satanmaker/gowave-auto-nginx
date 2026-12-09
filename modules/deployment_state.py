@@ -58,7 +58,7 @@ CHECKPOINT_FIELDS = {
     'registration', 'readiness', 'cleanup', 'recovery', 'reason_code',
     'node_name', 'machine_binding',
 }
-#: The Worker machine binding a resume compares before it adopts a registration.
+#: The Node machine binding a resume compares before it adopts a registration.
 #: The digest is derived from the machine identity observed over trusted SSH; the
 #: raw identity never enters the draft. A version is carried so a later binding
 #: scheme can be told apart instead of compared as if it were this one.
@@ -100,10 +100,10 @@ def _text(value, pattern, limit=253):
 
 
 def _machine_binding(value, identity):
-    """A Worker's optional machine binding, kept out of every other component.
+    """A Node's optional machine binding, kept out of every other component.
 
     The Panel and the local Node are on this host, so a binding there would be
-    a second spelling of the same fact; only a planned remote Worker is bound.
+    a second spelling of the same fact; only a planned remote Node is bound.
     """
     if not identity.startswith('node-'):
         raise StateError('machine binding on a non-node checkpoint')

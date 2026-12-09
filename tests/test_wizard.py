@@ -100,7 +100,7 @@ class GoWaveClient:
         if error:
             raise GoWaveAPIError(error)
         return [
-            {"name": "worker-1", "address": "10.1.2.3", "port": 3002, "uuid": "uuid-1"},
+            {"name": "node-1", "address": "10.1.2.3", "port": 3002, "uuid": "uuid-1"},
             {"name": "local-node", "address": "10.0.0.1", "port": 3000, "uuid": "uuid-0"},
         ]
 '''
@@ -425,7 +425,7 @@ class TestNodeNameValidation(unittest.TestCase):
         return dict(line.split("\t") for line in result.stdout.splitlines() if "\t" in line)
 
     def test_the_default_name_and_operator_words_are_accepted(self):
-        names = ["NL 1", "DE 12", "AMS-01", "ams 01", "The Hague edge", "узел", "a" * 64]
+        names = ["NL 1", "DE 12", "AMS-01", "ams 01", "The Hague edge", "нода", "a" * 64]
         verdicts = self._verdicts(names)
         for name in names:
             with self.subTest(name=name):
@@ -575,11 +575,11 @@ class TestNodeNameReader(unittest.TestCase):
 
 
 class TestPlanRegistration(unittest.TestCase):
-    def test_a_duplicate_camouflage_name_is_refused_without_mutating_the_plan(self):
+    def test_a_duplicate_reality_name_is_refused_without_mutating_the_plan(self):
         result = bash(
             SOURCE_WIZARD
             + "wizard_register_host panel p.example.com c.example.com || exit 9\n"
-            "if wizard_register_host worker w.example.com c.example.com; then echo SECOND_OK;"
+            "if wizard_register_host node w.example.com c.example.com; then echo SECOND_OK;"
             " else echo SECOND_REFUSED; fi\n"
             "printf 'nodes=%s\\n' \"${#GOWAVE_PLAN_NODE_NAMES[@]}\"\n"
             "printf 'panel=%s\\n' \"$GOWAVE_PLAN_PANEL_NAME\"\n"
@@ -617,7 +617,7 @@ class TestPlanRegistration(unittest.TestCase):
         label = "a" * 64 + ".example.com"
         result = bash(
             SOURCE_WIZARD
-            + f"if wizard_register_host worker {shlex.quote(label)} c.example.com; then echo ACCEPTED;"
+            + f"if wizard_register_host node {shlex.quote(label)} c.example.com; then echo ACCEPTED;"
             " else echo REFUSED; fi\n"
             "printf 'nodes=%s\\n' \"${#GOWAVE_PLAN_NODE_NAMES[@]}\"\n"
         )
@@ -629,8 +629,8 @@ class TestPlanRegistration(unittest.TestCase):
 DUMP_PLAN = (
     "printf 'variant=%s\\n' \"$GOWAVE_PLAN_VARIANT\"\n"
     "printf 'panel=%s\\n' \"$GOWAVE_PLAN_PANEL_NAME\"\n"
-    "printf 'camouflage=%s\\n' \"$GOWAVE_PLAN_CAMOUFLAGE_NAME\"\n"
-    "printf 'cover=%s\\n' \"$GOWAVE_PLAN_COVER_NAME\"\n"
+    "printf 'reality=%s\\n' \"$GOWAVE_PLAN_COVER_NAME\"\n"
+    "printf 'cover=%s\\n' \"$GOWAVE_PLAN_COVER_DOMAIN\"\n"
     "printf 'cover_www=%s\\n' \"$GOWAVE_PLAN_COVER_WWW\"\n"
     "printf 'vision=%s\\n' \"$GOWAVE_PLAN_VISION_NAME\"\n"
     "printf 'email=%s\\n' \"$GOWAVE_PLAN_EMAIL\"\n"
@@ -640,7 +640,7 @@ DUMP_PLAN = (
     "printf 'cert_count=%s\\n' \"$(wizard_plan_certificate_count)\"\n"
     "for i in \"${!GOWAVE_PLAN_NODE_NAMES[@]}\"; do\n"
     "  printf 'node=%s|%s|%s\\n' \"${GOWAVE_PLAN_NODE_NAMES[$i]}\""
-    " \"${GOWAVE_PLAN_NODE_CAMOUFLAGE[$i]}\" \"${GOWAVE_PLAN_NODE_VISION[$i]:-}\"\n"
+    " \"${GOWAVE_PLAN_NODE_COVER[$i]}\" \"${GOWAVE_PLAN_NODE_VISION[$i]:-}\"\n"
     "done\n"
 )
 
@@ -674,15 +674,15 @@ class TestCollectPlan(unittest.TestCase):
         self.assertEqual(verdict, "COLLECTED")
         self.assertEqual(values["variant"], "all-in-one")
         self.assertEqual(values["panel"], "panel.example.com")
-        self.assertEqual(values["camouflage"], "cdn.example.com")
+        self.assertEqual(values["reality"], "cdn.example.com")
         self.assertEqual(values["vision"], "vision.example.com")
         self.assertEqual(values["email"], "admin@example.com")
         self.assertEqual(values["shared"], "no")
         self.assertEqual(values["cert_count"], "3")
         self.assertEqual(nodes, [])
 
-    def test_panel_only_collects_its_workers_and_no_panel_vision(self):
-        # A panel-only host runs no local node, so the workers are the whole
+    def test_panel_only_collects_its_nodes_and_no_panel_vision(self):
+        # A panel-only host runs no local node, so the nodes are the whole
         # traffic plane and the plan has to ask for them.
         verdict, values, nodes, _ = self._collect(
             "en\n2\npanel.example.com\ncdn.example.com\nadmin@example.com\n2\n"
@@ -698,7 +698,7 @@ class TestCollectPlan(unittest.TestCase):
             ["node1.example.com|cdn1.example.com|", "node2.example.com|cdn2.example.com|vision2.example.com"],
         )
 
-    def test_multi_node_collects_every_worker_and_its_optional_vision(self):
+    def test_multi_node_collects_every_node_and_its_optional_vision(self):
         verdict, values, nodes, _ = self._collect(
             "en\n3\npanel.example.com\ncdn.example.com\ny\nvision.example.com\n"
             "admin@example.com\n2\n"
@@ -730,29 +730,29 @@ class TestCollectPlan(unittest.TestCase):
         verdict, values, nodes, stderr = self._collect(
             "en\n1\npanel.example.com\nmissing.example.com\nn\n"
             "admin@example.com\nn\n"
-            # The failed check routes to the camouflage field alone.
+            # The failed check routes to the reality field alone.
             "cdn.example.com\n",
             failing=("missing.example.com",),
         )
         self.assertEqual(verdict, "COLLECTED")
         self.assertEqual(values["panel"], "panel.example.com")
-        self.assertEqual(values["camouflage"], "cdn.example.com")
+        self.assertEqual(values["reality"], "cdn.example.com")
         self.assertEqual(values["email"], "admin@example.com")
         self.assertEqual(nodes, [])
         self.assertIn("missing.example.com", stderr)
-        self.assertIn("Back to Panel camouflage domain (REALITY SNI)", stderr)
+        self.assertIn("Back to Panel REALITY domain (REALITY SNI)", stderr)
         self.assertIn("resolves other names", stderr)
         # The card that already answered is not asked again.
         self.assertEqual(stderr.count("Panel domain ("), 1)
         self.assertEqual(stderr.count("A node name is required."), 0)
 
     def test_the_node_card_asks_its_fields_in_one_order_in_both_languages(self):
-        """Primary, REALITY, the XTLS toggle, then its conditional domain."""
+        """Primary, REALITY, the Vision toggle, then its conditional domain."""
         orders = {
-            "en": ("Node 1 primary domain", "Node 1 camouflage domain",
-                   "Enable VLESS + XTLS Vision for", "XTLS domain"),
-            "ru": ("Основной домен узла 1", "Домен прикрытия узла 1",
-                   "Включить VLESS + XTLS Vision для", "Домен XTLS"),
+            "en": ("Node 1 primary domain", "Node 1 REALITY domain",
+                   "Enable VLESS TLS Vision for", "Vision domain"),
+            "ru": ("Основной домен ноды 1", "Домен REALITY ноды 1",
+                   "Включить VLESS TLS Vision для", "Домен Vision"),
         }
         answers = {
             "en": ("en\n3\npanel.example.com\ncdn.example.com\nn\nadmin@example.com\n1\n"
@@ -764,7 +764,7 @@ class TestCollectPlan(unittest.TestCase):
             with self.subTest(lang=lang):
                 verdict, _values, _nodes, stderr = self._collect(answers[lang], lang=lang)
                 self.assertEqual(verdict, "COLLECTED", stderr)
-                # The Panel's own XTLS prompt uses the same sentence earlier, so
+                # The Panel's own Vision prompt uses the same sentence earlier, so
                 # the card's order is read from the node's primary name onward.
                 positions = [stderr.index(labels[0])]
                 for label in labels[1:]:
@@ -782,7 +782,7 @@ class TestCollectPlan(unittest.TestCase):
         )
         self.assertEqual(verdict, "REFUSED")
         self.assertEqual(values["panel"], "panel.example.com")
-        self.assertEqual(values["camouflage"], "cdn.example.com")
+        self.assertEqual(values["reality"], "cdn.example.com")
         self.assertEqual(values["email"], "admin@example.com")
         self.assertEqual(nodes, [])
         self.assertIn("cannot resolve any name", stderr)
@@ -817,33 +817,33 @@ class TestCollectPlan(unittest.TestCase):
             nodes,
             ["node1.example.com|cdn1.example.com|", "node2.example.com|cdn2.example.com|"],
         )
-        refusal = "cdn1.example.com is already used by node 1 camouflage domain in this plan."
+        refusal = "cdn1.example.com is already used by node 1 REALITY domain in this plan."
         self.assertIn(refusal, stderr)
         # The correction happens before Vision for that node is asked, and
         # nothing already answered is asked again.
-        self.assertLess(stderr.index(refusal), stderr.index("Enable VLESS + XTLS Vision for node2.example.com"))
+        self.assertLess(stderr.index(refusal), stderr.index("Enable VLESS TLS Vision for node2.example.com"))
         self.assertEqual(stderr.count("Select deployment scheme"), 1)
         self.assertEqual(stderr.count("Panel domain ("), 1)
         self.assertEqual(stderr.count("Node 2 primary domain"), 1)
-        self.assertEqual(stderr.count("Node 2 camouflage domain"), 2)
+        self.assertEqual(stderr.count("Node 2 REALITY domain"), 2)
 
     def test_a_duplicate_names_its_owner_in_the_selected_language(self):
         """The owner of a taken name is translated, not left as an English fragment."""
         verdict, values, nodes, stderr = self._collect(
             "3\n"
-            # The Panel camouflage repeats the Panel domain of the same card.
+            # The Panel reality repeats the Panel domain of the same card.
             "panel.example.com\npanel.example.com\ncdn.example.com\nn\n"
             "admin@example.com\n1\n"
-            # The node's cover domain repeats the Panel camouflage of the plan.
+            # The node's cover domain repeats the Panel reality of the plan.
             "node1.example.com\ncdn.example.com\ncdn1.example.com\nn\nn\n",
             lang="ru",
         )
         self.assertEqual(verdict, "COLLECTED")
-        self.assertEqual(values["camouflage"], "cdn.example.com")
+        self.assertEqual(values["reality"], "cdn.example.com")
         self.assertEqual(nodes, ["node1.example.com|cdn1.example.com|"])
         self.assertIn("уже используется", stderr)
         self.assertIn("ответ, который вы уже дали в этой карточке", stderr)
-        self.assertIn("домен прикрытия панели", stderr)
+        self.assertIn("домен REALITY панели", stderr)
         self.assertNotIn("in this plan", stderr)
 
     def test_the_plan_asks_no_node_names(self):
@@ -884,7 +884,7 @@ class TestCollectPlan(unittest.TestCase):
             if line.startswith(("  node 1", "  node 2")):
                 self.assertNotIn("panel=", line)
 
-    def test_a_worker_with_vision_shows_three_names_and_two_without(self):
+    def test_a_node_with_vision_shows_three_names_and_two_without(self):
         """Vision is a third owned name; its absence leaves the other two."""
         with tempfile.TemporaryDirectory() as directory:
             with_vision = bash(
@@ -912,12 +912,12 @@ class TestCollectPlan(unittest.TestCase):
         self.assertEqual(with_vision.returncode, 0, with_vision.stderr)
         self.assertEqual(without_vision.returncode, 0, without_vision.stderr)
 
-        three = "transport=node1.example.com camouflage=cdn1.example.com XTLS=xtls1.example.com"
-        two = "transport=node1.example.com camouflage=cdn1.example.com XTLS=none"
+        three = "transport=node1.example.com reality=cdn1.example.com Vision=xtls1.example.com"
+        two = "transport=node1.example.com reality=cdn1.example.com Vision=none"
         self.assertIn(three, with_vision.stdout)
         self.assertIn(two, without_vision.stdout)
         # The questions themselves name the role each answer serves, so a
-        # Worker name is never introduced as a Panel.
+        # Node name is never introduced as a Panel.
         for result in (with_vision, without_vision):
             self.assertIn("XHTTP, WS, gRPC, Hysteria2 over UDP/443", result.stderr)
             self.assertIn("no Panel runs here", result.stderr)
@@ -1042,7 +1042,7 @@ class TestInteractiveMenu(unittest.TestCase):
     def _spawn(self):
         merged = {k: v for k, v in os.environ.items() if k != "TERM"}
         merged["GOWAVE_WIZARD_LANG"] = "en"
-        master, slave = pty.openpty()
+        primary, slave = pty.openpty()
         process = subprocess.Popen(
             ["bash", str(GOWAVE_AUTO)],
             stdin=slave, stdout=slave, stderr=slave,
@@ -1052,8 +1052,8 @@ class TestInteractiveMenu(unittest.TestCase):
         )
         os.close(slave)
         self.addCleanup(process.kill)
-        self.addCleanup(self._close_quietly, master)
-        return master, process
+        self.addCleanup(self._close_quietly, primary)
+        return primary, process
 
     @staticmethod
     def _close_quietly(fd):
@@ -1063,12 +1063,12 @@ class TestInteractiveMenu(unittest.TestCase):
             pass
 
     def test_the_status_screen_waits_for_enter_and_the_menu_redraws_once(self):
-        master, process = self._spawn()
-        initial = self._read_until(master, b"Select option")
+        primary, process = self._spawn()
+        initial = self._read_until(primary, b"Select option")
         self.assertEqual(initial.count(self.MENU_TITLE), 1, initial.decode(errors="replace"))
 
-        os.write(master, b"1\n")
-        held = self._read_until(master, self.PAUSE)
+        os.write(primary, b"1\n")
+        held = self._read_until(primary, self.PAUSE)
         self.assertNotIn(self.MENU_TITLE, held,
                          "the menu was redrawn before the operator acknowledged the status")
         for header in (b"GoWave Auto NGINX Service Status", b"--- Systemd Services ---",
@@ -1082,23 +1082,23 @@ class TestInteractiveMenu(unittest.TestCase):
             "the pause does not follow the end of the status report",
         )
 
-        os.write(master, b"\n")
-        redrawn = self._read_until(master, b"Select option")
+        os.write(primary, b"\n")
+        redrawn = self._read_until(primary, b"Select option")
         self.assertEqual(redrawn.count(self.MENU_TITLE), 1,
                          "Enter produced no single redraw of the menu")
 
-        os.write(master, b"0\n")
+        os.write(primary, b"0\n")
         self.assertEqual(process.wait(timeout=30), 0)
 
-    def test_worker_summary_stays_visible_until_enter_in_both_languages(self):
+    def test_node_summary_stays_visible_until_enter_in_both_languages(self):
         for language, pause, fragments in (
             ("en", "Press Enter to return to the menu", (
-                "registered and verified in the Panel", "could not confirm Worker security",
+                "registered and verified in the Panel", "could not confirm Node security",
                 "the Panel did not answer its node list", "failed (phase: revoke",
             )),
             ("ru", "Нажмите Enter, чтобы вернуться в меню", (
                 "зарегистрирован и подтверждён панелью", "Не удалось подтвердить настройки безопасности",
-                "панель не отдала список узлов", "неудача (phase: revoke",
+                "панель не отдала список нод", "неудача (phase: revoke",
             )),
         ):
             with self.subTest(language=language):
@@ -1106,10 +1106,10 @@ class TestInteractiveMenu(unittest.TestCase):
 trap - ERR
 render() {
     local -a rows=(
-        $'worker-ok\tVERIFIED\tuuid-good'
-        $'worker-security\tUNVERIFIED\tsecurity'
-        $'worker-inventory\tUNVERIFIED\tunreadable'
-        $'worker-cleanup\tFAILED\trevoke\tcleanup incomplete'
+        $'node-ok\tVERIFIED\tuuid-good'
+        $'node-security\tUNVERIFIED\tsecurity'
+        $'node-inventory\tUNVERIFIED\tunreadable'
+        $'node-cleanup\tFAILED\trevoke\tcleanup incomplete'
     )
     _print_onboarding_summary rows panel.example.com
     return 2
@@ -1117,7 +1117,7 @@ render() {
 menu_action render
 printf 'REDRAW\n'
 '''
-                master, slave = pty.openpty()
+                primary, slave = pty.openpty()
                 try:
                     with subprocess.Popen(
                         ["bash", "-c", script], stdin=slave, stdout=slave, stderr=slave,
@@ -1127,24 +1127,24 @@ printf 'REDRAW\n'
                         os.close(slave)
                         slave = -1
                         try:
-                            held = self._read_until(master, pause.encode()).decode()
+                            held = self._read_until(primary, pause.encode()).decode()
                             for fragment in fragments:
                                 self.assertIn(fragment, held)
                             self.assertNotIn("REDRAW", held)
-                            os.write(master, b"\n")
-                            self._read_until(master, b"REDRAW")
+                            os.write(primary, b"\n")
+                            self._read_until(primary, b"REDRAW")
                             self.assertEqual(process.wait(timeout=10), 0)
                         finally:
                             if process.poll() is None:
                                 process.kill()
                 finally:
-                    self._close_quietly(master)
+                    self._close_quietly(primary)
                     self._close_quietly(slave)
 
     def test_end_of_input_leaves_the_menu_cleanly(self):
-        master, process = self._spawn()
-        self._read_until(master, b"Select option")
-        os.write(master, b"\x04")
+        primary, process = self._spawn()
+        self._read_until(primary, b"Select option")
+        os.write(primary, b"\x04")
         self.assertEqual(process.wait(timeout=30), 0,
                          "end of input must leave the menu the way option 0 does")
 
@@ -1393,7 +1393,7 @@ class TestWizardEntry(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
         self.assertIn("Usage: gowave-auto.sh install", result.stderr)
-        for argument in ("the panel or worker name", "the camouflage name", "the acme email"):
+        for argument in ("the panel domain", "the REALITY domain", "the acme email"):
             with self.subTest(argument=argument):
                 self.assertIn(argument, result.stderr)
         self.assertNotIn("needs a terminal to run the setup wizard", result.stderr)
@@ -1416,7 +1416,7 @@ class TestWizardEntry(unittest.TestCase):
             f"{SOURCE_WIZARD}"
             "GOWAVE_PLAN_VARIANT=all-in-one\n"
             "GOWAVE_PLAN_PANEL_NAME=p.example.com\n"
-            "GOWAVE_PLAN_CAMOUFLAGE_NAME=c.example.com\n"
+            "GOWAVE_PLAN_COVER_NAME=c.example.com\n"
             "GOWAVE_PLAN_EMAIL=admin@example.com\n"
             "GOWAVE_PLAN_VISION_NAME=v.example.com\n"
             "wizard_apply_plan\n"
@@ -1532,7 +1532,7 @@ class TestWizardEntry(unittest.TestCase):
 class TestOnboardingOutcomes(unittest.TestCase):
     """wizard_onboard_nodes: the exit codes, the verified readback, one scratch tree.
 
-    The loop decides whether a single broken Worker is fatal, so the exit code it
+    The loop decides whether a single broken Node is fatal, so the exit code it
     returns is the contract the install's own exit status carries. The outcomes
     are driven by replacing two boundaries — the SSH hop, which needs a second
     host, and the Panel readback, which needs a registration the stub never
@@ -1541,8 +1541,8 @@ class TestOnboardingOutcomes(unittest.TestCase):
     """
 
     PLAN = (
-        "GOWAVE_PLAN_NODE_NAMES=('worker-ok' 'worker-bad')\n"
-        "GOWAVE_PLAN_NODE_CAMOUFLAGE=('cam-ok.example' 'cam-bad.example')\n"
+        "GOWAVE_PLAN_NODE_NAMES=('node-ok' 'node-bad')\n"
+        "GOWAVE_PLAN_NODE_COVER=('cam-ok.example' 'cam-bad.example')\n"
         "GOWAVE_PLAN_NODE_VISION=('' '')\n"
     )
 
@@ -1550,7 +1550,7 @@ class TestOnboardingOutcomes(unittest.TestCase):
 
     def test_results_are_private_and_persisted_before_rendering(self):
         result, _survived = self.onboard(
-            {"worker-ok": True, "worker-bad": True},
+            {"node-ok": True, "node-bad": True},
             extra='''_print_onboarding_summary() {
     local path="$GOWAVE_STATE_DIR/wizard_node_results"
     [[ "$(stat -c %a "$path")" == 600 && "$(wc -l < "$path")" == 2 ]] && printf 'SUMMARY_SAVED\\n'
@@ -1562,7 +1562,7 @@ class TestOnboardingOutcomes(unittest.TestCase):
 
     def test_a_failed_result_write_keeps_the_old_summary_and_stops_retry(self):
         result, _survived = self.onboard(
-            {"worker-ok": True, "worker-bad": False},
+            {"node-ok": True, "node-bad": False},
             extra='''printf 'previous result\\n' > "$GOWAVE_STATE_DIR/wizard_node_results"
 sync() { return 1; }
 _print_onboarding_summary() {
@@ -1580,7 +1580,7 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
         self.assertNotIn("RETRY_CALLED", result.stdout)
 
     def onboard(self, outcomes, stdin="2\n", callee=None, verifier=VERIFIER, extra=""):
-        """Run the loop over two Workers; ``outcomes`` maps name to success.
+        """Run the loop over two Nodes; ``outcomes`` maps name to success.
 
         ``callee`` replaces the generated stub with a body that models the SSH
         hop's own side effects — the real one tracks a key directory of its own.
@@ -1617,7 +1617,7 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
             + extra
             + "\n".join(stubs)
             + "\n"
-            + "_worker_binding_confirmed() { return 0; }\n"
+            + "_node_binding_confirmed() { return 0; }\n"
             + verifier
             + "set +e\nwizard_onboard_nodes\nrc=$?\nprintf 'RC=%d\\n' \"$rc\"\n"
         )
@@ -1629,39 +1629,39 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
         return result, survived
 
     def test_a_partial_success_exits_two_and_offers_the_failed_node_alone(self):
-        result, _survived = self.onboard({"worker-ok": True, "worker-bad": False})
+        result, _survived = self.onboard({"node-ok": True, "node-bad": False})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("RC=2", result.stdout)
         self.assertIn(
-            "  worker-ok: registered and verified in the Panel (uuid uuid-worker-ok)",
+            "  node-ok: registered and verified in the Panel (uuid uuid-node-ok)",
             result.stdout,
         )
         self.assertIn(
-            "  worker-bad: failed (phase: scan, reason: Could not read the SSH host key of worker-bad.)",
+            "  node-bad: failed (phase: scan, reason: Could not read the SSH host key of node-bad.)",
             result.stdout,
         )
         self.assertIn("Registered and verified in the Panel: 1 of 2.", result.stdout)
         offer = result.stdout.split("Some nodes failed. Select a node to retry, or skip:", 1)[1]
-        self.assertNotIn("worker-ok", offer, "the retry offer named a node that succeeded")
-        self.assertIn("worker-bad", offer)
+        self.assertNotIn("node-ok", offer, "the retry offer named a node that succeeded")
+        self.assertIn("node-bad", offer)
         self.assertIn("Retry skipped.", offer)
 
     def test_a_held_node_is_reported_and_never_offered_for_retry(self):
-        """A resume's held Worker is on the screen but not in the retry menu."""
+        """A resume's held Node is on the screen but not in the retry menu."""
         result, _survived = self.onboard(
-            {"worker-ok": True, "worker-bad": True},
-            extra="GOWAVE_HELD_NODES=($'worker-held\\tHELD\\tAMBIGUOUS\\tnode-3')\n",
+            {"node-ok": True, "node-bad": True},
+            extra="GOWAVE_HELD_NODES=($'node-held\\tHELD\\tAMBIGUOUS\\tnode-3')\n",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("worker-held: held out of this run:", result.stdout)
+        self.assertIn("node-held: held out of this run:", result.stdout)
         self.assertIn("Registered and verified in the Panel: 2 of 3.", result.stdout)
-        self.assertIn("RC=2", result.stdout, "a held Worker left the run reporting clean")
+        self.assertIn("RC=2", result.stdout, "a held Node left the run reporting clean")
         self.assertNotIn("Some nodes failed", result.stdout,
-                         "a held Worker was offered for a blind retry")
-        self.assertIn("A held Worker was not attempted", result.stdout)
+                         "a held Node was offered for a blind retry")
+        self.assertIn("A held Node was not attempted", result.stdout)
 
     def test_every_node_succeeding_exits_zero_without_a_retry_offer(self):
-        result, _survived = self.onboard({"worker-ok": True, "worker-bad": True})
+        result, _survived = self.onboard({"node-ok": True, "node-bad": True})
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("RC=0", result.stdout)
         self.assertIn("Registered and verified in the Panel: 2 of 2.", result.stdout)
@@ -1671,19 +1671,19 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
     def test_a_stop_answer_ends_the_run_and_onboards_no_later_node(self):
         """The menu's third answer is the whole run, not just the node asking."""
         result, _survived = self.onboard(
-            {"worker-ok": False, "worker-bad": True},
+            {"node-ok": False, "node-bad": True},
             callee=(
                 "ssh_bootstrap_onboard_one() {"
                 '  printf \'STOP:%s\\n\' "$1";'
-                '  if [[ "$1" == worker-ok ]]; then printf \'PHASE:reachability\\n\' >&2;'
+                '  if [[ "$1" == node-ok ]]; then printf \'PHASE:reachability\\n\' >&2;'
                 ' printf \'stopping the installation\\n\' >&2; return 3; fi;'
                 '  return 0; }\n'
             ),
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("RC=3", result.stdout, result.stderr)
-        self.assertIn("STOP:worker-ok", result.stdout)
-        self.assertNotIn("STOP:worker-bad", result.stdout,
+        self.assertIn("STOP:node-ok", result.stdout)
+        self.assertNotIn("STOP:node-bad", result.stdout,
                          "a node after the stop was still onboarded")
         self.assertIn("stopped at your answer", result.stdout)
         self.assertNotIn("Some nodes failed", result.stdout,
@@ -1694,7 +1694,7 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
         # Panel failure: 1 belongs to a Panel that did not deploy. The retry is
         # offered for the whole batch because rerunning the installation would
         # repeat Panel work that already succeeded.
-        result, _survived = self.onboard({"worker-ok": False, "worker-bad": False}, stdin="3\n")
+        result, _survived = self.onboard({"node-ok": False, "node-bad": False}, stdin="3\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("RC=2", result.stdout)
         self.assertIn("Registered and verified in the Panel: 0 of 2.", result.stdout)
@@ -1704,8 +1704,8 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
             "an all-failed run did not say what remains",
         )
         offer = result.stdout.split("Some nodes failed. Select a node to retry, or skip:", 1)[1]
-        self.assertIn("  1) worker-ok", offer)
-        self.assertIn("  2) worker-bad", offer)
+        self.assertIn("  1) node-ok", offer)
+        self.assertIn("  2) node-bad", offer)
         self.assertIn("Retry skipped.", offer)
 
     def test_a_retry_that_repairs_every_node_ends_the_run_clean(self):
@@ -1729,35 +1729,35 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
             "}\n"
         )
         result, _survived = self.onboard(
-            {"worker-ok": False, "worker-bad": False}, callee=callee,
+            {"node-ok": False, "node-bad": False}, callee=callee,
             extra="_retry_diagnostics() { return 0; }\n",
             stdin="1\ny\n1\ny\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Retry succeeded: worker-ok", result.stdout)
-        self.assertIn("Retry succeeded: worker-bad", result.stdout)
-        after = result.stdout.split("Retry succeeded: worker-bad", 1)[1]
+        self.assertIn("Retry succeeded: node-ok", result.stdout)
+        self.assertIn("Retry succeeded: node-bad", result.stdout)
+        after = result.stdout.split("Retry succeeded: node-bad", 1)[1]
         self.assertIn("Registered and verified in the Panel: 2 of 2.", after)
         self.assertIn("RC=0", result.stdout,
                       "a repaired batch kept the code the first pass alone would have produced")
-        self.assertEqual(result.stdout.count("ATTEMPT:worker-ok:2"), 1,
+        self.assertEqual(result.stdout.count("ATTEMPT:node-ok:2"), 1,
                          "the repaired node was not onboarded exactly twice")
-        self.assertEqual(result.stdout.count("ATTEMPT:worker-bad:2"), 1,
+        self.assertEqual(result.stdout.count("ATTEMPT:node-bad:2"), 1,
                          "the repaired node was not onboarded exactly twice")
-        self.assertNotIn("ATTEMPT:worker-ok:3", result.stdout)
-        self.assertNotIn("ATTEMPT:worker-bad:3", result.stdout)
+        self.assertNotIn("ATTEMPT:node-ok:3", result.stdout)
+        self.assertNotIn("ATTEMPT:node-bad:3", result.stdout)
 
     def test_a_declined_retry_keeps_the_partial_code(self):
         # Declining is a decision, not a repair: nothing is onboarded again and
         # the all-failed batch keeps the partial-success code.
         result, _survived = self.onboard(
-            {"worker-ok": False, "worker-bad": False},
+            {"node-ok": False, "node-bad": False},
             extra="_retry_diagnostics() { return 0; }\n",
             stdin="1\nn\n3\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Retry declined, worker-ok was not touched.", result.stdout)
-        self.assertNotIn("Retrying worker-ok", result.stdout)
+        self.assertIn("Retry declined, node-ok was not touched.", result.stdout)
+        self.assertNotIn("Retrying node-ok", result.stdout)
         self.assertIn("RC=2", result.stdout)
-        self.assertEqual(result.stdout.count("worker-ok: failed (phase: scan"), 1,
+        self.assertEqual(result.stdout.count("node-ok: failed (phase: scan"), 1,
                          "a declined retry reprinted the screen as if the node had changed")
 
     def test_a_registered_node_whose_cleanup_failed_is_not_registered_twice(self):
@@ -1769,7 +1769,7 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
         callee = (
             "ssh_bootstrap_onboard_one() {\n"
             "  printf 'ONBOARD:%s\\n' \"$1\"\n"
-            "  if [[ \"$1\" == worker-bad ]]; then\n"
+            "  if [[ \"$1\" == node-bad ]]; then\n"
             "    printf 'NODE-IDENTITY:%s\\t203.0.113.7\\t3002\\n' \"$1\" >&2\n"
             "    printf 'PHASE:revoke\\n' >&2\n"
             "    printf 'The temporary key could not be revoked.\\n' >&2\n"
@@ -1780,30 +1780,30 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
             "}\n"
         )
         extra = (
-            "_retry_diagnostics() { [[ \"$1\" == worker-bad ]]; }\n"
+            "_retry_diagnostics() { [[ \"$1\" == node-bad ]]; }\n"
             "wizard_panel_inventory_names() { "
-            "printf 'worker-bad\\t203.0.113.7\\t3002\\tuuid-worker-bad\\n'; }\n"
+            "printf 'node-bad\\t203.0.113.7\\t3002\\tuuid-node-bad\\n'; }\n"
         )
         result, _survived = self.onboard(
-            {"worker-ok": True, "worker-bad": False}, callee=callee, extra=extra,
+            {"node-ok": True, "node-bad": False}, callee=callee, extra=extra,
             stdin="1\ny\n2\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn(
-            "  worker-bad: failed (phase: revoke, reason: registered in the Panel as "
-            "uuid-worker-bad at 203.0.113.7:3002; The temporary key could not be revoked.)",
+            "  node-bad: failed (phase: revoke, reason: registered in the Panel as "
+            "uuid-node-bad at 203.0.113.7:3002; The temporary key could not be revoked.)",
             result.stdout,
             "a registration left behind by a failed cleanup was not reported",
         )
         self.assertIn(
             "Retry kept the registration the failed attempt made: the Panel holds "
-            "worker-bad at 203.0.113.7:3002 (uuid uuid-worker-bad), so the node was "
+            "node-bad at 203.0.113.7:3002 (uuid uuid-node-bad), so the node was "
             "not registered again.",
             result.stdout,
         )
-        self.assertEqual(result.stdout.count("ONBOARD:worker-bad"), 1,
+        self.assertEqual(result.stdout.count("ONBOARD:node-bad"), 1,
                          "the retry registered a node the Panel already held")
         after = result.stdout.split("Retry kept the registration", 1)[1]
-        self.assertIn("worker-bad: failed (phase: revoke", after,
+        self.assertIn("node-bad: failed (phase: revoke", after,
                       "the retried row lost the stage that failed")
         self.assertIn("Registered and verified in the Panel: 1 of 2.", after)
         self.assertIn("RC=2", result.stdout,
@@ -1814,12 +1814,12 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
         # registration is reported against the stage that did not hold, not as
         # a success that only a process exit code supports.
         verifier = "wizard_verify_node_registration() { printf 'missing'; return 1; }\n"
-        result, _survived = self.onboard({"worker-ok": True, "worker-bad": True},
+        result, _survived = self.onboard({"node-ok": True, "node-bad": True},
                                          verifier=verifier, stdin="3\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("RC=2", result.stdout)
         self.assertIn(
-            "  worker-ok: failed (phase: verify, reason: the Panel's node list does not hold this node)",
+            "  node-ok: failed (phase: verify, reason: the Panel's node list does not hold this node)",
             result.stdout,
         )
         self.assertIn("Registered and verified in the Panel: 0 of 2.", result.stdout)
@@ -1829,7 +1829,7 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
             "wizard_verify_node_registration() {"
             " printf 'moved\\t198.51.100.4\\t3002'; return 1; }\n"
         )
-        result, _survived = self.onboard({"worker-ok": True, "worker-bad": True}, verifier=verifier)
+        result, _survived = self.onboard({"node-ok": True, "node-bad": True}, verifier=verifier)
         self.assertIn(
             "reason: the Panel lists it at 198.51.100.4:3002",
             result.stdout,
@@ -1841,11 +1841,11 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
         # An unconfirmed registration is still not readiness, though, so the
         # run exits with the partial code and says what would clear it.
         verifier = "wizard_verify_node_registration() { return 2; }\n"
-        result, _survived = self.onboard({"worker-ok": True, "worker-bad": True}, verifier=verifier)
+        result, _survived = self.onboard({"node-ok": True, "node-bad": True}, verifier=verifier)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("RC=2", result.stdout)
         self.assertIn(
-            "  worker-ok: the Panel did not answer its node list, so this Node could not be rechecked",
+            "  node-ok: the Panel did not answer its node list, so this Node could not be rechecked",
             result.stdout,
         )
         self.assertIn("Registered and verified in the Panel: 0 of 2.", result.stdout)
@@ -1863,7 +1863,7 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
         # parent of a temporary file would delete the whole of TMPDIR, so the
         # sentinel below is the reading: one file the onboarding had no business
         # touching, and it is still there afterwards.
-        _result, survived = self.onboard({"worker-ok": True, "worker-bad": False})
+        _result, survived = self.onboard({"node-ok": True, "node-bad": False})
         self.assertEqual(survived, "a file the cleanup must not reach\n")
 
     def test_a_callee_tracking_its_own_scratch_keeps_the_failure_reason(self):
@@ -1871,7 +1871,7 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
         # own inside the command substitution and releases it before returning.
         # An unlevelled cleanup then ran over the caller's entries on the way
         # out and deleted the stderr file the loop had not read yet, so a real
-        # Worker failure was reported as "phase: unknown" with the cause gone.
+        # Node failure was reported as "phase: unknown" with the cause gone.
         callee = (
             "ssh_bootstrap_onboard_one() {\n"
             "  local own\n"
@@ -1885,7 +1885,7 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
             "}\n"
         )
         result, _survived = self.onboard(
-            {"worker-ok": False, "worker-bad": False}, callee=callee)
+            {"node-ok": False, "node-bad": False}, callee=callee)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("No such file or directory", result.stderr,
                          f"the caller's scratch file was deleted: {result.stderr}")
@@ -1935,13 +1935,13 @@ class TestDeploymentDraftPersistence(unittest.TestCase):
     PLAN = (
         "GOWAVE_PLAN_VARIANT=multi-node\n"
         "GOWAVE_PLAN_PANEL_NAME=panel.example.com\n"
-        "GOWAVE_PLAN_CAMOUFLAGE_NAME=cdn.example.com\n"
+        "GOWAVE_PLAN_COVER_NAME=cdn.example.com\n"
         "GOWAVE_PLAN_EMAIL=admin@example.com\n"
         "GOWAVE_PLAN_SHARED_DOMAIN=yes\n"
         "GOWAVE_PLAN_ROUTING_PRESET=split-ru\n"
         "GOWAVE_PLAN_NODE_COUNT=2\n"
-        "GOWAVE_PLAN_NODE_NAMES=('worker-a.example.com' 'worker-b.example.com')\n"
-        "GOWAVE_PLAN_NODE_CAMOUFLAGE=('cam-a.example.com' 'cam-b.example.com')\n"
+        "GOWAVE_PLAN_NODE_NAMES=('node-a.example.com' 'node-b.example.com')\n"
+        "GOWAVE_PLAN_NODE_COVER=('cam-a.example.com' 'cam-b.example.com')\n"
         "GOWAVE_PLAN_NODE_VISION=('' 'vision-b.example.com')\n"
     )
 
@@ -1977,14 +1977,14 @@ class TestDeploymentDraftPersistence(unittest.TestCase):
         values = stored_values(restored.stdout)
         self.assertEqual(values["variant"], "multi-node")
         self.assertEqual(values["panel"], "panel.example.com")
-        self.assertEqual(values["camouflage"], "cdn.example.com")
+        self.assertEqual(values["reality"], "cdn.example.com")
         self.assertEqual(values["email"], "admin@example.com")
         self.assertEqual(values["shared"], "yes")
         self.assertEqual(values["routing"], "split-ru")
         self.assertEqual(values["node_count"], "2")
         self.assertNotIn("local_label", values, "the draft restored a plan name")
-        self.assertIn("worker-a.example.com|cam-a.example.com|", restored.stdout)
-        self.assertIn("worker-b.example.com|cam-b.example.com|vision-b.example.com", restored.stdout)
+        self.assertIn("node-a.example.com|cam-a.example.com|", restored.stdout)
+        self.assertIn("node-b.example.com|cam-b.example.com|vision-b.example.com", restored.stdout)
         self.assertEqual(values["reviewed"], "yes",
                          "a plan saved as authorized was restored without its review")
         self.assertRegex(values["operation"], r"^[0-9a-f]{32}$")
@@ -2152,7 +2152,7 @@ class TestResumedCollection(unittest.TestCase):
     PANEL = (
         "GOWAVE_PLAN_VARIANT=multi-node\n"
         "GOWAVE_PLAN_PANEL_NAME=panel.example.com\n"
-        "GOWAVE_PLAN_CAMOUFLAGE_NAME=cdn.example.com\n"
+        "GOWAVE_PLAN_COVER_NAME=cdn.example.com\n"
         "GOWAVE_PLAN_SHARED_DOMAIN=yes\n"
         "GOWAVE_PLAN_ROUTING_PRESET=full-tunnel\n"
     )
@@ -2201,7 +2201,7 @@ class TestResumedCollection(unittest.TestCase):
             "1\n"                       # continue the saved plan
             "admin@example.com\n"       # the contact the draft never reached
             "1\n"                       # the node count the draft never reached
-            "worker-a.example.com\n"
+            "node-a.example.com\n"
             "cam-a.example.com\n"
             "n\n"                       # this node gets no Vision
             "y\n"                       # the shared certificate budget
@@ -2212,9 +2212,9 @@ class TestResumedCollection(unittest.TestCase):
         self.assertEqual(values["variant"], "multi-node")
         self.assertEqual(values["panel"], "panel.example.com",
                          "the restored Panel answer was asked again and replaced")
-        self.assertEqual(values["camouflage"], "cdn.example.com")
+        self.assertEqual(values["reality"], "cdn.example.com")
         self.assertEqual(values["email"], "admin@example.com")
-        self.assertIn("worker-a.example.com|cam-a.example.com|", result.stdout)
+        self.assertIn("node-a.example.com|cam-a.example.com|", result.stdout)
         self.assertEqual(values["restored"], "yes",
                          "the operator was not told the saved plan was being continued")
         self.assertEqual(values["shared"], "yes",
@@ -2310,7 +2310,7 @@ class TestResumedOnboarding(unittest.TestCase):
         "GOWAVE_PLAN_VARIANT=multi-node\n"
         "GOWAVE_PLAN_PANEL_NAME=panel.example.com\n"
         "GOWAVE_PLAN_NODE_NAMES=('ok.example.com' 'bad.example.com')\n"
-        "GOWAVE_PLAN_NODE_CAMOUFLAGE=('cam-ok.example.com' 'cam-bad.example.com')\n"
+        "GOWAVE_PLAN_NODE_COVER=('cam-ok.example.com' 'cam-bad.example.com')\n"
         "GOWAVE_PLAN_NODE_VISION=('' '')\n"
     )
     # The Panel issues canonical UUIDs and the draft schema stores nothing less,
@@ -2393,8 +2393,8 @@ class TestResumedOnboarding(unittest.TestCase):
             # nothing else: the Panel is this host's own.
             + 'wizard_panel_inventory_names() { [[ $# == 2 ]] || return 1; }\n'
             + 'verify_public_tls_sni() { return 0; }\n'
-            + 'verify_worker_security_readback() { return 0; }\n'
-            + '_worker_binding_confirmed() { return 0; }\n'
+            + 'verify_node_security_readback() { return 0; }\n'
+            + '_node_binding_confirmed() { return 0; }\n'
             + verifier
             + "set +e\n"
             "wizard_onboard_nodes\n"
@@ -2433,13 +2433,13 @@ class TestResumedOnboarding(unittest.TestCase):
         self.seed({"node-1": f"verified complete 1 {self.OK_UUID}",
                    "node-2": "pending registration 0"})
         result = self.batch(
-            "_worker_binding_confirmed() { return 1; }\n"
+            "_node_binding_confirmed() { return 1; }\n"
             + self.VERIFIER
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(stored_values(result.stdout)["RC"], "2")
         self.assertNotIn("VERIFY:ok-01::", self.calls(),
-                         "a Worker whose machine was unconfirmed was rechecked in the Panel")
+                         "a Node whose machine was unconfirmed was rechecked in the Panel")
         self.assertIn("checkpoint=node-1:indeterminate", result.stdout)
         self.assertIn("the machine answering is not the one recorded", result.stdout)
 
@@ -2523,12 +2523,12 @@ class TestResumedOnboarding(unittest.TestCase):
         result = self.run_wizard(
             self.PLAN
             + 'GOWAVE_DRAFT_RESUMED=1\nGOWAVE_PLAN_NODE_COUNT=2\n'
-              'for edit in "panel_domain new.example.com" "node_camouflage_1 new-cam" "node_count 1"; do\n'
+              'for edit in "panel_domain new.example.com" "node_reality_1 new-cam" "node_count 1"; do\n'
               '    read -r field value <<< "$edit"\n'
               '    if _wizard_review_apply "$field" "$value"; then exit 9; fi\n'
               'done\n'
-              '_wizard_review_apply node_camouflage_0 pending-cam.example.com\n'
-              'printf "%s:%s:%s:%s\\n" "$GOWAVE_PLAN_PANEL_NAME" "${GOWAVE_PLAN_NODE_CAMOUFLAGE[*]}" "${GOWAVE_PLAN_NODE_NAMES[*]}" "$GOWAVE_PLAN_NODE_COUNT"\n'
+              '_wizard_review_apply node_reality_0 pending-cam.example.com\n'
+              'printf "%s:%s:%s:%s\\n" "$GOWAVE_PLAN_PANEL_NAME" "${GOWAVE_PLAN_NODE_COVER[*]}" "${GOWAVE_PLAN_NODE_NAMES[*]}" "$GOWAVE_PLAN_NODE_COUNT"\n'
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("panel.example.com:pending-cam.example.com cam-bad.example.com:"
@@ -2548,7 +2548,7 @@ class TestResumedOnboarding(unittest.TestCase):
         self.assertIn("checkpoint=node-1:indeterminate", result.stdout)
         self.assertIn("checkpoint=node-2:verified", result.stdout)
 
-    def test_failed_worker_tls_stops_only_that_worker(self):
+    def test_failed_node_tls_stops_only_that_node(self):
         self.seed({"node-1": f"verified complete 1 {self.OK_UUID}",
                    "node-2": f"verified complete 1 {self.BAD_UUID}"})
         result = self.batch(
@@ -2568,16 +2568,16 @@ class TestResumedOnboarding(unittest.TestCase):
             "TLS:bad.example.com:bad.example.com:443:1", "TLS:cam-bad.example.com:bad.example.com:443:1",
         ])
 
-    def test_failed_security_readback_does_not_reinstall_completed_workers(self):
+    def test_failed_security_readback_does_not_reinstall_completed_nodes(self):
         self.seed({"node-1": f"verified complete 1 {self.OK_UUID}",
                    "node-2": f"verified complete 1 {self.BAD_UUID}"})
         result = self.batch(
             self.VERIFIER
-            + 'verify_worker_security_readback() { [[ "$1" == bad.example.com ]]; }\n'
+            + 'verify_node_security_readback() { [[ "$1" == bad.example.com ]]; }\n'
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(stored_values(result.stdout)["RC"], "2")
-        self.assertIn("could not confirm Worker security", result.stdout)
+        self.assertIn("could not confirm Node security", result.stdout)
         self.assertIn("checkpoint=node-1:indeterminate", result.stdout)
         self.assertIn("checkpoint=node-2:verified", result.stdout)
         self.assertEqual(self.calls(), ["VERIFY:ok-01::", "VERIFY:bad-01::"])
@@ -2958,7 +2958,7 @@ class TestResumePanelReuse(unittest.TestCase):
         "GOWAVE_PLAN_VARIANT=multi-node\n"
         "GOWAVE_PLAN_PANEL_NAME=panel.example.com\n"
         "GOWAVE_PLAN_NODE_NAMES=('ok.example.com' 'bad.example.com')\n"
-        "GOWAVE_PLAN_NODE_CAMOUFLAGE=('cam-ok.example.com' 'cam-bad.example.com')\n"
+        "GOWAVE_PLAN_NODE_COVER=('cam-ok.example.com' 'cam-bad.example.com')\n"
         "GOWAVE_PLAN_NODE_VISION=('' '')\n"
     )
 
@@ -2996,11 +2996,11 @@ class TestResumePanelReuse(unittest.TestCase):
             "squadUuid": "squad-ink",
             "nodes": [
                 {"name": "ok-01", "address": "203.0.113.7", "port": 3002,
-                 "workerDomain": "ok.example.com", "realityDomain": "cam-ok.example.com",
+                 "nodeDomain": "ok.example.com", "realityDomain": "cam-ok.example.com",
                  "uuid": self.OK_UUID, "profileUuid": self.OK_PROFILE,
                  "hostUuids": [self.OK_HOST]},
                 {"name": "bad-01", "address": "203.0.113.8", "port": 3002,
-                 "workerDomain": "bad.example.com", "realityDomain": "cam-bad.example.com",
+                 "nodeDomain": "bad.example.com", "realityDomain": "cam-bad.example.com",
                  "uuid": self.BAD_UUID, "profileUuid": self.BAD_PROFILE,
                  "hostUuids": [self.BAD_HOST]},
             ],
@@ -3061,7 +3061,7 @@ class TestResumePanelReuse(unittest.TestCase):
         `BINDING_MODE` in its own extra script.
         """
         return (
-            "recovery_observe_worker_binding() {\n"
+            "recovery_observe_node_binding() {\n"
             '  case "${BINDING_MODE:-match}" in\n'
             f"    match) case \"$1\" in ok.example.com|203.0.113.7) printf '{{\"version\":1,\"digest\":\"{'1' * 64}\"}}' ;;"
             f" *) printf '{{\"version\":1,\"digest\":\"{'2' * 64}\"}}' ;; esac ;;\n"
@@ -3144,11 +3144,11 @@ class TestResumePanelReuse(unittest.TestCase):
         )
         self.assertEqual(stored.stdout.strip(), "ok-01")
 
-    def test_stopping_the_first_worker_keeps_the_second_on_its_own_key(self):
+    def test_stopping_the_first_node_keeps_the_second_on_its_own_key(self):
         """Removing node-1 must not hand node-2's onboarding node-1's key.
 
         The old identity was the surviving position, so excluding the first
-        Worker made the second read and write the first Worker's checkpoint.
+        Node made the second read and write the first Node's checkpoint.
         """
         self.seed_resume_plan()
         state_path = self.write_json("state.json", self.resume_state())
@@ -3163,12 +3163,12 @@ class TestResumePanelReuse(unittest.TestCase):
         self.assertEqual(values["stopped"], "node-1")
         self.assertEqual(values["names"], "bad.example.com")
         self.assertEqual(values["keys"], "node-2",
-                         "the surviving Worker was renumbered onto its sibling's checkpoint")
+                         "the surviving Node was renumbered onto its sibling's checkpoint")
         self.assertIn("checkpoint=node-1:indeterminate", result.stdout)
         self.assertIn("checkpoint=node-2:verified", result.stdout)
 
-    def test_a_stopped_first_worker_does_not_take_the_second_checkpoint(self):
-        """The batch writes the surviving Worker's verdict under its own key."""
+    def test_a_stopped_first_node_does_not_take_the_second_checkpoint(self):
+        """The batch writes the surviving Node's verdict under its own key."""
         seeded = self.run_install(
             self.NODE_PLAN
             + "draft_save_plan\n"
@@ -3193,9 +3193,9 @@ class TestResumePanelReuse(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(stored_values(result.stdout)["keys"], "node-2")
         self.assertIn("checkpoint=node-1:verified", result.stdout,
-                      "the held Worker's completed checkpoint was overwritten")
+                      "the held Node's completed checkpoint was overwritten")
         self.assertIn("checkpoint=node-2:failed", result.stdout,
-                      "the surviving Worker's own checkpoint did not take its verdict")
+                      "the surviving Node's own checkpoint did not take its verdict")
 
     def test_a_replaced_machine_is_held_before_the_panel_is_touched(self):
         self.seed_resume_plan()
@@ -3215,9 +3215,9 @@ class TestResumePanelReuse(unittest.TestCase):
         self.assertNotIn("REAPPLY", self.calls(),
                          "a replaced machine's Panel association was repaired")
         self.assertIn("checkpoint=node-1:indeterminate", result.stdout)
-        self.assertIn("not the one this Worker was registered from", result.stderr)
+        self.assertIn("not the one this Node was registered from", result.stderr)
 
-    def test_a_worker_without_a_binding_is_held_without_adopting_it(self):
+    def test_a_node_without_a_binding_is_held_without_adopting_it(self):
         result = self.run_install(
             self.NODE_PLAN
             + "draft_save_plan\n"
@@ -3236,7 +3236,7 @@ class TestResumePanelReuse(unittest.TestCase):
         self.assertIn("checkpoint=node-1:indeterminate", result.stdout)
         self.assertIn("no recorded machine binding", result.stderr)
 
-    def test_unreadable_identity_holds_the_worker_and_says_why(self):
+    def test_unreadable_identity_holds_the_node_and_says_why(self):
         self.seed_resume_plan()
         state_path = self.write_json("state.json", self.resume_state())
         live_path = self.write_json("live.json", self.live_document())
@@ -3316,7 +3316,7 @@ class TestResumePanelReuse(unittest.TestCase):
             + "recovery_reconcile_resume_nodes() { return 0; }\n"
             + "wizard_panel_installed_notice() { :; }\n"
             + "cmd_user_links() { :; }\n"
-            + "aggregate_worker_security_reports() { return 0; }\n"
+            + "aggregate_node_security_reports() { return 0; }\n"
             + "wizard_onboard_nodes() {\n"
             + "  printf 'ONBOARD:%s\\n' \"${GOWAVE_PLAN_NODE_NAMES[*]}\" >> \"$GOWAVE_DRAFT_LOG\"\n"
             + "  printf 'HELD:%s\\n' \"${GOWAVE_HELD_NODES[*]}\" >> \"$GOWAVE_DRAFT_LOG\"\n"
@@ -3537,7 +3537,7 @@ class TestSelectiveRetry(unittest.TestCase):
 
     PANEL_DISPLAY = "https://panel.example.com"
 
-    def offer(self, stdin, retryable=("worker-bad",), record="VERIFIED", inspect=True,
+    def offer(self, stdin, retryable=("node-bad",), record="VERIFIED", inspect=True,
               extra_failed=False, held=False, binding_ok=True, bad_phase="scan"):
         """Run ``_offer_selective_retry`` over one verified and one failed node.
 
@@ -3556,22 +3556,22 @@ class TestSelectiveRetry(unittest.TestCase):
             "FAILED": "verify\\tmissing",
         }[record]
         rows = [
-            "  $'worker-ok\\tVERIFIED\\tuuid-ok\\t203.0.113.7:3002'",
-            f"  $'worker-bad\\tFAILED\\t{bad_phase}\\tCould not read the SSH host key of worker-bad.'",
+            "  $'node-ok\\tVERIFIED\\tuuid-ok\\t203.0.113.7:3002'",
+            f"  $'node-bad\\tFAILED\\t{bad_phase}\\tCould not read the SSH host key of node-bad.'",
         ]
-        names = "'worker-ok' 'worker-bad'"
-        camouflage = "'cam-ok.example' 'cam-bad.example'"
+        names = "'node-ok' 'node-bad'"
+        reality = "'cam-ok.example' 'cam-bad.example'"
         vision = "'' ''"
         labels = "'' ''"
         if extra_failed:
             rows.append(
-                "  $'worker-bad2\\tFAILED\\tscan\\tCould not read the SSH host key of worker-bad2.'")
-            names += " 'worker-bad2'"
-            camouflage += " 'cam-bad2.example'"
+                "  $'node-bad2\\tFAILED\\tscan\\tCould not read the SSH host key of node-bad2.'")
+            names += " 'node-bad2'"
+            reality += " 'cam-bad2.example'"
             vision += " ''"
             labels += " ''"
         if held:
-            rows.append("  $'worker-held\\tHELD\\tAMBIGUOUS\\tnode-3'")
+            rows.append("  $'node-held\\tHELD\\tAMBIGUOUS\\tnode-3'")
         if inspect:
             cases = "\n".join(f"    {shlex.quote(host)}) return 0 ;;" for host in retryable)
             inspection = (
@@ -3594,12 +3594,12 @@ class TestSelectiveRetry(unittest.TestCase):
             + SOURCE_WIZARD
             + "GOWAVE_STATE_DIR=$(mktemp -d)\n"
             f"GOWAVE_PLAN_NODE_NAMES=({names})\n"
-            f"GOWAVE_PLAN_NODE_CAMOUFLAGE=({camouflage})\n"
+            f"GOWAVE_PLAN_NODE_COVER=({reality})\n"
             f"GOWAVE_PLAN_NODE_VISION=({vision})\n"
             f"GOWAVE_PLAN_NODE_LABELS=({labels})\n"
             + inspection
-            + ("_worker_binding_confirmed() { return 0; }\n" if binding_ok
-               else "_worker_binding_confirmed() { return 1; }\n")
+            + ("_node_binding_confirmed() { return 0; }\n" if binding_ok
+               else "_node_binding_confirmed() { return 1; }\n")
             + "_wizard_onboard_record() {\n"
             "  printf 'RECORD:%s\\n' \"$2\"\n"
             "  local -n out=\"$1\"\n"
@@ -3622,8 +3622,8 @@ class TestSelectiveRetry(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         offer = result.stdout.split(
             "Some nodes failed. Select a node to retry, or skip:", 1)[1].split("Choice: ", 1)[0]
-        self.assertIn("  1) worker-bad", offer)
-        self.assertNotIn("worker-ok", offer, "the offer named a node that already succeeded")
+        self.assertIn("  1) node-bad", offer)
+        self.assertNotIn("node-ok", offer, "the offer named a node that already succeeded")
         self.assertIn("Retry skipped.", result.stdout)
         self.assertNotIn("RECORD:", result.stdout, "skipping reran an onboarding")
 
@@ -3632,92 +3632,92 @@ class TestSelectiveRetry(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         offer = result.stdout.split(
             "Some nodes failed. Select a node to retry, or skip:", 1)[1].split("Choice: ", 1)[0]
-        self.assertNotIn("worker-held", offer,
-                         "a Worker the resume held was offered for a blind retry")
-        self.assertNotIn("RECORD:worker-held", result.stdout)
+        self.assertNotIn("node-held", offer,
+                         "a Node the resume held was offered for a blind retry")
+        self.assertNotIn("RECORD:node-held", result.stdout)
 
     def test_an_unconfirmed_machine_blocks_a_mutating_retry(self):
         # A failure after the Panel registration may have left a key or a
-        # record on the Worker, so the retry needs the recorded machine.
+        # record on the Node, so the retry needs the recorded machine.
         result = self.offer("1\ny\n2\n", binding_ok=False, bad_phase="add_node")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Refusing to retry worker-bad", result.stderr)
-        self.assertNotIn("RECORD:worker-bad", result.stdout,
-                         "a Worker whose machine was not confirmed was onboarded again")
+        self.assertIn("Refusing to retry node-bad", result.stderr)
+        self.assertNotIn("RECORD:node-bad", result.stdout,
+                         "a Node whose machine was not confirmed was onboarded again")
 
     def test_a_pre_mutation_failure_retries_without_a_machine(self):
         # `scan` and `authorise` stop before a key is granted, so there is no
-        # machine to confirm and nothing on the Worker a retry could collide
+        # machine to confirm and nothing on the Node a retry could collide
         # with; requiring a binding here would make the failure permanent.
         result = self.offer("1\ny\n2\n", binding_ok=False, bad_phase="scan")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("Refusing to retry worker-bad", result.stderr)
-        self.assertIn("RECORD:worker-bad", result.stdout)
+        self.assertNotIn("Refusing to retry node-bad", result.stderr)
+        self.assertIn("RECORD:node-bad", result.stdout)
 
     def test_a_retry_is_confirmed_before_it_reruns(self):
         result = self.offer("1\nn\n2\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Retry onboarding for worker-bad now? [y/N]: ", result.stderr)
-        self.assertIn("Retry declined, worker-bad was not touched.", result.stdout)
+        self.assertIn("Retry onboarding for node-bad now? [y/N]: ", result.stderr)
+        self.assertIn("Retry declined, node-bad was not touched.", result.stdout)
         self.assertNotIn("RECORD:", result.stdout, "a declined retry still ran the onboarding")
         self.assertIn("Retry skipped.", result.stdout)
 
     def test_a_confirmed_retry_reruns_only_that_node_and_reports_its_new_state(self):
         result = self.offer("1\ny\n2\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(result.stdout.count("RECORD:worker-bad"), 1,
+        self.assertEqual(result.stdout.count("RECORD:node-bad"), 1,
                          f"the failed node was not onboarded exactly once:\n{result.stdout}")
-        self.assertNotIn("RECORD:worker-ok", result.stdout,
+        self.assertNotIn("RECORD:node-ok", result.stdout,
                          "the sibling that succeeded was onboarded again")
-        self.assertIn("Retry succeeded: worker-bad", result.stdout)
-        rewritten = result.stdout.split("Retry succeeded: worker-bad", 1)[1]
+        self.assertIn("Retry succeeded: node-bad", result.stdout)
+        rewritten = result.stdout.split("Retry succeeded: node-bad", 1)[1]
         self.assertIn(
-            "worker-bad: registered and verified in the Panel (uuid uuid-bad)", rewritten,
+            "node-bad: registered and verified in the Panel (uuid uuid-bad)", rewritten,
             "the final screen did not carry the retried node's new verdict",
         )
         self.assertIn("Registered and verified in the Panel: 2 of 2.", rewritten)
         self.assertIn(f"Panel installed: {self.PANEL_DISPLAY}", rewritten,
                       "the reprinted screen dropped the Panel line")
         stored = result.stdout.split("STORED:\n", 1)[1]
-        self.assertIn("worker-ok|VERIFIED|uuid-ok|203.0.113.7:3002", stored)
-        self.assertIn("worker-bad|VERIFIED|uuid-bad|203.0.113.7:3002", stored)
+        self.assertIn("node-ok|VERIFIED|uuid-ok|203.0.113.7:3002", stored)
+        self.assertIn("node-bad|VERIFIED|uuid-bad|203.0.113.7:3002", stored)
 
     def test_the_menu_after_a_retry_names_only_the_nodes_still_failed(self):
         # Two nodes failed; the first retry verifies one. The reprint is the
         # final screen of that attempt, so it has to state the Panel, the count
         # and a menu whose numbers still name the node it is about to ask about.
-        result = self.offer("1\ny\n2\n", retryable=("worker-bad", "worker-bad2"),
+        result = self.offer("1\ny\n2\n", retryable=("node-bad", "node-bad2"),
                             extra_failed=True)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("RECORD:worker-bad2", result.stdout,
+        self.assertNotIn("RECORD:node-bad2", result.stdout,
                          "the node that was not chosen was onboarded")
-        after = result.stdout.split("Retry succeeded: worker-bad", 1)[1]
+        after = result.stdout.split("Retry succeeded: node-bad", 1)[1]
         summary, _, menu = after.partition(
             "Some nodes failed. Select a node to retry, or skip:")
         self.assertIn(f"Panel installed: {self.PANEL_DISPLAY}", summary)
         self.assertIn("Registered and verified in the Panel: 2 of 3.", summary)
-        self.assertIn("worker-bad2: failed (phase: scan", summary)
-        self.assertNotIn("worker-bad)", menu, "the menu re-offered a node that just verified")
-        self.assertIn("  1) worker-bad2", menu)
+        self.assertIn("node-bad2: failed (phase: scan", summary)
+        self.assertNotIn("node-bad)", menu, "the menu re-offered a node that just verified")
+        self.assertIn("  1) node-bad2", menu)
         self.assertIn("  2) Skip retry for all failed nodes", menu)
         self.assertIn("Retry skipped.", result.stdout)
         stored = result.stdout.split("STORED:\n", 1)[1]
-        self.assertIn("worker-ok|VERIFIED|uuid-ok|203.0.113.7:3002", stored)
-        self.assertIn("worker-bad|VERIFIED|uuid-bad|203.0.113.7:3002", stored)
-        self.assertIn("worker-bad2|FAILED|scan|", stored)
+        self.assertIn("node-ok|VERIFIED|uuid-ok|203.0.113.7:3002", stored)
+        self.assertIn("node-bad|VERIFIED|uuid-bad|203.0.113.7:3002", stored)
+        self.assertIn("node-bad2|FAILED|scan|", stored)
 
     def test_a_retry_that_fails_again_keeps_its_row_failed(self):
         result = self.offer("1\ny\n2\n", record="FAILED")
-        self.assertIn("Retry failed: worker-bad", result.stderr)
+        self.assertIn("Retry failed: node-bad", result.stderr)
         self.assertIn("Registered and verified in the Panel: 1 of 2.", result.stdout)
         stored = result.stdout.split("STORED:\n", 1)[1]
-        self.assertIn("worker-ok|VERIFIED|uuid-ok|203.0.113.7:3002", stored)
-        self.assertIn("worker-bad|FAILED|verify|missing", stored)
+        self.assertIn("node-ok|VERIFIED|uuid-ok|203.0.113.7:3002", stored)
+        self.assertIn("node-bad|FAILED|verify|missing", stored)
 
     def test_a_node_no_record_answered_for_is_refused_without_rerunning(self):
         result = self.offer("1\n2\n", inspect=False)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Refusing to retry worker-bad:", result.stdout)
+        self.assertIn("Refusing to retry node-bad:", result.stdout)
         self.assertIn("neither its recovery journal nor its SSH server answered", result.stdout)
         self.assertNotIn("RECORD:", result.stdout, "an unverifiable node was onboarded anyway")
         self.assertIn("Retry skipped.", result.stdout)
@@ -3733,22 +3733,22 @@ class TestSelectiveRetry(unittest.TestCase):
             "ssh_bootstrap_fingerprint() { printf 'SHA256:deadbeef'; }\n"
             "ssh() { return 1; }\n"
             "set +e\n"
-            "_retry_diagnostics worker-bad >/dev/null\n"
+            "_retry_diagnostics node-bad >/dev/null\n"
             "printf 'RC=%d\\n' \"$?\"\n"
         )
         self.assertIn("RC=1", unreachable.stdout)
 
-        # The Worker answers, so its state can be read from the host itself.
+        # The Node answers, so its state can be read from the host itself.
         reachable = bash(
             f"source {shlex.quote(str(I18N_SH))}\n"
             + SOURCE_WIZARD
             + "GOWAVE_JOURNAL_FILE=/nonexistent/journal.json\n"
             "GOWAVE_SSH_PORT=1\n"
-            "ssh_bootstrap_scan() { printf 'worker-bad ssh-ed25519 AAAA'; }\n"
+            "ssh_bootstrap_scan() { printf 'node-bad ssh-ed25519 AAAA'; }\n"
             "ssh_bootstrap_fingerprint() { printf 'SHA256:deadbeef'; }\n"
             "ssh() { return 1; }\n"
             "set +e\n"
-            "_retry_diagnostics worker-bad >/dev/null\n"
+            "_retry_diagnostics node-bad >/dev/null\n"
             "printf 'RC=%d\\n' \"$?\"\n"
         )
         self.assertIn("RC=0", reachable.stdout)
@@ -3766,15 +3766,15 @@ class TestWizardDocumentation(unittest.TestCase):
             ), (
                 "exit `0` means all requested components were confirmed",
                 "Exit `1` means the Panel could not be deployed or verified",
-                "Exit `2` means the Panel is ready but at least one requested Worker",
+                "Exit `2` means the Panel is ready but at least one requested Node",
             )),
-            ("Мастер сохраняет принятые ответы", (
+            ("Мастер настройки сохраняет принятые ответы", (
                 "**Продолжить** — восстановить ответы", "**Начать заново** — удалить черновик",
                 "**Выйти без установки** — оставить черновик",
             ), (
                 "код `0` означает, что все запрошенные компоненты подтверждены",
                 "Код `1` означает, что панель не удалось развернуть или подтвердить",
-                "Код `2` означает, что панель готова, но как минимум один запрошенный Worker",
+                "Код `2` означает, что панель готова, но как минимум один запрошенный Node",
             )),
         ):
             with self.subTest(heading=heading):
@@ -3785,32 +3785,32 @@ class TestWizardDocumentation(unittest.TestCase):
                 for outcome in outcomes:
                     self.assertIn(outcome, section[2])
 
-    def test_held_worker_guide_names_the_outcomes_and_refuses_unsafe_shortcuts(self):
+    def test_held_node_guide_names_the_outcomes_and_refuses_unsafe_shortcuts(self):
         document = (REPO_ROOT / "docs/SETUP_WIZARD.md").read_text(encoding="utf-8")
         text = " ".join(document.split())
         for fragment in (
-            "Held Workers on resume",
+            "Held Nodes on resume",
             "records only a versioned digest in the protected draft",
-            "not the one this Worker was registered from",
+            "not the one this Node was registered from",
             "no recorded machine binding",
             "could not be read over trusted SSH",
             "Do not approve a new host key without checking it out of band",
             "do not keep temporary credentials or a temporary key for later",
             "do not delete Panel records merely to make the resume pass",
-            "Удержанные Worker при возобновлении",
+            "Удержанные Node при возобновлении",
             "не сохраняйте временные учётные данные",
             "не удаляйте записи панели",
         ):
             self.assertIn(fragment, text)
 
-    def test_progress_guide_distinguishes_ssh_timeout_from_worker_rollback(self):
+    def test_progress_guide_distinguishes_ssh_timeout_from_node_rollback(self):
         document = (REPO_ROOT / "docs/SETUP_WIZARD.md").read_text(encoding="utf-8")
         text = " ".join(document.split())
         for fragment in (
             "SSH session has a 60-minute budget", "at most 59 times for that session",
-            "does not prove that the Worker stopped or rolled back",
+            "does not prove that the Node stopped or rolled back",
             "ограничен 60 минутами", "не более 59 таких сообщений за сеанс",
-            "Разрыв SSH не доказывает, что Worker остановился или откатился",
+            "Разрыв SSH не доказывает, что Node остановился или откатился",
         ):
             self.assertIn(fragment, text)
 
@@ -4010,11 +4010,11 @@ class TestCertificateConsentScope(unittest.TestCase):
     PLAN = (
         "GOWAVE_PLAN_SHARED_DOMAIN=yes\n"
         "GOWAVE_PLAN_PANEL_NAME=panel.example.com\n"
-        "GOWAVE_PLAN_CAMOUFLAGE_NAME=cdn.example.com\n"
+        "GOWAVE_PLAN_COVER_NAME=cdn.example.com\n"
         "GOWAVE_PLAN_PANEL_VISION=no\n"
         "GOWAVE_PLAN_NODE_COUNT=1\n"
         "GOWAVE_PLAN_NODE_NAMES=('node1.example.com')\n"
-        "GOWAVE_PLAN_NODE_CAMOUFLAGE=('cdn1.example.com')\n"
+        "GOWAVE_PLAN_NODE_COVER=('cdn1.example.com')\n"
         "GOWAVE_PLAN_NODE_VISION=('')\n"
     )
 
@@ -4051,8 +4051,8 @@ class TestCertificateConsentScope(unittest.TestCase):
             .replace("GOWAVE_PLAN_NODE_COUNT=1", "GOWAVE_PLAN_NODE_COUNT=2")
             .replace("GOWAVE_PLAN_NODE_NAMES=('node1.example.com')",
                      "GOWAVE_PLAN_NODE_NAMES=('node1.example.com' 'node2.example.com')")
-            .replace("GOWAVE_PLAN_NODE_CAMOUFLAGE=('cdn1.example.com')",
-                     "GOWAVE_PLAN_NODE_CAMOUFLAGE=('cdn1.example.com' 'cdn2.example.com')")
+            .replace("GOWAVE_PLAN_NODE_COVER=('cdn1.example.com')",
+                     "GOWAVE_PLAN_NODE_COVER=('cdn1.example.com' 'cdn2.example.com')")
             .replace("GOWAVE_PLAN_NODE_VISION=('')", "GOWAVE_PLAN_NODE_VISION=('' '')")
         )
         result = bash(
@@ -4113,7 +4113,7 @@ class TestPlanReview(unittest.TestCase):
         return values, nodes, result.stderr
 
     def test_review_plan_can_change_panel_domain_and_preserves_other_fields(self):
-        """Changing the panel domain preserves variant, email, camouflage, and nodes."""
+        """Changing the panel domain preserves variant, email, reality, and nodes."""
         values, nodes, _ = self._review(
             self.ALL_IN_ONE,
             # Edit the Panel ("2"), field 2, the new value, back, start.
@@ -4121,7 +4121,7 @@ class TestPlanReview(unittest.TestCase):
         )
         self.assertEqual(values["variant"], "all-in-one")
         self.assertEqual(values["panel"], "newpanel.example.com")
-        self.assertEqual(values["camouflage"], "cdn.example.com")
+        self.assertEqual(values["reality"], "cdn.example.com")
         self.assertEqual(values["vision"], "vision.example.com")
         self.assertEqual(values["email"], "admin@example.com")
         self.assertEqual(nodes, [])
@@ -4135,7 +4135,7 @@ class TestPlanReview(unittest.TestCase):
         )
         self.assertEqual(values["email"], "new@example.com")
         self.assertEqual(values["panel"], "panel.example.com")
-        self.assertEqual(values["camouflage"], "cdn.example.com")
+        self.assertEqual(values["reality"], "cdn.example.com")
 
     def test_review_plan_rejects_invalid_hostname(self):
         """An invalid hostname is refused and the field keeps its old value."""
@@ -4195,12 +4195,12 @@ class TestPlanReview(unittest.TestCase):
         for label in (
             "Deployment scheme",
             "Panel domain (browser address; API, subscriptions, and local Hysteria2 over UDP/443)",
-            "Panel camouflage domain (REALITY SNI)",
-            "Panel XTLS domain",
+            "Panel REALITY domain (REALITY SNI)",
+            "Panel Vision domain",
             "Let's Encrypt email",
             "Shared registered domain",
             "Number of remote nodes",
-            "Master static cover apex (empty — none)",
+            "Panel server static cover domain (empty — none)",
             "Cover www alias",
         ):
             self.assertIn(f"{label} [", result.stdout)
@@ -4208,7 +4208,7 @@ class TestPlanReview(unittest.TestCase):
         self.assertEqual(len(rows), 9, rows)
 
     def test_the_node_group_names_the_transport_and_the_reality_sni(self):
-        """A Worker's rows say what each name serves, and never call it a Panel."""
+        """A Node's rows say what each name serves, and never call it a Panel."""
         with tempfile.TemporaryDirectory() as directory:
             result = bash(
                 SOURCE_WIZARD
@@ -4222,7 +4222,7 @@ class TestPlanReview(unittest.TestCase):
             )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Node 1 primary domain (XHTTP/WS/gRPC + Hysteria2 UDP/443 + static cover) [", result.stdout)
-        self.assertIn("Node 1 camouflage domain (REALITY SNI) [", result.stdout)
+        self.assertIn("Node 1 REALITY domain (REALITY SNI) [", result.stdout)
         self.assertNotIn("Node 1 Panel", result.stdout)
         self.assertNotIn("Node 1 is a Panel", result.stdout)
 
@@ -4242,29 +4242,29 @@ class TestPlanReview(unittest.TestCase):
         self.assertNotIn("Node 1 name", result.stdout)
         self.assertNotIn("A node name is required.", result.stderr)
 
-    def test_review_plan_selects_a_cover_apex_and_its_alias(self):
-        """The cover apex is a plan field, not a value inferred from the Panel."""
+    def test_review_plan_selects_a_cover_domain_and_its_alias(self):
+        """The cover domain is a plan field, not a value inferred from the Panel."""
         values, _, _ = self._review(
             self.ONE_NODE,
-            # Panel group, cover apex, then its www alias, back, start.
+            # Panel group, cover domain, then its www alias, back, start.
             "2\n8\ncover.example.com\n9\ny\n0\n1\n",
         )
         self.assertEqual(values["cover"], "cover.example.com")
         self.assertEqual(values["cover_www"], "yes")
         self.assertEqual(values["panel"], "panel.example.com")
 
-    def test_a_new_plan_selects_no_cover_apex(self):
+    def test_a_new_plan_selects_no_cover_domain(self):
         """Nothing is inferred: an untouched plan has no cover site at all."""
         values, _, _ = self._review(self.ALL_IN_ONE, "1\n")
         self.assertEqual(values["cover"], "")
         self.assertEqual(values["cover_www"], "no")
 
-    def test_review_refuses_the_www_alias_without_an_apex(self):
+    def test_review_refuses_the_www_alias_without_an_domain(self):
         values, _, stderr = self._review(self.ONE_NODE, "2\n9\ny\n0\n1\n")
         self.assertEqual(values["cover_www"], "no")
-        self.assertIn("Select a cover apex", stderr)
+        self.assertIn("Select a cover domain", stderr)
 
-    def test_an_empty_answer_removes_a_selected_cover_apex(self):
+    def test_an_empty_answer_removes_a_selected_cover_domain(self):
         values, _, _ = self._review(
             self.ONE_NODE,
             "2\n8\ncover.example.com\n9\ny\n0\n"
@@ -4273,7 +4273,7 @@ class TestPlanReview(unittest.TestCase):
         self.assertEqual(values["cover"], "")
         self.assertEqual(values["cover_www"], "no")
 
-    def test_review_refuses_a_cover_apex_another_host_already_owns(self):
+    def test_review_refuses_a_cover_domain_another_host_already_owns(self):
         values, _, stderr = self._review(self.ONE_NODE, "2\n8\nnode1.example.com\n0\n1\n")
         self.assertEqual(values["cover"], "")
         self.assertIn("already used by node 1", stderr)
@@ -4284,9 +4284,9 @@ class TestPlanReview(unittest.TestCase):
             SOURCE_WIZARD
             + "GOWAVE_PLAN_VARIANT=all-in-one\n"
             + "GOWAVE_PLAN_PANEL_NAME=panel.example.com\n"
-            + "GOWAVE_PLAN_CAMOUFLAGE_NAME=cdn.example.com\n"
+            + "GOWAVE_PLAN_COVER_NAME=cdn.example.com\n"
             + "GOWAVE_PLAN_EMAIL=admin@example.com\n"
-            + "GOWAVE_PLAN_COVER_NAME=example.com\n"
+            + "GOWAVE_PLAN_COVER_DOMAIN=example.com\n"
             + "GOWAVE_PLAN_COVER_WWW=yes\n"
             + "wizard_apply_plan\n"
             + "printf 'mode=%s\\n' \"$GOWAVE_INSTALL_MODE\"\n"
@@ -4311,7 +4311,7 @@ class TestPlanReview(unittest.TestCase):
             ["node1.example.com|cdn1.example.com|", "node2-renamed.example.com|cdn2.example.com|"],
         )
         self.assertEqual(values["panel"], "panel.example.com")
-        self.assertEqual(values["camouflage"], "cdn.example.com")
+        self.assertEqual(values["reality"], "cdn.example.com")
         self.assertEqual(values["email"], "admin@example.com")
 
     def test_review_plan_can_change_node_name(self):
@@ -4331,7 +4331,7 @@ class TestPlanReview(unittest.TestCase):
         self.assertEqual(nodes, ["node1.example.com|cdn1.example.com|vision1.example.com"])
 
     def test_review_plan_can_remove_node_vision(self):
-        """XTLS is disabled by the explicit `off` answer, not by a blank line."""
+        """Vision is disabled by the explicit `off` answer, not by a blank line."""
         values, nodes, _ = self._review(
             "en\n3\npanel.example.com\ncdn.example.com\nn\nlocal-01\nadmin@example.com\n1\n"
             "node1.example.com\ncdn1.example.com\ny\nvision1.example.com\nams-01\nn\n",
@@ -4341,7 +4341,7 @@ class TestPlanReview(unittest.TestCase):
         self.assertNotIn("vision1.example.com", str(nodes))
 
     def test_review_plan_keeps_node_vision_on_enter(self):
-        """Enter on an XTLS field keeps the selection the operator already made."""
+        """Enter on an Vision field keeps the selection the operator already made."""
         values, nodes, _ = self._review(
             "en\n3\npanel.example.com\ncdn.example.com\nn\nlocal-01\nadmin@example.com\n1\n"
             "node1.example.com\ncdn1.example.com\ny\nvision1.example.com\nams-01\nn\n",
@@ -4372,7 +4372,7 @@ class TestPlanReview(unittest.TestCase):
             failing=("unresolved.example.com",),
         )
         self.assertEqual(values["panel"], "panel.example.com")
-        self.assertEqual(values["camouflage"], "cdn.example.com")
+        self.assertEqual(values["reality"], "cdn.example.com")
         self.assertEqual(values["vision"], "vision.example.com")
         self.assertEqual(values["email"], "admin@example.com")
         self.assertIn("Back to Panel domain (browser address; API, subscriptions, and local Hysteria2 over UDP/443)",
@@ -4393,7 +4393,7 @@ class TestPlanReview(unittest.TestCase):
         # consent is asked; declining keeps the plan and returns to the menu.
         values, nodes, stderr = self._review(plan, "2\n6\ny\n0\n1\n24\nn\n0\n")
         self.assertEqual(stderr.count("exceed the ceiling"), 2)
-        self.assertIn("Reduce the number of Workers to at most 24", stderr)
+        self.assertIn("Reduce the number of Nodes to at most 24", stderr)
         self.assertEqual(values["node_count"], "24")
         self.assertEqual(len(nodes), 24)
         self.assertEqual(stderr.count("budget is shared by the whole cluster"), 1)
@@ -4708,7 +4708,7 @@ class TestSSHReachability(unittest.TestCase):
 class TestXtlsLabel(unittest.TestCase):
     """One introduction, then the short name, in both languages.
 
-    The operator interface says VLESS + XTLS Vision once and XTLS afterwards.
+    The operator interface says VLESS + Vision Vision once and Vision afterwards.
     Machine identifiers (`--vision-domain`, saved `vision` fields and
     `xtls-rprx-vision`) are not renamed, and the remote-node card asks its
     fields in one order: primary, REALITY, the toggle, its conditional domain,
@@ -4717,19 +4717,14 @@ class TestXtlsLabel(unittest.TestCase):
 
     def test_the_mode_is_introduced_once_then_called_xtls(self):
         catalog = I18N_SH.read_text(encoding="utf-8")
-        self.assertEqual(catalog.count("Enable VLESS + XTLS Vision for"), 1)
-        self.assertEqual(catalog.count("Включить VLESS + XTLS Vision для"), 1)
-        self.assertIn('[wizard.name.vision]="XTLS domain', catalog)
-        self.assertIn('[wizard.name.vision]="Домен XTLS', catalog)
-        for line in catalog.splitlines():
-            if "Vision" not in line:
-                continue
-            if "VLESS + XTLS Vision" in line or "XTLS Vision Fallback" in line:
-                continue
-            self.assertNotRegex(
-                line, r"\[(?:wizard|menu|plan_review)\.",
-                f"an operator prompt still renders the old short label: {line}",
-            )
+        self.assertEqual(catalog.count("Enable VLESS TLS Vision for"), 1)
+        self.assertEqual(catalog.count("Включить VLESS TLS Vision для"), 1)
+        self.assertIn('[wizard.name.vision]="Vision domain', catalog)
+        self.assertIn('[wizard.name.vision]="Домен Vision', catalog)
+        # The deprecated label must not survive in any prompt; after the one
+        # full introduction the short "Vision" / "Vision domain" is canonical.
+        self.assertNotIn("XTLS domain", catalog)  # terminology-guard: allow
+        self.assertNotIn("VLESS + XTLS", catalog)  # terminology-guard: allow
 
     def test_machine_identifiers_keep_their_names(self):
         source = GOWAVE_AUTO.read_text(encoding="utf-8")
@@ -4737,19 +4732,19 @@ class TestXtlsLabel(unittest.TestCase):
         self.assertIn("--vision-domain", source)
         self.assertIn("GOWAVE_PLAN_VISION_NAME", wizard)
         # The label changed; the option and the saved field did not.
-        self.assertNotIn("--xtls-domain", source)
-        self.assertNotIn("GOWAVE_PLAN_XTLS_NAME", wizard)
+        self.assertNotIn("--xtls-domain", source)  # terminology-guard: allow
+        self.assertNotIn("GOWAVE_PLAN_Vision_NAME", wizard)
 
     def test_the_add_node_card_asks_the_address_last(self):
         body = GOWAVE_AUTO.read_text(encoding="utf-8")
         start = body.index("wizard_add_node_to_panel() {")
         body = body[start:body.index("\n# An interactive screen stays", start)]
         order = [
-            "menu.prompt.worker_domain",
-            "menu.prompt.camouflage_domain",
+            "menu.prompt.node_domain",
+            "menu.prompt.reality_domain",
             "wizard.vision.prompt",
             "wizard.name.vision",
-            "menu.prompt.worker_ip",
+            "menu.prompt.node_ip",
         ]
         positions = [body.index(token) for token in order]
         self.assertEqual(positions, sorted(positions),
@@ -4757,9 +4752,9 @@ class TestXtlsLabel(unittest.TestCase):
 
 
 class TestCoverApex(unittest.TestCase):
-    """One reviewed apex, and a `www` decided by DNS rather than by a question.
+    """One reviewed domain, and a `www` decided by DNS rather than by a question.
 
-    The built-in cover site needs a registered apex. The suggestion is offered
+    The built-in cover site needs a registered domain. The suggestion is offered
     only for a Panel name that is already a registered domain (two labels); a
     longer name offers no guess instead of presenting its last two labels. The
     alias is added only when it answers on the same addresses and no other
@@ -4788,9 +4783,9 @@ exit 0
                 SOURCE_WIZARD
                 + f"GOWAVE_WIZARD_LANG={shlex.quote(lang)}\n"
                 + f"GOWAVE_PLAN_PANEL_NAME={shlex.quote(panel)}\n"
-                + "GOWAVE_PLAN_COVER_NAME=''\n"
-                + "if wizard_read_cover_apex; then echo COLLECTED; else echo REFUSED; fi\n"
-                + "printf 'apex=%s\\nwww=%s\\n' \"$GOWAVE_PLAN_COVER_NAME\" \"$GOWAVE_PLAN_COVER_WWW\"\n",
+                + "GOWAVE_PLAN_COVER_DOMAIN=''\n"
+                + "if wizard_read_cover_domain; then echo COLLECTED; else echo REFUSED; fi\n"
+                + "printf 'domain=%s\\nwww=%s\\n' \"$GOWAVE_PLAN_COVER_DOMAIN\" \"$GOWAVE_PLAN_COVER_WWW\"\n",
                 stdin=answers,
                 env={"GOWAVE_WIZARD_RESOLVER": str(resolver)},
             )
@@ -4799,21 +4794,21 @@ exit 0
     def test_enter_accepts_the_suggestion_under_a_role_label(self):
         result = self.read("panel.example.com", "\n")
         self.assertIn("COLLECTED", result.stdout, result.stderr)
-        self.assertIn("apex=example.com", result.stdout)
+        self.assertIn("domain=example.com", result.stdout)
         self.assertIn("www=yes", result.stdout)
         self.assertIn("redirect to https://example.com/", result.stdout)
 
-    def test_a_name_without_a_role_label_offers_no_guess_and_requires_the_apex(self):
+    def test_a_name_without_a_role_label_offers_no_guess_and_requires_the_domain(self):
         result = self.read("host.example.com", "\nexample.com\n")
         self.assertIn("COLLECTED", result.stdout, result.stderr)
-        self.assertIn("The cover apex is required", result.stderr)
-        self.assertIn("apex=example.com", result.stdout)
+        self.assertIn("The cover domain is required", result.stderr)
+        self.assertIn("domain=example.com", result.stdout)
         self.assertIn("www=yes", result.stdout)
 
-    def test_an_unresolvable_apex_is_refused_and_re_asked(self):
+    def test_an_unresolvable_domain_is_refused_and_re_asked(self):
         result = self.read("panel.example.com", "missing.example.com\nexample.com\n")
         self.assertIn("does not resolve here", result.stderr)
-        self.assertIn("apex=example.com", result.stdout)
+        self.assertIn("domain=example.com", result.stdout)
 
     def test_a_missing_www_is_omitted_with_its_reason(self):
         result = self.read("panel.example.com", "noalias.example.com\n")
@@ -4833,9 +4828,9 @@ exit 0
     def test_the_russian_prompt_states_the_same_requirement(self):
         result = self.read("host.example.com", "\ncover.example.com\n", lang="ru")
         self.assertIn("COLLECTED", result.stdout, result.stderr)
-        self.assertIn("Apex заглушки обязателен", result.stderr)
+        self.assertIn("Домен сайта-прикрытия обязателен", result.stderr)
         self.assertIn("www.cover.example.com", result.stdout)
-        self.assertIn("apex=cover.example.com", result.stdout)
+        self.assertIn("domain=cover.example.com", result.stdout)
         self.assertIn("www=yes", result.stdout)
 
     def test_an_existing_cover_is_not_reasked_and_add_node_never_touches_it(self):
@@ -4843,22 +4838,22 @@ exit 0
         start = auto.index("wizard_add_node_to_panel() {")
         end = auto.index("\nmenu_pause() {", start)
         self.assertNotIn("COVER", auto[start:end],
-                         "adding a Worker must not take or derive the Master cover")
+                         "adding a Node must not take or derive the Panel cover")
         wizard_body = WIZARD_SH.read_text(encoding="utf-8")
-        ask = wizard_body.index("wizard_read_cover_apex || return 1")
-        self.assertIn('-z "$GOWAVE_PLAN_COVER_NAME"', wizard_body[ask - 400:ask],
+        ask = wizard_body.index("wizard_read_cover_domain || return 1")
+        self.assertIn('-z "$GOWAVE_PLAN_COVER_DOMAIN"', wizard_body[ask - 400:ask],
                       "a plan that already holds a cover would be asked again")
 
-    def test_a_panel_only_plan_asks_no_cover_apex(self):
+    def test_a_panel_only_plan_asks_no_cover_domain(self):
         body = WIZARD_SH.read_text(encoding="utf-8")
-        start = body.index("The cover apex is required for a Panel")
+        start = body.index("The cover domain is required for a Panel")
         block = body[start:start + 600]
         self.assertIn('"$GOWAVE_PLAN_VARIANT" != "panel-only"', block)
-        self.assertIn("wizard_read_cover_apex", block)
+        self.assertIn("wizard_read_cover_domain", block)
 
 
-class TestWorkerAddressResolution(unittest.TestCase):
-    """A Worker address is decided once, before any key is authorised.
+class TestNodeAddressResolution(unittest.TestCase):
+    """A Node address is decided once, before any key is authorised.
 
     A literal address needs no lookup; a name must answer with exactly one IPv4.
     Several answers are ambiguous, not a round-robin choice: the pinned key, the
@@ -4982,11 +4977,11 @@ exit "${FAKE_CURL_RC:-0}"
 
     def test_a_health_response_without_usable_credentials_refuses_onboarding(self):
         # Health proves the listener; the add-node action needs the credentials
-        # file and the node list before it may ask for a Worker password.
+        # file and the node list before it may ask for a Node password.
         result, _curls = self.verify("panel.example.com", inventory_rc=2)
         self.assertIn("RC=1", result.stdout, result.stderr)
         self.assertIn("no usable admin credentials", result.stderr)
-        self.assertIn("no Worker access was requested", result.stderr)
+        self.assertIn("no Node access was requested", result.stderr)
         self.assertNotIn("Panel API verified", result.stdout)
 
     def test_an_authenticated_panel_with_unreadable_inventory_refuses_onboarding(self):
@@ -4996,7 +4991,7 @@ exit "${FAKE_CURL_RC:-0}"
         self.assertNotIn("Panel API verified", result.stdout)
 
     def test_the_menu_add_node_runs_the_temporary_access_onboarding(self):
-        # `node add` alone refuses a Worker whose host key is not already pinned
+        # `node add` alone refuses a Node whose host key is not already pinned
         # and whose access is password-only, so the menu has to reach the same
         # onboarding the install runs instead of calling it directly.
         script = (
@@ -5004,13 +4999,13 @@ exit "${FAKE_CURL_RC:-0}"
             "detect_local_panel() { printf 'panel.example.com'; return 0; }\n"
             "wizard_verify_panel_api() { printf 'VERIFY=%s\\n' \"$1\"; return 0; }\n"
             "wizard_panel_inventory_names() {"
-            " printf 'worker-old\\t10.9.9.9\\t3002\\tuuid-old\\n'; return 0; }\n"
+            " printf 'node-old\\t10.9.9.9\\t3002\\tuuid-old\\n'; return 0; }\n"
             "ssh_bootstrap_onboard_one() {"
             " printf 'ONBOARD host=%s cam=%s vision=[%s] name=[%s] ip=%s\\n'"
             " \"$1\" \"$2\" \"${3-}\" \"${4-}\" \"${5-}\";"
             # The real onboarding asks the name after the country and writes it
             # in this marker; the menu never asks it.
-            " printf 'NODE-IDENTITY:worker-one\\t10.1.2.3\\t3002\\n' >&2; return 0; }\n"
+            " printf 'NODE-IDENTITY:node-one\\t10.1.2.3\\t3002\\n' >&2; return 0; }\n"
             "wizard_verify_node_registration() {"
             " printf 'VERIFIED_READBACK=%s/%s/%s' \"$1\" \"$2\" \"$3\"; return 0; }\n"
             "cmd_node() { printf 'CMD_NODE=%s\\n' \"$*\"; return 0; }\n"
@@ -5033,8 +5028,8 @@ exit "${FAKE_CURL_RC:-0}"
         # The registration is read back by the identity the onboarding wrote,
         # and reported as this node's addition with the Panel's answer.
         self.assertIn(
-            "Node worker-one was added to the Panel and read back from it "
-            "(uuid VERIFIED_READBACK=worker-one/10.1.2.3/3002, 10.1.2.3:3002).",
+            "Node node-one was added to the Panel and read back from it "
+            "(uuid VERIFIED_READBACK=node-one/10.1.2.3/3002, 10.1.2.3:3002).",
             result.stdout,
         )
         self.assertIn("RC=0", result.stdout)
@@ -5049,7 +5044,7 @@ exit "${FAKE_CURL_RC:-0}"
             "wizard_panel_inventory_names() { return 0; }\n"
             "ssh_bootstrap_onboard_one() {"
             " printf 'Node registered.\\n';"
-            " printf 'NODE-IDENTITY:worker-one\\t10.1.2.3\\t3002\\n' >&2; return 0; }\n"
+            " printf 'NODE-IDENTITY:node-one\\t10.1.2.3\\t3002\\n' >&2; return 0; }\n"
             "wizard_verify_node_registration() { printf 'missing'; return 1; }\n"
             "if wizard_add_node_to_panel; then printf 'RC=0\\n'; else printf 'RC=%d\\n' \"$?\"; fi\n"
         )
@@ -5058,7 +5053,7 @@ exit "${FAKE_CURL_RC:-0}"
             stdin="node.example.com\ncdn.example.com\nn\n10.1.2.3\n",
         )
         self.assertIn(
-            "Node worker-one was not added (phase: verify, reason: "
+            "Node node-one was not added (phase: verify, reason: "
             "the Panel's node list does not hold this node).",
             result.stderr,
         )
@@ -5074,7 +5069,7 @@ exit "${FAKE_CURL_RC:-0}"
             "wizard_verify_panel_api() { return 0; }\n"
             "wizard_panel_inventory_names() { return 1; }\n"
             "ssh_bootstrap_onboard_one() {"
-            " printf 'NODE-IDENTITY:worker-one\\t10.1.2.3\\t3002\\n' >&2; return 0; }\n"
+            " printf 'NODE-IDENTITY:node-one\\t10.1.2.3\\t3002\\n' >&2; return 0; }\n"
             "wizard_verify_node_registration() { return 2; }\n"
             "if wizard_add_node_to_panel; then printf 'RC=0\\n'; else printf 'RC=%d\\n' \"$?\"; fi\n"
         )
@@ -5083,7 +5078,7 @@ exit "${FAKE_CURL_RC:-0}"
             stdin="node.example.com\ncdn.example.com\nn\n10.1.2.3\n",
         )
         self.assertIn(
-            "Node worker-one was registered, but this host's Panel did not answer its node "
+            "Node node-one was registered, but this host's Panel did not answer its node "
             "list, so the registration could not be read back.",
             result.stdout,
         )
@@ -5180,7 +5175,7 @@ exit "${FAKE_CURL_RC:-0}"
         self.assertIn("VERIFY=panel.example.com", result.stdout)
         self.assertIn("RC=1", result.stdout)
 
-class TestPanelWorkerName(unittest.TestCase):
+class TestPanelNodeName(unittest.TestCase):
     """The name question holds the Panel's inventory, not a guess.
 
     A name the Panel already holds belongs to another node, and registering it
@@ -5194,7 +5189,7 @@ class TestPanelWorkerName(unittest.TestCase):
             SOURCE_WIZARD
             + inventory
             + "set +e\n"
-            f"name=$(wizard_read_panel_worker_name {shlex.quote(address)})\n"
+            f"name=$(wizard_read_panel_node_name {shlex.quote(address)})\n"
             "rc=$?\n"
             "printf 'RC=%d NAME=[%s]\\n' \"$rc\" \"$name\"\n"
         )
@@ -5248,23 +5243,23 @@ class TestPanelWorkerName(unittest.TestCase):
             "  n=$((n + 1))\n"
             "  printf '%s' \"$n\" > \"$_wpn_calls\"\n"
             "  if [ \"$n\" -eq 1 ]; then return 1; fi\n"
-            "  printf 'worker-old\\t10.9.9.9\\n'\n"
+            "  printf 'node-old\\t10.9.9.9\\n'\n"
             "  return 0\n"
             "}\n",
-            stdin="y\nworker-old\nworker-new\n",
+            stdin="y\nnode-old\nnode-new\n",
         )
-        self.assertIn("RC=0 NAME=[worker-new]", result.stdout, result.stderr)
+        self.assertIn("RC=0 NAME=[node-new]", result.stdout, result.stderr)
         self.assertIn("The Panel lists 1 node(s)", result.stderr)
-        self.assertIn("The Panel already has a node named worker-old at 10.9.9.9", result.stderr)
+        self.assertIn("The Panel already has a node named node-old at 10.9.9.9", result.stderr)
 
     def test_the_name_reader_asks_for_the_whole_inventory(self):
         # An association check is the only reason this read takes arguments, and
         # the name question is not one: it asks for the whole list.
         result = self.read(
             "wizard_panel_inventory_names() { printf 'ARGS=[%s]\\n' \"$*\" >&2; return 0; }\n",
-            stdin="worker-one\n",
+            stdin="node-one\n",
         )
-        self.assertIn("RC=0 NAME=[worker-one]", result.stdout, result.stderr)
+        self.assertIn("RC=0 NAME=[node-one]", result.stdout, result.stderr)
         self.assertIn("ARGS=[]", result.stderr)
 
 
@@ -5327,7 +5322,7 @@ class TestPanelInventoryRead(unittest.TestCase):
         self.assertIn("RC=0", result.stdout, result.stderr)
         self.assertIn("base=http://127.0.0.1:3000", calls)
         self.assertIn("login=admin/secret", calls)
-        self.assertIn("worker-1\t10.1.2.3\t3002\tuuid-1", result.stdout)
+        self.assertIn("node-1\t10.1.2.3\t3002\tuuid-1", result.stdout)
         self.assertNotIn("token-without-nodes-read", calls, "the scope-less token was used to read nodes")
 
     def test_a_credentials_file_without_the_administrator_is_not_a_read(self):
@@ -5335,7 +5330,7 @@ class TestPanelInventoryRead(unittest.TestCase):
         # 2 names a provisioning/authentication problem, distinct from 3.
         self.assertIn("RC=2", result.stdout, result.stderr)
         self.assertNotIn("login=", calls, "the read ran without administrative credentials")
-        self.assertNotIn("worker-1", result.stdout, "an unauthenticated read printed an inventory")
+        self.assertNotIn("node-1", result.stdout, "an unauthenticated read printed an inventory")
 
     def test_a_panel_that_refuses_the_administrator_login_is_not_a_read(self):
         result, calls = self.read_with_fake_panel(
@@ -5344,19 +5339,19 @@ class TestPanelInventoryRead(unittest.TestCase):
         )
         self.assertIn("RC=2", result.stdout, result.stderr)
         self.assertIn("login=admin/secret", calls)
-        self.assertNotIn("worker-1", result.stdout, "a refused login still printed an inventory")
+        self.assertNotIn("node-1", result.stdout, "a refused login still printed an inventory")
         self.assertNotIn("Traceback", result.stderr)
 
     def test_an_authenticated_panel_that_cannot_list_nodes_is_its_own_answer(self):
         # 3 is an unreadable inventory, not a credentials problem: the add-node
-        # readiness check reports it without asking for Worker access.
+        # readiness check reports it without asking for Node access.
         result, calls = self.read_with_fake_panel(
             "ADMIN_USERNAME=admin\nADMIN_PASSWORD=secret\n",
             env={"FAKE_LIST_ERROR": "500"},
         )
         self.assertIn("RC=3", result.stdout, result.stderr)
         self.assertIn("login=admin/secret", calls)
-        self.assertNotIn("worker-1", result.stdout)
+        self.assertNotIn("node-1", result.stdout)
         self.assertNotIn("Traceback", result.stderr)
 
     def test_the_read_needs_no_address_to_answer(self):
@@ -5372,7 +5367,7 @@ class TestPanelInventoryRead(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             result = self.read(str(Path(directory) / "absent.txt"))
         self.assertIn("RC=2", result.stdout, result.stderr)
-        self.assertNotIn("worker-1", result.stdout, "a failed read printed an inventory")
+        self.assertNotIn("node-1", result.stdout, "a failed read printed an inventory")
 
 
 if __name__ == "__main__":

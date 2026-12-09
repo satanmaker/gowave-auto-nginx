@@ -16,8 +16,8 @@ environments:
   - requirement: 'Prerequisite and verification failures report their real status'
     scenario: 'A signature failure is not swallowed'
     environment: container
-  - requirement: 'Effective Panel service policy on the Master'
-    scenario: 'Master reports the effective service policy'
+  - requirement: 'Effective Panel service policy on the Panel'
+    scenario: 'Panel reports the effective service policy'
     environment: container
   - requirement: 'Disposable Environment Gate'
     scenario: 'Clean VPS passes baseline gate'
@@ -26,10 +26,10 @@ environments:
     scenario: 'Contaminated VPS blocked before modification'
     environment: container
   - requirement: 'Complete Mutation-Target Baseline and Resource Ownership'
-    scenario: 'Existing Worker system configuration is not overwritten'
+    scenario: 'Existing Node system configuration is not overwritten'
     environment: container
   - requirement: 'Complete Mutation-Target Baseline and Resource Ownership'
-    scenario: 'Existing Worker service or binary paths are not removed'
+    scenario: 'Existing Node service or binary paths are not removed'
     environment: container
   - requirement: 'Complete Mutation-Target Baseline and Resource Ownership'
     scenario: 'Existing firewall policy is preserved'
@@ -57,7 +57,7 @@ environments:
     scenario: 'Published AAAA records cannot bypass IPv6 verification'
     environment: container
   - requirement: 'Target Address, Domain, and SSH Identity Safety'
-    scenario: 'Master and Worker target addresses must differ'
+    scenario: 'Panel and Node target addresses must differ'
     environment: container
   - requirement: 'Target Address, Domain, and SSH Identity Safety'
     scenario: 'Mandatory domains are pairwise unique'
@@ -66,10 +66,10 @@ environments:
     scenario: 'Non-root SSH account is rejected in v1'
     environment: container
   - requirement: 'Independent Optional Vision Domains'
-    scenario: 'Master-only Vision configuration'
+    scenario: 'Panel-only Vision configuration'
     environment: container
   - requirement: 'Independent Optional Vision Domains'
-    scenario: 'Worker-only Vision configuration'
+    scenario: 'Node-only Vision configuration'
     environment: container
   - requirement: 'Independent Optional Vision Domains'
     scenario: 'Both Vision domains are configured'
@@ -98,58 +98,58 @@ environments:
   - requirement: 'Pinned Version Fidelity'
     scenario: 'Server and client Xray versions are independently pinned'
     environment: container
-  - requirement: 'All-in-One Master VPS Installation Verification'
+  - requirement: 'All-in-One Panel VPS Installation Verification'
     scenario: 'Panel service active and API ready'
     environment: container
-  - requirement: 'All-in-One Master VPS Installation Verification'
+  - requirement: 'All-in-One Panel VPS Installation Verification'
     scenario: 'Installer TLS/SNI probe trusts only the per-run CA bundle'
     environment: container
-  - requirement: 'All-in-One Master VPS Installation Verification'
+  - requirement: 'All-in-One Panel VPS Installation Verification'
     scenario: 'Credentials file has correct permissions and content'
     environment: container
-  - requirement: 'All-in-One Master VPS Installation Verification'
-    scenario: 'Master services active and listeners correct'
+  - requirement: 'All-in-One Panel VPS Installation Verification'
+    scenario: 'Panel services active and listeners correct'
     environment: container
-  - requirement: 'All-in-One Master VPS Installation Verification'
+  - requirement: 'All-in-One Panel VPS Installation Verification'
     scenario: 'TLS certificate valid and shortUuid retrievable'
     environment: container
-  - requirement: 'Distributed Worker VPS Deployment Verification'
+  - requirement: 'Distributed Node VPS Deployment Verification'
     scenario: 'SECRET_KEY is absent from a complete process argv trace'
     environment: container
-  - requirement: 'Distributed Worker VPS Deployment Verification'
+  - requirement: 'Distributed Node VPS Deployment Verification'
     scenario: 'Long argv string is not truncated'
     environment: container
-  - requirement: 'Distributed Worker VPS Deployment Verification'
+  - requirement: 'Distributed Node VPS Deployment Verification'
     scenario: 'Later argv elements are not abbreviated'
     environment: container
-  - requirement: 'Distributed Worker VPS Deployment Verification'
-    scenario: 'Worker node registered and connected in Panel'
+  - requirement: 'Distributed Node VPS Deployment Verification'
+    scenario: 'Node registered and connected in Panel'
     environment: container
-  - requirement: 'Distributed Worker VPS Deployment Verification'
-    scenario: 'Worker deployment details verified'
+  - requirement: 'Distributed Node VPS Deployment Verification'
+    scenario: 'Node deployment details verified'
     environment: container
-  - requirement: 'Public mTLS Control Plane Verification (Master → Worker)'
+  - requirement: 'Public mTLS Control Plane Verification (Panel → Node)'
     scenario: 'Existing verifier succeeds with valid credentials'
     environment: container
-  - requirement: 'Public mTLS Control Plane Verification (Master → Worker)'
+  - requirement: 'Public mTLS Control Plane Verification (Panel → Node)'
     scenario: 'HTTP 200 is distinguished from HTTP 401'
     environment: container
-  - requirement: 'Public mTLS Control Plane Verification (Master → Worker)'
-    scenario: 'Panel-to-Worker authenticated connectivity is independently verified'
+  - requirement: 'Public mTLS Control Plane Verification (Panel → Node)'
+    scenario: 'Panel-to-Node authenticated connectivity is independently verified'
     environment: container
-  - requirement: 'Public mTLS Control Plane Verification (Master → Worker)'
-    scenario: 'Untrusted client certificate rejected by Worker'
+  - requirement: 'Public mTLS Control Plane Verification (Panel → Node)'
+    scenario: 'Untrusted client certificate rejected by Node'
     environment: container
-  - requirement: 'Public mTLS Control Plane Verification (Master → Worker)'
-    scenario: 'Absent client certificate rejected by Worker'
+  - requirement: 'Public mTLS Control Plane Verification (Panel → Node)'
+    scenario: 'Absent client certificate rejected by Node'
     environment: container
-  - requirement: 'Public mTLS Control Plane Verification (Master → Worker)'
+  - requirement: 'Public mTLS Control Plane Verification (Panel → Node)'
     scenario: 'Mismatched client certificate and private key is classified as local failure'
     environment: container
-  - requirement: 'Public mTLS Control Plane Verification (Master → Worker)'
-    scenario: 'Untrusted Worker CA is classified as client-side server verification failure'
+  - requirement: 'Public mTLS Control Plane Verification (Panel → Node)'
+    scenario: 'Untrusted Node CA is classified as client-side server verification failure'
     environment: container
-  - requirement: 'Public mTLS Control Plane Verification (Master → Worker)'
+  - requirement: 'Public mTLS Control Plane Verification (Panel → Node)'
     scenario: 'Wrong SNI routing is measured without assuming a TLS alert'
     environment: container
   - requirement: 'TLS-aware Bounded Panel API Client'
@@ -177,29 +177,29 @@ environments:
     scenario: 'Mihomo YAML subscription verified'
     environment: container
   - requirement: 'UFW Firewall Isolation Verification'
-    scenario: 'Worker allows Master and blocks Control Machine'
+    scenario: 'Node allows Panel and blocks Control Machine'
     environment: container
   - requirement: 'UFW Firewall Isolation Verification'
     scenario: 'Negative probe is not misclassified'
     environment: container
   - requirement: 'UFW Firewall Isolation Verification'
-    scenario: 'Master local and external access are distinguished'
+    scenario: 'Panel local and external access are distinguished'
     environment: partial
     partial_split: 'Container proves isolation between distinct source addresses; provider-level external reachability is live-only.'
   - requirement: 'UFW Firewall Isolation Verification'
     scenario: 'IPv6 firewall isolation checked when enabled'
     environment: container
-  - requirement: 'NGINX SNI Routing and REALITY Decoy Verification'
+  - requirement: 'NGINX SNI Routing and REALITY Cover Verification'
     scenario: 'Panel HTTPS accessible with correct SNI'
     environment: container
-  - requirement: 'NGINX SNI Routing and REALITY Decoy Verification'
-    scenario: 'REALITY decoy does not leak GoWave API content'
+  - requirement: 'NGINX SNI Routing and REALITY Cover Verification'
+    scenario: 'REALITY cover does not leak GoWave API content'
     environment: container
-  - requirement: 'NGINX SNI Routing and REALITY Decoy Verification'
+  - requirement: 'NGINX SNI Routing and REALITY Cover Verification'
     scenario: 'REALITY fallback and cover-reality assets present'
     environment: container
-  - requirement: 'NGINX SNI Routing and REALITY Decoy Verification'
-    scenario: 'Optional Vision SNI routing and decoy fallback'
+  - requirement: 'NGINX SNI Routing and REALITY Cover Verification'
+    scenario: 'Optional Vision SNI routing and cover fallback'
     environment: container
   - requirement: 'Data Plane E2E Traffic Through All VPN Endpoints'
     scenario: 'All active logical endpoints are exercised by both clients'
@@ -211,19 +211,19 @@ environments:
     scenario: 'Clients are the cores deployed by Panel and Node'
     environment: container
   - requirement: 'Data Plane E2E Traffic Through All VPN Endpoints'
-    scenario: 'Xray runtime request traverses the selected Master endpoint'
+    scenario: 'Xray runtime request traverses the selected Panel endpoint'
     environment: container
   - requirement: 'Data Plane E2E Traffic Through All VPN Endpoints'
     scenario: 'Mihomo runtime configuration is isolated on Control Machine'
     environment: container
   - requirement: 'Data Plane E2E Traffic Through All VPN Endpoints'
-    scenario: 'Mihomo runtime request traverses the selected Master endpoint'
+    scenario: 'Mihomo runtime request traverses the selected Panel endpoint'
     environment: container
   - requirement: 'Data Plane E2E Traffic Through All VPN Endpoints'
-    scenario: 'Xray runtime request traverses the selected Worker endpoint'
+    scenario: 'Xray runtime request traverses the selected Node endpoint'
     environment: container
   - requirement: 'Data Plane E2E Traffic Through All VPN Endpoints'
-    scenario: 'Mihomo runtime request traverses the selected Worker endpoint'
+    scenario: 'Mihomo runtime request traverses the selected Node endpoint'
     environment: container
   - requirement: 'Data Plane E2E Traffic Through All VPN Endpoints'
     scenario: 'Staging and public CA chains are both trusted without bypass'
@@ -254,7 +254,7 @@ environments:
     environment: partial
     partial_split: "Container witnesses the matrix one case per row, each at its own boundary; 'all 15 scenarios terminate at their designated boundaries' is a property of the suite's case list rather than a verdict one run can produce, and `catalog gaps` with the divergence table is what audits it."
   - requirement: 'Negative Scenario and Fault Injection Tests'
-    scenario: 'A registered Worker name claimed for another address is rejected without mutation (NEG-14)'
+    scenario: 'A registered Node name claimed for another address is rejected without mutation (NEG-14)'
     environment: container
   - requirement: 'Negative Scenario and Fault Injection Tests'
     scenario: 'Partial SSH deployment leaves no false COMMITTED journal state (NEG-13)'
@@ -284,19 +284,19 @@ environments:
     scenario: 'Transaction-created hook is cleaned up only while still owned'
     environment: container
   - requirement: 'Global Certbot Deploy Hook Ownership'
-    scenario: 'Uncatchable Worker termination is recovered before the next mutation'
+    scenario: 'Uncatchable Node termination is recovered before the next mutation'
     environment: container
   - requirement: 'Global Certbot Deploy Hook Ownership'
     scenario: 'PRESERVE reports package-manager residuals without claiming OS baseline restoration'
     environment: container
   - requirement: 'Signal-Safe and Verifiable Transaction Compensation'
-    scenario: 'Worker deployment is interrupted by a signal'
+    scenario: 'Node deployment is interrupted by a signal'
     environment: container
   - requirement: 'Signal-Safe and Verifiable Transaction Compensation'
     scenario: 'Remote rollback cannot claim success after a failed cleanup step'
     environment: container
   - requirement: 'Signal-Safe and Verifiable Transaction Compensation'
-    scenario: 'Worker and Panel API rollback results are both required'
+    scenario: 'Node and Panel API rollback results are both required'
     environment: container
   - requirement: 'Teardown Policy Enforcement'
     scenario: 'Destroy policy rejected before the run starts'

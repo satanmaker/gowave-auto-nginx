@@ -153,11 +153,11 @@ class TestUnattendedUpdates(unittest.TestCase):
         self.assertEqual(target.read_text(encoding="utf-8"), "untouched\n")
 
     def test_both_installers_run_the_shared_step(self):
-        master = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
-        worker = (REPO_ROOT / "gowave-node-auto.sh").read_text(encoding="utf-8")
-        self.assertIn("configure_unattended_upgrades", master)
-        self.assertIn("--configure-apt", worker)
-        self.assertIn("configure_worker_security_updates </dev/null", worker)
+        panel = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
+        node = (REPO_ROOT / "gowave-node-auto.sh").read_text(encoding="utf-8")
+        self.assertIn("configure_unattended_upgrades", panel)
+        self.assertIn("--configure-apt", node)
+        self.assertIn("configure_node_security_updates </dev/null", node)
 
 
 if __name__ == "__main__":

@@ -3,8 +3,8 @@
 
 Verifies:
 1. D18: Concurrent mutation commands are blocked; authorized re-entrant leases work; stale leases are rejected.
-2. D19: Pre-existing Worker sentinels and unowned deploy hooks are rejected; PRESERVE is not misreported as baseline restoration.
-3. D20: Worker signal traps are present and uncommitted transaction journals can be reconciled.
+2. D19: Pre-existing Node sentinels and unowned deploy hooks are rejected; PRESERVE is not misreported as baseline restoration.
+3. D20: Node signal traps are present and uncommitted transaction journals can be reconciled.
 4. D21: Published AAAA behavior is checked in both IPv6 modes.
 5. Task 9.7: Dead-holder lease replay is rejected; a competing controller prevents false teardown success.
 """
@@ -229,7 +229,7 @@ class TestD18D21RegressionSuite(unittest.TestCase):
     # D19: Mutation Target Inventory, Sentinels & PRESERVE Residual Reporting
     # --------------------------------------------------------------------------
 
-    def test_d19_worker_sentinels_rejected_by_disposable_gate(self):
+    def test_d19_node_sentinels_rejected_by_disposable_gate(self):
         """Each pre-existing GoWave-owned path or service blocks disposable eligibility."""
         sentinels = (
             (
@@ -242,7 +242,7 @@ class TestD18D21RegressionSuite(unittest.TestCase):
                 "Pre-existing GoWave",
             ),
             (
-                "worker binary",
+                "node binary",
                 {
                     "existing_gowave_dirs": ["/usr/local/bin/gowave-node"],
                     "running_services": [],
@@ -251,7 +251,7 @@ class TestD18D21RegressionSuite(unittest.TestCase):
                 "Pre-existing GoWave",
             ),
             (
-                "worker service",
+                "node service",
                 {
                     "existing_gowave_dirs": [],
                     "running_services": ["gowave-node.service"],
@@ -295,8 +295,8 @@ class TestD18D21RegressionSuite(unittest.TestCase):
     # D20: Signal-Safe Compensation, SIGKILL Recovery, Per-Step Rollback Failure
     # --------------------------------------------------------------------------
 
-    def test_d20_worker_script_has_signal_traps_for_compensation(self):
-        """Worker deployment script sets traps for HUP, INT, TERM and ERR (Task 1.10)."""
+    def test_d20_node_script_has_signal_traps_for_compensation(self):
+        """Node deployment script sets traps for HUP, INT, TERM and ERR (Task 1.10)."""
         node_script = Path(NODE_AUTO_SH).read_text(encoding="utf-8")
         self.assertIn("trap 'handle_signal HUP' HUP", node_script)
         self.assertIn("trap 'handle_signal INT' INT", node_script)
@@ -310,7 +310,7 @@ class TestD18D21RegressionSuite(unittest.TestCase):
         # The guard short-circuits the second entrant, and the one call beside it
         # is the only place the compensator is reached from this block.
         self.assertIn('[[ "${_COMPENSATED:-0}" -eq 0 ]] || return 0', node_script)
-        self.assertEqual(node_script.count('compensate_remote_worker "$exit_code" ||'), 1)
+        self.assertEqual(node_script.count('compensate_remote_node "$exit_code" ||'), 1)
 
     def test_d20_empty_applying_journal_requires_operator_recovery(self):
         """An empty APPLYING ledger is ambiguous and must not be reported as rolled back."""
@@ -402,12 +402,12 @@ class TestD18D21RegressionSuite(unittest.TestCase):
         """Competing controller winning lock during snapshot reacquisition forces TEARDOWN_FAILED."""
         config = SimpleNamespace(
             test_teardown_policy="RESTORE_SNAPSHOT",
-            master_snapshot_id="snap-master-1",
-            worker_snapshot_id="snap-worker-1",
+            panel_snapshot_id="snap-panel-1",
+            node_snapshot_id="snap-node-1",
             restore_hook_path="/usr/local/bin/restore-hook.sh",
             restore_hook_sha256="0" * 64,
-            master_ip="198.51.100.1",
-            worker_ip="198.51.100.2",
+            panel_ip="198.51.100.1",
+            node_ip="198.51.100.2",
             restore_timeout=30,
         )
 
@@ -419,14 +419,14 @@ class TestD18D21RegressionSuite(unittest.TestCase):
             import hashlib
             config.restore_hook_sha256 = hashlib.sha256(hook.read_bytes()).hexdigest()
 
-            mock_master_ssh = MagicMock()
-            mock_worker_ssh = MagicMock()
+            mock_panel_ssh = MagicMock()
+            mock_node_ssh = MagicMock()
 
             mock_hook_stdout = json.dumps({
                 "schema_version": 1,
                 "status": "RESTORED",
-                "master": {"snapshot_id": "snap-master-1", "restored": True},
-                "worker": {"snapshot_id": "snap-worker-1", "restored": True},
+                "panel": {"snapshot_id": "snap-panel-1", "restored": True},
+                "node": {"snapshot_id": "snap-node-1", "restored": True},
             })
 
             with patch("live_vps.teardown.subprocess.run") as mock_subproc, \
@@ -441,10 +441,10 @@ class TestD18D21RegressionSuite(unittest.TestCase):
 
                 res = execute_teardown(
                     config, "run-race-test",
-                    master_ssh=mock_master_ssh,
-                    worker_ssh=mock_worker_ssh,
-                    pre_baseline_master={"services": []},
-                    pre_baseline_worker={"services": []},
+                    panel_ssh=mock_panel_ssh,
+                    node_ssh=mock_node_ssh,
+                    pre_baseline_panel={"services": []},
+                    pre_baseline_node={"services": []},
                 )
                 self.assertEqual(res["status"], "TEARDOWN_FAILED")
                 self.assertIn("post-restore disposable gate failed", res["error"])

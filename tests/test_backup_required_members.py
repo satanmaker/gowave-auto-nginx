@@ -53,8 +53,8 @@ class TestBackupRefusesAMissingRequiredMember(unittest.TestCase):
         self.assertNotIn("created successfully", text)
         self.assertFalse(output.exists(), "an unrestorable archive was published")
 
-    def test_a_worker_directory_without_its_environment_publishes_nothing(self):
-        directory = self.root / "worker"
+    def test_a_node_directory_without_its_environment_publishes_nothing(self):
+        directory = self.root / "node"
         directory.mkdir()
         finished, output = self.backup("node", directory)
         text = finished.stdout + finished.stderr

@@ -10,49 +10,49 @@ Defines how the GoWave Auto NGINX lifecycle manager behaves for operators: its C
 
 The installer and distributed orchestrator SHALL accept `GOWAVE_ACME_SERVER` (defaulting to Let's Encrypt
 production when unset) restricted to official Let's Encrypt staging and production directory URLs. The runner
-SHALL map `ACME_MODE` to the matching URL, propagate it over SSH stdin to Worker, and prevent cross-lineage
+SHALL map `ACME_MODE` to the matching URL, propagate it over SSH stdin to Node, and prevent cross-lineage
 staging and production reuse.
 
 #### Scenario: Runner maps ACME mode to the official staging directory
 
 - **GIVEN** E2E config has `ACME_MODE=staging`
-- **WHEN** the runner invokes Master installation and subsequent `node add`
+- **WHEN** the runner invokes Panel installation and subsequent `node add`
 - **THEN** it passes exactly `https://acme-staging-v02.api.letsencrypt.org/directory` as `GOWAVE_ACME_SERVER`; for `ACME_MODE=production` it passes exactly `https://acme-v02.api.letsencrypt.org/directory`; no arbitrary URL is accepted
 
-#### Scenario: Staging certificate issued on a clean disposable Master
+#### Scenario: Staging certificate issued on a clean disposable Panel
 
-- **GIVEN** `GOWAVE_ACME_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory` and a clean disposable Master
+- **GIVEN** `GOWAVE_ACME_SERVER=https://acme-staging-v02.api.letsencrypt.org/directory` and a clean disposable Panel
 - **WHEN** `gowave-auto.sh install` provisions the Panel and REALITY certificates
 - **THEN** every Certbot issuance call uses the staging directory; the resulting certificate chain is staging-issued; no production ACME endpoint is contacted
 
-#### Scenario: Master installer TLS probe uses scoped staging trust
+#### Scenario: Panel installer TLS probe uses scoped staging trust
 
-- **GIVEN** the Master receives a staging-issued Panel certificate and the runner has built the D9 mode-specific CA bundle
+- **GIVEN** the Panel receives a staging-issued Panel certificate and the runner has built the D9 mode-specific CA bundle
 - **WHEN** `gowave-auto.sh install` invokes `verify_public_tls_sni`
 - **THEN** the runner supplies the bundle through `GOWAVE_TLS_CA_FILE`, the probe uses `-CAfile` with hostname and chain verification, and the staging certificate passes without installing Staging roots into system trust; an untrusted test certificate still fails. The same optional override applies to `domain-change`; with no override, legacy `-CApath` behavior is unchanged.
 
-#### Scenario: Staging parameter propagated to Worker
+#### Scenario: Staging parameter propagated to Node
 
-- **GIVEN** the Master installation uses the staging directory
-- **WHEN** `gowave-auto.sh node add` invokes the remote Worker deployment
-- **THEN** the exact ACME directory URL is serialized through SSH stdin and every Worker Certbot issuance call uses that URL
+- **GIVEN** the Panel installation uses the staging directory
+- **WHEN** `gowave-auto.sh node add` invokes the remote Node deployment
+- **THEN** the exact ACME directory URL is serialized through SSH stdin and every Node Certbot issuance call uses that URL
 
 #### Scenario: Vision certificates use the selected ACME directory on both hosts
 
-- **GIVEN** both `MASTER_VISION_DOMAIN` and `WORKER_VISION_DOMAIN` are configured
-- **WHEN** Master and Worker certificates are issued
-- **THEN** Master and Worker each issue and verify a third Vision certificate using the same selected ACME directory as their two mandatory certificates; before Worker issuance, its HTTP-01 bootstrap vhost includes `WORKER_VISION_DOMAIN` in `server_name`; each Vision renewal lineage MUST match that directory
+- **GIVEN** both `PANEL_VISION_DOMAIN` and `NODE_VISION_DOMAIN` are configured
+- **WHEN** Panel and Node certificates are issued
+- **THEN** Panel and Node each issue and verify a third Vision certificate using the same selected ACME directory as their two mandatory certificates; before Node issuance, its HTTP-01 bootstrap vhost includes `NODE_VISION_DOMAIN` in `server_name`; each Vision renewal lineage MUST match that directory
 
 #### Scenario: Vision certificate failure is not silently ignored
 
 - **GIVEN** the paired Vision domains are configured but Certbot issuance or certificate validation fails on either VPS
 - **WHEN** the corresponding installation phase runs
-- **THEN** that host's installation fails and rolls back; on Worker, the HTTP-01 bootstrap vhost must have included the Vision name before issuance, and rollback must remove any transaction-created Vision certificate/renewal lineage, stream-map entry, 9444 fallback vhost and generated profile/host state. It MUST preserve pre-existing/unowned lineages and unrelated resources. Deployment MUST NOT proceed with a profile or NGINX route advertising an unusable Vision inbound
+- **THEN** that host's installation fails and rolls back; on Node, the HTTP-01 bootstrap vhost must have included the Vision name before issuance, and rollback must remove any transaction-created Vision certificate/renewal lineage, stream-map entry, 9444 fallback vhost and generated profile/host state. It MUST preserve pre-existing/unowned lineages and unrelated resources. Deployment MUST NOT proceed with a profile or NGINX route advertising an unusable Vision inbound
 
-#### Scenario: Master and Worker Vision domains are independently optional
+#### Scenario: Panel and Node Vision domains are independently optional
 
-- **GIVEN** either, both, or neither of `MASTER_VISION_DOMAIN` and `WORKER_VISION_DOMAIN` is configured
-- **WHEN** the runner validates its configuration and invokes the corresponding Master/Worker install paths
+- **GIVEN** either, both, or neither of `PANEL_VISION_DOMAIN` and `NODE_VISION_DOMAIN` is configured
+- **WHEN** the runner validates its configuration and invokes the corresponding Panel/Node install paths
 - **THEN** preflight accepts each valid independently configured domain
 - **AND** only the host with a configured Vision domain provisions its Vision certificate, inbound, Panel host, NGINX route, and fallback
 - **AND** an unset Vision domain does not block installation on the other host
@@ -74,7 +74,7 @@ staging and production reuse.
 #### Scenario: Failed transaction preserves pre-existing certificate lineages
 
 - **GIVEN** a requested-domain certificate lineage existed before installation and is valid for the selected ACME directory
-- **WHEN** a later Master or Worker provisioning step fails and compensation runs
+- **WHEN** a later Panel or Node provisioning step fails and compensation runs
 - **THEN** rollback MUST NOT delete the pre-existing lineage; if Certbot changed it, restore and verify its certificate, private key, renewal configuration, live symlink targets, ownership and modes from the same-host snapshot under `/var/lib/gowave-auto-nginx/recovery/<transaction-id>/acme/<domain>/` (root-owned `0700` directories, root-owned `0600` private-key files). Snapshots MUST NOT be copied to runner/CI artifacts or logs. Only lineages proven to have been absent before the failed transaction may be deleted. Remove snapshots only after verified commit/rollback; retain them and report incomplete recovery if restoration fails. If safe restoration cannot be guaranteed, the install MUST fail before issuance or report cleanup incomplete rather than claim rollback success.
 
 #### Scenario: ACME directory changes between staging and production
@@ -85,7 +85,7 @@ staging and production reuse.
 
 #### Scenario: Existing NGINX certificate path contract is preserved
 
-- **GIVEN** Master or Worker has NGINX consumers referencing `/etc/letsencrypt/live/<domain>/`
+- **GIVEN** Panel or Node has NGINX consumers referencing `/etc/letsencrypt/live/<domain>/`
 - **WHEN** a staging or production lineage is issued or migrated
 - **THEN** every consumer continues to resolve the expected certificate and private-key paths; any isolated
   lineage migration updates all consumers and renewal hooks atomically before reload, or fails without
@@ -93,7 +93,7 @@ staging and production reuse.
 
 #### Scenario: Existing global deploy hook is not overwritten or removed
 
-- **GIVEN** Master or Worker already contains
+- **GIVEN** Panel or Node already contains
   `/etc/letsencrypt/renewal-hooks/deploy/gowave-nginx.sh` from another workflow
 - **WHEN** GoWave installation checks its ACME hook prerequisites or rollback executes
 - **THEN** installation fails before replacing the existing hook; rollback never deletes it, including when it is a symlink or non-regular object. A hook created by the current transaction is recorded with host-local ownership metadata and may be removed only if its current identity and digest still match that transaction
@@ -304,10 +304,10 @@ The update module SHALL execute SQLite Online Backup, capture a persistent snaps
 - **WHEN** the orchestrator detects an unhandled error or verification failure
 - **THEN** it reads the partial entity records from `journal.json`, deletes ONLY resources created in this transaction (`"action": "created"`), restores prior states for updated resources (`"action": "updated"`), preserves existing resources adopted during idempotent reconciliation (`"action": "adopted"`), avoids global name-based deletions, marks `journal.json` state as `PROVISION_ROLLED_BACK`, and leaves the system in a clean, re-runnable state.
 
-#### Scenario: Worker node addition failure rollback
+#### Scenario: Node addition failure rollback
 - **GIVEN** an active panel where `gowave-auto.sh node add` fails during edge deployment or verification
-- **WHEN** the orchestrator triggers worker rollback
-- **THEN** it deletes worker hosts (`DELETE /api/hosts/{uuid}`), disassociates worker inbounds via `PATCH /api/internal-squads` with the remaining inbound union array, deletes worker node and worker config profile by explicit UUID, prunes the worker entry from `state.json`, and strictly preserves central panel users, tokens, and squads.
+- **WHEN** the orchestrator triggers node rollback
+- **THEN** it deletes node hosts (`DELETE /api/hosts/{uuid}`), disassociates node inbounds via `PATCH /api/internal-squads` with the remaining inbound union array, deletes the Node record and the Node config profile by explicit UUID, prunes the node entry from `state.json`, and strictly preserves central panel users, tokens, and squads.
 
 #### Scenario: Corrupted journal validation before recovery
 - **GIVEN** an uncommitted transaction where `journal.json` is truncated, corrupted, or violates schema
@@ -323,20 +323,20 @@ The lifecycle manager SHALL enforce a retention policy keeping the last 3 recove
 - **THEN** the oldest snapshot is safely removed, keeping exactly 3 snapshots, and free disk space is verified.
 
 ### Requirement: Atomic Domain Reconfiguration with Rollback
-The manager SHALL support changing the panel domain or REALITY domain with DNS preflight validation, proper variable scoping (`new_panel_domain` and `new_reality_domain`), recomputing the camouflage apex from the new panel domain, reissuing the REALITY lineage with `--expand` so it also carries the apex and `www.<apex>`, verifying that SAN before deploying production vhosts, and rolling back cleanly if certificate issuance or SAN validation fails.
+The manager SHALL support changing the panel domain or REALITY domain with DNS preflight validation, proper variable scoping (`new_panel_domain` and `new_reality_domain`), recomputing the cover domain from the new panel domain, reissuing the REALITY lineage with `--expand` so it also carries the apex and `www.<apex>`, verifying that SAN before deploying production vhosts, and rolling back cleanly if certificate issuance or SAN validation fails.
 
 #### Scenario: Failed domain change rollback
 - **GIVEN** an operator requesting a domain change to `new.example.com`
 - **WHEN** ACME challenge verification fails due to misconfigured DNS
 - **THEN** NGINX configurations and `.env` are restored to the previous domain, NGINX is reloaded, and active traffic to the old domain continues uninterrupted.
 
-#### Scenario: Domain change carries the camouflage apex along
-- **GIVEN** an operator changing the panel domain from `dns.old.example` to `panel.new.example`, with the new camouflage apex `new.example` resolving to this host
+#### Scenario: Domain change carries the cover domain along
+- **GIVEN** an operator changing the panel domain from `dns.old.example` to `panel.new.example`, with the new cover domain `new.example` resolving to this host
 - **WHEN** the manager provisions certificates for the new names
-- **THEN** it derives the new camouflage apex `new.example`, issues the panel lineage for `panel.new.example`, issues the REALITY lineage for the REALITY domain together with `new.example` and `www.new.example` using `--expand`, verifies the REALITY certificate covers that apex SAN, deploys stream, port 80, and decoy vhosts naming the new apex and `www.<apex>`, and rolls the whole change back if issuance or SAN verification fails.
+- **THEN** it derives the new cover domain `new.example`, issues the panel lineage for `panel.new.example`, issues the REALITY lineage for the REALITY domain together with `new.example` and `www.new.example` using `--expand`, verifies the REALITY certificate covers that apex SAN, deploys stream, port 80, and cover vhosts naming the new apex and `www.<apex>`, and rolls the whole change back if issuance or SAN verification fails.
 
 ### Requirement: Safe and Targeted Component Uninstallation
-The uninstall command SHALL remove only project-managed systemd units, NGINX vhosts, and the managed stream include block, SHALL stop and disable the managed services, and SHALL preserve application data, Worker binaries, certificates, backups, and recovery state without purging system packages or modifying user home directories.
+The uninstall command SHALL remove only project-managed systemd units, NGINX vhosts, and the managed stream include block, SHALL stop and disable the managed services, and SHALL preserve application data, Node binaries, certificates, backups, and recovery state without purging system packages or modifying user home directories.
 
 #### Scenario: Clean component removal
 - **GIVEN** an installed GoWave Auto NGINX instance

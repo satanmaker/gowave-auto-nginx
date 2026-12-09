@@ -41,8 +41,8 @@ def expected_proxy_count(
 ) -> int:
     """Return the expected number of core plus independently configured Vision proxies.
 
-    A Panel-only install deploys no traffic plane on the Master, so its
-    subscription carries the Worker's endpoints only: five per node instead of
+    A Panel-only install deploys no traffic plane on the Panel, so its
+    subscription carries the Node's endpoints only: five per node instead of
     ten for the two-node all-in-one topology.
     """
     if type(node_count) is not int or node_count not in (1, 2):

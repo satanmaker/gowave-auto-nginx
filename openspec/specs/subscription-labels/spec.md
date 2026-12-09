@@ -10,8 +10,8 @@ Identify a managed profile's protocol, node and operator-confirmed exit country 
 The wizard SHALL offer an exit country detected using the node's own outbound connection, not the Panel address, hostname or operator location, and SHALL store the confirmed code in that node's Panel record as `countryCode`. Enter confirms a displayed suggestion; an assigned ISO 3166-1 alpha-2 code overrides it case-insensitively. Failed detection SHALL fall back to manual input, not abort installation.
 
 #### Scenario: Remote egress differs from Panel
-- **WHEN** the Panel and worker exit in different countries and the operator presses Enter on the worker's suggestion
-- **THEN** the worker's country is saved as that node's `countryCode`; a Panel-only host receives no country prompt.
+- **WHEN** the Panel and a Remote node exit in different countries and the operator presses Enter on the Remote node's suggestion
+- **THEN** the Remote node's country is saved as that node's `countryCode`; a Panel-only server receives no country prompt.
 
 #### Scenario: Manual correction on a local node
 - **WHEN** a local AIO node suggests NL and the operator enters de
@@ -22,7 +22,7 @@ The wizard SHALL offer an exit country detected using the node's own outbound co
 - **THEN** the wizard asks for a valid code, repeats only that question for empty or invalid input and never silently substitutes a country.
 
 ### Requirement: Stable labels reach subscription clients
-A managed profile's label SHALL read the confirmed country's flag, the node's display name and one transport token, separated by single spaces: `VLESS-REALITY`, `VLESS-XTLS`, `VLESS-XHTTP`, `VLESS-WS`, `TROJAN-GRPC` or `HYSTERIA2`. Relabelling SHALL preserve managed Host identity, connectivity settings and unrelated Hosts.
+A managed profile's label SHALL read the confirmed country's flag, the node's display name and one transport token, separated by single spaces: `VLESS-REALITY`, `VLESS-VISION`, `VLESS-XHTTP`, `VLESS-WS`, `TROJAN-GRPC` or `HYSTERIA2`. Relabelling SHALL preserve managed Host identity, connectivity settings and unrelated Hosts.
 
 #### Scenario: Confirmed labels survive import
 - **WHEN** Xray JSON and Mihomo YAML subscriptions for a named node are imported with Vision enabled
@@ -39,3 +39,4 @@ A managed profile's label SHALL read the confirmed country's flag, the node's di
 #### Scenario: No interactive metadata
 - **WHEN** a positional operation runs without confirmed country metadata
 - **THEN** it neither prompts nor requires a GeoIP service, does not invent a flag and does not erase a previously confirmed label.
+

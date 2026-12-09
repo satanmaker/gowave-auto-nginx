@@ -75,7 +75,7 @@ def reality_fingerprint():
 #: connects.
 PROFILE_LABELS = {
     "vless-reality": "VLESS-REALITY",
-    "vless-vision": "VLESS-XTLS",
+    "vless-vision": "VLESS-VISION",
     "vless-xhttp": "VLESS-XHTTP",
     "vless-ws": "VLESS-WS",
     "trojan-grpc": "TROJAN-GRPC",
@@ -1355,7 +1355,7 @@ def reapply_node_identity(credentials_path, state_path, node_uuid, profile_uuid=
             if not squad_uuid:
                 raise GoWaveAPIError(
                     f"state.json records Host records for node {node_uuid} but no squad to keep them in")
-            front_domain = str(entry.get("workerDomain") or state.get("panelDomain") or "")
+            front_domain = str(entry.get("nodeDomain") or state.get("panelDomain") or "")
             reality_domain = str(entry.get("realityDomain") or state.get("realityDomain") or "")
             host_uuids = client.provision_hosts(
                 profile_uuid, inbounds, node_uuid, squad_uuid,
@@ -1440,7 +1440,7 @@ def rollback_provisioning(journal_path="/var/lib/gowave-auto-nginx/recovery/jour
                           state_path="/var/lib/gowave-auto-nginx/state.json",
                           credentials_path="/root/gowave-credentials.txt",
                           base_url="http://127.0.0.1:3000"):
-    """Rolls back partial API entities created during uncommitted provisioning or worker additions.
+    """Rolls back partial API entities created during uncommitted provisioning or node additions.
     Implements reverse-order deletion per API_CONTRACTS.md §5.3.
     """
     try:
@@ -1613,15 +1613,15 @@ def rollback_provisioning(journal_path="/var/lib/gowave-auto-nginx/recovery/jour
     state_data = None
     state_source = None
     state_errors = []
-    worker_name = ""
+    node_name = ""
     if op == "node_add":
-        worker_name = journal_data.get("node_name", "")
-        if not worker_name:
+        node_name = journal_data.get("node_name", "")
+        if not node_name:
             tid = journal_data.get("transaction_id", "")
             if isinstance(tid, str) and tid.startswith("node_add_"):
-                worker_name = tid[len("node_add_"):]
-        if not isinstance(worker_name, str) or not worker_name:
-            state_errors.append("Node-add journal is missing a valid worker name; local state cannot be reconciled.")
+                node_name = tid[len("node_add_"):]
+        if not isinstance(node_name, str) or not node_name:
+            state_errors.append("Node-add journal is missing a valid node name; local state cannot be reconciled.")
         tmp_state = state_file.parent / f"{state_file.name}.tmp"
         candidate_errors = []
         for candidate in (state_file, tmp_state):
@@ -1647,7 +1647,7 @@ def rollback_provisioning(journal_path="/var/lib/gowave-auto-nginx/recovery/jour
             else:
                 state_errors.append("No valid node-add state file is available; local state cannot be reconciled.")
 
-    # Both initial provisioning and worker addition use the same action-aware
+    # Both initial provisioning and node addition use the same action-aware
     # transaction ledger. Legacy UUID-only journals are deliberately non-destructive.
     if op in ("provision", "node_add"):
         entities = journal_data.get("entities")
@@ -1730,7 +1730,7 @@ def rollback_provisioning(journal_path="/var/lib/gowave-auto-nginx/recovery/jour
 
         if not rollback_errors and op == "node_add":
             original_nodes = state_data["nodes"]
-            remaining_nodes = [node for node in original_nodes if node.get("name") != worker_name]
+            remaining_nodes = [node for node in original_nodes if node.get("name") != node_name]
             if remaining_nodes != original_nodes or state_source != state_file:
                 state_data["nodes"] = remaining_nodes
                 try:
@@ -1845,7 +1845,7 @@ def _write_private_json(document, path):
 def node_follows_domain_change(entry, previous_panel, previous_reality):
     """Whether one state.json node entry is bound to this host's domains.
 
-    A remote edge owns its own ``workerDomain`` and ``realityDomain``; renaming
+    A remote edge owns its own ``nodeDomain`` and ``realityDomain``; renaming
     the Panel host must not repoint it. An entry that names neither is the local
     node of this host — the all-in-one install records no domain on it — and
     follows the rename, as does an entry whose recorded domains are exactly the
@@ -1855,7 +1855,7 @@ def node_follows_domain_change(entry, previous_panel, previous_reality):
     """
     if not isinstance(entry, dict):
         return False
-    panel = _domain_key(entry.get("workerDomain"))
+    panel = _domain_key(entry.get("nodeDomain"))
     reality = _domain_key(entry.get("realityDomain"))
     if panel or reality:
         return (
@@ -1944,8 +1944,8 @@ def rewrite_state_identity(state_data, previous_panel, previous_reality, new_pan
             followed.append(name)
             if _domain_key(entry.get("realityDomain")):
                 entry["realityDomain"] = new_reality
-            if _domain_key(entry.get("workerDomain")):
-                entry["workerDomain"] = new_panel
+            if _domain_key(entry.get("nodeDomain")):
+                entry["nodeDomain"] = new_panel
             if isinstance(entry.get("hysteria2"), dict) and entry["hysteria2"].get("enabled") is True:
                 entry["hysteria2"]["primaryDomain"] = new_panel
                 if resolved_cert_dir:
@@ -2262,13 +2262,13 @@ def verify_domain_change(client, identity, state_data, new_panel, new_reality,
                 f"state.json no longer records node {recorded.get('name') or recorded['uuid']}"
             )
         followed_names.append(str(entry.get("name") or ""))
-        for field, expected in (("realityDomain", new_reality), ("workerDomain", new_panel)):
+        for field, expected in (("realityDomain", new_reality), ("nodeDomain", new_panel)):
             if _domain_key(recorded.get(field)) and _domain_key(entry.get(field)) != _domain_key(expected):
                 raise GoWaveAPIError(
                     f"node {entry.get('name')} records {field} {entry.get(field)!r}, not {expected}"
                 )
         if rename_is_real:
-            for field in ("realityDomain", "workerDomain"):
+            for field in ("realityDomain", "nodeDomain"):
                 if _domain_key(entry.get(field)) in previous_domains:
                     raise GoWaveAPIError(
                         f"node {entry.get('name')} still records the previous {field} "

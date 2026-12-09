@@ -56,7 +56,7 @@ class TestHostReport(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def request(self, **overrides):
-        request = {'role': 'aio', 'node_port': 3002, 'master_sources': [], 'ipv6': True,
+        request = {'role': 'aio', 'node_port': 3002, 'panel_sources': [], 'ipv6': True,
                    'dot_policy': 'best-effort', 'dot_recovery': 'not-needed'}
         request.update(overrides)
         return request
@@ -98,9 +98,9 @@ class TestHostReport(unittest.TestCase):
 
     def test_required_failure_blocks_without_defacing_the_other_controls(self):
         self.break_control('verify_dns', 'Effective global DNSOverTLS is not required')
-        report, _ = self.build(role='worker', node_port=3002, master_sources=['203.0.113.10'],
+        report, _ = self.build(role='node', node_port=3002, panel_sources=['203.0.113.10'],
                                dot_policy='required', dot_recovery='verified')
-        self.assertEqual(report['role'], 'worker')
+        self.assertEqual(report['role'], 'node')
         self.assertEqual(report['controls']['dot']['status'], 'failed')
         for name in ('firewall', 'ssh_protection', 'security_updates'):
             self.assertEqual(report['controls'][name]['status'], 'verified')
@@ -141,14 +141,14 @@ class TestHostReport(unittest.TestCase):
         self.assertNotIn('hunter2', text)
         self.assertTrue(any('hunter2' in warning for warning in warnings))
 
-    def test_a_panel_only_host_has_no_node_port_and_no_worker_sources(self):
+    def test_a_panel_only_host_has_no_node_port_and_no_panel_sources(self):
         report, _ = self.build(role='panel-only', node_port=None)
         self.assertEqual(report['role'], 'panel-only')
         self.assertEqual(report['controls']['firewall']['status'], 'verified')
 
     def test_an_invalid_request_is_refused_before_anything_is_read(self):
         for overrides in ({'role': 'edge'}, {'node_port': '3002'}, {'node_port': 0},
-                          {'master_sources': '203.0.113.10'}, {'master_sources': [7]},
+                          {'panel_sources': '203.0.113.10'}, {'panel_sources': [7]},
                           {'ipv6': 'yes'}, {'dot_policy': 'sometimes'}, {'dot_recovery': 'maybe'}):
             with self.subTest(overrides=overrides):
                 with self.assertRaises(ValueError):
@@ -204,10 +204,10 @@ class TestHostReportWiring(unittest.TestCase):
         return json.loads(self.marker.read_text(encoding='utf-8'))
 
     def test_the_request_carries_the_role_port_sources_family_and_recovery(self):
-        result = self.run_wrapper('worker', '3002', '203.0.113.10,2001:db8::1', 'true', 'verified')
+        result = self.run_wrapper('node', '3002', '203.0.113.10,2001:db8::1', 'true', 'verified')
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(self.request(), {'role': 'worker', 'node_port': 3002,
-                                          'master_sources': ['203.0.113.10', '2001:db8::1'],
+        self.assertEqual(self.request(), {'role': 'node', 'node_port': 3002,
+                                          'panel_sources': ['203.0.113.10', '2001:db8::1'],
                                           'ipv6': True, 'dot_recovery': 'verified'})
         self.assertIn('"readiness": "ready"', result.stdout)
 
@@ -215,7 +215,7 @@ class TestHostReportWiring(unittest.TestCase):
         result = self.run_wrapper('panel-only', '', '', 'false', 'unknown')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.request(), {'role': 'panel-only', 'node_port': None,
-                                          'master_sources': [], 'ipv6': False,
+                                          'panel_sources': [], 'ipv6': False,
                                           'dot_recovery': 'unknown'})
 
     def test_a_failed_verdict_stops_the_installation_and_says_so(self):
@@ -224,9 +224,9 @@ class TestHostReportWiring(unittest.TestCase):
         self.assertIn('rc=1', result.stdout)
         self.assertIn('not ready for deployment', result.stderr)
 
-    def test_worker_readback_requires_a_fresh_healthy_report_over_trusted_ssh(self):
+    def test_node_readback_requires_a_fresh_healthy_report_over_trusted_ssh(self):
         report = {
-            'schema_version': 1, 'host_id': 'worker-1', 'role': 'worker',
+            'schema_version': 1, 'host_id': 'node-1', 'role': 'node',
             'installer_revision': 'test', 'observed_at': datetime.now(timezone.utc).isoformat(),
             'controls': {
                 name: {'policy': 'best-effort' if name == 'dot' else 'required',
@@ -242,13 +242,13 @@ timeout() {
     [[ "$1" == 45 && "$2" == ssh ]] || return 9
     shift 2
     [[ " $* " == *' BatchMode=yes '* && " $* " == *' StrictHostKeyChecking=yes '* &&
-       " $* " == *' root@worker.example.com python3 - --worker-security-readback 3002 203.0.113.10 '* ]] || return 9
+       " $* " == *' root@node.example.com python3 - --node-security-readback 3002 203.0.113.10 '* ]] || return 9
     IFS= read -r first_line && [[ "$first_line" == '\"\"\"Opt-in host security for GoWave Auto NGINX.' ]] || return 9
     printf '%s' "$REPORT"
 }
 GOWAVE_SSH_NODE_PORT=3002
 GOWAVE_DOT_POLICY=best-effort
-verify_worker_security_readback worker.example.com
+verify_node_security_readback node.example.com
 '''
         stale = {**report, 'observed_at': '2000-01-01T00:00:00+00:00'}
         failed = copy.deepcopy(report)
@@ -273,7 +273,7 @@ class TestSecurityReport(unittest.TestCase):
     def setUp(self):
         self.now = datetime(2026, 1, 1, tzinfo=timezone.utc)
         self.report = {
-            'schema_version': 1, 'host_id': 'worker-1', 'role': 'worker',
+            'schema_version': 1, 'host_id': 'node-1', 'role': 'node',
             'installer_revision': 'test-1', 'observed_at': self.now.isoformat(),
             'controls': {
                 name: {'policy': 'required', 'status': 'verified',
@@ -391,12 +391,12 @@ class TestSecurityReport(unittest.TestCase):
         for name in reports.CONTROLS:
             self.assertIn(f'`{name}`', guide)
         self.assertIn('written by every role this installer hardens', guide)
-        self.assertIn('a Worker writes it after its', guide)
+        self.assertIn('a Node writes it after its', guide)
         self.assertIn('каждая роль, которую этот установщик защищает', guide)
         self.assertIn('existing non-interactive root SSH access with a trusted host key', guide)
         self.assertIn('неинтерактивный SSH-доступ от root с доверенным ключом хоста', guide)
-        self.assertIn('the Worker stays unconfirmed and is not rebuilt', guide)
-        self.assertIn('Worker остаётся неподтверждённым', guide)
+        self.assertIn('the Node stays unconfirmed and is not rebuilt', guide)
+        self.assertIn('Node остаётся неподтверждённым', guide)
         self.assertIn('`ready-with-warnings`', guide)
         self.assertIn('`unsupported`', guide)
         self.assertIn('DNSSEC', guide)
@@ -430,7 +430,7 @@ class TestSecurityReport(unittest.TestCase):
         with self.assertRaises(StateError):
             reports.final_exit(self.component, [dict(self.component, cleanup='success')])
 
-    def host_report(self, host='worker-1', role='worker', **overrides):
+    def host_report(self, host='node-1', role='node', **overrides):
         report = copy.deepcopy(self.report)
         report['host_id'] = host
         report['role'] = role
@@ -439,9 +439,9 @@ class TestSecurityReport(unittest.TestCase):
             report['controls'][name].update(changes)
         return report
 
-    def document(self, master=None, workers=None):
-        return reports.combine(master or self.host_report(host='master-1', role='panel-only'),
-                               workers or {}, now=self.now)
+    def document(self, panel=None, nodes=None):
+        return reports.combine(panel or self.host_report(host='panel-1', role='panel-only'),
+                               nodes or {}, now=self.now)
 
     def test_reading_a_report_is_read_only_and_a_rerun_replaces_it_atomically(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -469,88 +469,88 @@ class TestSecurityReport(unittest.TestCase):
             store.save(self.report, now=self.now)
             with self.assertRaises(reports.StaleReport) as raised:
                 store.load(now=self.now + timedelta(seconds=901))
-            self.assertEqual(raised.exception.host, 'worker-1')
+            self.assertEqual(raised.exception.host, 'node-1')
             self.assertGreaterEqual(raised.exception.age_seconds, 901)
-            self.assertIn('worker-1 is stale', str(raised.exception))
+            self.assertIn('node-1 is stale', str(raised.exception))
             self.assertIn('seconds old', str(raised.exception))
             self.assertEqual(path.read_bytes(), json.dumps(self.report, sort_keys=True).encode() + b'\n')
 
     def test_an_aggregate_refuses_a_stale_report_next_to_a_fresh_one(self):
-        master = self.host_report(host='master-1', role='panel-only')
-        fresh = self.host_report('worker-1')
+        panel = self.host_report(host='panel-1', role='panel-only')
+        fresh = self.host_report('node-1')
         cases = (((self.now - timedelta(seconds=901)).isoformat(), 'seconds old'),
                  ((self.now + timedelta(seconds=5)).isoformat(), 'in the future'))
         for observed, wording in cases:
             with self.subTest(observed=observed):
-                stale = self.host_report('worker-2', observed_at=observed)
+                stale = self.host_report('node-2', observed_at=observed)
                 with self.assertRaises(reports.StaleReport) as raised:
-                    reports.combine(master, {'worker-1': fresh, 'worker-2': stale}, now=self.now)
-                self.assertEqual(raised.exception.host, 'worker-2')
-                self.assertIn('worker-2 is stale', str(raised.exception))
+                    reports.combine(panel, {'node-1': fresh, 'node-2': stale}, now=self.now)
+                self.assertEqual(raised.exception.host, 'node-2')
+                self.assertIn('node-2 is stale', str(raised.exception))
                 self.assertIn(wording, str(raised.exception))
 
-    def test_an_aggregate_refuses_a_stale_master_too(self):
-        master = self.host_report('master-1', role='panel-only',
+    def test_an_aggregate_refuses_a_stale_panel_too(self):
+        panel = self.host_report('panel-1', role='panel-only',
                              observed_at=(self.now - timedelta(seconds=600)).isoformat())
         with self.assertRaises(reports.StaleReport) as raised:
-            reports.combine(master, {'worker-1': self.host_report('worker-1')}, now=self.now)
-        self.assertEqual(raised.exception.host, 'master-1')
+            reports.combine(panel, {'node-1': self.host_report('node-1')}, now=self.now)
+        self.assertEqual(raised.exception.host, 'panel-1')
         self.assertGreaterEqual(raised.exception.age_seconds, 600)
 
     def test_the_aggregate_is_the_weakest_host_and_names_the_control(self):
-        master = self.host_report('master-1', role='panel-only')
-        ready = self.host_report('worker-1')
-        blocked = self.host_report('worker-2', firewall={'status': 'failed', 'recovery': 'unknown'})
-        document = reports.combine(master, {'worker-1': ready, 'worker-2': blocked}, now=self.now)
+        panel = self.host_report('panel-1', role='panel-only')
+        ready = self.host_report('node-1')
+        blocked = self.host_report('node-2', firewall={'status': 'failed', 'recovery': 'unknown'})
+        document = reports.combine(panel, {'node-1': ready, 'node-2': blocked}, now=self.now)
         self.assertEqual(document['readiness'], 'failed')
         self.assertEqual(document['decided_by'],
-                         {'host': 'worker-2', 'control': 'firewall', 'readiness': 'failed'})
-        self.assertEqual(document['workers']['worker-2']['blocking'], ['firewall'])
-        self.assertEqual(document['workers']['worker-1']['readiness'], 'ready')
-        self.assertEqual(document['workers']['worker-1']['blocking'], [])
+                         {'host': 'node-2', 'control': 'firewall', 'readiness': 'failed'})
+        self.assertEqual(document['nodes']['node-2']['blocking'], ['firewall'])
+        self.assertEqual(document['nodes']['node-1']['readiness'], 'ready')
+        self.assertEqual(document['nodes']['node-1']['blocking'], [])
         reports.validate_aggregate(document)
         self.assertEqual(reports.aggregate_readiness(document), ('failed', document['decided_by']))
 
-        failed_master = self.host_report('master-1', role='panel-only',
+        failed_panel = self.host_report('panel-1', role='panel-only',
                                     ssh_protection={'status': 'failed', 'recovery': 'unknown'})
-        document = reports.combine(failed_master, {'worker-1': ready}, now=self.now)
+        document = reports.combine(failed_panel, {'node-1': ready}, now=self.now)
         self.assertEqual(document['readiness'], 'failed')
-        self.assertEqual(document['decided_by']['host'], 'master')
+        self.assertEqual(document['decided_by']['host'], 'panel')
         self.assertEqual(document['decided_by']['control'], 'ssh_protection')
 
     def test_required_and_best_effort_are_gated_differently(self):
-        master = self.host_report('master-1', role='panel-only')
-        warning = self.host_report('worker-1', dot={'policy': 'best-effort', 'status': 'failed',
+        panel = self.host_report('panel-1', role='panel-only')
+        warning = self.host_report('node-1', dot={'policy': 'best-effort', 'status': 'failed',
                                               'recovery': 'verified'})
-        document = reports.combine(master, {'worker-1': warning}, now=self.now)
+        document = reports.combine(panel, {'node-1': warning}, now=self.now)
         self.assertEqual(document['readiness'], 'ready-with-warnings')
         self.assertEqual(document['decided_by'],
-                         {'host': 'worker-1', 'control': 'dot', 'readiness': 'ready-with-warnings'})
-        self.assertEqual(document['workers']['worker-1']['warnings'], ['dot'])
-        self.assertEqual(document['workers']['worker-1']['blocking'], [])
+                         {'host': 'node-1', 'control': 'dot', 'readiness': 'ready-with-warnings'})
+        self.assertEqual(document['nodes']['node-1']['warnings'], ['dot'])
+        self.assertEqual(document['nodes']['node-1']['blocking'], [])
 
-        blocked = self.host_report('worker-1', dot={'policy': 'required', 'status': 'failed',
+        blocked = self.host_report('node-1', dot={'policy': 'required', 'status': 'failed',
                                                'recovery': 'verified'})
-        document = reports.combine(master, {'worker-1': blocked}, now=self.now)
+        document = reports.combine(panel, {'node-1': blocked}, now=self.now)
         self.assertEqual(document['readiness'], 'failed')
         self.assertEqual(document['decided_by']['control'], 'dot')
-        self.assertEqual(document['workers']['worker-1']['blocking'], ['dot'])
+        self.assertEqual(document['nodes']['node-1']['blocking'], ['dot'])
 
-        unproven = self.host_report('worker-1', dot={'policy': 'best-effort', 'status': 'failed',
+        unproven = self.host_report('node-1', dot={'policy': 'best-effort', 'status': 'failed',
                                                 'recovery': 'unknown'})
-        document = reports.combine(master, {'worker-1': unproven}, now=self.now)
+        document = reports.combine(panel, {'node-1': unproven}, now=self.now)
         self.assertEqual(document['readiness'], 'failed')
         self.assertEqual(document['decided_by']['control'], 'dot')
 
     def test_a_missing_report_is_a_named_gap_not_a_pass(self):
-        master = self.host_report('master-1', role='panel-only')
-        document = reports.combine(master, {'worker-1': {'status': 'fetch_failed'},
-                                            'worker-2': {'status': 'invalid'}}, now=self.now)
+        panel = self.host_report('panel-1', role='panel-only')
+        document = reports.combine(panel, {'node-1': {'status': 'fetch_failed'},
+                                            'node-2': {'status': 'invalid'}}, now=self.now)
         self.assertEqual(document['readiness'], 'failed')
         self.assertEqual(document['decided_by'],
-                         {'host': 'worker-1', 'control': 'security_report', 'readiness': 'failed'})
-        self.assertEqual(document['workers']['worker-1']['reason_code'], 'WORKER_READBACK_FAILED')
-        self.assertEqual(document['workers']['worker-2']['reason_code'], 'REPORT_INVALID')
+                         {'host': 'node-1', 'control': 'security_report', 'readiness': 'failed'})
+        self.assertEqual(document['nodes']['node-1']['reason_code'], 'NODE_READBACK_FAILED')
+        self.assertEqual(document['nodes']['node-2']['reason_code'], 'REPORT_INVALID')
         reports.validate_aggregate(document)
 
         tampered = copy.deepcopy(document)
@@ -558,13 +558,13 @@ class TestSecurityReport(unittest.TestCase):
         with self.assertRaises(StateError):
             reports.validate_aggregate(tampered)
         tampered = copy.deepcopy(document)
-        tampered['workers']['worker-1']['reason_code'] = 'password=hunter2'
+        tampered['nodes']['node-1']['reason_code'] = 'password=hunter2'
         with self.assertRaises(StateError):
             reports.validate_aggregate(tampered)
 
     def test_an_aggregate_is_read_only_to_read_and_replaced_as_a_whole(self):
-        master = self.host_report('master-1', role='panel-only')
-        document = reports.combine(master, {'worker-1': self.host_report('worker-1')}, now=self.now)
+        panel = self.host_report('panel-1', role='panel-only')
+        document = reports.combine(panel, {'node-1': self.host_report('node-1')}, now=self.now)
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / 'private' / 'security-report-aggregate.json'
             store = reports.AggregateStore(path, owner_uid=os.getuid())
@@ -576,8 +576,8 @@ class TestSecurityReport(unittest.TestCase):
             self.assertEqual((after.st_ino, after.st_mtime_ns), (before.st_ino, before.st_mtime_ns))
             self.assertEqual(path.read_bytes(), original)
 
-            rerun = reports.combine(master, {'worker-1': self.host_report(
-                'worker-1', firewall={'status': 'failed', 'recovery': 'unknown'})}, now=self.now)
+            rerun = reports.combine(panel, {'node-1': self.host_report(
+                'node-1', firewall={'status': 'failed', 'recovery': 'unknown'})}, now=self.now)
             store.save(rerun)
             self.assertEqual(store.load(), rerun)
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
@@ -595,11 +595,11 @@ class TestSecurityReport(unittest.TestCase):
                 with self.assertRaises(StateError):
                     reports.require_redacted(payload)
 
-        master = self.host_report('master-1', role='panel-only')
-        document = reports.combine(master, {'worker-1': self.host_report('worker-1')}, now=self.now)
+        panel = self.host_report('panel-1', role='panel-only')
+        document = reports.combine(panel, {'node-1': self.host_report('node-1')}, now=self.now)
         self.assertTrue(reports.redacted(document))
         tampered = copy.deepcopy(document)
-        tampered['workers']['worker-1']['error'] = 'password=hunter2'
+        tampered['nodes']['node-1']['error'] = 'password=hunter2'
         with tempfile.TemporaryDirectory() as temporary:
             path = Path(temporary) / 'private' / 'security-report-aggregate.json'
             store = reports.AggregateStore(path, owner_uid=os.getuid())
@@ -610,8 +610,8 @@ class TestSecurityReport(unittest.TestCase):
             self.assertNotIn('hunter2', path.read_text(encoding='utf-8'))
 
 
-class TestAggregateWorkerReports(unittest.TestCase):
-    """Tests for the aggregate_worker_security_reports function in modules/security.sh."""
+class TestAggregateNodeReports(unittest.TestCase):
+    """Tests for the aggregate_node_security_reports function in modules/security.sh."""
 
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
@@ -623,10 +623,10 @@ class TestAggregateWorkerReports(unittest.TestCase):
         self.state_dir = self.root / 'var' / 'lib' / 'gowave-auto-nginx'
         self.state_dir.mkdir(parents=True)
         self.state_dir.chmod(0o700)
-        # Create a valid master report
-        self.master_report = {
+        # Create a valid panel report
+        self.panel_report = {
             'schema_version': 1,
-            'host_id': 'master-1',
+            'host_id': 'panel-1',
             'role': 'aio',
             'installer_revision': 'test-1',
             'observed_at': datetime.now(timezone.utc).isoformat(),
@@ -637,11 +637,11 @@ class TestAggregateWorkerReports(unittest.TestCase):
                 for name in reports.CONTROLS
             },
         }
-        self.master_report_path = self.state_dir / 'security-report.json'
-        self.master_report_path.write_text(json.dumps(self.master_report) + '\n')
-        self.master_report_path.chmod(0o600)
+        self.panel_report_path = self.state_dir / 'security-report.json'
+        self.panel_report_path.write_text(json.dumps(self.panel_report) + '\n')
+        self.panel_report_path.chmod(0o600)
 
-    def worker_report(self, host='worker-1', role='worker', old_seconds=0, **controls):
+    def node_report(self, host='node-1', role='node', old_seconds=0, **controls):
         report = {
             'schema_version': 1, 'host_id': host, 'role': role, 'installer_revision': 'test-1',
             'observed_at': (datetime.now(timezone.utc) - timedelta(seconds=old_seconds)).isoformat(),
@@ -657,17 +657,17 @@ class TestAggregateWorkerReports(unittest.TestCase):
         return report
 
     def _run_aggregate(self, env=None, names=(), readbacks=None, extra=''):
-        """Run aggregate_worker_security_reports against a disposable state tree.
+        """Run aggregate_node_security_reports against a disposable state tree.
 
         `readbacks` maps a planned host name to the JSON its readback returns; a
         name without an entry fails at the SSH step, which is how a hole in the
         fleet is simulated. `extra` is appended before the call so a test can
         replace the helper functions this module owns.
         """
-        worker_dir = self.root / 'readbacks'
-        worker_dir.mkdir(exist_ok=True)
+        node_dir = self.root / 'readbacks'
+        node_dir.mkdir(exist_ok=True)
         for host, report in (readbacks or {}).items():
-            (worker_dir / f'{host}.json').write_text(
+            (node_dir / f'{host}.json').write_text(
                 report if isinstance(report, str) else json.dumps(report), encoding='utf-8')
         quoted_names = ' '.join(f"'{name}'" for name in names)
         script = f'''source "{self.security_sh}"
@@ -681,7 +681,7 @@ GOWAVE_PLAN_NODE_NAMES=({quoted_names})
 MANAGED_SECURITY_PY="{self.managed_py}"
 # Override state directory
 export GOWAVE_STATE_DIR="{self.state_dir}"
-WORKER_DIR="{worker_dir}"
+NODE_DIR="{node_dir}"
 # The readback travels over SSH in the product; here the fake answers from a
 # file and consumes the helper stream the caller redirects into it.
 timeout() {{ shift; "$@"; }}
@@ -694,11 +694,11 @@ ssh() {{
     done
     cat >/dev/null
     [[ -n "$host" ]] || return 1
-    [[ -f "$WORKER_DIR/$host.json" ]] || return 1
-    cat "$WORKER_DIR/$host.json"
+    [[ -f "$NODE_DIR/$host.json" ]] || return 1
+    cat "$NODE_DIR/$host.json"
 }}
 {extra}
-aggregate_worker_security_reports
+aggregate_node_security_reports
 '''
         env_vars = {**os.environ}
         if env:
@@ -708,64 +708,64 @@ aggregate_worker_security_reports
     def aggregate(self):
         return json.loads((self.state_dir / 'security-report-aggregate.json').read_text())
 
-    def test_aggregate_with_no_workers_writes_empty_aggregate(self):
+    def test_aggregate_with_no_nodes_writes_empty_aggregate(self):
         result = self._run_aggregate()
         self.assertEqual(result.returncode, 0, result.stderr)
         agg_path = self.state_dir / 'security-report-aggregate.json'
         self.assertTrue(agg_path.exists())
         agg = self.aggregate()
         self.assertEqual(agg['schema_version'], 1)
-        self.assertEqual(agg['master'], self.master_report)
-        self.assertEqual(agg['workers'], {})
+        self.assertEqual(agg['panel'], self.panel_report)
+        self.assertEqual(agg['nodes'], {})
         self.assertEqual(agg['readiness'], 'ready')
         self.assertIsNone(agg['decided_by'])
         self.assertEqual(agg_path.stat().st_mode & 0o777, 0o600)
 
-    def test_aggregate_fails_when_master_report_missing(self):
-        self.master_report_path.unlink()
+    def test_aggregate_fails_when_panel_report_missing(self):
+        self.panel_report_path.unlink()
         result = self._run_aggregate()
         self.assertEqual(result.returncode, 1)
-        self.assertIn('Master security report not found', result.stderr)
+        self.assertIn('Panel security report not found', result.stderr)
 
     def test_aggregate_structure_has_expected_fields(self):
         result = self._run_aggregate()
         self.assertEqual(result.returncode, 0, result.stderr)
         agg = self.aggregate()
         self.assertIn('schema_version', agg)
-        self.assertIn('master', agg)
-        self.assertIn('workers', agg)
+        self.assertIn('panel', agg)
+        self.assertIn('nodes', agg)
         self.assertIn('observed_at', agg)
         self.assertEqual(agg['schema_version'], 1)
 
-    def test_a_fresh_worker_report_is_counted_and_named(self):
-        worker = self.worker_report('worker-1')
-        result = self._run_aggregate(names=('worker-1',), readbacks={'worker-1': worker})
+    def test_a_fresh_node_report_is_counted_and_named(self):
+        node = self.node_report('node-1')
+        result = self._run_aggregate(names=('node-1',), readbacks={'node-1': node})
         self.assertEqual(result.returncode, 0, result.stderr)
         agg = self.aggregate()
         self.assertEqual(agg['readiness'], 'ready')
-        self.assertEqual(agg['workers']['worker-1']['status'], 'ok')
-        self.assertEqual(agg['workers']['worker-1']['readiness'], 'ready')
-        self.assertEqual(agg['workers']['worker-1']['report'], worker)
-        self.assertEqual(agg['workers']['worker-1']['observed_at'], worker['observed_at'])
+        self.assertEqual(agg['nodes']['node-1']['status'], 'ok')
+        self.assertEqual(agg['nodes']['node-1']['readiness'], 'ready')
+        self.assertEqual(agg['nodes']['node-1']['report'], node)
+        self.assertEqual(agg['nodes']['node-1']['observed_at'], node['observed_at'])
         self.assertIn('Security report aggregate written', result.stdout)
 
-    def test_a_stale_worker_report_refuses_the_aggregate_and_names_the_host(self):
-        stale = self.worker_report('worker-2', old_seconds=900)
+    def test_a_stale_node_report_refuses_the_aggregate_and_names_the_host(self):
+        stale = self.node_report('node-2', old_seconds=900)
         previous = self.state_dir / 'security-report-aggregate.json'
         previous.write_text('{"previous": true}\n')
         previous.chmod(0o600)
-        result = self._run_aggregate(names=('worker-1', 'worker-2'),
-                                     readbacks={'worker-1': self.worker_report('worker-1'),
-                                                'worker-2': stale})
+        result = self._run_aggregate(names=('node-1', 'node-2'),
+                                     readbacks={'node-1': self.node_report('node-1'),
+                                                'node-2': stale})
         self.assertEqual(result.returncode, 1)
-        self.assertIn('worker-2 is stale', result.stderr)
+        self.assertIn('node-2 is stale', result.stderr)
         self.assertIn('seconds old', result.stderr)
         self.assertIn('"status": "refused"', result.stdout)
         # A refused rerun leaves the previous aggregate alone: no host list is
         # silently patched into a document that now claims a fresh verdict.
         self.assertEqual(previous.read_text(), '{"previous": true}\n')
 
-    def test_a_stale_master_report_is_regenerated_before_aggregation(self):
+    def test_a_stale_panel_report_is_regenerated_before_aggregation(self):
         stub = '''write_security_report() {
     python3 - "$GOWAVE_STATE_DIR/security-report.json" <<'PY'
 import json, sys
@@ -781,20 +781,20 @@ PY
     printf '%s\\n' "$1:$2" >> "$GOWAVE_STATE_DIR/refresh.log"
 }
 '''
-        # The multi-node Master is `panel-only`, so the branch that passes no
+        # The multi-node Panel is `panel-only`, so the branch that passes no
         # Node port is the production one, not the All-in-One branch.
         for role, expected in (('aio', 'aio:3002'), ('panel-only', 'panel-only:')):
             with self.subTest(role=role):
-                self.master_report['role'] = role
-                self.master_report['observed_at'] = (
+                self.panel_report['role'] = role
+                self.panel_report['observed_at'] = (
                     datetime.now(timezone.utc) - timedelta(seconds=3600)).isoformat()
-                self.master_report_path.write_text(json.dumps(self.master_report) + '\n')
+                self.panel_report_path.write_text(json.dumps(self.panel_report) + '\n')
                 result = self._run_aggregate(extra=stub)
                 self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertIn('Refreshing the Master security report', result.stdout)
+                self.assertIn('Refreshing the Panel security report', result.stdout)
                 self.assertEqual((self.state_dir / 'refresh.log').read_text().splitlines()[-1], expected)
                 agg = self.aggregate()
-                self.assertGreater(agg['master']['observed_at'], self.master_report['observed_at'])
+                self.assertGreater(agg['panel']['observed_at'], self.panel_report['observed_at'])
                 self.assertEqual(agg['readiness'], 'ready')
 
     def test_the_helper_writes_a_report_to_the_path_it_is_given(self):
@@ -836,7 +836,7 @@ PY
         # workstation is Arch: the identity is what this case reads.
         helper.os_identity = lambda _root: ("debian", "12")
         report, _warnings = helper.security_report(
-            {"role": "panel-only", "node_port": None, "master_sources": [],
+            {"role": "panel-only", "node_port": None, "panel_sources": [],
              "ipv6": False, "dot_recovery": "unknown"},
         )
         self.assertEqual(report["installer_revision"], "unknown",
@@ -848,35 +848,35 @@ PY
         self.assertIn('local report_path="${GOWAVE_STATE_DIR:-/var/lib/gowave-auto-nginx}/'
                       'security-report.json"', source)
 
-    def test_a_master_report_that_cannot_be_refreshed_writes_no_aggregate(self):
-        self.master_report['observed_at'] = (
+    def test_a_panel_report_that_cannot_be_refreshed_writes_no_aggregate(self):
+        self.panel_report['observed_at'] = (
             datetime.now(timezone.utc) - timedelta(seconds=3600)).isoformat()
-        self.master_report_path.write_text(json.dumps(self.master_report) + '\n')
+        self.panel_report_path.write_text(json.dumps(self.panel_report) + '\n')
         result = self._run_aggregate(extra='write_security_report() { return 1; }')
         self.assertEqual(result.returncode, 1)
         self.assertIn('could not be refreshed', result.stderr)
         self.assertFalse((self.state_dir / 'security-report-aggregate.json').exists())
 
-    def test_a_worker_that_cannot_be_read_is_a_named_gap(self):
-        result = self._run_aggregate(names=('worker-1', 'worker-2'),
-                                     readbacks={'worker-1': self.worker_report('worker-1')})
+    def test_a_node_that_cannot_be_read_is_a_named_gap(self):
+        result = self._run_aggregate(names=('node-1', 'node-2'),
+                                     readbacks={'node-1': self.node_report('node-1')})
         self.assertEqual(result.returncode, 1)
         agg = self.aggregate()
         self.assertEqual(agg['readiness'], 'failed')
-        self.assertEqual(agg['workers']['worker-2']['status'], 'fetch_failed')
-        self.assertEqual(agg['workers']['worker-2']['reason_code'], 'WORKER_READBACK_FAILED')
+        self.assertEqual(agg['nodes']['node-2']['status'], 'fetch_failed')
+        self.assertEqual(agg['nodes']['node-2']['reason_code'], 'NODE_READBACK_FAILED')
         self.assertEqual(agg['decided_by'],
-                         {'host': 'worker-2', 'control': 'security_report', 'readiness': 'failed'})
-        self.assertIn('failed to fetch a security report from Worker worker-2', result.stderr)
+                         {'host': 'node-2', 'control': 'security_report', 'readiness': 'failed'})
+        self.assertIn('failed to fetch a security report from Node node-2', result.stderr)
 
-    def test_a_worker_readback_with_a_secret_is_invalid_and_not_copied(self):
-        poisoned = self.worker_report('worker-1')
+    def test_a_node_readback_with_a_secret_is_invalid_and_not_copied(self):
+        poisoned = self.node_report('node-1')
         poisoned['password'] = 'hunter2'
-        result = self._run_aggregate(names=('worker-1',), readbacks={'worker-1': poisoned})
+        result = self._run_aggregate(names=('node-1',), readbacks={'node-1': poisoned})
         self.assertEqual(result.returncode, 1)
         agg_path = self.state_dir / 'security-report-aggregate.json'
         self.assertNotIn('hunter2', agg_path.read_text(encoding='utf-8'))
         agg = json.loads(agg_path.read_text())
-        self.assertEqual(agg['workers']['worker-1']['status'], 'invalid')
-        self.assertEqual(agg['workers']['worker-1']['reason_code'], 'REPORT_INVALID')
+        self.assertEqual(agg['nodes']['node-1']['status'], 'invalid')
+        self.assertEqual(agg['nodes']['node-1']['reason_code'], 'REPORT_INVALID')
         self.assertNotIn('hunter2', result.stdout + result.stderr)

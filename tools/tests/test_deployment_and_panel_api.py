@@ -22,12 +22,12 @@ sys.path.insert(0, str(REPO_ROOT / "tools"))
 sys.path.insert(0, str(REPO_ROOT))
 
 from live_vps.deployment import (
-    STAGE_WORKER_KEY_COMMAND,
-    master_install_command,
+    STAGE_NODE_KEY_COMMAND,
+    panel_install_command,
     parse_strace_argv_output,
     output_matches_expected_version,
 )
-from live_vps.panel_api import E2EPanelClient, read_master_credentials
+from live_vps.panel_api import E2EPanelClient, read_panel_credentials
 from live_vps.mtls import run_mtls_negative_tests
 from live_vps.nginx import verify_panel_https
 from live_vps.subscriptions import verify_user_agent_policy
@@ -73,7 +73,7 @@ class MockServerHandler(http.server.BaseHTTPRequestHandler):
             self.send_response(200)
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(json.dumps([{"name": "worker-1", "isConnected": True}]).encode("utf-8"))
+            self.wfile.write(json.dumps([{"name": "node-1", "isConnected": True}]).encode("utf-8"))
             return
         self.send_response(404)
         self.end_headers()
@@ -133,12 +133,12 @@ class TestDeploymentAndPanelAPI(unittest.TestCase):
         # The ACME stage must not add a competing :80 vhost beside the managed one.
         self.assertIn("if (( managed_nginx_in_place == 1 ))", install)
 
-    def test_the_staged_worker_key_rewrites_its_public_half(self):
+    def test_the_staged_node_key_rewrites_its_public_half(self):
         # The live install aborted with "identity_sign: private key
         # /root/.ssh/id_ed25519 contents do not match public": the Panel install
-        # leaves its own id_ed25519 pair on the Master, and staging only the private
-        # key made OpenSSH refuse the identity, so the Worker deploy never started.
-        self.assertIn("/root/.ssh/id_ed25519.pub", STAGE_WORKER_KEY_COMMAND)
+        # leaves its own id_ed25519 pair on the Panel, and staging only the private
+        # key made OpenSSH refuse the identity, so the Node deploy never started.
+        self.assertIn("/root/.ssh/id_ed25519.pub", STAGE_NODE_KEY_COMMAND)
         key = Path(tempfile.mkdtemp(prefix="gowave-stage-key-"))
         self.addCleanup(lambda: __import__("shutil").rmtree(key, ignore_errors=True))
         subprocess.run(
@@ -155,7 +155,7 @@ class TestDeploymentAndPanelAPI(unittest.TestCase):
             (key / "other.pub").read_text(encoding="utf-8"), encoding="utf-8"
         )
         staged_dir = key / "ssh" / ".ssh"
-        command = STAGE_WORKER_KEY_COMMAND.replace("/root/.ssh", str(staged_dir))
+        command = STAGE_NODE_KEY_COMMAND.replace("/root/.ssh", str(staged_dir))
         subprocess.run(
             ["bash", "-c", command],
             input=(key / "staged").read_text(encoding="utf-8"),
@@ -280,9 +280,9 @@ class TestDeploymentAndPanelAPI(unittest.TestCase):
 
     def test_parse_strace_argv_secret_detected(self):
         trace = """
-1000 execve("/usr/bin/python3", ["python3", "-c", "SECRET_KEY='SuperSecretMasterKey'"], ["PATH=/usr/bin"]) = 0
+1000 execve("/usr/bin/python3", ["python3", "-c", "SECRET_KEY='SuperSecretPanelKey'"], ["PATH=/usr/bin"]) = 0
 """
-        res = parse_strace_argv_output(trace, secrets=["SuperSecretMasterKey"])
+        res = parse_strace_argv_output(trace, secrets=["SuperSecretPanelKey"])
         self.assertEqual(res["status"], "FAIL")
         self.assertTrue(res["secret_found"])
 
@@ -330,7 +330,7 @@ class TestDeploymentAndPanelAPI(unittest.TestCase):
         self.assertEqual(res["status"], "PASS")
         self.assertFalse(res["secret_found"])
 
-    def test_master_credentials_are_read_through_stdin_safe_ssh_and_registered(self):
+    def test_panel_credentials_are_read_through_stdin_safe_ssh_and_registered(self):
         ssh = MagicMock()
         ssh.run.return_value = SSHResult(
             returncode=0,
@@ -341,7 +341,7 @@ class TestDeploymentAndPanelAPI(unittest.TestCase):
             ]) + "\n",
             stderr="",
         )
-        values = read_master_credentials(ssh)
+        values = read_panel_credentials(ssh)
         self.assertEqual(values["ADMIN_USERNAME"], "admin")
         self.assertEqual(values["ADMIN_PASSWORD"], "SensitivePassword123")
         command = ssh.run.call_args.args[0]
@@ -349,11 +349,11 @@ class TestDeploymentAndPanelAPI(unittest.TestCase):
         self.assertIn("regular file:600:0", command)
         self.assertNotIn("SensitivePassword123", command)
 
-    def test_master_credentials_reject_bad_remote_file_metadata(self):
+    def test_panel_credentials_reject_bad_remote_file_metadata(self):
         ssh = MagicMock()
         ssh.run.return_value = SSHResult(returncode=1, stdout="", stderr="metadata mismatch")
         with self.assertRaises(GoWaveAPIError):
-            read_master_credentials(ssh)
+            read_panel_credentials(ssh)
     @patch("live_vps.subscriptions.urllib.request.urlopen", side_effect=urllib.error.URLError("temporary transport failure"))
     @patch("live_vps.subscriptions.request_subscription_status", side_effect=[200, TimeoutError("blank UA probe timed out")])
     def test_user_agent_proven_policy_violation_beats_other_incomplete_probes(
@@ -529,9 +529,9 @@ class TestDeploymentAndPanelAPI(unittest.TestCase):
         panel_client = E2EPanelClient(panel_domain=f"localhost:{self.port}", ssl_context=trusted_ctx, timeout=5)
         token = panel_client.login("admin", "correct")
         self.assertEqual(token, "mock-jwt-token-12345")
-        self.assertTrue(panel_client.poll_worker_ready("worker-1", timeout=5, poll_interval=1))
+        self.assertTrue(panel_client.poll_node_ready("node-1", timeout=5, poll_interval=1))
 
-    def test_panel_client_worker_poll_returns_false_at_deadline(self):
+    def test_panel_client_node_poll_returns_false_at_deadline(self):
         trusted_ctx = ssl.create_default_context(cafile=str(self.ca_crt))
         panel_client = E2EPanelClient(
             panel_domain=f"localhost:{self.port}",
@@ -540,14 +540,14 @@ class TestDeploymentAndPanelAPI(unittest.TestCase):
         )
         with (
             patch.object(panel_client, "get_nodes", return_value=[
-                {"name": "worker-1", "isConnected": False}
+                {"name": "node-1", "isConnected": False}
             ]) as get_nodes,
             patch("live_vps.panel_api.time.time", side_effect=[0.0, 1.0, 6.0]),
             patch("live_vps.panel_api.time.sleep") as sleep,
         ):
             self.assertFalse(
-                panel_client.poll_worker_ready(
-                    "worker-1", timeout=5, poll_interval=1
+                panel_client.poll_node_ready(
+                    "node-1", timeout=5, poll_interval=1
                 )
             )
 
@@ -580,7 +580,7 @@ class TestDeploymentAndPanelAPI(unittest.TestCase):
             panel_client.client.request("GET", "/api/slow", authenticate=False)
 
 
-class TestMasterInstallCommand(unittest.TestCase):
+class TestPanelInstallCommand(unittest.TestCase):
     """The install invocation is rendered where a test can read it."""
 
     def _config(self, install_mode: str = "all-in-one", vision=None):
@@ -595,9 +595,9 @@ class TestMasterInstallCommand(unittest.TestCase):
             xray_server_version="latest",
             reality_fingerprint="firefox",
             install_mode=install_mode,
-            master_panel_domain="panel.example.com",
-            master_reality_domain="decoy.example.com",
-            master_vision_domain=vision,
+            panel_domain="panel.example.com",
+            panel_reality_domain="cover.example.com",
+            panel_vision_domain=vision,
             admin_email="admin@example.com",
         )
 
@@ -607,28 +607,28 @@ class TestMasterInstallCommand(unittest.TestCase):
         return shlex.split(exec_line[len("exec "):])
 
     def test_all_in_one_install_carries_no_mode_flag(self):
-        command, env = master_install_command(self._config(), "/opt/repo", "/run/ca.crt")
+        command, env = panel_install_command(self._config(), "/opt/repo", "/run/ca.crt")
         self.assertEqual(
             self._exec_args(command),
             ["/opt/repo/gowave-auto.sh", "install",
-             "panel.example.com", "decoy.example.com", "admin@example.com"],
+             "panel.example.com", "cover.example.com", "admin@example.com"],
         )
         self.assertEqual(env["GOWAVE_ACME_SERVER"],
                          "https://acme-staging-v02.api.letsencrypt.org/directory")
         self.assertNotIn("--panel-only", command.splitlines()[-1])
 
     def test_panel_only_install_flags_the_three_positionals(self):
-        command, _ = master_install_command(
+        command, _ = panel_install_command(
             self._config(install_mode="panel-only"), "/opt/repo", "/run/ca.crt"
         )
         self.assertEqual(
             self._exec_args(command),
             ["/opt/repo/gowave-auto.sh", "install", "--panel-only",
-             "panel.example.com", "decoy.example.com", "admin@example.com"],
+             "panel.example.com", "cover.example.com", "admin@example.com"],
         )
 
     def test_the_vision_slot_stays_last_in_all_in_one(self):
-        command, _ = master_install_command(
+        command, _ = panel_install_command(
             self._config(vision="vision.example.com"), "/opt/repo", "/run/ca.crt"
         )
         self.assertEqual(self._exec_args(command)[-1], "vision.example.com")

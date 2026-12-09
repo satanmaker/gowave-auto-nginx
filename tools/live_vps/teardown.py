@@ -60,7 +60,7 @@ BASELINE_COMPARISON_KEYS = (
     "key_packages",
 )
 
-#: What ``record_worker_package_changes`` writes in the transaction's own
+#: What ``record_node_package_changes`` writes in the transaction's own
 #: recovery directory. The header is the version of that shape; a record that
 #: does not carry it is refused rather than guessed at.
 PACKAGE_CHANGES_HEADER = "#gowave-package-changes/v1"
@@ -69,7 +69,7 @@ _PACKAGE_FIELD = re.compile(r"^[A-Za-z0-9][A-Za-z0-9+.:~_(),-]*$")
 
 
 def read_package_changes(path: str) -> Dict[str, Any]:
-    """The package change a Worker transaction recorded, as the installer writes it.
+    """The package change a Node transaction recorded, as the installer writes it.
 
     ``installed`` and ``removed`` rows carry a name and one version, an
     ``upgraded`` row the name and both versions. ``inventory`` says whether the
@@ -120,10 +120,10 @@ def compare_captured_baseline(
 def execute_teardown(
     config: LiveVPSConfig,
     run_id: str,
-    master_ssh: Optional[SSHClient] = None,
-    worker_ssh: Optional[SSHClient] = None,
-    pre_baseline_master: Optional[Dict[str, Any]] = None,
-    pre_baseline_worker: Optional[Dict[str, Any]] = None,
+    panel_ssh: Optional[SSHClient] = None,
+    node_ssh: Optional[SSHClient] = None,
+    pre_baseline_panel: Optional[Dict[str, Any]] = None,
+    pre_baseline_node: Optional[Dict[str, Any]] = None,
     package_changes: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Execute configured teardown policy (PRESERVE or RESTORE_SNAPSHOT)."""
@@ -163,17 +163,17 @@ def execute_teardown(
         }
 
     # RESTORE_SNAPSHOT validation
-    if not config.master_snapshot_id or not config.worker_snapshot_id:
+    if not config.panel_snapshot_id or not config.node_snapshot_id:
         return {
             "status": "TEARDOWN_FAILED",
             "policy": "RESTORE_SNAPSHOT",
-            "error": "Missing master_snapshot_id or worker_snapshot_id for RESTORE_SNAPSHOT",
+            "error": "Missing panel_snapshot_id or node_snapshot_id for RESTORE_SNAPSHOT",
         }
 
     if (
-        master_ssh is None or worker_ssh is None
-        or not isinstance(pre_baseline_master, dict)
-        or not isinstance(pre_baseline_worker, dict)
+        panel_ssh is None or node_ssh is None
+        or not isinstance(pre_baseline_panel, dict)
+        or not isinstance(pre_baseline_node, dict)
     ):
         return {
             "status": "TEARDOWN_FAILED",
@@ -197,13 +197,13 @@ def execute_teardown(
         "schema_version": 1,
         "action": "restore",
         "test_run_id": run_id,
-        "master": {
-            "address": config.master_ip,
-            "snapshot_id": config.master_snapshot_id,
+        "panel": {
+            "address": config.panel_ip,
+            "snapshot_id": config.panel_snapshot_id,
         },
-        "worker": {
-            "address": config.worker_ip,
-            "snapshot_id": config.worker_snapshot_id,
+        "node": {
+            "address": config.node_ip,
+            "snapshot_id": config.node_snapshot_id,
         },
     }
 
@@ -274,8 +274,8 @@ def execute_teardown(
     # hook that echoes one host and drops the other has restored half a cluster,
     # and a top-level id cannot say which host it belongs to.
     for host, configured in (
-        ("master", config.master_snapshot_id),
-        ("worker", config.worker_snapshot_id),
+        ("panel", config.panel_snapshot_id),
+        ("node", config.node_snapshot_id),
     ):
         answered = hook_out.get(host)
         if not isinstance(answered, dict):
@@ -309,8 +309,8 @@ def execute_teardown(
     # implemented, so the current partial manifest cannot prove full restoration.
     try:
         time.sleep(5)  # allow both snapshot instances to boot
-        post_m = collect_remote_baseline(master_ssh)
-        post_w = collect_remote_baseline(worker_ssh)
+        post_m = collect_remote_baseline(panel_ssh)
+        post_w = collect_remote_baseline(node_ssh)
     except Exception as exc:
         return {
             "status": "TEARDOWN_FAILED",
@@ -318,7 +318,7 @@ def execute_teardown(
             "error": f"Failed collecting both post-restore baselines: {type(exc).__name__}: {exc}",
         }
 
-    for host_name, post in (("Master", post_m), ("Worker", post_w)):
+    for host_name, post in (("Panel", post_m), ("Node", post_w)):
         clean, disqualifications = check_disposable_gate(post)
         if not clean:
             return {
@@ -327,15 +327,15 @@ def execute_teardown(
                 "error": f"{host_name} post-restore disposable gate failed: {disqualifications}",
             }
 
-    matches_m, missing_m, changed_m = compare_captured_baseline(pre_baseline_master, post_m)
-    matches_w, missing_w, changed_w = compare_captured_baseline(pre_baseline_worker, post_w)
+    matches_m, missing_m, changed_m = compare_captured_baseline(pre_baseline_panel, post_m)
+    matches_w, missing_w, changed_w = compare_captured_baseline(pre_baseline_node, post_w)
     if not matches_m or not matches_w:
         return {
             "status": "TEARDOWN_FAILED",
             "policy": "RESTORE_SNAPSHOT",
             "error": "Captured pre/post snapshot baseline differs",
-            "master": {"missing_fields": missing_m, "changed_fields": changed_m},
-            "worker": {"missing_fields": missing_w, "changed_fields": changed_w},
+            "panel": {"missing_fields": missing_m, "changed_fields": changed_m},
+            "node": {"missing_fields": missing_w, "changed_fields": changed_w},
         }
 
     return {

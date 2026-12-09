@@ -28,10 +28,10 @@ PASSWORD = "pw-do-not-print"
 TOKEN = "token-do-not-print"
 PRIVATE_KEY_SENTINEL = "reality-private-key-do-not-print"
 
-MASTER_NODE_UUID = "node-uuid-master"
-WORKER_NODE_UUID = "node-uuid-worker"
-MASTER_PROFILE_UUID = "profile-uuid-master"
-WORKER_PROFILE_UUID = "profile-uuid-worker"
+PANEL_NODE_UUID = "node-uuid-panel"
+NODE_UUID = "node-uuid-node"
+PANEL_PROFILE_UUID = "profile-uuid-panel"
+NODE_PROFILE_UUID = "profile-uuid-node"
 OUTBOUNDS = ("direct", "block", "dns-out", "freedom", "blackhole")
 
 
@@ -94,69 +94,69 @@ def host_record(node_name, node_uuid, profile_uuid, inbound_uuid, address,
     }
 
 
-def healthy_cluster(vision=False, worker_vision=False):
+def healthy_cluster(vision=False, node_vision=False):
     """The facts a healthy two-node install produces, in the probe's own shape."""
-    master = inbound_uuids("master", vision)
-    worker = inbound_uuids("worker", worker_vision)
+    panel = inbound_uuids("panel", vision)
+    node = inbound_uuids("node", node_vision)
     nodes = [
         {
             "name": multi_node.LOCAL_NODE_NAME,
             "address": "127.0.0.1",
             "port": multi_node.NODE_PORT,
             "connected": True,
-            "uuid": panel_surface.identifier(MASTER_NODE_UUID),
-            "profile": panel_surface.identifier(MASTER_PROFILE_UUID),
-            "inbounds": [panel_surface.identifier(value) for value in master],
-            "inbound_specs": inbound_specs("master", vision),
+            "uuid": panel_surface.identifier(PANEL_NODE_UUID),
+            "profile": panel_surface.identifier(PANEL_PROFILE_UUID),
+            "inbounds": [panel_surface.identifier(value) for value in panel],
+            "inbound_specs": inbound_specs("panel", vision),
             "state": dict(NODE_STATE),
             "versions": dict(NODE_VERSIONS),
         },
         {
-            "name": topology.WORKER_NODE_NAME,
-            "address": topology.allocate_plan([]).worker_ip,
+            "name": topology.NODE_NODE_NAME,
+            "address": topology.allocate_plan([]).node_ip,
             "port": multi_node.NODE_PORT,
             "connected": True,
-            "uuid": panel_surface.identifier(WORKER_NODE_UUID),
-            "profile": panel_surface.identifier(WORKER_PROFILE_UUID),
-            "inbounds": [panel_surface.identifier(value) for value in worker],
-            "inbound_specs": inbound_specs("worker", worker_vision),
+            "uuid": panel_surface.identifier(NODE_UUID),
+            "profile": panel_surface.identifier(NODE_PROFILE_UUID),
+            "inbounds": [panel_surface.identifier(value) for value in node],
+            "inbound_specs": inbound_specs("node", node_vision),
             "state": dict(NODE_STATE),
             "versions": dict(NODE_VERSIONS),
         },
     ]
     profiles = [
         {
-            "name": f"GoWave MVP Unified Profile - {multi_node.LOCAL_NODE_NAME}",
-            "uuid": panel_surface.identifier(MASTER_PROFILE_UUID),
-            "inbounds": [panel_surface.identifier(value) for value in master],
+            "name": f"GoWave Node {multi_node.LOCAL_NODE_NAME} Profile",
+            "uuid": panel_surface.identifier(PANEL_PROFILE_UUID),
+            "inbounds": [panel_surface.identifier(value) for value in panel],
             "computed": {"status": 200, "parsed": True,
-                         "inbound_count": len(master), "outbound_count": len(OUTBOUNDS)},
+                         "inbound_count": len(panel), "outbound_count": len(OUTBOUNDS)},
         },
         {
-            "name": f"GoWave Worker {topology.WORKER_NODE_NAME} Profile",
-            "uuid": panel_surface.identifier(WORKER_PROFILE_UUID),
-            "inbounds": [panel_surface.identifier(value) for value in worker],
+            "name": f"GoWave Node {topology.NODE_NODE_NAME} Profile",
+            "uuid": panel_surface.identifier(NODE_PROFILE_UUID),
+            "inbounds": [panel_surface.identifier(value) for value in node],
             "computed": {"status": 200, "parsed": True,
-                         "inbound_count": len(worker), "outbound_count": len(OUTBOUNDS)},
+                         "inbound_count": len(node), "outbound_count": len(OUTBOUNDS)},
         },
     ]
     hosts = []
-    for index, inbound in enumerate(master):
-        # The Master's optional Vision inbound is published under the Master's
-        # Vision domain; every other Master host is dialled on the Panel domain.
-        vision_host = vision and index == len(master) - 1
+    for index, inbound in enumerate(panel):
+        # The Panel's optional Vision inbound is published under the Panel's
+        # Vision domain; every other Panel host is dialled on the Panel domain.
+        vision_host = vision and index == len(panel) - 1
         hosts.append(host_record(
-            multi_node.LOCAL_NODE_NAME, MASTER_NODE_UUID, MASTER_PROFILE_UUID, inbound,
+            multi_node.LOCAL_NODE_NAME, PANEL_NODE_UUID, PANEL_PROFILE_UUID, inbound,
             topology.VISION_DOMAIN if vision_host else topology.PANEL_DOMAIN,
             "DEFAULT" if index == 0 else "TLS",
         ))
-    for index, inbound in enumerate(worker):
-        # The optional Vision inbound is published under the Worker's Vision
-        # domain; every other Worker host is dialled on the Worker's VPN domain.
-        vision_host = worker_vision and index == len(worker) - 1
+    for index, inbound in enumerate(node):
+        # The optional Vision inbound is published under the Node's Vision
+        # domain; every other Node host is dialled on the Node's VPN domain.
+        vision_host = node_vision and index == len(node) - 1
         hosts.append(host_record(
-            topology.WORKER_NODE_NAME, WORKER_NODE_UUID, WORKER_PROFILE_UUID, inbound,
-            topology.WORKER_VISION_DOMAIN if vision_host else topology.WORKER_DOMAIN,
+            topology.NODE_NODE_NAME, NODE_UUID, NODE_PROFILE_UUID, inbound,
+            topology.NODE_VISION_DOMAIN if vision_host else topology.NODE_DOMAIN,
             "DEFAULT" if index == 0 else "TLS",
         ))
     return {
@@ -167,12 +167,12 @@ def healthy_cluster(vision=False, worker_vision=False):
             "status": 200,
             "name": "Default MVP Squad",
             "mvp_present": True,
-            "inbounds": [panel_surface.identifier(value) for value in master + worker],
+            "inbounds": [panel_surface.identifier(value) for value in panel + node],
         },
     }
 
 
-def topology_fixture(vision=False, worker_vision=False):
+def topology_fixture(vision=False, node_vision=False):
     """The topology attributes the cases read: the plan and both hosts' domains.
 
     The Vision case reads this deployment's own four names back through the
@@ -184,24 +184,24 @@ def topology_fixture(vision=False, worker_vision=False):
         plan=topology.allocate_plan([]),
         panel_domain=topology.PANEL_DOMAIN,
         reality_domain=topology.REALITY_DOMAIN,
-        worker_domain=topology.WORKER_DOMAIN,
-        worker_reality_domain=topology.WORKER_REALITY_DOMAIN,
-        worker_vision_domain=topology.WORKER_VISION_DOMAIN if worker_vision else None,
+        node_domain=topology.NODE_DOMAIN,
+        node_reality_domain=topology.NODE_REALITY_DOMAIN,
+        node_vision_domain=topology.NODE_VISION_DOMAIN if node_vision else None,
     )
 
 
 class _ClusterProduct(multi_node.MultiNodeProduct):
     """The installed product, with the Panel probe replaced by prepared facts."""
 
-    def __init__(self, cluster, vision=False, worker_vision=False):
+    def __init__(self, cluster, vision=False, node_vision=False):
         self.podman = None
         self.repo = REPO_ROOT
         self.vision = vision
-        self.worker_vision = worker_vision
+        self.node_vision = node_vision
         self.matrix = matrix.load()
-        self.topology = topology_fixture(vision, worker_vision)
+        self.topology = topology_fixture(vision, node_vision)
         self.node_add_outcome = types.SimpleNamespace(ok=True)
-        self.master = types.SimpleNamespace(require_installed=lambda: None)
+        self.panel = types.SimpleNamespace(require_installed=lambda: None)
         self.cluster = cluster
 
     def panel_cluster(self, case_id):
@@ -267,10 +267,10 @@ def vision_node_facts(domain, vision):
     return facts
 
 
-def cluster_node_facts(vision, worker_vision):
+def cluster_node_facts(vision, node_vision):
     return {
-        "master": vision_node_facts(topology.VISION_DOMAIN, vision),
-        "worker": vision_node_facts(topology.WORKER_VISION_DOMAIN, worker_vision),
+        "panel": vision_node_facts(topology.VISION_DOMAIN, vision),
+        "node": vision_node_facts(topology.NODE_VISION_DOMAIN, node_vision),
     }
 
 
@@ -281,12 +281,12 @@ class _VisionProduct(_ClusterProduct):
     node would report and records which node was asked about which name.
     """
 
-    def __init__(self, cluster, node_facts, vision=False, worker_vision=False):
-        super().__init__(cluster, vision=vision, worker_vision=worker_vision)
+    def __init__(self, cluster, node_facts, vision=False, node_vision=False):
+        super().__init__(cluster, vision=vision, node_vision=node_vision)
         self.node_facts = node_facts
         self.vision_probes = []
 
-    def require_worker(self):
+    def require_node(self):
         return self.topology
 
     def node_vision_facts(self, case_id, node, domain, port):
@@ -446,12 +446,12 @@ class TestClusterScope(unittest.TestCase):
 
         server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
         reverse = {
-            panel_surface.identifier(MASTER_NODE_UUID): MASTER_NODE_UUID,
-            panel_surface.identifier(WORKER_NODE_UUID): WORKER_NODE_UUID,
-            panel_surface.identifier(MASTER_PROFILE_UUID): MASTER_PROFILE_UUID,
-            panel_surface.identifier(WORKER_PROFILE_UUID): WORKER_PROFILE_UUID,
+            panel_surface.identifier(PANEL_NODE_UUID): PANEL_NODE_UUID,
+            panel_surface.identifier(NODE_UUID): NODE_UUID,
+            panel_surface.identifier(PANEL_PROFILE_UUID): PANEL_PROFILE_UUID,
+            panel_surface.identifier(NODE_PROFILE_UUID): NODE_PROFILE_UUID,
         }
-        for node in ("master", "worker"):
+        for node in ("panel", "node"):
             for index in range(6):
                 value = f"inbound-uuid-{node}-{index}"
                 reverse[panel_surface.identifier(value)] = value
@@ -482,12 +482,12 @@ class TestClusterScope(unittest.TestCase):
     def test_the_probe_reports_each_node_with_its_own_profile_and_inbounds(self):
         facts, _output = self._probe()
         records = {record["name"]: record for record in facts["cluster"]["nodes"]["records"]}
-        self.assertEqual(sorted(records), [multi_node.LOCAL_NODE_NAME, topology.WORKER_NODE_NAME])
-        for name, count in ((multi_node.LOCAL_NODE_NAME, 5), (topology.WORKER_NODE_NAME, 5)):
+        self.assertEqual(sorted(records), [multi_node.LOCAL_NODE_NAME, topology.NODE_NODE_NAME])
+        for name, count in ((multi_node.LOCAL_NODE_NAME, 5), (topology.NODE_NODE_NAME, 5)):
             self.assertEqual(len(records[name]["inbounds"]), count)
             self.assertTrue(records[name]["profile"])
-        worker = records[topology.WORKER_NODE_NAME]
-        self.assertEqual(worker["address"], self.cluster["nodes"]["records"][1]["address"])
+        node = records[topology.NODE_NODE_NAME]
+        self.assertEqual(node["address"], self.cluster["nodes"]["records"][1]["address"])
 
     def test_every_host_keeps_its_node_inbound_and_fingerprint_relation(self):
         facts, _output = self._probe()
@@ -523,8 +523,8 @@ class TestClusterScope(unittest.TestCase):
 
     def test_the_report_carries_no_internal_identifier(self):
         _facts, output = self._probe()
-        for value in (MASTER_NODE_UUID, WORKER_NODE_UUID, MASTER_PROFILE_UUID,
-                      WORKER_PROFILE_UUID, "inbound-uuid-master-0", "inbound-uuid-worker-3",
+        for value in (PANEL_NODE_UUID, NODE_UUID, PANEL_PROFILE_UUID,
+                      NODE_PROFILE_UUID, "inbound-uuid-panel-0", "inbound-uuid-node-3",
                       PRIVATE_KEY_SENTINEL):
             self.assertNotIn(value, output, f"the report leaked {value!r}")
 
@@ -532,8 +532,8 @@ class TestClusterScope(unittest.TestCase):
         facts, _output = self._probe()
         records = {record["name"]: record for record in facts["cluster"]["nodes"]["records"]}
         for name, specs in (
-            (multi_node.LOCAL_NODE_NAME, inbound_specs("master", False)),
-            (topology.WORKER_NODE_NAME, inbound_specs("worker", False)),
+            (multi_node.LOCAL_NODE_NAME, inbound_specs("panel", False)),
+            (topology.NODE_NODE_NAME, inbound_specs("node", False)),
         ):
             reported = records[name]["inbound_specs"]
             self.assertEqual(len(reported), 5)
@@ -547,7 +547,7 @@ class TestClusterScope(unittest.TestCase):
         for record in records.values():
             self.assertEqual(record["state"], NODE_STATE)
             self.assertEqual(record["versions"], NODE_VERSIONS)
-        self.assertIs(records[topology.WORKER_NODE_NAME]["state"]["disabled"], False)
+        self.assertIs(records[topology.NODE_NODE_NAME]["state"]["disabled"], False)
 
 
 class TestClusterCases(unittest.TestCase):
@@ -561,21 +561,21 @@ class TestClusterCases(unittest.TestCase):
         hosts = self._run(multi_node.case_cluster_hosts)
         self.assertEqual(hosts["host_count"], 10)
         self.assertEqual(hosts["hosts_per_node"],
-                         {multi_node.LOCAL_NODE_NAME: 5, topology.WORKER_NODE_NAME: 5})
+                         {multi_node.LOCAL_NODE_NAME: 5, topology.NODE_NODE_NAME: 5})
         squad = self._run(multi_node.case_cluster_squad)
         self.assertEqual(squad["granted_inbound_count"], 10)
         nodes = self._run(multi_node.case_cluster_nodes)
         self.assertEqual(nodes["profile_count"], 2)
-        self.assertEqual(nodes["worker_host_count"], 5)
+        self.assertEqual(nodes["node_host_count"], 5)
 
     def test_both_nodes_running_vision_raise_the_expected_counts(self):
-        hosts = self._run(multi_node.case_cluster_hosts, vision=True, worker_vision=True)
+        hosts = self._run(multi_node.case_cluster_hosts, vision=True, node_vision=True)
         self.assertEqual(hosts["host_count"], 12)
-        squad = self._run(multi_node.case_cluster_squad, vision=True, worker_vision=True)
+        squad = self._run(multi_node.case_cluster_squad, vision=True, node_vision=True)
         self.assertEqual(squad["granted_inbound_count"], 12)
-        nodes = self._run(multi_node.case_cluster_nodes, vision=True, worker_vision=True)
+        nodes = self._run(multi_node.case_cluster_nodes, vision=True, node_vision=True)
         self.assertEqual(nodes["inbounds_per_node"],
-                         {multi_node.LOCAL_NODE_NAME: 6, topology.WORKER_NODE_NAME: 6})
+                         {multi_node.LOCAL_NODE_NAME: 6, topology.NODE_NODE_NAME: 6})
 
     # ------------------------------------------------------------- CLUS-01
     def test_a_host_total_that_does_not_match_the_configuration_is_refused(self):
@@ -588,7 +588,7 @@ class TestClusterCases(unittest.TestCase):
     def test_a_host_referencing_two_nodes_is_refused(self):
         cluster = healthy_cluster()
         cluster["hosts"]["records"][0]["nodes"].append(
-            panel_surface.identifier(WORKER_NODE_UUID)
+            panel_surface.identifier(NODE_UUID)
         )
         with self.assertRaises(AssertionError) as caught:
             self._run(multi_node.case_cluster_hosts, cluster)
@@ -603,15 +603,15 @@ class TestClusterCases(unittest.TestCase):
 
     def test_a_host_publishing_another_nodes_inbound_is_refused(self):
         cluster = healthy_cluster()
-        worker_start = len(inbound_uuids("master", False))
-        cluster["hosts"]["records"][worker_start]["inbound"] = cluster["nodes"]["records"][0]["inbounds"][0]
+        node_start = len(inbound_uuids("panel", False))
+        cluster["hosts"]["records"][node_start]["inbound"] = cluster["nodes"]["records"][0]["inbounds"][0]
         with self.assertRaises(AssertionError) as caught:
             self._run(multi_node.case_cluster_hosts, cluster)
         self.assertIn("not among the inbounds", str(caught.exception))
 
     def test_a_host_on_a_profile_its_node_does_not_run_is_refused(self):
         cluster = healthy_cluster()
-        cluster["hosts"]["records"][0]["profile"] = panel_surface.identifier(WORKER_PROFILE_UUID)
+        cluster["hosts"]["records"][0]["profile"] = panel_surface.identifier(NODE_PROFILE_UUID)
         with self.assertRaises(AssertionError) as caught:
             self._run(multi_node.case_cluster_hosts, cluster)
         self.assertIn("belongs to a profile", str(caught.exception))
@@ -620,8 +620,8 @@ class TestClusterCases(unittest.TestCase):
         cluster = healthy_cluster()
         duplicate = dict(cluster["hosts"]["records"][0])
         duplicate["remark"] = "duplicate-host@local-node"
-        worker_start = len(inbound_uuids("master", False))
-        cluster["hosts"]["records"][worker_start] = duplicate
+        node_start = len(inbound_uuids("panel", False))
+        cluster["hosts"]["records"][node_start] = duplicate
         with self.assertRaises(AssertionError) as caught:
             self._run(multi_node.case_cluster_hosts, cluster)
         self.assertIn("expected one per active inbound", str(caught.exception))
@@ -678,16 +678,16 @@ class TestClusterCases(unittest.TestCase):
         cluster["nodes"]["records"].pop()
         with self.assertRaises(AssertionError) as caught:
             self._run(multi_node.case_cluster_nodes, cluster)
-        self.assertIn("instead of the Master and the Worker", str(caught.exception))
+        self.assertIn("instead of the Panel and the Node", str(caught.exception))
 
-    def test_the_wrong_master_address_is_refused(self):
+    def test_the_wrong_panel_address_is_refused(self):
         cluster = healthy_cluster()
         cluster["nodes"]["records"][0]["address"] = "10.89.0.99"
         with self.assertRaises(AssertionError) as caught:
             self._run(multi_node.case_cluster_nodes, cluster)
         self.assertIn("is registered at", str(caught.exception))
 
-    def test_the_wrong_worker_node_api_address_is_refused(self):
+    def test_the_wrong_node_api_address_is_refused(self):
         cluster = healthy_cluster()
         cluster["nodes"]["records"][1]["address"] = topology.PANEL_DOMAIN
         with self.assertRaises(AssertionError) as caught:
@@ -746,73 +746,73 @@ class TestClusterCases(unittest.TestCase):
             self._run(multi_node.case_cluster_nodes, cluster)
         self.assertIn("no outbounds", str(caught.exception))
 
-    def test_a_worker_host_dialling_the_master_domain_is_refused(self):
+    def test_a_node_host_dialling_the_panel_domain_is_refused(self):
         cluster = healthy_cluster()
-        worker_hosts = [
+        node_hosts = [
             record for record in cluster["hosts"]["records"]
-            if record["nodes"] == [panel_surface.identifier(WORKER_NODE_UUID)]
+            if record["nodes"] == [panel_surface.identifier(NODE_UUID)]
         ]
-        worker_hosts[1]["address"] = topology.PANEL_DOMAIN
+        node_hosts[1]["address"] = topology.PANEL_DOMAIN
         with self.assertRaises(AssertionError) as caught:
             self._run(multi_node.case_cluster_nodes, cluster)
-        self.assertIn("instead of the Worker's own VPN address", str(caught.exception))
+        self.assertIn("instead of the Node's own VPN address", str(caught.exception))
 
-    def test_a_worker_without_a_published_host_is_refused(self):
+    def test_a_node_without_a_published_host_is_refused(self):
         cluster = healthy_cluster()
         cluster["hosts"]["records"] = [
             record for record in cluster["hosts"]["records"]
-            if record["nodes"] != [panel_surface.identifier(WORKER_NODE_UUID)]
+            if record["nodes"] != [panel_surface.identifier(NODE_UUID)]
         ]
         with self.assertRaises(AssertionError) as caught:
             self._run(multi_node.case_cluster_nodes, cluster)
-        self.assertIn("no published host references the Worker", str(caught.exception))
+        self.assertIn("no published host references the Node", str(caught.exception))
 
 
 class TestVisionCase(unittest.TestCase):
     """MN-VISION: the four combinations, and the defect each one rules out."""
 
-    def _run(self, vision=False, worker_vision=False, cluster=None, node_facts=None):
+    def _run(self, vision=False, node_vision=False, cluster=None, node_facts=None):
         product = _VisionProduct(
             cluster if cluster is not None
-            else healthy_cluster(vision=vision, worker_vision=worker_vision),
-            cluster_node_facts(vision, worker_vision) if node_facts is None else node_facts,
-            vision=vision, worker_vision=worker_vision,
+            else healthy_cluster(vision=vision, node_vision=node_vision),
+            cluster_node_facts(vision, node_vision) if node_facts is None else node_facts,
+            vision=vision, node_vision=node_vision,
         )
         return multi_node.case_vision_independence(product), product
 
     def test_each_combination_checks_both_nodes_against_their_own_names(self):
-        for vision, worker_vision, combination in (
+        for vision, node_vision, combination in (
             (False, False, "neither"),
-            (True, False, "master-only"),
-            (False, True, "worker-only"),
+            (True, False, "panel-only"),
+            (False, True, "node-only"),
             (True, True, "both"),
         ):
             with self.subTest(combination=combination):
-                evidence, product = self._run(vision, worker_vision)
+                evidence, product = self._run(vision, node_vision)
                 self.assertEqual(evidence["combination"], combination)
-                self.assertIs(evidence["master_vision_enabled"], vision)
-                self.assertIs(evidence["worker_vision_enabled"], worker_vision)
+                self.assertIs(evidence["panel_vision_enabled"], vision)
+                self.assertIs(evidence["node_vision_enabled"], node_vision)
                 port = evidence["vision_internal_port"]
                 self.assertEqual(product.vision_probes, [
-                    ("master", topology.VISION_DOMAIN, port),
-                    ("worker", topology.WORKER_VISION_DOMAIN, port),
+                    ("panel", topology.VISION_DOMAIN, port),
+                    ("node", topology.NODE_VISION_DOMAIN, port),
                 ])
 
     def test_a_node_without_vision_is_proven_to_have_no_endpoint_under_its_name(self):
         evidence, _product = self._run(False, False)
-        self.assertIs(evidence["master_certificate"], False)
-        self.assertIs(evidence["worker_certificate"], False)
-        self.assertEqual(evidence["master_declared_vision_inbounds"], 0)
-        self.assertEqual(evidence["worker_declared_vision_inbounds"], 0)
-        self.assertEqual(evidence["master_applied_vision_inbounds"], 0)
-        self.assertEqual(evidence["worker_applied_vision_inbounds"], 0)
+        self.assertIs(evidence["panel_certificate"], False)
+        self.assertIs(evidence["node_certificate"], False)
+        self.assertEqual(evidence["panel_declared_vision_inbounds"], 0)
+        self.assertEqual(evidence["node_declared_vision_inbounds"], 0)
+        self.assertEqual(evidence["panel_applied_vision_inbounds"], 0)
+        self.assertEqual(evidence["node_applied_vision_inbounds"], 0)
 
     def test_the_inbound_is_matched_by_its_transport_not_by_its_tag(self):
         cluster = healthy_cluster(vision=True)
         vision_spec = cluster["nodes"]["records"][0]["inbound_specs"][-1]
         vision_spec["tag"] = "renamed-by-the-panel"
         evidence, _product = self._run(True, False, cluster=cluster)
-        self.assertEqual(evidence["master_declared_vision_inbounds"], 1)
+        self.assertEqual(evidence["panel_declared_vision_inbounds"], 1)
 
     def test_an_inbound_with_another_transport_port_is_not_taken_for_vision(self):
         cluster = healthy_cluster(vision=True)
@@ -823,25 +823,25 @@ class TestVisionCase(unittest.TestCase):
 
     def test_a_vision_host_bound_to_another_node_is_refused(self):
         cluster = healthy_cluster(vision=True)
-        master_vision_host = next(
+        panel_vision_host = next(
             record for record in cluster["hosts"]["records"]
             if record["address"] == topology.VISION_DOMAIN
         )
-        master_vision_host["nodes"] = [panel_surface.identifier(WORKER_NODE_UUID)]
+        panel_vision_host["nodes"] = [panel_surface.identifier(NODE_UUID)]
         with self.assertRaises(AssertionError) as caught:
             self._run(True, False, cluster=cluster)
         self.assertIn("owns 0 Panel hosts", str(caught.exception))
 
     def test_a_certificate_that_does_not_cover_the_domain_is_refused(self):
         facts = cluster_node_facts(True, False)
-        facts["master"]["certificate"]["host_ok"] = False
+        facts["panel"]["certificate"]["host_ok"] = False
         with self.assertRaises(AssertionError) as caught:
             self._run(True, False, node_facts=facts)
         self.assertIn("does not cover the name", str(caught.exception))
 
     def test_a_route_pointing_at_another_port_is_refused(self):
         facts = cluster_node_facts(True, False)
-        facts["master"]["nginx"]["stream_routes"] = [
+        facts["panel"]["nginx"]["stream_routes"] = [
             {"file": "gowave-stream.conf", "target": "127.0.0.1:9444;"},
         ]
         with self.assertRaises(AssertionError) as caught:
@@ -850,7 +850,7 @@ class TestVisionCase(unittest.TestCase):
 
     def test_a_renewal_server_from_another_acme_directory_is_refused(self):
         facts = cluster_node_facts(True, False)
-        facts["master"]["certificate"]["renewal_server"] = (
+        facts["panel"]["certificate"]["renewal_server"] = (
             "https://acme-v02.api.letsencrypt.org/directory"
         )
         with self.assertRaises(AssertionError) as caught:
@@ -859,21 +859,21 @@ class TestVisionCase(unittest.TestCase):
 
     def test_an_applied_config_without_the_vision_inbound_is_refused(self):
         facts = cluster_node_facts(True, False)
-        facts["master"]["applied"]["inbounds"] = applied_inbounds(False)
+        facts["panel"]["applied"]["inbounds"] = applied_inbounds(False)
         with self.assertRaises(AssertionError) as caught:
             self._run(True, False, node_facts=facts)
         self.assertIn("carries 0 Vision inbounds", str(caught.exception))
 
     def test_an_applied_config_that_does_not_parse_is_refused(self):
         facts = cluster_node_facts(True, False)
-        facts["worker"]["applied"] = {"parsed": False, "inbounds": []}
+        facts["node"]["applied"] = {"parsed": False, "inbounds": []}
         with self.assertRaises(AssertionError) as caught:
             self._run(True, False, node_facts=facts)
         self.assertIn("no parseable applied config", str(caught.exception))
 
-    def test_a_worker_carrying_a_certificate_without_vision_is_refused(self):
+    def test_a_node_carrying_a_certificate_without_vision_is_refused(self):
         facts = cluster_node_facts(False, False)
-        facts["worker"]["certificate"].update({
+        facts["node"]["certificate"].update({
             "present": True,
             "host_ok": True,
             "valid": True,
@@ -885,30 +885,30 @@ class TestVisionCase(unittest.TestCase):
 
     def test_a_node_that_still_routes_vision_without_it_is_refused(self):
         facts = cluster_node_facts(False, False)
-        facts["worker"]["nginx"]["stream_routes"] = [
-            {"file": "gowave-worker-stream.conf", "target": "127.0.0.1:8444;"},
+        facts["node"]["nginx"]["stream_routes"] = [
+            {"file": "gowave-node-stream.conf", "target": "127.0.0.1:8444;"},
         ]
-        facts["worker"]["nginx"]["stream_vision_targets"] = ["gowave-worker-stream.conf"]
+        facts["node"]["nginx"]["stream_vision_targets"] = ["gowave-node-stream.conf"]
         with self.assertRaises(AssertionError) as caught:
             self._run(False, False, node_facts=facts)
         self.assertIn("routes Vision traffic", str(caught.exception))
 
-    def test_a_worker_that_keeps_a_vision_vhost_without_it_is_refused(self):
-        # Both nodes run without Vision and the worker is the one that kept the
-        # vhost. The mutation used to sit on the master's facts, so this test
-        # exercised the master's branch and never the worker's.
+    def test_a_node_that_keeps_a_vision_vhost_without_it_is_refused(self):
+        # Both nodes run without Vision and the node is the one that kept the
+        # vhost. The mutation used to sit on the panel's facts, so this test
+        # exercised the panel's branch and never the node's.
         facts = cluster_node_facts(False, False)
-        facts["worker"]["nginx"]["vision_named_files"] = ["gowave-vision-fallback.conf"]
+        facts["node"]["nginx"]["vision_named_files"] = ["gowave-vision-fallback.conf"]
         with self.assertRaises(AssertionError) as caught:
             self._run(False, False, node_facts=facts)
-        self.assertIn("worker keeps Vision vhosts", str(caught.exception))
+        self.assertIn("node keeps Vision vhosts", str(caught.exception))
 
-    def test_a_master_that_keeps_a_vision_vhost_without_it_is_refused(self):
+    def test_a_panel_that_keeps_a_vision_vhost_without_it_is_refused(self):
         facts = cluster_node_facts(False, False)
-        facts["master"]["nginx"]["vision_named_files"] = ["gowave-vision-fallback.conf"]
+        facts["panel"]["nginx"]["vision_named_files"] = ["gowave-vision-fallback.conf"]
         with self.assertRaises(AssertionError) as caught:
             self._run(False, False, node_facts=facts)
-        self.assertIn("master keeps Vision vhosts", str(caught.exception))
+        self.assertIn("panel keeps Vision vhosts", str(caught.exception))
 
 
 if __name__ == "__main__":

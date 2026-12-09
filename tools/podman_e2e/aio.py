@@ -65,7 +65,7 @@ from . import (
     transaction_recovery,
     traffic_probe,
     trust_bundle,
-    worker_journal,
+    node_journal,
     # ``cases()`` takes a ``vision`` boolean, so the module is imported under a
     # name the parameter cannot shadow.
     vision as vision_policy,
@@ -204,8 +204,8 @@ REALITY_DOMAIN = topology.REALITY_DOMAIN
 PANEL_SURFACE_SCRIPT = "/repo/tools/podman_e2e/panel_surface.py"
 SUBSCRIPTION_PROBE_SCRIPT = topology.SUBSCRIPTION_PROBE_SCRIPT
 # The Panel's own gate, read from the four credentials it must refuse. The case
-# is the same question on both contours — a Master serves the Panel — so the
-# Multi-Node suite registers this same id against its Master product.
+# is the same question on both contours — a Panel serves the Panel — so the
+# Multi-Node suite registers this same id against its Panel product.
 AUTH_NEGATIVE_CASE_ID = "AIO-AUTH-NEG"
 # The controller's own Panel client, driven over the Panel's public name. The
 # bound is deliberately a value neither the client nor the parser defaults to,
@@ -299,7 +299,7 @@ TRAFFIC_TIMEOUT_SECONDS = 900
 # the deadline of the whole matrix.
 DATA_PLANE_TIMEOUT_SECONDS = 300
 
-# The three binaries the live runner interrogates on the Master, read here inside
+# The three binaries the live runner interrogates on the Panel, read here inside
 # the target through one command each. Separate commands matter: a single probe
 # that fell back from the core to the Node binary would report the Node's version
 # twice and prove nothing about the core it supervises.
@@ -629,10 +629,10 @@ NGX_CONFIG_SNIPPET = "/etc/nginx/conf.d/zz-gowave-e2e-broken.conf"
 NGX_CONFIG_DIRECTIVE = "gowave_e2e_broken_probe"
 # The managed Certbot deploy hook is the only unattended path that reloads
 # NGINX, and its `nginx -t` gate is the same one the operator's strict reload
-# uses before it touches the running master.
+# uses before it touches the running panel.
 NGX_CONFIG_HOOK = "/etc/letsencrypt/renewal-hooks/deploy/gowave-nginx.sh"
-# One phase pays for a full `nginx -T` dump and, on restore, for the master to
-# replace its workers; the ceiling is a hang guard, not an expectation.
+# One phase pays for a full `nginx -T` dump and, on restore, for the panel to
+# replace its nodes; the ceiling is a hang guard, not an expectation.
 NGX_CONFIG_PROBE_TIMEOUT_SECONDS = 180
 NGX_CONFIG_RELOAD_WAIT_SECONDS = 30
 # The AIO suite runs the contract on one host; a cluster runs it on both roles.
@@ -698,7 +698,7 @@ def configuration_dump():
 
 
 def child_pids(pid):
-    # Direct children of the master, read from procfs so no tool can be missing.
+    # Direct children of the panel, read from procfs so no tool can be missing.
     try:
         with open("/proc/%s/task/%s/children" % (pid, pid), encoding="utf-8") as handle:
             return sorted(entry for entry in handle.read().split() if entry.isdigit())
@@ -710,16 +710,16 @@ def service():
     active = run(("systemctl", "is-active", "nginx"))
     show = run(("systemctl", "show", "-p", "MainPID", "--value", "nginx"))
     main = (show["stdout"] or "").strip()
-    workers = []
+    pids = []
     if main.isdigit() and int(main) > 0:
-        workers = child_pids(main)
-        if not workers:
+        pids = child_pids(main)
+        if not pids:
             children = run(("pgrep", "-P", main))
-            workers = sorted(pid for pid in (children["stdout"] or "").split() if pid.isdigit())
+            pids = sorted(pid for pid in (children["stdout"] or "").split() if pid.isdigit())
     return {
         "active": (active["stdout"] or "").strip(),
         "main_pid": main,
-        "worker_pids": workers,
+        "worker_pids": pids,
         "listeners_443": len([
             line for line in (run(("ss", "-H", "-ltn", "sport = :443"))["stdout"] or "").splitlines()
             if line.strip()
@@ -763,8 +763,8 @@ def drive_hook():
         "stderr": "",
     }
     # The baseline phase only reports the guard: driving it there would reload the
-    # master with the untouched tree, and every worker the reload creates would
-    # then look like a worker the break phase gained.
+    # panel with the untouched tree, and every node the reload creates would
+    # then look like a node the break phase gained.
     if not present or MODE == "before":
         return facts
     result = run((HOOK,), timeout=120)
@@ -777,7 +777,7 @@ def drive_hook():
 
 
 def wait_for_new_workers(before_pids):
-    # Poll until the master replaced a worker, or the deadline expires.
+    # Poll until the panel replaced a node, or the deadline expires.
     started = time.monotonic()
     deadline = started + RELOAD_WAIT_SECONDS
     state = service()
@@ -792,8 +792,8 @@ mutate()
 before_hook = service()
 hook = drive_hook()
 if MODE == "break":
-    # A guard that refused to reload leaves the running master untouched; give a
-    # wrong implementation a moment to show its new workers before reading them.
+    # A guard that refused to reload leaves the running panel untouched; give a
+    # wrong implementation a moment to show its new nodes before reading them.
     time.sleep(2.0)
     after_hook = service()
     waited = 2.0
@@ -857,7 +857,7 @@ ACME_RENEWAL_LOG_DIR = "/tmp/gowave-e2e-acme-logs"
 # "no certificate received".
 CERTBOT_RENEWAL_SUCCEEDED = "Congratulations, all renewals succeeded"
 # One phase costs a full Certbot renewal against the local directory plus the
-# master replacing its workers; the ceilings are hang guards, not expectations.
+# panel replacing its nodes; the ceilings are hang guards, not expectations.
 ACME_PROBE_TIMEOUT_SECONDS = 180
 ACME_RENEWAL_TIMEOUT_SECONDS = 300
 ACME_RENEWAL_WAIT_SECONDS = 30
@@ -873,7 +873,7 @@ ACME_OUTAGE_CASE_ID = "ACME-02"
 # unreachable-directory attempt alone spends its own retry budget before it fails.
 ACME_OUTAGE_TIMEOUT_SECONDS = 1200
 # A failed attempt is waited for with no reload budget: the renewal must leave the
-# running master alone, so waiting for new workers would only slow the failure down.
+# running panel alone, so waiting for new nodes would only slow the failure down.
 ACME_OUTAGE_RELOAD_WAIT_SECONDS = 0
 # The line that puts the pinned directory behind a loopback address on the target,
 # and the marker that removes it again without touching the host's own entries.
@@ -1057,16 +1057,16 @@ def service():
     active = run(("systemctl", "is-active", "nginx"))
     show = run(("systemctl", "show", "-p", "MainPID", "--value", "nginx"))
     main = (show["stdout"] or "").strip()
-    workers = []
+    pids = []
     if main.isdigit() and int(main) > 0:
-        workers = child_pids(main)
-        if not workers:
+        pids = child_pids(main)
+        if not pids:
             children = run(("pgrep", "-P", main))
-            workers = sorted(pid for pid in (children["stdout"] or "").split() if pid.isdigit())
+            pids = sorted(pid for pid in (children["stdout"] or "").split() if pid.isdigit())
     return {
         "active": (active["stdout"] or "").strip(),
         "main_pid": main,
-        "worker_pids": workers,
+        "worker_pids": pids,
         "listeners_443": len([
             line for line in (run(("ss", "-H", "-ltn", "sport = :443"))["stdout"] or "").splitlines()
             if line.strip()
@@ -1080,7 +1080,7 @@ def configuration_test():
 
 
 def wait_for_new_workers(before_pids):
-    # Poll until the master replaced a worker, or the deadline expires.
+    # Poll until the panel replaced a node, or the deadline expires.
     started = time.monotonic()
     deadline = started + RELOAD_WAIT_SECONDS
     state = service()
@@ -2000,7 +2000,7 @@ class AioProduct:
         """The inbounds a client of this Panel should be served.
 
         One install publishes its own node, so the answer is its own matrix
-        inbounds. A Panel that also runs a Worker publishes the inbounds of every
+        inbounds. A Panel that also runs a Node publishes the inbounds of every
         node in the client's squad, and says so by setting the override.
         """
         if self.subscription_inbounds_override is not None:
@@ -2025,7 +2025,7 @@ class AioProduct:
         """Create the disposable host and run the operator install exactly once.
 
         ``host`` lets a topology that owns more than one node — the Multi-Node
-        Master and its Worker — hand in the host it already prepared, so the
+        Panel and its Node — hand in the host it already prepared, so the
         install command and every probe after it run against the same instance.
         """
         if self.host is not None:
@@ -2329,7 +2329,7 @@ class AioProduct:
     def installed_versions(self) -> Dict[str, Any]:
         """What the three installed binaries say they are, read once per run.
 
-        The live runner asks the Master's Panel, its Node binary and the
+        The live runner asks the Panel's Panel, its Node binary and the
         Node-managed core; the same three are asked here, inside the target, so
         the container contour compares the same components rather than trusting
         the installer's own account of what it deployed.
@@ -3493,7 +3493,7 @@ def add_node_refusal_script() -> str:
     Panel is not, and a second Panel is not something this installer offers.
     ``cmd_node`` is the mutation boundary, so it is replaced by a printed
     sentinel — whether that line appears is the fact that says the refused
-    attempt never reached the Worker deployment.
+    attempt never reached the Node deployment.
     """
     return "\n".join([
         "set -Eeuo pipefail",
@@ -3952,46 +3952,46 @@ def case_diagnostic_failure(product: AioProduct) -> Dict[str, Any]:
     collector that kept nothing would carry no marker and prove nothing.
     """
     directory = product.context.artifact_dir / "evidence" / DIAGNOSTIC_FAILURE_CASE_ID
-    master = HostileSSH(marker=DIAGNOSTIC_MARKER)
-    collect_live_diagnostics(directory, master_ssh=master)
+    panel = HostileSSH(marker=DIAGNOSTIC_MARKER)
+    collect_live_diagnostics(directory, panel_ssh=panel)
 
-    master_facts_path = directory / "diagnostics" / "master" / "facts.json"
-    worker_facts_path = directory / "diagnostics" / "worker" / "facts.json"
-    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts_path.is_file() and worker_facts_path.is_file(),
-            f"the collector wrote no facts file ({master_facts_path.name} or "
-            f"{worker_facts_path.name} is missing), so a lost audit window reads as clean")
-    master_facts = json.loads(master_facts_path.read_text(encoding="utf-8"))
-    worker_facts = json.loads(worker_facts_path.read_text(encoding="utf-8"))
+    panel_facts_path = directory / "diagnostics" / "panel" / "facts.json"
+    node_facts_path = directory / "diagnostics" / "node" / "facts.json"
+    require(DIAGNOSTIC_FAILURE_CASE_ID, panel_facts_path.is_file() and node_facts_path.is_file(),
+            f"the collector wrote no facts file ({panel_facts_path.name} or "
+            f"{node_facts_path.name} is missing), so a lost audit window reads as clean")
+    panel_facts = json.loads(panel_facts_path.read_text(encoding="utf-8"))
+    node_facts = json.loads(node_facts_path.read_text(encoding="utf-8"))
 
-    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts.get("kernel") == "6.8.0-gowave",
+    require(DIAGNOSTIC_FAILURE_CASE_ID, panel_facts.get("kernel") == "6.8.0-gowave",
             f"the collector dropped the kernel the allow-list describes: "
-            f"{master_facts.get('kernel')!r}")
+            f"{panel_facts.get('kernel')!r}")
     require(DIAGNOSTIC_FAILURE_CASE_ID,
-            master_facts.get("package_nginx") == "1.24.0-2ubuntu7",
+            panel_facts.get("package_nginx") == "1.24.0-2ubuntu7",
             f"the collector dropped the package version the allow-list describes: "
-            f"{master_facts.get('package_nginx')!r}")
-    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts.get("gowave_active") == "unavailable",
-            f"a command that raised was classified {master_facts.get('gowave_active')!r} "
+            f"{panel_facts.get('package_nginx')!r}")
+    require(DIAGNOSTIC_FAILURE_CASE_ID, panel_facts.get("gowave_active") == "unavailable",
+            f"a command that raised was classified {panel_facts.get('gowave_active')!r} "
             f"instead of unavailable")
-    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts.get("tcp_443") == "unavailable",
-            f"a command that exited 2 was classified {master_facts.get('tcp_443')!r} "
+    require(DIAGNOSTIC_FAILURE_CASE_ID, panel_facts.get("tcp_443") == "unavailable",
+            f"a command that exited 2 was classified {panel_facts.get('tcp_443')!r} "
             f"instead of unavailable")
-    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts.get("os_id") == "unavailable",
-            f"marker text from a zero exit was accepted as {master_facts.get('os_id')!r}")
-    require(DIAGNOSTIC_FAILURE_CASE_ID, master_facts.get("nginx_config") == "no",
-            f"a command that exited 1 was classified {master_facts.get('nginx_config')!r} "
+    require(DIAGNOSTIC_FAILURE_CASE_ID, panel_facts.get("os_id") == "unavailable",
+            f"marker text from a zero exit was accepted as {panel_facts.get('os_id')!r}")
+    require(DIAGNOSTIC_FAILURE_CASE_ID, panel_facts.get("nginx_config") == "no",
+            f"a command that exited 1 was classified {panel_facts.get('nginx_config')!r} "
             f"instead of no")
     require(DIAGNOSTIC_FAILURE_CASE_ID,
-            bool(worker_facts) and set(worker_facts.values()) == {"unavailable"},
-            f"a role with no SSH client was not reported as unavailable: {worker_facts!r}")
-    facts_mode = master_facts_path.stat().st_mode & 0o777
+            bool(node_facts) and set(node_facts.values()) == {"unavailable"},
+            f"a role with no SSH client was not reported as unavailable: {node_facts!r}")
+    facts_mode = panel_facts_path.stat().st_mode & 0o777
     require(DIAGNOSTIC_FAILURE_CASE_ID, facts_mode == 0o600,
             f"the facts file is mode {oct(facts_mode)}, not 0o600")
 
     envelope = write_live_result_json(directory, {
         "test_run_id": "RED-03", "overall": "UNKNOWN",
-        "master": {"diagnostics": master_facts},
-        "worker": {"diagnostics": worker_facts},
+        "panel": {"diagnostics": panel_facts},
+        "node": {"diagnostics": node_facts},
     })
     written = sorted(path for path in directory.rglob("*") if path.is_file())
     marker_occurrences = sum(path.read_text(encoding="utf-8").count(DIAGNOSTIC_MARKER)
@@ -4002,15 +4002,15 @@ def case_diagnostic_failure(product: AioProduct) -> Dict[str, Any]:
 
     evidence: Dict[str, Any] = {}
     evidence["files"] = len(written)
-    evidence["facts_published"] = len(master_facts) + len(worker_facts)
+    evidence["facts_published"] = len(panel_facts) + len(node_facts)
     evidence["marker_occurrences"] = marker_occurrences
     evidence["unavailable_facts"] = sum(
-        1 for value in master_facts.values() if value == "unavailable")
+        1 for value in panel_facts.values() if value == "unavailable")
     evidence["kept_values"] = sum(
-        1 for name in ("kernel", "package_nginx") if master_facts.get(name) not in ("", "unavailable", None))
-    evidence["worker_unavailable"] = sum(
-        1 for value in worker_facts.values() if value == "unavailable")
-    evidence["file_mode"] = oct(master_facts_path.stat().st_mode & 0o777)
+        1 for name in ("kernel", "package_nginx") if panel_facts.get(name) not in ("", "unavailable", None))
+    evidence["node_unavailable"] = sum(
+        1 for value in node_facts.values() if value == "unavailable")
+    evidence["file_mode"] = oct(panel_facts_path.stat().st_mode & 0o777)
     evidence["result_document"] = envelope.name
     return evidence
 
@@ -5883,9 +5883,9 @@ def require_generated_nginx_config(case_id: str, role: str, facts: Dict[str, Any
     require(case_id, hook.get("executable"),
             f"{role}: the managed ACME deploy hook {NGX_CONFIG_HOOK} is not executable")
     require(case_id, str(service.get("main_pid") or "").isdigit(),
-            f"{role}: NGINX reported no master PID ({service.get('main_pid')!r})")
+            f"{role}: NGINX reported no panel PID ({service.get('main_pid')!r})")
     require(case_id, service.get("worker_pids"),
-            f"{role}: NGINX reported no worker process, so a reload could not be observed")
+            f"{role}: NGINX reported no node process, so a reload could not be observed")
     require(case_id, int(service.get("listeners_443") or 0) >= 1,
             f"{role}: nothing listens on 443 while the generated configuration is loaded")
 
@@ -5893,14 +5893,14 @@ def require_generated_nginx_config(case_id: str, role: str, facts: Dict[str, Any
 def require_refused_reload(
     case_id: str, role: str, before: Dict[str, Any], broken: Dict[str, Any],
 ) -> None:
-    """An invalid configuration must fail `nginx -t` and must not reach the master.
+    """An invalid configuration must fail `nginx -t` and must not reach the panel.
 
     The three facts are one conclusion: the guard saw the broken tree, refused,
-    and left the running master, its workers and its listener exactly as they
+    and left the running panel, its nodes and its listener exactly as they
     were. Requiring the whole trio is what tells "the reload was suppressed" from
     "the hook crashed before it could matter".
 
-    The worker baseline is the break phase's own reading, taken after the snippet
+    The node baseline is the break phase's own reading, taken after the snippet
     was planted and before the guard ran: comparing against the earlier baseline
     phase would count any reload that happened between the two probes as a reload
     the guard caused, which is what the phase itself is here to measure.
@@ -5959,7 +5959,7 @@ def require_reload_after_restore(
     appeared = sorted(set(after.get("worker_pids") or []) - set(baseline.get("worker_pids") or []))
     require(case_id, appeared,
             f"{role}: the deploy hook did not reload NGINX once the configuration was valid again "
-            f"(workers stayed {baseline.get('worker_pids')} after "
+            f"(nodes stayed {baseline.get('worker_pids')} after "
             f"{restored.get('reload_waited_seconds')}s)")
     require(case_id, after.get("main_pid") == baseline.get("main_pid"),
             f"{role}: the configuration change replaced the NGINX master instead of reloading it "
@@ -6049,7 +6049,7 @@ def case_nginx_config(product: AioProduct) -> Dict[str, Any]:
     """NGX-05: the generated configuration validates and a broken one never reloads.
 
     The product generates the NGINX tree and then relies on one guard everywhere
-    it touches the running master: `nginx -t` first, reload only if it passes.
+    it touches the running panel: `nginx -t` first, reload only if it passes.
     The case drives that guard through the file the product itself installs —
     the Certbot deploy hook that fires on every renewal — because an unattended
     renewal is exactly when an invalid tree would otherwise reach NGINX.
@@ -6057,7 +6057,7 @@ def case_nginx_config(product: AioProduct) -> Dict[str, Any]:
     Nothing is reimplemented: the snippet is a file the generated tree cannot
     contain, and the guard is the product's own script. What the case asserts is
     the pair of behaviours that file has to have — refuse a broken tree, reload a
-    valid one — and that the refusal left the running master serving.
+    valid one — and that the refusal left the running panel serving.
     """
     host = product.require_installed()
     return nginx_config_reload_contract(
@@ -6250,11 +6250,11 @@ def require_renewed_certificate_is_served(
 def require_renewal_reloaded_nginx(
     case_id: str, role: str, facts: Dict[str, Any],
 ) -> Dict[str, Any]:
-    """The product's deploy hook reloaded the master onto the renewed lineage.
+    """The product's deploy hook reloaded the panel onto the renewed lineage.
 
     A renewal that never reloads leaves NGINX serving the expired certificate
     until the next restart, which is the exact failure the managed hook exists to
-    prevent; replacing the master instead of reloading it would drop the
+    prevent; replacing the panel instead of reloading it would drop the
     listeners the hook is supposed to leave alone.
     """
     baseline = facts.get("service") or {}
@@ -6270,7 +6270,7 @@ def require_renewal_reloaded_nginx(
     appeared = sorted(set(refreshed.get("worker_pids") or []) - set(baseline.get("worker_pids") or []))
     require(case_id, appeared,
             f"{role}: the product's deploy hook did not reload NGINX after the renewal "
-            f"(workers stayed {baseline.get('worker_pids')} for "
+            f"(nodes stayed {baseline.get('worker_pids')} for "
             f"{facts.get('reload_waited_seconds')}s)")
     require(case_id, int(refreshed.get("listeners_443") or 0) >= 1,
             f"{role}: nothing listens on 443 after the renewal reloaded NGINX")
@@ -7420,8 +7420,8 @@ def case_subscriptions(product: AioProduct) -> Dict[str, Any]:
             "REALITY host authenticates is not the one the fleet was configured with")
 
     # A subscription that loads is not yet a subscription for this cluster: the
-    # YAML has to address the Worker too, or the client would only ever reach the
-    # Master. Every name the run configured for its nodes must appear as a server.
+    # YAML has to address the Node too, or the client would only ever reach the
+    # Panel. Every name the run configured for its nodes must appear as a server.
     mihomo_servers = _require_mihomo_reaches_nodes(case_id="SUB-SERVED", mihomo=mihomo, product=product)
 
     singbox = loaded.get("singbox") or {}
@@ -7773,7 +7773,7 @@ def http_log_probe_facts(
         f"--name {name}",
         f"--path {path}",
     ]
-    # A Worker is never handed the fixture CA, so its handshake is completed
+    # A Node is never handed the fixture CA, so its handshake is completed
     # without verification: this probe asks what that role wrote down, and the
     # certificate it presents is read by the TLS cases that own that question.
     if verify:
@@ -7854,7 +7854,7 @@ def require_safe_http_logs(
     refusals = sum(int((counts.get(name) or {}).get("refusal") or 0) for name in counts)
     require(case_id, refusals >= 1,
             f"{label}no fixed refusal event was appended, so the refusal listener wrote nothing")
-    cover_lines = int(((counts.get("gowave-decoy-access.log") or {}).get("lines")) or 0)
+    cover_lines = int(((counts.get("gowave-cover-access.log") or {}).get("lines")) or 0)
     require(case_id, cover_lines >= 1,
             f"{label}the cover audit did not grow, so its silence about the marker proves nothing")
     edge_lines = int(((counts.get("gowave-edge-access.log") or {}).get("lines")) or 0)
@@ -8325,7 +8325,7 @@ def case_data_plane(
     for one host, ``MN-DP-<node>-…`` for a cluster).
 
     ``deployed_core`` is the Xray core of the node that serves this tuple, when
-    the caller can name it: in a cluster the Master and the Worker each run their
+    the caller can name it: in a cluster the Panel and the Node each run their
     own, and the client core is compared with the one whose inbound carried the
     payload rather than with whichever host happened to be interrogated.
 
@@ -8783,14 +8783,14 @@ def case_json_shapes(product: AioProduct) -> Dict[str, Any]:
     }
 
 
-DECOY_CASE_ID = "DECOY-01"
+COVER_CASE_ID = "COVER-01"
 # Every path the panel vhost is generated with, plus the two a scanner tries
 # first, plus the closed scanner set the panel vhost refuses outright. Each one
-# is answered by a management process on the panel's own name, so a camouflage
+# is answered by a management process on the panel's own name, so a cover
 # listener that answers any of them has published what the deployment really is.
 # ``/`` is deliberately absent: the cover site's own front page is served there,
 # and the case measures that separately.
-DECOY_MANAGEMENT_PATHS: Sequence[str] = (
+COVER_MANAGEMENT_PATHS: Sequence[str] = (
     "/api/",
     "/api/sub/",
     "/api/nodes",
@@ -8809,26 +8809,26 @@ DECOY_MANAGEMENT_PATHS: Sequence[str] = (
     "/actuator/health",
 )
 # A path no cover site ships, so the answer to it is the site's own 404 page.
-DECOY_MISSING_PATH = "/e2e-no-such-cover-page"
-DECOY_UNMAPPED_SNI = topology.PROBE_UNMAPPED_SNI
+COVER_MISSING_PATH = "/e2e-no-such-cover-page"
+COVER_UNMAPPED_SNI = topology.PROBE_UNMAPPED_SNI
 # Four routes times thirteen fetches, each one a process in the client container;
 # the ceiling is a hang guard, not an expectation.
-DECOY_PROBE_TIMEOUT_SECONDS = 30
-DECOY_TIMEOUT_SECONDS = 300
+COVER_PROBE_TIMEOUT_SECONDS = 30
+COVER_TIMEOUT_SECONDS = 300
 
 
-def decoy_routes() -> List[Dict[str, Any]]:
-    """The four ways a prober reaches the camouflage listener.
+def cover_routes() -> List[Dict[str, Any]]:
+    """The four ways a prober reaches the cover listener.
 
     Every route is dialled by name because the stream map keys on the SNI rather
     than on the address, and the two REALITY routes are dialled without REALITY
     authentication: that is what a scan looks like, and it is the path the product
     documents as its fallback for a client the inbound does not recognise. Only
-    the two cover names are served by the decoy listener directly.
+    the two cover names are served by the cover listener directly.
     """
-    cover = topology.COVER_APEX
+    cover = topology.COVER_DOMAIN
     return [
-        {"name": "the cover apex", "sni": cover, "url": f"https://{cover}",
+        {"name": "the cover domain", "sni": cover, "url": f"https://{cover}",
          "verified": True, "expect_san": [cover]},
         # The alias is in the certificate and answers with a redirect to the
         # apex; serving a second copy of the site would split the cover.
@@ -8842,12 +8842,12 @@ def decoy_routes() -> List[Dict[str, Any]]:
         # hostname the product was never configured with; what this route proves
         # is where the request lands, so the handshake is read without a name pin.
         {"name": "an SNI the stream map does not list",
-         "sni": DECOY_UNMAPPED_SNI, "url": f"https://{DECOY_UNMAPPED_SNI}",
+         "sni": COVER_UNMAPPED_SNI, "url": f"https://{COVER_UNMAPPED_SNI}",
          "verified": False, "expect_san": []},
     ]
 
 
-def decoy_route_facts(product: AioProduct, route: Dict[str, Any]) -> Dict[str, Any]:
+def cover_route_facts(product: AioProduct, route: Dict[str, Any]) -> Dict[str, Any]:
     """Everything one route can be asked: the site, its 404 page, and the probes."""
     host = product.require_installed()
 
@@ -8855,7 +8855,7 @@ def decoy_route_facts(product: AioProduct, route: Dict[str, Any]) -> Dict[str, A
         return host.client_http(
             f"{route['url']}{path}",
             insecure=not route["verified"],
-            timeout=DECOY_PROBE_TIMEOUT_SECONDS,
+            timeout=COVER_PROBE_TIMEOUT_SECONDS,
             **expectations,
         )
 
@@ -8866,13 +8866,13 @@ def decoy_route_facts(product: AioProduct, route: Dict[str, Any]) -> Dict[str, A
     return {
         "site": fetch("/", expect_status=200),
         "index": fetch("/index.html", expect_status=200),
-        "missing": fetch(DECOY_MISSING_PATH, expect_status=404),
+        "missing": fetch(COVER_MISSING_PATH, expect_status=404),
         "not_found": fetch("/404.html", expect_status=200),
-        "management": {path: fetch(path, expect_status=404) for path in DECOY_MANAGEMENT_PATHS},
+        "management": {path: fetch(path, expect_status=404) for path in COVER_MANAGEMENT_PATHS},
     }
 
 
-def _decoy_probe(
+def _cover_probe(
     case_id: str, route: Dict[str, Any], label: str, report: Dict[str, Any],
 ) -> Dict[str, Any]:
     """A fetch whose expectation did not hold names the route, the request and the cause."""
@@ -8880,7 +8880,7 @@ def _decoy_probe(
     require(
         case_id,
         report.get("returncode") == 0,
-        f"{route['name']}: {label} did not answer as the camouflage site does: "
+        f"{route['name']}: {label} did not answer as the cover site does: "
         f"{probe.get('error') or report.get('stderr') or 'the probe printed no report'}",
     )
     return probe
@@ -8897,7 +8897,7 @@ def require_cover_site_served(
     ``404.html`` would otherwise let every refusal below be satisfied by the
     front page.
     """
-    site = _decoy_probe(case_id, route, f"GET {route['url']}/", facts["site"])
+    site = _cover_probe(case_id, route, f"GET {route['url']}/", facts["site"])
     if route.get("redirect_to"):
         headers = site.get("headers") or {}
         require(case_id, site.get("status") in (301, 308),
@@ -8915,10 +8915,10 @@ def require_cover_site_served(
                 route["redirect_to"], "status": site.get("status"),
                 "location": headers.get("location"),
                 "san": san}
-    index = _decoy_probe(case_id, route, f"GET {route['url']}/index.html", facts["index"])
-    not_found = _decoy_probe(case_id, route, f"GET {route['url']}/404.html", facts["not_found"])
-    missing = _decoy_probe(
-        case_id, route, f"GET {route['url']}{DECOY_MISSING_PATH}", facts["missing"],
+    index = _cover_probe(case_id, route, f"GET {route['url']}/index.html", facts["index"])
+    not_found = _cover_probe(case_id, route, f"GET {route['url']}/404.html", facts["not_found"])
+    missing = _cover_probe(
+        case_id, route, f"GET {route['url']}{COVER_MISSING_PATH}", facts["missing"],
     )
     require(case_id, int(site.get("body_length") or 0) > 0,
             f"{route['name']}: the front page is empty, so the listener serves no site at all")
@@ -8938,10 +8938,10 @@ def require_cover_site_served(
         san = sorted(str(name) for name in peer.get("san") or [])
         unnamed = [name for name in route["expect_san"] if name not in san]
         require(case_id, not unnamed,
-                f"{route['name']}: the camouflage listener presented a certificate covering {san}, "
+                f"{route['name']}: the cover listener presented a certificate covering {san}, "
                 f"which does not name {unnamed}")
         require(case_id, str(peer.get("tls_version", "")).startswith("TLSv1.3"),
-                f"{route['name']}: the camouflage listener negotiated "
+                f"{route['name']}: the cover listener negotiated "
                 f"{peer.get('tls_version')!r} instead of TLSv1.3")
     return {
         "url": route["url"],
@@ -8956,14 +8956,14 @@ def require_cover_site_served(
     }
 
 
-def require_decoy_denies_management(
+def require_cover_denies_management(
     case_id: str, route: Dict[str, Any], facts: Dict[str, Any], not_found_sha: str,
 ) -> Dict[str, Any]:
     """Every management path on this route is refused with the site's own 404 page.
 
     A status alone would pass a bare NGINX error page, which is a fingerprint of
     its own, and a matching body alone would pass any path that served nothing:
-    the refusal and the document have to be the camouflage site's together.
+    the refusal and the document have to be the cover site's together.
     """
     observed: Dict[str, Any] = {}
     for path, report in facts["management"].items():
@@ -8982,13 +8982,13 @@ def require_decoy_denies_management(
 
 
 def management_control_facts(
-    product: AioProduct, case_id: str, decoy_404_sha: str,
+    product: AioProduct, case_id: str, cover_404_sha: str,
 ) -> Dict[str, Any]:
     """The management surface works, and only on its own name.
 
     Without this pair every refusal above would be vacuous: the loopback call is
     the operator's own path, and the anonymous call on the panel's name is the
-    same route a prober would try, answered by the Panel instead of the decoy.
+    same route a prober would try, answered by the Panel instead of the cover.
     """
     host = product.require_installed()
     loopback = product.host_script(panel_probe_script())
@@ -9002,7 +9002,7 @@ def management_control_facts(
     require(case_id, int(values.get("token_length") or 0) > 0,
             "the Panel login returned an empty access token")
 
-    anonymous = host.client_http(f"{PUBLIC_PANEL}/api/nodes", timeout=DECOY_PROBE_TIMEOUT_SECONDS)
+    anonymous = host.client_http(f"{PUBLIC_PANEL}/api/nodes", timeout=COVER_PROBE_TIMEOUT_SECONDS)
     probe = anonymous.get("probe") or {}
     require(case_id, anonymous.get("returncode") == 0,
             f"https://{PANEL_DOMAIN}/api/nodes could not be asked from the client: "
@@ -9010,9 +9010,9 @@ def management_control_facts(
     require(case_id, probe.get("status") in (401, 403),
             f"an anonymous /api/nodes call through the panel name answered "
             f"{probe.get('status')!r} instead of being refused")
-    require(case_id, probe.get("body_sha256") != decoy_404_sha,
-            "the anonymous management read on the panel name returned the camouflage site's 404 "
-            "page, so the panel name is answered by the decoy rather than by the Panel")
+    require(case_id, probe.get("body_sha256") != cover_404_sha,
+            "the anonymous management read on the panel name returned the cover site's 404 "
+            "page, so the panel name is answered by the cover rather than by the Panel")
     return {
         "loopback_login": values.get("login"),
         "loopback_api": values.get("api"),
@@ -9022,18 +9022,18 @@ def management_control_facts(
     }
 
 
-def decoy_isolation_contract(product: AioProduct, case_id: str) -> Dict[str, Any]:
+def cover_isolation_contract(product: AioProduct, case_id: str) -> Dict[str, Any]:
     """Every route serves one site, and none of them serves a management path.
 
-    The documents are compared across routes as well as within one: one decoy
+    The documents are compared across routes as well as within one: one cover
     vhost on one root is what makes them identical, so a route that answers with
     something else is a second surface standing in for the fallback.
     """
     observed: Dict[str, Any] = {}
     site_sha = not_found_sha = ""
     first_route = ""
-    for route in decoy_routes():
-        facts = decoy_route_facts(product, route)
+    for route in cover_routes():
+        facts = cover_route_facts(product, route)
         served = require_cover_site_served(case_id, route, facts)
         if route.get("redirect_to"):
             # The alias is one certificate and one redirect, not a second cover
@@ -9049,20 +9049,20 @@ def decoy_isolation_contract(product: AioProduct, case_id: str) -> Dict[str, Any
             require(case_id, served["site_sha256"] == site_sha,
                     f"{route['name']}: GET {route['url']}/ served a different document than "
                     f"{first_route} did ({served['site_sha256']} vs {site_sha}), so this route does "
-                    "not terminate on the camouflage site the product rendered")
+                    "not terminate on the cover site the product rendered")
             require(case_id, served["not_found_sha256"] == not_found_sha,
                     f"{route['name']}: the 404 page differs from the one {first_route} serves "
                     f"({served['not_found_sha256']} vs {not_found_sha}), so the two routes do not "
                     "share the cover site's root")
         observed[route["name"]] = {
             **served,
-            "management": require_decoy_denies_management(case_id, route, facts, not_found_sha),
+            "management": require_cover_denies_management(case_id, route, facts, not_found_sha),
         }
     control = management_control_facts(product, case_id, not_found_sha)
     return {
         "routes": observed,
-        "management_paths": list(DECOY_MANAGEMENT_PATHS),
-        "missing_path": DECOY_MISSING_PATH,
+        "management_paths": list(COVER_MANAGEMENT_PATHS),
+        "missing_path": COVER_MISSING_PATH,
         "management": control,
     }
 
@@ -9075,7 +9075,7 @@ def require_http01_answers_without_redirect(product: AioProduct, case_id: str) -
     ACME webroot exists to avoid. The token is written by the run and removed
     afterwards; its content is the only thing the check needs.
     """
-    cover = topology.COVER_APEX
+    cover = topology.COVER_DOMAIN
     token = f"e2e-http01-{os.getpid()}"
     path = f"/var/www/gowave-acme/.well-known/acme-challenge/{token}"
     written = product.host_script(
@@ -9090,7 +9090,7 @@ def require_http01_answers_without_redirect(product: AioProduct, case_id: str) -
         for name in (cover, f"www.{cover}"):
             report = product.require_installed().client_http(
                 f"http://{name}/.well-known/acme-challenge/{token}",
-                timeout=DECOY_PROBE_TIMEOUT_SECONDS,
+                timeout=COVER_PROBE_TIMEOUT_SECONDS,
             )
             probe = report.get("probe") or {}
             require(case_id, report.get("returncode") == 0,
@@ -9107,8 +9107,8 @@ def require_http01_answers_without_redirect(product: AioProduct, case_id: str) -
     return facts
 
 
-def case_decoy(product: AioProduct) -> Dict[str, Any]:
-    """DECOY-01: the camouflage listener hands out a site, never a management interface.
+def case_cover(product: AioProduct) -> Dict[str, Any]:
+    """COVER-01: the cover listener hands out a site, never a management interface.
 
     A REALITY deployment is found by scanning its address: the probe asks for a
     name, gets a certificate and then asks it for ``/api/``. The product answers
@@ -9116,15 +9116,15 @@ def case_decoy(product: AioProduct) -> Dict[str, Any]:
     with the site's own 404 page — the panel, the subscription API and the
     transport paths only exist behind the panel's own name.
 
-    The case reads every one of those paths on the cover apex, on its ``www``, on
+    The case reads every one of those paths on the cover domain, on its ``www``, on
     the REALITY name without REALITY authentication, and on a name the stream map
     does not list, from the Control Machine; and it proves the paths are real
     management routes by calling them on the host and on the panel's name, where
     they do answer. The alias is read as a redirect, and an HTTP-01 token is
     served by both cover names over port 80 without a redirect.
     """
-    facts = decoy_isolation_contract(product, DECOY_CASE_ID)
-    facts["http01"] = require_http01_answers_without_redirect(product, DECOY_CASE_ID)
+    facts = cover_isolation_contract(product, COVER_CASE_ID)
+    facts["http01"] = require_http01_answers_without_redirect(product, COVER_CASE_ID)
     return facts
 
 
@@ -9306,7 +9306,7 @@ def vision_route_contract(
     The traffic legs are what tell the contour from a plausible dump. A client
     that trusts only the run's CA fetches the delegated name over 443: the
     certificate it receives has to name the domain, because the stream sends that
-    name to the inbound, which terminates TLS with its own lineage — the decoy
+    name to the inbound, which terminates TLS with its own lineage — the cover
     and the REALITY listeners hold the other lineups. The same page is then asked
     for directly on the fallback port twice: with the PROXY v1 line it must be
     the document the routed leg served, and without it must not be served at all.
@@ -9450,13 +9450,13 @@ def vision_route_contract(
         "fallback served a plain HTTP client as if the inbound had spoken for it",
     )
 
-    cover = topology.COVER_APEX
-    decoy = _vision_fetch(case_id, label, client_http, cover, "/", 200)
+    cover = topology.COVER_DOMAIN
+    cover = _vision_fetch(case_id, label, client_http, cover, "/", 200)
     require(
         case_id,
-        decoy.get("body_sha256") == routed_sha,
-        f"https://{cover}/ serves {decoy.get('body_sha256')} while the Vision route serves "
-        f"{routed_sha}, so the fallback does not hand out the camouflage site the decoy renders",
+        cover.get("body_sha256") == routed_sha,
+        f"https://{cover}/ serves {cover.get('body_sha256')} while the Vision route serves "
+        f"{routed_sha}, so the fallback does not hand out the cover site the cover renders",
     )
 
     management = _vision_fetch(case_id, label, client_http, domain, "/api/nodes", 404)
@@ -9467,7 +9467,7 @@ def vision_route_contract(
     evidence["proxied_sha256"] = proxied.get("sha256")
     evidence["bare_status"] = bare_status
     evidence["bare_sha256"] = bare.get("sha256")
-    evidence["decoy_sha256"] = decoy.get("body_sha256")
+    evidence["cover_sha256"] = cover.get("body_sha256")
     evidence["management_status"] = management.get("status")
     return evidence
 
@@ -9487,7 +9487,7 @@ def case_vision_route(product: AioProduct) -> Dict[str, Any]:
     """
     host = product.require_installed()
     evidence = vision_route_contract(
-        VISION_ROUTE_CASE_ID, "the Master", topology.VISION_DOMAIN, bool(product.vision),
+        VISION_ROUTE_CASE_ID, "the Panel", topology.VISION_DOMAIN, bool(product.vision),
         product.host_script, host.client_http,
     )
     # The route's other half is the count it belongs to: a contour that reached
@@ -9500,7 +9500,7 @@ def case_vision_route(product: AioProduct) -> Dict[str, Any]:
             VISION_ROUTE_CASE_ID,
             panel_probe(product, VISION_ROUTE_CASE_ID, "cluster"),
         ),
-        (("master", None, product.inbound_count),),
+        (("panel", None, product.inbound_count),),
         # Only a data-plane client owes a runtime case per endpoint: sing-box
         # reads the whole `/singbox` document instead of traversing an inbound.
         len(matrix.clients(product.matrix, data_plane_only=True)),
@@ -11855,7 +11855,7 @@ def installer_pin(product: AioProduct) -> Dict[str, str]:
     ``GOWAVE_NODE_INSTALLER_COMMIT`` and compare the URL against that same
     literal, so a pin bumped in the product went unnoticed: the fixture answered
     its own question. The expectation now comes from the table the product, the
-    streamed Worker script and this harness all read, so a product pin and the
+    streamed Node script and this harness all read, so a product pin and the
     harness cannot disagree.
     """
     import re
@@ -11874,7 +11874,7 @@ def installer_pin(product: AioProduct) -> Dict[str, str]:
 
 
 def case_pinned_installer_hosts(product: AioProduct) -> Dict[str, Any]:
-    """``PINNED-INSTALLER-HOSTS``: the pinned Worker installer URL order is GitHub first,
+    """``PINNED-INSTALLER-HOSTS``: the pinned Node installer URL order is GitHub first,
     then jsDelivr.
 
     The `pinned_node_installer_urls` function is sourced with no pin in the
@@ -12198,10 +12198,10 @@ def cases(
         # traffic so a reload it caused can never be read as a data-plane fault.
         Case(NGX_CONFIG_CASE_ID, "aio", lambda context: case_nginx_config(product),
              timeout_seconds=NGX_CONFIG_TIMEOUT_SECONDS),
-        # The decoy only reads the public surface and reloads nothing, so it is
+        # The cover only reads the public surface and reloads nothing, so it is
         # measured here, while no case has changed the tree or the lineage yet.
-        Case(DECOY_CASE_ID, "aio", lambda context: case_decoy(product),
-             timeout_seconds=DECOY_TIMEOUT_SECONDS),
+        Case(COVER_CASE_ID, "aio", lambda context: case_cover(product),
+             timeout_seconds=COVER_TIMEOUT_SECONDS),
         # The Vision contour is read the same way: the running map and socket
         # table, then the delegated name over 443 and its fallback over the
         # loopback. Nothing here writes, so it stays with the other read-only
@@ -12316,7 +12316,7 @@ def cases(
         Case("AIO-NEG-ACME", "aio", lambda context: case_acme_fail_closed(product), timeout_seconds=300),
         # The same refusal table, read from the three copies of the function that
         # makes it: the install case proves the installer stops, this one proves
-        # the Master's copy and the Worker's two copies stop for the same inputs
+        # the Panel's copy and the Node's two copies stop for the same inputs
         # and accept the same allowlist.
         Case(acme_mode.CASE_ID, "aio",
              lambda context: acme_mode.case_arbitrary_directory_is_refused(product, context),
@@ -12524,7 +12524,7 @@ def cases(
         Case(ownership.CASE_ID, "aio",
              lambda context: ownership.case_panel_sysctl_is_not_adopted(product, context),
              timeout_seconds=300),
-        # The Worker paths this install would remove on rollback: the shipped
+        # The Node paths this install would remove on rollback: the shipped
         # preflight and its record are driven over a scratch root, so a unit
         # file, a binary directory and a symlink this install did not write are
         # refused before anything is touched.
@@ -12556,12 +12556,12 @@ def cases(
              lambda context: mutation_baseline.case_panel_mutation_targets_are_restored(
                  product, context),
              timeout_seconds=300),
-        # The journal an interrupted Worker install leaves behind: the writer,
+        # The journal an interrupted Node install leaves behind: the writer,
         # the mark that closes it and the reconcile the next entrypoint runs are
         # all the product's, driven over a scratch root, so a run killed before
         # its before-image was restored is discovered rather than built upon.
-        Case(worker_journal.CASE_ID, "aio",
-             lambda context: worker_journal.case_panel_journal_is_reconciled(
+        Case(node_journal.CASE_ID, "aio",
+             lambda context: node_journal.case_panel_journal_is_reconciled(
                  product, context),
              timeout_seconds=300),
         # What the packages that install pulled in left behind: the baseline is
@@ -12586,19 +12586,19 @@ def cases(
                  product, context),
              timeout_seconds=300),
         # The end of that transaction: both compensation sides are recorded, and
-        # a transaction is only rolled back once the Worker host and the Panel API
-        # have each verified. The Worker is a stub script, the API is the
+        # a transaction is only rolled back once the Node host and the Panel API
+        # have each verified. The Node is a stub script, the API is the
         # product's own rollback over a journal this case wrote.
         Case(rollback_sides.CASE_ID, "aio",
-             lambda context: rollback_sides.case_worker_and_api_rollback_are_both_required(
+             lambda context: rollback_sides.case_node_and_api_rollback_are_both_required(
                  product, context),
              timeout_seconds=300),
         # The same transaction from the other end: the operator's own node add
-        # against an address whose sshd never answers. The Master registers, then
+        # against an address whose sshd never answers. The Panel registers, then
         # recovers, and the case reads the journal, the state snapshot, the Panel
         # inventory and the lock it was left with.
         Case(negative_journal.CASE_ID, "aio",
-             lambda context: negative_journal.case_partial_worker_install_leaves_no_committed_journal(
+             lambda context: negative_journal.case_partial_node_install_leaves_no_committed_journal(
                  product, context),
              timeout_seconds=900),
         # The end of the same transaction: the temporary key is revoked on the

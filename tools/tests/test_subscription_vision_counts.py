@@ -15,7 +15,7 @@ class TestSubscriptionVisionCounts(unittest.TestCase):
         self.assertEqual(expected_proxy_count(), 10)
         self.assertEqual(expected_proxy_count(vision_count=0), 10)
 
-    def test_master_only_or_worker_only_vision_adds_one_endpoint(self):
+    def test_panel_only_or_node_only_vision_adds_one_endpoint(self):
         self.assertEqual(expected_proxy_count(vision_count=1), 11)
 
     def test_both_vision_domains_add_two_endpoints(self):
@@ -33,7 +33,7 @@ class TestSubscriptionVisionCounts(unittest.TestCase):
 
     def test_a_panel_only_plan_delivers_one_traffic_plane(self):
         # A Panel-only host deploys no local traffic plane, so its subscription
-        # carries only the Worker's five default endpoints (six with Vision).
+        # carries only the Node's five default endpoints (six with Vision).
         self.assertEqual(expected_proxy_count(node_count=1), 5)
         self.assertEqual(expected_proxy_count(vision_count=1, node_count=1), 6)
 
@@ -42,7 +42,7 @@ class TestSubscriptionVisionCounts(unittest.TestCase):
         self.assertEqual(installed_node_count("all-in-one"), 2)
 
     def test_vision_count_cannot_exceed_the_deployed_planes(self):
-        # The Panel-only Master carries no traffic plane, so a Master Vision
+        # The Panel-only Panel carries no traffic plane, so a Panel Vision
         # domain cannot be counted there; only one per deployed node exists.
         with self.assertRaises(ValueError):
             expected_proxy_count(vision_count=2, node_count=1)

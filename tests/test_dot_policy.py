@@ -486,12 +486,12 @@ class TestDotPolicyDocumentation(unittest.TestCase):
         self.assertIn("DNSSEC", section)
 
     def test_both_installers_pass_the_policy_to_the_shared_helper(self):
-        master = (REPO_ROOT / "modules" / "security.sh").read_text(encoding="utf-8")
-        worker = (REPO_ROOT / "gowave-node-auto.sh").read_text(encoding="utf-8")
-        self.assertIn('local policy="${GOWAVE_DOT_POLICY:-best-effort}"', master)
-        self.assertIn('local policy="${GOWAVE_DOT_POLICY:-best-effort}"', worker)
-        self.assertIn("--prepare-dns", master)
-        self.assertIn("--prepare-dns", worker)
+        panel = (REPO_ROOT / "modules" / "security.sh").read_text(encoding="utf-8")
+        node = (REPO_ROOT / "gowave-node-auto.sh").read_text(encoding="utf-8")
+        self.assertIn('local policy="${GOWAVE_DOT_POLICY:-best-effort}"', panel)
+        self.assertIn('local policy="${GOWAVE_DOT_POLICY:-best-effort}"', node)
+        self.assertIn("--prepare-dns", panel)
+        self.assertIn("--prepare-dns", node)
 
 
 if __name__ == "__main__":

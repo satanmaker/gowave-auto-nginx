@@ -66,7 +66,7 @@ activate_production_nginx() (
     local -a paths=(
         "$root/nginx.conf"
         "$root/stream-enabled/gowave-stream.conf" "$root/conf.d/gowave-http.conf"
-        "$root/conf.d/gowave-panel.conf" "$root/conf.d/gowave-decoy.conf"
+        "$root/conf.d/gowave-panel.conf" "$root/conf.d/gowave-cover.conf"
         "$root/conf.d/gowave-vision-fallback.conf"
     )
     if [[ ! -e "$root/modules-enabled/50-mod-stream.conf" && ! -L "$root/modules-enabled/50-mod-stream.conf" ]]; then
@@ -102,7 +102,7 @@ activate_production_nginx() (
        generate_stream_config "$panel" "$reality" "$root/stream-enabled/gowave-stream.conf" /proc/net/if_inet6 "$vision" "$cover" "$mode" &&
        generate_production_http_vhost "$panel" "$reality" "$root/conf.d/gowave-http.conf" /proc/net/if_inet6 "$vision" "$cover" &&
        generate_panel_https_vhost "$panel" "$root/conf.d/gowave-panel.conf" nginx "$panel_live" &&
-       generate_decoy_vhost "$reality" "$root/conf.d/gowave-decoy.conf" nginx "$COVER_REALITY_ROOT" "$cover" "$reality_live" &&
+       generate_cover_vhost "$reality" "$root/conf.d/gowave-cover.conf" nginx "$COVER_REALITY_ROOT" "$cover" "$reality_live" &&
        { [[ "$mode" != all-in-one || -z "$vision" ]] || generate_vision_fallback_vhost "$vision" "$root/conf.d/gowave-vision-fallback.conf"; } &&
        reload_nginx_strict; then
         trap - HUP INT TERM
@@ -508,7 +508,7 @@ cmd_install() {
     # `read` under `set -e`: it exits 1 with nothing on either stream.
     if [[ ! -t 0 ]]; then
         local missing="" index
-        local -a argument_names=("the panel or worker name" "the camouflage name" "the acme email")
+        local -a argument_names=("the panel domain" "the REALITY domain" "the acme email")
         for index in 0 1 2; do
             if [[ -z "${GOWAVE_INSTALL_POSITIONAL[$index]:-}" ]]; then
                 missing+="${missing:+, }${argument_names[$index]}"
@@ -541,21 +541,21 @@ cmd_install() {
         read -r -p "Enter GoWave Panel domain (e.g. vpn.example.com): " panel_domain
     fi
     if [[ -z "$reality_domain" ]]; then
-        read -r -p "Enter REALITY camouflage domain (e.g. cdn.example.com): " reality_domain
+        read -r -p "Enter REALITY domain (e.g. cdn.example.com): " reality_domain
     fi
     if [[ -z "$admin_email" ]]; then
         read -r -p "Enter Let's Encrypt admin email: " admin_email
     fi
     if [[ -z "$vision_domain" ]] && [[ -t 0 ]] && [[ ${#GOWAVE_INSTALL_POSITIONAL[@]} -eq 0 ]] && [[ "$install_mode" == "all-in-one" ]]; then
         local enable_vision="n"
-        read -r -p "Configure optional VLESS + XTLS Vision? (requires a dedicated 3rd domain/subdomain) [y/N]: " enable_vision
+        read -r -p "Configure optional VLESS TLS Vision? (requires a dedicated 3rd domain/subdomain) [y/N]: " enable_vision
         if [[ "$enable_vision" =~ ^[Yy]$ ]]; then
             read -r -p "Enter Vision domain (e.g. vision.example.com): " vision_domain
         fi
     fi
     # The required-input contract is pure shell, so it runs before any tool is
     # installed, before NGINX is stopped and before any managed path is written.
-    # The camouflage probe that follows does need a handful of tools that
+    # The REALITY domain probe that follows does need a handful of tools that
     # install_prerequisites would install later; get them first so a bare host
     # fails for a product reason rather than a missing interpreter.
     CURRENT_STEP="install: input contract"
@@ -631,14 +631,14 @@ cmd_install() {
     fi
     record_certificate_lineages "$STATE_FILE" "$panel_live" "$reality_live" "$vision_live" || return 1
 
-    # The camouflage apex is an owned name the operator selected through
+    # The cover domain is an owned name the operator selected through
     # GOWAVE_COVER_DOMAIN -- documented non-interactive input, and what the
     # wizard's reviewed plan sets. It is never derived from the Panel domain's
     # suffix: the old last-two-label guess asked for a certificate for whatever
     # zone the Panel happened to sit in. A deployment that selects no cover
     # apex serves no cover site, and says so instead of guessing one.
     local cover_domain="" cover_server_ip="" cover_server_ipv6="" cover_names=""
-    # A host that predates the explicit record keeps the cover apex its own decoy
+    # A host that predates the explicit record keeps the cover domain its own cover
     # vhost serves: the migration preview named it and the operator confirmed it.
     # Only an unselected input is filled -- a run that chooses a cover, including
     # the reviewed plan that chooses none, is never overridden.
@@ -653,7 +653,7 @@ cmd_install() {
     if [[ -n "$cover_domain" ]]; then
         cover_names=$(cover_site_names "$cover_domain") || return 1
     fi
-    record_domain_ownership "$STATE_FILE" master "$panel_domain" "$reality_domain" \
+    record_domain_ownership "$STATE_FILE" panel "$panel_domain" "$reality_domain" \
         "$vision_domain" "$cover_domain" "${GOWAVE_COVER_WWW:-no}" || return 1
 
     if [[ "$install_mode" == "panel-only" ]]; then
@@ -666,16 +666,16 @@ cmd_install() {
     echo "Panel Domain:   $panel_domain"
     echo "Reality Domain: $reality_domain"
     if [[ "$install_mode" == "panel-only" ]]; then
-        echo "Traffic Plane:  Disabled (Panel and static decoy only)"
+        echo "Traffic Plane:  Disabled (Panel and static cover only)"
     elif [[ -n "$vision_domain" ]]; then
-        echo "Vision Domain:  $vision_domain (Optional VLESS + XTLS Vision enabled)"
+        echo "Vision Domain:  $vision_domain (Optional VLESS TLS Vision enabled)"
     else
-        echo "XTLS Domain:  Disabled (default 5-inbound configuration, including Hysteria2 on UDP/443)"
+        echo "Vision Domain:  Disabled (default 5-inbound configuration, including Hysteria2 on UDP/443)"
     fi
     if [[ -n "$cover_domain" ]]; then
-        echo "Cover Site:     ${cover_names//$'\n'/, } — camouflage website on the selected apex"
+        echo "Cover Site:     ${cover_names//$'\n'/, } — cover site on the selected cover domain"
     else
-        echo "Cover Site:     Disabled (no cover apex selected)"
+        echo "Cover Site:     Disabled (no cover domain selected)"
     fi
 
     # Step 1: Preflight Environment Inspection
@@ -834,8 +834,8 @@ cmd_install() {
             "${certbot_extra_args[@]}" \
             || return 1
 
-        echo "Acquiring Let's Encrypt TLS certificate for REALITY decoy ($reality_domain)..."
-        # The camouflage certificate also covers the cover names the operator
+        echo "Acquiring Let's Encrypt TLS certificate for REALITY cover ($reality_domain)..."
+        # The REALITY certificate also covers the cover names the operator
         # selected, so one lineage serves both the probe fallback and the landing
         # page. The alias join is a choice recorded in the plan, not an assumption.
         local reality_cert_args=(-d "$reality_domain")
@@ -959,7 +959,7 @@ cmd_install() {
         verify_node_mtls_health "$secret_key" 3002
         # The answer is about the route this node's traffic leaves from, and it
         # is asked once the node serves. The name follows it, in the same order a
-        # Worker takes, and both are read before the registration below.
+        # Node takes, and both are read before the registration below.
         # A rerun keeps the name the deployment recorded: a second name would be
         # a second node, and the Panel refuses a second node by the same name.
         local recorded_name=""
@@ -1116,7 +1116,7 @@ def stored_credentials(path):
     return values
 
 
-PROFILE_NAME = f"GoWave MVP Unified Profile - {local_node_name}"
+PROFILE_NAME = f"GoWave Node {local_node_name} Profile"
 
 existing_cc = "bbr"
 existing_state = {}
@@ -1367,7 +1367,7 @@ install_finish() {
                 if (( ${#RESUME_STOPPED_NODES[@]} > 0 )); then
                     resume_stopped=1
                     # Read the held rows while the plan still holds every node,
-                    # so the summary names the Worker it was removed from.
+                    # so the summary names the Node it was removed from.
                     GOWAVE_HELD_NODES=()
                     while IFS= read -r held_row; do
                         [[ -n "$held_row" ]] && GOWAVE_HELD_NODES+=("$held_row")
@@ -1416,9 +1416,9 @@ install_finish() {
             return "$onboard_rc"
         fi
         echo ""
-        # Aggregate Worker security reports onto the Master
-        echo "Aggregating security reports from Workers..."
-        aggregate_worker_security_reports || echo "Warning: security report aggregation had issues; see above." >&2
+        # Aggregate Node security reports onto the Panel
+        echo "Aggregating security reports from Nodes..."
+        aggregate_node_security_reports || echo "Warning: security report aggregation had issues; see above." >&2
     fi
 
     # Node onboarding above writes the database through the Panel, after the
@@ -1668,8 +1668,8 @@ resume_recorded_panel() {
 # Compensate a failed `node add` on both sides and record what each one reached.
 #
 # The Panel API rollback is the writer that finalizes the journal as
-# NODE_ADD_ROLLED_BACK, and it runs on the Master while the Worker restore runs
-# on another host: a Worker failure discovered after the API side succeeded would
+# NODE_ADD_ROLLED_BACK, and it runs on the Panel while the Node restore runs
+# on another host: a Node failure discovered after the API side succeeded would
 # otherwise leave a transaction recorded as rolled back over a host that was
 # never put back. Both sides are attempted, both verdicts are written into the
 # journal by modules.recovery, and the operation is reported INCOMPLETE unless
@@ -1679,20 +1679,20 @@ finalize_failed_node_add() {
     local name="$1"
     local ip="$2"
     local ssh_port="$3"
-    local worker_domain="$4"
+    local node_domain="$4"
     local reality_domain="$5"
     local ssh_user="$6"
     local acme_tx_id="$7"
-    local worker_status="INCOMPLETE"
+    local node_status="INCOMPLETE"
     local api_status="INCOMPLETE"
 
     if ACME_TX_ID="$acme_tx_id" PANEL_IP="$panel_ip" PANEL_IPV6="$panel_ipv6" NODE_PORT="$node_port" SSH_KNOWN_HOSTS="$known_hosts" \
         VISION_DOMAIN="$vision_domain" \
-        GOWAVE_WORKER_LEASE_TOKEN="${GOWAVE_WORKER_LEASE_TOKEN:-}" \
-        "$SCRIPT_DIR/gowave-node-auto.sh" remote_rollback "$ip" "$ssh_port" "$worker_domain" "$reality_domain" "$ssh_user"; then
-        worker_status="ROLLED_BACK"
+        GOWAVE_NODE_LEASE_TOKEN="${GOWAVE_NODE_LEASE_TOKEN:-}" \
+        "$SCRIPT_DIR/gowave-node-auto.sh" remote_rollback "$ip" "$ssh_port" "$node_domain" "$reality_domain" "$ssh_user"; then
+        node_status="ROLLED_BACK"
     else
-        echo "CRITICAL: Remote Worker host rollback failed; manual inspection required." >&2
+        echo "CRITICAL: Remote Node host rollback failed; manual inspection required." >&2
     fi
 
     if PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c "
@@ -1705,37 +1705,37 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
         echo "CRITICAL: API rollback incomplete; recovery journal requires operator attention." >&2
     fi
 
-    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$JOURNAL_FILE" "$worker_status" "$api_status" <<'PY'
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$JOURNAL_FILE" "$node_status" "$api_status" <<'PY'
 from modules.recovery import record_rollback_sides
 import sys
 
-journal_path, worker_status, api_status = sys.argv[1:]
-record_rollback_sides(journal_path, worker_status, api_status)
+journal_path, node_status, api_status = sys.argv[1:]
+record_rollback_sides(journal_path, node_status, api_status)
 PY
     then
-        echo "CRITICAL: the rollback outcome for Worker '$name' could not be recorded; the recovery journal was not rewritten." >&2
+        echo "CRITICAL: the rollback outcome for Node '$name' could not be recorded; the recovery journal was not rewritten." >&2
         return 1
     fi
 
-    if [[ "$worker_status" != "ROLLED_BACK" || "$api_status" != "ROLLED_BACK" ]]; then
-        echo "CRITICAL: Node add '$name' is INCOMPLETE: Worker $worker_status, Panel API $api_status; both sides recorded in $JOURNAL_FILE." >&2
-        echo "CRITICAL: Rollback failed for Worker '$name'; recovery journal retained." >&2
+    if [[ "$node_status" != "ROLLED_BACK" || "$api_status" != "ROLLED_BACK" ]]; then
+        echo "CRITICAL: Node add '$name' is INCOMPLETE: Node $node_status, Panel API $api_status; both sides recorded in $JOURNAL_FILE." >&2
+        echo "CRITICAL: Rollback failed for Node '$name'; recovery journal retained." >&2
         return 1
     fi
-    echo "Node add '$name' rolled back: Worker and Panel API both verified." >&2
+    echo "Node add '$name' rolled back: Node and Panel API both verified." >&2
     return 0
 }
 
 # Resolves `node add` inputs: each field starts from its GOWAVE_* variable, a
 # non-empty positional overwrites it, and the result is validated by the same
 # contract the positional path uses. An empty variable is the same as unset.
-# The Worker secret is not an input of this command — it is read from the
+# The Node secret is not an input of this command — it is read from the
 # Panel's .env and handed to the remote side over stdin — so this contract
 # cannot introduce it into argv or the environment.
 resolve_node_inputs() {
     NODE_INPUT_NAME="${GOWAVE_NODE_NAME:-}"
     NODE_INPUT_ADDRESS="${GOWAVE_NODE_IP:-}"
-    NODE_INPUT_WORKER_DOMAIN="${GOWAVE_WORKER_DOMAIN:-}"
+    NODE_INPUT_NODE_DOMAIN="${GOWAVE_NODE_DOMAIN:-}"
     NODE_INPUT_REALITY_DOMAIN="${GOWAVE_REALITY_DOMAIN:-}"
     NODE_INPUT_SSH_USER="${GOWAVE_SSH_USER:-root}"
     NODE_INPUT_SSH_PORT="${GOWAVE_SSH_PORT:-22}"
@@ -1743,7 +1743,7 @@ resolve_node_inputs() {
 
     if [[ -n "${1:-}" ]]; then NODE_INPUT_NAME="$1"; fi
     if [[ -n "${2:-}" ]]; then NODE_INPUT_ADDRESS="$2"; fi
-    if [[ -n "${3:-}" ]]; then NODE_INPUT_WORKER_DOMAIN="$3"; fi
+    if [[ -n "${3:-}" ]]; then NODE_INPUT_NODE_DOMAIN="$3"; fi
     if [[ -n "${4:-}" ]]; then NODE_INPUT_REALITY_DOMAIN="$4"; fi
     if [[ -n "${5:-}" ]]; then NODE_INPUT_SSH_USER="$5"; fi
     if [[ -n "${6:-}" ]]; then NODE_INPUT_SSH_PORT="$6"; fi
@@ -1755,7 +1755,7 @@ resolve_node_inputs() {
     NODE_INPUT_NAME=$(preflight_normalize_node_name "$NODE_INPUT_NAME")
 
     preflight_require_inputs node \
-        "$NODE_INPUT_NAME" "$NODE_INPUT_ADDRESS" "$NODE_INPUT_WORKER_DOMAIN" \
+        "$NODE_INPUT_NAME" "$NODE_INPUT_ADDRESS" "$NODE_INPUT_NODE_DOMAIN" \
         "$NODE_INPUT_REALITY_DOMAIN" "$NODE_INPUT_SSH_USER" "$NODE_INPUT_SSH_PORT" \
         "$NODE_INPUT_VISION_DOMAIN"
 }
@@ -1798,9 +1798,9 @@ cmd_node() {
             acquire_lock
             # A zero-argument invocation keeps its usage hint; when inputs were
             # supplied, the contract below is what names a missing field.
-            if (( ${#positional_args[@]} == 0 )) && [[ -z "${GOWAVE_NODE_NAME:-}${GOWAVE_NODE_IP:-}${GOWAVE_WORKER_DOMAIN:-}${GOWAVE_REALITY_DOMAIN:-}" ]]; then
-                echo "Usage: gowave-auto.sh node add [--vision-domain <domain>] <worker-name> <worker-ip> <worker-domain> <reality-domain> [ssh-user] [ssh-port]" >&2
-                echo "Every input may also come from GOWAVE_NODE_NAME, GOWAVE_NODE_IP, GOWAVE_WORKER_DOMAIN, GOWAVE_REALITY_DOMAIN, GOWAVE_SSH_USER, GOWAVE_SSH_PORT and GOWAVE_VISION_DOMAIN." >&2
+            if (( ${#positional_args[@]} == 0 )) && [[ -z "${GOWAVE_NODE_NAME:-}${GOWAVE_NODE_IP:-}${GOWAVE_NODE_DOMAIN:-}${GOWAVE_REALITY_DOMAIN:-}" ]]; then
+                echo "Usage: gowave-auto.sh node add [--vision-domain <domain>] <node-name> <node-ip> <node-domain> <reality-domain> [ssh-user] [ssh-port]" >&2
+                echo "Every input may also come from GOWAVE_NODE_NAME, GOWAVE_NODE_IP, GOWAVE_NODE_DOMAIN, GOWAVE_REALITY_DOMAIN, GOWAVE_SSH_USER, GOWAVE_SSH_PORT and GOWAVE_VISION_DOMAIN." >&2
                 return 1
             fi
             resolve_node_inputs \
@@ -1809,7 +1809,7 @@ cmd_node() {
                 "$vision_domain" || return $?
             local name="$NODE_INPUT_NAME"
             local ip="$NODE_INPUT_ADDRESS"
-            local worker_domain="$NODE_INPUT_WORKER_DOMAIN"
+            local node_domain="$NODE_INPUT_NODE_DOMAIN"
             local reality_domain="$NODE_INPUT_REALITY_DOMAIN"
             local ssh_user="$NODE_INPUT_SSH_USER"
             local ssh_port="$NODE_INPUT_SSH_PORT"
@@ -1825,14 +1825,14 @@ cmd_node() {
                 return 1
             fi
             local node_port=3002
-            local acme_tx_id="worker_install_$(date +%s)_${BASHPID}"
+            local acme_tx_id="node_install_$(date +%s)_${BASHPID}"
 
             if [[ "$ip" == "$panel_ip" || "$ip" == "127.0.0.1" ]]; then
-                log_warn "Worker IP matches PANEL_IP or 127.0.0.1; enforcing NODE_PORT=3002 to avoid collision with Panel on 3000."
+                log_warn "Node IP matches PANEL_IP or 127.0.0.1; enforcing NODE_PORT=3002 to avoid collision with Panel on 3000."
                 node_port=3002
             fi
 
-            echo "Provisioning Distributed Worker '$name' ($ip)..."
+            echo "Provisioning Distributed Node '$name' ($ip)..."
 
             # 1. Read admin credentials
             local admin_user="admin" admin_pass=""
@@ -1855,7 +1855,7 @@ import ipaddress, sys
 try:
     ipaddress.ip_address(sys.argv[1])
 except ValueError as exc:
-    raise SystemExit(f"Invalid Worker IP address: {exc}")
+    raise SystemExit(f"Invalid Node IP address: {exc}")
 PY
             local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
             local host_key="$ip"
@@ -1868,19 +1868,19 @@ PY
                 return 1
             fi
 
-            # Resolve the local Worker secret before creating any API-side effects.
+            # Resolve the local Node secret before creating any API-side effects.
             # A local config/read failure must not strand a partially registered node.
             local secret_key
             if ! secret_key=$(extract_secret_key "$GOWAVE_DIR"); then
-                echo "Error: unable to extract the Worker secret; no API changes were made." >&2
+                echo "Error: unable to extract the Node secret; no API changes were made." >&2
                 return 1
             fi
 
-            # Resolve the Worker's actual primary certificate lineage before
+            # Resolve the Node's actual primary certificate lineage before
             # creating the Panel profile so adopted suffixed lineages are
             # referenced directly without any Vision lookup.
-            local worker_primary_cert_dir="${GOWAVE_WORKER_PRIMARY_CERT_DIR:-}"
-            if [[ -z "$worker_primary_cert_dir" ]]; then
+            local node_primary_cert_dir="${GOWAVE_NODE_PRIMARY_CERT_DIR:-}"
+            if [[ -z "$node_primary_cert_dir" ]]; then
                 local probe_out="" probe_rc=0
                 probe_out=$(
                     GOWAVE_ACME_SERVER="${GOWAVE_ACME_SERVER:-}" \
@@ -1888,32 +1888,32 @@ PY
                     GOWAVE_ACME_TEST_CA_FILE="${GOWAVE_ACME_TEST_CA_FILE:-}" \
                     GOWAVE_ACME_TEST_CA_SHA256="${GOWAVE_ACME_TEST_CA_SHA256:-}" \
                     SSH_KNOWN_HOSTS="$known_hosts" \
-                    "$SCRIPT_DIR/gowave-node-auto.sh" probe_primary_lineage "$ip" "$ssh_port" "$worker_domain" "$ssh_user" 2>/dev/null
+                    "$SCRIPT_DIR/gowave-node-auto.sh" probe_primary_lineage "$ip" "$ssh_port" "$node_domain" "$ssh_user" 2>/dev/null
                 ) || probe_rc=$?
                 if (( probe_rc == 2 )); then
-                    echo "Error: Worker primary certificate lineage validation failed before Panel association." >&2
+                    echo "Error: Node primary certificate lineage validation failed before Panel association." >&2
                     return 1
                 fi
                 if (( probe_rc == 0 )) && [[ "$probe_out" == /etc/letsencrypt/live/* ]]; then
-                    worker_primary_cert_dir="$probe_out"
+                    node_primary_cert_dir="$probe_out"
                 else
-                    worker_primary_cert_dir="/etc/letsencrypt/live/$worker_domain"
+                    node_primary_cert_dir="/etc/letsencrypt/live/$node_domain"
                 fi
             fi
 
             # 2. Register the node using argv for data and FD 3 for the password.
             # User-controlled values are never interpolated into Python source.
             local register_rc=0
-            if [[ -n "${worker_progress_host:-}" ]]; then
-                ssh_bootstrap_phase_notice registration "$worker_progress_host"
+            if [[ -n "${node_progress_host:-}" ]]; then
+                ssh_bootstrap_phase_notice registration "$node_progress_host"
             fi
             PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" \
                 XRAY_SERVER_VERSION="${XRAY_SERVER_VERSION:-}" \
                 GOWAVE_MIHOMO_X25519="${GOWAVE_MIHOMO_X25519:-}" \
                 GOWAVE_REALITY_FINGERPRINT="${GOWAVE_REALITY_FINGERPRINT:-}" \
-                GOWAVE_WORKER_PRIMARY_CERT_DIR="$worker_primary_cert_dir" \
+                GOWAVE_NODE_PRIMARY_CERT_DIR="$node_primary_cert_dir" \
                 python3 - \
-                "$SCRIPT_DIR" "$name" "$ip" "$worker_domain" "$reality_domain" \
+                "$SCRIPT_DIR" "$name" "$ip" "$node_domain" "$reality_domain" \
                 "$node_port" "$admin_user" "$JOURNAL_FILE" "$STATE_FILE" "$vision_domain" 3<<< "$admin_pass" <<'PY' || register_rc=$?
 import ipaddress
 import json
@@ -1922,7 +1922,7 @@ import re
 import sys
 import time
 
-(script_dir, name, address, worker_domain, reality_domain, port, admin_user,
+(script_dir, name, address, node_domain, reality_domain, port, admin_user,
  journal_path, state_path, vision_domain) = sys.argv[1:]
 admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
 
@@ -1931,7 +1931,7 @@ if not name.strip() or len(name) > 64 or any(not character.isprintable() for cha
 try:
     ipaddress.ip_address(address)
 except ValueError as exc:
-    raise SystemExit(f"Invalid worker IP address: {exc}") from exc
+    raise SystemExit(f"Invalid node IP address: {exc}") from exc
 
 def validate_domain(value):
     if len(value) > 253:
@@ -1944,14 +1944,14 @@ def validate_domain(value):
     ):
         raise SystemExit(f"Invalid DNS hostname: {value}")
 
-validate_domain(worker_domain)
+validate_domain(node_domain)
 validate_domain(reality_domain)
-if worker_domain.lower().rstrip(".") == reality_domain.lower().rstrip("."):
-    raise SystemExit("Worker and REALITY domains must be different.")
+if node_domain.lower().rstrip(".") == reality_domain.lower().rstrip("."):
+    raise SystemExit("Node and REALITY domains must be different.")
 if vision_domain:
     validate_domain(vision_domain)
-    if vision_domain.lower().rstrip(".") in (worker_domain.lower().rstrip("."), reality_domain.lower().rstrip(".")):
-        raise SystemExit("XTLS domain must be distinct from Worker and REALITY domains.")
+    if vision_domain.lower().rstrip(".") in (node_domain.lower().rstrip("."), reality_domain.lower().rstrip(".")):
+        raise SystemExit("Vision domain must be distinct from Node and REALITY domains.")
 if not port.isdigit() or not 1 <= int(port) <= 65535:
     raise SystemExit("Invalid Node API port.")
 if not admin_password:
@@ -2024,19 +2024,19 @@ def persist_transaction_entities(entities):
     write_journal_atomically(journal_path, journal)
 
 client.transaction_callback = persist_transaction_entities
-worker_primary_cert_dir = os.environ.get("GOWAVE_WORKER_PRIMARY_CERT_DIR") or f"/etc/letsencrypt/live/{worker_domain}"
+node_primary_cert_dir = os.environ.get("GOWAVE_NODE_PRIMARY_CERT_DIR") or f"/etc/letsencrypt/live/{node_domain}"
 x25519 = client.generate_x25519()
 raw_config = client.compile_config_profile(
-    f"GoWave Worker {name} Profile",
+    f"GoWave Node {name} Profile",
     reality_domain,
     x25519["privateKey"],
     public_key=x25519.get("publicKey"),
     vision_domain=vision_domain or None,
-    panel_domain=worker_domain,
-    primary_cert_dir=worker_primary_cert_dir,
+    panel_domain=node_domain,
+    primary_cert_dir=node_primary_cert_dir,
     include_hysteria2=True,
 )
-profile = client.provision_config_profile(f"GoWave Worker {name} Profile", raw_config)
+profile = client.provision_config_profile(f"GoWave Node {name} Profile", raw_config)
 profile_uuid = profile["profile_uuid"]
 inbounds = profile["inbounds"]
 inbound_uuids = [item["uuid"] for item in inbounds]
@@ -2072,7 +2072,7 @@ journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
 host_uuids = client.provision_hosts(
     profile_uuid, inbounds, node_uuid, squad_uuid,
-    worker_domain, reality_domain, name,
+    node_domain, reality_domain, name,
     vision_domain=vision_domain or None,
     known_host_uuids=previous_hosts,
     country=node_country,
@@ -2084,14 +2084,14 @@ node_entry = {
     "name": name,
     "address": address,
     "port": int(port),
-    "workerDomain": worker_domain,
+    "nodeDomain": node_domain,
     "realityDomain": reality_domain,
     "uuid": node_uuid,
     "profileUuid": profile_uuid,
     "hysteria2": {
         "enabled": True,
-        "primaryDomain": worker_domain,
-        "primaryCertDir": worker_primary_cert_dir,
+        "primaryDomain": node_domain,
+        "primaryCertDir": node_primary_cert_dir,
     },
 }
 if vision_domain:
@@ -2110,11 +2110,11 @@ write_journal_atomically(journal_path, journal)
 PY
             if (( register_rc == 3 )); then
                 # Nothing was written, so there is nothing to roll back.
-                echo "Worker name refused; the Panel and this host were not changed." >&2
+                echo "Node name refused; the Panel and this host were not changed." >&2
                 return 1
             fi
             if (( register_rc != 0 )); then
-                echo "Worker API registration failed; attempting action-aware API rollback." >&2
+                echo "Node API registration failed; attempting action-aware API rollback." >&2
                 if [[ -f "$JOURNAL_FILE" ]] && ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c "
 from modules.api_client import rollback_provisioning
 import sys
@@ -2127,8 +2127,8 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
 
 
             # 4. Dispatch remote deployment strictly via SSH stdin
-            if [[ -n "${worker_progress_host:-}" ]]; then
-                ssh_bootstrap_phase_notice deployment "$worker_progress_host"
+            if [[ -n "${node_progress_host:-}" ]]; then
+                ssh_bootstrap_phase_notice deployment "$node_progress_host"
             fi
             local acme_test_ca_b64=""
             if [[ "${GOWAVE_ACME_TEST_MODE:-0}" == "1" && "${GOWAVE_ACME_SERVER:-}" == "$GOWAVE_ACME_TEST_ENDPOINT" ]]; then
@@ -2136,10 +2136,10 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
                 acme_test_ca_b64=$(base64 -w 0 "$GOWAVE_ACME_TEST_CA_FILE")
             fi
             local remote_rc=0 interactive_deployment=0
-            if [[ -n "${worker_progress_host:-}" ]]; then
+            if [[ -n "${node_progress_host:-}" ]]; then
                 interactive_deployment=1
             fi
-            GOWAVE_WORKER_INTERACTIVE_DEPLOYMENT="$interactive_deployment" \
+            GOWAVE_NODE_INTERACTIVE_DEPLOYMENT="$interactive_deployment" \
                 ACME_TX_ID="$acme_tx_id" PANEL_IP="$panel_ip" PANEL_IPV6="$panel_ipv6" NODE_PORT="$node_port" SECRET_KEY="$secret_key" GOWAVE_NODE_VERSION="${GOWAVE_NODE_VERSION:-${GOWAVE_NODE_DEFAULT_VERSION:-latest}}" \
                 XRAY_SERVER_VERSION="${XRAY_SERVER_VERSION:-}" \
                 GOWAVE_ACME_SERVER="${GOWAVE_ACME_SERVER:-}" \
@@ -2151,16 +2151,16 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
                 GOWAVE_NODE_INSTALLER_COMMIT="${GOWAVE_NODE_INSTALLER_COMMIT-$GOWAVE_NODE_INSTALLER_PIN_COMMIT}" \
                 GOWAVE_NODE_INSTALLER_SHA256="${GOWAVE_NODE_INSTALLER_SHA256-$GOWAVE_NODE_INSTALLER_PIN_SHA256}" \
                 VISION_DOMAIN="$vision_domain" \
-                GOWAVE_WORKER_LEASE_TOKEN="${GOWAVE_WORKER_LEASE_TOKEN:-}" \
-                SSH_KNOWN_HOSTS="$known_hosts" "$SCRIPT_DIR/gowave-node-auto.sh" remote_payload "$ip" "$ssh_port" "$worker_domain" "$reality_domain" "$ssh_user" \
-                | ssh_bootstrap_worker_progress "${worker_progress_host:-}" || remote_rc=$?
+                GOWAVE_NODE_LEASE_TOKEN="${GOWAVE_NODE_LEASE_TOKEN:-}" \
+                SSH_KNOWN_HOSTS="$known_hosts" "$SCRIPT_DIR/gowave-node-auto.sh" remote_payload "$ip" "$ssh_port" "$node_domain" "$reality_domain" "$ssh_user" \
+                | ssh_bootstrap_node_progress "${node_progress_host:-}" || remote_rc=$?
             if (( remote_rc != 0 )); then
                 if (( interactive_deployment )) && (( remote_rc == 124 || remote_rc == 137 )); then
-                    printf 'Worker %s: SSH deployment exceeded the 60-minute budget; remote completion is unconfirmed.\n' "$name" >&2
+                    printf 'Node %s: SSH deployment exceeded the 60-minute budget; remote completion is unconfirmed.\n' "$name" >&2
                 fi
-                echo "Remote Worker deployment failed; rolling back Worker host configuration and Panel API entities." >&2
+                echo "Remote Node deployment failed; rolling back Node host configuration and Panel API entities." >&2
                 finalize_failed_node_add "$name" "$ip" "$ssh_port" \
-                    "$worker_domain" "$reality_domain" "$ssh_user" "$acme_tx_id" || true
+                    "$node_domain" "$reality_domain" "$ssh_user" "$acme_tx_id" || true
                 return 1
             fi
 
@@ -2177,17 +2177,17 @@ jdata['state'] = 'NODE_ADD_COMMITTED'
 jdata['timestamp'] = time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())
 write_journal_atomically('$JOURNAL_FILE', jdata)
 "; then
-                echo "CRITICAL: Worker deployment succeeded but the commit journal could not be persisted; compensating both sides." >&2
+                echo "CRITICAL: Node deployment succeeded but the commit journal could not be persisted; compensating both sides." >&2
                 finalize_failed_node_add "$name" "$ip" "$ssh_port" \
-                    "$worker_domain" "$reality_domain" "$ssh_user" "$acme_tx_id" || true
+                    "$node_domain" "$reality_domain" "$ssh_user" "$acme_tx_id" || true
                 return 1
             fi
             if ! ACME_TX_ID="$acme_tx_id" SSH_KNOWN_HOSTS="$known_hosts" \
-                GOWAVE_WORKER_LEASE_TOKEN="${GOWAVE_WORKER_LEASE_TOKEN:-}" \
+                GOWAVE_NODE_LEASE_TOKEN="${GOWAVE_NODE_LEASE_TOKEN:-}" \
                 "$SCRIPT_DIR/gowave-node-auto.sh" remote_finalize "$ip" "$ssh_port" "$ssh_user"; then
-                echo "WARNING: Worker '$name' is committed and deployed, but its ACME recovery snapshot could not be finalized; snapshot retained for manual cleanup." >&2
+                echo "WARNING: Node '$name' is committed and deployed, but its ACME recovery snapshot could not be finalized; snapshot retained for manual cleanup." >&2
             fi
-            echo "Worker '$name' successfully added and deployed."
+            echo "Node '$name' successfully added and deployed."
             ;;
         list)
             if [[ -f "$STATE_FILE" ]]; then
@@ -2231,7 +2231,7 @@ else:
             done
 
             local ip="${positional_args[0]:-}"
-            local worker_domain="${positional_args[1]:-}"
+            local node_domain="${positional_args[1]:-}"
             local reality_domain="${positional_args[2]:-}"
             local ssh_user="${positional_args[3]:-root}"
             local ssh_port="${positional_args[4]:-22}"
@@ -2242,8 +2242,8 @@ else:
             # privilege checks follow, so a non-root caller still learns what is
             # wrong with a value that would otherwise reach `ssh`.
             acquire_lock
-            if [[ -z "$ip" || -z "$worker_domain" || -z "$reality_domain" ]]; then
-                echo "Usage: gowave-auto.sh node rollback [--vision-domain <domain>] <worker-ip> <worker-domain> <reality-domain> [ssh-user] [ssh-port]" >&2
+            if [[ -z "$ip" || -z "$node_domain" || -z "$reality_domain" ]]; then
+                echo "Usage: gowave-auto.sh node rollback [--vision-domain <domain>] <node-ip> <node-domain> <reality-domain> [ssh-user] [ssh-port]" >&2
                 return 1
             fi
             # The contract `node add` enforces, for the same reason: a value that
@@ -2263,7 +2263,7 @@ try:
     ipaddress.ip_address(sys.argv[1])
 except ValueError:
     sys.exit(1)' "$ip"; then
-                echo "Error: invalid worker IP address." >&2
+                echo "Error: invalid node IP address." >&2
                 return 2
             fi
             require_root "gowave-auto.sh node $subcmd" || return 1
@@ -2274,8 +2274,8 @@ except ValueError:
             local node_port=3002
             PANEL_IP="$panel_ip" PANEL_IPV6="$panel_ipv6" NODE_PORT="$node_port" SSH_KNOWN_HOSTS="$known_hosts" \
                 VISION_DOMAIN="$vision_domain" \
-                GOWAVE_WORKER_LEASE_TOKEN="${GOWAVE_WORKER_LEASE_TOKEN:-}" \
-                "$SCRIPT_DIR/gowave-node-auto.sh" remote_rollback "$ip" "$ssh_port" "$worker_domain" "$reality_domain" "$ssh_user"
+                GOWAVE_NODE_LEASE_TOKEN="${GOWAVE_NODE_LEASE_TOKEN:-}" \
+                "$SCRIPT_DIR/gowave-node-auto.sh" remote_rollback "$ip" "$ssh_port" "$node_domain" "$reality_domain" "$ssh_user"
             ;;
         reapply)
             local name="${1:-}"
@@ -2285,11 +2285,11 @@ except ValueError:
             require_root "gowave-auto.sh node reapply" || return 1
             acquire_lock
             if [[ -z "$name" ]]; then
-                echo "Usage: gowave-auto.sh node reapply <worker-name> [ssh-user] [ssh-port]" >&2
+                echo "Usage: gowave-auto.sh node reapply <node-name> [ssh-user] [ssh-port]" >&2
                 return 1
             fi
             if [[ ! -f "$STATE_FILE" ]]; then
-                echo "Error: no state.json found; no Worker is registered to re-apply." >&2
+                echo "Error: no state.json found; no Node is registered to re-apply." >&2
                 return 1
             fi
             if [[ ! "$ssh_port" =~ ^[0-9]+$ ]] || (( ssh_port < 1 || ssh_port > 65535 )); then
@@ -2313,34 +2313,34 @@ state_path, name = sys.argv[1:]
 nodes = json.load(open(state_path, encoding="utf-8")).get("nodes", [])
 matches = [item for item in nodes if isinstance(item, dict) and item.get("name") == name]
 if not matches:
-    raise SystemExit(f"Worker name is not registered in state.json: {name}")
+    raise SystemExit(f"Node name is not registered in state.json: {name}")
 node = matches[0]
-for field in ("address", "port", "workerDomain", "realityDomain"):
+for field in ("address", "port", "nodeDomain", "realityDomain"):
     if not node.get(field):
         raise SystemExit(f"state.json node '{name}' is missing {field}.")
 print(f"address={node['address']}")
 print(f"port={node['port']}")
-print(f"worker_domain={node['workerDomain']}")
+print(f"node_domain={node['nodeDomain']}")
 print(f"reality_domain={node['realityDomain']}")
 print(f"vision_domain={node.get('visionDomain') or ''}")
 PY
             ); then
-                echo "Error: cannot re-apply Worker '$name': $identity_text" >&2
+                echo "Error: cannot re-apply Node '$name': $identity_text" >&2
                 return 1
             fi
-            # Read by label: a name may legitimately be empty (a Worker without
+            # Read by label: a name may legitimately be empty (a Node without
             # Vision), and command substitution drops trailing empty lines.
-            local ip="" node_port="" worker_domain="" reality_domain="" vision_domain=""
+            local ip="" node_port="" node_domain="" reality_domain="" vision_domain=""
             while IFS='=' read -r key value; do
                 case "$key" in
                     address) ip="$value" ;;
                     port) node_port="$value" ;;
-                    worker_domain) worker_domain="$value" ;;
+                    node_domain) node_domain="$value" ;;
                     reality_domain) reality_domain="$value" ;;
                     vision_domain) vision_domain="$value" ;;
                 esac
             done <<< "$identity_text"
-            if [[ -z "$ip" || -z "$node_port" || -z "$worker_domain" || -z "$reality_domain" ]]; then
+            if [[ -z "$ip" || -z "$node_port" || -z "$node_domain" || -z "$reality_domain" ]]; then
                 echo "Error: state.json node '$name' did not yield its identity." >&2
                 return 1
             fi
@@ -2362,7 +2362,7 @@ PY
 
             local secret_key
             if ! secret_key=$(extract_secret_key "$GOWAVE_DIR"); then
-                echo "Error: unable to extract the Worker secret; the host was not touched." >&2
+                echo "Error: unable to extract the Node secret; the host was not touched." >&2
                 return 1
             fi
             validate_acme_server "${GOWAVE_ACME_SERVER:-}" || return 1
@@ -2384,7 +2384,7 @@ PY
             # records are reused, but the rewrite on the host is the operator's
             # to confirm -- and a declined preview opens no SSH at all.
             local migrate_rc=0
-            node_confirm_edge_migration "$name" "$worker_domain" "$reality_domain" \
+            node_confirm_edge_migration "$name" "$node_domain" "$reality_domain" \
                 "$vision_domain" "$node_port" || migrate_rc=$?
             if (( migrate_rc == 3 )); then
                 return 0
@@ -2392,11 +2392,11 @@ PY
                 return "$migrate_rc"
             fi
 
-            # The payload is streamed again instead of rebuilt: the Worker keeps
+            # The payload is streamed again instead of rebuilt: the Node keeps
             # no copy of it, so this is the only path that reconverges a host
             # that is already installed.
-            local acme_tx_id="worker_install_reapply_$(date +%s)_${BASHPID}"
-            echo "Re-applying the Worker payload to '$name' ($ip:$ssh_port)..."
+            local acme_tx_id="node_install_reapply_$(date +%s)_${BASHPID}"
+            echo "Re-applying the Node payload to '$name' ($ip:$ssh_port)..."
             if ! ACME_TX_ID="$acme_tx_id" PANEL_IP="$panel_ip" PANEL_IPV6="$panel_ipv6" NODE_PORT="$node_port" SECRET_KEY="$secret_key" GOWAVE_NODE_VERSION="${GOWAVE_NODE_VERSION:-${GOWAVE_NODE_DEFAULT_VERSION:-latest}}" \
                 XRAY_SERVER_VERSION="${XRAY_SERVER_VERSION:-}" \
                 GOWAVE_ACME_SERVER="${GOWAVE_ACME_SERVER:-}" \
@@ -2409,17 +2409,17 @@ PY
                 GOWAVE_NODE_INSTALLER_SHA256="${GOWAVE_NODE_INSTALLER_SHA256-$GOWAVE_NODE_INSTALLER_PIN_SHA256}" \
                 VISION_DOMAIN="$vision_domain" \
                 GOWAVE_MIGRATE_EXISTING=yes \
-                GOWAVE_WORKER_LEASE_TOKEN="${GOWAVE_WORKER_LEASE_TOKEN:-}" \
-                SSH_KNOWN_HOSTS="$known_hosts" "$SCRIPT_DIR/gowave-node-auto.sh" remote_payload "$ip" "$ssh_port" "$worker_domain" "$reality_domain" "$ssh_user"; then
-                echo "Error: re-applying Worker '$name' failed; its Panel registration is unchanged." >&2
+                GOWAVE_NODE_LEASE_TOKEN="${GOWAVE_NODE_LEASE_TOKEN:-}" \
+                SSH_KNOWN_HOSTS="$known_hosts" "$SCRIPT_DIR/gowave-node-auto.sh" remote_payload "$ip" "$ssh_port" "$node_domain" "$reality_domain" "$ssh_user"; then
+                echo "Error: re-applying Node '$name' failed; its Panel registration is unchanged." >&2
                 return 1
             fi
             if ! ACME_TX_ID="$acme_tx_id" SSH_KNOWN_HOSTS="$known_hosts" \
-                GOWAVE_WORKER_LEASE_TOKEN="${GOWAVE_WORKER_LEASE_TOKEN:-}" \
+                GOWAVE_NODE_LEASE_TOKEN="${GOWAVE_NODE_LEASE_TOKEN:-}" \
                 "$SCRIPT_DIR/gowave-node-auto.sh" remote_finalize "$ip" "$ssh_port" "$ssh_user"; then
-                echo "WARNING: Worker '$name' was re-applied, but its ACME recovery snapshot could not be finalized." >&2
+                echo "WARNING: Node '$name' was re-applied, but its ACME recovery snapshot could not be finalized." >&2
             fi
-            echo "Worker '$name' re-applied."
+            echo "Node '$name' re-applied."
             ;;
         *)
             echo "Usage: gowave-auto.sh node {add|list|reapply|rollback}"
@@ -2515,7 +2515,7 @@ PY
     check_acme_lineage "$new_panel_domain" "$effective_acme_server" || return 1
     check_acme_lineage "$new_reality_domain" "$effective_acme_server" || return 1
 
-    # A domain change repoints the Panel and REALITY names. The cover apex is
+    # A domain change repoints the Panel and REALITY names. The cover domain is
     # not re-derived: it stays the name recorded at install time (or the one this
     # invocation selects), because it may be the only owned name the deployment
     # has and a rename must not quietly drop the certificate that proves it.
@@ -2684,7 +2684,7 @@ PY
     generate_stream_config "$new_panel_domain" "$new_reality_domain" "/etc/nginx/stream-enabled/gowave-stream.conf" "/proc/net/if_inet6" "" "$cover_domain" "$install_mode"
     generate_production_http_vhost "$new_panel_domain" "$new_reality_domain" "/etc/nginx/conf.d/gowave-http.conf" "/proc/net/if_inet6" "" "$cover_domain"
     generate_panel_https_vhost "$new_panel_domain"
-    generate_decoy_vhost "$new_reality_domain" "/etc/nginx/conf.d/gowave-decoy.conf" nginx "$COVER_REALITY_ROOT" "$cover_domain"
+    generate_cover_vhost "$new_reality_domain" "/etc/nginx/conf.d/gowave-cover.conf" nginx "$COVER_REALITY_ROOT" "$cover_domain"
 
     # The vhosts serve the new names; the Panel's own records are the other half
     # of the same identity. They are written before state.json so a Panel that
@@ -2762,10 +2762,10 @@ PY
     then
         rollback_domain_change "rewriting the state.json identity failed"; return 1
     fi
-    # The ownership record follows the rename: the same cover apex, the new
+    # The ownership record follows the rename: the same cover domain, the new
     # Panel and REALITY names. Vision is not part of this path and is not
     # claimed here either.
-    record_domain_ownership "$STATE_FILE" master "$new_panel_domain" "$new_reality_domain" \
+    record_domain_ownership "$STATE_FILE" panel "$new_panel_domain" "$new_reality_domain" \
         "" "$cover_domain" "${GOWAVE_COVER_WWW:-no}" \
         || { rollback_domain_change "recording domain ownership failed"; return 1; }
     sed -i "s/^PANEL_DOMAIN=.*/PANEL_DOMAIN=$new_panel_domain/" "$GOWAVE_DIR/.env"
@@ -3004,8 +3004,8 @@ wizard_add_node_to_panel() {
     local detected_rc=0
     local wname="" wip="" wdom="" rdom=""
 
-    # This flow has an operator in front of it, so the Worker is asked where it
-    # exits: the request leaves through the Worker's own outbound route, which is
+    # This flow has an operator in front of it, so the Node is asked where it
+    # exits: the request leaves through the Node's own outbound route, which is
     # the route its traffic takes and not the Panel's.
     local GOWAVE_COUNTRY_ASK="yes"
 
@@ -3034,25 +3034,25 @@ wizard_add_node_to_panel() {
     esac
 
     # Verify the Panel API over the loopback before collecting SSH credentials
-    # or mutating the Worker.
+    # or mutating the Node.
     if ! wizard_verify_panel_api "$panel_domain"; then
         return 1
     fi
 
     # The same remote-node card the deployment asks, in the same order: primary
-    # domain, REALITY camouflage, the XTLS toggle and its conditional domain, and
+    # domain, REALITY domain, the Vision toggle and its conditional domain, and
     # the SSH address last. The address is resolved and probed inside onboarding,
     # before any key is authorised.
-    read -r -p "$(t menu.prompt.worker_domain)" wdom
-    read -r -p "$(t menu.prompt.camouflage_domain)" rdom
+    read -r -p "$(t menu.prompt.node_domain)" wdom
+    read -r -p "$(t menu.prompt.reality_domain)" rdom
     local node_vision=""
     if wizard_read_yes_no "$(tf wizard.vision.prompt "$wdom")" no; then
         node_vision=$(wizard_read_plan_hostname "$(t wizard.name.vision)" yes "$wdom $rdom") || return 1
     fi
-    read -r -p "$(t menu.prompt.worker_ip)" wip
+    read -r -p "$(t menu.prompt.node_ip)" wip
 
     # The same temporary-access onboarding the install runs: the operator types
-    # the Worker's host-key fingerprint, the key is authorised with the password
+    # the Node's host-key fingerprint, the key is authorised with the password
     # and revoked when the registration ends. `node add` on its own cannot do
     # that — it requires the host key already pinned and key-only authentication.
     #
@@ -3164,7 +3164,7 @@ main_menu() {
         3) menu_action wizard_add_node_to_panel ;;
         4)
             read -r -p "$(t menu.prompt.new_panel_domain)" np
-            read -r -p "$(t menu.prompt.new_camouflage_domain)" nr
+            read -r -p "$(t menu.prompt.new_reality_domain)" nr
             menu_action cmd_domain_change "$np" "$nr"
             ;;
         5)

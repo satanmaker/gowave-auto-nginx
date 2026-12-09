@@ -41,11 +41,11 @@ class TestSecurityModule(unittest.TestCase):
         managed = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(managed)
         for ipv6 in (False, True):
-            for role in ('panel-only', 'aio', 'worker'):
+            for role in ('panel-only', 'aio', 'node'):
                 for node_port in (3002, 3333):
                     with self.subTest(ipv6=ipv6, role=role, node_port=node_port):
-                        sources = ['192.0.2.10'] if role == 'worker' else []
-                        if role == 'worker' and ipv6:
+                        sources = ['192.0.2.10'] if role == 'node' else []
+                        if role == 'node' and ipv6:
                             sources.append('2001:db8::10')
                         policy = managed.firewall_policy(role, [2222, 2200], node_port, sources, ipv6)
                         commands = policy['commands']
@@ -64,32 +64,32 @@ class TestSecurityModule(unittest.TestCase):
                             self.assertIn(allow, commands)
                             self.assertLess(commands.index(allow), commands.index(['deny', f'{node_port}/tcp']))
 
-    def test_master_and_streamed_worker_policy_use_same_ssh_discovery(self):
+    def test_panel_and_streamed_node_policy_use_same_ssh_discovery(self):
         import base64
         helper = MANAGED_PY.read_text().replace(
             "if __name__ == '__main__':",
             "inspect_ssh_ports = lambda: ssh_ports('port 22\\n', '[::]:2200 (Stream) 0.0.0.0:2222 (Stream)')\nif __name__ == '__main__':",
         )
-        worker_source = (REPO_ROOT / 'gowave-node-auto.sh').read_text()
-        start = worker_source.index('worker_firewall_policy_json() {')
-        end = worker_source.index('\nconfigure_firewall() {', start)
+        node_source = (REPO_ROOT / 'gowave-node-auto.sh').read_text()
+        start = node_source.index('node_firewall_policy_json() {')
+        end = node_source.index('\nconfigure_firewall() {', start)
         with tempfile.TemporaryDirectory() as temporary:
             helper_path = Path(temporary) / 'managed.py'
             helper_path.write_text(helper)
-            master = subprocess.run(
-                ['bash', '-c', f'source "{SECURITY_SH}"; MANAGED_SECURITY_PY="{helper_path}"; firewall_policy_json worker 3333 192.0.2.10 "" false'],
+            panel = subprocess.run(
+                ['bash', '-c', f'source "{SECURITY_SH}"; MANAGED_SECURITY_PY="{helper_path}"; firewall_policy_json node 3333 192.0.2.10 "" false'],
                 capture_output=True, text=True, timeout=10,
             )
-            worker = subprocess.run(
-                ['bash', '-c', 'set -Eeuo pipefail\nkernel_has_ipv6() { return 1; }\n' + worker_source[start:end] + '\nworker_firewall_policy_json'],
+            node = subprocess.run(
+                ['bash', '-c', 'set -Eeuo pipefail\nkernel_has_ipv6() { return 1; }\n' + node_source[start:end] + '\nnode_firewall_policy_json'],
                 env={**os.environ, 'NODE_PORT': '3333', 'PANEL_IP': '192.0.2.10',
                      'SECURITY_HELPER_B64': base64.b64encode(helper.encode()).decode()},
                 capture_output=True, text=True, timeout=10,
             )
-            self.assertEqual(master.returncode, 0, master.stderr)
-            self.assertEqual(worker.returncode, 0, worker.stderr)
-            self.assertEqual(json.loads(master.stdout), json.loads(worker.stdout))
-            self.assertEqual(json.loads(worker.stdout)['policy']['ssh_ports'], [2200, 2222])
+            self.assertEqual(panel.returncode, 0, panel.stderr)
+            self.assertEqual(node.returncode, 0, node.stderr)
+            self.assertEqual(json.loads(panel.stdout), json.loads(node.stdout))
+            self.assertEqual(json.loads(node.stdout)['policy']['ssh_ports'], [2200, 2222])
 
     def test_firewall_policy_refuses_invalid_sources_and_port_collisions(self):
         import importlib.util
@@ -97,9 +97,9 @@ class TestSecurityModule(unittest.TestCase):
         managed = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(managed)
         cases = (
-            ('worker', [22], 3002, [], False),
-            ('worker', [22], 3002, ['0.0.0.0'], False),
-            ('worker', [22], 3002, ['2001:db8::1'], False),
+            ('node', [22], 3002, [], False),
+            ('node', [22], 3002, ['0.0.0.0'], False),
+            ('node', [22], 3002, ['2001:db8::1'], False),
             ('aio', [22], 443, [], False),
             ('aio', [3002], 3002, [], False),
             ('aio', [7443], 3002, [], False),
@@ -114,7 +114,7 @@ class TestSecurityModule(unittest.TestCase):
         spec = importlib.util.spec_from_file_location('managed_conflicts', str(MANAGED_PY))
         managed = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(managed)
-        policy = managed.firewall_policy('worker', [22], 3333, ['192.0.2.10'], True)
+        policy = managed.firewall_policy('node', [22], 3333, ['192.0.2.10'], True)
         for expression in ('', '--dport 3333', '--dport 3000:4000', '-m multiport --dports 22,3333'):
             with self.subTest(expression=expression):
                 rule = f'-A ufw-user-input -p tcp {expression} -j ACCEPT'
@@ -261,7 +261,7 @@ class TestSecurityModule(unittest.TestCase):
             state_file = tmp / "state.json"
             original_state = {
                 "schemaVersion": 2,
-                "nodes": [{"name": "worker-1", "uuid": "node-1"}],
+                "nodes": [{"name": "node-1", "uuid": "node-1"}],
                 "squadUuid": "squad-1",
             }
             state_file.write_text(json.dumps(original_state))

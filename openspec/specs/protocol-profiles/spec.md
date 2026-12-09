@@ -147,7 +147,7 @@ The subscription engine SHALL publish client configuration links containing vali
 #### Scenario: Subscription format and endpoint verification
 - **GIVEN** an active user requesting a subscription from `/api/sub/{shortUuid}`
 - **WHEN** the subscription response is parsed in Xray JSON, Clash/Mihomo, or sing-box format
-- **THEN** the server address points to the public domain or worker IP, port is 443, and loopback addresses (`127.0.0.1`, `::1`) or internal ports (`3000`, `3001`, `3002`, `7443`, `8443`, `9443`, `10001-10003`) are completely absent.
+- **THEN** the server address points to the public domain or node IP, port is 443, and loopback addresses (`127.0.0.1`, `::1`) or internal ports (`3000`, `3001`, `3002`, `7443`, `8443`, `9443`, `10001-10003`) are completely absent.
 
 ### Requirement: Scoped API Token Generation for External Frontends
 The system SHALL support issuing long-lived API tokens via `POST /api/tokens` with granular scopes for external web subscription interfaces and bot integrations.
@@ -165,7 +165,7 @@ The installer SHALL NOT provision AmneziaWG. Native Hysteria2 SHALL belong to th
 - **THEN** it contains the five defaults and Vision only when selected, and AmneziaWG remains a documented non-goal.
 
 ### Requirement: Native Hysteria2 profile is provisioned by default
-Every newly provisioned local Node and Worker SHALL have one native Xray Hysteria2 inbound, one corresponding Host and managed Internal Squad access for eligible users. Authentication SHALL use GoWave per-user credentials. Hysteria2 SHALL work without Vision. A binary-only update SHALL preserve whether Hysteria2 was already provisioned; Panel-only SHALL have no local Hysteria2.
+Every newly provisioned local Node and Node SHALL have one native Xray Hysteria2 inbound, one corresponding Host and managed Internal Squad access for eligible users. Authentication SHALL use GoWave per-user credentials. Hysteria2 SHALL work without Vision. A binary-only update SHALL preserve whether Hysteria2 was already provisioned; Panel-only SHALL have no local Hysteria2.
 
 #### Scenario: An eligible user transfers traffic from the served subscription
 - **WHEN** an eligible user imports the Panel-issued Hysteria2 entry

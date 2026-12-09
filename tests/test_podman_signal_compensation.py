@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Suite nonroot: an interrupted Worker install compensates once and says so.
+"""Suite nonroot: an interrupted Node install compensates once and says so.
 
 ``TXN-01`` is §Signal-Safe and Verifiable Transaction Compensation in
-``openspec/specs/podman-e2e/spec.md``: a remote Worker
+``openspec/specs/podman-e2e/spec.md``: a remote Node
 deployment that has mutated at least one resource and has not committed, on HUP,
 INT or TERM, stops starting new mutations, persists interruption state, executes
 compensation exactly once, verifies the result and exits nonzero — secret and
@@ -11,7 +11,7 @@ temp-file cleanup alone is not sufficient.
 The payload answers that with the block its remote shell installs before the first
 mutation: ``handle_signal`` for the three signals, ``handle_error`` for a failing
 step, ``compensate_once`` in front of both, and the EXIT trap for the temp files
-and the unset secrets. Compensation is ``compensate_remote_worker``: it records
+and the unset secrets. Compensation is ``compensate_remote_node``: it records
 the package residue, restores the inventoried paths from the transaction's own
 before-image, verifies every restored file against the digest it recorded, and
 reports the cleanup incomplete when it cannot.
@@ -48,7 +48,7 @@ from tools.podman_e2e.runner import CaseBlocked  # noqa: E402
 TOPOLOGIES = ("aio", "multi-node")
 DRIVERS = {
     "aio": signal_compensation.case_panel_signal_is_compensated_once,
-    "multi-node": signal_compensation.case_worker_signal_is_compensated_once,
+    "multi-node": signal_compensation.case_node_signal_is_compensated_once,
 }
 
 #: The before-image block and the journal block are spliced into the payload
@@ -127,11 +127,11 @@ class _LocalPodman:
 
 
 class _LocalProduct:
-    def __init__(self, worker=True):
+    def __init__(self, node=True):
         self.host_script = _LocalHost().host_script
         self.podman = _LocalPodman()
         self.topology = (
-            type("Topology", (), {"worker_name": "worker-1"})() if worker else None
+            type("Topology", (), {"node_name": "node-1"})() if node else None
         )
 
 
@@ -143,12 +143,12 @@ def _rewritten(body: str, old: str, new: str, expected: int) -> str:
 
 def run_case(topology_name, damage=None, workdir=None):
     """Run one contour, optionally with one damaged clause of the product."""
-    product = _LocalProduct(worker=topology_name == "multi-node")
+    product = _LocalProduct(node=topology_name == "multi-node")
     patchers = []
     if damage:
         broken = Path(workdir) / "gowave-node-auto-damaged.sh"
         broken.write_text(_damage_source(damage), encoding="utf-8")
-        patchers.append(mock.patch.object(signal_compensation, "WORKER_INSTALLER", broken))
+        patchers.append(mock.patch.object(signal_compensation, "NODE_INSTALLER", broken))
     for patcher in patchers:
         patcher.start()
     try:
@@ -162,7 +162,7 @@ def run_case(topology_name, damage=None, workdir=None):
 
 def _damage_source(damage):
     """The product with one clause of the signal block rewritten."""
-    body = signal_compensation.WORKER_INSTALLER.read_text(encoding="utf-8")
+    body = signal_compensation.NODE_INSTALLER.read_text(encoding="utf-8")
 
     if damage == "term-handler-skips-compensation":
         return _rewritten(
@@ -190,7 +190,7 @@ def _damage_source(damage):
             body,
             "        compensate_once 128\n",
             "        compensate_once 128\n"
-            "        compensate_remote_worker 128\n",
+            "        compensate_remote_node 128\n",
             1,
         )
     if damage == "signal-stops-nothing":
@@ -292,10 +292,10 @@ def _damage_source(damage):
     if damage == "compensation-removes-the-journal":
         return _rewritten(
             body,
-            '    record_worker_package_changes "$_ACME_TX_ID" "$state_root" ||\n',
-            '    worker_journal_action remove "$(worker_transaction_journal "$state_root" '
+            '    record_node_package_changes "$_ACME_TX_ID" "$state_root" ||\n',
+            '    node_journal_action remove "$(node_transaction_journal "$state_root" '
             '"$_ACME_TX_ID")" "$_ACME_TX_ID" || true\n'
-            '    record_worker_package_changes "$_ACME_TX_ID" "$state_root" ||\n',
+            '    record_node_package_changes "$_ACME_TX_ID" "$state_root" ||\n',
             1,
         )
     raise AssertionError(f"unknown damage {damage!r}")
@@ -355,7 +355,7 @@ class TestSignalCompensationCase(unittest.TestCase):
         # either handler that is not guarded would re-enter the ERR trap and roll
         # back twice over a host the first pass already put back.
         self.assertEqual(preamble.count("    trap - ERR\n"), 1)
-        self.assertEqual(preamble.count('compensate_remote_worker "$exit_code" ||\n'), 1)
+        self.assertEqual(preamble.count('compensate_remote_node "$exit_code" ||\n'), 1)
 
     def test_the_error_trap_routes_through_the_handler(self):
         preamble = signal_compensation.signal_preamble()
@@ -370,13 +370,13 @@ class TestSignalCompensationCase(unittest.TestCase):
         # the one place that knows a compensation may already have run.
         for line in preamble.splitlines():
             if line.startswith("trap "):
-                self.assertNotIn("compensate_remote_worker", line)
+                self.assertNotIn("compensate_remote_node", line)
 
     def test_the_library_renames_the_compensator_once(self):
         library = signal_compensation.library()
-        self.assertEqual(library.count("shipped_compensate_remote_worker() {\n"), 1)
+        self.assertEqual(library.count("shipped_compensate_remote_node() {\n"), 1)
         self.assertEqual(
-            [line for line in library.splitlines() if line.startswith("compensate_remote_worker")],
+            [line for line in library.splitlines() if line.startswith("compensate_remote_node")],
             [],
         )
         # The rename must not leave the shipped body behind a second time: the
@@ -386,19 +386,19 @@ class TestSignalCompensationCase(unittest.TestCase):
 
     def test_the_compensator_takes_the_two_roots_and_names_the_image(self):
         body = signal_compensation.compensation_body()
-        self.assertIn('    local state_root="${WORKER_STATE_ROOT:-/var/lib/gowave-auto-nginx}"\n',
+        self.assertIn('    local state_root="${NODE_STATE_ROOT:-/var/lib/gowave-auto-nginx}"\n',
                       body)
-        self.assertIn('    local host_root="${WORKER_HOST_ROOT:-/}"\n', body)
+        self.assertIn('    local host_root="${NODE_HOST_ROOT:-/}"\n', body)
         # The image is named from this transaction, as the capture named it: the
         # ambient ACME_TX_ID is empty on a fresh install, so a default lookup
         # would read an image no transaction wrote.
-        self.assertIn('restore_worker_targets_before_image \\\n'
-                      '        "$host_root" "$(worker_targets_before_image "$state_root" '
+        self.assertIn('restore_node_targets_before_image \\\n'
+                      '        "$host_root" "$(node_targets_before_image "$state_root" '
                       '"$_ACME_TX_ID")" ||\n'
                       '        rollback_failed=1\n', body)
 
-    def test_a_contour_without_a_worker_is_blocked_not_passed(self):
-        product = _LocalProduct(worker=False)
+    def test_a_contour_without_a_node_is_blocked_not_passed(self):
+        product = _LocalProduct(node=False)
         with self.assertRaises(CaseBlocked):
             DRIVERS["multi-node"](product, object())
 

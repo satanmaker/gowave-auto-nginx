@@ -8,7 +8,7 @@ Apply one shell change to this repository and report only the checks that actual
 ## When to use
 
 - Editing `gowave-auto.sh`, `gowave-node-auto.sh`, `assets/backup/gowave-backup.sh`, `modules/*.sh`, `tests/*.sh`, or any `assets/**/*.sh`.
-- A request to change, fix, or refactor installer, module, worker-payload, or backup shell logic.
+- A request to change, fix, or refactor installer, module, node-payload, or backup shell logic.
 - Not for OpenSpec artifacts, Python harness cases alone, or NGINX template edits.
 
 ## Procedure
@@ -62,6 +62,6 @@ python3 tests/run_ci.py --check-completeness
 
 State which commands ran and which did not, with the reason: a missing `shellcheck` is
 "not run", never a pass. A green `bash -n` proves the file parses, not that the behaviour
-works — say what remains unverified (worker payload on a remote host, live ports, generated
+works — say what remains unverified (node payload on a remote host, live ports, generated
 config) instead of implying coverage. Name the file and the function changed, and if a bulk
 rewrite was involved, the match count it required.

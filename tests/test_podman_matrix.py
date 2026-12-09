@@ -73,8 +73,8 @@ class TestProtocolMatrix(unittest.TestCase):
             matrix.case_id(self.data, "aio", "REALITY", "xray"), "AIO-DP-REALITY-xray",
         )
         self.assertEqual(
-            matrix.case_id(self.data, "multi-node", "WS", "mihomo", node="worker"),
-            "MN-DP-worker-WS-mihomo",
+            matrix.case_id(self.data, "multi-node", "WS", "mihomo", node="node"),
+            "MN-DP-node-WS-mihomo",
         )
 
     def test_a_topology_without_a_pattern_or_count_is_an_error_not_a_default(self):
@@ -101,10 +101,10 @@ class TestProtocolMatrix(unittest.TestCase):
         # Vision on and no tuple to count: asking for either is a mistake, and a
         # silent 0 would read as a topology that ran its cases.
         self.assertEqual(matrix.combination(matrix.PANEL_ONLY), "none")
-        for vision, worker_vision in ((True, False), (False, True)):
-            with self.subTest(vision=vision, worker_vision=worker_vision):
+        for vision, node_vision in ((True, False), (False, True)):
+            with self.subTest(vision=vision, node_vision=node_vision):
                 with self.assertRaises(KeyError):
-                    matrix.combination(matrix.PANEL_ONLY, vision, worker_vision)
+                    matrix.combination(matrix.PANEL_ONLY, vision, node_vision)
         self.assertEqual(matrix.runtime_budget_seconds(self.data, matrix.PANEL_ONLY), 2700)
         self.assertEqual(
             self.data["topologies"][matrix.PANEL_ONLY]["positive_case_counts"], {},
@@ -192,7 +192,7 @@ DOMAINS = {
 }
 PAGE = REPO_ROOT / "docs" / "PODMAN_E2E_DISCOVERY.md"
 HOST_TABLE_HEADING = "### The host record a tuple dials"
-ROLE_WORDS = {"panel domain": "panel", "REALITY domain": "reality", "XTLS domain": "vision"}
+ROLE_WORDS = {"panel domain": "panel", "REALITY domain": "reality", "Vision domain": "vision"}
 BACKTICK = re.compile(r"`([^`]+)`")
 
 

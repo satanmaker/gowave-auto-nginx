@@ -1,5 +1,5 @@
-"""Mutual TLS 1.3 control-plane verification and negative tests from Master to Worker:3002.
-Enforces zero-leak credentials by extracting secret key on Master and streaming to stdin.
+"""Mutual TLS 1.3 control-plane verification and negative tests from Panel to Node:3002.
+Enforces zero-leak credentials by extracting secret key on Panel and streaming to stdin.
 """
 from __future__ import annotations
 
@@ -42,32 +42,32 @@ def mtls_http_verdict(output: str, ok: bool) -> str:
     return "failed"
 
 
-def verify_worker_mtls(
-    master_ssh: SSHClient,
-    worker_ip: str,
+def verify_node_mtls(
+    panel_ssh: SSHClient,
+    node_ip: str,
     panel_client: Optional[E2EPanelClient] = None,
     port: int = 3002,
     timeout: int = 15,
     ready_timeout: int = 60,
 ) -> Dict[str, Any]:
-    """Execute live mTLS verification from Master to Worker:3002 and audit Panel connection state."""
-    # 1. Extract secret key raw on Master
+    """Execute live mTLS verification from Panel to Node:3002 and audit Panel connection state."""
+    # 1. Extract secret key raw on Panel
     sec_cmd = "(cd /opt/gowave && ./gowave-server rescue --print-secret-key-raw </dev/null 2>/dev/null) || /opt/gowave/gowave-server rescue --print-secret-key-raw </dev/null 2>/dev/null || true"
-    sec_r = master_ssh.run(sec_cmd)
+    sec_r = panel_ssh.run(sec_cmd)
     if not sec_r.ok or not sec_r.stdout.strip():
         return {
             "status": "FAIL",
-            "error": "Failed to extract secret key on Master via rescue --print-secret-key-raw",
+            "error": "Failed to extract secret key on Panel via rescue --print-secret-key-raw",
         }
 
     raw_secret = sec_r.stdout.strip()
 
-    # 2. Run verify_node_mtls.py on Master passing raw_secret unchanged via stdin
+    # 2. Run verify_node_mtls.py on Panel passing raw_secret unchanged via stdin
     verifier_cmd = (
         f"python3 /opt/gowave-auto-nginx/modules/verify_node_mtls.py "
-        f"--host {worker_ip} --port {port} --mode full --timeout {timeout}"
+        f"--host {node_ip} --port {port} --mode full --timeout {timeout}"
     )
-    res = master_ssh.run(verifier_cmd, input_data=raw_secret)
+    res = panel_ssh.run(verifier_cmd, input_data=raw_secret)
 
     out = res.stdout
     payload_crypto_pass = "Payload cryptographic verification PASSED" in out
@@ -76,16 +76,16 @@ def verify_worker_mtls(
     # can print an unrelated `200 OK`, and a `401 Unauthorized` is the answer the
     # verifier calls healthy.
     verdict = mtls_http_verdict(out, res.ok)
-    worker_http_health_pass = verdict == "authenticated"
+    node_http_health_pass = verdict == "authenticated"
 
-    panel_worker_auth_pass = False
+    panel_node_auth_pass = False
     if panel_client:
         # The Panel pushes the Node config profile right after registration and the
         # Node restarts Xray, which drops it from the connected registry for a few
         # seconds. Reuse the deployment readiness budget instead of a short fixed
-        # window, otherwise a healthy Worker is reported as unauthenticated.
-        panel_worker_auth_pass = panel_client.poll_worker_ready(
-            "worker-1", timeout=ready_timeout, poll_interval=3
+        # window, otherwise a healthy Node is reported as unauthenticated.
+        panel_node_auth_pass = panel_client.poll_node_ready(
+            "node-1", timeout=ready_timeout, poll_interval=3
         )
 
     # `mtls_only` is a passed control plane without a bearer token: it is not the
@@ -93,28 +93,28 @@ def verify_worker_mtls(
     # `mtls_only` exits non-zero by design, so `res.ok` is not part of this: the
     # verdict is.
     status = "PASS" if (verdict != "failed" and payload_crypto_pass
-                        and mtls_handshake_pass and panel_worker_auth_pass) else "FAIL"
+                        and mtls_handshake_pass and panel_node_auth_pass) else "FAIL"
 
     return {
         "status": status,
         "payload_crypto_pass": payload_crypto_pass,
         "mtls_handshake_pass": mtls_handshake_pass,
-        "worker_http_health_pass": worker_http_health_pass,
-        "worker_http_verdict": verdict,
-        "panel_worker_auth_pass": panel_worker_auth_pass,
-        "panel_worker_ready_timeout": ready_timeout,
+        "node_http_health_pass": node_http_health_pass,
+        "node_http_verdict": verdict,
+        "panel_node_auth_pass": panel_node_auth_pass,
+        "panel_node_ready_timeout": ready_timeout,
         "verifier_exit_code": res.returncode,
     }
 
 
 def run_mtls_negative_tests(
-    master_ssh: SSHClient,
-    worker_ip: str,
+    panel_ssh: SSHClient,
+    node_ip: str,
     port: int = 3002,
 ) -> Dict[str, Any]:
     """Verify all negative mTLS handshakes; transport failures are INCOMPLETE."""
     sec_cmd = "(cd /opt/gowave && ./gowave-server rescue --print-secret-key-raw </dev/null 2>/dev/null) || /opt/gowave/gowave-server rescue --print-secret-key-raw </dev/null 2>/dev/null || true"
-    sec_r = master_ssh.run(sec_cmd)
+    sec_r = panel_ssh.run(sec_cmd)
     if not sec_r.ok or not sec_r.stdout.strip():
         return {"status": "INCOMPLETE", "error": "Cannot extract secret key for negative tests"}
 
@@ -122,7 +122,7 @@ def run_mtls_negative_tests(
 import base64, json, os, socket, ssl, subprocess, sys, tempfile
 sys.path.insert(0, "/opt/gowave-auto-nginx")
 from modules.verify_node_mtls import derive_sni, validate_payload_crypto
-worker_ip = "{worker_ip}"
+node_ip = "{node_ip}"
 port = {port}
 raw_secret = sys.stdin.read().strip()
 payload = json.loads(base64.b64decode(raw_secret).decode("utf-8"))
@@ -135,7 +135,7 @@ results = {{}}
 
 def handshake_rejected(context, server_name, expected_error):
     try:
-        with socket.create_connection((worker_ip, port), timeout=5) as sock:
+        with socket.create_connection((node_ip, port), timeout=5) as sock:
             with context.wrap_socket(sock, server_hostname=server_name) as tls:
                 # In TLS 1.3 client auth is requested in post-handshake or certificate_request
                 tls.sendall(b\"GET / HTTP/1.1\\r\\nHost: \" + server_name.encode() + b\"\\r\\n\\r\\n\")
@@ -151,7 +151,7 @@ def observe_wrong_sni(context, server_name):
     # Record either a handshake rejection or the actual HTTP routing response;
     # do not assume that every valid policy sends a TLS alert.
     try:
-        with socket.create_connection((worker_ip, port), timeout=5) as sock:
+        with socket.create_connection((node_ip, port), timeout=5) as sock:
             with context.wrap_socket(sock, server_hostname=server_name) as tls:
                 tls.sendall(
                     b"GET / HTTP/1.1\\r\\nHost: wrong-sni.example.com\\r\\n"
@@ -223,7 +223,7 @@ with tempfile.TemporaryDirectory() as td:
 print(json.dumps(results))
 """
     command = "python3 -c " + shlex.quote(script)
-    result = master_ssh.run(command, input_data=sec_r.stdout.strip(), timeout=60)
+    result = panel_ssh.run(command, input_data=sec_r.stdout.strip(), timeout=60)
     if not result.ok:
         return {"status": "INCOMPLETE", "error": "Remote mTLS negative-test process failed"}
 

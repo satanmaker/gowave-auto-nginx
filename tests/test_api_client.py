@@ -270,7 +270,7 @@ class TestAPIClient(unittest.TestCase):
             side_effect=urllib.error.URLError("response connection lost"),
         ) as urlopen:
             with self.assertRaises(Exception):
-                client.request("POST", "/api/nodes", {"name": "worker"})
+                client.request("POST", "/api/nodes", {"name": "remote_node"})
         self.assertEqual(urlopen.call_count, 1)
 
     def test_post_401_reauthenticates_once_then_retries_request(self):
@@ -292,7 +292,7 @@ class TestAPIClient(unittest.TestCase):
             "modules.api_client.urllib.request.urlopen",
             side_effect=[unauthorized, login_response, mutation_response],
         ) as urlopen:
-            self.assertEqual(client.request("POST", "/api/nodes", {"name": "worker"}), {"created": True})
+            self.assertEqual(client.request("POST", "/api/nodes", {"name": "remote_node"}), {"created": True})
         self.assertEqual(urlopen.call_count, 3)
         self.assertEqual(client.token, "fresh-token")
 
@@ -506,7 +506,7 @@ class TestAPIClient(unittest.TestCase):
 
         # 3. Provision Config Profile (Default: 4 inbounds)
         raw_cfg = self.client.compile_config_profile("local-node", "cdn.example.com", x25519["privateKey"])
-        profile_info = self.client.provision_config_profile("GoWave MVP Unified Profile - local-node", raw_cfg)
+        profile_info = self.client.provision_config_profile("GoWave Node local-node Profile", raw_cfg)
         prof_uuid = profile_info["profile_uuid"]
         inbounds = profile_info["inbounds"]
         self.assertEqual(len(inbounds), 4)
@@ -579,7 +579,7 @@ class TestAPIClient(unittest.TestCase):
         self.client.login("admin", "admin-pass-12345")
         x25519 = self.client.generate_x25519()
         raw_cfg = self.client.compile_config_profile("patch-test-node", "cdn.example.com", x25519["privateKey"])
-        prof_info = self.client.provision_config_profile("GoWave MVP Unified Profile - patch-test", raw_cfg)
+        prof_info = self.client.provision_config_profile("GoWave Node patch-test Profile", raw_cfg)
         prof_uuid = prof_info["profile_uuid"]
         inbounds = prof_info["inbounds"]
 
@@ -847,7 +847,7 @@ class TestAPIClient(unittest.TestCase):
         self.client.login("admin", "admin-pass-12345")
         x25519 = self.client.generate_x25519()
         raw_cfg = self.client.compile_config_profile("hybrid-node", "cdn.example.com", x25519["privateKey"])
-        prof_info = self.client.provision_config_profile("GoWave MVP Unified Profile - hybrid", raw_cfg)
+        prof_info = self.client.provision_config_profile("GoWave Node hybrid Profile", raw_cfg)
         prof_uuid = prof_info["profile_uuid"]
         inbounds = prof_info["inbounds"]
 
@@ -881,7 +881,7 @@ class TestAPIClient(unittest.TestCase):
         self.client.login("admin", "admin-pass-12345")
         x25519 = self.client.generate_x25519()
         raw_cfg = self.client.compile_config_profile("legacy-node", "cdn.example.com", x25519["privateKey"])
-        prof_info = self.client.provision_config_profile("GoWave MVP Unified Profile - legacy", raw_cfg)
+        prof_info = self.client.provision_config_profile("GoWave Node legacy Profile", raw_cfg)
         with patch.dict(os.environ, {"XRAY_SERVER_VERSION": "26.9.8"}, clear=False):
             os.environ.pop("GOWAVE_MIHOMO_X25519", None)
             hosts = self.client.provision_hosts(
@@ -892,51 +892,51 @@ class TestAPIClient(unittest.TestCase):
         reality_uuid = remarks[host_label("vless-reality", "legacy-node")]
         self.assertIs(MockGoWaveServer.hosts[reality_uuid].get("mihomoX25519"), False)
 
-    def test_panel_discovers_master_and_worker_nodes(self):
-        """Test that Panel registers and discovers both master node and worker node via GET /api/nodes."""
+    def test_panel_discovers_local_and_remote_node_nodes(self):
+        """Test that Panel registers and discovers both local node and remote node via GET /api/nodes."""
         # 1. Login
         self.client.login("admin", "admin-pass-12345")
 
-        # 2. Step A: Provision Master Node (local-node)
-        x25519_master = self.client.generate_x25519()
-        raw_master = self.client.compile_config_profile(
-            "local-node", "reality.example.com", x25519_master["privateKey"],
+        # 2. Step A: Provision Local Node (local-node)
+        x25519_local = self.client.generate_x25519()
+        raw_local = self.client.compile_config_profile(
+            "local-node", "reality.example.com", x25519_local["privateKey"],
             panel_domain="panel.example.com",
         )
-        master_prof = self.client.provision_config_profile("GoWave MVP Unified Profile - local-node", raw_master)
-        master_prof_uuid = master_prof["profile_uuid"]
-        master_inbounds = master_prof["inbounds"]
-        self.assertEqual(len(master_inbounds), 5)
-        master_inb_uuids = [inb["uuid"] for inb in master_inbounds]
+        local_prof = self.client.provision_config_profile("GoWave Node local-node Profile", raw_local)
+        local_prof_uuid = local_prof["profile_uuid"]
+        local_inbounds = local_prof["inbounds"]
+        self.assertEqual(len(local_inbounds), 5)
+        local_inb_uuids = [inb["uuid"] for inb in local_inbounds]
 
-        master_node_uuid = self.client.associate_node("local-node", "127.0.0.1", 3002, master_prof_uuid, master_inb_uuids)
-        self.assertIsNotNone(master_node_uuid)
+        local_node_uuid = self.client.associate_node("local-node", "127.0.0.1", 3002, local_prof_uuid, local_inb_uuids)
+        self.assertIsNotNone(local_node_uuid)
 
-        squad_uuid = self.client.provision_internal_squad("Default MVP Squad", master_inb_uuids)
-        master_hosts = self.client.provision_hosts(master_prof_uuid, master_inbounds, master_node_uuid, squad_uuid, "vpn.example.com", "reality.example.com", "local-node")
-        self.assertEqual(len(master_hosts), 5)
+        squad_uuid = self.client.provision_internal_squad("Default MVP Squad", local_inb_uuids)
+        local_hosts = self.client.provision_hosts(local_prof_uuid, local_inbounds, local_node_uuid, squad_uuid, "vpn.example.com", "reality.example.com", "local-node")
+        self.assertEqual(len(local_hosts), 5)
 
-        # 3. Step B: Provision Worker Node (worker-1) on separate address
-        x25519_worker = self.client.generate_x25519()
-        raw_worker = self.client.compile_config_profile(
-            "worker-1", "worker-reality.example.com", x25519_worker["privateKey"],
-            panel_domain="worker.example.com",
+        # 3. Step B: Provision Node (remote_node-1) on separate address
+        x25519_remote_node = self.client.generate_x25519()
+        raw_remote_node = self.client.compile_config_profile(
+            "remote_node-1", "remote_node-reality.example.com", x25519_remote_node["privateKey"],
+            panel_domain="node.example.com",
         )
-        worker_prof = self.client.provision_config_profile("GoWave Worker worker-1 Profile", raw_worker)
-        worker_prof_uuid = worker_prof["profile_uuid"]
-        worker_inbounds = worker_prof["inbounds"]
-        worker_inb_uuids = [inb["uuid"] for inb in worker_inbounds]
+        remote_node_prof = self.client.provision_config_profile("GoWave Node remote_node-1 Profile", raw_remote_node)
+        remote_node_prof_uuid = remote_node_prof["profile_uuid"]
+        remote_node_inbounds = remote_node_prof["inbounds"]
+        remote_node_inb_uuids = [inb["uuid"] for inb in remote_node_inbounds]
 
-        worker_node_uuid = self.client.associate_node("worker-1", "10.89.0.20", 3002, worker_prof_uuid, worker_inb_uuids)
-        self.assertIsNotNone(worker_node_uuid)
-        self.assertNotEqual(master_node_uuid, worker_node_uuid)
+        remote_node_uuid = self.client.associate_node("remote_node-1", "10.89.0.20", 3002, remote_node_prof_uuid, remote_node_inb_uuids)
+        self.assertIsNotNone(remote_node_uuid)
+        self.assertNotEqual(local_node_uuid, remote_node_uuid)
 
-        # Link worker inbounds to squad
-        updated_squad_uuid = self.client.provision_internal_squad("Default MVP Squad", worker_inb_uuids)
+        # Link remote_node inbounds to squad
+        updated_squad_uuid = self.client.provision_internal_squad("Default MVP Squad", remote_node_inb_uuids)
         self.assertEqual(squad_uuid, updated_squad_uuid)
 
-        worker_hosts = self.client.provision_hosts(worker_prof_uuid, worker_inbounds, worker_node_uuid, squad_uuid, "worker.example.com", "worker-reality.example.com", "worker-1")
-        self.assertEqual(len(worker_hosts), 5)
+        remote_node_hosts = self.client.provision_hosts(remote_node_prof_uuid, remote_node_inbounds, remote_node_uuid, squad_uuid, "node.example.com", "remote_node-reality.example.com", "remote_node-1")
+        self.assertEqual(len(remote_node_hosts), 5)
 
         # 4. Step C: Query GoWave Panel API GET /api/nodes and assert panel sees BOTH nodes
         nodes_res = self.client.request("GET", "/api/nodes")
@@ -945,40 +945,40 @@ class TestAPIClient(unittest.TestCase):
 
         nodes_by_name = {n["name"]: n for n in nodes_list}
         self.assertIn("local-node", nodes_by_name)
-        self.assertIn("worker-1", nodes_by_name)
+        self.assertIn("remote_node-1", nodes_by_name)
 
-        # Verify master node contracts
+        # Verify local node contracts
         node_local = nodes_by_name["local-node"]
         self.assertEqual(node_local["address"], "127.0.0.1")
         self.assertEqual(node_local["port"], 3002)
-        self.assertEqual(node_local["configProfile"]["activeConfigProfileUuid"], master_prof_uuid)
-        self.assertEqual(set(node_local["configProfile"]["activeInbounds"]), set(master_inb_uuids))
+        self.assertEqual(node_local["configProfile"]["activeConfigProfileUuid"], local_prof_uuid)
+        self.assertEqual(set(node_local["configProfile"]["activeInbounds"]), set(local_inb_uuids))
 
-        # Verify worker node contracts
-        node_worker = nodes_by_name["worker-1"]
-        self.assertEqual(node_worker["address"], "10.89.0.20")
-        self.assertEqual(node_worker["port"], 3002)
-        self.assertEqual(node_worker["configProfile"]["activeConfigProfileUuid"], worker_prof_uuid)
-        self.assertEqual(set(node_worker["configProfile"]["activeInbounds"]), set(worker_inb_uuids))
+        # Verify remote node contracts
+        node_remote_node = nodes_by_name["remote_node-1"]
+        self.assertEqual(node_remote_node["address"], "10.89.0.20")
+        self.assertEqual(node_remote_node["port"], 3002)
+        self.assertEqual(node_remote_node["configProfile"]["activeConfigProfileUuid"], remote_node_prof_uuid)
+        self.assertEqual(set(node_remote_node["configProfile"]["activeInbounds"]), set(remote_node_inb_uuids))
 
         # Verify Internal Squad contains inbounds from BOTH nodes
         squads_res = self.client.request("GET", "/api/internal-squads")
         squads_list = _extract_list(squads_res, "internalSquads")
         mvp_squad = next(s for s in squads_list if s.get("name") == "Default MVP Squad")
         squad_inbs = set(mvp_squad.get("inbounds", []))
-        self.assertTrue(set(master_inb_uuids).issubset(squad_inbs))
-        self.assertTrue(set(worker_inb_uuids).issubset(squad_inbs))
+        self.assertTrue(set(local_inb_uuids).issubset(squad_inbs))
+        self.assertTrue(set(remote_node_inb_uuids).issubset(squad_inbs))
 
         # Verify Host entities in GET /api/hosts include both nodes
         hosts_res = self.client.request("GET", "/api/hosts")
         hosts_list = _extract_list(hosts_res, "hosts")
         # Vision is not enabled in either profile here, so the projection holds four.
         transported = [key for key in PROFILE_LABELS if key != "vless-vision"]
-        master_host_remarks = {host_label(key, "local-node") for key in transported}
-        worker_host_remarks = {host_label(key, "worker-1") for key in transported}
+        local_host_remarks = {host_label(key, "local-node") for key in transported}
+        remote_node_host_remarks = {host_label(key, "remote_node-1") for key in transported}
         all_remarks = {h.get("remark") for h in hosts_list}
-        self.assertTrue(master_host_remarks.issubset(all_remarks))
-        self.assertTrue(worker_host_remarks.issubset(all_remarks))
+        self.assertTrue(local_host_remarks.issubset(all_remarks))
+        self.assertTrue(remote_node_host_remarks.issubset(all_remarks))
 
     def test_rollback_provisioning_flow(self):
         MockGoWaveServer.registered_users["admin"] = "securepass1234567890"
@@ -1136,7 +1136,7 @@ class TestAPIClient(unittest.TestCase):
         opener.__enter__.return_value = response
 
         with mock.patch("modules.api_client.urllib.request.urlopen", return_value=opener) as urlopen:
-            result = client.request("POST", "/api/nodes", {"name": "worker-1"})
+            result = client.request("POST", "/api/nodes", {"name": "remote_node-1"})
 
         self.assertEqual(result, {"ok": True})
         callback.assert_called_once_with([])
@@ -1147,7 +1147,7 @@ class TestAPIClient(unittest.TestCase):
         client.transaction_callback = mock.Mock(side_effect=OSError("journal unavailable"))
         with mock.patch("modules.api_client.urllib.request.urlopen") as urlopen:
             with self.assertRaisesRegex(OSError, "journal unavailable"):
-                client.request("POST", "/api/nodes", {"name": "worker-1"})
+                client.request("POST", "/api/nodes", {"name": "remote_node-1"})
         urlopen.assert_not_called()
 
     def test_pending_create_is_journaled_before_api_post(self):
@@ -1165,7 +1165,7 @@ class TestAPIClient(unittest.TestCase):
             raise AssertionError(f"Unexpected request: {method} {endpoint}")
 
         client.request = fake_request
-        node_uuid = client.associate_node("worker-1", "127.0.0.1", 3002, "profile-1", [])
+        node_uuid = client.associate_node("remote_node-1", "127.0.0.1", 3002, "profile-1", [])
         self.assertEqual(node_uuid, "node-pending-1")
         self.assertEqual(persisted[0], [{"type": "node", "action": "pending_create"}])
         self.assertEqual(
@@ -1209,7 +1209,7 @@ class TestAPIClient(unittest.TestCase):
                     "transaction_id": f"{op}_empty_applying",
                     "op": op,
                     "state": state,
-                    "node_name": "worker-1" if op == "node_add" else None,
+                    "node_name": "remote_node-1" if op == "node_add" else None,
                     "timestamp": "2026-11-08T00:00:00Z",
                     "entities": entities,
                 }))
@@ -1237,7 +1237,7 @@ class TestAPIClient(unittest.TestCase):
         client = GoWaveClient("http://panel.example.test")
         with mock.patch("modules.api_client.urllib.request.urlopen", side_effect=http_error):
             with self.assertRaises(GoWaveAPIError) as ctx:
-                client.request("POST", "/api/nodes", {"name": "worker-1"})
+                client.request("POST", "/api/nodes", {"name": "remote_node-1"})
         self.assertIn("HTTP 500 on POST /api/nodes", str(ctx.exception))
         self.assertNotIn(marker, str(ctx.exception))
         self.assertEqual(ctx.exception.response_body, marker)
@@ -1250,7 +1250,7 @@ class TestAPIClient(unittest.TestCase):
             side_effect=urllib.error.URLError(marker),
         ):
             with self.assertRaises(GoWaveAPIError) as ctx:
-                client.request("POST", "/api/nodes", {"name": "worker-1"})
+                client.request("POST", "/api/nodes", {"name": "remote_node-1"})
         self.assertNotIn(marker, str(ctx.exception))
         self.assertIsNone(ctx.exception.__cause__)
 
@@ -1291,12 +1291,12 @@ class TestAPIClient(unittest.TestCase):
 
             save_credentials("admin", "securepass1234567890", "https://panel.example.com", "token-xyz", str(cfile))
 
-            # Simulate uncommitted worker node addition
+            # Simulate uncommitted remote node addition
             jdata = {
-                "transaction_id": "node_add_worker-1",
+                "transaction_id": "node_add_remote_node-1",
                 "op": "node_add",
                 "state": "NODE_ADD_APPLYING",
-                "node_name": "worker-1",
+                "node_name": "remote_node-1",
                 "timestamp": "2026-11-08T00:00:00Z",
                 "entities": [
                     {"type": "host", "uuid": "host-w1", "action": "created"},
@@ -1310,7 +1310,7 @@ class TestAPIClient(unittest.TestCase):
                 "squadUuid": "squad-1",
                 "nodes": [
                     {"name": "local-node", "uuid": "node-1"},
-                    {"name": "worker-1", "uuid": "node-w1"}
+                    {"name": "remote_node-1", "uuid": "node-w1"}
                 ]
             }))
 
@@ -1321,7 +1321,7 @@ class TestAPIClient(unittest.TestCase):
             updated_jdata = json.loads(jfile.read_text())
             self.assertEqual(updated_jdata["state"], "NODE_ADD_ROLLED_BACK")
 
-            # Check worker-1 pruned from state.json nodes list
+            # Check remote_node-1 pruned from state.json nodes list
             updated_sdata = json.loads(sfile.read_text())
             self.assertEqual(len(updated_sdata["nodes"]), 1)
             self.assertEqual(updated_sdata["nodes"][0]["name"], "local-node")
@@ -1341,7 +1341,7 @@ class TestAPIClient(unittest.TestCase):
         self.addCleanup(restore_mock_state)
         """API entities may be compensated, but corrupt local state keeps the journal rollback-required."""
         MockGoWaveServer.registered_users["admin"] = "securepass1234567890"
-        MockGoWaveServer.nodes["node-corrupt-state"] = {"name": "worker-corrupt", "uuid": "node-corrupt-state"}
+        MockGoWaveServer.nodes["node-corrupt-state"] = {"name": "remote_node-corrupt", "uuid": "node-corrupt-state"}
 
         with tempfile.TemporaryDirectory() as tmpdir:
             jfile = Path(tmpdir) / "journal.json"
@@ -1349,10 +1349,10 @@ class TestAPIClient(unittest.TestCase):
             cfile = Path(tmpdir) / "credentials.txt"
             save_credentials("admin", "securepass1234567890", "https://panel.example.com", "token-xyz", str(cfile))
             jfile.write_text(json.dumps({
-                "transaction_id": "node_add_worker-corrupt",
+                "transaction_id": "node_add_remote_node-corrupt",
                 "op": "node_add",
                 "state": "NODE_ADD_APPLYING",
-                "node_name": "worker-corrupt",
+                "node_name": "remote_node-corrupt",
                 "timestamp": "2026-11-08T00:00:00Z",
                 "entities": [{"type": "node", "uuid": "node-corrupt-state", "action": "created"}],
             }))
@@ -1384,7 +1384,7 @@ class TestAPIClient(unittest.TestCase):
         self.addCleanup(restore_mock_state)
         """A valid state.json.tmp is used when state.json is corrupt after an interrupted atomic write."""
         MockGoWaveServer.registered_users["admin"] = "securepass1234567890"
-        MockGoWaveServer.nodes["node-temp-state"] = {"name": "worker-temp", "uuid": "node-temp-state"}
+        MockGoWaveServer.nodes["node-temp-state"] = {"name": "remote_node-temp", "uuid": "node-temp-state"}
 
         with tempfile.TemporaryDirectory() as tmpdir:
             jfile = Path(tmpdir) / "journal.json"
@@ -1393,17 +1393,17 @@ class TestAPIClient(unittest.TestCase):
             cfile = Path(tmpdir) / "credentials.txt"
             save_credentials("admin", "securepass1234567890", "https://panel.example.com", "token-xyz", str(cfile))
             jfile.write_text(json.dumps({
-                "transaction_id": "node_add_worker-temp",
+                "transaction_id": "node_add_remote_node-temp",
                 "op": "node_add",
                 "state": "NODE_ADD_APPLYING",
-                "node_name": "worker-temp",
+                "node_name": "remote_node-temp",
                 "timestamp": "2026-11-08T00:00:00Z",
                 "entities": [{"type": "node", "uuid": "node-temp-state", "action": "created"}],
             }))
             sfile.write_text("{interrupted")
             tmp_state.write_text(json.dumps({
                 "schemaVersion": 2,
-                "nodes": [{"name": "local-node", "uuid": "node-local"}, {"name": "worker-temp", "uuid": "node-temp-state"}],
+                "nodes": [{"name": "local-node", "uuid": "node-local"}, {"name": "remote_node-temp", "uuid": "node-temp-state"}],
             }))
 
             result = rollback_provisioning(
@@ -1419,7 +1419,7 @@ class TestAPIClient(unittest.TestCase):
         """Rollback never deletes entities adopted from prior configurations (C-03)."""
         MockGoWaveServer.registered_users["admin"] = "securepass1234567890"
         MockGoWaveServer.squads["adopted-squad-uuid"] = {"name": "Default MVP Squad", "uuid": "adopted-squad-uuid"}
-        MockGoWaveServer.profiles["adopted-prof-uuid"] = {"name": "GoWave MVP Unified Profile", "uuid": "adopted-prof-uuid"}
+        MockGoWaveServer.profiles["adopted-prof-uuid"] = {"name": "GoWave Node local-node Profile", "uuid": "adopted-prof-uuid"}
         MockGoWaveServer.hosts["created-host-uuid"] = {"remark": "VLESS_REALITY@local-node", "uuid": "created-host-uuid"}
 
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -1493,7 +1493,7 @@ class TestAPIClient(unittest.TestCase):
         """Entities sharing standard names are never deleted if they were not created in transaction (C-03)."""
         MockGoWaveServer.registered_users["admin"] = "securepass1234567890"
         MockGoWaveServer.profiles["unrelated-prof"] = {
-            "name": "GoWave MVP Unified Profile",
+            "name": "GoWave Node local-node Profile",
             "uuid": "unrelated-prof"
         }
         MockGoWaveServer.nodes["unrelated-node"] = {
@@ -1543,7 +1543,7 @@ class TestHostLabels(unittest.TestCase):
 
     EXPECTED = {
         "vless-reality": "\U0001F1F3\U0001F1F1 ams-01 VLESS-REALITY",
-        "vless-vision": "\U0001F1F3\U0001F1F1 ams-01 VLESS-XTLS",
+        "vless-vision": "\U0001F1F3\U0001F1F1 ams-01 VLESS-VISION",
         "vless-xhttp": "\U0001F1F3\U0001F1F1 ams-01 VLESS-XHTTP",
         "vless-ws": "\U0001F1F3\U0001F1F1 ams-01 VLESS-WS",
         "trojan-grpc": "\U0001F1F3\U0001F1F1 ams-01 TROJAN-GRPC",
@@ -1585,7 +1585,7 @@ class TestHostLabels(unittest.TestCase):
             PROFILE_LABELS,
             {
                 "vless-reality": "VLESS-REALITY",
-                "vless-vision": "VLESS-XTLS",
+                "vless-vision": "VLESS-VISION",
                 "vless-xhttp": "VLESS-XHTTP",
                 "vless-ws": "VLESS-WS",
                 "trojan-grpc": "TROJAN-GRPC",
@@ -1923,7 +1923,7 @@ class TestHostReconciliation(unittest.TestCase):
             self.provision(node_name="ams-01")
 
         message = str(caught.exception)
-        self.assertIn("2 Host records claim inbound inb-reality on node node-ams", message)
+        self.assertIn("2 Host records claim inbound inb-reality on node-ams", message)
         self.assertIn("host-a", message)
         self.assertIn("host-b", message)
         self.assertEqual(set(MockGoWaveServer.hosts), {"host-a", "host-b"})
@@ -1952,7 +1952,7 @@ class TestHostReconciliation(unittest.TestCase):
         MockGoWaveServer.profiles = {}
         MockGoWaveServer.squads = {}
         MockGoWaveServer.profiles["profile-ams"] = {
-            "name": "GoWave Worker ams-01 Profile",
+            "name": "GoWave Node ams-01 Profile",
             "config": json.dumps({"inbounds": [{"tag": "vless-reality-ams-01"}]}),
         }
         MockGoWaveServer.nodes["node-ams"] = {
@@ -1990,7 +1990,7 @@ class TestHostReconciliation(unittest.TestCase):
         MockGoWaveServer.profiles = {}
         MockGoWaveServer.squads = {"squad-ams": {"name": "Default MVP Squad"}}
         MockGoWaveServer.profiles["profile-ams"] = {
-            "name": "GoWave Worker ams-01 Profile",
+            "name": "GoWave Node ams-01 Profile",
             "config": json.dumps({"inbounds": [{"tag": "vless-reality-ams-01"}]}),
         }
         # The Panel holds the recorded node, but it points at another profile:
@@ -2013,7 +2013,7 @@ class TestHostReconciliation(unittest.TestCase):
             "squadUuid": "squad-ams",
             "nodes": [{
                 "name": "ams-01", "address": "203.0.113.7", "port": 3002,
-                "workerDomain": "ams.example.com", "realityDomain": "cdn.example.com",
+                "nodeDomain": "ams.example.com", "realityDomain": "cdn.example.com",
                 "uuid": "node-ams", "profileUuid": "profile-ams",
                 "hostUuids": ["host-ams"],
             }],
@@ -2193,7 +2193,7 @@ class TestRepeatedInstallContract(unittest.TestCase):
                 short_ids=["0123456789abcdef"], public_key="installed-public-key",
             )
         )
-        return {"uuid": "profile-1", "name": "GoWave MVP Unified Profile - local-node",
+        return {"uuid": "profile-1", "name": "GoWave Node local-node Profile",
                 "config": json.dumps(config)}
 
     def test_the_installed_reality_material_is_reused(self):
@@ -2220,7 +2220,7 @@ class TestRepeatedInstallContract(unittest.TestCase):
 
     def test_a_profile_with_unparsable_config_yields_no_material(self):
         client = self.make_client()
-        profile = {"uuid": "profile-1", "name": "GoWave MVP Unified Profile - local-node",
+        profile = {"uuid": "profile-1", "name": "GoWave Node local-node Profile",
                    "config": "not json"}
 
         with mock.patch.object(
@@ -2236,7 +2236,7 @@ class TestRepeatedInstallContract(unittest.TestCase):
             client, "request", lambda *args, **kwargs: {"response": {"configProfiles": []}},
         ):
             self.assertIsNone(
-                client.existing_reality_material("GoWave MVP Unified Profile - local-node",
+                client.existing_reality_material("GoWave Node local-node Profile",
                                                  "reality.example.com")
             )
 
@@ -2309,12 +2309,12 @@ class TestAttachSquadToUser(unittest.TestCase):
             save_credentials(
                 "admin", "securepass1234567890", "https://panel.example.com", "token-xyz", str(credentials)
             )
-            state.write_text(json.dumps({"schemaVersion": 2, "nodes": [{"name": "worker-1"}]}), encoding="utf-8")
+            state.write_text(json.dumps({"schemaVersion": 2, "nodes": [{"name": "remote_node-1"}]}), encoding="utf-8")
             write_journal_atomically(str(journal), {
-                "transaction_id": "node_add_worker-1",
+                "transaction_id": "node_add_remote_node-1",
                 "op": "node_add",
                 "state": "NODE_ADD_VERIFYING",
-                "node_name": "worker-1",
+                "node_name": "remote_node-1",
                 "timestamp": "2026-11-20T00:00:00Z",
                 "entities": self.client.transaction_entities,
             })
@@ -2396,7 +2396,7 @@ class TestDomainChangeRecords(unittest.TestCase):
 
     def seed(self):
         MockGoWaveServer.profiles["profile-local"] = {
-            "name": "GoWave MVP Unified Profile - local-node",
+            "name": "GoWave Node local-node Profile",
             "config": json.dumps({
                 "inbounds": [
                     {"tag": "vless-reality-local-node",
@@ -2420,17 +2420,17 @@ class TestDomainChangeRecords(unittest.TestCase):
             {"name": "local-node", "address": "127.0.0.1"}, self.OLD_PANEL, self.OLD_REALITY,
         ))
         self.assertTrue(node_follows_domain_change(
-            {"name": "edge", "workerDomain": self.OLD_PANEL, "realityDomain": self.OLD_REALITY},
+            {"name": "edge", "nodeDomain": self.OLD_PANEL, "realityDomain": self.OLD_REALITY},
             self.OLD_PANEL, self.OLD_REALITY,
         ))
         self.assertFalse(node_follows_domain_change(
-            {"name": "edge", "workerDomain": "edge.example.com",
+            {"name": "edge", "nodeDomain": "edge.example.com",
              "realityDomain": "edgecam.example.com"},
             self.OLD_PANEL, self.OLD_REALITY,
         ))
         # One matching domain and one foreign one is drift the rename does not guess about.
         self.assertFalse(node_follows_domain_change(
-            {"name": "edge", "workerDomain": self.OLD_PANEL, "realityDomain": "edgecam.example.com"},
+            {"name": "edge", "nodeDomain": self.OLD_PANEL, "realityDomain": "edgecam.example.com"},
             self.OLD_PANEL, self.OLD_REALITY,
         ))
 
@@ -2442,7 +2442,7 @@ class TestDomainChangeRecords(unittest.TestCase):
             "nodes": [
                 {"name": "local-node", "address": "127.0.0.1", "uuid": "node-local",
                  "hostUuids": ["host-reality"]},
-                {"name": "edge", "workerDomain": "edge.example.com",
+                {"name": "edge", "nodeDomain": "edge.example.com",
                  "realityDomain": "edgecam.example.com", "uuid": "node-edge",
                  "hostUuids": ["host-edge"]},
             ],
@@ -2460,8 +2460,8 @@ class TestDomainChangeRecords(unittest.TestCase):
             "realityDomain": self.OLD_REALITY,
             "nodes": [
                 {"name": "local-node", "address": "127.0.0.1", "uuid": "node-local",
-                 "realityDomain": self.OLD_REALITY, "workerDomain": self.OLD_PANEL},
-                {"name": "edge", "workerDomain": "edge.example.com",
+                 "realityDomain": self.OLD_REALITY, "nodeDomain": self.OLD_PANEL},
+                {"name": "edge", "nodeDomain": "edge.example.com",
                  "realityDomain": "edgecam.example.com", "uuid": "node-edge"},
             ],
         }
@@ -2472,8 +2472,8 @@ class TestDomainChangeRecords(unittest.TestCase):
         self.assertEqual(state["panelDomain"], self.NEW_PANEL)
         self.assertEqual(state["realityDomain"], self.NEW_REALITY)
         self.assertEqual(state["nodes"][0]["realityDomain"], self.NEW_REALITY)
-        self.assertEqual(state["nodes"][0]["workerDomain"], self.NEW_PANEL)
-        self.assertEqual(state["nodes"][1]["workerDomain"], "edge.example.com")
+        self.assertEqual(state["nodes"][0]["nodeDomain"], self.NEW_PANEL)
+        self.assertEqual(state["nodes"][1]["nodeDomain"], "edge.example.com")
         self.assertEqual(state["nodes"][1]["realityDomain"], "edgecam.example.com")
 
     def test_capture_records_private_payloads_and_refuses_a_missing_host(self):

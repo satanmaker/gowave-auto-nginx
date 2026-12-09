@@ -21,7 +21,7 @@ Behaviours: 47 across 9 areas, naming 291 of 291 catalog cases.
 | provisioning | 8 | 29 | 19 |
 | subscription-representations | 2 | 8 | 4 |
 | data-plane | 5 | 51 | 11 |
-| decoy | 2 | 9 | 2 |
+| cover | 2 | 9 | 2 |
 | tls-dns-acme | 6 | 10 | 10 |
 | network-policy | 2 | 10 | 6 |
 | lifecycle | 8 | 29 | 21 |
@@ -37,7 +37,7 @@ Behaviours: 47 across 9 areas, naming 291 of 291 catalog cases.
 | The installed host keeps serving across a restart and a repeated install | aio, multi-node | pre-push | `AIO-01`, `AIO-02`, `AIO-03`, `AIO-04`, `AIO-05`, `AIO-06`, `AIO-RESTART`, `AIO-IDEMPOTENT` | `AIO-NEG-DEP` |
 | The Panel API answers its documented caller and refuses the rest | aio, multi-node | pre-push | `AIO-AUTH`, `AIO-CLIENT`, `APIC-01`, `AIO-AUTH-NEG` | `NEG-15` |
 | Every installed component reports its exact pinned version | aio, multi-node | pre-push | `VER-01`, `VER-03` | `VER-02`, `AIO-NEG-PIN` |
-| The Panel-only mode installs a Panel and a decoy and no traffic plane | panel-only | pr | `PO-INSTALL`, `PO-HOST`, `PO-FIREWALL`, `PO-API`, `PO-SQUAD` | `PO-SQUAD-REFUSED`, `MN-ADD-NODE-REFUSED`, `PO-UNREACHABLE` |
+| The Panel-only mode installs a Panel and a cover site and no traffic plane | panel-only | pr | `PO-INSTALL`, `PO-HOST`, `PO-FIREWALL`, `PO-API`, `PO-SQUAD` | `PO-SQUAD-REFUSED`, `MN-ADD-NODE-REFUSED`, `PO-UNREACHABLE` |
 | The public edge hides its build, hands the Panel only the peer address and records no request text | aio | pre-push | `NGX-HYGIENE`, `NGX-LOG-SAFE` | `NGX-SCANNER` |
 | An incomplete install request is refused before the installed host is touched | aio | pre-push | `PRE-INPUTS` | `PRE-INPUTS-BAD` |
 | A Cloudflare-proxied name is refused before any certificate request | aio | pre-push | `PRE-PROXY-CIDR` | `PRE-PROXY-CIDR-OVERRIDE` |
@@ -55,7 +55,7 @@ Behaviours: 47 across 9 areas, naming 291 of 291 catalog cases.
 | Temporary access is bounded by an armed remote expiry | aio, multi-node | pre-push | `TSSH-01`, `BOOT-02` | `TSSH-02` |
 | Target credentials stay on the control machine and are revoked | aio, multi-node | pre-push | `LOCAL-01`, `LOCAL-02`, `REV-01` | `REV-02` |
 | Each Vision domain is provisioned per node or refuses the host | aio, multi-node | pre-push | `VIS-01`, `VIS-02`, `VIS-03`, `VIS-07`, `VIS-08`, `MN-VISION` | `VIS-04`, `VIS-CONFIG`, `VIS-05`, `VIS-06` |
-| A Worker is deployed without a secret and registered as it runs | multi-node | pre-push | `MN-INSTALL`, `NGX-PIN`, `MN-ARGV-OBSERVER`, `WRK-01`, `WRK-04`, `WRK-05`, `WRK-06`, `MN-NODE-NAME`, `CLUS-01`, `CLUS-02`, `CLUS-03` | `WRK-02`, `WRK-03`, `PODNET-MASTER-ADDR`, `MN-PARTIAL-SUCCESS`, `MN-WIZARD-FLOW`, `MN-MIGRATE` |
+| A Node is deployed without a secret and registered as it runs | multi-node | pre-push | `MN-INSTALL`, `NGX-PIN`, `MN-ARGV-OBSERVER`, `NODE-01`, `NODE-04`, `NODE-05`, `NODE-06`, `MN-NODE-NAME`, `CLUS-01`, `CLUS-02`, `CLUS-03` | `NODE-02`, `NODE-03`, `PODNET-PANEL-ADDR`, `MN-PARTIAL-SUCCESS`, `MN-WIZARD-FLOW`, `MN-MIGRATE` |
 
 ## subscription-representations
 
@@ -69,17 +69,17 @@ Behaviours: 47 across 9 areas, naming 291 of 291 catalog cases.
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
 | Both pinned clients carry a payload through every All-in-One outbound | aio | pre-push | `AIO-DP-REALITY-xray`, `AIO-DP-REALITY-mihomo`, `AIO-DP-XHTTP-xray`, `AIO-DP-XHTTP-mihomo`, `AIO-DP-WS-xray`, `AIO-DP-WS-mihomo`, `AIO-DP-TROJAN-GRPC-xray`, `AIO-DP-TROJAN-GRPC-mihomo`, `AIO-DP-HYSTERIA2-xray`, `AIO-DP-HYSTERIA2-mihomo`, `AIO-DP-VISION-xray`, `AIO-DP-VISION-mihomo`, `AIO-MATRIX` | `AIO-REVOKE`, `AIO-NEG-DEST` |
-| Both pinned clients carry a payload through every Multi-Node outbound | multi-node | pre-push | `MN-DP-master-REALITY-xray`, `MN-DP-master-REALITY-mihomo`, `MN-DP-master-XHTTP-xray`, `MN-DP-master-XHTTP-mihomo`, `MN-DP-master-WS-xray`, `MN-DP-master-WS-mihomo`, `MN-DP-master-TROJAN-GRPC-xray`, `MN-DP-master-TROJAN-GRPC-mihomo`, `MN-DP-master-HYSTERIA2-xray`, `MN-DP-master-HYSTERIA2-mihomo`, `MN-DP-master-VISION-xray`, `MN-DP-master-VISION-mihomo`, `MN-DP-worker-REALITY-xray`, `MN-DP-worker-REALITY-mihomo`, `MN-DP-worker-XHTTP-xray`, `MN-DP-worker-XHTTP-mihomo`, `MN-DP-worker-WS-xray`, `MN-DP-worker-WS-mihomo`, `MN-DP-worker-TROJAN-GRPC-xray`, `MN-DP-worker-TROJAN-GRPC-mihomo`, `MN-DP-worker-HYSTERIA2-xray`, `MN-DP-worker-HYSTERIA2-mihomo`, `MN-DP-worker-VISION-xray`, `MN-DP-worker-VISION-mihomo`, `MN-MATRIX` | `MN-REVOKE` |
+| Both pinned clients carry a payload through every Multi-Node outbound | multi-node | pre-push | `MN-DP-panel-REALITY-xray`, `MN-DP-panel-REALITY-mihomo`, `MN-DP-panel-XHTTP-xray`, `MN-DP-panel-XHTTP-mihomo`, `MN-DP-panel-WS-xray`, `MN-DP-panel-WS-mihomo`, `MN-DP-panel-TROJAN-GRPC-xray`, `MN-DP-panel-TROJAN-GRPC-mihomo`, `MN-DP-panel-HYSTERIA2-xray`, `MN-DP-panel-HYSTERIA2-mihomo`, `MN-DP-panel-VISION-xray`, `MN-DP-panel-VISION-mihomo`, `MN-DP-node-REALITY-xray`, `MN-DP-node-REALITY-mihomo`, `MN-DP-node-XHTTP-xray`, `MN-DP-node-XHTTP-mihomo`, `MN-DP-node-WS-xray`, `MN-DP-node-WS-mihomo`, `MN-DP-node-TROJAN-GRPC-xray`, `MN-DP-node-TROJAN-GRPC-mihomo`, `MN-DP-node-HYSTERIA2-xray`, `MN-DP-node-HYSTERIA2-mihomo`, `MN-DP-node-VISION-xray`, `MN-DP-node-VISION-mihomo`, `MN-MATRIX` | `MN-REVOKE` |
 | A runtime request traverses the endpoint its case selects | aio, multi-node | pre-push | `DP-01`, `DP-02`, `DP-03`, `DP-04`, `DP-05`, `DP-06`, `DP-07`, `DP-08` | `DP-13`, `DP-14` |
 | Both engines trust exactly the declared chain | aio, multi-node | pre-push | `DP-09`, `DP-10`, `DP-11` | `DP-12`, `TLS-VERIFY-ANCHORS` |
 | A payload is attributed to the node that carried it | aio, multi-node | pre-push | `MN-EGRESS`, `PKT-01` | `PKT-02`, `PKT-03`, `AIO-PKT-02`, `MN-PKT-03` |
 
-## decoy
+## cover
 
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
-| The selected cover apex is rendered complete and refused when unresolved | aio, multi-node | pre-push | `NGX-03`, `NGX-COVER-DERIVE`, `NGX-COVER-SITE` | `NGX-COVER-UNRESOLVED` |
-| The camouflage listener never exposes the management surface | aio, multi-node | pre-push | `NGX-01`, `NGX-04`, `NGX-DECOY-ROUTE`, `DECOY-01`, `MN-WORKER-EDGE`, `MN-LOG-SAFE` | `NGX-02` |
+| The selected cover domain is rendered complete and refused when unresolved | aio, multi-node | pre-push | `NGX-03`, `NGX-COVER-DERIVE`, `NGX-COVER-SITE` | `NGX-COVER-UNRESOLVED` |
+| The cover listener never exposes the management surface | aio, multi-node | pre-push | `NGX-01`, `NGX-04`, `NGX-COVER-ROUTE`, `COVER-01`, `MN-NODE-EDGE`, `MN-LOG-SAFE` | `NGX-02` |
 
 ## tls-dns-acme
 
@@ -89,7 +89,7 @@ Behaviours: 47 across 9 areas, naming 291 of 291 catalog cases.
 | Names resolve to the declared address from both vantages or are refused | aio, multi-node | pre-push | `DNS-01`, `PRE-05` | `PRE-02`, `PRE-03`, `PRE-04`, `PRE-06` |
 | Every HTTPS role serves its own certificate and only when it validates | aio, multi-node | pre-push | `TLS-01` | `NGX-05` |
 | Real issuance and renewal run through the pinned directory | aio | pre-push | `ACME-01` | `ACME-02`, `AIO-NEG-ACME` |
-| A Worker keeps a working HTTP-01 path across reconfiguration | multi-node | pre-push | `NGX-WORKER-ACME80` | `ACME-REJECT-ARB` |
+| A Node keeps a working HTTP-01 path across reconfiguration | multi-node | pre-push | `NGX-NODE-ACME80` | `ACME-REJECT-ARB` |
 | The managed deploy hook is removed only while the journal owns it | aio, multi-node | pre-push | `HOOK-02`, `HOOK-04` | `HOOK-01` |
 
 ## network-policy
@@ -105,7 +105,7 @@ Behaviours: 47 across 9 areas, naming 291 of 291 catalog cases.
 |---|---|---|---|---|
 | A channel switch is a snapshot, a rewrite and a restart that can be undone | aio | pre-push | `AIO-CHANNEL-NOOP`, `AIO-CHANNEL-DEV` | `AIO-CHANNEL-ROLLBACK` |
 | A domain change moves every persisted record or returns the old identity | aio | pre-push | `AIO-DOMAIN-CHANGE` | `AIO-DOMAIN-CHANGE-NEG` |
-| Panel and Worker archives restore on the roles that wrote them | multi-node | pre-push | `MN-BACKUP`, `MN-BACKUP-VOL`, `MN-RESTORE` | `MN-BACKUP-BAD` |
+| Panel and Node archives restore on the roles that wrote them | multi-node | pre-push | `MN-BACKUP`, `MN-BACKUP-VOL`, `MN-RESTORE` | `MN-BACKUP-BAD` |
 | Teardown is a validated policy, not a side effect | aio, multi-node | pre-push | `TD-02`, `TD-03`, `TD-04`, `TD-05`, `TD-06`, `TD-07`, `GATE-TEARDOWN` | `TD-01`, `TD-08` |
 | A run holds both hosts exclusively for its whole duration | multi-node | pre-push | `MN-LOCK`, `MLOCK-02`, `MN-LOCK-NESTED` | `MN-LOCK-LOSS`, `MN-LOCK-PATH`, `MN-LOCK-CLI`, `LOCK-01`, `LOCK-02`, `MLOCK-01`, `MLOCK-03` |
 | Diagnostics land in a run-owned root with the secrets removed | aio, multi-node | pre-push | `RED-01`, `RED-02`, `RED-03`, `REDWRITE-01`, `REDWRITE-02` | `STATE-01`, `STATE-02`, `RUNID-01`, `RESUME-01` |
@@ -116,5 +116,5 @@ Behaviours: 47 across 9 areas, naming 291 of 291 catalog cases.
 
 | Behaviour | Topologies | Gate | Cases | Error paths |
 |---|---|---|---|---|
-| Every injected fault is survived or reported without collateral damage | aio, multi-node | pre-push | `NEG-01-15`, `AIO-FAULT-DISK`, `AIO-FAULT-PANEL`, `AIO-FAULT-XRAY`, `AIO-FAULT-LATENCY`, `MN-OUTAGE`, `MN-RESTART`, `MN-SSH-DOWN`, `MN-DUP-ADD`, `MN-ENV-CONTRACT`, `MN-COMPOSED-MIXED`, `MN-WORKER-RESUME`, `MN-RESUME-IDENTITY` | `NEG-14`, `NEG-13`, `NEG-01-10`, `NEG-11-12` |
+| Every injected fault is survived or reported without collateral damage | aio, multi-node | pre-push | `NEG-01-15`, `AIO-FAULT-DISK`, `AIO-FAULT-PANEL`, `AIO-FAULT-XRAY`, `AIO-FAULT-LATENCY`, `MN-OUTAGE`, `MN-RESTART`, `MN-SSH-DOWN`, `MN-DUP-ADD`, `MN-ENV-CONTRACT`, `MN-COMPOSED-MIXED`, `MN-NODE-RESUME`, `MN-RESUME-IDENTITY` | `NEG-14`, `NEG-13`, `NEG-01-10`, `NEG-11-12` |
 | An interrupted mutation stays recoverable and its compensation is honest | aio, multi-node | pre-push | `AIO-INTERRUPT`, `HOOK-03` | `TXN-01`, `TXN-02`, `TXN-03` |
