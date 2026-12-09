@@ -3556,7 +3556,7 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
     same_card = (
         f"{node2} is already used by an answer you already gave in this card in this plan."
     )
-    role_named = f"{WIZARD_FLOW_NODE_COVERS[0]} is already used by node 1 cover domain in this plan."
+    role_named = f"{WIZARD_FLOW_NODE_COVERS[0]} is already used by node 1 REALITY domain in this plan."
     require(
         WIZARD_FLOW_CASE_ID,
         same_card in stderr,
@@ -3569,11 +3569,11 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
         f"reusing node 1's cover domain for node 2 did not name the role it belongs to:\n"
         f"{stderr[-4000:]}",
     )
-    vision_prompt = f"Enable VLESS + XTLS Vision for {node2}?"
+    vision_prompt = f"Enable VLESS TLS Vision for {node2}?"
     for prompt, expected in (
         ("Select deployment scheme", 1),
         ("Node 2 primary domain", 1),
-        ("Node 2 cover domain", 3),
+        ("Node 2 REALITY domain", 3),
         (vision_prompt, 1),
         ("Panel domain (", 1),
     ):
@@ -3627,7 +3627,7 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
         )
         require(
             WIZARD_FLOW_CASE_ID,
-            "transport=" in row and "panel=" not in row and "XTLS=" in row,
+            "transport=" in row and "panel=" not in row and "Vision=" in row,
             f"the reviewed plan did not describe node {ordinal} as a transport without a Panel: "
             f"{row!r}",
         )

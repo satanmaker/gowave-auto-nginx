@@ -342,7 +342,7 @@ one field produces one flag everywhere, and a name rewritten in the Panel does n
 
 ```
 🇳🇱 ams-01 VLESS-REALITY
-🇳🇱 ams-01 VLESS-Vision
+🇳🇱 ams-01 VLESS-VISION
 🇳🇱 ams-01 VLESS-XHTTP
 🇳🇱 ams-01 VLESS-WS
 🇳🇱 ams-01 TROJAN-GRPC
