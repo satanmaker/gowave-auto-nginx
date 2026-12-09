@@ -3482,7 +3482,7 @@ def panel_probe(product: AioProduct, case_id: str, scope: str, extra: str = "") 
 # Panel. The wizard asks nothing on stdin: a prompt would hang instead of
 # refusing, so the empty input is part of the probe rather than a driver detail.
 # The sentence is read in English because the probe pins the language.
-ADD_NODE_NO_PANEL_REFUSAL = "Nodes are added only from the Panel host"
+ADD_NODE_NO_PANEL_REFUSAL = "Nodes are added only from the Panel server"
 
 
 def add_node_refusal_script() -> str:
@@ -9112,7 +9112,7 @@ def case_cover(product: AioProduct) -> Dict[str, Any]:
 
     A REALITY deployment is found by scanning its address: the probe asks for a
     name, gets a certificate and then asks it for ``/api/``. The product answers
-    that scan with a static cover site and, for everything the site does not have,
+    that scan with a cover site and, for everything the site does not have,
     with the site's own 404 page — the panel, the subscription API and the
     transport paths only exist behind the panel's own name.
 

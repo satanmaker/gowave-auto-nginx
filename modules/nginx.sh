@@ -257,7 +257,7 @@ generate_stream_config() {
 
     # Panel-only has no traffic plane to route to: the Panel name keeps its
     # listener, while the REALITY name and every unknown name reach the
-    # static cover instead of a closed 8443/8444 port.
+    # cover site instead of a closed 8443/8444 port.
     local vision_entry="" reality_entry="" default_backend="127.0.0.1:8443"
     if [[ "$install_mode" == "panel-only" ]]; then
         reality_entry="    $reality_domain 127.0.0.1:9443;"

@@ -57,11 +57,11 @@ The routing subsystem SHALL enforce PROXY protocol reception strictly from loopb
 ### Requirement: REALITY Cover Site Fallback
 The routing subsystem SHALL serve the generated Cover site on loopback 9443 for unauthenticated REALITY fallback with PROXY protocol v1 and on the Remote node's primary HTTPS static route. The Panel server Cover domain and optional www SHALL be explicit owned names. Cover site responses SHALL NOT expose Panel, API or subscription content and unknown ordinary paths SHALL use the branded 404 page.
 
-#### Scenario: Scanner probe fallback to static cover
+#### Scenario: Scanner probe fallback to Cover site
 - **WHEN** an unauthenticated supported TLS probe reaches REALITY
 - **THEN** Xray forwards to `127.0.0.1:9443` with `xver: 1`; NGINX terminates TLS 1.3, restores the source IP, serves Cover site content only and retains the dedicated safe probe audit policy.
 
-#### Scenario: Rendered cover site site deployment
+#### Scenario: Rendered Cover site deployment
 - **GIVEN** explicitly selected Panel server Cover domain `example.com` and optional `www.example.com`
 - **WHEN** the Cover site is deployed
 - **THEN** the site is rendered from bundled assets with directory mode 0755, all placeholders are substituted and surviving placeholders fail deployment; only selected names resolving to the intended server are included in direct routes and certificate SANs, with no last-two-label inference.

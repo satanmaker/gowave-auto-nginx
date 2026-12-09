@@ -674,7 +674,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "NODE-06",
         "requirement": "Distributed Node VPS Deployment Verification",
-        "assertion": "The config the Node node actually applied is the one the Panel assigned to it, read from the Node's own internal get-config route or from the runtime file a release writes: every declared inbound matches on tag, protocol, port, transport, and security layer, the applied config carries the node's own API inbound and StatsService and declares outbounds, the runtime directory is 0700, whichever file carries the config or the token that returns it is 0600, and the settings file is private.",
+        "assertion": "The config the Remote node actually applied is the one the Panel assigned to it, read from the Node's own internal get-config route or from the runtime file a release writes: every declared inbound matches on tag, protocol, port, transport, and security layer, the applied config carries the node's own API inbound and StatsService and declares outbounds, the runtime directory is 0700, whichever file carries the config or the token that returns it is 0600, and the settings file is private.",
         "topology": ["multi-node"],
         "promotion_target": "Distributed Node VPS Deployment Verification",
     },
@@ -772,7 +772,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "VIS-CONFIG",
         "requirement": "Independent Optional Vision Domains",
-        "assertion": "All four Vision combinations — neither, Panel only, Node only, both — are accepted by the whitelist parser and each optional field is restated exactly as configured, including an absent one staying absent; eight duplicate classes are refused, each naming what collided: the two Vision names equal, a Vision name repeating the Panel Panel or Panel REALITY name, a Vision name repeating the Node or Node REALITY name, the Panel Vision name taking the Node's name, the Node Vision name taking the Panel Panel name, and the same name in two letter cases; and the runner itself, given the same duplicate, exits nonzero reporting a configuration parse error and creates no run directory, so the refusal precedes any host being read.",
+        "assertion": "All four Vision combinations — neither, Panel only, Node only, both — are accepted by the whitelist parser and each optional field is restated exactly as configured, including an absent one staying absent; eight duplicate classes are refused, each naming what collided: the two Vision names equal, a Vision name repeating the Panel or Panel REALITY name, a Vision name repeating the Node or Node REALITY name, the Panel Vision name taking the Node's name, the Node Vision name taking the Panel name, and the same name in two letter cases; and the runner itself, given the same duplicate, exits nonzero reporting a configuration parse error and creates no run directory, so the refusal precedes any host being read.",
         "topology": ["aio", "multi-node"],
         "promotion_target": "Independent Optional Vision Domains",
     },
@@ -1181,7 +1181,7 @@ def data_plane_cases() -> List[Dict[str, Any]]:
                 "requirement": "Real client data-plane verification",
                 "assertion": (
                     f"The {client} client consumes the Panel-issued {inbound['id']} outbound of the "
-                    f"{node} node — {inbound['protocol']} over {inbound['transport']} with the "
+                    f"{'local' if str(node) == 'panel' else 'remote'} node — {inbound['protocol']} over {inbound['transport']} with the "
                     f"{inbound['security']} security layer — sends a unique payload through it, and the "
                     "controlled endpoint echoes the request id and body digest while recording that "
                     "node's own egress address, not the client's, under the SNI that node publishes for "

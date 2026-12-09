@@ -101,7 +101,7 @@
 | NGINX Stream ноды | `gowave-worker-stream.conf` | `gowave-node-stream.conf` |
 | NGINX форматы и переменные | `gowave_worker_http_refusal`, `$gowave_worker_http_refused`, `gowave_worker_refusal`, `gowave_worker_cover` | `gowave_node_http_refusal`, `$gowave_node_http_refused`, `gowave_node_refusal`, `gowave_node_cover` |
 | NGINX сайт и журнал | `gowave-decoy.conf`, `gowave-decoy-access.log`, `DECOY_ACCESS_LOG` | `gowave-cover.conf`, `gowave-cover-access.log`, `COVER_ACCESS_LOG` |
-| План | `GOWAVE_PLAN_CAMOUFLAGE_NAME`, `GOWAVE_PLAN_NODE_CAMOUFLAGE` | `GOWAVE_PLAN_COVER_NAME`, `GOWAVE_PLAN_NODE_COVER` |
+| План | `GOWAVE_PLAN_CAMOUFLAGE_NAME`, `GOWAVE_PLAN_NODE_CAMOUFLAGE` | `GOWAVE_PLAN_REALITY_NAME`, `GOWAVE_PLAN_NODE_REALITY` |
 | Миграция и ввод | `rendered.decoy_names`, `NODE_INPUT_WORKER_DOMAIN`, `PREFLIGHT_WORKER_*` | `rendered.cover_names`, `NODE_INPUT_NODE_DOMAIN`, `PREFLIGHT_NODE_PAYLOAD_*`; компонент `node-payload`, отдельно от `PREFLIGHT_NODE_*` / `node` для `node add` |
 | Профиль Panel API | `GoWave MVP Unified Profile - <name>`, `GoWave Worker <name> Profile` | `GoWave Node <name> Profile` |
 | Подписка | `VLESS-XTLS` | `VLESS-VISION` |
@@ -120,9 +120,9 @@
 Термины процессов и директив NGINX, параллельного исполнения CI и внешние протокольные идентификаторы не обозначают роли GoWave и сохраняются:
 
 <!-- terminology-guard: allow-legacy-list-start -->
-- NGINX: `master process`, `to the master:`, `worker_processes`, `worker_connections`, `worker generation`, `worker process`.
+- NGINX: `master process`, `to the master:`, `worker_processes`, `worker_connections`, `worker generation`, `worker process`, а также идентификаторы перезагрузки NGINX (`NGINX master`, `after_workers`, `before_workers`, `worker_pids`, `wait_for_new_workers`, `read no worker`, `master_pid`, `Master running`, `master running`).
 - Параллельное исполнение CI: `max_workers`, `--workers` и внутренние имена пула в `tests/run_ci.py` / `tests/test_run_ci_parallel.py`.
-- Защита от плавающей git-ветки `"master"`.
+- Системные и протокольные термины: `ControlMaster` (SSH), `sqlite_master` (SQLite), защита от плавающей git-ветки `"master"`.
 - Протоколы и внешние проекты: `xtls-rprx-vision`, `XTLS/Xray-core`, `github.com/XTLS/`.
 <!-- terminology-guard: allow-legacy-list-end -->
 

@@ -633,7 +633,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         action="store_true",
         default=None,
         help=(
-            "Configure the optional VLESS Vision inbound on the Multi-Node as well; for "
+            "Configure the optional VLESS TLS Vision inbound on the Multi-Node Remote node as well; for "
             "--reuse the kept run's configuration is used"
         ),
     )
@@ -764,7 +764,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if args.node_vision and args.topology != "multi-node":
         parser.error(
-            f"--node-vision configures a Node, and the {args.topology} topology has none"
+            f"--node-vision configures a Remote node, and the {args.topology} topology has none"
         )
     if args.vision and args.topology == "panel-only":
         parser.error(

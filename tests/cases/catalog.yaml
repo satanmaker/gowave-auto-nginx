@@ -8527,12 +8527,12 @@ cases:
 - id: NODE-06
   requirement: Distributed Node VPS Deployment Verification
   live_scenario: null
-  assertion: 'The config the Node node actually applied is the one the Panel assigned to it, read from
+  assertion: 'The config the Remote node actually applied is the one the Panel assigned to it, read from
     the Node''s own internal get-config route or from the runtime file a release writes: every declared
     inbound matches on tag, protocol, port, transport, and security layer, the applied config carries
     the node''s own API inbound and StatsService and declares outbounds, the runtime directory is 0700,
     whichever file carries the config or the token that returns it is 0600, and the settings file is private.'
-  assertion_sha256: b2921d7e41b3199e77376b7f2b6542567d88ff0dac27529c948ccaa42afac4fb
+  assertion_sha256: 7a3a95d79627e38b8805d45d643c6cb8ee7b18b5661790733a8f3dbbd30a0899
   runs_in:
   - podman
   state: incubating
@@ -8982,8 +8982,8 @@ cases:
       - offline_seconds
       - panel_control_source_ip
       - panel_control_status
+      - panel_local_node_connected
       - panel_node_offline
-      - panel_panel_connected
       - recovered_source_ip
       - recovery_seconds
       - refused_reason
@@ -9129,12 +9129,12 @@ cases:
   assertion: 'All four Vision combinations — neither, Panel only, Node only, both — are accepted by the
     whitelist parser and each optional field is restated exactly as configured, including an absent one
     staying absent; eight duplicate classes are refused, each naming what collided: the two Vision names
-    equal, a Vision name repeating the Panel Panel or Panel REALITY name, a Vision name repeating the
-    Node or Node REALITY name, the Panel Vision name taking the Node''s name, the Node Vision name taking
-    the Panel Panel name, and the same name in two letter cases; and the runner itself, given the same
-    duplicate, exits nonzero reporting a configuration parse error and creates no run directory, so the
-    refusal precedes any host being read.'
-  assertion_sha256: a94160d2df209b74bfe0bbd18ac893da48c24fb88dc735715f293db4284f437c
+    equal, a Vision name repeating the Panel or Panel REALITY name, a Vision name repeating the Node or
+    Node REALITY name, the Panel Vision name taking the Node''s name, the Node Vision name taking the
+    Panel name, and the same name in two letter cases; and the runner itself, given the same duplicate,
+    exits nonzero reporting a configuration parse error and creates no run directory, so the refusal precedes
+    any host being read.'
+  assertion_sha256: 8ae0436c2c9b9c769193d31711b2ff5aae87b20a2b88d9c4675d53bb07839460
   runs_in:
   - podman
   state: incubating
@@ -10153,7 +10153,7 @@ cases:
       driver: multi_node:case_node_resume
       evidence:
       - connected
-      - panel_panel
+      - panel_service
       - resume_verification
       - security
   promotion_target: Distributed Node VPS Deployment Verification
@@ -10890,12 +10890,12 @@ cases:
 - id: MN-DP-panel-REALITY-xray
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The xray client consumes the Panel-issued REALITY outbound of the panel node — vless over
+  assertion: 'The xray client consumes the Panel-issued REALITY outbound of the local node — vless over
     tcp with the reality security layer — sends a unique payload through it, and the controlled endpoint
     echoes the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: 0fab60cf28e3e7e4b1c17d71c3a028aed97b6e26892964ddd1522d94114d3983
+  assertion_sha256: 40102e2eb68bfd89c23d3b09f94416232fac2a07f22c4f8a5cbcc36e803f538a
   runs_in:
   - podman
   state: incubating
@@ -10944,12 +10944,12 @@ cases:
 - id: MN-DP-panel-REALITY-mihomo
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The mihomo client consumes the Panel-issued REALITY outbound of the panel node — vless over
+  assertion: 'The mihomo client consumes the Panel-issued REALITY outbound of the local node — vless over
     tcp with the reality security layer — sends a unique payload through it, and the controlled endpoint
     echoes the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: 35ecabfa9ac07e24d0d36b969f6f217a8746f5ead15d693ab12bd4133d628c22
+  assertion_sha256: 569215410bb1ef610cde1e7a7263b372aac7167f09a6fc6b0ce15d57ee4eb433
   runs_in:
   - podman
   state: incubating
@@ -10998,12 +10998,12 @@ cases:
 - id: MN-DP-panel-XHTTP-xray
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The xray client consumes the Panel-issued XHTTP outbound of the panel node — vless over
+  assertion: 'The xray client consumes the Panel-issued XHTTP outbound of the local node — vless over
     xhttp with the tls security layer — sends a unique payload through it, and the controlled endpoint
     echoes the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: 4808f9dc2b20d55441f7d2f78a68a47c81863f23b88cac94e5608618d0acd150
+  assertion_sha256: a964110a950cf3821fa3616d9c3fe4b9e18d3d141eb2ffd192e58cdd77021642
   runs_in:
   - podman
   state: incubating
@@ -11052,12 +11052,12 @@ cases:
 - id: MN-DP-panel-XHTTP-mihomo
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The mihomo client consumes the Panel-issued XHTTP outbound of the panel node — vless over
+  assertion: 'The mihomo client consumes the Panel-issued XHTTP outbound of the local node — vless over
     xhttp with the tls security layer — sends a unique payload through it, and the controlled endpoint
     echoes the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: d081d0c5507cfbe628fb4ec37f8252eefcf18f6fff39350b7322913efc0093a9
+  assertion_sha256: 8a0041a9c01500540e81580aa809de541fd6dc6048b41d05716925d60c6ace29
   runs_in:
   - podman
   state: incubating
@@ -11106,12 +11106,12 @@ cases:
 - id: MN-DP-panel-WS-xray
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The xray client consumes the Panel-issued WS outbound of the panel node — vless over ws
+  assertion: 'The xray client consumes the Panel-issued WS outbound of the local node — vless over ws
     with the tls security layer — sends a unique payload through it, and the controlled endpoint echoes
     the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: 08e67f7447db270720764ff34baee865cfa46c72a35e0df1ca8cc0ce44cc7df8
+  assertion_sha256: 121bcd713db52059054dea1c48da78c96a392b48d133ea8d3194c738d6c182be
   runs_in:
   - podman
   state: incubating
@@ -11160,12 +11160,12 @@ cases:
 - id: MN-DP-panel-WS-mihomo
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The mihomo client consumes the Panel-issued WS outbound of the panel node — vless over ws
+  assertion: 'The mihomo client consumes the Panel-issued WS outbound of the local node — vless over ws
     with the tls security layer — sends a unique payload through it, and the controlled endpoint echoes
     the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: 235679ac5e9db0564aefce88c23fa482df50d3d8af244dec74db66e77817b09b
+  assertion_sha256: 311027a4be9f2b098e0150b0cce6d3a7ba396f823d646b2aa7a733d20ebeb744
   runs_in:
   - podman
   state: incubating
@@ -11214,12 +11214,12 @@ cases:
 - id: MN-DP-panel-TROJAN-GRPC-xray
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The xray client consumes the Panel-issued TROJAN-GRPC outbound of the panel node — trojan
+  assertion: 'The xray client consumes the Panel-issued TROJAN-GRPC outbound of the local node — trojan
     over grpc with the tls security layer — sends a unique payload through it, and the controlled endpoint
     echoes the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: 618f6feb331a4f69c46b0259c1102788298ac4f43b29016a1374a7f20f7453e9
+  assertion_sha256: bd643bbfb840e9bfeb4d085b44f169b8daf53afcfa5fb7555ab31bbecfbccccc
   runs_in:
   - podman
   state: incubating
@@ -11268,12 +11268,12 @@ cases:
 - id: MN-DP-panel-TROJAN-GRPC-mihomo
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The mihomo client consumes the Panel-issued TROJAN-GRPC outbound of the panel node — trojan
+  assertion: 'The mihomo client consumes the Panel-issued TROJAN-GRPC outbound of the local node — trojan
     over grpc with the tls security layer — sends a unique payload through it, and the controlled endpoint
     echoes the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: c003b6873b2ecf7a038a082cef3f1db1b70985826dacd3fe272d787b9e877541
+  assertion_sha256: 414b13f2aad58ab2f3612ff6a78090ea6d1a5e609f0bd7e8c8a75a43b5e3d958
   runs_in:
   - podman
   state: incubating
@@ -11322,13 +11322,13 @@ cases:
 - id: MN-DP-panel-HYSTERIA2-xray
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The xray client consumes the Panel-issued HYSTERIA2 outbound of the panel node — hysteria
+  assertion: 'The xray client consumes the Panel-issued HYSTERIA2 outbound of the local node — hysteria
     over hysteria with the tls security layer — sends a unique payload through it, and the controlled
     endpoint echoes the request id and body digest while recording that node''s own egress address, not
     the client''s, under the SNI that node publishes for the inbound. Both nodes serve the same transport/security
     pairs, so the case names the node: a transfer that dialled the other node''s name would prove the
     other node.'
-  assertion_sha256: 291ac26d0cf73046289dc1dfe21cb96dcdb59e97b0e4738608630cede612c318
+  assertion_sha256: 899360084333e107e4a2dd61abc410d080fd9293c646e1153e3de81723be3ddd
   runs_in:
   - podman
   state: incubating
@@ -11377,13 +11377,13 @@ cases:
 - id: MN-DP-panel-HYSTERIA2-mihomo
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The mihomo client consumes the Panel-issued HYSTERIA2 outbound of the panel node — hysteria
+  assertion: 'The mihomo client consumes the Panel-issued HYSTERIA2 outbound of the local node — hysteria
     over hysteria with the tls security layer — sends a unique payload through it, and the controlled
     endpoint echoes the request id and body digest while recording that node''s own egress address, not
     the client''s, under the SNI that node publishes for the inbound. Both nodes serve the same transport/security
     pairs, so the case names the node: a transfer that dialled the other node''s name would prove the
     other node.'
-  assertion_sha256: c3600b69157e77b144b243654f0814d724efbe5ce136817db9a50a8ef173b8bc
+  assertion_sha256: d87ff4781b8d3762674125e424315551f613e93e06184d9656fbe4860a25678f
   runs_in:
   - podman
   state: incubating
@@ -11432,12 +11432,12 @@ cases:
 - id: MN-DP-panel-VISION-xray
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The xray client consumes the Panel-issued VISION outbound of the panel node — vless over
+  assertion: 'The xray client consumes the Panel-issued VISION outbound of the local node — vless over
     tcp with the tls security layer — sends a unique payload through it, and the controlled endpoint echoes
     the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: 658c8522d7626d2fb378351ed70aed6d04736040a2ccd97b55c3dbfd87177264
+  assertion_sha256: 52352f246e3bdbe947e5dd0d2b96c437972362ee8321f071da013e614c050f48
   runs_in:
   - podman
   state: incubating
@@ -11486,12 +11486,12 @@ cases:
 - id: MN-DP-panel-VISION-mihomo
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The mihomo client consumes the Panel-issued VISION outbound of the panel node — vless over
+  assertion: 'The mihomo client consumes the Panel-issued VISION outbound of the local node — vless over
     tcp with the tls security layer — sends a unique payload through it, and the controlled endpoint echoes
     the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: e866c22cb7bcecc4fc498dc320a3d1e38686d96ded81a8974f17297c1721fb14
+  assertion_sha256: 0474feb60d1bbda71b61a7ef748ecbd351c3722cdbdd96e9ef7eab11a1fa8810
   runs_in:
   - podman
   state: incubating
@@ -11540,12 +11540,12 @@ cases:
 - id: MN-DP-node-REALITY-xray
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The xray client consumes the Panel-issued REALITY outbound of the node node — vless over
+  assertion: 'The xray client consumes the Panel-issued REALITY outbound of the remote node — vless over
     tcp with the reality security layer — sends a unique payload through it, and the controlled endpoint
     echoes the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: 67d98b1c640d7575fceb942b7c334a4a5a987f9fe50b0f4b4cc6dae22b55b456
+  assertion_sha256: 043581200e4437da59300c9f397d85a81a5156d6d5a778ad2d9951162aeae20b
   runs_in:
   - podman
   state: incubating
@@ -11594,12 +11594,12 @@ cases:
 - id: MN-DP-node-REALITY-mihomo
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The mihomo client consumes the Panel-issued REALITY outbound of the node node — vless over
-    tcp with the reality security layer — sends a unique payload through it, and the controlled endpoint
+  assertion: 'The mihomo client consumes the Panel-issued REALITY outbound of the remote node — vless
+    over tcp with the reality security layer — sends a unique payload through it, and the controlled endpoint
     echoes the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: b90cc9df24afc5edd6890e1aae23e8b203b774cf811ed06ded5b0b0fae452233
+  assertion_sha256: 5d856a2c49b87676b2789ea1c0e6e90dc0ed37ded5673316e87577e79e385060
   runs_in:
   - podman
   state: incubating
@@ -11648,12 +11648,12 @@ cases:
 - id: MN-DP-node-XHTTP-xray
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The xray client consumes the Panel-issued XHTTP outbound of the node node — vless over xhttp
-    with the tls security layer — sends a unique payload through it, and the controlled endpoint echoes
-    the request id and body digest while recording that node''s own egress address, not the client''s,
+  assertion: 'The xray client consumes the Panel-issued XHTTP outbound of the remote node — vless over
+    xhttp with the tls security layer — sends a unique payload through it, and the controlled endpoint
+    echoes the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: 75a1d7ed584152f56d6bfc5afac3b88d9820774111fcc6176922a918aa87007e
+  assertion_sha256: 4c0fbc7bcec1a07b421016931dbe6a0ddf025730f7c3ac202ab9fe736133bc3d
   runs_in:
   - podman
   state: incubating
@@ -11702,12 +11702,12 @@ cases:
 - id: MN-DP-node-XHTTP-mihomo
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The mihomo client consumes the Panel-issued XHTTP outbound of the node node — vless over
+  assertion: 'The mihomo client consumes the Panel-issued XHTTP outbound of the remote node — vless over
     xhttp with the tls security layer — sends a unique payload through it, and the controlled endpoint
     echoes the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: cca6a5b528931832721afaf6b77323c03c17544e13f866f4453074ccb2d4a2b1
+  assertion_sha256: 633ee16b8e6e6cc687baa544754fdd9cdd73b2bd8c2c478fc18408e80f6e2166
   runs_in:
   - podman
   state: incubating
@@ -11756,12 +11756,12 @@ cases:
 - id: MN-DP-node-WS-xray
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The xray client consumes the Panel-issued WS outbound of the node node — vless over ws with
-    the tls security layer — sends a unique payload through it, and the controlled endpoint echoes the
-    request id and body digest while recording that node''s own egress address, not the client''s, under
-    the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs, so
-    the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: 7fd0ddf6630cd0be317e4f2fe0c14804843fc88464394075bdf041aa945232c8
+  assertion: 'The xray client consumes the Panel-issued WS outbound of the remote node — vless over ws
+    with the tls security layer — sends a unique payload through it, and the controlled endpoint echoes
+    the request id and body digest while recording that node''s own egress address, not the client''s,
+    under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
+    so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
+  assertion_sha256: 6003683bc46ac083160d13143f7988a7323ba217d4d5b75f153fff30396ab1e9
   runs_in:
   - podman
   state: incubating
@@ -11810,12 +11810,12 @@ cases:
 - id: MN-DP-node-WS-mihomo
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The mihomo client consumes the Panel-issued WS outbound of the node node — vless over ws
-    with the tls security layer — sends a unique payload through it, and the controlled endpoint echoes
+  assertion: 'The mihomo client consumes the Panel-issued WS outbound of the remote node — vless over
+    ws with the tls security layer — sends a unique payload through it, and the controlled endpoint echoes
     the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: 09ea78d22a1cfe4fac34cdeb50e2fb8ea74840ac8e95dbc58f9fef183d2f2ec6
+  assertion_sha256: 2cc0dfc9245cd95e3bbf1fdb3fb45a2b8cf6b48556d2014b702b4791a1c5b5d5
   runs_in:
   - podman
   state: incubating
@@ -11864,12 +11864,12 @@ cases:
 - id: MN-DP-node-TROJAN-GRPC-xray
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The xray client consumes the Panel-issued TROJAN-GRPC outbound of the node node — trojan
+  assertion: 'The xray client consumes the Panel-issued TROJAN-GRPC outbound of the remote node — trojan
     over grpc with the tls security layer — sends a unique payload through it, and the controlled endpoint
     echoes the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: e823bb2e13de9cb234e3481da61e4e5395b397fc52420609644f3216b1f38f63
+  assertion_sha256: 7ac0f93bdc9ef9fff2ce3b3fa15b437b511ee4854ca0154991fcba02303862c8
   runs_in:
   - podman
   state: incubating
@@ -11918,12 +11918,12 @@ cases:
 - id: MN-DP-node-TROJAN-GRPC-mihomo
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The mihomo client consumes the Panel-issued TROJAN-GRPC outbound of the node node — trojan
+  assertion: 'The mihomo client consumes the Panel-issued TROJAN-GRPC outbound of the remote node — trojan
     over grpc with the tls security layer — sends a unique payload through it, and the controlled endpoint
     echoes the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: ce8c7ac4866be6a0d8b7194e791ef37d79a1e25f4894b714d7d1eb692de34057
+  assertion_sha256: 1a6cb92ab9c6eaffc5fee3b46d439d2cdbf418035cf0020791e8ebfe2d495315
   runs_in:
   - podman
   state: incubating
@@ -11972,13 +11972,13 @@ cases:
 - id: MN-DP-node-HYSTERIA2-xray
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The xray client consumes the Panel-issued HYSTERIA2 outbound of the node node — hysteria
+  assertion: 'The xray client consumes the Panel-issued HYSTERIA2 outbound of the remote node — hysteria
     over hysteria with the tls security layer — sends a unique payload through it, and the controlled
     endpoint echoes the request id and body digest while recording that node''s own egress address, not
     the client''s, under the SNI that node publishes for the inbound. Both nodes serve the same transport/security
     pairs, so the case names the node: a transfer that dialled the other node''s name would prove the
     other node.'
-  assertion_sha256: 557ec4af6762a16070083060b57f87b2ef9678f7d432e5b833a30709998f2f4f
+  assertion_sha256: 7276a95aa9fbb063e2f90be3356cd3710a02651c5f778436ccb32ce38c845f9c
   runs_in:
   - podman
   state: incubating
@@ -12027,13 +12027,13 @@ cases:
 - id: MN-DP-node-HYSTERIA2-mihomo
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The mihomo client consumes the Panel-issued HYSTERIA2 outbound of the node node — hysteria
+  assertion: 'The mihomo client consumes the Panel-issued HYSTERIA2 outbound of the remote node — hysteria
     over hysteria with the tls security layer — sends a unique payload through it, and the controlled
     endpoint echoes the request id and body digest while recording that node''s own egress address, not
     the client''s, under the SNI that node publishes for the inbound. Both nodes serve the same transport/security
     pairs, so the case names the node: a transfer that dialled the other node''s name would prove the
     other node.'
-  assertion_sha256: 52ade2619b823ce141bea4601cca7e42a2e7b27c0773a0a6c4657fbdd5655aab
+  assertion_sha256: 36da2478c3ae02a327f59caa054153d8549ec06bee8e935780d70997f0569b1b
   runs_in:
   - podman
   state: incubating
@@ -12082,12 +12082,12 @@ cases:
 - id: MN-DP-node-VISION-xray
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The xray client consumes the Panel-issued VISION outbound of the node node — vless over
+  assertion: 'The xray client consumes the Panel-issued VISION outbound of the remote node — vless over
     tcp with the tls security layer — sends a unique payload through it, and the controlled endpoint echoes
     the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: 545a305a99b07a7ebef98ee4de67e08e7b198326a800795da6165f0cd0f297a0
+  assertion_sha256: 2052c832aa246c698c1ab238307f964864dfc8c84e1de2a0309872aea0c4b2c0
   runs_in:
   - podman
   state: incubating
@@ -12136,12 +12136,12 @@ cases:
 - id: MN-DP-node-VISION-mihomo
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: 'The mihomo client consumes the Panel-issued VISION outbound of the node node — vless over
+  assertion: 'The mihomo client consumes the Panel-issued VISION outbound of the remote node — vless over
     tcp with the tls security layer — sends a unique payload through it, and the controlled endpoint echoes
     the request id and body digest while recording that node''s own egress address, not the client''s,
     under the SNI that node publishes for the inbound. Both nodes serve the same transport/security pairs,
     so the case names the node: a transfer that dialled the other node''s name would prove the other node.'
-  assertion_sha256: 59978b31b2e4f2fa35b8f2bd546c0615ea7a5825f2f571478d62724cd8ad5385
+  assertion_sha256: 5416397b3037818a23b2cdff3d021ac0f592d81307a6b4ecd6f8fdb149759aa4
   runs_in:
   - podman
   state: incubating

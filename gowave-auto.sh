@@ -635,8 +635,8 @@ cmd_install() {
     # GOWAVE_COVER_DOMAIN -- documented non-interactive input, and what the
     # wizard's reviewed plan sets. It is never derived from the Panel domain's
     # suffix: the old last-two-label guess asked for a certificate for whatever
-    # zone the Panel happened to sit in. A deployment that selects no cover
-    # apex serves no cover site, and says so instead of guessing one.
+    # zone the Panel happened to sit in. A deployment that selects no Cover
+    # domain serves no cover site, and says so instead of guessing one.
     local cover_domain="" cover_server_ip="" cover_server_ipv6="" cover_names=""
     # A host that predates the explicit record keeps the cover domain its own cover
     # vhost serves: the migration preview named it and the operator confirmed it.
@@ -666,7 +666,7 @@ cmd_install() {
     echo "Panel Domain:   $panel_domain"
     echo "Reality Domain: $reality_domain"
     if [[ "$install_mode" == "panel-only" ]]; then
-        echo "Traffic Plane:  Disabled (Panel and static cover only)"
+        echo "Traffic Plane:  Disabled (Panel and cover site only)"
     elif [[ -n "$vision_domain" ]]; then
         echo "Vision Domain:  $vision_domain (Optional VLESS TLS Vision enabled)"
     else

@@ -112,7 +112,7 @@ def combination(topology: str, vision: bool = False, node_vision: bool = False) 
     """
     if topology == AIO:
         if node_vision:
-            raise KeyError("the AIO topology has no Node to configure Vision on")
+            raise KeyError("the AIO topology has no Remote node to configure Vision on")
         return "enabled" if vision else "disabled"
     if topology == MULTI_NODE:
         if vision and node_vision:

@@ -263,7 +263,7 @@ def load_config(path: str | Path, skip_mode_check: bool = False) -> LiveVPSConfi
             parsed["PANEL_DOMAIN"].lower(),
             parsed["PANEL_REALITY_DOMAIN"].lower(),
         ):
-            raise ValueError("PANEL_VISION_DOMAIN must differ from Panel Panel and Reality domains.")
+            raise ValueError("PANEL_VISION_DOMAIN must differ from Panel and REALITY domains.")
     else:
         parsed["PANEL_VISION_DOMAIN"] = None
 

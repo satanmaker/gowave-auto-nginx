@@ -187,15 +187,15 @@ The wizard SHALL take a local node and a remote node through one order: the node
 ### Requirement: New installations review a required cover domain and a DNS-verified www alias
 The new-Panel wizard SHALL require a distinct registered Cover domain, and SHALL show the name and destination before deployment. An unambiguous suggestion can be accepted with Enter. The wizard SHALL preselect `www` only when DNS verifies it belongs to the same server and it does not conflict with another role. Review SHALL show the decision and allow exclusion without a separate required prompt.
 
-#### Scenario: An eligible www alias redirects to the apex
+#### Scenario: An eligible www alias redirects to the Cover domain
 - **WHEN** a new Panel plan with the required Cover domain and its verified `www` alias is approved
 - **THEN** the Cover domain serves the built-in Cover site, the certificate covers both names, and browser HTTPS requests to `www` redirect to the Cover domain while HTTP-01 challenges remain reachable.
 
-#### Scenario: Missing, conflicting or foreign www does not block the apex
+#### Scenario: Missing, conflicting or foreign www does not block the Cover domain
 - **WHEN** the Cover domain is valid but `www` is absent, unverified, assigned to another role or resolves to another server
 - **THEN** the wizard explains the omission and deploys the Cover domain without claiming `www` in routes or certificates.
 
-#### Scenario: No suggestion requires an explicit apex
+#### Scenario: No suggestion requires an explicit Cover domain
 - **WHEN** no unambiguous Cover domain can be suggested during initial collection
 - **THEN** the wizard requires a nonempty explicit answer and rejects a conflicting name or wrong DNS destination before issuance.
 
@@ -210,7 +210,7 @@ The new-Panel wizard SHALL require a distinct registered Cover domain, and SHALL
 ### Requirement: Both entry points use the same remote-node card
 Initial deployment and add-to-existing-Panel SHALL ask for the same remote-node fields in the same order and use the same labels in collection, review and correction. The card SHALL distinguish Node domain, REALITY domain, optional Vision domain and SSH address. The Panel domain and Cover domain SHALL NOT be described as the REALITY domain.
 
-#### Scenario: An existing Panel supports the same Node XTLS choice
+#### Scenario: An existing Panel supports the same Node Vision choice
 - **WHEN** a remote-node card is entered by either route
 - **THEN** the operator sees the same field names and can select Vision in both; Panel-specific choices are not requested when adding only a Remote node.
 
@@ -228,14 +228,14 @@ The wizard SHALL normalize a Remote node SSH hostname to a validated registratio
 ### Requirement: Operator-facing Vision terminology is consistent
 Operator-facing prompts, review, retry, and documentation SHALL introduce VLESS TLS Vision at first mention and use Vision as the short label, matching `--vision-domain` and `GOWAVE_VISION_DOMAIN` without using `XTLS domain` as a separate label. Existing Xray flow values (`xtls-rprx-vision`) SHALL retain their protocol meaning. <!-- terminology-guard: allow -->
 
-#### Scenario: An existing plan keeps its XTLS selection under the new labels
+#### Scenario: An existing plan keeps its Vision selection under the new labels
 - **WHEN** a deployment plan with `--vision-domain`-equivalent settings is reviewed or restored
 - **THEN** the wizard displays the configured Vision domain under the canonical Vision label without changing its selection or Xray flow.
 
 ### Requirement: Keeping Vision and disabling Vision are different actions
 In review or preflight correction the wizard SHALL preserve the current Vision selection on an empty answer. Replacing the domain and disabling Vision SHALL be explicit actions on either role.
 
-#### Scenario: Retrying a XTLS name keeps XTLS enabled
+#### Scenario: Retrying a Vision name keeps Vision enabled
 - **WHEN** the operator presses Enter at a Vision correction question with a current value
 - **THEN** Vision remains enabled with the same domain and certificate count.
 

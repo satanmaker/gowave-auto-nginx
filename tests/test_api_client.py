@@ -892,7 +892,7 @@ class TestAPIClient(unittest.TestCase):
         reality_uuid = remarks[host_label("vless-reality", "legacy-node")]
         self.assertIs(MockGoWaveServer.hosts[reality_uuid].get("mihomoX25519"), False)
 
-    def test_panel_discovers_local_and_remote_node_nodes(self):
+    def test_panel_discovers_local_and_remote_nodes(self):
         """Test that Panel registers and discovers both local node and remote node via GET /api/nodes."""
         # 1. Login
         self.client.login("admin", "admin-pass-12345")
@@ -1923,7 +1923,7 @@ class TestHostReconciliation(unittest.TestCase):
             self.provision(node_name="ams-01")
 
         message = str(caught.exception)
-        self.assertIn("2 Host records claim inbound inb-reality on node-ams", message)
+        self.assertIn("2 Host records claim inbound inb-reality on node node-ams", message)
         self.assertIn("host-a", message)
         self.assertIn("host-b", message)
         self.assertEqual(set(MockGoWaveServer.hosts), {"host-a", "host-b"})

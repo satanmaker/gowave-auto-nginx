@@ -149,7 +149,7 @@ class TestVisionRegressionCoverage(unittest.TestCase):
             vhost_out = tmp / "vision-fallback.conf"
             cover_dir = tmp / "cover-reality"
             cover_dir.mkdir()
-            (cover_dir / "index.html").write_text("Cover Cover Site")
+            (cover_dir / "index.html").write_text("Cover Site")
             cmd_vhost = f'source "{NGINX_SH}" && generate_vision_fallback_vhost "vision.node.com" "{vhost_out}" "{cover_dir}"'
             subprocess.run(["bash", "-c", cmd_vhost], check=True)
             vhost_content = vhost_out.read_text()

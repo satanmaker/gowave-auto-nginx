@@ -5852,7 +5852,7 @@ compensate_remote_node() {
 
     # 3. Clean Cover Reality cover site
     if [[ "${_COVER_UNPACKED:-0}" -eq 1 ]]; then
-        echo "[ROLLBACK] Removing cover cover site assets..." >&2
+        echo "[ROLLBACK] Removing cover site assets..." >&2
         if [[ -d /var/www/gowave-auto-nginx ]]; then
             rmdir /var/www/gowave-auto-nginx 2>/dev/null || rollback_failed=1
         fi

@@ -57,7 +57,7 @@ entrypoint is unimportant.
   each Node with `node add`, which provisions the Node over SSH over the
   private network the Panel server actually reaches (`MN-INSTALL`, `MN-EGRESS`).
 - **Panel-only** — `gowave-auto.sh install --panel-only` on one host installs
-  the Panel and the static cover site and stops there: no GoWave Node, no
+  the Panel and the Cover site and stops there: no GoWave Node, no
   Xray and no inbound listener, so the stream map sends `default` to the cover
   at `:9443`. Ten cases run against that one host: `PO-INSTALL`, `PO-HOST`,
   `PO-API`, `PO-SQUAD`, `PO-SQUAD-REFUSED`, `PO-FIREWALL`, `PO-UNREACHABLE`,

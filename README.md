@@ -119,17 +119,17 @@ Operator/browser ---- HTTPS ---- Panel VPS (Panel-only)
                                   Panel -- restricted mTLS :3002 --> Node VPS
 Client --------------------------- TCP :443 ---------------------> Node VPS
                                                                   NGINX -> Node/Xray
-                                                                  static cover site
+                                                                  Cover site
 ```
 
-On a traffic host, all public client protocols share TCP 443:
+On a traffic server, all public client protocols share TCP 443:
 
 ```text
 Public :443 -> NGINX Stream (SNI)
   entry domain       -> loopback TLS frontend :7443 -> web transports / Panel where present
-  REALITY domain  -> Xray REALITY :8443 -> unauthenticated fallback -> static cover site :9443
+  REALITY domain  -> Xray REALITY :8443 -> unauthenticated fallback -> Cover site :9443
   Vision domain      -> Xray TLS Vision :8444 (optional)
-  unknown SNI        -> static cover site, not the Panel or a general-purpose proxy
+  unknown SNI        -> Cover site, not the Panel or a general-purpose proxy
 ```
 
 | Topology | Panel host | Other hosts | Recommendation and failure boundary |
@@ -182,40 +182,40 @@ A domain argument is a hostname, not a URL, path or IP address.
 | Name/record | Example | A record target | Purpose |
 | --- | --- | --- | --- |
 | Panel entry | `panel.example.com` | Panel VPS, e.g. `203.0.113.10` | Browser, API and subscriptions; local web transports in All-in-One |
-| Panel REALITY | `cover.example.com` | Same Panel VPS | Static cover site; REALITY SNI if a local node exists |
+| Panel REALITY | `cdn.example.com` | Same Panel VPS | Cover site; REALITY SNI if a local node exists |
 | Optional Panel Vision | `vision.example.com` | Same Panel VPS | Local TLS Vision only; not accepted in Panel-only mode |
 | Node entry | `node1.example.net` | Node VPS, e.g. `203.0.113.20` | Remote client endpoint, not another Panel UI |
-| Node REALITY | `cover1.example.net` | Same Node VPS | Node REALITY SNI/static cover site |
+| Node REALITY | `cdn1.example.net` | Same Node VPS | Node REALITY SNI/Cover site |
 | Optional Node Vision | `vision1.example.net` | Same Node VPS | Node's TLS Vision endpoint |
-| Panel server cover domain | `example.com` | The Panel server VPS you select | Static cover site for the bare address; required in the interactive new-Panel plan, optional for a positional run via `GOWAVE_COVER_DOMAIN`; selected explicitly, never inferred |
+| Panel server cover domain | `example.com` | The Panel server VPS you select | Cover site for the bare address; required in the interactive new-Panel plan, optional for a positional run via `GOWAVE_COVER_DOMAIN`; selected explicitly, never inferred |
 | Optional Panel server `www` alias | `www.example.com` | Same Panel server VPS | Second cover name, only when enabled with `GOWAVE_COVER_WWW=yes` (default `no`) |
 
-Use distinct entry, REALITY and optional Vision names for each host. The wizard refuses duplicate
+Use distinct entry, REALITY and optional Vision names for each server. The wizard refuses duplicate
 names in the deployment plan and lets you correct the offending field. A Node does not reuse the
-Panel's REALITY name on a different address. If sharing a registered domain across hosts, assign
+Panel's REALITY name on a different address. If sharing a registered domain across servers, assign
 separate subdomains and account for the shared issuance budget.
 
 Use **DNS-only** records, not Cloudflare orange-cloud/proxied records: the preflight refuses known
-proxied answers. HTTP-01 validation must reach this host on port 80. Do not add a speculative AAAA
+proxied answers. HTTP-01 validation must reach this server on port 80. Do not add a speculative AAAA
 record; a stale IPv6 answer can break validation and clients despite a correct A record.
 
 **The Panel server cover domain is selected, not derived.** The reviewed plan picks it, or a positional
 install sets `GOWAVE_COVER_DOMAIN`; `www` is a separate alias (`GOWAVE_COVER_WWW`, default `no`).
-There is no public-suffix guessing: a deployment that selects no apex serves no cover under an
+There is no public-suffix guessing: a deployment that selects no Cover domain serves no cover under an
 inferred one, and a selection that is not a hostname, repeats the Panel name, or does not resolve to
-this host is refused with its reason. A Node has no apex at all: it serves the REALITY site
+this server is refused with its reason. A Node has no Cover domain at all: it serves its cover site
 under its own REALITY name, which is also its REALITY SNI, so a Node never claims the Panel server's
-apex.
+Cover domain.
 
 DNS-to-host examples:
 
 | Topology | Records | Result |
 | --- | --- | --- |
-| Panel server with cover, own zone | `panel.example.com`, `cover.example.com`, `example.com`, optional `www.example.com` → `203.0.113.10` | One host owns the apex pair; the cover certificate names the names you selected |
-| Same-zone Node | `node1.example.com`, `cover1.example.com`, `vision1.example.com` → `203.0.113.20` | Node issues only its own names; the Panel server apex/`www` stay on the Panel server |
-| Node in its own zone | `node2.example.net`, `cover2.example.net` → `203.0.113.30` | Node REALITY lives under its own `cover2.example.net`; it does not claim `example.net` or another zone's apex |
+| Panel server with cover, own zone | `panel.example.com`, `cdn.example.com`, `example.com`, optional `www.example.com` → `203.0.113.10` | One server owns the Cover domain pair; the cover certificate names the names you selected |
+| Same-zone Node | `node1.example.com`, `cdn1.example.com`, `vision1.example.com` → `203.0.113.20` | Node issues only its own names; the Panel server Cover domain/`www` stay on the Panel server |
+| Node in its own zone | `node2.example.net`, `cdn2.example.net` → `203.0.113.30` | Node REALITY lives under its own `cdn2.example.net`; it does not claim `example.net` or another zone's Cover domain |
 
-Never move the Panel server apex or its `www` to a Node: two hosts cannot validate the same HTTP-01
+Never move the Panel server's Cover domain or its `www` to a Node: two servers cannot validate the same HTTP-01
 names, and the certificate would be issued on the wrong machine.
 
 ### Port plan
@@ -229,11 +229,11 @@ All ports listed here are TCP unless noted as UDP. These are roles, not instruct
 | `443` (TCP) | Panel and Nodes | Public HTTPS/SNI/client traffic |
 | `443` (UDP) | All-in-One and Nodes (not Panel-only) | Public native Xray Hysteria2 QUIC/TLS traffic on the node's primary hostname (reuses the selected primary certificate; no Vision domain required) |
 | `3000` | Panel HTTP API/UI backend | Loopback behind NGINX; do not expose directly |
-| `3002` | Node management API | Local node: isolated from external access. Node: allow only the Panel's address, with mTLS |
+| `3002` | Node management API | Local node: isolated from external access. Remote node: allow only the Panel's address, with mTLS |
 | `7443` | NGINX TLS frontend | Loopback, behind the stream entrypoint |
 | `8443` | Xray REALITY | NGINX upstream uses loopback, but the template does not restrict the bind address; block direct external access with host/provider firewalls |
 | `8444` | Optional Xray TLS Vision | Loopback, behind NGINX Stream |
-| `9443` | Static cover site/fallback | Loopback, not a separate public management interface |
+| `9443` | Cover site/fallback | Loopback, not a separate public management interface |
 | `10001`, `10002`, `10003` | XHTTP, WebSocket, Trojan gRPC backends | Loopback behind NGINX |
 
 On both Panel server and Node, `/xhttp-down/` carries VLESS XHTTP `stream-up`. NGINX terminates TLS and forwards this location over cleartext HTTP/2 to Xray at `127.0.0.1:10001` using `grpc_pass`. This is an internal hop, not a gRPC subscription or another public port.
@@ -252,26 +252,26 @@ route back from a failed firewall change are documented in
 
 The wizard estimates the planned certificate budget as `2 + v_panel + 2N + k`: the Panel and REALITY
 orders, optional Panel Vision, two orders per remote node, and the optional Node Vision orders.
-The REALITY certificate may include the owning apex and `www` as SANs, rather than separate orders.
+The REALITY certificate covers the REALITY domain, while the Cover domain certificate may include the owning Cover domain and `www` as SANs, rather than separate orders.
 Let's Encrypt's **50 certificates per registered domain per 7 days** budget is shared by the cluster
 and any other service using that registered domain. The conservative plan ceilings are **24** nodes
-without Vision, **23** with Vision on the Panel host only, **16** with Vision on every Node under a
-Panel-only host, and **15** with Vision everywhere under an All-in-One host. These are planning limits,
+without Vision, **23** with Vision on the Panel server only, **16** with Vision on every Node under a
+Panel-only server, and **15** with Vision everywhere under an All-in-One server. These are planning limits,
 not evidence that issuance is available now; other CA limits also apply.
 
 - **The remaining budget cannot be queried.** Preflight counts this plan, not previous issuance by you
   or other services. Do not repeatedly reinstall to investigate an ACME error.
-- **The apex and `www` REALITY certificate belongs to a single host.** Another host sharing that
-  registered apex can serve a cover site at its own subdomain, not independently own the same apex website.
-- **Wildcard is not a remedy for a shared domain.** Repeating `[domain, *.domain]` across hosts reaches
-  the five-per-exact-set limit at about five hosts per week; it does not remove the shared budget.
+- **The Cover domain and `www` certificate belongs to a single server.** Another server sharing that
+  registered domain can serve a cover site at its own subdomain, not independently own the same Cover domain website.
+- **Wildcard is not a remedy for a shared domain.** Repeating `[domain, *.domain]` across servers reaches
+  the five-per-exact-set limit at about five servers per week; it does not remove the shared budget.
 
 Prepare DNS first, allow propagation, and review the names and count before confirming deployment.
 
 ### Browser fallback and what the REALITY listener serves
 
 The REALITY name is where a browser, a scanner or an unauthenticated TLS probe lands; it is not a
-control surface. Over HTTPS on any traffic host it serves the static cover site rendered from the
+control surface. Over HTTPS on any traffic server it serves the Cover site rendered from the
 bundled assets — the same site on the public listener, on the REALITY fallback through
 `127.0.0.1:9443` and on the Node's own edge. A known asset comes from the rendered tree, an unknown
 ordinary path returns the site's branded `404` page, and a malformed ClientHello may be closed
@@ -294,8 +294,8 @@ Each role issues only the names it owns and serves them from the lineage it sele
 
 | Role | Names in its lineages | Never included |
 | --- | --- | --- |
-| Panel host | `panel_domain`, the REALITY name, optional Vision; the selected cover domain and `www` only when this host owns them | Names of another host |
-| Node | Its entry name, its REALITY name, optional Vision | The Panel server's apex, `www` or REALITY name |
+| Panel server | `panel_domain`, the REALITY name, optional Vision; the selected cover domain and `www` only when this server owns them | Names of another server |
+| Node | Its entry name, its REALITY name, optional Vision | The Panel server's Cover domain, `www` or REALITY name |
 
 An existing certificate is adopted only when it covers the intended name, names the expected issuing
 directory and is still valid; the listener is then rendered from the live path that lineage actually
@@ -377,13 +377,13 @@ guessing a plan.
 
 ```bash
 # Panel-only; add remote traffic nodes separately.
-sudo ./gowave-auto.sh install --panel-only panel.example.com cover.example.com admin@example.com
+sudo ./gowave-auto.sh install --panel-only panel.example.com cdn.example.com admin@example.com
 
 # All-in-One; local node name defaults to local-node.
-sudo ./gowave-auto.sh install panel.example.com cover.example.com admin@example.com
+sudo ./gowave-auto.sh install panel.example.com cdn.example.com admin@example.com
 
 # All-in-One with an additional local TLS Vision domain.
-sudo ./gowave-auto.sh install panel.example.com cover.example.com admin@example.com vision.example.com
+sudo ./gowave-auto.sh install panel.example.com cdn.example.com admin@example.com vision.example.com
 ```
 
 `--mode panel-only` is equivalent to `--panel-only`. Panel-only refuses the fourth Vision domain
@@ -545,11 +545,11 @@ usable key/agent before running it. The remote payload needs root privileges; me
 unprivileged SSH user is not a privilege-elevation mechanism.
 
 ```bash
-sudo ./gowave-auto.sh node add node-1 203.0.113.20 node1.example.net cover1.example.net
+sudo ./gowave-auto.sh node add node-1 203.0.113.20 node1.example.net cdn1.example.net
 
 # Alternative: a Node with its own optional TLS Vision endpoint.
 sudo ./gowave-auto.sh node add --vision-domain vision1.example.net \
-  node-1 203.0.113.20 node1.example.net cover1.example.net root 22
+  node-1 203.0.113.20 node1.example.net cdn1.example.net root 22
 ```
 
 The two commands describe alternatives for the same Node, not a batch to run blindly. Panel API
@@ -880,7 +880,7 @@ argument or an exported Node-secret input.
 
 ```bash
 sudo GOWAVE_NODE_NAME=node-1 GOWAVE_NODE_IP=203.0.113.20 \
-  GOWAVE_NODE_DOMAIN=node1.example.net GOWAVE_REALITY_DOMAIN=cover1.example.net \
+  GOWAVE_NODE_DOMAIN=node1.example.net GOWAVE_REALITY_DOMAIN=cdn1.example.net \
   ./gowave-auto.sh node add
 ```
 
@@ -932,7 +932,7 @@ for the pinned pair, and a deployment that follows upstream can change under you
 | `/var/backups/gowave` | Default unencrypted secret-bearing Format v1 archives |
 | `/etc/nginx/conf.d/gowave-*.conf`, `/etc/nginx/stream-enabled/gowave-*.conf` | Managed HTTP/TLS/stream configuration |
 | `/etc/letsencrypt` | Certificate lineages, private keys, renewal configuration/hooks |
-| `/var/www/gowave-auto-nginx/cover-reality`, `/var/www/gowave-acme` | Static cover assets and HTTP-01 webroot |
+| `/var/www/gowave-auto-nginx/cover-reality`, `/var/www/gowave-acme` | Cover site assets and HTTP-01 webroot |
 | `gowave.service` | Native Panel service, unprivileged `gowave` account |
 | `gowave-node.service` | Node/Xray supervision on traffic hosts; absent on Panel-only |
 | `gowave-update.path`, `gowave-update.service` | Panel-requested root update helper; installed repository/helper paths must remain usable |
@@ -949,7 +949,7 @@ A successful application rollback does not imply all these host changes were rev
 Trust boundaries matter: the Panel's Node secret and authenticated API control configuration; Nodes
 accept management only from the Panel address and require mTLS; SSH host-key confirmation anchors
 bootstrap trust. A compromised root/Panel account or leaked backup/subscription is outside the protection
-of “hidden” ports or a cover site. The static cover does not make an endpoint invisible or guarantee safety
+of “hidden” ports or a cover site. The cover site does not make an endpoint invisible or guarantee safety
 from scanning or blocking.
 
 ### Security reports and readiness

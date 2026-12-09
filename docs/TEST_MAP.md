@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 125 | 546 | 4386 |
+| `nonroot` | 125 | 546 | 4387 |
 | `integration` | 2 | 8 | 115 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **136** | **578** | **4601** |
+| **total** | **136** | **578** | **4602** |
 
 ## nonroot
 
@@ -1147,7 +1147,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestTerminologyGuard` | 6 | 99 | — (no docstring; methods: `test_active_repository_vocabulary`, `test_marked_lists_do_not_exempt_surrounding_prose`, `test_inline_exemptions_are_local`, …) |
+| `TestTerminologyGuard` | 7 | 107 | — (no docstring; methods: `test_active_repository_vocabulary`, `test_marked_lists_do_not_exempt_surrounding_prose`, `test_inline_exemptions_are_local`, …) |
 
 ### `tests/test_test_map.py` — Suite nonroot: `docs/TEST_MAP.md` is the registry rendered, not a second list.
 
@@ -1194,7 +1194,7 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestPanelApiVerification` | 13 | 4920 | wizard_verify_panel_api talks to this host's Panel over the loopback. |
 | `TestCertificateConsentScope` | 4 | 4002 | A shared-domain consent covers the SAN set it reviewed, not just a count. |
 | `TestXtlsLabel` | 3 | 4708 | One introduction, then the short name, in both languages. |
-| `TestCoverApex` | 9 | 4754 | One reviewed domain, and a `www` decided by DNS rather than by a question. |
+| `TestCoverDomain` | 9 | 4754 | One reviewed domain, and a `www` decided by DNS rather than by a question. |
 | `TestNodeAddressResolution` | 5 | 4855 | A Node address is decided once, before any key is authorised. |
 | `TestPanelNodeName` | 6 | 5178 | The name question holds the Panel's inventory, not a guess. |
 | `TestPanelInventoryRead` | 6 | 5266 | What the inventory read answers, and what it refuses to guess. |

@@ -95,10 +95,10 @@ sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery
 | Flag | Default | Meaning |
 | --- | --- | --- |
 | `--runtime-archive PATH` | — | Verify and install the product from an exact runtime archive; `/repo` then holds only distributable files and test probes move to `/harness`. |
-| `--topology` | `aio` | `aio` (one host), `multi-node` (Panel server and Node) or `panel-only` (Panel and the static cover, no traffic plane). |
+| `--topology` | `aio` | `aio` (one host), `multi-node` (Panel server and Node) or `panel-only` (Panel and the Cover site, no traffic plane). |
 | `--distribution` | `ubuntu-24.04` | Target alias from `tests/cases/images.lock.yaml`: `ubuntu-24.04`, `ubuntu-26.04`, `debian-12`, `debian-13`. |
 | `--vision` | off | Install the optional VLESS Vision inbound. The positive-case count becomes 10 instead of 8 (AIO) or 18/20 instead of 16 (Multi-Node). Refused on `panel-only`, which has no traffic plane to terminate it. |
-| `--node-vision` | off | Configure the same optional inbound on the Multi-Node Node. Refused on `aio`, which has no Node, and on `panel-only`, which has no node. |
+| `--node-vision` | off | Configure the same optional inbound on the Multi-Node Remote node. Refused on `aio`, which has no Remote node, and on `panel-only`, which has no node. |
 | `--artifact-root` | `artifacts/podman-e2e` | Directory the run's own run directory is created under. |
 | `--budget-seconds` | the matrix's `runtime_budget_seconds`: `3600` (AIO), `6300` (Multi-Node), `2700` (Panel-only) | Wall-clock deadline for the whole suite. It may be lowered, never raised. On exhaustion the cases that did not run are reported `INCOMPLETE`, never dropped and never made green. |
 | `--all-distributions` | off | Run the selected suite concurrently on all four pinned distributions, each in its own run directory; the exit status is `0` only if every cell passes and left a `PASS` result. |

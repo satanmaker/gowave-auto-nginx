@@ -6,7 +6,7 @@ Use the canonical component, server and domain terms in the [bilingual glossary]
 
 GoWave Auto NGINX is a standalone, modular infrastructure installer and lifecycle manager for the [GoWave](https://github.com/aaaSaZaN/gowave) ecosystem. It delivers:
 - Single-command All-in-One deployment (GoWave Panel + local GoWave Node) without port conflicts.
-- High-performance NGINX Stream SNI demultiplexing on port 443 with REALITY loopback fallback to static cover sites.
+- High-performance NGINX Stream SNI demultiplexing on port 443 with REALITY loopback fallback to Cover sites.
 - Deterministic per-user Xray JSON and Mihomo YAML subscription delivery with mandatory User-Agent compliance.
 - Automated Host record provisioning linking public domain/IP to nodes and managed Internal Squads.
 - Transaction-safe updates and channel switching (`stable` vs `dev`) with pre-update SQLite Online Backup and crash recovery journaling.
