@@ -66,7 +66,7 @@ _VALID_INPUTS = {
     "panel_ip": "45.13.20.10",
     "panel_port": "22",
     "panel_user": "root",
-    "panel_panel": "panel.example.test",
+    "panel_domain": "panel.example.test",
     "panel_reality": "reality.example.test",
     "panel_vision": "vision.example.test",
     "node_ip": "91.203.40.20",
@@ -87,10 +87,10 @@ _INVALID_INPUTS = {
     ),
     "duplicate-domain": (
         {"panel_vision": "panel.example.test"},
-        "PANEL_VISION_DOMAIN must differ from Panel Panel and Reality domains",
+        "PANEL_VISION_DOMAIN must differ from Panel and REALITY domains",
     ),
     "invalid-fqdn": (
-        {"panel_panel": "not a domain"},
+        {"panel_domain": "not a domain"},
         "Invalid domain format for PANEL_DOMAIN",
     ),
     "non-root-account": (
@@ -543,7 +543,7 @@ def _interactive(
 
     ordered = [
         inputs["panel_ip"], inputs["panel_port"], inputs["panel_user"],
-        inputs["panel_panel"], inputs["panel_reality"], inputs["panel_vision"],
+        inputs["panel_domain"], inputs["panel_reality"], inputs["panel_vision"],
         inputs["node_ip"], inputs["node_port"], inputs["node_user"],
         inputs["node_domain"], inputs["node_reality"], inputs["node_vision"],
         inputs["admin_email"],

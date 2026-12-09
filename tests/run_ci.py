@@ -179,7 +179,7 @@ SUITES = {
         "test_wizard.TestPanelApiVerification",
         "test_wizard.TestCertificateConsentScope",
         "test_wizard.TestXtlsLabel",
-        "test_wizard.TestCoverApex",
+        "test_wizard.TestCoverDomain",
         "test_wizard.TestNodeAddressResolution",
         "test_wizard.TestPanelNodeName",
         "test_wizard.TestPanelInventoryRead",

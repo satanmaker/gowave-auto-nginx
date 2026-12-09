@@ -303,7 +303,7 @@ def install_panel(
 
     policy = panel_ssh.run("bash -s", input_data=panel_policy_command(target_dir), timeout=30)
     if not policy.ok:
-        return False, {"error": "Panel Panel policy verification failed", "stderr": policy.stderr}
+        return False, {"error": "Panel policy verification failed", "stderr": policy.stderr}
 
     # Verify services
     services = ["gowave.service", "gowave-node.service", "nginx.service", "fail2ban.service"]
@@ -442,7 +442,7 @@ def _verify_panel_only_panel(
     cover_body, _, cover_status = cover_r.stdout.rpartition("\n")
     lowered = cover_body.lower()
     if not cover_r.ok or cover_status.strip() != "200" or "<html" not in lowered:
-        return False, {"error": "The cover name did not answer with the static cover page",
+        return False, {"error": "The cover name did not answer with the cover site page",
                        "snippet": cover_r.stdout[:300]}
     if "gowave" in lowered or "/api/" in lowered:
         return False, {"error": "The cover name served Panel content",
@@ -492,7 +492,7 @@ def deploy_node(
     lease_token: Optional[str] = None,
     node_lease_token: Optional[str] = None,
 ) -> Tuple[bool, Dict[str, Any]]:
-    """Deploy Node node from Panel VPS under Panel-side strace argv observer."""
+    """Deploy Remote node from Panel VPS under Panel-side strace argv observer."""
     # Ensure strace on Panel and run acceptance fixtures
     strace_ok, strace_msg = ensure_strace_on_panel(panel_ssh)
     if not strace_ok:

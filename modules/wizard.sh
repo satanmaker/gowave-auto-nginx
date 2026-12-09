@@ -39,7 +39,7 @@ GOWAVE_PLAN_SHARED_CONFIRMED_COUNT=""
 GOWAVE_PLAN_SHARED_CONFIRMED_SCOPE=""
 GOWAVE_PLAN_PANEL_VISION="no"
 GOWAVE_PLAN_PANEL_NAME=""
-GOWAVE_PLAN_COVER_NAME=""
+GOWAVE_PLAN_REALITY_NAME=""
 # The cover domain is an owned name of its own, empty until the operator selects
 # one at review: the plan never guesses it from the Panel domain's suffix.
 GOWAVE_PLAN_COVER_DOMAIN=""
@@ -48,7 +48,7 @@ GOWAVE_PLAN_VISION_NAME=""
 GOWAVE_PLAN_EMAIL=""
 GOWAVE_PLAN_NODE_COUNT=0
 GOWAVE_PLAN_NODE_NAMES=()
-GOWAVE_PLAN_NODE_COVER=()
+GOWAVE_PLAN_NODE_REALITY=()
 GOWAVE_PLAN_NODE_VISION=()
 # The draft identity each planned node was reviewed under. It travels beside
 # the other node arrays because a node held out of a resumed batch compacts
@@ -82,14 +82,14 @@ wizard_reset_plan() {
     GOWAVE_PLAN_SHARED_CONFIRMED_SCOPE=""
     GOWAVE_PLAN_PANEL_VISION="no"
     GOWAVE_PLAN_PANEL_NAME=""
-    GOWAVE_PLAN_COVER_NAME=""
+    GOWAVE_PLAN_REALITY_NAME=""
     GOWAVE_PLAN_COVER_DOMAIN=""
     GOWAVE_PLAN_COVER_WWW="no"
     GOWAVE_PLAN_VISION_NAME=""
     GOWAVE_PLAN_EMAIL=""
     GOWAVE_PLAN_NODE_COUNT=0
     GOWAVE_PLAN_NODE_NAMES=()
-    GOWAVE_PLAN_NODE_COVER=()
+    GOWAVE_PLAN_NODE_REALITY=()
     GOWAVE_PLAN_NODE_VISION=()
     GOWAVE_PLAN_NODE_KEYS=()
     GOWAVE_PLAN_LOCAL_LABEL=""
@@ -123,8 +123,8 @@ _wizard_plan_pairs() {
     if [[ -n "$GOWAVE_PLAN_PANEL_NAME" ]]; then
         printf '%s\t%s\n' "$(t wizard.owner.panel_host)" "$GOWAVE_PLAN_PANEL_NAME"
     fi
-    if [[ -n "$GOWAVE_PLAN_COVER_NAME" ]]; then
-        printf '%s\t%s\n' "$(t wizard.owner.panel_reality)" "$GOWAVE_PLAN_COVER_NAME"
+    if [[ -n "$GOWAVE_PLAN_REALITY_NAME" ]]; then
+        printf '%s\t%s\n' "$(t wizard.owner.panel_reality)" "$GOWAVE_PLAN_REALITY_NAME"
     fi
     if [[ -n "$GOWAVE_PLAN_COVER_DOMAIN" ]]; then
         printf '%s\t%s\n' "$(t wizard.owner.panel_cover)" "$GOWAVE_PLAN_COVER_DOMAIN"
@@ -134,9 +134,9 @@ _wizard_plan_pairs() {
     fi
     for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         printf '%s\t%s\n' "$(tf wizard.owner.node "$((i + 1))")" "${GOWAVE_PLAN_NODE_NAMES[$i]}"
-        if [[ -n "${GOWAVE_PLAN_NODE_COVER[$i]}" ]]; then
+        if [[ -n "${GOWAVE_PLAN_NODE_REALITY[$i]}" ]]; then
             printf '%s\t%s\n' "$(tf wizard.owner.node_reality "$((i + 1))")" \
-                "${GOWAVE_PLAN_NODE_COVER[$i]}"
+                "${GOWAVE_PLAN_NODE_REALITY[$i]}"
         fi
         if [[ -n "${GOWAVE_PLAN_NODE_VISION[$i]}" ]]; then
             printf '%s\t%s\n' "$(tf wizard.owner.node_vision "$((i + 1))")" \
@@ -547,7 +547,7 @@ wizard_cover_alias_decision() {
 }
 
 # One input, no second question: the domain is required for a new Panel that runs a
-# static cover, and the alias is a reviewed consequence of its DNS.
+# cover site, and the alias is a reviewed consequence of its DNS.
 wizard_read_cover_domain() {
     local suggestion="" answer="" owner=""
     suggestion=$(wizard_cover_domain_suggestion "$GOWAVE_PLAN_PANEL_NAME")
@@ -734,7 +734,7 @@ wizard_register_host() {
 
     if [[ "$role" == "panel" ]]; then
         GOWAVE_PLAN_PANEL_NAME="${names[0]}"
-        GOWAVE_PLAN_COVER_NAME="${names[1]}"
+        GOWAVE_PLAN_REALITY_NAME="${names[1]}"
         GOWAVE_PLAN_VISION_NAME="${names[2]:-}"
         if [[ -n "$GOWAVE_PLAN_VISION_NAME" ]]; then
             GOWAVE_PLAN_PANEL_VISION="yes"
@@ -746,7 +746,7 @@ wizard_register_host() {
         # the append so a later compaction cannot renumber it.
         GOWAVE_PLAN_NODE_KEYS+=("node-$(( ${#GOWAVE_PLAN_NODE_NAMES[@]} + 1 ))")
         GOWAVE_PLAN_NODE_NAMES+=("${names[0]}")
-        GOWAVE_PLAN_NODE_COVER+=("${names[1]}")
+        GOWAVE_PLAN_NODE_REALITY+=("${names[1]}")
         GOWAVE_PLAN_NODE_VISION+=("${names[2]:-}")
     fi
     return 0
@@ -837,14 +837,14 @@ wizard_plan_certificate_scope() {
     local index
     {
         printf 'panel=%s\n' "$GOWAVE_PLAN_PANEL_NAME"
-        printf 'reality=%s\n' "$GOWAVE_PLAN_COVER_NAME"
+        printf 'reality=%s\n' "$GOWAVE_PLAN_REALITY_NAME"
         printf 'vision=%s\n' "$GOWAVE_PLAN_VISION_NAME"
         printf 'cover=%s\n' "$GOWAVE_PLAN_COVER_DOMAIN"
         printf 'cover_www=%s\n' "$GOWAVE_PLAN_COVER_WWW"
         for index in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
             printf 'node=%s|%s|%s\n' \
                 "${GOWAVE_PLAN_NODE_NAMES[$index]}" \
-                "${GOWAVE_PLAN_NODE_COVER[$index]}" \
+                "${GOWAVE_PLAN_NODE_REALITY[$index]}" \
                 "${GOWAVE_PLAN_NODE_VISION[$index]:-}"
         done
         printf 'count=%s\n' "$(wizard_plan_certificate_count)"
@@ -951,7 +951,7 @@ wizard_resolve_ipv4() {
 wizard_plan_name_fields() {
     local i
     printf 'panel_domain\t%s\n' "$GOWAVE_PLAN_PANEL_NAME"
-    printf 'reality_domain\t%s\n' "$GOWAVE_PLAN_COVER_NAME"
+    printf 'reality_domain\t%s\n' "$GOWAVE_PLAN_REALITY_NAME"
     if [[ -n "$GOWAVE_PLAN_COVER_DOMAIN" ]]; then
         printf 'cover_domain\t%s\n' "$GOWAVE_PLAN_COVER_DOMAIN"
     fi
@@ -960,7 +960,7 @@ wizard_plan_name_fields() {
     fi
     for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         printf 'node_name_%s\t%s\n' "$i" "${GOWAVE_PLAN_NODE_NAMES[$i]}"
-        printf 'node_reality_%s\t%s\n' "$i" "${GOWAVE_PLAN_NODE_COVER[$i]}"
+        printf 'node_reality_%s\t%s\n' "$i" "${GOWAVE_PLAN_NODE_REALITY[$i]}"
         if [[ -n "${GOWAVE_PLAN_NODE_VISION[$i]:-}" ]]; then
             printf 'node_vision_%s\t%s\n' "$i" "${GOWAVE_PLAN_NODE_VISION[$i]}"
         fi
@@ -986,7 +986,7 @@ wizard_check_plan_names() {
     local -a names=() failed=()
     local name
     names+=("$GOWAVE_PLAN_PANEL_NAME")
-    names+=("$GOWAVE_PLAN_COVER_NAME")
+    names+=("$GOWAVE_PLAN_REALITY_NAME")
     if [[ -n "$GOWAVE_PLAN_COVER_DOMAIN" ]]; then
         names+=("$GOWAVE_PLAN_COVER_DOMAIN")
     fi
@@ -994,7 +994,7 @@ wizard_check_plan_names() {
         names+=("$GOWAVE_PLAN_VISION_NAME")
     fi
     names+=("${GOWAVE_PLAN_NODE_NAMES[@]}")
-    names+=("${GOWAVE_PLAN_NODE_COVER[@]}")
+    names+=("${GOWAVE_PLAN_NODE_REALITY[@]}")
     for name in "${GOWAVE_PLAN_NODE_VISION[@]}"; do
         if [[ -n "$name" ]]; then
             names+=("$name")
@@ -1077,7 +1077,7 @@ wizard_authorize_plan() {
     wizard_check_plan_names
 }
 
-# Checks SSH reachability for all node nodes in the plan using ssh-keyscan.
+# Checks SSH reachability for all remote nodes in the plan using ssh-keyscan.
 # Returns 0 if all reachable, 1 if any unreachable. Prints status for each.
 # Only runs during interactive wizard flow; the positional path never calls this.
 wizard_check_ssh_reachable() {
@@ -1175,7 +1175,7 @@ wizard_verify_panel_api() {
 wizard_plan_summary() {
     local i vision
     printf '%s\n' "$(t wizard.plan.summary)"
-    printf '%s\n' "$(tf wizard.plan.panel_host "Panel" "$GOWAVE_PLAN_PANEL_NAME" "$GOWAVE_PLAN_COVER_NAME" "${GOWAVE_PLAN_VISION_NAME:-none}")"
+    printf '%s\n' "$(tf wizard.plan.panel_host "Panel" "$GOWAVE_PLAN_PANEL_NAME" "$GOWAVE_PLAN_REALITY_NAME" "${GOWAVE_PLAN_VISION_NAME:-none}")"
     # The cover domain is its own owned name, so the plan states whether one was
     # selected instead of showing a suffix-derived guess as if it were chosen.
     if [[ -n "$GOWAVE_PLAN_COVER_DOMAIN" ]]; then
@@ -1189,10 +1189,10 @@ wizard_plan_summary() {
     fi
     for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         vision="${GOWAVE_PLAN_NODE_VISION[$i]:-}"
-        # A Node's first name is its transport plus static cover, never a
+        # A Node's first name is its transport plus cover site, never a
         # Panel: the summary labels it by what the name serves, so an operator
         # reading the plan cannot mistake the Node for a second Panel.
-        printf '%s\n' "$(tf wizard.plan.node_host "node $((i + 1))" "${GOWAVE_PLAN_NODE_NAMES[$i]}" "${GOWAVE_PLAN_NODE_COVER[$i]}" "${vision:-none}")"
+        printf '%s\n' "$(tf wizard.plan.node_host "node $((i + 1))" "${GOWAVE_PLAN_NODE_NAMES[$i]}" "${GOWAVE_PLAN_NODE_REALITY[$i]}" "${vision:-none}")"
     done
     printf '%s\n' "$(tf wizard.plan.certificates "$(wizard_plan_certificate_count)")"
     # The exit country is a fact about a node's own outbound route, and that
@@ -1494,7 +1494,7 @@ _wizard_review_value() {
     case "$field" in
         variant) printf '%s' "$GOWAVE_PLAN_VARIANT" ;;
         panel_domain) printf '%s' "$GOWAVE_PLAN_PANEL_NAME" ;;
-        reality_domain) printf '%s' "$GOWAVE_PLAN_COVER_NAME" ;;
+        reality_domain) printf '%s' "$GOWAVE_PLAN_REALITY_NAME" ;;
         cover_domain) printf '%s' "$GOWAVE_PLAN_COVER_DOMAIN" ;;
         cover_www) printf '%s' "$GOWAVE_PLAN_COVER_WWW" ;;
         vision_domain) printf '%s' "${GOWAVE_PLAN_VISION_NAME:-}" ;;
@@ -1502,7 +1502,7 @@ _wizard_review_value() {
         shared_domain) printf '%s' "$GOWAVE_PLAN_SHARED_DOMAIN" ;;
         node_count) printf '%s' "$GOWAVE_PLAN_NODE_COUNT" ;;
         node_name_*) printf '%s' "${GOWAVE_PLAN_NODE_NAMES[${field#node_name_}]}" ;;
-        node_reality_*) printf '%s' "${GOWAVE_PLAN_NODE_COVER[${field#node_reality_}]}" ;;
+        node_reality_*) printf '%s' "${GOWAVE_PLAN_NODE_REALITY[${field#node_reality_}]}" ;;
         node_vision_*) printf '%s' "${GOWAVE_PLAN_NODE_VISION[${field#node_vision_}]:-}" ;;
     esac
 }
@@ -1624,12 +1624,12 @@ _wizard_review_apply() {
                 printf '%s\n' "$(tf wizard.name.invalid "$new_value")" >&2
                 return 1
             fi
-            if [[ "$new_value" != "$GOWAVE_PLAN_COVER_NAME" ]] \
+            if [[ "$new_value" != "$GOWAVE_PLAN_REALITY_NAME" ]] \
                 && ! taken=$(wizard_plan_name_owner "$new_value"); then
                 printf '%s\n' "$(tf wizard.name.duplicate "$new_value" "$taken")" >&2
                 return 1
             fi
-            GOWAVE_PLAN_COVER_NAME="$new_value"
+            GOWAVE_PLAN_REALITY_NAME="$new_value"
             ;;
         vision_domain)
             if [[ -n "$new_value" ]] && ! wizard_validate_hostname "$new_value"; then
@@ -1697,7 +1697,7 @@ _wizard_review_apply() {
                     done
                 fi
                 GOWAVE_PLAN_NODE_NAMES=("${GOWAVE_PLAN_NODE_NAMES[@]:0:new_value}")
-                GOWAVE_PLAN_NODE_COVER=("${GOWAVE_PLAN_NODE_COVER[@]:0:new_value}")
+                GOWAVE_PLAN_NODE_REALITY=("${GOWAVE_PLAN_NODE_REALITY[@]:0:new_value}")
                 GOWAVE_PLAN_NODE_VISION=("${GOWAVE_PLAN_NODE_VISION[@]:0:new_value}")
             fi
             GOWAVE_PLAN_NODE_COUNT="$new_value"
@@ -1721,12 +1721,12 @@ _wizard_review_apply() {
                 printf '%s\n' "$(tf wizard.name.invalid "$new_value")" >&2
                 return 1
             fi
-            if [[ "$new_value" != "${GOWAVE_PLAN_NODE_COVER[$node_idx]}" ]] \
+            if [[ "$new_value" != "${GOWAVE_PLAN_NODE_REALITY[$node_idx]}" ]] \
                 && ! taken=$(wizard_plan_name_owner "$new_value"); then
                 printf '%s\n' "$(tf wizard.name.duplicate "$new_value" "$taken")" >&2
                 return 1
             fi
-            GOWAVE_PLAN_NODE_COVER[$node_idx]="$new_value"
+            GOWAVE_PLAN_NODE_REALITY[$node_idx]="$new_value"
             ;;
         node_vision_*)
             node_idx="${field#node_vision_}"
@@ -1859,11 +1859,11 @@ wizard_apply_plan() {
     case "$GOWAVE_PLAN_VARIANT" in
         panel-only)
             GOWAVE_INSTALL_MODE="panel-only"
-            GOWAVE_INSTALL_POSITIONAL=("$GOWAVE_PLAN_PANEL_NAME" "$GOWAVE_PLAN_COVER_NAME" "$GOWAVE_PLAN_EMAIL")
+            GOWAVE_INSTALL_POSITIONAL=("$GOWAVE_PLAN_PANEL_NAME" "$GOWAVE_PLAN_REALITY_NAME" "$GOWAVE_PLAN_EMAIL")
             ;;
         all-in-one|multi-node)
             GOWAVE_INSTALL_MODE="all-in-one"
-            GOWAVE_INSTALL_POSITIONAL=("$GOWAVE_PLAN_PANEL_NAME" "$GOWAVE_PLAN_COVER_NAME" "$GOWAVE_PLAN_EMAIL" "$GOWAVE_PLAN_VISION_NAME")
+            GOWAVE_INSTALL_POSITIONAL=("$GOWAVE_PLAN_PANEL_NAME" "$GOWAVE_PLAN_REALITY_NAME" "$GOWAVE_PLAN_EMAIL" "$GOWAVE_PLAN_VISION_NAME")
             ;;
         *)
             return 1
@@ -2152,7 +2152,7 @@ wizard_onboard_nodes() {
 
     for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         host="${GOWAVE_PLAN_NODE_NAMES[$i]}"
-        reality="${GOWAVE_PLAN_NODE_COVER[$i]}"
+        reality="${GOWAVE_PLAN_NODE_REALITY[$i]}"
         vision="${GOWAVE_PLAN_NODE_VISION[$i]:-}"
         label="${GOWAVE_PLAN_NODE_LABELS[$i]:-}"
 
@@ -2695,7 +2695,7 @@ _retry_single_node() {
                 printf '%s\n' "$(tf wizard.retry.held_binding "$host")" >&2
                 return 1
             fi
-            _wizard_onboard_record record "$host" "${GOWAVE_PLAN_NODE_COVER[$i]}" \
+            _wizard_onboard_record record "$host" "${GOWAVE_PLAN_NODE_REALITY[$i]}" \
                 "${GOWAVE_PLAN_NODE_VISION[$i]:-}" "${GOWAVE_PLAN_NODE_LABELS[$i]:-}" "" \
                 "$panel_address" "${GOWAVE_PLAN_NODE_KEYS[$i]:-node-$((i + 1))}" || true
             state=""

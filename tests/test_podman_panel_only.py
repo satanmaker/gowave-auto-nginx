@@ -54,7 +54,7 @@ def tls_report(
 def cover_report(
     url, status=200, san=(), snippet="<html><body>welcome</body></html>", returncode=0, error="",
 ):
-    """One fetch of the static cover site, in the shape the probe prints it."""
+    """One fetch of the cover site, in the shape the probe prints it."""
     probe = {
         "url": url,
         "status": status,
@@ -879,8 +879,8 @@ def refusal_output(*, refusal=True, sentinel=False):
     lines = []
     if refusal:
         lines.append(
-            "Nodes are added only from the Panel host: no Panel is installed on this "
-            "host, so nothing was changed."
+            "Nodes are added only from the Panel server: no Panel is installed on this "
+            "server, so nothing was changed."
         )
     if sentinel:
         lines.append("GOWAVE_CMD_NODE_CALLED")

@@ -323,7 +323,7 @@ The lifecycle manager SHALL enforce a retention policy keeping the last 3 recove
 - **THEN** the oldest snapshot is safely removed, keeping exactly 3 snapshots, and free disk space is verified.
 
 ### Requirement: Atomic Domain Reconfiguration with Rollback
-The manager SHALL support changing the panel domain or REALITY domain with DNS preflight validation, proper variable scoping (`new_panel_domain` and `new_reality_domain`), recomputing the cover domain from the new panel domain, reissuing the REALITY lineage with `--expand` so it also carries the apex and `www.<apex>`, verifying that SAN before deploying production vhosts, and rolling back cleanly if certificate issuance or SAN validation fails.
+The manager SHALL support changing the panel domain or REALITY domain with DNS preflight validation, proper variable scoping (`new_panel_domain` and `new_reality_domain`), recomputing the cover domain from the new panel domain, reissuing the REALITY lineage with `--expand` so it also carries the Cover domain and `www.<cover_domain>`, verifying that SAN before deploying production vhosts, and rolling back cleanly if certificate issuance or SAN validation fails.
 
 #### Scenario: Failed domain change rollback
 - **GIVEN** an operator requesting a domain change to `new.example.com`
@@ -333,7 +333,7 @@ The manager SHALL support changing the panel domain or REALITY domain with DNS p
 #### Scenario: Domain change carries the cover domain along
 - **GIVEN** an operator changing the panel domain from `dns.old.example` to `panel.new.example`, with the new cover domain `new.example` resolving to this host
 - **WHEN** the manager provisions certificates for the new names
-- **THEN** it derives the new cover domain `new.example`, issues the panel lineage for `panel.new.example`, issues the REALITY lineage for the REALITY domain together with `new.example` and `www.new.example` using `--expand`, verifies the REALITY certificate covers that apex SAN, deploys stream, port 80, and cover vhosts naming the new apex and `www.<apex>`, and rolls the whole change back if issuance or SAN verification fails.
+- **THEN** it derives the new cover domain `new.example`, issues the panel lineage for `panel.new.example`, issues the REALITY lineage for the REALITY domain together with `new.example` and `www.new.example` using `--expand`, verifies the REALITY certificate covers that Cover domain SAN, deploys stream, port 80, and cover vhosts naming the new Cover domain and `www.<cover_domain>`, and rolls the whole change back if issuance or SAN verification fails.
 
 ### Requirement: Safe and Targeted Component Uninstallation
 The uninstall command SHALL remove only project-managed systemd units, NGINX vhosts, and the managed stream include block, SHALL stop and disable the managed services, and SHALL preserve application data, Node binaries, certificates, backups, and recovery state without purging system packages or modifying user home directories.

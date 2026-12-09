@@ -108,12 +108,12 @@ The test framework MUST provide distinct Control, Panel/Panel, and Node roles. C
 
 ### Requirement: Independent Panel-only acceptance topology
 
-The test framework MUST provide an isolated Panel-only topology that installs the Panel and the static cover site on one clean supported image through the repository's real `gowave-auto.sh install --panel-only` command, provisioning no traffic plane — no local node, no backend listener, no Vision inbound — and MUST verify the resulting host and Panel state through the real API.
+The test framework MUST provide an isolated Panel-only topology that installs the Panel and the Cover site on one clean supported image through the repository's real `gowave-auto.sh install --panel-only` command, provisioning no traffic plane — no local node, no backend listener, no Vision inbound — and MUST verify the resulting host and Panel state through the real API.
 
 #### Scenario: Panel-only clean installation
 
 - **WHEN** the Panel-only acceptance suite executes the documented `install --panel-only` command against a clean disposable target
-- **THEN** the host runs the Panel, NGINX and the static cover while declaring no node unit, running no traffic-engine process and listening on neither of the two backend ports
+- **THEN** the host runs the Panel, NGINX and the Cover site while declaring no node unit, running no traffic-engine process and listening on neither of the two backend ports
 - **AND** the credentials file is root-owned with mode `0600`, exactly the Panel and cover lineages are issued, and the cover name answers with the static site instead of any product content
 - **AND** the Panel API reports the mode's own end state — no host, node, config profile or internal squad — with the default user and a scoped API token present, while `state.json` names the mode, holds an empty node array and carries no local-node fields
 - **AND** the run records a machine-readable result and sanitized diagnostics
@@ -248,24 +248,24 @@ The framework MUST provide controlled DNS and ACME fixtures. Certificate issuanc
 
 ### Requirement: Cover site and certificate lineage
 
-Every installed host MUST serve the cover site. The Panel's cover domain MUST be the selected name, never a suffix guess, and a deployment that selects none MUST infer none. A Node MUST own no apex: it serves its cover site under its own cover name, which is also its REALITY SNI. Each name used MUST resolve to its host, reach that host's cover listener, serve the rendered site and be covered by its REALITY lineage.
+Every installed host MUST serve the cover site. The Panel's cover domain MUST be the selected name, never a suffix guess, and a deployment that selects none MUST infer none. A Node MUST own no Cover domain: it serves its cover site under its own cover name, which is also its REALITY SNI. Each name used MUST resolve to its host, reach that host's cover listener, serve the rendered site and be covered by its REALITY lineage.
 
 #### Scenario: Cover renders for the cover domain each role owns
 
 - **GIVEN** the Panel's selected cover domain and its optional `www` alias resolving to the Panel's IPv4 address, and a Node whose own cover and REALITY names resolve to it
 - **WHEN** the operator completes installation or a domain change
-- **THEN** the case reports the name each role decided — the Panel's selection, and for the Node only its own cover name — and never a first-two-label guess or an apex the role does not own
+- **THEN** the case reports the name each role decided — the Panel's selection, and for the Node only its own cover name — and never a first-two-label guess or a Cover domain the role does not own
 - **AND** the cover site contains the expected `*.html`, `*.css`, and `*.svg` assets with that name's brand and no surviving `{{` placeholder
-- **AND** the Panel's apex and `www` SNI terminate on the loopback cover listener while every VPN SNI keeps its own route, and the Node's cover name terminates on its own cover
+- **AND** the Panel's Cover domain and `www` SNI terminate on the loopback cover listener while every VPN SNI keeps its own route, and the Node's cover name terminates on its own cover
 - **AND** the cover listener is unreachable from client networks and exposes no Panel, API, or management path
 
 #### Scenario: Unresolvable cover names block rendering
 
-- **GIVEN** a selected apex that is not a fully qualified domain name, a selected apex equal to the Panel's own name, or either the apex or `www.<apex>` not resolving to the Panel's IPv4 address
+- **GIVEN** a selected Cover domain that is not a fully qualified domain name, a selected Cover domain equal to the Panel's own name, or either the Cover domain or `www.<cover_domain>` not resolving to the Panel's IPv4 address
 - **WHEN** the operator attempts to install or re-render the cover
 - **THEN** it refuses before issuing the lineage and reports the reason, naming the records that did not resolve
 - **AND** no partial cover configuration or stale `sites-enabled` entry remains
-- **AND** a Node claims neither half of that apex and holds no lineage naming either, so the refusal cannot be answered by issuing the Panel's names on the Node
+- **AND** a Node claims neither half of that Cover domain and holds no lineage naming either, so the refusal cannot be answered by issuing the Panel's names on the Node
 
 #### Scenario: Node keeps its cover and ACME route
 

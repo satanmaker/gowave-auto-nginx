@@ -629,7 +629,7 @@ class TestPlanRegistration(unittest.TestCase):
 DUMP_PLAN = (
     "printf 'variant=%s\\n' \"$GOWAVE_PLAN_VARIANT\"\n"
     "printf 'panel=%s\\n' \"$GOWAVE_PLAN_PANEL_NAME\"\n"
-    "printf 'reality=%s\\n' \"$GOWAVE_PLAN_COVER_NAME\"\n"
+    "printf 'reality=%s\\n' \"$GOWAVE_PLAN_REALITY_NAME\"\n"
     "printf 'cover=%s\\n' \"$GOWAVE_PLAN_COVER_DOMAIN\"\n"
     "printf 'cover_www=%s\\n' \"$GOWAVE_PLAN_COVER_WWW\"\n"
     "printf 'vision=%s\\n' \"$GOWAVE_PLAN_VISION_NAME\"\n"
@@ -640,7 +640,7 @@ DUMP_PLAN = (
     "printf 'cert_count=%s\\n' \"$(wizard_plan_certificate_count)\"\n"
     "for i in \"${!GOWAVE_PLAN_NODE_NAMES[@]}\"; do\n"
     "  printf 'node=%s|%s|%s\\n' \"${GOWAVE_PLAN_NODE_NAMES[$i]}\""
-    " \"${GOWAVE_PLAN_NODE_COVER[$i]}\" \"${GOWAVE_PLAN_NODE_VISION[$i]:-}\"\n"
+    " \"${GOWAVE_PLAN_NODE_REALITY[$i]}\" \"${GOWAVE_PLAN_NODE_VISION[$i]:-}\"\n"
     "done\n"
 )
 
@@ -1097,7 +1097,7 @@ class TestInteractiveMenu(unittest.TestCase):
                 "the Panel did not answer its node list", "failed (phase: revoke",
             )),
             ("ru", "Нажмите Enter, чтобы вернуться в меню", (
-                "зарегистрирован и подтверждён панелью", "Не удалось подтвердить настройки безопасности",
+                "зарегистрирована и подтверждена панелью", "не удалось подтвердить настройки безопасности",
                 "панель не отдала список нод", "неудача (phase: revoke",
             )),
         ):
@@ -1416,7 +1416,7 @@ class TestWizardEntry(unittest.TestCase):
             f"{SOURCE_WIZARD}"
             "GOWAVE_PLAN_VARIANT=all-in-one\n"
             "GOWAVE_PLAN_PANEL_NAME=p.example.com\n"
-            "GOWAVE_PLAN_COVER_NAME=c.example.com\n"
+            "GOWAVE_PLAN_REALITY_NAME=c.example.com\n"
             "GOWAVE_PLAN_EMAIL=admin@example.com\n"
             "GOWAVE_PLAN_VISION_NAME=v.example.com\n"
             "wizard_apply_plan\n"
@@ -1542,7 +1542,7 @@ class TestOnboardingOutcomes(unittest.TestCase):
 
     PLAN = (
         "GOWAVE_PLAN_NODE_NAMES=('node-ok' 'node-bad')\n"
-        "GOWAVE_PLAN_NODE_COVER=('cam-ok.example' 'cam-bad.example')\n"
+        "GOWAVE_PLAN_NODE_REALITY=('cam-ok.example' 'cam-bad.example')\n"
         "GOWAVE_PLAN_NODE_VISION=('' '')\n"
     )
 
@@ -1850,7 +1850,7 @@ _offer_selective_retry() { printf 'RETRY_CALLED\\n'; }
         )
         self.assertIn("Registered and verified in the Panel: 0 of 2.", result.stdout)
         self.assertIn(
-            "The Panel did not answer its own node list from this host, so these nodes are "
+            "The Panel did not answer its own node list from this server, so these nodes are "
             "registered but unconfirmed.",
             result.stdout,
             "an unconfirmed run did not name what would clear it",
@@ -1935,13 +1935,13 @@ class TestDeploymentDraftPersistence(unittest.TestCase):
     PLAN = (
         "GOWAVE_PLAN_VARIANT=multi-node\n"
         "GOWAVE_PLAN_PANEL_NAME=panel.example.com\n"
-        "GOWAVE_PLAN_COVER_NAME=cdn.example.com\n"
+        "GOWAVE_PLAN_REALITY_NAME=cdn.example.com\n"
         "GOWAVE_PLAN_EMAIL=admin@example.com\n"
         "GOWAVE_PLAN_SHARED_DOMAIN=yes\n"
         "GOWAVE_PLAN_ROUTING_PRESET=split-ru\n"
         "GOWAVE_PLAN_NODE_COUNT=2\n"
         "GOWAVE_PLAN_NODE_NAMES=('node-a.example.com' 'node-b.example.com')\n"
-        "GOWAVE_PLAN_NODE_COVER=('cam-a.example.com' 'cam-b.example.com')\n"
+        "GOWAVE_PLAN_NODE_REALITY=('cam-a.example.com' 'cam-b.example.com')\n"
         "GOWAVE_PLAN_NODE_VISION=('' 'vision-b.example.com')\n"
     )
 
@@ -2152,7 +2152,7 @@ class TestResumedCollection(unittest.TestCase):
     PANEL = (
         "GOWAVE_PLAN_VARIANT=multi-node\n"
         "GOWAVE_PLAN_PANEL_NAME=panel.example.com\n"
-        "GOWAVE_PLAN_COVER_NAME=cdn.example.com\n"
+        "GOWAVE_PLAN_REALITY_NAME=cdn.example.com\n"
         "GOWAVE_PLAN_SHARED_DOMAIN=yes\n"
         "GOWAVE_PLAN_ROUTING_PRESET=full-tunnel\n"
     )
@@ -2310,7 +2310,7 @@ class TestResumedOnboarding(unittest.TestCase):
         "GOWAVE_PLAN_VARIANT=multi-node\n"
         "GOWAVE_PLAN_PANEL_NAME=panel.example.com\n"
         "GOWAVE_PLAN_NODE_NAMES=('ok.example.com' 'bad.example.com')\n"
-        "GOWAVE_PLAN_NODE_COVER=('cam-ok.example.com' 'cam-bad.example.com')\n"
+        "GOWAVE_PLAN_NODE_REALITY=('cam-ok.example.com' 'cam-bad.example.com')\n"
         "GOWAVE_PLAN_NODE_VISION=('' '')\n"
     )
     # The Panel issues canonical UUIDs and the draft schema stores nothing less,
@@ -2528,7 +2528,7 @@ class TestResumedOnboarding(unittest.TestCase):
               '    if _wizard_review_apply "$field" "$value"; then exit 9; fi\n'
               'done\n'
               '_wizard_review_apply node_reality_0 pending-cam.example.com\n'
-              'printf "%s:%s:%s:%s\\n" "$GOWAVE_PLAN_PANEL_NAME" "${GOWAVE_PLAN_NODE_COVER[*]}" "${GOWAVE_PLAN_NODE_NAMES[*]}" "$GOWAVE_PLAN_NODE_COUNT"\n'
+              'printf "%s:%s:%s:%s\\n" "$GOWAVE_PLAN_PANEL_NAME" "${GOWAVE_PLAN_NODE_REALITY[*]}" "${GOWAVE_PLAN_NODE_NAMES[*]}" "$GOWAVE_PLAN_NODE_COUNT"\n'
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("panel.example.com:pending-cam.example.com cam-bad.example.com:"
@@ -2958,7 +2958,7 @@ class TestResumePanelReuse(unittest.TestCase):
         "GOWAVE_PLAN_VARIANT=multi-node\n"
         "GOWAVE_PLAN_PANEL_NAME=panel.example.com\n"
         "GOWAVE_PLAN_NODE_NAMES=('ok.example.com' 'bad.example.com')\n"
-        "GOWAVE_PLAN_NODE_COVER=('cam-ok.example.com' 'cam-bad.example.com')\n"
+        "GOWAVE_PLAN_NODE_REALITY=('cam-ok.example.com' 'cam-bad.example.com')\n"
         "GOWAVE_PLAN_NODE_VISION=('' '')\n"
     )
 
@@ -3594,7 +3594,7 @@ class TestSelectiveRetry(unittest.TestCase):
             + SOURCE_WIZARD
             + "GOWAVE_STATE_DIR=$(mktemp -d)\n"
             f"GOWAVE_PLAN_NODE_NAMES=({names})\n"
-            f"GOWAVE_PLAN_NODE_COVER=({reality})\n"
+            f"GOWAVE_PLAN_NODE_REALITY=({reality})\n"
             f"GOWAVE_PLAN_NODE_VISION=({vision})\n"
             f"GOWAVE_PLAN_NODE_LABELS=({labels})\n"
             + inspection
@@ -3774,7 +3774,7 @@ class TestWizardDocumentation(unittest.TestCase):
             ), (
                 "код `0` означает, что все запрошенные компоненты подтверждены",
                 "Код `1` означает, что панель не удалось развернуть или подтвердить",
-                "Код `2` означает, что панель готова, но как минимум один запрошенный Node",
+                "Код `2` означает, что панель готова, но как минимум одна запрошенная нода",
             )),
         ):
             with self.subTest(heading=heading):
@@ -3797,7 +3797,7 @@ class TestWizardDocumentation(unittest.TestCase):
             "Do not approve a new host key without checking it out of band",
             "do not keep temporary credentials or a temporary key for later",
             "do not delete Panel records merely to make the resume pass",
-            "Удержанные Node при возобновлении",
+            "Удержанные ноды при возобновлении",
             "не сохраняйте временные учётные данные",
             "не удаляйте записи панели",
         ):
@@ -3810,7 +3810,7 @@ class TestWizardDocumentation(unittest.TestCase):
             "SSH session has a 60-minute budget", "at most 59 times for that session",
             "does not prove that the Node stopped or rolled back",
             "ограничен 60 минутами", "не более 59 таких сообщений за сеанс",
-            "Разрыв SSH не доказывает, что Node остановился или откатился",
+            "Разрыв SSH не доказывает, что нода остановилась или откатилась",
         ):
             self.assertIn(fragment, text)
 
@@ -3879,7 +3879,7 @@ class TestWizardDocumentation(unittest.TestCase):
     def test_the_readme_names_the_three_limits_and_both_variables(self):
         readme = (REPO_ROOT / "README.md").read_text(encoding="utf-8").lower()
         self.assertIn("remaining budget cannot be queried", readme)
-        self.assertIn("belongs to a single host", readme)
+        self.assertIn("belongs to a single server", readme)
         self.assertIn("wildcard is not a remedy", readme)
         self.assertIn("gowave_ssh_fingerprint", readme)
         self.assertIn("gowave_ssh_password_file", readme)
@@ -3900,7 +3900,7 @@ class TestWizardDocumentation(unittest.TestCase):
     def test_the_operator_document_names_the_three_limits_and_both_variables(self):
         document = (REPO_ROOT / "docs/SETUP_WIZARD.md").read_text(encoding="utf-8").lower()
         self.assertIn("remaining budget cannot be queried", document)
-        self.assertIn("belongs to a single host", document)
+        self.assertIn("belongs to a single server", document)
         self.assertIn("wildcard is not a remedy", document)
         self.assertIn("gowave_ssh_fingerprint", document)
         self.assertIn("gowave_ssh_password_file", document)
@@ -4010,11 +4010,11 @@ class TestCertificateConsentScope(unittest.TestCase):
     PLAN = (
         "GOWAVE_PLAN_SHARED_DOMAIN=yes\n"
         "GOWAVE_PLAN_PANEL_NAME=panel.example.com\n"
-        "GOWAVE_PLAN_COVER_NAME=cdn.example.com\n"
+        "GOWAVE_PLAN_REALITY_NAME=cdn.example.com\n"
         "GOWAVE_PLAN_PANEL_VISION=no\n"
         "GOWAVE_PLAN_NODE_COUNT=1\n"
         "GOWAVE_PLAN_NODE_NAMES=('node1.example.com')\n"
-        "GOWAVE_PLAN_NODE_COVER=('cdn1.example.com')\n"
+        "GOWAVE_PLAN_NODE_REALITY=('cdn1.example.com')\n"
         "GOWAVE_PLAN_NODE_VISION=('')\n"
     )
 
@@ -4051,8 +4051,8 @@ class TestCertificateConsentScope(unittest.TestCase):
             .replace("GOWAVE_PLAN_NODE_COUNT=1", "GOWAVE_PLAN_NODE_COUNT=2")
             .replace("GOWAVE_PLAN_NODE_NAMES=('node1.example.com')",
                      "GOWAVE_PLAN_NODE_NAMES=('node1.example.com' 'node2.example.com')")
-            .replace("GOWAVE_PLAN_NODE_COVER=('cdn1.example.com')",
-                     "GOWAVE_PLAN_NODE_COVER=('cdn1.example.com' 'cdn2.example.com')")
+            .replace("GOWAVE_PLAN_NODE_REALITY=('cdn1.example.com')",
+                     "GOWAVE_PLAN_NODE_REALITY=('cdn1.example.com' 'cdn2.example.com')")
             .replace("GOWAVE_PLAN_NODE_VISION=('')", "GOWAVE_PLAN_NODE_VISION=('' '')")
         )
         result = bash(
@@ -4200,7 +4200,7 @@ class TestPlanReview(unittest.TestCase):
             "Let's Encrypt email",
             "Shared registered domain",
             "Number of remote nodes",
-            "Panel server static cover domain (empty — none)",
+            "Panel server cover domain (empty — none)",
             "Cover www alias",
         ):
             self.assertIn(f"{label} [", result.stdout)
@@ -4221,7 +4221,7 @@ class TestPlanReview(unittest.TestCase):
                 env={"GOWAVE_WIZARD_RESOLVER": write_resolver(directory)},
             )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Node 1 primary domain (XHTTP/WS/gRPC + Hysteria2 UDP/443 + static cover) [", result.stdout)
+        self.assertIn("Node 1 primary domain (XHTTP/WS/gRPC + Hysteria2 UDP/443 + cover site) [", result.stdout)
         self.assertIn("Node 1 REALITY domain (REALITY SNI) [", result.stdout)
         self.assertNotIn("Node 1 Panel", result.stdout)
         self.assertNotIn("Node 1 is a Panel", result.stdout)
@@ -4284,7 +4284,7 @@ class TestPlanReview(unittest.TestCase):
             SOURCE_WIZARD
             + "GOWAVE_PLAN_VARIANT=all-in-one\n"
             + "GOWAVE_PLAN_PANEL_NAME=panel.example.com\n"
-            + "GOWAVE_PLAN_COVER_NAME=cdn.example.com\n"
+            + "GOWAVE_PLAN_REALITY_NAME=cdn.example.com\n"
             + "GOWAVE_PLAN_EMAIL=admin@example.com\n"
             + "GOWAVE_PLAN_COVER_DOMAIN=example.com\n"
             + "GOWAVE_PLAN_COVER_WWW=yes\n"
@@ -4708,7 +4708,7 @@ class TestSSHReachability(unittest.TestCase):
 class TestXtlsLabel(unittest.TestCase):
     """One introduction, then the short name, in both languages.
 
-    The operator interface says VLESS + Vision Vision once and Vision afterwards.
+    The operator interface says VLESS TLS Vision once and Vision afterwards.
     Machine identifiers (`--vision-domain`, saved `vision` fields and
     `xtls-rprx-vision`) are not renamed, and the remote-node card asks its
     fields in one order: primary, REALITY, the toggle, its conditional domain,
@@ -4751,7 +4751,7 @@ class TestXtlsLabel(unittest.TestCase):
                          f"the remote-node card asks its fields out of order: {positions}")
 
 
-class TestCoverApex(unittest.TestCase):
+class TestCoverDomain(unittest.TestCase):
     """One reviewed domain, and a `www` decided by DNS rather than by a question.
 
     The built-in cover site needs a registered domain. The suggestion is offered
@@ -5078,7 +5078,7 @@ exit "${FAKE_CURL_RC:-0}"
             stdin="node.example.com\ncdn.example.com\nn\n10.1.2.3\n",
         )
         self.assertIn(
-            "Node node-one was registered, but this host's Panel did not answer its node "
+            "Node node-one was registered, but this server's Panel did not answer its node "
             "list, so the registration could not be read back.",
             result.stdout,
         )
@@ -5140,7 +5140,7 @@ exit "${FAKE_CURL_RC:-0}"
         )
         result = bash(script, stdin="")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("Nodes are added only from the Panel host", result.stderr)
+        self.assertIn("Nodes are added only from the Panel server", result.stderr)
         self.assertIn("RC=1", result.stdout)
         self.assertNotIn("VERIFY=", result.stdout, "a Panel that is not here was verified")
         self.assertNotIn("CMD_NODE=", result.stdout, "the refused flow reached the mutation boundary")

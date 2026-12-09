@@ -559,7 +559,7 @@ def run_interactive(acme_mode: str, mode: str = "full") -> int:
     panel_ip = input("Panel public IPv4: ").strip()
     panel_port = int(input("Panel SSH port [22]: ").strip() or "22")
     panel_user = input("Panel SSH login [root]: ").strip() or "root"
-    panel_panel = input("Panel Panel subdomain: ").strip()
+    panel_domain = input("Panel subdomain: ").strip()
     panel_reality = input("Panel REALITY subdomain: ").strip()
     panel_vision = input("Panel Vision domain (optional; Enter to disable): ").strip()
     node_ip = input("Node public IPv4: ").strip()
@@ -604,7 +604,7 @@ def run_interactive(acme_mode: str, mode: str = "full") -> int:
             # Validate addresses, domains, versions, and topology before opening either SSH connection.
             validation_path = runtime_dir / "validation.env"
             validation_values = {
-                "PANEL_IP": panel_ip, "PANEL_DOMAIN": panel_panel,
+                "PANEL_IP": panel_ip, "PANEL_DOMAIN": panel_domain,
                 "PANEL_REALITY_DOMAIN": panel_reality,
                 "PANEL_SSH_PORT": str(panel_port), "PANEL_SSH_USER": panel_user,
                 "NODE_IP": node_ip, "NODE_DOMAIN": node_domain,
@@ -641,7 +641,7 @@ def run_interactive(acme_mode: str, mode: str = "full") -> int:
             config_path = runtime_dir / "live_vps_config.env"
             values = {
                 "PANEL_IP": panel_ip,
-                "PANEL_DOMAIN": panel_panel,
+                "PANEL_DOMAIN": panel_domain,
                 "PANEL_REALITY_DOMAIN": panel_reality,
                 "PANEL_SSH_PORT": str(panel_port),
                 "PANEL_SSH_USER": panel_user,

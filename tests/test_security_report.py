@@ -396,7 +396,7 @@ class TestSecurityReport(unittest.TestCase):
         self.assertIn('existing non-interactive root SSH access with a trusted host key', guide)
         self.assertIn('неинтерактивный SSH-доступ от root с доверенным ключом хоста', guide)
         self.assertIn('the Node stays unconfirmed and is not rebuilt', guide)
-        self.assertIn('Node остаётся неподтверждённым', guide)
+        self.assertIn('нода остаётся неподтверждённой', guide)
         self.assertIn('`ready-with-warnings`', guide)
         self.assertIn('`unsupported`', guide)
         self.assertIn('DNSSEC', guide)

@@ -1003,7 +1003,7 @@ def case_distinct_domains(context: RunContext) -> Dict[str, Any]:
     with tempfile.TemporaryDirectory(prefix=f"gowave-addr-{context.topology}-") as directory:
         root = Path(directory)
         refusals = {
-            "panel panel equals panel reality": (
+            "panel domain equals panel reality": (
                 _refused(_write(root, "panel.conf", _values(root, PANEL_REALITY_DOMAIN=PANEL_DOMAIN))),
                 "must be different",
             ),
@@ -1011,7 +1011,7 @@ def case_distinct_domains(context: RunContext) -> Dict[str, Any]:
                 _refused(_write(root, "node.conf", _values(root, NODE_REALITY_DOMAIN=NODE_DOMAIN))),
                 "must be different",
             ),
-            "panel panel equals node domain": (
+            "panel domain equals node domain": (
                 _refused(_write(root, "cross.conf", _values(root, NODE_DOMAIN=PANEL_DOMAIN))),
                 "globally distinct",
             ),
@@ -1040,8 +1040,8 @@ def case_distinct_domains(context: RunContext) -> Dict[str, Any]:
 
     return {
         "refusals": len(refusals),
-        "panel_pair_refusal": refusals["panel panel equals panel reality"][0],
-        "cross_role_refusal": refusals["panel panel equals node domain"][0],
+        "panel_pair_refusal": refusals["panel domain equals panel reality"][0],
+        "cross_role_refusal": refusals["panel domain equals node domain"][0],
         "vision_refusal": refusals["vision repeats a mandatory name"][0],
         "case_folded_refusal": folded,
         "accepted_domains": ",".join(names),

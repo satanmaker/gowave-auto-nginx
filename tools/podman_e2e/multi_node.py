@@ -3175,7 +3175,7 @@ def partial_success_script(success_name: str, failed_name: str, success_address:
         "GOWAVE_STATE_DIR=$(mktemp -d)",
         "export GOWAVE_STATE_DIR",
         f"GOWAVE_PLAN_NODE_NAMES=('{success_name}' '{failed_name}')",
-        "GOWAVE_PLAN_NODE_COVER=('cam-success.example' 'cam-failure.example')",
+        "GOWAVE_PLAN_NODE_REALITY=('cam-success.example' 'cam-failure.example')",
         "GOWAVE_PLAN_NODE_VISION=('' '')",
         "ssh_bootstrap_onboard_one() {",
         "  case \"$1\" in",
@@ -3423,10 +3423,10 @@ def wizard_flow_script(node_name: str, node_address: str, node_port: int = NODE_
         "printf '\\nPLAN-END rc=%d\\n' \"$plan_rc\"",
         "printf 'PLAN-VARIANT\\t%s\\n' \"${GOWAVE_PLAN_VARIANT:-}\"",
         "printf 'PLAN-PANEL\\t%s\\t%s\\t%s\\n' \"${GOWAVE_PLAN_PANEL_NAME:-}\" "
-        "\"${GOWAVE_PLAN_COVER_NAME:-}\" \"${GOWAVE_PLAN_EMAIL:-}\"",
+        "\"${GOWAVE_PLAN_REALITY_NAME:-}\" \"${GOWAVE_PLAN_EMAIL:-}\"",
         "printf 'PLAN-COUNT\\t%s\\n' \"${GOWAVE_PLAN_NODE_COUNT:-}\"",
         "printf 'PLAN-NODES\\t%s\\n' \"${GOWAVE_PLAN_NODE_NAMES[*]-}\"",
-        "printf 'PLAN-COVERS\\t%s\\n' \"${GOWAVE_PLAN_NODE_COVER[*]-}\"",
+        "printf 'PLAN-COVERS\\t%s\\n' \"${GOWAVE_PLAN_NODE_REALITY[*]-}\"",
         "",
         # The diagnostics ask a failed node's host key over SSH; the answer is
         # the shape the real scan produces, computed by the shipped fingerprint
@@ -3617,7 +3617,7 @@ def case_wizard_flow(product: MultiNodeProduct) -> Dict[str, Any]:
         f"Certificates this plan spends: {WIZARD_FLOW_CERTIFICATES}" in stdout,
         f"the reviewed plan was not costed at the corrected answers:\n{stdout[-4000:]}",
     )
-    # A Node's first name is its transport and static cover, and the reviewed
+    # A Node's first name is its transport and cover site, and the reviewed
     # plan has to keep saying so: a row labelled `panel=` would tell the operator
     # a second Panel runs on that host.
     for ordinal in (1, 2):
@@ -9404,8 +9404,8 @@ def case_node_resume(product: MultiNodeProduct) -> Dict[str, Any]:
     # serving while the Node is re-verified.
     panel = product.podman.exec_bash(host.target_name, "systemctl is-active gowave.service", check=False)
     require(case_id, panel.stdout.strip() == "active",
-            f"the Panel Panel is {panel.stdout.strip()!r} during Node re-verification")
-    evidence["panel_panel"] = "active"
+            f"the Panel service is {panel.stdout.strip()!r} during Node re-verification")
+    evidence["panel_service"] = "active"
     evidence["resume_verification"] = {
         "panel_verified": True,
         "tls": sorted(key for key in evidence if key.startswith("tls_")),
@@ -9516,7 +9516,7 @@ def resume_identity_script(node_domain: str, node_ip: str, alias_domain: str) ->
         'alias_confirmed=0; _node_binding_confirmed node-1 "$alias_domain" && alias_confirmed=1',
         'echo "ALIAS_CONFIRMED=$alias_confirmed"',
         'GOWAVE_PLAN_NODE_NAMES=("$alias_domain")',
-        'GOWAVE_PLAN_NODE_COVER=("cam.$alias_domain")',
+        'GOWAVE_PLAN_NODE_REALITY=("cam.$alias_domain")',
         'GOWAVE_PLAN_NODE_VISION=("")',
         'GOWAVE_PLAN_NODE_KEYS=(node-1)',
         'GOWAVE_PLAN_NODE_LABELS=("")',
@@ -12311,7 +12311,7 @@ def case_node_outage(product: MultiNodeProduct) -> Dict[str, Any]:
         "node_unit_after_stop": stopped.get("state"),
         "node_unit_after_start": restored.get("state"),
         "panel_node_offline": offline.get("connected") is False,
-        "panel_panel_connected": panel_record.get("connected") is True,
+        "panel_local_node_connected": panel_record.get("connected") is True,
         "offline_seconds": offline_seconds,
         "refused_status": refused.get("status"),
         "refused_reason": (refused.get("reason") or "")[:160],

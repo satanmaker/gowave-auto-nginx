@@ -115,7 +115,7 @@ jobs:
           require-group: recovery
           artifact-prefix: podman-multi-node-
 
-  # The Panel and the static cover site on one host, with no traffic plane at all.
+  # The Panel and the Cover site on one host, with no traffic plane at all.
   # It is a third product job rather than a flag on the All-in-One one: the
   # suite installs a different mode of the installer, owes a different case
   # list, and a failure here would otherwise hide behind a green All-in-One

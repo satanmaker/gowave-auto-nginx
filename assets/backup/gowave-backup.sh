@@ -443,7 +443,7 @@ create_node_backup() {
         return 1
     fi
 
-    echo "==> Creating GoWave Node Node Backup (Format v1)..."
+    echo "==> Creating GoWave Node Backup (Format v1)..."
     echo "SECURITY WARNING: Archive is UNENCRYPTED and contains Node credentials." >&2
 
     local tmp_staging
@@ -779,7 +779,7 @@ PY
             cp -a "$staging_dir"/files/etc/letsencrypt/. /etc/letsencrypt/
         fi
     else
-        # Node node restore
+        # Node restore
         if [[ -f "$staging_dir/files/opt/gowave-node/.env" ]]; then
             mkdir -p "$DEFAULT_NODE_DIR"
             cp "$staging_dir/files/opt/gowave-node/.env" "$DEFAULT_NODE_DIR/.env.restoring"

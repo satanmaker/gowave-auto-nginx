@@ -7,8 +7,8 @@ import unittest
 ROOT = Path(__file__).resolve().parent.parent
 PATTERNS = (
     re.compile(r'master|worker|decoy|camouflage', re.IGNORECASE),  # terminology-guard: allow
-    re.compile(r'cover[ _-]+apex|XTLS[ _-]+domain|домен\s+XTLS|VLESS-XTLS', re.IGNORECASE),  # terminology-guard: allow
-    re.compile(r'\b(?:воркер\w*|узел\w*|узл\w*|камуфляж\w*|заглушк\w*|маскировочн\w*|апекс\w*|мастер\w*)', re.IGNORECASE),  # terminology-guard: allow
+    re.compile(r'cover[ _-]*apex|static[ _-]+cover|XTLS[ _-]+domain|домен\s+XTLS|VLESS-XTLS', re.IGNORECASE),  # terminology-guard: allow
+    re.compile(r'\b(?:воркер\w*|узел\w*|узл\w*|камуфляж\w*|заглуш(?:к\w*|ек)|маскировочн\w*|апекс\w*|мастер\w*)', re.IGNORECASE),  # terminology-guard: allow
 )
 WIZARD = re.compile(r'\bмастер(?:а|у|ом|е)? настройки\b', re.IGNORECASE)  # terminology-guard: allow
 START = '<!-- terminology-guard: allow-legacy-list-start -->'
@@ -37,17 +37,17 @@ def active_path(path):
         return False
     if name.startswith(('docs/TRIAGE-', 'docs/NETBIRD_')):
         return False
-    if path.suffix in {'.sh', '.py'}:
+    if path.suffix in {'.sh', '.py'} or name.endswith('.env.example'):
         return True
     if name.startswith('README') or name == 'AGENTS.md':
         return True
-    if path.parent.as_posix() == 'docs' and path.suffix == '.md':
+    if name.startswith('docs/') and path.suffix == '.md':
         return True
     if name.startswith('openspec/specs/') and path.suffix == '.md':
         return True
-    if name.startswith('tests/cases/'):
+    if name.startswith('tests/cases/') or name.startswith('packaging/'):
         return True
-    if name.startswith('.github/workflows/') and path.suffix == '.yml':
+    if name.startswith(('.github/workflows/', '.github/actions/')) and path.suffix in {'.yml', '.yaml'}:
         return True
     return name.startswith('.agents/skills/') and path.name == 'SKILL.md'
 
@@ -59,7 +59,13 @@ def violations(path, text):
     test = name.startswith(('tests/', 'tools/tests/')) and name.endswith('.py')
     result = []
     opened = None
+    in_suites = False
     for number, line in enumerate(text.splitlines(), 1):
+        if name == 'tests/run_ci.py':
+            if line.startswith('SUITES = {'):
+                in_suites = True
+            elif in_suites and line == '}':
+                in_suites = False
         if markdown and line.strip() == START:
             if opened is not None:
                 result.append((name, number, 'nested exemption'))
@@ -84,9 +90,11 @@ def violations(path, text):
                 clean = clean.replace(token, '')
             # tests/run_ci.py names its CI execution pool with the legacy role
             # words in messages and dispatch helpers; that is parallel execution,
-            # not a GoWave server role, and the whole file is the exception.
-            for token in ('worker', 'Worker', 'WORKER', 'master', 'Master', 'MASTER'):  # terminology-guard: allow
-                clean = clean.replace(token, '')
+            # not a GoWave server role. Keep SUITES itself checked so legacy
+            # test class names in the registry still fail the guard.
+            if not (name == 'tests/run_ci.py' and in_suites):
+                for token in ('worker', 'Worker', 'WORKER', 'master', 'Master', 'MASTER'):  # terminology-guard: allow
+                    clean = clean.replace(token, '')
         if name == 'tools/live_vps/config.py':
             clean = clean.replace('"master"', '').replace("'master'", '')  # terminology-guard: allow
         for pattern in PATTERNS:
@@ -99,7 +107,7 @@ def violations(path, text):
 class TestTerminologyGuard(unittest.TestCase):
     def test_active_repository_vocabulary(self):
         paths = []
-        for base in ('modules', 'assets', 'tests', 'tools', 'docs', 'openspec/specs', '.github/workflows', '.agents/skills'):
+        for base in ('modules', 'assets', 'tests', 'tools', 'docs', 'openspec/specs', 'packaging', '.github/workflows', '.github/actions', '.agents/skills'):
             paths.extend(path for path in (ROOT / base).rglob('*') if path.is_file())
         paths.extend(path for path in ROOT.iterdir() if path.is_file())
         found = []
@@ -134,8 +142,15 @@ class TestTerminologyGuard(unittest.TestCase):
     def test_frozen_paths_and_active_guard_are_distinct(self):
         for path in ('openspec/changes/example/tasks.md', 'docs/TRIAGE-example.md', 'docs/research/example.py'):
             self.assertFalse(active_path(Path(path)))
-        for path in ('docs/GLOSSARY.md', 'openspec/specs/project-terminology/spec.md', 'tests/test_terminology_guard.py'):
+        for path in ('docs/GLOSSARY.md', 'openspec/specs/project-terminology/spec.md', 'tests/test_terminology_guard.py', 'tools/live_vps_config.env.example'):
             self.assertTrue(active_path(Path(path)))
+
+    def test_guarded_variants_and_suites_are_caught(self):
+        self.assertEqual(violations('tests/test_wizard.py', 'class TestCoverApex:\n'), [('tests/test_wizard.py', 1, 'CoverApex')])  # terminology-guard: allow
+        self.assertEqual(violations('docs/guide.md', 'Без заглушек.\n'), [('docs/guide.md', 1, 'заглушек')])  # terminology-guard: allow
+        self.assertEqual(violations('README.md', 'static cover site\n'), [('README.md', 1, 'static cover')])  # terminology-guard: allow
+        ci_text = 'SUITES = {\n    "nonroot": [\n        "test_worker_foo.TestWorker",\n    ],\n}\n'  # terminology-guard: allow
+        self.assertTrue(violations('tests/run_ci.py', ci_text))
 
 
 if __name__ == '__main__':

@@ -108,14 +108,14 @@ draft_plan_document() {
     for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         node_arguments+=(
             "${GOWAVE_PLAN_NODE_NAMES[$i]:-}"
-            "${GOWAVE_PLAN_NODE_COVER[$i]:-}"
+            "${GOWAVE_PLAN_NODE_REALITY[$i]:-}"
             "${GOWAVE_PLAN_NODE_VISION[$i]:-}"
         )
     done
     python3 - \
         "$GOWAVE_DRAFT_KIND" "${GOWAVE_PLAN_VARIANT:-}" "$(wizard_language)" \
         "$(draft_installer_revision)" \
-        "${GOWAVE_PLAN_PANEL_NAME:-}" "${GOWAVE_PLAN_COVER_NAME:-}" "${GOWAVE_PLAN_VISION_NAME:-}" \
+        "${GOWAVE_PLAN_PANEL_NAME:-}" "${GOWAVE_PLAN_REALITY_NAME:-}" "${GOWAVE_PLAN_VISION_NAME:-}" \
         "${GOWAVE_PLAN_COVER_DOMAIN:-}" "${GOWAVE_PLAN_COVER_WWW:-}" "${GOWAVE_PLAN_EMAIL:-}" \
         "${GOWAVE_PLAN_SHARED_DOMAIN:-}" "${GOWAVE_PLAN_ROUTING_PRESET:-}" \
         "${node_arguments[@]}" <<'PY'
@@ -276,7 +276,7 @@ draft_restore() {
     lines=$(_draft_restore_lines) || return 1
     GOWAVE_PLAN_NODE_COUNT=0
     GOWAVE_PLAN_NODE_NAMES=()
-    GOWAVE_PLAN_NODE_COVER=()
+    GOWAVE_PLAN_NODE_REALITY=()
     GOWAVE_PLAN_NODE_VISION=()
     GOWAVE_PLAN_NODE_KEYS=()
     while IFS= read -r line; do
@@ -291,7 +291,7 @@ draft_restore() {
             answer)
                 case "${fields[1]}" in
                     primary_domain) GOWAVE_PLAN_PANEL_NAME="${fields[2]}" ;;
-                    reality_domain) GOWAVE_PLAN_COVER_NAME="${fields[2]}" ;;
+                    reality_domain) GOWAVE_PLAN_REALITY_NAME="${fields[2]}" ;;
                     vision_domain) GOWAVE_PLAN_VISION_NAME="${fields[2]}" ;;
                     cover_domain) GOWAVE_PLAN_COVER_DOMAIN="${fields[2]}" ;;
                     cover_www) GOWAVE_PLAN_COVER_WWW="${fields[2]}" ;;
@@ -310,7 +310,7 @@ draft_restore() {
                 # even when a later resume holds a sibling out of the batch.
                 GOWAVE_PLAN_NODE_KEYS[index]="node-${fields[1]}"
                 GOWAVE_PLAN_NODE_NAMES[index]=$(_draft_blank "${fields[2]}")
-                GOWAVE_PLAN_NODE_COVER[index]=$(_draft_blank "${fields[3]}")
+                GOWAVE_PLAN_NODE_REALITY[index]=$(_draft_blank "${fields[3]}")
                 GOWAVE_PLAN_NODE_VISION[index]=$(_draft_blank "${fields[4]}")
                 GOWAVE_PLAN_NODE_COUNT="${fields[1]}"
                 ;;

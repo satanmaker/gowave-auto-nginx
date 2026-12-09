@@ -105,7 +105,7 @@ behaviors:
     area: installation
     description: >-
       The operator's documented `install --panel-only` command leaves a host
-      that runs the Panel and the static cover site and nothing else: no
+      that runs the Panel and the Cover site and nothing else: no
       node unit, no traffic-engine process, no backend listener and no node
       binary, the credentials file root-owned at mode `0600`, exactly the Panel
       and cover lineages, and a cover site that answers with the static site

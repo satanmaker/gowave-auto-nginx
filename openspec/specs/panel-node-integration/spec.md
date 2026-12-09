@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Automates the deployment, mutual TLS communication, upstream installer usage, and lifecycle integration of GoWave Panel (Control Plane) and GoWave Node (Node) across All-in-One and Distributed Edge topologies without port collisions.
+Automates the deployment, mutual TLS communication, upstream installer usage, and lifecycle integration of GoWave Panel (Control Plane) and GoWave Node (Traffic Plane) across All-in-One and Distributed Edge topologies without port collisions.
 
 ## Requirements
 

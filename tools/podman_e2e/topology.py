@@ -2105,7 +2105,7 @@ class MultiNodeTopology(AioTopology):
 
 @dataclass
 class PanelOnlyTopology(MultiNodeTopology):
-    """The Panel and the static cover on one host, its nodes somewhere else.
+    """The Panel and the Cover site on one host, its nodes somewhere else.
 
     ``gowave-auto.sh install --panel-only`` deploys the Panel, the cover and
     nothing that listens for tunnel traffic: no GoWave Node, no Xray, no inbound
@@ -2146,7 +2146,7 @@ class PanelOnlyTopology(MultiNodeTopology):
             if role["role"] == "panel":
                 role["role"] = "panel"
                 role["purpose"] = (
-                    "Panel-only host the operator installs: Panel, NGINX and the static cover, "
+                    "Panel-only host the operator installs: Panel, NGINX and the Cover site, "
                     "with no Node, Xray or inbound listener."
                 )
         return inventory

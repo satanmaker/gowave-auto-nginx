@@ -198,7 +198,7 @@ def run_neg_06_nginx_syntax_corruption(panel_ssh: SSHClient) -> Dict[str, Any]:
     }
 
 
-def run_neg_07_node_node_service_stop(node_ssh: SSHClient, panel_client: E2EPanelClient) -> Dict[str, Any]:
+def run_neg_07_node_service_stop(node_ssh: SSHClient, panel_client: E2EPanelClient) -> Dict[str, Any]:
     """NEG-07: A connected Node is stopped and Panel reports it offline."""
     initial = panel_client.get_nodes()
     initially_connected = any(
@@ -239,11 +239,11 @@ def run_neg_07_node_node_service_stop(node_ssh: SSHClient, panel_client: E2EPane
         "scenario": "NEG-07",
         "name": "Node Service Stop Detected by Panel",
         "status": "PASS" if detected_offline else "FAIL",
-        "message": "Panel detected Node node offline after successful service stop",
+        "message": "Panel detected Remote node offline after successful service stop",
     }
 
 
-def run_neg_08_node_node_service_recover(node_ssh: SSHClient, panel_client: E2EPanelClient) -> Dict[str, Any]:
+def run_neg_08_node_service_recover(node_ssh: SSHClient, panel_client: E2EPanelClient) -> Dict[str, Any]:
     """NEG-08: Start Node service successfully and observe reconnection."""
     start_result = node_ssh.run("systemctl start --no-ask-password gowave-node.service")
     if not start_result.ok:
@@ -1122,9 +1122,9 @@ def run_negative_suite(
         scenarios.append({"scenario": "NEG-06", "status": "SKIP", "message": "No Panel SSH"})
 
     if node_ssh and panel_client:
-        neg07 = run_neg_07_node_node_service_stop(node_ssh, panel_client)
+        neg07 = run_neg_07_node_service_stop(node_ssh, panel_client)
         scenarios.append(neg07)
-        neg08 = run_neg_08_node_node_service_recover(node_ssh, panel_client)
+        neg08 = run_neg_08_node_service_recover(node_ssh, panel_client)
         scenarios.append(neg08)
         if neg08.get("status") != "PASS":
             for index in range(9, 16):

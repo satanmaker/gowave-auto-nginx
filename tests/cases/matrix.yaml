@@ -237,7 +237,7 @@ topologies:
     # deadline covers them; one cell per runner finishes well inside it.
     runtime_budget_seconds: 6300
     gate: [pre-push, pr]
-  # The Panel and the static cover on one host, with no traffic plane: no local
+  # The Panel and the Cover site on one host, with no traffic plane: no local
   # node, no backend on 8443/8444 and no Vision inbound. It therefore owes no
   # data-plane tuple — no case id pattern, no Vision combination and no positive
   # count — and its own cases (host shape, API state, the squad a later node add

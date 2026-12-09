@@ -1134,7 +1134,7 @@ recovery_recorded_host() {
 recovery_exclude_stopped_nodes() {
     (( ${#RESUME_STOPPED_NODES[@]} > 0 )) || return 0
     [[ -n "${GOWAVE_PLAN_NODE_NAMES+x}" ]] || return 0
-    local -a names=() cover=() vision=() labels=() keys=()
+    local -a names=() reality=() vision=() labels=() keys=()
     local index identity stopped skipped
     for index in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         identity="${GOWAVE_PLAN_NODE_KEYS[$index]:-node-$((index + 1))}"
@@ -1150,13 +1150,13 @@ recovery_exclude_stopped_nodes() {
         fi
         keys+=("$identity")
         names+=("${GOWAVE_PLAN_NODE_NAMES[$index]}")
-        cover+=("${GOWAVE_PLAN_NODE_COVER[$index]}")
+        reality+=("${GOWAVE_PLAN_NODE_REALITY[$index]}")
         vision+=("${GOWAVE_PLAN_NODE_VISION[$index]:-}")
         labels+=("${GOWAVE_PLAN_NODE_LABELS[$index]:-}")
     done
     GOWAVE_PLAN_NODE_KEYS=("${keys[@]}")
     GOWAVE_PLAN_NODE_NAMES=("${names[@]}")
-    GOWAVE_PLAN_NODE_COVER=("${cover[@]}")
+    GOWAVE_PLAN_NODE_REALITY=("${reality[@]}")
     GOWAVE_PLAN_NODE_VISION=("${vision[@]}")
     GOWAVE_PLAN_NODE_LABELS=("${labels[@]}")
 }

@@ -105,15 +105,15 @@ operator fixes that one field instead of retyping the whole card.
 
 Every server line says what its names serve, so a Node is never read as a second Panel:
 
-- the Panel host shows `panel=` (the browser address, API and subscriptions), `REALITY=` (the
+- the Panel server shows `panel=` (the browser address, API and subscriptions), `REALITY=` (the
   REALITY SNI) and `Vision=`;
-- a Node shows `transport=` — XHTTP, WS and gRPC plus the static cover its primary name answers —
+- a Node shows `transport=` — XHTTP, WS and gRPC plus the cover site its primary name answers —
   `REALITY=` (the REALITY SNI) and `Vision=`, and never `panel=`;
-- the Panel server cover domain is its own owned name on its own line: `Panel server static cover:` shows the
+- the Panel server cover domain is its own owned name on its own line: `Panel server cover site:` shows the
   selected domain and, when chosen, its `www` alias, or `none selected — no domain is inferred`.
 
 The Node question carries the same distinction: the primary name is asked as the XHTTP/WS/gRPC and
-static-cover name "no Panel runs here", and the second name as the REALITY SNI. With Vision the
+cover-site name "no Panel runs here", and the second name as the REALITY SNI. With Vision the
 Node owns three names; without it, two. The four mandatory profiles stay in the plan either way.
 
 The reviewed names are not only a screen: before the first certificate is ordered they are written
@@ -126,7 +126,7 @@ be started anyway. A failure that belongs to one answer is routed back to the fi
 instead of restarting the plan:
 
 - a name that does not answer while the same resolver answers control names prints
-  `Back to <field>: <name> does not resolve here, while this host resolves other names — fix this
+  `Back to <field>: <name> does not resolve here, while this server resolves other names — fix this
   record.` and asks only for that field — the Panel, the other nodes, the language and every earlier
   answer stay;
 - when no name answers at all, the installing host's resolver is the problem, not the record: the
@@ -196,10 +196,10 @@ retry, and one can also be added from the menu (option 3).
 Each node is one of three states:
 
 - **registered and verified in the Panel** — `node add` succeeded *and* the Panel's own `/api/nodes`
-  list, read from this host with this host's token, answered with the same name, address and port, and
+  list, read from this server with this server's token, answered with the same name, address and port, and
   its own uuid. The uuid on the screen is that answer, not a value the installer chose.
-- **registered; a Panel on another host cannot confirm it from here** — `node add` succeeded but the
-  Panel is remote, so no read-back is possible: its token is not this host's to hold. Nothing was
+- **registered; a Panel on another server cannot confirm it from here** — `node add` succeeded but the
+  Panel is remote, so no read-back is possible: its token is not this server's to hold. Nothing was
   disproved, so the node is not reported as a failure and no retry is offered for it — but an
   unconfirmed registration is not readiness either, so the run does not exit zero.
 - **failed, with the stage and a reason** — the Node's own failing stage (`prepare_key`, `scan`,
@@ -238,7 +238,7 @@ Choice: 1
 ```
 
 Choosing a node prints that node's read-only diagnostics — whether the recovery journal names it,
-whether its SSH server answers, and whether the host already holds a managed install — and then asks
+whether its SSH server answers, and whether the server already holds a managed install — and then asks
 `Retry onboarding for fra-01 now? [y/N]: `. Nothing is mutated before that `y`. A confirmed retry
 prints `Retrying fra-01...` and reruns the onboarding for that node alone: the Panel step and the
 sibling that succeeded are not touched, and the retried node's row in the summary and in the saved
@@ -250,7 +250,7 @@ nodes that still failed, so the numbers always name the node the next answer is 
 
 A node that neither record answered for is refused before the question is asked: `Refusing to retry
 fra-01: neither its recovery journal nor its SSH server answered, so its state cannot be verified
-from here.` Its failed attempt may have left the host half-provisioned, and rerunning the onboarding
+from here.` Its failed attempt may have left the server half-provisioned, and rerunning the onboarding
 over that is exactly what the inspection exists to prevent — finish a `node rollback` on it first.
 `Skip retry for all failed nodes` prints `Retry skipped.` and leaves everything as it was.
 
@@ -354,7 +354,7 @@ the other five, and a node whose country was never confirmed — a positional in
 — carries the same names without a flag rather than with a guessed one. Two nodes that exit through
 one country are told apart by the last part of the line, which is the node's name and nothing else.
 
-The wizard introduces the mode once as **VLESS + Vision Vision** and then calls it **Vision** in both
+The wizard introduces the mode once as **VLESS TLS Vision** and then calls it **Vision** in both
 languages. This is a label change only: `--vision-domain`, the saved-plan `vision` fields, the
 `xtls-rprx-vision` flow and every managed identifier keep their names, so an existing plan shows its
 current Vision selection under the new label and no migration is needed.
@@ -501,14 +501,14 @@ the final check runs when the session ends so the operator always sees which sta
 
 После выбора страны Мастер настройки сообщает о регистрации в панели, удалённом развёртывании, настройке
 защиты, выпуске сертификатов и настройке NGINX, проверке служб и защиты, а также об отзыве временного
-доступа. SSH-сеанс развёртывания ограничен 60 минутами. Если Node минуту не выдаёт новых строк,
+доступа. SSH-сеанс развёртывания ограничен 60 минутами. Если нода минуту не выдаёт новых строк,
 терминал показывает последний известный этап — не более 59 таких сообщений за сеанс. По истечении
 лимита установщик сообщает об этом и пытается выполнить восстановление. Разрыв SSH не доказывает,
-что Node остановился или откатился. Перед повтором проверьте журнал транзакции. Регистрация в панели
-сама по себе не доказывает, что Node принимает трафик или что его настройки защиты действуют.
+что нода остановилась или откатилась. Перед повтором проверьте журнал транзакции. Регистрация в панели
+сама по себе не доказывает, что нода принимает трафик или что её настройки защиты действуют.
 
-Каждый этап подключения и этап Node имеет фиксированный бюджет таймаута. Если этап превышает
-свой бюджет, оператор видит уведомление с именем этапа, хостом, затраченными секундами и бюджетом.
+Каждый этап подключения и этап ноды имеет фиксированный бюджет таймаута. Если этап превышает
+свой бюджет, оператор видит уведомление с именем этапа, сервером, затраченными секундами и бюджетом.
 Бюджеты (минуты): `prepare_key` 2, `scan` 2, `fingerprint` 1, `confirm_fingerprint` 5,
 `resolve_ip` 2, `pin_host_key` 1, `prepare_password` 3, `authorise` 3, `start_agent` 2,
 `country` 3, `registration` 2, `add_node` 3, `deployment` 60, `hardening` 10, `acme` 15,
@@ -533,7 +533,7 @@ explicit way to remove it.
 считается «без изменений» только когда в черновике её нет; записанный ответ `none` — это ответ, а не
 пустое поле. Пустой ответ в поле Vision сохраняет выбор, а `off` — явный способ его убрать.
 
-## Held Nodes on resume / Удержанные Node при возобновлении
+## Held Nodes on resume / Удержанные ноды при возобновлении
 
 Before a planned Node is registered, the wizard reads its machine identity over
 the already authorised SSH session and records only a versioned digest in the
@@ -556,11 +556,11 @@ host key without checking it out of band, do not keep temporary credentials or a
 temporary key for later, and do not delete Panel records merely to make the
 resume pass.
 
-До регистрации запланированного Node Мастер настройки читает идентичность его машины по
+До регистрации запланированной ноды Мастер настройки читает идентичность её машины по
 уже разрешённой сессии SSH и записывает в защищённый черновик только версию и
 дайджест. При возобновлении эта запись сверяется с машиной, которая отвечает
 сейчас, — до того как принять сохранённую регистрацию, исправить её привязку в
-панели или пометить ноду на пересоздание. Node, за которого проверка не
+панели или пометить ноду на пересоздание. Нода, за которую проверка не
 ручается, удерживается вне пакета, показывается в итогах и не предлагается для
 повтора.
 
@@ -568,7 +568,7 @@ resume pass.
 машину; `нет записанной привязки к машине` — черновик старше этой записи или её
 никогда не было; `не удалось прочитать по доверенному SSH` — машина недоступна
 при закреплённом ключе хоста. Неоднозначная принадлежность записей в панели
-сообщается отдельно. Во всех случаях записи Node в панели не меняются, а
+сообщается отдельно. Во всех случаях записи ноды в панели не меняются, а
 остальное развёртывание продолжается.
 
 Согласуйте вручную: проверьте исходную машину в консоли провайдера, сверьте имя
@@ -613,31 +613,31 @@ A recorded Node is checked against its registered UUID, profile and Host associa
 Panel-only пишет его после того, как файрвол применён и прочитан обратно; нода — после проверки
 своего входящего трафика, jail SSH, расписания обновлений и резолвера. Хелпер заново читает каждый
 контроль — действующий набор правил, jail SSH, расписание обновлений и резолвер — и атомарно пишет
-`/var/lib/gowave-auto-nginx/security-report.json`, так что файл описывает хост в конце настройки защиты,
+`/var/lib/gowave-auto-nginx/security-report.json`, так что файл описывает сервер в конце настройки защиты,
 а не пересказывает вывод предыдущего шага. Если отчёт не удалось создать или его вердикт `failed`,
 установка останавливается.
 
-После успешного развёртывания в режиме multi-node Мастер настройки агрегирует все отчёты Node'ов в
+После успешного развёртывания в режиме multi-node Мастер настройки агрегирует все отчёты нод в
 `/var/lib/gowave-auto-nginx/security-report-aggregate.json`. Агрегат содержит собственный отчёт
-сервера панели под `panel` и по одной записи на Node под `nodes`, ключ — запланированное имя хоста.
-Node, чей отчёт не удалось получить или он невалиден, записывается со статусом `fetch_failed`
+сервера панели под `panel` и по одной записи на ноду под `nodes`, ключ — запланированное имя сервера.
+Нода, чей отчёт не удалось получить или он невалиден, записывается со статусом `fetch_failed`
 или `invalid`, чтобы оператор увидел пробел. Агрегат пишется атомарно (tmp → sync → rename → sync)
-с правом 0600 и создаётся только после того, как все запрошенные Node'ы подключены.
+с правом 0600 и создаётся только после того, как все запрошенные ноды подключены.
 
-Нода выводит входящий трафик тем же хелпером, что и Panel server: правила — это ролевая политика, а не
+Нода выводит входящий трафик тем же хелпером, что и сервер панели: правила — это ролевая политика, а не
 написанный вручную набор, поэтому нода, которая открыла бы внутренний порт или Node API без
 ограничения источника, отклоняется префлайтом до изменения первого правила, а не проходит как
 защищённый.
 
 Мастер настройки сохраняет принятые ответы и предлагает три действия, если найдёт совместимый черновик:
 
-1. **Продолжить** — восстановить ответы, заполнить пропуски и проверить план до внесения изменений. Можно править ещё не выполненную часть плана, но нельзя менять идентичность готового компонента или исключать Node, регистрация которого уже записана. Для смены идентичности нужна отдельная миграция. Если прежняя транзакция не завершена, сначала нужно закончить восстановление.
+1. **Продолжить** — восстановить ответы, заполнить пропуски и проверить план до внесения изменений. Можно править ещё не выполненную часть плана, но нельзя менять идентичность готового компонента или исключать ноду, регистрация которой уже записана. Для смены идентичности нужна отдельная миграция. Если прежняя транзакция не завершена, сначала нужно закончить восстановление.
 2. **Начать заново** — удалить черновик перед сбором новых ответов. Уже развёрнутые компоненты не удаляются и не откатываются.
 3. **Выйти без установки** — оставить черновик для следующего запуска и ничего не менять в развёртывании.
 
-Для плана, запущенного из Мастера настройки, код `0` означает, что все запрошенные компоненты подтверждены. Код `1` означает, что панель не удалось развернуть или подтвердить либо проверка остановила запуск до установки. Код `2` означает, что панель готова, но как минимум один запрошенный Node завершился с ошибкой или не подтверждён. Перед повтором проверьте итог по конкретному Node: незавершённая очистка после регистрации не повод регистрировать ноду повторно.
+Для плана, запущенного из Мастера настройки, код `0` означает, что все запрошенные компоненты подтверждены. Код `1` означает, что панель не удалось развернуть или подтвердить либо проверка остановила запуск до установки. Код `2` означает, что панель готова, но как минимум одна запрошенная нода завершилась с ошибкой или не подтверждена. Перед повтором проверьте итог по конкретной ноде: незавершённая очистка после регистрации не повод регистрировать ноду повторно.
 
-Для записанного в черновике Node Мастер настройки сверяет UUID, профиль и привязки Host-записей, затем проверяет публичные TLS-слушатели и действующие настройки безопасности. Для проверки настроек нужен уже настроенный неинтерактивный SSH-доступ от root с доверенным ключом хоста (`GOWAVE_SSH_PORT`, по умолчанию `22`); новый временный ключ не устанавливается. Если доступ или одна из проверок не сработали, Node остаётся неподтверждённым, а Мастер настройки не развёртывает его повторно. Проверьте этот Node перед продолжением. Старый результат восстановления DNS при `best-effort` не считается подтверждением текущей готовности.
+Для записанной в черновике ноды Мастер настройки сверяет UUID, профиль и привязки Host-записей, затем проверяет публичные TLS-слушатели и действующие настройки безопасности. Для проверки настроек нужен уже настроенный неинтерактивный SSH-доступ от root с доверенным ключом хоста (`GOWAVE_SSH_PORT`, по умолчанию `22`); новый временный ключ не устанавливается. Если доступ или одна из проверок не сработали, нода остаётся неподтверждённой, а Мастер настройки не развёртывает её повторно. Проверьте эту ноду перед продолжением. Старый результат восстановления DNS при `best-effort` не считается подтверждением текущей готовности.
 
 | File / Файл | Format / Формат | Access / Доступ |
 | --- | --- | --- |
@@ -877,13 +877,13 @@ Debian переводит `/etc/resolv.conf` на stub-резолвер, а сл
 | `GOWAVE_DOT_POLICY` | Управляемый drop-in | Проверенное состояние | При сбое |
 | --- | --- | --- | --- |
 | `best-effort` (по умолчанию) | `DNSOverTLS=opportunistic` в `/etc/systemd/resolved.conf.d/90-gowave-auto-nginx.conf` | режим opportunistic читается обратно, запросы без кэша разрешаются | вернуть исходные файлы и состояние службы, проверить разрешение имён и продолжить, отчитавшись о сбое контроля |
-| `required` | `DNSOverTLS=yes` в том же файле | строгий режим читается обратно, запросы без кэша разрешаются | остановить хост |
-| `off` | ни одного документа, которым владеет установщик; drop-in прошлого запуска удаляется | проверяется только разрешение имён, режим не заявляется | остановить хост |
+| `required` | `DNSOverTLS=yes` в том же файле | строгий режим читается обратно, запросы без кэша разрешаются | остановить сервер |
+| `off` | ни одного документа, которым владеет установщик; drop-in прошлого запуска удаляется | проверяется только разрешение имён, режим не заявляется | остановить сервер |
 
 Продолжать можно только при проверенном откате: исходные файлы резолвера и состояние
 `systemd-resolved` вернулись, а запрос разрешается. Непроверенное восстановление останавливает
 установку в любом режиме, а `required` — даже после проверенного. Контроль и восстановление
-отчитываются раздельно, поэтому хост, продолживший после сбоя `best-effort`, никогда не называется
+отчитываются раздельно, поэтому сервер, продолживший после сбоя `best-effort`, никогда не называется
 полностью защищённым.
 
 Three limits are part of the choice and not footnotes. The control covers the global
@@ -896,7 +896,7 @@ are rewritten and read back, so the policy can be changed without uninstalling a
 Три ограничения входят в сам выбор, а не в сноски. Контроль охватывает только глобальный резолвер
 `systemd-resolved`: DNS-маршрут link или VPN и приложение со своим резолвером его обходят, поэтому
 после установки стоит посмотреть `resolvectl status`. Это не DNSSEC — у него своя цепочка доверия. И
-это не невидимость: шифрованный DNS по TCP/853 не доказывает, что DPI или апстрим-флуд не видят хост.
+это не невидимость: шифрованный DNS по TCP/853 не доказывает, что DPI или апстрим-флуд не видят сервер.
 На повторном запуске поверх уже установленного пакета те же файлы перезаписываются и читаются
 обратно, поэтому политику можно сменить, ничего не удаляя.
 
@@ -921,7 +921,7 @@ Three limits are stated rather than worked around:
 
 1. **The remaining budget cannot be queried.** Let's Encrypt exposes no endpoint for it, so the preflight
    counts only the plan in front of it.
-2. **The domain and `www` REALITY certificate belongs to a single host.** A second host on the same domain
+2. **The Cover domain and `www` certificate belongs to a single server.** A second server on the same domain
    cannot serve that website; it can only run a cover at its own subdomain.
 3. **Wildcard is not a remedy for a shared domain.** Every host would order the identical
    `[domain, *.domain]` set, and the five-per-exact-set limit caps a shared-domain cluster at about five
@@ -948,18 +948,18 @@ site, while port 80 keeps serving `/.well-known/acme-challenge/` for both names 
 a renewal is never sent to the certificate it is trying to obtain.
 
 An existing installation, a resumed plan and an add-node run keep the cover ownership they already
-have; the question is asked only for a new Panel whose plan holds no domain. A Node has no domain at
+have; the question is asked only for a new Panel whose plan holds no Cover domain. A Node has no Cover domain at
 all: it serves the REALITY site under its own REALITY name, which is also its REALITY SNI.
 
 DNS-to-host examples:
 
 | Topology | Records | Ownership |
 | --- | --- | --- |
-| Panel server with cover in its own zone | `panel.example.com`, `cover.example.com`, `example.com`, optional `www.example.com` → `203.0.113.10` | The Panel server owns the domain pair and its Panel names |
-| Node in the Panel server's zone | `node1.example.com`, `cover1.example.com`, `vision1.example.com` → `203.0.113.20` | The Node issues only its own names; the domain and `www` stay on the Panel server |
-| Node in its own zone | `node2.example.net`, `cover2.example.net` → `203.0.113.30` | The Node owns its primary and REALITY names, not `example.net` or another zone's domain |
+| Panel server with cover in its own zone | `panel.example.com`, `cdn.example.com`, `example.com`, optional `www.example.com` → `203.0.113.10` | The Panel server owns the Cover domain pair and its Panel names |
+| Node in the Panel server's zone | `node1.example.com`, `cdn1.example.com`, `vision1.example.com` → `203.0.113.20` | The Node issues only its own names; the Cover domain and `www` stay on the Panel server |
+| Node in its own zone | `node2.example.net`, `cdn2.example.net` → `203.0.113.30` | The Node owns its primary and REALITY names, not `example.net` or another zone's Cover domain |
 
-Never move the Panel server domain or its `www` to a Node: two hosts cannot validate the same HTTP-01
+Never move the Panel server's Cover domain or its `www` to a Node: two servers cannot validate the same HTTP-01
 names, and the certificate would be issued on the wrong machine.
 
 ## DNS preflight

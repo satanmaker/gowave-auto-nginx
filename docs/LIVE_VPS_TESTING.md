@@ -20,7 +20,7 @@ python -m pip install -r tools/requirements-live-vps.txt
 python3 tools/run_live_vps.py
 ```
 
-The interactive entrypoint collects Panel server and Node public IPv4 addresses, SSH ports and root logins, the required Panel server Panel/REALITY and Node NGINX/REALITY domains, and independent optional Panel server/Node Vision domains. The controller defaults to Let's Encrypt staging. Production requires an explicit mode selection and a second typed confirmation.
+The interactive entrypoint collects Panel server and Node server public IPv4 addresses, SSH ports and root logins, the required Panel/REALITY and Node NGINX/REALITY domains, and independent optional Panel/Node Vision domains. The controller defaults to Let's Encrypt staging. Production requires an explicit mode selection and a second typed confirmation.
 
 Run a non-deploying eligibility check first with `python3 tools/run_live_vps.py --mode preflight`. This performs local tool/DNS checks, bootstraps temporary SSH access only after out-of-band host-key confirmation, executes the runner's read-only remote baseline checks, then revokes the temporary keys. It does not install GoWave or modify GoWave services. Use `--mode full` (the default) only after preflight passes and both targets are confirmed disposable.
 
