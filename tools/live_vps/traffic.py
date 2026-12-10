@@ -15,6 +15,7 @@ import tempfile
 import time
 import urllib.request
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -193,17 +194,24 @@ def finish_pair_ingress(
     captures: Tuple[Dict[str, str], Dict[str, str]], is_node_endpoint: bool,
     expected_source: str, protocol: str = "tcp",
 ) -> Optional[Dict[str, Any]]:
-    """Stop both captures and attribute matching packets to the control-machine address."""
+    """Stop both captures and attribute matching packets to the control-machine address.
+
+    A side that produced no summary is recorded as missing while the completed
+    side keeps its counts: a dead tcpdump on Node must not erase the packets
+    Panel already counted.
+    """
     panel = stop_ingress_capture(panel_ssh, captures[0])
     node = stop_ingress_capture(node_ssh, captures[1])
-    if panel is None or node is None:
+    if panel is None and node is None:
         return None
-    panel_packets = panel["sources"].get(expected_source, 0)
-    node_packets = node["sources"].get(expected_source, 0)
+    panel_side = _side_evidence(panel, expected_source)
+    node_side = _side_evidence(node, expected_source)
+    panel_packets = panel_side["packets_from_control"]
+    node_packets = node_side["packets_from_control"]
     target_packets = node_packets if is_node_endpoint else panel_packets
     offload_packets = panel_packets if is_node_endpoint else node_packets
     foreign: Dict[str, int] = {}
-    for side in (panel, node):
+    for side in (panel_side, node_side):
         for address, count in side["sources"].items():
             if address != expected_source:
                 foreign[address] = foreign.get(address, 0) + count
@@ -211,29 +219,155 @@ def finish_pair_ingress(
     return {
         "panel_packets": panel_packets,
         "node_packets": node_packets,
-        "panel_captured": panel["captured"],
-        "node_captured": node["captured"],
+        "panel_captured": panel_side["captured"],
+        "node_captured": node_side["captured"],
         "observed_other_sources": dict(sorted(foreign.items(), key=lambda item: -item[1])[:5]),
         "expected_source_ip": expected_source,
         "target_packets": target_packets,
         "offload_packets": offload_packets,
         "target_ingress_ok": target_packets > 0,
         "offload_ok": offload_packets == 0,
+        "panel_evidence": panel_side,
+        "node_evidence": node_side,
         "evidence_method": f"tcpdump inbound {proto_label} by destination port, attributed to the control IPv4 the target reports",
     }
 
 
-def classify_case_status(egress_matches: Any, ingress_evidence: Dict[str, Any]) -> str:
-    """Decide one traffic case from egress and packet evidence, fail closed."""
+def _side_evidence(
+    evidence: Optional[Dict[str, Any]], expected_source: str,
+) -> Dict[str, Any]:
+    """One capture side as the report keeps it, with its own counts or its absence."""
+    if evidence is None:
+        return {"status": "missing", "captured": None, "sources": {}, "packets_from_control": 0}
+    sources = dict(sorted(evidence["sources"].items(), key=lambda item: (-item[1], item[0])))
+    return {
+        "status": "ok",
+        "captured": evidence["captured"],
+        "sources": sources,
+        "packets_from_control": evidence["sources"].get(expected_source, 0),
+    }
+
+
+#: Subscription transports that carry Hysteria2, in either client's spelling.
+UDP_TRANSPORTS = ("hysteria", "hysteria2")
+
+
+def case_transport(case: Dict[str, Any]) -> Tuple[str, int]:
+    """The transport and destination port of one subscription case.
+
+    Xray outbounds name the protocol at the top and keep the port under
+    ``settings``; Mihomo proxies name it ``type`` and keep ``port`` beside it.
+    One reader for both keeps the pre-gate and the case's own capture from
+    disagreeing about whether a case is UDP.
+    """
+    if not isinstance(case, dict):
+        return "tcp", 0
+    protocol = str(case.get("protocol") or case.get("type") or "").strip().lower()
+    port: Optional[int] = None
+    if case.get("protocol"):
+        port = get_xray_server_port(case)
+    if port is None:
+        try:
+            candidate = int(case.get("port"))
+        except (TypeError, ValueError):
+            candidate = 0
+        port = candidate if 1 <= candidate <= 65535 else 0
+    return ("udp" if protocol in UDP_TRANSPORTS else "tcp"), port
+
+
+def udp_ports_from_cases(cases: Any) -> List[int]:
+    """The destination ports of the UDP cases in an inventory, without duplicates."""
+    ports = set()
+    for case in cases or []:
+        transport, port = case_transport(case)
+        if transport == "udp" and port:
+            ports.add(port)
+    return sorted(ports)
+
+
+def udp_ports_from_subscriptions(
+    xray_outbounds: Any, mihomo_yaml_str: str = "",
+) -> List[int]:
+    """Every UDP port the two subscriptions deliver, read from the cases themselves.
+
+    The measurement is keyed by port, so the port has to come from the inventory
+    the run is about to exercise rather than from a constant that may have drifted.
+    """
+    cases: List[Dict[str, Any]] = [case for case in (xray_outbounds or []) if isinstance(case, dict)]
+    if mihomo_yaml_str:
+        try:
+            parsed = yaml.safe_load(mihomo_yaml_str) or {}
+        except Exception:
+            parsed = {}
+        if isinstance(parsed, dict):
+            cases.extend(case for case in parsed.get("proxies") or [] if isinstance(case, dict))
+    return udp_ports_from_cases(cases)
+
+
+def path_reason(path_verdict: Optional[Dict[str, Any]]) -> str:
+    """Why a UDP case on this measured path cannot be measured, or ``""`` when it can.
+
+    A verdict the run never took is `unknown`, not `direct`: a partial run must not
+    look like a clean one.
+    """
+    if not isinstance(path_verdict, dict):
+        return "udp_path_unknown"
+    if path_verdict.get("verdict") == "blocked":
+        return "udp_path_blocked"
+    attribution = path_verdict.get("attribution")
+    if path_verdict.get("verdict") == "arrived" and attribution == "direct":
+        return ""
+    if attribution == "relayed":
+        return "udp_path_relayed"
+    if attribution == "undetermined":
+        return "udp_path_undetermined"
+    return "udp_path_unknown"
+
+
+@dataclass(frozen=True)
+class CaseVerdict:
+    """One case's status and, when it is unmeasured, the reason it is."""
+
+    status: str
+    unmeasured_reason: str = ""
+
+
+def classify_case_status(
+    egress_matches: Any,
+    ingress_evidence: Dict[str, Any],
+    *,
+    transport: str,
+    path_verdict: Optional[Dict[str, Any]],
+) -> CaseVerdict:
+    """Decide one traffic case from egress, packet evidence and the measured path.
+
+    Both keyword arguments are required so a forgotten hand-off is a `TypeError`
+    rather than a `PASS` through a relay. Offload is checked before the path
+    verdict: packets on the other host are a topology defect, and the "unmeasured"
+    label must not hide it.
+    """
+    offload_packets = ingress_evidence.get("offload_packets")
+    if type(offload_packets) is int and offload_packets > 0:
+        return CaseVerdict("FAIL")
+    if ingress_evidence.get("offload_ok") is not True:
+        return CaseVerdict("FAIL")
+
+    if transport == "udp":
+        reason = path_reason(path_verdict)
+        if reason:
+            return CaseVerdict("INCOMPLETE", reason)
+
     if egress_matches is not True:
-        return "FAIL"
-    if ingress_evidence["offload_ok"] is not True:
-        return "FAIL"
-    if ingress_evidence["target_ingress_ok"] is not True:
+        return CaseVerdict("FAIL")
+    if ingress_evidence.get("target_ingress_ok") is not True:
         # The tunnel demonstrably carried the request, so an empty capture on both hosts
         # means the filter missed the flow rather than that the connection leaked.
-        return "INCOMPLETE"
-    return "PASS"
+        if transport == "udp":
+            if ingress_evidence.get("observed_other_sources"):
+                return CaseVerdict("INCOMPLETE", "udp_path_relayed")
+            return CaseVerdict("INCOMPLETE", "udp_path_unknown")
+        return CaseVerdict("INCOMPLETE")
+    return CaseVerdict("PASS")
 
 
 def get_remote_egress_ip(ssh: SSHClient) -> Optional[str]:
@@ -355,10 +489,31 @@ def run_xray_endpoint_test(
     timeout: int = 30,
     acme_mode: str = "production",
     source_ip: Optional[str] = None,
+    target_host: str = "",
+    path_verdicts: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Execute a single tunnel test through Xray client for one active outbound."""
+    # Imported here rather than at module scope: pathprobe reuses this module's
+    # capture helpers, so a top-level import would close a cycle.
+    from .pathprobe import verdict_for_case
+
     socks_port = find_free_port()
     tag = outbound.get("tag", "proxy")
+    transport, server_port = case_transport(outbound)
+    path_verdict = verdict_for_case(path_verdicts, target_host, server_port) if transport == "udp" else None
+    if transport == "udp" and (path_verdict or {}).get("verdict") == "blocked":
+        # The datagrams do not reach this target at all: running the client would
+        # only produce a timeout that says nothing about the product.
+        return {
+            "status": "INCOMPLETE",
+            "tag": tag,
+            "unmeasured_reason": "udp_path_blocked",
+            "error": (
+                f"UDP path to {target_host}:{server_port} is blocked; "
+                "the case was not started"
+            ),
+            "path_verdict": path_verdict,
+        }
     full_outbound = apply_xray_trust_anchors(outbound, acme_mode)
 
     full_config = {
@@ -423,9 +578,7 @@ def run_xray_endpoint_test(
         if not source_ip:
             return {"status": "INCOMPLETE", "tag": tag,
                     "error": "Target VPS did not report the control machine's IPv4 for per-case ingress capture"}
-        server_port = get_xray_server_port(outbound) or 0
-        capture_protocol = "udp" if str(outbound.get("protocol") or "").lower() == "hysteria" else "tcp"
-        captures = capture_pair_ingress(panel_ssh, node_ssh, server_port, protocol=capture_protocol)
+        captures = capture_pair_ingress(panel_ssh, node_ssh, server_port, protocol=transport)
         if captures is None:
             return {"status": "INCOMPLETE", "tag": tag,
                     "error": "Cannot start per-case tcpdump capture on both VPS"}
@@ -437,30 +590,39 @@ def run_xray_endpoint_test(
         finally:
             ingress_evidence = finish_pair_ingress(
                 panel_ssh, node_ssh, captures, is_node_endpoint, source_ip,
-                protocol=capture_protocol,
+                protocol=transport,
             )
 
-        if curl_res.returncode != 0:
-            return {
-                "status": "FAIL",
-                "tag": tag,
-                "error": f"Tunnel request failed: {curl_res.stderr.strip()}",
-            }
-
-        observed_egress = curl_res.stdout.strip()
-        egress_matches = observed_egress == expected_egress_ip
-
         if ingress_evidence is None:
-            return {"status": "INCOMPLETE", "tag": tag,
-                    "error": "Per-case tcpdump capture did not return packet summaries"}
-        return {
-            "status": classify_case_status(egress_matches, ingress_evidence),
-            "tag": tag,
-            "observed_egress": observed_egress,
-            "expected_egress": expected_egress_ip,
-            "egress_matches": egress_matches,
-            **ingress_evidence,
-        }
+            record: Dict[str, Any] = {
+                "status": "INCOMPLETE", "tag": tag,
+                "error": "Per-case tcpdump capture did not return packet summaries",
+                "ingress_evidence": None,
+            }
+            if transport == "udp":
+                record["unmeasured_reason"] = path_reason(path_verdict)
+            return record
+
+        observed_egress = curl_res.stdout.strip() if curl_res.returncode == 0 else None
+        egress_matches = (
+            observed_egress == expected_egress_ip if curl_res.returncode == 0 else None
+        )
+        verdict = classify_case_status(
+            egress_matches, ingress_evidence,
+            transport=transport, path_verdict=path_verdict,
+        )
+        record = {"status": verdict.status, "tag": tag, **ingress_evidence}
+        if verdict.unmeasured_reason:
+            record["unmeasured_reason"] = verdict.unmeasured_reason
+        if path_verdict is not None:
+            record["path_verdict"] = path_verdict
+        if curl_res.returncode != 0:
+            record["error"] = f"Tunnel request failed: {curl_res.stderr.strip()}"
+        else:
+            record["observed_egress"] = observed_egress
+            record["expected_egress"] = expected_egress_ip
+            record["egress_matches"] = egress_matches
+        return record
     finally:
         if proc:
             proc.terminate()
@@ -500,8 +662,11 @@ def run_mihomo_traffic_suite(
     node_ssh: SSHClient,
     source_ip: Optional[str] = None,
     timeout: int = 30,
+    path_verdicts: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Execute Mihomo data plane verification across all subscription proxies."""
+    # Same cycle as in run_xray_endpoint_test: pathprobe imports this module.
+    from .pathprobe import verdict_for_case
     if not config.test_mihomo_traffic:
         return {
             "status": "INCOMPLETE",
@@ -634,6 +799,25 @@ def run_mihomo_traffic_suite(
                     "error": "Cannot identify Panel/Node endpoint from subscription server address",
                 })
                 continue
+            transport, target_port = case_transport(p)
+            target_host = config.node_ip if is_node else config.panel_ip
+            path_verdict = (
+                verdict_for_case(path_verdicts, target_host, target_port)
+                if transport == "udp" else None
+            )
+            if transport == "udp" and (path_verdict or {}).get("verdict") == "blocked":
+                # No datagram reaches this target: the client is not started, and
+                # the case stays in the matrix as unmeasured rather than failing.
+                case_results.append({
+                    "status": "INCOMPLETE", "proxy": p_name,
+                    "unmeasured_reason": "udp_path_blocked",
+                    "error": (
+                        f"UDP path to {target_host}:{target_port} is blocked; "
+                        "the case was not started"
+                    ),
+                    "path_verdict": path_verdict,
+                })
+                continue
             expected_egress = (
                 config.expected_node_egress_ip or get_remote_egress_ip(node_ssh)
                 if is_node else
@@ -683,12 +867,7 @@ def run_mihomo_traffic_suite(
                     "error": "Target VPS did not report the control machine's IPv4 for per-case ingress capture",
                 })
                 continue
-            try:
-                target_port = int(p.get("port"))
-            except (TypeError, ValueError):
-                target_port = 0
-            capture_protocol = "udp" if str(p.get("type") or "").lower() == "hysteria2" else "tcp"
-            captures = capture_pair_ingress(panel_ssh, node_ssh, target_port, protocol=capture_protocol)
+            captures = capture_pair_ingress(panel_ssh, node_ssh, target_port, protocol=transport)
             if captures is None:
                 case_results.append({
                     "status": "INCOMPLETE", "proxy": p_name,
@@ -703,42 +882,48 @@ def run_mihomo_traffic_suite(
             finally:
                 ingress_evidence = finish_pair_ingress(
                     panel_ssh, node_ssh, captures, is_node, source_ip,
-                    protocol=capture_protocol,
+                    protocol=transport,
                 )
 
-            if curl_res.returncode != 0:
-                case_results.append({
-                    "status": "FAIL",
-                    "proxy": p_name,
-                    "error": f"Mihomo tunnel failed: {curl_res.stderr.strip()}",
-                    # The endpoint the client was actually handed: a handshake
-                    # failure at the wrong UDP port reads as TLS EOF on the
-                    # server and as a timeout on the way, so name the target.
-                    "proxy_endpoint": {
-                        key: p.get(key)
-                        for key in ("type", "server", "port", "sni", "alpn")
-                    },
-                    "mihomo_log_tail": mihomo_log_tail(),
-                })
-                continue
-
-            observed_egress = curl_res.stdout.strip()
-            egress_matches = observed_egress == expected_egress
-
             if ingress_evidence is None:
-                case_results.append({
+                record: Dict[str, Any] = {
                     "status": "INCOMPLETE", "proxy": p_name,
                     "error": "Per-case tcpdump capture did not return packet summaries",
-                })
+                    "ingress_evidence": None,
+                }
+                if transport == "udp":
+                    record["unmeasured_reason"] = path_reason(path_verdict)
+                case_results.append(record)
                 continue
-            case_results.append({
-                "status": classify_case_status(egress_matches, ingress_evidence),
-                "proxy": p_name,
-                "observed_egress": observed_egress,
-                "expected_egress": expected_egress,
-                "egress_matches": egress_matches,
-                **ingress_evidence,
-            })
+
+            observed_egress = curl_res.stdout.strip() if curl_res.returncode == 0 else None
+            egress_matches = (
+                observed_egress == expected_egress if curl_res.returncode == 0 else None
+            )
+            verdict = classify_case_status(
+                egress_matches, ingress_evidence,
+                transport=transport, path_verdict=path_verdict,
+            )
+            record = {"status": verdict.status, "proxy": p_name, **ingress_evidence}
+            if verdict.unmeasured_reason:
+                record["unmeasured_reason"] = verdict.unmeasured_reason
+            if path_verdict is not None:
+                record["path_verdict"] = path_verdict
+            if curl_res.returncode != 0:
+                record["error"] = f"Mihomo tunnel failed: {curl_res.stderr.strip()}"
+                # The endpoint the client was actually handed: a handshake
+                # failure at the wrong UDP port reads as TLS EOF on the
+                # server and as a timeout on the way, so name the target.
+                record["proxy_endpoint"] = {
+                    key: p.get(key)
+                    for key in ("type", "server", "port", "sni", "alpn")
+                }
+                record["mihomo_log_tail"] = mihomo_log_tail()
+            else:
+                record["observed_egress"] = observed_egress
+                record["expected_egress"] = expected_egress
+                record["egress_matches"] = egress_matches
+            case_results.append(record)
 
     finally:
         if proc:
@@ -793,6 +978,16 @@ def evaluate_traffic_suite_status(
     if (
         mihomo_results.get("status") == "FAIL"
         or any(isinstance(case, dict) and case.get("status") == "FAIL" for case in all_cases)
+    ):
+        return "FAIL"
+
+    # Packets that reached the other host are a topology defect on any path, so
+    # an "unmeasured" label must not hide them from the aggregate verdict.
+    if any(
+        isinstance(case, dict)
+        and type(case.get("offload_packets")) is int
+        and case["offload_packets"] > 0
+        for case in all_cases
     ):
         return "FAIL"
 

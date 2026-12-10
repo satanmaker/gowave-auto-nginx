@@ -435,6 +435,33 @@ behaviors:
     cases: [MN-EGRESS, PKT-01]
     error_paths: [PKT-02, PKT-03, AIO-PKT-02, MN-PKT-03]
 
+  - name: The Hysteria2 UDP path is measured with a positive control
+    area: data-plane
+    description: >-
+      A burst of QUIC-shaped datagrams and one TCP control are captured in the
+      same window on every existing target and port, so the runner reports
+      arrived/direct, arrived/relayed with the observed address, undetermined
+      when the target reports no control address, blocked only when the control
+      itself arrived, and unknown with a reason when the measurement cannot be
+      trusted.
+    topology: [aio, multi-node]
+    gate: pre-push
+    cases: [PROBE-01]
+    error_paths: [PROBE-02, PROBE-03, PROBE-04, PROBE-05]
+
+  - name: A case on a path that is not ours is unmeasured and keeps its evidence
+    area: data-plane
+    description: >-
+      A UDP case whose measured path is not direct is INCOMPLETE with its own
+      reason rather than a pass or a product failure, a blocked case is never
+      started, the evidence each capture produced is kept per side, and a
+      traffic phase recorded INCOMPLETE may be measured again under the same run
+      identity. Packets reaching the other host stay FAIL on any path.
+    topology: [aio, multi-node]
+    gate: pre-push
+    cases: [DP-16, DP-17]
+    error_paths: [PKT-04]
+
   # ----------------------------------------------------------------------- cover
   - name: The selected cover domain is rendered complete and refused when unresolved
     area: cover
@@ -696,6 +723,20 @@ behaviors:
     gate: pre-push
     cases: [GATE-PREPUSH, GATE-BUDGET, GATE-COVERAGE, GATE-DIVERGENCE]
     error_paths: [NEG-ALL-PASS, NEG-NOT-SKIPPED]
+
+  - name: A run states what it cannot measure before the phases it changes
+    area: lifecycle
+    description: >-
+      A staging run says before the first host contact that ordinary clients
+      will not accept its links, the measured path verdict is printed before the
+      installing phase and names only targets the topology deploys, a
+      production run with direct paths prints one neutral line, and both
+      statements lead summary.txt while result.json carries the verdicts or
+      says no measurement was made.
+    topology: [aio, multi-node]
+    gate: pre-push
+    cases: [ADV-02, ADV-03, ADV-04]
+    error_paths: [ADV-01]
 
   # ----------------------------------------------------------- failure injection
   - name: Every injected fault is survived or reported without collateral damage

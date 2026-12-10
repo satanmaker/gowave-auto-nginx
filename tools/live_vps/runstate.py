@@ -37,6 +37,12 @@ PHASE_PREREQUISITES: Dict[str, Tuple[str, ...]] = {
 #: implicitly would re-run a destructive phase over its own result.
 TERMINAL_STATUSES = ("PASS", "FAIL", "INCOMPLETE", "TEARDOWN_FAILED")
 
+#: The one phase that only reads the hosts may be measured again after an
+#: unmeasured result. Nothing it did has to be undone, and a recovered path is
+#: the difference between an INCOMPLETE run and a real verdict; `PASS` and `FAIL`
+#: stay terminal, because a repeat would only repeat a verdict already reached.
+REMEASURABLE_STATUSES: Dict[str, Tuple[str, ...]] = {"traffic": ("INCOMPLETE",)}
+
 #: An artifact directory is named by a run id and nothing else: no separator, no
 #: dot-only name, no NUL, and at most 64 characters.
 RUN_ID_PATTERN = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -153,10 +159,11 @@ def resume_gate(
     a phase invoked with any of those different is acting on somebody else's
     host state, so it is refused before the first remote command. A phase that
     already reported is refused too — a second implicit run would repeat a
-    destructive phase over its own result — and so is a phase whose prerequisite
-    has not reported PASS. `teardown` is the exception to the status chain: what
-    it needs is both saved baselines, because the restore is what it compares
-    against.
+    destructive phase over its own result — except `traffic` recorded INCOMPLETE,
+    which only read the hosts and may be measured again. A phase whose
+    prerequisite has not reported PASS is refused too. `teardown` is the
+    exception to the status chain: what it needs is both saved baselines, because
+    the restore is what it compares against.
     """
     if state.get("test_run_id") != run_id:
         return ResumeVerdict(False, "run-id does not match persisted state identity")
@@ -170,7 +177,8 @@ def resume_gate(
     results = state.get("results", {})
     if not isinstance(results, dict):
         return ResumeVerdict(False, "run state carries no phase results to resume from")
-    if results.get(phase, {}).get("status") in TERMINAL_STATUSES:
+    recorded = results.get(phase, {}).get("status")
+    if recorded in TERMINAL_STATUSES and recorded not in REMEASURABLE_STATUSES.get(phase, ()):
         return ResumeVerdict(
             False,
             f"phase '{phase}' already has a terminal result; refusing implicit destructive rerun",

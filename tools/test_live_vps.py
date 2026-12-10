@@ -73,7 +73,14 @@ from live_vps.traffic import (
     classify_xray_outbound,
     resolve_attribution_source,
     sweep_stale_captures,
+    udp_ports_from_subscriptions,
 )
+from live_vps.pathprobe import (
+    DEFAULT_HYSTERIA2_PORT,
+    probe_udp_paths,
+    topology_roles,
+)
+from live_vps.advisories import acme_block, path_block
 from live_vps.negative import run_negative_suite
 from live_vps.teardown import execute_teardown
 from live_vps.reporting import (
@@ -240,6 +247,19 @@ def save_run_state(artifact_dir: Path, state: Dict[str, Any]) -> None:
     os.replace(tmp_file, state_file)
 
 
+def case_message(case: Dict[str, Any]) -> str:
+    """The text a report reader sees for one case, with its reason kept.
+
+    JUnit reads only ``error`` or ``message``, so a reason stored on its own key
+    would disappear from the artifact a CI consumer reads.
+    """
+    text = str(case.get("error") or case.get("message") or "")
+    reason = str(case.get("unmeasured_reason") or "")
+    if not reason:
+        return text
+    return f"{text} [{reason}]" if text else reason
+
+
 def build_test_cases_from_state(state: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Build list of testcase dicts for JUnit reporting from state.
     Includes individual endpoints (20, 22, or 24) and individual negative scenarios.
@@ -263,7 +283,7 @@ def build_test_cases_from_state(state: Dict[str, Any]) -> List[Dict[str, Any]]:
                         "name": f"traffic_xray_{xc.get('tag', 'unknown')}",
                         "classname": "live_vps.traffic.xray",
                         "status": xc.get("status", "INCOMPLETE"),
-                        "message": xc.get("error") or xc.get("message") or "",
+                        "message": case_message(xc),
                         "duration": xc.get("duration", "0.0"),
                     })
                 m_res = p_data.get("mihomo_results", {})
@@ -273,7 +293,7 @@ def build_test_cases_from_state(state: Dict[str, Any]) -> List[Dict[str, Any]]:
                         "name": f"traffic_mihomo_{mc.get('proxy') or mc.get('name') or 'unknown'}",
                         "classname": "live_vps.traffic.mihomo",
                         "status": mc.get("status", "INCOMPLETE"),
-                        "message": mc.get("error") or mc.get("message") or "",
+                        "message": case_message(mc),
                         "duration": mc.get("duration", "0.0"),
                     })
             elif phase_name == "negative":
@@ -334,6 +354,15 @@ def main() -> int:
 
     artifact_root = (REPO_ROOT / "artifacts" / "live-vps").resolve()
     artifact_root.mkdir(parents=True, exist_ok=True)
+
+    # The ACME statement is known from the configuration, so it is printed before
+    # the first host is contacted; the path statement needs SSH and follows the
+    # measurement in preflight.
+    acme_lines = acme_block(config.acme_mode)
+    if acme_lines:
+        for line in acme_lines:
+            print(line)
+        print()
 
     is_fresh_run = args.mode in ("full", "preflight")
     if is_fresh_run:
@@ -535,6 +564,25 @@ def main() -> int:
                 "ssh_local_errors": [value for value in (m_key_error, w_key_error, m_trust_error, w_trust_error) if value],
                 "dns_details": dns_details,
             }
+            # Measured after the record is rebuilt and before its verdict is read:
+            # the statement belongs to the run even when preflight itself fails,
+            # and it must be printed before any installing phase.
+            if ssh_local_ok:
+                path_roles = topology_roles(config.install_mode)
+                path_targets = []
+                if "panel" in path_roles:
+                    path_targets.append(("panel", panel_ssh))
+                if "node" in path_roles:
+                    path_targets.append(("node", node_ssh))
+                preflight_paths = probe_udp_paths(path_targets, [DEFAULT_HYSTERIA2_PORT])
+            else:
+                preflight_paths = {}
+            state["results"]["preflight"]["udp_path"] = preflight_paths
+            state["results"]["preflight"]["run_id"] = run_id
+            state["path_probe"] = "measured" if preflight_paths else "not-run"
+            for line in path_block(config.acme_mode, preflight_paths or None):
+                print(line)
+            print()
             save_run_state(artifact_dir, state)
             if not preflight_pass:
                 print("Preflight failed. Halting.", file=sys.stderr)
@@ -758,6 +806,34 @@ def main() -> int:
             except Exception as error:  # noqa: BLE001 - the failure is named, not dropped
                 xray_fetch_error = describe_fetch_failure(error)
 
+            # The path is measured again here, not inherited from preflight: an
+            # install happened in between, and the operator's path flipped within
+            # 45 minutes once already. The port comes from the inventory above.
+            traffic_udp_ports = udp_ports_from_subscriptions(xray_raw_outbounds, mihomo_yaml_str)
+            traffic_paths: Dict[str, Any] = {}
+            if traffic_udp_ports:
+                traffic_roles = topology_roles(config.install_mode)
+                traffic_targets = []
+                if "panel" in traffic_roles:
+                    traffic_targets.append(("panel", panel_ssh))
+                if "node" in traffic_roles:
+                    traffic_targets.append(("node", node_ssh))
+                traffic_paths = probe_udp_paths(traffic_targets, traffic_udp_ports)
+            preflight_record = state.get("results", {}).get("preflight", {})
+            preflight_paths = (
+                preflight_record.get("udp_path")
+                if isinstance(preflight_record, dict) else None
+            )
+            path_comparison: Dict[str, Any] = {}
+            if preflight_paths:
+                if preflight_record.get("run_id") == run_id:
+                    path_comparison["path_changed_since_preflight"] = (
+                        preflight_paths != traffic_paths
+                    )
+                else:
+                    # A preflight record from another run is not a baseline.
+                    path_comparison["preflight_path_stale"] = True
+
             # Attribute inbound test traffic to this control machine using the address the
             # targets themselves see on our SSH sessions; an external echo service answers
             # from a different carrier-NAT address than the one that reaches the VPS.
@@ -798,6 +874,8 @@ def main() -> int:
                         timeout=config.traffic_timeout,
                         acme_mode=config.acme_mode,
                         source_ip=control_ingress_ip,
+                        target_host=config.node_ip if is_node else config.panel_ip,
+                        path_verdicts=traffic_paths,
                     )
                     xray_case_results.append(res)
 
@@ -809,6 +887,7 @@ def main() -> int:
                 node_ssh=node_ssh,
                 source_ip=control_ingress_ip,
                 timeout=config.traffic_timeout,
+                path_verdicts=traffic_paths,
             )
 
             # The traffic suite runs one case per delivered endpoint, so its expected
@@ -827,7 +906,14 @@ def main() -> int:
                 "status": traffic_status,
                 "xray_results": xray_case_results,
                 "mihomo_results": mihomo_suite_res,
+                **path_comparison,
             }
+            # Assigned by key, so the path record does not replace the phase record.
+            state["results"]["traffic"]["udp_path"] = traffic_paths
+            if traffic_paths:
+                state["path_probe"] = "measured"
+            else:
+                state.setdefault("path_probe", "not-run")
             if xray_fetch_error:
                 state["results"]["traffic"]["xray_subscription"] = {
                     "status": "INCOMPLETE",

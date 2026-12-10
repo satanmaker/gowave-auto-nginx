@@ -411,3 +411,51 @@ environments:
     scenario: 'Local operator starts a live run'
     environment: live-only
     live_only_reason: 'Starts the interactive operator against real disposable VPS instances; live infrastructure only.'
+  - requirement: 'Data Plane E2E Traffic Through All VPN Endpoints'
+    scenario: 'A UDP case on a path that is not ours is unmeasured'
+    environment: live-only
+    live_only_reason: 'Needs a real UDP path that is blocked, relayed or unattributable; a container cannot make the operator network present one.'
+  - requirement: 'Data Plane E2E Traffic Through All VPN Endpoints'
+    scenario: 'An unmeasured traffic phase is re-measurable'
+    environment: live-only
+    live_only_reason: 'Needs a live traffic phase recorded INCOMPLETE and a second run against the same run id, commit and configuration fingerprint.'
+  - requirement: 'Per-Case Data-Plane Packet Evidence'
+    scenario: 'A non-PASS case carries the evidence its captures produced'
+    environment: live-only
+    live_only_reason: 'Needs one capture side to fail while the other completes on a real VPS pair; the container contour runs no tcpdump against live targets.'
+  - requirement: 'Startup advisory for a run that cannot measure everything'
+    scenario: 'A staging run announces untrusted links before any host contact'
+    environment: live-only
+    live_only_reason: 'Reads the startup output of a real run whose ACME mode is staging; the container contour issues no live certificates.'
+  - requirement: 'Startup advisory for a run that cannot measure everything'
+    scenario: 'The path statement follows the measurement'
+    environment: live-only
+    live_only_reason: 'The statement follows a UDP measurement that only a live target can answer.'
+  - requirement: 'Startup advisory for a run that cannot measure everything'
+    scenario: 'A production run with direct paths prints no warning block'
+    environment: live-only
+    live_only_reason: 'Needs a production-ACME live run whose measured path is direct; the container contour has neither.'
+  - requirement: 'Startup advisory for a run that cannot measure everything'
+    scenario: 'The advisory survives into the artifact'
+    environment: live-only
+    live_only_reason: 'Reads summary.txt and result.json of a real run, whose path verdict only a live measurement produces.'
+  - requirement: 'Positive-control probe of the Hysteria2 UDP path'
+    scenario: 'Datagrams arrive from the control address'
+    environment: live-only
+    live_only_reason: 'Requires the operator network path and a live UDP listener; a container cannot reproduce either.'
+  - requirement: 'Positive-control probe of the Hysteria2 UDP path'
+    scenario: 'Datagrams arrive only through another address'
+    environment: live-only
+    live_only_reason: 'Requires an in-network relay that rewrites the source address, which only the operator network provides.'
+  - requirement: 'Positive-control probe of the Hysteria2 UDP path'
+    scenario: 'The target reports no control address'
+    environment: live-only
+    live_only_reason: 'Requires a real SSH session whose source address the target cannot report.'
+  - requirement: 'Positive-control probe of the Hysteria2 UDP path'
+    scenario: 'Datagrams are absent while the control arrives'
+    environment: live-only
+    live_only_reason: 'Requires a real path that drops UDP/443 while carrying TCP; a container cannot reproduce the provider drop.'
+  - requirement: 'Positive-control probe of the Hysteria2 UDP path'
+    scenario: 'The measurement itself cannot be trusted'
+    environment: live-only
+    live_only_reason: 'Requires a real capture that fails or a send that cannot leave, against a live target.'

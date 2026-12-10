@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 125 | 546 | 4387 |
+| `nonroot` | 129 | 563 | 4452 |
 | `integration` | 2 | 8 | 115 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **136** | **578** | **4602** |
+| **total** | **140** | **595** | **4667** |
 
 ## nonroot
 
@@ -215,20 +215,57 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestThePanelOnlyPathCreatesNoNode` | 1 | 70 | — (no docstring; methods: `test_the_panel_only_branch_never_installs_a_local_node`) |
 | `TestTheNodeAppliesItsPolicyFirst` | 1 | 85 | — (no docstring; methods: `test_the_node_configures_the_firewall_before_the_installer`) |
 
+### `tests/test_live_vps_advisories.py` — Suite nonroot: a run says what it cannot measure, in the console and in the artifact.
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestTheStartupBanner` | 7 | 50 | — (no docstring; methods: `test_staging_states_that_ordinary_clients_reject_the_links`, `test_production_with_direct_paths_is_one_neutral_line`,… |
+| `TestTheSummaryLeadsWithTheAdvisory` | 6 | 99 | — (no docstring; methods: `test_both_statements_lead_the_phase_breakdown`, `test_the_unmeasured_counter_names_the_reason`,… |
+| `TestTheJUnitMessageKeepsTheReason` | 2 | 159 | — (no docstring; methods: `test_the_reason_reaches_the_case_message`, `test_the_reason_survives_into_the_written_xml`) |
+
+### `tests/test_live_vps_hysteria2.py` — Suite nonroot: a Hysteria2 case on a path that is not ours is unmeasured, not red.
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestTheTransportIsReadOnce` | 5 | 40 | Both subscription shapes, and a port that is not 443. |
+| `TestThePathVerdictIsMandatory` | 2 | 67 | — (no docstring; methods: `test_a_call_without_the_verdict_raises`, `test_a_relayed_path_never_passes`) |
+| `TestClassificationByPathAndEvidence` | 10 | 80 | — (no docstring; methods: `test_a_direct_path_that_succeeds_passes`, `test_a_direct_path_that_fails_is_a_failure`,… |
+| `TestTheBlockedCaseIsNotStarted` | 2 | 133 | — (no docstring; methods: `test_a_blocked_udp_case_returns_before_the_client_runs`, `test_a_blocked_path_does_not_stop_a_tcp_case`) |
+| `TestOffloadReachesTheAggregate` | 1 | 181 | — (no docstring; methods: `test_an_unmeasured_case_with_offload_packets_fails_the_suite`) |
+| `TestEvidenceIsKeptPerSide` | 2 | 196 | — (no docstring; methods: `test_a_completed_side_keeps_its_counts_when_the_other_is_missing`, `test_no_side_answering_is_the_only_missing_evidence`) |
+
 ### `tests/test_live_vps_negative.py` — Suite nonroot: the live-vps negative probes judge only what they observed.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
 | `TestNegativeProbesRefuseUnobservablePremises` | 19 | 52 | — (no docstring; methods: `test_neg_11_reports_incomplete_when_the_panel_was_already_down`, `test_a_target_without_a_listener_tool_fails_port_hygiene`,… |
 
+### `tests/test_live_vps_path_wiring.py` — Suite nonroot: the measured path reaches both phases, the report and the operator.
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestPreflightMeasuresAndPrints` | 3 | 92 | — (no docstring; methods: `test_the_verdict_reaches_result_json`, `test_the_banner_leads_the_output`, `test_a_panel_only_run_does_not_name_the_panel`) |
+| `TestTrafficMeasuresByInventoryPort` | 4 | 117 | — (no docstring; methods: `test_the_port_comes_from_the_udp_case_inventory`, `test_the_verdict_reaches_the_traffic_record`,… |
+| `TestTheTrafficPhaseIsRemeasurable` | 3 | 204 | — (no docstring; methods: `test_an_unmeasured_traffic_phase_runs_again`, `test_a_passed_or_failed_traffic_phase_stays_terminal`,… |
+| `TestTheOperatorDoesNotPrintTheBanner` | 2 | 229 | — (no docstring; methods: `test_the_staging_consequence_is_part_of_the_question`, `test_production_prints_no_consequence`) |
+
+### `tests/test_live_vps_pathprobe.py` — Suite nonroot: the UDP path probe decides from evidence, not from absence.
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestTheVerdictTable` | 9 | 68 | The six rows of D2, each one read as a value. |
+| `TestTheProbeDrivesBothCaptures` | 4 | 141 | Two captures on one port, both stopped, and the counts recorded. |
+| `TestTheVerdictIsKeyedByHostAndPort` | 2 | 191 | — (no docstring; methods: `test_two_ports_give_two_independent_records`, `test_a_case_without_a_measurement_reads_unknown`) |
+| `TestTwoTargetsAreMeasuredIndependently` | 1 | 211 | Panel and Node may report different control addresses; each keeps its own verdict. |
+
 ### `tests/test_live_vps_status.py` — Suite nonroot: the live runner reports the status a run actually reached.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestPrerequisiteStatusIsIncomplete` | 4 | 172 | A phase whose prerequisite never passed is INCOMPLETE, and reads no secret. |
-| `TestAFailedSubscriptionFetchIsNamed` | 1 | 202 | The traffic phase names the fetch that never answered. |
-| `TestSubscriptionFetchRaisesRatherThanEmptying` | 3 | 257 | The helper behind the phase reports a failure instead of returning nothing. |
-| `TestPrerequisiteExitStatus` | 2 | 309 | — (no docstring; methods: `test_panel_policy_failure_stops_both_live_topologies`, `test_a_failure_is_one_and_a_missing_verdict_is_two`) |
+| `TestPrerequisiteStatusIsIncomplete` | 4 | 175 | A phase whose prerequisite never passed is INCOMPLETE, and reads no secret. |
+| `TestAFailedSubscriptionFetchIsNamed` | 1 | 205 | The traffic phase names the fetch that never answered. |
+| `TestSubscriptionFetchRaisesRatherThanEmptying` | 3 | 260 | The helper behind the phase reports a failure instead of returning nothing. |
+| `TestPrerequisiteExitStatus` | 2 | 312 | — (no docstring; methods: `test_panel_policy_failure_stops_both_live_topologies`, `test_a_failure_is_one_and_a_missing_verdict_is_two`) |
 
 ### `tests/test_live_vps_strace.py` — Suite nonroot: the two strace argv parsers agree on an escaped quote.
 
@@ -409,16 +446,16 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestDivergenceGuardSwappedCounts` | 1 | 970 | A swap of two configurations' counts is a divergence, not a permutation. |
+| `TestDivergenceGuardSwappedCounts` | 1 | 980 | A swap of two configurations' counts is a divergence, not a permutation. |
 | `TestImplementationRegistry` | 21 | 33 | What the code runs and what the catalog claims are one set, not two. |
-| `TestDivergenceGuard` | 6 | 995 | A result proves which case ran; its digest proves what the case asserted. |
+| `TestDivergenceGuard` | 6 | 1005 | A result proves which case ran; its digest proves what the case asserted. |
 | `TestEntrypointRefusesAnUnknownSuite` | 1 | 424 | A case the catalog cannot see must be refused before the install starts. |
 | `TestJustifiedExclusions` | 9 | 487 | What a run leaves out is printed, and the catalog is what says why. |
-| `TestParityInventory` | 5 | 1074 | The published inventory answers per scenario, and a stale copy is refused. |
-| `TestPodmanFirstPromotion` | 4 | 677 | A Podman-first case is a promise to promote, and the promise names an owner. |
-| `TestPromotionPath` | 9 | 844 | `incubating` → `podman-stable` → `live-parity`, and only that way round. |
+| `TestParityInventory` | 5 | 1084 | The published inventory answers per scenario, and a stale copy is refused. |
+| `TestPodmanFirstPromotion` | 4 | 687 | A Podman-first case is a promise to promote, and the promise names an owner. |
+| `TestPromotionPath` | 9 | 854 | `incubating` → `podman-stable` → `live-parity`, and only that way round. |
 | `TestRunStarts` | 7 | 299 | A run starts a fixed sequence of containers, and the catalog states it. |
-| `TestScenarioClassification` | 5 | 753 | A live scenario is answered where the checked table says, not by default. |
+| `TestScenarioClassification` | 5 | 763 | A live scenario is answered where the checked table says, not by default. |
 
 ### `tests/test_podman_cleanup.py` — Suite nonroot: stale-run reclamation for the Podman E2E (label ownership only).
 

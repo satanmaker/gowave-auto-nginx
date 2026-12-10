@@ -1,14 +1,14 @@
 version: 1
 schema: gowave-case-catalog/v1
 live_spec: openspec/specs/live-vps-e2e/spec.md
-live_spec_sha256: 23cd328c5dd9dc23f14e1ce5298b2885140be78cdec3cf62e26732b78f837ce9
+live_spec_sha256: 4c64be09cd72edd3a696ec5bf974ead3c44a115ce6cacf12970dc44c19371a25
 counts:
-  live_total: 131
+  live_total: 143
   container: 117
   partial: 12
-  live_only: 2
+  live_only: 14
   podman_first: 160
-  total: 291
+  total: 303
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -2663,8 +2663,10 @@ cases:
   assertion: '**WHEN** the runner executes the traffic phase
 
     **THEN** Xray and Mihomo independently test the expected endpoint inventory including Hysteria2 and
-    use the configured REALITY fingerprint for REALITY. Every case must pass for overall `PASS`.'
-  assertion_sha256: 06ad94a76a53bcd89dceca8c6b3a3afa52f0363660b6aa0be835b1e572080a0f
+    use the configured REALITY fingerprint for REALITY
+
+    **AND** every case is measured, and `PASS` requires the measured path of its target to be direct'
+  assertion_sha256: 9c2cc550e9f8d2bea56167700481790fa39f9f5c70a59507305561382d8c3584
   runs_in:
   - podman
   - live
@@ -3489,8 +3491,11 @@ cases:
   live_scenario: Ingress evidence is ambiguous
   assertion: '**WHEN** background traffic makes ingress attribution ambiguous
 
-    **THEN** that case is `INCOMPLETE`, not `PASS`.'
-  assertion_sha256: 3c0173d783e218c20b2ab5a7a97a476722d7766d6c76bb9a4b27e4a6bf0ad7b2
+    **THEN** that case is `INCOMPLETE`, not `PASS`
+
+    **AND** a case whose captured packets came only from an address other than the one the target reports
+    for the runner''s SSH session is `INCOMPLETE` with the path reason, and the observed address is recorded'
+  assertion_sha256: 40e4683445c3c16cdb6d83de17ba3535616f5e6e4329b50dbbaa2d7a31273df5
   runs_in:
   - podman
   - live
@@ -3569,10 +3574,13 @@ cases:
 - id: DP-15
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
   live_scenario: One or more mandatory runtime cases fail
-  assertion: '**WHEN** any mandatory Xray or Mihomo runtime case fails
+  assertion: '**WHEN** any mandatory Xray or Mihomo runtime case fails on a direct path
 
-    **THEN** the corresponding case and overall status are `FAIL`.'
-  assertion_sha256: bdc64cba46b1630c3a50403e03d7b734217adc3571368ca8838257faad5762bf
+    **THEN** the corresponding case and overall status are `FAIL`
+
+    **AND** a case recorded `INCOMPLETE` for its path is not a failure of the product and does not by
+    itself make the phase `FAIL`'
+  assertion_sha256: 7b497c589487987d253f44b9c2f3e1c548095dc8c946ba55da7e7efbfce378a7
   runs_in:
   - podman
   - live
@@ -3614,6 +3622,59 @@ cases:
       - vision_failing_overall
       - vision_runtime_cases
       case: GATE-STATUS
+  promotion_target: null
+- id: DP-16
+  requirement: Data Plane E2E Traffic Through All VPN Endpoints
+  live_scenario: A UDP case on a path that is not ours is unmeasured
+  assertion: '**GIVEN** the measured path of the case''s target is `blocked`, `relayed`, `undetermined`
+    or `unknown`
+
+    **WHEN** the case''s transport is UDP
+
+    **THEN** a `blocked` case is recorded `INCOMPLETE` with `udp_path_blocked` and no client request is
+    issued for it
+
+    **AND** a `relayed`, `undetermined` or `unknown` case is run and recorded `INCOMPLETE` with its own
+    reason whether the request succeeded or failed
+
+    **AND** a case whose packets reached the other host is `FAIL` regardless of the path verdict'
+  assertion_sha256: e604e5183b9ed23ce8e8da76a85658475836c4489b3e2b20fdd6cccb8f4d0320
+  runs_in:
+  - live
+  state: live-only
+  environment: live-only
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: not-applicable
+  drivers: {}
+  live_only_reason: Needs a real UDP path that is blocked, relayed or unattributable; a container cannot
+    make the operator network present one.
+  promotion_target: null
+- id: DP-17
+  requirement: Data Plane E2E Traffic Through All VPN Endpoints
+  live_scenario: An unmeasured traffic phase is re-measurable
+  assertion: '**GIVEN** a traffic phase recorded `INCOMPLETE` whose non-`PASS` cases carry only path reasons
+
+    **WHEN** the operator re-runs that phase against the same run id, commit and configuration fingerprint
+
+    **THEN** the phase runs again and replaces its record, so a recovered path yields a measured verdict
+
+    **AND** a phase recorded `PASS` or `FAIL`, or a run identity that does not match, is still refused'
+  assertion_sha256: fadc3417faec1bc4cfd9000c697115aa8bd5425eb7878a785c85e6aea3613569
+  runs_in:
+  - live
+  state: live-only
+  environment: live-only
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: not-applicable
+  drivers: {}
+  live_only_reason: Needs a live traffic phase recorded INCOMPLETE and a second run against the same run
+    id, commit and configuration fingerprint.
   promotion_target: null
 - id: NEG-01-15
   requirement: Negative Scenario and Fault Injection Tests
@@ -5837,8 +5898,9 @@ cases:
   live_scenario: Traffic reaches the wrong VPS
   assertion: '**WHEN** the other VPS captures matching inbound packets during a proxy case
 
-    **THEN** the individual case MUST be FAIL even if the egress IPv4 matches the expected value'
-  assertion_sha256: 16ea3aed3a94f18614562345155d3e9684e853a281c6905c983b042537f9b890
+    **THEN** the individual case MUST be FAIL even if the egress IPv4 matches the expected value, and
+    even when the measured path verdict is `relayed`, `undetermined` or `unknown`'
+  assertion_sha256: f64fcaa683f223531496fee34ba15ba604a922591f4ba66202623cbfa9c479dc
   runs_in:
   - podman
   - live
@@ -5863,6 +5925,32 @@ cases:
       - reason
       - verdict
       case: MN-PKT-03
+  promotion_target: null
+- id: PKT-04
+  requirement: Per-Case Data-Plane Packet Evidence
+  live_scenario: A non-PASS case carries the evidence its captures produced
+  assertion: '**GIVEN** one request fails or is classified unmeasured while both captures were started
+
+    **WHEN** the case record is written
+
+    **THEN** it carries the packet counts, the expected source address and the observed other addresses
+    of each capture side separately
+
+    **AND** a side whose capture returned no summary is recorded as missing, while a completed side keeps
+    its counts'
+  assertion_sha256: 98312c679a3ae2002d82ff9411626144150376a1f70d65a104cabb8d099a3b22
+  runs_in:
+  - live
+  state: live-only
+  environment: live-only
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: not-applicable
+  drivers: {}
+  live_only_reason: Needs one capture side to fail while the other completes on a real VPS pair; the container
+    contour runs no tcpdump against live targets.
   promotion_target: null
 - id: OP-01
   requirement: Local interactive operator entrypoint
@@ -6400,6 +6488,199 @@ cases:
   gate: pre-push
   driver_status: planned
   drivers: {}
+  promotion_target: null
+- id: ADV-01
+  requirement: Startup advisory for a run that cannot measure everything
+  live_scenario: A staging run announces untrusted links before any host contact
+  assertion: '**WHEN** the operator starts a run with `ACME_MODE=staging`
+
+    **THEN** the first lines of the run state that links from this run will not be accepted by ordinary
+    clients
+
+    **AND** that statement is printed before the first SSH connection to either target'
+  assertion_sha256: 0673e8446eeb81ed7ede0a0306871a1714bef321e5587f107b0b6a98ab566896
+  runs_in:
+  - live
+  state: live-only
+  environment: live-only
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: not-applicable
+  drivers: {}
+  live_only_reason: Reads the startup output of a real run whose ACME mode is staging; the container contour
+    issues no live certificates.
+  promotion_target: null
+- id: ADV-02
+  requirement: Startup advisory for a run that cannot measure everything
+  live_scenario: The path statement follows the measurement
+  assertion: '**WHEN** the UDP path has been measured in preflight
+
+    **THEN** its verdict is printed for each existing target before the install phase begins
+
+    **AND** a target that does not exist in the selected topology is not named'
+  assertion_sha256: 9650b469f799f33a039a568028326ed95db66198a385bc575c0e0b970ecbfefc
+  runs_in:
+  - live
+  state: live-only
+  environment: live-only
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: not-applicable
+  drivers: {}
+  live_only_reason: The statement follows a UDP measurement that only a live target can answer.
+  promotion_target: null
+- id: ADV-03
+  requirement: Startup advisory for a run that cannot measure everything
+  live_scenario: A production run with direct paths prints no warning block
+  assertion: '**WHEN** the run''s ACME mode is `production` and every target''s UDP path measured direct
+
+    **THEN** the run prints one neutral condition line and no warning block'
+  assertion_sha256: 283d19fb05d1357ff69f242977e27f6993d7c7a83ecc267f587a4d74e411e69e
+  runs_in:
+  - live
+  state: live-only
+  environment: live-only
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: not-applicable
+  drivers: {}
+  live_only_reason: Needs a production-ACME live run whose measured path is direct; the container contour
+    has neither.
+  promotion_target: null
+- id: ADV-04
+  requirement: Startup advisory for a run that cannot measure everything
+  live_scenario: The advisory survives into the artifact
+  assertion: '**WHEN** the run finishes in any status
+
+    **THEN** `summary.txt` carries both statements above its phase breakdown
+
+    **AND** `result.json` records the measured path verdicts, or states that no measurement was made'
+  assertion_sha256: a60ff69f839f56125d1b3124579eb157ccc77d656617f3114b930ade01d8687d
+  runs_in:
+  - live
+  state: live-only
+  environment: live-only
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: not-applicable
+  drivers: {}
+  live_only_reason: Reads summary.txt and result.json of a real run, whose path verdict only a live measurement
+    produces.
+  promotion_target: null
+- id: PROBE-01
+  requirement: Positive-control probe of the Hysteria2 UDP path
+  live_scenario: Datagrams arrive from the control address
+  assertion: '**GIVEN** the target reports the Control Machine''s SSH source address
+
+    **WHEN** the UDP capture counts datagrams whose sources include that address
+
+    **THEN** the verdict is `arrived/direct` and the number sent and received is recorded
+
+    **AND** any other source address is recorded without changing the verdict'
+  assertion_sha256: 2407ea34ec7768cd4b32c7a231f23c0899675f0b9446bb281faafbd1d793bebb
+  runs_in:
+  - live
+  state: live-only
+  environment: live-only
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: not-applicable
+  drivers: {}
+  live_only_reason: Requires the operator network path and a live UDP listener; a container cannot reproduce
+    either.
+  promotion_target: null
+- id: PROBE-02
+  requirement: Positive-control probe of the Hysteria2 UDP path
+  live_scenario: Datagrams arrive only through another address
+  assertion: '**WHEN** the UDP capture counts datagrams and none of them came from the target-reported
+    control address
+
+    **THEN** the verdict is `arrived/relayed` and the observed source address is recorded with it'
+  assertion_sha256: ced175af35f7456b150fb124f69c53ae358ca617f61d5f81ec41b15cec2a21b9
+  runs_in:
+  - live
+  state: live-only
+  environment: live-only
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: not-applicable
+  drivers: {}
+  live_only_reason: Requires an in-network relay that rewrites the source address, which only the operator
+    network provides.
+  promotion_target: null
+- id: PROBE-03
+  requirement: Positive-control probe of the Hysteria2 UDP path
+  live_scenario: The target reports no control address
+  assertion: '**WHEN** the target does not report the Control Machine''s address for the SSH session
+
+    **THEN** the verdict is `arrived/undetermined` and it is gated like `relayed`, never as direct'
+  assertion_sha256: b10821fe6869e28ec70f4543b8e98b34e41c1441ccd2fe5a4985905c85a43324
+  runs_in:
+  - live
+  state: live-only
+  environment: live-only
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: not-applicable
+  drivers: {}
+  live_only_reason: Requires a real SSH session whose source address the target cannot report.
+  promotion_target: null
+- id: PROBE-04
+  requirement: Positive-control probe of the Hysteria2 UDP path
+  live_scenario: Datagrams are absent while the control arrives
+  assertion: '**WHEN** the UDP capture completes with zero datagrams from the control address and the
+    TCP capture counted at least one packet from that address
+
+    **THEN** the verdict is `blocked`, and both counts are recorded'
+  assertion_sha256: 0facabb0a5173f2e4120803e3db5a5c11a504c7176c480e2fbd442e9aaefe9f2
+  runs_in:
+  - live
+  state: live-only
+  environment: live-only
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: not-applicable
+  drivers: {}
+  live_only_reason: Requires a real path that drops UDP/443 while carrying TCP; a container cannot reproduce
+    the provider drop.
+  promotion_target: null
+- id: PROBE-05
+  requirement: Positive-control probe of the Hysteria2 UDP path
+  live_scenario: The measurement itself cannot be trusted
+  assertion: '**WHEN** the capture produces no summary, the Control Machine cannot send, or the only control
+    packet came from another address
+
+    **THEN** the verdict is `unknown` with its reason and MUST NOT be reported as `blocked`
+
+    **AND** the verdict never changes a case verdict by itself'
+  assertion_sha256: 568aad11b65df3371c578f17a20eba3445b575793879b4fd47fb1a999fc142b6
+  runs_in:
+  - live
+  state: live-only
+  environment: live-only
+  topology:
+  - aio
+  - multi-node
+  gate: pre-push
+  driver_status: not-applicable
+  drivers: {}
+  live_only_reason: Requires a real capture that fails or a send that cannot leave, against a live target.
   promotion_target: null
 - id: AIO-INSTALL
   requirement: All-in-One Panel VPS Installation Verification
