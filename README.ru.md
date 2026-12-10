@@ -16,7 +16,7 @@
 если sudo отсутствует. Нужны [DNS-записи, указывающие на VPS](#domains). Загрузчик получает
 и проверяет только установочный комплект — без истории Git, тестов и средств разработки.
 Он запускается из временного файла, а не через конвейер, поэтому меню сохраняет ввод терминала.
-Ниже используется загрузчик из v0.2.1, который по умолчанию выбирает последний стабильный комплект.
+Ниже используется загрузчик из v0.3.0, который по умолчанию выбирает последний стабильный комплект.
 Точные версии, предварительные сборки, границы доверия и повторный вход без сети описаны
 в [руководстве по поставке](docs/DISTRIBUTION.md).
 
@@ -27,7 +27,7 @@
   installer=$(mktemp)
   trap 'rm -f -- "$installer"' EXIT
   curl --fail --show-error --location --proto '=https' --proto-redir '=https' \
-    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.2.1/install.sh \
+    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.3.0/install.sh \
     --output "$installer"
   bash "$installer"
 )
@@ -355,7 +355,7 @@ NGINX и записанный аутентификатор — и только �
   installer=$(mktemp)
   trap 'rm -f -- "$installer"' EXIT
   curl --fail --show-error --location --proto '=https' --proto-redir '=https' \
-    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.2.1/install.sh \
+    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.3.0/install.sh \
     --output "$installer"
   bash "$installer"
 )
