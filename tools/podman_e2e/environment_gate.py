@@ -112,8 +112,8 @@ class _VisionFlags:
     quietly grew the field.
     """
 
-    master_vision_domain = ""
-    worker_vision_domain = ""
+    panel_vision_domain = ""
+    node_vision_domain = ""
 
 
 class _GateHost:
@@ -144,8 +144,8 @@ def _host_of(product: Any, case_id: str) -> Any:
 def _install_outcome(product: Any) -> Any:
     """The install the run performed, whichever product owns it."""
     outcome = getattr(product, "outcome", None)
-    if outcome is None and getattr(product, "master", None) is not None:
-        outcome = getattr(product.master, "outcome", None)
+    if outcome is None and getattr(product, "panel", None) is not None:
+        outcome = getattr(product.panel, "outcome", None)
     return outcome
 
 
@@ -282,13 +282,13 @@ def _eligibility(manifest: Dict[str, Any]) -> Dict[str, Any]:
     return test_live_vps.evaluate_preflight_eligibility(
         _VisionFlags(),
         tools_ok=True,
-        master_trust_ok=True,
-        worker_trust_ok=True,
+        panel_trust_ok=True,
+        node_trust_ok=True,
         dns_ok=True,
-        master_root_ok=True,
-        worker_root_ok=True,
-        master_baseline=manifest,
-        worker_baseline=manifest,
+        panel_root_ok=True,
+        node_root_ok=True,
+        panel_baseline=manifest,
+        node_baseline=manifest,
     )
 
 
@@ -374,11 +374,11 @@ def case_clean_baseline_passes_gate(product: Any, context: Any) -> Dict[str, Any
             CLEAN_CASE_ID,
             status["status"] == "PASS",
             f"preflight reported {status['status']!r} for a clean host "
-            f"(master errors {status['master_gate_errors']})",
+            f"(panel errors {status['panel_gate_errors']})",
         )
         require(
             CLEAN_CASE_ID,
-            status["master_baseline"] is manifest and status["worker_baseline"] is manifest,
+            status["panel_baseline"] is manifest and status["node_baseline"] is manifest,
             "the verdict does not carry the manifest it was read from, so the run would "
             "record a status without the baseline the sentence names beside it",
         )
@@ -558,14 +558,14 @@ def case_contaminated_host_is_refused(product: Any, context: Any) -> Dict[str, A
         )
         require(
             CONTAMINATED_CASE_ID,
-            status["master_gate_errors"] == tool_refusals
-            and status["worker_gate_errors"] == tool_refusals,
-            f"the recorded rejection reason is {status['master_gate_errors']!r}, not the "
+            status["panel_gate_errors"] == tool_refusals
+            and status["node_gate_errors"] == tool_refusals,
+            f"the recorded rejection reason is {status['panel_gate_errors']!r}, not the "
             f"refusal the gate produced ({tool_refusals!r})",
         )
         require(
             CONTAMINATED_CASE_ID,
-            status["master_baseline"] is manifest,
+            status["panel_baseline"] is manifest,
             "the rejected verdict does not carry the manifest it was read from, so result.json "
             "would record a rejection reason without the host it describes",
         )
@@ -588,10 +588,10 @@ def case_contaminated_host_is_refused(product: Any, context: Any) -> Dict[str, A
         # the order without a line ever running in it.
         baseline_at, gate_at, halt_at, write_at = preflight_cases._source_order(
             RUNNER,
-            "m_base = collect_remote_baseline(master_ssh)",
+            "m_base = collect_remote_baseline(panel_ssh)",
             "m_gate_ok, m_errs = check_disposable_gate(m_base)",
             '"Preflight failed. Halting."',
-            "prep_ok = prepare_master_repository(master_ssh, REPO_ROOT)",
+            "prep_ok = prepare_panel_repository(panel_ssh, REPO_ROOT)",
         )
         require(
             CONTAMINATED_CASE_ID,
@@ -622,7 +622,7 @@ def case_contaminated_host_is_refused(product: Any, context: Any) -> Dict[str, A
         "tool_refusal": tool_refusals[3],
         "refusal_count": len(tool_refusals),
         "preflight_status": status["status"],
-        "recorded_gate_errors": len(status["master_gate_errors"]),
+        "recorded_gate_errors": len(status["panel_gate_errors"]),
         "contamination_preserved": all(preserved.values()),
         "baseline_read_is_read_only": after == before,
         "halts_before_first_write": baseline_at < gate_at < halt_at < write_at,

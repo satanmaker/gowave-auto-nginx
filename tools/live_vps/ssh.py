@@ -63,8 +63,8 @@ def assert_no_secrets_in_argv(args: List[str]) -> None:
                 )
 
         # Prohibit credential parameters that carry a literal value. The parameter
-        # name is matched, not the bare substring: `GOWAVE_WORKER_LEASE_TOKEN="$(cat
-        # /run/live_vps_worker_lease)"` names a token and reads it from a root-only
+        # name is matched, not the bare substring: `GOWAVE_NODE_LEASE_TOKEN="$(cat
+        # /run/live_vps_node_lease)"` names a token and reads it from a root-only
         # file, which is what the staging path exists for.
         match = CREDENTIAL_PARAMETER.search(arg)
         if match and not INDIRECT_VALUE.match(arg[match.end():]):
@@ -116,7 +116,7 @@ class SSHClient:
         return self._control_path
 
     def close(self) -> None:
-        """Release the multiplexed master connection and remove its private socket."""
+        """Release the multiplexed panel connection and remove its private socket."""
         control_path = self._control_path
         if control_path:
             try:

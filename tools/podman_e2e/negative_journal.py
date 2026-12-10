@@ -1,29 +1,29 @@
-"""A Worker install the transport never accepted leaves no committed journal.
+"""A Node install the transport never accepted leaves no committed journal.
 
 ``openspec/specs/podman-e2e/spec.md`` §Negative Scenario
-and Fault Injection Tests: when the SSH connection to a Worker is interrupted
-mid-installation, the recovery journal on the Master is not ``COMMITTED`` — it is
-in a failure or recovery-required state that needs an operator before the Worker
+and Fault Injection Tests: when the SSH connection to a Node is interrupted
+mid-installation, the recovery journal on the Panel is not ``COMMITTED`` — it is
+in a failure or recovery-required state that needs an operator before the Node
 counts as registered — the recorded rollback removes the partial Panel entities
-and the Worker entry from ``state.json``, and the host mutation lock is released.
+and the Node entry from ``state.json``, and the host mutation lock is released.
 
-The operator's own ``node add`` runs on the installed Master against an address
+The operator's own ``node add`` runs on the installed Panel against an address
 whose sshd never answers. The host key is pinned, as an operator pins it after
 verifying the fingerprint out of band, so the product gets as far as every
 operator flow does before the transport does: it registers the node with the
 Panel, writes the transaction journal, appends the node to ``state.json`` and
-only then dials. What the case reads afterwards is the Master's own recovery —
+only then dials. What the case reads afterwards is the Panel's own recovery —
 the journal, the state file, the Panel inventory and the mutation lock.
 
 The remote payload therefore never starts, and the case says exactly that: the
-Worker side of the compensation is ``INCOMPLETE`` because nothing on the far end
+Node side of the compensation is ``INCOMPLETE`` because nothing on the far end
 answered, which is the same verdict a drop in the middle of the payload leaves
-behind on the Master. The Worker's own rollback is HOOK-03's and TXN-01's
-subject; this case owns what the Master records when the far end says nothing.
+behind on the Panel. The Node's own rollback is HOOK-03's and TXN-01's
+subject; this case owns what the Panel records when the far end says nothing.
 
 A finished journal left by an earlier transaction stays in the same file: the
 All-in-One contour ends its channel cases with a rolled-back update record, and
-the Multi-Node contour keeps the committed record of the Worker it added. The
+the Multi-Node contour keeps the committed record of the Node it added. The
 case sets that journal aside before the command runs and puts its own bytes back
 afterwards, so the record it reads is the one this invocation wrote — it proves
 that by the journal naming this transaction, not by the file having been empty.
@@ -41,17 +41,17 @@ from tools.podman_e2e.runner import CaseBlocked, require
 
 CASE_ID = "NEG-13"
 
-#: The Worker the case registers. It is never reached: the address has no sshd
+#: The Node the case registers. It is never reached: the address has no sshd
 #: on the port the command is told to dial — the All-in-One host runs one on 22,
 #: and its loopback answers there — and the domains are in the fixture zone, so
 #: nothing has to resolve them.
-WORKER_NAME = "neg03-unreachable"
-WORKER_ADDRESS = "127.0.0.2"
+NODE_NAME = "neg03-unreachable"
+NODE_ADDRESS = "127.0.0.2"
 #: A port with no listener, so the ssh client is refused at connect and the
 #: payload never starts. The case checks the silence before it dials.
-WORKER_SSH_PORT = "2222"
-WORKER_DOMAIN = "neg03.testbed.internal"
-WORKER_REALITY_DOMAIN = "neg03-reality.testbed.internal"
+NODE_SSH_PORT = "2222"
+NODE_DOMAIN = "neg03.testbed.internal"
+NODE_REALITY_DOMAIN = "neg03-reality.testbed.internal"
 
 AUTO = f"{topology.REPO_IN_CONTAINER}/gowave-auto.sh"
 PANEL_SURFACE = f"{topology.REPO_IN_CONTAINER}/tools/podman_e2e/panel_surface.py"
@@ -83,8 +83,8 @@ def is_transport_refusal(line: str) -> bool:
 
 _SENTENCES = {
     "port_silent":
-        "a listener answers on the Worker's SSH port, so the failure cannot be "
-        "attributed to a transport that never reached a Worker",
+        "a listener answers on the Node's SSH port, so the failure cannot be "
+        "attributed to a transport that never reached a Node",
     "pin_reaches_the_product":
         "the pinned host key does not answer ssh-keygen -F, so the product refused "
         "the address before it registered anything",
@@ -93,16 +93,16 @@ _SENTENCES = {
     "panel_readable_after":
         "the Panel inventory could not be read after the attempt",
     "reached_the_registration":
-        "the product never recorded a Worker transaction, so the interruption the case "
+        "the product never recorded a Node transaction, so the interruption the case "
         "injects did not happen where it claims",
     "transport_refused":
         "no transport refusal appears in the product's own output, so the remote side "
         "may have answered and the outcome cannot be attributed to a severed transport",
     "payload_not_deployed":
-        "the product printed its success line, so the Worker it could not reach is "
+        "the product printed its success line, so the Node it could not reach is "
         "reported as deployed",
     "journal_never_committed":
-        "the journal is committed for a Worker whose transport never answered",
+        "the journal is committed for a Node whose transport never answered",
     "journal_is_this_transaction":
         "the journal the case read is not the transaction this command wrote, so its "
         "state describes an earlier operation",
@@ -112,7 +112,7 @@ _SENTENCES = {
         "the journal kept no action ledger, so the operator cannot finish or verify "
         "the rollback it refuses to call complete",
     "both_sides_recorded":
-        "the journal does not record both compensation sides, or records the Worker "
+        "the journal does not record both compensation sides, or records the Node "
         "side as verified when nothing on it answered",
     "operator_reads_incomplete":
         "the product did not print the INCOMPLETE sentence an operator acts on",
@@ -122,13 +122,13 @@ _SENTENCES = {
         "state.json does not match the pre-dispatch snapshot apart from the update "
         "timestamp",
     "node_absent_from_state":
-        "the Worker is still an entry in state.json after the rollback",
+        "the Node is still an entry in state.json after the rollback",
     "state_mode_is_private":
         "state.json is not left mode 0600",
     "mutation_lock_free":
         "the host mutation lock is still held after the command returned",
     "host_left_as_found":
-        "the case did not put the Master back the way it found it",
+        "the case did not put the Panel back the way it found it",
 }
 
 _SCRIPT = r"""
@@ -144,7 +144,7 @@ SURFACE=__SURFACE__
 NAME=__NAME__
 ADDRESS=__ADDRESS__
 PORT=__PORT__
-WORKER_DOMAIN=__WORKER_DOMAIN__
+NODE_DOMAIN=__NODE_DOMAIN__
 REALITY_DOMAIN=__REALITY_DOMAIN__
 
 # The host key name is the one the product computes for this port.
@@ -158,7 +158,7 @@ known_hosts_existed=0
 report() { printf '%s=%s\n' "$1" "$2"; }
 
 # Idempotent: run once at the end and once more from the trap, so a script that
-# dies half way through still leaves the Master as it found it.
+# dies half way through still leaves the Panel as it found it.
 restore_host() {
     if [[ -f "$work/state-before.json" ]]; then
         cp -a "$work/state-before.json" "$STATE" 2>/dev/null || true
@@ -197,7 +197,7 @@ names = nodes.get("names") if isinstance(nodes.get("names"), list) else []
 print(f"{prefix}_nodes={nodes.get('count', -1)}")
 print(f"{prefix}_profiles={profiles.get('count', -1)}")
 print(f"{prefix}_hosts={hosts.get('count', -1)}")
-print(f"{prefix}_worker_listed={1 if any(str(entry) == name for entry in names) else 0}")
+print(f"{prefix}_node_listed={1 if any(str(entry) == name for entry in names) else 0}")
 PY
 }
 
@@ -205,7 +205,7 @@ PY
 #    in place. A journal already in the file is an earlier transaction's
 #    outcome, not this case's subject, so it is set aside and put back — the
 #    record this case reads has to be the one the command below writes. The
-#    Worker's port must have no listener, or the refusal cannot be attributed
+#    Node's port must have no listener, or the refusal cannot be attributed
 #    to a transport that never reached it.
 report journal_preexisting "$([[ -e "$JOURNAL" ]] && echo 1 || echo 0)"
 report state_present "$([[ -f "$STATE" ]] && echo 1 || echo 0)"
@@ -250,11 +250,11 @@ report pin_reaches_the_product "$(ssh-keygen -F "$HOST_KEY" -f "$KNOWN_HOSTS" >/
 
 # 3. The operator's own command, against a port whose sshd never answers. The
 #    user is spelled out because the port is the argument after it.
-bash "$AUTO" node add "$NAME" "$ADDRESS" "$WORKER_DOMAIN" "$REALITY_DOMAIN" root "$PORT" \
+bash "$AUTO" node add "$NAME" "$ADDRESS" "$NODE_DOMAIN" "$REALITY_DOMAIN" root "$PORT" \
     > "$work/add.out" 2> "$work/add.err"
 report add_returncode "$?"
 
-# 4. What the Master recorded, read from the files the product wrote.
+# 4. What the Panel recorded, read from the files the product wrote.
 python3 - "$STATE" "$work/state-before.json" "$JOURNAL" "$work/add.out" "$work/add.err" "$NAME" <<'PY'
 import json
 import sys
@@ -294,7 +294,7 @@ report("journal_state", journal.get("state", "absent"))
 report("journal_is_this_transaction",
        1 if journal.get("op") == "node_add" and journal.get("node_name") == name else 0)
 report("journal_entries", len(entries))
-report("journal_worker_side", sides.get("worker", "none"))
+report("journal_node_side", sides.get("node", "none"))
 report("journal_api_side", sides.get("api", "none"))
 
 stderr = read(err_path)
@@ -340,7 +340,7 @@ python3 "$SURFACE" --scope surface > "$work/surface-after.json" 2> "$work/surfac
 report panel_readable_after "$([[ -s "$work/surface-after.json" ]] && echo 1 || echo 0)"
 surface_facts "$work/surface-after.json" after
 
-# 6. Put the Master back, then prove it: the journal is the one that was there
+# 6. Put the Panel back, then prove it: the journal is the one that was there
 #    (byte for byte, or still absent), the state file is byte-identical to the
 #    snapshot, the pin is withdrawn and the lock is free.
 restore_host
@@ -373,11 +373,11 @@ def driver_script() -> str:
         "__CREDENTIALS__": CREDENTIALS,
         "__AUTO__": AUTO,
         "__SURFACE__": PANEL_SURFACE,
-        "__NAME__": WORKER_NAME,
-        "__ADDRESS__": WORKER_ADDRESS,
-        "__PORT__": WORKER_SSH_PORT,
-        "__WORKER_DOMAIN__": WORKER_DOMAIN,
-        "__REALITY_DOMAIN__": WORKER_REALITY_DOMAIN,
+        "__NAME__": NODE_NAME,
+        "__ADDRESS__": NODE_ADDRESS,
+        "__PORT__": NODE_SSH_PORT,
+        "__NODE_DOMAIN__": NODE_DOMAIN,
+        "__REALITY_DOMAIN__": NODE_REALITY_DOMAIN,
         "__REFUSALS__": repr(_REFUSAL_TOKENS),
     }
     script = _SCRIPT
@@ -420,14 +420,14 @@ _REPORTED: List[str] = [
     "before_nodes",
     "before_profiles",
     "before_hosts",
-    "before_worker_listed",
+    "before_node_listed",
     "pin_reaches_the_product",
     "add_returncode",
     "journal_present",
     "journal_state",
     "journal_is_this_transaction",
     "journal_entries",
-    "journal_worker_side",
+    "journal_node_side",
     "journal_api_side",
     "operator_reads_incomplete",
     "no_success_line",
@@ -443,16 +443,16 @@ _REPORTED: List[str] = [
     "after_nodes",
     "after_profiles",
     "after_hosts",
-    "after_worker_listed",
+    "after_node_listed",
     "host_left_as_found",
 ]
 
 
-def _master_script(product: Any, script: str, timeout: int) -> Any:
-    """Run the script on the Master, whichever contour the run installed.
+def _panel_script(product: Any, script: str, timeout: int) -> Any:
+    """Run the script on the Panel, whichever contour the run installed.
 
     The All-in-One product reaches its one container through ``host_script``; the
-    Multi-Node product names the Master through the topology it prepared. Both
+    Multi-Node product names the Panel through the topology it prepared. Both
     refuse a host that was never installed, so a failed install is reported once
     instead of as a defect of this case.
     """
@@ -463,11 +463,11 @@ def _master_script(product: Any, script: str, timeout: int) -> Any:
     return product.podman.exec_bash(host.target_name, script, check=False, timeout=timeout)
 
 
-def case_partial_worker_install_leaves_no_committed_journal(
+def case_partial_node_install_leaves_no_committed_journal(
     product: Any, run: Any
 ) -> Dict[str, Any]:
-    """NEG-13: a Worker whose transport never answered is not a registered Worker."""
-    values = _parse(_master_script(product, driver_script(), timeout=900))
+    """NEG-13: a Node whose transport never answered is not a registered Node."""
+    values = _parse(_panel_script(product, driver_script(), timeout=900))
 
     # A journal this case cannot set aside, or a host that lost its state file
     # or its credentials, cannot answer this question: the case would be reading
@@ -475,9 +475,9 @@ def case_partial_worker_install_leaves_no_committed_journal(
     # a broken host.
     if _flag(values, "bailed"):
         raise CaseBlocked(
-            f"{CASE_ID}: the Master could not be prepared for the attempt — a recovery "
+            f"{CASE_ID}: the Panel could not be prepared for the attempt — a recovery "
             "journal that could not be set aside, no state.json or admin credentials left "
-            f"by the install, or a listener answering on {WORKER_ADDRESS}:{WORKER_SSH_PORT} "
+            f"by the install, or a listener answering on {NODE_ADDRESS}:{NODE_SSH_PORT} "
             "— so nothing could be registered against a transport that never answers"
         )
     require(CASE_ID,
@@ -486,7 +486,7 @@ def case_partial_worker_install_leaves_no_committed_journal(
             "found absent")
     if not _flag(values, "state_present") or not _flag(values, "credentials_present"):
         raise CaseBlocked(
-            f"{CASE_ID}: the Master has no state.json or no admin credentials left by "
+            f"{CASE_ID}: the Panel has no state.json or no admin credentials left by "
             "the install, so nothing could be registered"
         )
     missing = [key for key in _REPORTED if key not in values]
@@ -519,19 +519,19 @@ def case_partial_worker_install_leaves_no_committed_journal(
         # made, and "not none" accepted it.
         "transport_refused": (
             values.get("refusal_line", "none") != "none"
-            and f"port {WORKER_SSH_PORT}" in values.get("refusal_line", "")
+            and f"port {NODE_SSH_PORT}" in values.get("refusal_line", "")
         ),
         "payload_not_deployed": _flag(values, "no_success_line"),
         "journal_never_committed": journal_state != "NODE_ADD_COMMITTED",
         "journal_requires_recovery": journal_state == "NODE_ADD_ROLLBACK_REQUIRED",
         "journal_keeps_the_action_ledger": _number(values, "journal_entries") > 0,
         "both_sides_recorded": (
-            values.get("journal_worker_side") == "INCOMPLETE"
+            values.get("journal_node_side") == "INCOMPLETE"
             and values.get("journal_api_side") == "ROLLED_BACK"
         ),
         "operator_reads_incomplete": _flag(values, "operator_reads_incomplete"),
         "panel_entities_removed": (
-            not _flag(values, "after_worker_listed")
+            not _flag(values, "after_node_listed")
             and before_inventory == after_inventory
         ),
         "state_matches_snapshot": (
@@ -545,7 +545,7 @@ def case_partial_worker_install_leaves_no_committed_journal(
         "add_returncode": _number(values, "add_returncode"),
         "journal_state": journal_state,
         "journal_entries": _number(values, "journal_entries"),
-        "journal_worker_side": values.get("journal_worker_side", ""),
+        "journal_node_side": values.get("journal_node_side", ""),
         "journal_api_side": values.get("journal_api_side", ""),
         "refusal_line": values.get("refusal_line", "none"),
         "panel_inventory_before": "/".join(str(item) for item in before_inventory),
@@ -555,8 +555,8 @@ def case_partial_worker_install_leaves_no_committed_journal(
     if refused:
         raise AssertionError(
             f"{CASE_ID}: " + "; ".join(refused)
-            + f" (journal {evidence['journal_state']!r} with Worker "
-              f"{evidence['journal_worker_side']!r} and API "
+            + f" (journal {evidence['journal_state']!r} with Node "
+              f"{evidence['journal_node_side']!r} and API "
               f"{evidence['journal_api_side']!r}, panel "
               f"{evidence['panel_inventory_before']} -> "
               f"{evidence['panel_inventory_after']}, exit {evidence['add_returncode']})"

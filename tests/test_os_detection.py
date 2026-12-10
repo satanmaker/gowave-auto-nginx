@@ -228,7 +228,7 @@ install_pinned_nginx debian trixie
         """One dropped connection to the vendor must not abort a re-apply.
 
         The signed vendor repository is the only source the pin accepts, so a
-        single failed connection used to fail the whole Worker run and roll a
+        single failed connection used to fail the whole Node run and roll a
         serving host back. The budget is asserted on the commands the module
         actually runs: the refresh, the download and the install share one
         options array, so the retry reaches all three.

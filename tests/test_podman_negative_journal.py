@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
-"""Suite nonroot: a Worker whose transport never answered is not registered.
+"""Suite nonroot: a Node whose transport never answered is not registered.
 
 ``NEG-13`` is §Negative Scenario and Fault Injection Tests in
 ``openspec/specs/podman-e2e/spec.md``: when the SSH
-connection to a Worker is interrupted mid-installation, the recovery journal on
-the Master is not ``COMMITTED``, the recorded rollback removes the partial Panel
-entities and the Worker entry from ``state.json``, and the host mutation lock is
+connection to a Node is interrupted mid-installation, the recovery journal on
+the Panel is not ``COMMITTED``, the recorded rollback removes the partial Panel
+entities and the Node entry from ``state.json``, and the host mutation lock is
 released.
 
-The case runs the operator's own ``node add`` on the installed Master against an
-address whose sshd never answers, and decides from what the Master wrote
+The case runs the operator's own ``node add`` on the installed Panel against an
+address whose sshd never answers, and decides from what the Panel wrote
 afterwards: the journal, the two compensation sides, the state file against the
 snapshot the case took, the Panel inventory and the lock. A container is not
 available here, so the tests read the same report the container prints — one
 file per clause is damaged, and every assertion is seen to fail for the sentence
 it protects. The script's own structure is pinned separately: it pins the host
-key before it dials, and it puts the Master back whether or not it got that far.
+key before it dials, and it puts the Panel back whether or not it got that far.
 """
 import ast
 import functools
@@ -36,7 +36,7 @@ from tools.podman_e2e import catalog, negative_journal  # noqa: E402
 from tools.podman_e2e.runner import CaseBlocked  # noqa: E402
 
 TOPOLOGIES = ("aio", "multi-node")
-DRIVER = negative_journal.case_partial_worker_install_leaves_no_committed_journal
+DRIVER = negative_journal.case_partial_node_install_leaves_no_committed_journal
 
 
 @functools.lru_cache(maxsize=1)
@@ -45,13 +45,13 @@ def registry():
     return catalog.driver_registry()
 
 
-#: A cluster whose Master has one node and two published hosts; the multi-node
+#: A cluster whose Panel has one node and two published hosts; the multi-node
 #: contour has two nodes and four, so a case that hardcoded either would fail.
 INVENTORY = {"aio": (1, 1, 2), "multi-node": (2, 2, 4)}
 
 
 def healthy_report(topology="aio"):
-    """The report the container prints for a Master that recovered correctly."""
+    """The report the container prints for a Panel that recovered correctly."""
     nodes, profiles, hosts = INVENTORY[topology]
     return {
         "journal_preexisting": "1",
@@ -63,14 +63,14 @@ def healthy_report(topology="aio"):
         "before_nodes": str(nodes),
         "before_profiles": str(profiles),
         "before_hosts": str(hosts),
-        "before_worker_listed": "0",
+        "before_node_listed": "0",
         "pin_reaches_the_product": "1",
         "add_returncode": "1",
         "journal_present": "1",
         "journal_state": "NODE_ADD_ROLLBACK_REQUIRED",
         "journal_is_this_transaction": "1",
         "journal_entries": "5",
-        "journal_worker_side": "INCOMPLETE",
+        "journal_node_side": "INCOMPLETE",
         "journal_api_side": "ROLLED_BACK",
         "operator_reads_incomplete": "1",
         "no_success_line": "1",
@@ -86,7 +86,7 @@ def healthy_report(topology="aio"):
         "after_nodes": str(nodes),
         "after_profiles": str(profiles),
         "after_hosts": str(hosts),
-        "after_worker_listed": "0",
+        "after_node_listed": "0",
         "host_left_as_found": "1",
     }
 
@@ -95,7 +95,7 @@ def healthy_report(topology="aio"):
 #: unrelated sentence is not read as a held clause.
 EXPECTED_REFUSALS = {
     "port-answered":
-        "a listener answers on the Worker's SSH port",
+        "a listener answers on the Node's SSH port",
     "pin-missing":
         "the pinned host key does not answer ssh-keygen -F",
     "panel-unreadable-before":
@@ -103,7 +103,7 @@ EXPECTED_REFUSALS = {
     "panel-unreadable-after":
         "the Panel inventory could not be read after the attempt",
     "never-registered":
-        "the product never recorded a Worker transaction",
+        "the product never recorded a Node transaction",
     "journal-from-another-transaction":
         "the journal the case read is not the transaction this command wrote",
     "journal-not-set-aside":
@@ -113,12 +113,12 @@ EXPECTED_REFUSALS = {
     "printed-success":
         "the product printed its success line",
     "committed-journal":
-        "the journal is committed for a Worker whose transport never answered",
+        "the journal is committed for a Node whose transport never answered",
     "applying-journal":
         "the journal is not left in a state that requires an operator",
     "no-action-ledger":
         "the journal kept no action ledger",
-    "worker-side-verified":
+    "node-side-verified":
         "the journal does not record both compensation sides",
     "silent-incomplete":
         "the product did not print the INCOMPLETE sentence",
@@ -128,14 +128,14 @@ EXPECTED_REFUSALS = {
         "the recorded rollback did not remove the partial Panel entities",
     "state-drifted":
         "state.json does not match the pre-dispatch snapshot",
-    "state-lists-the-worker":
-        "the Worker is still an entry in state.json",
+    "state-lists-the-node":
+        "the Node is still an entry in state.json",
     "state-world-readable":
         "state.json is not left mode 0600",
     "lock-still-held":
         "the host mutation lock is still held",
     "host-left-dirty":
-        "the case did not put the Master back the way it found it",
+        "the case did not put the Panel back the way it found it",
     "unusable-snapshot":
         "state.json does not match the pre-dispatch snapshot",
 }
@@ -153,12 +153,12 @@ _DAMAGES = {
     "committed-journal": {"journal_state": "NODE_ADD_COMMITTED"},
     "applying-journal": {"journal_state": "NODE_ADD_APPLYING"},
     "no-action-ledger": {"journal_entries": "0"},
-    "worker-side-verified": {"journal_worker_side": "ROLLED_BACK"},
+    "node-side-verified": {"journal_node_side": "ROLLED_BACK"},
     "silent-incomplete": {"operator_reads_incomplete": "0"},
-    "panel-kept-the-node": {"after_worker_listed": "1"},
+    "panel-kept-the-node": {"after_node_listed": "1"},
     "panel-kept-a-host": {"after_hosts": "9"},
     "state-drifted": {"state_matches_snapshot": "0"},
-    "state-lists-the-worker": {"node_absent_from_state": "0"},
+    "state-lists-the-node": {"node_absent_from_state": "0"},
     "state-world-readable": {"state_mode": "644"},
     "lock-still-held": {"mutation_lock_free": "0"},
     "host-left-dirty": {"host_left_as_found": "0"},
@@ -194,7 +194,7 @@ class _FakePodman:
 class _MultiNodeProduct:
     """Only the surface the case uses: the topology and the podman exec."""
 
-    def __init__(self, result, target_name="e2e-master"):
+    def __init__(self, result, target_name="e2e-panel"):
         self.podman = _FakePodman(result)
         self.topology = types.SimpleNamespace(target_name=target_name)
         self.installed = True
@@ -246,7 +246,7 @@ class TestNegativeJournalRegistration(unittest.TestCase):
 
 
 class TestNegativeJournalScript(unittest.TestCase):
-    """The script is the operator's command, and it runs on the Master."""
+    """The script is the operator's command, and it runs on the Panel."""
 
     def setUp(self):
         self.script = negative_journal.driver_script()
@@ -263,7 +263,7 @@ class TestNegativeJournalScript(unittest.TestCase):
 
     def test_the_script_runs_the_operator_command(self):
         self.assertIn(
-            'bash "$AUTO" node add "$NAME" "$ADDRESS" "$WORKER_DOMAIN" '
+            'bash "$AUTO" node add "$NAME" "$ADDRESS" "$NODE_DOMAIN" '
             '"$REALITY_DOMAIN" root "$PORT"',
             self.script)
         self.assertIn(negative_journal.AUTO, self.script)
@@ -297,10 +297,10 @@ class TestNegativeJournalScript(unittest.TestCase):
                 ["bash", "-c",
                  'report() { printf \'%s=%s\\n\' "$1" "$2"; }\n' + block + report],
                 env={**os.environ, "work": tmp,
-                     "ADDRESS": negative_journal.WORKER_ADDRESS,
-                     "PORT": negative_journal.WORKER_SSH_PORT,
-                     "HOST_KEY": f"[{negative_journal.WORKER_ADDRESS}]:"
-                                 f"{negative_journal.WORKER_SSH_PORT}",
+                     "ADDRESS": negative_journal.NODE_ADDRESS,
+                     "PORT": negative_journal.NODE_SSH_PORT,
+                     "HOST_KEY": f"[{negative_journal.NODE_ADDRESS}]:"
+                                 f"{negative_journal.NODE_SSH_PORT}",
                      "KNOWN_HOSTS": str(Path(tmp) / ".ssh" / "known_hosts")},
                 text=True, capture_output=True, check=False,
             )
@@ -310,7 +310,7 @@ class TestNegativeJournalScript(unittest.TestCase):
             entry = Path(tmp) / ".ssh" / "known_hosts"
             self.assertTrue(
                 entry.read_text(encoding="utf-8").startswith(
-                    f"[{negative_journal.WORKER_ADDRESS}]:{negative_journal.WORKER_SSH_PORT} "),
+                    f"[{negative_journal.NODE_ADDRESS}]:{negative_journal.NODE_SSH_PORT} "),
                 entry.read_text(encoding="utf-8")[:80])
 
     def test_a_journal_left_by_an_earlier_transaction_is_set_aside_before_the_dispatch(self):
@@ -320,7 +320,7 @@ class TestNegativeJournalScript(unittest.TestCase):
         dispatch = self.script.index('bash "$AUTO" node add')
         self.assertLess(aside, dispatch)
 
-    def test_the_master_is_put_back_however_far_the_script_got(self):
+    def test_the_panel_is_put_back_however_far_the_script_got(self):
         trap = self.script.index("trap 'restore_host; rm -rf \"$work\"' EXIT")
         restore = self.script.index("restore_host() {")
         self.assertLess(restore, trap)
@@ -341,7 +341,7 @@ class TestNegativeJournalScript(unittest.TestCase):
         families = set()
         for prefix in ("before", "after"):
             families |= {f"{prefix}_{suffix}"
-                         for suffix in ("nodes", "profiles", "hosts", "worker_listed")}
+                         for suffix in ("nodes", "profiles", "hosts", "node_listed")}
         # The two surface families are printed by one helper, one call per
         # prefix, so the literal key never appears in the script.
         for key in negative_journal._REPORTED:
@@ -375,13 +375,13 @@ class TestTransportRefusalTokens(unittest.TestCase):
 class TestNegativeJournalCase(unittest.TestCase):
     """The case holds on both contours and reports the facts it decides."""
 
-    def test_a_recovered_master_satisfies_the_case(self):
+    def test_a_recovered_panel_satisfies_the_case(self):
         for name in TOPOLOGIES:
             with self.subTest(topology=name):
                 facts, refusal = run_case(topology=name)
                 self.assertIsNone(refusal)
                 self.assertEqual(facts["journal_state"], "NODE_ADD_ROLLBACK_REQUIRED")
-                self.assertEqual(facts["journal_worker_side"], "INCOMPLETE")
+                self.assertEqual(facts["journal_node_side"], "INCOMPLETE")
                 self.assertEqual(facts["journal_api_side"], "ROLLED_BACK")
                 self.assertEqual(facts["panel_inventory_before"], facts["panel_inventory_after"])
 
@@ -397,16 +397,16 @@ class TestNegativeJournalCase(unittest.TestCase):
     def test_the_report_the_case_reads_is_complete(self):
         self.assertEqual(set(healthy_report()), set(negative_journal._REPORTED))
 
-    def test_the_multi_node_contour_reaches_the_master_through_the_topology(self):
+    def test_the_multi_node_contour_reaches_the_panel_through_the_topology(self):
         product = _MultiNodeProduct(
             types.SimpleNamespace(
                 returncode=0, stdout=render(healthy_report("multi-node")), stderr=""))
         facts = DRIVER(product, object())
         self.assertEqual(facts["panel_inventory_before"], "2/2/4")
         self.assertEqual(len(product.podman.calls), 1)
-        self.assertEqual(product.podman.calls[0]["name"], "e2e-master")
+        self.assertEqual(product.podman.calls[0]["name"], "e2e-panel")
 
-    def test_an_uninstalled_master_blocks_the_case(self):
+    def test_an_uninstalled_panel_blocks_the_case(self):
         product = _MultiNodeProduct(types.SimpleNamespace(returncode=0, stdout="", stderr=""))
         product.installed = False
         with self.assertRaises(Exception) as caught:
@@ -422,7 +422,7 @@ class TestNegativeJournalCase(unittest.TestCase):
             DRIVER(product, object())
         self.assertIn("could not be prepared", str(caught.exception))
 
-    def test_a_master_without_credentials_blocks_the_case(self):
+    def test_a_panel_without_credentials_blocks_the_case(self):
         product = _FakeHost(render(healthy_report(), credentials_present="0"))
         with self.assertRaises(Exception) as caught:
             DRIVER(product, object())
@@ -487,8 +487,8 @@ class TestNegativeJournalDamage(unittest.TestCase):
     def test_a_journal_without_an_action_ledger_is_refused(self):
         self.assert_refused("no-action-ledger")
 
-    def test_a_worker_side_recorded_as_verified_is_refused(self):
-        self.assert_refused("worker-side-verified")
+    def test_a_node_side_recorded_as_verified_is_refused(self):
+        self.assert_refused("node-side-verified")
 
     def test_a_silent_incomplete_is_refused(self):
         self.assert_refused("silent-incomplete")
@@ -502,8 +502,8 @@ class TestNegativeJournalDamage(unittest.TestCase):
     def test_a_state_file_that_drifted_is_refused(self):
         self.assert_refused("state-drifted")
 
-    def test_a_state_file_that_lists_the_worker_is_refused(self):
-        self.assert_refused("state-lists-the-worker")
+    def test_a_state_file_that_lists_the_node_is_refused(self):
+        self.assert_refused("state-lists-the-node")
 
     def test_a_world_readable_state_file_is_refused(self):
         self.assert_refused("state-world-readable")
@@ -511,7 +511,7 @@ class TestNegativeJournalDamage(unittest.TestCase):
     def test_a_lock_that_was_not_released_is_refused(self):
         self.assert_refused("lock-still-held")
 
-    def test_a_master_left_dirty_is_refused(self):
+    def test_a_panel_left_dirty_is_refused(self):
         self.assert_refused("host-left-dirty")
 
     def test_an_unusable_snapshot_is_refused(self):

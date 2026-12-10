@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""A Worker install interrupted by a signal compensates once and says so.
+"""A Node install interrupted by a signal compensates once and says so.
 
 ``openspec/specs/podman-e2e/spec.md`` §Signal-Safe and
-Verifiable Transaction Compensation: a remote Worker deployment that has mutated
+Verifiable Transaction Compensation: a remote Node deployment that has mutated
 at least one resource and has not committed, on HUP, INT or TERM, stops starting
 new mutations, persists interruption state, executes compensation exactly once,
 verifies the result and exits nonzero — secret and temp-file cleanup alone is not
@@ -11,7 +11,7 @@ sufficient.
 The payload answers that with the trap block its remote shell installs before the
 first mutation: ``handle_signal`` for the three signals, ``handle_error`` for a
 failing step, ``compensate_once`` in front of both, and the EXIT trap for the temp
-files and the unset secrets. Compensation is ``compensate_remote_worker``: it
+files and the unset secrets. Compensation is ``compensate_remote_node``: it
 records the package residue, restores the inventoried paths from the transaction's
 own before-image, verifies every restored file against the digest it recorded, and
 reports the cleanup incomplete when it cannot.
@@ -39,7 +39,7 @@ from tools.podman_e2e.runner import CaseBlocked, require
 CASE_ID = "TXN-01"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-WORKER_INSTALLER = REPO_ROOT / "gowave-node-auto.sh"
+NODE_INSTALLER = REPO_ROOT / "gowave-node-auto.sh"
 
 _SENTENCES = {
     "term_handler_runs_compensation":
@@ -72,21 +72,21 @@ _SENTENCES = {
 }
 
 _FUNCTION_SIGNATURES = (
-    "worker_mutation_targets() {",
-    "worker_ownership_record() {",
-    "worker_targets_before_image() {",
-    "record_worker_targets_before_image() {",
-    "restore_worker_targets_before_image() {",
-    "worker_targets_image() {",
-    "worker_transaction_journal() {",
-    "worker_journal_action() {",
-    "record_worker_transaction_journal() {",
-    "mark_worker_transaction_state() {",
-    "worker_package_record_dir() {",
-    "worker_package_inventory() {",
-    "record_worker_package_changes() {",
+    "node_mutation_targets() {",
+    "node_ownership_record() {",
+    "node_targets_before_image() {",
+    "record_node_targets_before_image() {",
+    "restore_node_targets_before_image() {",
+    "node_targets_image() {",
+    "node_transaction_journal() {",
+    "node_journal_action() {",
+    "record_node_transaction_journal() {",
+    "mark_node_transaction_state() {",
+    "node_package_record_dir() {",
+    "node_package_inventory() {",
+    "record_node_package_changes() {",
     "restore_acme_lineage() {",
-    "compensate_remote_worker() {",
+    "compensate_remote_node() {",
 )
 
 _PREAMBLE_START = "    _COMPENSATED=0\n"
@@ -111,9 +111,9 @@ source "$work/lib.sh"
 # The calls the shipped traps make, counted where the probe can read them. The
 # compensator itself is the product's, renamed only so this wrapper can stand in
 # front of it.
-compensate_remote_worker() {
+compensate_remote_node() {
     printf 'call\n' >> "$work/compensation-$scenario.log"
-    shipped_compensate_remote_worker "$@"
+    shipped_compensate_remote_node "$@"
 }
 
 __PREAMBLE__
@@ -124,15 +124,15 @@ report() { printf '%s=%s\n' "$1" "$2" >> "$facts"; }
 
 # A scratch host the transaction describes, and the state root its records live
 # under: the two roots the compensator takes, pointed at a tree this case owns.
-export WORKER_HOST_ROOT="$work/root-$scenario"
-export WORKER_STATE_ROOT="$WORKER_HOST_ROOT/var/lib/gowave-auto-nginx"
-host_root="$WORKER_HOST_ROOT"
-state_root="$WORKER_STATE_ROOT"
+export NODE_HOST_ROOT="$work/root-$scenario"
+export NODE_STATE_ROOT="$NODE_HOST_ROOT/var/lib/gowave-auto-nginx"
+host_root="$NODE_HOST_ROOT"
+state_root="$NODE_STATE_ROOT"
 mkdir -p "$host_root/usr/local/bin"
 
-tx="worker_install_case_$scenario"
+tx="node_install_case_$scenario"
 case "$tx" in
-    worker_install_case_*) ;;
+    node_install_case_*) ;;
     *) exit 1 ;;
 esac
 tx_dir="$state_root/recovery/$tx"
@@ -151,14 +151,14 @@ report target_mode_before "$(stat -c '%a' "$target")"
 # The lineage manifests the compensator reads: two domains this transaction did
 # not create, so its restore removes a renewal, a live and an archive path that
 # never existed rather than touching a certificate.
-for domain in case-worker.invalid case-reality.invalid; do
+for domain in case-node.invalid case-reality.invalid; do
     mkdir -p "$tx_dir/acme/$domain"
     printf '{"domain": "%s", "existed_before": false, "serial": "", "fingerprint": ""}\n' \
         "$domain" > "$tx_dir/acme/$domain/lineage-manifest.json"
 done
 
 _ACME_TX_ID="$tx"
-WORKER_DOMAIN="case-worker.invalid"
+NODE_DOMAIN="case-node.invalid"
 REALITY_DOMAIN="case-reality.invalid"
 VISION_DOMAIN=""
 _NODE_SERVICE_CONFIGURED=0
@@ -173,15 +173,15 @@ _SYSCTL_CREATED_BY_US=0
 _DOT_CREATED_BY_US=0
 _ROLLBACK_IN_PROGRESS=0
 
-record_worker_targets_before_image \
-    "$host_root" "$(worker_targets_before_image "$state_root" "$tx")" ||
+record_node_targets_before_image \
+    "$host_root" "$(node_targets_before_image "$state_root" "$tx")" ||
     { report capture_ok 0; exit 0; }
 report capture_ok 1
-record_worker_transaction_journal "$tx" "$state_root" || { report journal_ok 0; exit 0; }
+record_node_transaction_journal "$tx" "$state_root" || { report journal_ok 0; exit 0; }
 report journal_ok 1
 
 if [[ "$tamper" == "1" ]]; then
-    image=$(worker_targets_before_image "$state_root" "$tx")
+    image=$(node_targets_before_image "$state_root" "$tx")
     copy=$(python3 - "$image/manifest.json" "$target" "$host_root" <<'FACT'
 import json
 import sys
@@ -302,7 +302,7 @@ run_scenario() {
     # The restore states its own verdict, and only in its own sentences: it names
     # every path it preserved and refuses to call that cleanup complete.
     printf 'restore_preserved_path=%s\n' \
-        "$(grep -q 'Worker path(s) preserved' "$work/err-$name" && echo 1 || echo 0)" >> "$facts"
+        "$(grep -q 'Node path(s) preserved' "$work/err-$name" && echo 1 || echo 0)" >> "$facts"
 
     target=$(sed -n 's/^target_path=//p' "$facts")
     before=$(sed -n 's/^target_before=//p' "$facts")
@@ -314,11 +314,11 @@ run_scenario() {
     printf 'target_mode_after=%s\n' "$(stat -c '%a' "$target" 2>/dev/null || echo missing)" >> "$facts"
 
     state_root="$work/root-$name/var/lib/gowave-auto-nginx"
-    journal="$state_root/recovery/worker_install_case_$name/transaction-journal.json"
+    journal="$state_root/recovery/node_install_case_$name/transaction-journal.json"
     printf 'journal_retained=%s\n' "$([[ -f "$journal" ]] && echo 1 || echo 0)" >> "$facts"
     printf 'journal_mode=%s\n' "$(stat -c '%a' "$journal" 2>/dev/null || echo missing)" >> "$facts"
     printf 'journal_state=%s\n' \
-        "$(worker_journal_action state "$journal" "worker_install_case_$name" 2>/dev/null || echo unreadable)" \
+        "$(node_journal_action state "$journal" "node_install_case_$name" 2>/dev/null || echo unreadable)" \
         >> "$facts"
     rm -f /tmp/gowave-node-install-case.sh
 }
@@ -346,22 +346,22 @@ exit 0
 
 def guard_functions(path: Path = None) -> str:
     """The shipped functions the case drives, in the order they appear."""
-    source = path or WORKER_INSTALLER
+    source = path or NODE_INSTALLER
     return "".join(_function_body(source, signature) for signature in _FUNCTION_SIGNATURES)
 
 
 def compensation_body(path: Path = None) -> str:
     """The shipped compensator, renamed so the probe can count its callers."""
-    body = _function_body(path or WORKER_INSTALLER, "compensate_remote_worker() {")
-    signature = "compensate_remote_worker() {"
+    body = _function_body(path or NODE_INSTALLER, "compensate_remote_node() {")
+    signature = "compensate_remote_node() {"
     if body.count(signature) != 1:
         raise AssertionError(f"{signature!r} occurs {body.count(signature)} times in its own body")
-    return body.replace(signature, "shipped_compensate_remote_worker() {", 1)
+    return body.replace(signature, "shipped_compensate_remote_node() {", 1)
 
 
 def signal_preamble(path: Path = None) -> str:
     """The handlers and traps the remote shell installs, as the payload writes them."""
-    source = (path or WORKER_INSTALLER).read_text(encoding="utf-8")
+    source = (path or NODE_INSTALLER).read_text(encoding="utf-8")
     if source.count(_PREAMBLE_START) != 1:
         raise AssertionError(
             f"{_PREAMBLE_START!r} occurs {source.count(_PREAMBLE_START)} times")
@@ -384,7 +384,7 @@ def signal_preamble(path: Path = None) -> str:
 def library(path: Path = None) -> str:
     """The functions the child runs, with the compensator under its counted name."""
     body = guard_functions(path)
-    shipped = "compensate_remote_worker() {"
+    shipped = "compensate_remote_node() {"
     if body.count(shipped) != 1:
         raise AssertionError(f"{shipped!r} occurs {body.count(shipped)} times in the library")
     renamed = compensation_body(path).splitlines(keepends=True)[0].rstrip("\n")
@@ -540,14 +540,14 @@ def case_panel_signal_is_compensated_once(product: Any, run: Any) -> Dict[str, A
     return evidence
 
 
-def case_worker_signal_is_compensated_once(product: Any, run: Any) -> Dict[str, Any]:
-    """TXN-01 on the multi-node contour: the same traps on the Worker."""
+def case_node_signal_is_compensated_once(product: Any, run: Any) -> Dict[str, Any]:
+    """TXN-01 on the multi-node contour: the same traps on the Node."""
     host = getattr(product, "topology", None)
-    if host is None or not getattr(host, "worker_name", ""):
+    if host is None or not getattr(host, "node_name", ""):
         raise CaseBlocked(
-            f"{CASE_ID}: this case needs the worker container the run created, and no "
-            "topology with a worker exists yet"
+            f"{CASE_ID}: this case needs the node container the run created, and no "
+            "topology with a node exists yet"
         )
-    result = product.podman.exec_bash(host.worker_name, driver_script(), check=False, timeout=300)
+    result = product.podman.exec_bash(host.node_name, driver_script(), check=False, timeout=300)
     evidence = _evidence(_values(result))
     return evidence

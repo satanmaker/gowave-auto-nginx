@@ -71,44 +71,44 @@ def _reload(product: Any, container: str, case_id: str, stage: str, command: str
 def case_rules_survive_reload(product: Any) -> Dict[str, Any]:
     """FW-08: a firewall and a web-server reload change neither rules nor listeners."""
     case_id = RULES_SURVIVE_RELOAD_CASE_ID
-    master = product.require_installed().target_name
-    before = _snapshot(product, master, case_id, "before the reload")
+    panel = product.require_installed().target_name
+    before = _snapshot(product, panel, case_id, "before the reload")
 
-    _reload(product, master, case_id, "ufw reload", "ufw reload")
-    _reload(product, master, case_id, "nginx reload", "systemctl reload nginx.service")
+    _reload(product, panel, case_id, "ufw reload", "ufw reload")
+    _reload(product, panel, case_id, "nginx reload", "systemctl reload nginx.service")
     # A restart, not only a reload: the product's own apply path restarts the
     # unit, and a rule that only survives `reload` is not durable.
-    _reload(product, master, case_id, "nginx restart", "systemctl restart nginx.service")
+    _reload(product, panel, case_id, "nginx restart", "systemctl restart nginx.service")
 
-    after = _snapshot(product, master, case_id, "after the reload")
+    after = _snapshot(product, panel, case_id, "after the reload")
     for key, value in before.items():
         require(case_id, after.get(key) == value,
-                f"{key} changed across a reload on {master}:\n"
+                f"{key} changed across a reload on {panel}:\n"
                 f"before:\n{value[-800:]}\nafter:\n{(after.get(key) or '')[-800:]}")
     return {"rules": "unchanged", "listeners": "unchanged",
             "events": ["ufw reload", "nginx reload", "nginx restart"]}
 
 
 def case_ssh_survives_firewall(product: Any) -> Dict[str, Any]:
-    """FW-07: re-applying the Worker policy does not cut an established session."""
+    """FW-07: re-applying the Node policy does not cut an established session."""
     case_id = SSH_SURVIVES_CASE_ID
-    host = product.require_worker()
-    master = host.target_name
-    worker = host.plan.worker_ip
+    host = product.require_node()
+    panel = host.target_name
+    node = host.plan.node_ip
     control = "/tmp/gowave-fw07.sock"
 
     # One multiplexed session stands in for the operator's own connection: the
     # question is not whether a *new* login is accepted (the policy allows the
-    # Master) but whether the connection that already exists is torn down.
+    # Panel) but whether the connection that already exists is torn down.
     opened = product.podman.exec_bash(
-        master,
+        panel,
         f"ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 "
         f"-o ControlMaster=yes -o ControlPath={control} -o ControlPersist=10m "
-        f"-fN root@{worker} && ssh -o ControlPath={control} -O check root@{worker}",
+        f"-fN root@{node} && ssh -o ControlPath={control} -O check root@{node}",
         check=False, timeout=90,
     )
     require(case_id, opened.returncode == 0,
-            f"could not open the control session to the Worker: "
+            f"could not open the control session to the Node: "
             f"{(opened.stderr or opened.stdout)[-400:]}")
 
     try:
@@ -122,8 +122,8 @@ def case_ssh_survives_firewall(product: Any) -> Dict[str, Any]:
         # firewall failed afterwards, which is a defect in the case, not in the
         # product.
         reapplied = product.podman.exec_bash(
-            master,
-            f"ssh -o ControlPath={control} root@{worker} 'ufw reload'",
+            panel,
+            f"ssh -o ControlPath={control} root@{node} 'ufw reload'",
             check=False, timeout=180,
         )
         require(case_id, reapplied.returncode == 0,
@@ -131,9 +131,9 @@ def case_ssh_survives_firewall(product: Any) -> Dict[str, Any]:
                 f"{(reapplied.stderr or reapplied.stdout)[-400:]}")
 
         still = product.podman.exec_bash(
-            master,
-            f"ssh -o ControlPath={control} -O check root@{worker} 2>&1; "
-            f"ssh -o ControlPath={control} root@{worker} 'systemctl is-active ssh.service "
+            panel,
+            f"ssh -o ControlPath={control} -O check root@{node} 2>&1; "
+            f"ssh -o ControlPath={control} root@{node} 'systemctl is-active ssh.service "
             "2>/dev/null || systemctl is-active ssh.socket' 2>&1",
             check=False, timeout=90,
         )
@@ -147,7 +147,7 @@ def case_ssh_survives_firewall(product: Any) -> Dict[str, Any]:
                 f"the session answers but ssh reports {still.stdout[-200:]!r}")
     finally:
         product.podman.exec_bash(
-            master, f"ssh -o ControlPath={control} -O exit root@{worker} 2>/dev/null; true",
+            panel, f"ssh -o ControlPath={control} -O exit root@{node} 2>/dev/null; true",
             check=False, timeout=30,
         )
     return {"session": "survived", "mutation": "ruleset reload over the session"}

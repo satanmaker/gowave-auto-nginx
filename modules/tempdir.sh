@@ -11,7 +11,7 @@
 # inherits the tracked array, and a callee that tracks a directory of its own
 # installs a fresh EXIT trap in that child: without a level the child's exit
 # runs a cleanup over the parent's entries and deletes a directory the parent
-# is still reading. That is how `wizard_onboard_nodes` lost the Worker's stderr
+# is still reading. That is how `wizard_onboard_nodes` lost the Node's stderr
 # and reported "phase: unknown". Every entry therefore records the
 # BASH_SUBSHELL it was tracked in, and a cleanup removes only its own level.
 set -Eeuo pipefail

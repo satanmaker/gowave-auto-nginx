@@ -1,13 +1,13 @@
 """``ACME-REJECT-ARB``: an arbitrary ACME directory is refused on both sides.
 
-``modules/nginx.sh`` carries ``validate_acme_server`` for the Master and
+``modules/nginx.sh`` carries ``validate_acme_server`` for the Panel and
 ``gowave-node-auto.sh`` carries two copies of the same function inside its
-payload heredocs, so "Master and Worker both" is a statement about three
-bodies. The case does two things: it runs the Master copy in bash against a
+payload heredocs, so "Panel and Node both" is a statement about three
+bodies. The case does two things: it runs the Panel copy in bash against a
 table of inputs — an arbitrary URL outside the test-only opt-in, the same URL
 inside it, the pinned fixture endpoint without the opt-in, the fixture endpoint
 with an unpinned CA, the two Let's Encrypt directories in both modes, and the
-empty value — and it proves the Worker's two copies are the same text, so one
+empty value — and it proves the Node's two copies are the same text, so one
 run speaks for all three.
 
 What is real: the function, its sentences, ``sha256sum`` as the pin check, and
@@ -28,8 +28,8 @@ from tools.podman_e2e.runner import require
 
 CASE_ID = "ACME-REJECT-ARB"
 
-MASTER = Path(__file__).resolve().parent.parent.parent / "modules" / "nginx.sh"
-WORKER = Path(__file__).resolve().parent.parent.parent / "gowave-node-auto.sh"
+PANEL = Path(__file__).resolve().parent.parent.parent / "modules" / "nginx.sh"
+NODE = Path(__file__).resolve().parent.parent.parent / "gowave-node-auto.sh"
 
 FIXTURE = "https://pebble.testbed.internal:14000/dir"
 STAGING = "https://acme-staging-v02.api.letsencrypt.org/directory"
@@ -38,7 +38,7 @@ ARBITRARY = "https://acme.attacker.example/directory"
 
 FUNCTION = re.compile(r"^validate_acme_server\(\) \{.*?^\}", re.MULTILINE | re.DOTALL)
 
-MASTER_SENTENCE = "Only 'https://acme-staging-v02.api.letsencrypt.org/directory'"
+PANEL_SENTENCE = "Only 'https://acme-staging-v02.api.letsencrypt.org/directory'"
 TEST_MODE_SENTENCE = "test-only ACME mode accepts only the pinned fixture endpoint"
 OPT_IN_SENTENCE = "the local ACME fixture endpoint is accepted only with GOWAVE_ACME_TEST_MODE=1"
 PIN_SENTENCE = "test-only ACME mode requires GOWAVE_ACME_TEST_CA_FILE and GOWAVE_ACME_TEST_CA_SHA256."
@@ -47,7 +47,7 @@ PIN_SENTENCE = "test-only ACME mode requires GOWAVE_ACME_TEST_CA_FILE and GOWAVE
 def _copies() -> List[Tuple[str, str]]:
     """The three function bodies, named by the file each one lives in."""
     found: List[Tuple[str, str]] = []
-    for path in (MASTER, WORKER):
+    for path in (PANEL, NODE):
         text = path.read_text(encoding="utf-8")
         for match in FUNCTION.finditer(text):
             found.append((path.name, match.group(0)))
@@ -56,11 +56,11 @@ def _copies() -> List[Tuple[str, str]]:
 
 def _run(directory: Path, server: str, *, test_mode: bool = False,
          ca_file: Path | None = None, ca_sha256: str = "") -> Tuple[int, str]:
-    """Call the Master copy with ``server`` and return its status and message."""
+    """Call the Panel copy with ``server`` and return its status and message."""
     script = "\n".join(
         [
             "set -Eeuo pipefail",
-            f"source {MASTER} >/dev/null 2>&1",
+            f"source {PANEL} >/dev/null 2>&1",
             'export GOWAVE_ACME_SERVER="$1"',
             f"export GOWAVE_ACME_TEST_MODE={'1' if test_mode else '0'}",
             'export GOWAVE_ACME_TEST_CA_FILE="${2:-}"',
@@ -101,13 +101,13 @@ def case_arbitrary_directory_is_refused(product: Any, context: Any) -> Dict[str,
         CASE_ID,
         len(copies) == 3,
         f"the product carries {len(copies)} validate_acme_server bod(ies) "
-        f"({', '.join(name for name, _ in copies)}), not the Master's one and the Worker's two",
+        f"({', '.join(name for name, _ in copies)}), not the Panel's one and the Node's two",
     )
     distinct = {body for _name, body in copies}
     require(
         CASE_ID,
         len(distinct) == 1,
-        "the Master and the Worker no longer validate the ACME directory with the same function, "
+        "the Panel and the Node no longer validate the ACME directory with the same function, "
         f"so a run of one copy says nothing about the other: {len(distinct)} distinct bodies",
     )
 
@@ -146,7 +146,7 @@ def case_arbitrary_directory_is_refused(product: Any, context: Any) -> Dict[str,
         )
     require(
         CASE_ID,
-        MASTER_SENTENCE in arbitrary_outside[1],
+        PANEL_SENTENCE in arbitrary_outside[1],
         f"an arbitrary URL outside the opt-in was refused with {arbitrary_outside[1]!r}, which does "
         "not name the two Let's Encrypt directories the product allows",
     )
@@ -203,5 +203,5 @@ def case_arbitrary_directory_is_refused(product: Any, context: Any) -> Dict[str,
         "pinned_endpoint": FIXTURE,
         "allowlisted_directories": f"{STAGING},{PRODUCTION}",
         "function_copies": len(copies),
-        "worker_copies_identical": str(len(distinct) == 1),
+        "node_copies_identical": str(len(distinct) == 1),
     }

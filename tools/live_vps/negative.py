@@ -104,7 +104,7 @@ def run_neg_04_dns_missing_aaaa() -> Dict[str, Any]:
 
 
 def run_neg_05_acme_install_failure(
-    master_ssh: SSHClient,
+    panel_ssh: SSHClient,
     lease_token: Optional[str] = None,
     *,
     panel_domain: str,
@@ -113,7 +113,7 @@ def run_neg_05_acme_install_failure(
     """NEG-05: ACME lineage guard / invalid ACME directory rejects installation before changing NGINX.
 
     The install under test is a mutation like any other, so it presents the
-    run's own lease: this suite holds the Master's mutation lock for the whole
+    run's own lease: this suite holds the Panel's mutation lock for the whole
     run, and an install without the lease is refused by that lock before it ever
     reads `GOWAVE_ACME_SERVER`. Measured in `run-20261120-112133-fb7bcb`: the
     probe reported FAIL while the host was answering the lock sentence, and the
@@ -132,7 +132,7 @@ def run_neg_05_acme_install_failure(
         "/opt/gowave-auto-nginx/gowave-auto.sh install "
         f"{shlex.quote(panel_domain)} {shlex.quote(reality_domain)} admin@example.com"
     )
-    r = master_ssh.run(
+    r = panel_ssh.run(
         bad_cmd,
         input_data=f"GOWAVE_LEASE: {lease_token}\n" if lease_token else None,
     )
@@ -158,9 +158,9 @@ def run_neg_05_acme_install_failure(
 
 
 
-def run_neg_06_nginx_syntax_corruption(master_ssh: SSHClient) -> Dict[str, Any]:
+def run_neg_06_nginx_syntax_corruption(panel_ssh: SSHClient) -> Dict[str, Any]:
     """NEG-06: Inject syntax corruption using an isolated, collision-free fixture."""
-    create = master_ssh.run("mktemp /etc/nginx/conf.d/neg06_corrupt.XXXXXX.conf")
+    create = panel_ssh.run("mktemp /etc/nginx/conf.d/neg06_corrupt.XXXXXX.conf")
     test_conf = create.stdout.strip()
     if not create.ok or not test_conf.startswith("/etc/nginx/conf.d/neg06_corrupt."):
         return {
@@ -170,11 +170,11 @@ def run_neg_06_nginx_syntax_corruption(master_ssh: SSHClient) -> Dict[str, Any]:
             "message": "Could not allocate isolated NGINX test fixture",
         }
 
-    write = master_ssh.run(
+    write = panel_ssh.run(
         f"printf '%s\\n' 'invalid_nginx_directive {{ broken;' > {shlex.quote(test_conf)}"
     )
     if not write.ok:
-        master_ssh.run(f"rm -f -- {shlex.quote(test_conf)}")
+        panel_ssh.run(f"rm -f -- {shlex.quote(test_conf)}")
         return {
             "scenario": "NEG-06",
             "name": "NGINX Config Syntax Corruption",
@@ -183,12 +183,12 @@ def run_neg_06_nginx_syntax_corruption(master_ssh: SSHClient) -> Dict[str, Any]:
         }
 
     try:
-        ok, out = verify_nginx_config_syntax(master_ssh)
+        ok, out = verify_nginx_config_syntax(panel_ssh)
         passed = (not ok) and "syntax is ok" not in out
     finally:
-        cleanup = master_ssh.run(f"rm -f -- {shlex.quote(test_conf)}")
+        cleanup = panel_ssh.run(f"rm -f -- {shlex.quote(test_conf)}")
 
-    clean_ok, _ = verify_nginx_config_syntax(master_ssh)
+    clean_ok, _ = verify_nginx_config_syntax(panel_ssh)
     return {
         "scenario": "NEG-06",
         "name": "NGINX Config Syntax Corruption",
@@ -198,25 +198,25 @@ def run_neg_06_nginx_syntax_corruption(master_ssh: SSHClient) -> Dict[str, Any]:
     }
 
 
-def run_neg_07_worker_node_service_stop(worker_ssh: SSHClient, panel_client: E2EPanelClient) -> Dict[str, Any]:
-    """NEG-07: A connected Worker is stopped and Panel reports it offline."""
+def run_neg_07_node_service_stop(node_ssh: SSHClient, panel_client: E2EPanelClient) -> Dict[str, Any]:
+    """NEG-07: A connected Node is stopped and Panel reports it offline."""
     initial = panel_client.get_nodes()
     initially_connected = any(
-        n.get("name") == "worker-1" and n.get("isConnected") is True for n in initial
+        n.get("name") == "node-1" and n.get("isConnected") is True for n in initial
     )
     if not initially_connected:
         return {
             "scenario": "NEG-07",
-            "name": "Worker Node Service Stop Detected by Panel",
+            "name": "Node Service Stop Detected by Panel",
             "status": "INCOMPLETE",
-            "message": "Worker was not connected before service-stop fault injection",
+            "message": "Node was not connected before service-stop fault injection",
         }
 
-    stop_result = worker_ssh.run("systemctl stop --no-ask-password gowave-node.service")
+    stop_result = node_ssh.run("systemctl stop --no-ask-password gowave-node.service")
     if not stop_result.ok:
         return {
             "scenario": "NEG-07",
-            "name": "Worker Node Service Stop Detected by Panel",
+            "name": "Node Service Stop Detected by Panel",
             "status": "FAIL",
             "message": "systemctl stop gowave-node.service failed",
         }
@@ -227,7 +227,7 @@ def run_neg_07_worker_node_service_stop(worker_ssh: SSHClient, panel_client: E2E
         try:
             nodes = panel_client.get_nodes()
             detected_offline = any(
-                n.get("name") == "worker-1" and n.get("isConnected") is False for n in nodes
+                n.get("name") == "node-1" and n.get("isConnected") is False for n in nodes
             )
         except Exception:
             pass
@@ -237,28 +237,28 @@ def run_neg_07_worker_node_service_stop(worker_ssh: SSHClient, panel_client: E2E
 
     return {
         "scenario": "NEG-07",
-        "name": "Worker Node Service Stop Detected by Panel",
+        "name": "Node Service Stop Detected by Panel",
         "status": "PASS" if detected_offline else "FAIL",
-        "message": "Panel detected Worker node offline after successful service stop",
+        "message": "Panel detected Remote node offline after successful service stop",
     }
 
 
-def run_neg_08_worker_node_service_recover(worker_ssh: SSHClient, panel_client: E2EPanelClient) -> Dict[str, Any]:
-    """NEG-08: Start Worker service successfully and observe reconnection."""
-    start_result = worker_ssh.run("systemctl start --no-ask-password gowave-node.service")
+def run_neg_08_node_service_recover(node_ssh: SSHClient, panel_client: E2EPanelClient) -> Dict[str, Any]:
+    """NEG-08: Start Node service successfully and observe reconnection."""
+    start_result = node_ssh.run("systemctl start --no-ask-password gowave-node.service")
     if not start_result.ok:
         return {
             "scenario": "NEG-08",
-            "name": "Worker Node Service Recovery",
+            "name": "Node Service Recovery",
             "status": "FAIL",
             "message": "systemctl start gowave-node.service failed",
         }
-    recovered = panel_client.poll_worker_ready("worker-1", timeout=60, poll_interval=3)
+    recovered = panel_client.poll_node_ready("node-1", timeout=60, poll_interval=3)
     return {
         "scenario": "NEG-08",
-        "name": "Worker Node Service Recovery",
+        "name": "Node Service Recovery",
         "status": "PASS" if recovered else "FAIL",
-        "message": "Worker recovered and reconnected in Panel after service restart",
+        "message": "Node recovered and reconnected in Panel after service restart",
     }
 
 def run_neg_09_subscription_absent_user_agent(panel_domain: str, short_uuid: str, ssl_context: ssl.SSLContext) -> Dict[str, Any]:
@@ -288,9 +288,9 @@ def run_neg_09_subscription_absent_user_agent(panel_domain: str, short_uuid: str
     }
 
 
-def run_neg_10_mtls_forged_certificate(master_ssh: SSHClient, worker_ip: str) -> Dict[str, Any]:
+def run_neg_10_mtls_forged_certificate(panel_ssh: SSHClient, node_ip: str) -> Dict[str, Any]:
     """NEG-10: A trusted server/SNI path rejects an untrusted client certificate."""
-    result = run_mtls_negative_tests(master_ssh, worker_ip)
+    result = run_mtls_negative_tests(panel_ssh, node_ip)
     rejected = result.get("untrusted_client_rejected") is True
     incomplete = result.get("untrusted_client_rejected") == "INCOMPLETE" or result.get("untrusted_client_rejected") is None
     return {
@@ -298,7 +298,7 @@ def run_neg_10_mtls_forged_certificate(master_ssh: SSHClient, worker_ip: str) ->
         "name": "mTLS Forged Client Certificate Handshake Rejection",
         "status": "PASS" if rejected else ("INCOMPLETE" if incomplete else "FAIL"),
         "message": (
-            "Worker rejected a self-signed client certificate while using the real derived SNI and trusted server CA"
+            "Node rejected a self-signed client certificate while using the real derived SNI and trusted server CA"
             if rejected else
             "Could not prove rejection of an untrusted client certificate on the valid SNI/server-trust path"
         ),
@@ -371,7 +371,7 @@ LEASE_STAGING_PATH = "/run/gowave-negative-lease"
 LEASE_FILE_PATH = "/run/lock/gowave-mutation-lease.json"
 
 
-def _stage_master_lease(ssh: SSHClient, lease_token: Optional[str]) -> Optional[str]:
+def _stage_panel_lease(ssh: SSHClient, lease_token: Optional[str]) -> Optional[str]:
     """Put the run's own lease in a root-only file; return the path, or None."""
     if not lease_token:
         return None
@@ -385,7 +385,7 @@ def _stage_master_lease(ssh: SSHClient, lease_token: Optional[str]) -> Optional[
 def _with_staged_lease(command: str, staged: Optional[str]) -> str:
     """Run a command with the staged lease as its first stdin line.
 
-    The suite holds the Master's mutation lock for the whole run, and a
+    The suite holds the Panel's mutation lock for the whole run, and a
     lifecycle command that mutates the host is refused by that lock before it
     reaches the guard the scenario is about. Presenting the run's own lease is
     what lets the case observe the product instead of the lock.
@@ -413,7 +413,7 @@ def _lease_holder_pid(ssh: SSHClient) -> Optional[int]:
 def _reap_stale_dispatch_holders(ssh: SSHClient) -> None:
     """Kill leftover dispatch processes that still hold the mutation lock.
 
-    The interrupted Worker dispatch targets an unroutable address, so its ssh
+    The interrupted Node dispatch targets an unroutable address, so its ssh
     child can outlive the killed process group until the TCP connect timeout
     expires, keeping the inherited lock descriptor open.
     """
@@ -439,7 +439,7 @@ true
 
 
 def run_neg_11_backup_corrupted_tar(
-    master_ssh: SSHClient,
+    panel_ssh: SSHClient,
     config: LiveVPSConfig,
     lease_token: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -447,9 +447,9 @@ def run_neg_11_backup_corrupted_tar(
     ts = int(time.time())
     archive = f"/tmp/neg11-corrupt-header-{ts}.tar.gz"
     name = "Backup Restore Corrupted Header Rejection"
-    staged = _stage_master_lease(master_ssh, lease_token)
+    staged = _stage_panel_lease(panel_ssh, lease_token)
     try:
-        created = master_ssh.run(
+        created = panel_ssh.run(
             f"{shlex.quote(BACKUP_SCRIPT)} backup --type panel {shlex.quote(archive)}",
             timeout=config.restore_timeout,
         )
@@ -461,7 +461,7 @@ def run_neg_11_backup_corrupted_tar(
                 "message": "Could not create the panel backup fixture",
             }
 
-        corrupted = master_ssh.run(
+        corrupted = panel_ssh.run(
             f"dd if=/dev/urandom of={shlex.quote(archive)} bs=512 count=1 conv=notrunc status=none"
         )
         if not corrupted.ok:
@@ -472,20 +472,20 @@ def run_neg_11_backup_corrupted_tar(
                 "message": "Could not corrupt the archive header fixture",
             }
 
-        db_before = _remote_sha256(master_ssh, PANEL_DB_PATH)
-        journal_before = _remote_sha256(master_ssh, RECOVERY_JOURNAL_PATH)
-        service_before = _service_active(master_ssh, "gowave.service")
+        db_before = _remote_sha256(panel_ssh, PANEL_DB_PATH)
+        journal_before = _remote_sha256(panel_ssh, RECOVERY_JOURNAL_PATH)
+        service_before = _service_active(panel_ssh, "gowave.service")
 
-        restore = master_ssh.run(
+        restore = panel_ssh.run(
             _with_staged_lease(
                 f"{shlex.quote(BACKUP_SCRIPT)} restore {shlex.quote(archive)}", staged
             ),
             timeout=config.restore_timeout,
         )
 
-        db_after = _remote_sha256(master_ssh, PANEL_DB_PATH)
-        journal_after = _remote_sha256(master_ssh, RECOVERY_JOURNAL_PATH)
-        service_after = _service_active(master_ssh, "gowave.service")
+        db_after = _remote_sha256(panel_ssh, PANEL_DB_PATH)
+        journal_after = _remote_sha256(panel_ssh, RECOVERY_JOURNAL_PATH)
+        service_after = _service_active(panel_ssh, "gowave.service")
 
         output = (restore.stdout or "") + (restore.stderr or "")
         rejected = (not restore.ok) and (
@@ -544,12 +544,12 @@ def run_neg_11_backup_corrupted_tar(
             "message": message,
         }
     finally:
-        master_ssh.run(f"rm -f -- {shlex.quote(archive)}")
-        _remove_staged_lease(master_ssh)
+        panel_ssh.run(f"rm -f -- {shlex.quote(archive)}")
+        _remove_staged_lease(panel_ssh)
 
 
 def run_neg_12_backup_corrupted_sqlite(
-    master_ssh: SSHClient,
+    panel_ssh: SSHClient,
     config: LiveVPSConfig,
     lease_token: Optional[str] = None,
 ) -> Dict[str, Any]:
@@ -558,9 +558,9 @@ def run_neg_12_backup_corrupted_sqlite(
     valid_archive = f"/tmp/neg12-valid-{ts}.tar.gz"
     corrupted_archive = f"/tmp/neg12-corrupt-db-{ts}.tar.gz"
     name = "Backup Restore Corrupted SQLite DB Integrity Check"
-    staged = _stage_master_lease(master_ssh, lease_token)
+    staged = _stage_panel_lease(panel_ssh, lease_token)
     try:
-        created = master_ssh.run(
+        created = panel_ssh.run(
             f"{shlex.quote(BACKUP_SCRIPT)} backup --type panel {shlex.quote(valid_archive)}",
             timeout=config.restore_timeout,
         )
@@ -609,7 +609,7 @@ with tarfile.open(src, "r:gz") as tar, tarfile.open(dst, "w:gz") as out:
             out.addfile(m)
 print("corrupted-db archive built")
 PY"""
-        built = master_ssh.run(build_script, timeout=config.restore_timeout)
+        built = panel_ssh.run(build_script, timeout=config.restore_timeout)
         if not built.ok:
             return {
                 "scenario": "NEG-12",
@@ -618,20 +618,20 @@ PY"""
                 "message": "Could not build a checksum-valid archive with a corrupted SQLite database",
             }
 
-        db_before = _remote_sha256(master_ssh, PANEL_DB_PATH)
-        journal_before = _remote_sha256(master_ssh, RECOVERY_JOURNAL_PATH)
-        service_before = _service_active(master_ssh, "gowave.service")
+        db_before = _remote_sha256(panel_ssh, PANEL_DB_PATH)
+        journal_before = _remote_sha256(panel_ssh, RECOVERY_JOURNAL_PATH)
+        service_before = _service_active(panel_ssh, "gowave.service")
 
-        restore = master_ssh.run(
+        restore = panel_ssh.run(
             _with_staged_lease(
                 f"{shlex.quote(BACKUP_SCRIPT)} restore {shlex.quote(corrupted_archive)}", staged
             ),
             timeout=config.restore_timeout,
         )
 
-        db_after = _remote_sha256(master_ssh, PANEL_DB_PATH)
-        journal_after = _remote_sha256(master_ssh, RECOVERY_JOURNAL_PATH)
-        service_after = _service_active(master_ssh, "gowave.service")
+        db_after = _remote_sha256(panel_ssh, PANEL_DB_PATH)
+        journal_after = _remote_sha256(panel_ssh, RECOVERY_JOURNAL_PATH)
+        service_after = _service_active(panel_ssh, "gowave.service")
 
         output = (restore.stdout or "") + (restore.stderr or "")
         rejected = (not restore.ok) and (
@@ -687,26 +687,26 @@ PY"""
         }
     finally:
         for path in (valid_archive, corrupted_archive):
-            master_ssh.run(f"rm -f -- {shlex.quote(path)}")
-        _remove_staged_lease(master_ssh)
+            panel_ssh.run(f"rm -f -- {shlex.quote(path)}")
+        _remove_staged_lease(panel_ssh)
 
 
-def run_neg_13_worker_deploy_interrupted_journal(
-    master_ssh: SSHClient,
+def run_neg_13_node_deploy_interrupted_journal(
+    panel_ssh: SSHClient,
     config: LiveVPSConfig,
     lease_token: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """NEG-13: an interrupted Worker dispatch must leave a non-COMMITTED recovery journal."""
+    """NEG-13: an interrupted Node dispatch must leave a non-COMMITTED recovery journal."""
     name = "Interrupted SSH Deployment Journal Integrity"
     node_name = "neg13-interrupt"
     known_hosts = "/root/.ssh/known_hosts"
     known_hosts_backup = "/tmp/neg13-known-hosts.bak"
     dummy_key = "/tmp/neg13-dummy-ed25519"
     log_path = "/tmp/neg13-node-add.log"
-    holder_before = _lease_holder_pid(master_ssh)
-    staged = _stage_master_lease(master_ssh, lease_token)
+    holder_before = _lease_holder_pid(panel_ssh)
+    staged = _stage_panel_lease(panel_ssh, lease_token)
 
-    state_before = _read_remote_state(master_ssh)
+    state_before = _read_remote_state(panel_ssh)
     if state_before is None:
         return {
             "scenario": "NEG-13",
@@ -715,16 +715,16 @@ def run_neg_13_worker_deploy_interrupted_journal(
             "message": "Could not snapshot state.json before the interrupted dispatch",
         }
 
-    journal_before = _read_remote_journal(master_ssh)
+    journal_before = _read_remote_journal(panel_ssh)
 
-    prepared = master_ssh.run(
+    prepared = panel_ssh.run(
         f"cp -p {shlex.quote(known_hosts)} {shlex.quote(known_hosts_backup)} && "
         f"rm -f {shlex.quote(dummy_key)} {shlex.quote(dummy_key)}.pub {shlex.quote(log_path)} && "
         f"ssh-keygen -q -t ed25519 -N '' -f {shlex.quote(dummy_key)} >/dev/null 2>&1 && "
         f"awk '{{print \"{NEG13_TARGET_IP}\" \" \" $1 \" \" $2}}' {shlex.quote(dummy_key)}.pub >> {shlex.quote(known_hosts)}"
     )
     if not prepared.ok:
-        master_ssh.run(
+        panel_ssh.run(
             f"rm -f {shlex.quote(dummy_key)} {shlex.quote(dummy_key)}.pub {shlex.quote(known_hosts_backup)}"
         )
         return {
@@ -740,10 +740,10 @@ def run_neg_13_worker_deploy_interrupted_journal(
             shlex.quote(value)
             for value in (
                 node_name, NEG13_TARGET_IP, "neg13-test.example.com", "neg13-reality.example.com",
-                config.worker_ssh_user, str(config.worker_ssh_port),
+                config.node_ssh_user, str(config.node_ssh_port),
             )
         )
-        start = master_ssh.run(
+        start = panel_ssh.run(
             f"cd {shlex.quote(GOWAVE_AUTO_DIR)} && "
             + _with_staged_lease(
                 f"nohup setsid ./gowave-auto.sh node add {add_args} "
@@ -761,13 +761,13 @@ def run_neg_13_worker_deploy_interrupted_journal(
                 "scenario": "NEG-13",
                 "name": name,
                 "status": "INCOMPLETE",
-                "message": "Could not start the Worker dispatch detached on Master",
+                "message": "Could not start the Node dispatch detached on Panel",
             }
 
         observed_state: Optional[str] = None
         deadline = time.time() + 180
         while time.time() < deadline:
-            journal = _read_remote_journal(master_ssh)
+            journal = _read_remote_journal(panel_ssh)
             if (
                 journal
                 and journal != journal_before
@@ -777,12 +777,12 @@ def run_neg_13_worker_deploy_interrupted_journal(
                 observed_state = journal.get("state")
                 if observed_state == "NODE_ADD_VERIFYING":
                     break
-            if not master_ssh.run(f"kill -0 {shlex.quote(pid)} 2>/dev/null").ok:
+            if not panel_ssh.run(f"kill -0 {shlex.quote(pid)} 2>/dev/null").ok:
                 break
             time.sleep(1)
 
         if observed_state != "NODE_ADD_VERIFYING":
-            master_ssh.run(f"kill -KILL -{shlex.quote(pid)} 2>/dev/null || true")
+            panel_ssh.run(f"kill -KILL -{shlex.quote(pid)} 2>/dev/null || true")
             return {
                 "scenario": "NEG-13",
                 "name": name,
@@ -791,25 +791,25 @@ def run_neg_13_worker_deploy_interrupted_journal(
                 "observed_journal_state": observed_state,
             }
 
-        master_ssh.run(
+        panel_ssh.run(
             f"kill -TERM -{pid} 2>/dev/null || true; sleep 1; kill -KILL -{pid} 2>/dev/null || true"
         )
-        group_alive = master_ssh.run(f"kill -0 -{pid} 2>/dev/null").ok
+        group_alive = panel_ssh.run(f"kill -0 -{pid} 2>/dev/null").ok
         # The lock stays held for the whole run by design, so what this scenario
         # has to show is that the killed dispatch left no holder of its own: the
         # lease file still names the run's holder, and the dispatch group is gone.
-        holder_after = _lease_holder_pid(master_ssh)
+        holder_after = _lease_holder_pid(panel_ssh)
         lock_kept_by_the_run = (
             holder_after is not None and holder_after == holder_before
         )
         if not lock_kept_by_the_run:
-            _reap_stale_dispatch_holders(master_ssh)
-            holder_after = _lease_holder_pid(master_ssh)
+            _reap_stale_dispatch_holders(panel_ssh)
+            holder_after = _lease_holder_pid(panel_ssh)
             lock_kept_by_the_run = holder_after is not None and holder_after == holder_before
 
-        journal_after = _read_remote_journal(master_ssh)
+        journal_after = _read_remote_journal(panel_ssh)
         post_kill_state = journal_after.get("state")
-        journal_valid = master_ssh.run(
+        journal_valid = panel_ssh.run(
             "PYTHONPATH=/opt/gowave-auto-nginx python3 - "
             f"{shlex.quote(RECOVERY_JOURNAL_PATH)} <<'PY'\n"
             "import json, sys\n"
@@ -817,13 +817,13 @@ def run_neg_13_worker_deploy_interrupted_journal(
             "validate_journal(json.load(open(sys.argv[1], encoding='utf-8')))\n"
             "PY"
         ).ok
-        rollback = master_ssh.run(
+        rollback = panel_ssh.run(
             "PYTHONPATH=/opt/gowave-auto-nginx python3 -c "
             "\"import sys; from modules.api_client import rollback_provisioning; "
             "sys.exit(0 if rollback_provisioning() else 1)\""
         )
-        rolled_back_state = _read_remote_journal(master_ssh).get("state")
-        state_after = _read_remote_state(master_ssh)
+        rolled_back_state = _read_remote_journal(panel_ssh).get("state")
+        state_after = _read_remote_state(panel_ssh)
         state_restored = state_after is not None and _state_payload(state_after) == _state_payload(state_before)
 
         interrupted = not group_alive
@@ -869,20 +869,20 @@ def run_neg_13_worker_deploy_interrupted_journal(
         }
     finally:
         kill_group = f"kill -KILL -{pid} 2>/dev/null || true; " if pid else ""
-        master_ssh.run(
+        panel_ssh.run(
             f"{kill_group}"
             f"if [ -f {shlex.quote(known_hosts_backup)} ]; then "
             f"cat {shlex.quote(known_hosts_backup)} > {shlex.quote(known_hosts)}; "
             f"rm -f {shlex.quote(known_hosts_backup)}; fi; "
             f"rm -f {shlex.quote(dummy_key)} {shlex.quote(dummy_key)}.pub {shlex.quote(log_path)}"
         )
-        _reap_stale_dispatch_holders(master_ssh)
-        _remove_staged_lease(master_ssh)
+        _reap_stale_dispatch_holders(panel_ssh)
+        _remove_staged_lease(panel_ssh)
 
 
-def run_neg_14_duplicate_worker_registration(
-    master_ssh: SSHClient,
-    worker_ip: str,
+def run_neg_14_duplicate_node_registration(
+    panel_ssh: SSHClient,
+    node_ip: str,
     config: LiveVPSConfig,
     panel_client: E2EPanelClient,
     lease_token: Optional[str] = None,
@@ -899,10 +899,10 @@ def run_neg_14_duplicate_worker_registration(
     The second address is pinned with a throwaway key first, because `node add`
     checks the pin before it reads `state.json`: without the pin that check
     refuses the call instead, and the case would pass for the wrong reason. The
-    pin is removed in `finally`, so the Master's `known_hosts` is left as found.
+    pin is removed in `finally`, so the Panel's `known_hosts` is left as found.
     """
     state_path = STATE_FILE_PATH
-    before_state = master_ssh.run(f"sha256sum {shlex.quote(state_path)}")
+    before_state = panel_ssh.run(f"sha256sum {shlex.quote(state_path)}")
     if not before_state.ok or not before_state.stdout.strip():
         return {"scenario": "NEG-14", "status": "INCOMPLETE",
                 "message": "Could not snapshot state.json before duplicate registration"}
@@ -928,27 +928,27 @@ def run_neg_14_duplicate_worker_registration(
         return identity
 
     # Read before the pin, so a Panel that cannot be inventoried leaves the
-    # Master's known_hosts untouched.
+    # Panel's known_hosts untouched.
     try:
         before_api = api_identity()
     except Exception as exc:
         return {"scenario": "NEG-14", "status": "INCOMPLETE",
                 "message": f"Could not snapshot Panel API identities: {type(exc).__name__}"}
 
-    known_hosts_before = master_ssh.run(
+    known_hosts_before = panel_ssh.run(
         f"sha256sum {shlex.quote(NEG14_KNOWN_HOSTS)} 2>/dev/null | awk '{{print $1}}'"
     ).stdout.strip()
 
     def restore_known_hosts() -> None:
-        """Put the Master's known_hosts back; idempotent, so any path may call it."""
-        master_ssh.run(
+        """Put the Panel's known_hosts back; idempotent, so any path may call it."""
+        panel_ssh.run(
             f"if [ -f {shlex.quote(NEG14_KNOWN_HOSTS_BACKUP)} ]; then "
             f"cat {shlex.quote(NEG14_KNOWN_HOSTS_BACKUP)} > {shlex.quote(NEG14_KNOWN_HOSTS)}; "
             f"rm -f {shlex.quote(NEG14_KNOWN_HOSTS_BACKUP)}; fi; "
             f"rm -f {shlex.quote(NEG14_DUMMY_KEY)} {shlex.quote(NEG14_DUMMY_KEY)}.pub"
         )
 
-    prepared = master_ssh.run(
+    prepared = panel_ssh.run(
         f"cp -p {shlex.quote(NEG14_KNOWN_HOSTS)} {shlex.quote(NEG14_KNOWN_HOSTS_BACKUP)} && "
         f"rm -f {shlex.quote(NEG14_DUMMY_KEY)} {shlex.quote(NEG14_DUMMY_KEY)}.pub && "
         f"ssh-keygen -q -t ed25519 -N '' -f {shlex.quote(NEG14_DUMMY_KEY)} >/dev/null 2>&1 && "
@@ -961,21 +961,21 @@ def run_neg_14_duplicate_worker_registration(
                 "message": "Could not pin a throwaway host key for the second address"}
 
     argv = [
-        "/opt/gowave-auto-nginx/gowave-auto.sh", "node", "add", "worker-1",
-        NEG14_SECOND_ADDRESS, config.worker_domain, config.worker_reality_domain,
-        config.worker_ssh_user, str(config.worker_ssh_port),
+        "/opt/gowave-auto-nginx/gowave-auto.sh", "node", "add", "node-1",
+        NEG14_SECOND_ADDRESS, config.node_domain, config.node_reality_domain,
+        config.node_ssh_user, str(config.node_ssh_port),
     ]
     add_cmd = " ".join(shlex.quote(value) for value in argv)
-    staged = _stage_master_lease(master_ssh, lease_token)
+    staged = _stage_panel_lease(panel_ssh, lease_token)
     try:
-        result = master_ssh.run(_with_staged_lease(add_cmd, staged), timeout=300)
+        result = panel_ssh.run(_with_staged_lease(add_cmd, staged), timeout=300)
     finally:
-        _remove_staged_lease(master_ssh)
+        _remove_staged_lease(panel_ssh)
         restore_known_hosts()
-    known_hosts_after = master_ssh.run(
+    known_hosts_after = panel_ssh.run(
         f"sha256sum {shlex.quote(NEG14_KNOWN_HOSTS)} 2>/dev/null | awk '{{print $1}}'"
     ).stdout.strip()
-    after_state = master_ssh.run(f"sha256sum {shlex.quote(state_path)}")
+    after_state = panel_ssh.run(f"sha256sum {shlex.quote(state_path)}")
     try:
         after_api = api_identity()
     except Exception as exc:
@@ -988,7 +988,7 @@ def run_neg_14_duplicate_worker_registration(
         and NEG14_DUPLICATE_REFUSAL in combined_output
         # The refusal has to name the address the record holds, or an operator
         # cannot tell which entry to remove and the sentence proves nothing.
-        and worker_ip in combined_output
+        and node_ip in combined_output
         and "Traceback" not in combined_output
     )
     state_unchanged = (
@@ -1002,10 +1002,10 @@ def run_neg_14_duplicate_worker_registration(
 
     return {
         "scenario": "NEG-14",
-        "name": "Duplicate Worker Registration Rejection Before API Mutation",
+        "name": "Duplicate Node Registration Rejection Before API Mutation",
         "status": "PASS" if passed else "FAIL",
         "explicit_duplicate_rejection": explicit_duplicate_rejection,
-        "recorded_address": worker_ip,
+        "recorded_address": node_ip,
         "attempted_address": NEG14_SECOND_ADDRESS,
         "known_hosts_restored": known_hosts_restored,
         "state_unchanged": state_unchanged,
@@ -1046,12 +1046,12 @@ def run_neg_15_panel_api_forged_jwt(panel_domain: str, ssl_context: ssl.SSLConte
 
 def run_negative_suite(
     config: LiveVPSConfig,
-    master_ssh: Optional[SSHClient] = None,
-    worker_ssh: Optional[SSHClient] = None,
+    panel_ssh: Optional[SSHClient] = None,
+    node_ssh: Optional[SSHClient] = None,
     panel_client: Optional[E2EPanelClient] = None,
     short_uuid: Optional[str] = None,
     ssl_context: Optional[ssl.SSLContext] = None,
-    master_lease_token: Optional[str] = None,
+    panel_lease_token: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Execute all 15 negative scenarios in sequence.
     If TEST_NEGATIVE_SUITE is false, all cases are marked SKIP and overall status is INCOMPLETE.
@@ -1082,12 +1082,12 @@ def run_negative_suite(
     scenarios.append(run_neg_04_dns_missing_aaaa())
 
     # Execute live / mock scenarios
-    if master_ssh:
+    if panel_ssh:
         neg05 = run_neg_05_acme_install_failure(
-            master_ssh,
-            lease_token=master_lease_token,
-            panel_domain=config.master_panel_domain,
-            reality_domain=config.master_reality_domain,
+            panel_ssh,
+            lease_token=panel_lease_token,
+            panel_domain=config.panel_domain,
+            reality_domain=config.panel_reality_domain,
         )
         scenarios.append(neg05)
         if neg05.get("status") != "PASS":
@@ -1105,7 +1105,7 @@ def run_negative_suite(
                 "failed_count": failed_count,
                 "skipped_count": 0,
             }
-        neg06 = run_neg_06_nginx_syntax_corruption(master_ssh)
+        neg06 = run_neg_06_nginx_syntax_corruption(panel_ssh)
         scenarios.append(neg06)
         if neg06.get("cleanup_ok") is False:
             for index in range(7, 16):
@@ -1118,58 +1118,58 @@ def run_negative_suite(
             return {"status": "FAIL", "scenarios": scenarios, "passed_count": passed_count,
                     "failed_count": failed_count, "skipped_count": 0}
     else:
-        scenarios.append({"scenario": "NEG-05", "status": "SKIP", "message": "No Master SSH"})
-        scenarios.append({"scenario": "NEG-06", "status": "SKIP", "message": "No Master SSH"})
+        scenarios.append({"scenario": "NEG-05", "status": "SKIP", "message": "No Panel SSH"})
+        scenarios.append({"scenario": "NEG-06", "status": "SKIP", "message": "No Panel SSH"})
 
-    if worker_ssh and panel_client:
-        neg07 = run_neg_07_worker_node_service_stop(worker_ssh, panel_client)
+    if node_ssh and panel_client:
+        neg07 = run_neg_07_node_service_stop(node_ssh, panel_client)
         scenarios.append(neg07)
-        neg08 = run_neg_08_worker_node_service_recover(worker_ssh, panel_client)
+        neg08 = run_neg_08_node_service_recover(node_ssh, panel_client)
         scenarios.append(neg08)
         if neg08.get("status") != "PASS":
             for index in range(9, 16):
                 scenarios.append({
                     "scenario": f"NEG-{index:02d}", "status": "INCOMPLETE",
-                    "message": "Skipped because Worker service recovery failed; dependent live cases are unsafe",
+                    "message": "Skipped because Node service recovery failed; dependent live cases are unsafe",
                 })
             passed_count = sum(1 for item in scenarios if item.get("status") == "PASS")
             failed_count = sum(1 for item in scenarios if item.get("status") == "FAIL")
             return {"status": "FAIL", "scenarios": scenarios, "passed_count": passed_count,
                     "failed_count": failed_count, "skipped_count": 0}
     else:
-        scenarios.append({"scenario": "NEG-07", "status": "SKIP", "message": "No Worker SSH / Panel"})
-        scenarios.append({"scenario": "NEG-08", "status": "SKIP", "message": "No Worker SSH / Panel"})
+        scenarios.append({"scenario": "NEG-07", "status": "SKIP", "message": "No Node SSH / Panel"})
+        scenarios.append({"scenario": "NEG-08", "status": "SKIP", "message": "No Node SSH / Panel"})
 
     if short_uuid and ssl_context:
-        scenarios.append(run_neg_09_subscription_absent_user_agent(config.master_panel_domain, short_uuid, ssl_context))
+        scenarios.append(run_neg_09_subscription_absent_user_agent(config.panel_domain, short_uuid, ssl_context))
     else:
         scenarios.append({"scenario": "NEG-09", "status": "SKIP", "message": "No shortUuid / ssl_context"})
 
-    if master_ssh:
-        scenarios.append(run_neg_10_mtls_forged_certificate(master_ssh, config.worker_ip))
-        scenarios.append(run_neg_11_backup_corrupted_tar(master_ssh, config, lease_token=master_lease_token))
-        scenarios.append(run_neg_12_backup_corrupted_sqlite(master_ssh, config, lease_token=master_lease_token))
+    if panel_ssh:
+        scenarios.append(run_neg_10_mtls_forged_certificate(panel_ssh, config.node_ip))
+        scenarios.append(run_neg_11_backup_corrupted_tar(panel_ssh, config, lease_token=panel_lease_token))
+        scenarios.append(run_neg_12_backup_corrupted_sqlite(panel_ssh, config, lease_token=panel_lease_token))
         scenarios.append(
-            run_neg_13_worker_deploy_interrupted_journal(
-                master_ssh, config, lease_token=master_lease_token
+            run_neg_13_node_deploy_interrupted_journal(
+                panel_ssh, config, lease_token=panel_lease_token
             )
         )
     else:
         for sid in ("NEG-10", "NEG-11", "NEG-12", "NEG-13"):
-            scenarios.append({"scenario": sid, "status": "SKIP", "message": "No Master SSH"})
+            scenarios.append({"scenario": sid, "status": "SKIP", "message": "No Panel SSH"})
 
-    if master_ssh and panel_client:
+    if panel_ssh and panel_client:
         scenarios.append(
-            run_neg_14_duplicate_worker_registration(
-                master_ssh, config.worker_ip, config, panel_client,
-                lease_token=master_lease_token,
+            run_neg_14_duplicate_node_registration(
+                panel_ssh, config.node_ip, config, panel_client,
+                lease_token=panel_lease_token,
             )
         )
     else:
-        scenarios.append({"scenario": "NEG-14", "status": "SKIP", "message": "No Master SSH / Panel"})
+        scenarios.append({"scenario": "NEG-14", "status": "SKIP", "message": "No Panel SSH / Panel"})
 
     if ssl_context:
-        scenarios.append(run_neg_15_panel_api_forged_jwt(config.master_panel_domain, ssl_context))
+        scenarios.append(run_neg_15_panel_api_forged_jwt(config.panel_domain, ssl_context))
     else:
         scenarios.append({"scenario": "NEG-15", "status": "SKIP", "message": "No ssl_context"})
 

@@ -93,18 +93,18 @@ class TestVisionConfigCase(unittest.TestCase):
     def test_the_four_combinations_are_accepted_and_restated(self):
         evidence = vision.case_config_contract(context(self))
         self.assertEqual(evidence["combinations"], 4)
-        self.assertEqual(evidence["master_only_vision"], vision.MASTER_VISION_DOMAIN)
-        self.assertEqual(evidence["worker_only_vision"], vision.WORKER_VISION_DOMAIN)
-        self.assertEqual(evidence["neither_master_vision"], "absent")
+        self.assertEqual(evidence["panel_only_vision"], vision.PANEL_VISION_DOMAIN)
+        self.assertEqual(evidence["node_only_vision"], vision.NODE_VISION_DOMAIN)
+        self.assertEqual(evidence["neither_panel_vision"], "absent")
         self.assertEqual(evidence["duplicate_classes"], 8)
         self.assertEqual(evidence["runner_returncode"], 1)
         self.assertIn("Config parse error", evidence["runner_message"])
 
     def test_the_field_clause_fails_when_the_parser_drops_a_domain(self):
-        dropped = SimpleNamespace(master_vision_domain=None, worker_vision_domain=None)
+        dropped = SimpleNamespace(panel_vision_domain=None, node_vision_domain=None)
         with mock.patch.object(vision, "load_config", lambda path: dropped):
             message = failure(lambda: vision.case_config_contract(context(self)))
-        assert_guard(message, "the master-only configuration parsed MASTER_VISION_DOMAIN")
+        assert_guard(message, "the panel-only configuration parsed PANEL_VISION_DOMAIN")
 
     def test_the_duplicate_clause_fails_when_the_parser_accepts_a_duplicate(self):
         def permissive(path: Path):
@@ -114,8 +114,8 @@ class TestVisionConfigCase(unittest.TestCase):
                 if "=" in line
             )
             return SimpleNamespace(
-                master_vision_domain=values.get("MASTER_VISION_DOMAIN"),
-                worker_vision_domain=values.get("WORKER_VISION_DOMAIN"),
+                panel_vision_domain=values.get("PANEL_VISION_DOMAIN"),
+                node_vision_domain=values.get("NODE_VISION_DOMAIN"),
             )
 
         with mock.patch.object(vision, "load_config", permissive):
@@ -160,21 +160,21 @@ class TestVisionGateCase(unittest.TestCase):
     def test_the_four_combinations_pair_the_gate_with_the_host(self):
         evidence = vision.case_port_gate(context(self))
         self.assertEqual(evidence["combinations"], 4)
-        self.assertFalse(evidence["master_only_master_gate"])
-        self.assertTrue(evidence["master_only_worker_gate"])
-        self.assertTrue(evidence["worker_only_master_gate"])
-        self.assertFalse(evidence["worker_only_worker_gate"])
+        self.assertFalse(evidence["panel_only_panel_gate"])
+        self.assertTrue(evidence["panel_only_node_gate"])
+        self.assertTrue(evidence["node_only_panel_gate"])
+        self.assertFalse(evidence["node_only_node_gate"])
         self.assertEqual(evidence["both_gates"], "False/False")
         self.assertEqual(evidence["neither_gates"], "True/True")
-        self.assertEqual(evidence["master_only_status"], "FAIL")
+        self.assertEqual(evidence["panel_only_status"], "FAIL")
         self.assertEqual(evidence["unowed_vision_ports_status"], "PASS")
         self.assertEqual(evidence["default_port_status"], "FAIL")
 
     def test_the_configured_host_clause_fails_when_the_ports_are_never_required(self):
         def accepts_everything(verdict, config, kwargs):
             verdict.update(
-                master_gate_ok=True, worker_gate_ok=True, master_gate_errors=[],
-                worker_gate_errors=[], status="PASS",
+                panel_gate_ok=True, node_gate_ok=True, panel_gate_errors=[],
+                node_gate_errors=[], status="PASS",
             )
             return verdict
 
@@ -185,48 +185,48 @@ class TestVisionGateCase(unittest.TestCase):
 
     def test_the_unconfigured_host_clause_fails_when_the_set_is_widened_to_the_run(self):
         def widened(verdict, config, kwargs):
-            if ports(kwargs["worker_baseline"]) & VISION_PORTS and (
-                config.master_vision_domain or config.worker_vision_domain
+            if ports(kwargs["node_baseline"]) & VISION_PORTS and (
+                config.panel_vision_domain or config.node_vision_domain
             ):
-                verdict["worker_gate_ok"] = False
-                verdict["worker_gate_errors"] = ["port 8444 is in use"]
+                verdict["node_gate_ok"] = False
+                verdict["node_gate_errors"] = ["port 8444 is in use"]
                 verdict["status"] = "FAIL"
             return verdict
 
         assert_guard(
             self.failure_with(widened),
-            "the Worker owes no Vision ports, but the gate refused it",
+            "the Node owes no Vision ports, but the gate refused it",
         )
 
-    def test_the_worker_clause_fails_when_only_the_master_is_consulted(self):
-        def master_only(verdict, config, kwargs):
-            verdict["worker_gate_ok"] = True
-            verdict["worker_gate_errors"] = []
-            verdict["status"] = "PASS" if verdict["master_gate_ok"] else "FAIL"
+    def test_the_node_clause_fails_when_only_the_panel_is_consulted(self):
+        def panel_only(verdict, config, kwargs):
+            verdict["node_gate_ok"] = True
+            verdict["node_gate_errors"] = []
+            verdict["status"] = "PASS" if verdict["panel_gate_ok"] else "FAIL"
             return verdict
 
         assert_guard(
-            self.failure_with(master_only),
-            "the Worker holds 8444 and 9444 while its own Vision domain is configured",
+            self.failure_with(panel_only),
+            "the Node holds 8444 and 9444 while its own Vision domain is configured",
         )
 
-    def test_the_exempt_master_clause_fails_when_the_master_is_always_held(self):
+    def test_the_exempt_panel_clause_fails_when_the_panel_is_always_held(self):
         def always_held(verdict, config, kwargs):
-            if ports(kwargs["master_baseline"]) & VISION_PORTS:
-                verdict["master_gate_ok"] = False
-                verdict["master_gate_errors"] = ["port 8444 is in use"]
+            if ports(kwargs["panel_baseline"]) & VISION_PORTS:
+                verdict["panel_gate_ok"] = False
+                verdict["panel_gate_errors"] = ["port 8444 is in use"]
                 verdict["status"] = "FAIL"
             return verdict
 
         assert_guard(
             self.failure_with(always_held),
-            "the Master owes no Vision ports, but the gate refused it",
+            "the Panel owes no Vision ports, but the gate refused it",
         )
 
     def test_the_disabled_clause_fails_when_the_ports_are_demanded_while_off(self):
         def demands_when_off(verdict, config, kwargs):
-            if not config.master_vision_domain and not config.worker_vision_domain:
-                for host, key in (("master_baseline", "master"), ("worker_baseline", "worker")):
+            if not config.panel_vision_domain and not config.node_vision_domain:
+                for host, key in (("panel_baseline", "panel"), ("node_baseline", "node")):
                     if ports(kwargs[host]) & VISION_PORTS:
                         verdict[f"{key}_gate_ok"] = False
                         verdict[f"{key}_gate_errors"] = ["port 8444 is in use"]
@@ -240,7 +240,7 @@ class TestVisionGateCase(unittest.TestCase):
 
     def test_the_port_naming_clause_fails_when_the_refusal_names_no_port(self):
         def unnamed(verdict, config, kwargs):
-            for key in ("master", "worker"):
+            for key in ("panel", "node"):
                 if verdict[f"{key}_gate_ok"] is False:
                     verdict[f"{key}_gate_errors"] = ["a required port is in use"]
             return verdict
@@ -262,10 +262,10 @@ class TestVisionGateCase(unittest.TestCase):
 
     def test_the_sharp_clause_fails_when_the_gate_reads_the_neighbours_manifest(self):
         def neighbour(verdict, config, kwargs):
-            if config.master_vision_domain and not ports(kwargs["master_baseline"]) & VISION_PORTS:
-                if ports(kwargs["worker_baseline"]) & VISION_PORTS:
-                    verdict["worker_gate_ok"] = False
-                    verdict["worker_gate_errors"] = ["port 8444 is in use"]
+            if config.panel_vision_domain and not ports(kwargs["panel_baseline"]) & VISION_PORTS:
+                if ports(kwargs["node_baseline"]) & VISION_PORTS:
+                    verdict["node_gate_ok"] = False
+                    verdict["node_gate_errors"] = ["port 8444 is in use"]
                     verdict["status"] = "FAIL"
             return verdict
 
@@ -276,14 +276,14 @@ class TestVisionGateCase(unittest.TestCase):
 
     def test_the_default_set_clause_fails_when_the_exempt_host_is_exempt_from_all(self):
         def exempt(verdict, config, kwargs):
-            if not config.worker_vision_domain:
-                verdict["worker_gate_ok"] = True
-                verdict["worker_gate_errors"] = []
-            if not config.master_vision_domain:
-                verdict["master_gate_ok"] = True
-                verdict["master_gate_errors"] = []
+            if not config.node_vision_domain:
+                verdict["node_gate_ok"] = True
+                verdict["node_gate_errors"] = []
+            if not config.panel_vision_domain:
+                verdict["panel_gate_ok"] = True
+                verdict["panel_gate_errors"] = []
             verdict["status"] = (
-                "PASS" if verdict["master_gate_ok"] and verdict["worker_gate_ok"] else "FAIL"
+                "PASS" if verdict["panel_gate_ok"] and verdict["node_gate_ok"] else "FAIL"
             )
             return verdict
 
@@ -293,22 +293,22 @@ class TestVisionGateCase(unittest.TestCase):
         )
 
 
-def cluster(master: int, worker: int = 0, *, hosts_for_master=None, extra_hosts=()) -> dict:
+def cluster(panel: int, node: int = 0, *, hosts_for_panel=None, extra_hosts=()) -> dict:
     """A Panel cluster whose node and host records carry the counts asked for."""
     records = [{
-        "name": "local-node", "uuid": "master-uuid",
-        "inbounds": [f"master-{index}" for index in range(master)],
+        "name": "local-node", "uuid": "panel-uuid",
+        "inbounds": [f"panel-{index}" for index in range(panel)],
     }]
-    hosts = [{"inbound": f"master-{index}", "nodes": ["master-uuid"]} for index in range(master)]
-    if worker:
+    hosts = [{"inbound": f"panel-{index}", "nodes": ["panel-uuid"]} for index in range(panel)]
+    if node:
         records.append({
-            "name": "worker-1", "uuid": "worker-uuid",
-            "inbounds": [f"worker-{index}" for index in range(worker)],
+            "name": "node-1", "uuid": "node-uuid",
+            "inbounds": [f"node-{index}" for index in range(node)],
         })
-        hosts += [{"inbound": f"worker-{index}", "nodes": ["worker-uuid"]} for index in range(worker)]
-    if hosts_for_master is not None:
-        hosts = [host for host in hosts if host["nodes"] != ["master-uuid"]]
-        hosts = list(hosts_for_master) + hosts
+        hosts += [{"inbound": f"node-{index}", "nodes": ["node-uuid"]} for index in range(node)]
+    if hosts_for_panel is not None:
+        hosts = [host for host in hosts if host["nodes"] != ["panel-uuid"]]
+        hosts = list(hosts_for_panel) + hosts
     hosts = list(hosts) + list(extra_hosts)
     return {
         "nodes": {"status": 200, "records": records},
@@ -316,8 +316,8 @@ def cluster(master: int, worker: int = 0, *, hosts_for_master=None, extra_hosts=
     }
 
 
-MASTER = ("master", "local-node", 5)
-WORKER = ("worker", "worker-1", 4)
+PANEL = ("panel", "local-node", 5)
+NODE = ("node", "node-1", 4)
 
 
 class TestEndpointContract(unittest.TestCase):
@@ -334,18 +334,18 @@ class TestEndpointContract(unittest.TestCase):
 
     def test_a_cluster_that_declares_the_combination_passes(self):
         evidence = vision.endpoint_contract(
-            "NGX-04", cluster(5, 4), (MASTER, WORKER), 2, 18,
+            "NGX-04", cluster(5, 4), (PANEL, NODE), 2, 18,
         )
-        self.assertEqual(evidence["master_inbounds"], 5)
-        self.assertEqual(evidence["master_hosts"], 5)
-        self.assertEqual(evidence["worker_inbounds"], 4)
-        self.assertEqual(evidence["worker_hosts"], 4)
+        self.assertEqual(evidence["panel_inbounds"], 5)
+        self.assertEqual(evidence["panel_hosts"], 5)
+        self.assertEqual(evidence["node_inbounds"], 4)
+        self.assertEqual(evidence["node_hosts"], 4)
         self.assertEqual(evidence["endpoints"], 9)
         self.assertEqual(evidence["runtime_cases"], 18)
 
     def test_a_single_node_cluster_is_read_without_a_name(self):
         evidence = vision.endpoint_contract(
-            "NGX-04", cluster(5), (("master", None, 5),), 2, 10,
+            "NGX-04", cluster(5), (("panel", None, 5),), 2, 10,
         )
         self.assertEqual(evidence["endpoints"], 5)
 
@@ -353,7 +353,7 @@ class TestEndpointContract(unittest.TestCase):
         broken = cluster(5)
         broken["nodes"]["status"] = 502
         message = failure(
-            lambda: vision.endpoint_contract("NGX-04", broken, (("master", None, 5),), 2, 10)
+            lambda: vision.endpoint_contract("NGX-04", broken, (("panel", None, 5),), 2, 10)
         )
         assert_guard(message, "GET /api/nodes returned 502")
 
@@ -361,43 +361,43 @@ class TestEndpointContract(unittest.TestCase):
         misnamed = cluster(5)
         misnamed["nodes"]["records"][0]["name"] = "some-other-node"
         message = failure(
-            lambda: vision.endpoint_contract("NGX-04", misnamed, (MASTER,), 2, 10)
+            lambda: vision.endpoint_contract("NGX-04", misnamed, (PANEL,), 2, 10)
         )
         assert_guard(message, "the Panel reports no node 'local-node'")
 
     def test_the_inbound_count_fails_when_a_node_carries_the_wrong_number(self):
         message = failure(
             lambda: vision.endpoint_contract(
-                "NGX-04", cluster(5, 5), (MASTER, WORKER), 2, 18,
+                "NGX-04", cluster(5, 5), (PANEL, NODE), 2, 18,
             )
         )
-        assert_guard(message, "worker runs 5 inbounds, expected 4")
+        assert_guard(message, "node runs 5 inbounds, expected 4")
 
     def test_the_host_count_fails_when_an_inbound_publishes_no_host(self):
-        short = cluster(5, hosts_for_master=[
-            {"inbound": f"master-{index}", "nodes": ["master-uuid"]} for index in range(4)
+        short = cluster(5, hosts_for_panel=[
+            {"inbound": f"panel-{index}", "nodes": ["panel-uuid"]} for index in range(4)
         ])
         message = failure(
-            lambda: vision.endpoint_contract("NGX-04", short, (MASTER,), 2, 10)
+            lambda: vision.endpoint_contract("NGX-04", short, (PANEL,), 2, 10)
         )
-        assert_guard(message, "master publishes 4 hosts, expected one per inbound (5)")
+        assert_guard(message, "panel publishes 4 hosts, expected one per inbound (5)")
 
     def test_the_stray_clause_fails_when_a_host_names_an_inbound_the_node_lacks(self):
         strayed = cluster(5, extra_hosts=(
-            {"inbound": "someone-else", "nodes": ["master-uuid"]},
+            {"inbound": "someone-else", "nodes": ["panel-uuid"]},
         ))
         strayed["hosts"]["records"] = [
-            host for host in strayed["hosts"]["records"] if host["inbound"] != "master-4"
+            host for host in strayed["hosts"]["records"] if host["inbound"] != "panel-4"
         ]
         message = failure(
-            lambda: vision.endpoint_contract("NGX-04", strayed, (MASTER,), 2, 10)
+            lambda: vision.endpoint_contract("NGX-04", strayed, (PANEL,), 2, 10)
         )
         assert_guard(message, "publish an inbound the node does not run")
 
     def test_the_total_clause_fails_when_the_two_nodes_disagree(self):
         message = failure(
             lambda: vision.endpoint_contract(
-                "NGX-04", cluster(5, 4), (MASTER, WORKER), 2, 17,
+                "NGX-04", cluster(5, 4), (PANEL, NODE), 2, 17,
             )
         )
         assert_guard(message, "which do not multiply to it")

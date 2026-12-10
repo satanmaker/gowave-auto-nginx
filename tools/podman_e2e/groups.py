@@ -44,7 +44,7 @@ GROUP_CASES: Dict[str, Dict[str, Tuple[str, ...]]] = {
             "MN-RESTART",
             "MN-RESTORE",
             "MN-BACKUP-BAD",
-            "NGX-WORKER-ACME80",
+            "NGX-NODE-ACME80",
         ),
     },
 }

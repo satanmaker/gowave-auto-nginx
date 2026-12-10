@@ -108,9 +108,9 @@ class TestLocalOperator(unittest.TestCase):
             self.assertEqual(_run_runner(["python3", "test_live_vps.py"], Path("/tmp")), 23)
 
     def test_temporary_authorized_key_disables_forwarding_and_pty(self):
-        line = _public_key_line(FakeKey(), "gowave-e2e:run:master:marker")
+        line = _public_key_line(FakeKey(), "gowave-e2e:run:panel:marker")
         self.assertTrue(line.startswith("restrict ssh-ed25519 "))
-        self.assertTrue(line.endswith(" gowave-e2e:run:master:marker"))
+        self.assertTrue(line.endswith(" gowave-e2e:run:panel:marker"))
 
     def test_fingerprint_is_openssh_sha256_format(self):
         import hashlib
@@ -121,35 +121,35 @@ class TestLocalOperator(unittest.TestCase):
 
     def test_expiry_script_removes_only_matching_authorized_key(self):
         script = _remote_cleanup_script(
-            "run-20261109-abcd1234", "gowave-e2e:run-20261109-abcd1234:master:deadbeef",
-            "MASTER", True, True, 0o600,
+            "run-20261109-abcd1234", "gowave-e2e:run-20261109-abcd1234:panel:deadbeef",
+            "PANEL", True, True, 0o600,
         )
         self.assertIn("awk -v marker=\"$MARKER\"", script)
         self.assertIn("index($0, marker) == 0", script)
-        self.assertIn("gowave-e2e-key-expiry-run-20261109-abcd1234-master.timer", script)
+        self.assertIn("gowave-e2e-key-expiry-run-20261109-abcd1234-panel.timer", script)
         self.assertIn("chmod 0600", script)
 
-    def test_config_builder_writes_mode_0600_and_master_only_vision(self):
+    def test_config_builder_writes_mode_0600_and_panel_only_vision(self):
         template = ROOT / "tools" / "live_vps_config.env.example"
         values = {
-            "MASTER_IP": "93.184.216.34",
-            "MASTER_PANEL_DOMAIN": "panel.example.net",
-            "MASTER_REALITY_DOMAIN": "reality.example.net",
-            "MASTER_VISION_DOMAIN": "vision.example.net",
-            "WORKER_VISION_DOMAIN": "worker-vision.example.org",
-            "MASTER_SSH_PORT": "2222",
-            "MASTER_SSH_USER": "root",
-            "WORKER_IP": "93.184.216.35",
-            "WORKER_DOMAIN": "worker.example.org",
-            "WORKER_REALITY_DOMAIN": "worker-reality.example.org",
-            "WORKER_SSH_PORT": "22",
-            "WORKER_SSH_USER": "root",
-            "SSH_KEY_PATH": "/tmp/master-key",
-            "SSH_KNOWN_HOSTS": "/tmp/master-known-hosts",
-            "MASTER_SSH_KEY_PATH": "/tmp/master-key",
-            "WORKER_SSH_KEY_PATH": "/tmp/worker-key",
-            "MASTER_KNOWN_HOSTS_PATH": "/tmp/master-known-hosts",
-            "WORKER_KNOWN_HOSTS_PATH": "/tmp/worker-known-hosts",
+            "PANEL_IP": "93.184.216.34",
+            "PANEL_DOMAIN": "panel.example.net",
+            "PANEL_REALITY_DOMAIN": "reality.example.net",
+            "PANEL_VISION_DOMAIN": "vision.example.net",
+            "NODE_VISION_DOMAIN": "node-vision.example.org",
+            "PANEL_SSH_PORT": "2222",
+            "PANEL_SSH_USER": "root",
+            "NODE_IP": "93.184.216.35",
+            "NODE_DOMAIN": "node.example.org",
+            "NODE_REALITY_DOMAIN": "node-reality.example.org",
+            "NODE_SSH_PORT": "22",
+            "NODE_SSH_USER": "root",
+            "SSH_KEY_PATH": "/tmp/panel-key",
+            "SSH_KNOWN_HOSTS": "/tmp/panel-known-hosts",
+            "PANEL_SSH_KEY_PATH": "/tmp/panel-key",
+            "NODE_SSH_KEY_PATH": "/tmp/node-key",
+            "PANEL_KNOWN_HOSTS_PATH": "/tmp/panel-known-hosts",
+            "NODE_KNOWN_HOSTS_PATH": "/tmp/node-known-hosts",
             "ACME_MODE": "staging",
             "ADMIN_EMAIL": "admin@example.net",
         }
@@ -158,8 +158,8 @@ class TestLocalOperator(unittest.TestCase):
             _build_config(template, output, values)
             self.assertEqual(output.stat().st_mode & 0o777, 0o600)
             content = output.read_text(encoding="utf-8")
-            self.assertIn("MASTER_VISION_DOMAIN=vision.example.net", content)
-            self.assertIn("WORKER_VISION_DOMAIN=worker-vision.example.org", content)
+            self.assertIn("PANEL_VISION_DOMAIN=vision.example.net", content)
+            self.assertIn("NODE_VISION_DOMAIN=node-vision.example.org", content)
             self.assertNotIn("PASSWORD", content.upper())
 
     def test_runner_command_selects_preflight_mode(self):
@@ -178,7 +178,7 @@ class TestOperatorSecurityLifecycle(unittest.TestCase):
     """Controller scenarios 3-8: confirmation, bootstrap, revocation, and its record."""
 
     @staticmethod
-    def _target(label="MASTER", host="203.0.113.10"):
+    def _target(label="PANEL", host="203.0.113.10"):
         return {
             "host": host, "port": 22, "user": "root",
             "key_path": "/tmp/key", "known_hosts": "/tmp/known_hosts",
@@ -201,7 +201,7 @@ class TestOperatorSecurityLifecycle(unittest.TestCase):
         self.assertTrue(evidence["revocation_script_present"])
         self.assertFalse(evidence["key_present"])
         self.assertFalse(evidence["timer_active"])
-        self.assertEqual(evidence["timer_unit"], "gowave-e2e-key-expiry-run-test-master.timer")
+        self.assertEqual(evidence["timer_unit"], "gowave-e2e-key-expiry-run-test-panel.timer")
         self.assertEqual(evidence["expiry_deadline_utc"], "2026-11-12 02:00:00 UTC")
         client_cls.return_value.close.assert_called_once()
 
@@ -234,7 +234,7 @@ class TestOperatorSecurityLifecycle(unittest.TestCase):
             (True, "temporary SSH key removed and expiry timer disabled", {"key_present": False}),
         ]
         results, ok = _revoke_all([
-            self._target("MASTER"), self._target("WORKER", "203.0.113.20"),
+            self._target("PANEL"), self._target("NODE", "203.0.113.20"),
         ])
         self.assertFalse(ok)
         self.assertEqual(cleanup.call_count, 2)
@@ -341,7 +341,7 @@ class TestOperatorSecurityLifecycle(unittest.TestCase):
                 patch("builtins.input", return_value=fingerprint), \
                 patch("live_vps.operator.getpass.getpass", return_value="password"):
             return _bootstrap_one(
-                label="MASTER", host="203.0.113.10", port=22, username="root",
+                label="PANEL", host="203.0.113.10", port=22, username="root",
                 run_id="run-test-abcd", runtime_dir=Path(td),
             )
 
@@ -434,7 +434,7 @@ class TestOperatorSecurityLifecycle(unittest.TestCase):
 
         self.assertEqual(target["expiry_deadline_utc"], "2026-11-12 02:00:00 UTC")
         self.assertEqual(target["timer_state_at_bootstrap"], "active")
-        self.assertEqual(target["timer"], "gowave-e2e-key-expiry-run-test-abcd-master")
+        self.assertEqual(target["timer"], "gowave-e2e-key-expiry-run-test-abcd-panel")
 
     def test_unconfirmed_fingerprint_sends_no_password(self):
         transport = MagicMock()

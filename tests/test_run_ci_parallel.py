@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Suite nonroot: parallel worker execution and deterministic sharding in tests/run_ci.py."""
+"""Suite nonroot: parallel execution and deterministic sharding in tests/run_ci.py."""
 import contextlib
 import io
 import os
@@ -18,7 +18,7 @@ import run_ci  # noqa: E402
 
 
 class TestRunCiParallel(unittest.TestCase):
-    """Validate --workers, --shard, privilege boundaries, and isolated worker execution."""
+    """Validate --workers, --shard, privilege boundaries, and isolated shard execution."""
 
     def test_parse_shard_accepts_valid_specs(self):
         self.assertEqual(run_ci.parse_shard("1/1"), (1, 1))

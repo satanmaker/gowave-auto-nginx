@@ -50,23 +50,23 @@ REQUIRED_KEYS: Sequence[str] = (
     "backup_volumes",
     "acme",
     "pre_install",
-    "pre_install_worker",
+    "pre_install_node",
 )
 
 REQUIRED_SECTIONS: Dict[str, Sequence[str]] = {
-    "vision": ("enabled", "worker_enabled", "combination"),
+    "vision": ("enabled", "node_enabled", "combination"),
     "fixtures": ("dns", "echo", "acme", "client_ca", "payloads"),
     "network": ("control", "data"),
     "addresses": (
         "dns", "target", "target_data", "pebble", "echo", "echo_data", "client",
-        "engine_client", "engine_client_data", "worker", "worker_data",
+        "engine_client", "engine_client_data", "node", "node_data",
         "second_node", "untrusted",
     ),
     "containers": ("dns", "target", "echo", "client", "engine_client", "acme"),
     "images": ("target", "client", "fixture", "acme", "resolved"),
     "domains": (
-        "panel", "reality", "vision", "worker", "worker_reality", "worker_vision",
-        "cover_apex", "dns_zone",
+        "panel", "reality", "vision", "node", "node_reality", "node_vision",
+        "cover_domain", "dns_zone",
     ),
     "ipv6": ("enabled", "address"),
     "acme": ("management_host_port",),

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Podman-only Master address override contract tests."""
+"""Podman-only Panel address override contract tests."""
 import os
 import subprocess
 import tempfile
@@ -16,14 +16,14 @@ class TestPodmanAddressOverride(unittest.TestCase):
     def _run(self, override, mode, extra_env=None):
         env = os.environ.copy()
         for name in (
-            "GOWAVE_PODMAN_MASTER_ADDRESS",
+            "GOWAVE_PODMAN_PANEL_ADDRESS",
             "GOWAVE_PODMAN_TEST_MODE",
             "GOWAVE_PODMAN_NETWORK_CIDR",
             "GOWAVE_PODMAN_NETWORK_INTERFACE",
         ):
             env.pop(name, None)
         if override is not None:
-            env["GOWAVE_PODMAN_MASTER_ADDRESS"] = override
+            env["GOWAVE_PODMAN_PANEL_ADDRESS"] = override
         if mode is not None:
             env["GOWAVE_PODMAN_TEST_MODE"] = mode
         if extra_env:
@@ -49,7 +49,7 @@ class TestPodmanAddressOverride(unittest.TestCase):
     def test_test_mode_requires_an_explicit_address(self):
         res = self._run(None, mode="1")
         self.assertNotEqual(res.returncode, 0)
-        self.assertIn("requires GOWAVE_PODMAN_MASTER_ADDRESS", res.stderr)
+        self.assertIn("requires GOWAVE_PODMAN_PANEL_ADDRESS", res.stderr)
 
     def test_public_address_is_rejected(self):
         res = self._run("8.8.8.8", mode="1")
@@ -99,7 +99,7 @@ class TestPodmanAddressOverride(unittest.TestCase):
     def test_invalid_address_is_rejected(self):
         res = self._run("not-an-address", mode="1")
         self.assertNotEqual(res.returncode, 0)
-        self.assertIn("Invalid Podman Master address", res.stderr)
+        self.assertIn("Invalid Podman Panel address", res.stderr)
 
     def test_public_path_is_untouched_outside_podman_mode(self):
         with tempfile.TemporaryDirectory() as tmpdir:

@@ -121,7 +121,7 @@ class TestEchoFixtureReportsTheSni(unittest.TestCase):
     """An HTTPS request logs the name it was addressed to, not null.
 
     The servername callback runs in the accepting thread and the request is
-    served in a worker, so a thread-local written by the callback was never
+    served in a handler thread, so a thread-local written by the callback was never
     visible to the handler and every report carried `"sni": null`.
     """
 

@@ -73,7 +73,9 @@ def _unbolded_row(text):
 def _row_naming_another_component(text):
     """One row whose component cell names a different component."""
     head, tail = text.split("| **NEG-07**", 1)
-    return head + "| **NEG-07**" + tail.replace("Worker Node", "Worker Deploy", 1)
+    end = tail.index("| **NEG-08**")
+    row, rest = tail[:end], tail[end:]
+    return head + "| **NEG-07**" + row.replace("Node", "Edge") + rest
 
 
 def _sentence_without_the_ten(text):

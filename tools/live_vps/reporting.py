@@ -12,6 +12,7 @@ from typing import Any, Dict, List, Optional
 
 from .redaction import redact
 from .ssh import SSHClient
+from . import advisories
 
 
 def write_result_json(artifact_dir: Path, data: Dict[str, Any]) -> Path:
@@ -84,12 +85,44 @@ def write_junit_report(
     return out_path
 
 
+def path_verdicts_from(data: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """The path verdicts this run measured, from the phase that recorded them.
+
+    The traffic phase measures last and is the one classification reads, so it
+    wins; a run that stopped after preflight still has a measurement to report.
+    """
+    results = data.get("results") or {}
+    for phase in ("traffic", "preflight"):
+        record = results.get(phase) or {}
+        if not isinstance(record, dict):
+            continue
+        verdicts = record.get("udp_path")
+        if isinstance(verdicts, dict) and verdicts:
+            return verdicts
+    return None
+
+
+def unmeasured_cases(data: Dict[str, Any]) -> List[Dict[str, Any]]:
+    """Every case the traffic phase recorded as unmeasured, both clients."""
+    traffic = (data.get("results") or {}).get("traffic") or {}
+    if not isinstance(traffic, dict):
+        return []
+    cases: List[Dict[str, Any]] = []
+    cases.extend(case for case in traffic.get("xray_results") or [] if isinstance(case, dict))
+    mihomo = traffic.get("mihomo_results") or {}
+    if isinstance(mihomo, dict):
+        cases.extend(case for case in mihomo.get("results") or [] if isinstance(case, dict))
+    return cases
+
+
 def write_summary_txt(artifact_dir: Path, data: Dict[str, Any]) -> Path:
     """Write human-readable summary.txt with test breakdown."""
     artifact_dir.mkdir(parents=True, exist_ok=True)
 
     overall = data.get("overall", "UNKNOWN")
     run_id = data.get("test_run_id", "unknown")
+    acme_mode = data.get("trust", {}).get("acme_mode", "unknown")
+    verdicts = path_verdicts_from(data)
 
     lines = [
         "==================================================================",
@@ -99,18 +132,45 @@ def write_summary_txt(artifact_dir: Path, data: Dict[str, Any]) -> Path:
         f" Status:    {overall}",
         f" Commit:    {data.get('repository_commit', 'unknown')}",
         "------------------------------------------------------------------",
-        " Phases Breakdown:",
     ]
+
+    # The two statements that decide how the rest may be read lead the report:
+    # both are known before the phases they describe, and a reader who stops at
+    # the status line still sees them.
+    lines.extend(advisories.banner_lines(acme_mode, verdicts, color=False))
+    lines.append("")
+    if verdicts:
+        not_direct = sum(
+            1 for record in verdicts.values()
+            if not isinstance(record, dict)
+            or record.get("verdict") != "arrived"
+            or record.get("attribution") != "direct"
+        )
+        lines.append(
+            f" Path probe: {len(verdicts)} target(s) measured, {not_direct} not direct"
+        )
+    else:
+        lines.append(" Path probe: not-run")
+    lines.extend([
+        "------------------------------------------------------------------",
+        " Phases Breakdown:",
+    ])
 
     results = data.get("results", {})
     for phase, res in results.items():
         p_status = res.get("status", "UNKNOWN") if isinstance(res, dict) else str(res)
         lines.append(f"   - {phase:<25} : {p_status}")
 
+    buckets = advisories.unmeasured_counts(unmeasured_cases(data))
+    if buckets:
+        total = sum(len(names) for names in buckets.values())
+        lines.append(f" Unmeasured cases: {total}")
+        for reason in sorted(buckets):
+            lines.append(f"   {reason}: {', '.join(buckets[reason])}")
+
     lines.extend([
         "------------------------------------------------------------------",
         f" Control Machine: {data.get('control_machine', {}).get('os', 'Linux')}",
-        f" ACME Mode:      {data.get('trust', {}).get('acme_mode', 'unknown')}",
         "==================================================================",
     ])
 
@@ -125,8 +185,8 @@ def write_summary_txt(artifact_dir: Path, data: Dict[str, Any]) -> Path:
 
 def collect_diagnostics(
     artifact_dir: Path,
-    master_ssh: Optional[SSHClient] = None,
-    worker_ssh: Optional[SSHClient] = None,
+    panel_ssh: Optional[SSHClient] = None,
+    node_ssh: Optional[SSHClient] = None,
 ) -> None:
     """Collect bounded service and listener facts without exporting remote output."""
     commands = {
@@ -142,7 +202,7 @@ def collect_diagnostics(
         **{f"credential_{key}_present": f"test -f /root/gowave-credentials.txt && grep -q '^{key}=' /root/gowave-credentials.txt"
            for key in ("ADMIN_USERNAME", "ADMIN_PASSWORD", "SCOPED_API_TOKEN")},
     }
-    for role, ssh in (("master", master_ssh), ("worker", worker_ssh)):
+    for role, ssh in (("panel", panel_ssh), ("node", node_ssh)):
         directory = artifact_dir / "diagnostics" / role
         directory.mkdir(parents=True, exist_ok=True, mode=0o700)
         directory.chmod(0o700)

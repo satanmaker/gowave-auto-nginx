@@ -2,16 +2,16 @@
 """A run killed mid-install is reconciled before the next one writes anything.
 
 ``openspec/specs/podman-e2e/spec.md`` §Global Certbot
-Deploy Hook Ownership: a Worker deployment terminated by SIGKILL, a kernel panic
+Deploy Hook Ownership: a Node deployment terminated by SIGKILL, a kernel panic
 or power loss after it wrote its transaction journal is discovered by the next
 authenticated entrypoint, which reconciles it before accepting a new mutation;
 when the recovery cannot be verified the new operation is refused, the journal is
 retained and the outcome is reported incomplete.
 
-The Worker payload answers that with a journal beside the ACME snapshot and the
-two before-images: ``record_worker_transaction_journal`` writes ``started`` after
+The Node payload answers that with a journal beside the ACME snapshot and the
+two before-images: ``record_node_transaction_journal`` writes ``started`` after
 the before-image exists and before the first mutation, the verified end of the
-install marks it ``installed``, and ``reconcile_worker_transaction_journals``
+install marks it ``installed``, and ``reconcile_node_transaction_journals``
 reads every journal under the recovery root, restores a ``started`` transaction
 from its own before-images and releases its directory. A transaction that already
 installed but was never finalized, one whose before-image cannot be restored, and
@@ -33,7 +33,7 @@ from tools.podman_e2e.runner import CaseBlocked, require
 CASE_ID = "HOOK-03"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-WORKER_INSTALLER = REPO_ROOT / "gowave-node-auto.sh"
+NODE_INSTALLER = REPO_ROOT / "gowave-node-auto.sh"
 
 _SENTENCES = {
     "journal_is_per_transaction":
@@ -66,21 +66,21 @@ _SENTENCES = {
 }
 
 _FUNCTION_SIGNATURES = (
-    "worker_mutation_targets() {",
-    "worker_ownership_record() {",
-    "worker_targets_before_image() {",
-    "worker_targets_image() {",
-    "record_worker_targets_before_image() {",
-    "restore_worker_targets_before_image() {",
-    "record_worker_mutation_targets() {",
+    "node_mutation_targets() {",
+    "node_ownership_record() {",
+    "node_targets_before_image() {",
+    "node_targets_image() {",
+    "record_node_targets_before_image() {",
+    "restore_node_targets_before_image() {",
+    "record_node_mutation_targets() {",
     "firewall_before_image() {",
     "firewall_image() {",
     "restore_firewall_before_image() {",
-    "worker_transaction_journal() {",
-    "worker_journal_action() {",
-    "record_worker_transaction_journal() {",
-    "mark_worker_transaction_state() {",
-    "reconcile_worker_transaction_journals() {",
+    "node_transaction_journal() {",
+    "node_journal_action() {",
+    "record_node_transaction_journal() {",
+    "mark_node_transaction_state() {",
+    "reconcile_node_transaction_journals() {",
 )
 
 _SCENARIOS = r"""\
@@ -97,10 +97,10 @@ xray_before=$(digest "$FAKE_ROOT/usr/local/bin/xray")
 state_root="$FAKE_ROOT/var/lib/gowave-auto-nginx"
 
 # 1. The journal belongs to the transaction, names it, and is private.
-tx="worker_install_casetx"
-journal=$(worker_transaction_journal "$state_root" "$tx")
-report journal_is_per_transaction "$(case "$journal" in "$state_root"/recovery/worker_install_casetx/transaction-journal.json) echo 1;; *) echo 0;; esac)"
-record_worker_transaction_journal "$tx" "$state_root" >/dev/null 2>"$work/write.err"
+tx="node_install_casetx"
+journal=$(node_transaction_journal "$state_root" "$tx")
+report journal_is_per_transaction "$(case "$journal" in "$state_root"/recovery/node_install_casetx/transaction-journal.json) echo 1;; *) echo 0;; esac)"
+record_node_transaction_journal "$tx" "$state_root" >/dev/null 2>"$work/write.err"
 report journal_names_the_transaction "$(python3 - "$journal" "$tx" <<'FACT'
 import json
 import sys
@@ -115,16 +115,16 @@ report journal_mode_is_private "$([[ "$(stat -c '%a' "$journal")" == "600" ]] &&
 
 # 2. The verified end of an install closes the journal, and a later run cannot
 # reopen it: an installed transaction is one to finalize, never one to undo.
-mark_worker_transaction_state installed "$tx" "$state_root" >/dev/null 2>&1
-report mark_records_installed "$([[ "$(worker_journal_action state "$journal" "$tx" 2>/dev/null)" == "installed" ]] && echo 1 || echo 0)"
-record_worker_transaction_journal "$tx" "$state_root" >/dev/null 2>"$work/reopen.err"
+mark_node_transaction_state installed "$tx" "$state_root" >/dev/null 2>&1
+report mark_records_installed "$([[ "$(node_journal_action state "$journal" "$tx" 2>/dev/null)" == "installed" ]] && echo 1 || echo 0)"
+record_node_transaction_journal "$tx" "$state_root" >/dev/null 2>"$work/reopen.err"
 reopen_rc=$?
-report reopen_is_refused "$([[ "$reopen_rc" -ne 0 && "$(worker_journal_action state "$journal" "$tx" 2>/dev/null)" == "installed" ]] && echo 1 || echo 0)"
+report reopen_is_refused "$([[ "$reopen_rc" -ne 0 && "$(node_journal_action state "$journal" "$tx" 2>/dev/null)" == "installed" ]] && echo 1 || echo 0)"
 
 # 3. An installed journal is retained and its install is left alone: the
 # controller never finalized it, so it is not this entrypoint's to release.
 printf '#!/bin/sh\necho new\n' > "$FAKE_ROOT/usr/local/bin/xray"
-reconcile_worker_transaction_journals "" "$state_root" "$FAKE_ROOT" >"$work/installed.out" 2>"$work/installed.err"
+reconcile_node_transaction_journals "" "$state_root" "$FAKE_ROOT" >"$work/installed.out" 2>"$work/installed.err"
 installed_rc=$?
 report installed_journal_retained "$([[ "$installed_rc" -ne 0 && -d "$state_root/recovery/$tx" ]] && grep -q new "$FAKE_ROOT/usr/local/bin/xray" && echo 1 || echo 0)"
 rm -rf "$state_root/recovery/$tx"
@@ -132,53 +132,53 @@ rm -rf "$state_root/recovery/$tx"
 # 4. A transaction killed after its before-image but before it was installed is
 # restored from that image, and its directory is released.
 printf '#!/bin/sh\necho old\n' > "$FAKE_ROOT/usr/local/bin/xray"
-tx="worker_install_recover"
-image=$(worker_targets_before_image "$state_root" "$tx")
-record_worker_targets_before_image "$FAKE_ROOT" "$image" >/dev/null 2>"$work/capture.err"
+tx="node_install_recover"
+image=$(node_targets_before_image "$state_root" "$tx")
+record_node_targets_before_image "$FAKE_ROOT" "$image" >/dev/null 2>"$work/capture.err"
 printf '#!/bin/sh\necho half-installed\n' > "$FAKE_ROOT/usr/local/bin/xray"
-record_worker_transaction_journal "$tx" "$state_root" >/dev/null 2>&1
-reconcile_worker_transaction_journals "" "$state_root" "$FAKE_ROOT" >"$work/recover.out" 2>"$work/recover.err"
+record_node_transaction_journal "$tx" "$state_root" >/dev/null 2>&1
+reconcile_node_transaction_journals "" "$state_root" "$FAKE_ROOT" >"$work/recover.out" 2>"$work/recover.err"
 recovered_rc=$?
 report pre_existing_path_restored "$([[ "$recovered_rc" -eq 0 && "$(digest "$FAKE_ROOT/usr/local/bin/xray")" == "$xray_before" ]] && echo 1 || echo 0)"
 report journal_released_after_reconcile "$([[ "$recovered_rc" -eq 0 && ! -e "$state_root/recovery/$tx" ]] && echo 1 || echo 0)"
-reconcile_worker_transaction_journals "" "$state_root" "$FAKE_ROOT" >/dev/null 2>&1
+reconcile_node_transaction_journals "" "$state_root" "$FAKE_ROOT" >/dev/null 2>&1
 report second_reconcile_is_a_no_op "$([[ $? -eq 0 ]] && echo 1 || echo 0)"
 
 # 5. A journal whose run wrote nothing has nothing to restore, so it is released.
-tx="worker_install_empty"
-record_worker_transaction_journal "$tx" "$state_root" >/dev/null 2>&1
-reconcile_worker_transaction_journals "" "$state_root" "$FAKE_ROOT" >/dev/null 2>&1
+tx="node_install_empty"
+record_node_transaction_journal "$tx" "$state_root" >/dev/null 2>&1
+reconcile_node_transaction_journals "" "$state_root" "$FAKE_ROOT" >/dev/null 2>&1
 empty_rc=$?
 report nothing_written_is_reconciled "$([[ "$empty_rc" -eq 0 && ! -e "$state_root/recovery/$tx" ]] && echo 1 || echo 0)"
 
 # 6. A path the interrupted run created, with no ownership record to prove it,
 # is preserved and the transaction is retained: the recovery is not verified.
-tx="worker_install_halfwritten"
-image=$(worker_targets_before_image "$state_root" "$tx")
-record_worker_targets_before_image "$FAKE_ROOT" "$image" >/dev/null 2>&1
-printf 'server {}\n' > "$FAKE_ROOT/etc/nginx/conf.d/gowave-worker-https.conf"
-record_worker_transaction_journal "$tx" "$state_root" >/dev/null 2>&1
-reconcile_worker_transaction_journals "" "$state_root" "$FAKE_ROOT" >"$work/half.out" 2>"$work/half.err"
+tx="node_install_halfwritten"
+image=$(node_targets_before_image "$state_root" "$tx")
+record_node_targets_before_image "$FAKE_ROOT" "$image" >/dev/null 2>&1
+printf 'server {}\n' > "$FAKE_ROOT/etc/nginx/conf.d/gowave-node-https.conf"
+record_node_transaction_journal "$tx" "$state_root" >/dev/null 2>&1
+reconcile_node_transaction_journals "" "$state_root" "$FAKE_ROOT" >"$work/half.out" 2>"$work/half.err"
 half_rc=$?
-report unprovable_created_path_retained "$([[ "$half_rc" -ne 0 && -f "$FAKE_ROOT/etc/nginx/conf.d/gowave-worker-https.conf" && -d "$state_root/recovery/$tx" ]] && echo 1 || echo 0)"
+report unprovable_created_path_retained "$([[ "$half_rc" -ne 0 && -f "$FAKE_ROOT/etc/nginx/conf.d/gowave-node-https.conf" && -d "$state_root/recovery/$tx" ]] && echo 1 || echo 0)"
 report cleanup_reported_incomplete "$(grep -q 'retaining' "$work/half.err" && echo 1 || echo 0)"
-rm -rf "$state_root/recovery/$tx" "$FAKE_ROOT/etc/nginx/conf.d/gowave-worker-https.conf"
+rm -rf "$state_root/recovery/$tx" "$FAKE_ROOT/etc/nginx/conf.d/gowave-node-https.conf"
 
 # 7. A journal that cannot be read back is not guessed at.
-tx="worker_install_corrupt"
+tx="node_install_corrupt"
 mkdir -p "$state_root/recovery/$tx"
 printf 'not json\n' > "$state_root/recovery/$tx/transaction-journal.json"
 chmod 0600 "$state_root/recovery/$tx/transaction-journal.json"
-reconcile_worker_transaction_journals "" "$state_root" "$FAKE_ROOT" >/dev/null 2>"$work/corrupt.err"
+reconcile_node_transaction_journals "" "$state_root" "$FAKE_ROOT" >/dev/null 2>"$work/corrupt.err"
 corrupt_rc=$?
 report unreadable_journal_refused "$([[ "$corrupt_rc" -ne 0 && -f "$state_root/recovery/$tx/transaction-journal.json" ]] && echo 1 || echo 0)"
 rm -rf "$state_root/recovery/$tx"
 
 # 8. A before-image that changed after it was taken cannot be restored, so the
 # transaction keeps its journal instead of being reported as reconciled.
-tx="worker_install_tampered"
-image=$(worker_targets_before_image "$state_root" "$tx")
-record_worker_targets_before_image "$FAKE_ROOT" "$image" >/dev/null 2>&1
+tx="node_install_tampered"
+image=$(node_targets_before_image "$state_root" "$tx")
+record_node_targets_before_image "$FAKE_ROOT" "$image" >/dev/null 2>&1
 copy=$(python3 - "$image/manifest.json" <<'FACT'
 import json
 import sys
@@ -189,28 +189,28 @@ print((data.get("targets") or {}).get("/usr/local/bin/xray", {}).get("copy") or 
 FACT
 )
 printf 'tampered\n' > "$image/$copy"
-record_worker_transaction_journal "$tx" "$state_root" >/dev/null 2>&1
-reconcile_worker_transaction_journals "" "$state_root" "$FAKE_ROOT" >/dev/null 2>"$work/tampered.err"
+record_node_transaction_journal "$tx" "$state_root" >/dev/null 2>&1
+reconcile_node_transaction_journals "" "$state_root" "$FAKE_ROOT" >/dev/null 2>"$work/tampered.err"
 tampered_rc=$?
 report failed_restore_retains_the_journal "$([[ "$tampered_rc" -ne 0 && -d "$state_root/recovery/$tx" ]] && echo 1 || echo 0)"
 rm -rf "$state_root/recovery/$tx"
 
 # 9. The firewall before-image is consulted too: one that cannot be restored
 # fails the reconcile rather than being passed over.
-tx="worker_install_firewall"
+tx="node_install_firewall"
 mkdir -p "$state_root/recovery/$tx/firewall-before-image"
 printf '{}\n' > "$state_root/recovery/$tx/firewall-before-image/manifest.json"
-record_worker_transaction_journal "$tx" "$state_root" >/dev/null 2>&1
-reconcile_worker_transaction_journals "" "$state_root" "$FAKE_ROOT" >/dev/null 2>"$work/firewall.err"
+record_node_transaction_journal "$tx" "$state_root" >/dev/null 2>&1
+reconcile_node_transaction_journals "" "$state_root" "$FAKE_ROOT" >/dev/null 2>"$work/firewall.err"
 firewall_rc=$?
 report firewall_image_is_consulted "$([[ "$firewall_rc" -ne 0 && -d "$state_root/recovery/$tx" ]] && echo 1 || echo 0)"
 rm -rf "$state_root/recovery/$tx"
 
 # 10. The rollback entrypoint reconciles every other transaction, never the one
 # it was invoked for: that one is its own work.
-tx="worker_install_current"
-record_worker_transaction_journal "$tx" "$state_root" >/dev/null 2>&1
-reconcile_worker_transaction_journals "$tx" "$state_root" "$FAKE_ROOT" >/dev/null 2>&1
+tx="node_install_current"
+record_node_transaction_journal "$tx" "$state_root" >/dev/null 2>&1
+reconcile_node_transaction_journals "$tx" "$state_root" "$FAKE_ROOT" >/dev/null 2>&1
 skip_rc=$?
 report own_transaction_skipped "$([[ "$skip_rc" -eq 0 && -d "$state_root/recovery/$tx" ]] && echo 1 || echo 0)"
 
@@ -220,13 +220,13 @@ exit 0
 
 def guard_functions(path: Path = None) -> str:
     """The shipped functions the case drives, in the order they appear."""
-    source = path or WORKER_INSTALLER
+    source = path or NODE_INSTALLER
     return "".join(_function_body(source, signature) for signature in _FUNCTION_SIGNATURES)
 
 
 def journal_block_body(path: Path = None) -> str:
     """The one heredoc the three copies of the journal must agree on."""
-    source = (path or WORKER_INSTALLER).read_text(encoding="utf-8")
+    source = (path or NODE_INSTALLER).read_text(encoding="utf-8")
     start = source.index("<<'JOURNAL_PY'\n") + len("<<'JOURNAL_PY'\n")
     end = source.index("\nJOURNAL_PY\n", start)
     return source[start:end]
@@ -318,15 +318,15 @@ def case_panel_journal_is_reconciled(product: Any, run: Any) -> Dict[str, Any]:
     return evidence
 
 
-def case_worker_journal_is_reconciled(product: Any, run: Any) -> Dict[str, Any]:
-    """HOOK-03 on the multi-node contour: the journal functions run on the Worker."""
+def case_node_journal_is_reconciled(product: Any, run: Any) -> Dict[str, Any]:
+    """HOOK-03 on the multi-node contour: the journal functions run on the Node."""
     host = getattr(product, "topology", None)
-    if host is None or not getattr(host, "worker_name", ""):
+    if host is None or not getattr(host, "node_name", ""):
         raise CaseBlocked(
-            f"{CASE_ID}: this case needs the worker container the run created, and no "
-            "topology with a worker exists yet"
+            f"{CASE_ID}: this case needs the node container the run created, and no "
+            "topology with a node exists yet"
         )
-    result = product.podman.exec_bash(host.worker_name, driver_script(), check=False, timeout=300)
+    result = product.podman.exec_bash(host.node_name, driver_script(), check=False, timeout=300)
     facts = _facts(result, list(EVIDENCE))
     evidence = {
         "journal_is_per_transaction": facts["journal_is_per_transaction"],

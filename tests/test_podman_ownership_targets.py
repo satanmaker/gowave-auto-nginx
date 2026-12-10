@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Suite nonroot: a Worker path this install did not write is not its target.
+"""Suite nonroot: a Node path this install did not write is not its target.
 
 ``OWN-02`` is the container half of §Complete Mutation-Target Baseline and
-Resource Ownership's sentence about pre-existing Worker unit, binary and
+Resource Ownership's sentence about pre-existing Node unit, binary and
 managed webroot paths: the runner rejects them unless a complete ownership
 record proves the object belongs to this run. The guard lives in
-``gowave-node-auto.sh`` as ``verify_worker_mutation_targets_preflight`` and its
-writer as ``record_worker_mutation_targets``; the case drives both, sliced out
+``gowave-node-auto.sh`` as ``verify_node_mutation_targets_preflight`` and its
+writer as ``record_node_mutation_targets``; the case drives both, sliced out
 of the product, over a scratch root.
 
 Each clause is damaged on its own — a guard that adopts a symlink, one that
@@ -32,7 +32,7 @@ from tools.podman_e2e.runner import CaseBlocked  # noqa: E402
 TOPOLOGIES = ("aio", "multi-node")
 DRIVERS = {
     "aio": ownership_targets.case_panel_mutation_targets_are_not_adopted,
-    "multi-node": ownership_targets.case_worker_mutation_targets_are_not_adopted,
+    "multi-node": ownership_targets.case_node_mutation_targets_are_not_adopted,
 }
 
 #: What each damage is meant to make the case say, so a probe that went red on
@@ -70,11 +70,11 @@ class _LocalPodman:
 
 
 class _LocalProduct:
-    def __init__(self, worker=True):
+    def __init__(self, node=True):
         self.host_script = _LocalHost().host_script
         self.podman = _LocalPodman()
         self.topology = (
-            type("Topology", (), {"worker_name": "worker-1"})() if worker else None
+            type("Topology", (), {"node_name": "node-1"})() if node else None
         )
 
 
@@ -87,12 +87,12 @@ def _rewritten(source: Path, old: str, new: str, expected: int) -> str:
 
 def run_case(topology_name, damage=None, workdir=None):
     """Run one contour, optionally with one damaged clause of the product."""
-    product = _LocalProduct(worker=topology_name == "multi-node")
+    product = _LocalProduct(node=topology_name == "multi-node")
     patchers = []
     if damage:
         broken = Path(workdir) / "gowave-node-auto-damaged.sh"
         broken.write_text(_damage_source(damage), encoding="utf-8")
-        patchers.append(mock.patch.object(ownership_targets, "WORKER_INSTALLER", broken))
+        patchers.append(mock.patch.object(ownership_targets, "NODE_INSTALLER", broken))
     for patcher in patchers:
         patcher.start()
     try:
@@ -106,7 +106,7 @@ def run_case(topology_name, damage=None, workdir=None):
 
 def _damage_source(damage):
     """The product with one clause of the guard or the writer rewritten."""
-    source = ownership_targets.WORKER_INSTALLER
+    source = ownership_targets.NODE_INSTALLER
 
     if damage == "preflight-adopts-a-symlink":
         return _rewritten(
@@ -135,8 +135,8 @@ def _damage_source(damage):
     if damage == "preflight-names-no-path":
         return _rewritten(
             source,
-            '        "Error: Pre-existing unowned Worker " + what + " " + path + ". Refusing to "',
-            '        "Error: Pre-existing unowned Worker " + what + ". Refusing to "',
+            '        "Error: Pre-existing unowned Node " + what + " " + path + ". Refusing to "',
+            '        "Error: Pre-existing unowned Node " + what + ". Refusing to "',
             2,
         )
     if damage == "record-forgets-files":
@@ -153,10 +153,10 @@ def _damage_source(damage):
             source,
             '    if not isinstance(data, dict) or data.get("created_by_tx") is not True:\n'
             "        print(\n"
-            '            "Error: Worker ownership record " + record + " does not claim this product created anything.",',
+            '            "Error: Node ownership record " + record + " does not claim this product created anything.",',
             "    if False:\n"
             "        print(\n"
-            '            "Error: Worker ownership record " + record + " does not claim this product created anything.",',
+            '            "Error: Node ownership record " + record + " does not claim this product created anything.",',
             2,
         )
     if damage == "record-is-world-readable":
@@ -165,10 +165,10 @@ def _damage_source(damage):
         # both writers.
         return _rewritten(
             source,
-            'handle, temporary = tempfile.mkstemp(dir=directory, prefix=".worker-ownership.", suffix=".tmp")\n'
+            'handle, temporary = tempfile.mkstemp(dir=directory, prefix=".node-ownership.", suffix=".tmp")\n'
             "try:\n"
             "    os.fchmod(handle, 0o600)\n",
-            'handle, temporary = tempfile.mkstemp(dir=directory, prefix=".worker-ownership.", suffix=".tmp")\n'
+            'handle, temporary = tempfile.mkstemp(dir=directory, prefix=".node-ownership.", suffix=".tmp")\n'
             "try:\n"
             "    os.fchmod(handle, 0o644)\n",
             2,
@@ -236,7 +236,7 @@ class TestOwnershipTargetsCase(unittest.TestCase):
         # Two copies in the payload, plus a third for each helper the standalone
         # rollback script calls: it is streamed on its own, so it cannot reach
         # the payload's definitions and has to carry its own.
-        body = ownership_targets.WORKER_INSTALLER.read_text(encoding="utf-8")
+        body = ownership_targets.NODE_INSTALLER.read_text(encoding="utf-8")
         start = body.index("cat <<'ROLLBACK_REMOTE_SCRIPT'")
         rollback = body[start:body.index("\nROLLBACK_REMOTE_SCRIPT\n", start)]
         for signature in ownership_targets._FUNCTION_SIGNATURES:
@@ -246,14 +246,14 @@ class TestOwnershipTargetsCase(unittest.TestCase):
                 self.assertEqual(body.count("\n" + signature), 2 + carried, signature)
 
     def test_the_guard_runs_before_the_first_managed_path(self):
-        body = ownership_targets.WORKER_INSTALLER.read_text(encoding="utf-8")
+        body = ownership_targets.NODE_INSTALLER.read_text(encoding="utf-8")
         # The confirmed-migration branch calls the guard with the adopt override;
         # both the override call and the plain call sit before any mutation.
-        guard = body.index("verify_worker_mutation_targets_preflight || return 1")
-        record = body.index("    record_worker_mutation_targets\n")
+        guard = body.index("verify_node_mutation_targets_preflight || return 1")
+        record = body.index("    record_node_mutation_targets\n")
         for later in ("setup_system_prereqs </dev/null", "configure_host_security </dev/null",
                       "configure_firewall </dev/null", "unpack_cover_reality </dev/null",
-                      "configure_edge_nginx \"$_WORKER_LIVE_DIR\" \"$_REALITY_LIVE_DIR\" \"${_VISION_LIVE_DIR:-}\" </dev/null",
+                      "configure_edge_nginx \"$_NODE_LIVE_DIR\" \"$_REALITY_LIVE_DIR\" \"${_VISION_LIVE_DIR:-}\" </dev/null",
                       "run_upstream_node_installer </dev/null"):
             with self.subTest(mutation=later):
                 self.assertLess(guard, body.index(later))
@@ -276,18 +276,18 @@ class TestOwnershipTargetsCase(unittest.TestCase):
             + "\n"
             "root=\"$work/legacy\"\n"
             "mkdir -p \"$root/etc/nginx/stream-enabled\" \"$root/var/lib\"\n"
-            "printf 'legacy map\\n' > \"$root/etc/nginx/stream-enabled/gowave-worker-stream.conf\"\n"
+            "printf 'legacy map\\n' > \"$root/etc/nginx/stream-enabled/gowave-node-stream.conf\"\n"
             "printf '%s\\n' '{\"created_by_tx\": true, \"targets\": {}}' > \"$root/var/lib/ownership.json\"\n"
-            "verify_worker_mutation_targets_preflight \"$root\" \"$root/var/lib/ownership.json\" >/dev/null 2>&1; printf 'plain=%s\\n' \"$?\"\n"
-            "GOWAVE_ADOPT_UNOWNED=1 verify_worker_mutation_targets_preflight \"$root\" \"$root/var/lib/ownership.json\" >/dev/null 2>&1; printf 'adopt=%s\\n' \"$?\"\n"
+            "verify_node_mutation_targets_preflight \"$root\" \"$root/var/lib/ownership.json\" >/dev/null 2>&1; printf 'plain=%s\\n' \"$?\"\n"
+            "GOWAVE_ADOPT_UNOWNED=1 verify_node_mutation_targets_preflight \"$root\" \"$root/var/lib/ownership.json\" >/dev/null 2>&1; printf 'adopt=%s\\n' \"$?\"\n"
         )
         finished = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=120)
         self.assertEqual(finished.returncode, 0, finished.stderr)
         self.assertIn("plain=1", finished.stdout)
         self.assertIn("adopt=0", finished.stdout)
 
-    def test_a_contour_without_a_worker_is_blocked_not_passed(self):
-        product = _LocalProduct(worker=False)
+    def test_a_contour_without_a_node_is_blocked_not_passed(self):
+        product = _LocalProduct(node=False)
         with self.assertRaises(CaseBlocked):
             DRIVERS["multi-node"](product, object())
 

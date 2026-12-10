@@ -51,10 +51,10 @@ def tls_report(
     return {"returncode": returncode, "probe": probe, "stdout": json.dumps(probe), "stderr": ""}
 
 
-def decoy_report(
+def cover_report(
     url, status=200, san=(), snippet="<html><body>welcome</body></html>", returncode=0, error="",
 ):
-    """One fetch of the static camouflage site, in the shape the probe prints it."""
+    """One fetch of the cover site, in the shape the probe prints it."""
     probe = {
         "url": url,
         "status": status,
@@ -161,7 +161,7 @@ def squad_facts(**overrides):
         "mvp_squad_inbound_count": 4,
         "nodes_status": 200,
         "panel_node_count": 1,
-        "panel_node_names": [topology.WORKER_NODE_NAME],
+        "panel_node_names": [topology.NODE_NODE_NAME],
     }
     facts.update(overrides)
     return json.dumps(facts)
@@ -270,15 +270,15 @@ class PanelOnlyHost:
             "target_container": self.target_name,
         }
 
-    def pin_worker_trust(self):
+    def pin_node_trust(self):
         self.trust_pins += 1
-        return {"worker": topology.WORKER_NODE_NAME, "pinned": True}
+        return {"node": topology.NODE_NODE_NAME, "pinned": True}
 
     def node_add(self):
         self.node_add_attempts += 1
         return topology.InstallOutcome(
-            self.node_add_returncode, "worker added\n", "", 2.0,
-            f"bash /repo/gowave-auto.sh node add '{topology.WORKER_NODE_NAME}'",
+            self.node_add_returncode, "node added\n", "", 2.0,
+            f"bash /repo/gowave-auto.sh node add '{topology.NODE_NODE_NAME}'",
         )
 
     def client_http(self, url, **kwargs):
@@ -340,7 +340,7 @@ class TestUnreachableDecisionCase(unittest.TestCase):
         "PROBE-UNREACHABLE\n"
     )
 
-    def case(self, *, inventories=(["worker-1"], ["worker-1"]), output=OUTPUT):
+    def case(self, *, inventories=(["node-1"], ["node-1"]), output=OUTPUT):
         product = _UnreachableProduct(_UnreachablePodman(list(inventories), output))
         return podman_unreachable.case_unreachable_decision(
             product, podman_unreachable.CASE_ID), product
@@ -374,7 +374,7 @@ class TestUnreachableDecisionCase(unittest.TestCase):
 
     def test_an_inventory_that_changed_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.case(inventories=(["worker-1"], ["worker-1", "unreachable.invalid"]))
+            self.case(inventories=(["node-1"], ["node-1", "unreachable.invalid"]))
         self.assertIn("changed the Panel inventory", str(caught.exception))
 
 class TestPanelOnlySuite(unittest.TestCase):
@@ -413,7 +413,7 @@ class TestPanelOnlySuite(unittest.TestCase):
         self.assertEqual(by_id["PO-SQUAD"].timeout_seconds, panel_only.REGISTRATION_TIMEOUT_SECONDS)
         self.assertGreaterEqual(
             by_id["PO-SQUAD"].timeout_seconds, panel_only.INSTALL_TIMEOUT_SECONDS,
-            "a registration deploys a whole Worker over SSH and cannot be cheaper than the install",
+            "a registration deploys a whole Node over SSH and cannot be cheaper than the install",
         )
 
     def test_the_install_runs_the_operator_panel_only_command_once(self):
@@ -517,7 +517,7 @@ class TestPanelOnlyInstallCase(unittest.TestCase):
 
 
 class TestPanelOnlyHostCase(unittest.TestCase):
-    """PO-HOST: the Panel and the decoy answer; nothing listens for a tunnel."""
+    """PO-HOST: the Panel and the cover site answer; nothing listens for a tunnel."""
 
     def setUp(self):
         self.context, self.tmp = make_context()
@@ -531,7 +531,7 @@ class TestPanelOnlyHostCase(unittest.TestCase):
             host = product.host
         host.client_reports = list(reports if reports is not None else [
             tls_report(topology.PANEL_DOMAIN),
-            decoy_report(f"https://{topology.REALITY_DOMAIN}/", san=[topology.REALITY_DOMAIN]),
+            cover_report(f"https://{topology.REALITY_DOMAIN}/", san=[topology.REALITY_DOMAIN]),
         ])
         return panel_only.case_host_shape(product), host
 
@@ -549,7 +549,7 @@ class TestPanelOnlyHostCase(unittest.TestCase):
             topology.PANEL_DOMAIN, topology.REALITY_DOMAIN,
         ])
         self.assertEqual(facts["public_panel"]["status"], 200)
-        self.assertEqual(facts["public_decoy_san"], [topology.REALITY_DOMAIN])
+        self.assertEqual(facts["public_cover_san"], [topology.REALITY_DOMAIN])
         self.assertEqual([call["url"] for call in host.client_calls], [
             f"https://{topology.PANEL_DOMAIN}/", f"https://{topology.REALITY_DOMAIN}/",
         ], "the public surface is read on both names, and only those")
@@ -582,7 +582,7 @@ class TestPanelOnlyHostCase(unittest.TestCase):
             self.shape(output=host_shape_output(processes="1"))
         self.assertIn("rw-core/xray process", str(caught.exception))
 
-    def test_a_worker_binary_is_refused(self):
+    def test_a_node_binary_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
             self.shape(output=host_shape_output(binaries=("/opt/gowave-node/rw-core",)))
         self.assertIn("/opt/gowave-node/rw-core", str(caught.exception))
@@ -612,27 +612,27 @@ class TestPanelOnlyHostCase(unittest.TestCase):
     def test_a_panel_certificate_covering_another_name_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
             self.shape(reports=[
-                tls_report(topology.PANEL_DOMAIN, san=[topology.PANEL_DOMAIN, topology.COVER_APEX]),
-                decoy_report(f"https://{topology.REALITY_DOMAIN}/", san=[topology.REALITY_DOMAIN]),
+                tls_report(topology.PANEL_DOMAIN, san=[topology.PANEL_DOMAIN, topology.COVER_DOMAIN]),
+                cover_report(f"https://{topology.REALITY_DOMAIN}/", san=[topology.REALITY_DOMAIN]),
             ])
         self.assertIn("is not the lineage", str(caught.exception))
 
-    def test_a_camouflage_site_serving_product_content_is_refused(self):
+    def test_a_cover_site_serving_product_content_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
             self.shape(reports=[
                 tls_report(topology.PANEL_DOMAIN),
-                decoy_report(
+                cover_report(
                     f"https://{topology.REALITY_DOMAIN}/", san=[topology.REALITY_DOMAIN],
                     snippet='<html><body><a href="/api/">gowave</a></body></html>',
                 ),
             ])
         self.assertIn("product content", str(caught.exception))
 
-    def test_a_camouflage_name_that_does_not_answer_is_refused(self):
+    def test_a_cover_name_that_does_not_answer_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
             self.shape(reports=[
                 tls_report(topology.PANEL_DOMAIN),
-                decoy_report(
+                cover_report(
                     f"https://{topology.REALITY_DOMAIN}/", san=[topology.REALITY_DOMAIN],
                     returncode=1, error="connection refused",
                 ),
@@ -716,13 +716,13 @@ class TestPanelOnlySquadCase(unittest.TestCase):
 
     def test_the_first_registration_creates_the_squad_its_host_records_name(self):
         facts, host = self.squad()
-        self.assertEqual(host.trust_pins, 1, "the Worker key is pinned before the add")
+        self.assertEqual(host.trust_pins, 1, "the Node key is pinned before the add")
         self.assertEqual(host.node_add_attempts, 1)
         self.assertEqual(
             facts["node_add_command"],
-            f"bash /repo/gowave-auto.sh node add '{topology.WORKER_NODE_NAME}'",
+            f"bash /repo/gowave-auto.sh node add '{topology.NODE_NODE_NAME}'",
         )
-        self.assertEqual(facts["worker_trust"]["worker"], topology.WORKER_NODE_NAME)
+        self.assertEqual(facts["node_trust"]["node"], topology.NODE_NODE_NAME)
         self.assertEqual(facts["squad"]["hosts_naming_state_squad"], 1)
         self.assertEqual(facts["squad"]["host_squad_modes"], ["ALLOW_ONLY"])
 
@@ -756,10 +756,10 @@ class TestPanelOnlySquadCase(unittest.TestCase):
             self.squad(squad_facts(mvp_squad_inbound_count=0))
         self.assertIn("allows no inbound", str(caught.exception))
 
-    def test_a_panel_reporting_another_worker_is_refused(self):
+    def test_a_panel_reporting_another_node_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
-            self.squad(squad_facts(panel_node_names=["worker-2"]))
-        self.assertIn("worker-1", str(caught.exception))
+            self.squad(squad_facts(panel_node_names=["node-2"]))
+        self.assertIn("node-1", str(caught.exception))
 
     def test_a_state_file_that_did_not_record_the_registration_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
@@ -786,7 +786,7 @@ class TestPanelOnlyRefusalProbe(unittest.TestCase):
     def refused(self, output=None, outcome=None):
         product, host, _podman = installed(self.context)
         product.node_add_outcome = outcome or topology.InstallOutcome(
-            0, "worker added\n", "", 2.0, "node add",
+            0, "node added\n", "", 2.0, "node add",
         )
         product.podman.results = [(refused_facts() if output is None else output, 0)]
         return panel_only.case_refused_payload(product), host
@@ -874,13 +874,13 @@ def refusal_output(*, refusal=True, sentinel=False):
     """What the shipped add-node wizard prints where no Panel is managed.
 
     The sample is the one the live case produces: detection reports no Panel on
-    this host, the flow refuses, and no Worker prompt is reached.
+    this host, the flow refuses, and no Node prompt is reached.
     """
     lines = []
     if refusal:
         lines.append(
-            "Nodes are added only from the Panel host: no Panel is installed on this "
-            "host, so nothing was changed."
+            "Nodes are added only from the Panel server: no Panel is installed on this "
+            "server, so nothing was changed."
         )
     if sentinel:
         lines.append("GOWAVE_CMD_NODE_CALLED")
@@ -930,14 +930,14 @@ class TestCredentialKeyCountScript(unittest.TestCase):
 
 
 class TestPanelOnlyAddNodeRefusedCase(unittest.TestCase):
-    """PO-ADD-NODE-REFUSED (MN-ADD-NODE-REFUSED): refused before any Worker mutation."""
+    """PO-ADD-NODE-REFUSED (MN-ADD-NODE-REFUSED): refused before any Node mutation."""
 
     def setUp(self):
         self.context, self.tmp = make_context()
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(self.context.run_cleanup)
 
-    def refused(self, *, before=("worker-1",), after=("worker-1",), wizard=None,
+    def refused(self, *, before=("node-1",), after=("node-1",), wizard=None,
                 wizard_returncode=1):
         product, host, podman = installed(self.context)
         podman.results = [
@@ -952,8 +952,8 @@ class TestPanelOnlyAddNodeRefusedCase(unittest.TestCase):
         self.assertTrue(facts.get("refusal_reported"))
         self.assertEqual(facts.get("wizard_returncode"), 1)
         self.assertFalse(facts.get("mutation_boundary_reached"))
-        self.assertEqual(facts.get("panel_node_names_before"), ["worker-1"])
-        self.assertEqual(facts.get("panel_node_names_after"), ["worker-1"])
+        self.assertEqual(facts.get("panel_node_names_before"), ["node-1"])
+        self.assertEqual(facts.get("panel_node_names_after"), ["node-1"])
         self.assertEqual(host.node_add_attempts, 0, "the host ran a real node add")
         # The surface is read before and after the attempt; only the wizard in
         # between can have touched the Panel, and it is not a `node add`.
@@ -993,7 +993,7 @@ class TestPanelOnlyAddNodeRefusedCase(unittest.TestCase):
 
     def test_a_changed_panel_node_list_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:
-            self.refused(after=("worker-1", "worker-invalid"))
+            self.refused(after=("node-1", "node-invalid"))
         self.assertIn("changed the Panel's node list", str(caught.exception))
 
     def test_the_case_is_declared_in_the_suite(self):

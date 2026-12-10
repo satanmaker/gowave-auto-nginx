@@ -131,7 +131,7 @@ boundary, give each group its own gate:
 | 3 | `product-hardening-residual` + `operator-verdict-fidelity` | verdicts and onboarding, seven shared files |
 | 4 | `draft-installer-identity` + `node-onboarding-identity` | draft shape and node identity |
 | 5 | `client-routing-presets` | optional client routing and the sing-box 1.14.6 pin |
-| 6 | `secret-and-destructive-paths` + `transactional-install-rollback` + `release-integrity` | Worker, backup, supply chain |
+| 6 | `secret-and-destructive-paths` + `transactional-install-rollback` + `release-integrity` | Node, backup, supply chain |
 | 7 | `spec-doc-alignment` | documents and counts, once everything has settled |
 
 Each PR is cut from `develop`, so the integration line never receives a half-applied group. The

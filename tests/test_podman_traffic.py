@@ -284,9 +284,9 @@ class TestTrafficProbeHelpers(unittest.TestCase):
         self.assertEqual(vless["server"], topology.PANEL_DOMAIN)
         trojan = traffic_probe.xray_label({"outbounds": [
             {"tag": "proxy", "protocol": "trojan",
-             "settings": {"servers": [{"address": topology.WORKER_DOMAIN, "port": 443}]}},
+             "settings": {"servers": [{"address": topology.NODE_DOMAIN, "port": 443}]}},
         ]})
-        self.assertEqual(trojan["server"], topology.WORKER_DOMAIN)
+        self.assertEqual(trojan["server"], topology.NODE_DOMAIN)
         self.assertEqual(
             traffic_probe.xray_label({"outbounds": [{"tag": "proxy", "protocol": "trojan"}]})["server"],
             "",
@@ -869,18 +869,18 @@ class TestTrafficProbeTransferOne(unittest.TestCase):
 
     def test_the_scope_narrows_the_tuple_to_the_node_that_was_named(self):
         labels = self.labels()
-        labels.append(dict(labels[0], tag="worker", server=topology.WORKER_DOMAIN,
-                           sni=topology.WORKER_REALITY_DOMAIN))
-        facts = self.run_one(labels, host=topology.WORKER_DOMAIN)
-        self.assertEqual(facts["tag"], "worker")
-        self.assertEqual(facts["server"], topology.WORKER_DOMAIN)
-        self.assertEqual(facts["sni"], topology.WORKER_REALITY_DOMAIN)
+        labels.append(dict(labels[0], tag="node", server=topology.NODE_DOMAIN,
+                           sni=topology.NODE_REALITY_DOMAIN))
+        facts = self.run_one(labels, host=topology.NODE_DOMAIN)
+        self.assertEqual(facts["tag"], "node")
+        self.assertEqual(facts["server"], topology.NODE_DOMAIN)
+        self.assertEqual(facts["sni"], topology.NODE_REALITY_DOMAIN)
 
     def test_a_node_that_serves_no_such_tuple_is_a_missing_case(self):
         with self.assertRaises(SystemExit) as caught:
-            self.run_one(self.labels(), host=topology.WORKER_DOMAIN)
+            self.run_one(self.labels(), host=topology.NODE_DOMAIN)
         self.assertIn(
-            f"declares 0 tcp/reality outbound(s) on {topology.WORKER_DOMAIN}",
+            f"declares 0 tcp/reality outbound(s) on {topology.NODE_DOMAIN}",
             str(caught.exception),
         )
 
@@ -896,10 +896,10 @@ class TestTrafficProbeTransferOne(unittest.TestCase):
                     "--engine", "xray",
                     "--network", "tcp",
                     "--security", "reality",
-                    "--host", topology.WORKER_DOMAIN,
+                    "--host", topology.NODE_DOMAIN,
                     "--workdir", workdir,
                 ])
-        self.assertEqual(probe.call_args.kwargs["host"], topology.WORKER_DOMAIN)
+        self.assertEqual(probe.call_args.kwargs["host"], topology.NODE_DOMAIN)
 
     def test_the_refusal_tolerance_reaches_the_scope_from_the_command_line(self):
         with tempfile.TemporaryDirectory() as workdir:
@@ -1646,8 +1646,8 @@ class TestDataPlaneCase(unittest.TestCase):
 
     def test_the_case_fails_when_the_outbound_dials_another_nodes_name(self):
         self.reject(
-            f"dials {topology.WORKER_DOMAIN!r} instead of {topology.PANEL_DOMAIN!r}",
-            server=topology.WORKER_DOMAIN,
+            f"dials {topology.NODE_DOMAIN!r} instead of {topology.PANEL_DOMAIN!r}",
+            server=topology.NODE_DOMAIN,
         )
 
     def test_the_case_records_the_budgets_it_ran_under(self):
@@ -1690,8 +1690,8 @@ class TestDataPlaneCase(unittest.TestCase):
     def test_the_case_fails_when_it_names_a_node_the_topology_does_not_have(self):
         product, _ = installed_product(self.context, facts=data_plane_facts())
         with self.assertRaises(topology.TopologyError) as caught:
-            aio.case_data_plane(product, self.inbound("REALITY"), "xray", node="worker")
-        self.assertIn("has one node, not 'worker'", str(caught.exception))
+            aio.case_data_plane(product, self.inbound("REALITY"), "xray", node="node")
+        self.assertIn("has one node, not 'node'", str(caught.exception))
 
     def test_the_case_fails_when_the_probe_exits_non_zero(self):
         product, _ = installed_product(self.context, returncode=1)
@@ -2030,7 +2030,7 @@ class TestRevocationCase(unittest.TestCase):
     def test_the_case_fails_when_the_payload_left_from_a_node_outside_the_cluster(self):
         data = traffic_facts()
         self.reject("instead of the node egress addresses",
-                    positive=data, expected_sources=[PLAN.data_worker_ip])
+                    positive=data, expected_sources=[PLAN.data_node_ip])
 
     def test_the_case_fails_when_the_revoke_action_was_refused(self):
         self.reject("actions/revoke returned 500", steps={"apply": {"revoke_status": 500}})
@@ -2305,9 +2305,9 @@ class TestTrafficTopology(unittest.TestCase):
         self.instance.transfer_facts("xray", "tcp", "reality")
         self.assertNotIn("--host", self.podman.execs[-1][1],
                          "a single-node run has no second node to disambiguate")
-        self.instance.transfer_facts("xray", "tcp", "reality", host=topology.WORKER_DOMAIN)
+        self.instance.transfer_facts("xray", "tcp", "reality", host=topology.NODE_DOMAIN)
         argv = self.podman.execs[-1][1]
-        self.assertEqual(argv[argv.index("--host") + 1], topology.WORKER_DOMAIN)
+        self.assertEqual(argv[argv.index("--host") + 1], topology.NODE_DOMAIN)
 
     def test_the_transfer_scope_carries_the_refusal_tolerance_only_when_asked(self):
         self.instance.transfer_facts("xray", "tcp", "reality")

@@ -731,7 +731,7 @@ class TestPodmanDiagnosticsBundle(unittest.TestCase):
         self.assertEqual({area.name for area in self.diagnostics.AREAS}, self.AREA_NAMES)
         written = self.bundle(FakePodman([
             {"name": "aio-abcdef12", "state": "running", "status": "Up 4 minutes"},
-            {"name": "worker-abcdef12", "state": "exited", "status": "Exited (1) 2 minutes ago"},
+            {"name": "node-abcdef12", "state": "exited", "status": "Exited (1) 2 minutes ago"},
         ]))
         self.assertEqual(len(written), len(self.AREA_NAMES) + 1)
         for area in sorted(self.AREA_NAMES):
@@ -879,7 +879,7 @@ class TestPodmanContainerDiscovery(unittest.TestCase):
         podman = object.__new__(Podman)
         podman.context = mock.Mock(run_id="podman-aio-x-abcd1234", topology="aio")
         listed = mock.Mock(returncode=0, stdout=json.dumps([
-            {"Names": ["worker-abcd1234"], "State": "exited", "Status": "Exited (1) 2 minutes ago"},
+            {"Names": ["node-abcd1234"], "State": "exited", "Status": "Exited (1) 2 minutes ago"},
             {"Name": "aio-abcd1234", "State": "running", "Status": "Up 4 minutes"},
         ]), stderr="")
         with mock.patch.object(Podman, "_run", return_value=listed) as run:
@@ -888,7 +888,7 @@ class TestPodmanContainerDiscovery(unittest.TestCase):
             containers,
             [
                 {"name": "aio-abcd1234", "state": "running", "status": "Up 4 minutes"},
-                {"name": "worker-abcd1234", "state": "exited", "status": "Exited (1) 2 minutes ago"},
+                {"name": "node-abcd1234", "state": "exited", "status": "Exited (1) 2 minutes ago"},
             ],
         )
         argv = run.call_args[0][0]

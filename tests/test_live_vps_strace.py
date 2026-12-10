@@ -2,7 +2,7 @@
 """Suite nonroot: the two strace argv parsers agree on an escaped quote.
 
 Two parsers read the same strace text — the local ``parse_strace_argv_output``
-and the script streamed to the Master. The streamed one lives inside a raw
+and the script streamed to the Panel. The streamed one lives inside a raw
 string, so an escaping written for ordinary source stays doubled when the text
 reaches the host: `ch == "\\\\\\\\"` compared one character against two, the escape
 branch never ran, and an escaped quote closed the argument early. A secret that
@@ -24,7 +24,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from tools.live_vps import deployment  # noqa: E402
 
 DEPLOYMENT = REPO_ROOT / "tools" / "live_vps" / "deployment.py"
-TRACE_PATH = "/run/live_vps_strace/worker_dispatch.trace"
+TRACE_PATH = "/run/live_vps_strace/node_dispatch.trace"
 LEAK = "GOWAVE-LEAK"
 
 #: The escaped quote closes the first argument, and the secret is in the second:

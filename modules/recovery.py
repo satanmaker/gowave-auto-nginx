@@ -169,17 +169,17 @@ def write_journal_atomically(journal_path, journal_data):
 ROLLBACK_SIDES = ("ROLLED_BACK", "INCOMPLETE")
 
 
-def record_rollback_sides(journal_path, worker_status, api_status):
+def record_rollback_sides(journal_path, node_status, api_status):
     """Record both compensation sides and refuse to call a one-sided result rolled back.
 
     The Panel API rollback writes this journal itself and finalizes it as
-    ROLLED_BACK; the Worker restore is a separate host whose verdict arrives
+    ROLLED_BACK; the Node restore is a separate server whose verdict arrives
     afterwards. Writing both outcomes here is what keeps the later, failing side
     from being hidden behind the earlier side's success: the transaction reaches
     ROLLED_BACK only when both sides are, and otherwise keeps the recovery record
     with the side that is still open.
     """
-    for label, value in (("Worker", worker_status), ("Panel API", api_status)):
+    for label, value in (("Node", node_status), ("Panel API", api_status)):
         if value not in ROLLBACK_SIDES:
             raise JournalValidationError(f"Invalid {label} rollback status: {value}")
 
@@ -191,8 +191,8 @@ def record_rollback_sides(journal_path, worker_status, api_status):
     if data["state"] in ("PROVISION_COMMITTED", "NODE_ADD_COMMITTED"):
         raise JournalValidationError("Refusing to rewrite a committed transaction as a rollback")
 
-    verified = worker_status == "ROLLED_BACK" and api_status == "ROLLED_BACK"
-    data["rollback_sides"] = {"worker": worker_status, "api": api_status}
+    verified = node_status == "ROLLED_BACK" and api_status == "ROLLED_BACK"
+    data["rollback_sides"] = {"node": node_status, "api": api_status}
     data["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     if verified:
         data["state"] = "PROVISION_ROLLED_BACK" if op == "provision" else "NODE_ADD_ROLLED_BACK"

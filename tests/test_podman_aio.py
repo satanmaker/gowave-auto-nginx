@@ -4011,14 +4011,14 @@ BROKEN_TAIL = (
 
 def nginx_probe(
     mode: str, *, test: int = 0, tail: str = "", hook: int = 0, active: str = "active",
-    main_pid: str = "4242", before_workers: Sequence[str] = ("4243", "4244"),
-    after_workers: Optional[Sequence[str]] = None, listeners: int = 1,
+    main_pid: str = "4242", before_workers: Sequence[str] = ("4243", "4244"),  # NGINX process terms # terminology-guard: allow
+    after_workers: Optional[Sequence[str]] = None, listeners: int = 1,  # NGINX process terms # terminology-guard: allow
     after_listeners: Optional[int] = None, dump: Optional[dict] = None,
     present_before: bool = False, present: Optional[bool] = None,
     domain: str = aio.PANEL_DOMAIN,
 ) -> dict:
     """One phase's report, shaped exactly as the host probe prints it."""
-    after = tuple(before_workers) if after_workers is None else tuple(after_workers)
+    after = tuple(before_workers) if after_workers is None else tuple(after_workers)  # NGINX process terms # terminology-guard: allow
     return {
         "mode": mode,
         "primary_domain": domain,
@@ -4037,16 +4037,16 @@ def nginx_probe(
         "hook": {"present": True, "executable": True, "returncode": hook,
                  "stdout": "", "stderr": ""},
         "before_hook": {"active": active, "main_pid": main_pid,
-                        "worker_pids": list(before_workers), "listeners_443": listeners},
+                        "worker_pids": list(before_workers), "listeners_443": listeners},  # NGINX process terms # terminology-guard: allow
         "after_hook": {"active": active, "main_pid": main_pid,
-                       "worker_pids": list(after),
+                       "worker_pids": list(after),  # NGINX process terms # terminology-guard: allow
                        "listeners_443": listeners if after_listeners is None else after_listeners},
         "reload_waited_seconds": 0.5,
     }
 
 
 class TestNginxConfigCase(unittest.TestCase):
-    """NGX-05: a valid tree is reloaded, a broken one never reaches the master."""
+    """NGX-05: a valid tree is reloaded, a broken one never reaches the running configuration."""
 
     def setUp(self):
         self.context, self.tmp = make_context()
@@ -4071,7 +4071,7 @@ class TestNginxConfigCase(unittest.TestCase):
             nginx_probe("before", **overrides.get("before", {})),
             nginx_probe("break", test=1, tail=BROKEN_TAIL, present=True,
                         **overrides.get("broken", {})),
-            nginx_probe("restore", after_workers=("5100", "5101"),
+            nginx_probe("restore", after_workers=("5100", "5101"),  # NGINX process terms # terminology-guard: allow
                         **overrides.get("restored", {})),
         )
 
@@ -4083,11 +4083,11 @@ class TestNginxConfigCase(unittest.TestCase):
         self.assertEqual(evidence["invalid_configuration"]["nginx_test_returncode"], 1)
         self.assertIn(aio.NGX_CONFIG_DIRECTIVE, evidence["invalid_configuration"]["nginx_test_tail"])
         self.assertEqual(evidence["invalid_configuration"]["hook_returncode"], 0)
-        self.assertEqual(evidence["invalid_configuration"]["worker_pids_before_hook"],
+        self.assertEqual(evidence["invalid_configuration"]["worker_pids_before_hook"],  # NGINX process terms # terminology-guard: allow
                          ["4243", "4244"])
-        self.assertEqual(evidence["invalid_configuration"]["worker_pids"], ["4243", "4244"])
-        self.assertEqual(evidence["restored_configuration"]["worker_pids_before"], ["4243", "4244"])
-        self.assertEqual(evidence["restored_configuration"]["worker_pids_after"], ["5100", "5101"])
+        self.assertEqual(evidence["invalid_configuration"]["worker_pids"], ["4243", "4244"])  # NGINX process terms # terminology-guard: allow
+        self.assertEqual(evidence["restored_configuration"]["worker_pids_before"], ["4243", "4244"])  # NGINX process terms # terminology-guard: allow
+        self.assertEqual(evidence["restored_configuration"]["worker_pids_after"], ["5100", "5101"])  # NGINX process terms # terminology-guard: allow
 
     def test_every_phase_carries_the_planted_snippet_and_the_guard_path(self):
         _evidence, podman = self.contract(*self.healthy_phases())
@@ -4153,8 +4153,8 @@ class TestNginxConfigCase(unittest.TestCase):
             return json.loads(result.stdout), marker.exists()
 
     def test_the_baseline_phase_reports_the_guard_without_running_it(self):
-        # Driving the guard on the untouched tree would reload the master, and the
-        # workers that reload creates would then look like workers the break phase
+        # Driving the guard on the untouched tree would reload the master, and the  # NGINX process terms # terminology-guard: allow
+        # workers that reload creates would then look like workers the break phase  # NGINX process terms # terminology-guard: allow
         # gained.
         facts, ran = self.run_probe("before")
         self.assertTrue(facts["hook"]["present"])
@@ -4167,29 +4167,29 @@ class TestNginxConfigCase(unittest.TestCase):
         self.assertTrue(facts["hook"]["executed"])
         self.assertTrue(ran, "the break phase has to drive the product's own guard")
         self.assertEqual(facts["hook"]["returncode"], 0)
-        self.assertEqual(facts["before_hook"]["worker_pids"], ["4243", "4244"])
-        self.assertEqual(facts["after_hook"]["worker_pids"], ["4243", "4244"])
+        self.assertEqual(facts["before_hook"]["worker_pids"], ["4243", "4244"])  # NGINX process terms # terminology-guard: allow
+        self.assertEqual(facts["after_hook"]["worker_pids"], ["4243", "4244"])  # NGINX process terms # terminology-guard: allow
 
     def test_a_reload_the_baseline_phase_saw_is_not_blamed_on_the_break_phase(self):
-        # The break phase carries its own pre-guard reading, so a worker set that
+        # The break phase carries its own pre-guard reading, so a worker set that  # NGINX process terms # terminology-guard: allow
         # differs from the earlier baseline phase is not evidence of anything.
         evidence, _podman = self.contract(
-            nginx_probe("before", after_workers=("4300", "4301")),
+            nginx_probe("before", after_workers=("4300", "4301")),  # NGINX process terms # terminology-guard: allow
             nginx_probe("break", test=1, tail=BROKEN_TAIL, present=True,
-                        before_workers=("4300", "4301"), after_workers=("4300", "4301")),
-            nginx_probe("restore", after_workers=("5100", "5101")),
+                        before_workers=("4300", "4301"), after_workers=("4300", "4301")),  # NGINX process terms # terminology-guard: allow
+            nginx_probe("restore", after_workers=("5100", "5101")),  # NGINX process terms # terminology-guard: allow
         )
-        self.assertEqual(evidence["invalid_configuration"]["worker_pids_before_hook"],
+        self.assertEqual(evidence["invalid_configuration"]["worker_pids_before_hook"],  # NGINX process terms # terminology-guard: allow
                          ["4300", "4301"])
-        self.assertEqual(evidence["invalid_configuration"]["worker_pids"], ["4300", "4301"])
+        self.assertEqual(evidence["invalid_configuration"]["worker_pids"], ["4300", "4301"])  # NGINX process terms # terminology-guard: allow
 
-    def test_a_break_phase_that_read_no_worker_before_the_guard_fails_the_case(self):
+    def test_a_break_phase_that_read_no_worker_before_the_guard_fails_the_case(self):  # NGINX process terms # terminology-guard: allow
         self.reject(
-            "read no worker before driving the guard",
+            "read no worker before driving the guard",  # NGINX process terms # terminology-guard: allow
             nginx_probe("before"),
             nginx_probe("break", test=1, tail=BROKEN_TAIL, present=True,
-                        before_workers=(), after_workers=("4300",)),
-            nginx_probe("restore", after_workers=("5100",)),
+                        before_workers=(), after_workers=("4300",)),  # NGINX process terms # terminology-guard: allow
+            nginx_probe("restore", after_workers=("5100",)),  # NGINX process terms # terminology-guard: allow
         )
 
     def test_a_generated_tree_that_fails_nginx_t_fails_the_case(self):
@@ -4224,7 +4224,7 @@ class TestNginxConfigCase(unittest.TestCase):
             "left `nginx -t` succeeding",
             nginx_probe("before"),
             nginx_probe("break", test=0, present=True),
-            nginx_probe("restore", after_workers=("5100",)),
+            nginx_probe("restore", after_workers=("5100",)),  # NGINX process terms # terminology-guard: allow
         )
 
     def test_a_hook_that_reloads_a_broken_configuration_fails_the_case(self):
@@ -4232,15 +4232,15 @@ class TestNginxConfigCase(unittest.TestCase):
             "reloaded NGINX with an invalid configuration",
             nginx_probe("before"),
             nginx_probe("break", test=1, tail=BROKEN_TAIL, present=True,
-                        after_workers=("4300", "4301")),
-            nginx_probe("restore", after_workers=("5100",)),
+                        after_workers=("4300", "4301")),  # NGINX process terms # terminology-guard: allow
+            nginx_probe("restore", after_workers=("5100",)),  # NGINX process terms # terminology-guard: allow
         )
 
-    def test_a_hook_that_replaces_the_master_on_a_broken_configuration_fails_the_case(self):
+    def test_a_hook_that_replaces_the_master_on_a_broken_configuration_fails_the_case(self):  # NGINX process terms # terminology-guard: allow
         probe = nginx_probe("break", test=1, tail=BROKEN_TAIL, present=True)
         probe["after_hook"]["main_pid"] = "9001"
         self.reject(
-            "replaced the NGINX master on an invalid configuration",
+            "replaced the NGINX master on an invalid configuration",  # NGINX process terms # terminology-guard: allow
             nginx_probe("before"), probe,
         )
 
@@ -4260,11 +4260,11 @@ class TestNginxConfigCase(unittest.TestCase):
             nginx_probe("restore"),
         )
 
-    def test_a_restore_that_restarts_the_master_fails_the_case(self):
-        restored = nginx_probe("restore", after_workers=("5100",))
+    def test_a_restore_that_restarts_the_master_fails_the_case(self):  # NGINX process terms # terminology-guard: allow
+        restored = nginx_probe("restore", after_workers=("5100",))  # NGINX process terms # terminology-guard: allow
         restored["after_hook"]["main_pid"] = "9001"
         self.reject(
-            "replaced the NGINX master instead of reloading it",
+            "replaced the NGINX master instead of reloading it",  # NGINX process terms # terminology-guard: allow
             nginx_probe("before"),
             nginx_probe("break", test=1, tail=BROKEN_TAIL, present=True),
             restored,
@@ -4275,14 +4275,14 @@ class TestNginxConfigCase(unittest.TestCase):
             "the restored configuration still fails `nginx -t`",
             nginx_probe("before"),
             nginx_probe("break", test=1, tail=BROKEN_TAIL, present=True),
-            nginx_probe("restore", test=1, tail=BROKEN_TAIL, after_workers=("5100",)),
+            nginx_probe("restore", test=1, tail=BROKEN_TAIL, after_workers=("5100",)),  # NGINX process terms # terminology-guard: allow
         )
 
     def test_the_snippet_is_removed_even_when_the_failing_probe_returns_nothing(self):
         product, podman = installed_product(self.context, [
             (json.dumps(nginx_probe("before")), 0),
             ("", 1),
-            (json.dumps(nginx_probe("restore", after_workers=("5100",))), 0),
+            (json.dumps(nginx_probe("restore", after_workers=("5100",))), 0),  # NGINX process terms # terminology-guard: allow
         ])
         with self.assertRaises(AssertionError) as caught:
             aio.case_nginx_config(product)
@@ -4324,7 +4324,7 @@ class TestNginxConfigCase(unittest.TestCase):
         self.assertEqual(record["runs_in"], ["podman"])
         self.assertEqual(record["topology"], ["aio", "multi-node"])
         self.assertEqual(record["promotion_target"],
-                         "NGINX SNI Routing and REALITY Decoy Verification")
+                         "NGINX SNI Routing and REALITY Cover Verification")
 
 
 def tls_policy(domain=aio.PANEL_DOMAIN, **overrides):
@@ -4374,16 +4374,16 @@ def acme_probe(
     issued_epoch: Optional[int] = None, renewed_epoch: Optional[int] = None,
     installed_serial: str = "0A1B", renewed_serial: str = "0C2D",
     renewal_exit: int = 0, transcript: Optional[str] = None,
-    workers_before: Sequence[str] = ("4243", "4244"),
-    workers_after: Optional[Sequence[str]] = None,
+    workers_before: Sequence[str] = ("4243", "4244"),  # NGINX process terms # terminology-guard: allow
+    workers_after: Optional[Sequence[str]] = None,  # NGINX process terms # terminology-guard: allow
     main_pid: str = "4242", listeners: int = 1, nginx_test: int = 0,
     lineage_present: bool = True,
 ) -> dict:
     """One phase's report, shaped exactly as the host probe prints it."""
     first = acme_moment(600) if issued_epoch is None else issued_epoch
     second = acme_moment(60) if renewed_epoch is None else renewed_epoch
-    served = tuple(workers_before) if mode != "renew" else ("5100", "5101")
-    after = served if workers_after is None else tuple(workers_after)
+    served = tuple(workers_before) if mode != "renew" else ("5100", "5101")  # NGINX process terms # terminology-guard: allow
+    after = served if workers_after is None else tuple(workers_after)  # NGINX process terms # terminology-guard: allow
     live_path = f"{aio.ACME_LINEAGE_DIR}/{domain}/fullchain.pem"
     archive_path = f"{aio.ACME_ARCHIVE_DIR}/{domain}/cert1.pem"
     facts = {
@@ -4406,7 +4406,7 @@ def acme_probe(
         "live": acme_certificate(live_path, installed_serial, first),
         "archive": [acme_certificate(archive_path, installed_serial, first)],
         "service": {"active": "active", "main_pid": main_pid,
-                    "worker_pids": list(workers_before), "listeners_443": listeners},
+                    "worker_pids": list(workers_before), "listeners_443": listeners},  # NGINX process terms # terminology-guard: allow
         "test": {"returncode": nginx_test, "tail": ""},
     }
     if mode != "renew":
@@ -4427,7 +4427,7 @@ def acme_probe(
             acme_certificate(f"{aio.ACME_ARCHIVE_DIR}/{domain}/cert2.pem", renewed_serial, second),
         ],
         "service_after": {"active": "active", "main_pid": main_pid,
-                          "worker_pids": list(after), "listeners_443": listeners},
+                          "worker_pids": list(after), "listeners_443": listeners},  # NGINX process terms # terminology-guard: allow
         "test_after": {"returncode": nginx_test, "tail": ""},
         "reload_waited_seconds": 0.5,
     })
@@ -4480,7 +4480,7 @@ class TestRestoreDeadlineCase(unittest.TestCase):
         phases = (
             nginx_probe("before"),
             nginx_probe("break", test=1, tail=BROKEN_TAIL, present=True),
-            nginx_probe("restore", after_workers=("5100", "5101")),
+            nginx_probe("restore", after_workers=("5100", "5101")),  # NGINX process terms # terminology-guard: allow
         )
         podman = RestoreRaises(self.context, [(json.dumps(phase), 0) for phase in phases])
         product = aio.AioProduct(podman)
@@ -4556,8 +4556,8 @@ class TestAcmeRenewalCase(unittest.TestCase):
         self.assertEqual(evidence["renewal"]["serial_before"], "0A1B")
         self.assertEqual(evidence["renewal"]["serial_after"], "0C2D")
         self.assertEqual(evidence["renewal"]["installed_certificates_after"], 2)
-        self.assertEqual(evidence["reload"]["worker_pids_after"], ["5100", "5101"])
-        self.assertEqual(evidence["reload"]["master_pid"], "4242")
+        self.assertEqual(evidence["reload"]["worker_pids_after"], ["5100", "5101"])  # NGINX process terms # terminology-guard: allow
+        self.assertEqual(evidence["reload"]["master_pid"], "4242")  # NGINX process terms # terminology-guard: allow
         self.assertEqual(len(podman.scripts), 4)
         self.assertTrue(podman.scripts[0].startswith("python3 - before "),
                         "the first phase only reads the lineage")
@@ -4659,9 +4659,9 @@ class TestAcmeRenewalCase(unittest.TestCase):
 
     def test_a_renewal_that_never_reloads_nginx_fails_the_case(self):
         self.reject("did not reload NGINX after the renewal",
-                    after=acme_probe("renew", workers_after=("4243", "4244")))
+                    after=acme_probe("renew", workers_after=("4243", "4244")))  # NGINX process terms # terminology-guard: allow
 
-    def test_a_renewal_that_replaces_the_master_fails_the_case(self):
+    def test_a_renewal_that_replaces_the_master_fails_the_case(self):  # NGINX process terms # terminology-guard: allow
         replaced = acme_probe("renew")
         replaced["service_after"]["main_pid"] = "9001"
         self.reject("instead of reloading it", after=replaced)
@@ -4840,11 +4840,11 @@ class TestAcmeRenewalProbe(unittest.TestCase):
         return json.loads(result.stdout)
 
     def spare_pid(self) -> str:
-        """A PID no process holds, so the probe reads its workers from pgrep."""
+        """A PID no process holds, so the probe reads its workers from pgrep."""  # NGINX process terms # terminology-guard: allow
         for candidate in range(30000, 40000):
             if not Path(f"/proc/{candidate}").exists():
                 return str(candidate)
-        self.skipTest("no free PID to stub the NGINX master with")
+        self.skipTest("no free PID to stub the NGINX master with")  # NGINX process terms # terminology-guard: allow
 
     def test_the_baseline_phase_reads_the_lineage_and_never_renews(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -4859,7 +4859,7 @@ class TestAcmeRenewalProbe(unittest.TestCase):
         self.assertEqual(facts["lineage"]["values"]["webroot_paths"], [aio.ACME_WEBROOT])
         self.assertEqual(facts["live"]["serial"], "0A1B")
         self.assertEqual(len(facts["archive"]), 1)
-        self.assertEqual(facts["service"]["worker_pids"], ["4243", "4244"])
+        self.assertEqual(facts["service"]["worker_pids"], ["4243", "4244"])  # NGINX process terms # terminology-guard: allow
         self.assertNotIn("renewal", facts)
 
     def test_the_renew_phase_renews_with_a_scoped_anchor_and_reads_the_new_leaf(self):
@@ -4876,7 +4876,7 @@ class TestAcmeRenewalProbe(unittest.TestCase):
         self.assertEqual([item["serial"] for item in facts["archive_after"]], ["0A1B", "0C2D"])
         self.assertGreater(facts["live_after"]["not_before_epoch"], facts["live"]["not_before_epoch"])
         self.assertEqual(facts["service"]["main_pid"], facts["service_after"]["main_pid"])
-        self.assertEqual(facts["service_after"]["worker_pids"], ["5100", "5101"])
+        self.assertEqual(facts["service_after"]["worker_pids"], ["5100", "5101"])  # NGINX process terms # terminology-guard: allow
         self.assertEqual(anchor, "/fixtures/ca/acme-trust.pem",
                          "the renewal has to be handed the fixture CA the install used")
 
@@ -5573,13 +5573,13 @@ server {
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["blocks"], [])
 
-    def test_the_cover_names_of_the_decoy_do_not_match_the_panel_contract(self):
+    def test_the_cover_names_of_the_cover_do_not_match_the_panel_contract(self):
         cover = self.run_probe(self.CONF, domain="testbed.internal")
         self.assertEqual(cover.returncode, 0, cover.stderr)
         blocks = json.loads(cover.stdout)["blocks"]
         self.assertEqual(len(blocks), 1)
         self.assertEqual(blocks[0]["listen"], ["127.0.0.1:9443 ssl proxy_protocol"])
-        # The decoy apex answers for its own names without claiming the Panel's
+        # The cover domain answers for its own names without claiming the Panel's
         # lineage, so the panel contract cannot be satisfied by that block.
         self.assertEqual(blocks[0]["ssl_certificate"], [])
         panel = self.run_probe(self.CONF)
@@ -5588,12 +5588,12 @@ server {
         self.assertNotIn("testbed.internal", panel_names)
 
 
-DECOY_INDEX_SHA = "a" * 64
-DECOY_404_SHA = "b" * 64
-DECOY_PANEL_SHA = "c" * 64
+COVER_INDEX_SHA = "a" * 64
+COVER_404_SHA = "b" * 64
+COVER_PANEL_SHA = "c" * 64
 
 
-def decoy_report(
+def cover_report(
     url, status, sha, san=(), version="TLSv1.3", length=1024, peer=True,
     returncode=0, error="", snippet="", headers=None,
 ):
@@ -5618,47 +5618,47 @@ def decoy_report(
     return {"returncode": returncode, "probe": probe, "stdout": json.dumps(probe), "stderr": ""}
 
 
-class TestDecoyCase(unittest.TestCase):
-    """DECOY-01: the camouflage listener never answers as a management interface."""
+class TestCoverCase(unittest.TestCase):
+    """COVER-01: the cover listener never answers as a management interface."""
 
     def setUp(self):
         self.context, self.tmp = make_context()
         self.addCleanup(self.tmp.cleanup)
         self.addCleanup(self.context.run_cleanup)
 
-    def route_reports(self, name, san=(), site_sha=DECOY_INDEX_SHA, not_found_sha=DECOY_404_SHA):
+    def route_reports(self, name, san=(), site_sha=COVER_INDEX_SHA, not_found_sha=COVER_404_SHA):
         base = f"https://{name}"
         entries = [
             (f"{base}/", 200, site_sha),
             (f"{base}/index.html", 200, site_sha),
-            (f"{base}{aio.DECOY_MISSING_PATH}", 404, not_found_sha),
+            (f"{base}{aio.COVER_MISSING_PATH}", 404, not_found_sha),
             (f"{base}/404.html", 200, not_found_sha),
         ]
-        entries += [(f"{base}{path}", 404, not_found_sha) for path in aio.DECOY_MANAGEMENT_PATHS]
+        entries += [(f"{base}{path}", 404, not_found_sha) for path in aio.COVER_MANAGEMENT_PATHS]
         return [
-            decoy_report(url, status, sha, san, peer=bool(san))
+            cover_report(url, status, sha, san, peer=bool(san))
             for url, status, sha in entries
         ]
 
     def reports(self, replace=None):
         """The fetches the case makes, in order, with single answers replaceable."""
-        cover = topology.COVER_APEX
+        cover = topology.COVER_DOMAIN
         reports = []
         reports += self.route_reports(cover, san=[cover])
         www = f"www.{cover}"
-        reports.append(decoy_report(
+        reports.append(cover_report(
             f"https://{www}/", 301, "", [www], length=0,
             headers={"location": f"https://{cover}/"},
         ))
         reports += self.route_reports(aio.REALITY_DOMAIN, san=[aio.REALITY_DOMAIN])
-        reports += self.route_reports(aio.DECOY_UNMAPPED_SNI)
-        reports.append(decoy_report(
-            f"{aio.PUBLIC_PANEL}/api/nodes", 401, DECOY_PANEL_SHA, [aio.PANEL_DOMAIN],
+        reports += self.route_reports(aio.COVER_UNMAPPED_SNI)
+        reports.append(cover_report(
+            f"{aio.PUBLIC_PANEL}/api/nodes", 401, COVER_PANEL_SHA, [aio.PANEL_DOMAIN],
             snippet='{"message":"Unauthorized"}',
         ))
         token = f"e2e-http01-{os.getpid()}"
         for name in (cover, www):
-            reports.append(decoy_report(
+            reports.append(cover_report(
                 f"http://{name}/.well-known/acme-challenge/{token}", 200, "", [],
                 length=len(token), snippet=token, peer=False,
             ))
@@ -5679,108 +5679,108 @@ class TestDecoyCase(unittest.TestCase):
 
     def reject(self, expected, reports=None, loopback="login=200 api=200 token_length=64\n"):
         with self.assertRaises(AssertionError) as caught:
-            aio.case_decoy(self.product(reports, loopback))
+            aio.case_cover(self.product(reports, loopback))
         self.assertIn(expected, str(caught.exception))
         return caught
 
     def test_every_route_serves_the_site_and_refuses_every_management_path(self):
-        evidence = aio.case_decoy(self.product())
+        evidence = aio.case_cover(self.product())
         self.assertEqual(
             [route["sni"] for route in evidence["routes"].values()],
-            [topology.COVER_APEX, f"www.{topology.COVER_APEX}",
-             aio.REALITY_DOMAIN, aio.DECOY_UNMAPPED_SNI],
+            [topology.COVER_DOMAIN, f"www.{topology.COVER_DOMAIN}",
+             aio.REALITY_DOMAIN, aio.COVER_UNMAPPED_SNI],
         )
         for name, route in evidence["routes"].items():
             if route.get("redirect_to"):
-                self.assertEqual(name, f"www.{topology.COVER_APEX}")
+                self.assertEqual(name, f"www.{topology.COVER_DOMAIN}")
                 self.assertEqual(route["status"], 301)
-                self.assertEqual(route["location"], f"https://{topology.COVER_APEX}/")
+                self.assertEqual(route["location"], f"https://{topology.COVER_DOMAIN}/")
                 continue
             self.assertEqual(route["status"], 200)
-            self.assertEqual(route["site_sha256"], DECOY_INDEX_SHA)
-            self.assertEqual(route["not_found_sha256"], DECOY_404_SHA)
-            self.assertEqual(sorted(route["management"]), sorted(aio.DECOY_MANAGEMENT_PATHS))
+            self.assertEqual(route["site_sha256"], COVER_INDEX_SHA)
+            self.assertEqual(route["not_found_sha256"], COVER_404_SHA)
+            self.assertEqual(sorted(route["management"]), sorted(aio.COVER_MANAGEMENT_PATHS))
             for observed in route["management"].values():
-                self.assertEqual(observed, {"status": 404, "sha256": DECOY_404_SHA})
-        self.assertEqual(evidence["management_paths"], list(aio.DECOY_MANAGEMENT_PATHS))
-        self.assertEqual(evidence["missing_path"], aio.DECOY_MISSING_PATH)
+                self.assertEqual(observed, {"status": 404, "sha256": COVER_404_SHA})
+        self.assertEqual(evidence["management_paths"], list(aio.COVER_MANAGEMENT_PATHS))
+        self.assertEqual(evidence["missing_path"], aio.COVER_MISSING_PATH)
         self.assertEqual(evidence["management"]["loopback_login"], "200")
         self.assertEqual(evidence["management"]["loopback_api"], "200")
         self.assertEqual(evidence["management"]["anonymous_api_status"], 401)
 
     def test_only_the_unmapped_route_is_read_without_verification(self):
         product = self.product()
-        aio.case_decoy(product)
+        aio.case_cover(product)
         calls = {call["url"]: call for call in product.host.client_calls}
-        for name in (topology.COVER_APEX, f"www.{topology.COVER_APEX}", aio.REALITY_DOMAIN):
+        for name in (topology.COVER_DOMAIN, f"www.{topology.COVER_DOMAIN}", aio.REALITY_DOMAIN):
             self.assertFalse(calls[f"https://{name}/"].get("insecure", False))
-        self.assertTrue(calls[f"https://{aio.DECOY_UNMAPPED_SNI}/"]["insecure"])
+        self.assertTrue(calls[f"https://{aio.COVER_UNMAPPED_SNI}/"]["insecure"])
         self.assertFalse(calls[f"{aio.PUBLIC_PANEL}/api/nodes"].get("insecure", False))
-        self.assertEqual(calls[f"https://{topology.COVER_APEX}/"]["expect_status"], 200)
+        self.assertEqual(calls[f"https://{topology.COVER_DOMAIN}/"]["expect_status"], 200)
         self.assertEqual(
-            calls[f"https://www.{topology.COVER_APEX}/"]["expect_status"], 301,
+            calls[f"https://www.{topology.COVER_DOMAIN}/"]["expect_status"], 301,
         )
         self.assertEqual(
-            calls[f"https://{topology.COVER_APEX}/api/nodes"]["expect_status"], 404,
+            calls[f"https://{topology.COVER_DOMAIN}/api/nodes"]["expect_status"], 404,
         )
 
     def test_a_management_path_that_answers_is_refused(self):
-        url = f"https://{topology.COVER_APEX}/api/nodes"
+        url = f"https://{topology.COVER_DOMAIN}/api/nodes"
         self.reject(
             "published a management interface",
-            self.reports({url: decoy_report(
-                url, 200, DECOY_PANEL_SHA, [topology.COVER_APEX],
+            self.reports({url: cover_report(
+                url, 200, COVER_PANEL_SHA, [topology.COVER_DOMAIN],
                 returncode=1, error="status 200 != 404", snippet='{"message":"Forbidden"}',
             )}),
         )
 
     def test_a_refusal_that_is_not_the_sites_own_page_is_refused(self):
-        url = f"https://{topology.COVER_APEX}/api/"
-        report = decoy_report(url, 404, "d" * 64, [topology.COVER_APEX],
+        url = f"https://{topology.COVER_DOMAIN}/api/"
+        report = cover_report(url, 404, "d" * 64, [topology.COVER_DOMAIN],
                               snippet="<html><center>nginx</center></html>")
         self.reject("came from another listener", self.reports({url: report}))
 
     def test_an_alias_that_serves_the_page_instead_of_redirecting_is_refused(self):
-        cover = topology.COVER_APEX
+        cover = topology.COVER_DOMAIN
         url = f"https://www.{cover}/"
         self.reject(
             "instead of redirecting to the apex",
-            self.reports({url: decoy_report(url, 200, DECOY_INDEX_SHA, [f"www.{cover}"])}),
+            self.reports({url: cover_report(url, 200, COVER_INDEX_SHA, [f"www.{cover}"])}),
         )
 
     def test_an_alias_whose_certificate_does_not_name_it_is_refused(self):
-        cover = topology.COVER_APEX
+        cover = topology.COVER_DOMAIN
         url = f"https://www.{cover}/"
-        report = decoy_report(url, 301, "", [cover], length=0,
+        report = cover_report(url, 301, "", [cover], length=0,
                               headers={"location": f"https://{cover}/"})
         self.reject("which does not name", self.reports({url: report}))
 
     def test_a_route_that_negotiated_another_tls_version_is_refused(self):
-        cover = topology.COVER_APEX
-        report = decoy_report(f"https://{cover}/", 200, DECOY_INDEX_SHA, [cover], version="TLSv1.2")
+        cover = topology.COVER_DOMAIN
+        report = cover_report(f"https://{cover}/", 200, COVER_INDEX_SHA, [cover], version="TLSv1.2")
         self.reject("instead of TLSv1.3", self.reports({f"https://{cover}/": report}))
 
     def test_a_route_that_cannot_be_reached_is_refused(self):
-        cover = topology.COVER_APEX
+        cover = topology.COVER_DOMAIN
         url = f"https://{cover}/"
         report = {"returncode": 1, "probe": {"url": url, "error": "ConnectionResetError: reset"},
                   "stdout": "", "stderr": ""}
-        self.reject("did not answer as the camouflage site does", self.reports({url: report}))
+        self.reject("did not answer as the cover site does", self.reports({url: report}))
 
     def test_a_404_page_that_is_the_front_page_is_refused(self):
-        cover = topology.COVER_APEX
+        cover = topology.COVER_DOMAIN
         url = f"https://{cover}/404.html"
         self.reject(
             "are the same document",
-            self.reports({url: decoy_report(url, 200, DECOY_INDEX_SHA, [cover])}),
+            self.reports({url: cover_report(url, 200, COVER_INDEX_SHA, [cover])}),
         )
 
     def test_an_unknown_path_answered_with_the_front_page_is_refused(self):
-        cover = topology.COVER_APEX
-        url = f"https://{cover}{aio.DECOY_MISSING_PATH}"
-        report = decoy_report(url, 200, DECOY_INDEX_SHA, [cover], returncode=1,
+        cover = topology.COVER_DOMAIN
+        url = f"https://{cover}{aio.COVER_MISSING_PATH}"
+        report = cover_report(url, 200, COVER_INDEX_SHA, [cover], returncode=1,
                               error="status 200 != 404")
-        self.reject("did not answer as the camouflage site does", self.reports({url: report}))
+        self.reject("did not answer as the cover site does", self.reports({url: report}))
 
     def test_a_management_surface_that_stops_authenticating_fails_the_case(self):
         self.reject("the Panel login answered", loopback="login=502 api=502 token_length=0\n")
@@ -5789,14 +5789,14 @@ class TestDecoyCase(unittest.TestCase):
         url = f"{aio.PUBLIC_PANEL}/api/nodes"
         self.reject(
             "instead of being refused",
-            self.reports({url: decoy_report(url, 200, DECOY_PANEL_SHA, [aio.PANEL_DOMAIN])}),
+            self.reports({url: cover_report(url, 200, COVER_PANEL_SHA, [aio.PANEL_DOMAIN])}),
         )
 
-    def test_a_panel_name_answered_by_the_decoy_fails_the_case(self):
+    def test_a_panel_name_answered_by_the_cover_fails_the_case(self):
         url = f"{aio.PUBLIC_PANEL}/api/nodes"
         self.reject(
-            "the panel name is answered by the decoy",
-            self.reports({url: decoy_report(url, 403, DECOY_404_SHA, [aio.PANEL_DOMAIN])}),
+            "the panel name is answered by the cover",
+            self.reports({url: cover_report(url, 403, COVER_404_SHA, [aio.PANEL_DOMAIN])}),
         )
 
     def panel_vhost(self):
@@ -5826,7 +5826,7 @@ class TestDecoyCase(unittest.TestCase):
             if modifier in ("", "^~", "=") and path != "/"
         }
         self.assertTrue(served)
-        self.assertEqual(served - set(aio.DECOY_MANAGEMENT_PATHS), set())
+        self.assertEqual(served - set(aio.COVER_MANAGEMENT_PATHS), set())
 
     def test_every_scanner_pattern_the_panel_vhost_refuses_is_probed(self):
         # A pattern location refuses a whole family of paths at once, so the
@@ -5843,7 +5843,7 @@ class TestDecoyCase(unittest.TestCase):
             alternatives = [term.replace("\\.", ".").replace("\\$", "$") for term in group.group(1).split("|")]
             unprobed = [
                 term for term in alternatives
-                if not any(term in path for path in aio.DECOY_MANAGEMENT_PATHS)
+                if not any(term in path for path in aio.COVER_MANAGEMENT_PATHS)
             ]
             self.assertEqual(unprobed, [], "the vhost refuses a scanner path the case never probes")
 
@@ -5896,21 +5896,21 @@ class TestDecoyCase(unittest.TestCase):
     def test_the_unmapped_sni_is_resolved_by_the_run_zone(self):
         plan = topology.NetworkPlan("203.0.114.0/24")
         records = topology.zone(plan)["records"]
-        self.assertEqual(records[aio.DECOY_UNMAPPED_SNI]["A"], [plan.target_ip])
-        self.assertNotIn(aio.DECOY_UNMAPPED_SNI, {
+        self.assertEqual(records[aio.COVER_UNMAPPED_SNI]["A"], [plan.target_ip])
+        self.assertNotIn(aio.COVER_UNMAPPED_SNI, {
             topology.PANEL_DOMAIN, topology.REALITY_DOMAIN, topology.VISION_DOMAIN,
-            topology.COVER_APEX, f"www.{topology.COVER_APEX}",
+            topology.COVER_DOMAIN, f"www.{topology.COVER_DOMAIN}",
         })
 
     def test_the_case_is_registered_before_any_traffic_and_catalogued(self):
         suite = aio.cases(ScriptedPodman(self.context, []))
         cases = {case.id: case for case in suite}
-        self.assertIn(aio.DECOY_CASE_ID, cases)
-        self.assertEqual(cases[aio.DECOY_CASE_ID].topology, "aio")
-        self.assertEqual(cases[aio.DECOY_CASE_ID].timeout_seconds, aio.DECOY_TIMEOUT_SECONDS)
+        self.assertIn(aio.COVER_CASE_ID, cases)
+        self.assertEqual(cases[aio.COVER_CASE_ID].topology, "aio")
+        self.assertEqual(cases[aio.COVER_CASE_ID].timeout_seconds, aio.COVER_TIMEOUT_SECONDS)
         ids = [case.id for case in suite]
-        self.assertLess(ids.index(aio.DECOY_CASE_ID), ids.index("SUB-SERVED"))
-        record = {case["id"]: case for case in catalog.load_catalog()["cases"]}[aio.DECOY_CASE_ID]
+        self.assertLess(ids.index(aio.COVER_CASE_ID), ids.index("SUB-SERVED"))
+        record = {case["id"]: case for case in catalog.load_catalog()["cases"]}[aio.COVER_CASE_ID]
         self.assertEqual(record["state"], "incubating")
         self.assertEqual(record["runs_in"], ["podman"])
         self.assertEqual(record["topology"], ["aio"])
@@ -6540,10 +6540,10 @@ def panel_cluster_document(product) -> str:
         "login": {"status": 200},
         "cluster": {
             "nodes": {"status": 200, "records": [
-                {"name": "aio-1", "uuid": "master-uuid", "inbounds": inbounds},
+                {"name": "aio-1", "uuid": "panel-uuid", "inbounds": inbounds},
             ]},
             "hosts": {"status": 200, "records": [
-                {"inbound": value, "nodes": ["master-uuid"]} for value in inbounds
+                {"inbound": value, "nodes": ["panel-uuid"]} for value in inbounds
             ]},
         },
     }
@@ -6562,10 +6562,10 @@ class TestVisionRouteCase(unittest.TestCase):
         """The three fetches the case makes, with single answers replaceable."""
         domain = topology.VISION_DOMAIN
         reports = [
-            decoy_report(f"https://{domain}/", 200, VISION_ROUTED_SHA, [domain]),
-            decoy_report(f"https://{topology.COVER_APEX}/", 200, VISION_ROUTED_SHA,
-                         [topology.COVER_APEX]),
-            decoy_report(f"https://{domain}/api/nodes", 404, DECOY_404_SHA, [domain]),
+            cover_report(f"https://{domain}/", 200, VISION_ROUTED_SHA, [domain]),
+            cover_report(f"https://{topology.COVER_DOMAIN}/", 200, VISION_ROUTED_SHA,
+                         [topology.COVER_DOMAIN]),
+            cover_report(f"https://{domain}/api/nodes", 404, COVER_404_SHA, [domain]),
         ]
         for url, report in (replace or {}).items():
             for index, existing in enumerate(reports):
@@ -6612,7 +6612,7 @@ class TestVisionRouteCase(unittest.TestCase):
         self.assertEqual(evidence["proxied_sha256"], VISION_ROUTED_SHA)
         self.assertEqual(evidence["bare_status"], "HTTP/1.1 400 Bad Request")
         self.assertEqual(evidence["bare_sha256"], "")
-        self.assertEqual(evidence["decoy_sha256"], VISION_ROUTED_SHA)
+        self.assertEqual(evidence["cover_sha256"], VISION_ROUTED_SHA)
         self.assertEqual(evidence["management_status"], 404)
         self.assertEqual(len(podman.scripts), 4)
         self.assertIn(aio.VISION_FALLBACK_LISTEN, podman.scripts[0])
@@ -6686,17 +6686,17 @@ class TestVisionRouteCase(unittest.TestCase):
         url = f"https://{topology.VISION_DOMAIN}/"
         self.reject(
             "does not name",
-            reports=self.reports({url: decoy_report(
-                url, 200, VISION_ROUTED_SHA, [topology.COVER_APEX],
+            reports=self.reports({url: cover_report(
+                url, 200, VISION_ROUTED_SHA, [topology.COVER_DOMAIN],
             )}),
         )
 
     def test_a_route_that_does_not_serve_the_rendered_site_is_refused(self):
-        url = f"https://{topology.COVER_APEX}/"
+        url = f"https://{topology.COVER_DOMAIN}/"
         self.reject(
-            "does not hand out the camouflage site",
-            reports=self.reports({url: decoy_report(
-                url, 200, VISION_OTHER_SHA, [topology.COVER_APEX],
+            "does not hand out the cover site",
+            reports=self.reports({url: cover_report(
+                url, 200, VISION_OTHER_SHA, [topology.COVER_DOMAIN],
             )}),
         )
 
@@ -6713,7 +6713,7 @@ class TestVisionRouteCase(unittest.TestCase):
             "stream {\n"
             "    map $ssl_preread_server_name $sni_backend {\n"
             f"        {topology.VISION_DOMAIN} 127.0.0.1:8444;\n"
-            f"        {topology.COVER_APEX} 127.0.0.1:9443;\n"
+            f"        {topology.COVER_DOMAIN} 127.0.0.1:9443;\n"
             "        default 127.0.0.1:8443;\n"
             "    }\n"
             "}\n"
@@ -6757,7 +6757,7 @@ class TestVisionRouteCase(unittest.TestCase):
         self.assertEqual(cases[aio.VISION_ROUTE_CASE_ID].timeout_seconds,
                          aio.VISION_ROUTE_TIMEOUT_SECONDS)
         ids = [case.id for case in suite]
-        self.assertLess(ids.index(aio.DECOY_CASE_ID), ids.index(aio.VISION_ROUTE_CASE_ID))
+        self.assertLess(ids.index(aio.COVER_CASE_ID), ids.index(aio.VISION_ROUTE_CASE_ID))
         self.assertLess(ids.index(aio.VISION_ROUTE_CASE_ID), ids.index(aio.ACME_CASE_ID))
         record = {case["id"]: case for case in catalog.load_catalog()["cases"]}[
             aio.VISION_ROUTE_CASE_ID
@@ -7652,10 +7652,10 @@ class TestDiagnosticFailureCase(unittest.TestCase):
     def blank_facts(self):
         return {name: "unavailable" for name in self.baseline_facts()}
 
-    def install_collector(self, master=None, worker=None, mode=0o600, omit=()):
-        written = {"master": master, "worker": worker}
+    def install_collector(self, panel=None, node=None, mode=0o600, omit=()):
+        written = {"panel": panel, "node": node}
 
-        def collect(directory, master_ssh=None, worker_ssh=None):
+        def collect(directory, panel_ssh=None, node_ssh=None):
             for role, facts in written.items():
                 if role in omit:
                     continue
@@ -7680,7 +7680,7 @@ class TestDiagnosticFailureCase(unittest.TestCase):
 
     def test_the_allow_list_keeps_the_values_it_describes(self):
         self.run_case()
-        facts = self.facts("master")
+        facts = self.facts("panel")
         self.assertEqual(facts["kernel"], "6.8.0-gowave")
         self.assertEqual(facts["package_nginx"], "1.24.0-2ubuntu7")
         self.assertEqual(facts["gowave_active"], "unavailable")
@@ -7705,27 +7705,27 @@ class TestDiagnosticFailureCase(unittest.TestCase):
 
     def test_marker_text_copied_into_a_facts_file_fails_the_case(self):
         leaked = dict(self.baseline_facts(), raw_output=aio.DIAGNOSTIC_MARKER)
-        self.install_collector(master=leaked, worker=self.blank_facts())
+        self.install_collector(panel=leaked, node=self.blank_facts())
         with self.assertRaises(AssertionError) as caught:
             self.run_case()
         self.assertIn("occurrence(s) of the synthetic marker", str(caught.exception))
 
     def test_a_collector_that_wrote_no_facts_fails_the_case(self):
-        self.install_collector(omit=("master", "worker"))
+        self.install_collector(omit=("panel", "node"))
         with self.assertRaises(AssertionError) as caught:
             self.run_case()
         self.assertIn("wrote no facts file", str(caught.exception))
 
     def test_a_world_readable_facts_file_fails_the_case(self):
-        self.install_collector(master=self.baseline_facts(), worker=self.blank_facts(),
+        self.install_collector(panel=self.baseline_facts(), node=self.blank_facts(),
                                mode=0o644)
         with self.assertRaises(AssertionError) as caught:
             self.run_case()
         self.assertIn("is mode 0o644, not 0o600", str(caught.exception))
 
-    def test_a_worker_answer_is_not_forgiven_as_missing_evidence(self):
-        self.install_collector(master=self.baseline_facts(),
-                               worker=dict(self.blank_facts(), tcp_443="yes"))
+    def test_a_node_answer_is_not_forgiven_as_missing_evidence(self):
+        self.install_collector(panel=self.baseline_facts(),
+                               node=dict(self.blank_facts(), tcp_443="yes"))
         with self.assertRaises(AssertionError) as caught:
             self.run_case()
         self.assertIn("was not reported as unavailable", str(caught.exception))
@@ -8142,11 +8142,11 @@ class TestHttpLogCase(unittest.TestCase):
     def facts(self):
         files = (
             "access.log", "error.log", "gowave-http-refusal.log",
-            "gowave-decoy-access.log", "gowave-edge-access.log",
+            "gowave-cover-access.log", "gowave-edge-access.log",
         )
         counts = {name: {"marker": 0, "refusal": 0, "lines": 0} for name in files}
         counts["gowave-http-refusal.log"] = {"marker": 0, "refusal": 1, "lines": 1}
-        counts["gowave-decoy-access.log"] = {"marker": 0, "refusal": 0, "lines": 1}
+        counts["gowave-cover-access.log"] = {"marker": 0, "refusal": 0, "lines": 1}
         counts["gowave-edge-access.log"] = {"marker": 0, "refusal": 0, "lines": 1}
         return {
             "requests": {
@@ -8251,7 +8251,7 @@ class TestHttpLogCase(unittest.TestCase):
 
     def test_a_cover_audit_that_did_not_grow_cannot_pass(self):
         self.reject("cover audit did not grow",
-                    {"counts": {"gowave-decoy-access.log": {"marker": 0, "refusal": 0, "lines": 0}}})
+                    {"counts": {"gowave-cover-access.log": {"marker": 0, "refusal": 0, "lines": 0}}})
 
     def test_a_stream_log_that_did_not_grow_cannot_pass(self):
         self.reject("Stream edge log did not grow",

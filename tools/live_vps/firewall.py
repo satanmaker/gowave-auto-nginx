@@ -1,4 +1,4 @@
-"""UFW firewall isolation verification for Master and Worker TCP/3002.
+"""UFW firewall isolation verification for Panel and Node TCP/3002.
 Proves isolation using paired positive controls, external negative probes,
 and target-side UFW/iptables DROP rule evidence.
 """
@@ -78,51 +78,51 @@ def get_control_machine_public_ip() -> Optional[str]:
         return None
 
 
-def verify_master_firewall(
-    master_ssh: SSHClient,
-    master_ip: str,
+def verify_panel_firewall(
+    panel_ssh: SSHClient,
+    panel_ip: str,
     enable_ipv6: bool = False,
-    master_ipv6: Optional[str] = None,
+    panel_ipv6: Optional[str] = None,
     has_local_node: bool = True,
 ) -> Dict[str, Any]:
-    """Verify local-only Master control listener and independent external denial.
+    """Verify local-only Panel control listener and independent external denial.
 
-    ``has_local_node`` is false for a Panel-only Master, which deploys no traffic
+    ``has_local_node`` is false for a Panel-only Panel, which deploys no traffic
     plane and therefore has no control listener to reach: the claim to verify
     there is the absence of the listener, not a loopback connection to it.
     """
     if not has_local_node:
-        absent = master_ssh.run("ss -ltnH 'sport = :3002'")
+        absent = panel_ssh.run("ss -ltnH 'sport = :3002'")
         listener_lines = [line.split() for line in absent.stdout.splitlines() if line.split()]
         if listener_lines:
             return {
                 "status": "FAIL",
                 "local_node": False,
-                "error": "Panel-only Master deploys no traffic plane, yet TCP/3002 is listening",
+                "error": "Panel-only Panel deploys no traffic plane, yet TCP/3002 is listening",
                 "listeners": [" ".join(parts) for parts in listener_lines],
             }
-        ext_ok, ext_reason = probe_tcp_port(master_ip, 3002, timeout=3.0)
+        ext_ok, ext_reason = probe_tcp_port(panel_ip, 3002, timeout=3.0)
         if reachable(ext_reason):
             return {
                 "status": "FAIL",
                 "local_node": False,
-                "error": "Master TCP/3002 answers from the external Control Machine",
+                "error": "Panel TCP/3002 answers from the external Control Machine",
                 "external_reason": ext_reason,
             }
         ipv6_reason = "not enabled"
         if enable_ipv6:
-            if not master_ipv6:
+            if not panel_ipv6:
                 return {
                     "status": "INCOMPLETE",
                     "local_node": False,
-                    "error": "ENABLE_IPV6=true but MASTER_IPV6 was not supplied to firewall verification",
+                    "error": "ENABLE_IPV6=true but PANEL_IPV6 was not supplied to firewall verification",
                 }
-            ipv6_ok, ipv6_reason = probe_tcp_port(master_ipv6, 3002, timeout=3.0)
+            ipv6_ok, ipv6_reason = probe_tcp_port(panel_ipv6, 3002, timeout=3.0)
             if ipv6_ok:
                 return {
                     "status": "FAIL",
                     "local_node": False,
-                    "error": "Master TCP/3002 is reachable over public IPv6",
+                    "error": "Panel TCP/3002 is reachable over public IPv6",
                     "ipv6_probe_reason": ipv6_reason,
                 }
         return {
@@ -134,7 +134,7 @@ def verify_master_firewall(
             "ipv6_external_reason": ipv6_reason,
         }
 
-    loop_r = master_ssh.run(
+    loop_r = panel_ssh.run(
         "python3 -c \"import socket; s = socket.create_connection(('127.0.0.1', 3002), timeout=3); s.close(); print('CONNECTED')\""
     )
     loopback_ok = loop_r.ok and "CONNECTED" in loop_r.stdout
@@ -142,12 +142,12 @@ def verify_master_firewall(
         return {
             "status": "FAIL",
             "loopback_accessible": False,
-            "error": "Master TCP/3002 is not reachable through loopback",
+            "error": "Panel TCP/3002 is not reachable through loopback",
         }
 
     # A local-only bind is direct evidence that the service is not listening on
     # the public interface. A generic default-DENY policy alone is insufficient.
-    listeners = master_ssh.run("ss -ltnH 'sport = :3002'")
+    listeners = panel_ssh.run("ss -ltnH 'sport = :3002'")
     listener_lines = [line.split() for line in listeners.stdout.splitlines() if line.split()]
     local_addresses = [parts[3] for parts in listener_lines if len(parts) >= 4]
     local_only_bind = bool(local_addresses) and all(
@@ -155,24 +155,24 @@ def verify_master_firewall(
         for address in local_addresses
     )
 
-    ufw_r = master_ssh.run("ufw status numbered")
-    iptables_r = master_ssh.run("iptables -S INPUT")
+    ufw_r = panel_ssh.run("ufw status numbered")
+    iptables_r = panel_ssh.run("iptables -S INPUT")
     explicit_deny = bool(
         re.search(r"\b3002/tcp\s+DENY IN\s+Anywhere", ufw_r.stdout, re.IGNORECASE)
         or re.search(r"--dport\s+3002.*-j\s+(DROP|REJECT)", iptables_r.stdout)
     )
 
-    ext_ok, ext_reason = probe_tcp_port(master_ip, 3002, timeout=3.0)
+    ext_ok, ext_reason = probe_tcp_port(panel_ip, 3002, timeout=3.0)
     if enable_ipv6:
-        if not master_ipv6:
+        if not panel_ipv6:
             return {
                 "status": "INCOMPLETE",
-                "error": "ENABLE_IPV6=true but MASTER_IPV6 was not supplied to firewall verification",
+                "error": "ENABLE_IPV6=true but PANEL_IPV6 was not supplied to firewall verification",
                 "loopback_accessible": True,
             }
-        ipv6_ok, ipv6_reason = probe_tcp_port(master_ipv6, 3002, timeout=3.0)
+        ipv6_ok, ipv6_reason = probe_tcp_port(panel_ipv6, 3002, timeout=3.0)
         if ipv6_ok:
-            return {"status": "FAIL", "error": "Master TCP/3002 is reachable over public IPv6",
+            return {"status": "FAIL", "error": "Panel TCP/3002 is reachable over public IPv6",
                     "ipv6_probe_reason": ipv6_reason}
     else:
         ipv6_reason = "not enabled"
@@ -198,84 +198,84 @@ def verify_master_firewall(
         "explicit_port_3002_deny": explicit_deny,
         "ipv6_external_reason": ipv6_reason,
     }
-def verify_worker_firewall(
-    master_ssh: SSHClient,
-    worker_ssh: SSHClient,
-    worker_ip: str,
+def verify_node_firewall(
+    panel_ssh: SSHClient,
+    node_ssh: SSHClient,
+    node_ip: str,
     enable_ipv6: bool = False,
-    worker_ipv6: Optional[str] = None,
+    node_ipv6: Optional[str] = None,
 ) -> Dict[str, Any]:
-    """Verify Master allow-list access and external TCP/3002 denial on Worker."""
-    master_probe = master_ssh.run(
-        f"python3 -c \"import socket; s = socket.create_connection(('{worker_ip}', 3002), timeout=5); s.close(); print('CONNECTED')\""
+    """Verify Panel allow-list access and external TCP/3002 denial on Node."""
+    panel_probe = panel_ssh.run(
+        f"python3 -c \"import socket; s = socket.create_connection(('{node_ip}', 3002), timeout=5); s.close(); print('CONNECTED')\""
     )
-    positive_ok = master_probe.ok and "CONNECTED" in master_probe.stdout
+    positive_ok = panel_probe.ok and "CONNECTED" in panel_probe.stdout
     if not positive_ok:
         return {
             "status": "FAIL",
             "positive_control_ok": False,
-            "error": "Master could not connect to Worker TCP/3002",
+            "error": "Panel could not connect to Node TCP/3002",
         }
 
-    master_public_ip_r = master_ssh.run("curl -fsS4 --connect-timeout 5 --max-time 10 https://api.ipify.org")
-    master_public_ip = master_public_ip_r.stdout.strip() if master_public_ip_r.ok else ""
-    if not master_public_ip:
+    panel_public_ip_r = panel_ssh.run("curl -fsS4 --connect-timeout 5 --max-time 10 https://api.ipify.org")
+    panel_public_ip = panel_public_ip_r.stdout.strip() if panel_public_ip_r.ok else ""
+    if not panel_public_ip:
         return {
             "status": "INCOMPLETE",
             "positive_control_ok": positive_ok,
-            "error": "Could not determine Master public egress IP for Worker allow-list verification",
+            "error": "Could not determine Panel public egress IP for Node allow-list verification",
         }
 
-    worker_ufw = worker_ssh.run("ufw status verbose")
-    worker_iptables = worker_ssh.run("iptables -S")
+    node_ufw = node_ssh.run("ufw status verbose")
+    node_iptables = node_ssh.run("iptables -S")
     cm_ip = get_control_machine_public_ip()
     if not cm_ip:
         return {
             "status": "INCOMPLETE",
             "error": "Could not determine Control Machine public IP for external firewall probe",
         }
-    if cm_ip == master_public_ip:
+    if cm_ip == panel_public_ip:
         return {
             "status": "INCOMPLETE",
-            "error": "Control Machine public IP matches Master public IP; separate external vantage required",
+            "error": "Control Machine public IP matches Panel public IP; separate external vantage required",
             "cm_ip": cm_ip,
-            "master_ip": master_public_ip,
+            "panel_ip": panel_public_ip,
         }
 
-    # Require a source-specific allow rule for Master and a default-deny policy;
+    # Require a source-specific allow rule for Panel and a default-deny policy;
     # a generic DROP anywhere in the ruleset is not sufficient evidence.
-    escaped_master = re.escape(master_public_ip)
-    ufw_allow_master = bool(
-        re.search(rf"3002/tcp\s+ALLOW IN\s+{escaped_master}(?:\s|$)", worker_ufw.stdout)
+    escaped_panel = re.escape(panel_public_ip)
+    ufw_allow_panel = bool(
+        re.search(rf"3002/tcp\s+ALLOW IN\s+{escaped_panel}(?:\s|$)", node_ufw.stdout)
     )
-    iptables_allow_master = bool(
+    iptables_allow_panel = bool(
         re.search(
-            rf"-A\s+\S+\s+-s\s+{escaped_master}(?:/32)?\s+.*--dport\s+3002\s+.*-j\s+ACCEPT",
-            worker_iptables.stdout,
+            rf"-A\s+\S+\s+-s\s+{escaped_panel}(?:/32)?\s+.*--dport\s+3002\s+.*-j\s+ACCEPT",
+            node_iptables.stdout,
         )
     )
-    default_deny = "Default: deny (incoming)" in worker_ufw.stdout
+    default_deny = "Default: deny (incoming)" in node_ufw.stdout
     iptables_accept_3002 = [
-        line for line in worker_iptables.stdout.splitlines()
+        line for line in node_iptables.stdout.splitlines()
         if "--dport 3002" in line and "-j ACCEPT" in line
     ]
     iptables_broad_allow = any(
-        not re.search(rf"-s\s+{escaped_master}(?:/32)?(?:\s|$)", line)
+        not re.search(rf"-s\s+{escaped_panel}(?:/32)?(?:\s|$)", line)
         for line in iptables_accept_3002
     )
     broad_allow = bool(
-        re.search(r"3002/tcp\s+ALLOW IN\s+Anywhere", worker_ufw.stdout, re.IGNORECASE)
+        re.search(r"3002/tcp\s+ALLOW IN\s+Anywhere", node_ufw.stdout, re.IGNORECASE)
         or iptables_broad_allow
     )
-    allow_list_evidence = (ufw_allow_master or iptables_allow_master) and default_deny and not broad_allow
+    allow_list_evidence = (ufw_allow_panel or iptables_allow_panel) and default_deny and not broad_allow
 
-    ext_ok, ext_reason = probe_tcp_port(worker_ip, 3002, timeout=3.0)
+    ext_ok, ext_reason = probe_tcp_port(node_ip, 3002, timeout=3.0)
     if reachable(ext_reason):
         return {
             "status": "FAIL",
             "positive_control_ok": True,
             "control_machine_blocked": False,
-            "error": "Worker TCP/3002 is reachable from the external Control Machine",
+            "error": "Node TCP/3002 is reachable from the external Control Machine",
         }
     if not blocked(ext_reason):
         status = "INCOMPLETE"
@@ -286,11 +286,11 @@ def verify_worker_firewall(
 
     ipv6_reason = "not enabled"
     if enable_ipv6:
-        if not worker_ipv6:
+        if not node_ipv6:
             status = "INCOMPLETE"
-            ipv6_reason = "missing WORKER_IPV6"
+            ipv6_reason = "missing NODE_IPV6"
         else:
-            ipv6_ok, ipv6_reason = probe_tcp_port(worker_ipv6, 3002, timeout=3.0)
+            ipv6_ok, ipv6_reason = probe_tcp_port(node_ipv6, 3002, timeout=3.0)
             if ipv6_ok:
                 status = "FAIL"
             elif ipv6_reason != "TIMEOUT":
@@ -300,13 +300,13 @@ def verify_worker_firewall(
     return {
         "status": status,
         "positive_control_ok": positive_ok,
-        "master_public_ip": master_public_ip,
+        "panel_public_ip": panel_public_ip,
         "control_machine_ip": cm_ip,
         "control_machine_blocked": not ext_ok,
         "control_machine_probe_reason": ext_reason,
-        "worker_allow_list_evidence": allow_list_evidence,
-        "ufw_allow_from_master": ufw_allow_master,
-        "iptables_allow_from_master": iptables_allow_master,
+        "node_allow_list_evidence": allow_list_evidence,
+        "ufw_allow_from_panel": ufw_allow_panel,
+        "iptables_allow_from_panel": iptables_allow_panel,
         "ufw_default_deny": default_deny,
         "broad_allow_rule": broad_allow,
         "ipv6_external_reason": ipv6_reason,

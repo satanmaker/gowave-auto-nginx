@@ -24,15 +24,15 @@ The backup subsystem SHALL use the SQLite Online Backup API under the unprivileg
 - **AND** the database is moved to the snapshot destination with mode `0600`, passes integrity verification before archive compression, and its manifest entry agrees with the database member's mode and ownership, independent of the source database mode
 
 ### Requirement: Independent Panel and Node Backup Scopes
-The backup tool SHALL support separate backup scopes for Central Panel servers and Edge Worker nodes.
+The backup tool SHALL support separate backup scopes for Central Panel servers and Edge Nodes.
 
 #### Scenario: Panel backup creation
 - **GIVEN** a running Central Panel deployment with active SQLite database and TLS certificates
 - **WHEN** `gowave-backup.sh backup --type panel` is executed
-- **THEN** the archive captures the SQLite database (including master CA and JWT keys), `.env`, NGINX configurations, and Let's Encrypt certificates.
+- **THEN** the archive captures the SQLite database (including panel CA and JWT keys), `.env`, NGINX configurations, and Let's Encrypt certificates.
 
-#### Scenario: Worker node backup creation
-- **GIVEN** an active Edge Worker node deployment with local node configuration and environment state
+#### Scenario: Node backup creation
+- **GIVEN** an active Edge Node deployment with local node configuration and environment state
 - **WHEN** `gowave-backup.sh backup --type node` is executed on an edge server
 - **THEN** the archive captures `/opt/gowave-node/.env` containing its specific assigned `SECRET_KEY`, local service configuration, and node metadata.
 

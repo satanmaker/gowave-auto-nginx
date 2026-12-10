@@ -35,7 +35,7 @@ class _Reply:
 
 
 class _PanelDownSSH:
-    """A Master whose Panel service is not running and whose commands succeed."""
+    """A Panel server whose Panel service is not running and whose commands succeed."""
 
     def __init__(self):
         self.commands = []
@@ -229,7 +229,7 @@ class TestNegativeProbesRefuseUnobservablePremises(unittest.TestCase):
         self.assertTrue(versions.output_matches_expected_version("Xray 26.11.9", "latest"))
         self.assertFalse(versions.output_matches_expected_version("Xray", "latest"))
 
-    def test_the_worker_health_flag_follows_the_verifiers_verdict(self):
+    def test_the_node_health_flag_follows_the_verifiers_verdict(self):
         # A substring search read an unrelated `200 OK` in a failed run as health,
         # and called the 401 the verifier accepts a failure.
         authenticated = ("Handshake SUCCESS: TLSv1.3 negotiated.\n"

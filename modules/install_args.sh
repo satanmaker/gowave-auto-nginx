@@ -2,7 +2,7 @@
 # modules/install_args.sh - install argument contract shared by the CLI and the wizard
 set -Eeuo pipefail
 
-GOWAVE_INSTALL_USAGE="Usage: gowave-auto.sh install [--panel-only|--mode all-in-one|panel-only] <panel-or-worker-name> <camouflage-name> <email> [vision]"
+GOWAVE_INSTALL_USAGE="Usage: gowave-auto.sh install [--panel-only|--mode all-in-one|panel-only] <panel-domain> <reality-domain> <email> [vision]"
 GOWAVE_INSTALL_MODE="all-in-one"
 GOWAVE_INSTALL_POSITIONAL=()
 
@@ -68,7 +68,7 @@ parse_install_arguments() {
     done
 
     if [[ "$GOWAVE_INSTALL_MODE" == "panel-only" && ${#GOWAVE_INSTALL_POSITIONAL[@]} -ge 4 ]]; then
-        echo "Error: --panel-only deploys no traffic plane, so it accepts no XTLS domain." >&2
+        echo "Error: --panel-only deploys no traffic plane, so it accepts no Vision domain." >&2
         return 2
     fi
 

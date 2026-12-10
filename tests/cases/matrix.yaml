@@ -22,7 +22,7 @@ product:
   # `latest` measures whatever upstream published overnight, and on 2026-12-03
   # that happened — `gowave-node` moved from 1.1.6 to 1.1.7 between two runs of
   # this suite and stopped leaving the config the Panel sent at
-  # <runtime>/xray.json, so WRK-06 and MN-VISION failed on all four images with
+  # <runtime>/xray.json, so NODE-06 and MN-VISION failed on all four images with
   # no change of ours. A pinned release is what the harness is written against;
   # moving the pin is a deliberate commit that carries the cases with it, and the
   # product defaults in `modules/panel.sh` and `modules/node.sh` carry the same
@@ -222,12 +222,12 @@ topologies:
     runtime_budget_seconds: 3600
     gate: [pre-push, pr]
   multi-node:
-    nodes: [master, worker]
-    vision_combinations: [neither, master-only, worker-only, both]
+    nodes: [panel, node]
+    vision_combinations: [neither, panel-only, node-only, both]
     positive_case_counts:
       neither: 20
-      master-only: 22
-      worker-only: 22
+      panel-only: 22
+      node-only: 22
       both: 24
     case_id_pattern: "MN-DP-{node}-{inbound}-{client}"
     # Measured on 2026-11-27 with all four distributions running concurrently on
@@ -237,7 +237,7 @@ topologies:
     # deadline covers them; one cell per runner finishes well inside it.
     runtime_budget_seconds: 6300
     gate: [pre-push, pr]
-  # The Panel and the static decoy on one host, with no traffic plane: no local
+  # The Panel and the Cover site on one host, with no traffic plane: no local
   # node, no backend on 8443/8444 and no Vision inbound. It therefore owes no
   # data-plane tuple — no case id pattern, no Vision combination and no positive
   # count — and its own cases (host shape, API state, the squad a later node add
@@ -290,7 +290,7 @@ privilege_scopes:
       - privileged systemd container boot
       - host firewall (UFW/nftables) INPUT isolation
       - listener binding on 80/443
-      - Worker mTLS control plane and port 3002 isolation
+      - Node mTLS control plane and port 3002 isolation
       - Panel and NGINX service supervision
   rootless:
     claim: static self-checks only

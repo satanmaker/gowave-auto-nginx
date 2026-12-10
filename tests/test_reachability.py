@@ -207,7 +207,7 @@ export GOWAVE_REACHABILITY="{mode}"
         """
         with tempfile.TemporaryDirectory() as tmpdir:
             log = Path(tmpdir) / "calls.log"
-            master, slave = pty.openpty()
+            panel, slave = pty.openpty()
             process = subprocess.Popen(
                 ["bash", "-c", self._harness(script, log, mode)], stdin=slave,
                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
@@ -219,11 +219,11 @@ export GOWAVE_REACHABILITY="{mode}"
                 # a two-line fixture race with the first prompt.
                 time.sleep(0.8)
                 for answer in answers:
-                    os.write(master, answer.encode())
+                    os.write(panel, answer.encode())
                     time.sleep(0.5)
                 stdout, stderr = process.communicate(timeout=60)
             finally:
-                os.close(master)
+                os.close(panel)
             calls = log.read_text() if log.exists() else ""
             return calls, process.returncode, stdout + stderr
 

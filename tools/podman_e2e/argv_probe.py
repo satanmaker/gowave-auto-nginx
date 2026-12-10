@@ -1,9 +1,9 @@
-"""Master-side argv observer for the Worker deployment, reproduced in a container.
+"""Panel-side argv observer for the Node deployment, reproduced in a container.
 
-The live runner traces the Master host around its own ``gowave-auto.sh node add``
+The live runner traces the Panel host around its own ``gowave-auto.sh node add``
 and parses that trace on the same host, so the ``envp`` vector strace prints
 with ``-v`` never leaves it. This module is the container's copy of the same
-observer: ``strace`` is installed in the Master container, the trace is taken
+observer: ``strace`` is installed in the Panel container, the trace is taken
 there around the operator's real dispatch, and the scanner runs there too —
 only counts come back over ``podman exec``.
 
@@ -16,7 +16,7 @@ container and executed as a script there.
 
 What the observer states, and what it does not: it sees the local process tree
 of the dispatch (the shell, the SSH client and everything they execute), with
-both ``execve`` and ``execveat``. Remote Worker processes are beyond the SSH
+both ``execve`` and ``execveat``. Remote Node processes are beyond the SSH
 boundary and are not observed. ``envp`` is parsed only to be discarded: it is
 never returned, recorded or logged.
 """
@@ -33,7 +33,7 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 # The observer's -s limit: 32 pages, the number the live runner computes on the
-# Master so that a long argv string is captured whole rather than cut at the
+# Panel so that a long argv string is captured whole rather than cut at the
 # 32-byte default.
 LIMIT_FACTOR = 32
 TRUNCATED_LIMIT = 32
@@ -120,7 +120,7 @@ def client_script() -> str:
     """The name of the client the deployment dispatches through, on this host.
 
     The observer counts the remote dispatch by that name instead of assuming a
-    spelling: ``node add`` runs whatever client the Master resolves, and a probe
+    spelling: ``node add`` runs whatever client the Panel resolves, and a probe
     that hard-coded the name would report zero execs on a host that renamed it —
     which reads as "the trace missed the deployment" when the trace was fine.
     """
@@ -577,7 +577,7 @@ def _exec_helper(mode: str, arguments: Sequence[str]) -> None:
 
 # ----------------------------------------------------------------- in-container driver
 def deliver(podman: Any, container: str) -> Dict[str, Any]:
-    """Stream this file into the Master and mark it executable.
+    """Stream this file into the Panel and mark it executable.
 
     The source travels over stdin and holds no secret; the secret reaches the
     scanner the same way, so neither is an argv entry anywhere.
@@ -634,7 +634,7 @@ def run_fixtures(podman: Any, container: str) -> Dict[str, Any]:
 
 
 def extract_secret(podman: Any, container: str) -> Tuple[str, str]:
-    """The Master's own SECRET_KEY, read through the product's extractor.
+    """The Panel's own SECRET_KEY, read through the product's extractor.
 
     Returns ``(value, error)``; the value is only ever handed to the scanner
     over stdin and is never rendered, recorded or passed as an argument.
@@ -646,7 +646,7 @@ def extract_secret(podman: Any, container: str) -> Tuple[str, str]:
     )
     if proc.returncode != 0 or not (proc.stdout or "").strip():
         return "", (
-            "the Master could not print its own SECRET_KEY: "
+            "the Panel could not print its own SECRET_KEY: "
             f"{(proc.stderr or proc.stdout).strip()[:400] or 'no output'}"
         )
     return (proc.stdout or "").strip(), ""
@@ -681,8 +681,8 @@ def scan(podman: Any, container: str, secret: str, client: str) -> Dict[str, Any
 def ensure_strace(podman: Any, container: str) -> Dict[str, Any]:
     """Install strace where the trace is taken and learn its limit.
 
-    The live runner does this on the Master before the dispatch; the container
-    copy does the same inside the Master. A failure is reported in the facts
+    The live runner does this on the Panel before the dispatch; the container
+    copy does the same inside the Panel. A failure is reported in the facts
     rather than raised, so a missing observer never turns an unobserved
     deployment into a failed one.
     """
@@ -701,7 +701,7 @@ def ensure_strace(podman: Any, container: str) -> Dict[str, Any]:
         )
         if installed.returncode != 0:
             facts["error"] = (
-                "strace could not be installed in the Master: "
+                "strace could not be installed in the Panel: "
                 f"{(installed.stderr or installed.stdout).strip()[:400]}"
             )
             return facts
@@ -719,13 +719,13 @@ def ensure_strace(podman: Any, container: str) -> Dict[str, Any]:
     try:
         facts["limit"] = int((limit.stdout or "").strip())
     except ValueError:
-        facts["error"] = f"the Master reported no page size: {(limit.stderr or limit.stdout).strip()[:200]}"
+        facts["error"] = f"the Panel reported no page size: {(limit.stderr or limit.stdout).strip()[:200]}"
         return facts
     client = podman.exec_bash(container, client_script(), check=False)
     facts["client"] = (client.stdout or "").strip()
     if not facts["client"]:
         facts["error"] = (
-            "the Master resolves no client for its remote dispatch, so the deployment's "
+            "the Panel resolves no client for its remote dispatch, so the deployment's "
             f"own dispatch cannot be looked for in the trace: {(client.stderr or '').strip()[:200]}"
         )
         return facts

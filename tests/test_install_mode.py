@@ -259,7 +259,7 @@ class TestInstallArgumentContract(unittest.TestCase):
             "--panel-only", "p.example.com", "c.example.com", "o@example.com", "v.example.com"
         )
         self.assertNotEqual(finished.returncode, 0)
-        self.assertIn("no XTLS domain", finished.stderr)
+        self.assertIn("no Vision domain", finished.stderr)
 
 
 class TestPanelOnlyNginxRendering(unittest.TestCase):
@@ -313,12 +313,12 @@ class TestPanelOnlyNginxRendering(unittest.TestCase):
             self.assertIn("default 127.0.0.1:9443;", block)
         self.assertEqual(first.count("\n"), second.count("\n"))
 
-    def test_decoy_vhost_uses_the_camouflage_lineage(self):
+    def test_cover_vhost_uses_the_reality_lineage(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            out = Path(tmpdir) / "gowave-decoy.conf"
+            out = Path(tmpdir) / "gowave-cover.conf"
             cover = Path(tmpdir) / "cover-reality"
             command = (
-                f'source "{NGINX_SH}" && generate_decoy_vhost '
+                f'source "{NGINX_SH}" && generate_cover_vhost '
                 f'{_quote("cdn.example.com", out, "nginx", cover, "example.com")}'
             )
             finished = _run_bash(command)
@@ -330,10 +330,10 @@ class TestPanelOnlyNginxRendering(unittest.TestCase):
     def test_a_selected_www_alias_redirects_to_the_apex(self):
         """The alias is one certificate and one redirect, not a second site."""
         with tempfile.TemporaryDirectory() as tmpdir:
-            out = Path(tmpdir) / "gowave-decoy.conf"
+            out = Path(tmpdir) / "gowave-cover.conf"
             cover = Path(tmpdir) / "cover-reality"
             command = (
-                f'source "{NGINX_SH}" && export GOWAVE_COVER_WWW=yes && generate_decoy_vhost '
+                f'source "{NGINX_SH}" && export GOWAVE_COVER_WWW=yes && generate_cover_vhost '
                 f'{_quote("cdn.example.com", out, "nginx", cover, "example.com")}'
             )
             finished = _run_bash(command)
@@ -348,10 +348,10 @@ class TestPanelOnlyNginxRendering(unittest.TestCase):
 
     def test_without_the_alias_no_www_block_is_rendered(self):
         with tempfile.TemporaryDirectory() as tmpdir:
-            out = Path(tmpdir) / "gowave-decoy.conf"
+            out = Path(tmpdir) / "gowave-cover.conf"
             cover = Path(tmpdir) / "cover-reality"
             command = (
-                f'source "{NGINX_SH}" && export GOWAVE_COVER_WWW=no && generate_decoy_vhost '
+                f'source "{NGINX_SH}" && export GOWAVE_COVER_WWW=no && generate_cover_vhost '
                 f'{_quote("cdn.example.com", out, "nginx", cover, "example.com")}'
             )
             finished = _run_bash(command)
@@ -391,7 +391,7 @@ class TestInstallSourceContract(unittest.TestCase):
         """
         text = GOWAVE_AUTO.read_text(encoding="utf-8")
         self.assertLess(
-            text.index('record_domain_ownership "$STATE_FILE" master'),
+            text.index('record_domain_ownership "$STATE_FILE" panel'),
             text.index("Acquiring Let's Encrypt TLS certificate for Panel"),
             "ownership must be recorded before the first issuance",
         )
@@ -663,7 +663,7 @@ class TestInstallProvisioning(unittest.TestCase):
     def test_provisioning_preserves_the_domain_ownership_record(self):
         seed = {
             "domainOwnership": {
-                "role": "master",
+                "role": "panel",
                 "names": {"panel": "panel.example.com", "reality": "cdn.example.com"},
                 "sans": {"panel": ["panel.example.com"], "reality": ["cdn.example.com"]},
             },
@@ -789,7 +789,7 @@ class TestInstallProvisioning(unittest.TestCase):
 
 
 class TestNodeSquadProvisioning(unittest.TestCase):
-    def run_node_add(self, state_document, squad, name="worker-1"):
+    def run_node_add(self, state_document, squad, name="node-1"):
         body = _heredoc_after(NODE_ADD_HEREDOC_MARKER)
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -830,7 +830,7 @@ class TestNodeSquadProvisioning(unittest.TestCase):
                 self.assertEqual(json.loads(state), original)
                 self.assertEqual(calls, [], "a refused name still reached the Panel")
 
-    def test_the_first_worker_after_a_panel_only_install_carries_the_new_squad(self):
+    def test_the_first_node_after_a_panel_only_install_carries_the_new_squad(self):
         finished, calls, state = self.run_node_add(
             {"schemaVersion": 2, "installationMode": "panel-only", "nodes": []}, "squad-new"
         )
@@ -841,7 +841,7 @@ class TestNodeSquadProvisioning(unittest.TestCase):
         self.assertNotIn("None", host_calls[0]["args"])
         document = json.loads(state)
         self.assertEqual(document["squadUuid"], "squad-new")
-        self.assertEqual(document["nodes"][0]["name"], "worker-1")
+        self.assertEqual(document["nodes"][0]["name"], "node-1")
 
     def test_an_empty_squad_aborts_before_the_host_record(self):
         original = {"schemaVersion": 2, "installationMode": "panel-only", "nodes": []}
@@ -871,7 +871,7 @@ class TestNodeSquadProvisioning(unittest.TestCase):
             "schemaVersion": 2,
             "installationMode": "all-in-one",
             "nodes": [{
-                "name": "worker-1",
+                "name": "node-1",
                 "address": "203.0.113.10",
                 "port": 3002,
                 "uuid": "node-1",
@@ -890,7 +890,7 @@ class TestNodeSquadProvisioning(unittest.TestCase):
         self.assertEqual([call["args"] for call in calls if call["name"] == "provision_hosts_country"],
                          [["'DE'"]], "the relabelled records carry the country the entry already held")
 
-    def test_an_already_assigned_user_does_not_stop_the_worker(self):
+    def test_an_already_assigned_user_does_not_stop_the_node(self):
         # An All-in-One node add finds the user already holding the squad, so the
         # attach reports False and stops nothing; a Panel without that user reports
         # None, which is the same answer as "nothing to attach".
@@ -905,7 +905,7 @@ class TestNodeSquadProvisioning(unittest.TestCase):
                 self.assertEqual(
                     [call["name"] for call in calls].count("provision_hosts"), 1
                 )
-                self.assertEqual(json.loads(state)["nodes"][0]["name"], "worker-1")
+                self.assertEqual(json.loads(state)["nodes"][0]["name"], "node-1")
 
 
 class _SquadHandler(http.server.BaseHTTPRequestHandler):
@@ -946,7 +946,7 @@ class _SquadHandler(http.server.BaseHTTPRequestHandler):
 
 
 class TestSquadReuse(unittest.TestCase):
-    def test_the_second_worker_reuses_the_squad_without_a_duplicate_post(self):
+    def test_the_second_node_reuses_the_squad_without_a_duplicate_post(self):
         _SquadHandler.posts = []
         _SquadHandler.squads = {}
         server = http.server.HTTPServer(("127.0.0.1", 0), _SquadHandler)
@@ -1103,7 +1103,7 @@ class TestNodeRollbackArgumentContract(unittest.TestCase):
         return subprocess.run(
             [
                 "bash", str(GOWAVE_AUTO), "node", subcommand,
-                "203.0.113.9", "worker.example.com", "reality.example.com", user, port,
+                "203.0.113.9", "node.example.com", "reality.example.com", user, port,
             ],
             capture_output=True, text=True, timeout=120, stdin=subprocess.DEVNULL,
             env={**os.environ, "PATH": f"{bin_dir}:{os.environ['PATH']}"},
@@ -1201,7 +1201,7 @@ class TestRootPrecondition(unittest.TestCase):
 
     def test_node_add_is_refused_before_the_lock_and_before_any_package(self):
         finished = self.run_cli(
-            "node", "add", "worker-1", "203.0.113.20", "node1.example.net", "cover1.example.net"
+            "node", "add", "node-1", "203.0.113.20", "node1.example.net", "cover1.example.net"
         )
         self.assert_refused(finished)
         self.assertNotIn("Another process currently holds the mutation lock", finished.stderr)

@@ -15,6 +15,7 @@ import tempfile
 import time
 import urllib.request
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -61,20 +62,31 @@ def get_control_ingress_ip(ssh: SSHClient) -> Optional[str]:
     return None
 
 
-def resolve_attribution_source(
-    master_ssh: SSHClient, worker_ssh: SSHClient,
-) -> Tuple[Optional[str], Optional[str]]:
-    """Return the shared control IPv4 and, when unusable, the reason attribution failed."""
-    master_ip = get_control_ingress_ip(master_ssh)
-    worker_ip = get_control_ingress_ip(worker_ssh)
-    if not master_ip or not worker_ip:
-        return None, "Target VPS did not report the control machine's IPv4 address"
-    if master_ip != worker_ip:
-        return None, (
-            "Control machine reaches Master and Worker from different public IPv4 "
-            f"addresses ({master_ip} vs {worker_ip})"
-        )
-    return master_ip, None
+def resolve_attribution_sources(
+    panel_ssh: SSHClient, node_ssh: SSHClient,
+) -> Tuple[Optional[str], Optional[str], str]:
+    """The control-machine IPv4 each target reports, one per side.
+
+    A shared address is not required and must not be demanded: each host
+    attributes the packets its own capture counted, so a target that reports
+    nothing leaves only its own side unmeasured instead of erasing what the other
+    host saw — three packets from our address on the neighbouring VPS are proof
+    of a leak even when the target itself said nothing.
+
+    The third value names the sides that reported nothing, for the operator.
+    """
+    panel_source = get_control_ingress_ip(panel_ssh)
+    node_source = get_control_ingress_ip(node_ssh)
+    missing = [
+        name for name, value in (("Panel", panel_source), ("Node", node_source))
+        if not value
+    ]
+    if not missing:
+        return panel_source, node_source, ""
+    return panel_source, node_source, (
+        f"{' and '.join(missing)} did not report the control machine's IPv4 "
+        "for the SSH session"
+    )
 
 
 def start_ingress_capture(
@@ -175,65 +187,332 @@ def sweep_stale_captures(ssh: SSHClient) -> None:
 
 
 def capture_pair_ingress(
-    master_ssh: SSHClient, worker_ssh: SSHClient, target_port: int, protocol: str = "tcp",
+    panel_ssh: SSHClient, node_ssh: SSHClient, target_port: int, protocol: str = "tcp",
 ) -> Optional[Tuple[Dict[str, str], Dict[str, str]]]:
     """Start both target captures before one request to the exact proxy service port."""
-    master_capture = start_ingress_capture(master_ssh, target_port, protocol=protocol)
-    if master_capture is None:
+    panel_capture = start_ingress_capture(panel_ssh, target_port, protocol=protocol)
+    if panel_capture is None:
         return None
-    worker_capture = start_ingress_capture(worker_ssh, target_port, protocol=protocol)
-    if worker_capture is None:
-        stop_ingress_capture(master_ssh, master_capture)
+    node_capture = start_ingress_capture(node_ssh, target_port, protocol=protocol)
+    if node_capture is None:
+        stop_ingress_capture(panel_ssh, panel_capture)
         return None
-    return master_capture, worker_capture
+    return panel_capture, node_capture
 
 
 def finish_pair_ingress(
-    master_ssh: SSHClient, worker_ssh: SSHClient,
-    captures: Tuple[Dict[str, str], Dict[str, str]], is_worker_endpoint: bool,
-    expected_source: str, protocol: str = "tcp",
+    panel_ssh: SSHClient, node_ssh: SSHClient,
+    captures: Tuple[Dict[str, str], Dict[str, str]], is_node_endpoint: bool,
+    panel_source: Optional[str], node_source: Optional[str], protocol: str = "tcp",
 ) -> Optional[Dict[str, Any]]:
-    """Stop both captures and attribute matching packets to the control-machine address."""
-    master = stop_ingress_capture(master_ssh, captures[0])
-    worker = stop_ingress_capture(worker_ssh, captures[1])
-    if master is None or worker is None:
+    """Stop both captures and attribute each side against its own control address.
+
+    A side that produced no summary is recorded as missing while the completed
+    side keeps its counts: a dead tcpdump on Node must not erase the packets
+    Panel already counted. A count that was never measured stays ``None`` rather
+    than becoming zero, so the classifier can tell "nothing arrived here" from
+    "nobody looked".
+
+    Attribution is per side. The address the target reports answers "did our
+    request reach it"; the address the neighbouring host reports answers "did
+    anything leak there". One unknown side must not cancel the other, so a
+    missing address only blanks the count it belongs to.
+    """
+    panel = stop_ingress_capture(panel_ssh, captures[0])
+    node = stop_ingress_capture(node_ssh, captures[1])
+    if panel is None and node is None:
         return None
-    master_packets = master["sources"].get(expected_source, 0)
-    worker_packets = worker["sources"].get(expected_source, 0)
-    target_packets = worker_packets if is_worker_endpoint else master_packets
-    offload_packets = master_packets if is_worker_endpoint else worker_packets
-    foreign: Dict[str, int] = {}
-    for side in (master, worker):
-        for address, count in side["sources"].items():
-            if address != expected_source:
-                foreign[address] = foreign.get(address, 0) + count
+    panel_side = _side_evidence(panel, panel_source)
+    node_side = _side_evidence(node, node_source)
+    if is_node_endpoint:
+        target_side, target_source = node_side, node_source
+        offload_side, offload_source = panel_side, panel_source
+    else:
+        target_side, target_source = panel_side, panel_source
+        offload_side, offload_source = node_side, node_source
+    target_packets = target_side["packets_from_control"]
+    offload_packets = offload_side["packets_from_control"]
+    target_other = _foreign_sources(target_side, target_source)
+    offload_other = _foreign_sources(offload_side, offload_source)
+    observed: Dict[str, int] = {}
+    for sources in (target_other, offload_other):
+        for address, count in sources.items():
+            observed[address] = observed.get(address, 0) + count
     proto_label = "UDP" if protocol == "udp" else "TCP"
     return {
-        "master_packets": master_packets,
-        "worker_packets": worker_packets,
-        "master_captured": master["captured"],
-        "worker_captured": worker["captured"],
-        "observed_other_sources": dict(sorted(foreign.items(), key=lambda item: -item[1])[:5]),
-        "expected_source_ip": expected_source,
+        "panel_packets": panel_side["packets_from_control"],
+        "node_packets": node_side["packets_from_control"],
+        "panel_captured": panel_side["captured"],
+        "node_captured": node_side["captured"],
+        "observed_other_sources": dict(
+            sorted(observed.items(), key=lambda item: -item[1])[:5]
+        ),
+        "target_other_sources": target_other,
+        "offload_other_sources": offload_other,
+        "expected_source_ip": target_source or "",
         "target_packets": target_packets,
         "offload_packets": offload_packets,
-        "target_ingress_ok": target_packets > 0,
-        "offload_ok": offload_packets == 0,
-        "evidence_method": f"tcpdump inbound {proto_label} by destination port, attributed to the control IPv4 the target reports",
+        "target_ingress_ok": None if target_packets is None else target_packets > 0,
+        "offload_ok": None if offload_packets is None else offload_packets == 0,
+        "target_unmeasured_reason": _count_reason(target_side, target_source),
+        "offload_unmeasured_reason": _count_reason(offload_side, offload_source),
+        "panel_evidence": panel_side,
+        "node_evidence": node_side,
+        "evidence_method": f"tcpdump inbound {proto_label} by destination port, attributed to the control IPv4 each target reports",
     }
 
 
-def classify_case_status(egress_matches: Any, ingress_evidence: Dict[str, Any]) -> str:
-    """Decide one traffic case from egress and packet evidence, fail closed."""
+def _side_evidence(
+    evidence: Optional[Dict[str, Any]], expected_source: Optional[str],
+) -> Dict[str, Any]:
+    """One capture side as the report keeps it, with its own counts or its absence.
+
+    ``packets_from_control`` is ``None``, never ``0``, when the side produced no
+    summary or its own control address is unknown: an absent measurement is not a
+    count, and a zero would read as "nothing reached this host" and let a case
+    with a dead tcpdump pass. Each side carries the address it was attributed
+    against, because the two hosts may see us differently.
+    """
+    if evidence is None:
+        return {
+            "status": "missing",
+            "captured": None,
+            "sources": {},
+            "packets_from_control": None,
+            "expected_source": expected_source or "",
+        }
+    sources = dict(sorted(evidence["sources"].items(), key=lambda item: (-item[1], item[0])))
+    return {
+        "status": "ok",
+        "captured": evidence["captured"],
+        "sources": sources,
+        "packets_from_control": (
+            evidence["sources"].get(expected_source, 0) if expected_source else None
+        ),
+        "expected_source": expected_source or "",
+    }
+
+
+def _foreign_sources(
+    side: Dict[str, Any], expected_source: Optional[str],
+) -> Dict[str, int]:
+    """The addresses this side saw that are not the control machine's own."""
+    if not expected_source:
+        return {}
+    return {
+        address: count
+        for address, count in side["sources"].items()
+        if address != expected_source
+    }
+
+
+#: Subscription transports that carry Hysteria2, in either client's spelling.
+UDP_TRANSPORTS = ("hysteria", "hysteria2")
+
+
+def case_transport(case: Dict[str, Any]) -> Tuple[str, int]:
+    """The transport and destination port of one subscription case.
+
+    Xray outbounds name the protocol at the top and keep the port under
+    ``settings``; Mihomo proxies name it ``type`` and keep ``port`` beside it.
+    One reader for both keeps the pre-gate and the case's own capture from
+    disagreeing about whether a case is UDP.
+    """
+    if not isinstance(case, dict):
+        return "tcp", 0
+    protocol = str(case.get("protocol") or case.get("type") or "").strip().lower()
+    port: Optional[int] = None
+    if case.get("protocol"):
+        port = get_xray_server_port(case)
+    if port is None:
+        try:
+            candidate = int(case.get("port"))
+        except (TypeError, ValueError):
+            candidate = 0
+        port = candidate if 1 <= candidate <= 65535 else 0
+    return ("udp" if protocol in UDP_TRANSPORTS else "tcp"), port
+
+
+def udp_ports_from_cases(cases: Any) -> List[int]:
+    """The destination ports of the UDP cases in an inventory, without duplicates."""
+    ports = set()
+    for case in cases or []:
+        transport, port = case_transport(case)
+        if transport == "udp" and port:
+            ports.add(port)
+    return sorted(ports)
+
+
+def udp_ports_from_subscriptions(
+    xray_outbounds: Any, mihomo_yaml_str: str = "",
+) -> List[int]:
+    """Every UDP port the two subscriptions deliver, read from the cases themselves.
+
+    The measurement is keyed by port, so the port has to come from the inventory
+    the run is about to exercise rather than from a constant that may have drifted.
+    """
+    cases: List[Dict[str, Any]] = [case for case in (xray_outbounds or []) if isinstance(case, dict)]
+    if mihomo_yaml_str:
+        try:
+            parsed = yaml.safe_load(mihomo_yaml_str) or {}
+        except Exception:
+            parsed = {}
+        if isinstance(parsed, dict):
+            cases.extend(case for case in parsed.get("proxies") or [] if isinstance(case, dict))
+    return udp_ports_from_cases(cases)
+
+
+def path_reason(path_verdict: Optional[Dict[str, Any]]) -> str:
+    """Why a UDP case on this measured path cannot be measured, or ``""`` when it can.
+
+    A verdict the run never took is `unknown`, not `direct`: a partial run must not
+    look like a clean one.
+    """
+    if not isinstance(path_verdict, dict):
+        return "udp_path_unknown"
+    if path_verdict.get("verdict") == "blocked":
+        return "udp_path_blocked"
+    attribution = path_verdict.get("attribution")
+    if path_verdict.get("verdict") == "arrived" and attribution == "direct":
+        return ""
+    if attribution == "relayed":
+        return "udp_path_relayed"
+    if attribution == "undetermined":
+        return "udp_path_undetermined"
+    return "udp_path_unknown"
+
+
+@dataclass(frozen=True)
+class CaseVerdict:
+    """One case's status and, when it is unmeasured, the reason it is."""
+
+    status: str
+    unmeasured_reason: str = ""
+
+
+#: The reason a case carries when a capture it depends on produced no summary.
+CAPTURE_MISSING = "capture_missing"
+
+#: The reason a case carries when the summary arrived but the host never said
+#: which address the control machine had, so the packets cannot be attributed.
+#: Naming this `capture_missing` would send the operator to look for a tcpdump
+#: that in fact worked.
+ATTRIBUTION_MISSING = "attribution_missing"
+
+
+def missing_attribution_sides(
+    panel_source: Optional[str], node_source: Optional[str],
+) -> List[str]:
+    """The hosts that did not report the control machine's IPv4."""
+    return [
+        name for name, value in (("Panel", panel_source), ("Node", node_source))
+        if not value
+    ]
+
+
+def unattributed_note(sides: List[str]) -> str:
+    """Why a case could not attribute its packets, naming only the silent hosts."""
+    return (
+        f"{' and '.join(sides)} did not report the control machine's IPv4; "
+        "packet evidence cannot be attributed"
+    )
+
+
+def _count_reason(side: Dict[str, Any], expected_source: Optional[str]) -> str:
+    """Why this side has no packet count, or ``""`` when it has one.
+
+    A summary that never arrived and a summary that cannot be attributed are
+    different gaps with different repairs, so they keep different reasons.
+    """
+    if side["status"] == "missing":
+        return CAPTURE_MISSING
+    if not expected_source:
+        return ATTRIBUTION_MISSING
+    return ""
+
+
+def classify_case_status(
+    egress_matches: Any,
+    ingress_evidence: Dict[str, Any],
+    *,
+    transport: str,
+    path_verdict: Optional[Dict[str, Any]],
+) -> CaseVerdict:
+    """Decide one traffic case from egress, packet evidence and the measured path.
+
+    Both keyword arguments are required so a forgotten hand-off is a `TypeError`
+    rather than a `PASS` through a relay. The order is the design's (D3): packets
+    on the other host are a topology defect on any path and are read first; a
+    measured path that is not ours makes a UDP case unmeasured whatever the
+    request did; a failed TCP request is a concrete failure and is reported as
+    one even when a capture died; and only then does the case's own capture
+    decide. An absent measurement is not a zero, and an empty target with foreign
+    sources is a relayed path rather than a product failure.
+    """
+    offload_packets = ingress_evidence.get("offload_packets")
+    if type(offload_packets) is int and offload_packets > 0:
+        return CaseVerdict("FAIL")
+
+    if transport == "udp":
+        reason = path_reason(path_verdict)
+        if reason:
+            return CaseVerdict("INCOMPLETE", reason)
+    elif egress_matches is not True:
+        return CaseVerdict("FAIL")
+
+    if offload_packets is None:
+        # The other host's count is unknown, so "nothing reached it" was never
+        # measured; a PASS here would be a guess about a missing side. The reason
+        # names which gap it is: a summary that never arrived or an address that
+        # never arrived with it.
+        return CaseVerdict(
+            "INCOMPLETE",
+            ingress_evidence.get("offload_unmeasured_reason") or CAPTURE_MISSING,
+        )
+
+    target_packets = ingress_evidence.get("target_packets")
+    if target_packets is None:
+        return CaseVerdict(
+            "INCOMPLETE",
+            ingress_evidence.get("target_unmeasured_reason") or CAPTURE_MISSING,
+        )
+
+    if transport == "udp" and target_packets == 0:
+        # Read from the case's own capture rather than the phase's verdict: a
+        # path that changed after the measurement shows up here first. Only the
+        # target's own foreign sources make it `relayed`; background traffic on
+        # the neighbouring host says nothing about the path to this target.
+        other = ingress_evidence.get("target_other_sources")
+        if other is None:
+            other = ingress_evidence.get("observed_other_sources")
+        if other:
+            return CaseVerdict("INCOMPLETE", "udp_path_relayed")
+        return CaseVerdict("INCOMPLETE", "udp_path_unknown")
+
     if egress_matches is not True:
-        return "FAIL"
-    if ingress_evidence["offload_ok"] is not True:
-        return "FAIL"
-    if ingress_evidence["target_ingress_ok"] is not True:
-        # The tunnel demonstrably carried the request, so an empty capture on both hosts
-        # means the filter missed the flow rather than that the connection leaked.
-        return "INCOMPLETE"
-    return "PASS"
+        return CaseVerdict("FAIL")
+    if target_packets <= 0:
+        return CaseVerdict("INCOMPLETE", "target_ingress_unobserved")
+    return CaseVerdict("PASS")
+
+
+def classify_without_capture(
+    *,
+    transport: str,
+    request_failed: bool,
+    path_verdict: Optional[Dict[str, Any]],
+) -> CaseVerdict:
+    """A case whose captures both returned no summary.
+
+    The client's own outcome is the only evidence left. On TCP a failed request is
+    a concrete failure and keeps its client error; on UDP the path reason is kept
+    when there is one, and anything else is unmeasured rather than green.
+    """
+    if transport == "udp":
+        return CaseVerdict("INCOMPLETE", path_reason(path_verdict) or CAPTURE_MISSING)
+    if request_failed:
+        return CaseVerdict("FAIL")
+    return CaseVerdict("INCOMPLETE", CAPTURE_MISSING)
 
 
 def get_remote_egress_ip(ssh: SSHClient) -> Optional[str]:
@@ -254,7 +533,7 @@ def get_remote_egress_ip(ssh: SSHClient) -> Optional[str]:
 
 
 def classify_xray_outbound(outbound: Dict[str, Any], config: LiveVPSConfig) -> Optional[bool]:
-    """Return True for Worker, False for Master; unknown endpoints fail closed."""
+    """Return True for Node, False for Panel; unknown endpoints fail closed."""
     settings = outbound.get("settings") or {}
     if isinstance(settings, dict) and settings.get("address"):
         return classify_server_host(settings.get("address"), config)
@@ -266,17 +545,17 @@ def classify_xray_outbound(outbound: Dict[str, Any], config: LiveVPSConfig) -> O
 def classify_server_host(host: Optional[str], config: LiveVPSConfig) -> Optional[bool]:
     if not isinstance(host, str) or not host:
         return None
-    master_hosts = {
-        config.master_ip, config.master_panel_domain, config.master_reality_domain,
-        config.master_vision_domain, config.master_ipv6,
+    panel_hosts = {
+        config.panel_ip, config.panel_domain, config.panel_reality_domain,
+        config.panel_vision_domain, config.panel_ipv6,
     }
-    worker_hosts = {
-        config.worker_ip, config.worker_domain, config.worker_reality_domain,
-        config.worker_vision_domain, config.worker_ipv6,
+    node_hosts = {
+        config.node_ip, config.node_domain, config.node_reality_domain,
+        config.node_vision_domain, config.node_ipv6,
     }
-    if host in worker_hosts:
+    if host in node_hosts:
         return True
-    if host in master_hosts:
+    if host in panel_hosts:
         return False
     return None
 
@@ -349,16 +628,53 @@ def run_xray_endpoint_test(
     outbound: Dict[str, Any],
     ca_bundle_path: Path,
     expected_egress_ip: str,
-    master_ssh: SSHClient,
-    worker_ssh: SSHClient,
-    is_worker_endpoint: bool,
+    panel_ssh: SSHClient,
+    node_ssh: SSHClient,
+    is_node_endpoint: bool,
     timeout: int = 30,
     acme_mode: str = "production",
-    source_ip: Optional[str] = None,
+    panel_source: Optional[str] = None,
+    node_source: Optional[str] = None,
+    target_host: str = "",
+    path_verdicts: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Execute a single tunnel test through Xray client for one active outbound."""
+    # Imported here rather than at module scope: pathprobe reuses this module's
+    # capture helpers, so a top-level import would close a cycle.
+    from .pathprobe import verdict_for_case
+
     socks_port = find_free_port()
     tag = outbound.get("tag", "proxy")
+    transport, server_port = case_transport(outbound)
+    target_source = node_source if is_node_endpoint else panel_source
+    silent = missing_attribution_sides(panel_source, node_source)
+    path_verdict = verdict_for_case(path_verdicts, target_host, server_port) if transport == "udp" else None
+    if transport == "udp" and (path_verdict or {}).get("verdict") == "blocked":
+        # The datagrams do not reach this target at all: running the client would
+        # only produce a timeout that says nothing about the product.
+        return {
+            "status": "INCOMPLETE",
+            "tag": tag,
+            "unmeasured_reason": "udp_path_blocked",
+            "error": (
+                f"UDP path to {target_host}:{server_port} is blocked; "
+                "the case was not started"
+            ),
+            "path_verdict": path_verdict,
+        }
+    if transport != "udp":
+        if silent:
+            # A TCP verdict rests on both hosts: the target's packets show the
+            # request arrived, the neighbour's show it did not leak. Without
+            # either address, a timeout would blame the product for a gap in the
+            # measurement. UDP keeps running: its own capture still says what
+            # happened to the datagrams.
+            return {
+                "status": "INCOMPLETE",
+                "tag": tag,
+                "unmeasured_reason": ATTRIBUTION_MISSING,
+                "error": unattributed_note(silent),
+            }
     full_outbound = apply_xray_trust_anchors(outbound, acme_mode)
 
     full_config = {
@@ -420,15 +736,22 @@ def run_xray_endpoint_test(
                 "client_exit": proc.poll(),
             }
 
-        if not source_ip:
-            return {"status": "INCOMPLETE", "tag": tag,
-                    "error": "Target VPS did not report the control machine's IPv4 for per-case ingress capture"}
-        server_port = get_xray_server_port(outbound) or 0
-        capture_protocol = "udp" if str(outbound.get("protocol") or "").lower() == "hysteria" else "tcp"
-        captures = capture_pair_ingress(master_ssh, worker_ssh, server_port, protocol=capture_protocol)
+        captures = capture_pair_ingress(panel_ssh, node_ssh, server_port, protocol=transport)
         if captures is None:
-            return {"status": "INCOMPLETE", "tag": tag,
-                    "error": "Cannot start per-case tcpdump capture on both VPS"}
+            # The request is not sent without the captures it would be judged
+            # by, but the measured path still explains why nothing was measured.
+            reason = (
+                (path_reason(path_verdict) or CAPTURE_MISSING)
+                if transport == "udp" else CAPTURE_MISSING
+            )
+            record = {
+                "status": "INCOMPLETE", "tag": tag,
+                "error": "Cannot start per-case tcpdump capture on both VPS",
+                "unmeasured_reason": reason,
+            }
+            if path_verdict is not None:
+                record["path_verdict"] = path_verdict
+            return record
 
         # Execute exactly one request while both VPS captures are active.
         curl_cmd = build_traffic_curl_cmd(f"socks5h://127.0.0.1:{socks_port}", timeout)
@@ -436,31 +759,56 @@ def run_xray_endpoint_test(
             curl_res = subprocess.run(curl_cmd, capture_output=True, text=True)
         finally:
             ingress_evidence = finish_pair_ingress(
-                master_ssh, worker_ssh, captures, is_worker_endpoint, source_ip,
-                protocol=capture_protocol,
+                panel_ssh, node_ssh, captures, is_node_endpoint,
+                panel_source, node_source, protocol=transport,
             )
 
-        if curl_res.returncode != 0:
-            return {
-                "status": "FAIL",
-                "tag": tag,
-                "error": f"Tunnel request failed: {curl_res.stderr.strip()}",
-            }
-
-        observed_egress = curl_res.stdout.strip()
-        egress_matches = observed_egress == expected_egress_ip
-
         if ingress_evidence is None:
-            return {"status": "INCOMPLETE", "tag": tag,
-                    "error": "Per-case tcpdump capture did not return packet summaries"}
-        return {
-            "status": classify_case_status(egress_matches, ingress_evidence),
-            "tag": tag,
-            "observed_egress": observed_egress,
-            "expected_egress": expected_egress_ip,
-            "egress_matches": egress_matches,
-            **ingress_evidence,
-        }
+            verdict = classify_without_capture(
+                transport=transport,
+                request_failed=curl_res.returncode != 0,
+                path_verdict=path_verdict,
+            )
+            record: Dict[str, Any] = {
+                "status": verdict.status, "tag": tag,
+                "error": "Per-case tcpdump capture did not return packet summaries",
+                "ingress_evidence": None,
+            }
+            if verdict.unmeasured_reason:
+                record["unmeasured_reason"] = verdict.unmeasured_reason
+            if path_verdict is not None:
+                record["path_verdict"] = path_verdict
+            if silent:
+                record["attribution_error"] = unattributed_note(silent)
+            if curl_res.returncode != 0:
+                record["error"] = f"Tunnel request failed: {curl_res.stderr.strip()}"
+                record["capture_error"] = (
+                    "Per-case tcpdump capture did not return packet summaries"
+                )
+            return record
+
+        observed_egress = curl_res.stdout.strip() if curl_res.returncode == 0 else None
+        egress_matches = (
+            observed_egress == expected_egress_ip if curl_res.returncode == 0 else None
+        )
+        verdict = classify_case_status(
+            egress_matches, ingress_evidence,
+            transport=transport, path_verdict=path_verdict,
+        )
+        record = {"status": verdict.status, "tag": tag, **ingress_evidence}
+        if verdict.unmeasured_reason:
+            record["unmeasured_reason"] = verdict.unmeasured_reason
+        if path_verdict is not None:
+            record["path_verdict"] = path_verdict
+        if silent:
+            record["attribution_error"] = unattributed_note(silent)
+        if curl_res.returncode != 0:
+            record["error"] = f"Tunnel request failed: {curl_res.stderr.strip()}"
+        else:
+            record["observed_egress"] = observed_egress
+            record["expected_egress"] = expected_egress_ip
+            record["egress_matches"] = egress_matches
+        return record
     finally:
         if proc:
             proc.terminate()
@@ -496,12 +844,16 @@ def run_mihomo_traffic_suite(
     subscription_yaml_str: str,
     ca_bundle_path: Path,
     config: LiveVPSConfig,
-    master_ssh: SSHClient,
-    worker_ssh: SSHClient,
-    source_ip: Optional[str] = None,
+    panel_ssh: SSHClient,
+    node_ssh: SSHClient,
+    panel_source: Optional[str] = None,
+    node_source: Optional[str] = None,
     timeout: int = 30,
+    path_verdicts: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Execute Mihomo data plane verification across all subscription proxies."""
+    # Same cycle as in run_xray_endpoint_test: pathprobe imports this module.
+    from .pathprobe import verdict_for_case
     if not config.test_mihomo_traffic:
         return {
             "status": "INCOMPLETE",
@@ -627,17 +979,48 @@ def run_mihomo_traffic_suite(
 
         for p in proxies:
             p_name = p.get("name", "proxy")
-            is_worker = classify_server_host(p.get("server"), config)
-            if is_worker is None:
+            is_node = classify_server_host(p.get("server"), config)
+            if is_node is None:
                 case_results.append({
                     "status": "INCOMPLETE", "proxy": p_name,
-                    "error": "Cannot identify Master/Worker endpoint from subscription server address",
+                    "error": "Cannot identify Panel/Node endpoint from subscription server address",
+                })
+                continue
+            transport, target_port = case_transport(p)
+            target_host = config.node_ip if is_node else config.panel_ip
+            target_source = node_source if is_node else panel_source
+            path_verdict = (
+                verdict_for_case(path_verdicts, target_host, target_port)
+                if transport == "udp" else None
+            )
+            if transport == "udp" and (path_verdict or {}).get("verdict") == "blocked":
+                # No datagram reaches this target: the client is not started, and
+                # the case stays in the matrix as unmeasured rather than failing.
+                case_results.append({
+                    "status": "INCOMPLETE", "proxy": p_name,
+                    "unmeasured_reason": "udp_path_blocked",
+                    "error": (
+                        f"UDP path to {target_host}:{target_port} is blocked; "
+                        "the case was not started"
+                    ),
+                    "path_verdict": path_verdict,
+                })
+                continue
+            silent = missing_attribution_sides(panel_source, node_source)
+            if transport != "udp" and silent:
+                # A TCP verdict rests on both hosts, so either missing address
+                # makes a timeout unreadable as a product defect. UDP keeps
+                # running: its capture still says what happened to the datagrams.
+                case_results.append({
+                    "status": "INCOMPLETE", "proxy": p_name,
+                    "unmeasured_reason": ATTRIBUTION_MISSING,
+                    "error": unattributed_note(silent),
                 })
                 continue
             expected_egress = (
-                config.expected_worker_egress_ip or get_remote_egress_ip(worker_ssh)
-                if is_worker else
-                config.expected_master_egress_ip or get_remote_egress_ip(master_ssh)
+                config.expected_node_egress_ip or get_remote_egress_ip(node_ssh)
+                if is_node else
+                config.expected_panel_egress_ip or get_remote_egress_ip(panel_ssh)
             )
             if not expected_egress:
                 case_results.append({
@@ -677,23 +1060,22 @@ def run_mihomo_traffic_suite(
                 })
                 continue
 
-            if not source_ip:
-                case_results.append({
-                    "status": "INCOMPLETE", "proxy": p_name,
-                    "error": "Target VPS did not report the control machine's IPv4 for per-case ingress capture",
-                })
-                continue
-            try:
-                target_port = int(p.get("port"))
-            except (TypeError, ValueError):
-                target_port = 0
-            capture_protocol = "udp" if str(p.get("type") or "").lower() == "hysteria2" else "tcp"
-            captures = capture_pair_ingress(master_ssh, worker_ssh, target_port, protocol=capture_protocol)
+            captures = capture_pair_ingress(panel_ssh, node_ssh, target_port, protocol=transport)
             if captures is None:
-                case_results.append({
+                # The request is not sent without the captures it would be judged
+                # by, but the measured path still explains why nothing was measured.
+                reason = (
+                    (path_reason(path_verdict) or CAPTURE_MISSING)
+                    if transport == "udp" else CAPTURE_MISSING
+                )
+                record: Dict[str, Any] = {
                     "status": "INCOMPLETE", "proxy": p_name,
                     "error": "Cannot start per-case tcpdump capture on both VPS",
-                })
+                    "unmeasured_reason": reason,
+                }
+                if path_verdict is not None:
+                    record["path_verdict"] = path_verdict
+                case_results.append(record)
                 continue
 
             # Execute exactly one request while both VPS captures are active.
@@ -702,36 +1084,65 @@ def run_mihomo_traffic_suite(
                 curl_res = subprocess.run(curl_cmd, capture_output=True, text=True)
             finally:
                 ingress_evidence = finish_pair_ingress(
-                    master_ssh, worker_ssh, captures, is_worker, source_ip,
-                    protocol=capture_protocol,
+                    panel_ssh, node_ssh, captures, is_node,
+                    panel_source, node_source, protocol=transport,
                 )
 
-            if curl_res.returncode != 0:
-                case_results.append({
-                    "status": "FAIL",
-                    "proxy": p_name,
-                    "error": f"Mihomo tunnel failed: {curl_res.stderr.strip()}",
-                    "mihomo_log_tail": mihomo_log_tail(),
-                })
-                continue
-
-            observed_egress = curl_res.stdout.strip()
-            egress_matches = observed_egress == expected_egress
-
             if ingress_evidence is None:
-                case_results.append({
-                    "status": "INCOMPLETE", "proxy": p_name,
+                verdict = classify_without_capture(
+                    transport=transport,
+                    request_failed=curl_res.returncode != 0,
+                    path_verdict=path_verdict,
+                )
+                record: Dict[str, Any] = {
+                    "status": verdict.status, "proxy": p_name,
                     "error": "Per-case tcpdump capture did not return packet summaries",
-                })
+                    "ingress_evidence": None,
+                }
+                if verdict.unmeasured_reason:
+                    record["unmeasured_reason"] = verdict.unmeasured_reason
+                if path_verdict is not None:
+                    record["path_verdict"] = path_verdict
+                if silent:
+                    record["attribution_error"] = unattributed_note(silent)
+                if curl_res.returncode != 0:
+                    record["error"] = f"Mihomo tunnel failed: {curl_res.stderr.strip()}"
+                    record["capture_error"] = (
+                        "Per-case tcpdump capture did not return packet summaries"
+                    )
+                case_results.append(record)
                 continue
-            case_results.append({
-                "status": classify_case_status(egress_matches, ingress_evidence),
-                "proxy": p_name,
-                "observed_egress": observed_egress,
-                "expected_egress": expected_egress,
-                "egress_matches": egress_matches,
-                **ingress_evidence,
-            })
+
+            observed_egress = curl_res.stdout.strip() if curl_res.returncode == 0 else None
+            egress_matches = (
+                observed_egress == expected_egress if curl_res.returncode == 0 else None
+            )
+            verdict = classify_case_status(
+                egress_matches, ingress_evidence,
+                transport=transport, path_verdict=path_verdict,
+            )
+            record = {"status": verdict.status, "proxy": p_name, **ingress_evidence}
+            if verdict.unmeasured_reason:
+                record["unmeasured_reason"] = verdict.unmeasured_reason
+            if path_verdict is not None:
+                record["path_verdict"] = path_verdict
+            if silent:
+                record["attribution_error"] = unattributed_note(silent)
+            if curl_res.returncode != 0:
+                record["error"] = f"Mihomo tunnel failed: {curl_res.stderr.strip()}"
+                # The endpoint the client was actually handed: a handshake
+                # failure at the wrong UDP port reads as TLS EOF on the
+                # server and as a timeout on the way, so name the target.
+                record["proxy_endpoint"] = {
+                    key: p.get(key)
+                    for key in ("type", "server", "port", "sni", "alpn")
+                }
+                record["mihomo_log_tail"] = mihomo_log_tail()
+            else:
+                record["observed_egress"] = observed_egress
+                record["expected_egress"] = expected_egress
+                record["egress_matches"] = egress_matches
+            case_results.append(record)
 
     finally:
         if proc:
@@ -786,6 +1197,16 @@ def evaluate_traffic_suite_status(
     if (
         mihomo_results.get("status") == "FAIL"
         or any(isinstance(case, dict) and case.get("status") == "FAIL" for case in all_cases)
+    ):
+        return "FAIL"
+
+    # Packets that reached the other host are a topology defect on any path, so
+    # an "unmeasured" label must not hide them from the aggregate verdict.
+    if any(
+        isinstance(case, dict)
+        and type(case.get("offload_packets")) is int
+        and case["offload_packets"] > 0
+        for case in all_cases
     ):
         return "FAIL"
 

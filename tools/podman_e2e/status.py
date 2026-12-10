@@ -76,18 +76,18 @@ _MESSAGES: Dict[str, str] = {
 
 
 def runtime_case_ids(
-    topology: str, vision: bool = False, worker_vision: bool = False,
+    topology: str, vision: bool = False, node_vision: bool = False,
 ) -> List[str]:
     """The Data Plane case ids the matrix declares for one configuration.
 
     The ids come from ``tests/cases/matrix.yaml`` rather than from a list kept
     here, so a probe that counted its own cases would notice a matrix that grew
-    a tuple. The Multi-Node contour contributes both nodes, because a Worker
+    a tuple. The Multi-Node contour contributes both nodes, because a Node
     tuple is a case of its own.
     """
     data = matrix.load()
     if topology == matrix.MULTI_NODE:
-        nodes = (("master", vision), ("worker", worker_vision))
+        nodes = (("panel", vision), ("node", node_vision))
     elif topology == matrix.AIO:
         nodes = (("", vision),)
     else:
@@ -130,7 +130,7 @@ def probe(
     failing: Sequence[str] = (),
     incomplete: Sequence[str] = (),
     vision: bool = False,
-    worker_vision: bool = False,
+    node_vision: bool = False,
 ) -> Dict[str, Any]:
     """Run the real runner over the matrix's own case ids and read the report back.
 
@@ -138,7 +138,7 @@ def probe(
     silently dropped: a probe measuring a case it invented would report on a
     suite nobody runs.
     """
-    ids = runtime_case_ids(topology, vision=vision, worker_vision=worker_vision)
+    ids = runtime_case_ids(topology, vision=vision, node_vision=node_vision)
     chosen: Dict[str, str] = {}
     for case_id in ids:
         if case_id in failing:
@@ -249,8 +249,8 @@ def case_status_semantics(context: RunContext) -> Dict[str, Any]:
     # eighteen or twenty, and where the report and JUnit both have to name the
     # failing case rather than only the aggregate.
     both_nodes = topology == matrix.MULTI_NODE
-    vision_ids = runtime_case_ids(topology, vision=True, worker_vision=both_nodes)
-    expected = matrix.positive_count(data, topology, vision=True, worker_vision=both_nodes)
+    vision_ids = runtime_case_ids(topology, vision=True, node_vision=both_nodes)
+    expected = matrix.positive_count(data, topology, vision=True, node_vision=both_nodes)
     assert len(vision_ids) == expected, (
         f"with Vision configured the matrix owes {expected} runtime cases for "
         f"{topology} and the probe built {len(vision_ids)}"
@@ -264,7 +264,7 @@ def case_status_semantics(context: RunContext) -> Dict[str, Any]:
     )
     core_id = next(case_id for case_id in vision_ids if case_id != vision_id)
     vision_red = probe(
-        topology, failing=(core_id, vision_id), vision=True, worker_vision=both_nodes,
+        topology, failing=(core_id, vision_id), vision=True, node_vision=both_nodes,
     )
     assert vision_red["overall"] == FAIL, (
         f"a Vision-enabled run with {core_id} and {vision_id} failing reports "
