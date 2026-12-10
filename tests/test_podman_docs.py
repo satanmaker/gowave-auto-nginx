@@ -997,7 +997,7 @@ class TestResultStatusContract(unittest.TestCase):
         text = LIVE_SPEC.read_text(encoding="utf-8")
         start = text.index(RESULT_REQUIREMENT)
         block = text[start : text.find("\n### Requirement: ", start + 1)]
-        fields = set(re.findall(r"`(test_run_id|repository_commit|started_at|finished_at|control_machine|master|worker|trust|results|traffic|overall)`", block))
+        fields = set(re.findall(r"`(test_run_id|repository_commit|started_at|finished_at|control_machine|panel|node|trust|results|traffic|overall)`", block))
         for field in sorted(fields):
             self.assertIn(f"`{field}`", self.prose, f"the page does not map the live field {field!r}")
 
@@ -1982,8 +1982,8 @@ class TestContourBoundary(unittest.TestCase):
         environments = {}
         for case in catalog["cases"]:
             environments[case["environment"]] = environments.get(case["environment"], 0) + 1
-        self.assertEqual(len(catalog["cases"]), 291, "the catalog changed size; the page quotes its total")
-        self.assertEqual(environments, {"container": 277, "partial": 12, "live-only": 2})
+        self.assertEqual(len(catalog["cases"]), 303, "the catalog changed size; the page quotes its total")
+        self.assertEqual(environments, {"container": 277, "partial": 12, "live-only": 14})
         self.assertIn(f"The catalog holds {len(catalog['cases'])} entries",
                       " ".join(boundary_section().split()),
                       "the page states a total the catalog does not have")
@@ -2017,7 +2017,7 @@ class TestContourBoundary(unittest.TestCase):
             "the page's live split drifted from the catalog",
         )
 
-    def test_the_ten_entries_that_are_not_fully_container_answerable_are_named(self):
+    def test_the_twenty_six_entries_that_are_not_fully_container_answerable_are_named(self):
         from tools.podman_e2e import catalog as case_catalog
 
         cases = case_catalog.load_catalog()["cases"]
@@ -2035,8 +2035,8 @@ class TestContourBoundary(unittest.TestCase):
         self.assertEqual(named & catalogued, expected["partial"] | expected["live-only"],
                          "the page names a case id that is not on the boundary, or omits one that is")
         total = len(expected["partial"]) + len(expected["live-only"])
-        self.assertEqual(total, 14)
-        self.assertIn("The fourteen entries that are not fully container-answerable",
+        self.assertEqual(total, 26)
+        self.assertIn("The twenty-six entries that are not fully container-answerable",
                       " ".join(page.split()),
                       "the page stopped counting the boundary entries")
 

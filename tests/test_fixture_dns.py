@@ -139,7 +139,7 @@ BASE_ZONE = {
     "ttl": 300,
     "records": {
         "panel.testbed.internal": {"A": ["10.89.0.10"], "AAAA": ["fd00:dead::10"]},
-        "worker.testbed.internal": {"A": ["10.89.0.11"]},
+        "node.testbed.internal": {"A": ["10.89.0.11"]},
     },
     "behavior": {"mode": "answer", "delay_ms": 0},
 }
@@ -262,8 +262,8 @@ class TestDnsFixture(unittest.TestCase):
 
     def test_diagnostics_record_every_query(self):
         fixture = self.fixture()
-        fixture.query("worker.testbed.internal", TYPE_A)
-        events = [event for event in fixture.queries() if event.get("qname") == "worker.testbed.internal"]
+        fixture.query("node.testbed.internal", TYPE_A)
+        events = [event for event in fixture.queries() if event.get("qname") == "node.testbed.internal"]
         self.assertTrue(events)
         self.assertEqual(events[-1]["rcode"], 0)
         self.assertEqual(events[-1]["answers"], ["10.89.0.11"])
@@ -288,14 +288,14 @@ class TestDnsFixture(unittest.TestCase):
 
     def test_zone_change_applies_without_a_restart(self):
         fixture = self.fixture()
-        _, _, answers = fixture.query("worker.testbed.internal")
+        _, _, answers = fixture.query("node.testbed.internal")
         self.assertEqual(answers[0]["value"], "10.89.0.11")
         fixture.update({
             "ttl": 60,
-            "records": {"worker.testbed.internal": {"A": ["10.89.0.12"]}},
+            "records": {"node.testbed.internal": {"A": ["10.89.0.12"]}},
             "behavior": {"mode": "answer"},
         })
-        _, _, answers = fixture.query("worker.testbed.internal")
+        _, _, answers = fixture.query("node.testbed.internal")
         self.assertEqual(answers[0]["value"], "10.89.0.12")
         self.assertEqual(answers[0]["ttl"], 60)
 

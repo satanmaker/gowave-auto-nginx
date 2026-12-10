@@ -203,19 +203,19 @@ class TestBehaviorInventory(unittest.TestCase):
     # --- areas --------------------------------------------------------------
 
     def test_an_area_with_no_behavior_is_named(self):
-        target = where(INVENTORY, lambda entry: entry["area"] == "decoy")
+        target = where(INVENTORY, lambda entry: entry["area"] == "cover")
         errors = self.audit(
             lambda inventory: inventory.__setitem__(
                 "behaviors",
-                [entry for entry in inventory["behaviors"] if entry["area"] != "decoy"],
+                [entry for entry in inventory["behaviors"] if entry["area"] != "cover"],
             )
         )
-        self.assert_refused(errors, "Area has no behavior: decoy")
+        self.assert_refused(errors, "Area has no behavior: cover")
         self.assert_refused(errors, f"Case is mapped to no behavior: {target['cases'][0]}")
 
     def test_an_area_the_inventory_does_not_declare_is_named(self):
-        errors = self.audit(lambda inventory: inventory["areas"].remove("decoy"))
-        self.assert_refused(errors, "Behavior inventory does not declare area decoy")
+        errors = self.audit(lambda inventory: inventory["areas"].remove("cover"))
+        self.assert_refused(errors, "Behavior inventory does not declare area cover")
 
     def test_an_area_the_requirement_does_not_name_is_refused(self):
         errors = self.audit(lambda inventory: inventory["areas"].append("scheduling"))

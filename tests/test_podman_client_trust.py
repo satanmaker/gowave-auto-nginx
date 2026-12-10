@@ -33,12 +33,12 @@ def tls_outbound(tag="proxy-tls"):
         "protocol": "vless",
         "settings": {
             "vnext": [{
-                "address": "worker.testbed.internal",
+                "address": "node.testbed.internal",
                 "port": 443,
                 "users": [{"id": "4e1f6c62-0f6e-4f2b-9f0a-2b9f0f1d3c11", "encryption": "none"}],
             }],
         },
-        "streamSettings": {"network": "ws", "security": "tls", "tlsSettings": {"serverName": "worker.testbed.internal"}},
+        "streamSettings": {"network": "ws", "security": "tls", "tlsSettings": {"serverName": "node.testbed.internal"}},
     }
 
 
@@ -48,7 +48,7 @@ def reality_outbound(tag="proxy-reality"):
         "protocol": "vless",
         "settings": {
             "vnext": [{
-                "address": "worker.testbed.internal",
+                "address": "node.testbed.internal",
                 "port": 443,
                 "users": [{"id": "4e1f6c62-0f6e-4f2b-9f0a-2b9f0f1d3c11", "encryption": "none", "flow": "xtls-rprx-vision"}],
             }],

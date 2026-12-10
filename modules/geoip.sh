@@ -12,12 +12,12 @@ _geoip_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "$_geoip_dir/i18n.sh"
 
 # The one endpoint a lookup may ask. A plain-text answer keeps the parser a
-# two-letter check instead of a JSON reader on a freshly provisioned Worker, and
+# two-letter check instead of a JSON reader on a freshly provisioned Node, and
 # the operator can point it at another service when this one is unavailable.
 GOWAVE_COUNTRY_LOOKUP_URL="${GOWAVE_COUNTRY_LOOKUP_URL:-https://ipinfo.io/country}"
 GOWAVE_COUNTRY_LOOKUP_TIMEOUT="${GOWAVE_COUNTRY_LOOKUP_TIMEOUT:-5}"
 
-# Where the country question is printed. Onboarding captures a Worker's stderr,
+# Where the country question is printed. Onboarding captures a Node's stderr,
 # so the SSH path points this at the terminal it has already bound.
 GOWAVE_COUNTRY_PROMPT_OUT="${GOWAVE_COUNTRY_PROMPT_OUT:-/dev/stderr}"
 
@@ -99,9 +99,9 @@ country_lookup_here() {
     printf '%s\n' "$text" | country_parse
 }
 
-# The same single request written for the node that must make it. A Worker has no
+# The same single request written for the node that must make it. A Node has no
 # route through this host's tools, so it runs this over the SSH session that is
-# already open, and the answer describes the Worker's own outbound address.
+# already open, and the answer describes the Node's own outbound address.
 country_lookup_command() {
     printf 'url=%q\n' "$GOWAVE_COUNTRY_LOOKUP_URL"
     printf 'limit=%q\n' "$GOWAVE_COUNTRY_LOOKUP_TIMEOUT"

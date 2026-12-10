@@ -54,7 +54,7 @@ write_security_report() {
     # control that drifted since it was configured is reported failed.
     local role="${1:-}"
     local node_port="${2-}"
-    local master_sources="${3:-}"
+    local panel_sources="${3:-}"
     local ipv6="${4:-false}"
     local dot_recovery="${5:-unknown}"
     local request output rc=0
@@ -66,10 +66,10 @@ write_security_report() {
 role, port, sources, ipv6, recovery = sys.argv[1:6]
 json.dump({"role": role,
            "node_port": int(port) if port else None,
-           "master_sources": [item for item in sources.split(",") if item],
+           "panel_sources": [item for item in sources.split(",") if item],
            "ipv6": ipv6 == "true",
            "dot_recovery": recovery}, sys.stdout)' \
-        "$role" "$node_port" "$master_sources" "$ipv6" "$dot_recovery") || return 1
+        "$role" "$node_port" "$panel_sources" "$ipv6" "$dot_recovery") || return 1
     # The report belongs beside the rest of this install's state: the aggregate
     # reads `${GOWAVE_STATE_DIR}/security-report.json`, so a refresh written to the
     # helper's default would land where the combine never looks.
@@ -94,7 +94,7 @@ json.dump({"role": role,
     return 0
 }
 
-verify_worker_security_readback() {
+verify_node_security_readback() {
     local host="$1" ipv4 ipv6 policy report
     ipv4=$(resolve_panel_ipv4) || return 1
     ipv6=$(resolve_panel_ipv6) || return 1
@@ -106,7 +106,7 @@ if (not v4 or ipaddress.ip_address(v4).version != 4
         or (v6 and ipaddress.ip_address(v6).version != 6)
         or policy not in {"off", "best-effort", "required"}):
     sys.exit(1)
-print(shlex.join(["python3", "-", "--worker-security-readback", port, v4, v6, policy]))' \
+print(shlex.join(["python3", "-", "--node-security-readback", port, v4, v6, policy]))' \
         "$GOWAVE_SSH_NODE_PORT" "$ipv4" "$ipv6" "$policy" 2>/dev/null) || return 1
     report=$(timeout 45 ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes \
         -o ConnectTimeout=5 -o ClearAllForwardings=yes -o ForwardAgent=no -o UpdateHostKeys=no \
@@ -120,7 +120,7 @@ from modules.security_report import StateError, readiness
 try:
     report = json.load(sys.stdin)
     status = readiness(report)
-    if report["role"] != "worker" or report["controls"]["dot"]["policy"] != sys.argv[1]:
+    if report["role"] != "node" or report["controls"]["dot"]["policy"] != sys.argv[1]:
         sys.exit(1)
 except (StateError, ValueError, TypeError):
     sys.exit(1)
@@ -134,7 +134,7 @@ configure_unattended_upgrades() {
 }
 
 configure_ufw() {
-    local is_worker="${1:-false}"
+    local is_node="${1:-false}"
     local panel_ip="${2:-}"
     # `-` not `:-`: an absent port means the caller has no Node listener to
     # isolate, while an explicit 3002 names the one this host does have.
@@ -149,13 +149,13 @@ configure_ufw() {
     # exception; the role decides which ports are internal, not the caller.
     local role=aio
     local policy_port="${node_port:-3002}"
-    if [[ "$is_worker" == "true" ]]; then
-        role=worker
+    if [[ "$is_node" == "true" ]]; then
+        role=node
     elif [[ -z "$node_port" ]]; then
         role=panel-only
     fi
-    if [[ "$role" == "worker" && -z "$panel_ip" ]]; then
-        echo "Warning: Panel IP not provided for worker UFW configuration." >&2
+    if [[ "$role" == "node" && -z "$panel_ip" ]]; then
+        echo "Warning: Panel IP not provided for node UFW configuration." >&2
     fi
 
     # One policy document serves the run: the rules the preflight approved are
@@ -456,15 +456,15 @@ EOF
     fi
 }
 
-# Aggregate Worker security reports onto the Master.
+# Aggregate Node security reports onto the Panel.
 #
-# After all Workers are onboarded and verified, this function reads each
+# After all Nodes are onboarded and verified, this function reads each
 # host's effective-state security report and writes one aggregate document on
-# the Master. The Master re-reads itself when its stored report is older than
-# the freshness window; a Worker answers a fresh readback over the existing
+# the Panel. The Panel re-reads itself when its stored report is older than
+# the freshness window; a Node answers a fresh readback over the existing
 # trusted SSH channel. Every report is checked against its own timestamp, and
 # one stale host refuses the whole aggregate instead of letting it ride on its
-# siblings' freshness — the refusal names the host and its age. A Worker that
+# siblings' freshness — the refusal names the host and its age. A Node that
 # could not be read at all is kept as an explicit `fetch_failed` entry so the
 # gap stays visible, and the aggregate verdict is the weakest of its hosts.
 #
@@ -475,41 +475,41 @@ EOF
 # Args: none (reads GOWAVE_PLAN_* arrays, GOWAVE_SSH_* vars, MANAGED_SECURITY_PY,
 #       GOWAVE_STATE_DIR for the state directory)
 # Returns 0 when every host is ready or ready-with-warnings, 1 otherwise.
-aggregate_worker_security_reports() {
+aggregate_node_security_reports() {
     local state_dir="${GOWAVE_STATE_DIR:-/var/lib/gowave-auto-nginx}"
-    local master_path="${state_dir}/security-report.json"
+    local panel_path="${state_dir}/security-report.json"
     local aggregate_path="${state_dir}/security-report-aggregate.json"
     local owner_uid
     owner_uid=$(id -u) || return 1
 
-    if [[ ! -f "$master_path" ]]; then
-        echo "Error: Master security report not found at $master_path" >&2
+    if [[ ! -f "$panel_path" ]]; then
+        echo "Error: Panel security report not found at $panel_path" >&2
         return 1
     fi
 
     # A stored report outside the freshness window is not evidence for this
     # moment. Regenerate it from effective state before combining, rather than
-    # presenting an old Master readback next to fresh Worker ones. A report
+    # presenting an old Panel readback next to fresh Node ones. A report
     # inside the window is used as it is; --check only reads it.
     if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" \
-        python3 -m modules.security_report --check --path "$master_path" --owner-uid "$owner_uid" >/dev/null; then
-        local master_role node_port=""
-        master_role=$(python3 -c 'import json, sys
+        python3 -m modules.security_report --check --path "$panel_path" --owner-uid "$owner_uid" >/dev/null; then
+        local panel_role node_port=""
+        panel_role=$(python3 -c 'import json, sys
 with open(sys.argv[1], encoding="utf-8") as stream:
     report = json.load(stream)
 role = report.get("role")
 if role not in {"aio", "panel-only"}:
     sys.exit(1)
-print(role)' "$master_path" 2>/dev/null) || {
-            echo "Error: the Master security report at $master_path is stale and its role cannot be read for a fresh readback." >&2
+print(role)' "$panel_path" 2>/dev/null) || {
+            echo "Error: the Panel security report at $panel_path is stale and its role cannot be read for a fresh readback." >&2
             return 1
         }
-        if [[ "$master_role" == "aio" ]]; then
+        if [[ "$panel_role" == "aio" ]]; then
             node_port=3002
         fi
-        echo "Refreshing the Master security report: the recorded one is outside the freshness window."
-        write_security_report "$master_role" "$node_port" "" "${_FIREWALL_POLICY_IPV6:-false}" "${_DOT_RECOVERY:-unknown}" || {
-            echo "Error: the Master security report could not be refreshed; no aggregate was written." >&2
+        echo "Refreshing the Panel security report: the recorded one is outside the freshness window."
+        write_security_report "$panel_role" "$node_port" "" "${_FIREWALL_POLICY_IPV6:-false}" "${_DOT_RECOVERY:-unknown}" || {
+            echo "Error: the Panel security report could not be refreshed; no aggregate was written." >&2
             return 1
         }
     fi
@@ -528,48 +528,48 @@ print(role)' "$master_path" 2>/dev/null) || {
 
     for host in "${GOWAVE_PLAN_NODE_NAMES[@]}"; do
         [[ -n "$host" ]] || continue
-        # The name-to-file mapping is recorded before the fetch: a Worker whose
+        # The name-to-file mapping is recorded before the fetch: a Node whose
         # readback fails then appears as a present gap, not as a missing row.
         entries=$(python3 -c 'import json, sys
 entries = json.load(sys.stdin)
 entries.append({"name": sys.argv[1], "file": sys.argv[2]})
 print(json.dumps(entries))' "$host" "$index.json" <<< "$entries") || { rc=1; index=$((index + 1)); continue; }
 
-        local remote_command worker_report
+        local remote_command node_report
         remote_command=$(python3 -c 'import ipaddress, shlex, sys
 port, v4, v6, policy = sys.argv[1:]
 if (not v4 or ipaddress.ip_address(v4).version != 4
         or (v6 and ipaddress.ip_address(v6).version != 6)
         or policy not in {"off", "best-effort", "required"}):
     sys.exit(1)
-print(shlex.join(["python3", "-", "--worker-security-readback", port, v4, v6, policy]))' \
+print(shlex.join(["python3", "-", "--node-security-readback", port, v4, v6, policy]))' \
             "$GOWAVE_SSH_NODE_PORT" "$ipv4" "$ipv6" "$policy" 2>/dev/null) || {
-            echo "Warning: cannot build a security readback command for Worker $host" >&2
+            echo "Warning: cannot build a security readback command for Node $host" >&2
             rc=1
             index=$((index + 1))
             continue
         }
 
-        worker_report=$(timeout 45 ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes \
+        node_report=$(timeout 45 ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes \
             -o ConnectTimeout=5 -o ClearAllForwardings=yes -o ForwardAgent=no -o UpdateHostKeys=no \
             -p "${GOWAVE_SSH_PORT:-22}" -- "root@$host" "$remote_command" \
             < "$MANAGED_SECURITY_PY" 2>/dev/null) || {
-            echo "Warning: failed to fetch a security report from Worker $host" >&2
+            echo "Warning: failed to fetch a security report from Node $host" >&2
             rc=1
             index=$((index + 1))
             continue
         }
-        printf '%s' "$worker_report" > "$workdir/$index.json" || rc=1
+        printf '%s' "$node_report" > "$workdir/$index.json" || rc=1
         index=$((index + 1))
     done
 
-    request=$(printf '{"workers": %s}' "$entries") || { release_temp_dir "$workdir"; return 1; }
+    request=$(printf '{"nodes": %s}' "$entries") || { release_temp_dir "$workdir"; return 1; }
     # Validation, the weakest-host reduction and the atomic replacement all
     # live in one place; this shell only carries the readbacks to it. The
     # request holds paths and host names, never a report body on argv.
     result=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" \
-        python3 -m modules.security_report --aggregate --master "$master_path" \
-        --workers "$workdir" --path "$aggregate_path" --owner-uid "$owner_uid" \
+        python3 -m modules.security_report --aggregate --panel "$panel_path" \
+        --nodes "$workdir" --path "$aggregate_path" --owner-uid "$owner_uid" \
         <<< "$request") || rc=1
     release_temp_dir "$workdir"
     if [[ -n "$result" ]]; then

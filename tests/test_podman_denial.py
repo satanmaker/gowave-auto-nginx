@@ -11,15 +11,15 @@ sys.path.insert(0, str(REPO_ROOT))
 from tools.podman_e2e import denial, multi_node  # noqa: E402
 from tools.podman_e2e.runner import CaseIncomplete  # noqa: E402
 
-MASTER = "10.89.0.11"
-WORKER = "10.89.0.22"
+PANEL = "10.89.0.11"
+NODE = "10.89.0.22"
 UNTRUSTED = "10.89.0.88"
 
 Iptables = [
     "*filter",
     "-P INPUT DROP",
     "-A INPUT -i lo -j ACCEPT",
-    f"-A INPUT -s {MASTER}/32 -p tcp -m tcp --dport {denial.NODE_PORT} -j ACCEPT",
+    f"-A INPUT -s {PANEL}/32 -p tcp -m tcp --dport {denial.NODE_PORT} -j ACCEPT",
     "-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT",
     "-A INPUT -p tcp -m tcp --dport 80 -j ACCEPT",
     "-A INPUT -p tcp -m tcp --dport 443 -j ACCEPT",
@@ -31,13 +31,13 @@ Counters = [
 ]
 
 Ufw = ["Status: active", "To                         Action      From",
-       f"{denial.NODE_PORT}/tcp              ALLOW       {MASTER}"]
+       f"{denial.NODE_PORT}/tcp              ALLOW       {PANEL}"]
 
 
 class TestDenialParsers(unittest.TestCase):
     def test_the_node_allowlist_is_read_with_its_source(self):
-        parsed = denial.parse_worker_firewall({"iptables": Iptables, "counters": Counters, "ufw": Ufw})
-        self.assertEqual(parsed["node_allow_sources"], [MASTER])
+        parsed = denial.parse_node_firewall({"iptables": Iptables, "counters": Counters, "ufw": Ufw})
+        self.assertEqual(parsed["node_allow_sources"], [PANEL])
         self.assertEqual(parsed["unscoped_allows"], [])
         self.assertEqual(parsed["input_policy"], "DROP")
         self.assertTrue(parsed["active"])
@@ -45,15 +45,15 @@ class TestDenialParsers(unittest.TestCase):
 
     def test_an_unscoped_control_port_allow_is_named(self):
         rules = [f"-A INPUT -p tcp -m tcp --dport {denial.NODE_PORT} -j ACCEPT"]
-        parsed = denial.parse_worker_firewall({"iptables": rules, "counters": [], "ufw": Ufw})
+        parsed = denial.parse_node_firewall({"iptables": rules, "counters": [], "ufw": Ufw})
         self.assertEqual(parsed["node_allow_sources"], [])
         self.assertEqual(len(parsed["unscoped_allows"]), 1)
 
     def test_a_source_scoped_ssh_rule_is_not_reported_as_open_to_all(self):
-        rules = [f"-A INPUT -s {MASTER}/32 -p tcp -m tcp --dport 22 -j ACCEPT"]
+        rules = [f"-A INPUT -s {PANEL}/32 -p tcp -m tcp --dport 22 -j ACCEPT"]
         parsed = denial.parse_ssh_rules(rules)
         self.assertFalse(parsed["anywhere"])
-        self.assertEqual(parsed["scoped_sources"], [MASTER])
+        self.assertEqual(parsed["scoped_sources"], [PANEL])
 
     def test_the_counters_carry_packets_and_the_rule_source(self):
         entries = denial.parse_counters(Counters)
@@ -64,7 +64,7 @@ class TestDenialParsers(unittest.TestCase):
     def test_the_probe_report_and_the_trusted_command_are_parsed(self):
         report = denial.parse_untrusted_probe(
             "noise\n"
-            f"worker={UNTRUSTED}\n"
+            f"node={UNTRUSTED}\n"
             "management=REFUSED\n"
             "management_detail=bash: connect: Connection refused\n"
             "ssh_outcome=REJECTED\n"
@@ -85,7 +85,7 @@ class TestDenialParsers(unittest.TestCase):
     def test_a_probe_that_printed_no_verdict_is_an_empty_report(self):
         self.assertEqual(denial.parse_untrusted_probe("bash: line 1: not found\n"), {})
 
-    def test_the_ssh_observation_returns_the_worker_lines(self):
+    def test_the_ssh_observation_returns_the_node_lines(self):
         lines = denial.parse_sshd_observation(
             '{"count": 1, "matches": ["Failed publickey for root from '
             f'{UNTRUSTED} port 40000 ssh2"]}}'
@@ -107,14 +107,14 @@ class TestDenialParsers(unittest.TestCase):
 
     def test_the_probe_is_a_real_connection_and_a_real_login(self):
         script = denial.untrusted_probe_script("10.89.0.22")
-        self.assertIn("/dev/tcp/$WORKER/$PORT", script)
+        self.assertIn("/dev/tcp/$NODE/$PORT", script)
         self.assertIn("StrictHostKeyChecking=no", script)
         self.assertIn("PreferredAuthentications=publickey", script)
         self.assertIn(denial.UNTRUSTED_MARKER, script)
         self.assertNotIn("python3", script, "the clean target image has no Python")
 
     def test_the_trusted_command_pins_the_host_key(self):
-        command = denial.trusted_ssh_command(MASTER)
+        command = denial.trusted_ssh_command(PANEL)
         self.assertIn("StrictHostKeyChecking=yes", command)
         self.assertIn("/root/.ssh/known_hosts", command)
         self.assertIn(denial.TRUSTED_MARKER, command)
@@ -125,9 +125,9 @@ class TestDenialClassification(unittest.TestCase):
         arguments = {
             "management_outcome": "REFUSED",
             "positive_control": True,
-            "worker_rule_scoped": True,
+            "node_rule_scoped": True,
             "observed_source": UNTRUSTED,
-            "allowed_source": MASTER,
+            "allowed_source": PANEL,
         }
         arguments.update(overrides)
         return denial.classify_denial(**arguments)
@@ -136,7 +136,7 @@ class TestDenialClassification(unittest.TestCase):
         verdict, reason = self.classify()
         self.assertEqual(verdict, denial.FIREWALL)
         self.assertIn(UNTRUSTED, reason)
-        self.assertIn(MASTER, reason)
+        self.assertIn(PANEL, reason)
 
     def test_an_accepted_connection_is_a_finding(self):
         verdict, reason = self.classify(management_outcome="CONNECTED")
@@ -149,7 +149,7 @@ class TestDenialClassification(unittest.TestCase):
         self.assertIn("control plane was down", reason)
 
     def test_a_refusal_without_scoped_rules_is_ambiguous(self):
-        verdict, reason = self.classify(worker_rule_scoped=False)
+        verdict, reason = self.classify(node_rule_scoped=False)
         self.assertEqual(verdict, denial.AMBIGUOUS)
         self.assertIn("not attributable to a policy", reason)
 
@@ -159,7 +159,7 @@ class TestDenialClassification(unittest.TestCase):
         self.assertIn("unproven", reason)
 
     def test_a_probe_from_the_allowed_address_proves_nothing(self):
-        verdict, reason = self.classify(observed_source=MASTER)
+        verdict, reason = self.classify(observed_source=PANEL)
         self.assertEqual(verdict, denial.AMBIGUOUS)
         self.assertIn("not about this vantage", reason)
 
@@ -173,8 +173,8 @@ class _DenialProduct:
 
     def __init__(self, facts=None):
         self.facts = {
-            "master_address": MASTER,
-            "worker_address": WORKER,
+            "panel_address": PANEL,
+            "node_address": NODE,
             "untrusted_address": UNTRUSTED,
             "trusted_mtls": {
                 "returncode": 0,
@@ -204,16 +204,16 @@ class _DenialProduct:
             "firewall": {
                 "active": True,
                 "input_policy": "DROP",
-                "node_allow_sources": [MASTER],
+                "node_allow_sources": [PANEL],
                 "node_blocks": [],
                 "unscoped_allows": [],
                 "ssh_anywhere": True,
                 "ssh_scoped_sources": [],
-                "counters": [{"packets": 4, "bytes": 240, "target": "ACCEPT", "source": MASTER}],
+                "counters": [{"packets": 4, "bytes": 240, "target": "ACCEPT", "source": PANEL}],
                 "iptables_returncode": 0,
                 "iptables_error": "",
             },
-            "worker_name": "worker",
+            "node_name": "node",
             "untrusted_name": "untrusted",
         }
         self.facts.update(facts or {})
@@ -232,8 +232,8 @@ class TestManagementDenialCase(unittest.TestCase):
         facts = self.run_case(_DenialProduct())
         self.assertEqual(facts["untrusted_management"], "REFUSED")
         self.assertEqual(facts["untrusted_ssh"], "REJECTED")
-        self.assertEqual(facts["worker_observed_source"], UNTRUSTED)
-        self.assertEqual(facts["node_allow_sources"], MASTER)
+        self.assertEqual(facts["node_observed_source"], UNTRUSTED)
+        self.assertEqual(facts["node_allow_sources"], PANEL)
 
     def test_an_accepted_management_connection_fails_the_case(self):
         product = _DenialProduct()
@@ -291,7 +291,7 @@ class TestManagementDenialCase(unittest.TestCase):
         self.assertIn("permission denial", str(caught.exception))
 
     def test_an_observation_naming_no_source_is_incomplete(self):
-        # The catalog calls a missing Worker-side observation INCOMPLETE: the
+        # The catalog calls a missing Node-side observation INCOMPLETE: the
         # refusal was measured, but the vantage it came from is unproven.
         product = _DenialProduct({"observed_source": "", "observed_lines": []})
         with self.assertRaises(CaseIncomplete) as caught:
@@ -324,34 +324,34 @@ class TestDenialClassificationCase(unittest.TestCase):
 
 
 class TestDenialFactsVantage(unittest.TestCase):
-    """Both attempts must dial the Worker; the Master is only the allowed source."""
+    """Both attempts must dial the Node; the Panel is only the allowed source."""
 
-    def test_the_trusted_and_untrusted_attempts_are_made_against_the_worker(self):
+    def test_the_trusted_and_untrusted_attempts_are_made_against_the_node(self):
         from types import SimpleNamespace
         from unittest import mock
 
         host = SimpleNamespace(
             plan=SimpleNamespace(
-                target_ip=MASTER, worker_ip=WORKER, untrusted_ip=UNTRUSTED,
+                target_ip=PANEL, node_ip=NODE, untrusted_ip=UNTRUSTED,
             ),
-            target_name="master",
-            worker_name="worker",
+            target_name="panel",
+            node_name="node",
             untrusted_name="untrusted",
         )
         product = multi_node.MultiNodeProduct.__new__(multi_node.MultiNodeProduct)
         product.podman = mock.Mock()
         product.denial_facts_cache = None
-        product.require_worker = lambda: host
+        product.require_node = lambda: host
         product.mtls_positive = lambda: {"returncode": 0, "tail": ""}
 
         calls = {}
 
-        def trusted(podman, container, worker_ip):
-            calls["trusted"] = (container, worker_ip)
+        def trusted(podman, container, node_ip):
+            calls["trusted"] = (container, node_ip)
             return {"marker": True, "returncode": 0}
 
-        def probe(podman, container, worker_ip):
-            calls["untrusted"] = (container, worker_ip)
+        def probe(podman, container, node_ip):
+            calls["untrusted"] = (container, node_ip)
             return {"management": {"outcome": "REFUSED"}, "ssh_login": {"outcome": "REJECTED"}}
 
         with mock.patch.object(denial, "run_trusted_ssh", side_effect=trusted), \
@@ -360,20 +360,20 @@ class TestDenialFactsVantage(unittest.TestCase):
                     "matches": [f"Failed publickey from {UNTRUSTED}"],
                     "tail": [f"Connection closed by {UNTRUSTED} port 40000"],
                 }), \
-                mock.patch.object(denial, "worker_firewall", return_value={
-                    "iptables_returncode": 0, "node_allow_sources": [MASTER],
+                mock.patch.object(denial, "node_firewall", return_value={
+                    "iptables_returncode": 0, "node_allow_sources": [PANEL],
                 }):
             facts = multi_node.MultiNodeProduct.denial_facts(product, "FW-01")
 
-        self.assertEqual(calls["trusted"], ("master", WORKER))
-        self.assertEqual(calls["untrusted"], ("untrusted", WORKER))
-        self.assertEqual(facts["master_address"], MASTER)
-        self.assertEqual(facts["worker_address"], WORKER)
+        self.assertEqual(calls["trusted"], ("panel", NODE))
+        self.assertEqual(calls["untrusted"], ("untrusted", NODE))
+        self.assertEqual(facts["panel_address"], PANEL)
+        self.assertEqual(facts["node_address"], NODE)
         self.assertEqual(facts["journal_tail"], [f"Connection closed by {UNTRUSTED} port 40000"])
 
 
 class TestHostFirewallParsers(unittest.TestCase):
-    """FW-03 reads the Master's own rules, counters, and binds from one report."""
+    """FW-03 reads the Panel's own rules, counters, and binds from one report."""
 
     Rules = [
         "-P INPUT DROP",
@@ -457,14 +457,14 @@ class TestHostFirewallParsers(unittest.TestCase):
 
     def test_the_shell_probe_carries_every_attempt_as_data(self):
         script = denial.tcp_paths_shell_script([
-            {"label": "untrusted-master-443", "address": "10.89.0.10", "port": 443,
+            {"label": "untrusted-panel-443", "address": "10.89.0.10", "port": 443,
              "timeout": 5},
-            {"label": "untrusted-master-9443", "address": "10.89.0.10", "port": 9443,
+            {"label": "untrusted-panel-9443", "address": "10.89.0.10", "port": 9443,
              "timeout": 5},
         ])
         self.assertIn("dev/tcp/$address/$port", script)
-        self.assertIn("untrusted-master-443\t10.89.0.10\t443\t5\n", script)
-        self.assertIn("untrusted-master-9443\t10.89.0.10\t9443\t5\n", script)
+        self.assertIn("untrusted-panel-443\t10.89.0.10\t443\t5\n", script)
+        self.assertIn("untrusted-panel-9443\t10.89.0.10\t9443\t5\n", script)
 
     def test_a_shell_attempt_that_would_break_the_report_is_refused(self):
         with self.assertRaises(ValueError) as caught:

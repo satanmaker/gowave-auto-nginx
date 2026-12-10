@@ -68,13 +68,13 @@ if not isinstance(names, dict):
     names = {}
 role = ownership.get("role") if isinstance(ownership, dict) else None
 print("ownership=%s" % ("explicit" if names else "legacy"))
-print("recorded.role=%s" % (text(role) if role in ("master", "worker") else "-"))
+print("recorded.role=%s" % (text(role) if role in ("panel", "node") else "-"))
 for field in ("panel", "reality", "vision", "cover", "coverAlias"):
     print("recorded.%s=%s" % (field, text(names.get(field))))
 
 # The transport names an older installer recorded beside the ownership record.
 # They are what this host already serves, so they are subtracted from the names
-# its decoy vhost carries just like the explicit ones.
+# its cover vhost carries just like the explicit ones.
 for field, key in (("panel", "panelDomain"), ("reality", "realityDomain"), ("vision", "visionDomain")):
     print("legacy.%s=%s" % (field, text(state.get(key))))
 
@@ -100,7 +100,7 @@ PY
 
 # migration_rendered_facts CONF_DIRECTORY
 #
-# What the managed NGINX configuration serves right now: the names on the decoy
+# What the managed NGINX configuration serves right now: the names on the cover
 # vhost and the certificate directory each listener references. Only files this
 # product renders are read, and a managed path that is a symlink or not a
 # regular file is refused rather than followed -- the same rule the install
@@ -143,11 +143,11 @@ def certificate_directory(body):
     return ""
 
 
-decoy = managed(os.path.join(directory, "gowave-decoy.conf"))
-print("rendered.decoy_names=%s" % (first_match(r"^\s*server_name\s+([^;]+);", decoy) or "-"))
+cover = managed(os.path.join(directory, "gowave-cover.conf"))
+print("rendered.cover_names=%s" % (first_match(r"^\s*server_name\s+([^;]+);", cover) or "-"))
 print("rendered.certificate.panel=%s" % (
     certificate_directory(managed(os.path.join(directory, "gowave-panel.conf"))) or "-"))
-print("rendered.certificate.reality=%s" % (certificate_directory(decoy) or "-"))
+print("rendered.certificate.reality=%s" % (certificate_directory(cover) or "-"))
 print("rendered.certificate.vision=%s" % (
     certificate_directory(managed(os.path.join(directory, "gowave-vision-fallback.conf"))) or "-"))
 PY
@@ -162,8 +162,8 @@ PY
 #   2  a legacy host whose identity has to be confirmed before any change
 #   1  a state this installer will not act on (unreadable, unsafe, newer schema)
 #
-# The cover apex is never guessed from a transport name. It is a candidate only
-# when the rendered decoy vhost actually names it, and two candidates are an
+# The cover domain is never guessed from a transport name. It is a candidate only
+# when the rendered cover vhost actually names it, and two candidates are an
 # ambiguity that is reported instead of resolved.
 migration_inspect_state() {
     local state_file="$1"
@@ -204,7 +204,7 @@ migration_inspect_state() {
     printf '%s\n' "$facts"
 
     if [[ "$state" == "absent" ]]; then
-        echo "rendered.decoy_names=-"
+        echo "rendered.cover_names=-"
         echo "rendered.certificate.panel=-"
         echo "rendered.certificate.reality=-"
         echo "rendered.certificate.vision=-"
@@ -232,10 +232,10 @@ migration_inspect_state() {
     rendered=$(migration_rendered_facts "$conf_dir") || return 1
     printf '%s\n' "$rendered"
 
-    local decoy_names="" rendered_panel="" rendered_reality="" rendered_vision=""
+    local cover_names="" rendered_panel="" rendered_reality="" rendered_vision=""
     while IFS='=' read -r key value; do
         case "$key" in
-            rendered.decoy_names) decoy_names="$value" ;;
+            rendered.cover_names) cover_names="$value" ;;
             rendered.certificate.panel) rendered_panel="$value" ;;
             rendered.certificate.reality) rendered_reality="$value" ;;
             rendered.certificate.vision) rendered_vision="$value" ;;
@@ -243,33 +243,33 @@ migration_inspect_state() {
     done <<< "$rendered"
 
     local candidate="" alias="" ambiguity=""
-    local -a apexes=() leftovers=()
+    local -a domains=() leftovers=()
     local token
-    for token in $decoy_names; do
+    for token in $cover_names; do
         [[ -n "$token" && "$token" != "-" && "$token" != "_" ]] || continue
         [[ "$token" == "$panel" || "$token" == "$reality" || "$token" == "$vision" ]] && continue
         [[ "$token" == "$legacy_panel" || "$token" == "$legacy_reality" || "$token" == "$legacy_vision" ]] && continue
         leftovers+=("$token")
     done
     for token in "${leftovers[@]}"; do
-        [[ "$token" == www.* ]] || apexes+=("$token")
+        [[ "$token" == www.* ]] || domains+=("$token")
     done
-    if (( ${#apexes[@]} == 1 )); then
-        candidate="${apexes[0]}"
+    if (( ${#domains[@]} == 1 )); then
+        candidate="${domains[0]}"
         if [[ " ${leftovers[*]} " == *" www.${candidate} "* ]]; then
             alias="www.${candidate}"
         fi
         if [[ ! "$candidate" =~ ^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?)+$ ]]; then
-            ambiguity="the rendered decoy names $candidate, which is not a DNS name this installer can own"
+            ambiguity="the rendered cover names $candidate, which is not a DNS name this installer can own"
             candidate=""
             alias=""
         fi
-    elif (( ${#apexes[@]} > 1 )); then
-        ambiguity="the rendered decoy names more than one cover apex (${apexes[*]}); GOWAVE_COVER_DOMAIN selects one"
+    elif (( ${#domains[@]} > 1 )); then
+        ambiguity="the rendered cover names more than one cover domain (${domains[*]}); GOWAVE_COVER_DOMAIN selects one"
     elif (( ${#leftovers[@]} > 0 )); then
-        ambiguity="the rendered decoy names only an alias (${leftovers[*]}) and no apex"
+        ambiguity="the rendered cover names only an alias (${leftovers[*]}) and no domain"
     else
-        ambiguity="the rendered decoy names no cover apex of its own"
+        ambiguity="the rendered cover names no cover domain of its own"
     fi
 
     local action="none" reason="the recorded ownership is explicit"
@@ -356,8 +356,8 @@ migration_confirm_existing() {
 
     # A legacy record keeps its transport names outside the ownership block; the
     # preview names what this host actually serves, from whichever field holds it.
-    # Only the drift stops an otherwise clean run: an explicit host whose decoy
-    # names no apex of its own is the normal shape and must stay a silent pass.
+    # Only the drift stops an otherwise clean run: an explicit host whose cover
+    # names no domain of its own is the normal shape and must stay a silent pass.
     if (( rc == 0 )) && [[ -z "$conflict" ]]; then
         return 0
     fi
@@ -374,12 +374,12 @@ migration_confirm_existing() {
         printf '  Recorded Vision name:  %s\n' "$vision"
     fi
     if [[ -n "$candidate" ]]; then
-        printf '  Cover apex to adopt:   %s (named by the rendered decoy vhost)\n' "$candidate"
+        printf '  Cover domain to adopt:   %s (named by the rendered cover vhost)\n' "$candidate"
         if [[ -n "$alias" ]]; then
             printf '  Cover alias to adopt:  %s\n' "$alias"
         fi
     else
-        printf '  Cover apex to adopt:   none proven on this host\n'
+        printf '  Cover domain to adopt:   none proven on this host\n'
     fi
     if [[ "$rendered_panel" != "-" ]]; then
         printf '  Panel certificate:     %s\n' "$rendered_panel"
@@ -388,7 +388,7 @@ migration_confirm_existing() {
         printf '  REALITY certificate:   %s\n' "$rendered_reality"
     fi
     if [[ "$rendered_vision" != "-" ]]; then
-        printf '  XTLS certificate:      %s\n' "$rendered_vision"
+        printf '  Vision certificate:      %s\n' "$rendered_vision"
     fi
     if [[ "$nodes" != "0" ]]; then
         printf '  Registered identity:   %s node(s), %s with a UUID, %s with Host records — kept, not recreated\n' \
@@ -396,7 +396,7 @@ migration_confirm_existing() {
     fi
     if [[ -n "$ambiguity" ]]; then
         printf '  Ambiguity: %s.\n' "$ambiguity"
-        printf '  No cover apex is adopted while the evidence is ambiguous; this run serves the cover site only if GOWAVE_COVER_DOMAIN selects one.\n'
+        printf '  No cover domain is adopted while the evidence is ambiguous; this run serves the cover site only if GOWAVE_COVER_DOMAIN selects one.\n'
     fi
     if [[ -n "$conflict" ]]; then
         printf '  Drift: %s.\n' "$conflict"
@@ -428,9 +428,9 @@ migration_confirm_existing() {
 
 # migration_adopted_cover STATE_FILE [CONF_DIRECTORY]
 #
-# The cover apex a confirmed legacy migration adopts: the one the host's own
-# decoy vhost names. Prints nothing when the host records its ownership already,
-# when no apex is proven, or when the evidence is ambiguous — a run that selects
+# The cover domain a confirmed legacy migration adopts: the one the host's own
+# cover vhost names. Prints nothing when the host records its ownership already,
+# when no domain is proven, or when the evidence is ambiguous — a run that selects
 # a cover itself is never overridden by this.
 migration_adopted_cover() {
     local state_file="$1"
@@ -453,28 +453,28 @@ migration_adopted_cover() {
     printf '%s\n' "$candidate"
 }
 
-# node_confirm_edge_migration WORKER_NAME WORKER_DOMAIN REALITY_DOMAIN VISION_DOMAIN NODE_PORT
+# node_confirm_edge_migration NODE_NAME NODE_DOMAIN REALITY_DOMAIN VISION_DOMAIN NODE_PORT
 #
-# `node reapply` streams the payload again, which rewrites the Worker's edge
+# `node reapply` streams the payload again, which rewrites the Node's edge
 # routes and certificate references. The Panel registration, the node UUID, its
 # profile and its Host records are reused as they are; what changes is the
 # traffic plane on that one host. That change needs the operator's own word:
 #
 #   0  confirmed (interactively or by GOWAVE_MIGRATE_EXISTING=yes)
-#   3  declined; nothing is streamed and the Worker is untouched
+#   3  declined; nothing is streamed and the Node is untouched
 #   1  no terminal and no confirmation
 node_confirm_edge_migration() {
     local name="$1"
-    local worker_domain="$2"
+    local node_domain="$2"
     local reality_domain="$3"
     local vision_domain="${4:-}"
     local node_port="$5"
 
-    printf 'Edge migration preview for Worker %s:\n' "$name"
-    printf '  Primary name (XHTTP/WS/gRPC + static cover): %s -> 127.0.0.1:7443\n' "$worker_domain"
-    printf '  Camouflage name (REALITY SNI):              %s -> 127.0.0.1:8443\n' "$reality_domain"
+    printf 'Edge migration preview for Node %s:\n' "$name"
+    printf '  Node domain (XHTTP/WS/gRPC + Cover site): %s -> 127.0.0.1:7443\n' "$node_domain"
+    printf '  REALITY domain (REALITY SNI):              %s -> 127.0.0.1:8443\n' "$reality_domain"
     if [[ -n "$vision_domain" ]]; then
-        printf '  Optional Vision name:                       %s -> 127.0.0.1:8444\n' "$vision_domain"
+        printf '  Optional Vision domain:                       %s -> 127.0.0.1:8444\n' "$vision_domain"
     fi
     printf '  Management and subscription paths are refused; Node API stays on %s.\n' "$node_port"
     printf 'The Panel registration, node UUID, profile and Host records are reused; only this host'"'"'s edge configuration is rewritten.\n'
@@ -485,19 +485,19 @@ node_confirm_edge_migration() {
     fi
     if [[ -t 0 ]]; then
         local answer=""
-        read -r -p "Rewrite this Worker's edge configuration? [y/N]: " answer
+        read -r -p "Rewrite this Node's edge configuration? [y/N]: " answer
         case "$answer" in
             [Yy]|yes|YES)
                 printf 'Migration confirmed.\n'
                 return 0
                 ;;
             *)
-                printf 'Migration declined. The Worker is unchanged.\n'
+                printf 'Migration declined. The Node is unchanged.\n'
                 return 3
                 ;;
         esac
     fi
-    printf 'Error: re-applying a Worker rewrites its edge configuration, and there is no terminal to confirm it on.\n' >&2
-    printf 'Rerun `gowave-auto.sh node reapply <name>` from a terminal, or pass GOWAVE_MIGRATE_EXISTING=yes to confirm; either way the Worker is left unchanged until then.\n' >&2
+    printf 'Error: re-applying a Node rewrites its edge configuration, and there is no terminal to confirm it on.\n' >&2
+    printf 'Rerun `gowave-auto.sh node reapply <name>` from a terminal, or pass GOWAVE_MIGRATE_EXISTING=yes to confirm; either way the Node is left unchanged until then.\n' >&2
     return 1
 }

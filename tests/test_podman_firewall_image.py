@@ -37,7 +37,7 @@ from tools.podman_e2e.runner import CaseBlocked  # noqa: E402
 TOPOLOGIES = ("aio", "multi-node")
 DRIVERS = {
     "aio": firewall_image.case_panel_firewall_policy_is_preserved,
-    "multi-node": firewall_image.case_worker_firewall_policy_is_preserved,
+    "multi-node": firewall_image.case_node_firewall_policy_is_preserved,
 }
 
 #: The payload carries the image program twice and the rollback script once, so
@@ -84,11 +84,11 @@ class _LocalPodman:
 
 
 class _LocalProduct:
-    def __init__(self, worker=True):
+    def __init__(self, node=True):
         self.host_script = _LocalHost().host_script
         self.podman = _LocalPodman()
         self.topology = (
-            type("Topology", (), {"worker_name": "worker-1"})() if worker else None
+            type("Topology", (), {"node_name": "node-1"})() if node else None
         )
 
 
@@ -101,12 +101,12 @@ def _rewritten(source: Path, old: str, new: str, expected: int) -> str:
 
 def run_case(topology_name, damage=None, workdir=None):
     """Run one contour, optionally with one damaged clause of the product."""
-    product = _LocalProduct(worker=topology_name == "multi-node")
+    product = _LocalProduct(node=topology_name == "multi-node")
     patchers = []
     if damage:
         broken = Path(workdir) / "gowave-node-auto-damaged.sh"
         broken.write_text(_damage_source(damage), encoding="utf-8")
-        patchers.append(mock.patch.object(firewall_image, "WORKER_INSTALLER", broken))
+        patchers.append(mock.patch.object(firewall_image, "NODE_INSTALLER", broken))
     for patcher in patchers:
         patcher.start()
     try:
@@ -120,7 +120,7 @@ def run_case(topology_name, damage=None, workdir=None):
 
 def _damage_source(damage):
     """The product with one clause of the image functions rewritten."""
-    source = firewall_image.WORKER_INSTALLER
+    source = firewall_image.NODE_INSTALLER
 
     if damage == "capture-trusts-a-baseline-it-cannot-restore":
         return _rewritten(
@@ -151,7 +151,7 @@ def _damage_source(damage):
             IMAGE_COPIES,
         )
     if damage == "capture-overwrites-an-existing-image":
-        # The Worker-targets capture refuses an existing image with the same
+        # The Node-targets capture refuses an existing image with the same
         # line, so the anchor names the firewall's own sentence.
         return _rewritten(
             source,
@@ -242,7 +242,7 @@ class TestFirewallImageCase(unittest.TestCase):
                     sorted(facts), registry[firewall_image.CASE_ID][name]["evidence"])
 
     def test_all_three_copies_of_the_image_program_agree(self):
-        body = firewall_image.WORKER_INSTALLER.read_text(encoding="utf-8")
+        body = firewall_image.NODE_INSTALLER.read_text(encoding="utf-8")
         self.assertEqual(body.count("<<'FIREWALL_IMAGE_PY'\n"), 3)
         reference = firewall_image.image_body()
         self.assertIn("def capture():", reference)
@@ -252,7 +252,7 @@ class TestFirewallImageCase(unittest.TestCase):
     def test_the_image_is_taken_before_the_first_rule_changes(self):
         """The baseline precedes the only place a rule is written.
 
-        The Worker payload no longer calls `ufw` itself: it streams
+        The Node payload no longer calls `ufw` itself: it streams
         `modules/security.sh` and the policy is applied there. The order that
         matters is therefore the module's — the transaction (and with it the
         before-image) is opened before `firewall_apply_policy`, and the
@@ -271,11 +271,11 @@ class TestFirewallImageCase(unittest.TestCase):
                          "a rule is written before the baseline is captured")
 
     def test_both_rollbacks_restore_the_image(self):
-        body = firewall_image.WORKER_INSTALLER.read_text(encoding="utf-8")
+        body = firewall_image.NODE_INSTALLER.read_text(encoding="utf-8")
         self.assertEqual(body.count("restore_firewall_before_image || rollback_failed=1\n"), 2)
 
-    def test_a_contour_without_a_worker_is_blocked_not_passed(self):
-        product = _LocalProduct(worker=False)
+    def test_a_contour_without_a_node_is_blocked_not_passed(self):
+        product = _LocalProduct(node=False)
         with self.assertRaises(CaseBlocked):
             DRIVERS["multi-node"](product, object())
 

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# modules/ssh_bootstrap.sh - temporary SSH access for onboarding a Worker
+# modules/ssh_bootstrap.sh - temporary SSH access for onboarding a Node
 #
-# The Panel host authorises an Ed25519 key on the Worker only after the
-# operator types the Worker's host-key fingerprint in full. A systemd timer on
-# the Worker removes the key within two hours even if this host dies mid-add.
+# The Panel host authorises an Ed25519 key on the Node only after the
+# operator types the Node's host-key fingerprint in full. A systemd timer on
+# the Node removes the key within two hours even if this host dies mid-add.
 # The private key, the password file and the askpass helper live in a 0700
 # directory that is removed on exit.
 set -Eeuo pipefail
@@ -11,7 +11,7 @@ set -Eeuo pipefail
 _ssh_bootstrap_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck source=modules/i18n.sh
 source "$_ssh_bootstrap_dir/i18n.sh"
-# The exit country asked of the Worker this module authorises access to.
+# The exit country asked of the Node this module authorises access to.
 # shellcheck source=modules/geoip.sh
 source "$_ssh_bootstrap_dir/geoip.sh"
 
@@ -29,7 +29,7 @@ GOWAVE_SSH_LIFETIME_MINUTES=115
 GOWAVE_SSH_STAGE_TIME_FILE=""
 
 # The node API port `cmd_node add` registers. It is fixed in the entrypoint: a
-# Worker never shares the Panel's 3000, and a Worker on the Panel's own address
+# Node never shares the Panel's 3000, and a Node on the Panel's own address
 # is forced to the same value.
 GOWAVE_SSH_NODE_PORT=3002
 
@@ -171,7 +171,7 @@ _ssh_bootstrap_check_stage_timeouts() {
 }
 
 # Args: node name, optional read timeout in seconds (default 60)
-ssh_bootstrap_worker_progress() {
+ssh_bootstrap_node_progress() {
     local node="$1" read_timeout="${2:-60}"
     local line chunk status pending="" stage=deployment heartbeats=0
     local -A seen=()
@@ -194,7 +194,7 @@ ssh_bootstrap_worker_progress() {
         line="$pending"
         pending=""
         case "$line" in
-            GOWAVE-WORKER-STAGE:hardening | GOWAVE-WORKER-STAGE:acme | GOWAVE-WORKER-STAGE:verification)
+            GOWAVE-NODE-STAGE:hardening | GOWAVE-NODE-STAGE:acme | GOWAVE-NODE-STAGE:verification)
                 if [[ -n "$node" && -z "${seen[$line]:-}" ]]; then
                     seen["$line"]=1
                     local new_stage="${line#*:}"
@@ -214,7 +214,7 @@ ssh_bootstrap_worker_progress() {
                     fi
                 fi
                 ;;
-            GOWAVE-WORKER-STAGE:*) ;;
+            GOWAVE-NODE-STAGE:*) ;;
             *) printf '%s\n' "$line" ;;
         esac
     done
@@ -524,10 +524,10 @@ ssh_bootstrap_stop_agent() {
     GOWAVE_SSH_AGENT_SOCK=""
 }
 
-# Ask the Worker where it reaches the internet, and the operator to confirm it.
+# Ask the Node where it reaches the internet, and the operator to confirm it.
 #
-# The request runs on the Worker over the session the temporary key was just
-# authorised for, so the address the service sees is the Worker's own outbound
+# The request runs on the Node over the session the temporary key was just
+# authorised for, so the address the service sees is the Node's own outbound
 # address and never the Panel's. The answer is a suggestion: the operator
 # confirms it or types the code this node actually exits from. A lookup that
 # fails asks for the code instead of aborting the onboarding.
@@ -547,7 +547,7 @@ ssh_bootstrap_country() {
         -o LogLevel=ERROR \
         -p "$port" "root@$target" 'bash -s' < "$payload" 2>/dev/null) || suggestion=""
     suggestion=$(printf '%s\n' "$suggestion" | country_parse)
-    # Onboarding captures a Worker's stderr, so a question written there is asked
+    # Onboarding captures a Node's stderr, so a question written there is asked
     # where nobody is looking. The terminal the run already bound is where the
     # operator is, and stdin keeps carrying the answer.
     code=$(GOWAVE_COUNTRY_PROMPT_OUT="${GOWAVE_SSH_PROMPT_OUT:-/dev/stderr}" \
@@ -555,7 +555,7 @@ ssh_bootstrap_country() {
     printf '%s' "$code"
 }
 
-# The Worker's machine identity, observed over the session the temporary key was
+# The Node's machine identity, observed over the session the temporary key was
 # just authorised for, as the versioned binding the draft records.
 #
 # `/etc/machine-id` and its older D-Bus location are the only evidence accepted:
@@ -578,7 +578,7 @@ ssh_bootstrap_machine_binding() {
         2>/dev/null) || return 1
     machine_id=$(printf '%s' "$machine_id" | tr -d '[:space:]')
     [[ "$machine_id" =~ ^[0-9a-f]{32}$ ]] || return 1
-    digest=$(printf 'gowave-worker-binding-v1\n%s' "$machine_id" \
+    digest=$(printf 'gowave-node-binding-v1\n%s' "$machine_id" \
         | sha256sum | awk '{print $1}')
     [[ "$digest" =~ ^[0-9a-f]{64}$ ]] || return 1
     printf '{"version":1,"digest":"%s"}' "$digest"
@@ -598,10 +598,10 @@ ssh_bootstrap_pin_host_key() {
 }
 
 ssh_bootstrap_onboard_one() {
-    local host="$1" camouflage="$2" vision="${3:-}"
+    local host="$1" reality_domain="$2" vision="${3:-}"
     local node_name="${4:-}" node_ip="${5:-}" identity_key="${6:-}"
     local port="${GOWAVE_SSH_PORT:-22}"
-    # The SSH target is the address when the caller knows it: a Worker that is
+    # The SSH target is the address when the caller knows it: a Node that is
     # being added before its name resolves is reachable by address, and the host
     # key that gets pinned belongs to that address either way.
     local target="${node_ip:-$host}"
@@ -769,11 +769,11 @@ ssh_bootstrap_onboard_one() {
     # compare the Panel against a different answer than the one it was given.
     printf 'NODE-IDENTITY:%s\t%s\t%s\n' \
         "${node_name:-$host}" "$ip" "$GOWAVE_SSH_NODE_PORT" >&2
-    local -a add_args=(add "${node_name:-$host}" "$ip" "$host" "$camouflage")
+    local -a add_args=(add "${node_name:-$host}" "$ip" "$host" "$reality_domain")
     if [[ -n "$vision" ]]; then
-        add_args=(add --vision-domain "$vision" "${node_name:-$host}" "$ip" "$host" "$camouflage")
+        add_args=(add --vision-domain "$vision" "${node_name:-$host}" "$ip" "$host" "$reality_domain")
     fi
-    local worker_progress_host="$host"
+    local node_progress_host="$host"
     GOWAVE_NODE_COUNTRY="$node_country" \
         SSH_KNOWN_HOSTS="$GOWAVE_SSH_KNOWN_HOSTS" cmd_node "${add_args[@]}" || rc=1
     local failed_phase=""

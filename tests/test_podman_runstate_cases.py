@@ -52,9 +52,9 @@ ALL_CASES = {
 #: A damage moves one of them; the anchor text is the product's, not this file's.
 VALIDATE_ANCHOR = "artifact_dir = artifact_path(artifact_root, run_id)"
 MKDIR_ANCHOR = "artifact_dir.mkdir(parents=True, mode=0o700)"
-SSH_ANCHOR = "master_ssh = SSHClient("
+SSH_ANCHOR = "panel_ssh = SSHClient("
 DRIFT_ANCHOR = "drift = baseline_drift("
-PREP_ANCHOR = "prep_ok = prepare_master_repository(master_ssh, REPO_ROOT)"
+PREP_ANCHOR = "prep_ok = prepare_panel_repository(panel_ssh, REPO_ROOT)"
 
 #: What each damage is meant to make a case say. The parent asserts the case
 #: refused *for that reason*, not merely that it failed: a case that goes red on
@@ -71,7 +71,7 @@ EXPECTED_REFUSALS = {
     ("RESUME-01", "drift-everything"): "was reported as drift",
     ("RESUME-01", "state-world-readable"): "permissions must not grant group or other access",
     ("RESUME-01", "state-mode-unchecked"): "is not world readable",
-    ("RESUME-01", "repository-copied-first"): "copies the repository to the Master",
+    ("RESUME-01", "repository-copied-first"): "copies the repository to the Panel",
 }
 
 
@@ -126,7 +126,7 @@ def _drift_that_never_moves(*_args, **_kwargs):
 
 
 def _drift_that_always_moves(*_args, **_kwargs):
-    return "master: existing_gowave_dirs moved"
+    return "panel: existing_gowave_dirs moved"
 
 
 def _state_written_world_readable():
@@ -210,7 +210,7 @@ def _ssh_before_validation(lines):
 
 
 def _repository_copied_first(lines):
-    """The repository is copied to the Master before the baseline is re-checked."""
+    """The repository is copied to the Panel before the baseline is re-checked."""
     rest, prep = _cut(lines, PREP_ANCHOR)
     drift = _only(rest, DRIFT_ANCHOR)
     return rest[:drift] + prep + rest[drift:]

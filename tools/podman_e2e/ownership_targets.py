@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""A Worker path this install did not write is not a rollback target.
+"""A Node path this install did not write is not a rollback target.
 
 ``openspec/specs/podman-e2e/spec.md`` §Complete
 Mutation-Target Baseline and Resource Ownership says the runner rejects a
 pre-existing systemd unit, drop-in, binary or managed webroot unless a complete
-ownership record proves the object belongs to this run. The Worker payload now
-carries that guard: ``verify_worker_mutation_targets_preflight`` reads
-``/var/lib/gowave-auto-nginx/worker-install-ownership.json`` (written by
-``record_worker_mutation_targets`` after a verified install) and refuses any
+ownership record proves the object belongs to this run. The Node payload now
+carries that guard: ``verify_node_mutation_targets_preflight`` reads
+``/var/lib/gowave-auto-nginx/node-install-ownership.json`` (written by
+``record_node_mutation_targets`` after a verified install) and refuses any
 managed path that is not absent, not recorded, or no longer has the digest —
 or, for a link the upstream installer writes, the target — the record holds.
 It runs before the first managed path is touched, so a refusal leaves the host
 as it was.
 
 The case drives the shipped functions, sliced out of ``gowave-node-auto.sh``,
-on the host each contour installs: the AIO container and the Worker container.
+on the host each contour installs: the AIO container and the Node container.
 Each run builds a scratch root, so what it decides is the verdict and the bytes
 left behind, not a real ``/etc/systemd/system``.
 """
@@ -29,7 +29,7 @@ from tools.podman_e2e.runner import CaseBlocked, require
 CASE_ID = "OWN-02"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-WORKER_INSTALLER = REPO_ROOT / "gowave-node-auto.sh"
+NODE_INSTALLER = REPO_ROOT / "gowave-node-auto.sh"
 
 _SENTENCES = {
     "foreign_refused": "a pre-existing unit file was adopted instead of refused",
@@ -61,10 +61,10 @@ _SENTENCES = {
 }
 
 _FUNCTION_SIGNATURES = (
-    "worker_mutation_targets() {",
-    "worker_ownership_record() {",
-    "verify_worker_mutation_targets_preflight() {",
-    "record_worker_mutation_targets() {",
+    "node_mutation_targets() {",
+    "node_ownership_record() {",
+    "verify_node_mutation_targets_preflight() {",
+    "record_node_mutation_targets() {",
 )
 
 _SCENARIOS = r"""\
@@ -80,7 +80,7 @@ printf '%s\n' '[Service]' 'ExecStart=/opt/vendor/daemon' > "$root/etc/systemd/sy
 chmod 0640 "$root/etc/systemd/system/gowave-node.service"
 foreign_digest=$(digest "$root/etc/systemd/system/gowave-node.service")
 foreign_mode=$(mode "$root/etc/systemd/system/gowave-node.service")
-verify_worker_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>"$work/foreign.err"
+verify_node_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>"$work/foreign.err"
 foreign_rc=$?
 refusal=$(cat "$work/foreign.err")
 report foreign_refused "$([[ "$foreign_rc" -ne 0 ]] && echo 1 || echo 0)"
@@ -92,7 +92,7 @@ report nothing_created_before_refusal "$([[ ! -e "$root/var/lib/ownership.json" 
 # 2. A directory at a managed binary path belongs to whoever put it there.
 root="$work/directory"
 mkdir -p "$root/opt/gowave-node/bin"
-verify_worker_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>&1
+verify_node_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>&1
 report foreign_dir_refused "$([[ "$?" -ne 0 ]] && echo 1 || echo 0)"
 
 # 3. A symlink is not the file a transaction wrote, even when its target holds
@@ -100,10 +100,10 @@ report foreign_dir_refused "$([[ "$?" -ne 0 ]] && echo 1 || echo 0)"
 root="$work/link"
 mkdir -p "$root/usr/local/bin"
 printf '%s\n' 'xray' > "$root/usr/local/bin/xray"
-record_worker_mutation_targets "$root" "$root/var/lib/ownership.json"
+record_node_mutation_targets "$root" "$root/var/lib/ownership.json"
 mv "$root/usr/local/bin/xray" "$work/xray-recorded"
 ln -s "$work/xray-recorded" "$root/usr/local/bin/xray"
-verify_worker_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>&1
+verify_node_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>&1
 report symlink_refused "$([[ "$?" -ne 0 ]] && echo 1 || echo 0)"
 report symlink_intact "$([[ -L "$root/usr/local/bin/xray" ]] && echo 1 || echo 0)"
 
@@ -112,9 +112,9 @@ root="$work/own"
 mkdir -p "$root/usr/local/bin" "$root/opt/gowave-node"
 printf '%s\n' 'gowave-node' > "$root/usr/local/bin/gowave-node"
 printf '%s\n' 'xray' > "$root/usr/local/bin/xray"
-record_worker_mutation_targets "$root" "$root/var/lib/ownership.json"
+record_node_mutation_targets "$root" "$root/var/lib/ownership.json"
 record_rc=$?
-verify_worker_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>&1
+verify_node_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>&1
 adopt_rc=$?
 report record_adopts_own_paths "$([[ "$record_rc" -eq 0 && "$adopt_rc" -eq 0 ]] && echo 1 || echo 0)"
 report record_names_the_file "$(grep -qF '"/usr/local/bin/xray"' "$root/var/lib/ownership.json" 2>/dev/null && echo 1 || echo 0)"
@@ -122,7 +122,7 @@ report record_mode_is_private "$([[ "$(mode "$root/var/lib/ownership.json")" == 
 
 # 5. A recorded file whose bytes changed is no longer the file the record names.
 printf '%s\n' 'tampered' >> "$root/usr/local/bin/xray"
-verify_worker_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>"$work/changed.err"
+verify_node_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>"$work/changed.err"
 report changed_digest_refused "$([[ "$?" -ne 0 ]] && echo 1 || echo 0)"
 report changed_digest_named "$(case "$(cat "$work/changed.err")" in *usr/local/bin/xray*) echo 1;; *) echo 0;; esac)"
 
@@ -130,30 +130,30 @@ report changed_digest_named "$(case "$(cat "$work/changed.err")" in *usr/local/b
 root="$work/unclaimed"
 mkdir -p "$root/opt/gowave-node"
 printf '%s\n' '{"created_by_tx": false, "targets": {"/opt/gowave-node": {"kind": "directory"}}}' > "$work/unclaimed.json"
-verify_worker_mutation_targets_preflight "$root" "$work/unclaimed.json" >/dev/null 2>&1
+verify_node_mutation_targets_preflight "$root" "$work/unclaimed.json" >/dev/null 2>&1
 report unclaimed_record_refused "$([[ "$?" -ne 0 ]] && echo 1 || echo 0)"
 
 # 7. A host that carries none of the managed paths is the clean case.
 root="$work/empty"
 mkdir -p "$root"
-verify_worker_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>&1
+verify_node_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>&1
 report empty_root_accepted "$([[ "$?" -eq 0 ]] && echo 1 || echo 0)"
 
-# 8. The upstream installer links the Worker binary into /usr/local/bin, so a
+# 8. The upstream installer links the Node binary into /usr/local/bin, so a
 # link this install wrote is adopted by the target the record names — and a
 # link re-pointed after the record was written is not.
 root="$work/own-link"
 mkdir -p "$root/usr/local/bin" "$root/opt/gowave-node"
 printf '%s\n' 'gowave-node' > "$root/opt/gowave-node/gowave-node"
 ln -s /opt/gowave-node/gowave-node "$root/usr/local/bin/gowave-node"
-record_worker_mutation_targets "$root" "$root/var/lib/ownership.json"
+record_node_mutation_targets "$root" "$root/var/lib/ownership.json"
 link_record_rc=$?
-verify_worker_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>&1
+verify_node_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>&1
 link_adopt_rc=$?
 report recorded_symlink_adopted "$([[ "$link_record_rc" -eq 0 && "$link_adopt_rc" -eq 0 ]] && echo 1 || echo 0)"
 report recorded_symlink_kept "$([[ -L "$root/usr/local/bin/gowave-node" && "$(readlink "$root/usr/local/bin/gowave-node")" == "/opt/gowave-node/gowave-node" ]] && echo 1 || echo 0)"
 ln -sfn /opt/remnanode/other "$root/usr/local/bin/gowave-node"
-verify_worker_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>"$work/link-changed.err"
+verify_node_mutation_targets_preflight "$root" "$root/var/lib/ownership.json" >/dev/null 2>"$work/link-changed.err"
 report repointed_symlink_refused "$([[ "$?" -ne 0 ]] && echo 1 || echo 0)"
 report repointed_symlink_named "$(case "$(cat "$work/link-changed.err")" in *usr/local/bin/gowave-node*) echo 1;; *) echo 0;; esac)"
 
@@ -171,7 +171,7 @@ def _function_body(path: Path, signature: str) -> str:
 
 def guard_functions(path: Path = None) -> str:
     """The four shipped functions the case drives, in the order they appear."""
-    source = path or WORKER_INSTALLER
+    source = path or NODE_INSTALLER
     return "".join(_function_body(source, signature) for signature in _FUNCTION_SIGNATURES)
 
 
@@ -267,15 +267,15 @@ def case_panel_mutation_targets_are_not_adopted(product: Any, run: Any) -> Dict[
     return evidence
 
 
-def case_worker_mutation_targets_are_not_adopted(product: Any, run: Any) -> Dict[str, Any]:
-    """OWN-02 on the multi-node contour: the guard run on the Worker."""
+def case_node_mutation_targets_are_not_adopted(product: Any, run: Any) -> Dict[str, Any]:
+    """OWN-02 on the multi-node contour: the guard run on the Node."""
     host = getattr(product, "topology", None)
-    if host is None or not getattr(host, "worker_name", ""):
+    if host is None or not getattr(host, "node_name", ""):
         raise CaseBlocked(
-            f"{CASE_ID}: this case needs the worker container the run created, and no "
-            "topology with a worker exists yet"
+            f"{CASE_ID}: this case needs the node container the run created, and no "
+            "topology with a node exists yet"
         )
-    result = product.podman.exec_bash(host.worker_name, driver_script(), check=False, timeout=300)
+    result = product.podman.exec_bash(host.node_name, driver_script(), check=False, timeout=300)
     facts = _facts(result, list(EVIDENCE))
     evidence = {
         "foreign_refused": facts["foreign_refused"],

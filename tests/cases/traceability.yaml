@@ -62,15 +62,15 @@ requirements:
   - requirement: Independent Multi-Node acceptance topology
     scenarios:
       - scenario: Multi-Node clean installation and registration
-        cases: [NGX-PIN, MN-INSTALL, AIO-06, WRK-04, WRK-05, CLUS-01, CLUS-02, CLUS-03]
+        cases: [NGX-PIN, MN-INSTALL, AIO-06, NODE-04, NODE-05, CLUS-01, CLUS-02, CLUS-03]
         topologies: [multi-node]
         tests:
           - tests.test_podman_multi_node.TestMultiNodeSuite
-          - tests.test_podman_multi_node.TestWorkerRegistrationCase
+          - tests.test_podman_multi_node.TestNodeRegistrationCase
           - tests.test_podman_multi_node.TestNginxPinCase
           - tests.test_podman_cluster.TestClusterCases
         jobs: [Multi-Node Podman Acceptance]
-      - scenario: Master and Worker optional domain configuration
+      - scenario: Panel and Node optional domain configuration
         cases: [MN-VISION, NGX-04]
         topologies: [multi-node]
         tests:
@@ -78,7 +78,7 @@ requirements:
           - tests.test_podman_multi_node.TestMultiNodeCounts
           - tests.test_podman_multi_node.TestVisionRouteCase
         jobs: [Multi-Node Podman Acceptance]
-      - scenario: Worker dispatch is observed without the secret
+      - scenario: Node dispatch is observed without the secret
         cases: [MN-ARGV-OBSERVER]
         topologies: [multi-node]
         tests:
@@ -95,7 +95,7 @@ requirements:
         tests:
           - tests.test_podman_multi_node.TestPartialSuccessCase
         jobs: [Multi-Node Podman Acceptance]
-      - scenario: The composed wizard corrects a duplicate cover domain and retries one Worker
+      - scenario: The composed wizard corrects a duplicate cover domain and retries one Node
         cases: [MN-WIZARD-FLOW]
         topologies: [multi-node]
         tests:
@@ -119,7 +119,7 @@ requirements:
           - tests.test_podman_panel_only.TestPanelOnlyHostCase
           - tests.test_podman_panel_only.TestPanelOnlyApiCase
         jobs: [Panel-only Podman Acceptance]
-      - scenario: Panel-only Worker registration
+      - scenario: Panel-only Node registration
         cases: [PO-SQUAD, PO-SQUAD-REFUSED]
         topologies: [panel-only]
         tests:
@@ -175,7 +175,7 @@ requirements:
   - requirement: Versioned protocol and client coverage matrix
     scenarios:
       - scenario: Complete client and inbound matrix is executed
-        cases: [AIO-MATRIX, MN-MATRIX, WRK-06, AIO-DP-*, MN-DP-*]
+        cases: [AIO-MATRIX, MN-MATRIX, NODE-06, AIO-DP-*, MN-DP-*]
         topologies: [aio, multi-node]
         tests:
           - tests.test_podman_matrix.TestMatrixCatalog
@@ -198,7 +198,7 @@ requirements:
         tests:
           - tests.test_podman_traffic.TestDataPlaneCase
           - tests.test_podman_traffic.TestTrafficProbeTransfer
-          - tests.test_podman_worker_subscriptions.TestWorkerDataPlaneCase
+          - tests.test_podman_node_subscriptions.TestNodeDataPlaneCase
           - tests.test_podman_multi_node.TestDataPlaneSourceEvidence
         jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
       - scenario: Prohibited destination remains inaccessible
@@ -233,34 +233,34 @@ requirements:
           - tests.test_podman_dns.TestDnsProbe
         jobs: [All-in-One Podman Acceptance]
       - scenario: ACME challenge and service failure
-        cases: [ACME-02, NGX-WORKER-ACME80]
+        cases: [ACME-02, NGX-NODE-ACME80]
         topologies: [aio, multi-node]
         tests:
           - tests.test_podman_aio.TestAcmeOutageCase
           - tests.test_podman_multi_node.TestAcme80Case
         jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
 
-  - requirement: Worker configuration is read through the Node's own interface
+  - requirement: Node configuration is read through the Node's own interface
     scenarios:
       - scenario: The applied configuration is the one the Node activated
-        cases: [WRK-06]
+        cases: [NODE-06]
         topologies: [multi-node]
         tests:
-          - tests.test_podman_worker_state.TestWorkerConfigCase
-          - tests.test_podman_worker_state.TestWorkerProbeContract
+          - tests.test_podman_node_state.TestNodeConfigCase
+          - tests.test_podman_node_state.TestNodeProbeContract
         jobs: [Multi-Node Podman Acceptance]
       - scenario: A release that keeps no configuration file is still measured
-        cases: [WRK-06, MN-VISION]
+        cases: [NODE-06, MN-VISION]
         topologies: [multi-node]
         tests:
-          - tests.test_podman_worker_state.TestWorkerProbeContract
-          - tests.test_podman_worker_state.TestWorkerConfigCase
+          - tests.test_podman_node_state.TestNodeProbeContract
+          - tests.test_podman_node_state.TestNodeConfigCase
         jobs: [Multi-Node Podman Acceptance]
       - scenario: Missing state fails loudly
-        cases: [WRK-06]
+        cases: [NODE-06]
         topologies: [multi-node]
         tests:
-          - tests.test_podman_worker_state.TestWorkerConfigCase
+          - tests.test_podman_node_state.TestNodeConfigCase
         jobs: [Multi-Node Podman Acceptance]
 
   - requirement: A failure phase measures from the attempt it blames
@@ -279,22 +279,22 @@ requirements:
           - tests.test_podman_aio.TestAcmeOutageCase
         jobs: [All-in-One Podman Acceptance]
 
-  - requirement: Camouflage decoy and certificate lineage
+  - requirement: Cover site and certificate lineage
     scenarios:
-      - scenario: Decoy renders for the apex each role owns
+      - scenario: Cover renders for the cover domain each role owns
         cases:
-          - DECOY-01
+          - COVER-01
           - NGX-COVER-DERIVE
           - NGX-COVER-SITE
-          - NGX-DECOY-ROUTE
-          - MN-WORKER-EDGE
+          - NGX-COVER-ROUTE
+          - MN-NODE-EDGE
         topologies: [aio, multi-node]
         tests:
-          - tests.test_podman_aio.TestDecoyCase
+          - tests.test_podman_aio.TestCoverCase
           - tests.test_podman_multi_node.TestCoverDeriveCase
           - tests.test_podman_multi_node.TestCoverSiteCase
-          - tests.test_podman_multi_node.TestDecoyRouteCase
-          - tests.test_podman_multi_node.TestWorkerEdgeCase
+          - tests.test_podman_multi_node.TestCoverRouteCase
+          - tests.test_podman_multi_node.TestNodeEdgeCase
         jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
       - scenario: Unresolvable cover names block rendering
         cases: [NGX-COVER-UNRESOLVED]
@@ -302,13 +302,13 @@ requirements:
         tests:
           - tests.test_podman_multi_node.TestCoverUnresolvedCase
         jobs: [Multi-Node Podman Acceptance]
-      - scenario: Worker keeps its decoy and ACME route
-        cases: [NGX-WORKER-ACME80, NGX-DECOY-ROUTE, MN-MIGRATE]
+      - scenario: Node keeps its cover and ACME route
+        cases: [NGX-NODE-ACME80, NGX-COVER-ROUTE, MN-MIGRATE]
         topologies: [multi-node]
         tests:
           - tests.test_podman_multi_node.TestAcme80Case
-          - tests.test_podman_multi_node.TestDecoyRouteCase
-          - tests.test_podman_multi_node.TestWorkerMigrationCase
+          - tests.test_podman_multi_node.TestCoverRouteCase
+          - tests.test_podman_multi_node.TestNodeMigrationCase
         jobs: [Multi-Node Podman Acceptance]
 
   - requirement: Private test CA trust for both client engines
@@ -331,24 +331,24 @@ requirements:
 
   - requirement: Non-bypassable node egress attribution
     scenarios:
-      - scenario: Worker data-plane traffic cannot bypass Worker
-        cases: [MN-EGRESS, MN-DP-worker-*]
+      - scenario: Node data-plane traffic cannot bypass Node
+        cases: [MN-EGRESS, MN-DP-node-*]
         topologies: [multi-node]
         tests:
           - tests.test_podman_multi_node.TestEgressCase
           - tests.test_podman_multi_node.TestDataPlaneSourceEvidence
-          - tests.test_podman_worker_subscriptions.TestWorkerDataPlaneCase
+          - tests.test_podman_node_subscriptions.TestNodeDataPlaneCase
         jobs: [Multi-Node Podman Acceptance]
 
-  - requirement: Podman-only Master address selection for Worker provisioning
+  - requirement: Podman-only Panel address selection for Node provisioning
     scenarios:
-      - scenario: Worker provisioning uses the actual private Master address
-        cases: [PODNET-MASTER-ADDR]
+      - scenario: Node provisioning uses the actual private Panel address
+        cases: [PODNET-PANEL-ADDR]
         topologies: [multi-node]
         tests:
-          - tests.test_podman_multi_node.TestMasterAddressCase
+          - tests.test_podman_multi_node.TestPanelAddressCase
           - tests.test_podman_address.TestPodmanAddressOverride
-          - tests.test_podman_multi_node.TestWorkerProvisioningCommand
+          - tests.test_podman_multi_node.TestNodeProvisioningCommand
         jobs: [Multi-Node Podman Acceptance]
 
   - requirement: Fail-closed local ACME test mode
@@ -376,7 +376,7 @@ requirements:
           - tests.test_podman_denial.TestManagementDenialCase
           - tests.test_podman_denial.TestHostFirewallParsers
           - tests.test_podman_denial.TestHostFirewallIpv6Parsers
-          - tests.test_podman_multi_node.TestMasterAccessCase
+          - tests.test_podman_multi_node.TestPanelAccessCase
           - tests.test_podman_multi_node.TestIpv6PolicyCase
           - tests.test_podman_ingress_matrix.TestNodeApiGaps
           - tests.test_podman_ingress_matrix.TestIpv6Mirror
@@ -393,7 +393,7 @@ requirements:
         topologies: [multi-node]
         tests:
           - tests.test_podman_multi_node.TestSshHostKeyCase
-          - tests.test_podman_multi_node.TestWorkerTrustPin
+          - tests.test_podman_multi_node.TestNodeTrustPin
         jobs: [Multi-Node Podman Acceptance]
       - scenario: mTLS rejects invalid client certificates
         cases:
@@ -413,7 +413,7 @@ requirements:
 
   - requirement: Lifecycle recovery acceptance
     scenarios:
-      - scenario: Restore Panel and Worker backups
+      - scenario: Restore Panel and Node backups
         cases: [MN-BACKUP, MN-BACKUP-VOL, MN-RESTORE]
         topologies: [multi-node]
         tests:
@@ -440,21 +440,21 @@ requirements:
 
   - requirement: Failure injection and recovery
     scenarios:
-      - scenario: Recovery after Worker outage
+      - scenario: Recovery after Node outage
         cases: [MN-OUTAGE, MN-RESTART, MN-SSH-DOWN, MN-COMPOSED-MIXED]
         topologies: [multi-node]
         tests:
-          - tests.test_podman_multi_node.TestWorkerOutageCase
-          - tests.test_podman_multi_node.TestWorkerRestartCase
+          - tests.test_podman_multi_node.TestNodeOutageCase
+          - tests.test_podman_multi_node.TestNodeRestartCase
           - tests.test_podman_multi_node.TestSshServiceDownCase
-          - tests.test_podman_multi_node.TestWorkerResumeAndComposedMixedCase
+          - tests.test_podman_multi_node.TestNodeResumeAndComposedMixedCase
         jobs: [Multi-Node Podman Acceptance, Multi-Node Lifecycle and Recovery Acceptance]
       - scenario: Interrupted operator execution
-        cases: [AIO-INTERRUPT, MN-WORKER-RESUME, MN-RESUME-IDENTITY, MN-COMPOSED-MIXED]
+        cases: [AIO-INTERRUPT, MN-NODE-RESUME, MN-RESUME-IDENTITY, MN-COMPOSED-MIXED]
         topologies: [aio, multi-node]
         tests:
           - tests.test_podman_aio.TestChannelCases
-          - tests.test_podman_multi_node.TestWorkerResumeAndComposedMixedCase
+          - tests.test_podman_multi_node.TestNodeResumeAndComposedMixedCase
         jobs:
           - All-in-One Podman Acceptance
           - Multi-Node Podman Acceptance
@@ -788,10 +788,10 @@ requirements:
         cases:
           - AIO-DP-HYSTERIA2-xray
           - AIO-DP-HYSTERIA2-mihomo
-          - MN-DP-master-HYSTERIA2-xray
-          - MN-DP-master-HYSTERIA2-mihomo
-          - MN-DP-worker-HYSTERIA2-xray
-          - MN-DP-worker-HYSTERIA2-mihomo
+          - MN-DP-panel-HYSTERIA2-xray
+          - MN-DP-panel-HYSTERIA2-mihomo
+          - MN-DP-node-HYSTERIA2-xray
+          - MN-DP-node-HYSTERIA2-mihomo
           - PO-HOST
         topologies: [aio, multi-node, panel-only]
         tests:
@@ -884,12 +884,12 @@ cases_by_requirement:
       records the operator's decision to continue anyway. Both cases serve the
       same parity sentence for the preflight refusal that the live scenario
       states.
-  - requirement: Camouflage decoy and certificate lineage
+  - requirement: Cover site and certificate lineage
     cases: [NGX-05]
     reason: >-
       `nginx -t` on the generated tree and the deploy hook's refusal to reload a
-      broken snippet are the contract that keeps the decoy and its lineage
-      serving; the spec states the rendered decoy and not the tree reloaded
+      broken snippet are the contract that keeps the cover and its lineage
+      serving; the spec states the rendered cover and not the tree reloaded
   - requirement: Explicit ACME Endpoint Selection and Certificate Lineage Isolation
     cases: [TLS-LINEAGE]
     reason: >-
@@ -937,7 +937,7 @@ cases_by_requirement:
     cases: [AIO-FAULT-DISK, AIO-FAULT-PANEL, AIO-FAULT-XRAY, AIO-FAULT-LATENCY]
     reason: >-
       the requirement names dependency, network, service, filesystem and process
-      failures; its two scenarios state a Worker outage and an interrupted
+      failures; its two scenarios state a Node outage and an interrupted
       operator, so the disk, Panel, core-process and latency faults serve the
       requirement directly
   - requirement: Live scenario parity
@@ -1051,9 +1051,9 @@ cases_by_requirement:
       lock's own sentence instead of the sentence it prints once it is past the
       lock, exit nonzero, leave every file it could rewrite at its digest, leave
       the protocol's two files alone and leave the holder's session alive, so a
-      command with a private lock or none at all cannot pass; the Worker's own
+      command with a private lock or none at all cannot pass; the Node's own
       canonical file is read too, and its `remote_payload`/`remote_rollback`
-      half is named as not driven because a valid Worker lease would reinstall
+      half is named as not driven because a valid Node lease would reinstall
       it. MN-LOCK-NESTED is the re-entrancy sentence: the run's own lease is
       accepted in both transports the product supports — the environment and the
       `GOWAVE_LEASE:` stdin line — while a child with no lease is refused, and
@@ -1099,7 +1099,7 @@ cases_by_requirement:
       running unit, a listener on 443 made by the host's own sshd, a hidden
       `tcpdump` — and each step is refused by the gate's own sentence,
       cumulatively, with the verdict FAIL, the four reasons recorded verbatim in
-      `master_gate_errors` and `worker_gate_errors`, the contaminated objects
+      `panel_gate_errors` and `node_gate_errors`, the contaminated objects
       still in place, and the runner's own source order placing the halt before
       its first remote write. DP-12 is the production-trust sentence: the
       production bundle is the Control Machine's own public roots byte for byte,
@@ -1183,9 +1183,9 @@ cases_by_requirement:
       driven as the shipped bytes rather than quoted: `tools/podman_e2e/signal_compensation.py`
       slices `handle_signal`, `handle_error`, `compensate_once`, the cleanup and
       the five traps out of the payload `gowave-node-auto.sh` streams to a
-      Worker, renames the shipped `compensate_remote_worker` so a wrapper can
+      Node, renames the shipped `compensate_remote_node` so a wrapper can
       count its callers, and runs the block over a scratch host root whose two
-      roots — `WORKER_STATE_ROOT` and `WORKER_HOST_ROOT` — are the ones the
+      roots — `NODE_STATE_ROOT` and `NODE_HOST_ROOT` — are the ones the
       compensation itself takes. The interrupted deployment is a real
       transaction: the before-image and the journal are written by the shipped
       functions, one inventoried binary is mutated and its mode changed, and the
@@ -1232,13 +1232,13 @@ cases_by_requirement:
     cases: [TXN-03]
     reason: >-
       TXN-03 is the two-sided sentence of the transactional requirement: a failed
-      `node add` whose Worker restore and Panel rollback disagree is reported
+      `node add` whose Node restore and Panel rollback disagree is reported
       INCOMPLETE and is not recorded as rolled back until both sides verify.
       `tools/podman_e2e/rollback_sides.py` slices the shipped
       `finalize_failed_node_add` out of `gowave-auto.sh` and runs it over a
-      scratch tree. The Worker side is a stub `$SCRIPT_DIR/gowave-node-auto.sh`
+      scratch tree. The Node side is a stub `$SCRIPT_DIR/gowave-node-auto.sh`
       that records the transaction it was given and exits with the scenario's
-      status — the seam the product already has, because the Worker rollback is
+      status — the seam the product already has, because the Node rollback is
       a separate process on another host — and the API side is the product's own
       `rollback_provisioning` reading a journal this case wrote with the
       product's own atomic writer. Three runs decide the sentence: a
@@ -1249,46 +1249,46 @@ cases_by_requirement:
       naming both verdicts, the aggregate refusal an operator reads, and the
       API's own refusal still in the record; both sides verified is the only run
       that reaches `NODE_ADD_ROLLED_BACK`. That the API writer cannot hide a
-      later Worker failure is the clause the product failed before this case:
+      later Node failure is the clause the product failed before this case:
       the API rollback finalized a clean rollback itself, so the journal said
       ROLLED_BACK over a host that was never put back.
   - requirement: Live scenario parity
     cases: [NEG-13]
     reason: >-
       NEG-13 is the container half of the live scenario "Partial SSH deployment
-      leaves no false COMMITTED journal state": what the Master records when the
-      transport to a Worker it has already registered never answers. The
-      operator's own `node add` runs on the installed Master, addressed to an
+      leaves no false COMMITTED journal state": what the Panel records when the
+      transport to a Node it has already registered never answers. The
+      operator's own `node add` runs on the installed Panel, addressed to an
       address whose sshd is absent and whose host key the case pinned first, so
       the product registers the node with the Panel, writes the transaction
       journal, appends the node to `state.json` and only then dials. What the
-      case reads is the Master's own recovery: the journal is left in
+      case reads is the Panel's own recovery: the journal is left in
       `NODE_ADD_ROLLBACK_REQUIRED` with its action ledger intact and both
-      compensation sides recorded -- the Worker side INCOMPLETE because nothing
+      compensation sides recorded -- the Node side INCOMPLETE because nothing
       on the far end answered, the Panel API side ROLLED_BACK because the
       product's own `rollback_provisioning` deleted the entities the transaction
       created -- the product prints the INCOMPLETE sentence an operator acts on
       and no success line, `state.json` matches the pre-dispatch snapshot apart
-      from its update timestamp, the Worker is gone from it, the Panel inventory
+      from its update timestamp, the Node is gone from it, the Panel inventory
       is back to its pre-attempt counts, and the mutation lock is free. What the
       container does not prove is the far end: the remote payload never started,
-      so the Worker's own restore is HOOK-03's and TXN-01's subject and a drop in
-      the middle of the payload is the live run's. The case leaves the Master as
+      so the Node's own restore is HOOK-03's and TXN-01's subject and a drop in
+      the middle of the payload is the live run's. The case leaves the Panel as
       it found it -- journal removed, `state.json` restored, pin withdrawn -- so
       the rest of the suite is not reading a half-finished transaction.
   - requirement: Live scenario parity
     cases: [OWN-01]
     reason: >-
       OWN-01 is the container half of the live requirement's scenario "Existing
-      Worker system configuration is not overwritten": the Worker configuration
+      Node system configuration is not overwritten": the Node configuration
       MUST NOT truncate `/etc/sysctl.d/99-gowave-node.conf` when it did not write
       it, and later treat it as transaction-created. Two writers can truncate
       that path -- the panel's `configure_bbr_and_mtu` in `modules/security.sh`,
-      which owns `/etc/sysctl.d/99-gowave.conf`, and the worker's
+      which owns `/etc/sysctl.d/99-gowave.conf`, and the node's
       `configure_host_security` in the payload `gowave-node-auto.sh` streams to
       the host. Each is run as the product runs it, on the host that carries it:
       the AIO contour sources the panel module in the container it installed, the
-      multi-node contour runs the worker's writer on the worker container. Each
+      multi-node contour runs the node's writer on the node container. Each
       writer is handed a path and asked about five states -- a file another tool
       wrote, an empty file, a symlink to the product's own lines, a file of
       nothing but those lines, and no file at all -- and the case reads back the
@@ -1308,12 +1308,12 @@ cases_by_requirement:
     cases: [OWN-02]
     reason: >-
       OWN-02 is the container half of the live requirement's scenario "Existing
-      Worker service or binary paths are not removed": a systemd unit, drop-in,
+      Node service or binary paths are not removed": a systemd unit, drop-in,
       binary or managed webroot that already exists is not a rollback target
       unless a complete ownership record proves it belongs to this run. The
-      guard is `verify_worker_mutation_targets_preflight` in the payload
+      guard is `verify_node_mutation_targets_preflight` in the payload
       `gowave-node-auto.sh` streams to the host, and its writer is
-      `record_worker_mutation_targets`, which records every managed path this
+      `record_node_mutation_targets`, which records every managed path this
       install left behind with the digest of each file and the target of each
       link it wrote, at mode 0600. The guard
       runs in `main` after the deploy-hook preflight and before the first
@@ -1334,7 +1334,7 @@ cases_by_requirement:
       link, and is refused once it is re-pointed elsewhere. What the container
       proves is the guard's
       verdict and the bytes it leaves on disk; the live run remains the source
-      of truth for the paths a real Worker carries before the first remote
+      of truth for the paths a real Node carries before the first remote
       mutation. The record is the upgrade boundary this batch discloses: a host
       installed before the record existed has no record to adopt its unit,
       binaries, links and webroot, so the next install refuses and names the
@@ -1391,10 +1391,10 @@ cases_by_requirement:
       content and metadata, and anything changed afterwards -- or that no
       record can prove -- is preserved with the cleanup reported incomplete
       instead of a success reported for a rollback that left the host dirty.
-      The before-image is `worker_targets_image capture`, taken after the ACME
+      The before-image is `node_targets_image capture`, taken after the ACME
       snapshot and before `setup_system_prereqs` mutates anything, and written
       into the transaction's own recovery directory; the way back is
-      `worker_targets_image restore`, which the in-payload compensation and the
+      `node_targets_image restore`, which the in-payload compensation and the
       standalone rollback both call in place of the blanket `rm -rf` list that
       used to name `/opt/gowave-node`, `/opt/remnanode`, the two binaries, the
       six NGINX files and both webroots whether or not this transaction wrote
@@ -1417,26 +1417,26 @@ cases_by_requirement:
       after it was taken, and reports the cleanup incomplete with a non-zero
       exit whenever it preserved anything. What the container proves is the
       functions' verdict and the bytes they leave on disk; the live run remains
-      the source of truth for the paths a real Worker carries.
+      the source of truth for the paths a real Node carries.
   - requirement: Live scenario parity
     cases: [HOOK-03]
     reason: >-
-      HOOK-03 is the sentence that makes a Worker run recoverable after the
+      HOOK-03 is the sentence that makes a Node run recoverable after the
       process cannot clean up after itself: a deployment terminated by SIGKILL,
       a kernel panic or a power loss leaves its transaction journal behind, and
       the next authenticated entrypoint reconciles it before it writes anything
-      of its own. The journal is `worker_transaction_journal` and
-      `worker_journal_action` in `gowave-node-auto.sh`: one writer for the
+      of its own. The journal is `node_transaction_journal` and
+      `node_journal_action` in `gowave-node-auto.sh`: one writer for the
       states this product knows, written at mode 0600 through a temporary
       sibling and a rename with the file and its directory synced, refusing a
       journal that cannot be read back, that names another transaction, or that
       would reopen a transaction already installed. The install writes
       `started` after its before-image exists and before `setup_system_prereqs`
       touches the first path, marks it `installed` once
-      `record_worker_mutation_targets` has verified what it wrote, and the
+      `record_node_mutation_targets` has verified what it wrote, and the
       standalone rollback reconciles every other transaction under the mutation
       lock while skipping the one it was invoked for. The reader restores a
-      `started` transaction from its own Worker and firewall before-images and
+      `started` transaction from its own Node and firewall before-images and
       releases its directory; a transaction that installed but was never
       finalized, one whose before-image cannot be restored, and one whose
       journal cannot be read back all keep their directory and make the new
@@ -1454,7 +1454,7 @@ cases_by_requirement:
       before-image is consulted, and the rollback entrypoint skips its own
       transaction. What the container proves is the functions' verdict and the
       bytes they leave on disk; the live run remains the source of truth for the
-      host a real Worker carries.
+      host a real Node carries.
   - requirement: Live scenario parity
     cases: [HOOK-04]
     reason: >-
@@ -1462,11 +1462,11 @@ cases_by_requirement:
       the transaction wrote and never the packages it installed, so a host
       restored through PRESERVE carries package residue that the report has to
       name. What the package manager changed is therefore recorded while the
-      transaction still knows it: `record_worker_package_baseline` captures a
+      transaction still knows it: `record_node_package_baseline` captures a
       sorted `package<TAB>version` inventory into the transaction's own
       recovery directory after the journal exists and before
       `setup_system_prereqs` can install anything, and
-      `record_worker_package_changes` diffs it against the host once every
+      `record_node_package_changes` diffs it against the host once every
       package-mutating step is behind the run — and again in the compensation,
       before the paths are put back. Both files are written through a temporary
       sibling with a fsync and a rename, at mode 0600; a package manager that
@@ -1625,10 +1625,10 @@ cases_by_requirement:
   - requirement: Independent Multi-Node acceptance topology
     cases: [MN-ENV-CONTRACT, MN-NODE-NAME]
     reason: >-
-      the requirement states what the Worker registration leaves running and
+      the requirement states what the Node registration leaves running and
       what a client is served, and no scenario states the environment contract:
       the operator's `node add` accepts all seven inputs through environment
-      variables instead of positional arguments, registers the Worker with the
+      variables instead of positional arguments, registers the Node with the
       Panel, and the Panel reports the correct endpoint and connected state. The
       case serves that parity sentence by driving `node add` with the seven
       environment variables and verifying the Panel's node, endpoint and host
@@ -1810,14 +1810,14 @@ behaviours:
       - tests.test_podman_subscriptions.TestSubscriptionClientProbe.test_json_shapes_accepts_the_served_list_and_the_bare_object
     jobs: [All-in-One Podman Acceptance]
 
-  - behaviour: Worker provisioning dials the Master's private run address
-    requirement: Podman-only Master address selection for Worker provisioning
-    cases: [PODNET-MASTER-ADDR]
+  - behaviour: Node provisioning dials the Panel's private run address
+    requirement: Podman-only Panel address selection for Node provisioning
+    cases: [PODNET-PANEL-ADDR]
     topologies: [multi-node]
     tests:
-      - tests.test_podman_multi_node.TestMasterAddressCase.test_the_run_address_is_accepted_when_the_worker_uses_it
+      - tests.test_podman_multi_node.TestPanelAddressCase.test_the_run_address_is_accepted_when_the_node_uses_it
       - tests.test_podman_address.TestPodmanAddressOverride.test_address_must_be_assigned_on_this_host
-      - tests.test_podman_multi_node.TestWorkerProvisioningCommand.test_the_command_is_the_operator_entrypoint_with_positional_roles
+      - tests.test_podman_multi_node.TestNodeProvisioningCommand.test_the_command_is_the_operator_entrypoint_with_positional_roles
     jobs: [Multi-Node Podman Acceptance]
 
   - behaviour: Vision runs on neither node
@@ -1832,11 +1832,11 @@ behaviours:
       - tests.test_podman_multi_node.TestMultiNodeCounts.test_the_four_vision_combinations_are_named_and_counted
     jobs: [Multi-Node Podman Acceptance]
 
-  - behaviour: Vision runs on the Master only
+  - behaviour: Vision runs on the Panel only
     requirement: Independent Multi-Node acceptance topology
     declares:
       path: topologies.multi-node.vision_combinations
-      value: master-only
+      value: panel-only
     cases: [MN-VISION, MN-DP-*]
     topologies: [multi-node]
     tests:
@@ -1844,15 +1844,15 @@ behaviours:
       - tests.test_podman_multi_node.TestMultiNodeCounts.test_the_four_vision_combinations_are_named_and_counted
     jobs: [Multi-Node Podman Acceptance]
 
-  - behaviour: Vision runs on the Worker only
+  - behaviour: Vision runs on the Node only
     requirement: Independent Multi-Node acceptance topology
     declares:
       path: topologies.multi-node.vision_combinations
-      value: worker-only
+      value: node-only
     cases: [MN-VISION, MN-DP-*]
     topologies: [multi-node]
     tests:
-      - tests.test_podman_cluster.TestVisionCase.test_a_worker_that_keeps_a_vision_vhost_without_it_is_refused
+      - tests.test_podman_cluster.TestVisionCase.test_a_node_that_keeps_a_vision_vhost_without_it_is_refused
       - tests.test_podman_multi_node.TestMultiNodeCounts.test_the_four_vision_combinations_are_named_and_counted
     jobs: [Multi-Node Podman Acceptance]
 
@@ -1868,16 +1868,16 @@ behaviours:
       - tests.test_podman_multi_node.TestMultiNodeCounts.test_the_four_vision_combinations_are_named_and_counted
     jobs: [Multi-Node Podman Acceptance]
 
-  - behaviour: A Worker whose pinned host key does not match is refused
+  - behaviour: A Node whose pinned host key does not match is refused
     requirement: Security and network isolation verification
     cases: [MN-SSHKEY]
     topologies: [multi-node]
     tests:
       - tests.test_podman_multi_node.TestSshHostKeyCase.test_a_wrong_pin_that_still_connects_is_refused
-      - tests.test_podman_multi_node.TestWorkerTrustPin.test_the_pin_is_reported_and_present_on_both_sides
+      - tests.test_podman_multi_node.TestNodeTrustPin.test_the_pin_is_reported_and_present_on_both_sides
     jobs: [Multi-Node Podman Acceptance]
 
-  - behaviour: A rotated Worker host key is adopted and a stale pin is not
+  - behaviour: A rotated Node host key is adopted and a stale pin is not
     requirement: Security and network isolation verification
     cases: [MN-SSHKEY]
     topologies: [multi-node]
@@ -1886,30 +1886,30 @@ behaviours:
       - tests.test_podman_multi_node.TestSshHostKeyCase.test_a_stale_pin_accepted_after_rotation_is_refused
     jobs: [Multi-Node Podman Acceptance]
 
-  - behaviour: The Master carries the selected cover apex and a Worker owns none
-    requirement: Camouflage decoy and certificate lineage
+  - behaviour: The Panel carries the selected cover domain and a Node owns none
+    requirement: Cover site and certificate lineage
     cases: [NGX-COVER-DERIVE]
     topologies: [multi-node]
     tests:
-      - tests.test_podman_multi_node.TestCoverDeriveCase.test_the_master_binds_the_selected_apex_and_the_worker_names_only_its_own
+      - tests.test_podman_multi_node.TestCoverDeriveCase.test_the_panel_binds_the_selected_cover_domain_and_the_node_names_only_its_own
       - tests.test_podman_multi_node.TestCoverDeriveCase.test_the_generated_tables_run_the_shipped_decisions
     jobs: [Multi-Node Podman Acceptance]
 
-  - behaviour: A cover name that does not resolve blocks the decoy instead of rendering it
-    requirement: Camouflage decoy and certificate lineage
+  - behaviour: A cover name that does not resolve blocks the cover instead of rendering it
+    requirement: Cover site and certificate lineage
     cases: [NGX-COVER-UNRESOLVED]
     topologies: [multi-node]
     tests:
       - tests.test_podman_multi_node.TestCoverUnresolvedCase.test_every_probe_refuses_and_names_the_records_it_withheld
-      - tests.test_podman_multi_node.TestCoverUnresolvedCase.test_a_probe_that_renders_the_apex_is_rejected
+      - tests.test_podman_multi_node.TestCoverUnresolvedCase.test_a_probe_that_renders_the_cover_domain_is_rejected
     jobs: [Multi-Node Podman Acceptance]
 
-  - behaviour: The decoy renders the site under the derived apex on every route
-    requirement: Camouflage decoy and certificate lineage
-    cases: [DECOY-01, NGX-COVER-SITE]
+  - behaviour: The cover renders the site under the derived cover domain on every route
+    requirement: Cover site and certificate lineage
+    cases: [COVER-01, NGX-COVER-SITE]
     topologies: [aio, multi-node]
     tests:
-      - tests.test_podman_aio.TestDecoyCase.test_every_route_serves_the_site_and_refuses_every_management_path
+      - tests.test_podman_aio.TestCoverCase.test_every_route_serves_the_site_and_refuses_every_management_path
       - tests.test_podman_multi_node.TestCoverSiteCase.test_the_shipped_site_passes_every_assertion
     jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
 
@@ -1990,8 +1990,8 @@ shared_contracts:
     contract: Data-plane case counts
     live_requirement: Data Plane E2E Traffic Through All VPN Endpoints
     live_asserts:
-      - "A fresh pair has twenty, twenty-two or twenty-four mandatory cases according to the independently enabled Vision inbounds."
-      - "It SHALL verify client egress and target ingress, including UDP/443 for Hysteria2."
+      - "A fresh pair has twenty, twenty-two or twenty-four mandatory cases by Vision inbounds."
+      - "verifying client egress and target ingress, including UDP/443 for Hysteria2."
     cases: [DP-15]
     agreement: >-
       Both suites require every active endpoint to be exercised by a real Xray
@@ -1999,7 +1999,7 @@ shared_contracts:
       twenty-four runtime cases and the Vision combinations add two each.
     counts:
       - observable: mandatory Data Plane runtime cases
-        live: "A fresh pair has twenty, twenty-two or twenty-four mandatory cases according to the independently enabled Vision inbounds."
+        live: "A fresh pair has twenty, twenty-two or twenty-four mandatory cases by Vision inbounds."
         podman: "matrix:multi-node:positive-cases"
 
   - id: vision-independence
@@ -2028,7 +2028,7 @@ shared_contracts:
       ambiguous evidence is INCOMPLETE rather than a firewall PASS.
     counts:
       - observable: control-plane port under test
-        live: "The runner SHALL verify isolation of TCP/3002 on Master and Worker"
+        live: "The runner SHALL verify isolation of TCP/3002 on Panel and Node"
         podman: "matrix:product:node_api_port"
 
   - id: redaction

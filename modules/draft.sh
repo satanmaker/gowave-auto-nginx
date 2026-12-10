@@ -108,21 +108,21 @@ draft_plan_document() {
     for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         node_arguments+=(
             "${GOWAVE_PLAN_NODE_NAMES[$i]:-}"
-            "${GOWAVE_PLAN_NODE_CAMOUFLAGE[$i]:-}"
+            "${GOWAVE_PLAN_NODE_REALITY[$i]:-}"
             "${GOWAVE_PLAN_NODE_VISION[$i]:-}"
         )
     done
     python3 - \
         "$GOWAVE_DRAFT_KIND" "${GOWAVE_PLAN_VARIANT:-}" "$(wizard_language)" \
         "$(draft_installer_revision)" \
-        "${GOWAVE_PLAN_PANEL_NAME:-}" "${GOWAVE_PLAN_CAMOUFLAGE_NAME:-}" "${GOWAVE_PLAN_VISION_NAME:-}" \
-        "${GOWAVE_PLAN_COVER_NAME:-}" "${GOWAVE_PLAN_COVER_WWW:-}" "${GOWAVE_PLAN_EMAIL:-}" \
+        "${GOWAVE_PLAN_PANEL_NAME:-}" "${GOWAVE_PLAN_REALITY_NAME:-}" "${GOWAVE_PLAN_VISION_NAME:-}" \
+        "${GOWAVE_PLAN_COVER_DOMAIN:-}" "${GOWAVE_PLAN_COVER_WWW:-}" "${GOWAVE_PLAN_EMAIL:-}" \
         "${GOWAVE_PLAN_SHARED_DOMAIN:-}" "${GOWAVE_PLAN_ROUTING_PRESET:-}" \
         "${node_arguments[@]}" <<'PY'
 import json
 import sys
 
-(kind, topology, language, revision, panel, camouflage, vision, cover,
+(kind, topology, language, revision, panel, reality, vision, cover,
  cover_www, email, shared_domain, routing_preset, *nodes) = sys.argv[1:]
 
 # The wizard names the scheme the operator chose; the schema names the topology
@@ -142,7 +142,7 @@ def present(value):
 
 answers = {}
 for key, value in (('primary_domain', panel),
-                   ('reality_domain', camouflage), ('vision_domain', vision),
+                   ('reality_domain', reality), ('vision_domain', vision),
                    ('cover_domain', cover), ('email', email)):
     if present(value):
         answers[key] = value
@@ -157,10 +157,10 @@ if routing_preset:
 
 collection = {}
 for position in range(0, len(nodes), 3):
-    name, node_camouflage, node_vision = nodes[position:position + 3]
+    name, node_reality, node_vision = nodes[position:position + 3]
     node = {}
     for key, value in (('primary_domain', name),
-                       ('reality_domain', node_camouflage), ('vision_domain', node_vision)):
+                       ('reality_domain', node_reality), ('vision_domain', node_vision)):
         if present(value):
             node[key] = value
     collection['node-%d' % (position // 3 + 1)] = node
@@ -276,7 +276,7 @@ draft_restore() {
     lines=$(_draft_restore_lines) || return 1
     GOWAVE_PLAN_NODE_COUNT=0
     GOWAVE_PLAN_NODE_NAMES=()
-    GOWAVE_PLAN_NODE_CAMOUFLAGE=()
+    GOWAVE_PLAN_NODE_REALITY=()
     GOWAVE_PLAN_NODE_VISION=()
     GOWAVE_PLAN_NODE_KEYS=()
     while IFS= read -r line; do
@@ -291,9 +291,9 @@ draft_restore() {
             answer)
                 case "${fields[1]}" in
                     primary_domain) GOWAVE_PLAN_PANEL_NAME="${fields[2]}" ;;
-                    reality_domain) GOWAVE_PLAN_CAMOUFLAGE_NAME="${fields[2]}" ;;
+                    reality_domain) GOWAVE_PLAN_REALITY_NAME="${fields[2]}" ;;
                     vision_domain) GOWAVE_PLAN_VISION_NAME="${fields[2]}" ;;
-                    cover_domain) GOWAVE_PLAN_COVER_NAME="${fields[2]}" ;;
+                    cover_domain) GOWAVE_PLAN_COVER_DOMAIN="${fields[2]}" ;;
                     cover_www) GOWAVE_PLAN_COVER_WWW="${fields[2]}" ;;
                     email) GOWAVE_PLAN_EMAIL="${fields[2]}" ;;
                     shared_domain)
@@ -310,7 +310,7 @@ draft_restore() {
                 # even when a later resume holds a sibling out of the batch.
                 GOWAVE_PLAN_NODE_KEYS[index]="node-${fields[1]}"
                 GOWAVE_PLAN_NODE_NAMES[index]=$(_draft_blank "${fields[2]}")
-                GOWAVE_PLAN_NODE_CAMOUFLAGE[index]=$(_draft_blank "${fields[3]}")
+                GOWAVE_PLAN_NODE_REALITY[index]=$(_draft_blank "${fields[3]}")
                 GOWAVE_PLAN_NODE_VISION[index]=$(_draft_blank "${fields[4]}")
                 GOWAVE_PLAN_NODE_COUNT="${fields[1]}"
                 ;;
@@ -404,7 +404,7 @@ draft_checkpoint_record() {
 }
 
 # The recorded machine-binding digest of one checkpoint, or nothing. A resume
-# compares it with the machine answering now; an empty answer is a Worker this
+# compares it with the machine answering now; an empty answer is a Node this
 # draft never bound, not a match.
 draft_checkpoint_binding_digest() {
     local identity="$1" document

@@ -219,7 +219,7 @@ class DualStackServer:
 
             def remember_sni(ssl_socket, server_name, _context):
                 # The callback runs in the accepting thread and the request is
-                # served in a worker, so a thread-local here was never visible to
+                # served in a handler thread, so a thread-local here was never visible to
                 # the handler: every HTTPS report said `"sni": null`. The name is
                 # put on the connection the handler receives.
                 ssl_socket.gowave_sni = server_name

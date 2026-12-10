@@ -9,19 +9,19 @@ Defines observable execution guarantees, fast-fail static linting, parallel test
 ### Requirement: Parallel and deterministically shardable CI test runner
 `tests/run_ci.py` SHALL support class-level parallel execution (`--workers N`) and deterministic sharding (`--shard K/N`) across any registered suite while enforcing EUID privilege boundaries and complete class coverage.
 
-#### Scenario: Parallel worker execution matches serial pass/fail verdict
+#### Scenario: Parallel worker execution matches serial pass/fail verdict <!-- terminology-guard: allow -->
 - **WHEN** `tests/run_ci.py --suite nonroot --workers 4` executes all registered classes in parallel
-- **THEN** every registered `TestCase` class executes once across worker processes with zero test collisions
-- **AND** any worker failure, error, or unexpected exit produces a non-zero exit code naming the failing class
+- **THEN** every registered `TestCase` class executes once across worker processes with zero test collisions <!-- terminology-guard: allow -->
+- **AND** any worker failure, error, or unexpected exit produces a non-zero exit code naming the failing class <!-- terminology-guard: allow -->
 
 #### Scenario: Deterministic sharding partitions every suite cleanly
 - **WHEN** `tests/run_ci.py --suite <name> --shard K/N` runs for every index `1 <= K <= N`
 - **THEN** the union of executed `TestCase` classes equals the exact complete registry for that suite with zero overlap and zero omitted classes
 - **AND** `N >= 1` and `1 <= K <= N` are validated before execution starts
 
-#### Scenario: Invalid worker or shard arguments fail closed
+#### Scenario: Invalid worker or shard arguments fail closed <!-- terminology-guard: allow -->
 - **WHEN** `--workers < 1`, malformed `--shard`, or incompatible privilege context is supplied
-- **THEN** `tests/run_ci.py` exits non-zero before launching any worker process or test case
+- **THEN** `tests/run_ci.py` exits non-zero before launching any worker process or test case <!-- terminology-guard: allow -->
 
 ### Requirement: Fast-fail static lint and contract gate separated from full unit execution
 Repository lint CI SHALL run fast static lint and contract checks (`shellcheck` including `gowave-cleanup.sh`, pinned OpenSpec validation, `--check-completeness`, catalog/trace/gate/test-map audits) separately from full `nonroot` unit execution so static defects fail fast without waiting for heavyweight test runs.

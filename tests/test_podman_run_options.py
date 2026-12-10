@@ -751,8 +751,8 @@ class TestReuseFromTheCommandLine(EntrypointCase, unittest.TestCase):
             "a refused selection may not run a case",
         )
 
-    def test_a_cluster_record_that_never_named_its_worker_is_refused(self):
-        # A create that stopped between the Master and the Worker leaves a record
+    def test_a_cluster_record_that_never_named_its_node_is_refused(self):
+        # A create that stopped between the Panel and the Node leaves a record
         # that parses; adopting it would run cluster cases against half a cell.
         multi_id = "podman-multi-node-20260101T000000-abcdef12"
         host, _podman = create_kept_topology(self.root, multi_id, kind="multi-node")
@@ -760,12 +760,12 @@ class TestReuseFromTheCommandLine(EntrypointCase, unittest.TestCase):
         (host.context.artifact_dir / "result.json").write_text(
             json.dumps({
                 "overall": PASS,
-                "cases": [{"id": "MN-INSTALL", "status": PASS}, {"id": "WRK-04", "status": PASS}],
+                "cases": [{"id": "MN-INSTALL", "status": PASS}, {"id": "NODE-04", "status": PASS}],
             }),
             encoding="utf-8",
         )
         record = run_setup.read_setup(host.context.artifact_dir)
-        record["containers"].pop("worker")
+        record["containers"].pop("node")
         record["containers"].pop("untrusted")
         (host.context.artifact_dir / run_setup.SETUP_FILE_NAME).write_text(
             json.dumps(record), encoding="utf-8",
@@ -777,7 +777,7 @@ class TestReuseFromTheCommandLine(EntrypointCase, unittest.TestCase):
         message = self.reuse_expecting_exit_2(
             ["--reuse", multi_id], containers, self.networks_for(host),
         )
-        self.assertIn("worker", message)
+        self.assertIn("node", message)
         self.assertIn("never created whole", message)
         self.assertFalse(self.podmen)
 
@@ -840,7 +840,7 @@ class TestReuseFromTheCommandLine(EntrypointCase, unittest.TestCase):
         (host.context.artifact_dir / "result.json").write_text(
             json.dumps({
                 "overall": PASS,
-                "cases": [{"id": "MN-INSTALL", "status": PASS}, {"id": "WRK-04", "status": PASS}],
+                "cases": [{"id": "MN-INSTALL", "status": PASS}, {"id": "NODE-04", "status": PASS}],
             }),
             encoding="utf-8",
         )
@@ -855,7 +855,7 @@ class TestReuseFromTheCommandLine(EntrypointCase, unittest.TestCase):
         record = run_setup.read_setup(host.context.artifact_dir)
         containers = [
             {"name": record["containers"][role], "state": "running"}
-            for role in ("dns", "target", "echo", "client", "engine_client", "acme", "worker", "untrusted")
+            for role in ("dns", "target", "echo", "client", "engine_client", "acme", "node", "untrusted")
         ]
         networks = self.networks_for(host)
         patches = self.patchers(None, [entry["name"] for entry in containers]) + self.resources(
@@ -877,9 +877,9 @@ class TestReuseFromTheCommandLine(EntrypointCase, unittest.TestCase):
         # command line stated none of them, so the default topology played no part.
         self.assertEqual(seen["topology"], "multi-node")
         self.assertEqual(seen["distribution"], "debian-13")
-        self.assertTrue(seen["worker_registered"])
+        self.assertTrue(seen["node_registered"])
         self.assertFalse(seen["vision"])
-        self.assertFalse(seen["worker_vision"])
+        self.assertFalse(seen["node_vision"])
 
     def test_a_stated_topology_that_contradicts_the_record_is_refused(self):
         multi_id = "podman-multi-node-20260101T000000-abcdef12"
@@ -888,14 +888,14 @@ class TestReuseFromTheCommandLine(EntrypointCase, unittest.TestCase):
         (host.context.artifact_dir / "result.json").write_text(
             json.dumps({
                 "overall": PASS,
-                "cases": [{"id": "MN-INSTALL", "status": PASS}, {"id": "WRK-04", "status": PASS}],
+                "cases": [{"id": "MN-INSTALL", "status": PASS}, {"id": "NODE-04", "status": PASS}],
             }),
             encoding="utf-8",
         )
         record = run_setup.read_setup(host.context.artifact_dir)
         containers = [
             {"name": record["containers"][role], "state": "running"}
-            for role in ("dns", "target", "echo", "client", "engine_client", "acme", "worker", "untrusted")
+            for role in ("dns", "target", "echo", "client", "engine_client", "acme", "node", "untrusted")
         ]
         message = self.reuse_expecting_exit_2(
             ["--reuse", multi_id, "--topology", "aio"], containers, self.networks_for(host),
@@ -1057,7 +1057,7 @@ class TestReuseResolution(unittest.TestCase):
         self.assertEqual(record["topology"], "aio")
         self.assertEqual(record["distribution"], "debian-13")
         self.assertEqual(record["vision"], {
-            "enabled": False, "worker_enabled": False, "combination": "disabled",
+            "enabled": False, "node_enabled": False, "combination": "disabled",
         })
         self.assertEqual(record["artifact_root"], str(self.root))
         self.assertEqual(record["secret_dir"], str(host.context.secret_dir))
@@ -1082,11 +1082,11 @@ class TestReuseResolution(unittest.TestCase):
         host = self.host(kind="multi-node", run_id="podman-multi-node-20260101T000000-abcdef12")
         record = read_setup(host)
         self.assertEqual(record["topology"], "multi-node")
-        self.assertEqual(record["containers"]["worker"], host.worker_name)
+        self.assertEqual(record["containers"]["node"], host.node_name)
         self.assertEqual(record["containers"]["untrusted"], host.untrusted_name)
-        self.assertEqual(record["domains"]["worker"], topology.WORKER_DOMAIN)
-        self.assertEqual(record["addresses"]["worker"], host.plan.worker_ip)
-        self.assertIn(host.worker_name, record["started"])
+        self.assertEqual(record["domains"]["node"], topology.NODE_DOMAIN)
+        self.assertEqual(record["addresses"]["node"], host.plan.node_ip)
+        self.assertIn(host.node_name, record["started"])
 
     def test_adoption_rebuilds_the_plan_and_names_without_allocating(self):
         host = self.host()
@@ -1102,7 +1102,7 @@ class TestReuseResolution(unittest.TestCase):
         self.assertEqual(adopted.plan.subnet, host.plan.subnet)
         self.assertEqual(adopted.plan.data_subnet, host.plan.data_subnet)
         self.assertEqual(adopted.plan.target_ip, host.plan.target_ip)
-        self.assertEqual(adopted.plan.worker_ip, host.plan.worker_ip)
+        self.assertEqual(adopted.plan.node_ip, host.plan.node_ip)
         self.assertEqual(adopted.network, host.network)
         self.assertEqual(adopted.data_network, host.data_network)
         self.assertEqual(adopted.target_name, host.target_name)
@@ -1133,13 +1133,13 @@ class TestReuseResolution(unittest.TestCase):
         )
         adopted = topology.adopt_topology(AdoptingPodman(context), record)
         self.assertEqual(adopted.target_name, host.target_name)
-        self.assertEqual(adopted.worker_name, host.worker_name)
+        self.assertEqual(adopted.node_name, host.node_name)
         self.assertEqual(adopted.untrusted_name, host.untrusted_name)
         self.assertEqual(adopted.client_name, host.client_name)
         self.assertEqual(adopted.echo_name, host.echo_name)
         self.assertEqual(adopted.acme.name, host.acme.name)
         self.assertEqual(adopted.started, host.started)
-        self.assertTrue(adopted.ipv6_host, "the Master's IPv6 branch is a fact the record carries")
+        self.assertTrue(adopted.ipv6_host, "the Panel's IPv6 branch is a fact the record carries")
         self.assertEqual(adopted._issued_root, host._issued_root)
         # The whole point of restoring the names is that the roles the record
         # declares can be found again without creating anything.

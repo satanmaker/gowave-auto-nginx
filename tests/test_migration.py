@@ -2,7 +2,7 @@
 """An installed deployment is migrated, not re-derived.
 
 A host installed before the explicit ownership record has no `domainOwnership`
-in its state. The installer must not guess a cover apex from the transport name
+in its state. The installer must not guess a cover domain from the transport name
 and must not overwrite the record it does hold: it reads what the host actually
 serves, prints that beside any ambiguity, and waits for the operator's own word.
 Nothing in the inspection writes, so a declined preview leaves the host exactly
@@ -37,7 +37,7 @@ LEGACY_STATE = {
 EXPLICIT_STATE = dict(
     LEGACY_STATE,
     domainOwnership={
-        "role": "master",
+        "role": "panel",
         "names": {
             "panel": "panel.example.com",
             "reality": "cdn.example.com",
@@ -52,8 +52,8 @@ EXPLICIT_STATE = dict(
     },
 )
 
-DECOY_VHOST = """\
-# Managed by GoWave Auto NGINX: REALITY Fallback Camouflage Decoy
+COVER_VHOST = """\
+# Managed by GoWave Auto NGINX: REALITY Fallback Cover Site
 server {
     listen 127.0.0.1:9443 ssl http2 proxy_protocol;
     server_name cdn.example.com cover.example.com www.cover.example.com;
@@ -76,11 +76,11 @@ def write_state(directory, state):
     return path
 
 
-def write_conf_dir(directory, decoy=DECOY_VHOST, panel=PANEL_VHOST, vision=None):
+def write_conf_dir(directory, cover=COVER_VHOST, panel=PANEL_VHOST, vision=None):
     conf = Path(directory) / "conf.d"
     conf.mkdir(parents=True, exist_ok=True)
-    if decoy is not None:
-        (conf / "gowave-decoy.conf").write_text(decoy, encoding="utf-8")
+    if cover is not None:
+        (conf / "gowave-cover.conf").write_text(cover, encoding="utf-8")
     if panel is not None:
         (conf / "gowave-panel.conf").write_text(panel, encoding="utf-8")
     if vision is not None:
@@ -106,7 +106,7 @@ def run_with_terminal(command, answer, env=None):
     merged = {key: value for key, value in os.environ.items() if key != "GOWAVE_MIGRATE_EXISTING"}
     if env:
         merged.update(env)
-    master, slave = pty.openpty()
+    terminal_fd, slave = pty.openpty()
     process = subprocess.Popen(
         ["bash", "-c", command], stdin=slave, stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT, text=True, env=merged,
@@ -114,12 +114,12 @@ def run_with_terminal(command, answer, env=None):
     os.close(slave)
     try:
         try:
-            os.write(master, answer.encode())
+            os.write(terminal_fd, answer.encode())
         except OSError:
             pass
         output, _ = process.communicate(timeout=60)
     finally:
-        os.close(master)
+        os.close(terminal_fd)
     return subprocess.CompletedProcess(process.args, process.returncode, output, output)
 
 
@@ -213,7 +213,7 @@ class TestMigrationState(unittest.TestCase):
 
 
 class TestCoverCandidate(unittest.TestCase):
-    """The cover apex is adopted only when the host itself names it."""
+    """The cover domain is adopted only when the host itself names it."""
 
     def inspect(self, state, **vhosts):
         with tempfile.TemporaryDirectory() as directory:
@@ -221,48 +221,48 @@ class TestCoverCandidate(unittest.TestCase):
             conf = write_conf_dir(directory, **vhosts)
             return run("migration_inspect_state", Path(directory) / "state.json", conf)
 
-    def test_the_decoy_apex_and_its_alias_are_adopted(self):
+    def test_the_cover_domain_and_its_alias_are_adopted(self):
         result = self.inspect(LEGACY_STATE)
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("candidate_cover=cover.example.com", result.stdout)
         self.assertIn("candidate_alias=www.cover.example.com", result.stdout)
         self.assertIn("ambiguity=\n", result.stdout)
 
-    def test_two_apexes_are_an_ambiguity_and_nothing_is_adopted(self):
-        decoy = DECOY_VHOST.replace(
+    def test_two_domains_are_an_ambiguity_and_nothing_is_adopted(self):
+        cover = COVER_VHOST.replace(
             "server_name cdn.example.com cover.example.com www.cover.example.com;",
             "server_name cdn.example.com cover.example.com second.example.com;",
         )
-        result = self.inspect(LEGACY_STATE, decoy=decoy)
+        result = self.inspect(LEGACY_STATE, cover=cover)
         self.assertEqual(result.returncode, 2, result.stderr)
         self.assertIn("candidate_cover=\n", result.stdout)
-        self.assertIn("more than one cover apex", result.stdout)
+        self.assertIn("more than one cover domain", result.stdout)
         self.assertIn("cover.example.com second.example.com", result.stdout)
 
-    def test_an_alias_without_an_apex_is_an_ambiguity(self):
-        decoy = DECOY_VHOST.replace(
+    def test_an_alias_without_a_domain_is_an_ambiguity(self):
+        cover = COVER_VHOST.replace(
             "server_name cdn.example.com cover.example.com www.cover.example.com;",
             "server_name cdn.example.com www.cover.example.com;",
         )
-        result = self.inspect(LEGACY_STATE, decoy=decoy)
+        result = self.inspect(LEGACY_STATE, cover=cover)
         self.assertIn("candidate_cover=\n", result.stdout)
         self.assertIn("only an alias", result.stdout)
 
-    def test_a_decoy_that_names_only_transport_names_proves_no_apex(self):
-        decoy = DECOY_VHOST.replace(
+    def test_a_cover_that_names_only_transport_names_proves_no_domain(self):
+        cover = COVER_VHOST.replace(
             "server_name cdn.example.com cover.example.com www.cover.example.com;",
             "server_name cdn.example.com;",
         )
-        result = self.inspect(LEGACY_STATE, decoy=decoy)
+        result = self.inspect(LEGACY_STATE, cover=cover)
         self.assertIn("candidate_cover=\n", result.stdout)
-        self.assertIn("names no cover apex", result.stdout)
+        self.assertIn("names no cover domain", result.stdout)
 
     def test_a_token_that_is_not_a_dns_name_is_not_adopted(self):
-        decoy = DECOY_VHOST.replace(
+        cover = COVER_VHOST.replace(
             "server_name cdn.example.com cover.example.com www.cover.example.com;",
             "server_name cdn.example.com local;",
         )
-        result = self.inspect(LEGACY_STATE, decoy=decoy)
+        result = self.inspect(LEGACY_STATE, cover=cover)
         self.assertIn("candidate_cover=\n", result.stdout)
         self.assertIn("not a DNS name", result.stdout)
 
@@ -272,8 +272,8 @@ class TestCoverCandidate(unittest.TestCase):
             conf = Path(directory) / "conf.d"
             conf.mkdir()
             target = Path(directory) / "elsewhere.conf"
-            target.write_text(DECOY_VHOST, encoding="utf-8")
-            (conf / "gowave-decoy.conf").symlink_to(target)
+            target.write_text(COVER_VHOST, encoding="utf-8")
+            (conf / "gowave-cover.conf").symlink_to(target)
             result = run("migration_inspect_state", state, conf)
         self.assertEqual(result.returncode, 1)
         self.assertIn("is not a regular file", result.stderr)
@@ -360,7 +360,7 @@ class TestMigrationConfirmation(unittest.TestCase):
             result = run("migration_confirm_existing", state, conf)
         self.assertIn("Recorded panel name:   panel.example.com", result.stdout)
         self.assertIn("Recorded REALITY name: cdn.example.com", result.stdout)
-        self.assertIn("Cover apex to adopt:   cover.example.com", result.stdout)
+        self.assertIn("Cover domain to adopt:   cover.example.com", result.stdout)
         self.assertIn("Panel certificate:     /etc/letsencrypt/live/panel.example.com", result.stdout)
         self.assertIn("Registered identity:   1 node(s), 1 with a UUID, 2 with Host records", result.stdout)
 
@@ -396,24 +396,24 @@ class TestMigrationConfirmation(unittest.TestCase):
 
 
 class TestNodeEdgeMigration(unittest.TestCase):
-    """Re-applying a Worker rewrites its edge; the operator says so first."""
+    """Re-applying a Node rewrites its edge; the operator says so first."""
 
-    ARGS = ("node-02", "worker.example.com", "reality.example.com", "vision.example.com", "3002")
+    ARGS = ("node-02", "node.example.com", "reality.example.com", "vision.example.com", "3002")
 
     def preview(self, stdin="", env=None):
         return run("node_confirm_edge_migration", *self.ARGS, stdin=stdin, env=env)
 
     def test_the_preview_names_every_identity_and_the_records_it_reuses(self):
         result = self.preview()
-        self.assertIn("Edge migration preview for Worker node-02:", result.stdout)
-        self.assertIn("worker.example.com -> 127.0.0.1:7443", result.stdout)
+        self.assertIn("Edge migration preview for Node node-02:", result.stdout)
+        self.assertIn("node.example.com -> 127.0.0.1:7443", result.stdout)
         self.assertIn("reality.example.com -> 127.0.0.1:8443", result.stdout)
         self.assertIn("vision.example.com -> 127.0.0.1:8444", result.stdout)
         self.assertIn("Node API stays on 3002", result.stdout)
         self.assertIn("node UUID, profile and Host records are reused", result.stdout)
 
-    def test_a_worker_without_vision_shows_no_vision_line(self):
-        result = run("node_confirm_edge_migration", "node-02", "worker.example.com",
+    def test_a_node_without_vision_shows_no_vision_line(self):
+        result = run("node_confirm_edge_migration", "node-02", "node.example.com",
                      "reality.example.com", "", "3002")
         self.assertNotIn("vision.example.com", result.stdout)
 
@@ -431,11 +431,11 @@ class TestNodeEdgeMigration(unittest.TestCase):
     def test_a_declined_preview_opens_nothing(self):
         command = (
             f"source {shlex.quote(str(MIGRATION_SH))} && node_confirm_edge_migration "
-            "node-02 worker.example.com reality.example.com '' 3002"
+            "node-02 node.example.com reality.example.com '' 3002"
         )
         result = run_with_terminal(command, "n\n")
         self.assertEqual(result.returncode, 3, result.stdout)
-        self.assertIn("Migration declined. The Worker is unchanged.", result.stdout)
+        self.assertIn("Migration declined. The Node is unchanged.", result.stdout)
 
 
 class TestMigrationWiring(unittest.TestCase):

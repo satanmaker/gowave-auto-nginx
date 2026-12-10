@@ -3,7 +3,7 @@
 
 The country belongs to the node's own outbound route, so these tests drive the
 shipped functions from both ends: once with the answer produced on this host,
-once with the answer arriving from a Worker over the SSH session the onboarding
+once with the answer arriving from a Node over the SSH session the onboarding
 already opened. A lookup service is never contacted — every test puts a stub
 `curl`/`wget` first on PATH — and the two cases that must not ask at all are
 observed through a marker the stub would create.
@@ -192,8 +192,8 @@ class TestCountryLookup(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("rc=0 answer=[]", result.stdout)
 
-    def test_the_worker_runs_the_request_the_product_renders(self):
-        # The rendered payload is what a Worker executes under `bash -s`; running
+    def test_the_node_runs_the_request_the_product_renders(self):
+        # The rendered payload is what a Node executes under `bash -s`; running
         # it here with a stub proves the command carries the same bound and URL
         # rather than merely mentioning them.
         with tempfile.TemporaryDirectory() as directory:
@@ -206,7 +206,7 @@ class TestCountryLookup(unittest.TestCase):
                 "printf 'ran=[%s]\\n' \"$(eval \"$rendered\" | country_parse)\"\n",
                 env={
                     "PATH": f"{directory}:/usr/bin:/bin",
-                    "GOWAVE_COUNTRY_LOOKUP_URL": "https://lookup.test/worker-country",
+                    "GOWAVE_COUNTRY_LOOKUP_URL": "https://lookup.test/node-country",
                     "GOWAVE_COUNTRY_LOOKUP_TIMEOUT": "3",
                 },
             )
@@ -214,7 +214,7 @@ class TestCountryLookup(unittest.TestCase):
             self.assertIn("ran=[DE]", result.stdout)
             called = log.read_text(encoding="utf-8")
             self.assertIn("--max-time 3", called)
-            self.assertIn("https://lookup.test/worker-country", called)
+            self.assertIn("https://lookup.test/node-country", called)
 
 
 class TestCountryConfirmation(unittest.TestCase):
@@ -324,7 +324,7 @@ ONBOARD_STUBS = (
     "ssh_bootstrap_prepare_key() { GOWAVE_SSH_TEMP_ROOT=$STUB_ROOT;"
     " GOWAVE_SSH_KEY=$STUB_ROOT/id; : > \"$GOWAVE_SSH_KEY.pub\";"
     " GOWAVE_SSH_KNOWN_HOSTS=$STUB_ROOT/known_hosts; : > \"$GOWAVE_SSH_KNOWN_HOSTS\"; }\n"
-    "ssh_bootstrap_scan() { echo 'worker.example.com ssh-ed25519 AAAA'; }\n"
+    "ssh_bootstrap_scan() { echo 'node.example.com ssh-ed25519 AAAA'; }\n"
     "ssh_bootstrap_fingerprint() { echo 'SHA256:test'; }\n"
     "ssh_bootstrap_confirm_fingerprint() { return 0; }\n"
     "ssh_bootstrap_prepare_password() { echo \"$STUB_PASSWORD\"; }\n"
@@ -332,10 +332,10 @@ ONBOARD_STUBS = (
     "ssh_bootstrap_revoke() { return 0; }\n"
     "ssh_bootstrap_start_agent() { GOWAVE_SSH_AGENT_SOCK=stub; return 0; }\n"
     "ssh_bootstrap_stop_agent() { :; }\n"
-    # The Worker answers the payload it is sent; the payload is captured so the
+    # The Node answers the payload it is sent; the payload is captured so the
     # request the product would run there can be read afterwards.
     "ssh() { printf 'SSH %s\\n' \"$*\" >> \"$STUB_LOG\";"
-    " cat > \"$STUB_PAYLOAD\"; printf '%s\\n' \"${WORKER_ANSWER:-}\"; }\n"
+    " cat > \"$STUB_PAYLOAD\"; printf '%s\\n' \"${NODE_ANSWER:-}\"; }\n"
     "wizard_resolve_ipv4() { echo 203.0.113.7; }\n"
     "reachability_probe() { return 0; }\n"
     # The name is asked after the country; the country tests do not drive it.
@@ -346,7 +346,7 @@ ONBOARD_STUBS = (
 
 
 class TestOnboardingCountry(unittest.TestCase):
-    def onboard(self, answers="", worker_answer="", ask="yes"):
+    def onboard(self, answers="", node_answer="", ask="yes"):
         directory = tempfile.mkdtemp()
         self.addCleanup(lambda: __import__("shutil").rmtree(directory, ignore_errors=True))
         password = Path(directory) / "password"
@@ -359,7 +359,7 @@ class TestOnboardingCountry(unittest.TestCase):
             "STUB_LOG": str(log),
             "STUB_PASSWORD": str(password),
             "STUB_PAYLOAD": str(payload),
-            "WORKER_ANSWER": worker_answer,
+            "NODE_ANSWER": node_answer,
         }
         if ask == "yes":
             env["GOWAVE_COUNTRY_ASK"] = "yes"
@@ -367,7 +367,7 @@ class TestOnboardingCountry(unittest.TestCase):
             SOURCE_GEOIP
             + "source " + shlex.quote(str(WIZARD_SH)) + "\n"
             + ONBOARD_STUBS
-            + "if ssh_bootstrap_onboard_one worker.example.com cdn.example.com;"
+            + "if ssh_bootstrap_onboard_one node.example.com cdn.example.com;"
             " then echo RC=0; else echo RC=1; fi\n",
             stdin=answers,
             env=env,
@@ -378,11 +378,11 @@ class TestOnboardingCountry(unittest.TestCase):
             payload.read_text(encoding="utf-8") if payload.exists() else "",
         )
 
-    def test_the_worker_is_asked_over_the_session_that_was_already_opened(self):
-        result, log, payload = self.onboard(answers="\n", worker_answer="de")
+    def test_the_node_is_asked_over_the_session_that_was_already_opened(self):
+        result, log, payload = self.onboard(answers="\n", node_answer="de")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("PHASE:country", result.stderr)
-        # The request is the Worker's: addressed to it, on the onboarding port,
+        # The request is the Node's: addressed to it, on the onboarding port,
         # and carrying the bounded lookup rather than the Panel's address.
         # The session, the pinned key and the registration all use the resolved
         # address, so the hostname never appears as an SSH target.
@@ -397,18 +397,18 @@ class TestOnboardingCountry(unittest.TestCase):
         # access to, so it opens with the same strict mode as every other one.
         self.assertTrue(payload.startswith("set -Eeuo pipefail\n"))
         self.assertIn("NODE country=[DE]", log)
-        self.assertIn("Exit country of worker.example.com: 🇩🇪 Germany (DE)", result.stderr)
+        self.assertIn("Exit country of node.example.com: 🇩🇪 Germany (DE)", result.stderr)
         self.assertLess(result.stderr.index("PHASE:start_agent"), result.stderr.index("PHASE:country"))
         self.assertLess(result.stderr.index("PHASE:country"), result.stderr.index("PHASE:add_node"))
 
     def test_a_lookup_that_does_not_answer_falls_back_to_the_operator(self):
-        result, log, _ = self.onboard(answers="nl\n", worker_answer="")
+        result, log, _ = self.onboard(answers="nl\n", node_answer="")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("NODE country=[NL]", log)
-        self.assertIn("The country lookup did not answer for worker.example.com.", result.stderr)
+        self.assertIn("The country lookup did not answer for node.example.com.", result.stderr)
 
     def test_a_legacy_run_asks_nothing_and_registers_no_country(self):
-        result, log, payload = self.onboard(answers="", worker_answer="de", ask="no")
+        result, log, payload = self.onboard(answers="", node_answer="de", ask="no")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertNotIn("PHASE:country", result.stderr)
         self.assertNotIn("SSH ", log, "a run without a wizard opened a lookup session")
@@ -417,7 +417,7 @@ class TestOnboardingCountry(unittest.TestCase):
         self.assertNotIn("Exit country", result.stderr)
 
     def test_the_two_nodes_of_one_plan_can_be_suggested_different_countries(self):
-        # The local node's answer comes from this host, the Worker's from itself:
+        # The local node's answer comes from this host, the Node's from itself:
         # the same run must not reduce both to one origin.
         with tempfile.TemporaryDirectory() as directory:
             write_curl_stub(directory, answer="us")
@@ -432,8 +432,8 @@ class TestOnboardingCountry(unittest.TestCase):
                 + "GOWAVE_COUNTRY_ASK=yes\n"
                 "local_code=$(wizard_local_exit_country local-node) || local_code=\"\"\n"
                 "printf 'LOCAL=[%s]\\n' \"$local_code\"\n"
-                "ssh_bootstrap_onboard_one worker.example.com cdn.example.com \"\" "
-                "worker-1 203.0.113.9 || true\n",
+                "ssh_bootstrap_onboard_one node.example.com cdn.example.com \"\" "
+                "node-1 203.0.113.9 || true\n",
                 stdin="\n\n",
                 env={
                     "PATH": f"{directory}:/usr/bin:/bin",
@@ -441,14 +441,14 @@ class TestOnboardingCountry(unittest.TestCase):
                     "STUB_LOG": str(log),
                     "STUB_PASSWORD": str(password),
                     "STUB_PAYLOAD": str(payload),
-                    "WORKER_ANSWER": "de",
+                    "NODE_ANSWER": "de",
                 },
             )
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("LOCAL=[US]", result.stdout)
             self.assertIn("NODE country=[DE]", log.read_text(encoding="utf-8"))
             self.assertIn("Exit country of local-node: 🇺🇸 United States (US)", result.stderr)
-            self.assertIn("Exit country of worker-1: 🇩🇪 Germany (DE)", result.stderr)
+            self.assertIn("Exit country of node-1: 🇩🇪 Germany (DE)", result.stderr)
 
 
 class TestNodeCountryPersistence(unittest.TestCase):

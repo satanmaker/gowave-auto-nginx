@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Suite nonroot: a path this transaction created is removable before its post-image.
 
-``worker_targets_image restore`` may remove a path whose before-image says
+``node_targets_image restore`` may remove a path whose before-image says
 ``absent`` only while the ownership record proves this transaction wrote it —
 and that record used to be written at the *end* of ``main``, after every
 mutation. A run that died between creating the ACME bootstrap vhost and that
 final write therefore kept the vhost: the failed install's challenge block stayed
-active on a Worker that never finished.
+active on a Node that never finished.
 
 The record is now written before the first mutation, naming every inventoried
 path the transaction may create. The case drives the shipped ``capture`` and
@@ -23,7 +23,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SOURCE = f'source "{REPO_ROOT / "gowave-node-auto.sh"}"\n'
 
-BOOTSTRAP = "/etc/nginx/conf.d/00-bootstrap-worker-acme.conf"
+BOOTSTRAP = "/etc/nginx/conf.d/00-bootstrap-node-acme.conf"
 BYSTANDER = "/etc/nginx/conf.d/operator-own.conf"
 
 
@@ -47,7 +47,7 @@ class TestIntentRecordLetsCompensationRemoveACreatedPath(unittest.TestCase):
     def capture(self, script_after=""):
         return self.run_bash(
             f"root={self.root}\nimage={self.image}\n"
-            "worker_targets_image capture \"$root\" \"$image\"\n"
+            "node_targets_image capture \"$root\" \"$image\"\n"
             + script_after
         )
 
@@ -56,10 +56,10 @@ class TestIntentRecordLetsCompensationRemoveACreatedPath(unittest.TestCase):
             # The record is written first, as main does before the first
             # mutation; the vhost appears afterwards, which is the window the
             # finding is about.
-            "record=$(worker_ownership_record \"$root\")\n"
-            "record_worker_mutation_targets \"$root\" \"$record\"\n"
+            "record=$(node_ownership_record \"$root\")\n"
+            "record_node_mutation_targets \"$root\" \"$record\"\n"
             f"printf 'server {{}}\\n' > \"$root{BOOTSTRAP}\"\n"
-            "worker_targets_image restore \"$root\" \"$image\"\n"
+            "node_targets_image restore \"$root\" \"$image\"\n"
             "printf 'RC=%s\\n' \"$?\"\n"
             "printf 'VHOST=%s\\n' \"$(test -e \"$root" + BOOTSTRAP + "\" && echo present || echo removed)\"\n"
             "printf 'BYSTANDER=%s\\n' \"$(cat \"$root" + BYSTANDER + "\")\"\n"
@@ -74,7 +74,7 @@ class TestIntentRecordLetsCompensationRemoveACreatedPath(unittest.TestCase):
         finished = self.capture(
             f"printf 'server {{}}\\n' > \"$root{BOOTSTRAP}\"\n"
             "set +e\n"
-            "worker_targets_image restore \"$root\" \"$image\"\n"
+            "node_targets_image restore \"$root\" \"$image\"\n"
             "printf 'RC=%s\\n' \"$?\"\n"
             "printf 'VHOST=%s\\n' \"$(test -e \"$root" + BOOTSTRAP + "\" && echo present || echo removed)\"\n"
         )
@@ -85,8 +85,8 @@ class TestIntentRecordLetsCompensationRemoveACreatedPath(unittest.TestCase):
 
     def test_the_record_names_a_path_that_does_not_exist_yet(self):
         finished = self.capture(
-            "record=$(worker_ownership_record \"$root\")\n"
-            "record_worker_mutation_targets \"$root\" \"$record\"\n"
+            "record=$(node_ownership_record \"$root\")\n"
+            "record_node_mutation_targets \"$root\" \"$record\"\n"
             "python3 - \"$record\" <<'PY'\n"
             "import json, sys\n"
             "data = json.load(open(sys.argv[1], encoding='utf-8'))\n"

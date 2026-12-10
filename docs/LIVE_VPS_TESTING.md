@@ -9,7 +9,7 @@ The live two-VPS acceptance run is launched from the operator's Linux workstatio
 - OpenSSH client tools (ssh, ssh-keygen), curl, dig, openssl, and timeout.
 - Xray and Mihomo client binaries on the Control Machine. The example config pins `XRAY_CLIENT_VERSION=26.11.9` and `MIHOMO_CLIENT_VERSION=1.19.34`, so preflight requires exactly those builds; set a different tag (or `latest`) there to accept another one.
 - Both freshly provisioned disposable VPS instances must be reachable over SSH and have tcpdump and coreutils timeout installed and executable by root. The controller does not install these target-side tools; preflight rejects a target that lacks either one instead of failing later in the traffic phase.
-- DNS records for the four required domains must resolve to the corresponding target IPv4 addresses. Optional Master and Worker Vision domains are independent.
+- DNS records for the four required domains must resolve to the corresponding target IPv4 addresses. Optional Panel server and Node Vision domains are independent.
 
 ## Install and launch
 
@@ -20,7 +20,7 @@ python -m pip install -r tools/requirements-live-vps.txt
 python3 tools/run_live_vps.py
 ```
 
-The interactive entrypoint collects Master and Worker public IPv4 addresses, SSH ports and root logins, the required Master Panel/REALITY and Worker NGINX/REALITY domains, and independent optional Master/Worker Vision domains. The controller defaults to Let's Encrypt staging. Production requires an explicit mode selection and a second typed confirmation.
+The interactive entrypoint collects Panel server and Node server public IPv4 addresses, SSH ports and root logins, the required Panel/REALITY and Node NGINX/REALITY domains, and independent optional Panel/Node Vision domains. The controller defaults to Let's Encrypt staging. Production requires an explicit mode selection and a second typed confirmation.
 
 Run a non-deploying eligibility check first with `python3 tools/run_live_vps.py --mode preflight`. This performs local tool/DNS checks, bootstraps temporary SSH access only after out-of-band host-key confirmation, executes the runner's read-only remote baseline checks, then revokes the temporary keys. It does not install GoWave or modify GoWave services. Use `--mode full` (the default) only after preflight passes and both targets are confirmed disposable.
 
@@ -51,18 +51,73 @@ Panel and Node are pinned like the core: an unset `GOWAVE_PANEL_VERSION` install
 - Use freshly provisioned disposable VPS instances only. Preflight rejects occupied GoWave directories, conflicting services, and required listeners before deployment.
 - DNS validation checks all configured domains and rejects unexpected A/AAAA answers or resolver disagreement.
 - The runner requires pinned software versions, TLS trust, and a clean repository worktree. The local Xray and Mihomo binaries must match their configured versions.
-- Every Xray and Mihomo proxy request is bracketed by simultaneous inbound tcpdump captures on Master and Worker. The capture filter names only the exact destination port of the tested proxy service (excluding each host's SSH destination port); it deliberately contains no source address. Attribution is decided after the capture from the source addresses tcpdump actually saw, compared against the control machine's IPv4 as each target reports it on its own SSH session (`SSH_CONNECTION`). This is what makes the check independent of VPN split tunnelling and carrier-grade NAT, where different destinations — and sometimes different flows — leave through different public addresses. A public echo service such as api.ipify.org is never consulted: it answers from an address that does not reach the VPS.
-- A traffic case is PASS only when the intended VPS receives at least one matching inbound packet, the other VPS receives zero matching packets, and the observed egress IPv4 matches the expected VPS egress. Traffic observed on the wrong VPS is FAIL; an empty capture, or a capture whose packets all came from an address other than the reported control IPv4, is INCOMPLETE. Non-matching source addresses are recorded as `observed_other_sources`, so a rotated VPN exit shows up as an explicit address mismatch instead of a silent zero.
+- Every Xray and Mihomo proxy request is bracketed by simultaneous inbound tcpdump captures on Panel server and Node. The capture filter names only the exact destination port of the tested proxy service (excluding each host's SSH destination port); it deliberately contains no source address. Attribution is decided after the capture from the source addresses tcpdump actually saw, compared against the control machine's IPv4 as each target reports it on its own SSH session (`SSH_CONNECTION`). This is what makes the check independent of VPN split tunnelling and carrier-grade NAT, where different destinations — and sometimes different flows — leave through different public addresses. A public echo service such as api.ipify.org is never consulted: it answers from an address that does not reach the VPS.
+- A traffic case is PASS only when the intended VPS receives at least one matching inbound packet, the other VPS receives zero matching packets, and the observed egress IPv4 matches the expected VPS egress. Traffic observed on the wrong VPS is FAIL; an empty capture, or a capture whose packets all came from an address other than the reported control IPv4, is INCOMPLETE. Non-matching source addresses are recorded as `observed_other_sources`, and the subset counted on the intended host as `target_other_sources`: only that subset makes a UDP path `relayed`, because background traffic on the neighbouring host says nothing about the path to this target. A rotated VPN exit therefore shows up as an explicit address mismatch instead of a silent zero.
 - Captures have a 45-second hard lifetime as a crash-safety bound. Only packet counts and evidence metadata are persisted; packet payloads and PCAP files are not.
 - `TRAFFIC_TIMEOUT` bounds each Xray and Mihomo egress request and also derives the curl connect budget (half the timeout, never below 10 seconds). Xray and Go cache no resolver answers, so a single dropped UDP/53 query costs a full 5-second stall; both VPS receive the same DNS-over-TLS hardening as a normal install — `best-effort` by default, strict only when `GOWAVE_DOT_POLICY=required` — so tunnel setup does not race the resolver.
-- Attribution requires that both VPS instances report the same control-machine IPv4 address for the runner's SSH sessions. If NAT, provider filtering, or network topology presents a different address per target, every case is INCOMPLETE, never a heuristic PASS.
+- Attribution is per side: each host is compared against the control-machine IPv4 it reports for its own SSH session, so the two may legitimately differ. A target that reports no address leaves only its own side unmeasured — a packet counted on the neighbouring host from the address that host reports is still proof of a leak, and still fails the case. A TCP case is INCOMPLETE without a request unless **both** hosts report an address, because a TCP verdict rests on both: the target's packets show the request arrived, the neighbour's show it did not leak. UDP still runs with one address missing, because its own capture says what happened to the datagrams.
 - The default teardown policy is PRESERVE: temporary SSH access is revoked, but VPS instances are not destroyed and provider snapshots are not restored automatically. Review the report and remove disposable instances through the provider when appropriate.
+
+## When Hysteria2 is not measured
+
+Hysteria2 is UDP-only, and the Control Machine's path to the pair is not always
+the operator's own. The runner measures it before it classifies a Hysteria2 case:
+five QUIC-shaped datagrams and one TCP control are captured on the target in the
+same window, so an empty UDP capture is never read as a provider drop on its own.
+
+The verdict for each existing target and port is one of:
+
+- `arrived/direct` — the target saw datagrams from the address it reports for the
+  runner's SSH session. Foreign datagrams beside ours are recorded and do not
+  change the verdict.
+- `arrived/relayed` — datagrams arrived, none from that address; the observed
+  address is recorded. Something in between carried them.
+- `arrived/undetermined` — the target does not report the runner's address at
+  all, so the path cannot be attributed. It is gated like `relayed`, never as
+  direct.
+- `blocked` — no datagram from that address arrived, while the TCP control from
+  the same address did. The client is not started.
+- `unknown` — no capture summary, a failed send, or a control packet from another
+  address. The reason is recorded and it is never reported as `blocked`.
+
+A UDP case on a path that is not direct is recorded `INCOMPLETE` with its reason
+(`udp_path_blocked`, `udp_path_relayed`, `udp_path_undetermined`,
+`udp_path_unknown`), never `PASS` and never `FAIL`. A blocked case is not started
+and stays in the case matrix, so the expected case count does not move. A case
+whose packets reached the other host is `FAIL` on any path: that is a topology
+defect, not an unmeasured one. A case whose own capture returned no summary, on
+either transport, is `INCOMPLETE` with `capture_missing`: an absent count is not
+a zero, so it can neither pass nor be read as "nothing arrived". When a host
+does not report the control address, `attribution_missing` distinguishes a
+completed but unattributable capture or a TCP request skipped for that reason.
+A successful TCP request with completed captures but no matching packets on the
+target is `INCOMPLETE` with `target_ingress_unobserved`. `summary.txt` lists the
+unmeasured cases by reason above the phase breakdown, and `result.json` carries
+the verdicts or states that no measurement was made.
+
+Exit code 2 means the run did not produce a complete measurement: a phase is
+`INCOMPLETE`, a prerequisite never reached a verdict, the pair-wide lock was
+lost, temporary SSH access could not be revoked, or a path was not direct. Exit
+code 1 is a failing run; 0 is a complete `PASS`.
+
+Staging ACME is the acceptance norm: it consumes no production rate limit, and
+its links are not meant to open in an ordinary client, which the run states
+before its first host contact. A production pair is needed only to prove that a
+real client imports the delivered subscription. A run on a relayed or blocked
+path does not satisfy the acceptance gate (`tools/check_acceptance_gate.py`
+requires `overall == "PASS"`); that is the gate refusing a dirty path, not a
+product defect. The traffic phase only reads the hosts, so a phase recorded
+`INCOMPLETE` may be run again with the same run id, commit and configuration
+fingerprint once the path recovers.
+
+Nothing here asks for a change on the router, the VPN or xkeen: the measurement
+reports what the network does and keeps the product's verdict honest about it.
 
 ## Local Multi-Node Podman transport acceptance
 
-Run `sudo tests/podman_testbed.sh multi-node` on a Linux host with rootful Podman. The target builds the systemd test image and creates an isolated three-container network (Control, Master, Worker). It verifies a pinned-key Master-to-Worker root SSH command, a real TLS 1.3 mTLS request, rejection of absent and untrusted client certificates, and Worker TCP/3002 source filtering (Master allowed, Control dropped). The workflow executes this test on GitHub Actions as a separate job.
+Run `sudo tests/podman_testbed.sh multi-node` on a Linux host with rootful Podman. The target builds the systemd test image and creates an isolated three-container network (Control, Panel server, Node). It verifies a pinned-key Panel server-to-Node root SSH command, a real TLS 1.3 mTLS request, rejection of absent and untrusted client certificates, and Node TCP/3002 source filtering (Panel server allowed, Control dropped). The workflow executes this test on GitHub Actions as a separate job.
 
-This is a transport/firewall integration test, not a substitute for live GoWave acceptance: it does not install the GoWave Panel/Node binaries, register a Worker through the Panel API, validate subscription payloads, or exercise Xray/Mihomo client proxy traffic. Those assertions remain in the two-disposable-VPS Live E2E.
+This is a transport/firewall integration test, not a substitute for live GoWave acceptance: it does not install the GoWave Panel/Node binaries, register a Node through the Panel API, validate subscription payloads, or exercise Xray/Mihomo client proxy traffic. Those assertions remain in the two-disposable-VPS Live E2E.
 
 ## Results and acceptance boundary
 

@@ -109,7 +109,7 @@ def _bootstrap_that_reads_the_password_first(*args, **kwargs):
 
 
 def _chmod_except_known_hosts(path, mode):
-    if str(path).endswith("master_known_hosts"):
+    if str(path).endswith("panel_known_hosts"):
         return None
     return _REAL_CHMOD(path, mode)
 
@@ -179,7 +179,7 @@ class _InertCleanup(_REAL_REMOTE):
 
 
 def _one_connection_for_both_hosts():
-    """``SSHClient`` faked as one multiplexed master reported for every host."""
+    """``SSHClient`` faked as one multiplexed SSH connection reported for every host."""
 
     opened = []
 

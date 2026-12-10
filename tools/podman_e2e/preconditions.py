@@ -39,7 +39,7 @@ ROOTFUL_ONLY_REASONS: Tuple[str, ...] = (
     "privileged systemd container boot",
     "host firewall (UFW/nftables) INPUT isolation",
     "listener binding on 80/443",
-    "Worker mTLS control plane and port 3002 isolation",
+    "Node mTLS control plane and port 3002 isolation",
     "Panel and NGINX service supervision",
 )
 

@@ -89,7 +89,7 @@ EXPECTED_REFUSALS = {
 
 
 def _accept_anything(_path):
-    return mock.MagicMock(master_ssh_user="root", worker_ssh_user="root")
+    return mock.MagicMock(panel_ssh_user="root", node_ssh_user="root")
 
 
 def _trust_that_accepts(_host, _port, _known_hosts):
@@ -119,11 +119,11 @@ def _descending_for(name):
 def _dns_that_accepts(*_args, **_kwargs):
     """Every name answered correctly, whatever the resolvers said."""
     names = {
-        "MASTER_PANEL_DOMAIN": preflight_cases.PANEL_DOMAIN,
-        "MASTER_REALITY_DOMAIN": preflight_cases.REALITY_DOMAIN,
-        "WORKER_DOMAIN": preflight_cases.WORKER_DOMAIN,
-        "WORKER_REALITY_DOMAIN": preflight_cases.WORKER_REALITY_DOMAIN,
-        "MASTER_VISION_DOMAIN": preflight_cases.VISION_DOMAIN,
+        "PANEL_DOMAIN": preflight_cases.PANEL_DOMAIN,
+        "PANEL_REALITY_DOMAIN": preflight_cases.REALITY_DOMAIN,
+        "NODE_DOMAIN": preflight_cases.NODE_DOMAIN,
+        "NODE_REALITY_DOMAIN": preflight_cases.NODE_REALITY_DOMAIN,
+        "PANEL_VISION_DOMAIN": preflight_cases.VISION_DOMAIN,
     }
     checks = {}
     for key, domain in names.items():
@@ -143,7 +143,7 @@ def _validator_that_could_relax(*_args, **_kwargs):
 
 def _config_with_a_private_harness(root, name, **overrides):
     """The harness's own control configuration, answered with addresses it must refuse."""
-    return SimpleNamespace(master_ip="10.89.0.2", worker_ip="10.89.0.3")
+    return SimpleNamespace(panel_ip="10.89.0.2", node_ip="10.89.0.3")
 
 
 DAMAGES = {
@@ -156,7 +156,7 @@ DAMAGES = {
     "dns-accepts": lambda: mock.patch.object(
         preflight_cases.live_dns, "verify_all_domains", _dns_that_accepts),
     "firewall-passes": lambda: mock.patch.object(
-        preflight_cases.live_firewall, "verify_master_firewall", _firewall_that_passes),
+        preflight_cases.live_firewall, "verify_panel_firewall", _firewall_that_passes),
     "validator-relaxed": lambda: mock.patch.object(
         preflight_cases, "validate_public_ip", _validator_that_could_relax),
     "harness-private": lambda: mock.patch.object(
@@ -357,7 +357,7 @@ class TestPreflightLocalCases(unittest.TestCase):
             def fake_spawn(*_args, **_kwargs):
                 return FakeProc(), FakeHandle()
 
-            def worker(idx):
+            def attempt(idx):
                 workdir = root / f"w{idx}"
                 workdir.mkdir()
                 with preflight_cases._resolvers(workdir, {}, {}):
@@ -374,8 +374,8 @@ class TestPreflightLocalCases(unittest.TestCase):
                 mock.patch.object(preflight_cases, "DNS_FIXTURE_LOCK", lock_path),
                 mock.patch.object(preflight_cases, "spawn_resolver", side_effect=fake_spawn),
             ):
-                t1 = threading.Thread(target=worker, args=(1,))
-                t2 = threading.Thread(target=worker, args=(2,))
+                t1 = threading.Thread(target=attempt, args=(1,))
+                t2 = threading.Thread(target=attempt, args=(2,))
                 t1.start()
                 self.assertTrue(entered_first.wait(timeout=5))
                 t2.start()

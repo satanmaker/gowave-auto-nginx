@@ -40,7 +40,7 @@ WATCHED_FILES = (
     "/var/log/nginx/access.log",
     "/var/log/nginx/error.log",
     "/var/log/nginx/gowave-http-refusal.log",
-    "/var/log/nginx/gowave-decoy-access.log",
+    "/var/log/nginx/gowave-cover-access.log",
     "/var/log/nginx/gowave-vision-fallback-access.log",
     "/var/log/nginx/gowave-edge-access.log",
 )
@@ -62,7 +62,7 @@ def wait_for_log_growth(paths: Sequence[str], before: Dict[str, int],
                         timeout: float = 5.0) -> None:
     """Poll until every log that already existed has appended something.
 
-    A sleep cannot prove a record was flushed; an NGINX worker that buffers its
+    A sleep cannot prove a record was flushed; an NGINX node that buffers its
     access log writes it later. The poll is bounded, and the read that follows
     treats a file that never grew as an empty window rather than a pass.
     """

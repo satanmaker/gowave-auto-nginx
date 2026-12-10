@@ -924,7 +924,7 @@ def positive_counts() -> List[str]:
         "multi-node": {
             "vision_neither": declared("multi-node", multi_node),
             "vision_one_node": declared("multi-node", multi_node, vision=True),
-            "vision_both": declared("multi-node", multi_node, vision=True, worker_vision=True),
+            "vision_both": declared("multi-node", multi_node, vision=True, node_vision=True),
         },
     }
     problems: List[str] = []
@@ -994,8 +994,8 @@ def matrix_rows_of(row: Dict[str, Any], declared: Dict[str, List[str]]) -> List[
 def required_matrix_rows() -> List[Tuple[str, str, str, str]]:
     """Every (topology, node, inbound, client) row the manifest calls non-optional.
 
-    A Multi-Node row is counted once per node: ``master/REALITY/xray`` and
-    ``worker/REALITY/xray`` are two cases, and a scenario that names only one of
+    A Multi-Node row is counted once per node: ``panel/REALITY/xray`` and
+    ``node/REALITY/xray`` are two cases, and a scenario that names only one of
     them has not claimed the other. All-in-One rows carry an empty node.
     """
     matrix = load_matrix()
@@ -1121,7 +1121,7 @@ def _run_count_problems(directory: Path) -> List[str]:
         return [f"{result}: is not JSON ({error})"]
     topology = str(data.get("topology") or "")
     # ``environment.vision`` is the matrix's own combination key (``disabled``,
-    # ``neither``, ``master-only``, …), so the manifest is read with it directly
+    # ``neither``, ``panel-only``, …), so the manifest is read with it directly
     # rather than through a second translation table that could fall behind.
     combination = str((data.get("environment") or {}).get("vision") or "")
     counts = (

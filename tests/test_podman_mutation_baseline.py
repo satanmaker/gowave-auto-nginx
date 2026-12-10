@@ -8,9 +8,9 @@ that was here before is put back with its recorded content and metadata, and
 anything changed after the write — or that no record can prove — is preserved
 with the cleanup reported as incomplete.
 
-The before-image is ``worker_targets_image capture`` and the way back is
-``worker_targets_image restore``, both in ``gowave-node-auto.sh``; the record the
-restore compares a created path against is ``record_worker_mutation_targets``.
+The before-image is ``node_targets_image capture`` and the way back is
+``node_targets_image restore``, both in ``gowave-node-auto.sh``; the record the
+restore compares a created path against is ``record_node_mutation_targets``.
 The case drives all of them over a scratch root, so it decides the functions'
 verdict and the bytes they leave on disk. Each clause is damaged on its own — a
 capture that forgets metadata, one that drops a link's target, one that calls a
@@ -36,7 +36,7 @@ from tools.podman_e2e.runner import CaseBlocked  # noqa: E402
 TOPOLOGIES = ("aio", "multi-node")
 DRIVERS = {
     "aio": mutation_baseline.case_panel_mutation_targets_are_restored,
-    "multi-node": mutation_baseline.case_worker_mutation_targets_are_restored,
+    "multi-node": mutation_baseline.case_node_mutation_targets_are_restored,
 }
 
 #: The block is spliced twice into the payload and once into the rollback
@@ -52,7 +52,7 @@ EXPECTED_REFUSALS = {
         "the before-image does not record where the link it restores pointed",
     "capture-calls-a-pre-existing-path-absent":
         "a path that was here is recorded as absent",
-    "capture-is-world-readable": "the Worker targets before-image is readable by every user",
+    "capture-is-world-readable": "the Node targets before-image is readable by every user",
     "capture-overwrites-an-existing-image":
         "a second capture overwrote the state the first one holds",
     "restore-removes-a-changed-path":
@@ -83,11 +83,11 @@ class _LocalPodman:
 
 
 class _LocalProduct:
-    def __init__(self, worker=True):
+    def __init__(self, node=True):
         self.host_script = _LocalHost().host_script
         self.podman = _LocalPodman()
         self.topology = (
-            type("Topology", (), {"worker_name": "worker-1"})() if worker else None
+            type("Topology", (), {"node_name": "node-1"})() if node else None
         )
 
 
@@ -100,12 +100,12 @@ def _rewritten(source: Path, old: str, new: str, expected: int) -> str:
 
 def run_case(topology_name, damage=None, workdir=None):
     """Run one contour, optionally with one damaged clause of the product."""
-    product = _LocalProduct(worker=topology_name == "multi-node")
+    product = _LocalProduct(node=topology_name == "multi-node")
     patchers = []
     if damage:
         broken = Path(workdir) / "gowave-node-auto-damaged.sh"
         broken.write_text(_damage_source(damage), encoding="utf-8")
-        patchers.append(mock.patch.object(mutation_baseline, "WORKER_INSTALLER", broken))
+        patchers.append(mock.patch.object(mutation_baseline, "NODE_INSTALLER", broken))
     for patcher in patchers:
         patcher.start()
     try:
@@ -119,7 +119,7 @@ def run_case(topology_name, damage=None, workdir=None):
 
 def _damage_source(damage):
     """The product with one clause of the before-image functions rewritten."""
-    source = mutation_baseline.WORKER_INSTALLER
+    source = mutation_baseline.NODE_INSTALLER
 
     if damage == "capture-records-no-metadata":
         return _rewritten(
@@ -154,10 +154,10 @@ def _damage_source(damage):
         return _rewritten(
             source,
             "    if os.path.lexists(image):\n"
-            '        fail("Worker targets before-image " + image + " already exists; '
+            '        fail("Node targets before-image " + image + " already exists; '
             'refusing to overwrite the state it holds.")\n',
             "    if False:\n"
-            '        fail("Worker targets before-image " + image + " already exists; '
+            '        fail("Node targets before-image " + image + " already exists; '
             'refusing to overwrite the state it holds.")\n',
             BLOCK_COPIES,
         )
@@ -262,51 +262,51 @@ class TestMutationBaselineCase(unittest.TestCase):
                     sorted(facts), registry[mutation_baseline.CASE_ID][name]["evidence"])
 
     def test_all_three_copies_of_the_block_agree(self):
-        body = mutation_baseline.WORKER_INSTALLER.read_text(encoding="utf-8")
-        self.assertEqual(body.count("<<'WORKER_TARGETS_PY'\n"), BLOCK_COPIES)
+        body = mutation_baseline.NODE_INSTALLER.read_text(encoding="utf-8")
+        self.assertEqual(body.count("<<'NODE_TARGETS_PY'\n"), BLOCK_COPIES)
         reference = mutation_baseline.block_body()
         self.assertIn("def capture():", reference)
         self.assertIn("def restore():", reference)
         self.assertEqual(body.count(reference), BLOCK_COPIES)
 
     def test_the_image_is_taken_before_the_first_mutation_and_used_by_both_rollbacks(self):
-        body = mutation_baseline.WORKER_INSTALLER.read_text(encoding="utf-8")
-        capture = body.index('    record_worker_targets_before_image \\\n')
+        body = mutation_baseline.NODE_INSTALLER.read_text(encoding="utf-8")
+        capture = body.index('    record_node_targets_before_image \\\n')
         for later in ("    setup_system_prereqs </dev/null\n",
                       "    configure_host_security </dev/null\n",
                       "    configure_firewall </dev/null\n",
-                      "    configure_edge_nginx \"$_WORKER_LIVE_DIR\" \"$_REALITY_LIVE_DIR\" \"${_VISION_LIVE_DIR:-}\" </dev/null\n",
+                      "    configure_edge_nginx \"$_NODE_LIVE_DIR\" \"$_REALITY_LIVE_DIR\" \"${_VISION_LIVE_DIR:-}\" </dev/null\n",
                       "    SECRET_KEY=\"$_NODE_SECRET_KEY\" run_upstream_node_installer </dev/null\n"):
             with self.subTest(mutation=later):
                 self.assertLess(capture, body.index(later))
-        self.assertEqual(body.count("restore_worker_targets_before_image || rollback_failed=1\n"), 1)
+        self.assertEqual(body.count("restore_node_targets_before_image || rollback_failed=1\n"), 1)
         # The compensator restores into the host root the transaction described,
         # which is the host itself for a real run, and names the before-image
         # from that same transaction; the standalone rollback script keeps its
         # own unconditional call, so both rollbacks still restore.
         self.assertEqual(
-            body.count('restore_worker_targets_before_image \\\n'
-                       '        "$host_root" "$(worker_targets_before_image "$state_root" '
+            body.count('restore_node_targets_before_image \\\n'
+                       '        "$host_root" "$(node_targets_before_image "$state_root" '
                        '"$_ACME_TX_ID")" ||\n'
                        '        rollback_failed=1\n'), 1)
         self.assertNotIn("rm -rf /opt/gowave-node", body)
         self.assertNotIn("rm -f /usr/local/bin/gowave-node", body)
 
     def test_the_image_is_named_by_the_transaction_it_belongs_to(self):
-        body = mutation_baseline.WORKER_INSTALLER.read_text(encoding="utf-8")
-        self.assertEqual(body.count("    record_worker_targets_before_image \\\n"), 1)
+        body = mutation_baseline.NODE_INSTALLER.read_text(encoding="utf-8")
+        self.assertEqual(body.count("    record_node_targets_before_image \\\n"), 1)
         self.assertIn(
-            '        "/" "$(worker_targets_before_image "/var/lib/gowave-auto-nginx" '
+            '        "/" "$(node_targets_before_image "/var/lib/gowave-auto-nginx" '
             '"$_ACME_TX_ID")" || return 1\n',
             body,
         )
         # The record the restore compares a created path against is the one the
         # install writes after it has verified itself, so a path it never wrote
         # stays unproven and is preserved.
-        self.assertEqual(body.count("    record_worker_mutation_targets\n"), 1)
+        self.assertEqual(body.count("    record_node_mutation_targets\n"), 1)
 
-    def test_a_contour_without_a_worker_is_blocked_not_passed(self):
-        product = _LocalProduct(worker=False)
+    def test_a_contour_without_a_node_is_blocked_not_passed(self):
+        product = _LocalProduct(node=False)
         with self.assertRaises(CaseBlocked):
             DRIVERS["multi-node"](product, object())
 

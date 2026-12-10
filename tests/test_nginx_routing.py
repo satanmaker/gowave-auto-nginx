@@ -229,7 +229,7 @@ ensure_nginx_stream_block() {{ printf changed > "$1"; }}
 generate_stream_config() {{ printf stream > "$3"; }}
 generate_production_http_vhost() {{ printf new > "$3"; [[ {failure} != generation ]]; }}
 generate_panel_https_vhost() {{ printf panel > "$2"; }}
-generate_decoy_vhost() {{ printf decoy > "$2"; printf changed > "$COVER_REALITY_ROOT/index.html"; }}
+generate_cover_vhost() {{ printf cover > "$2"; printf changed > "$COVER_REALITY_ROOT/index.html"; }}
 generate_vision_fallback_vhost() {{ printf vision > "$2"; }}
 reload_nginx_strict() {{ [[ {failure} != activation ]] || [[ $(cat "{original}") == 'old managed config' ]]; }}
 if activate_production_nginx "{root}" panel reality vision cover all-in-one p r; then exit 9; fi
@@ -266,7 +266,7 @@ ensure_nginx_stream_block() {{ :; }}
 generate_stream_config() {{ :; }}
 generate_production_http_vhost() {{ :; }}
 generate_panel_https_vhost() {{ :; }}
-generate_decoy_vhost() {{ printf new > "$COVER_REALITY_ROOT/extra"; }}
+generate_cover_vhost() {{ printf new > "$COVER_REALITY_ROOT/extra"; }}
 generate_vision_fallback_vhost() {{ :; }}
 reload_nginx_strict() {{ return 1; }}
 mkdir() {{ if [[ "$1" == -p && "$2" == /var/lib/gowave-auto-nginx/recovery ]]; then return 1; fi; command mkdir "$@"; }}
@@ -304,7 +304,7 @@ ensure_nginx_stream_block() {{ :; }}
 generate_stream_config() {{ :; }}
 generate_production_http_vhost() {{ :; }}
 generate_panel_https_vhost() {{ :; }}
-generate_decoy_vhost() {{ mv "$COVER_REALITY_ROOT" "${{COVER_REALITY_ROOT}}.saved"; ln -s "{foreign}" "$COVER_REALITY_ROOT"; }}
+generate_cover_vhost() {{ mv "$COVER_REALITY_ROOT" "${{COVER_REALITY_ROOT}}.saved"; ln -s "{foreign}" "$COVER_REALITY_ROOT"; }}
 generate_vision_fallback_vhost() {{ :; }}
 reload_nginx_strict() {{ return 1; }}
 mkdir() {{ if [[ "$1" == -p && "$2" == /var/lib/gowave-auto-nginx/recovery ]]; then return 1; fi; command mkdir "$@"; }}
@@ -343,7 +343,7 @@ ensure_nginx_stream_block() {{ :; }}
 generate_stream_config() {{ :; }}
 generate_production_http_vhost() {{ :; }}
 generate_panel_https_vhost() {{ :; }}
-generate_decoy_vhost() {{ mv "$COVER_REALITY_ROOT/assets" "$COVER_REALITY_ROOT/saved"; ln -s "{foreign}" "$COVER_REALITY_ROOT/assets"; }}
+generate_cover_vhost() {{ mv "$COVER_REALITY_ROOT/assets" "$COVER_REALITY_ROOT/saved"; ln -s "{foreign}" "$COVER_REALITY_ROOT/assets"; }}
 generate_vision_fallback_vhost() {{ :; }}
 reload_nginx_strict() {{ return 1; }}
 mkdir() {{ if [[ "$1" == -p && "$2" == /var/lib/gowave-auto-nginx/recovery ]]; then return 1; fi; command mkdir "$@"; }}
@@ -376,7 +376,7 @@ ensure_nginx_stream_block() {{ :; }}
 generate_stream_config() {{ :; }}
 generate_production_http_vhost() {{ :; }}
 generate_panel_https_vhost() {{ :; }}
-generate_decoy_vhost() {{ printf changed > "$COVER_REALITY_ROOT/index.html"; }}
+generate_cover_vhost() {{ printf changed > "$COVER_REALITY_ROOT/index.html"; }}
 generate_vision_fallback_vhost() {{ :; }}
 reload_nginx_strict() {{ return 1; }}
 find() {{ return 1; }}
@@ -794,13 +794,13 @@ if reload_nginx_strict; then exit 9; fi
             # over `^~ /api/` or `^~ /xhttp-down/`.
             self.assertLess(c.index("location ~* ^/(?:"), c.index("    location / {"))
 
-    def test_generate_decoy_vhost(self):
+    def test_generate_cover_vhost(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
-            out = tmp / "gowave-decoy.conf"
+            out = tmp / "gowave-cover.conf"
             cover_dir = tmp / "cover-reality"
 
-            cmd = f'source "{NGINX_SH}" && generate_decoy_vhost "reality.example.com" "{out}" nginx "{cover_dir}"'
+            cmd = f'source "{NGINX_SH}" && generate_cover_vhost "reality.example.com" "{out}" nginx "{cover_dir}"'
             res = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
 
@@ -808,10 +808,10 @@ if reload_nginx_strict; then exit 9; fi
             self.assertIn("server_name reality.example.com;", c)
             self.assertIn("ssl_protocols TLSv1.3;", c)
             self.assertIn("log_format gowave_cover 'cover $time_iso8601 $remote_addr $status';", c)
-            self.assertIn("access_log /var/log/nginx/gowave-decoy-access.log gowave_cover;", c)
+            self.assertIn("access_log /var/log/nginx/gowave-cover-access.log gowave_cover;", c)
             self.assertIn("error_log /dev/null;", c)
             self.assertIn(f"root {cover_dir};", c)
-            # The decoy is a static site, not an nginx: a response that names the
+            # The cover is a static site, not an nginx: a response that names the
             # build and the distribution is a fingerprint the site does not need.
             self.assertIn("server_tokens off;", c)
 
@@ -851,8 +851,8 @@ if reload_nginx_strict; then exit 9; fi
                 )
                 self.assertNotEqual(res.returncode, 0, "cover site must stay disabled")
 
-    def test_cover_domain_for_takes_the_selected_apex(self):
-        """The cover apex is the name the operator selected, never a suffix guess."""
+    def test_cover_domain_for_takes_the_selected_domain(self):
+        """The cover domain is the name the operator selected, never a suffix guess."""
         with tempfile.TemporaryDirectory() as tmpdir:
             fake_bin = Path(tmpdir) / "bin"
             fake_bin.mkdir()
@@ -895,21 +895,21 @@ if reload_nginx_strict; then exit 9; fi
                     capture_output=True, text=True, env=environment,
                 )
 
-            # No selected apex means no cover site: nothing is inferred from the
+            # No selected domain means no cover site: nothing is inferred from the
             # Panel domain, and the silence is not a refusal to explain.
             res = run("panel.example.com", "203.0.113.10")
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(res.stdout, "")
             self.assertEqual(res.stderr, "")
 
-            # An explicit apex is used exactly as selected, however many labels
+            # An explicit domain is used exactly as selected, however many labels
             # its public suffix has -- the last-two-label rule is gone.
             res = run("panel.example.co.uk", "203.0.113.10", cover="example.co.uk")
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(res.stdout.strip(), "example.co.uk")
             self.assertEqual(res.stderr, "")
 
-            # The Panel's own name cannot double as the cover apex.
+            # The Panel's own name cannot double as the cover domain.
             res = run("panel.example.com", "203.0.113.10", cover="panel.example.com")
             self.assertEqual(res.returncode, 1)
             self.assertEqual(res.stdout, "")
@@ -920,7 +920,7 @@ if reload_nginx_strict; then exit 9; fi
             self.assertEqual(res.returncode, 1)
             self.assertIn("not a fully qualified domain name", res.stderr)
 
-            # An apex that does not resolve is a named refusal, and the cover
+            # An domain that does not resolve is a named refusal, and the cover
             # site stays off rather than asking for a challenge it cannot pass.
             res = run("panel.example.com", "203.0.113.10",
                       cover="example.com", resolved="198.51.100.7")
@@ -933,7 +933,7 @@ if reload_nginx_strict; then exit 9; fi
             res = run("panel.example.com", "203.0.113.10",
                       cover="example.com", www="yes", unresolved="www.example.com")
             self.assertEqual(res.stdout, "")
-            self.assertIn("Camouflage apex disabled — www.example.com does not resolve "
+            self.assertIn("Cover domain disabled — www.example.com does not resolve "
                           "to 203.0.113.10", res.stderr)
 
             # Without the alias selection the www record is not consulted at all.
@@ -1004,20 +1004,20 @@ if reload_nginx_strict; then exit 9; fi
                 if page.suffix in {".html", ".css", ".svg"}:
                     self.assertNotIn("{{", page.read_text(), f"unrendered placeholder in {page}")
 
-    def test_cover_domain_reaches_the_decoy_and_redirects_http(self):
+    def test_cover_domain_reaches_the_cover_and_redirects_http(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             inet6 = tmp / "if_inet6"
             stream = tmp / "stream.conf"
             http = tmp / "http.conf"
-            decoy = tmp / "decoy.conf"
+            cover = tmp / "cover.conf"
             cover_dir = tmp / "cover-reality"
 
             cmd = (
                 f'source "{NGINX_SH}" && '
                 f'generate_stream_config "panel.example.com" "reality.example.com" "{stream}" "{inet6}" "" "example.com" && '
                 f'generate_production_http_vhost "panel.example.com" "reality.example.com" "{http}" "{inet6}" "" "example.com" && '
-                f'generate_decoy_vhost "reality.example.com" "{decoy}" nginx "{cover_dir}" "example.com"'
+                f'generate_cover_vhost "reality.example.com" "{cover}" nginx "{cover_dir}" "example.com"'
             )
             res = subprocess.run(
                 ["bash", "-c", cmd], capture_output=True, text=True,
@@ -1025,7 +1025,7 @@ if reload_nginx_strict; then exit 9; fi
             )
             self.assertEqual(res.returncode, 0, res.stderr)
 
-            # The apex terminates on the decoy listener, not on the Xray fallback.
+            # The domain terminates on the cover listener, not on the Xray fallback.
             stream_conf = stream.read_text()
             self.assertIn("example.com 127.0.0.1:9443;", stream_conf)
             self.assertIn("www.example.com 127.0.0.1:9443;", stream_conf)
@@ -1035,12 +1035,12 @@ if reload_nginx_strict; then exit 9; fi
             self.assertIn("www\\.example\\.com", http_conf)
             self.assertIn("return 301 https://$host$request_uri;", http_conf)
 
-            decoy_conf = decoy.read_text()
+            cover_conf = cover.read_text()
             # The site names are one block; the verified alias is a redirect.
-            self.assertIn("server_name reality.example.com example.com;", decoy_conf)
-            self.assertIn("server_name www.example.com;", decoy_conf)
-            self.assertIn("return 301 https://example.com$request_uri;", decoy_conf)
-            self.assertIn("error_page 404 /404.html;", decoy_conf)
+            self.assertIn("server_name reality.example.com example.com;", cover_conf)
+            self.assertIn("server_name www.example.com;", cover_conf)
+            self.assertIn("return 301 https://example.com$request_uri;", cover_conf)
+            self.assertIn("error_page 404 /404.html;", cover_conf)
             self.assertTrue((cover_dir / "index.html").exists())
             self.assertNotIn("{{", (cover_dir / "index.html").read_text())
 
@@ -1051,19 +1051,19 @@ if reload_nginx_strict; then exit 9; fi
             inet6 = tmp / "if_inet6"
             stream = tmp / "stream.conf"
             http = tmp / "http.conf"
-            decoy = tmp / "decoy.conf"
+            cover = tmp / "cover.conf"
             cmd = (
                 f'source "{NGINX_SH}" && '
                 f'generate_stream_config "panel.example.com" "reality.example.com" "{stream}" "{inet6}" "" "example.com" && '
                 f'generate_production_http_vhost "panel.example.com" "reality.example.com" "{http}" "{inet6}" "" "example.com" && '
-                f'generate_decoy_vhost "reality.example.com" "{decoy}" nginx "{tmp}/cover" "example.com"'
+                f'generate_cover_vhost "reality.example.com" "{cover}" nginx "{tmp}/cover" "example.com"'
             )
             res = subprocess.run(
                 ["bash", "-c", cmd], capture_output=True, text=True,
                 env={**os.environ, "GOWAVE_COVER_WWW": "no"},
             )
             self.assertEqual(res.returncode, 0, res.stderr)
-            for path in (stream, http, decoy):
+            for path in (stream, http, cover):
                 self.assertNotIn("www.example.com", path.read_text(), path.name)
                 self.assertNotIn("www\\.example\\.com", path.read_text(), path.name)
             self.assertIn("example.com 127.0.0.1:9443;", stream.read_text())
@@ -1814,15 +1814,15 @@ if reload_nginx_strict; then exit 9; fi
             self.assertIn(f"ssl_certificate_key {lineage}/privkey.pem;", text)
             self.assertNotIn("/etc/letsencrypt/live/panel.example.com/", text)
 
-    def test_decoy_vhost_serves_from_the_given_lineage_directory(self):
+    def test_cover_vhost_serves_from_the_given_lineage_directory(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
-            out = tmp / "gowave-decoy.conf"
+            out = tmp / "gowave-cover.conf"
             cover = tmp / "cover"
             cover.mkdir()
             lineage = "/etc/letsencrypt/live/reality.example.com-0002"
             cmd = (
-                f'source "{NGINX_SH}" && generate_decoy_vhost '
+                f'source "{NGINX_SH}" && generate_cover_vhost '
                 f'"reality.example.com" "{out}" nginx "{cover}" "" "{lineage}"'
             )
             res = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
@@ -1993,10 +1993,10 @@ if reload_nginx_strict; then exit 9; fi
 class TestDomainOwnership(unittest.TestCase):
     """The recorded ownership is what a migration or resume reads back.
 
-    A cover apex is a name the operator selected, not a suffix the installer
+    A cover domain is a name the operator selected, not a suffix the installer
     guesses, so the record must carry the role, the alias choice and the SAN
     sets the certificates were issued for. Reading the same selection back is
-    what keeps a later domain change from inventing a different apex.
+    what keeps a later domain change from inventing a different domain.
     """
 
     def run_nginx(self, *command):
@@ -2018,19 +2018,19 @@ class TestDomainOwnership(unittest.TestCase):
             return None
         return finished.stdout.rstrip("\n").split("\t")
 
-    def test_a_master_records_roles_names_and_sans(self):
+    def test_a_panel_records_roles_names_and_sans(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             state = Path(tmpdir) / "state.json"
             state.write_text(json.dumps({"panelUuid": "kept"}), encoding="utf-8")
 
             finished = self.record(
-                state, "master", "panel.example.com", "cdn.example.com",
+                state, "panel", "panel.example.com", "cdn.example.com",
                 "vision.example.com", "example.co.uk", "yes",
             )
             self.assertEqual(finished.returncode, 0, finished.stderr)
 
             data = json.loads(state.read_text(encoding="utf-8"))
-            self.assertEqual(data["domainOwnership"]["role"], "master")
+            self.assertEqual(data["domainOwnership"]["role"], "panel")
             self.assertEqual(
                 data["domainOwnership"]["names"],
                 {
@@ -2042,7 +2042,7 @@ class TestDomainOwnership(unittest.TestCase):
                 },
             )
             # The cover names are SANs of the REALITY certificate, which is the
-            # one the decoy and its HTTP-01 answers are served under.
+            # one the cover and its HTTP-01 answers are served under.
             self.assertEqual(
                 data["domainOwnership"]["sans"],
                 {
@@ -2054,14 +2054,14 @@ class TestDomainOwnership(unittest.TestCase):
             self.assertEqual(data["panelUuid"], "kept")
             self.assertEqual(state.stat().st_mode & 0o777, 0o600)
 
-    def test_a_worker_records_its_two_names_without_a_cover(self):
+    def test_a_node_records_its_two_names_without_a_cover(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             state = Path(tmpdir) / "state.json"
-            finished = self.record(state, "worker", "edge.example.com", "edge-cdn.example.com")
+            finished = self.record(state, "node", "edge.example.com", "edge-cdn.example.com")
             self.assertEqual(finished.returncode, 0, finished.stderr)
 
             ownership = json.loads(state.read_text(encoding="utf-8"))["domainOwnership"]
-            self.assertEqual(ownership["role"], "worker")
+            self.assertEqual(ownership["role"], "node")
             self.assertEqual(
                 ownership["names"],
                 {"panel": "edge.example.com", "reality": "edge-cdn.example.com"},
@@ -2075,7 +2075,7 @@ class TestDomainOwnership(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             state = Path(tmpdir) / "state.json"
             finished = self.record(
-                state, "master", "panel.example.com", "cdn.example.com", "", "example.co.uk", "no",
+                state, "panel", "panel.example.com", "cdn.example.com", "", "example.co.uk", "no",
             )
             self.assertEqual(finished.returncode, 0, finished.stderr)
 
@@ -2089,19 +2089,19 @@ class TestDomainOwnership(unittest.TestCase):
     def test_an_unknown_role_is_refused_without_touching_the_record(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             state = Path(tmpdir) / "state.json"
-            original = {"domainOwnership": {"role": "master", "names": {}, "sans": {}}}
+            original = {"domainOwnership": {"role": "panel", "names": {}, "sans": {}}}
             state.write_text(json.dumps(original), encoding="utf-8")
 
             finished = self.record(state, "gateway", "panel.example.com", "cdn.example.com")
             self.assertNotEqual(finished.returncode, 0)
-            self.assertIn("master or a worker role", finished.stderr)
+            self.assertIn("panel or a node role", finished.stderr)
             self.assertEqual(json.loads(state.read_text(encoding="utf-8")), original)
 
     def test_the_recorded_selection_is_read_back_for_a_domain_change(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             state = Path(tmpdir) / "state.json"
             finished = self.record(
-                state, "master", "panel.example.com", "cdn.example.com", "", "example.co.uk", "yes",
+                state, "panel", "panel.example.com", "cdn.example.com", "", "example.co.uk", "yes",
             )
             self.assertEqual(finished.returncode, 0, finished.stderr)
 

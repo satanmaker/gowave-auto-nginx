@@ -46,13 +46,13 @@ def fixture_env(**extra: str) -> dict:
 
 
 def make_repository(root: Path) -> Path:
-    """A small committed tree with an executable file, a decoy and a README."""
+    """A small committed tree with an executable file, a cover and a README."""
     repo = root / "repo"
     (repo / "modules").mkdir(parents=True)
     (repo / "assets").mkdir()
     (repo / "modules" / "run.sh").write_text("#!/bin/sh\necho hi\n", encoding="utf-8")
     (repo / "modules" / "run.sh").chmod(0o755)
-    (repo / "assets" / "site.html").write_text("<html>decoy</html>\n", encoding="utf-8")
+    (repo / "assets" / "site.html").write_text("<html>cover</html>\n", encoding="utf-8")
     # A path outside the directories the old writer listed: what proves the
     # archive is the commit's tree and not a hand-picked list of folders.
     (repo / "README.md").write_text("# fixture\n", encoding="utf-8")

@@ -299,7 +299,7 @@ class TestTheResultSectionsStayPaired(unittest.TestCase):
 
     def test_the_russian_section_has_the_english_sections_shape(self):
         english, _ = self.section("README.md", "### Read the final result and retry only the failed node")
-        russian, russian_text = self.section("README.ru.md", "### Читайте итог и повторяйте только упавший узел")
+        russian, russian_text = self.section("README.ru.md", "### Читайте итог и повторяйте только упавшую ноду")
         self.assertEqual(russian.count("\n- **"), english.count("\n- **"),
                          "the Russian result section lost one of its outcomes")
         self.assertEqual(

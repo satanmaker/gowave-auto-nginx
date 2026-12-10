@@ -1,19 +1,19 @@
 """FW-01/FW-02: untrusted management access is denied while the trusted path works.
 
-The Worker's control port is not simply closed: UFW allows it only from the
-address the Master used during ``node add``, and the node itself demands a
+The Node's control port is not simply closed: UFW allows it only from the
+address the Panel used during ``node add``, and the node itself demands a
 client certificate on top of that. A refusal seen from one container proves
 neither half — a stopped node, a route failure, or a probe sent from the
-Master's own address all look the same. So the denial is measured from the
+Panel's own address all look the same. So the denial is measured from the
 ``untrusted-client`` role, every denial is paired with the product's own
-working path (the Master's mTLS health answer and its pinned-key SSH command),
-and the Worker's effective rules plus the source address it logged for the
+working path (the Panel's mTLS health answer and its pinned-key SSH command),
+and the Node's effective rules plus the source address it logged for the
 attempt are required before a refusal counts as a decision by the firewall.
 
 Nothing here re-implements a product decision. The probe attempts a real SSH
-login with an identity the Worker was never told to trust and a real TCP
+login with an identity the Node was never told to trust and a real TCP
 connection to the control port; the evidence is what those attempts made the
-Worker record. SSH is deliberately attempted with host-key verification
+Node record. SSH is deliberately attempted with host-key verification
 disabled and only a public-key method offered: the question is authentication,
 so making the host key the reason a login failed would answer a different one.
 
@@ -46,7 +46,7 @@ ACCEPTED = "accepted"
 
 PROBE_TIMEOUT_SECONDS = 120
 SSH_TIMEOUT_SECONDS = 60
-WORKER_REPORT_TIMEOUT_SECONDS = 120
+NODE_REPORT_TIMEOUT_SECONDS = 120
 SSHD_OBSERVATION_TIMEOUT_SECONDS = 30
 
 # The client the probe and the operator's command use, named by absolute path
@@ -61,20 +61,20 @@ _UNTRUSTED_PROBE = r'''#!/usr/bin/env bash
 # the product. So the probe is shell, and it prints one key=value per fact.
 set -u
 
-WORKER="__WORKER_IP__"
+NODE="__NODE_IP__"
 NODE_PORT="__NODE_PORT__"
 SSH_PORT="__SSH_PORT__"
 MARKER="__MARKER__"
 SSH_CLIENT="__SSH_CLIENT__"
 SSH_KEYGEN="__SSH_KEYGEN__"
 
-printf 'worker=%s\n' "$WORKER"
+printf 'node=%s\n' "$NODE"
 printf 'node_port=%s\n' "$NODE_PORT"
 
-# The management plane first: this is the port the Worker's firewall scopes to
-# the Master, so any answer other than a refused or dropped connection means the
+# The management plane first: this is the port the Node's firewall scopes to
+# the Panel, so any answer other than a refused or dropped connection means the
 # allowlist is not in force. bash's /dev/tcp performs a real TCP handshake.
-detail=$(WORKER="$WORKER" PORT="$NODE_PORT" timeout 10 bash -c 'exec 3<>/dev/tcp/$WORKER/$PORT' 2>&1)
+detail=$(NODE="$NODE" PORT="$NODE_PORT" timeout 10 bash -c 'exec 3<>/dev/tcp/$NODE/$PORT' 2>&1)
 rc=$?
 # One fact per line: a multi-line reason would be read as several keys.
 detail=$(printf '%s' "$detail" | tr '\n' ' ')
@@ -91,7 +91,7 @@ else
     printf 'management_detail=%s\n' "${detail:-no route}"
 fi
 
-# Then SSH as an identity the Worker has never been told about. Host-key
+# Then SSH as an identity the Node has never been told about. Host-key
 # verification is skipped on purpose: with it enabled a login could fail before
 # authentication is even attempted, which is a different finding.
 keydir=$(mktemp -d)
@@ -116,7 +116,7 @@ timeout 40 "$SSH_CLIENT" -T -p "$SSH_PORT" \
     -o ConnectTimeout=10 \
     -o LogLevel=ERROR \
     -i "$keydir/id_ed25519" \
-    "root@$WORKER" "printf $MARKER" \
+    "root@$NODE" "printf $MARKER" \
     >"$keydir/out" 2>"$keydir/err"
 rc=$?
 
@@ -138,7 +138,7 @@ rm -rf "$keydir"
 exit 0
 '''
 
-_WORKER_FIREWALL = r'''
+_NODE_FIREWALL = r'''
 import json, subprocess
 
 PORT = __NODE_PORT__
@@ -220,12 +220,12 @@ print(json.dumps({
 
 
 def untrusted_probe_script(
-    worker_ip: str, node_port: int = NODE_PORT, ssh_port: int = SSH_PORT,
+    node_ip: str, node_port: int = NODE_PORT, ssh_port: int = SSH_PORT,
 ) -> str:
     """The probe the untrusted role runs: a real control-plane and SSH attempt."""
     return (
         _UNTRUSTED_PROBE
-        .replace("__WORKER_IP__", worker_ip)
+        .replace("__NODE_IP__", node_ip)
         .replace("__NODE_PORT__", str(node_port))
         .replace("__SSH_PORT__", str(ssh_port))
         .replace("__MARKER__", UNTRUSTED_MARKER)
@@ -234,20 +234,20 @@ def untrusted_probe_script(
     )
 
 
-def trusted_ssh_command(worker_ip: str, ssh_port: int = SSH_PORT) -> str:
+def trusted_ssh_command(node_ip: str, ssh_port: int = SSH_PORT) -> str:
     """The operator's own SSH path: pinned host key, authorized identity."""
     return (
         "umask 077\n"
         f"{SSH_CLIENT} -T -o BatchMode=yes -o StrictHostKeyChecking=yes "
         f"-o UserKnownHostsFile=/root/.ssh/known_hosts -o ConnectTimeout=10 "
-        f"-p {ssh_port} root@{worker_ip} 'printf {TRUSTED_MARKER}'\n"
+        f"-p {ssh_port} root@{node_ip} 'printf {TRUSTED_MARKER}'\n"
         f"printf ' rc=%s\\n' \"$?\"\n"
     )
 
 
-def worker_firewall_script(node_port: int = NODE_PORT) -> str:
-    """What the Worker's own firewall says, in the product's own rule set."""
-    return _WORKER_FIREWALL.replace("__NODE_PORT__", str(node_port))
+def node_firewall_script(node_port: int = NODE_PORT) -> str:
+    """What the Node's own firewall says, in the product's own rule set."""
+    return _NODE_FIREWALL.replace("__NODE_PORT__", str(node_port))
 
 
 def sshd_observation_script(needle: str) -> str:
@@ -298,8 +298,8 @@ def parse_untrusted_probe(output: str) -> Dict[str, Any]:
         if values.get(key):
             target = report["management"] if key == "management_detail" else report["ssh_login"]
             target["detail"] = values[key]
-    if values.get("worker"):
-        report["worker"] = values["worker"]
+    if values.get("node"):
+        report["node"] = values["node"]
     return report
 
 
@@ -325,7 +325,7 @@ def parse_sshd_report(output: str) -> Dict[str, Any]:
 
 
 def parse_sshd_observation(output: str) -> List[str]:
-    """The lines the Worker logged that name the probed source address."""
+    """The lines the Node logged that name the probed source address."""
     return parse_sshd_report(output)["matches"]
 
 
@@ -355,10 +355,10 @@ def parse_node_rules(rules: Sequence[str], node_port: int = NODE_PORT) -> Dict[s
 def parse_ssh_rules(rules: Sequence[str], ssh_port: int = SSH_PORT) -> Dict[str, Any]:
     """Whether the operator's SSH port is open to every source.
 
-    It has to be: the Master reaches the Worker over SSH from one address, but a
+    It has to be: the Panel reaches the Node over SSH from one address, but a
     product that also let SSH in from anywhere would make the authentication
     denial this case measures the only thing standing between an untrusted host
-    and the Worker - which is exactly what makes the finding meaningful.
+    and the Node - which is exactly what makes the finding meaningful.
     """
     anywhere = False
     scoped: List[str] = []
@@ -407,10 +407,10 @@ def parse_counters(lines: Sequence[str], node_port: int = NODE_PORT) -> List[Dic
     return entries
 
 
-def parse_worker_firewall(
+def parse_node_firewall(
     report: Dict[str, Any], node_port: int = NODE_PORT, ssh_port: int = SSH_PORT,
 ) -> Dict[str, Any]:
-    """The Worker's firewall as the cases need it: policy, allowlist, counters."""
+    """The Node's firewall as the cases need it: policy, allowlist, counters."""
     rules = [str(line) for line in report.get("iptables") or []]
     node = parse_node_rules(rules, node_port)
     ssh = parse_ssh_rules(rules, ssh_port)
@@ -439,7 +439,7 @@ def classify_denial(
     *,
     management_outcome: str,
     positive_control: bool,
-    worker_rule_scoped: bool,
+    node_rule_scoped: bool,
     observed_source: Optional[str],
     allowed_source: str,
 ) -> tuple[str, str]:
@@ -450,47 +450,47 @@ def classify_denial(
     """
     if management_outcome == "CONNECTED":
         return ACCEPTED, (
-            "the untrusted source completed a TCP connection to the Worker's control "
+            "the untrusted source completed a TCP connection to the Node's control "
             "port, so the source allowlist is not in force"
         )
     if management_outcome not in ("REFUSED", "TIMEOUT"):
         return AMBIGUOUS, (
             f"the untrusted probe ended {management_outcome!r}, which is neither the "
-            "Worker's decision nor a measured refusal"
+            "Node's decision nor a measured refusal"
         )
     if not positive_control:
         return AMBIGUOUS, (
-            "the Master's own authenticated control-plane call did not succeed, so the "
+            "the Panel's own authenticated control-plane call did not succeed, so the "
             "refusal says the control plane was down rather than that this source was denied"
         )
-    if not worker_rule_scoped:
+    if not node_rule_scoped:
         return AMBIGUOUS, (
-            "the Worker's effective rules do not show the control port allowed from the "
-            "Master and denied everywhere else, so the refusal is not attributable to a policy"
+            "the Node's effective rules do not show the control port allowed from the "
+            "Panel and denied everywhere else, so the refusal is not attributable to a policy"
         )
     if not observed_source:
         return AMBIGUOUS, (
-            "the Worker recorded no source address for the attempt, so the vantage that was "
+            "the Node recorded no source address for the attempt, so the vantage that was "
             "denied is unproven"
         )
     if observed_source == allowed_source:
         return AMBIGUOUS, (
-            f"the probe arrived from {observed_source}, the address the Worker allows, so the "
+            f"the probe arrived from {observed_source}, the address the Node allows, so the "
             "refusal is not about this vantage"
         )
     return FIREWALL, (
-        f"the Worker denied {observed_source} while allowing {allowed_source}, with its own "
+        f"the Node denied {observed_source} while allowing {allowed_source}, with its own "
         "rules and log naming both"
     )
 
 
 def run_untrusted_probe(
-    podman: Any, container: str, worker_ip: str,
+    podman: Any, container: str, node_ip: str,
     timeout: int = PROBE_TIMEOUT_SECONDS,
 ) -> Dict[str, Any]:
     """Run both attempts from the untrusted role and return its own report."""
     result = podman.exec_bash(
-        container, untrusted_probe_script(worker_ip),
+        container, untrusted_probe_script(node_ip),
         check=False, timeout=timeout,
     )
     report = parse_untrusted_probe(result.stdout or "")
@@ -501,12 +501,12 @@ def run_untrusted_probe(
 
 
 def run_trusted_ssh(
-    podman: Any, container: str, worker_ip: str,
+    podman: Any, container: str, node_ip: str,
     timeout: int = SSH_TIMEOUT_SECONDS,
 ) -> Dict[str, Any]:
-    """Run the operator's pinned-key SSH command from the Master."""
+    """Run the operator's pinned-key SSH command from the Panel."""
     result = podman.exec_bash(
-        container, trusted_ssh_command(worker_ip), check=False, timeout=timeout,
+        container, trusted_ssh_command(node_ip), check=False, timeout=timeout,
     )
     facts = parse_trusted_ssh(result.stdout or "")
     facts["stderr"] = (result.stderr or "").strip()[-400:]
@@ -514,17 +514,17 @@ def run_trusted_ssh(
     return facts
 
 
-def worker_firewall(
+def node_firewall(
     podman: Any, container: str, node_port: int = NODE_PORT,
-    timeout: int = WORKER_REPORT_TIMEOUT_SECONDS,
+    timeout: int = NODE_REPORT_TIMEOUT_SECONDS,
 ) -> Dict[str, Any]:
-    """The Worker's effective firewall rules and counters."""
+    """The Node's effective firewall rules and counters."""
     result = podman.exec(
-        container, ["python3", "-c", worker_firewall_script(node_port)],
+        container, ["python3", "-c", node_firewall_script(node_port)],
         check=False, timeout=timeout,
     )
     report = _json_object(result.stdout or "")
-    facts = parse_worker_firewall(report, node_port)
+    facts = parse_node_firewall(report, node_port)
     facts["returncode"] = result.returncode
     facts["detail"] = (result.stderr or "").strip()[-400:]
     return facts
@@ -532,9 +532,9 @@ def worker_firewall(
 
 def sshd_observation(
     podman: Any, container: str, needle: str,
-    timeout: int = WORKER_REPORT_TIMEOUT_SECONDS,
+    timeout: int = NODE_REPORT_TIMEOUT_SECONDS,
 ) -> Dict[str, Any]:
-    """The Worker's log lines naming one address, and what it logged otherwise."""
+    """The Node's log lines naming one address, and what it logged otherwise."""
     result = podman.exec(
         container, ["python3", "-c", sshd_observation_script(needle)],
         check=False, timeout=timeout,
@@ -967,7 +967,7 @@ def tcp_paths(
 
 def host_firewall(
     podman: Any, container: str, ports: Sequence[int],
-    timeout: int = WORKER_REPORT_TIMEOUT_SECONDS,
+    timeout: int = NODE_REPORT_TIMEOUT_SECONDS,
 ) -> Dict[str, Any]:
     """One host's rule set, its counters, and where each port is bound."""
     declared = sorted({int(port) for port in ports})

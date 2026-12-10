@@ -26,7 +26,7 @@ from tools.podman_e2e.runner import require
 DOT_BLOCKED_CASE_ID = "DOT-853"
 DOT_RESTORE_CASE_ID = "DOT-RESTORE"
 DOT_TRANSITION_CASE_ID = "DOT-TRANSITION"
-DOT_TRANSITION_WORKER_CASE_ID = "MN-DOT-TRANSITION"
+DOT_TRANSITION_NODE_CASE_ID = "MN-DOT-TRANSITION"
 DOT_CASE_TIMEOUT_SECONDS = 900
 # Three real package installations plus a vendor download, so the budget is
 # larger than the two failure cases that only reconfigure an installed host.
@@ -216,7 +216,7 @@ def _report(product: Any, container: str, case_id: str, policy: str,
     request = json.dumps({
         "role": role,
         "node_port": port,
-        "master_sources": [],
+        "panel_sources": [],
         "ipv6": ipv6,
         "dot_recovery": recovery,
     })
@@ -414,8 +414,8 @@ def case_unverifiable_restoration(product: Any) -> Dict[str, Any]:
 
 def _transition_container(product: Any, role: str, case_id: str) -> str:
     """The container the transition runs on, named by the topology that owns it."""
-    host = product.require_worker() if role == "worker" else product.require_installed()
-    container = getattr(host, "worker_name", None) if role == "worker" else host.target_name
+    host = product.require_node() if role == "node" else product.require_installed()
+    container = getattr(host, "node_name", None) if role == "node" else host.target_name
     require(case_id, bool(container), f"the {role} container is not named in this topology")
     return str(container)
 
@@ -493,7 +493,7 @@ curl -fsS --max-time 60 -o /dev/null {_VENDOR_KEY_URL}
     return {"status": step.get('status'), "dropin": facts.get("dropin"), "vendor": "downloaded"}
 
 
-def case_package_transition(product: Any, role: str = "master",
+def case_package_transition(product: Any, role: str = "panel",
                             case_id: str = DOT_TRANSITION_CASE_ID) -> Dict[str, Any]:
     """DOT-TRANSITION / MN-DOT-TRANSITION: DNS survives the package install.
 
@@ -529,9 +529,9 @@ def case_package_transition(product: Any, role: str = "master",
         require(case_id,
                 left.returncode == 0,
                 "the restored host does not serve the installed opportunistic policy")
-        if role == "master":
-            # A Worker report needs explicit Master sources, and this case does
-            # not own that policy; the Master report is what the Panel stores.
+        if role == "panel":
+            # A Node report needs explicit Panel sources, and this case does
+            # not own that policy; the Panel report is what the Panel stores.
             report = _report(product, container, case_id, "best-effort",
                              str(restored.get('recovery') or 'not-needed'), ipv6, port, role="aio")
             require(case_id,

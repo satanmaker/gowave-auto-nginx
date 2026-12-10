@@ -6,7 +6,7 @@ Defines the observable behavior contract for the Live VPS E2E Test Runner — an
 validates the complete GoWave Auto NGINX distributed infrastructure lifecycle on real disposable servers over the
 public internet, from bare OS through deployment, mTLS control plane, subscription delivery, and Data Plane VPN
 traffic through ten logical endpoints by default (five default protocols on each fresh VPS, including Hysteria2),
-eleven when Vision is enabled on only one VPS, or twelve when Vision is enabled on both. Master and Worker Vision
+eleven when Vision is enabled on only one VPS, or twelve when Vision is enabled on both. Panel and Node Vision
 domains are independent.
 
 ## Requirements
@@ -36,22 +36,22 @@ first remote modification and report the disqualifying evidence.
 
 ### Requirement: Complete Mutation-Target Baseline and Resource Ownership
 
-The runner SHALL inventory every host resource that the exact pinned Master or Worker install, failure
+The runner SHALL inventory every host resource that the exact pinned Panel or Node install, failure
 compensation, manual rollback, or teardown path may write, replace, enable, disable or remove. Absence of
 a running GoWave service or a listening port is not proof that a system path is unowned. Unknown, unreadable,
 or non-restorable pre-existing state SHALL fail the disposable gate before the first remote mutation.
 
-#### Scenario: Existing Worker system configuration is not overwritten
+#### Scenario: Existing Node system configuration is not overwritten
 
 - **GIVEN** /etc/sysctl.d/99-gowave-node.conf exists with unrelated sentinel content, while no GoWave
   service is running and the required ports are free
 - **WHEN** disposable-baseline validation runs
 - **THEN** it rejects the target or captures a complete same-host restorable before-image before any write;
-  Worker configuration MUST NOT truncate the file and later treat it as transaction-created
+  Node configuration MUST NOT truncate the file and later treat it as transaction-created
 
-#### Scenario: Existing Worker service or binary paths are not removed
+#### Scenario: Existing Node service or binary paths are not removed
 
-- **GIVEN** one or more of the Worker systemd unit/drop-in paths, /usr/local/bin/xray,
+- **GIVEN** one or more of the Node systemd unit/drop-in paths, /usr/local/bin/xray,
   /usr/local/bin/gowave-node, or managed NGINX/webroot paths exist but GoWave services are inactive
 - **WHEN** the runner validates rollback targets
 - **THEN** it rejects those paths unless a complete ownership record and tested restore operation proves
@@ -89,7 +89,7 @@ command.
 
 #### Scenario: DNS A-record points to wrong IP
 
-- **GIVEN** `MASTER_PANEL_DOMAIN` resolves to an IP other than `MASTER_IP`
+- **GIVEN** `PANEL_PANEL_DOMAIN` resolves to an IP other than `PANEL_IP`
 - **WHEN** DNS preflight check is performed
 - **THEN** the runner terminates before connecting to any VPS and records the DNS mismatch in the report
 
@@ -101,7 +101,7 @@ command.
 
 #### Scenario: Private or reserved IP rejected
 
-- **GIVEN** `MASTER_IP` or `WORKER_IP` is set to a loopback, RFC-1918 private, link-local, multicast,
+- **GIVEN** `PANEL_IP` or `NODE_IP` is set to a loopback, RFC-1918 private, link-local, multicast,
   or documentation range address (e.g., `203.0.113.0/24`)
 - **WHEN** config validation runs
 - **THEN** the runner terminates immediately with an error identifying the disallowed address
@@ -127,36 +127,36 @@ command.
 
 The runner SHALL target two distinct public VPS IPv4 addresses and SHALL reject duplicate mandatory Panel/REALITY FQDNs; every configured Vision FQDN SHALL also be globally unique against all mandatory and other configured Vision FQDNs. E2E v1 SHALL connect to both VPS as `root`, because the current installer/orchestrator scripts do not provide a supported non-root `sudo` execution path. These checks SHALL complete before remote locks or any remote modification.
 
-#### Scenario: Master and Worker target addresses must differ
+#### Scenario: Panel and Node target addresses must differ
 
-- **GIVEN** `MASTER_IP` and `WORKER_IP` contain the same IPv4 address
+- **GIVEN** `PANEL_IP` and `NODE_IP` contain the same IPv4 address
 - **WHEN** configuration preflight validates target identity
 - **THEN** preflight fails before SSH mutation or lock acquisition; the runner does not treat two ports on one public address as two independently verified VPS instances
 
 #### Scenario: Mandatory domains are pairwise unique
 
-- **GIVEN** the four mandatory Master/Worker Panel and REALITY domains are configured
+- **GIVEN** the four mandatory Panel/Node Panel and REALITY domains are configured
 - **WHEN** configuration preflight validates the FQDNs
 - **THEN** all four names are distinct; duplicates fail preflight before SSH
 
 #### Scenario: Non-root SSH account is rejected in v1
 
-- **GIVEN** either `MASTER_SSH_USER` or `WORKER_SSH_USER` is not `root`
+- **GIVEN** either `PANEL_SSH_USER` or `NODE_SSH_USER` is not `root`
 - **WHEN** configuration or read-only SSH preflight validates execution identity
 - **THEN** preflight fails before remote lock acquisition or any mutation; no implicit `sudo` fallback is attempted
 
 ---
 
 ### Requirement: Independent Optional Vision Domains
-The runner SHALL accept `MASTER_VISION_DOMAIN` and `WORKER_VISION_DOMAIN` independently. It SHALL verify each configured Vision certificate, inbound, Host, route and fallback only on its owning VPS. A Vision failure SHALL fail that host's install. Without Vision, each fresh traffic node SHALL keep all five default inbounds, including Hysteria2 using its own primary certificate.
+The runner SHALL accept `PANEL_VISION_DOMAIN` and `NODE_VISION_DOMAIN` independently. It SHALL verify each configured Vision certificate, inbound, Host, route and fallback only on its owning VPS. A Vision failure SHALL fail that host's install. Without Vision, each fresh traffic node SHALL keep all five default inbounds, including Hysteria2 using its own primary certificate.
 
-#### Scenario: Master-only Vision configuration
-- **WHEN** only `MASTER_VISION_DOMAIN` is configured
-- **THEN** only Master adds Vision, and the fresh pair has eleven endpoints.
+#### Scenario: Panel-only Vision configuration
+- **WHEN** only `PANEL_VISION_DOMAIN` is configured
+- **THEN** only Panel adds Vision, and the fresh pair has eleven endpoints.
 
-#### Scenario: Worker-only Vision configuration
-- **WHEN** only `WORKER_VISION_DOMAIN` is configured
-- **THEN** only Worker adds Vision, and the fresh pair has eleven endpoints.
+#### Scenario: Node-only Vision configuration
+- **WHEN** only `NODE_VISION_DOMAIN` is configured
+- **THEN** only Node adds Vision, and the fresh pair has eleven endpoints.
 
 #### Scenario: Both Vision domains are configured
 - **WHEN** both Vision domains resolve to their respective VPSs and installation completes
@@ -164,18 +164,18 @@ The runner SHALL accept `MASTER_VISION_DOMAIN` and `WORKER_VISION_DOMAIN` indepe
 
 #### Scenario: Vision domains are unique
 - **WHEN** the runner validates configured Vision domains
-- **THEN** any duplicate across Vision and the four required Panel/Worker primary and REALITY names fails before SSH or mutation.
+- **THEN** any duplicate across Vision and the four required Panel/Node primary and REALITY names fails before SSH or mutation.
 
 #### Scenario: Vision certificate failure aborts the relevant host installation
 - **WHEN** Vision issuance, lineage, hostname or key verification fails on either host
 - **THEN** that install fails and rolls back its profile/Host changes, transaction-created lineage, bootstrap name, route, fallback and hook changes without deleting pre-existing lineages or unrelated resources.
 
 #### Scenario: Incomplete Vision compensation is reported, not hidden
-- **WHEN** Worker or Panel compensation fails after Vision provisioning fails
+- **WHEN** Node or Panel compensation fails after Vision provisioning fails
 - **THEN** both results are checked, the journal remains, and the run exits nonzero with incomplete rollback, not cleanup `PASS`.
 
 #### Scenario: Vision disabled preserves the four-inbound topology
-- **WHEN** Master and Worker are freshly installed without Vision domains
+- **WHEN** Panel and Node are freshly installed without Vision domains
 - **THEN** each node has four TCP inbounds plus Hysteria2 and five Hosts, no Vision certificate or route, and the mandatory traffic matrix contains twenty cases.
 
 #### Scenario: Vision port gate applies only to the Vision-enabled host
@@ -194,13 +194,13 @@ unambiguously pinned or verified, preflight SHALL terminate before installation.
 - **GIVEN** `GOWAVE_PANEL_VERSION` is set to `1.2.3` in configuration
 - **WHEN** the installed Panel binary is interrogated after installation
 - **THEN** the runner records the installed version; if it does not match the configured version, the
-  `master_install` result is set to `FAIL`
+  `panel_install` result is set to `FAIL`
 
 #### Scenario: Floating installer branch or installer digest mismatch rejected
 
 - **GIVEN** `GOWAVE_NODE_INSTALLER_COMMIT` is not an explicit 40-hex commit, or the installer artifact SHA256
   does not match mandatory `GOWAVE_NODE_INSTALLER_SHA256`
-- **WHEN** preflight validates the pinned Master and Worker installer sources
+- **WHEN** preflight validates the pinned Panel and Node installer sources
 - **THEN** the runner terminates before installation; neither path may fall back to floating `main` or execute
   an installer whose bytes do not match the configured digest
 
@@ -213,9 +213,9 @@ unambiguously pinned or verified, preflight SHALL terminate before installation.
 
 ---
 
-### Requirement: All-in-One Master VPS Installation Verification
+### Requirement: All-in-One Panel VPS Installation Verification
 
-After running `gowave-auto.sh install` on the Master VPS, the runner SHALL verify: exit code 0; Panel binary
+After running `gowave-auto.sh install` on the Panel VPS, the runner SHALL verify: exit code 0; Panel binary
 version matches configuration; required systemd services are active; Panel and Node listeners are on correct
 ports; NGINX listens on port 443; TLS certificates exist with correct SAN and valid chain; a local mTLS health
 check succeeds; the Panel's own update helper is armed; and `gowave-auto.sh health` returns `HEALTHY`.
@@ -223,27 +223,27 @@ check succeeds; the Panel's own update helper is armed; and `gowave-auto.sh heal
 #### Scenario: Panel service active and API ready
 
 - **GIVEN** `gowave-auto.sh install` completed with exit code 0
-- **WHEN** the runner verifies Master installation
+- **WHEN** the runner verifies Panel installation
 - **THEN** `gowave.service` is active, Panel responds to an authenticated API call at `127.0.0.1:3000`,
   and the same HTTPS endpoint is reachable from the Control Machine through NGINX on port 443
 
 #### Scenario: Installer TLS/SNI probe trusts only the per-run CA bundle
 
 - **GIVEN** `ACME_MODE=staging` and the runner has validated the D9 mode-specific CA bundle
-- **WHEN** `gowave-auto.sh install` runs `verify_public_tls_sni` on Master
+- **WHEN** `gowave-auto.sh install` runs `verify_public_tls_sni` on Panel
 - **THEN** the runner stages that bundle in a root-only `/run` file and supplies `GOWAVE_TLS_CA_FILE`; the probe uses `-CAfile`, `-verify_return_error`, and `-verify_hostname`, so the staging certificate succeeds without adding Staging roots to `/etc/ssl/certs`; an untrusted test CA fails; the temporary bundle is removed on success or failure
 
 #### Scenario: Credentials file has correct permissions and content
 
 - **GIVEN** install completed successfully
-- **WHEN** the runner checks `/root/gowave-credentials.txt` via SSH on Master
+- **WHEN** the runner checks `/root/gowave-credentials.txt` via SSH on Panel
 - **THEN** owner is root, mode is `0600`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `SCOPED_API_TOKEN` are
   present, and no credential values appear in runner logs or reports
 
-#### Scenario: Master services active and listeners correct
+#### Scenario: Panel services active and listeners correct
 
 - **GIVEN** `gowave-auto.sh install` completed with exit code 0
-- **WHEN** the runner checks systemd service status, port listeners and the in-panel update helper on Master
+- **WHEN** the runner checks systemd service status, port listeners and the in-panel update helper on Panel
 - **THEN** `gowave.service`, `gowave-node.service`, `nginx.service`, and `fail2ban.service` are all active;
   Panel listens on `127.0.0.1:3000`, Node on `3002`, and NGINX publicly on `443`; both
   `gowave-update.service` and `gowave-update.path` exist, the path unit is enabled and active over a
@@ -252,36 +252,36 @@ check succeeds; the Panel's own update helper is armed; and `gowave-auto.sh heal
 
 #### Scenario: TLS certificate valid and shortUuid retrievable
 
-- **GIVEN** Master installation completed with exit code 0
+- **GIVEN** Panel installation completed with exit code 0
 - **WHEN** the runner verifies certificates and retrieves the default user identity
-- **THEN** TLS certificates for `MASTER_PANEL_DOMAIN` and `MASTER_REALITY_DOMAIN` have correct SAN and valid
+- **THEN** TLS certificates for `PANEL_PANEL_DOMAIN` and `PANEL_REALITY_DOMAIN` have correct SAN and valid
   chain; `shortUuid` is retrieved via `GET /api/users/by-username/default-user` or confirmed from `state.json`
   — it is NOT read from `/root/gowave-credentials.txt`
 
 ---
 
-### Requirement: Effective Panel service policy on the Master
+### Requirement: Effective Panel service policy on the Panel
 
-The live runner SHALL verify the running Panel's effective sandbox and database permissions after fresh installation on the Master in All-in-One and Multi-Node deployments. The equivalent Podman probe SHALL run in both topologies. The live probe SHALL NOT trigger an update.
+The live runner SHALL verify the running Panel's effective sandbox and database permissions after fresh installation on the Panel in All-in-One and Multi-Node deployments. The equivalent Podman probe SHALL run in both topologies. The live probe SHALL NOT trigger an update.
 
-#### Scenario: Master reports the effective service policy
+#### Scenario: Panel reports the effective service policy
 
-- **GIVEN** a fresh Master installation completed with exit code 0
-- **WHEN** the runner reads `systemctl show gowave.service` on Master and stats `/opt/gowave/gowave.db`
+- **GIVEN** a fresh Panel installation completed with exit code 0
+- **WHEN** the runner reads `systemctl show gowave.service` on Panel and stats `/opt/gowave/gowave.db`
 - **THEN** the service is active, `ProtectSystem` is `strict`, `ProtectHome`, `PrivateDevices`, `PrivateTmp`, `NoNewPrivileges`, `MemoryDenyWriteExecute`, `ProtectKernelTunables`, `ProtectKernelModules`, `ProtectControlGroups`, `RestrictSUIDSGID` and `LockPersonality` are `yes`, `UMask` is `0077`, `CapabilityBoundingSet` is `cap_net_bind_service`, and `ReadWritePaths` includes `/opt/gowave` without a broader writable exception
 - **AND** no `gowave.service.d/90-unprivileged.conf` exists and the database is `0600 gowave:gowave`
 
-### Requirement: Distributed Worker VPS Deployment Verification
+### Requirement: Distributed Node VPS Deployment Verification
 
-After `gowave-auto.sh node add worker-1`, the runner SHALL verify successful registration,
-pinned SSH host identity, active Worker services, valid certificates, passing `nginx -t`, and absence of
-`SECRET_KEY` from the complete Master-side descendant argv trace covering both `execve` and `execveat`.
-This trace does not observe remote Worker processes beyond the SSH boundary.
+After `gowave-auto.sh node add node-1`, the runner SHALL verify successful registration,
+pinned SSH host identity, active Node services, valid certificates, passing `nginx -t`, and absence of
+`SECRET_KEY` from the complete Panel-side descendant argv trace covering both `execve` and `execveat`.
+This trace does not observe remote Node processes beyond the SSH boundary.
 
 #### Scenario: SECRET_KEY is absent from a complete process argv trace
 
-- **GIVEN** `gowave-auto.sh node add` is executing the SSH remote deployment on Master
-- **WHEN** the runner traces the local Master-side descendant process tree (including the local SSH client)
+- **GIVEN** `gowave-auto.sh node add` is executing the SSH remote deployment on Panel
+- **WHEN** the runner traces the local Panel-side descendant process tree (including the local SSH client)
   with
   `strace -f -v -s N -e trace=execve,execveat`, where `N=32 * os.sysconf("SC_PAGE_SIZE")`
 - **THEN** the observer exits successfully, every `argv` vector and string is complete, the scanner parses
@@ -305,76 +305,76 @@ This trace does not observe remote Worker processes beyond the SSH boundary.
   and no strace omission marker. Any omitted element or ambiguous parse makes acceptance FAIL and the live
   observation INCOMPLETE
 
-#### Scenario: Worker node registered and connected in Panel
+#### Scenario: Node registered and connected in Panel
 
-- **GIVEN** Worker deployment completed with exit code 0
+- **GIVEN** Node deployment completed with exit code 0
 - **WHEN** the runner polls `GET /api/nodes` with bounded timeout up to `NODE_READY_TIMEOUT`
-- **THEN** a node named `worker-1` with address `WORKER_IP` and port `3002` appears with `isConnected: true`
+- **THEN** a node named `node-1` with address `NODE_IP` and port `3002` appears with `isConnected: true`
 
-#### Scenario: Worker deployment details verified
+#### Scenario: Node deployment details verified
 
-- **GIVEN** Worker deployment completed with exit code 0
-- **WHEN** the runner audits the Worker node state
+- **GIVEN** Node deployment completed with exit code 0
+- **WHEN** the runner audits the Node state
 - **THEN** installer commit matches configuration; Node binary version matches `GOWAVE_NODE_VERSION`;
   deploy hook exists and is executable; cover-reality assets are present with SHA256 matching transmitted
-  payload; `nginx -t` passes on Worker
+  payload; `nginx -t` passes on Node
 
 ---
 
-### Requirement: Public mTLS Control Plane Verification (Master → Worker)
+### Requirement: Public mTLS Control Plane Verification (Panel → Node)
 
-The runner SHALL verify public mTLS 1.3 control-plane connectivity from Master to Worker:3002 using
-credentials extracted via `modules/node.sh:extract_secret_key` on Master. All Worker:3002 probes MUST originate
-from Master. The runner SHALL independently report cryptographic validation, TLS handshake, HTTP health, and
+The runner SHALL verify public mTLS 1.3 control-plane connectivity from Panel to Node:3002 using
+credentials extracted via `modules/node.sh:extract_secret_key` on Panel. All Node:3002 probes MUST originate
+from Panel. The runner SHALL independently report cryptographic validation, TLS handshake, HTTP health, and
 authenticated Panel connectivity using existing verifier markers.
 
 #### Scenario: Existing verifier succeeds with valid credentials
 
-- **GIVEN** Worker is deployed and `gowave-node.service` is active
-- **WHEN** Master obtains the already-Base64-encoded value from `modules/node.sh:extract_secret_key` and runs
-  `modules/verify_node_mtls.py --host WORKER_IP --port 3002 --mode full` with that value unchanged on stdin
+- **GIVEN** Node is deployed and `gowave-node.service` is active
+- **WHEN** Panel obtains the already-Base64-encoded value from `modules/node.sh:extract_secret_key` and runs
+  `modules/verify_node_mtls.py --host NODE_IP --port 3002 --mode full` with that value unchanged on stdin
 - **THEN** the verifier performs exactly one Base64 decode and emits `Payload cryptographic verification PASSED` before the socket attempt, then (on a successful handshake) `Handshake SUCCESS: TLSv1.3 negotiated` and `Node response: <status line>`; the runner MUST NOT Base64-encode the extractor output again and records these exact observations without logging the payload or derived SNI
 
 #### Scenario: HTTP 200 is distinguished from HTTP 401
 
 - **GIVEN** TLS 1.3 and the HKDF-derived SNI handshake succeeded
 - **WHEN** the Node health endpoint responds
-- **THEN** HTTP 200 sets `WORKER_HTTP_HEALTH_PASS`; HTTP 401 records `MTLS_HANDSHAKE_PASS` but does NOT set HTTP health or authenticated control-plane success
+- **THEN** HTTP 200 sets `NODE_HTTP_HEALTH_PASS`; HTTP 401 records `MTLS_HANDSHAKE_PASS` but does NOT set HTTP health or authenticated control-plane success
 
-#### Scenario: Panel-to-Worker authenticated connectivity is independently verified
+#### Scenario: Panel-to-Node authenticated connectivity is independently verified
 
 - **GIVEN** the local mTLS verifier completed
 - **WHEN** the runner checks the real Panel's node state and authenticated connectivity through the documented Panel API
-- **THEN** `PANEL_WORKER_AUTH_PASS` is set only when the Panel reports the Worker connected; a local 401 response MUST NOT be treated as proof of Panel authentication
+- **THEN** `PANEL_NODE_AUTH_PASS` is set only when the Panel reports the Node connected; a local 401 response MUST NOT be treated as proof of Panel authentication
 
-#### Scenario: Untrusted client certificate rejected by Worker
+#### Scenario: Untrusted client certificate rejected by Node
 
-- **GIVEN** Worker Node is active and Master can reach Worker:3002
-- **WHEN** Master attempts TLS 1.3 with a self-signed client certificate not issued by the GoWave CA
-- **THEN** Worker rejects the client certificate during handshake and no HTTP handler is reached
+- **GIVEN** Node is active and Panel can reach Node:3002
+- **WHEN** Panel attempts TLS 1.3 with a self-signed client certificate not issued by the GoWave CA
+- **THEN** Node rejects the client certificate during handshake and no HTTP handler is reached
 
-#### Scenario: Absent client certificate rejected by Worker
+#### Scenario: Absent client certificate rejected by Node
 
-- **GIVEN** Worker Node requires mTLS
-- **WHEN** Master attempts TLS 1.3 without presenting a client certificate
-- **THEN** Worker rejects the handshake before the HTTP handler
+- **GIVEN** Node requires mTLS
+- **WHEN** Panel attempts TLS 1.3 without presenting a client certificate
+- **THEN** Node rejects the handshake before the HTTP handler
 
 #### Scenario: Mismatched client certificate and private key is classified as local failure
 
 - **GIVEN** the runner pairs a valid client certificate with a different private key
 - **WHEN** the existing `validate_payload_crypto()` validation path compares the certificate public key with the private key's derived public key through OpenSSL
-- **THEN** local cryptographic validation fails before any socket is opened; the runner records a client-side validation failure, not a remote Worker handshake rejection
+- **THEN** local cryptographic validation fails before any socket is opened; the runner records a client-side validation failure, not a remote Node handshake rejection
 
-#### Scenario: Untrusted Worker CA is classified as client-side server verification failure
+#### Scenario: Untrusted Node CA is classified as client-side server verification failure
 
 - **GIVEN** the runner has already derived the valid HKDF SNI and has a valid client certificate/key
-- **WHEN** Master connects with that same SNI and client identity but replaces only its server-trust store with one that does not contain the GoWave CA
-- **THEN** Master rejects the Worker certificate during server-certificate validation; the test isolates trust failure without changing SNI or client identity and is not reported as Worker rejecting the client
+- **WHEN** Panel connects with that same SNI and client identity but replaces only its server-trust store with one that does not contain the GoWave CA
+- **THEN** Panel rejects the Node certificate during server-certificate validation; the test isolates trust failure without changing SNI or client identity and is not reported as Node rejecting the client
 
 #### Scenario: Wrong SNI routing is measured without assuming a TLS alert
 
 - **GIVEN** the valid derived SNI and normal connection pass
-- **WHEN** Master connects using a deliberately incorrect SNI
+- **WHEN** Panel connects using a deliberately incorrect SNI
 - **THEN** the runner records the actual NGINX/default-route and TLS outcome; it MUST NOT assume that every wrong SNI necessarily produces a TLS handshake failure
 
 ### Requirement: TLS-aware Bounded Panel API Client
@@ -406,7 +406,7 @@ The runner SHALL verify the complete Panel API object graph against the real GoW
 
 #### Scenario: Two nodes and two config profiles with correct structure
 - **WHEN** the runner reads nodes and profiles on a newly installed clean pair
-- **THEN** `local-node` at `127.0.0.1:3002` and `worker-1` at `WORKER_IP:3002` have unique UUIDs, distinct profiles with valid computed JSON and five or six inbounds each. Worker client addressing remains `WORKER_DOMAIN` rather than its management tuple.
+- **THEN** `local-node` at `127.0.0.1:3002` and `node-1` at `NODE_IP:3002` have unique UUIDs, distinct profiles with valid computed JSON and five or six inbounds each. Node client addressing remains `NODE_DOMAIN` rather than its management tuple.
 
 ### Requirement: Real Subscription Delivery and User-Agent Policy
 The runner SHALL retrieve the default user's short UUID from the real Panel and fetch its Xray JSON and Mihomo YAML from public HTTPS. The runner SHALL validate both with real clients and check actual User-Agent response codes, not mocked responses.
@@ -429,130 +429,164 @@ The runner SHALL retrieve the default user's short UUID from the real Panel and 
 
 ### Requirement: UFW Firewall Isolation Verification
 
-The runner SHALL verify isolation of TCP/3002 on Master and Worker. A timeout alone is not sufficient evidence of UFW DROP. Each negative probe MUST be paired with a known-good positive probe to establish that the listener and route are functional. The runner SHALL inspect the effective UFW rules and, where available, rule counters or packet capture evidence on the target VPS.
+The runner SHALL verify isolation of TCP/3002 on Panel and Node. A timeout alone is not sufficient evidence of UFW DROP. Each negative probe MUST be paired with a known-good positive probe to establish that the listener and route are functional. The runner SHALL inspect the effective UFW rules and, where available, rule counters or packet capture evidence on the target VPS.
 
-#### Scenario: Worker allows Master and blocks Control Machine
+#### Scenario: Node allows Panel and blocks Control Machine
 
-- **GIVEN** Worker Node is active and a positive mTLS probe from Master succeeds
-- **WHEN** the runner records the source address seen by Worker for that successful connection and then probes Worker:3002 from Control Machine
-- **THEN** the observed Master source address matches the effective UFW allow rule; the Control Machine probe is blocked; and Worker-side UFW rule/counter or packet trace confirms the DROP path. The Worker MUST also observe the actual source address of the Control Machine probe and prove it differs from the allowed Master source. If the two source addresses are equal, this negative probe is `INCOMPLETE`, not a firewall PASS; a distinct external probe vantage is required
+- **GIVEN** Node is active and a positive mTLS probe from Panel succeeds
+- **WHEN** the runner records the source address seen by Node for that successful connection and then probes Node:3002 from Control Machine
+- **THEN** the observed Panel source address matches the effective UFW allow rule; the Control Machine probe is blocked; and Node-side UFW rule/counter or packet trace confirms the DROP path. The Node MUST also observe the actual source address of the Control Machine probe and prove it differs from the allowed Panel source. If the two source addresses are equal, this negative probe is `INCOMPLETE`, not a firewall PASS; a distinct external probe vantage is required
 
 #### Scenario: Negative probe is not misclassified
 
-- **GIVEN** a Control Machine connection to Worker:3002 fails
+- **GIVEN** a Control Machine connection to Node:3002 fails
 - **WHEN** the runner evaluates the result
-- **THEN** `Connection refused`, route failure, DNS failure, or timeout without a successful Master control probe and Worker-side firewall evidence MUST NOT count as firewall PASS; ambiguous evidence is `INCOMPLETE`
+- **THEN** `Connection refused`, route failure, DNS failure, or timeout without a successful Panel control probe and Node-side firewall evidence MUST NOT count as firewall PASS; ambiguous evidence is `INCOMPLETE`
 
-#### Scenario: Master local and external access are distinguished
+#### Scenario: Panel local and external access are distinguished
 
-- **GIVEN** Master Node is listening on loopback port 3002 and external isolation is configured
-- **WHEN** the runner probes loopback from Master and the public endpoint from Control Machine
+- **GIVEN** Panel Node is listening on loopback port 3002 and external isolation is configured
+- **WHEN** the runner probes loopback from Panel and the public endpoint from Control Machine
 - **THEN** loopback succeeds; the external probe is blocked; and the DROP rule/counter or packet trace is
-  collected on Master itself. Worker-side evidence MUST NOT be used to prove Master firewall behavior.
+  collected on Panel itself. Node-side evidence MUST NOT be used to prove Panel firewall behavior.
 
 #### Scenario: IPv6 firewall isolation checked when enabled
 
 - **GIVEN** `ENABLE_IPV6=true` and valid AAAA routing are configured
 - **WHEN** runner repeats the positive and negative probes over IPv6
-- **THEN** the observed IPv6 source address matches the allowlist and the allowed Master probe succeeds;
-  the Control Machine probe is blocked with DROP evidence collected on the VPS being tested (Master or Worker).
+- **THEN** the observed IPv6 source address matches the allowlist and the allowed Panel probe succeeds;
+  the Control Machine probe is blocked with DROP evidence collected on the VPS being tested (Panel or Node).
 
-### Requirement: NGINX SNI Routing and REALITY Decoy Verification
+### Requirement: NGINX SNI Routing and REALITY Cover Verification
 
-The runner SHALL verify NGINX Stream routing behavior on port 443 for both Master and Worker. Expected
-routing: Panel/Worker SNI → `127.0.0.1:7443`; Reality SNI → `127.0.0.1:8443`; optional Vision SNI →
+The runner SHALL verify NGINX Stream routing behavior on port 443 for both Panel and Node. Expected
+routing: Panel/Node SNI → `127.0.0.1:7443`; Reality SNI → `127.0.0.1:8443`; optional Vision SNI →
 `127.0.0.1:8444`; default (unknown SNI) → `127.0.0.1:8443`. Generated NGINX config SHALL pass `nginx -t`.
 Cover-reality assets and fallbacks SHALL be present and PROXY protocol SHALL be correctly forwarded.
 
 #### Scenario: Panel HTTPS accessible with correct SNI
 
-- **GIVEN** Master NGINX is active and TLS certificate for `MASTER_PANEL_DOMAIN` is installed
-- **WHEN** HTTPS connection is made to `MASTER_IP:443` with SNI `MASTER_PANEL_DOMAIN`
+- **GIVEN** Panel NGINX is active and TLS certificate for `PANEL_PANEL_DOMAIN` is installed
+- **WHEN** HTTPS connection is made to `PANEL_IP:443` with SNI `PANEL_PANEL_DOMAIN`
 - **THEN** TLS terminates correctly, certificate is for the expected domain, Panel API health endpoint responds
 
-#### Scenario: REALITY decoy does not leak GoWave API content
+#### Scenario: REALITY cover does not leak GoWave API content
 
-- **GIVEN** REALITY decoy site is installed
-- **WHEN** an HTTPS request is made to the decoy endpoint with the REALITY domain SNI
+- **GIVEN** REALITY cover site is installed
+- **WHEN** an HTTPS request is made to the cover endpoint with the REALITY domain SNI
 - **THEN** the response contains the cover-reality site content, not GoWave Panel API responses or admin routes
 
 #### Scenario: REALITY fallback and cover-reality assets present
 
-- **GIVEN** NGINX is active on Master or Worker with REALITY SNI configured
+- **GIVEN** NGINX is active on Panel or Node with REALITY SNI configured
 - **WHEN** runner connects with the REALITY SNI but invalid REALITY client parameters and checks asset presence
-- **THEN** REALITY fallback returns a decoy site response; a unique cover-reality site marker file is accessible;
+- **THEN** REALITY fallback returns a cover site response; a unique cover-reality site marker file is accessible;
   unknown SNI routes per NGINX + Xray REALITY fallback logic without returning GoWave API content
 
-#### Scenario: Optional Vision SNI routing and decoy fallback
+#### Scenario: Optional Vision SNI routing and cover fallback
 
 - **GIVEN** both Vision domains are configured and NGINX Stream is active
 - **WHEN** runner connects with vision domain SNI using a non-VLESS HTTP probe
-- **THEN** traffic routes to loopback port 8444 and falls back to loopback port 9444 returning decoy site content via PROXY protocol
+- **THEN** traffic routes to loopback port 8444 and falls back to loopback port 9444 returning cover site content via PROXY protocol
 
 ---
 
 ### Requirement: Data Plane E2E Traffic Through All VPN Endpoints
-The runner SHALL exercise each provisioned endpoint independently using the real pinned Xray and Mihomo clients and actual subscriptions. It SHALL verify client egress and target ingress, including UDP/443 for Hysteria2. A fresh pair has twenty, twenty-two or twenty-four mandatory cases according to the independently enabled Vision inbounds. Syntax checks do not count.
+
+The runner SHALL exercise each provisioned endpoint independently with the real pinned Xray and Mihomo clients and actual subscriptions, verifying client egress and target ingress, including UDP/443 for Hysteria2. A fresh pair has twenty, twenty-two or twenty-four mandatory cases by Vision inbounds. A UDP case whose measured path is not direct SHALL be INCOMPLETE with a path reason and MUST NOT be PASS; packets reaching the other host stay FAIL. Syntax checks do not count.
 
 #### Scenario: All active logical endpoints are exercised by both clients
+
 - **WHEN** the runner executes the traffic phase
-- **THEN** Xray and Mihomo independently test the expected endpoint inventory including Hysteria2 and use the configured REALITY fingerprint for REALITY. Every case must pass for overall `PASS`.
+- **THEN** Xray and Mihomo independently test the expected endpoint inventory including Hysteria2 and use the configured REALITY fingerprint for REALITY
+- **AND** every case is measured, and `PASS` requires the measured path of its target to be direct
 
 #### Scenario: Tunnel setup tolerates one cold resolver stall
+
 - **WHEN** a client resolves a target without a cached answer
 - **THEN** its curl connect budget is at least half of `TRAFFIC_TIMEOUT` and never below ten seconds.
 
 #### Scenario: Clients are the cores deployed by Panel and Node
+
 - **WHEN** the traffic phase runs
 - **THEN** it exercises exactly the pinned `XRAY_CLIENT_VERSION` and `MIHOMO_CLIENT_VERSION`, without substitute binaries.
 
-#### Scenario: Xray runtime request traverses the selected Master endpoint
-- **WHEN** real Xray sends an HTTPS request through the selected Master subscription outbound via local SOCKS5
-- **THEN** it succeeds, matches expected egress or its documented direct-egress baseline, and increases attributable Master ingress during the request window.
+#### Scenario: Xray runtime request traverses the selected Panel endpoint
+
+- **WHEN** real Xray sends an HTTPS request through the selected Panel subscription outbound via local SOCKS5
+- **THEN** it succeeds, matches expected egress or its documented direct-egress baseline, and increases attributable Panel ingress during the request window.
 
 #### Scenario: Mihomo runtime configuration is isolated on Control Machine
+
 - **WHEN** the runner prepares its Mihomo config
 - **THEN** it retains proxy definitions and routing rules, assigns collision-free loopback-only listeners, checks `allow-lan: false` and refuses non-loopback control binding.
 
-#### Scenario: Mihomo runtime request traverses the selected Master endpoint
-- **WHEN** real Mihomo sends the request through the selected Master subscription proxy
-- **THEN** it succeeds with verified egress and attributable Master ingress.
+#### Scenario: Mihomo runtime request traverses the selected Panel endpoint
 
-#### Scenario: Xray runtime request traverses the selected Worker endpoint
-- **WHEN** real Xray sends the request through the selected Worker subscription outbound
-- **THEN** it succeeds with expected Worker egress or its documented direct-egress baseline, attributable Worker ingress and no corresponding Master ingress.
+- **WHEN** real Mihomo sends the request through the selected Panel subscription proxy
+- **THEN** it succeeds with verified egress and attributable Panel ingress.
 
-#### Scenario: Mihomo runtime request traverses the selected Worker endpoint
-- **WHEN** real Mihomo sends the request through the selected Worker subscription proxy
-- **THEN** it succeeds with verified egress, attributable Worker ingress and no corresponding Master ingress.
+#### Scenario: Xray runtime request traverses the selected Node endpoint
+
+- **WHEN** real Xray sends the request through the selected Node subscription outbound
+- **THEN** it succeeds with expected Node egress or its documented direct-egress baseline, attributable Node ingress and no corresponding Panel ingress.
+
+#### Scenario: Mihomo runtime request traverses the selected Node endpoint
+
+- **WHEN** real Mihomo sends the request through the selected Node subscription proxy
+- **THEN** it succeeds with verified egress, attributable Node ingress and no corresponding Panel ingress.
 
 #### Scenario: Staging and public CA chains are both trusted without bypass
+
 - **WHEN** Python, curl, Xray and Mihomo perform TLS requests in staging mode
 - **THEN** the scoped trust configuration validates a Let's Encrypt Staging endpoint and ordinary public CA endpoint, rejects an untrusted CA, and does not use `allowInsecure` or `skip-cert-verify`.
 
 #### Scenario: Xray TLS outbounds carry explicit Staging trust anchors
+
 - **WHEN** the runner prepares a TLS Xray outbound in staging mode
 - **THEN** it adds a `usage: verify` certificate entry for each pinned Staging root, leaves REALITY untouched, and never injects those anchors in production mode.
 
 #### Scenario: Staging CA material is pinned and reproducible
+
 - **WHEN** staging preflight loads the trust material from `tools/certs/letsencrypt-staging/`
 - **THEN** exactly the four official self-signed roots match their individual DER SHA-256 pins, no intermediate is trusted or downloaded, and mismatch or absence fails before remote mutation.
 
 #### Scenario: Production mode does not add Staging roots to trust
+
 - **WHEN** production trust is configured
 - **THEN** the bundle includes complete public roots, omits Staging roots and rejects Staging-only chains.
 
 #### Scenario: Ingress evidence is ambiguous
+
 - **WHEN** background traffic makes ingress attribution ambiguous
-- **THEN** that case is `INCOMPLETE`, not `PASS`.
+- **THEN** that case is `INCOMPLETE`, not `PASS`
+- **AND** a case whose captured packets came only from an address other than the one the target reports for the runner's SSH session is `INCOMPLETE` with the path reason, and the observed address is recorded
 
 #### Scenario: Data Plane is explicitly disabled
+
 - **WHEN** traffic verification or mandatory Mihomo testing is disabled
 - **THEN** skipped cases are recorded as `SKIP` and overall status cannot be `PASS`; with remaining phases passing it is `INCOMPLETE`.
 
 #### Scenario: One or more mandatory runtime cases fail
-- **WHEN** any mandatory Xray or Mihomo runtime case fails
-- **THEN** the corresponding case and overall status are `FAIL`.
+
+- **WHEN** any mandatory Xray or Mihomo runtime case fails on a direct path
+- **THEN** the corresponding case and overall status are `FAIL`
+- **AND** a case recorded `INCOMPLETE` for its path is not a failure of the product and does not by itself make the phase `FAIL`
+
+#### Scenario: A UDP case on a path that is not ours is unmeasured
+
+- **GIVEN** the measured path of the case's target is `blocked`, `relayed`, `undetermined` or `unknown`
+- **WHEN** the case's transport is UDP
+- **THEN** a `blocked` case is recorded `INCOMPLETE` with `udp_path_blocked` and no client request is issued for it
+- **AND** a `relayed`, `undetermined` or `unknown` case is run and recorded `INCOMPLETE` with its own reason whether the request succeeded or failed
+- **AND** a case whose packets reached the other host is `FAIL` regardless of the path verdict
+
+#### Scenario: An unmeasured traffic phase is re-measurable
+
+- **GIVEN** a traffic phase recorded `INCOMPLETE` whose non-`PASS` cases carry only path reasons
+- **WHEN** the operator re-runs that phase against the same run id, commit and configuration fingerprint
+- **THEN** the phase runs again and replaces its record, so a recovered path yields a measured verdict
+- **AND** a phase recorded `PASS` or `FAIL`, or a run identity that does not match, is still refused
 
 ### Requirement: Negative Scenario and Fault Injection Tests
 
@@ -575,30 +609,30 @@ execute guaranteed cleanup and post-case baseline verification.
 | **NEG-04**  | Preflight DNS    | Missing, incorrect or extra AAAA when `ENABLE_IPV6=true`, or any published AAAA when `ENABLE_IPV6=false` | Preflight terminates before remote execution; no remote mutation |
 | **NEG-05**  | ACME Install     | Certbot challenge failure (NXDOMAIN / blocked 80) | Installation aborts; services not marked healthy |
 | **NEG-06**  | NGINX Config     | Syntax corruption in `/etc/nginx/conf.d/*.conf` | `nginx -t` fails; runner blocks activation |
-| **NEG-07**  | Worker Node      | `systemctl stop gowave-node` on Worker | Panel detects offline; `isConnected` becomes `false` |
-| **NEG-08**  | Worker Node      | `systemctl start gowave-node` on Worker | Panel recovers; `isConnected` returns `true` |
+| **NEG-07**  | Node      | `systemctl stop gowave-node` on Node | Panel detects offline; `isConnected` becomes `false` |
+| **NEG-08**  | Node      | `systemctl start gowave-node` on Node | Panel recovers; `isConnected` returns `true` |
 | **NEG-09**  | Subscription     | Request without User-Agent header | Real Panel rejects with upstream policy code (e.g. 403) |
-| **NEG-10**  | mTLS Control     | Forged / self-signed client certificate | Worker TLS 1.3 rejects handshake before HTTP handler |
+| **NEG-10**  | mTLS Control     | Forged / self-signed client certificate | Node TLS 1.3 rejects handshake before HTTP handler |
 | **NEG-11**  | Backup Restore   | Corrupted archive header / invalid tar format | Preflight check rejects before mutating live files |
 | **NEG-12**  | Backup Restore   | SQLite DB file in archive corrupted | SQLite integrity check fails before replacing live DB |
-| **NEG-13**  | Worker Deploy    | SSH pipeline interrupted mid-execution | Master recovery journal does NOT enter `COMMITTED` |
-| **NEG-14**  | Worker Deploy    | `node add` claims a name `state.json` already holds for another address | Explicit fail-fast rejection before API mutation; no duplicate DB entities or hosts |
+| **NEG-13**  | Node Deploy    | SSH pipeline interrupted mid-execution | Panel recovery journal does NOT enter `COMMITTED` |
+| **NEG-14**  | Node Deploy    | `node add` claims a name `state.json` already holds for another address | Explicit fail-fast rejection before API mutation; no duplicate DB entities or hosts |
 | **NEG-15**  | Panel API Auth   | API request with expired or forged JWT | Panel returns 401 Unauthorized |
 
-#### Scenario: A registered Worker name claimed for another address is rejected without mutation (NEG-14)
+#### Scenario: A registered Node name claimed for another address is rejected without mutation (NEG-14)
 
-- **GIVEN** `worker-1` is registered in Master `state.json` for one address, and all associated API objects exist
-- **WHEN** `gowave-auto.sh node add worker-1` is invoked with the same name and a different address
+- **GIVEN** `node-1` is registered in Panel `state.json` for one address, and all associated API objects exist
+- **WHEN** `gowave-auto.sh node add node-1` is invoked with the same name and a different address
 - **THEN** the command exits nonzero with the existing-name rejection naming the address the record holds, before constructing `GoWaveClient` or issuing any Panel API request; `state.json` is unchanged and the existing single node, profile, hosts, and inbounds remain unchanged
 - **AND** the same name at the address the record already holds is the same node answering again — the retry the wizard re-enters — so it is accepted and keeps that node's uuid
 
 #### Scenario: Partial SSH deployment leaves no false COMMITTED journal state (NEG-13)
 
-- **GIVEN** SSH connection to Worker is interrupted mid-installation
-- **WHEN** the runner inspects the recovery journal on Master
+- **GIVEN** SSH connection to Node is interrupted mid-installation
+- **WHEN** the runner inspects the recovery journal on Panel
 - **THEN** journal state is NOT `COMMITTED`; it is in a failure or recovery-required state requiring operator
-  action before the Worker is considered registered
-- **AND** the recorded rollback removes the partial Panel entities and the Worker entry from `state.json`, leaving
+  action before the Node is considered registered
+- **AND** the recorded rollback removes the partial Panel entities and the Node entry from `state.json`, leaving
   its content equal to the pre-dispatch snapshot apart from the update timestamp, and releases the host mutation lock
 
 #### Scenario: Preflight, lifecycle, and protocol scenarios verified (NEG-01..NEG-10)
@@ -606,7 +640,7 @@ execute guaranteed cleanup and post-case baseline verification.
 - **GIVEN** isolated fixtures for NEG-01..NEG-04, an isolated ACME failure setup for NEG-05, and a confirmed disposable VPS for the live scenarios
 - **WHEN** runner executes NEG-01 through NEG-10 per the normative matrix
 - **THEN** each scenario terminates or fails at the expected boundary; NEG-07 and NEG-08 bound Panel
-  detection of Worker unavailability and reconnection within configured timeouts; NEG-10 rejects forged
+  detection of Node unavailability and reconnection within configured timeouts; NEG-10 rejects forged
   client certificate at TLS handshake before HTTP handler executes
 
 #### Scenario: Backup and restore negative scenarios verified (NEG-11, NEG-12)
@@ -648,7 +682,7 @@ while its recorded identity and digest still match. Unverifiable ownership requi
 
 #### Scenario: Pre-existing global deploy hook blocks installation safely
 
-- **GIVEN** Master or Worker already has a deploy hook at the managed path, including a symlink or non-regular object
+- **GIVEN** Panel or Node already has a deploy hook at the managed path, including a symlink or non-regular object
 - **WHEN** the runner performs disposable-baseline and hook-ownership preflight
 - **THEN** it fails before remote mutation and preserves the original path, target, bytes, owner, group, and mode
 
@@ -658,10 +692,10 @@ while its recorded identity and digest still match. Unverifiable ownership requi
 - **WHEN** a later installation failure triggers compensation
 - **THEN** rollback removes the hook only if the journal proves transaction ownership and the current identity/digest still match; a modified/replaced path is preserved and cleanup is marked incomplete
 
-#### Scenario: Uncatchable Worker termination is recovered before the next mutation
+#### Scenario: Uncatchable Node termination is recovered before the next mutation
 
-- **GIVEN** a previous Worker deployment was terminated by SIGKILL, kernel panic or power loss after writing an uncommitted transaction journal
-- **WHEN** the next authenticated Worker management or recovery entrypoint is invoked
+- **GIVEN** a previous Node deployment was terminated by SIGKILL, kernel panic or power loss after writing an uncommitted transaction journal
+- **WHEN** the next authenticated Node management or recovery entrypoint is invoked
 - **THEN** it discovers and reconciles the uncommitted journal before accepting any new mutation; if recovery cannot be fully verified, it rejects the new operation, retains the journal and reports INCOMPLETE
 
 #### Scenario: PRESERVE reports package-manager residuals without claiming OS baseline restoration
@@ -672,28 +706,28 @@ while its recorded identity and digest still match. Unverifiable ownership requi
 
 ### Requirement: Signal-Safe and Verifiable Transaction Compensation
 
-Worker deployment and Master orchestration SHALL provide crash/signal-safe, transaction-scoped compensation.
+Node deployment and Panel orchestration SHALL provide crash/signal-safe, transaction-scoped compensation.
 A cleanup attempt SHALL NOT be considered successful until each required resource has been verified against
 the ownership journal and pre-install baseline.
 
-#### Scenario: Worker deployment is interrupted by a signal
+#### Scenario: Node deployment is interrupted by a signal
 
-- **GIVEN** remote Worker deployment has mutated at least one resource and has not committed
+- **GIVEN** remote Node deployment has mutated at least one resource and has not committed
 - **WHEN** the remote shell receives HUP, INT or TERM
 - **THEN** it stops starting new mutations, persists interruption state, executes compensation exactly once,
   verifies the result, and exits nonzero; secret/temp-file cleanup alone is not sufficient
 
 #### Scenario: Remote rollback cannot claim success after a failed cleanup step
 
-- **GIVEN** the Worker rollback encounters a Certbot, filesystem, NGINX, systemd, UFW or sysctl cleanup error
-- **WHEN** the compensator reports its result to Master
+- **GIVEN** the Node rollback encounters a Certbot, filesystem, NGINX, systemd, UFW or sysctl cleanup error
+- **WHEN** the compensator reports its result to Panel
 - **THEN** it returns a versioned per-resource result with status INCOMPLETE, nonzero exit and retained
   recovery journal; exit zero and ROLLED_BACK are permitted only after all required final states are verified
 
-#### Scenario: Worker and Panel API rollback results are both required
+#### Scenario: Node and Panel API rollback results are both required
 
-- **GIVEN** Worker compensation succeeds but Panel API rollback fails, or vice versa
-- **WHEN** Master finalizes the failed node add transaction
+- **GIVEN** Node compensation succeeds but Panel API rollback fails, or vice versa
+- **WHEN** Panel finalizes the failed node add transaction
 - **THEN** it retains both recovery records, reports the overall operation as INCOMPLETE, and MUST NOT
   mark the transaction rolled back or committed until both sides are verified
 
@@ -721,7 +755,7 @@ Teardown is reported separately from test outcome; overall `PASS` requires the s
 
 - **GIVEN** `TEST_TEARDOWN_POLICY=RESTORE_SNAPSHOT`
 - **WHEN** configuration preflight validates the teardown policy
-- **THEN** both `MASTER_SNAPSHOT_ID` and `WORKER_SNAPSHOT_ID`, an absolute `SNAPSHOT_RESTORE_HOOK` path,
+- **THEN** both `PANEL_SNAPSHOT_ID` and `NODE_SNAPSHOT_ID`, an absolute `SNAPSHOT_RESTORE_HOOK` path,
   and `SNAPSHOT_RESTORE_HOOK_SHA256` MUST be supplied; the hook MUST be an absolute path to a non-symlink regular executable owned by the
   runner user or root, not group/world-writable, and its digest MUST match before the run and immediately before execution. Missing or invalid values fail
   preflight before remote modification.
@@ -731,7 +765,7 @@ Teardown is reported separately from test outcome; overall `PASS` requires the s
 - **GIVEN** preflight accepted both snapshot IDs and the SHA256-pinned external restore hook
 - **WHEN** teardown invokes the hook directly without a shell, passing JSON on stdin
 - **THEN** the request contains `schema_version: 1`, `action: "restore"`, `test_run_id`, and
-  `master`/`worker` objects containing `address` and `snapshot_id`; the hook exits zero and returns valid
+  `panel`/`node` objects containing `address` and `snapshot_id`; the hook exits zero and returns valid
   JSON with `schema_version: 1`, `status: "RESTORED"`, and matching `snapshot_id` plus `restored: true`
   for both hosts. Hook execution is bounded by `RESTORE_TIMEOUT`.
 
@@ -743,7 +777,7 @@ Teardown is reported separately from test outcome; overall `PASS` requires the s
 
 #### Scenario: Single-host snapshot reboot does not self-deadlock lock reacquisition
 
-- **GIVEN** only Master (or only Worker) is rebooted by the restore hook and the other VPS remains online with its original SSH lock-holder session
+- **GIVEN** only Panel (or only Node) is rebooted by the restore hook and the other VPS remains online with its original SSH lock-holder session
 - **WHEN** both hosts become reachable and the runner prepares the post-restore baseline check
 - **THEN** it closes/releases the surviving old holder before acquiring the pair again; the test proves no self-deadlock, both locks are held during baseline verification, and a competing controller winning either lock causes safe `TEARDOWN_FAILED`
 
@@ -765,13 +799,13 @@ Teardown is reported separately from test outcome; overall `PASS` requires the s
 
 The runner SHALL prevent concurrent mutating runs against either target VPS, including runs started from
 different Control Machines. It SHALL use a local process lock as a fast guard and authoritative kernel locks
-on both Master and Worker, held for the complete mutating operation. Remote locks SHALL be acquired in
+on both Panel and Node, held for the complete mutating operation. Remote locks SHALL be acquired in
 deterministic address order and MUST be held through dedicated SSH lock-holder sessions.
 
 #### Scenario: A second Control Machine cannot acquire an occupied VPS
 
 - **GIVEN** one runner holds the authoritative remote lock on either target VPS
-- **WHEN** another runner attempts a run against the same Master or Worker from another Control Machine
+- **WHEN** another runner attempts a run against the same Panel or Node from another Control Machine
 - **THEN** it fails before remote modification; a lock-file's mere existence is not treated as ownership
 
 #### Scenario: Loss of a remote lock-holder session fails closed
@@ -791,9 +825,9 @@ operator commands.
 
 #### Scenario: Existing management command is blocked while the E2E run owns the host
 
-- **GIVEN** the E2E runner holds the pair-wide lock on Master and Worker
+- **GIVEN** the E2E runner holds the pair-wide lock on Panel and Node
 - **WHEN** another session invokes gowave-auto.sh install, node add/rollback, domain-change,
-  channel switch, uninstall, backup restore, or Worker remote_payload/remote_rollback without the
+  channel switch, uninstall, backup restore, or Node remote_payload/remote_rollback without the
   active run's re-entrant lease
 - **THEN** the command fails before its first mutation; it cannot bypass the E2E lock by using a separate
   lock file or by not acquiring a lock
@@ -828,7 +862,7 @@ or persist credentials, tokens, or secret keys.
 
 #### Scenario: Partial mode cannot resume a different run or repeat completed installation
 
-- **GIVEN** preflight has created a stored run state for a specific repository commit, Master/Worker addresses
+- **GIVEN** preflight has created a stored run state for a specific repository commit, Panel/Node addresses
   and non-secret config identity
 - **WHEN** `install`, `verify`, `traffic`, `negative`, or `teardown` is invoked with the printed run ID
 - **THEN** the runner verifies the matching state and prerequisite phase statuses before remote modification;
@@ -844,7 +878,7 @@ or persist credentials, tokens, or secret keys.
 The runner SHALL write `result.json`, `junit.xml`, `summary.txt`, and structured diagnostics to `artifacts/live-vps/<TEST_RUN_ID>/`. Artifacts SHALL exclude credentials, `.env` values, private keys, passwords, scoped tokens, private subscription parameters, raw subscription identifiers, dashboard prefixes, raw HTTP requests and sensitive headers. Diagnostic collection SHALL export only explicitly allowed facts, not raw logs or command transcripts followed by redaction.
 
 #### Scenario: Redacted copy of credentials file
-- **GIVEN** diagnostics collection runs on Master
+- **GIVEN** diagnostics collection runs on Panel
 - **WHEN** the runner checks `/root/gowave-credentials.txt` for a diagnostic summary
 - **THEN** only known field names and presence or absence are recorded; no credential value appears in any artifact.
 
@@ -871,7 +905,7 @@ The runner SHALL use only `PASS`, `FAIL`, `SKIP`, `NOT_RUN`, `PARTIAL`, `INCOMPL
 
 #### Scenario: result.json schema fields present
 - **WHEN** a completed test run writes `result.json`
-- **THEN** it contains `test_run_id`, `repository_commit`, `started_at`, `finished_at`, `control_machine`, `master`, `worker`, `trust`, `results`, `traffic` and `overall`. Preserve platform, software version, installed-artifact and Node installer provenance, egress, trust and mandatory phase evidence. Traffic records every provisioned protocol, including Hysteria2, by node and Xray/Mihomo result. No secret, raw short UUID, subscription body or private key is included.
+- **THEN** it contains `test_run_id`, `repository_commit`, `started_at`, `finished_at`, `control_machine`, `panel`, `node`, `trust`, `results`, `traffic` and `overall`. Preserve platform, software version, installed-artifact and Node installer provenance, egress, trust and mandatory phase evidence. Traffic records every provisioned protocol, including Hysteria2, by node and Xray/Mihomo result. No secret, raw short UUID, subscription body or private key is included.
 
 ### Requirement: Local Operator Credential Bootstrap and Cleanup
 
@@ -895,9 +929,7 @@ revoke temporary keys after the run.
 
 ### Requirement: Per-Case Data-Plane Packet Evidence
 
-Each Xray and Mihomo request SHALL use simultaneous inbound packet captures on both VPS. PASS requires intended
-host ingress, zero matching ingress on the other host, and the expected egress IPv4. Missing evidence SHALL
-be INCOMPLETE; aggregate counters MUST NOT be a PASS fallback. PCAP files and payloads MUST NOT be persisted.
+Each Xray and Mihomo request SHALL use simultaneous inbound captures on both VPS. PASS requires intended-host ingress, zero matching ingress on the other host, and the expected egress IPv4. Missing evidence SHALL be INCOMPLETE; aggregate counters MUST NOT be a PASS fallback. PCAP files and payloads MUST NOT be persisted. A case recorded `FAIL` or `INCOMPLETE` SHALL carry what each capture produced, per side, and a missing summary SHALL be recorded as missing.
 
 #### Scenario: Selected VPS receives the proxy request
 
@@ -916,11 +948,17 @@ be INCOMPLETE; aggregate counters MUST NOT be a PASS fallback. PCAP files and pa
 #### Scenario: Traffic reaches the wrong VPS
 
 - **WHEN** the other VPS captures matching inbound packets during a proxy case
-- **THEN** the individual case MUST be FAIL even if the egress IPv4 matches the expected value
+- **THEN** the individual case MUST be FAIL even if the egress IPv4 matches the expected value, and even when the measured path verdict is `relayed`, `undetermined` or `unknown`
 
+#### Scenario: A non-PASS case carries the evidence its captures produced
+
+- **GIVEN** one request fails or is classified unmeasured while both captures were started
+- **WHEN** the case record is written
+- **THEN** it carries the packet counts, the expected source address and the observed other addresses of each capture side separately
+- **AND** a side whose capture returned no summary is recorded as missing, while a completed side keeps its counts
 ### Requirement: Local interactive operator entrypoint
 
-The system MUST provide a Linux local operator entrypoint that collects both targets' public IPv4 addresses, SSH ports, logins and hidden SSH passwords, the Master Panel and REALITY domains, the Worker NGINX and REALITY domains, and the ACME registration email. Exactly two Master domains and two Worker domains are required; each host's Vision domain is independently optional and adds only its own inbound.
+The system MUST provide a Linux local operator entrypoint that collects both targets' public IPv4 addresses, SSH ports, logins and hidden SSH passwords, the Panel and REALITY domains, the Node NGINX and REALITY domains, and the ACME registration email. Exactly two Panel domains and two Node domains are required; each host's Vision domain is independently optional and adds only its own inbound.
 
 #### Scenario: Five-domain input is validated before network access
 
@@ -1025,3 +1063,63 @@ A live-run failure caused by an absent prerequisite SHALL be recorded and exited
 - **GIVEN** a case whose signature or integrity check raises
 - **WHEN** the runner records the case
 - **THEN** the run fails, the case is named, and no case silently disappears from the report
+
+### Requirement: Startup advisory for a run that cannot measure everything
+
+The runner SHALL state whether its ACME mode makes delivered subscriptions untrusted to ordinary clients, printed before the first host contact, and, as soon as the path is measured and before any installing phase, what the UDP path to each target permits. Both statements SHALL lead `summary.txt` before the phase breakdown and SHALL be recorded in `result.json`. A production run with direct paths SHALL print one neutral line and no warning block.
+
+#### Scenario: A staging run announces untrusted links before any host contact
+
+- **WHEN** the operator starts a run with `ACME_MODE=staging`
+- **THEN** the first lines of the run state that links from this run will not be accepted by ordinary clients
+- **AND** that statement is printed before the first SSH connection to either target
+
+#### Scenario: The path statement follows the measurement
+
+- **WHEN** the UDP path has been measured in preflight
+- **THEN** its verdict is printed for each existing target before the install phase begins
+- **AND** a target that does not exist in the selected topology is not named
+
+#### Scenario: A production run with direct paths prints no warning block
+
+- **WHEN** the run's ACME mode is `production` and every target's UDP path measured direct
+- **THEN** the run prints one neutral condition line and no warning block
+
+#### Scenario: The advisory survives into the artifact
+
+- **WHEN** the run finishes in any status
+- **THEN** `summary.txt` carries both statements above its phase breakdown
+- **AND** `result.json` records the measured path verdicts, or states that no measurement was made
+
+
+### Requirement: Positive-control probe of the Hysteria2 UDP path
+
+The runner SHALL measure, per existing target and per Hysteria2 port, whether datagrams sent from the Control Machine arrive, capturing that port over UDP and a TCP control in one window. It SHALL report `arrived/direct`, `arrived/relayed` with the observed address, `blocked`, or `unknown` with a reason. `blocked` SHALL require a completed UDP summary, zero datagrams from the target-reported control address, and at least one control packet from that address; anything else is `unknown`.
+
+#### Scenario: Datagrams arrive from the control address
+
+- **GIVEN** the target reports the Control Machine's SSH source address
+- **WHEN** the UDP capture counts datagrams whose sources include that address
+- **THEN** the verdict is `arrived/direct` and the number sent and received is recorded
+- **AND** any other source address is recorded without changing the verdict
+
+#### Scenario: Datagrams arrive only through another address
+
+- **WHEN** the UDP capture counts datagrams and none of them came from the target-reported control address
+- **THEN** the verdict is `arrived/relayed` and the observed source address is recorded with it
+
+#### Scenario: The target reports no control address
+
+- **WHEN** the target does not report the Control Machine's address for the SSH session
+- **THEN** the verdict is `arrived/undetermined` and it is gated like `relayed`, never as direct
+
+#### Scenario: Datagrams are absent while the control arrives
+
+- **WHEN** the UDP capture completes with zero datagrams from the control address and the TCP capture counted at least one packet from that address
+- **THEN** the verdict is `blocked`, and both counts are recorded
+
+#### Scenario: The measurement itself cannot be trusted
+
+- **WHEN** the capture produces no summary, the Control Machine cannot send, or the only control packet came from another address
+- **THEN** the verdict is `unknown` with its reason and MUST NOT be reported as `blocked`
+- **AND** the verdict never changes a case verdict by itself

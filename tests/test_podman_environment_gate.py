@@ -245,10 +245,10 @@ def _damages(hosts):
         def evaluate(*_args, **_kwargs):
             status = {
                 "status": "FAIL",
-                "master_gate_errors": [],
-                "worker_gate_errors": [],
-                "master_baseline": {},
-                "worker_baseline": {},
+                "panel_gate_errors": [],
+                "node_gate_errors": [],
+                "panel_baseline": {},
+                "node_baseline": {},
             }
             status.update(overrides)
             return status
@@ -263,8 +263,8 @@ def _damages(hosts):
 
     def eligibility_that_loses_the_manifest(*args, **kwargs):
         status = _REAL_ELIGIBILITY(*args, **kwargs)
-        status["master_baseline"] = dict(status["master_baseline"])
-        status["worker_baseline"] = dict(status["worker_baseline"])
+        status["panel_baseline"] = dict(status["panel_baseline"])
+        status["node_baseline"] = dict(status["node_baseline"])
         return status
 
     def descending(_path, *anchors):

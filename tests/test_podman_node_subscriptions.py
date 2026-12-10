@@ -5,8 +5,8 @@
 rather than for a single node. What a case can get wrong here is not the YAML
 Mihomo parses — the shared subscription cases already cover that — but the
 wiring around it: which names the served list must dial, which SNI it must
-present, whether the client engines can resolve the Worker at all, and whether
-the inventory the Master publishes is really both nodes' rather than the
+present, whether the client engines can resolve the Node at all, and whether
+the inventory the Panel publishes is really both nodes' rather than the
 one-node default. Each of those turns a Working cluster into a subscription a
 client cannot use, so each is held here.
 """
@@ -37,10 +37,10 @@ class TestSubscriptionDomains(unittest.TestCase):
             FakePodman(), egress_resolvers=["192.0.2.53"], vision_domain=vision_domain,
         )
 
-    def _cluster(self, worker_vision_domain=None):
+    def _cluster(self, node_vision_domain=None):
         return topology.MultiNodeTopology(
             FakePodman(), egress_resolvers=["192.0.2.53"],
-            worker_vision_domain=worker_vision_domain,
+            node_vision_domain=node_vision_domain,
         )
 
     def test_the_single_node_dials_its_own_name_and_presents_its_reality_sni(self):
@@ -55,49 +55,49 @@ class TestSubscriptionDomains(unittest.TestCase):
         self.assertIn(topology.VISION_DOMAIN, domains["required_hosts"])
         self.assertIn(topology.VISION_DOMAIN, domains["required_snis"])
 
-    def test_the_cluster_requires_the_worker_beside_the_master(self):
+    def test_the_cluster_requires_the_node_beside_the_panel(self):
         domains = self._cluster().subscription_domains()
         self.assertEqual(domains["required_hosts"],
-                         {topology.PANEL_DOMAIN, topology.WORKER_DOMAIN})
+                         {topology.PANEL_DOMAIN, topology.NODE_DOMAIN})
         self.assertEqual(domains["required_snis"],
-                         {topology.REALITY_DOMAIN, topology.WORKER_REALITY_DOMAIN})
+                         {topology.REALITY_DOMAIN, topology.NODE_REALITY_DOMAIN})
         self.assertEqual(domains["allowed"], {
             topology.PANEL_DOMAIN, topology.REALITY_DOMAIN,
-            topology.WORKER_DOMAIN, topology.WORKER_REALITY_DOMAIN,
+            topology.NODE_DOMAIN, topology.NODE_REALITY_DOMAIN,
         })
 
-    def test_the_worker_vision_name_is_required_on_both_sides(self):
-        domains = self._cluster(topology.WORKER_VISION_DOMAIN).subscription_domains()
-        self.assertIn(topology.WORKER_VISION_DOMAIN, domains["required_hosts"])
-        self.assertIn(topology.WORKER_VISION_DOMAIN, domains["required_snis"])
-        self.assertIn(topology.WORKER_VISION_DOMAIN, domains["allowed"])
+    def test_the_node_vision_name_is_required_on_both_sides(self):
+        domains = self._cluster(topology.NODE_VISION_DOMAIN).subscription_domains()
+        self.assertIn(topology.NODE_VISION_DOMAIN, domains["required_hosts"])
+        self.assertIn(topology.NODE_VISION_DOMAIN, domains["required_snis"])
+        self.assertIn(topology.NODE_VISION_DOMAIN, domains["allowed"])
 
     def test_every_name_a_subscription_may_dial_is_pinned_in_the_client_engines(self):
         for host in (self._aio(), self._aio(topology.VISION_DOMAIN),
-                     self._cluster(), self._cluster(topology.WORKER_VISION_DOMAIN)):
+                     self._cluster(), self._cluster(topology.NODE_VISION_DOMAIN)):
             self.assertEqual(set(host.engine_hosts()), host.subscription_domains()["allowed"])
 
-    def test_the_worker_names_resolve_to_the_worker_not_the_master(self):
-        host = self._cluster(topology.WORKER_VISION_DOMAIN)
+    def test_the_node_names_resolve_to_the_node_not_the_panel(self):
+        host = self._cluster(topology.NODE_VISION_DOMAIN)
         hosts = host.engine_hosts()
-        for name in host.worker_domains():
-            self.assertEqual(hosts[name], str(host.plan.worker_ip),
-                             f"{name} pinned to the Master would make the client dial the wrong node")
-        for name in set(hosts) - host.worker_domains():
+        for name in host.node_domains():
+            self.assertEqual(hosts[name], str(host.plan.node_ip),
+                             f"{name} pinned to the Panel would make the client dial the wrong node")
+        for name in set(hosts) - host.node_domains():
             self.assertEqual(hosts[name], str(host.plan.target_ip))
-        self.assertNotEqual(host.plan.worker_ip, host.plan.target_ip)
+        self.assertNotEqual(host.plan.node_ip, host.plan.target_ip)
 
 
 class TestClusterSubscriptionInventory(unittest.TestCase):
-    """The Master publishes the squad's inbounds, so both nodes' profiles are served."""
+    """The Panel publishes the squad's inbounds, so both nodes' profiles are served."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
 
-    def _product(self, vision=False, worker_vision=False):
+    def _product(self, vision=False, node_vision=False):
         return multi_node.MultiNodeProduct(
-            FakePodman(), vision=vision, worker_vision=worker_vision,
+            FakePodman(), vision=vision, node_vision=node_vision,
         )
 
     def test_the_published_inventory_is_both_nodes_in_matrix_order(self):
@@ -105,14 +105,14 @@ class TestClusterSubscriptionInventory(unittest.TestCase):
         expected = [str(inbound["id"]) for inbound in matrix.inbounds(data, vision=False)] * 2
         product = self._product()
         self.assertEqual(
-            [str(inbound["id"]) for inbound in product.master.subscription_inbounds()],
+            [str(inbound["id"]) for inbound in product.panel.subscription_inbounds()],
             expected,
         )
 
     def test_the_published_inventory_matches_the_cluster_inbound_total(self):
         for flags in ((False, False), (True, False), (False, True), (True, True)):
             product = self._product(*flags)
-            self.assertEqual(product.master.subscription_inbound_count,
+            self.assertEqual(product.panel.subscription_inbound_count,
                              product.expected_inbound_total, flags)
 
     def test_the_protocol_split_follows_the_per_node_configuration(self):
@@ -124,7 +124,7 @@ class TestClusterSubscriptionInventory(unittest.TestCase):
         }
         for flags, counts in expected.items():
             product = self._product(*flags)
-            self.assertEqual(aio.subscription_protocol_counts(product.master), counts, flags)
+            self.assertEqual(aio.subscription_protocol_counts(product.panel), counts, flags)
 
     def test_the_single_node_product_keeps_its_own_inventory(self):
         product = aio.AioProduct(FakePodman())
@@ -139,22 +139,22 @@ class _ClusterHost(StubEngineHost):
 
     The domains are written out rather than recomputed: what a cluster must
     publish is the topology's rule, and it is covered above. What this double
-    answers is only "the case asked the host, and the host named the Worker".
+    answers is only "the case asked the host, and the host named the Node".
     """
 
     def subscription_domains(self):
         return {
             "allowed": {
                 topology.PANEL_DOMAIN, topology.REALITY_DOMAIN,
-                topology.WORKER_DOMAIN, topology.WORKER_REALITY_DOMAIN,
+                topology.NODE_DOMAIN, topology.NODE_REALITY_DOMAIN,
             },
-            "required_hosts": {topology.PANEL_DOMAIN, topology.WORKER_DOMAIN},
-            "required_snis": {topology.REALITY_DOMAIN, topology.WORKER_REALITY_DOMAIN},
+            "required_hosts": {topology.PANEL_DOMAIN, topology.NODE_DOMAIN},
+            "required_snis": {topology.REALITY_DOMAIN, topology.NODE_REALITY_DOMAIN},
         }
 
 
-class TestWorkerSubscriptionCases(unittest.TestCase):
-    """SUB-SERVED and SUB-B64 refuse a subscription that leaves the Worker out."""
+class TestNodeSubscriptionCases(unittest.TestCase):
+    """SUB-SERVED and SUB-B64 refuse a subscription that leaves the Node out."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -169,35 +169,35 @@ class TestWorkerSubscriptionCases(unittest.TestCase):
         product.host = _ClusterHost([engine_result(engine)])
         return product
 
-    def test_the_share_link_list_must_dial_the_worker(self):
+    def test_the_share_link_list_must_dial_the_node(self):
         product = self._product(engine_share_links())
         with self.assertRaises(AssertionError) as caught:
             aio.case_share_links(product)
-        self.assertIn(topology.WORKER_DOMAIN, str(caught.exception))
+        self.assertIn(topology.NODE_DOMAIN, str(caught.exception))
         self.assertIn("no link dials", str(caught.exception))
 
-    def test_the_share_link_list_must_present_the_worker_sni(self):
+    def test_the_share_link_list_must_present_the_node_sni(self):
         product = self._product(engine_share_links({
-            "hosts": [topology.PANEL_DOMAIN, topology.WORKER_DOMAIN],
+            "hosts": [topology.PANEL_DOMAIN, topology.NODE_DOMAIN],
         }))
         with self.assertRaises(AssertionError) as caught:
             aio.case_share_links(product)
-        self.assertIn(topology.WORKER_REALITY_DOMAIN, str(caught.exception))
+        self.assertIn(topology.NODE_REALITY_DOMAIN, str(caught.exception))
         self.assertIn("SNI", str(caught.exception))
 
     def test_a_list_dialling_both_nodes_is_accepted(self):
         product = self._product(engine_share_links({
-            "hosts": [topology.PANEL_DOMAIN, topology.WORKER_DOMAIN],
-            "snis": [topology.REALITY_DOMAIN, topology.WORKER_REALITY_DOMAIN],
+            "hosts": [topology.PANEL_DOMAIN, topology.NODE_DOMAIN],
+            "snis": [topology.REALITY_DOMAIN, topology.NODE_REALITY_DOMAIN],
         }))
         evidence = aio.case_share_links(product)
-        self.assertIn(topology.WORKER_DOMAIN, evidence["hosts"])
+        self.assertIn(topology.NODE_DOMAIN, evidence["hosts"])
 
-    def test_the_mihomo_yaml_must_address_the_worker(self):
+    def test_the_mihomo_yaml_must_address_the_node(self):
         product = self._product(engine_representations())
         with self.assertRaises(AssertionError) as caught:
             aio.case_subscriptions(product)
-        self.assertIn(topology.WORKER_DOMAIN, str(caught.exception))
+        self.assertIn(topology.NODE_DOMAIN, str(caught.exception))
         self.assertIn("Mihomo", str(caught.exception))
 
     def test_a_yaml_addressing_both_nodes_is_accepted(self):
@@ -205,13 +205,13 @@ class TestWorkerSubscriptionCases(unittest.TestCase):
         engine["mihomo"]["proxy_endpoints"] = [
             {"name": "REALITY", "type": "vless", "server": topology.PANEL_DOMAIN},
             {"name": "XHTTP", "type": "vless", "server": topology.PANEL_DOMAIN},
-            {"name": "WS", "type": "vless", "server": topology.WORKER_DOMAIN},
-            {"name": "TROJAN", "type": "trojan", "server": topology.WORKER_DOMAIN},
+            {"name": "WS", "type": "vless", "server": topology.NODE_DOMAIN},
+            {"name": "TROJAN", "type": "trojan", "server": topology.NODE_DOMAIN},
         ]
         product = self._product(engine)
         evidence = aio.case_subscriptions(product)
         self.assertEqual(evidence["mihomo_servers"],
-                         f"{topology.PANEL_DOMAIN},{topology.WORKER_DOMAIN}")
+                         f"{topology.NODE_DOMAIN},{topology.PANEL_DOMAIN}")
         self.assertEqual(evidence["short_uuid_length"], len(SHORT_UUID))
 
     def test_the_clash_subset_grows_with_the_cluster(self):
@@ -222,23 +222,23 @@ class TestWorkerSubscriptionCases(unittest.TestCase):
         data = matrix.load()
         cluster = (matrix.inbounds(data, vision=False) * 2)
         dials = engine_representations()["xray_json"]["dials"]
-        worker_dials = [dict(dial) for dial in dials]
-        for dial in worker_dials:
-            dial["tag"] = f"{dial['tag']}-worker"
-            dial["address"] = topology.WORKER_DOMAIN
-            dial["sni"] = (topology.WORKER_REALITY_DOMAIN
-                           if dial["sni"] == topology.REALITY_DOMAIN else topology.WORKER_DOMAIN)
+        node_dials = [dict(dial) for dial in dials]
+        for dial in node_dials:
+            dial["tag"] = f"{dial['tag']}-node"
+            dial["address"] = topology.NODE_DOMAIN
+            dial["sni"] = (topology.NODE_REALITY_DOMAIN
+                           if dial["sni"] == topology.REALITY_DOMAIN else topology.NODE_DOMAIN)
         records = [dict(record) for record in served_facts()["hosts"]["records"]]
-        worker_records = [dict(record) for record in records]
-        for record in worker_records:
-            record["remark"] = record["remark"].replace("@local-node", "@worker-1")
-            record["address"] = topology.WORKER_DOMAIN
-            record["sni"] = (topology.WORKER_REALITY_DOMAIN
-                             if record["sni"] == topology.REALITY_DOMAIN else topology.WORKER_DOMAIN)
+        node_records = [dict(record) for record in records]
+        for record in node_records:
+            record["remark"] = record["remark"].replace("@local-node", "@node-1")
+            record["address"] = topology.NODE_DOMAIN
+            record["sni"] = (topology.NODE_REALITY_DOMAIN
+                             if record["sni"] == topology.REALITY_DOMAIN else topology.NODE_DOMAIN)
         engine = engine_representations({
             "base64.link_count": 10,
             "xray_json.entries": 10,
-            "xray_json.dials": dials + worker_dials,
+            "xray_json.dials": dials + node_dials,
             "mihomo.proxies": 10,
             "mihomo.proxy_endpoints": [
                 {"name": "REALITY", "type": "vless", "server": topology.PANEL_DOMAIN},
@@ -246,17 +246,17 @@ class TestWorkerSubscriptionCases(unittest.TestCase):
                 {"name": "WS", "type": "vless", "server": topology.PANEL_DOMAIN},
                 {"name": "TROJAN", "type": "trojan", "server": topology.PANEL_DOMAIN},
                 {"name": "HYSTERIA2", "type": "hysteria2", "server": topology.PANEL_DOMAIN},
-                {"name": "REALITY-worker", "type": "vless", "server": topology.WORKER_DOMAIN},
-                {"name": "XHTTP-worker", "type": "vless", "server": topology.WORKER_DOMAIN},
-                {"name": "WS-worker", "type": "vless", "server": topology.WORKER_DOMAIN},
-                {"name": "TROJAN-worker", "type": "trojan", "server": topology.WORKER_DOMAIN},
-                {"name": "HYSTERIA2-worker", "type": "hysteria2", "server": topology.WORKER_DOMAIN},
+                {"name": "REALITY-node", "type": "vless", "server": topology.NODE_DOMAIN},
+                {"name": "XHTTP-node", "type": "vless", "server": topology.NODE_DOMAIN},
+                {"name": "WS-node", "type": "vless", "server": topology.NODE_DOMAIN},
+                {"name": "TROJAN-node", "type": "trojan", "server": topology.NODE_DOMAIN},
+                {"name": "HYSTERIA2-node", "type": "hysteria2", "server": topology.NODE_DOMAIN},
             ],
             "clash.proxies": 2,
             "singbox.outbounds": 10,
         })
         product = self._product(
-            engine, served_facts({"hosts.records": records + worker_records}),
+            engine, served_facts({"hosts.records": records + node_records}),
         )
         product.subscription_inbounds_override = cluster
         evidence = aio.case_subscriptions(product)
@@ -275,7 +275,7 @@ class TestNodeNames(unittest.TestCase):
     """Each node answers with its own names and its own egress address.
 
     A cluster serves the same transport/security pairs on both nodes, so these
-    three facts are the only thing that tells a Worker tuple from a Master one.
+    three facts are the only thing that tells a Node tuple from a Panel one.
     """
 
     def _aio(self, vision_domain=None):
@@ -283,10 +283,10 @@ class TestNodeNames(unittest.TestCase):
             FakePodman(), egress_resolvers=["192.0.2.53"], vision_domain=vision_domain,
         )
 
-    def _cluster(self, worker_vision_domain=None):
+    def _cluster(self, node_vision_domain=None):
         return topology.MultiNodeTopology(
             FakePodman(), egress_resolvers=["192.0.2.53"],
-            worker_vision_domain=worker_vision_domain,
+            node_vision_domain=node_vision_domain,
         )
 
     def test_the_single_node_answers_with_its_own_names(self):
@@ -298,35 +298,35 @@ class TestNodeNames(unittest.TestCase):
             )
             self.assertEqual(host.node_data_ip(node), str(host.plan.data_target_ip))
 
-    def test_the_single_node_refuses_to_stand_in_for_a_worker(self):
+    def test_the_single_node_refuses_to_stand_in_for_a_node(self):
         with self.assertRaises(topology.TopologyError) as caught:
-            self._aio().node_names("worker")
-        self.assertIn("has one node, not 'worker'", str(caught.exception))
+            self._aio().node_names("node")
+        self.assertIn("has one node, not 'node'", str(caught.exception))
         with self.assertRaises(topology.TopologyError):
-            self._aio().node_data_ip("worker")
+            self._aio().node_data_ip("node")
 
     def test_each_cluster_node_is_dialled_by_its_own_name(self):
         host = self._cluster()
-        self.assertEqual(host.node_names("master")["dial"], topology.PANEL_DOMAIN)
-        self.assertEqual(host.node_names("worker")["dial"], topology.WORKER_DOMAIN)
-        self.assertEqual(host.node_names("worker")["reality"], topology.WORKER_REALITY_DOMAIN)
+        self.assertEqual(host.node_names("panel")["dial"], topology.PANEL_DOMAIN)
+        self.assertEqual(host.node_names("node")["dial"], topology.NODE_DOMAIN)
+        self.assertEqual(host.node_names("node")["reality"], topology.NODE_REALITY_DOMAIN)
         self.assertEqual(host.node_names("")["dial"], topology.PANEL_DOMAIN,
-                         "an unnamed node is the Master, the one the Panel runs on")
+                         "an unnamed node is the Panel, the one the Panel runs on")
         with self.assertRaises(topology.TopologyError):
             host.node_names("edge")
 
     def test_each_cluster_node_leaves_from_its_own_address(self):
         host = self._cluster()
-        self.assertEqual(host.node_data_ip("master"), str(host.plan.data_target_ip))
-        self.assertEqual(host.node_data_ip("worker"), str(host.plan.data_worker_ip))
-        self.assertNotEqual(host.node_data_ip("master"), host.node_data_ip("worker"))
+        self.assertEqual(host.node_data_ip("panel"), str(host.plan.data_target_ip))
+        self.assertEqual(host.node_data_ip("node"), str(host.plan.data_node_ip))
+        self.assertNotEqual(host.node_data_ip("panel"), host.node_data_ip("node"))
         with self.assertRaises(topology.TopologyError):
             host.node_data_ip("edge")
 
-    def test_the_worker_vision_name_belongs_to_the_worker(self):
-        host = self._cluster(topology.WORKER_VISION_DOMAIN)
-        self.assertEqual(host.node_names("worker")["vision"], topology.WORKER_VISION_DOMAIN)
-        self.assertEqual(host.node_names("master")["vision"], "")
+    def test_the_node_vision_name_belongs_to_the_node(self):
+        host = self._cluster(topology.NODE_VISION_DOMAIN)
+        self.assertEqual(host.node_names("node")["vision"], topology.NODE_VISION_DOMAIN)
+        self.assertEqual(host.node_names("panel")["vision"], "")
 
 
 class TestMatrixExpectations(unittest.TestCase):
@@ -338,16 +338,16 @@ class TestMatrixExpectations(unittest.TestCase):
         product.outcome = topology.InstallOutcome(0, "", "", 1.0, "install")
         return product
 
-    def _cluster(self, vision_domain=None, worker_vision_domain=None):
+    def _cluster(self, vision_domain=None, node_vision_domain=None):
         return topology.MultiNodeTopology(
             FakePodman(), egress_resolvers=["192.0.2.53"],
-            vision_domain=vision_domain, worker_vision_domain=worker_vision_domain,
+            vision_domain=vision_domain, node_vision_domain=node_vision_domain,
         )
 
-    def test_the_master_reality_tuple_is_dialled_by_the_panel_name(self):
+    def test_the_panel_reality_tuple_is_dialled_by_the_panel_name(self):
         host = self._cluster()
         expectations = aio.matrix_expectations(
-            self._product(host), matrix.inbound(matrix.load(), "REALITY"), node="master",
+            self._product(host), matrix.inbound(matrix.load(), "REALITY"), node="panel",
         )
         self.assertEqual(expectations, {
             "server": topology.PANEL_DOMAIN,
@@ -355,32 +355,32 @@ class TestMatrixExpectations(unittest.TestCase):
             "source_ip": str(host.plan.data_target_ip),
         })
 
-    def test_the_worker_reality_tuple_is_dialled_by_the_worker_name(self):
+    def test_the_node_reality_tuple_is_dialled_by_the_node_name(self):
         host = self._cluster()
         expectations = aio.matrix_expectations(
-            self._product(host), matrix.inbound(matrix.load(), "REALITY"), node="worker",
+            self._product(host), matrix.inbound(matrix.load(), "REALITY"), node="node",
         )
         self.assertEqual(expectations, {
-            "server": topology.WORKER_DOMAIN,
-            "sni": topology.WORKER_REALITY_DOMAIN,
-            "source_ip": str(host.plan.data_worker_ip),
+            "server": topology.NODE_DOMAIN,
+            "sni": topology.NODE_REALITY_DOMAIN,
+            "source_ip": str(host.plan.data_node_ip),
         })
 
     def test_a_tls_tuple_presents_the_name_it_dials(self):
         host = self._cluster()
         expectations = aio.matrix_expectations(
-            self._product(host), matrix.inbound(matrix.load(), "XHTTP"), node="worker",
+            self._product(host), matrix.inbound(matrix.load(), "XHTTP"), node="node",
         )
-        self.assertEqual(expectations["server"], topology.WORKER_DOMAIN)
-        self.assertEqual(expectations["sni"], topology.WORKER_DOMAIN)
+        self.assertEqual(expectations["server"], topology.NODE_DOMAIN)
+        self.assertEqual(expectations["sni"], topology.NODE_DOMAIN)
 
     def test_the_vision_tuple_carries_its_own_name_on_both_sides(self):
-        host = self._cluster(worker_vision_domain=topology.WORKER_VISION_DOMAIN)
+        host = self._cluster(node_vision_domain=topology.NODE_VISION_DOMAIN)
         expectations = aio.matrix_expectations(
-            self._product(host), matrix.inbound(matrix.load(), "VISION"), node="worker",
+            self._product(host), matrix.inbound(matrix.load(), "VISION"), node="node",
         )
-        self.assertEqual(expectations["server"], topology.WORKER_VISION_DOMAIN)
-        self.assertEqual(expectations["sni"], topology.WORKER_VISION_DOMAIN)
+        self.assertEqual(expectations["server"], topology.NODE_VISION_DOMAIN)
+        self.assertEqual(expectations["sni"], topology.NODE_VISION_DOMAIN)
 
 
 class _NodeHost(StubEngineHost):
@@ -393,15 +393,15 @@ class _NodeHost(StubEngineHost):
         self.transfer = transfer or {}
 
     def node_names(self, node=""):
-        if node == "worker":
-            return {"dial": topology.WORKER_DOMAIN, "reality": topology.WORKER_REALITY_DOMAIN,
+        if node == "node":
+            return {"dial": topology.NODE_DOMAIN, "reality": topology.NODE_REALITY_DOMAIN,
                     "vision": ""}
-        if node in ("", "master"):
+        if node in ("", "panel"):
             return {"dial": self.panel_domain, "reality": self.reality_domain, "vision": ""}
         raise topology.TopologyError(f"the test cluster has no node {node!r}")
 
     def node_data_ip(self, node=""):
-        return str(self.plan.data_worker_ip if node == "worker" else self.plan.data_target_ip)
+        return str(self.plan.data_node_ip if node == "node" else self.plan.data_target_ip)
 
     def transfer_facts(self, engine, network, security, timeout=300, host="", expect_refusal=False):
         self.transfers.append((engine, network, security, host))
@@ -410,7 +410,7 @@ class _NodeHost(StubEngineHost):
         )
 
 
-class TestWorkerDataPlaneCase(unittest.TestCase):
+class TestNodeDataPlaneCase(unittest.TestCase):
     """MN-DP-<node>-<inbound>-<client>: the payload has to traverse that node."""
 
     def setUp(self):
@@ -433,23 +433,23 @@ class TestWorkerDataPlaneCase(unittest.TestCase):
     def _host(self, **overrides):
         return _NodeHost(
             [engine_result(engine_representations())],
-            transfer=self._worker_facts(**overrides),
+            transfer=self._node_facts(**overrides),
         )
 
-    def _worker_facts(self, **overrides):
+    def _node_facts(self, **overrides):
         facts = {
             "outbounds": 1,
             "engine": "xray",
             "tag": "proxy",
-            "server": topology.WORKER_DOMAIN,
+            "server": topology.NODE_DOMAIN,
             "network": "tcp",
             "security": "reality",
-            "sni": topology.WORKER_REALITY_DOMAIN,
+            "sni": topology.NODE_REALITY_DOMAIN,
             "status": 200,
             "delivered": True,
             "request_id_match": True,
             "body_match": True,
-            "source_ip": str(DATA_PLAN.data_worker_ip),
+            "source_ip": str(DATA_PLAN.data_node_ip),
             "connect_budget_seconds": traffic_probe.connect_budget_seconds(),
             "transfer_budget_seconds": traffic_probe.REQUEST_TIMEOUT_SECONDS,
             "reason": "",
@@ -457,53 +457,53 @@ class TestWorkerDataPlaneCase(unittest.TestCase):
         facts.update(overrides)
         return facts
 
-    def test_the_worker_tuple_is_dialled_named_and_attributed_to_the_worker(self):
+    def test_the_node_tuple_is_dialled_named_and_attributed_to_the_node(self):
         host = self._host()
         product = self._product(host)
         evidence = aio.case_data_plane(
-            product, matrix.inbound(matrix.load(), "REALITY"), "xray", node="worker",
+            product, matrix.inbound(matrix.load(), "REALITY"), "xray", node="node",
         )
-        self.assertEqual(host.transfers, [("xray", "tcp", "reality", topology.WORKER_DOMAIN)])
-        self.assertEqual(evidence["node"], "worker")
-        self.assertEqual(evidence["server"], topology.WORKER_DOMAIN)
-        self.assertEqual(evidence["sni"], topology.WORKER_REALITY_DOMAIN)
-        self.assertEqual(evidence["source_ip"], str(host.plan.data_worker_ip))
+        self.assertEqual(host.transfers, [("xray", "tcp", "reality", topology.NODE_DOMAIN)])
+        self.assertEqual(evidence["node"], "node")
+        self.assertEqual(evidence["server"], topology.NODE_DOMAIN)
+        self.assertEqual(evidence["sni"], topology.NODE_REALITY_DOMAIN)
+        self.assertEqual(evidence["source_ip"], str(host.plan.data_node_ip))
 
-    def test_the_worker_case_id_names_the_node(self):
+    def test_the_node_case_id_names_the_node(self):
         host = self._host()
         product = self._product(host)
         aio._data_plane_case(
-            product, matrix.inbound(matrix.load(), "REALITY"), "xray", node="worker",
+            product, matrix.inbound(matrix.load(), "REALITY"), "xray", node="node",
         )
         self.assertEqual(
-            list(product.data_plane_results), ["MN-DP-worker-REALITY-xray"],
+            list(product.data_plane_results), ["MN-DP-node-REALITY-xray"],
         )
-        self.assertEqual(product.data_plane_results["MN-DP-worker-REALITY-xray"], "PASS")
+        self.assertEqual(product.data_plane_results["MN-DP-node-REALITY-xray"], "PASS")
 
-    def test_a_worker_tuple_that_left_from_the_master_is_rejected(self):
+    def test_a_node_tuple_that_left_from_the_panel_is_rejected(self):
         host = self._host(source_ip=str(DATA_PLAN.data_target_ip))
         product = self._product(host)
         with self.assertRaises(AssertionError) as caught:
             aio.case_data_plane(
-                product, matrix.inbound(matrix.load(), "REALITY"), "xray", node="worker",
+                product, matrix.inbound(matrix.load(), "REALITY"), "xray", node="node",
             )
         self.assertIn("did not traverse the product", str(caught.exception))
 
-    def test_a_worker_tuple_served_under_the_master_sni_is_rejected(self):
+    def test_a_node_tuple_served_under_the_panel_sni_is_rejected(self):
         host = self._host(sni=topology.REALITY_DOMAIN)
         product = self._product(host)
         with self.assertRaises(AssertionError) as caught:
             aio.case_data_plane(
-                product, matrix.inbound(matrix.load(), "REALITY"), "xray", node="worker",
+                product, matrix.inbound(matrix.load(), "REALITY"), "xray", node="node",
             )
-        self.assertIn(topology.WORKER_REALITY_DOMAIN, str(caught.exception))
+        self.assertIn(topology.NODE_REALITY_DOMAIN, str(caught.exception))
 
-    def test_a_worker_tuple_the_probe_ran_on_the_master_outbound_is_rejected(self):
+    def test_a_node_tuple_the_probe_ran_on_the_panel_outbound_is_rejected(self):
         host = self._host(server=topology.PANEL_DOMAIN)
         product = self._product(host)
         with self.assertRaises(AssertionError) as caught:
             aio.case_data_plane(
-                product, matrix.inbound(matrix.load(), "REALITY"), "xray", node="worker",
+                product, matrix.inbound(matrix.load(), "REALITY"), "xray", node="node",
             )
         self.assertIn(f"dials {topology.PANEL_DOMAIN!r}", str(caught.exception))
 

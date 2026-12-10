@@ -68,7 +68,7 @@ class TestImplementationRegistry(unittest.TestCase):
             ("aio", {}),
             ("aio", {"vision": True}),
             ("multi-node", {}),
-            ("multi-node", {"vision": True, "worker_vision": True}),
+            ("multi-node", {"vision": True, "node_vision": True}),
         ):
             with self.subTest(topology=topology, **kwargs):
                 built = self.suite_ids(topology, **kwargs)
@@ -95,7 +95,7 @@ class TestImplementationRegistry(unittest.TestCase):
         self.assertEqual(
             self.registry["AIO-DP-REALITY-xray"]["aio"]["driver"], "aio:_data_plane_case",
         )
-        for node in ("master", "worker"):
+        for node in ("panel", "node"):
             with self.subTest(node=node):
                 self.assertEqual(
                     self.registry[f"MN-DP-{node}-REALITY-xray"]["multi-node"]["driver"],
@@ -460,7 +460,7 @@ class TestEntrypointRefusesAnUnknownSuite(unittest.TestCase):
                 executed["ran"] = True
                 return 0
 
-        def suite(podman, topology, distribution, vision=False, worker_vision=False, **kwargs):
+        def suite(podman, topology, distribution, vision=False, node_vision=False, **kwargs):
             return [Case("AIO-NOT-A-CASE", "aio", lambda context: {})]
 
         patchers = [
@@ -508,13 +508,14 @@ class TestJustifiedExclusions(unittest.TestCase):
     def entry(self, document, case_id):
         return next(case for case in document["cases"] if case["id"] == case_id)
 
-    def test_the_two_live_only_entries_state_their_limitation(self):
+    def test_every_live_only_entry_states_its_limitation(self):
         live_only = {
             case["id"]: case for case in self.document["cases"]
             if case["environment"] == "live-only"
         }
-        self.assertEqual(sorted(live_only), ["LOCAL-02", "TD-06"])
-        self.assertEqual(self.document["counts"]["live_only"], 2)
+        self.assertEqual(self.document["counts"]["live_only"], 14)
+        self.assertEqual(len(live_only), 14)
+        self.assertTrue({"LOCAL-02", "TD-06"} <= set(live_only))
         for case_id, case in live_only.items():
             self.assertEqual(case["runs_in"], ["live"], case_id)
             self.assertEqual(case["state"], "live-only", case_id)
@@ -522,10 +523,15 @@ class TestJustifiedExclusions(unittest.TestCase):
             self.assertTrue(case["live_only_reason"].strip(), case_id)
 
     def test_a_run_reports_the_exclusions_that_apply_to_its_topology(self):
+        live_only = {
+            case["id"] for case in self.document["cases"]
+            if case["environment"] == "live-only"
+        }
         one = self.exclusions("aio")
         both = self.exclusions("multi-node")
-        self.assertEqual(sorted(entry["id"] for entry in one), ["TD-06"])
-        self.assertEqual(sorted(entry["id"] for entry in both), ["LOCAL-02", "TD-06"])
+        self.assertEqual(sorted(entry["id"] for entry in one),
+                         sorted(live_only - {"LOCAL-02"}))
+        self.assertEqual(sorted(entry["id"] for entry in both), sorted(live_only))
         for entry in both:
             self.assertEqual(entry["environment"], "live-only")
             self.assertTrue(entry["requirement"])
@@ -641,10 +647,14 @@ class TestJustifiedExclusions(unittest.TestCase):
         self.assertEqual(status, 0)
         output = printed.getvalue()
         self.assertIn("justified exclusions (live-only, not executed here):", output)
+        live_only = {
+            case["id"] for case in self.document["cases"]
+            if case["environment"] == "live-only"
+        }
         for case_id in ("TD-06", "LOCAL-02"):
             self.assertIn(case_id, output)
         recorded = executed["context"].environment["justified_exclusions"]
-        self.assertEqual(sorted(entry["id"] for entry in recorded), ["LOCAL-02", "TD-06"])
+        self.assertEqual(sorted(entry["id"] for entry in recorded), sorted(live_only))
         by_id = {case["id"]: case for case in self.document["cases"]}
         for entry in recorded:
             self.assertEqual(
@@ -768,8 +778,8 @@ class TestScenarioClassification(unittest.TestCase):
 
     def test_every_live_scenario_is_classified_and_the_counts_agree(self):
         scenarios = catalog.parse_live_spec()
-        self.assertEqual(len(scenarios), 131)
-        self.assertEqual(len(self.table), 131)
+        self.assertEqual(len(scenarios), 143)
+        self.assertEqual(len(self.table), 143)
         counted = {"container": 0, "partial": 0, "live-only": 0}
         for scenario in scenarios:
             environment, note = catalog.classify(scenario.requirement, scenario.title, self.table)
