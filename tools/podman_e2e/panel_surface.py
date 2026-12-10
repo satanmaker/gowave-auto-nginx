@@ -247,7 +247,7 @@ def inbound_spec(entry: Dict[str, Any]) -> Dict[str, Any]:
     """The declaration a node's own applied config has to reproduce.
 
     Tag, protocol, port, transport, and security layer are read from the same
-    template the node loads, so they are the fields a Worker-side config can be
+    template the node loads, so they are the fields a Node-side config can be
     compared against field by field. ``rawInbound`` is deliberately absent: it
     carries the REALITY key material and the client credentials.
     """
@@ -264,7 +264,7 @@ def node_versions(value: Any) -> Dict[str, Any]:
     """What the node reported about itself, as the Panel stored it.
 
     The values arrive over the node's own heartbeat, so they are the Panel's
-    record of the Worker's self-report rather than a value the Panel computed.
+    record of the Node's self-report rather than a value the Panel computed.
     """
     versions = value if isinstance(value, dict) else {}
     return {
@@ -363,7 +363,7 @@ def surface(panel: Panel) -> Dict[str, Any]:
         "inbound_types": sorted({str(inbound.get("type", "")) for inbound in node_inbounds}),
         "inbound_ports": sorted({str(inbound.get("port", "")) for inbound in node_inbounds}),
         # Which node is which, and whether it is connected: a run with two nodes
-        # cannot prove "the Worker is online" from a total count alone.
+        # cannot prove "the Node is online" from a total count alone.
         "names": sorted(str(node.get("name", "")) for node in nodes),
         "endpoints": sorted(
             f"{node.get('address', '')}:{node.get('port', '')}" for node in nodes

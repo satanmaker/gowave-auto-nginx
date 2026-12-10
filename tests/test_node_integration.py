@@ -70,12 +70,12 @@ def capture_remote_script(directory, *command, extra_env=None) -> str:
     return capture.read_text()
 
 
-#: Takes the Worker's mutation lock the way the live runner's `RemotePairLock`
+#: Takes the Node's mutation lock the way the live runner's `RemotePairLock`
 #: does — an exclusive `flock` with the lease naming the holder published beside
 #: the lock — and then runs the finalizer in a process of its own. The holder
 #: stays the finalizer's parent so both live in one user namespace: a process in
 #: a child namespace cannot read the descriptor targets of one outside it, which
-#: would make the validator's own check fail for a reason the Worker never sees.
+#: would make the validator's own check fail for a reason the Node never sees.
 LOCK_HOLDER_DRIVER = """
 import fcntl, json, os, subprocess, sys
 lock_path, lease_path, holder_token, finalizer, result_path = sys.argv[1:6]
@@ -104,7 +104,7 @@ def run_rendered_finalizer(directory, transaction, lease_token, holder_token=Non
         render_dir, "remote_finalize", "127.0.0.1", "22", "root",
         extra_env={
             "ACME_TX_ID": transaction.name,
-            "GOWAVE_WORKER_LEASE_TOKEN": lease_token,
+            "GOWAVE_NODE_LEASE_TOKEN": lease_token,
         },
     )
     root_line = 'recovery_root="/var/lib/gowave-auto-nginx/recovery"'
@@ -126,7 +126,7 @@ def run_rendered_finalizer(directory, transaction, lease_token, holder_token=Non
         str(lock), str(lease), holder_token or lease_token, str(finalizer), str(result_path),
     ]
     if os.geteuid() != 0:
-        # The root guard is part of what the Worker runs, so the script is not
+        # The root guard is part of what the Node runs, so the script is not
         # relaxed for the test: holder and finalizer both run as uid 0 in a user
         # namespace, which keeps the validator's owner, liveness and descriptor
         # checks meaningful.
@@ -177,7 +177,7 @@ class TestNoDeadDeployHookCleanup(unittest.TestCase):
 
     `gowave-node-auto.sh` carried two byte-identical copies of
     `cleanup_deploy_hook_manifest`, one in the script and one inside the streamed
-    payload, and neither was called: a reader could believe the Worker removed a
+    payload, and neither was called: a reader could believe the Node removed a
     hook manifest that nothing there ever touched.
     """
 
@@ -185,7 +185,7 @@ class TestNoDeadDeployHookCleanup(unittest.TestCase):
         source = (REPO_ROOT / "gowave-node-auto.sh").read_text(encoding="utf-8")
         self.assertEqual(source.count("cleanup_deploy_hook_manifest"), 0)
 
-    def test_the_manifest_is_removed_by_the_master_rollback(self):
+    def test_the_manifest_is_removed_by_the_panel_rollback(self):
         nginx = (REPO_ROOT / "modules" / "nginx.sh").read_text(encoding="utf-8")
         self.assertIn("rollback_managed_deploy_hook()", nginx)
         self.assertIn('deploy-hook-manifest.json"', nginx)
@@ -196,7 +196,7 @@ class TestFloatingInstallerTempFile(unittest.TestCase):
 
     The branch runs the fetched installer with `bash "$tmp_inst"` under errexit
     inside a subshell: before this case the removal never ran on the one path
-    that matters — the failing install — and a script with the Worker secret in
+    that matters — the failing install — and a script with the Node secret in
     it stayed in /tmp.
     """
 
@@ -274,6 +274,24 @@ class TestFloatingInstallerTempFile(unittest.TestCase):
 
 
 class TestNodeIntegration(unittest.TestCase):
+    def test_node_transaction_helpers_match_in_all_three_payload_copies(self):
+        source = NODE_AUTO_SH.read_text(encoding="utf-8")
+        helpers = (
+            "node_mutation_targets", "node_ownership_record",
+            "node_targets_before_image", "node_targets_image",
+            "record_node_targets_before_image", "record_node_transaction_journal",
+            "restore_node_targets_before_image",
+        )
+        for helper in helpers:
+            with self.subTest(helper=helper):
+                bodies = re.findall(
+                    rf"^{helper}\(\) \{{.*?^\}}", source, re.MULTILINE | re.DOTALL,
+                )
+                self.assertEqual(len(bodies), 3)
+                self.assertEqual(len(set(bodies)), 1)
+        self.assertEqual(source.count("^node_install_"), 8)
+        self.assertEqual(source.count("GOWAVE-NODE-STAGE:"), 3)
+
     def test_recovery_directory_is_created_private_and_owned_by_caller(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             recovery_dir = Path(tmpdir) / "recovery"
@@ -509,44 +527,44 @@ class TestNodeIntegration(unittest.TestCase):
             self.assertIn("sport = :3002", content)
             self.assertNotIn("curl -k", content)
 
-    def test_worker_payload_contains_automated_compensation(self):
-        """Worker deployment must include automated compensating rollback on error."""
-        worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        self.assertIn("compensate_remote_worker", worker_script)
+    def test_node_payload_contains_automated_compensation(self):
+        """Node deployment must include automated compensating rollback on error."""
+        node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        self.assertIn("compensate_remote_node", node_script)
         # The ERR trap is the same guarded handler as a signal, because the
         # compensator returns the exit code it was given: called straight from
         # the trap it would re-enter and roll the host back twice.
-        self.assertIn("trap 'handle_error \"$?\"' ERR", worker_script)
+        self.assertIn("trap 'handle_error \"$?\"' ERR", node_script)
         # Both units are cleaned up by name from a loop that skips a unit the host
         # does not have, so the assertion names the loop rather than one stop line.
-        self.assertIn("for unit in gowave-node.service xray.service; do", worker_script)
-        self.assertIn('systemctl stop "$unit" 2>/dev/null || rollback_failed=1', worker_script)
+        self.assertIn("for unit in gowave-node.service xray.service; do", node_script)
+        self.assertIn('systemctl stop "$unit" 2>/dev/null || rollback_failed=1', node_script)
         # The service directory is no longer removed by a blanket rm: it comes
         # back from the transaction's before-image, so a path this install did
         # not write is not deleted by a rollback that never owned it.
-        self.assertIn('restore_worker_targets_before_image \\\n'
-                      '        "$host_root" "$(worker_targets_before_image "$state_root" '
+        self.assertIn('restore_node_targets_before_image \\\n'
+                      '        "$host_root" "$(node_targets_before_image "$state_root" '
                       '"$_ACME_TX_ID")" ||\n'
                       '        rollback_failed=1\n',
-                      worker_script)
-        self.assertNotIn("rm -rf /etc/systemd/system/gowave-node.service.d", worker_script)
-        self.assertIn("certbot delete --cert-name \"$worker_lineage\"", worker_script)
-        self.assertIn("swapoff /swapfile", worker_script)
-        self.assertIn("ufw delete allow proto tcp from \"$PANEL_IP\"", worker_script)
-        self.assertIn("local rollback_failed=0", worker_script)
-        self.assertIn("compensating rollback incomplete; one or more cleanup operations failed", worker_script)
-        self.assertIn('if [[ "$swap_is_inactive" -eq 1 ]]; then', worker_script)
-        self.assertIn('active_swaps=$(swapon --noheadings --raw --output NAME 2>/dev/null)', worker_script)
+                      node_script)
+        self.assertNotIn("rm -rf /etc/systemd/system/gowave-node.service.d", node_script)
+        self.assertIn("certbot delete --cert-name \"$node_lineage\"", node_script)
+        self.assertIn("swapoff /swapfile", node_script)
+        self.assertIn("ufw delete allow proto tcp from \"$PANEL_IP\"", node_script)
+        self.assertIn("local rollback_failed=0", node_script)
+        self.assertIn("compensating rollback incomplete; one or more cleanup operations failed", node_script)
+        self.assertIn('if [[ "$swap_is_inactive" -eq 1 ]]; then', node_script)
+        self.assertIn('active_swaps=$(swapon --noheadings --raw --output NAME 2>/dev/null)', node_script)
 
-        self.assertNotIn("Compensating rollback completed on worker host.", worker_script)
+        self.assertNotIn("Compensating rollback completed on node host.", node_script)
         self.assertIn(
-            'restore_acme_lineage "$_ACME_TX_ID" "${_WORKER_LINEAGE:-$WORKER_DOMAIN}" '
+            'restore_acme_lineage "$_ACME_TX_ID" "${_NODE_LINEAGE:-$NODE_DOMAIN}" '
             '"$state_root/recovery" "$host_root/etc/letsencrypt" 2>/dev/null || rollback_failed=1',
-            worker_script,
+            node_script,
         )
 
-    def test_worker_keeps_port_80_acme_vhost_for_renewal(self):
-        """Worker port-80 ACME vhost must survive issuance; deleting it makes renewal 404."""
+    def test_node_keeps_port_80_acme_vhost_for_renewal(self):
+        """Node port-80 ACME vhost must survive issuance; deleting it makes renewal 404."""
         script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
         funcs_start = script.index("cat <<'RUNNER_FUNCS'")
         payload = script[funcs_start:script.index("\nRUNNER_FUNCS\n", funcs_start)]
@@ -555,19 +573,19 @@ class TestNodeIntegration(unittest.TestCase):
         end = payload.index("\n}\n", start) + len("\n}\n")
         body = payload[start:end]
 
-        vhost = "/etc/nginx/conf.d/00-worker-acme-challenge.conf"
+        vhost = "/etc/nginx/conf.d/00-node-acme-challenge.conf"
         self.assertIn(f"cat > {vhost}", body)
         self.assertIn("location /.well-known/acme-challenge/ {", body)
         self.assertIn("root /var/www/gowave-acme;", body)
         self.assertNotIn(f"rm -f {vhost}", body)
         self.assertIn("return 301 https://\\$host\\$request_uri;", body)
 
-        inventory_start = payload.index("worker_mutation_targets() {")
+        inventory_start = payload.index("node_mutation_targets() {")
         inventory_end = payload.index("\n}\n", inventory_start) + len("\n}\n")
         self.assertIn(vhost, payload[inventory_start:inventory_end])
-        rollback_start = payload.index("compensate_remote_worker() {")
-        self.assertIn('restore_worker_targets_before_image \\\n'
-                      '        "$host_root" "$(worker_targets_before_image "$state_root" '
+        rollback_start = payload.index("compensate_remote_node() {")
+        self.assertIn('restore_node_targets_before_image \\\n'
+                      '        "$host_root" "$(node_targets_before_image "$state_root" '
                       '"$_ACME_TX_ID")" ||\n'
                       '        rollback_failed=1\n',
                       payload[rollback_start:])
@@ -576,8 +594,8 @@ class TestNodeIntegration(unittest.TestCase):
         uninstall = script[uninstall_start:script.index("\nROLLBACK_REMOTE_SCRIPT", uninstall_start)]
         self.assertIn(vhost, uninstall)
 
-    def test_worker_edge_https_vhost_pins_its_own_tls_versions(self):
-        """Worker Edge HTTPS must state ssl_protocols; inheriting a platform default
+    def test_node_edge_https_vhost_pins_its_own_tls_versions(self):
+        """Node Edge HTTPS must state ssl_protocols; inheriting a platform default
         would make the same product accept different versions per distribution."""
         script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
         funcs_start = script.index("cat <<'RUNNER_FUNCS'")
@@ -589,16 +607,16 @@ class TestNodeIntegration(unittest.TestCase):
         end = payload.index("\ncore_version_matches() {", start)
         body = payload[start:end]
 
-        self.assertIn("cat > /etc/nginx/conf.d/gowave-worker-https.conf", body)
-        vhost_start = body.index("cat > /etc/nginx/conf.d/gowave-worker-https.conf")
+        self.assertIn("cat > /etc/nginx/conf.d/gowave-node-https.conf", body)
+        vhost_start = body.index("cat > /etc/nginx/conf.d/gowave-node-https.conf")
         https = body[vhost_start:body.index("\nEOF\n", vhost_start)]
         self.assertIn("ssl_protocols TLSv1.2 TLSv1.3;", https)
         self.assertIn("ssl_ciphers HIGH:!aNULL:!MD5;", https)
-        self.assertIn("ssl_certificate $worker_live/fullchain.pem;", https)
+        self.assertIn("ssl_certificate $node_live/fullchain.pem;", https)
         self.assertNotIn("ssl_protocols TLSv1.3;", https)
 
-    def test_worker_edge_https_serves_cover_and_denies_management(self):
-        """The Worker primary is an ordinary website: the root and every known
+    def test_node_edge_https_serves_cover_and_denies_management(self):
+        """The Node primary is an ordinary website: the root and every known
         asset are the rendered cover site, an unknown path keeps the brand's own
         404 page, and no management or subscription path reaches a transport."""
         script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
@@ -610,33 +628,33 @@ class TestNodeIntegration(unittest.TestCase):
         body = payload[start:end]
         self.assertIn("Fatal: NGINX stream include could not be installed.", body)
         self.assertNotIn('echo "stream { include /etc/nginx/stream-enabled/*.conf; }" >>', body)
-        stream_start = body.index("cat > /etc/nginx/stream-enabled/gowave-worker-stream.conf")
+        stream_start = body.index("cat > /etc/nginx/stream-enabled/gowave-node-stream.conf")
         self.assertTrue(body[:stream_start].rstrip().endswith("_NGINX_CONFIGS_CREATED=1"))
-        for path in ("stream-enabled/gowave-worker-stream.conf", "conf.d/gowave-worker-https.conf",
-                     "conf.d/gowave-worker-decoy.conf", "conf.d/gowave-worker-vision-fallback.conf"):
+        for path in ("stream-enabled/gowave-node-stream.conf", "conf.d/gowave-node-https.conf",
+                     "conf.d/gowave-node-cover.conf", "conf.d/gowave-node-vision-fallback.conf"):
             self.assertIn(f"cat > /etc/nginx/{path} <<EOF || return 1", body)
-        vhost_start = body.index("cat > /etc/nginx/conf.d/gowave-worker-https.conf")
+        vhost_start = body.index("cat > /etc/nginx/conf.d/gowave-node-https.conf")
         https = body[vhost_start:body.index("\nEOF\n", vhost_start)]
 
         self.assertIn("root /var/www/gowave-auto-nginx/cover-reality;", https)
         self.assertIn("index index.html;", https)
         self.assertIn("error_page 404 /404.html;", https)
-        self.assertIn("location ^~ /api/ {\n        access_log /var/log/nginx/gowave-http-refusal.log gowave_worker_refusal;\n        return 444;\n    }", https)
+        self.assertIn("location ^~ /api/ {\n        access_log /var/log/nginx/gowave-http-refusal.log gowave_node_refusal;\n        return 444;\n    }", https)
         # conf.d is read in lexical order, so a format declared beside a vhost is
         # still unknown to a vhost file that sorts first: both formats live in a
         # file whose name sorts before every consumer, and no vhost repeats them.
-        self.assertNotIn("log_format gowave_worker_cover", https)
+        self.assertNotIn("log_format gowave_node_cover", https)
         formats_start = body.index(
-            "cat > /etc/nginx/conf.d/00-gowave-worker-log-formats.conf <<EOF || return 1"
+            "cat > /etc/nginx/conf.d/00-gowave-node-log-formats.conf <<EOF || return 1"
         )
         formats = body[formats_start:body.index("\nEOF\n", formats_start)]
         self.assertIn(
-            "log_format gowave_worker_cover 'cover \\$time_iso8601 \\$remote_addr \\$status';",
+            "log_format gowave_node_cover 'cover \\$time_iso8601 \\$remote_addr \\$status';",
             formats,
         )
-        self.assertIn("log_format gowave_worker_refusal 'refusal \\$status';", formats)
+        self.assertIn("log_format gowave_node_refusal 'refusal \\$status';", formats)
         self.assertLess(formats_start, vhost_start)
-        self.assertEqual(body.count("log_format gowave_worker_cover"), 1)
+        self.assertEqual(body.count("log_format gowave_node_cover"), 1)
         self.assertIn("error_log /dev/null;", https)
         self.assertIn("location / {\n        try_files \\$uri \\$uri/ =404;\n    }", https)
         self.assertNotIn("return 404;", https)
@@ -650,10 +668,10 @@ class TestNodeIntegration(unittest.TestCase):
 
     def test_standalone_remote_rollback_reports_non_acme_cleanup_failures(self):
         """Standalone rollback must fail if service, NGINX, hook, or scratch cleanup is incomplete."""
-        worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        remote_start = worker_script.index("cat <<'ROLLBACK_REMOTE_SCRIPT'")
-        remote_end = worker_script.index("\nROLLBACK_REMOTE_SCRIPT", remote_start)
-        rollback_script = worker_script[remote_start:remote_end]
+        node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        remote_start = node_script.index("cat <<'ROLLBACK_REMOTE_SCRIPT'")
+        remote_end = node_script.index("\nROLLBACK_REMOTE_SCRIPT", remote_start)
+        rollback_script = node_script[remote_start:remote_end]
 
         self.assertIn("rollback_failed=0", rollback_script)
         self.assertIn('systemctl stop "$unit" 2>/dev/null || rollback_failed=1', rollback_script)
@@ -688,9 +706,9 @@ class TestNodeIntegration(unittest.TestCase):
         self.assertIn('awk \'$3 == "443/tcp" { found=1 } END { exit !found }\'', rollback_script)
         self.assertNotIn("rollback_restore_failed", rollback_script)
 
-    def _run_worker_dot(self, body: str, env=None) -> subprocess.CompletedProcess:
+    def _run_node_dot(self, body: str, env=None) -> subprocess.CompletedProcess:
         script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        start = script.index("configure_worker_dot() {")
+        start = script.index("configure_node_dot() {")
         end = script.index("\n}\n", start) + len("\n}\n")
         prelude = (
             "set -euo pipefail\n"
@@ -701,25 +719,25 @@ class TestNodeIntegration(unittest.TestCase):
         return subprocess.run(["bash", "-c", prelude + body], capture_output=True, text=True,
                               env=env)
 
-    def test_worker_resolver_step_runs_before_the_nginx_download(self):
+    def test_node_resolver_step_runs_before_the_nginx_download(self):
         """The package transition is protected before the vendor download.
 
         A fresh Debian host loses DNS when `systemd-resolved` takes over
-        `/etc/resolv.conf`. The Worker therefore applies its policy before it
+        `/etc/resolv.conf`. The Node therefore applies its policy before it
         fetches the NGINX signing key, and the helper's own verified rollback
         is what lets a best-effort failure continue.
         """
-        worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        start = worker_script.index("setup_system_prereqs() {")
-        end = worker_script.index("\n}\n", start) + len("\n}\n")
-        body = worker_script[start:end]
-        self.assertEqual(body.count("configure_worker_dot"), 1)
-        self.assertLess(body.index("configure_worker_dot"), body.index("install_pinned_nginx"))
-        security_start = worker_script.index("configure_host_security() {")
-        security_end = worker_script.index("\nconfigure_firewall() {", security_start)
-        self.assertNotIn("configure_worker_dot", worker_script[security_start:security_end])
+        node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        start = node_script.index("setup_system_prereqs() {")
+        end = node_script.index("\n}\n", start) + len("\n}\n")
+        body = node_script[start:end]
+        self.assertEqual(body.count("configure_node_dot"), 1)
+        self.assertLess(body.index("configure_node_dot"), body.index("install_pinned_nginx"))
+        security_start = node_script.index("configure_host_security() {")
+        security_end = node_script.index("\nconfigure_firewall() {", security_start)
+        self.assertNotIn("configure_node_dot", node_script[security_start:security_end])
 
-    def test_a_failed_worker_resolver_step_blocks_the_nginx_download(self):
+    def test_a_failed_node_resolver_step_blocks_the_nginx_download(self):
         script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
         start = script.index("setup_system_prereqs() {")
         end = script.index("\n}\n", start) + len("\n}\n")
@@ -727,7 +745,7 @@ class TestNodeIntegration(unittest.TestCase):
             "set -euo pipefail\n"
             "apt-get() { :; }\n"
             "install_pinned_nginx() { printf 'nginx-installed\\n'; }\n"
-            "configure_worker_dot() { return \"${DOT_RC:-0}\"; }\n"
+            "configure_node_dot() { return \"${DOT_RC:-0}\"; }\n"
             + script[start:end]
             + "\nsetup_system_prereqs\n"
         )
@@ -739,8 +757,8 @@ class TestNodeIntegration(unittest.TestCase):
         self.assertNotEqual(blocked.returncode, 0)
         self.assertNotIn("nginx-installed", blocked.stdout)
 
-    def test_worker_dot_failure_stops_the_installation(self):
-        """Only a configured policy or a verified rollback may finish a Worker.
+    def test_node_dot_failure_stops_the_installation(self):
+        """Only a configured policy or a verified rollback may finish a Node.
 
         `configure_dot` returns 0 in those two cases, so a non-zero result is a
         `required` failure or an unproven rollback in either mode. The
@@ -751,50 +769,50 @@ class TestNodeIntegration(unittest.TestCase):
             dropin = Path(tmpdir) / "90-gowave-auto-nginx.conf"
             body = (
                 'configure_dot() { return 1; }\n'
-                f'if configure_worker_dot "{dropin}"; then echo "rc=0"; else echo "rc=$?"; fi\n'
+                f'if configure_node_dot "{dropin}"; then echo "rc=0"; else echo "rc=$?"; fi\n'
                 'echo "flag=${_DOT_CREATED_BY_US:-unset}"\n'
             )
-            res = self._run_worker_dot(body)
+            res = self._run_node_dot(body)
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("rc=1", res.stdout)
             self.assertIn("flag=1", res.stdout)
-            self.assertIn("stopping the Worker installation", res.stderr)
+            self.assertIn("stopping the Node installation", res.stderr)
 
-            res = self._run_worker_dot(body, env={**os.environ, "GOWAVE_DOT_POLICY": "required"})
+            res = self._run_node_dot(body, env={**os.environ, "GOWAVE_DOT_POLICY": "required"})
             self.assertIn("rc=1", res.stdout)
 
-    def test_worker_dot_without_the_helper_only_passes_when_it_is_not_required(self):
+    def test_node_dot_without_the_helper_only_passes_when_it_is_not_required(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             dropin = Path(tmpdir) / "90-gowave-auto-nginx.conf"
             body = (
-                f'configure_worker_dot "{dropin}"\n'
+                f'configure_node_dot "{dropin}"\n'
                 'echo "flag=${_DOT_CREATED_BY_US:-unset}"\n'
             )
-            res = self._run_worker_dot(body)
+            res = self._run_node_dot(body)
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("remains unhardened", res.stderr)
             self.assertIn("flag=0", res.stdout)
 
-            res = self._run_worker_dot(body, env={**os.environ, "GOWAVE_DOT_POLICY": "required"})
+            res = self._run_node_dot(body, env={**os.environ, "GOWAVE_DOT_POLICY": "required"})
             self.assertEqual(res.returncode, 1)
             self.assertIn("Required DNS-over-TLS cannot even be attempted", res.stderr)
 
-    def test_worker_dot_success_does_not_warn(self):
+    def test_node_dot_success_does_not_warn(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             dropin = Path(tmpdir) / "90-gowave-auto-nginx.conf"
-            res = self._run_worker_dot(
-                'configure_dot() { return 0; }\n' f'configure_worker_dot "{dropin}"\n')
+            res = self._run_node_dot(
+                'configure_dot() { return 0; }\n' f'configure_node_dot "{dropin}"\n')
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertNotIn("remains unhardened", res.stderr)
 
-    def test_worker_payload_ships_security_helper_for_dot(self):
-        """The Worker never receives the project checkout, so managed.py must travel with the payload."""
-        worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        self.assertIn("export SECURITY_HELPER_B64", worker_script)
-        self.assertIn('$SCRIPT_DIR/assets/security/managed.py', worker_script)
+    def test_node_payload_ships_security_helper_for_dot(self):
+        """The Node never receives the project checkout, so managed.py must travel with the payload."""
+        node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        self.assertIn("export SECURITY_HELPER_B64", node_script)
+        self.assertIn('$SCRIPT_DIR/assets/security/managed.py', node_script)
 
-        funcs_start = worker_script.index("cat <<'RUNNER_FUNCS'")
-        payload = worker_script[funcs_start:worker_script.index("\nRUNNER_FUNCS\n", funcs_start)]
+        funcs_start = node_script.index("cat <<'RUNNER_FUNCS'")
+        payload = node_script[funcs_start:node_script.index("\nRUNNER_FUNCS\n", funcs_start)]
         self.assertIn("configure_dot() {", payload)
         self.assertIn("--prepare-dns", payload)
 
@@ -827,7 +845,7 @@ class TestNodeIntegration(unittest.TestCase):
         return subprocess.run(["bash", "-c", prelude + body], capture_output=True, text=True,
                               env=env)
 
-    def test_worker_payload_dot_runs_shipped_security_helper(self):
+    def test_node_payload_dot_runs_shipped_security_helper(self):
         # The helper lives at a random /tmp path, so the absence of a fixed name
         # proved nothing. The helper records its own argv[0], and that path is
         # what the removal has to have taken away.
@@ -850,14 +868,14 @@ class TestNodeIntegration(unittest.TestCase):
         self.assertFalse(Path(materialised).exists(),
                          "the streamed helper must not be left behind")
 
-    def test_worker_payload_dot_propagates_helper_failure(self):
+    def test_node_payload_dot_propagates_helper_failure(self):
         helper = "import json, sys\nprint(json.dumps({'status': 'failed'}))\nsys.exit(1)\n"
         exports = "export SECURITY_HELPER_B64=%s\n" % base64.b64encode(helper.encode()).decode()
         res = self._run_payload_function("configure_dot", "configure_dot\n", exports)
         self.assertEqual(res.returncode, 1)
         self.assertIn('"status": "failed"', res.stdout)
 
-    def test_worker_payload_dot_continues_after_a_verified_best_effort_rollback(self):
+    def test_node_payload_dot_continues_after_a_verified_best_effort_rollback(self):
         helper = ("import json, sys\n"
                   "print(json.dumps({'status': 'failed_rolled_back', 'recovery': 'verified'}))\n"
                   "sys.exit(1)\n")
@@ -868,7 +886,7 @@ class TestNodeIntegration(unittest.TestCase):
         self.assertIn("restored and verified", res.stderr)
         self.assertIn('"status": "failed_rolled_back"', res.stdout)
 
-    def test_worker_payload_dot_stops_on_a_required_failure(self):
+    def test_node_payload_dot_stops_on_a_required_failure(self):
         helper = ("import json, sys\n"
                   "print(json.dumps({'status': 'failed_rolled_back', 'recovery': 'verified'}))\n"
                   "sys.exit(1)\n")
@@ -878,7 +896,7 @@ class TestNodeIntegration(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertIn("rollback was not verified", res.stderr)
 
-    def test_worker_payload_dot_warns_when_helper_not_delivered(self):
+    def test_node_payload_dot_warns_when_helper_not_delivered(self):
         res = self._run_payload_function("configure_dot", "configure_dot\n")
         self.assertEqual(res.returncode, 1)
         self.assertIn("was not delivered", res.stderr)
@@ -907,21 +925,21 @@ class TestNodeIntegration(unittest.TestCase):
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("present", res.stdout)
 
-    def test_the_worker_firewall_declares_the_same_ipv6_branch_it_renders(self):
+    def test_the_node_firewall_declares_the_same_ipv6_branch_it_renders(self):
         """The distro default must not outvote the host decision the listeners use."""
-        worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        self.assertEqual(worker_script.count("kernel_has_ipv6() {"), 1,
+        node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        self.assertEqual(node_script.count("kernel_has_ipv6() {"), 1,
                          "the host decision must be defined once")
         for function, next_function in (
-            ('worker_firewall_policy_json', 'configure_firewall'),
+            ('node_firewall_policy_json', 'configure_firewall'),
             ('configure_firewall', 'unpack_cover_reality'),
         ):
-            start = worker_script.index(f'{function}() {{')
-            end = worker_script.index(f'\n{next_function}() {{', start)
-            self.assertIn('kernel_has_ipv6', worker_script[start:end],
+            start = node_script.index(f'{function}() {{')
+            end = node_script.index(f'\n{next_function}() {{', start)
+            self.assertIn('kernel_has_ipv6', node_script[start:end],
                           f'{function} must use the shared host decision')
-        listen_at = worker_script.index('local listen_v6=""')
-        listen = worker_script[listen_at:worker_script.index("\n    fi", listen_at)]
+        listen_at = node_script.index('local listen_v6=""')
+        listen = node_script[listen_at:node_script.index("\n    fi", listen_at)]
         self.assertIn("kernel_has_ipv6", listen)
         self.assertNotIn("/proc/net/if_inet6", listen)
 
@@ -965,7 +983,7 @@ class TestNodeIntegration(unittest.TestCase):
                 policy_text = ('{"status": "ok", "policy": {"commands": '
                                '[["default", "deny", "incoming"], ["allow", "22/tcp"]]}}')
                 stubs = (
-                    "worker_firewall_policy_json() { printf '%s' '" + policy_text + "'; }\n"
+                    "node_firewall_policy_json() { printf '%s' '" + policy_text + "'; }\n"
                     # The function under test deletes the helper it materialized,
                     # exactly as it does on a host; a shared file would vanish
                     # between two runs of the same slice.
@@ -988,10 +1006,10 @@ class TestNodeIntegration(unittest.TestCase):
             self.assertIn("IPV6=yes", run(0))
             self.assertIn("--force enable", calls.read_text())
 
-    def test_the_worker_claims_no_cover_apex(self):
-        """A Worker owns no apex: its camouflage site is served under its own
-        camouflage name, so the payload carries no apex decision, no apex route,
-        no apex SAN and no `www` alias a shared zone could have lent the Master."""
+    def test_the_node_claims_no_cover_domain(self):
+        """A Node owns no apex: its cover site is served under its own
+        cover name, so the payload carries no apex decision, no apex route,
+        no apex SAN and no `www` alias a shared zone could have lent the Panel."""
         script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
         payload = script[script.index("cat <<'RUNNER_FUNCS'"):]
         payload = payload[:payload.index("\nRUNNER_FUNCS\n")]
@@ -1004,14 +1022,14 @@ class TestNodeIntegration(unittest.TestCase):
         start = payload.index("configure_edge_nginx() {")
         body = payload[start:payload.index("\ncore_version_matches() {", start)]
 
-        stream_start = body.index("cat > /etc/nginx/stream-enabled/gowave-worker-stream.conf")
+        stream_start = body.index("cat > /etc/nginx/stream-enabled/gowave-node-stream.conf")
         stream = body[stream_start:body.index("\nEOF\n", stream_start)]
         self.assertNotIn("9443", stream)
         self.assertIn("$REALITY_DOMAIN 127.0.0.1:8443;", stream)
 
-        decoy_start = body.index("cat > /etc/nginx/conf.d/gowave-worker-decoy.conf")
-        decoy = body[decoy_start:body.index("\nEOF\n", decoy_start)]
-        self.assertIn("server_name $REALITY_DOMAIN;", decoy)
+        cover_start = body.index("cat > /etc/nginx/conf.d/gowave-node-cover.conf")
+        cover = body[cover_start:body.index("\nEOF\n", cover_start)]
+        self.assertIn("server_name $REALITY_DOMAIN;", cover)
 
         self.assertIn(
             r'''    run_certbot certonly --webroot -w /var/www/gowave-acme \
@@ -1023,41 +1041,41 @@ class TestNodeIntegration(unittest.TestCase):
         self.assertIn('    render_cover_site "/var/www/gowave-auto-nginx/cover-reality" '
                       '"$REALITY_DOMAIN" || return 1', body)
 
-    def test_worker_port_80_redirects_managed_names_and_refuses_other_hosts(self):
-        """Port 80 is the renewal path: every name this Worker manages keeps an
+    def test_node_port_80_redirects_managed_names_and_refuses_other_hosts(self):
+        """Port 80 is the renewal path: every name this Node manages keeps an
         ordinary HTTPS visit, an unmanaged host is closed, and no cover name the
-        Worker does not own is answered here."""
+        Node does not own is answered here."""
         script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        start = script.index("cat > /etc/nginx/conf.d/00-worker-acme-challenge.conf")
+        start = script.index("cat > /etc/nginx/conf.d/00-node-acme-challenge.conf")
         vhost = script[start:script.index("\nEOF\n", start)]
         prefix = script[:start]
         self.assertTrue(prefix.rstrip().endswith("_NGINX_BOOTSTRAP_CREATED=1"))
         self.assertIn('<<EOF || return 1', vhost.splitlines()[0])
 
         self.assertIn(
-            r'managed_http_regex="${WORKER_DOMAIN//./\\.}|${REALITY_DOMAIN//./\\.}"',
+            r'managed_http_regex="${NODE_DOMAIN//./\\.}|${REALITY_DOMAIN//./\\.}"',
             prefix,
         )
         self.assertIn(r'managed_http_regex+="|${VISION_DOMAIN//./\\.}"', prefix)
-        self.assertIn("server_name $WORKER_DOMAIN $REALITY_DOMAIN ${VISION_DOMAIN:-};", vhost)
+        self.assertIn("server_name $NODE_DOMAIN $REALITY_DOMAIN ${VISION_DOMAIN:-};", vhost)
         self.assertIn("root /var/www/gowave-acme;", vhost)
         self.assertIn(
             r"""        if (\$host ~* ^(${managed_http_regex})\$) {
             return 301 https://\$host\$request_uri;
         }
-        set \$gowave_worker_http_refused 1;
+        set \$gowave_node_http_refused 1;
         return 444;
 """,
             vhost,
         )
 
-    def test_worker_rollbacks_remove_only_project_owned_dns_drop_in(self):
+    def test_node_rollbacks_remove_only_project_owned_dns_drop_in(self):
         """Both rollback paths must gate DNS drop-in removal on the project marker."""
-        worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
         marker_guard = "grep -qF 'Managed by GoWave Auto NGINX: VPS Security' /etc/systemd/resolved.conf.d/90-gowave-auto-nginx.conf"
-        self.assertEqual(worker_script.count(marker_guard), 2)
+        self.assertEqual(node_script.count(marker_guard), 2)
         self.assertEqual(
-            worker_script.count("rm -f /etc/systemd/resolved.conf.d/90-gowave-auto-nginx.conf || rollback_failed=1"),
+            node_script.count("rm -f /etc/systemd/resolved.conf.d/90-gowave-auto-nginx.conf || rollback_failed=1"),
             2,
         )
 
@@ -1084,7 +1102,7 @@ class TestNodeIntegration(unittest.TestCase):
         self.assertIn('journal["entities"] = list(entities)', callback)
         self.assertLess(
             auto_script.index("client.transaction_callback = persist_transaction_entities", callback_at),
-            auto_script.index('client.provision_config_profile(f"GoWave Worker {name} Profile"', callback_at),
+            auto_script.index('client.provision_config_profile(f"GoWave Node {name} Profile"', callback_at),
         )
 
     def test_node_add_refuses_a_foreign_name_before_the_first_panel_write(self):
@@ -1094,7 +1112,7 @@ class TestNodeIntegration(unittest.TestCase):
         login_at = script.rindex("client.login(admin_user, admin_password)", 0, guard_at)
         journal_at = script.index('"state": "NODE_ADD_PREPARED"', guard_at)
         profile_at = script.index(
-            'client.provision_config_profile(f"GoWave Worker {name} Profile"', journal_at
+            'client.provision_config_profile(f"GoWave Node {name} Profile"', journal_at
         )
         self.assertLess(login_at, guard_at)
         self.assertLess(guard_at, journal_at, "the inventory check must precede the journal")
@@ -1104,7 +1122,7 @@ class TestNodeIntegration(unittest.TestCase):
         self.assertIn('str(held.get("address") or "") == address', guard)
         self.assertIn("raise SystemExit(3)", guard)
 
-    def test_a_refused_worker_name_returns_without_a_rollback(self):
+    def test_a_refused_node_name_returns_without_a_rollback(self):
         """Exit 3 means nothing was written, so no rollback may be attempted."""
         script = (REPO_ROOT / "gowave-auto.sh").read_text()
         branch_at = script.index("if (( register_rc == 3 )); then")
@@ -1115,9 +1133,9 @@ class TestNodeIntegration(unittest.TestCase):
 
     def test_node_add_pre_dispatch_failures_stay_inside_api_rollback_boundary(self):
         """Resolve local prerequisites early and persist VERIFYING inside the guarded API transaction."""
-        worker_script = (REPO_ROOT / "gowave-auto.sh").read_text()
-        secret_index = worker_script.index('if ! secret_key=$(extract_secret_key "$GOWAVE_DIR")')
-        api_index = worker_script.index(
+        node_script = (REPO_ROOT / "gowave-auto.sh").read_text()
+        secret_index = node_script.index('if ! secret_key=$(extract_secret_key "$GOWAVE_DIR")')
+        api_index = node_script.index(
             "# 2. Register the node using argv for data and FD 3 for the password.", secret_index
         )
         # The add branch's dispatch opens with the interactive-deployment flag so
@@ -1125,30 +1143,30 @@ class TestNodeIntegration(unittest.TestCase):
         # branch keeps the plain `if ! ACME_TX_ID=` form. Anchoring on the add
         # branch's own first line is what keeps the transaction window from
         # spilling into reapply and its later secret extraction.
-        dispatch_index = worker_script.index(
-            'GOWAVE_WORKER_INTERACTIVE_DEPLOYMENT="$interactive_deployment"', api_index
+        dispatch_index = node_script.index(
+            'GOWAVE_NODE_INTERACTIVE_DEPLOYMENT="$interactive_deployment"', api_index
         )
         self.assertLess(secret_index, api_index)
         self.assertLess(api_index, dispatch_index)
 
-        transaction_block = worker_script[api_index:dispatch_index]
+        transaction_block = node_script[api_index:dispatch_index]
         self.assertIn('journal["state"] = "NODE_ADD_VERIFYING"', transaction_block)
         self.assertIn("write_journal_atomically(journal_path, journal)", transaction_block)
-        self.assertNotIn("jdata['state'] = 'NODE_ADD_VERIFYING'", worker_script)
+        self.assertNotIn("jdata['state'] = 'NODE_ADD_VERIFYING'", node_script)
         self.assertNotIn("extract_secret_key", transaction_block)
 
-    def test_worker_rollback_uses_the_original_acme_snapshot_transaction(self):
+    def test_node_rollback_uses_the_original_acme_snapshot_transaction(self):
         """The controller and remote payload must share the snapshot ID; missing IDs must never delete unknown certs."""
         main_script = (REPO_ROOT / "gowave-auto.sh").read_text()
-        worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        self.assertIn('local acme_tx_id="worker_install_$(date +%s)_${BASHPID}"', main_script)
+        node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        self.assertIn('local acme_tx_id="node_install_$(date +%s)_${BASHPID}"', main_script)
         self.assertIn('ACME_TX_ID="$acme_tx_id"', main_script)
-        self.assertIn('printf \'export ACME_TX_ID=%q\\n\' "${ACME_TX_ID:-}"', worker_script)
-        self.assertIn('_ACME_TX_ID="${ACME_TX_ID:-worker_install_$(date +%s)}"', worker_script)
+        self.assertIn('printf \'export ACME_TX_ID=%q\\n\' "${ACME_TX_ID:-}"', node_script)
+        self.assertIn('_ACME_TX_ID="${ACME_TX_ID:-node_install_$(date +%s)}"', node_script)
 
-        remote_start = worker_script.index("cat <<'ROLLBACK_REMOTE_SCRIPT'")
-        remote_end = worker_script.index("\nROLLBACK_REMOTE_SCRIPT", remote_start)
-        rollback_script = worker_script[remote_start:remote_end]
+        remote_start = node_script.index("cat <<'ROLLBACK_REMOTE_SCRIPT'")
+        remote_end = node_script.index("\nROLLBACK_REMOTE_SCRIPT", remote_start)
+        rollback_script = node_script[remote_start:remote_end]
         acme_start = rollback_script.index("# 3. Clean ACME certificates")
         acme_end = rollback_script.index("# 4. Restore the UFW before-image", acme_start)
         acme_cleanup = rollback_script[acme_start:acme_end]
@@ -1167,25 +1185,25 @@ class TestNodeIntegration(unittest.TestCase):
         self.assertNotIn("certbot delete", acme_cleanup)
         self.assertIn("rollback_failed=1", acme_cleanup)
 
-    def test_worker_compensation_restarts_a_service_it_found_serving(self):
-        """A failed re-apply must leave the Worker serving, not silent.
+    def test_node_compensation_restarts_a_service_it_found_serving(self):
+        """A failed re-apply must leave the Node serving, not silent.
 
         The compensation is written for a first install: it stops and disables
-        the unit whose paths it is about to remove. A re-apply over a Worker the
+        the unit whose paths it is about to remove. A re-apply over a Node the
         Panel still lists is not that — if the run dies after the stop, the
         cluster keeps a registered member that answers nothing, which is exactly
         what an unreachable vendor repository produced. The unit is therefore
         disabled only when it was not serving before the run, and the restored
         unit is started again after the before-image is put back.
         """
-        worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        start = worker_script.index("compensate_remote_worker() {")
-        block = worker_script[start:worker_script.index('compensate_remote_worker "$exit_code"', start)]
+        node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        start = node_script.index("compensate_remote_node() {")
+        block = node_script[start:node_script.index('compensate_remote_node "$exit_code"', start)]
         self.assertIsNotNone(
             re.search(r'if \[\[ "\$\{_NODE_SERVICE_WAS_ACTIVE:-0\}" -ne 1 \]\]; then\s*\n\s*'
                       r'systemctl disable "\$unit"', block),
             "the compensation disables the node unit unconditionally, so a failed re-apply "
-            "takes a serving Worker offline")
+            "takes a serving Node offline")
         restart = re.search(r'if \[\[ "\$\{_NODE_SERVICE_WAS_ACTIVE:-0\}" -eq 1 \]\] && '
                             r'\[\[ "\$rollback_failed" -eq 0 \]\]; then', block)
         self.assertIsNotNone(restart, "nothing puts back the service the run found active")
@@ -1194,24 +1212,24 @@ class TestNodeIntegration(unittest.TestCase):
         self.assertIn('systemctl is-active --quiet gowave-node.service', after_restart)
         # The answer is read before the first mutation, or it would describe the
         # host this run already changed.
-        self.assertLess(worker_script.index("_NODE_SERVICE_WAS_ACTIVE=1"),
-                        worker_script.index('record_worker_transaction_journal "$_ACME_TX_ID" || return 1'))
+        self.assertLess(node_script.index("_NODE_SERVICE_WAS_ACTIVE=1"),
+                        node_script.index('record_node_transaction_journal "$_ACME_TX_ID" || return 1'))
 
     def test_node_add_commit_record_failure_compensates_both_sides(self):
-        """A failed durable commit after remote success must roll back Worker and Panel API state."""
-        worker_script = (REPO_ROOT / "gowave-auto.sh").read_text()
-        commit_start = worker_script.index("# 5. Commit transaction")
-        commit_end = worker_script.index('echo "Worker \'$name\' successfully added and deployed."', commit_start)
-        commit_block = worker_script[commit_start:commit_end]
+        """A failed durable commit after remote success must roll back Node and Panel API state."""
+        node_script = (REPO_ROOT / "gowave-auto.sh").read_text()
+        commit_start = node_script.index("# 5. Commit transaction")
+        commit_end = node_script.index('echo "Node \'$name\' successfully added and deployed."', commit_start)
+        commit_block = node_script[commit_start:commit_end]
         self.assertIn("if ! python3 -c", commit_block)
         self.assertIn('ACME_TX_ID="$acme_tx_id"', commit_block)
         # Both sides are compensated by the one finalizer the two failure paths
         # share, so the block names that call and the finalizer holds the two
         # compensations: a copy here would be a second place to forget a side.
         self.assertIn('finalize_failed_node_add "$name" "$ip" "$ssh_port"', commit_block)
-        finalizer_start = worker_script.index("finalize_failed_node_add() {")
-        finalizer = worker_script[finalizer_start:worker_script.index("\ncmd_node() {", finalizer_start)]
-        self.assertIn('remote_rollback "$ip" "$ssh_port" "$worker_domain" "$reality_domain" "$ssh_user"', finalizer)
+        finalizer_start = node_script.index("finalize_failed_node_add() {")
+        finalizer = node_script[finalizer_start:node_script.index("\ncmd_node() {", finalizer_start)]
+        self.assertIn('remote_rollback "$ip" "$ssh_port" "$node_domain" "$reality_domain" "$ssh_user"', finalizer)
         self.assertIn("rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIALS_FILE')", finalizer)
         self.assertIn("return 1", commit_block)
 
@@ -1219,33 +1237,33 @@ class TestNodeIntegration(unittest.TestCase):
         """The streamed finalize script honours the pair lock's lease.
 
         Measured on the live pair: `remote_finalize` took `flock` directly while the
-        run that installed the Worker held that same lock through `RemotePairLock`,
+        run that installed the Node held that same lock through `RemotePairLock`,
         so the finalizer answered "Another process currently holds the mutation
         lock", the verified install kept its snapshot, and every later install on
-        the Worker was refused as an unfinalized transaction.
+        the Node was refused as an unfinalized transaction.
 
         The script under test is the one the product renders (a mock `ssh` captures
         the stream) with only its recovery root rewritten into a temporary
         directory; the root guard, the lock paths and the lease check are what the
-        Worker receives. The lock is taken by a real holder that publishes a real
+        Node receives. The lock is taken by a real holder that publishes a real
         lease, so the validator's owner, liveness and descriptor checks all run
         against a live process, and the finalizer still fails its own `flock`.
         """
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
             token = "lease-token-of-the-owning-run"
-            transaction = root / "recovery" / "worker_install_test_1_1"
+            transaction = root / "recovery" / "node_install_test_1_1"
             transaction.mkdir(parents=True)
             result = run_rendered_finalizer(root, transaction, lease_token=token)
             self.assertEqual(result.returncode, 0, result.stderr)
-            self.assertIn("Worker ACME recovery snapshot finalized", result.stderr)
+            self.assertIn("Node ACME recovery snapshot finalized", result.stderr)
             self.assertFalse(transaction.exists())
 
     def test_the_rendered_finalizer_refuses_another_runs_lease(self):
         """A lease that names a different run buys the finalizer nothing."""
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
-            transaction = root / "recovery" / "worker_install_test_1_1"
+            transaction = root / "recovery" / "node_install_test_1_1"
             transaction.mkdir(parents=True)
             result = run_rendered_finalizer(
                 root, transaction,
@@ -1259,7 +1277,7 @@ class TestNodeIntegration(unittest.TestCase):
     def test_every_finalize_call_hands_over_the_runs_lease(self):
         """A finalize call that drops the token is refused by the lock it must honour.
 
-        The Worker-side fix is only reachable if the controller passes the lease
+        The Node-side fix is only reachable if the controller passes the lease
         into `remote_finalize`; `node add` and `node reapply` each hold a session
         that already carries it, and an inherited environment is not a contract.
         """
@@ -1272,40 +1290,40 @@ class TestNodeIntegration(unittest.TestCase):
         for index in call_sites:
             handed = "\n".join(lines[max(0, index - 3):index + 1])
             self.assertIn(
-                'GOWAVE_WORKER_LEASE_TOKEN="${GOWAVE_WORKER_LEASE_TOKEN:-}"', handed,
+                'GOWAVE_NODE_LEASE_TOKEN="${GOWAVE_NODE_LEASE_TOKEN:-}"', handed,
                 f"the finalize call at line {index + 1} does not pass the run's lease",
             )
 
-    def test_worker_acme_snapshot_is_retained_until_controller_commit(self):
+    def test_node_acme_snapshot_is_retained_until_controller_commit(self):
         """The remote payload must preserve its ACME before-image until the controller commits."""
-        worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
         main_script = (REPO_ROOT / "gowave-auto.sh").read_text()
-        success_start = worker_script.index("# Disable ERR compensation trap on verified success")
-        success_end = worker_script.index("GoWave Edge Worker deployment complete", success_start)
-        self.assertNotIn("cleanup_acme_snapshot", worker_script[success_start:success_end])
-        self.assertIn("remote_finalize()", worker_script)
-        self.assertIn("remote_finalize)", worker_script)
-        self.assertIn('rm -rf -- "$transaction_dir"', worker_script)
-        self.assertIn("Delete the ACME snapshot only after every rollback action has succeeded", worker_script)
-        rollback_script_start = worker_script.index("cat <<'ROLLBACK_REMOTE_SCRIPT'")
-        rollback_cleanup_index = worker_script.index("Delete the ACME snapshot only after every rollback action has succeeded", rollback_script_start)
-        rollback_sysctl_index = worker_script.index("sysctl --system 2>/dev/null || rollback_failed=1", rollback_script_start)
+        success_start = node_script.index("# Disable ERR compensation trap on verified success")
+        success_end = node_script.index("GoWave Edge Node deployment complete", success_start)
+        self.assertNotIn("cleanup_acme_snapshot", node_script[success_start:success_end])
+        self.assertIn("remote_finalize()", node_script)
+        self.assertIn("remote_finalize)", node_script)
+        self.assertIn('rm -rf -- "$transaction_dir"', node_script)
+        self.assertIn("Delete the ACME snapshot only after every rollback action has succeeded", node_script)
+        rollback_script_start = node_script.index("cat <<'ROLLBACK_REMOTE_SCRIPT'")
+        rollback_cleanup_index = node_script.index("Delete the ACME snapshot only after every rollback action has succeeded", rollback_script_start)
+        rollback_sysctl_index = node_script.index("sysctl --system 2>/dev/null || rollback_failed=1", rollback_script_start)
         self.assertGreater(rollback_cleanup_index, rollback_sysctl_index)
 
         commit_index = main_script.index("# 5. Commit transaction")
         finalize_index = main_script.index("remote_finalize \"$ip\" \"$ssh_port\" \"$ssh_user\"", commit_index)
         self.assertGreater(finalize_index, commit_index)
-        self.assertIn('if [[ ! "$_ACME_TX_ID" =~ ^worker_install_[A-Za-z0-9._-]{1,100}$ ]]', worker_script)
-        self.assertIn('if [[ -n "${ACME_TX_ID:-}" && ! "$ACME_TX_ID" =~ ^worker_install_[A-Za-z0-9._-]{1,100}$ ]]', worker_script)
-        self.assertIn('( -e "$lock_file" && ! -f "$lock_file" )', worker_script)
+        self.assertIn('if [[ ! "$_ACME_TX_ID" =~ ^node_install_[A-Za-z0-9._-]{1,100}$ ]]', node_script)
+        self.assertIn('if [[ -n "${ACME_TX_ID:-}" && ! "$ACME_TX_ID" =~ ^node_install_[A-Za-z0-9._-]{1,100}$ ]]', node_script)
+        self.assertIn('( -e "$lock_file" && ! -f "$lock_file" )', node_script)
         self.assertIn("snapshot could not be finalized; snapshot retained", main_script[finalize_index:])
 
-    def test_worker_standalone_remote_rollback_defined(self):
+    def test_node_standalone_remote_rollback_defined(self):
         """gowave-node-auto.sh must provide standalone remote_rollback command."""
-        worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        self.assertIn("remote_rollback()", worker_script)
-        self.assertIn("remote_rollback|rollback)", worker_script)
-        self.assertIn("SSH host key for $host_key is not pre-pinned", worker_script)
+        node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        self.assertIn("remote_rollback()", node_script)
+        self.assertIn("remote_rollback|rollback)", node_script)
+        self.assertIn("SSH host key for $host_key is not pre-pinned", node_script)
 
     def test_standalone_remote_rollback_aborts_when_mutation_lock_is_held(self):
         """A failed nonblocking lock acquisition must stop rollback before destructive commands."""
@@ -1354,7 +1372,7 @@ class TestNodeIntegration(unittest.TestCase):
                 "remote_rollback",
                 "127.0.0.1",
                 "22",
-                "worker.example.com",
+                "node.example.com",
                 "reality.example.com",
                 "root",
             ]
@@ -1420,15 +1438,15 @@ class TestNodeIntegration(unittest.TestCase):
                 "remote_rollback",
                 "127.0.0.1",
                 "22",
-                "worker.example.com",
+                "node.example.com",
                 "reality.example.com",
                 "root",
             ]
             result = subprocess.run(cmd, env=env, capture_output=True, text=True)
 
             self.assertNotEqual(result.returncode, 0, result.stdout)
-            self.assertIn("Remote worker compensation teardown incomplete", result.stderr)
-            self.assertNotIn("Remote worker compensation teardown finished", result.stderr)
+            self.assertIn("Remote node compensation teardown incomplete", result.stderr)
+            self.assertNotIn("Remote node compensation teardown finished", result.stderr)
             self.assertIn("stop gowave-node.service", log.read_text())
 
     def test_standalone_remote_rollback_reports_service_cleanup_failure(self):
@@ -1474,27 +1492,27 @@ class TestNodeIntegration(unittest.TestCase):
                 [
                     str(REPO_ROOT / "gowave-node-auto.sh"),
                     "remote_rollback", "127.0.0.1", "22",
-                    "worker.example.com", "reality.example.com", "root",
+                    "node.example.com", "reality.example.com", "root",
                 ],
                 env=env, capture_output=True, text=True,
             )
 
             self.assertNotEqual(result.returncode, 0, result.stdout)
-            self.assertIn("Remote worker compensation teardown incomplete", result.stderr)
-            self.assertNotIn("Remote worker compensation teardown finished.", result.stderr)
+            self.assertIn("Remote node compensation teardown incomplete", result.stderr)
+            self.assertNotIn("Remote node compensation teardown finished.", result.stderr)
             self.assertIn("disable gowave-node.service", log.read_text())
 
     def test_standalone_rollback_preserves_unowned_deploy_hook_without_transaction_id(self):
         """Without an ACME transaction ID, an existing deploy hook has unknown ownership."""
-        worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        remote_start = worker_script.index(
+        node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        remote_start = node_script.index(
             "cat <<'ROLLBACK_REMOTE_SCRIPT'",
-            worker_script.index("remote_rollback() {"),
+            node_script.index("remote_rollback() {"),
         )
-        function_start = worker_script.index("rollback_managed_deploy_hook() {", remote_start)
-        function_end = worker_script.index("\n}\n\nrestore_acme_lineage", function_start) + 2
+        function_start = node_script.index("rollback_managed_deploy_hook() {", remote_start)
+        function_end = node_script.index("\n}\n\nrestore_acme_lineage", function_start) + 2
         self.assertGreater(function_end, function_start)
-        function = worker_script[function_start:function_end]
+        function = node_script[function_start:function_end]
 
         with tempfile.TemporaryDirectory() as tmpdir:
             hook_file = Path(tmpdir) / "gowave-nginx.sh"
@@ -1522,21 +1540,21 @@ class TestNodeIntegration(unittest.TestCase):
 
     def test_standalone_acme_restore_fails_closed_on_missing_or_malformed_manifest(self):
         """Missing or invalid lineage metadata must never be interpreted as 'no prior certificate'."""
-        worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        remote_start = worker_script.index("cat <<'ROLLBACK_REMOTE_SCRIPT'")
-        function_start = worker_script.index("restore_acme_lineage() {", remote_start)
-        lock_at = worker_script.index("\nacquire_mutation_lock\n", function_start)
-        function_end = worker_script.rindex("\n}", function_start, lock_at) + 2
+        node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        remote_start = node_script.index("cat <<'ROLLBACK_REMOTE_SCRIPT'")
+        function_start = node_script.index("restore_acme_lineage() {", remote_start)
+        lock_at = node_script.index("\nacquire_mutation_lock\n", function_start)
+        function_end = node_script.rindex("\n}", function_start, lock_at) + 2
         self.assertGreater(function_start, remote_start)
         self.assertGreater(function_end, function_start)
-        restore_function = worker_script[function_start:function_end]
+        restore_function = node_script[function_start:function_end]
 
         for manifest_kind in ("missing", "malformed-json", "invalid-boolean"):
             with self.subTest(manifest_kind=manifest_kind), tempfile.TemporaryDirectory() as tmpdir:
                 root = Path(tmpdir)
                 recovery = root / "recovery"
                 letsencrypt = root / "letsencrypt"
-                domain = "worker.example.com"
+                domain = "node.example.com"
                 snap_dir = recovery / "txn-1" / "acme" / domain
                 snap_dir.mkdir(parents=True)
                 renewal_dir = letsencrypt / "renewal"
@@ -1581,18 +1599,18 @@ class TestNodeIntegration(unittest.TestCase):
 
     def test_standalone_acme_restore_accepts_certbot_archive_relative_symlinks(self):
         """A valid Certbot-style relative link must resolve inside the archive and pass identity checks."""
-        worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        remote_start = worker_script.index("cat <<'ROLLBACK_REMOTE_SCRIPT'")
-        function_start = worker_script.index("restore_acme_lineage() {", remote_start)
-        lock_at = worker_script.index("\nacquire_mutation_lock\n", function_start)
-        function_end = worker_script.rindex("\n}", function_start, lock_at) + 2
-        restore_function = worker_script[function_start:function_end]
+        node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        remote_start = node_script.index("cat <<'ROLLBACK_REMOTE_SCRIPT'")
+        function_start = node_script.index("restore_acme_lineage() {", remote_start)
+        lock_at = node_script.index("\nacquire_mutation_lock\n", function_start)
+        function_end = node_script.rindex("\n}", function_start, lock_at) + 2
+        restore_function = node_script[function_start:function_end]
 
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
             recovery = root / "recovery"
             letsencrypt = root / "letsencrypt"
-            domain = "worker.example.com"
+            domain = "node.example.com"
             snap_dir = recovery / "txn-1" / "acme" / domain
             snapshot_archive = snap_dir / "archive"
             snapshot_live = snap_dir / "live"
@@ -1648,18 +1666,18 @@ class TestNodeIntegration(unittest.TestCase):
 
     def test_standalone_acme_restore_removes_a_lineage_that_did_not_exist_before(self):
         """A snapshot of an absent lineage restores to "absent", not to a refused rollback."""
-        worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        remote_start = worker_script.index("cat <<'ROLLBACK_REMOTE_SCRIPT'")
-        function_start = worker_script.index("restore_acme_lineage() {", remote_start)
-        lock_at = worker_script.index("\nacquire_mutation_lock\n", function_start)
-        function_end = worker_script.rindex("\n}", function_start, lock_at) + 2
-        restore_function = worker_script[function_start:function_end]
+        node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        remote_start = node_script.index("cat <<'ROLLBACK_REMOTE_SCRIPT'")
+        function_start = node_script.index("restore_acme_lineage() {", remote_start)
+        lock_at = node_script.index("\nacquire_mutation_lock\n", function_start)
+        function_end = node_script.rindex("\n}", function_start, lock_at) + 2
+        restore_function = node_script[function_start:function_end]
 
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
             recovery = root / "recovery"
             letsencrypt = root / "letsencrypt"
-            domain = "worker-two.example.com"
+            domain = "node-two.example.com"
             snap_dir = recovery / "txn-1" / "acme" / domain
             snap_dir.mkdir(parents=True)
             # The snapshot writer records an absent lineage with an empty serial
@@ -1700,14 +1718,14 @@ class TestNodeIntegration(unittest.TestCase):
             self.assertFalse(live_dir.exists(), "the transaction's own live directory survived")
             self.assertFalse(archive_dir.exists(), "the transaction's own archive survived")
 
-    def test_worker_rollback_treats_an_absent_unit_as_clean_and_a_failed_stop_as_incomplete(self):
+    def test_node_rollback_treats_an_absent_unit_as_clean_and_a_failed_stop_as_incomplete(self):
         """Xray is supervised by gowave-node, so a host without xray.service is clean."""
-        worker_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
-        payload_start = worker_script.index("cat <<'RUNNER_FUNCS'")
-        function_start = worker_script.index("compensate_remote_worker() {", payload_start)
-        loop_start = worker_script.index("        for unit in gowave-node.service xray.service; do", function_start)
-        loop_end = worker_script.index("\n        done\n", loop_start) + len("\n        done\n")
-        loop = worker_script[loop_start:loop_end]
+        node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text()
+        payload_start = node_script.index("cat <<'RUNNER_FUNCS'")
+        function_start = node_script.index("compensate_remote_node() {", payload_start)
+        loop_start = node_script.index("        for unit in gowave-node.service xray.service; do", function_start)
+        loop_end = node_script.index("\n        done\n", loop_start) + len("\n        done\n")
+        loop = node_script[loop_start:loop_end]
 
         def run_loop(stop_status):
             with tempfile.TemporaryDirectory() as tmpdir:
@@ -1754,7 +1772,7 @@ exit 0
         self.assertIn("rollback_failed=1", failed.stdout,
                       "a unit that exists and cannot be stopped was not reported")
 
-    def test_worker_remote_payload_serializes_acme_server(self):
+    def test_node_remote_payload_serializes_acme_server(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             known_hosts = tmp / "known_hosts"
@@ -1773,7 +1791,7 @@ exit 0
             env["SECRET_KEY"] = "bW9jay1zZWNyZXQ="
             env["GOWAVE_ACME_SERVER"] = "https://acme-staging-v02.api.letsencrypt.org/directory"
 
-            cmd = [str(node_auto_sh), "remote_payload", "127.0.0.1", "22", "worker.example.com", "reality.example.com", "root"]
+            cmd = [str(node_auto_sh), "remote_payload", "127.0.0.1", "22", "node.example.com", "reality.example.com", "root"]
             res = subprocess.run(cmd, env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, f"stdout: {res.stdout}, stderr: {res.stderr}")
             captured = payload_capture.read_text()
@@ -1783,7 +1801,7 @@ exit 0
             mock_timeout = bin_dir / "timeout"
             mock_timeout.write_text('#!/bin/sh\n[ "$1 $2 $3" = "--kill-after=10s 60m ssh" ] || exit 9\nexit 124\n')
             mock_timeout.chmod(0o755)
-            env["GOWAVE_WORKER_INTERACTIVE_DEPLOYMENT"] = "1"
+            env["GOWAVE_NODE_INTERACTIVE_DEPLOYMENT"] = "1"
             result = subprocess.run(cmd, env=env, capture_output=True, text=True)
             self.assertEqual(result.returncode, 124, result.stderr)
             self.assertNotIn(env["SECRET_KEY"], result.stdout + result.stderr)
@@ -1837,7 +1855,7 @@ exit 0
             self.assertNotEqual(res_badsha.returncode, 0)
             self.assertIn("Node installer SHA256 mismatch", res_badsha.stderr)
 
-    def test_worker_remote_payload_validates_and_serializes_installer_pins(self):
+    def test_node_remote_payload_validates_and_serializes_installer_pins(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             known_hosts = tmp / "known_hosts"
@@ -1857,7 +1875,7 @@ exit 0
 
             # Invalid commit (not 40-hex)
             env["GOWAVE_NODE_INSTALLER_COMMIT"] = "invalid_commit"
-            cmd = [str(node_auto_sh), "remote_payload", "127.0.0.1", "22", "worker.example.com", "reality.example.com", "root"]
+            cmd = [str(node_auto_sh), "remote_payload", "127.0.0.1", "22", "node.example.com", "reality.example.com", "root"]
             res = subprocess.run(cmd, env=env, capture_output=True, text=True)
             self.assertNotEqual(res.returncode, 0)
             self.assertIn("GOWAVE_NODE_INSTALLER_COMMIT must be a 40-character hex commit SHA", res.stderr)
@@ -1878,7 +1896,7 @@ exit 0
             self.assertIn("export GOWAVE_NODE_INSTALLER_SHA256=9a524f1383d3a6a8be42ac370699b0ec6725678ece4abe5b5bc61e8c2af682d0", captured)
             self.assertIn("upstream installer SHA256 mismatch", captured)
 
-    def test_worker_vision_domain_serialization_and_cleanup(self):
+    def test_node_vision_domain_serialization_and_cleanup(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             known_hosts = tmp / "known_hosts"
@@ -1897,24 +1915,24 @@ exit 0
             env["SECRET_KEY"] = "bW9jay1zZWNyZXQ="
             env["GOWAVE_NODE_INSTALLER_COMMIT"] = "7b3514d1ab8c674050597820d52d55525d4bece7"
             env["GOWAVE_NODE_INSTALLER_SHA256"] = "9a524f1383d3a6a8be42ac370699b0ec6725678ece4abe5b5bc61e8c2af682d0"
-            env["VISION_DOMAIN"] = "vision.worker.example.com"
+            env["VISION_DOMAIN"] = "vision.node.example.com"
 
             # 1. remote_payload with VISION_DOMAIN
-            cmd = [str(node_auto_sh), "remote_payload", "127.0.0.1", "22", "worker.example.com", "reality.example.com", "root"]
+            cmd = [str(node_auto_sh), "remote_payload", "127.0.0.1", "22", "node.example.com", "reality.example.com", "root"]
             res = subprocess.run(cmd, env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
             captured = payload_capture.read_text()
-            self.assertIn("export VISION_DOMAIN=vision.worker.example.com", captured)
-            self.assertIn("gowave-worker-vision-fallback.conf", captured)
+            self.assertIn("export VISION_DOMAIN=vision.node.example.com", captured)
+            self.assertIn("gowave-node-vision-fallback.conf", captured)
             self.assertIn("127.0.0.1:9444 proxy_protocol", captured)
 
             # 2. remote_rollback with VISION_DOMAIN
-            cmd_rb = [str(node_auto_sh), "remote_rollback", "127.0.0.1", "22", "worker.example.com", "reality.example.com", "root"]
+            cmd_rb = [str(node_auto_sh), "remote_rollback", "127.0.0.1", "22", "node.example.com", "reality.example.com", "root"]
             res_rb = subprocess.run(cmd_rb, env=env, capture_output=True, text=True)
             self.assertEqual(res_rb.returncode, 0, res_rb.stderr)
             captured_rb = payload_capture.read_text()
-            self.assertIn("export VISION_DOMAIN=vision.worker.example.com", captured_rb)
-            self.assertIn("gowave-worker-vision-fallback.conf", captured_rb)
+            self.assertIn("export VISION_DOMAIN=vision.node.example.com", captured_rb)
+            self.assertIn("gowave-node-vision-fallback.conf", captured_rb)
 
     def test_lock_helper_canonical_path_and_reentrant_lease(self):
         lock_sh = REPO_ROOT / "modules" / "lock.sh"
@@ -2410,7 +2428,7 @@ class TestInstallerPinTable(unittest.TestCase):
     Podman harness, which also injected it through ``GOWAVE_NODE_INSTALLER_COMMIT``
     and compared the resolved URL against that same literal: the case answered its
     own question, so a product pin bump could not be noticed. These cases read the
-    table, the streamed Worker payload and the harness's own case, and hold them
+    table, the streamed Node payload and the harness's own case, and hold them
     against each other.
     """
 
@@ -2438,7 +2456,7 @@ class TestInstallerPinTable(unittest.TestCase):
         try:
             return capture_remote_script(
                 directory, "remote_payload", "127.0.0.1", "22",
-                "worker.example.com", "reality.example.com", "root",
+                "node.example.com", "reality.example.com", "root",
             )
         finally:
             os.environ.update(removed)
@@ -2872,7 +2890,7 @@ class TestPinnedXrayCore(unittest.TestCase):
         return text[start:text.index(f"\n{marker}\n", start)]
 
     def _composed_payload(self, with_artifact: bool = True) -> str:
-        """The streamed Worker payload, assembled the way ``remote_payload`` does.
+        """The streamed Node payload, assembled the way ``remote_payload`` does.
 
         The two modules travel as their own text and the runner functions and
         the entrypoint travel as heredocs, so a function the pinned step calls
@@ -2908,7 +2926,7 @@ class TestPinnedXrayCore(unittest.TestCase):
         self.assertLess(text.index('cat "$nginx_package_module"'),
                         text.index("setup_system_prereqs() {"))
 
-    def test_the_worker_prerequisite_step_installs_the_pinned_nginx(self):
+    def test_the_node_prerequisite_step_installs_the_pinned_nginx(self):
         text = NODE_AUTO_SH.read_text(encoding="utf-8")
         prereqs = text[text.index("setup_system_prereqs() {"):]
         prereqs = prereqs[:prereqs.index("\n}")]
@@ -3133,13 +3151,13 @@ class TestNodeInstallerRetry(unittest.TestCase):
         self.assertNotIn("hidden-secret", res.stdout + res.stderr)
 
 
-class TestWorkerPayloadBootstrap(unittest.TestCase):
-    """The Worker payload must provision python3 before the transaction that uses it.
+class TestNodePayloadBootstrap(unittest.TestCase):
+    """The Node payload must provision python3 before the transaction that uses it.
 
     A minimal supported host has no interpreter, and the mutation lease plus the
     ACME lineage snapshots are python3 and openssl. When the payload reached them
     first, ``node add`` died at its first Python call and the compensation failed
-    for the same reason, leaving the Worker half-provisioned.
+    for the same reason, leaving the Node half-provisioned.
     """
 
     def capture(self, tmp, *command):
@@ -3147,7 +3165,7 @@ class TestWorkerPayloadBootstrap(unittest.TestCase):
 
     def payload(self, tmp):
         return self.capture(tmp, "remote_payload", "127.0.0.1", "22",
-                            "worker.example.com", "reality.example.com", "root")
+                            "node.example.com", "reality.example.com", "root")
 
     def test_the_interpreter_arrives_before_the_lease_and_the_snapshots(self):
         with tempfile.TemporaryDirectory() as tmpdir:
@@ -3160,10 +3178,10 @@ class TestWorkerPayloadBootstrap(unittest.TestCase):
         self.assertLess(bootstrap_at, main_body.index("setup_system_prereqs"))
 
     def test_the_payload_configures_the_managed_jail_before_the_firewall(self):
-        # The Worker gets the same SSH jail as the Master, and it is mandatory:
+        # The Node gets the same SSH jail as the Panel, and it is mandatory:
         # a jail that only warns leaves the discovered SSH ports protected by
         # the package install alone. Running it before the firewall keeps an
-        # aborting Worker from having changed its ingress already.
+        # aborting Node from having changed its ingress already.
         with tempfile.TemporaryDirectory() as tmpdir:
             payload = self.payload(tmpdir)
         syntax = subprocess.run(["bash", "-n"], input=payload, text=True, capture_output=True)
@@ -3171,7 +3189,7 @@ class TestWorkerPayloadBootstrap(unittest.TestCase):
         main_body = payload.split("main() {", 1)[1]
         self.assertIn("--configure-fail2ban", payload)
         lines = [line.strip() for line in main_body.splitlines()
-                 if "configure_worker_fail2ban </dev/null" in line]
+                 if "configure_node_fail2ban </dev/null" in line]
         self.assertEqual(len(lines), 1, lines)
         self.assertNotIn("||", lines[0])
         self.assertLess(main_body.index(lines[0]), main_body.index("configure_firewall </dev/null"))
@@ -3190,7 +3208,7 @@ class TestWorkerPayloadBootstrap(unittest.TestCase):
     def test_the_rollback_can_run_without_a_preinstalled_interpreter(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             rollback = self.capture(tmpdir, "remote_rollback", "127.0.0.1", "22",
-                                    "worker.example.com", "reality.example.com", "root")
+                                    "node.example.com", "reality.example.com", "root")
         self.assertIn("command -v python3", rollback)
         self.assertLess(rollback.rindex("command -v python3"),
                         rollback.rindex("acquire_mutation_lock"))
@@ -3252,8 +3270,8 @@ class TestWorkerPayloadBootstrap(unittest.TestCase):
             self.assertNotIn("python3", only_openssl)
 
 
-class TestWorkerInstallerRetry(unittest.TestCase):
-    """The Worker payload absorbs the same transient fault before it rolls back.
+class TestRemoteNodeInstallerRetry(unittest.TestCase):
+    """The Node payload absorbs the same transient fault before it rolls back.
 
     The payload cannot source ``modules/``, so it carries its own copy of the
     retry; running the streamed script's functions proves that copy, not the
@@ -3262,7 +3280,7 @@ class TestWorkerInstallerRetry(unittest.TestCase):
 
     def payload_functions(self, tmp: Path) -> Path:
         payload = capture_remote_script(tmp, "remote_payload", "127.0.0.1", "22",
-                                        "worker.example.com", "reality.example.com", "root")
+                                        "node.example.com", "reality.example.com", "root")
         script = tmp / "payload-functions.sh"
         script.write_text(
             "\n".join(line for line in payload.splitlines() if not line.startswith('main "$@"')) + "\n",
@@ -3304,30 +3322,30 @@ class TestWorkerInstallerRetry(unittest.TestCase):
     def test_the_payload_installer_failure_still_reaches_the_rollback(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             payload = capture_remote_script(tmpdir, "remote_payload", "127.0.0.1", "22",
-                                            "worker.example.com", "reality.example.com", "root")
+                                            "node.example.com", "reality.example.com", "root")
         installer_body = payload.split("run_upstream_node_installer() {", 1)[1].split(
-            "\ncompensate_remote_worker() {", 1)[0]
+            "\ncompensate_remote_node() {", 1)[0]
         self.assertIn("run_node_installer_with_retry", installer_body,
                       "the payload's only installer invocation must be the retrying one")
         self.assertIn('return "$installer_rc"', installer_body)
 
 
-class TestWorkerLineageSelection(unittest.TestCase):
-    """A Worker adopts the lineage it already serves, and serves the one it checked.
+class TestNodeLineageSelection(unittest.TestCase):
+    """A Node adopts the lineage it already serves, and serves the one it checked.
 
-    A Worker in a shared zone can be left with `cover2.example.net-0001`: certbot
+    A Node in a shared zone can be left with `cover2.example.net-0001`: certbot
     names a lineage after `--cert-name`, so issuing the plain name beside it leaves
     one name with two certificates and a vhost pointing at whichever path the
     template happened to hardcode. The payload therefore selects the owned lineage
     before it snapshots or renders anything, and the vhosts are rendered from the
     directory that selection returned. The payload carries its own copy of the
-    selector, so these cases run that copy rather than the Master's module.
+    selector, so these cases run that copy rather than the Panel's module.
     """
 
     @staticmethod
     def payload_functions(tmp: Path) -> Path:
         payload = capture_remote_script(tmp, "remote_payload", "127.0.0.1", "22",
-                                        "worker.example.com", "reality.example.com", "root")
+                                        "node.example.com", "reality.example.com", "root")
         script = tmp / "payload-functions.sh"
         script.write_text(
             "\n".join(line for line in payload.splitlines() if not line.startswith('main "$@"')) + "\n",
@@ -3348,12 +3366,12 @@ class TestWorkerLineageSelection(unittest.TestCase):
             tmp = Path(tmpdir)
             script = self.payload_functions(tmp)
             root = tmp / "letsencrypt"
-            issue_lineage(root, "worker.example.com-0001", ["worker.example.com"],
+            issue_lineage(root, "node.example.com-0001", ["node.example.com"],
                           server=PRODUCTION_DIRECTORY)
-            res = self.select(script, "worker.example.com", root, PRODUCTION_DIRECTORY)
+            res = self.select(script, "node.example.com", root, PRODUCTION_DIRECTORY)
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertEqual(res.stdout.strip(), str(root / "live" / "worker.example.com-0001"))
-        self.assertIn("Adopting the ACME lineage worker.example.com-0001", res.stderr)
+        self.assertEqual(res.stdout.strip(), str(root / "live" / "node.example.com-0001"))
+        self.assertIn("Adopting the ACME lineage node.example.com-0001", res.stderr)
 
     def test_the_payload_refuses_a_lineage_from_another_acme_directory(self):
         from tests.test_nginx_routing import issue_lineage, PRODUCTION_DIRECTORY, STAGING_DIRECTORY
@@ -3361,9 +3379,9 @@ class TestWorkerLineageSelection(unittest.TestCase):
             tmp = Path(tmpdir)
             script = self.payload_functions(tmp)
             root = tmp / "letsencrypt"
-            issue_lineage(root, "worker.example.com-0001", ["worker.example.com"],
+            issue_lineage(root, "node.example.com-0001", ["node.example.com"],
                           server=STAGING_DIRECTORY)
-            res = self.select(script, "worker.example.com", root, PRODUCTION_DIRECTORY)
+            res = self.select(script, "node.example.com", root, PRODUCTION_DIRECTORY)
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertEqual(res.stdout.strip(), "")
         self.assertIn("was not issued by", res.stderr)
@@ -3374,17 +3392,17 @@ class TestWorkerLineageSelection(unittest.TestCase):
             tmp = Path(tmpdir)
             script = self.payload_functions(tmp)
             root = tmp / "letsencrypt"
-            issue_lineage(root, "worker.example.com-0001", ["worker.example.com"],
+            issue_lineage(root, "node.example.com-0001", ["node.example.com"],
                           server=PRODUCTION_DIRECTORY, expired=True)
-            expired = self.select(script, "worker.example.com", root, PRODUCTION_DIRECTORY)
+            expired = self.select(script, "node.example.com", root, PRODUCTION_DIRECTORY)
             self.assertEqual(expired.returncode, 0, expired.stderr)
             self.assertEqual(expired.stdout.strip(), "")
             self.assertIn("has expired", expired.stderr)
 
             other = tmp / "other"
-            issue_lineage(other, "worker.example.com-0002", ["elsewhere.example.com"],
+            issue_lineage(other, "node.example.com-0002", ["elsewhere.example.com"],
                           server=PRODUCTION_DIRECTORY)
-            unrelated = self.select(script, "worker.example.com", other, PRODUCTION_DIRECTORY)
+            unrelated = self.select(script, "node.example.com", other, PRODUCTION_DIRECTORY)
         self.assertEqual(unrelated.returncode, 0, unrelated.stderr)
         self.assertEqual(unrelated.stdout.strip(), "")
         self.assertNotIn("Adopting", unrelated.stderr)
@@ -3393,28 +3411,28 @@ class TestWorkerLineageSelection(unittest.TestCase):
         text = NODE_AUTO_SH.read_text(encoding="utf-8")
         main = text[text.index("cat <<'REMOTE_EOF'"):]
         main = main[:main.index("\nREMOTE_EOF\n")]
-        selected = main.index('_WORKER_LIVE_DIR=$(select_acme_lineage "$WORKER_DOMAIN"')
+        selected = main.index('_NODE_LIVE_DIR=$(select_acme_lineage "$NODE_DOMAIN"')
         self.assertLess(
             selected,
-            main.index('snapshot_acme_lineage "$_ACME_TX_ID" "$_WORKER_LINEAGE"'),
+            main.index('snapshot_acme_lineage "$_ACME_TX_ID" "$_NODE_LINEAGE"'),
             "the snapshot has to name the lineage the run selected",
         )
         self.assertIn('_REALITY_LIVE_DIR=$(select_acme_lineage "$REALITY_DOMAIN"', main)
         self.assertIn('_VISION_LIVE_DIR=$(select_acme_lineage "$VISION_DOMAIN"', main)
-        self.assertIn('_WORKER_LIVE_DIR="${_WORKER_LIVE_DIR:-/etc/letsencrypt/live/$WORKER_DOMAIN}"',
+        self.assertIn('_NODE_LIVE_DIR="${_NODE_LIVE_DIR:-/etc/letsencrypt/live/$NODE_DOMAIN}"',
                       main)
         self.assertIn(
-            'check_acme_lineage "$WORKER_DOMAIN" "$effective_acme_server" \\\n'
-            '        "/etc/letsencrypt/renewal/$_WORKER_LINEAGE.conf" "$_WORKER_LIVE_DIR"',
+            'check_acme_lineage "$NODE_DOMAIN" "$effective_acme_server" \\\n'
+            '        "/etc/letsencrypt/renewal/$_NODE_LINEAGE.conf" "$_NODE_LIVE_DIR"',
             main,
         )
-        self.assertIn('configure_edge_nginx "$_WORKER_LIVE_DIR" "$_REALITY_LIVE_DIR" '
+        self.assertIn('configure_edge_nginx "$_NODE_LIVE_DIR" "$_REALITY_LIVE_DIR" '
                       '"${_VISION_LIVE_DIR:-}" </dev/null', main)
 
     def test_the_edge_step_proves_every_owned_lineage_renews(self):
         """Renewal is a separate path: it runs the port-80 vhost and the hook, so
         the step that makes the production config live is the only place a dry run
-        means anything, and it may name only the lineages this Worker owns."""
+        means anything, and it may name only the lineages this Node owns."""
         import hashlib
         script = NODE_AUTO_SH.read_text(encoding="utf-8")
         payload = script[script.index("cat <<'RUNNER_FUNCS'"):]
@@ -3426,17 +3444,17 @@ class TestWorkerLineageSelection(unittest.TestCase):
         dry_run = body.index('verify_renewal_dry_run "$owned_lineage"')
         self.assertLess(body.index("nginx -t"), dry_run)
         self.assertLess(body.index("systemctl reload nginx || systemctl restart nginx"), dry_run)
-        self.assertLess(body.index("_NGINX_CONFIGS_CREATED=1"), body.index("cat > /etc/nginx/stream-enabled/gowave-worker-stream.conf"),
+        self.assertLess(body.index("_NGINX_CONFIGS_CREATED=1"), body.index("cat > /etc/nginx/stream-enabled/gowave-node-stream.conf"),
                         "rollback must be owed before production configuration is written")
         self.assertLess(body.index("_NGINX_CONFIGS_CREATED=1"), dry_run)
-        self.assertIn('for owned_lineage in "$worker_lineage" "$reality_lineage" '
+        self.assertIn('for owned_lineage in "$node_lineage" "$reality_lineage" '
                       '${vision_lineage:+"$vision_lineage"}; do', body)
         self.assertNotIn('"${certbot_extra_args[@]}"', body[dry_run:dry_run + 120],
-                         "Worker dry run must not forward issuance args")
+                         "Node dry run must not forward issuance args")
         self.assertIn("renew --dry-run --cert-name", payload)
         self.assertNotIn("certonly --dry-run", payload)
         # Issuance calls in configure_edge_nginx must never carry the renew-only delay flag.
-        certonly_section = body[:body.index("verify_worker_certificate() {")]
+        certonly_section = body[:body.index("verify_node_certificate() {")]
         self.assertNotIn("--no-random-sleep-on-renew", certonly_section)
 
         # Exercise the rendered SSH payload with a recording certbot stub.
@@ -3465,14 +3483,14 @@ class TestWorkerLineageSelection(unittest.TestCase):
             fake_certbot.chmod(0o755)
             import base64
             ca_file = tmp / "pebble-ca.pem"
-            ca_bytes = b"-----BEGIN CERTIFICATE-----\nWORKERCA\n-----END CERTIFICATE-----\n"
+            ca_bytes = b"-----BEGIN CERTIFICATE-----\nNODECA\n-----END CERTIFICATE-----\n"
             ca_file.write_bytes(ca_bytes)
             ca_sha = hashlib.sha256(ca_bytes).hexdigest()
             ca_b64 = base64.b64encode(ca_bytes).decode("ascii")
 
             run_counter = 0
 
-            def run_rendered_dry_run(extra_env: dict[str, str], lineage: str = "worker.example.com-0001",
+            def run_rendered_dry_run(extra_env: dict[str, str], lineage: str = "node.example.com-0001",
                                      extra_args: str = "", fake_status: int = 0,
                                      remote_override: str = ""):
                 nonlocal run_counter
@@ -3483,7 +3501,7 @@ class TestWorkerLineageSelection(unittest.TestCase):
                 cap_dir.mkdir()
                 rendered = capture_remote_script(
                     cap_dir, "remote_payload", "127.0.0.1", "22",
-                    "worker.example.com", "reality.example.com", "root",
+                    "node.example.com", "reality.example.com", "root",
                     extra_env=extra_env,
                 )
                 funcs = cap_dir / "rendered-funcs.sh"
@@ -3505,7 +3523,7 @@ class TestWorkerLineageSelection(unittest.TestCase):
                     "GOWAVE_ACME_TEST_CA_B64",
                 ):
                     env.pop(key, None)
-                materialized_ca = cap_dir / "worker-acme-test-ca.pem"
+                materialized_ca = cap_dir / "node-acme-test-ca.pem"
                 cmd = (
                     f'source "{funcs}"\n'
                     'if [[ "${GOWAVE_ACME_TEST_MODE:-0}" == "1" && -n "${GOWAVE_ACME_TEST_CA_B64:-}" ]]; then\n'
@@ -3529,7 +3547,7 @@ class TestWorkerLineageSelection(unittest.TestCase):
             self.assertEqual(len(records), 1, records)
             argv = records[0]["argv"]
             self.assertEqual(argv[:2], ["renew", "--dry-run"])
-            self.assertEqual(argv[argv.index("--cert-name") + 1], "worker.example.com-0001")
+            self.assertEqual(argv[argv.index("--cert-name") + 1], "node.example.com-0001")
             self.assertIn("--non-interactive", argv)
             self.assertIn("--no-random-sleep-on-renew", argv)
             self.assertEqual(argv[argv.index("--server") + 1], staging)
@@ -3552,7 +3570,7 @@ class TestWorkerLineageSelection(unittest.TestCase):
             self.assertEqual(records[0]["REQUESTS_CA_BUNDLE"], materialized_ca)
             self.assertEqual(records[0]["SSL_CERT_FILE"], materialized_ca)
 
-            # 3. Fixture mode with bad CA digest on the Worker fails closed before running certbot.
+            # 3. Fixture mode with bad CA digest on the Node fails closed before running certbot.
             res, records, _ = run_rendered_dry_run(
                 {
                     "GOWAVE_ACME_TEST_MODE": "1",
@@ -3585,21 +3603,21 @@ class TestWorkerLineageSelection(unittest.TestCase):
         payload = payload[:payload.index("\nRUNNER_FUNCS\n")]
         start = payload.index("configure_edge_nginx() {")
         body = payload[start:payload.index("\ncore_version_matches() {", start)]
-        self.assertIn('local worker_live="${1:-/etc/letsencrypt/live/$WORKER_DOMAIN}"', body)
+        self.assertIn('local node_live="${1:-/etc/letsencrypt/live/$NODE_DOMAIN}"', body)
         self.assertIn('local reality_live="${2:-/etc/letsencrypt/live/$REALITY_DOMAIN}"', body)
-        self.assertIn('--cert-name "$worker_lineage"', body)
+        self.assertIn('--cert-name "$node_lineage"', body)
         self.assertIn('--cert-name "$reality_lineage"', body)
-        self.assertIn("ssl_certificate $worker_live/fullchain.pem;", body)
-        self.assertIn("ssl_certificate_key $worker_live/privkey.pem;", body)
+        self.assertIn("ssl_certificate $node_live/fullchain.pem;", body)
+        self.assertIn("ssl_certificate_key $node_live/privkey.pem;", body)
         self.assertIn("ssl_certificate $reality_live/fullchain.pem;", body)
-        self.assertNotIn("/etc/letsencrypt/live/$WORKER_DOMAIN/fullchain.pem", body)
+        self.assertNotIn("/etc/letsencrypt/live/$NODE_DOMAIN/fullchain.pem", body)
         self.assertNotIn("/etc/letsencrypt/live/$REALITY_DOMAIN/fullchain.pem", body)
 
 
-class TestWorkerEdgeMigrationGate(unittest.TestCase):
-    """An installed Worker keeps the edge it serves until the controller confirms it.
+class TestNodeEdgeMigrationGate(unittest.TestCase):
+    """An installed Node keeps the edge it serves until the controller confirms it.
 
-    Re-applying a Worker streams the payload again, which rewrites the stream map
+    Re-applying a Node streams the payload again, which rewrites the stream map
     and the certificate each listener references -- what every client of the host
     reaches. The payload therefore reads the identity its managed files serve,
     prints it beside the one this run would serve, and refuses a difference
@@ -3608,9 +3626,9 @@ class TestWorkerEdgeMigrationGate(unittest.TestCase):
     """
 
     STREAM = """\
-# Managed by GoWave Auto NGINX: Worker Edge Stream
-map $ssl_preread_server_name $worker_dest {
-    worker.example.com 127.0.0.1:7443;
+# Managed by GoWave Auto NGINX: Node Edge Stream
+map $ssl_preread_server_name $node_dest {
+    node.example.com 127.0.0.1:7443;
     reality.example.com 127.0.0.1:8443;
     vision.example.com 127.0.0.1:8444;
     default 127.0.0.1:8443;
@@ -3624,7 +3642,7 @@ map $ssl_preread_server_name $worker_dest {
         # the test's environment.
         payload = capture_remote_script(
             tmp, "remote_payload", "127.0.0.1", "22",
-            "worker.example.com", "reality.example.com", "root",
+            "node.example.com", "reality.example.com", "root",
             extra_env={"VISION_DOMAIN": vision},
         )
         script = tmp / "payload-functions.sh"
@@ -3635,19 +3653,19 @@ map $ssl_preread_server_name $worker_dest {
         return script
 
     @staticmethod
-    def write_edge(tmp: Path, worker_live: str, reality_live: str, vision_live: str = "") -> None:
-        (tmp / "gowave-worker-stream.conf").write_text(TestWorkerEdgeMigrationGate.STREAM, encoding="utf-8")
+    def write_edge(tmp: Path, node_live: str, reality_live: str, vision_live: str = "") -> None:
+        (tmp / "gowave-node-stream.conf").write_text(TestNodeEdgeMigrationGate.STREAM, encoding="utf-8")
         conf = tmp / "conf.d"
         conf.mkdir()
-        (conf / "gowave-worker-https.conf").write_text(
-            f"server {{\n    ssl_certificate {worker_live}/fullchain.pem;\n}}\n", encoding="utf-8")
-        (conf / "gowave-worker-decoy.conf").write_text(
+        (conf / "gowave-node-https.conf").write_text(
+            f"server {{\n    ssl_certificate {node_live}/fullchain.pem;\n}}\n", encoding="utf-8")
+        (conf / "gowave-node-cover.conf").write_text(
             f"server {{\n    ssl_certificate {reality_live}/fullchain.pem;\n}}\n", encoding="utf-8")
         if vision_live:
-            (conf / "gowave-worker-vision-fallback.conf").write_text(
+            (conf / "gowave-node-vision-fallback.conf").write_text(
                 f"server {{\n    ssl_certificate {vision_live}/fullchain.pem;\n}}\n", encoding="utf-8")
 
-    def gate(self, script: Path, tmp: Path, worker_live: str, reality_live: str,
+    def gate(self, script: Path, tmp: Path, node_live: str, reality_live: str,
              vision_live: str = "", env=None):
         # The confirmation is baked into the streamed payload when it is generated,
         # so at this level it is passed to the function call itself.
@@ -3655,9 +3673,9 @@ map $ssl_preread_server_name $worker_dest {
         if env and "GOWAVE_MIGRATE_EXISTING" in env:
             prefix = f"GOWAVE_MIGRATE_EXISTING={env['GOWAVE_MIGRATE_EXISTING']} "
         command = (
-            f'source "{script}" && {prefix}require_worker_edge_migration_confirmation '
-            f'"{worker_live}" "{reality_live}" "{vision_live}" '
-            f'"{tmp / "gowave-worker-stream.conf"}" "{tmp / "conf.d"}"'
+            f'source "{script}" && {prefix}require_node_edge_migration_confirmation '
+            f'"{node_live}" "{reality_live}" "{vision_live}" '
+            f'"{tmp / "gowave-node-stream.conf"}" "{tmp / "conf.d"}"'
         )
         merged = {
             "PATH": os.environ["PATH"],
@@ -3669,10 +3687,10 @@ map $ssl_preread_server_name $worker_dest {
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             script = self.payload_functions(tmp)
-            self.write_edge(tmp, "/etc/letsencrypt/live/worker.example.com",
+            self.write_edge(tmp, "/etc/letsencrypt/live/node.example.com",
                             "/etc/letsencrypt/live/reality.example.com",
                             "/etc/letsencrypt/live/vision.example.com")
-            res = self.gate(script, tmp, "/etc/letsencrypt/live/worker.example.com-0001",
+            res = self.gate(script, tmp, "/etc/letsencrypt/live/node.example.com-0001",
                             "/etc/letsencrypt/live/reality.example.com",
                             "/etc/letsencrypt/live/vision.example.com")
         self.assertEqual(res.returncode, 1, res.stdout + res.stderr)
@@ -3684,28 +3702,28 @@ map $ssl_preread_server_name $worker_dest {
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             script = self.payload_functions(tmp)
-            self.write_edge(tmp, "/etc/letsencrypt/live/worker.example.com",
+            self.write_edge(tmp, "/etc/letsencrypt/live/node.example.com",
                             "/etc/letsencrypt/live/reality.example.com",
                             "/etc/letsencrypt/live/vision.example.com")
-            res = self.gate(script, tmp, "/etc/letsencrypt/live/worker-0001",
+            res = self.gate(script, tmp, "/etc/letsencrypt/live/node-0001",
                             "/etc/letsencrypt/live/reality.example.com",
                             "/etc/letsencrypt/live/vision.example.com",
                             env={"GOWAVE_MIGRATE_EXISTING": "yes"})
         self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn("Edge identity currently served by this Worker:", res.stdout)
-        self.assertIn("cert worker /etc/letsencrypt/live/worker.example.com", res.stdout)
+        self.assertIn("Edge identity currently served by this Node:", res.stdout)
+        self.assertIn("cert node /etc/letsencrypt/live/node.example.com", res.stdout)
         self.assertIn("Edge identity this run will serve:", res.stdout)
-        self.assertIn("cert worker /etc/letsencrypt/live/worker-0001", res.stdout)
+        self.assertIn("cert node /etc/letsencrypt/live/node-0001", res.stdout)
         self.assertIn("Migration confirmed by GOWAVE_MIGRATE_EXISTING=yes.", res.stdout)
 
     def test_an_identical_identity_is_not_a_migration(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             script = self.payload_functions(tmp)
-            self.write_edge(tmp, "/etc/letsencrypt/live/worker.example.com",
+            self.write_edge(tmp, "/etc/letsencrypt/live/node.example.com",
                             "/etc/letsencrypt/live/reality.example.com",
                             "/etc/letsencrypt/live/vision.example.com")
-            res = self.gate(script, tmp, "/etc/letsencrypt/live/worker.example.com",
+            res = self.gate(script, tmp, "/etc/letsencrypt/live/node.example.com",
                             "/etc/letsencrypt/live/reality.example.com",
                             "/etc/letsencrypt/live/vision.example.com")
         self.assertEqual(res.returncode, 0, res.stderr)
@@ -3715,7 +3733,7 @@ map $ssl_preread_server_name $worker_dest {
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             script = self.payload_functions(tmp)
-            res = self.gate(script, tmp, "/etc/letsencrypt/live/worker.example.com",
+            res = self.gate(script, tmp, "/etc/letsencrypt/live/node.example.com",
                             "/etc/letsencrypt/live/reality.example.com",
                             "/etc/letsencrypt/live/vision.example.com")
         self.assertEqual(res.returncode, 0, res.stderr)
@@ -3725,14 +3743,14 @@ map $ssl_preread_server_name $worker_dest {
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
             script = self.payload_functions(tmp)
-            self.write_edge(tmp, "/etc/letsencrypt/live/worker.example.com",
+            self.write_edge(tmp, "/etc/letsencrypt/live/node.example.com",
                             "/etc/letsencrypt/live/reality.example.com",
                             "/etc/letsencrypt/live/vision.example.com")
-            stream = tmp / "gowave-worker-stream.conf"
+            stream = tmp / "gowave-node-stream.conf"
             elsewhere = tmp / "elsewhere.conf"
             stream.rename(elsewhere)
             stream.symlink_to(elsewhere)
-            res = self.gate(script, tmp, "/etc/letsencrypt/live/worker.example.com",
+            res = self.gate(script, tmp, "/etc/letsencrypt/live/node.example.com",
                             "/etc/letsencrypt/live/reality.example.com",
                             "/etc/letsencrypt/live/vision.example.com")
         self.assertEqual(res.returncode, 1)
@@ -3742,29 +3760,29 @@ map $ssl_preread_server_name $worker_dest {
         text = NODE_AUTO_SH.read_text(encoding="utf-8")
         main = text[text.index("cat <<'REMOTE_EOF'"):]
         main = main[:main.index("\nREMOTE_EOF\n")]
-        gate = main.index("require_worker_edge_migration_confirmation")
-        self.assertLess(gate, main.index('snapshot_acme_lineage "$_ACME_TX_ID" "$_WORKER_LINEAGE"'))
-        self.assertLess(gate, main.index("record_worker_targets_before_image"))
-        self.assertLess(gate, main.index('configure_edge_nginx "$_WORKER_LIVE_DIR"'))
+        gate = main.index("require_node_edge_migration_confirmation")
+        self.assertLess(gate, main.index('snapshot_acme_lineage "$_ACME_TX_ID" "$_NODE_LINEAGE"'))
+        self.assertLess(gate, main.index("record_node_targets_before_image"))
+        self.assertLess(gate, main.index('configure_edge_nginx "$_NODE_LIVE_DIR"'))
 
     def test_the_controller_streams_the_confirmation_over_stdin(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             payload = capture_remote_script(Path(tmpdir), "remote_payload", "127.0.0.1", "22",
-                                            "worker.example.com", "reality.example.com", "root")
+                                            "node.example.com", "reality.example.com", "root")
         self.assertIn("export GOWAVE_MIGRATE_EXISTING=no", payload)
         with tempfile.TemporaryDirectory() as tmpdir:
             confirmed = capture_remote_script(
                 Path(tmpdir), "remote_payload", "127.0.0.1", "22",
-                "worker.example.com", "reality.example.com", "root",
+                "node.example.com", "reality.example.com", "root",
                 extra_env={"GOWAVE_MIGRATE_EXISTING": "yes"},
             )
         self.assertIn("export GOWAVE_MIGRATE_EXISTING=yes", confirmed)
 
 
-class TestWorkerReapply(unittest.TestCase):
-    """`node reapply` reconverges a registered Worker without re-registering it.
+class TestNodeReapply(unittest.TestCase):
+    """`node reapply` reconverges a registered Node without re-registering it.
 
-    The Worker keeps no copy of the payload it was installed with, so the only
+    The Node keeps no copy of the payload it was installed with, so the only
     way an operator can reconfigure an existing host is to stream that payload
     again. The branch therefore takes the identity from state.json, leaves the
     Panel's registration untouched, and keeps the secret out of argv.
@@ -3777,13 +3795,13 @@ class TestWorkerReapply(unittest.TestCase):
 
     def test_it_reads_the_registered_identity_instead_of_taking_it_as_arguments(self):
         self.assertIn("$STATE_FILE", self.branch)
-        for field in ("address", "port", "workerDomain", "realityDomain"):
+        for field in ("address", "port", "nodeDomain", "realityDomain"):
             self.assertIn(field, self.branch)
         self.assertNotIn("associate_node", self.branch)
         self.assertNotIn("provision_config_profile", self.branch)
 
     def test_the_identity_is_read_by_label_so_an_empty_name_survives(self):
-        # A Worker without Vision prints an empty fifth field, and command
+        # A Node without Vision prints an empty fifth field, and command
         # substitution strips trailing empty lines, so a positional read loses
         # the name it was asked for and refuses a perfectly valid node.
         self.assertIn("while IFS='=' read -r key value", self.branch)
@@ -3795,7 +3813,7 @@ class TestWorkerReapply(unittest.TestCase):
         self.assertIn('"$SCRIPT_DIR/gowave-node-auto.sh" remote_payload', self.branch)
         call = [line for line in self.branch.splitlines() if "remote_payload" in line]
         self.assertEqual(len(call), 1, self.branch)
-        self.assertIn('"$ip" "$ssh_port" "$worker_domain" "$reality_domain" "$ssh_user"', call[0])
+        self.assertIn('"$ip" "$ssh_port" "$node_domain" "$reality_domain" "$ssh_user"', call[0])
         self.assertNotIn("$secret_key", call[0])
         self.assertNotIn("$acme_test_ca_b64", call[0])
 
@@ -3812,14 +3830,14 @@ class TestWorkerReapply(unittest.TestCase):
         self.assertIn("node {add|list|reapply|rollback}", self.text)
 
 
-class TestWorkerDeployHookOwnership(unittest.TestCase):
-    """The Worker payload must accept the deploy hook an earlier payload installed.
+class TestNodeDeployHookOwnership(unittest.TestCase):
+    """The Node payload must accept the deploy hook an earlier payload installed.
 
     A reconfiguration streams the payload again under a new ACME transaction id,
     and `remote_finalize` deletes that transaction directory once the install
     commits, taking its `deploy-hook-manifest.json` with it. The hook itself stays
     on the host on purpose, so ownership is recorded where the finalizer cannot
-    reach it; otherwise the second install refuses the Worker's own hook and the
+    reach it; otherwise the second install refuses the Node's own hook and the
     whole reconfiguration fails.
     """
 
@@ -3828,7 +3846,7 @@ class TestWorkerDeployHookOwnership(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmpdir:
             payload = capture_remote_script(
                 tmpdir, "remote_payload", "127.0.0.1", "22",
-                "worker.example.com", "reality.example.com", "root",
+                "node.example.com", "reality.example.com", "root",
             )
         start = payload.index("deploy_hook_ownership_record() {")
         end = payload.index("\nsetup_system_prereqs() {", start)
@@ -3851,11 +3869,11 @@ class TestWorkerDeployHookOwnership(unittest.TestCase):
                 "\n".join((
                     "hook=\"$1\"",
                     "recovery=\"$2\"",
-                    'install_managed_deploy_hook "worker_install_one" "$hook" "$recovery" || exit 10',
+                    'install_managed_deploy_hook "node_install_one" "$hook" "$recovery" || exit 10',
                     # This is what remote_finalize does once the install commits.
-                    'rm -rf -- "$recovery/worker_install_one" || exit 11',
-                    'install_managed_deploy_hook "worker_install_two" "$hook" "$recovery" || exit 12',
-                    'rollback_managed_deploy_hook "worker_install_two" "$hook" "$recovery" || exit 13',
+                    'rm -rf -- "$recovery/node_install_one" || exit 11',
+                    'install_managed_deploy_hook "node_install_two" "$hook" "$recovery" || exit 12',
+                    'rollback_managed_deploy_hook "node_install_two" "$hook" "$recovery" || exit 13',
                 )),
             )
             self.assertEqual(result.returncode, 0, f"stdout: {result.stdout}, stderr: {result.stderr}")
@@ -3871,13 +3889,13 @@ class TestWorkerDeployHookOwnership(unittest.TestCase):
                 "\n".join((
                     "hook=\"$1\"",
                     "recovery=\"$2\"",
-                    'install_managed_deploy_hook "worker_install_one" "$hook" "$recovery" || exit 10',
+                    'install_managed_deploy_hook "node_install_one" "$hook" "$recovery" || exit 10',
                     'record="$recovery/deploy-hook-ownership.json"',
                     '[[ -f "$record" && ! -L "$record" ]] || exit 11',
                     '[[ "$(stat -c %a -- "$record")" == "600" ]] || exit 12',
-                    'rm -rf -- "$recovery/worker_install_one" || exit 13',
+                    'rm -rf -- "$recovery/node_install_one" || exit 13',
                     "printf '#!/bin/sh\\necho hijacked\\n' > \"$hook\" || exit 14",
-                    'verify_deploy_hook_preflight "$hook" "worker_install_two" "$recovery" && exit 15',
+                    'verify_deploy_hook_preflight "$hook" "node_install_two" "$recovery" && exit 15',
                     "exit 0",
                 )),
             )
@@ -3885,8 +3903,8 @@ class TestWorkerDeployHookOwnership(unittest.TestCase):
             self.assertIn("Pre-existing unowned Certbot deploy hook found", result.stderr)
 
 
-class TestWorkerFirewallPolicy(unittest.TestCase):
-    """The Worker applies the shared role policy instead of a hand-written list.
+class TestNodeFirewallPolicy(unittest.TestCase):
+    """The Node applies the shared role policy instead of a hand-written list.
 
     A rule list that only looks right leaves an internal port reachable while
     the install reports a hardened host. These cases drive the payload function
@@ -3941,7 +3959,7 @@ class TestWorkerFirewallPolicy(unittest.TestCase):
 
     STUBS = '''
 kernel_has_ipv6() { return 0; }
-worker_firewall_policy_json() { printf %s "$STUB_POLICY"; }
+node_firewall_policy_json() { printf %s "$STUB_POLICY"; }
 materialize_security_helper() {
     [[ -n "${STUB_HELPER:-}" ]] || return 1
     local copy
@@ -4039,21 +4057,21 @@ ufw() {
                    'log_warn() { printf "[WARN] %s\\n" "$*" >&2; }\n'
                    'kernel_has_ipv6() { return 0; }\n'
                    'materialize_security_helper() { printf "%s\\n" "$STUB_HELPER"; }\n'
-                   + self.function("write_worker_security_report"))
+                   + self.function("write_node_security_report"))
         body = ('_DOT_RECOVERY=verified\n'
-                'if write_worker_security_report; then echo "rc=0"; else echo "rc=$?"; fi\n')
+                'if write_node_security_report; then echo "rc=0"; else echo "rc=$?"; fi\n')
         return subprocess.run(["bash", "-c", prelude + body], capture_output=True, text=True,
                               env=self.environment(GOWAVE_DOT_POLICY="required", **overrides))
 
-    def test_the_worker_report_carries_the_policy_and_the_recovery_it_observed(self):
+    def test_the_node_report_carries_the_policy_and_the_recovery_it_observed(self):
         result = self.run_report()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("rc=0", result.stdout)
         self.assertEqual(json.loads(self.request.read_text(encoding="utf-8")), {
-            "role": "worker", "node_port": 3002, "master_sources": ["203.0.113.10"],
+            "role": "node", "node_port": 3002, "panel_sources": ["203.0.113.10"],
             "ipv6": True, "dot_policy": "required", "dot_recovery": "verified"})
 
-    def test_a_failed_report_verdict_stops_the_worker(self):
+    def test_a_failed_report_verdict_stops_the_node(self):
         result = self.run_report(STUB_REPORT_RC="1", STUB_REPORT='{"status": "failed"}')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("rc=1", result.stdout)

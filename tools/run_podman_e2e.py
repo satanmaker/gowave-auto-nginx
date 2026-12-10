@@ -63,11 +63,11 @@ SETUP_CASES: Dict[str, Dict[str, str]] = {
     "aio": {"install": aio.INSTALL_CASE_ID},
     "multi-node": {
         "install": multi_node.INSTALL_CASE_ID,
-        "worker": multi_node.NODE_ADD_CASE_ID,
+        "node": multi_node.NODE_ADD_CASE_ID,
     },
     "panel-only": {
         "install": panel_only.INSTALL_CASE_ID,
-        "worker": panel_only.SQUAD_CASE_ID,
+        "node": panel_only.SQUAD_CASE_ID,
     },
 }
 
@@ -93,7 +93,7 @@ class Adoption:
     directory: Path
     record: Dict[str, Any] = field(repr=False)
     install_case: str
-    worker_registered: bool
+    node_registered: bool
     containers: List[str]
 
 
@@ -328,7 +328,7 @@ def verify_adoption(record: Dict[str, Any]) -> List[str]:
             )
     entries = {entry["name"]: entry for entry in owned_containers(run_id)}
     started = set(record.get("started") or [])
-    for role in ("dns", "target", "echo", "client", "engine_client", "worker", "untrusted", "acme"):
+    for role in ("dns", "target", "echo", "client", "engine_client", "node", "untrusted", "acme"):
         name = str(containers.get(role) or "")
         # A role the kept run never started is not a missing resource: the engine
         # client is started on demand, and a cell that never needed it is still
@@ -398,8 +398,8 @@ def reuse_result_facts(directory: Path, record: Dict[str, Any]) -> Dict[str, Any
     """What the kept run's own result says about the hosts being adopted.
 
     Adoption attaches to an installed host, so the source run has to record that
-    its install passed. The Worker registration is read the same way: a cell that
-    never registered one is still adoptable, but the cases that need a Worker are
+    its install passed. The Node registration is read the same way: a cell that
+    never registered one is still adoptable, but the cases that need a Node are
     blocked instead of being told a registration happened.
     """
     run_id = str(record["run_id"])
@@ -426,11 +426,11 @@ def reuse_result_facts(directory: Path, record: Dict[str, Any]) -> Dict[str, Any
             f"--reuse {run_id}: its result.json records {install} as {status or 'not run'}; "
             "there is no installed host to adopt, and --reuse does not install one"
         )
-    worker_case = setup.get("worker", "")
+    node_case = setup.get("node", "")
     return {
         "install_case": install,
-        "worker_case": worker_case,
-        "worker_registered": bool(worker_case) and statuses.get(worker_case) == "PASS",
+        "node_case": node_case,
+        "node_registered": bool(node_case) and statuses.get(node_case) == "PASS",
     }
 
 
@@ -467,15 +467,15 @@ def apply_reuse_record(args: argparse.Namespace, record: Dict[str, Any]) -> None
             f"--reuse {run_id}: the kept run was installed without the Vision inbound, so "
             "--vision would build a suite whose cases it cannot answer"
         )
-    if args.worker_vision and not vision.get("worker_enabled"):
+    if args.node_vision and not vision.get("node_enabled"):
         raise ReuseRefused(
-            f"--reuse {run_id}: the kept run was installed without Worker Vision, so "
-            "--worker-vision would build a suite whose cases it cannot answer"
+            f"--reuse {run_id}: the kept run was installed without Node Vision, so "
+            "--node-vision would build a suite whose cases it cannot answer"
         )
     args.topology = kind
     args.distribution = distribution
     args.vision = bool(vision.get("enabled"))
-    args.worker_vision = bool(vision.get("worker_enabled"))
+    args.node_vision = bool(vision.get("node_enabled"))
 
 
 def plan_adoption(args: argparse.Namespace, source: Dict[str, object]) -> Adoption:
@@ -520,16 +520,16 @@ def plan_adoption(args: argparse.Namespace, source: Dict[str, object]) -> Adopti
         directory=directory,
         record=record,
         install_case=str(facts["install_case"]),
-        worker_registered=bool(facts["worker_registered"]),
+        node_registered=bool(facts["node_registered"]),
         containers=containers,
     )
 
 
 def build_suite(
     podman: Podman, topology: str, distribution: str,
-    vision: bool = False, worker_vision: bool = False,
+    vision: bool = False, node_vision: bool = False,
     adopted: Optional[Any] = None, source_run_id: str = "",
-    worker_registered: bool = False,
+    node_registered: bool = False,
 ) -> List[Case]:
     if topology == "aio":
         return aio.cases(
@@ -538,14 +538,14 @@ def build_suite(
         )
     if topology == "multi-node":
         return multi_node.cases(
-            podman, distribution, vision=vision, worker_vision=worker_vision,
+            podman, distribution, vision=vision, node_vision=node_vision,
             adopted=adopted, source_run_id=source_run_id,
-            worker_registered=worker_registered,
+            node_registered=node_registered,
         )
     if topology == "panel-only":
         return panel_only.cases(
             podman, distribution, adopted=adopted, source_run_id=source_run_id,
-            worker_registered=worker_registered,
+            node_registered=node_registered,
         )
     raise ValueError(f"unsupported topology: {topology!r}")
 
@@ -557,8 +557,8 @@ def run_distribution_matrix(
     options = ["--topology", args.topology, "--budget-seconds", str(budget)]
     if args.vision:
         options.append("--vision")
-    if args.worker_vision:
-        options.append("--worker-vision")
+    if args.node_vision:
+        options.append("--node-vision")
     if args.require_group:
         options.extend(["--require-group", args.require_group])
     if only is not None:
@@ -629,11 +629,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ),
     )
     parser.add_argument(
-        "--worker-vision",
+        "--node-vision",
         action="store_true",
         default=None,
         help=(
-            "Configure the optional VLESS Vision inbound on the Multi-Node Worker as well; for "
+            "Configure the optional VLESS TLS Vision inbound on the Multi-Node Remote node as well; for "
             "--reuse the kept run's configuration is used"
         ),
     )
@@ -760,11 +760,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.distribution is None:
         args.distribution = DEFAULT_DISTRIBUTION
     args.vision = bool(args.vision)
-    args.worker_vision = bool(args.worker_vision)
+    args.node_vision = bool(args.node_vision)
 
-    if args.worker_vision and args.topology != "multi-node":
+    if args.node_vision and args.topology != "multi-node":
         parser.error(
-            f"--worker-vision configures a Worker, and the {args.topology} topology has none"
+            f"--node-vision configures a Remote node, and the {args.topology} topology has none"
         )
     if args.vision and args.topology == "panel-only":
         parser.error(
@@ -814,10 +814,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     # configurations and Multi-Node has four: recording ``enabled``/``disabled``
     # for a Multi-Node run would hide which node carried Vision.
     context.environment["vision"] = matrix.combination(
-        args.topology, args.vision, args.worker_vision
+        args.topology, args.vision, args.node_vision
     )
     if args.topology == "multi-node":
-        context.environment["worker_vision"] = "enabled" if args.worker_vision else "disabled"
+        context.environment["node_vision"] = "enabled" if args.node_vision else "disabled"
     # What this run does not execute is part of what it claims. A live-only
     # scenario left unmentioned reads as parity in a green artifact, so every run
     # states each omission with the limitation that justifies it, and the block
@@ -878,10 +878,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         parser.error(f"--reuse {adoption.run_id}: {exc}")
     suite = build_suite(
         podman, args.topology, args.distribution,
-        vision=args.vision, worker_vision=args.worker_vision,
+        vision=args.vision, node_vision=args.node_vision,
         adopted=adopted_host,
         source_run_id=adoption.run_id if adoption is not None else "",
-        worker_registered=bool(adoption and adoption.worker_registered),
+        node_registered=bool(adoption and adoption.node_registered),
     )
     try:
         catalog.require_executable([(case.id, case.topology) for case in suite])

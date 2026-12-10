@@ -6,7 +6,7 @@ the default policies, the persisted configuration files and the live rulesets -
 and `restore` puts exactly that back. Both refuse to act on a state they cannot
 read back, so a host never ends up with a firewall this installer cannot undo.
 
-The streamed Worker payload carries the same two actions as a heredoc, because
+The streamed Node payload carries the same two actions as a heredoc, because
 a remote host has no repository to read them from. `tests/test_firewall.py`
 runs both copies against one fake host and refuses the tree when they disagree.
 """

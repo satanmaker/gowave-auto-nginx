@@ -25,10 +25,10 @@ STATUSES = {'verified', 'failed', 'skipped', 'unsupported'}
 RECOVERY = {'not-needed', 'verified', 'failed', 'unknown'}
 READINESS = ('ready', 'ready-with-warnings', 'failed')
 DEFAULT_MAX_AGE = 300
-WORKER_STATUSES = {'ok', 'fetch_failed', 'invalid'}
-FAILURE_REASONS = {'WORKER_READBACK_FAILED', 'REPORT_INVALID'}
+NODE_STATUSES = {'ok', 'fetch_failed', 'invalid'}
+FAILURE_REASONS = {'NODE_READBACK_FAILED', 'REPORT_INVALID'}
 CONTROL_NAME = r'[a-zA-Z0-9._-]+'
-WORKER_FILE = r'[0-9]{1,6}\.json'
+NODE_FILE = r'[0-9]{1,6}\.json'
 # A report schema stores codes, never captured output. These markers are the
 # backstop for the one free-text slot any future schema field could add.
 SECRET_MARKERS = ('-----begin', 'private key', 'password=', 'passwd=', 'token=', 'secret=')
@@ -99,7 +99,7 @@ def schema(report):
         raise StateError('unsupported security report schema')
     _text(report['host_id'], CONTROL_NAME, 253)
     _text(report['installer_revision'], CONTROL_NAME, 64)
-    if report['role'] not in {'aio', 'panel-only', 'worker'}:
+    if report['role'] not in {'aio', 'panel-only', 'node'}:
         raise StateError('invalid security report role')
     observed_at(report)
     _fields(report['controls'], CONTROLS)
@@ -209,10 +209,10 @@ def _weakest(rows):
     return verdict, decided_by
 
 
-def combine(master, workers, *, now=None, max_age=DEFAULT_MAX_AGE):
+def combine(panel, nodes, *, now=None, max_age=DEFAULT_MAX_AGE):
     """Build the aggregate document, or refuse it.
 
-    `workers` maps a planned host name to either a report or an explicit
+    `nodes` maps a planned host name to either a report or an explicit
     `{'status': 'fetch_failed' | 'invalid'}` marker. Every report is checked
     against its own timestamp before it is counted: a report that predates the
     mutation it describes is not evidence for the current state, and mixing one
@@ -221,13 +221,13 @@ def combine(master, workers, *, now=None, max_age=DEFAULT_MAX_AGE):
     and its age so the operator learns which host to re-read.
     """
     current = now or datetime.now(timezone.utc)
-    validate(master, now=current, max_age=max_age)
+    validate(panel, now=current, max_age=max_age)
     entries = {}
-    for name, entry in workers.items():
+    for name, entry in nodes.items():
         _text(name, CONTROL_NAME, 253)
-        if isinstance(entry, dict) and entry.get('status') in WORKER_STATUSES - {'ok'}:
+        if isinstance(entry, dict) and entry.get('status') in NODE_STATUSES - {'ok'}:
             entries[name] = {'status': entry['status'],
-                             'reason_code': ('WORKER_READBACK_FAILED' if entry['status'] == 'fetch_failed'
+                             'reason_code': ('NODE_READBACK_FAILED' if entry['status'] == 'fetch_failed'
                                              else 'REPORT_INVALID')}
             continue
         report = entry.get('report') if isinstance(entry, dict) and entry.get('status') == 'ok' else entry
@@ -246,7 +246,7 @@ def combine(master, workers, *, now=None, max_age=DEFAULT_MAX_AGE):
                          'warnings': warning_controls(report)}
     document = {'schema_version': 1,
                 'observed_at': current.isoformat().replace('+00:00', 'Z'),
-                'master': master, 'workers': entries}
+                'panel': panel, 'nodes': entries}
     verdict, decided_by = aggregate_readiness(document)
     document.update({'readiness': verdict, 'decided_by': decided_by})
     return validate_aggregate(document)
@@ -256,13 +256,13 @@ def aggregate_readiness(document):
     """The weakest of the aggregate's hosts, naming the host and control.
 
     A host whose report is missing has no control to name, so the report itself
-    is named as the deciding entry. The order is fixed — the Master first, then
+    is named as the deciding entry. The order is fixed — the Panel first, then
     the planned host names in sorted order — so two runs over the same evidence
     name the same host.
     """
-    rows = [('master', reduction(document['master']), deciding_control(document['master']))]
-    for name in sorted(document['workers']):
-        entry = document['workers'][name]
+    rows = [('panel', reduction(document['panel']), deciding_control(document['panel']))]
+    for name in sorted(document['nodes']):
+        entry = document['nodes'][name]
         if entry.get('status') == 'ok':
             rows.append((name, entry['readiness'], deciding_control(entry['report'])))
         else:
@@ -270,7 +270,7 @@ def aggregate_readiness(document):
     return _weakest(rows)
 
 
-AGGREGATE_FIELDS = {'schema_version', 'observed_at', 'readiness', 'decided_by', 'master', 'workers'}
+AGGREGATE_FIELDS = {'schema_version', 'observed_at', 'readiness', 'decided_by', 'panel', 'nodes'}
 AGGREGATE_ENTRY_FIELDS = {'status', 'readiness', 'observed_at', 'report', 'blocking', 'warnings'}
 AGGREGATE_FAILURE_FIELDS = {'status', 'reason_code'}
 
@@ -289,7 +289,7 @@ def validate_aggregate(document):
     observed_at(document)
     if document['readiness'] not in READINESS:
         raise StateError('invalid aggregate readiness')
-    schema(document['master'])
+    schema(document['panel'])
     decided = document['decided_by']
     if decided is not None:
         _fields(decided, {'host', 'control', 'readiness'})
@@ -298,35 +298,35 @@ def validate_aggregate(document):
             raise StateError('invalid deciding control')
         if decided['readiness'] not in READINESS:
             raise StateError('invalid deciding readiness')
-    if not isinstance(document['workers'], dict):
-        raise StateError('invalid Worker collection')
-    for name, entry in document['workers'].items():
+    if not isinstance(document['nodes'], dict):
+        raise StateError('invalid Node collection')
+    for name, entry in document['nodes'].items():
         _text(name, CONTROL_NAME, 253)
         status = entry.get('status') if isinstance(entry, dict) else None
         if status == 'ok':
             _fields(entry, AGGREGATE_ENTRY_FIELDS)
             schema(entry['report'])
             if entry['readiness'] not in READINESS or entry['readiness'] != reduction(entry['report']):
-                raise StateError('Worker readiness disagrees with its controls')
+                raise StateError('Node readiness disagrees with its controls')
             if entry['observed_at'] != entry['report']['observed_at']:
-                raise StateError('Worker timestamp disagrees with its report')
+                raise StateError('Node timestamp disagrees with its report')
             observed_at(entry)
             for key in ('blocking', 'warnings'):
                 if not isinstance(entry[key], list) or len(set(entry[key])) != len(entry[key]):
-                    raise StateError('invalid Worker control list')
+                    raise StateError('invalid Node control list')
                 for control in entry[key]:
                     if control not in CONTROLS:
-                        raise StateError('invalid Worker control name')
+                        raise StateError('invalid Node control name')
             if entry['blocking'] != blocking_controls(entry['report']):
-                raise StateError('Worker blocking controls disagree with its report')
+                raise StateError('Node blocking controls disagree with its report')
             if entry['warnings'] != warning_controls(entry['report']):
-                raise StateError('Worker warning controls disagree with its report')
-        elif status in WORKER_STATUSES - {'ok'}:
+                raise StateError('Node warning controls disagree with its report')
+        elif status in NODE_STATUSES - {'ok'}:
             _fields(entry, AGGREGATE_FAILURE_FIELDS)
             if entry['reason_code'] not in FAILURE_REASONS:
-                raise StateError('invalid Worker report reason')
+                raise StateError('invalid Node report reason')
         else:
-            raise StateError('invalid Worker report entry')
+            raise StateError('invalid Node report entry')
     verdict, decided_by = aggregate_readiness(document)
     if document['readiness'] != verdict or document['decided_by'] != decided_by:
         raise StateError('aggregate readiness disagrees with its hosts')
@@ -450,7 +450,7 @@ class AggregateStore(SecurityReportStore):
         return self._load(validate_aggregate)
 
 
-def _worker_documents(directory, request):
+def _node_documents(directory, request):
     """Read the raw readbacks the caller collected, one numbered file each.
 
     A file the caller could not fetch is absent, and an unparseable file is not
@@ -459,33 +459,33 @@ def _worker_documents(directory, request):
     """
     if not isinstance(request, dict):
         raise StateError('invalid aggregate request')
-    _fields(request, {'workers'})
-    if not isinstance(request['workers'], list):
-        raise StateError('invalid Worker request list')
+    _fields(request, {'nodes'})
+    if not isinstance(request['nodes'], list):
+        raise StateError('invalid Node request list')
     root = Path(directory)
-    workers = {}
-    for item in request['workers']:
+    nodes = {}
+    for item in request['nodes']:
         _fields(item, {'name', 'file'})
         _text(item['name'], CONTROL_NAME, 253)
-        _text(item['file'], WORKER_FILE, 32)
+        _text(item['file'], NODE_FILE, 32)
         path = root / item['file']
         if path.is_symlink() or not path.is_file():
-            workers[item['name']] = {'status': 'fetch_failed'}
+            nodes[item['name']] = {'status': 'fetch_failed'}
             continue
         try:
-            workers[item['name']] = {'status': 'ok', 'report': json.loads(path.read_text(encoding='utf-8'))}
+            nodes[item['name']] = {'status': 'ok', 'report': json.loads(path.read_text(encoding='utf-8'))}
         except (OSError, ValueError):
-            workers[item['name']] = {'status': 'invalid'}
-    return workers
+            nodes[item['name']] = {'status': 'invalid'}
+    return nodes
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Validate, aggregate and reduce security reports.')
     parser.add_argument('--check', action='store_true', help='answer whether the report at --path is fresh')
-    parser.add_argument('--aggregate', action='store_true', help='combine --master with the collected Worker reports')
+    parser.add_argument('--aggregate', action='store_true', help='combine --panel with the collected Node reports')
     parser.add_argument('--path', type=Path, default=None)
-    parser.add_argument('--master', type=Path, default=DEFAULT_PATH)
-    parser.add_argument('--workers', type=Path, default=None)
+    parser.add_argument('--panel', type=Path, default=DEFAULT_PATH)
+    parser.add_argument('--nodes', type=Path, default=None)
     parser.add_argument('--owner-uid', type=int, default=0)
     args = parser.parse_args(argv)
     try:
@@ -497,11 +497,11 @@ def main(argv=None):
                               'readiness': reduction(report)}))
             return 0
         if args.aggregate:
-            if args.workers is None:
-                raise StateError('an aggregate needs the Worker readback directory')
-            master = SecurityReportStore(args.master, owner_uid=args.owner_uid).load()
-            workers = _worker_documents(args.workers, json.load(sys.stdin))
-            document = combine(master, workers)
+            if args.nodes is None:
+                raise StateError('an aggregate needs the Node readback directory')
+            panel = SecurityReportStore(args.panel, owner_uid=args.owner_uid).load()
+            nodes = _node_documents(args.nodes, json.load(sys.stdin))
+            document = combine(panel, nodes)
             store = AggregateStore(args.path or DEFAULT_AGGREGATE_PATH, owner_uid=args.owner_uid)
             store.save(document)
             print(json.dumps({'status': document['readiness'], 'readiness': document['readiness'],

@@ -119,19 +119,19 @@ class E2EPanelClient:
             return data
         raise GoWaveAPIError("User lookup returned an invalid response")
 
-    def poll_worker_ready(
+    def poll_node_ready(
         self,
-        worker_name: str = "worker-1",
+        node_name: str = "node-1",
         timeout: int = 120,
         poll_interval: int = 5,
     ) -> bool:
-        """Poll GET /api/nodes until worker_name appears with isConnected == True."""
+        """Poll GET /api/nodes until node_name appears with isConnected == True."""
         deadline = time.time() + timeout
         while time.time() < deadline:
             try:
                 nodes = self.get_nodes()
                 for n in nodes:
-                    if n.get("name") == worker_name:
+                    if n.get("name") == node_name:
                         if n.get("isConnected") is True:
                             return True
             except Exception:
@@ -140,13 +140,13 @@ class E2EPanelClient:
         return False
 
 
-def read_master_credentials(master_ssh: Any) -> Dict[str, str]:
+def read_panel_credentials(panel_ssh: Any) -> Dict[str, str]:
     """Read generated Panel credentials without putting secret values in argv.
 
     The file is trusted only when it is root-owned and has exact mode 0600.
     Values are registered for redaction immediately after parsing.
     """
-    result = master_ssh.run(
+    result = panel_ssh.run(
         "test -f /root/gowave-credentials.txt && test ! -L /root/gowave-credentials.txt && "
         "test \"$(stat -c '%F:%a:%u' /root/gowave-credentials.txt)\" = 'regular file:600:0' && "
         "cat -- /root/gowave-credentials.txt",
@@ -154,7 +154,7 @@ def read_master_credentials(master_ssh: Any) -> Dict[str, str]:
     )
     if not result.ok:
         raise GoWaveAPIError(
-            "Cannot read root-owned mode-0600 /root/gowave-credentials.txt on Master"
+            "Cannot read root-owned mode-0600 /root/gowave-credentials.txt on Panel"
         )
 
     values: Dict[str, str] = {}
@@ -169,7 +169,7 @@ def read_master_credentials(master_ssh: Any) -> Dict[str, str]:
                if not values.get(key)]
     if missing:
         raise GoWaveAPIError(
-            "Master credentials file is missing required fields: " + ", ".join(missing)
+            "Panel credentials file is missing required fields: " + ", ".join(missing)
         )
 
     register_secret(values["ADMIN_PASSWORD"])

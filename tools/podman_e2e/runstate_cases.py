@@ -171,7 +171,7 @@ def case_run_id_root(context: RunContext) -> Dict[str, Any]:
         RUNNER,
         "artifact_dir = artifact_path(artifact_root, run_id)",
         'artifact_dir.mkdir(parents=True, mode=0o700)',
-        "master_ssh = SSHClient(",
+        "panel_ssh = SSHClient(",
         unique=False,
     )
     assert validate_at < mkdir_at, (
@@ -220,8 +220,8 @@ def case_resume_gate(context: RunContext) -> Dict[str, Any]:
         matching = _record(root, results={
             "preflight": {
                 "status": "PASS",
-                "master_baseline": _manifest(),
-                "worker_baseline": _manifest(listening_ports=[22]),
+                "panel_baseline": _manifest(),
+                "node_baseline": _manifest(listening_ports=[22]),
             },
             "install": {"status": "PASS"},
             "verify": {"status": "PASS"},
@@ -274,7 +274,7 @@ def case_resume_gate(context: RunContext) -> Dict[str, Any]:
         )
         refusal("a phase that already reported", matching, phase="install")
         refusal(
-            "verify without an installed Master",
+            "verify without an installed Panel",
             dict(matching, results={"preflight": {"status": "PASS"}}),
             phase="verify",
         )
@@ -295,7 +295,7 @@ def case_resume_gate(context: RunContext) -> Dict[str, Any]:
         )
         refusal(
             "teardown without both baselines",
-            dict(matching, results={"preflight": {"status": "PASS", "master_baseline": _manifest()}}),
+            dict(matching, results={"preflight": {"status": "PASS", "panel_baseline": _manifest()}}),
             phase="teardown",
         )
 
@@ -304,7 +304,7 @@ def case_resume_gate(context: RunContext) -> Dict[str, Any]:
             "another commit": "State repository commit mismatch: " + "b" * 40,
             "another configuration identity": "Non-secret configuration identity mismatch",
             "a phase that already reported": "already has a terminal result",
-            "verify without an installed Master": "Prerequisite install is not PASS",
+            "verify without an installed Panel": "Prerequisite install is not PASS",
             "traffic without a verification": "Prerequisite verify is not PASS",
             "negative without an installed environment": "Prerequisite install is not PASS",
             "install without a passing preflight": "Prerequisite preflight is not PASS",
@@ -331,8 +331,8 @@ def case_resume_gate(context: RunContext) -> Dict[str, Any]:
         drifted = baseline_drift(
             preflight, _manifest(), _manifest(existing_gowave_dirs=["/opt/gowave"]),
         )
-        assert "worker" in drifted and "existing_gowave_dirs" in drifted, (
-            f"a Worker that grew a GoWave directory since preflight was not reported as "
+        assert "node" in drifted and "existing_gowave_dirs" in drifted, (
+            f"a Node that grew a GoWave directory since preflight was not reported as "
             f"drift on that host: {drifted!r}"
         )
         blocked = baseline_drift(
@@ -340,30 +340,30 @@ def case_resume_gate(context: RunContext) -> Dict[str, Any]:
             _manifest(listening_ports=[22, 443]),
             _manifest(listening_ports=[22]),
         )
-        assert "master" in blocked and "required_ports" in blocked, (
-            f"a Master that started listening on a required port since preflight was not "
+        assert "panel" in blocked and "required_ports" in blocked, (
+            f"a Panel that started listening on a required port since preflight was not "
             f"reported as drift: {blocked!r}"
         )
         no_tools = baseline_drift(
             preflight, _manifest(), _manifest(required_tools={"tcpdump": "missing", "timeout": "ok"}),
         )
-        assert "worker" in no_tools and "required_tools" in no_tools, (
-            f"a Worker that lost a tool the traffic phase needs was not reported as drift: "
+        assert "node" in no_tools and "required_tools" in no_tools, (
+            f"a Node that lost a tool the traffic phase needs was not reported as drift: "
             f"{no_tools!r}"
         )
-        missing_snapshot = baseline_drift({"master_baseline": _manifest()}, _manifest(), _manifest())
-        assert "worker" in missing_snapshot, (
-            f"a preflight snapshot with no Worker baseline was compared anyway: "
+        missing_snapshot = baseline_drift({"panel_baseline": _manifest()}, _manifest(), _manifest())
+        assert "node" in missing_snapshot, (
+            f"a preflight snapshot with no Node baseline was compared anyway: "
             f"{missing_snapshot!r}"
         )
 
     drift_at, prep_at = _order(
         RUNNER,
         "drift = baseline_drift(",
-        "prep_ok = prepare_master_repository(",
+        "prep_ok = prepare_panel_repository(",
     )
     assert drift_at < prep_at, (
-        "the runner copies the repository to the Master before it re-checks the baseline, "
+        "the runner copies the repository to the Panel before it re-checks the baseline, "
         "so an install would modify a host that had stopped being disposable"
     )
 
@@ -373,8 +373,8 @@ def case_resume_gate(context: RunContext) -> Dict[str, Any]:
         "accepted_phases": 2,
         "state_mode": oct(mode),
         "volatile_fields_tolerated": steady == "",
-        "worker_drift": drifted,
-        "master_port_drift": blocked,
+        "node_drift": drifted,
+        "panel_port_drift": blocked,
         "missing_tool_drift": no_tools,
         "drift_checked_before_repository_copy": drift_at < prep_at,
     }

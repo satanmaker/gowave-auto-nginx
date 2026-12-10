@@ -237,7 +237,7 @@ class TestIntegration(unittest.TestCase):
             stop_writes = threading.Event()
             write_errors = []
 
-            def worker_writer():
+            def concurrent_writer():
                 c = sqlite3.connect(str(db_path), timeout=10.0)
                 try:
                     i = 0
@@ -251,7 +251,7 @@ class TestIntegration(unittest.TestCase):
                 finally:
                     c.close()
 
-            t = threading.Thread(target=worker_writer)
+            t = threading.Thread(target=concurrent_writer)
             t.start()
 
             time.sleep(0.05)
@@ -287,7 +287,7 @@ class TestIntegration(unittest.TestCase):
 
         x25519 = client.generate_x25519()
         raw_cfg = client.compile_config_profile("local-node", "camou.example.com", x25519["privateKey"])
-        prof = client.provision_config_profile("GoWave MVP Unified Profile - local-node", raw_cfg)
+        prof = client.provision_config_profile("GoWave Node local-node Profile", raw_cfg)
 
         self.assertIn("profile_uuid", prof)
         self.assertEqual(len(prof["inbounds"]), 4)

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # gowave-cleanup.sh — Aggressive full cleanup of GoWave Auto NGINX installation
-# Run as root on Master and each Worker node.
+# Run as root on the Panel server and each Node server.
 # WARNING: This DELETES all data, configs, certs, backups, and state irreversibly.
 
 set -Eeuo pipefail
@@ -219,7 +219,7 @@ main() {
     echo "================================================================="
     echo "  GoWave Auto NGINX — AGGRESSIVE FULL CLEANUP"
     echo "  This will DELETE ALL DATA, CONFIGS, CERTS, STATE, BACKUPS."
-    echo "  Run on MASTER and each WORKER node."
+    echo "  Run on the Panel server and each Node server."
     echo "================================================================="
     print_owned_targets
     echo ""

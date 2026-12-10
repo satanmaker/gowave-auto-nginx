@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Suite nonroot: the Worker's state is read from the Worker.
+"""Suite nonroot: the Node's state is read from the Node.
 
-WRK-05..06 run against the real Worker of a two-node install, so what a unit test
+NODE-05..06 run against the real Node of a two-node install, so what a unit test
 can hold is what the live run relies on being right: the probe reads the product's
 own CLI and its own applied config without ever touching the Panel secret, and each
 case refuses the disagreement it exists to catch instead of accepting a plausible
@@ -49,19 +49,19 @@ STATUS_TEMPLATE = (
 ).replace("{version}", NODE_VERSION_LINE)
 
 
-def fixture_topology(vision=False, worker_vision=False):
-    """The topology attributes the cases read, including the Worker's container."""
+def fixture_topology(vision=False, node_vision=False):
+    """The topology attributes the cases read, including the Node's container."""
     return types.SimpleNamespace(
         plan=topology.allocate_plan([]),
         panel_domain=topology.PANEL_DOMAIN,
-        worker_domain=topology.WORKER_DOMAIN,
-        worker_vision_domain=topology.WORKER_VISION_DOMAIN if worker_vision else None,
-        worker_name="worker-970db984",
+        node_domain=topology.NODE_DOMAIN,
+        node_vision_domain=topology.NODE_VISION_DOMAIN if node_vision else None,
+        node_name="node-970db984",
     )
 
 
-def worker_state(worker_vision=False, node="worker"):
-    """The report a healthy Worker produces, in the probe's own shape."""
+def node_state(node_vision=False, node="node"):
+    """The report a healthy Node produces, in the probe's own shape."""
     return {
         "binary": {"path": "/opt/gowave-node/gowave-node", "executable": True},
         "version": {"returncode": 0, "stdout": "gowave-node " + NODE_VERSION_LINE + "\n",
@@ -89,7 +89,7 @@ def worker_state(worker_vision=False, node="worker"):
             "source": "file",
             "error": "",
             "discovery": {},
-            "inbounds": [dict(API_INBOUND)] + inbound_specs(node, worker_vision),
+            "inbounds": [dict(API_INBOUND)] + inbound_specs(node, node_vision),
             "outbound_count": 2,
             "api": {
                 "tag": "GOWAVE_NODE_API",
@@ -101,7 +101,7 @@ def worker_state(worker_vision=False, node="worker"):
 
 
 class _FakePodman:
-    """The single call the Worker probe makes, answered from a prepared report."""
+    """The single call the Node probe makes, answered from a prepared report."""
 
     def __init__(self, report, returncode=0, stdout=None):
         self.report = report
@@ -115,30 +115,30 @@ class _FakePodman:
         return types.SimpleNamespace(returncode=self.returncode, stdout=stdout, stderr="")
 
 
-class _WorkerProduct(multi_node.MultiNodeProduct):
-    """The installed product, with the Panel and Worker surfaces prepared."""
+class _NodeProduct(multi_node.MultiNodeProduct):
+    """The installed product, with the Panel and Node surfaces prepared."""
 
-    def __init__(self, cluster=None, report=None, vision=False, worker_vision=False):
-        self.podman = _FakePodman(worker_state(worker_vision) if report is None else report)
+    def __init__(self, cluster=None, report=None, vision=False, node_vision=False):
+        self.podman = _FakePodman(node_state(node_vision) if report is None else report)
         self.vision = vision
-        self.worker_vision = worker_vision
+        self.node_vision = node_vision
         self.matrix = matrix.load()
-        self.topology = fixture_topology(vision, worker_vision)
+        self.topology = fixture_topology(vision, node_vision)
         self.node_add_outcome = types.SimpleNamespace(ok=True)
-        self.master = types.SimpleNamespace(require_installed=lambda: None)
-        self.worker_state_cache = None
-        self.cluster = healthy_cluster(vision, worker_vision) if cluster is None else cluster
+        self.panel = types.SimpleNamespace(require_installed=lambda: None)
+        self.node_state_cache = None
+        self.cluster = healthy_cluster(vision, node_vision) if cluster is None else cluster
         # The report is stored by the node's first heartbeat; a unit test must
         # not wait for one, so the poll is compressed to a single pass.
-        self.worker_report_timeout = 0.01
-        self.worker_report_interval = 0.001
+        self.node_report_timeout = 0.01
+        self.node_report_interval = 0.001
 
     def panel_cluster(self, case_id):
         return {"login": {"status": 200}, "cluster": self.cluster}
 
 
 def run_case(case, cluster=None, report=None, pins=None, **flags):
-    product = _WorkerProduct(cluster, report, **flags)
+    product = _NodeProduct(cluster, report, **flags)
     if pins:
         product.matrix = matrix_with(pins)
     return case(product), product
@@ -156,14 +156,14 @@ def matrix_with(pins):
     return data
 
 
-def worker_record(cluster):
+def node_record(cluster):
     return next(
         record for record in cluster["nodes"]["records"]
-        if record["name"] == topology.WORKER_NODE_NAME
+        if record["name"] == topology.NODE_NODE_NAME
     )
 
 
-class TestWorkerProbeParsing(unittest.TestCase):
+class TestNodeProbeParsing(unittest.TestCase):
     """The product's own command output is parsed, not assumed."""
 
     def test_the_cli_version_is_the_release_the_binary_reports(self):
@@ -194,7 +194,7 @@ class TestWorkerProbeParsing(unittest.TestCase):
         self.assertEqual(multi_node.version_number("unknown"), "")
 
     def test_inbound_declarations_compare_on_normalised_fields(self):
-        spec = inbound_specs("worker", False)[0]
+        spec = inbound_specs("node", False)[0]
         self.assertEqual(
             multi_node.inbound_key(dict(spec, security="REALITY", port=str(spec["port"]))),
             multi_node.inbound_key(spec),
@@ -205,16 +205,16 @@ class TestWorkerProbeParsing(unittest.TestCase):
         )
 
 
-class TestWorkerProbeContract(unittest.TestCase):
+class TestNodeProbeContract(unittest.TestCase):
     """The probe reads the product's surfaces and nothing else."""
 
     def _embedded_python(self):
-        script = multi_node.worker_state_script()
+        script = multi_node.node_state_script()
         start = script.index("<<'PY'") + len("<<'PY'")
         return script[start:script.index("\nPY", start)]
 
     def test_the_probe_is_shell_and_python_valid(self):
-        script = multi_node.worker_state_script()
+        script = multi_node.node_state_script()
         finished = subprocess.run(
             ["bash", "-n"], input=script, text=True, capture_output=True, check=False,
         )
@@ -222,15 +222,15 @@ class TestWorkerProbeContract(unittest.TestCase):
         ast.parse(self._embedded_python())
 
     def test_the_probe_never_reads_the_panel_secret(self):
-        script = multi_node.worker_state_script()
+        script = multi_node.node_state_script()
         self.assertNotIn("SECRET_KEY", script)
         self.assertIn("NODE_PORT", script)
 
     def test_both_probes_carry_the_applied_config_reader(self):
-        self.assertNotIn("NODE_STATE_HELPERS_PLACEHOLDER", multi_node.worker_state_script())
+        self.assertNotIn("NODE_STATE_HELPERS_PLACEHOLDER", multi_node.node_state_script())
         self.assertNotIn("NODE_STATE_HELPERS_PLACEHOLDER",
                          multi_node.node_vision_script("vision.testbed.internal", 8443))
-        for script in (multi_node.worker_state_script(),
+        for script in (multi_node.node_state_script(),
                        multi_node.node_vision_script("vision.testbed.internal", 8443)):
             self.assertIn("INTERNAL_CONFIG_PATH = \"/internal/get-config\"", script)
             self.assertIn("DISCOVERY_FILE", script)
@@ -320,38 +320,38 @@ class TestWorkerProbeContract(unittest.TestCase):
             self.assertIn("neither", state["error"])
 
     def test_the_report_is_collected_once_per_run(self):
-        report = worker_state()
-        product = _WorkerProduct(report=report)
-        first = product.worker_state("WRK-05")
-        second = product.worker_state("WRK-06")
+        report = node_state()
+        product = _NodeProduct(report=report)
+        first = product.node_state("NODE-05")
+        second = product.node_state("NODE-06")
         self.assertEqual(first, second)
         self.assertEqual(len(product.podman.calls), 1)
-        self.assertEqual(product.podman.calls[0]["name"], product.topology.worker_name)
+        self.assertEqual(product.podman.calls[0]["name"], product.topology.node_name)
         self.assertEqual(product.podman.calls[0]["timeout"],
-                         multi_node.WORKER_STATE_TIMEOUT_SECONDS)
+                         multi_node.NODE_STATE_TIMEOUT_SECONDS)
 
     def test_a_probe_that_failed_is_refused_rather_than_read(self):
-        product = _WorkerProduct(report={})
+        product = _NodeProduct(report={})
         product.podman.returncode = 1
         product.podman.stdout = ""
         with self.assertRaises(AssertionError) as caught:
-            product.worker_state("WRK-05")
-        self.assertIn("Worker state probe exited 1", str(caught.exception))
+            product.node_state("NODE-05")
+        self.assertIn("Node state probe exited 1", str(caught.exception))
 
     def test_a_probe_that_printed_no_json_is_refused(self):
-        product = _WorkerProduct(report={})
+        product = _NodeProduct(report={})
         product.podman.stdout = "not json"
         with self.assertRaises(AssertionError) as caught:
-            product.worker_state("WRK-05")
+            product.node_state("NODE-05")
         self.assertIn("did not print a JSON object", str(caught.exception))
 
 
-class TestWorkerStateCase(unittest.TestCase):
-    """WRK-05: the Panel's record of the Worker must be the Worker's own."""
+class TestNodeStateCase(unittest.TestCase):
+    """NODE-05: the Panel's record of the Node must be the Node's own."""
 
-    def test_the_healthy_worker_satisfies_the_case(self):
-        evidence, _product = run_case(multi_node.case_worker_state)
-        self.assertEqual(evidence["worker_version"], NODE_VERSION_LINE)
+    def test_the_healthy_node_satisfies_the_case(self):
+        evidence, _product = run_case(multi_node.case_node_state)
+        self.assertEqual(evidence["node_version"], NODE_VERSION_LINE)
         self.assertEqual(evidence["panel_node_version"], NODE_VERSION_LINE + " (Go)")
         self.assertEqual(evidence["panel_xray_version"], "v26.11.9")
         self.assertIn("26.11.9", evidence["core"])
@@ -359,131 +359,131 @@ class TestWorkerStateCase(unittest.TestCase):
 
     def test_a_requested_release_that_the_binary_does_not_match_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_state, pins={"node_version": "v1.0.6"})
+            run_case(multi_node.case_node_state, pins={"node_version": "v1.0.6"})
         self.assertIn("although this deployment configured 'v1.0.6'", str(caught.exception))
 
     def test_a_requested_release_that_matches_is_accepted(self):
         evidence, _product = run_case(
-            multi_node.case_worker_state, pins={"node_version": NODE_VERSION_LINE},
+            multi_node.case_node_state, pins={"node_version": NODE_VERSION_LINE},
         )
         self.assertEqual(evidence["requested_version"], NODE_VERSION_LINE)
 
     def test_latest_is_resolved_to_whatever_the_binary_reports(self):
         evidence, _product = run_case(
-            multi_node.case_worker_state, pins={"node_version": "latest"},
+            multi_node.case_node_state, pins={"node_version": "latest"},
         )
         self.assertEqual(evidence["requested_version"], "latest")
 
-    def test_a_disabled_worker_is_refused(self):
+    def test_a_disabled_node_is_refused(self):
         cluster = healthy_cluster()
-        worker_record(cluster)["state"]["disabled"] = True
+        node_record(cluster)["state"]["disabled"] = True
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_state, cluster)
-        self.assertIn("holds the Worker disabled", str(caught.exception))
+            run_case(multi_node.case_node_state, cluster)
+        self.assertIn("holds the Node disabled", str(caught.exception))
 
-    def test_a_worker_that_never_connects_is_refused(self):
+    def test_a_node_that_never_connects_is_refused(self):
         cluster = healthy_cluster()
-        worker_record(cluster)["connected"] = False
+        node_record(cluster)["connected"] = False
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_state, cluster)
+            run_case(multi_node.case_node_state, cluster)
         self.assertIn("not report", str(caught.exception))
 
-    def test_a_worker_still_connecting_is_refused(self):
+    def test_a_node_still_connecting_is_refused(self):
         cluster = healthy_cluster()
-        worker_record(cluster)["state"]["connecting"] = True
+        node_record(cluster)["state"]["connecting"] = True
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_state, cluster)
+            run_case(multi_node.case_node_state, cluster)
         self.assertIn("connecting", str(caught.exception))
 
     def test_a_config_the_node_rejected_is_refused(self):
         cluster = healthy_cluster()
-        worker_record(cluster)["state"]["status_message"] = "invalid Xray configuration"
+        node_record(cluster)["state"]["status_message"] = "invalid Xray configuration"
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_state, cluster)
+            run_case(multi_node.case_node_state, cluster)
         self.assertIn("refused to load", str(caught.exception))
 
     def test_a_node_of_the_other_implementation_is_refused(self):
         cluster = healthy_cluster()
-        worker_record(cluster)["versions"]["node_type"] = "ts"
+        node_record(cluster)["versions"]["node_type"] = "ts"
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_state, cluster)
+            run_case(multi_node.case_node_state, cluster)
         self.assertIn("'ts' node", str(caught.exception))
 
     def test_a_version_the_binary_does_not_report_is_refused(self):
         cluster = healthy_cluster()
-        worker_record(cluster)["versions"]["node"] = "v2.0.0 (Go)"
+        node_record(cluster)["versions"]["node"] = "v2.0.0 (Go)"
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_state, cluster)
+            run_case(multi_node.case_node_state, cluster)
         self.assertIn("while the Panel records 'v2.0.0 (Go)'", str(caught.exception))
 
     def test_a_missing_node_binary_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["binary"]["executable"] = False
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_state, report=report)
+            run_case(multi_node.case_node_state, report=report)
         self.assertIn("no executable node binary", str(caught.exception))
 
     def test_a_core_that_differs_from_the_declared_pin_is_refused(self):
         # Both sides of the pair agree with each other and disagree with the pin,
-        # which is the one shape the Panel-versus-Worker comparison cannot see.
+        # which is the one shape the Panel-versus-Node comparison cannot see.
         # The drifted build extends the pin by a digit, so a rule that matched a
         # prefix instead of a whole version token would call it the same core.
         pin = matrix.product(matrix.load())["xray_version"]
         drifted = f"{pin}0"
         cluster = healthy_cluster()
-        worker_record(cluster)["versions"]["xray"] = f"v{drifted}"
-        report = worker_state()
+        node_record(cluster)["versions"]["xray"] = f"v{drifted}"
+        report = node_state()
         report["status"]["stdout"] = STATUS_TEMPLATE.format(
             daemon="RUNNING (managed runtime socket)",
             core=CORE_LINE.replace("26.11.9", drifted),
         )
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_state, cluster, report=report)
+            run_case(multi_node.case_node_state, cluster, report=report)
         self.assertIn("this deployment configured", str(caught.exception))
         self.assertIn(drifted, str(caught.exception))
 
     def test_a_version_command_that_failed_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["version"] = {"returncode": 1, "stdout": "", "stderr": "not found"}
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_state, report=report)
+            run_case(multi_node.case_node_state, report=report)
         self.assertIn("gowave-node version", str(caught.exception))
 
     def test_a_status_report_that_says_inactive_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["status"]["stdout"] = STATUS_TEMPLATE.format(
             daemon="INACTIVE / NOT RESPONDING", core=CORE_LINE,
         )
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_state, report=report)
+            run_case(multi_node.case_node_state, report=report)
         self.assertIn("INACTIVE", str(caught.exception))
 
-    def test_a_worker_without_a_core_is_refused(self):
-        report = worker_state()
+    def test_a_node_without_a_core_is_refused(self):
+        report = node_state()
         report["status"]["stdout"] = STATUS_TEMPLATE.format(
             daemon="RUNNING (managed runtime socket)", core="NOT FOUND",
         )
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_state, report=report)
+            run_case(multi_node.case_node_state, report=report)
         self.assertIn("no Xray core", str(caught.exception))
 
     def test_a_core_the_panel_does_not_record_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["status"]["stdout"] = STATUS_TEMPLATE.format(
             daemon="RUNNING (managed runtime socket)", core="Xray 26.10.0 (Xray)",
         )
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_state, report=report)
+            run_case(multi_node.case_node_state, report=report)
         self.assertIn("while the Panel records 'v26.11.9'", str(caught.exception))
 
 
-class TestWorkerConfigCase(unittest.TestCase):
-    """WRK-06: the loaded config is the assignment, field by field."""
+class TestNodeConfigCase(unittest.TestCase):
+    """NODE-06: the loaded config is the assignment, field by field."""
 
-    def test_the_healthy_worker_satisfies_the_case(self):
-        evidence, _product = run_case(multi_node.case_worker_config)
+    def test_the_healthy_node_satisfies_the_case(self):
+        evidence, _product = run_case(multi_node.case_node_config)
         self.assertEqual(evidence["declared_inbound_count"], 5)
-        self.assertEqual(evidence["worker_inbound_count"], 5)
+        self.assertEqual(evidence["node_inbound_count"], 5)
         self.assertEqual(evidence["applied_inbound_count"], 6)
         self.assertEqual(evidence["api_inbound_tag"], multi_node.NODE_API_INBOUND_TAG)
         self.assertEqual(evidence["api_inbound_type"], "tunnel")
@@ -497,197 +497,197 @@ class TestWorkerConfigCase(unittest.TestCase):
         self.assertEqual(evidence["node_port"], str(multi_node.NODE_PORT))
 
     def test_the_node_api_inbound_is_not_counted_as_a_declared_inbound(self):
-        evidence, _product = run_case(multi_node.case_worker_config)
+        evidence, _product = run_case(multi_node.case_node_config)
         self.assertEqual(evidence["applied_inbound_count"],
-                         evidence["worker_inbound_count"] + 1)
+                         evidence["node_inbound_count"] + 1)
 
     def test_a_config_without_the_node_api_inbound_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["applied"]["inbounds"].pop(0)
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, report=report)
+            run_case(multi_node.case_node_config, report=report)
         self.assertIn("expected exactly one", str(caught.exception))
 
     def test_a_node_api_inbound_on_a_tcp_port_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["applied"]["inbounds"][0] = dict(API_INBOUND, listen="127.0.0.1:10085")
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, report=report)
+            run_case(multi_node.case_node_config, report=report)
         self.assertIn("not a local unix listener", str(caught.exception))
 
     def test_a_node_api_inbound_of_another_protocol_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["applied"]["inbounds"][0] = dict(API_INBOUND, type="socks")
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, report=report)
+            run_case(multi_node.case_node_config, report=report)
         self.assertIn("not a local unix listener", str(caught.exception))
 
     def test_both_nodes_running_vision_expect_five_inbounds_each(self):
         evidence, _product = run_case(
-            multi_node.case_worker_config, vision=True, worker_vision=True,
+            multi_node.case_node_config, vision=True, node_vision=True,
         )
-        self.assertEqual(evidence["worker_inbound_count"], 6)
+        self.assertEqual(evidence["node_inbound_count"], 6)
         self.assertEqual(evidence["declared_inbound_count"], 6)
 
     def test_a_panel_that_declares_no_inbound_is_refused(self):
         cluster = healthy_cluster()
-        worker_record(cluster)["inbound_specs"] = []
+        node_record(cluster)["inbound_specs"] = []
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, cluster)
+            run_case(multi_node.case_node_config, cluster)
         self.assertIn("declares no inbounds", str(caught.exception))
 
     def test_a_declaration_with_the_wrong_count_is_refused(self):
         cluster = healthy_cluster()
-        worker_record(cluster)["inbound_specs"].pop()
+        node_record(cluster)["inbound_specs"].pop()
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, cluster)
+            run_case(multi_node.case_node_config, cluster)
         self.assertIn("expected 5", str(caught.exception))
 
     def test_a_config_that_cannot_be_parsed_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["applied"]["parsed"] = False
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, report=report)
+            run_case(multi_node.case_node_config, report=report)
         self.assertIn("is not a JSON object", str(caught.exception))
 
     def test_a_config_with_the_wrong_inbound_count_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["applied"]["inbounds"].pop()
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, report=report)
+            run_case(multi_node.case_node_config, report=report)
         self.assertIn("while the Panel assigned it 5", str(caught.exception))
 
     def test_a_config_without_outbounds_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["applied"]["outbound_count"] = 0
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, report=report)
+            run_case(multi_node.case_node_config, report=report)
         self.assertIn("no outbounds", str(caught.exception))
 
     def test_an_inbound_the_panel_did_not_assign_is_refused(self):
-        report = worker_state()
+        report = node_state()
         stray = dict(report["applied"]["inbounds"][1], tag="vless-xhttp-stray")
         report["applied"]["inbounds"][1] = stray
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, report=report)
+            run_case(multi_node.case_node_config, report=report)
         self.assertIn("missing", str(caught.exception))
         self.assertIn("unexpected", str(caught.exception))
 
     def test_a_second_node_api_inbound_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["applied"]["inbounds"].append(dict(API_INBOUND, listen="@gowave-second"))
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, report=report)
+            run_case(multi_node.case_node_config, report=report)
         self.assertIn("expected exactly one", str(caught.exception))
 
     def test_a_config_without_the_stats_service_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["applied"]["api"]["services"] = ["HandlerService", "RoutingService"]
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, report=report)
+            run_case(multi_node.case_node_config, report=report)
         self.assertIn("no StatsService", str(caught.exception))
 
     def test_a_tcp_api_is_accepted_without_the_unix_inbound(self):
-        report = worker_state()
+        report = node_state()
         report["applied"]["inbounds"].pop(0)
         report["applied"]["api"]["listen"] = "127.0.0.1:10085"
-        evidence, _product = run_case(multi_node.case_worker_config, report=report)
+        evidence, _product = run_case(multi_node.case_node_config, report=report)
         self.assertEqual(evidence["api_inbound_tag"], "")
-        self.assertEqual(evidence["worker_inbound_count"], 5)
+        self.assertEqual(evidence["node_inbound_count"], 5)
 
-    def test_an_inbound_the_worker_does_not_load_is_refused(self):
+    def test_an_inbound_the_node_does_not_load_is_refused(self):
         cluster = healthy_cluster()
-        worker_record(cluster)["inbound_specs"][0]["port"] += 1
+        node_record(cluster)["inbound_specs"][0]["port"] += 1
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, cluster)
+            run_case(multi_node.case_node_config, cluster)
         self.assertIn("differ from the Panel's assignment", str(caught.exception))
 
     def test_a_world_readable_runtime_directory_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["paths"]["runtime_dir"]["mode"] = "0o755"
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, report=report)
+            run_case(multi_node.case_node_config, report=report)
         self.assertIn("reachable by other local users", str(caught.exception))
 
     def test_a_world_readable_config_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["paths"]["config"]["mode"] = "0o644"
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, report=report)
+            run_case(multi_node.case_node_config, report=report)
         self.assertIn("REALITY key material", str(caught.exception))
 
     def test_a_config_read_through_the_node_route_is_accepted(self):
         # 1.1.7 writes no config file: the node serves the object it activated
         # from its internal listener, and the file that has to stay private is
         # the discovery record that returns it.
-        report = worker_state()
+        report = node_state()
         report["applied"]["source"] = "internal"
         report["applied"]["discovery"] = {"socket": "rw-node-abc", "token_present": True}
         report["paths"]["config"]["mode"] = ""
         report["paths"]["config"]["present"] = False
-        evidence, _product = run_case(multi_node.case_worker_config, report=report)
+        evidence, _product = run_case(multi_node.case_node_config, report=report)
         self.assertEqual(evidence["applied_source"], "internal")
         self.assertEqual(evidence["discovery_mode"], "0o600")
-        self.assertEqual(evidence["worker_inbound_count"], 5)
+        self.assertEqual(evidence["node_inbound_count"], 5)
 
     def test_a_publicly_readable_discovery_record_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["applied"]["source"] = "internal"
         report["paths"]["config"]["mode"] = ""
         report["paths"]["discovery"]["mode"] = "0o644"
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, report=report)
+            run_case(multi_node.case_node_config, report=report)
         self.assertIn("token that returns them", str(caught.exception))
 
-    def test_a_worker_that_published_no_config_is_refused(self):
-        report = worker_state()
+    def test_a_node_that_published_no_config_is_refused(self):
+        report = node_state()
         report["applied"].update({"parsed": False, "source": "", "inbounds": [],
                                   "error": "neither /run/gowave-node/connection.json "
                                            "nor /run/gowave-node/xray.json exists"})
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, report=report)
+            run_case(multi_node.case_node_config, report=report)
         self.assertIn("published no applied configuration", str(caught.exception))
         self.assertIn("connection.json", str(caught.exception))
 
     def test_a_world_readable_settings_file_is_refused(self):
-        report = worker_state()
+        report = node_state()
         report["paths"]["env"]["mode"] = "0o644"
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, report=report)
+            run_case(multi_node.case_node_config, report=report)
         self.assertIn("settings file", str(caught.exception))
 
-    def test_a_worker_serving_another_port_than_the_panel_dials_is_refused(self):
-        report = worker_state()
+    def test_a_node_serving_another_port_than_the_panel_dials_is_refused(self):
+        report = node_state()
         report["options"]["NODE_PORT"] = "3003"
         with self.assertRaises(AssertionError) as caught:
-            run_case(multi_node.case_worker_config, report=report)
+            run_case(multi_node.case_node_config, report=report)
         self.assertIn("serve port '3003'", str(caught.exception))
 
 
-class TestWorkerCoreVersion(unittest.TestCase):
-    """DP-03: the Worker's core is read as the version its report names.
+class TestNodeCoreVersion(unittest.TestCase):
+    """DP-03: the Node's core is read as the version its report names.
 
-    The Worker prints its core as a whole sentence, while the install reads the
-    Master's core as a version token alone. Comparing the two strings directly
-    refused every Worker tuple in a live Multi-Node run — the client reported
-    `26.11.9` and the Worker reported `Xray 26.11.9 (Xray, Penetrates
-    Everything.) 676eaf6 (go1.27.3 linux/amd64)` — so the Worker side is reduced
+    The Node prints its core as a whole sentence, while the install reads the
+    Panel's core as a version token alone. Comparing the two strings directly
+    refused every Node tuple in a live Multi-Node run — the client reported
+    `26.11.9` and the Node reported `Xray 26.11.9 (Xray, Penetrates
+    Everything.) 676eaf6 (go1.27.3 linux/amd64)` — so the Node side is reduced
     by the same rule before the tuple compares it.
     """
 
     def test_the_self_report_is_reduced_to_the_version_it_names(self):
-        product = _WorkerProduct()
+        product = _NodeProduct()
         self.assertEqual(
-            product.worker_core_version("MN-DP-worker-REALITY-xray"), "26.11.9",
+            product.node_core_version("MN-DP-node-REALITY-xray"), "26.11.9",
         )
 
     def test_a_self_report_that_names_no_version_reads_as_unread(self):
-        report = worker_state()
+        report = node_state()
         report["status"]["stdout"] = STATUS_TEMPLATE.format(
             daemon="RUNNING (managed runtime socket)", core="NOT FOUND",
         )
-        product = _WorkerProduct(report=report)
-        self.assertEqual(product.worker_core_version("MN-DP-worker-REALITY-xray"), "")
+        product = _NodeProduct(report=report)
+        self.assertEqual(product.node_core_version("MN-DP-node-REALITY-xray"), "")
 
 
 if __name__ == "__main__":

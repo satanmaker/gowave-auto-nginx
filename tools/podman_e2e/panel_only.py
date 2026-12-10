@@ -1,14 +1,14 @@
 """The Panel-only product E2E.
 
 ``gowave-auto.sh install --panel-only`` deploys the Panel and the static
-camouflage site and leaves the host without a traffic plane: no GoWave Node, no
+cover site and leaves the host without a traffic plane: no GoWave Node, no
 Xray, and no inbound listener. This module owns the cases that prove that shape
 from inside the disposable host, the Panel API and ``state.json`` an install
 leaves behind, and the squad the first ``node add`` has to create.
 
 The vantage rule is the All-in-One one. Host-side facts (units, sockets,
 binaries, ``state.json``) are read on the host under test; anything a client can
-observe (the Panel and the decoy over 443) is read from the Control Machine,
+observe (the Panel and the cover over 443) is read from the Control Machine,
 which has no product code on it. The registration runs through the operator's
 own ``node add`` against a second clean host, because a Panel-only deployment
 has no local node and a registration no host could receive proves nothing.
@@ -34,12 +34,12 @@ ADD_NODE_REFUSED_CASE_ID = "MN-ADD-NODE-REFUSED"
 
 # The install downloads releases, resolves packages and issues two certificates.
 INSTALL_TIMEOUT_SECONDS = aio.INSTALL_TIMEOUT_SECONDS
-# The registration deploys a whole Worker over SSH; the ceiling is a hang guard.
+# The registration deploys a whole Node over SSH; the ceiling is a hang guard.
 REGISTRATION_TIMEOUT_SECONDS = topology.NODE_ADD_TIMEOUT_SECONDS
 PROBE_TIMEOUT_SECONDS = 300
 
 STATE_FILE = "/var/lib/gowave-auto-nginx/state.json"
-WORKER_BINARIES = (
+NODE_BINARIES = (
     "/opt/gowave-node/gowave-node",
     "/usr/local/bin/gowave-node",
     "/opt/gowave-node/rw-core",
@@ -79,7 +79,7 @@ HOST_SHAPE_SCRIPT = (
     "echo '==processes'\n"
     "ps -eo comm= 2>/dev/null | grep -x -E 'rw-core|xray' | wc -l || true\n"
     "echo '==binaries'\n"
-    + "".join(f"test -e {path} && echo {path}\n" for path in WORKER_BINARIES)
+    + "".join(f"test -e {path} && echo {path}\n" for path in NODE_BINARIES)
     + "echo '==credentials'\n"
     "stat -c '%a %U %G' /root/gowave-credentials.txt 2>/dev/null || echo 'absent'\n"
     + credential_key_count_script()
@@ -301,7 +301,7 @@ PY
 
 
 class PanelOnlyProduct(aio.AioProduct):
-    """One disposable Panel-only host, installed once, plus the Worker it is given."""
+    """One disposable Panel-only host, installed once, plus the Node it is given."""
 
     # The matrix topology this install's case ids are named after.
     case_topology = "panel-only"
@@ -317,7 +317,7 @@ class PanelOnlyProduct(aio.AioProduct):
     def install(self) -> Dict[str, Any]:
         """Create the roles and run the operator's Panel-only install exactly once.
 
-        The Worker is created before the install because the run declares it: a
+        The Node is created before the install because the run declares it: a
         role a later case needs must exist before the install is asked to
         succeed, and a missing vantage would turn the registration's own evidence
         into a probe of nothing.
@@ -343,17 +343,17 @@ class PanelOnlyProduct(aio.AioProduct):
 
     def adopt(
         self, host: "topology.PanelOnlyTopology", source_run_id: str = "",
-        worker_registered: bool = False,
+        node_registered: bool = False,
     ) -> None:
         """Attach a kept run's Panel host instead of installing one.
 
         The registration is tracked separately from the install because this mode
-        has no local node: the Worker arrives through the operator's own command,
+        has no local node: the Node arrives through the operator's own command,
         and a cell that never ran it leaves the cases that need one blocked rather
-        than pretending a Worker was provisioned.
+        than pretending a Node was provisioned.
         """
         super().adopt(host, source_run_id)
-        if worker_registered:
+        if node_registered:
             self.node_add_outcome = topology.InstallOutcome(
                 returncode=0,
                 stdout="",
@@ -400,10 +400,10 @@ class PanelOnlyProduct(aio.AioProduct):
         }
 
     # --------------------------------------------------------------- node add
-    def add_worker(self) -> Dict[str, Any]:
-        """Pin the Worker's trust and register it through the operator's own command."""
+    def add_node(self) -> Dict[str, Any]:
+        """Pin the Node's trust and register it through the operator's own command."""
         host = self.require_installed()
-        self.trust = host.pin_worker_trust()
+        self.trust = host.pin_node_trust()
         outcome = host.node_add()
         self.node_add_outcome = outcome
         require(
@@ -415,7 +415,7 @@ class PanelOnlyProduct(aio.AioProduct):
         return {
             "node_add_command": outcome.command,
             "node_add_duration_seconds": round(outcome.duration, 1),
-            "worker_trust": self.trust,
+            "node_trust": self.trust,
         }
 
     def squad_facts(self, case_id: str) -> Dict[str, Any]:
@@ -443,7 +443,7 @@ class PanelOnlyProduct(aio.AioProduct):
 
 # ---------------------------------------------------------------------- cases
 def case_host_shape(product: PanelOnlyProduct) -> Dict[str, Any]:
-    """PO-HOST: the Panel and the decoy are here, and the traffic plane is not.
+    """PO-HOST: the Panel and the cover are here, and the traffic plane is not.
 
     Read from the host twice over: the units and sockets the product manages,
     and the public surface a client reaches on 443. A missing Node unit is a
@@ -556,7 +556,7 @@ def case_host_shape(product: PanelOnlyProduct) -> Dict[str, Any]:
     require(
         HOST_CASE_ID,
         lineages == expected_lineages,
-        f"the host holds the lineages {lineages} instead of the Panel and camouflage pair "
+        f"the host holds the lineages {lineages} instead of the Panel and cover pair "
         f"{expected_lineages}; a Panel-only deployment terminates no third name",
     )
 
@@ -568,22 +568,22 @@ def case_host_shape(product: PanelOnlyProduct) -> Dict[str, Any]:
         ),
         200,
     )
-    decoy_url = f"https://{host.reality_domain}/"
-    decoy = host.client_http(
-        decoy_url, expect_status=200, expect_body="<html",
+    cover_url = f"https://{host.reality_domain}/"
+    cover = host.client_http(
+        cover_url, expect_status=200, expect_body="<html",
         expect_san=[host.reality_domain], timeout=30,
     )
     require(
         HOST_CASE_ID,
-        decoy["returncode"] == 0,
-        f"the camouflage name {host.reality_domain} does not serve the static site: "
-        f"{decoy['probe'].get('error') or decoy['stderr'][-400:]}",
+        cover["returncode"] == 0,
+        f"the cover name {host.reality_domain} does not serve the static site: "
+        f"{cover['probe'].get('error') or cover['stderr'][-400:]}",
     )
-    snippet = str((decoy["probe"] or {}).get("body_snippet") or "").lower()
+    snippet = str((cover["probe"] or {}).get("body_snippet") or "").lower()
     require(
         HOST_CASE_ID,
         "/api/" not in snippet and "gowave" not in snippet,
-        f"the camouflage name answered with product content: {snippet[:300]!r}",
+        f"the cover name answered with product content: {snippet[:300]!r}",
     )
     return {
         "units": units,
@@ -598,8 +598,8 @@ def case_host_shape(product: PanelOnlyProduct) -> Dict[str, Any]:
         "certificate_lineages": lineages,
         "nginx_test": nginx.strip().splitlines()[-2:],
         "public_panel": panel,
-        "public_decoy_status": decoy["probe"].get("status"),
-        "public_decoy_san": (decoy["probe"].get("peer") or {}).get("san"),
+        "public_cover_status": cover["probe"].get("status"),
+        "public_cover_san": (cover["probe"].get("peer") or {}).get("san"),
     }
 
 
@@ -722,7 +722,7 @@ def case_squad(product: PanelOnlyProduct) -> Dict[str, Any]:
     the ``state.json`` the next registration reads. A run whose records carry an
     empty or null squad is the defect this case exists to refuse.
     """
-    evidence = product.add_worker()
+    evidence = product.add_node()
     facts = product.squad_facts(SQUAD_CASE_ID)
     require(
         SQUAD_CASE_ID,
@@ -770,9 +770,9 @@ def case_squad(product: PanelOnlyProduct) -> Dict[str, Any]:
     require(
         SQUAD_CASE_ID,
         facts.get("panel_node_count") == 1
-        and topology.WORKER_NODE_NAME in (facts.get("panel_node_names") or []),
+        and topology.NODE_NODE_NAME in (facts.get("panel_node_names") or []),
         f"the Panel reports nodes {facts.get('panel_node_names')!r} instead of the "
-        f"registered {topology.WORKER_NODE_NAME!r}",
+        f"registered {topology.NODE_NODE_NAME!r}",
     )
     require(
         SQUAD_CASE_ID,
@@ -799,7 +799,7 @@ def case_refused_payload(product: PanelOnlyProduct) -> Dict[str, Any]:
     because nothing downstream would then notice the registration was broken.
     """
     if product.node_add_outcome is None:
-        product.add_worker()
+        product.add_node()
     elif not product.node_add_outcome.ok:
         raise CaseBlocked(
             f"{SQUAD_CASE_ID}: the registration failed, so it left no host record to replay"
@@ -896,8 +896,8 @@ def case_add_node_refused(product: PanelOnlyProduct) -> Dict[str, Any]:
     """``MN-ADD-NODE-REFUSED``: the wizard refuses where no Panel is managed.
 
     The Panel-only host runs the Panel, and this installer manages exactly one:
-    the mistake under test is asking the wizard to onboard a Worker from a host
-    that does not run it. The attempt must stop before any Worker deployment, so
+    the mistake under test is asking the wizard to onboard a Node from a host
+    that does not run it. The attempt must stop before any Node deployment, so
     the case reads three independent facts — the refusal sentence on the
     operator's stream, the absence of the mutation sentinel, and a Panel surface
     whose node list is byte-for-byte the one it had before.
@@ -940,7 +940,7 @@ def case_add_node_refused(product: PanelOnlyProduct) -> Dict[str, Any]:
     require(
         ADD_NODE_REFUSED_CASE_ID,
         "GOWAVE_CMD_NODE_CALLED" not in output,
-        "the refused attempt reached the Worker deployment boundary, so a mutation began "
+        "the refused attempt reached the Node deployment boundary, so a mutation began "
         f"before the flow refused:\n{output[-4000:]}",
     )
 
@@ -966,14 +966,14 @@ def case_add_node_refused(product: PanelOnlyProduct) -> Dict[str, Any]:
 def cases(
     podman: Any, distribution: str = "ubuntu-24.04",
     adopted: Optional[topology.PanelOnlyTopology] = None, source_run_id: str = "",
-    worker_registered: bool = False,
+    node_registered: bool = False,
 ) -> List[Case]:
     """The Panel-only suite in run order.
 
     The install owns the host; every later case reuses it. The registration runs
     once, after the two read-only shapes, because it is what adds API state to
     the host the API shape case measures, and the negative reads the records the
-    positive created rather than provisioning a second Worker.
+    positive created rather than provisioning a second Node.
 
     ``adopted`` is a kept run's host rebuilt from its setup record. The install
     and the registration stay declared, and an adopting run refuses to select
@@ -981,7 +981,7 @@ def cases(
     """
     product = PanelOnlyProduct(podman, distribution)
     if adopted is not None:
-        product.adopt(adopted, source_run_id, worker_registered=worker_registered)
+        product.adopt(adopted, source_run_id, node_registered=node_registered)
     from tools.podman_e2e import distribution_cases
     return [
         Case(INSTALL_CASE_ID, "panel-only", lambda context: product.install(),

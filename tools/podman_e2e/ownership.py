@@ -6,13 +6,13 @@ Mutation-Target Baseline and Resource Ownership says a host configuration file
 the install did not write is never truncated and then treated as
 transaction-created. Two writers can truncate such a file: the panel's
 ``configure_bbr_and_mtu`` in ``modules/security.sh``, which owns
-``/etc/sysctl.d/99-gowave.conf``, and the worker's ``configure_host_security``
+``/etc/sysctl.d/99-gowave.conf``, and the node's ``configure_host_security``
 in the payload ``gowave-node-auto.sh`` streams to the host, which owns
 ``/etc/sysctl.d/99-gowave-node.conf``.
 
 Both are driven here as the product runs them, on the host that carries them:
 the AIO contour sources the panel module in the container it installed, and the
-multi-node contour runs the worker's writer on the worker container. Each writer
+multi-node contour runs the node's writer on the node container. Each writer
 is handed a path and asked about five states — a file another tool wrote, an
 empty file, a symlink to the product's own lines, a file of nothing but the
 product's own lines, and no file at all — and the case reads back the exit
@@ -36,7 +36,7 @@ CASE_ID = "OWN-01"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
 PANEL_SECURITY = REPO_ROOT / "modules" / "security.sh"
-WORKER_INSTALLER = REPO_ROOT / "gowave-node-auto.sh"
+NODE_INSTALLER = REPO_ROOT / "gowave-node-auto.sh"
 
 _SENTENCES = {
     "foreign_refused": "a file another tool wrote was adopted instead of refused",
@@ -155,16 +155,16 @@ def _function_body(path: Path, signature: str) -> str:
     return text[start:end]
 
 
-def worker_writer() -> str:
-    """The two functions the worker payload runs, in the order it defines them.
+def node_writer() -> str:
+    """The two functions the node payload runs, in the order it defines them.
 
-    ``configure_host_security`` ends by calling ``configure_worker_dot``, so the
+    ``configure_host_security`` ends by calling ``configure_node_dot``, so the
     slice carries that function too rather than stubbing the product's own tail.
     """
     return (
-        _function_body(WORKER_INSTALLER, "configure_worker_dot() {")
+        _function_body(NODE_INSTALLER, "configure_node_dot() {")
         + "\n"
-        + _function_body(WORKER_INSTALLER, "configure_host_security() {")
+        + _function_body(NODE_INSTALLER, "configure_host_security() {")
     )
 
 
@@ -187,10 +187,10 @@ def panel_script(repo: str) -> str:
     return header + probe + _PREAMBLE + call + _SCENARIOS
 
 
-def worker_script() -> str:
-    """The worker writer driven against the path it is handed."""
+def node_script() -> str:
+    """The node writer driven against the path it is handed."""
     call = 'call() { configure_host_security "$1"; }\n\n'
-    return _PREAMBLE + call + worker_writer() + "\n" + _SCENARIOS
+    return _PREAMBLE + call + node_writer() + "\n" + _SCENARIOS
 
 
 def _facts(result: Any, keys: List[str]) -> Dict[str, bool]:
@@ -265,15 +265,15 @@ def case_panel_sysctl_is_not_adopted(product: Any, run: Any) -> Dict[str, Any]:
     return evidence
 
 
-def case_worker_sysctl_is_not_adopted(product: Any, run: Any) -> Dict[str, Any]:
-    """OWN-01 on the multi-node contour: the worker's own sysctl file."""
+def case_node_sysctl_is_not_adopted(product: Any, run: Any) -> Dict[str, Any]:
+    """OWN-01 on the multi-node contour: the node's own sysctl file."""
     host = getattr(product, "topology", None)
-    if host is None or not getattr(host, "worker_name", ""):
+    if host is None or not getattr(host, "node_name", ""):
         raise CaseBlocked(
-            f"{CASE_ID}: this case needs the worker container the run created, and no "
-            "topology with a worker exists yet"
+            f"{CASE_ID}: this case needs the node container the run created, and no "
+            "topology with a node exists yet"
         )
-    result = product.podman.exec_bash(host.worker_name, worker_script(), check=False, timeout=300)
+    result = product.podman.exec_bash(host.node_name, node_script(), check=False, timeout=300)
     facts = _facts(result, list(_SHARED_PROBES) + [
         "foreign_not_marked_created",
         "own_lines_not_marked_created",

@@ -77,8 +77,8 @@ class TestStatusCase(unittest.TestCase):
             len(status.runtime_case_ids("aio", vision=True)),
             matrix.positive_count(data, "aio", vision=True),
         )
-        both = status.runtime_case_ids("multi-node", vision=True, worker_vision=True)
-        self.assertEqual(len(both), matrix.positive_count(data, "multi-node", vision=True, worker_vision=True))
+        both = status.runtime_case_ids("multi-node", vision=True, node_vision=True)
+        self.assertEqual(len(both), matrix.positive_count(data, "multi-node", vision=True, node_vision=True))
         self.assertEqual(len(set(both)), len(both), "two tuples share one case id")
         self.assertNotIn(matrix.VISION_INBOUND, "".join(status.runtime_case_ids("aio")))
 

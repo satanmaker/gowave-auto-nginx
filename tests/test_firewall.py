@@ -467,7 +467,7 @@ class FirewallTransactionTests(unittest.TestCase):
         self.assertIn('443', result.stderr)
         self.assertEqual((self.host.ufw_dir / 'user.rules').read_text(), before)
 
-    def test_a_worker_allows_its_master_source_before_the_deny(self):
+    def test_a_node_allows_its_panel_source_before_the_deny(self):
         result = self.host.configure('configure_ufw true "192.0.2.10" 3002')
         self.assertEqual(result.returncode, 0, result.stderr)
         rules = [call for call in self.host.calls() if call.startswith(('allow ', 'deny '))]
@@ -590,20 +590,20 @@ class FirewallEffectiveTests(unittest.TestCase):
             dual, {4: self.complete(), 6: self.ruleset(v6_rules, family=6)}, self.status(), 'IPV6=yes\n')
         self.assertEqual(result['status'], 'success')
 
-    def test_a_worker_source_exception_is_required_and_accepted(self):
-        worker = self.managed.firewall_policy('worker', [22], 3002, ['192.0.2.10'])
+    def test_a_node_source_exception_is_required_and_accepted(self):
+        node = self.managed.firewall_policy('node', [22], 3002, ['192.0.2.10'])
         extra = '-A ufw-user-input -s 192.0.2.10/32 -p tcp -m tcp --dport 3002 -j ACCEPT'
         base = self.complete()
         body = base.splitlines()[4:-1] + [extra]
-        result = self.managed.firewall_effective(worker, {4: self.ruleset(body)},
+        result = self.managed.firewall_effective(node, {4: self.ruleset(body)},
                                                  self.status(), 'IPV6=no\n')
         self.assertEqual(result['status'], 'success')
         without = [line for line in body if '192.0.2.10' not in line]
         with self.assertRaisesRegex(ValueError, 'allow 192.0.2.10'):
-            self.managed.firewall_effective(worker, {4: self.ruleset(without)}, self.status(), 'IPV6=no\n')
+            self.managed.firewall_effective(node, {4: self.ruleset(without)}, self.status(), 'IPV6=no\n')
 
 
-class StreamedWorkerParityTests(unittest.TestCase):
+class StreamedNodeParityTests(unittest.TestCase):
     def test_the_streamed_copy_captures_the_same_baseline(self):
         source = NODE_AUTO.read_text()
         marker = "python3 - \"$root\" \"$image\" \"$action\" <<'FIREWALL_IMAGE_PY'"

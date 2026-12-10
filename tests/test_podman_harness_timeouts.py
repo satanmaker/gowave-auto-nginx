@@ -4,14 +4,14 @@
 ``tools/podman_e2e/multi_node.py`` runs every role step through
 ``podman.exec_bash(container, command, check=..., timeout=...)``. Omitted,
 ``timeout`` falls back to ``DEFAULT_COMMAND_TIMEOUT`` — the probe default, not a
-budget. The composed-mixed case re-provisioned the Worker through ``node
+budget. The composed-mixed case re-provisioned the Node through ``node
 reapply`` on that default, the payload was cut off mid-run, and the case
 reported its own timeout as a product failure ("the retry did not die from
 SIGTERM"). The budget such a step needs is the migration one
-(``WORKER_MIGRATION_TIMEOUT_ONE_RUN_SECONDS``), not the probe default.
+(``NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS``), not the probe default.
 
 The rule these tests hold is mechanical: an ``exec_bash`` call that runs a
-Worker registration, a Worker re-provision or an installer must name its own
+Node registration, a Node re-provision or an installer must name its own
 ``timeout=``, and one whose command names such a step may not name a budget
 below ``FLOOR_SECONDS``. Call sites are found by parsing the harness with
 ``ast`` rather than by searching the text: the same commands are described in
@@ -49,8 +49,8 @@ from tools.podman_e2e import multi_node, podman  # noqa: E402
 HARNESS = REPO_ROOT / "tools" / "podman_e2e" / "multi_node.py"
 HARNESS_LABEL = "tools/podman_e2e/multi_node.py"
 
-# The steps that take minutes rather than seconds: a Worker registration, a
-# Worker re-provision, and the installer that both of them run.
+# The steps that take minutes rather than seconds: a Node registration, a
+# Node re-provision, and the installer that both of them run.
 STEP_FRAGMENTS = (
     "node add",
     "node reapply",
@@ -413,7 +413,7 @@ class TestHarnessTimeouts(unittest.TestCase):
     def test_every_heavy_step_names_its_own_budget(self):
         self.assertEqual(
             self.lint.missing_timeout(), [],
-            "a Worker registration, re-provision or install was left on the probe "
+            "a Node registration, re-provision or install was left on the probe "
             "default; the harness then reports its own timeout as a product failure",
         )
 
@@ -428,7 +428,7 @@ class TestHarnessTimeouts(unittest.TestCase):
 SYNTHETIC_HEADER = """\
 import subprocess
 
-WORKER_MIGRATION_TIMEOUT_ONE_RUN_SECONDS = 1200
+NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS = 1200
 DUPLICATE_ADD_TIMEOUT_SECONDS = 300
 
 
@@ -451,7 +451,7 @@ def case(podman):
 # The synthetic sources name the same budgets the harness does, so a control can
 # exercise the floor rule instead of tripping over an unresolvable constant.
 SYNTHETIC_NAMES = {
-    "WORKER_MIGRATION_TIMEOUT_ONE_RUN_SECONDS": 1200,
+    "NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS": 1200,
     "DUPLICATE_ADD_TIMEOUT_SECONDS": 300,
 }
 
@@ -472,7 +472,7 @@ class TestTheLintIsNotFooled(unittest.TestCase):
         lint = lint_synthetic("""
             def reapply(podman, container, name):
                 return podman.exec_bash(container, node_reapply_script(name), check=False,
-                                        timeout=WORKER_MIGRATION_TIMEOUT_ONE_RUN_SECONDS)
+                                        timeout=NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS)
 
             return reapply
         """)
@@ -490,7 +490,7 @@ class TestTheLintIsNotFooled(unittest.TestCase):
 
     def test_a_step_named_in_the_command_is_reported(self):
         lint = lint_synthetic("""
-            podman.exec_bash("master", "bash /repo/gowave-auto.sh node reapply w1", check=False)
+            podman.exec_bash("panel", "bash /repo/gowave-auto.sh node reapply w1", check=False)
         """)
         problems = lint.missing_timeout()
         self.assertEqual(len(problems), 1, problems)
@@ -500,7 +500,7 @@ class TestTheLintIsNotFooled(unittest.TestCase):
 
     def test_a_step_behind_a_helper_is_reported(self):
         lint = lint_synthetic("""
-            podman.exec_bash("master", node_reapply_script("w1"), check=False)
+            podman.exec_bash("panel", node_reapply_script("w1"), check=False)
         """)
         self.assertEqual(len(lint.missing_timeout()), 1, lint.missing_timeout())
 
@@ -511,7 +511,7 @@ class TestTheLintIsNotFooled(unittest.TestCase):
             script = node_reapply_script("w1")
 
             def run_retry():
-                return podman.exec_bash("master", script, check=False)
+                return podman.exec_bash("panel", script, check=False)
 
             return run_retry
         """)
@@ -523,7 +523,7 @@ class TestTheLintIsNotFooled(unittest.TestCase):
         lint = lint_synthetic("""
             command = "bash /repo/gowave-auto.sh status"
             command = "bash /repo/gowave-auto.sh node reapply w1"
-            podman.exec_bash("master", command, check=False)
+            podman.exec_bash("panel", command, check=False)
         """)
         problems = lint.missing_timeout()
         self.assertEqual(len(problems), 1, problems)
@@ -531,13 +531,13 @@ class TestTheLintIsNotFooled(unittest.TestCase):
 
     def test_an_inner_binding_that_shadows_the_outer_one_is_read(self):
         # The outer name holds a harmless command; the function rebinds it to a
-        # Worker step. Searching outermost-first read the harmless one.
+        # Node step. Searching outermost-first read the harmless one.
         lint = lint_synthetic("""
             command = "bash /repo/gowave-auto.sh status"
 
             def run_step():
                 command = "bash /repo/gowave-auto.sh node reapply w1"
-                return podman.exec_bash("master", command, check=False)
+                return podman.exec_bash("panel", command, check=False)
 
             return run_step
         """)
@@ -547,15 +547,15 @@ class TestTheLintIsNotFooled(unittest.TestCase):
 
     def test_the_same_step_with_a_budget_is_left_alone(self):
         lint = lint_synthetic("""
-            podman.exec_bash("master", node_reapply_script("w1"), check=False,
-                             timeout=WORKER_MIGRATION_TIMEOUT_ONE_RUN_SECONDS)
+            podman.exec_bash("panel", node_reapply_script("w1"), check=False,
+                             timeout=NODE_MIGRATION_TIMEOUT_ONE_RUN_SECONDS)
         """)
         self.assertEqual(lint.missing_timeout(), [])
         self.assertEqual(lint.below_floor(), [])
 
     def test_a_budget_below_the_floor_is_reported(self):
         lint = lint_synthetic("""
-            podman.exec_bash("master", "bash /repo/gowave-auto.sh node add w1", check=False,
+            podman.exec_bash("panel", "bash /repo/gowave-auto.sh node add w1", check=False,
                              timeout=300)
         """)
         problems = lint.below_floor()
@@ -564,7 +564,7 @@ class TestTheLintIsNotFooled(unittest.TestCase):
 
     def test_a_budget_the_lint_cannot_read_is_reported(self):
         lint = lint_synthetic("""
-            podman.exec_bash("master", node_add_script("w1"), check=False,
+            podman.exec_bash("panel", node_add_script("w1"), check=False,
                              timeout=budget_for("w1"))
         """)
         problems = lint.below_floor()
@@ -573,7 +573,7 @@ class TestTheLintIsNotFooled(unittest.TestCase):
 
     def test_an_explicit_none_is_a_missing_budget(self):
         lint = lint_synthetic("""
-            podman.exec_bash("master", node_add_script("w1"), check=False, timeout=None)
+            podman.exec_bash("panel", node_add_script("w1"), check=False, timeout=None)
         """)
         self.assertEqual(len(lint.missing_timeout()), 1, lint.missing_timeout())
 
@@ -583,20 +583,20 @@ class TestTheLintIsNotFooled(unittest.TestCase):
         # that uses it is refused before it deploys anything and is capped at
         # the probe default on purpose.
         lint = lint_synthetic("""
-            podman.exec_bash("master", podman.node_add_script("w1"), check=False,
+            podman.exec_bash("panel", podman.node_add_script("w1"), check=False,
                              timeout=DUPLICATE_ADD_TIMEOUT_SECONDS)
         """)
         self.assertEqual(lint.missing_timeout(), [])
         self.assertEqual(lint.below_floor(), [],
                          "a refused duplicate add is capped below the floor on purpose")
         unbudgeted = lint_synthetic("""
-            podman.exec_bash("master", podman.node_add_script("w1"), check=False)
+            podman.exec_bash("panel", podman.node_add_script("w1"), check=False)
         """)
         self.assertEqual(len(unbudgeted.missing_timeout()), 1, unbudgeted.missing_timeout())
 
     def test_a_step_named_only_as_a_process_pattern_is_not_the_step(self):
         lint = lint_synthetic("""
-            podman.exec_bash("master", "pkill -TERM -f 'gowave-auto.sh node reapply' || true",
+            podman.exec_bash("panel", "pkill -TERM -f 'gowave-auto.sh node reapply' || true",
                              check=False)
         """)
         self.assertEqual(lint.missing_timeout(), [])
@@ -604,7 +604,7 @@ class TestTheLintIsNotFooled(unittest.TestCase):
     def test_the_pattern_exclusion_does_not_hide_a_step_in_the_same_command(self):
         lint = lint_synthetic("""
             podman.exec_bash(
-                "master",
+                "panel",
                 "pkill -f 'gowave-auto.sh node reapply' ; "
                 "bash /repo/gowave-auto.sh node reapply w1",
                 check=False,
@@ -623,7 +623,7 @@ class TestTheLintIsNotFooled(unittest.TestCase):
     def test_an_opaque_helper_must_be_listed(self):
         lint = lint_synthetic("""
             def read(script):
-                return podman.exec_bash("master", script, check=False, timeout=1200)
+                return podman.exec_bash("panel", script, check=False, timeout=1200)
 
             return read
         """)

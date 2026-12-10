@@ -24,7 +24,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from tools.podman_e2e import ingress_matrix  # noqa: E402
 
 MANAGED_PY = REPO_ROOT / "assets" / "security" / "managed.py"
-MASTER = "192.0.2.10"
+PANEL = "192.0.2.10"
 OTHER = "198.51.100.9"
 
 
@@ -105,23 +105,23 @@ class TestNodeApiGaps(unittest.TestCase):
         self.assertTrue(any("no source-independent deny" in gap for gap in gaps), gaps)
 
     def test_an_all_in_one_grant_that_names_a_source_is_named(self):
-        host = facts(allows={22: [""], 3002: [MASTER]}, dropped=NODE_DENIED)
+        host = facts(allows={22: [""], 3002: [PANEL]}, dropped=NODE_DENIED)
         gaps = ingress_matrix.node_api_gaps("aio", 3002, host, [22])
-        self.assertTrue(any(MASTER in gap for gap in gaps), gaps)
+        self.assertTrue(any(PANEL in gap for gap in gaps), gaps)
 
-    def test_a_worker_naming_exactly_its_master_passes(self):
-        host = facts(allows={22: [""], 3002: [MASTER]}, dropped=NODE_DENIED)
-        self.assertEqual(ingress_matrix.node_api_gaps("worker", 3002, host, [22], [MASTER]), [])
+    def test_a_node_naming_exactly_its_panel_passes(self):
+        host = facts(allows={22: [""], 3002: [PANEL]}, dropped=NODE_DENIED)
+        self.assertEqual(ingress_matrix.node_api_gaps("node", 3002, host, [22], [PANEL]), [])
 
-    def test_a_worker_that_names_a_second_source_is_named(self):
-        host = facts(allows={22: [""], 3002: [MASTER, OTHER]}, dropped=NODE_DENIED)
-        gaps = ingress_matrix.node_api_gaps("worker", 3002, host, [22], [MASTER])
+    def test_a_node_that_names_a_second_source_is_named(self):
+        host = facts(allows={22: [""], 3002: [PANEL, OTHER]}, dropped=NODE_DENIED)
+        gaps = ingress_matrix.node_api_gaps("node", 3002, host, [22], [PANEL])
         self.assertTrue(any(OTHER in gap for gap in gaps), gaps)
 
-    def test_a_worker_without_a_master_address_is_refused(self):
-        host = facts(allows={22: [""], 3002: [MASTER]}, dropped=NODE_DENIED)
-        gaps = ingress_matrix.node_api_gaps("worker", 3002, host, [22])
-        self.assertTrue(any("no Master address" in gap for gap in gaps), gaps)
+    def test_a_node_without_a_panel_address_is_refused(self):
+        host = facts(allows={22: [""], 3002: [PANEL]}, dropped=NODE_DENIED)
+        gaps = ingress_matrix.node_api_gaps("node", 3002, host, [22])
+        self.assertTrue(any("no Panel address" in gap for gap in gaps), gaps)
 
     def test_a_panel_only_host_with_no_rule_and_no_listener_passes(self):
         host = facts(allows=SSH_OPEN)
@@ -133,7 +133,7 @@ class TestNodeApiGaps(unittest.TestCase):
         self.assertTrue(any("listens on 3002" in gap for gap in gaps), gaps)
 
     def test_a_panel_only_allow_is_named(self):
-        host = facts(allows={22: [""], 3002: [MASTER]})
+        host = facts(allows={22: [""], 3002: [PANEL]})
         gaps = ingress_matrix.node_api_gaps("panel-only", 3002, host, [22])
         self.assertTrue(any("has no Node" in gap for gap in gaps), gaps)
 
@@ -162,13 +162,13 @@ class TestNodeApiGaps(unittest.TestCase):
         self.assertEqual(offenders, [], "a probe error field keeps its success output as an error")
 
     def test_an_ssh_port_that_lost_its_public_allow_is_named(self):
-        host = facts(allows={22: [MASTER], 3002: []}, dropped=NODE_DENIED)
+        host = facts(allows={22: [PANEL], 3002: []}, dropped=NODE_DENIED)
         gaps = ingress_matrix.node_api_gaps("aio", 3002, host, [22])
         self.assertTrue(any("SSH port 22 is no longer reachable" in gap for gap in gaps), gaps)
 
     def test_an_unknown_role_is_refused(self):
         with self.assertRaises(ValueError):
-            ingress_matrix.node_api_gaps("master", 3002, facts(allows=SSH_OPEN), [22])
+            ingress_matrix.node_api_gaps("panel", 3002, facts(allows=SSH_OPEN), [22])
 
 
 class TestIpv6Mirror(unittest.TestCase):
@@ -204,15 +204,15 @@ class TestIpv6Mirror(unittest.TestCase):
         gaps = ingress_matrix.ipv6_gaps("aio", 3002, host, [22])
         self.assertTrue(any("over IPv6" in gap for gap in gaps), gaps)
 
-    def test_the_worker_names_the_master_over_v6_too(self):
+    def test_the_node_names_the_panel_over_v6_too(self):
         mirrored = family(
             kernel_addresses=["2001:db8::1"], kernel_disabled=False, declared="yes", active=True,
-            allows={22: entries([""]), 3002: entries([MASTER])}, blocks={3002: blocks()},
+            allows={22: entries([""]), 3002: entries([PANEL])}, blocks={3002: blocks()},
         )
-        host = facts(allows={22: [""], 3002: [MASTER]}, dropped=NODE_DENIED, ipv6=mirrored)
-        self.assertEqual(ingress_matrix.ipv6_gaps("worker", 3002, host, [22], [MASTER]), [])
-        mirrored["allows"][3002] = entries([MASTER, OTHER])
-        gaps = ingress_matrix.ipv6_gaps("worker", 3002, host, [22], [MASTER])
+        host = facts(allows={22: [""], 3002: [PANEL]}, dropped=NODE_DENIED, ipv6=mirrored)
+        self.assertEqual(ingress_matrix.ipv6_gaps("node", 3002, host, [22], [PANEL]), [])
+        mirrored["allows"][3002] = entries([PANEL, OTHER])
+        gaps = ingress_matrix.ipv6_gaps("node", 3002, host, [22], [PANEL])
         self.assertTrue(any(OTHER in gap for gap in gaps), gaps)
 
     def test_a_panel_only_v6_listener_is_named(self):
@@ -232,7 +232,7 @@ class TestIpv6Mirror(unittest.TestCase):
             allows=SSH_OPEN, dropped=NODE_DENIED,
             ipv6=family(
                 kernel_addresses=["2001:db8::1"], kernel_disabled=False, declared="yes",
-                active=True, allows={22: entries([MASTER]), 3002: entries([])},
+                active=True, allows={22: entries([PANEL]), 3002: entries([])},
                 blocks={3002: blocks()},
             ),
         )
@@ -250,14 +250,14 @@ class TestDeclaredPolicy(unittest.TestCase):
             for port in ports
         }
 
-    def test_the_worker_declaration_is_the_same_for_any_port(self):
-        policies = self.policies("worker", (3002, 3302), [MASTER])
-        self.assertEqual(ingress_matrix.declared_policy_gaps("worker", policies, [MASTER]), [])
+    def test_the_node_declaration_is_the_same_for_any_port(self):
+        policies = self.policies("node", (3002, 3302), [PANEL])
+        self.assertEqual(ingress_matrix.declared_policy_gaps("node", policies, [PANEL]), [])
 
     def test_the_all_in_one_declaration_carries_no_source_grant(self):
         policies = self.policies("aio", (3002,))
         self.assertEqual(ingress_matrix.declared_policy_gaps("aio", policies), [])
-        granted = self.policies("worker", (3002,), [MASTER])
+        granted = self.policies("node", (3002,), [PANEL])
         gaps = ingress_matrix.declared_policy_gaps("aio", granted)
         self.assertTrue(any("answers for role" in gap for gap in gaps), gaps)
 
@@ -266,17 +266,17 @@ class TestDeclaredPolicy(unittest.TestCase):
         self.assertEqual(ingress_matrix.declared_policy_gaps("panel-only", policies), [])
 
     def test_a_declaration_whose_deny_sits_before_the_allow_is_named(self):
-        policies = self.policies("worker", (3002,), [MASTER])
+        policies = self.policies("node", (3002,), [PANEL])
         commands = policies[3002]["commands"]
         commands.remove(["deny", "3002/tcp"])
         commands.insert(2, ["deny", "3002/tcp"])
-        gaps = ingress_matrix.declared_policy_gaps("worker", policies, [MASTER])
+        gaps = ingress_matrix.declared_policy_gaps("node", policies, [PANEL])
         self.assertTrue(any("the deny wins" in gap for gap in gaps), gaps)
 
     def test_a_declaration_that_lost_the_deny_is_named(self):
-        policies = self.policies("worker", (3002,), [MASTER])
+        policies = self.policies("node", (3002,), [PANEL])
         policies[3002]["commands"].remove(["deny", "3002/tcp"])
-        gaps = ingress_matrix.declared_policy_gaps("worker", policies, [MASTER])
+        gaps = ingress_matrix.declared_policy_gaps("node", policies, [PANEL])
         self.assertTrue(any("carries no deny" in gap for gap in gaps), gaps)
 
     def test_a_declaration_that_does_not_keep_ssh_is_named(self):
@@ -286,15 +286,15 @@ class TestDeclaredPolicy(unittest.TestCase):
         self.assertTrue(any("SSH port 22" in gap for gap in gaps), gaps)
 
     def test_a_different_ssh_discovery_between_ports_is_named(self):
-        policies = self.policies("worker", (3002, 3302), [MASTER])
+        policies = self.policies("node", (3002, 3302), [PANEL])
         policies[3302]["ssh_ports"] = [22, 2222]
-        gaps = ingress_matrix.declared_policy_gaps("worker", policies, [MASTER])
+        gaps = ingress_matrix.declared_policy_gaps("node", policies, [PANEL])
         self.assertTrue(any("discovers SSH ports" in gap for gap in gaps), gaps)
 
     def test_a_declaration_for_the_wrong_port_is_named(self):
-        policies = self.policies("worker", (3002,), [MASTER])
+        policies = self.policies("node", (3002,), [PANEL])
         policies[3002]["node_port"] = 3302
-        gaps = ingress_matrix.declared_policy_gaps("worker", policies, [MASTER])
+        gaps = ingress_matrix.declared_policy_gaps("node", policies, [PANEL])
         self.assertTrue(any("answers with node port" in gap for gap in gaps), gaps)
 
     def test_an_empty_read_is_named(self):
@@ -305,11 +305,11 @@ class TestDeclaredPolicy(unittest.TestCase):
 
 class TestReload(unittest.TestCase):
     def setUp(self):
-        self.before = facts(allows={22: [""], 3002: [MASTER]}, dropped=NODE_DENIED)
+        self.before = facts(allows={22: [""], 3002: [PANEL]}, dropped=NODE_DENIED)
 
     def after(self, unit=None, **overrides):
         value = facts(
-            allows=overrides.pop("allows", {22: [""], 3002: [MASTER]}),
+            allows=overrides.pop("allows", {22: [""], 3002: [PANEL]}),
             dropped=overrides.pop("dropped", NODE_DENIED),
             **overrides,
         )
@@ -352,13 +352,13 @@ class TestReload(unittest.TestCase):
 
 
 class TestCaseDriver(unittest.TestCase):
-    def run_case(self, role="worker", before=None, after=None, declared=None, sources=(MASTER,)):
+    def run_case(self, role="node", before=None, after=None, declared=None, sources=(PANEL,)):
         readings = []
 
         def collect(ports):
             readings.append(("collect", list(ports)))
             return before if before is not None else facts(
-                allows={22: [""], 3002: [MASTER] if role == "worker" else ""},
+                allows={22: [""], 3002: [PANEL] if role == "node" else ""},
                 dropped=NODE_DENIED,
             )
 
@@ -367,14 +367,14 @@ class TestCaseDriver(unittest.TestCase):
             if after is not None:
                 return after
             value = facts(
-                allows={22: [""], 3002: [MASTER] if role == "worker" else ""},
+                allows={22: [""], 3002: [PANEL] if role == "node" else ""},
                 dropped=NODE_DENIED,
             )
             value["unit"] = {"enabled": "enabled", "active": "active"}
             return value
 
         evidence = ingress_matrix.case_ingress_matrix(
-            ingress_matrix.CASE_IDS[role if role != "worker" else "multi-node"],
+            ingress_matrix.CASE_IDS[role if role != "node" else "multi-node"],
             role, 3002, collect, reload, [22], sources, declared,
         )
         return evidence, readings
@@ -382,7 +382,7 @@ class TestCaseDriver(unittest.TestCase):
     def test_a_green_host_records_both_readings(self):
         evidence, readings = self.run_case()
         self.assertEqual([name for name, _ in readings], ["collect", "reload"])
-        self.assertEqual(evidence["verdict"], "allowed-only-from-the-master")
+        self.assertEqual(evidence["verdict"], "allowed-only-from-the-panel")
         self.assertEqual(evidence["ssh_ports"], [22])
         self.assertEqual(evidence["unit"], {"enabled": "enabled", "active": "active"})
         self.assertIn("3002", evidence["installed"]["ports"])
@@ -405,7 +405,7 @@ class TestCaseDriver(unittest.TestCase):
 
     def test_a_declared_gap_is_reported_with_the_installed_ones(self):
         renderer = load_managed()
-        declared = {3002: renderer.firewall_policy("worker", [22], 3002, [MASTER], False)}
+        declared = {3002: renderer.firewall_policy("node", [22], 3002, [PANEL], False)}
         declared[3002]["commands"].remove(["deny", "3002/tcp"])
         with self.assertRaisesRegex(AssertionError, "carries no deny"):
             self.run_case(declared=declared)
@@ -466,7 +466,7 @@ class TestIngressDocumentation(unittest.TestCase):
     def test_the_panel_only_row_promises_no_node_port_and_the_rest_name_the_default(self):
         rows = self.rows()
         self.assertIn("none", rows["panel-only"][1].lower())
-        for role in ("aio", "worker"):
+        for role in ("aio", "node"):
             self.assertIn(str(ingress_matrix.DEFAULT_NODE_PORT), rows[role][1])
         self.assertIn(str(ingress_matrix.NON_DEFAULT_NODE_PORT), self.document)
 
@@ -479,17 +479,17 @@ class TestIngressDocumentation(unittest.TestCase):
         for port in policy["ssh_ports"] + [80, 443]:
             self.assertIn(f"`{port}`", self.document, port)
 
-    def test_the_documented_worker_grant_is_the_rendered_one(self):
+    def test_the_documented_node_grant_is_the_rendered_one(self):
         renderer = load_managed()
         policy = renderer.firewall_policy(
-            "worker", [22], ingress_matrix.DEFAULT_NODE_PORT, [MASTER], False,
+            "node", [22], ingress_matrix.DEFAULT_NODE_PORT, [PANEL], False,
         )
         self.assertIn(
-            ["allow", "proto", "tcp", "from", MASTER, "to", "any", "port",
+            ["allow", "proto", "tcp", "from", PANEL, "to", "any", "port",
              str(ingress_matrix.DEFAULT_NODE_PORT)],
             policy["commands"],
         )
-        self.assertIn("allow from the Master", self.document)
+        self.assertIn("allow from the Panel", self.document)
         panel = renderer.firewall_policy(
             "panel-only", [22], ingress_matrix.DEFAULT_NODE_PORT, (), False,
         )

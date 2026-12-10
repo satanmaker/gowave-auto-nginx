@@ -2,7 +2,7 @@
 
 Generated from `tests/cases/catalog.yaml`; do not edit by hand.
 
-Live scenarios: 131 — container 117, partial 12, live-only 2.
+Live scenarios: 143 — container 117, partial 12, live-only 14.
 
 | Live requirement group | Scenarios | Container | Partial | Live-only |
 |---|---:|---:|---:|---:|
@@ -12,16 +12,16 @@ Live scenarios: 131 — container 117, partial 12, live-only 2.
 | Target Address, Domain, and SSH Identity Safety | 3 | 3 | 0 | 0 |
 | Independent Optional Vision Domains | 8 | 8 | 0 | 0 |
 | Pinned Version Fidelity | 3 | 3 | 0 | 0 |
-| All-in-One Master VPS Installation Verification | 5 | 5 | 0 | 0 |
-| Effective Panel service policy on the Master | 1 | 1 | 0 | 0 |
-| Distributed Worker VPS Deployment Verification | 5 | 5 | 0 | 0 |
-| Public mTLS Control Plane Verification (Master → Worker) | 8 | 8 | 0 | 0 |
+| All-in-One Panel VPS Installation Verification | 5 | 5 | 0 | 0 |
+| Effective Panel service policy on the Panel | 1 | 1 | 0 | 0 |
+| Distributed Node VPS Deployment Verification | 5 | 5 | 0 | 0 |
+| Public mTLS Control Plane Verification (Panel → Node) | 8 | 8 | 0 | 0 |
 | TLS-aware Bounded Panel API Client | 1 | 1 | 0 | 0 |
 | Panel API Cluster Structure Audit | 3 | 3 | 0 | 0 |
 | Real Subscription Delivery and User-Agent Policy | 4 | 4 | 0 | 0 |
 | UFW Firewall Isolation Verification | 4 | 3 | 1 | 0 |
-| NGINX SNI Routing and REALITY Decoy Verification | 4 | 4 | 0 | 0 |
-| Data Plane E2E Traffic Through All VPN Endpoints | 15 | 12 | 3 | 0 |
+| NGINX SNI Routing and REALITY Cover Verification | 4 | 4 | 0 | 0 |
+| Data Plane E2E Traffic Through All VPN Endpoints | 17 | 12 | 3 | 2 |
 | Negative Scenario and Fault Injection Tests | 8 | 4 | 4 | 0 |
 | Global Certbot Deploy Hook Ownership | 4 | 4 | 0 | 0 |
 | Signal-Safe and Verifiable Transaction Compensation | 3 | 3 | 0 | 0 |
@@ -32,7 +32,7 @@ Live scenarios: 131 — container 117, partial 12, live-only 2.
 | Redacted Diagnostic Artifact Collection | 3 | 3 | 0 | 0 |
 | Result Status Semantics | 3 | 3 | 0 | 0 |
 | Local Operator Credential Bootstrap and Cleanup | 2 | 0 | 2 | 0 |
-| Per-Case Data-Plane Packet Evidence | 3 | 3 | 0 | 0 |
+| Per-Case Data-Plane Packet Evidence | 4 | 3 | 0 | 1 |
 | Local interactive operator entrypoint | 2 | 2 | 0 | 0 |
 | Out-of-band SSH host identity verification | 2 | 2 | 0 | 0 |
 | Temporary SSH access with remote expiry | 2 | 2 | 0 | 0 |
@@ -40,6 +40,8 @@ Live scenarios: 131 — container 117, partial 12, live-only 2.
 | Local-only live VPS credential handling | 2 | 1 | 0 | 1 |
 | Redaction writes never follow symlinks | 2 | 2 | 0 | 0 |
 | Prerequisite and verification failures report their real status | 2 | 2 | 0 | 0 |
+| Startup advisory for a run that cannot measure everything | 4 | 0 | 0 | 4 |
+| Positive-control probe of the Hysteria2 UDP path | 5 | 0 | 0 | 5 |
 
 ## Scenario inventory
 
@@ -53,8 +55,8 @@ be published.
 |---|---|---|---|---|
 | ENV-01 | container | pre-push | Clean VPS passes baseline gate | Disposable Environment Gate |
 | ENV-02 | container | pre-push | Contaminated VPS blocked before modification | Disposable Environment Gate |
-| OWN-01 | container | pre-push | Existing Worker system configuration is not overwritten | Complete Mutation-Target Baseline and Resource Ownership |
-| OWN-02 | container | pre-push | Existing Worker service or binary paths are not removed | Complete Mutation-Target Baseline and Resource Ownership |
+| OWN-01 | container | pre-push | Existing Node system configuration is not overwritten | Complete Mutation-Target Baseline and Resource Ownership |
+| OWN-02 | container | pre-push | Existing Node service or binary paths are not removed | Complete Mutation-Target Baseline and Resource Ownership |
 | OWN-03 | container | pre-push | Existing firewall policy is preserved | Complete Mutation-Target Baseline and Resource Ownership |
 | OWN-04 | container | pre-push | Failure restores every transaction-owned resource | Complete Mutation-Target Baseline and Resource Ownership |
 | PRE-01 | container | pre-push | SSH host key not pre-pinned | Preflight SSH Trust and DNS Verification |
@@ -63,11 +65,11 @@ be published.
 | PRE-04 | partial | pre-push | Private or reserved IP rejected | Preflight SSH Trust and DNS Verification |
 | PRE-05 | container | pre-push | IPv6 AAAA records verified when enabled | Preflight SSH Trust and DNS Verification |
 | PRE-06 | container | pre-push | Published AAAA records cannot bypass IPv6 verification | Preflight SSH Trust and DNS Verification |
-| ADDR-01 | container | pre-push | Master and Worker target addresses must differ | Target Address, Domain, and SSH Identity Safety |
+| ADDR-01 | container | pre-push | Panel and Node target addresses must differ | Target Address, Domain, and SSH Identity Safety |
 | ADDR-02 | container | pre-push | Mandatory domains are pairwise unique | Target Address, Domain, and SSH Identity Safety |
 | ADDR-03 | container | pre-push | Non-root SSH account is rejected in v1 | Target Address, Domain, and SSH Identity Safety |
-| VIS-01 | container | pre-push | Master-only Vision configuration | Independent Optional Vision Domains |
-| VIS-02 | container | pre-push | Worker-only Vision configuration | Independent Optional Vision Domains |
+| VIS-01 | container | pre-push | Panel-only Vision configuration | Independent Optional Vision Domains |
+| VIS-02 | container | pre-push | Node-only Vision configuration | Independent Optional Vision Domains |
 | VIS-03 | container | pre-push | Both Vision domains are configured | Independent Optional Vision Domains |
 | VIS-04 | container | pre-push | Vision domains are unique | Independent Optional Vision Domains |
 | VIS-05 | container | pre-push | Vision certificate failure aborts the relevant host installation | Independent Optional Vision Domains |
@@ -77,25 +79,25 @@ be published.
 | VER-01 | container | pre-push | Version mismatch detected post-installation | Pinned Version Fidelity |
 | VER-02 | container | pre-push | Floating installer branch or installer digest mismatch rejected | Pinned Version Fidelity |
 | VER-03 | container | pre-push | Server and client Xray versions are independently pinned | Pinned Version Fidelity |
-| AIO-01 | container | pre-push | Panel service active and API ready | All-in-One Master VPS Installation Verification |
-| AIO-02 | container | pre-push | Installer TLS/SNI probe trusts only the per-run CA bundle | All-in-One Master VPS Installation Verification |
-| AIO-03 | container | pre-push | Credentials file has correct permissions and content | All-in-One Master VPS Installation Verification |
-| AIO-04 | container | pre-push | Master services active and listeners correct | All-in-One Master VPS Installation Verification |
-| AIO-05 | container | pre-push | TLS certificate valid and shortUuid retrievable | All-in-One Master VPS Installation Verification |
-| AIO-06 | container | pre-push | Master reports the effective service policy | Effective Panel service policy on the Master |
-| WRK-01 | container | pre-push | SECRET_KEY is absent from a complete process argv trace | Distributed Worker VPS Deployment Verification |
-| WRK-02 | container | pre-push | Long argv string is not truncated | Distributed Worker VPS Deployment Verification |
-| WRK-03 | container | pre-push | Later argv elements are not abbreviated | Distributed Worker VPS Deployment Verification |
-| WRK-04 | container | pre-push | Worker node registered and connected in Panel | Distributed Worker VPS Deployment Verification |
-| WRK-05 | container | pre-push | Worker deployment details verified | Distributed Worker VPS Deployment Verification |
-| MTLS-01 | container | pre-push | Existing verifier succeeds with valid credentials | Public mTLS Control Plane Verification (Master → Worker) |
-| MTLS-02 | container | pre-push | HTTP 200 is distinguished from HTTP 401 | Public mTLS Control Plane Verification (Master → Worker) |
-| MTLS-03 | container | pre-push | Panel-to-Worker authenticated connectivity is independently verified | Public mTLS Control Plane Verification (Master → Worker) |
-| MTLS-04 | container | pre-push | Untrusted client certificate rejected by Worker | Public mTLS Control Plane Verification (Master → Worker) |
-| MTLS-05 | container | pre-push | Absent client certificate rejected by Worker | Public mTLS Control Plane Verification (Master → Worker) |
-| MTLS-06 | container | pre-push | Mismatched client certificate and private key is classified as local failure | Public mTLS Control Plane Verification (Master → Worker) |
-| MTLS-07 | container | pre-push | Untrusted Worker CA is classified as client-side server verification failure | Public mTLS Control Plane Verification (Master → Worker) |
-| MTLS-08 | container | pre-push | Wrong SNI routing is measured without assuming a TLS alert | Public mTLS Control Plane Verification (Master → Worker) |
+| AIO-01 | container | pre-push | Panel service active and API ready | All-in-One Panel VPS Installation Verification |
+| AIO-02 | container | pre-push | Installer TLS/SNI probe trusts only the per-run CA bundle | All-in-One Panel VPS Installation Verification |
+| AIO-03 | container | pre-push | Credentials file has correct permissions and content | All-in-One Panel VPS Installation Verification |
+| AIO-04 | container | pre-push | Panel services active and listeners correct | All-in-One Panel VPS Installation Verification |
+| AIO-05 | container | pre-push | TLS certificate valid and shortUuid retrievable | All-in-One Panel VPS Installation Verification |
+| AIO-06 | container | pre-push | Panel reports the effective service policy | Effective Panel service policy on the Panel |
+| NODE-01 | container | pre-push | SECRET_KEY is absent from a complete process argv trace | Distributed Node VPS Deployment Verification |
+| NODE-02 | container | pre-push | Long argv string is not truncated | Distributed Node VPS Deployment Verification |
+| NODE-03 | container | pre-push | Later argv elements are not abbreviated | Distributed Node VPS Deployment Verification |
+| NODE-04 | container | pre-push | Node registered and connected in Panel | Distributed Node VPS Deployment Verification |
+| NODE-05 | container | pre-push | Node deployment details verified | Distributed Node VPS Deployment Verification |
+| MTLS-01 | container | pre-push | Existing verifier succeeds with valid credentials | Public mTLS Control Plane Verification (Panel → Node) |
+| MTLS-02 | container | pre-push | HTTP 200 is distinguished from HTTP 401 | Public mTLS Control Plane Verification (Panel → Node) |
+| MTLS-03 | container | pre-push | Panel-to-Node authenticated connectivity is independently verified | Public mTLS Control Plane Verification (Panel → Node) |
+| MTLS-04 | container | pre-push | Untrusted client certificate rejected by Node | Public mTLS Control Plane Verification (Panel → Node) |
+| MTLS-05 | container | pre-push | Absent client certificate rejected by Node | Public mTLS Control Plane Verification (Panel → Node) |
+| MTLS-06 | container | pre-push | Mismatched client certificate and private key is classified as local failure | Public mTLS Control Plane Verification (Panel → Node) |
+| MTLS-07 | container | pre-push | Untrusted Node CA is classified as client-side server verification failure | Public mTLS Control Plane Verification (Panel → Node) |
+| MTLS-08 | container | pre-push | Wrong SNI routing is measured without assuming a TLS alert | Public mTLS Control Plane Verification (Panel → Node) |
 | APIC-01 | container | pre-push | Panel API client uses scoped trust and configured timeout | TLS-aware Bounded Panel API Client |
 | CLUS-01 | container | pre-push | Hosts present with correct node and inbound associations | Panel API Cluster Structure Audit |
 | CLUS-02 | container | pre-push | Internal Squad contains all provisioned inbound UUIDs | Panel API Cluster Structure Audit |
@@ -104,22 +106,22 @@ be published.
 | SUB-02 | container | pre-push | Proxy-capable outbounds in Xray JSON | Real Subscription Delivery and User-Agent Policy |
 | SUB-03 | container | pre-push | Xray JSON subscription headers and content verified | Real Subscription Delivery and User-Agent Policy |
 | SUB-04 | container | pre-push | Mihomo YAML subscription verified | Real Subscription Delivery and User-Agent Policy |
-| FW-01 | container | pre-push | Worker allows Master and blocks Control Machine | UFW Firewall Isolation Verification |
+| FW-01 | container | pre-push | Node allows Panel and blocks Control Machine | UFW Firewall Isolation Verification |
 | FW-02 | container | pre-push | Negative probe is not misclassified | UFW Firewall Isolation Verification |
-| FW-03 | partial | pre-push | Master local and external access are distinguished | UFW Firewall Isolation Verification |
+| FW-03 | partial | pre-push | Panel local and external access are distinguished | UFW Firewall Isolation Verification |
 | FW-04 | container | pre-push | IPv6 firewall isolation checked when enabled | UFW Firewall Isolation Verification |
-| NGX-01 | container | pre-push | Panel HTTPS accessible with correct SNI | NGINX SNI Routing and REALITY Decoy Verification |
-| NGX-02 | container | pre-push | REALITY decoy does not leak GoWave API content | NGINX SNI Routing and REALITY Decoy Verification |
-| NGX-03 | container | pre-push | REALITY fallback and cover-reality assets present | NGINX SNI Routing and REALITY Decoy Verification |
-| NGX-04 | container | pre-push | Optional Vision SNI routing and decoy fallback | NGINX SNI Routing and REALITY Decoy Verification |
+| NGX-01 | container | pre-push | Panel HTTPS accessible with correct SNI | NGINX SNI Routing and REALITY Cover Verification |
+| NGX-02 | container | pre-push | REALITY cover does not leak GoWave API content | NGINX SNI Routing and REALITY Cover Verification |
+| NGX-03 | container | pre-push | REALITY fallback and cover-reality assets present | NGINX SNI Routing and REALITY Cover Verification |
+| NGX-04 | container | pre-push | Optional Vision SNI routing and cover fallback | NGINX SNI Routing and REALITY Cover Verification |
 | DP-01 | container | pre-push | All active logical endpoints are exercised by both clients | Data Plane E2E Traffic Through All VPN Endpoints |
 | DP-02 | container | pre-push | Tunnel setup tolerates one cold resolver stall | Data Plane E2E Traffic Through All VPN Endpoints |
 | DP-03 | container | pre-push | Clients are the cores deployed by Panel and Node | Data Plane E2E Traffic Through All VPN Endpoints |
-| DP-04 | container | pre-push | Xray runtime request traverses the selected Master endpoint | Data Plane E2E Traffic Through All VPN Endpoints |
+| DP-04 | container | pre-push | Xray runtime request traverses the selected Panel endpoint | Data Plane E2E Traffic Through All VPN Endpoints |
 | DP-05 | container | pre-push | Mihomo runtime configuration is isolated on Control Machine | Data Plane E2E Traffic Through All VPN Endpoints |
-| DP-06 | container | pre-push | Mihomo runtime request traverses the selected Master endpoint | Data Plane E2E Traffic Through All VPN Endpoints |
-| DP-07 | container | pre-push | Xray runtime request traverses the selected Worker endpoint | Data Plane E2E Traffic Through All VPN Endpoints |
-| DP-08 | container | pre-push | Mihomo runtime request traverses the selected Worker endpoint | Data Plane E2E Traffic Through All VPN Endpoints |
+| DP-06 | container | pre-push | Mihomo runtime request traverses the selected Panel endpoint | Data Plane E2E Traffic Through All VPN Endpoints |
+| DP-07 | container | pre-push | Xray runtime request traverses the selected Node endpoint | Data Plane E2E Traffic Through All VPN Endpoints |
+| DP-08 | container | pre-push | Mihomo runtime request traverses the selected Node endpoint | Data Plane E2E Traffic Through All VPN Endpoints |
 | DP-09 | partial | pre-push | Staging and public CA chains are both trusted without bypass | Data Plane E2E Traffic Through All VPN Endpoints |
 | DP-10 | partial | pre-push | Xray TLS outbounds carry explicit Staging trust anchors | Data Plane E2E Traffic Through All VPN Endpoints |
 | DP-11 | partial | pre-push | Staging CA material is pinned and reproducible | Data Plane E2E Traffic Through All VPN Endpoints |
@@ -127,8 +129,10 @@ be published.
 | DP-13 | container | pre-push | Ingress evidence is ambiguous | Data Plane E2E Traffic Through All VPN Endpoints |
 | DP-14 | container | pre-push | Data Plane is explicitly disabled | Data Plane E2E Traffic Through All VPN Endpoints |
 | DP-15 | container | pre-push | One or more mandatory runtime cases fail | Data Plane E2E Traffic Through All VPN Endpoints |
+| DP-16 | live-only | pre-push | A UDP case on a path that is not ours is unmeasured | Data Plane E2E Traffic Through All VPN Endpoints |
+| DP-17 | live-only | pre-push | An unmeasured traffic phase is re-measurable | Data Plane E2E Traffic Through All VPN Endpoints |
 | NEG-01-15 | partial | pre-push | Matrix of fifteen fault scenarios verified (NEG-01..NEG-15) | Negative Scenario and Fault Injection Tests |
-| NEG-14 | container | pre-push | A registered Worker name claimed for another address is rejected without mutation (NEG-14) | Negative Scenario and Fault Injection Tests |
+| NEG-14 | container | pre-push | A registered Node name claimed for another address is rejected without mutation (NEG-14) | Negative Scenario and Fault Injection Tests |
 | NEG-13 | container | pre-push | Partial SSH deployment leaves no false COMMITTED journal state (NEG-13) | Negative Scenario and Fault Injection Tests |
 | NEG-01-10 | partial | pre-push | Preflight, lifecycle, and protocol scenarios verified (NEG-01..NEG-10) | Negative Scenario and Fault Injection Tests |
 | NEG-11-12 | container | pre-push | Backup and restore negative scenarios verified (NEG-11, NEG-12) | Negative Scenario and Fault Injection Tests |
@@ -137,11 +141,11 @@ be published.
 | NEG-NOT-SKIPPED | partial | pre-push | Negative suite cannot be silently skipped for a passing run | Negative Scenario and Fault Injection Tests |
 | HOOK-01 | container | pre-push | Pre-existing global deploy hook blocks installation safely | Global Certbot Deploy Hook Ownership |
 | HOOK-02 | container | pre-push | Transaction-created hook is cleaned up only while still owned | Global Certbot Deploy Hook Ownership |
-| HOOK-03 | container | pre-push | Uncatchable Worker termination is recovered before the next mutation | Global Certbot Deploy Hook Ownership |
+| HOOK-03 | container | pre-push | Uncatchable Node termination is recovered before the next mutation | Global Certbot Deploy Hook Ownership |
 | HOOK-04 | container | pre-push | PRESERVE reports package-manager residuals without claiming OS baseline restoration | Global Certbot Deploy Hook Ownership |
-| TXN-01 | container | pre-push | Worker deployment is interrupted by a signal | Signal-Safe and Verifiable Transaction Compensation |
+| TXN-01 | container | pre-push | Node deployment is interrupted by a signal | Signal-Safe and Verifiable Transaction Compensation |
 | TXN-02 | container | pre-push | Remote rollback cannot claim success after a failed cleanup step | Signal-Safe and Verifiable Transaction Compensation |
-| TXN-03 | container | pre-push | Worker and Panel API rollback results are both required | Signal-Safe and Verifiable Transaction Compensation |
+| TXN-03 | container | pre-push | Node and Panel API rollback results are both required | Signal-Safe and Verifiable Transaction Compensation |
 | TD-01 | container | pre-push | Destroy policy rejected before the run starts | Teardown Policy Enforcement |
 | TD-02 | container | pre-push | Preserve policy after success or failure | Teardown Policy Enforcement |
 | TD-03 | container | pre-push | Snapshot restore hook configuration and protocol are validated | Teardown Policy Enforcement |
@@ -168,6 +172,7 @@ be published.
 | PKT-01 | container | pre-push | Selected VPS receives the proxy request | Per-Case Data-Plane Packet Evidence |
 | PKT-02 | container | pre-push | Packet evidence is unavailable or ambiguous | Per-Case Data-Plane Packet Evidence |
 | PKT-03 | container | pre-push | Traffic reaches the wrong VPS | Per-Case Data-Plane Packet Evidence |
+| PKT-04 | live-only | pre-push | A non-PASS case carries the evidence its captures produced | Per-Case Data-Plane Packet Evidence |
 | OP-01 | container | pre-push | Five-domain input is validated before network access | Local interactive operator entrypoint |
 | OP-02 | container | pre-push | Password is hidden and not persisted | Local interactive operator entrypoint |
 | SSHID-01 | container | pre-push | Host key is confirmed | Out-of-band SSH host identity verification |
@@ -182,6 +187,15 @@ be published.
 | REDWRITE-02 | container | pre-push | Captured output is written atomically | Redaction writes never follow symlinks |
 | LIVESTATUS-01 | container | pre-push | A missing prerequisite is INCOMPLETE | Prerequisite and verification failures report their real status |
 | LIVESTATUS-02 | container | pre-push | A signature failure is not swallowed | Prerequisite and verification failures report their real status |
+| ADV-01 | live-only | pre-push | A staging run announces untrusted links before any host contact | Startup advisory for a run that cannot measure everything |
+| ADV-02 | live-only | pre-push | The path statement follows the measurement | Startup advisory for a run that cannot measure everything |
+| ADV-03 | live-only | pre-push | A production run with direct paths prints no warning block | Startup advisory for a run that cannot measure everything |
+| ADV-04 | live-only | pre-push | The advisory survives into the artifact | Startup advisory for a run that cannot measure everything |
+| PROBE-01 | live-only | pre-push | Datagrams arrive from the control address | Positive-control probe of the Hysteria2 UDP path |
+| PROBE-02 | live-only | pre-push | Datagrams arrive only through another address | Positive-control probe of the Hysteria2 UDP path |
+| PROBE-03 | live-only | pre-push | The target reports no control address | Positive-control probe of the Hysteria2 UDP path |
+| PROBE-04 | live-only | pre-push | Datagrams are absent while the control arrives | Positive-control probe of the Hysteria2 UDP path |
+| PROBE-05 | live-only | pre-push | The measurement itself cannot be trusted | Positive-control probe of the Hysteria2 UDP path |
 
 ## Partial splits
 
@@ -200,21 +214,33 @@ be published.
 
 ## Live-only exclusions
 
+- **DP-16** — Needs a real UDP path that is blocked, relayed or unattributable; a container cannot make the operator network present one.
+- **DP-17** — Needs a live traffic phase recorded INCOMPLETE and a second run against the same run id, commit and configuration fingerprint.
 - **TD-06** — Requires a provider snapshot and a real reboot; a container cannot reproduce the host lifecycle.
+- **PKT-04** — Needs one capture side to fail while the other completes on a real VPS pair; the container contour runs no tcpdump against live targets.
 - **LOCAL-02** — Starts the interactive operator against real disposable VPS instances; live infrastructure only.
+- **ADV-01** — Reads the startup output of a real run whose ACME mode is staging; the container contour issues no live certificates.
+- **ADV-02** — The statement follows a UDP measurement that only a live target can answer.
+- **ADV-03** — Needs a production-ACME live run whose measured path is direct; the container contour has neither.
+- **ADV-04** — Reads summary.txt and result.json of a real run, whose path verdict only a live measurement produces.
+- **PROBE-01** — Requires the operator network path and a live UDP listener; a container cannot reproduce either.
+- **PROBE-02** — Requires an in-network relay that rewrites the source address, which only the operator network provides.
+- **PROBE-03** — Requires a real SSH session whose source address the target cannot report.
+- **PROBE-04** — Requires a real path that drops UDP/443 while carrying TCP; a container cannot reproduce the provider drop.
+- **PROBE-05** — Requires a real capture that fails or a send that cannot leave, against a live target.
 
 ## Podman-first cases awaiting live promotion
 
-- **AIO-INSTALL** — promotion target: All-in-One Master VPS Installation Verification
+- **AIO-INSTALL** — promotion target: All-in-One Panel VPS Installation Verification
 - **DIST-RUNTIME** — promotion target: Trustworthy result and diagnostics
 - **DIST-RUNTIME-REFUSED** — promotion target: Trustworthy result and diagnostics
 - **DIST-BOOTSTRAP** — promotion target: Trustworthy result and diagnostics
 - **PO-UNREACHABLE** — promotion target: Independent Panel-only acceptance topology
 - **AIO-UNREACHABLE** — promotion target: Independent All-in-One acceptance topology
-- **MN-NODE-NAME** — promotion target: Distributed Worker VPS Deployment Verification
-- **MN-INSTALL** — promotion target: Distributed Worker VPS Deployment Verification
-- **AIO-PACKAGES** — promotion target: All-in-One Master VPS Installation Verification
-- **AIO-AUTH** — promotion target: All-in-One Master VPS Installation Verification
+- **MN-NODE-NAME** — promotion target: Distributed Node VPS Deployment Verification
+- **MN-INSTALL** — promotion target: Distributed Node VPS Deployment Verification
+- **AIO-PACKAGES** — promotion target: All-in-One Panel VPS Installation Verification
+- **AIO-AUTH** — promotion target: All-in-One Panel VPS Installation Verification
 - **AIO-CLIENT** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-SERVED** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-COMPAT** — promotion target: Real Subscription Delivery and User-Agent Policy
@@ -223,44 +249,44 @@ be published.
 - **SUB-UA-BLANK** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-EDGE** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **SUB-EDGE-BAD** — promotion target: Real Subscription Delivery and User-Agent Policy
-- **NGX-HYGIENE** — promotion target: All-in-One Master VPS Installation Verification
-- **NGX-SCANNER** — promotion target: All-in-One Master VPS Installation Verification
-- **MN-LOG-SAFE** — promotion target: All-in-One Master VPS Installation Verification
-- **NGX-LOG-SAFE** — promotion target: All-in-One Master VPS Installation Verification
-- **PRE-INPUTS** — promotion target: All-in-One Master VPS Installation Verification
-- **PRE-INPUTS-BAD** — promotion target: All-in-One Master VPS Installation Verification
+- **NGX-HYGIENE** — promotion target: All-in-One Panel VPS Installation Verification
+- **NGX-SCANNER** — promotion target: All-in-One Panel VPS Installation Verification
+- **MN-LOG-SAFE** — promotion target: All-in-One Panel VPS Installation Verification
+- **NGX-LOG-SAFE** — promotion target: All-in-One Panel VPS Installation Verification
+- **PRE-INPUTS** — promotion target: All-in-One Panel VPS Installation Verification
+- **PRE-INPUTS-BAD** — promotion target: All-in-One Panel VPS Installation Verification
 - **SUB-JSON-SHAPES** — promotion target: Real Subscription Delivery and User-Agent Policy
 - **AIO-REVOKE** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **AIO-RESTART** — promotion target: All-in-One Master VPS Installation Verification
-- **AIO-IDEMPOTENT** — promotion target: All-in-One Master VPS Installation Verification
+- **AIO-RESTART** — promotion target: All-in-One Panel VPS Installation Verification
+- **AIO-IDEMPOTENT** — promotion target: All-in-One Panel VPS Installation Verification
 - **AIO-NEG-DEST** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **AIO-NEG-PORT** — promotion target: All-in-One Master VPS Installation Verification
+- **AIO-NEG-PORT** — promotion target: All-in-One Panel VPS Installation Verification
 - **AIO-NEG-ACME** — promotion target: Independent All-in-One acceptance topology
-- **AIO-NEG-DEP** — promotion target: All-in-One Master VPS Installation Verification
+- **AIO-NEG-DEP** — promotion target: All-in-One Panel VPS Installation Verification
 - **AIO-NEG-PIN** — promotion target: Pinned Version Fidelity
-- **AIO-PRESTART-WINDOW** — promotion target: All-in-One Master VPS Installation Verification
-- **AIO-CHANNEL-NOOP** — promotion target: All-in-One Master VPS Installation Verification
+- **AIO-PRESTART-WINDOW** — promotion target: All-in-One Panel VPS Installation Verification
+- **AIO-CHANNEL-NOOP** — promotion target: All-in-One Panel VPS Installation Verification
 - **AIO-CHANNEL-ROLLBACK** — promotion target: Signal-Safe and Verifiable Transaction Compensation
 - **AIO-INTERRUPT** — promotion target: Signal-Safe and Verifiable Transaction Compensation
-- **AIO-CHANNEL-DEV** — promotion target: All-in-One Master VPS Installation Verification
-- **AIO-DOMAIN-CHANGE** — promotion target: All-in-One Master VPS Installation Verification
+- **AIO-CHANNEL-DEV** — promotion target: All-in-One Panel VPS Installation Verification
+- **AIO-DOMAIN-CHANGE** — promotion target: All-in-One Panel VPS Installation Verification
 - **AIO-DOMAIN-CHANGE-NEG** — promotion target: Signal-Safe and Verifiable Transaction Compensation
 - **AIO-FAULT-DISK** — promotion target: Lifecycle recovery acceptance
-- **AIO-FAULT-PANEL** — promotion target: All-in-One Master VPS Installation Verification
+- **AIO-FAULT-PANEL** — promotion target: All-in-One Panel VPS Installation Verification
 - **AIO-FAULT-XRAY** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-FAULT-LATENCY** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **NGX-05** — promotion target: NGINX SNI Routing and REALITY Decoy Verification
-- **TLS-01** — promotion target: NGINX SNI Routing and REALITY Decoy Verification
-- **DECOY-01** — promotion target: NGINX SNI Routing and REALITY Decoy Verification
+- **NGX-05** — promotion target: NGINX SNI Routing and REALITY Cover Verification
+- **TLS-01** — promotion target: NGINX SNI Routing and REALITY Cover Verification
+- **COVER-01** — promotion target: NGINX SNI Routing and REALITY Cover Verification
 - **ACME-01** — promotion target: Global Certbot Deploy Hook Ownership
 - **ACME-02** — promotion target: Global Certbot Deploy Hook Ownership
 - **DNS-01** — promotion target: Preflight SSH Trust and DNS Verification
-- **NGX-COVER-DERIVE** — promotion target: NGINX SNI Routing and REALITY Decoy Verification
-- **NGX-COVER-SITE** — promotion target: NGINX SNI Routing and REALITY Decoy Verification
-- **NGX-DECOY-ROUTE** — promotion target: NGINX SNI Routing and REALITY Decoy Verification
-- **MN-WORKER-EDGE** — promotion target: NGINX SNI Routing and REALITY Decoy Verification
-- **NGX-COVER-UNRESOLVED** — promotion target: NGINX SNI Routing and REALITY Decoy Verification
-- **NGX-WORKER-ACME80** — promotion target: Distributed Worker VPS Deployment Verification
+- **NGX-COVER-DERIVE** — promotion target: NGINX SNI Routing and REALITY Cover Verification
+- **NGX-COVER-SITE** — promotion target: NGINX SNI Routing and REALITY Cover Verification
+- **NGX-COVER-ROUTE** — promotion target: NGINX SNI Routing and REALITY Cover Verification
+- **MN-NODE-EDGE** — promotion target: NGINX SNI Routing and REALITY Cover Verification
+- **NGX-COVER-UNRESOLVED** — promotion target: NGINX SNI Routing and REALITY Cover Verification
+- **NGX-NODE-ACME80** — promotion target: Distributed Node VPS Deployment Verification
 - **TLS-VERIFY-ANCHORS** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-BACKUP** — promotion target: Signal-Safe and Verifiable Transaction Compensation
 - **MN-BACKUP-VOL** — promotion target: Signal-Safe and Verifiable Transaction Compensation
@@ -273,8 +299,8 @@ be published.
 - **MN-LOCK-NESTED** — promotion target: Shared Mutation Lock Across All Management Entry Points
 - **RUNID-01** — promotion target: Durable Run State for Partial CLI Modes
 - **RESUME-01** — promotion target: Durable Run State for Partial CLI Modes
-- **PODNET-MASTER-ADDR** — promotion target: Distributed Worker VPS Deployment Verification
-- **WRK-06** — promotion target: Distributed Worker VPS Deployment Verification
+- **PODNET-PANEL-ADDR** — promotion target: Distributed Node VPS Deployment Verification
+- **NODE-06** — promotion target: Distributed Node VPS Deployment Verification
 - **ACME-REJECT-ARB** — promotion target: Global Certbot Deploy Hook Ownership
 - **GATE-BUDGET** — promotion target: Result Status Semantics
 - **GATE-STATUS** — promotion target: Result Status Semantics
@@ -290,10 +316,10 @@ be published.
 - **MN-VISION** — promotion target: Independent Optional Vision Domains
 - **VIS-CONFIG** — promotion target: Independent Optional Vision Domains
 - **VIS-GATE** — promotion target: Independent Optional Vision Domains
-- **MN-ARGV-OBSERVER** — promotion target: Distributed Worker VPS Deployment Verification
+- **MN-ARGV-OBSERVER** — promotion target: Distributed Node VPS Deployment Verification
 - **AIO-AUTH-NEG** — promotion target: Negative Scenario and Fault Injection Tests
 - **MN-DUP-ADD** — promotion target: Negative Scenario and Fault Injection Tests
-- **MN-ENV-CONTRACT** — promotion target: Distributed Worker VPS Deployment Verification
+- **MN-ENV-CONTRACT** — promotion target: Distributed Node VPS Deployment Verification
 - **PO-INSTALL** — promotion target: Independent Panel-only acceptance topology
 - **PO-HOST** — promotion target: Independent Panel-only acceptance topology
 - **PO-API** — promotion target: Independent Panel-only acceptance topology
@@ -302,18 +328,18 @@ be published.
 - **PO-FIREWALL** — promotion target: Independent Panel-only acceptance topology
 - **FW-05** — promotion target: Security and network isolation verification
 - **FW-06** — promotion target: Security and network isolation verification
-- **PRE-PROXY-CIDR** — promotion target: All-in-One Master VPS Installation Verification
-- **PRE-PROXY-CIDR-OVERRIDE** — promotion target: All-in-One Master VPS Installation Verification
-- **TLS-LINEAGE** — promotion target: All-in-One Master VPS Installation Verification
-- **TLS-LINEAGE-BAD** — promotion target: All-in-One Master VPS Installation Verification
-- **FAIL-STEP** — promotion target: All-in-One Master VPS Installation Verification
-- **PANEL-ASSET-VERIFICATION** — promotion target: All-in-One Master VPS Installation Verification
-- **PINNED-INSTALLER-HOSTS** — promotion target: All-in-One Master VPS Installation Verification
-- **VERIFIED-ARTIFACT-FETCH** — promotion target: All-in-One Master VPS Installation Verification
-- **MN-PARTIAL-SUCCESS** — promotion target: Distributed Worker VPS Deployment Verification
-- **MN-ADD-NODE-REFUSED** — promotion target: Distributed Worker VPS Deployment Verification
-- **MN-WIZARD-FLOW** — promotion target: Distributed Worker VPS Deployment Verification
-- **MN-MIGRATE** — promotion target: Distributed Worker VPS Deployment Verification
+- **PRE-PROXY-CIDR** — promotion target: All-in-One Panel VPS Installation Verification
+- **PRE-PROXY-CIDR-OVERRIDE** — promotion target: All-in-One Panel VPS Installation Verification
+- **TLS-LINEAGE** — promotion target: All-in-One Panel VPS Installation Verification
+- **TLS-LINEAGE-BAD** — promotion target: All-in-One Panel VPS Installation Verification
+- **FAIL-STEP** — promotion target: All-in-One Panel VPS Installation Verification
+- **PANEL-ASSET-VERIFICATION** — promotion target: All-in-One Panel VPS Installation Verification
+- **PINNED-INSTALLER-HOSTS** — promotion target: All-in-One Panel VPS Installation Verification
+- **VERIFIED-ARTIFACT-FETCH** — promotion target: All-in-One Panel VPS Installation Verification
+- **MN-PARTIAL-SUCCESS** — promotion target: Distributed Node VPS Deployment Verification
+- **MN-ADD-NODE-REFUSED** — promotion target: Distributed Node VPS Deployment Verification
+- **MN-WIZARD-FLOW** — promotion target: Distributed Node VPS Deployment Verification
+- **MN-MIGRATE** — promotion target: Distributed Node VPS Deployment Verification
 - **FW-08** — promotion target: Security and network isolation verification
 - **FW-07** — promotion target: Security and network isolation verification
 - **DOT-853** — promotion target: Security and network isolation verification
@@ -321,9 +347,9 @@ be published.
 - **DOT-TRANSITION** — promotion target: Security and network isolation verification
 - **MN-DOT-TRANSITION** — promotion target: Security and network isolation verification
 - **NGX-PIN** — promotion target: Independent Multi-Node acceptance topology
-- **MN-WORKER-RESUME** — promotion target: Distributed Worker VPS Deployment Verification
-- **MN-RESUME-IDENTITY** — promotion target: Distributed Worker VPS Deployment Verification
-- **MN-COMPOSED-MIXED** — promotion target: Distributed Worker VPS Deployment Verification
+- **MN-NODE-RESUME** — promotion target: Distributed Node VPS Deployment Verification
+- **MN-RESUME-IDENTITY** — promotion target: Distributed Node VPS Deployment Verification
+- **MN-COMPOSED-MIXED** — promotion target: Distributed Node VPS Deployment Verification
 - **AIO-DP-REALITY-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-REALITY-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-XHTTP-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
@@ -337,30 +363,30 @@ be published.
 - **AIO-DP-VISION-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-VISION-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-MATRIX** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-master-REALITY-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-master-REALITY-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-master-XHTTP-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-master-XHTTP-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-master-WS-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-master-WS-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-master-TROJAN-GRPC-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-master-TROJAN-GRPC-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-master-HYSTERIA2-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-master-HYSTERIA2-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-master-VISION-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-master-VISION-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-worker-REALITY-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-worker-REALITY-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-worker-XHTTP-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-worker-XHTTP-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-worker-WS-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-worker-WS-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-worker-TROJAN-GRPC-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-worker-TROJAN-GRPC-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-worker-HYSTERIA2-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-worker-HYSTERIA2-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-worker-VISION-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
-- **MN-DP-worker-VISION-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-panel-REALITY-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-panel-REALITY-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-panel-XHTTP-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-panel-XHTTP-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-panel-WS-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-panel-WS-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-panel-TROJAN-GRPC-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-panel-TROJAN-GRPC-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-panel-HYSTERIA2-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-panel-HYSTERIA2-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-panel-VISION-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-panel-VISION-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-node-REALITY-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-node-REALITY-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-node-XHTTP-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-node-XHTTP-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-node-WS-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-node-WS-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-node-TROJAN-GRPC-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-node-TROJAN-GRPC-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-node-HYSTERIA2-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-node-HYSTERIA2-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-node-VISION-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-DP-node-VISION-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-MATRIX** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-EGRESS** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-PKT-02** — promotion target: Per-Case Data-Plane Packet Evidence

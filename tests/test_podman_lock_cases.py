@@ -20,7 +20,7 @@ faking the mechanism:
   so the assertion that protects it is seen to fail for that reason and no other.
 
 What is not covered here is the container itself: ``_pair`` — the SSH bootstrap
-into Master and Worker — is replaced, and the cases' own absolute paths are
+into Panel and Node — is replaced, and the cases' own absolute paths are
 translated on the way to the temporary directory and back. That contour is proven
 by the live Podman run, not by this suite.
 
@@ -77,10 +77,10 @@ CLI_CASES = {
 
 ALL_CASES = {**CASES, **CLI_CASES}
 
-MASTER_NAME = "master-1"
-WORKER_NAME = "worker-1"
-MASTER_ADDRESS = "10.89.0.2"
-WORKER_ADDRESS = "10.89.0.3"
+PANEL_NAME = "panel-1"
+NODE_NAME = "node-1"
+PANEL_ADDRESS = "10.89.0.2"
+NODE_ADDRESS = "10.89.0.3"
 
 
 # --------------------------------------------------------------------- sandbox
@@ -247,7 +247,7 @@ def _relocate(script: str, sandbox: Sandbox) -> str:
     return script
 
 
-def _holder_script(sandbox: Sandbox, run_id="run-1", host=MASTER_ADDRESS) -> str:
+def _holder_script(sandbox: Sandbox, run_id="run-1", host=PANEL_ADDRESS) -> str:
     return _relocate(preflight.LOCK_HOLDER_SCRIPT % (run_id, host), sandbox)
 
 
@@ -258,7 +258,7 @@ class HolderCase:
         self._directory = tempfile.TemporaryDirectory(prefix="gowave-lock-holder-")
         self.addCleanup(self._directory.cleanup)
         self.root = Path(self._directory.name)
-        self.sandbox = Sandbox(self.root, MASTER_NAME)
+        self.sandbox = Sandbox(self.root, PANEL_NAME)
         self.lock_file, self.lease_file = self.sandbox.paths()
         self._holders = []
         self.addCleanup(self._stop_holders)
@@ -287,7 +287,7 @@ class HolderCase:
                 with contextlib.suppress(OSError):
                     os.kill(int(pid), signal.SIGKILL)
 
-    def start_holder(self, sandbox=None, run_id="run-1", host=MASTER_ADDRESS):
+    def start_holder(self, sandbox=None, run_id="run-1", host=PANEL_ADDRESS):
         sandbox = sandbox or self.sandbox
         # stdin stays open for as long as the session would: the holder releases
         # its flock on EOF, so a DEVNULL here would end it before the case read it.
@@ -306,7 +306,7 @@ class HolderCase:
             raise AssertionError(f"the holder published no lease: {line!r} {stderr!r}")
         return line.split(":", 1)[1]
 
-    def refusal(self, sandbox=None, run_id="run-1", host=MASTER_ADDRESS) -> str:
+    def refusal(self, sandbox=None, run_id="run-1", host=PANEL_ADDRESS) -> str:
         sandbox = sandbox or self.sandbox
         process = self.start_holder(sandbox, run_id, host)
         process.wait(timeout=60)
@@ -323,12 +323,12 @@ class TestLockHolderProgram(HolderCase, unittest.TestCase):
     """Each refusal sentence, against the program that produces it."""
 
     def test_a_free_path_publishes_the_lease_it_holds(self):
-        process = self.start_holder(run_id="run-holder", host=MASTER_ADDRESS)
+        process = self.start_holder(run_id="run-holder", host=PANEL_ADDRESS)
         token = self.published_token(process)
         self.assertRegex(token, r"^[0-9a-f]{64}$")
         record = self.sandbox.lease()
         self.assertEqual(record.get("run_id"), "run-holder")
-        self.assertEqual(record.get("host"), MASTER_ADDRESS)
+        self.assertEqual(record.get("host"), PANEL_ADDRESS)
         self.assertEqual(record.get("holder_pid"), process.pid)
         self.assertEqual(record.get("lease_token"), token)
         self.assertEqual(
@@ -419,17 +419,17 @@ class TestPairLockOverLocalHolders(HolderCase, unittest.TestCase):
     def setUp(self):
         super().setUp()
         self.sandboxes = {
-            MASTER_NAME: self.sandbox,
-            WORKER_NAME: Sandbox(self.root, WORKER_NAME),
+            PANEL_NAME: self.sandbox,
+            NODE_NAME: Sandbox(self.root, NODE_NAME),
         }
         self.clients = {
-            MASTER_ADDRESS: LocalSSH(MASTER_ADDRESS, self.sandboxes[MASTER_NAME]),
-            WORKER_ADDRESS: LocalSSH(WORKER_ADDRESS, self.sandboxes[WORKER_NAME]),
+            PANEL_ADDRESS: LocalSSH(PANEL_ADDRESS, self.sandboxes[PANEL_NAME]),
+            NODE_ADDRESS: LocalSSH(NODE_ADDRESS, self.sandboxes[NODE_NAME]),
         }
 
     def pair(self, run_id="pair"):
         lock = preflight.RemotePairLock(
-            self.clients[MASTER_ADDRESS], self.clients[WORKER_ADDRESS], run_id=run_id,
+            self.clients[PANEL_ADDRESS], self.clients[NODE_ADDRESS], run_id=run_id,
         )
         self.addCleanup(lock.release)
         return lock
@@ -437,12 +437,12 @@ class TestPairLockOverLocalHolders(HolderCase, unittest.TestCase):
     def test_the_pair_is_taken_in_address_order_and_publishes_two_leases(self):
         lock = self.pair()
         self.assertTrue(lock.acquire(), lock.last_error)
-        self.assertEqual([client.host for client in lock.clients], [MASTER_ADDRESS, WORKER_ADDRESS])
-        self.assertEqual(set(lock.lease_tokens), {MASTER_ADDRESS, WORKER_ADDRESS})
+        self.assertEqual([client.host for client in lock.clients], [PANEL_ADDRESS, NODE_ADDRESS])
+        self.assertEqual(set(lock.lease_tokens), {PANEL_ADDRESS, NODE_ADDRESS})
         self.assertEqual(len(set(lock.lease_tokens.values())), 2, "both hosts published one token")
         for address, sandbox in (
-            (MASTER_ADDRESS, self.sandboxes[MASTER_NAME]),
-            (WORKER_ADDRESS, self.sandboxes[WORKER_NAME]),
+            (PANEL_ADDRESS, self.sandboxes[PANEL_NAME]),
+            (NODE_ADDRESS, self.sandboxes[NODE_NAME]),
         ):
             record = sandbox.lease()
             self.assertEqual(record.get("run_id"), "pair")
@@ -461,9 +461,9 @@ class TestPairLockOverLocalHolders(HolderCase, unittest.TestCase):
     def test_a_contender_that_wins_one_host_releases_it(self):
         owner = self.pair("owner")
         self.assertTrue(owner.acquire(), owner.last_error)
-        os.kill(self.sandboxes[MASTER_NAME].lease()["holder_pid"], signal.SIGTERM)
+        os.kill(self.sandboxes[PANEL_NAME].lease()["holder_pid"], signal.SIGTERM)
         deadline = time.monotonic() + 30
-        while not _lock_is_free(self.sandboxes[MASTER_NAME].lock_file):
+        while not _lock_is_free(self.sandboxes[PANEL_NAME].lock_file):
             if time.monotonic() > deadline:
                 self.fail("the terminated holder's kernel lock was not released")
             time.sleep(0.05)
@@ -471,16 +471,16 @@ class TestPairLockOverLocalHolders(HolderCase, unittest.TestCase):
         self.assertFalse(contender.acquire(), "the contender took a pair with one host held")
         self.assertIn(lock_cases.HELD_SENTENCE, contender.last_error)
         self.assertTrue(
-            _lock_is_free(self.sandboxes[MASTER_NAME].lock_file),
-            "the contender kept the Master lock after being refused on the Worker",
+            _lock_is_free(self.sandboxes[PANEL_NAME].lock_file),
+            "the contender kept the Panel lock after being refused on the Node",
         )
 
     def test_release_frees_both_hosts(self):
         lock = self.pair()
         self.assertTrue(lock.acquire(), lock.last_error)
         lock.release()
-        self.assertTrue(_lock_is_free(self.sandboxes[MASTER_NAME].lock_file))
-        self.assertTrue(_lock_is_free(self.sandboxes[WORKER_NAME].lock_file))
+        self.assertTrue(_lock_is_free(self.sandboxes[PANEL_NAME].lock_file))
+        self.assertTrue(_lock_is_free(self.sandboxes[NODE_NAME].lock_file))
         self.assertFalse(lock.check_alive())
         self.assertEqual(lock.lease_tokens, {})
 
@@ -491,21 +491,21 @@ class TestPairLockOverLocalHolders(HolderCase, unittest.TestCase):
         clients = {
             address: StubbornSSH(address, self.sandboxes[name])
             for address, name in (
-                (MASTER_ADDRESS, MASTER_NAME), (WORKER_ADDRESS, WORKER_NAME),
+                (PANEL_ADDRESS, PANEL_NAME), (NODE_ADDRESS, NODE_NAME),
             )
         }
         lock = preflight.RemotePairLock(
-            clients[MASTER_ADDRESS], clients[WORKER_ADDRESS], run_id="stubborn",
+            clients[PANEL_ADDRESS], clients[NODE_ADDRESS], run_id="stubborn",
         )
         self.addCleanup(lock.release)
         self.assertTrue(lock.acquire(), lock.last_error)
-        self.assertFalse(_lock_is_free(self.sandboxes[MASTER_NAME].lock_file))
+        self.assertFalse(_lock_is_free(self.sandboxes[PANEL_NAME].lock_file))
         lock.release()
         self.assertTrue(
-            _lock_is_free(self.sandboxes[MASTER_NAME].lock_file),
+            _lock_is_free(self.sandboxes[PANEL_NAME].lock_file),
             "the release signalled the client and not the holder, so the host stayed locked",
         )
-        self.assertTrue(_lock_is_free(self.sandboxes[WORKER_NAME].lock_file))
+        self.assertTrue(_lock_is_free(self.sandboxes[NODE_NAME].lock_file))
 
 
 #: A holder that owns the lock and writes the lease the validator reads, without
@@ -649,14 +649,14 @@ class CaseHarness:
     def setUp(self):
         super().setUp()
         self.sandboxes = {
-            MASTER_NAME: self.sandbox,
-            WORKER_NAME: Sandbox(self.root, WORKER_NAME),
+            PANEL_NAME: self.sandbox,
+            NODE_NAME: Sandbox(self.root, NODE_NAME),
         }
         self.podman = LocalPodman(self.sandboxes)
         self.host = types.SimpleNamespace(
-            plan=types.SimpleNamespace(target_ip=MASTER_ADDRESS, worker_ip=WORKER_ADDRESS),
-            target_name=MASTER_NAME,
-            worker_name=WORKER_NAME,
+            plan=types.SimpleNamespace(target_ip=PANEL_ADDRESS, node_ip=NODE_ADDRESS),
+            target_name=PANEL_NAME,
+            node_name=NODE_NAME,
             podman=self.podman,
         )
         self.product = types.SimpleNamespace(topology=self.host)
@@ -666,13 +666,13 @@ class CaseHarness:
 
     @contextlib.contextmanager
     def pair_clients(self, host):
-        master = LocalSSH(host.plan.target_ip, self.sandboxes[host.target_name])
-        worker = LocalSSH(host.plan.worker_ip, self.sandboxes[host.worker_name])
+        panel = LocalSSH(host.plan.target_ip, self.sandboxes[host.target_name])
+        node = LocalSSH(host.plan.node_ip, self.sandboxes[host.node_name])
         try:
-            yield master, worker
+            yield panel, node
         finally:
-            master.close()
-            worker.close()
+            panel.close()
+            node.close()
 
     def refusal(self, case_id, damage):
         """The case's own refusal sentence under one damage, or None if it passed."""
@@ -759,13 +759,13 @@ class _PairThatIgnoresTheAddressOrder(preflight.RemotePairLock):
 
     ``RemotePairLock`` sorts its two clients by address so that two runners take
     the same two hosts in the same order and cannot deadlock on each other. Here
-    the clients come out in the reverse of the address order — what a Worker
-    enumerated before the Master looks like — which is the pair the case's order
+    the clients come out in the reverse of the address order — what a Node
+    enumerated before the Panel looks like — which is the pair the case's order
     guard exists to refuse before it takes anything.
     """
 
-    def __init__(self, master_ssh, worker_ssh, run_id="live_vps_run"):
-        super().__init__(master_ssh, worker_ssh, run_id=run_id)
+    def __init__(self, panel_ssh, node_ssh, run_id="live_vps_run"):
+        super().__init__(panel_ssh, node_ssh, run_id=run_id)
         self.clients.reverse()
 
 
@@ -960,7 +960,7 @@ class TestOwnershipShapeCapability(CaseHarness, HolderCase, unittest.TestCase):
     def test_an_object_the_holder_can_open_reaches_the_ownership_check(self):
         self.lock_file.write_text("", encoding="utf-8")
         self.lock_file.chmod(0o600)
-        self.assertTrue(lock_cases.ownership_shape_reachable(self.host, MASTER_NAME))
+        self.assertTrue(lock_cases.ownership_shape_reachable(self.host, PANEL_NAME))
 
     def test_the_probe_opens_the_object_the_way_the_holder_does(self):
         # The probe predicts which check refuses the object, so it is only right
@@ -988,14 +988,14 @@ class TestOwnershipShapeCapability(CaseHarness, HolderCase, unittest.TestCase):
         self.lock_file.write_text("", encoding="utf-8")
         self.lock_file.chmod(0o000)
         self.assertFalse(
-            lock_cases.ownership_shape_reachable(self.host, MASTER_NAME),
+            lock_cases.ownership_shape_reachable(self.host, PANEL_NAME),
             "the probe reports an unopenable object as reachable, so the ownership shape "
             "would be asserted against a refusal that names the open instead",
         )
 
     def test_a_non_regular_object_is_never_reachable(self):
         self.lock_file.mkdir()
-        self.assertFalse(lock_cases.ownership_shape_reachable(self.host, MASTER_NAME))
+        self.assertFalse(lock_cases.ownership_shape_reachable(self.host, PANEL_NAME))
 
     def test_a_shape_the_contour_cannot_express_is_named_not_counted(self):
         writing = lock_cases._write_shape
@@ -1050,7 +1050,7 @@ class TestOwnershipShapeCapability(CaseHarness, HolderCase, unittest.TestCase):
 
         skipped = json.loads(facts["shapes_skipped"])
         self.assertTrue(
-            any(entry.startswith(f"a symlinked lock directory on {MASTER_NAME}:")
+            any(entry.startswith(f"a symlinked lock directory on {PANEL_NAME}:")
                 and "Device or resource busy" in entry for entry in skipped),
             f"the unmovable lock directory is not named in {skipped!r}",
         )
@@ -1072,18 +1072,18 @@ class TestOwnershipShapeCapability(CaseHarness, HolderCase, unittest.TestCase):
 # ------------------------------------------------------------------- the plumbing
 
 
-LEASE_FORWARDING = 'GOWAVE_WORKER_LEASE_TOKEN="${GOWAVE_WORKER_LEASE_TOKEN:-}" \\'
+LEASE_FORWARDING = 'GOWAVE_NODE_LEASE_TOKEN="${GOWAVE_NODE_LEASE_TOKEN:-}" \\'
 DISPATCH = re.compile(r"gowave-node-auto\.sh\" remote_(payload|rollback|finalize)")
-PAYLOAD_EXPORT = """printf 'export GOWAVE_LEASE_TOKEN=%q\\n' "${GOWAVE_WORKER_LEASE_TOKEN:-}" """
+PAYLOAD_EXPORT = """printf 'export GOWAVE_LEASE_TOKEN=%q\\n' "${GOWAVE_NODE_LEASE_TOKEN:-}" """
 
 
 def _assert_dispatch_forwarding(text):
-    """Every dispatch carries the Worker's own transit variable, six lines for six dispatches.
+    """Every dispatch carries the Node's own transit variable, six lines for six dispatches.
 
-    The two topologies ask the Worker to act the same three ways — deploy the
+    The two topologies ask the Node to act the same three ways — deploy the
     payload, finalize the snapshot it created, roll back a failure — so a further
     way to ask it cannot appear without a lease line of its own. Finalization is a
-    mutation and takes the Worker's lock, which is why it forwards the lease the
+    mutation and takes the Node's lock, which is why it forwards the lease the
     deploy and rollback paths already did.
     """
     lines = text.splitlines()
@@ -1093,7 +1093,7 @@ def _assert_dispatch_forwarding(text):
         raise AssertionError(
             f"{len(exports)} lease-forwarding lines for {len(dispatches)} dispatches, and there "
             "are six dispatches — deploy, finalize and rollback on each of the two topologies: a "
-            "dispatch started without the Worker's lease can only be refused by the Worker's own lock"
+            "dispatch started without the Node's lease can only be refused by the Node's own lock"
         )
     for export, dispatch in zip(exports, dispatches):
         if dispatch != export + 1:
@@ -1104,7 +1104,7 @@ def _assert_dispatch_forwarding(text):
 
 
 def _assert_payload_forwarding(text):
-    """Every streamed program that mutates the Worker exports its token as the lease."""
+    """Every streamed program that mutates the Node exports its token as the lease."""
     lines = text.splitlines()
     exports = [index for index, line in enumerate(lines) if line.strip() == PAYLOAD_EXPORT.strip()]
     if len(exports) != 3:
@@ -1121,7 +1121,7 @@ def _assert_payload_forwarding(text):
 
 
 class RecordingSSH:
-    """The one method ``deploy_worker`` uses, recorded, with canned answers."""
+    """The one method ``deploy_node`` uses, recorded, with canned answers."""
 
     def __init__(self, answers=()):
         self.calls = []
@@ -1135,51 +1135,51 @@ class RecordingSSH:
         return SSHResult(returncode=0, stdout="", stderr="")
 
 
-def _assert_worker_lease_transport(calls, master_token, worker_token):
-    """The Worker's token arrives as its own variable; the Master's rides stdin."""
-    staged = [call for call in calls if "/run/live_vps_worker_lease" in call["cmd"] and
+def _assert_node_lease_transport(calls, panel_token, node_token):
+    """The Node's token arrives as its own variable; the Panel's rides stdin."""
+    staged = [call for call in calls if "/run/live_vps_node_lease" in call["cmd"] and
               "cat >" in call["cmd"]]
     if len(staged) != 1:
-        raise AssertionError(f"the Worker lease was staged {len(staged)} times")
-    if staged[0]["input_data"] != worker_token:
-        raise AssertionError("the Worker lease was not delivered over stdin")
+        raise AssertionError(f"the Node lease was staged {len(staged)} times")
+    if staged[0]["input_data"] != node_token:
+        raise AssertionError("the Node lease was not delivered over stdin")
     dispatch = [call for call in calls if "strace -f -v" in call["cmd"]]
     if len(dispatch) != 1:
-        raise AssertionError(f"the Worker dispatch ran {len(dispatch)} times")
+        raise AssertionError(f"the Node dispatch ran {len(dispatch)} times")
     command = dispatch[0]["cmd"]
     if "GOWAVE_LEASE_TOKEN=" in command:
         raise AssertionError(
-            "the dispatch exports GOWAVE_LEASE_TOKEN for the Worker's token: the product reads "
-            "that variable first, so the Master's own command would validate the Worker's lease"
+            "the dispatch exports GOWAVE_LEASE_TOKEN for the Node's token: the product reads "
+            "that variable first, so the Panel's own command would validate the Node's lease"
         )
-    if f'GOWAVE_WORKER_LEASE_TOKEN="$(cat /run/live_vps_worker_lease)"' not in command:
-        raise AssertionError("the dispatch does not read the staged Worker lease")
-    if worker_token in command:
-        raise AssertionError("the Worker's lease token reached argv")
-    if dispatch[0]["input_data"] != f"GOWAVE_LEASE: {master_token}\n":
+    if f'GOWAVE_NODE_LEASE_TOKEN="$(cat /run/live_vps_node_lease)"' not in command:
+        raise AssertionError("the dispatch does not read the staged Node lease")
+    if node_token in command:
+        raise AssertionError("the Node's lease token reached argv")
+    if dispatch[0]["input_data"] != f"GOWAVE_LEASE: {panel_token}\n":
         raise AssertionError(
-            f"the Master's dispatch carried {dispatch[0]['input_data']!r} on stdin"
+            f"the Panel's dispatch carried {dispatch[0]['input_data']!r} on stdin"
         )
-    if not any("rm -f /run/live_vps_worker_lease" in call["cmd"] for call in calls):
-        raise AssertionError("the staged Worker lease was never removed")
+    if not any("rm -f /run/live_vps_node_lease" in call["cmd"] for call in calls):
+        raise AssertionError("the staged Node lease was never removed")
 
 
-class TestWorkerLeasePlumbing(unittest.TestCase):
-    """The lease rides stdin into the Master and its own variable to the Worker."""
+class TestNodeLeasePlumbing(unittest.TestCase):
+    """The lease rides stdin into the Panel and its own variable to the Node."""
 
     def config(self):
         return types.SimpleNamespace(
             acme_mode="staging",
             ssh_key_path="/nonexistent/gowave-test-key",
             ssh_known_hosts="/nonexistent/gowave-test-known-hosts",
-            worker_ssh_key_path=None,
-            worker_known_hosts_path=None,
-            worker_vision_domain=None,
-            worker_ip=WORKER_ADDRESS,
-            worker_domain="worker.example.test",
-            worker_reality_domain="worker-reality.example.test",
-            worker_ssh_user="root",
-            worker_ssh_port=22,
+            node_ssh_key_path=None,
+            node_known_hosts_path=None,
+            node_vision_domain=None,
+            node_ip=NODE_ADDRESS,
+            node_domain="node.example.test",
+            node_reality_domain="node-reality.example.test",
+            node_ssh_user="root",
+            node_ssh_port=22,
             gowave_node_installer_commit="a" * 40,
             gowave_node_installer_sha256="b" * 64,
             gowave_node_version="v1.0.5",
@@ -1187,50 +1187,50 @@ class TestWorkerLeasePlumbing(unittest.TestCase):
             reality_fingerprint="chrome",
         )
 
-    def deploy(self, master_token="m" * 64, worker_token="w" * 64):
-        master = RecordingSSH()
-        worker = RecordingSSH()
-        with mock.patch.object(deployment, "ensure_strace_on_master", lambda _ssh: (True, "")), \
-                mock.patch.object(deployment, "run_master_acceptance_fixtures", lambda _ssh: (True, "")):
-            deployment.deploy_worker(
-                master, worker, self.config(),
-                lease_token=master_token, worker_lease_token=worker_token,
+    def deploy(self, panel_token="m" * 64, node_token="w" * 64):
+        panel = RecordingSSH()
+        node = RecordingSSH()
+        with mock.patch.object(deployment, "ensure_strace_on_panel", lambda _ssh: (True, "")), \
+                mock.patch.object(deployment, "run_panel_acceptance_fixtures", lambda _ssh: (True, "")):
+            deployment.deploy_node(
+                panel, node, self.config(),
+                lease_token=panel_token, node_lease_token=node_token,
             )
-        return master.calls
+        return panel.calls
 
     def test_the_two_leases_travel_on_different_channels(self):
         calls = self.deploy()
-        _assert_worker_lease_transport(calls, "m" * 64, "w" * 64)
+        _assert_node_lease_transport(calls, "m" * 64, "w" * 64)
 
-    def test_a_lease_in_the_master_variable_is_refused(self):
+    def test_a_lease_in_the_panel_variable_is_refused(self):
         calls = self.deploy()
         damaged = [dict(call) for call in calls]
         for call in damaged:
             if "strace -f -v" in call["cmd"]:
                 call["cmd"] = call["cmd"].replace(
-                    'GOWAVE_WORKER_LEASE_TOKEN="$(cat', 'GOWAVE_LEASE_TOKEN="$(cat')
+                    'GOWAVE_NODE_LEASE_TOKEN="$(cat', 'GOWAVE_LEASE_TOKEN="$(cat')
         with self.assertRaises(AssertionError) as caught:
-            _assert_worker_lease_transport(damaged, "m" * 64, "w" * 64)
+            _assert_node_lease_transport(damaged, "m" * 64, "w" * 64)
         self.assertIn("GOWAVE_LEASE_TOKEN", str(caught.exception))
 
-    def test_a_worker_token_in_argv_is_refused(self):
+    def test_a_node_token_in_argv_is_refused(self):
         calls = self.deploy()
         damaged = [dict(call) for call in calls]
         for call in damaged:
             if "strace -f -v" in call["cmd"]:
                 call["cmd"] = call["cmd"] + " " + "w" * 64
         with self.assertRaises(AssertionError) as caught:
-            _assert_worker_lease_transport(damaged, "m" * 64, "w" * 64)
+            _assert_node_lease_transport(damaged, "m" * 64, "w" * 64)
         self.assertIn("reached argv", str(caught.exception))
 
-    def test_every_shell_dispatch_forwards_the_worker_lease(self):
+    def test_every_shell_dispatch_forwards_the_node_lease(self):
         text = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
         _assert_dispatch_forwarding(text)
         damaged = text.replace(LEASE_FORWARDING + "\n", "", 1)
         with self.assertRaises(AssertionError):
             _assert_dispatch_forwarding(damaged)
 
-    def test_both_payloads_export_the_worker_lease(self):
+    def test_both_payloads_export_the_node_lease(self):
         text = (REPO_ROOT / "gowave-node-auto.sh").read_text(encoding="utf-8")
         _assert_payload_forwarding(text)
         damaged = text.replace(PAYLOAD_EXPORT.rstrip() + "\n", "", 1)
@@ -1413,7 +1413,7 @@ class TestCliCommandConstruction(unittest.TestCase):
     def run_cli(self, argv, **arguments):
         podman = RecordingPodman()
         lock_cases._run_cli(
-            types.SimpleNamespace(podman=podman), MASTER_NAME, list(argv), **arguments)
+            types.SimpleNamespace(podman=podman), PANEL_NAME, list(argv), **arguments)
         self.assertEqual(len(podman.calls), 1)
         return podman.calls[0]
 

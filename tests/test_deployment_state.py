@@ -26,7 +26,7 @@ class TestDeploymentState(unittest.TestCase):
             'schema_version': 2, 'revision': 1, 'installer_revision': 'd-aaaaaaaaaaaa',
             'operation_id': 'operation-1', 'kind': 'install', 'topology': 'aio',
             'language': 'ru', 'answers': {'primary_domain': 'panel.example.com'},
-            'nodes': {'worker-1': {'primary_domain': 'worker-1.example.com', 'ssh_port': 2222}},
+            'nodes': {'node-1': {'primary_domain': 'node-1.example.com', 'ssh_port': 2222}},
             'reviewed_digest': None, 'checkpoints': {},
         }
 
@@ -79,10 +79,10 @@ class TestDeploymentState(unittest.TestCase):
                     if location == 'answers':
                         target = document['answers']
                     elif location == 'node':
-                        target = document['nodes']['worker-1']
+                        target = document['nodes']['node-1']
                     elif location == 'checkpoint':
                         target = {'state': 'pending', 'stage': 'pending', 'attempt': 0}
-                        document['checkpoints']['worker-1'] = target
+                        document['checkpoints']['node-1'] = target
                     target[field] = 'sensitive-fixture'
                     with self.assertRaises(state.StateError) as raised:
                         self.store.save(document, expected_revision=0)
@@ -111,11 +111,11 @@ class TestDeploymentState(unittest.TestCase):
         self.assertIn('unexpected state fields', str(raised.exception))
 
     def test_a_checkpoint_records_the_registered_name(self):
-        self.document['checkpoints']['worker-1'] = {
+        self.document['checkpoints']['node-1'] = {
             'state': 'verified', 'stage': 'complete', 'attempt': 1, 'node_name': 'NL 1',
         }
         state.validate(self.document)
-        self.document['checkpoints']['worker-1']['node_name'] = 'NL\n1'
+        self.document['checkpoints']['node-1']['node_name'] = 'NL\n1'
         with self.assertRaises(state.StateError):
             state.validate(self.document)
 
@@ -127,11 +127,11 @@ class TestDeploymentState(unittest.TestCase):
 
     def test_review_digest_invalidated_by_edit_not_checkpoint(self):
         self.document['reviewed_digest'] = state.plan_digest(self.document)
-        self.document['checkpoints']['worker-1'] = {
+        self.document['checkpoints']['node-1'] = {
             'state': 'running', 'stage': 'registration', 'attempt': 1,
         }
         state.validate(self.document)
-        self.document['nodes']['worker-1']['primary_domain'] = 'different.example.com'
+        self.document['nodes']['node-1']['primary_domain'] = 'different.example.com'
         with self.assertRaises(state.StateError):
             state.validate(self.document)
 
@@ -202,7 +202,7 @@ class TestDeploymentDraftCli(unittest.TestCase):
             'kind': 'install', 'topology': 'aio', 'language': 'ru',
             'installer_revision': 'd-aaaaaaaaaaaa',
             'answers': {'primary_domain': 'panel.example.com', 'node_port': 3002},
-            'nodes': {'node-1': {'primary_domain': 'worker-1.example.com', 'ssh_port': 2222}},
+            'nodes': {'node-1': {'primary_domain': 'node-1.example.com', 'ssh_port': 2222}},
         }
 
     def run_cli(self, *arguments, stdin=''):
@@ -440,7 +440,7 @@ class TestDeploymentDraftCli(unittest.TestCase):
         self.assertIn('checkpoint is absent', result.stderr)
         self.assertEqual(self.run_cli('--expectation', 'node-9').returncode, state.EXIT_INVALID)
 
-    # -- The Worker machine binding ------------------------------------------
+    # -- The Node machine binding ------------------------------------------
     #
     # The binding is what a resume compares before it adopts a registration, so
     # the store keeps it across later transitions and refuses a value it could
@@ -448,7 +448,7 @@ class TestDeploymentDraftCli(unittest.TestCase):
 
     BINDING = {'version': 1, 'digest': 'a' * 64}
 
-    def test_a_worker_binding_survives_a_later_checkpoint(self):
+    def test_a_node_binding_survives_a_later_checkpoint(self):
         self.assertEqual(self.plan_cli(self.plan).returncode, state.EXIT_OK)
         marked = self.run_cli('--checkpoint', 'node-1', stdin=json.dumps({
             'state': 'pending', 'stage': 'registration', 'attempt': 0,
@@ -470,7 +470,7 @@ class TestDeploymentDraftCli(unittest.TestCase):
         expectation = json.loads(self.run_cli('--expectation', 'node-1').stdout)
         self.assertNotIn('machine_binding', expectation['recorded'])
 
-    def test_an_invalid_worker_binding_is_refused(self):
+    def test_an_invalid_node_binding_is_refused(self):
         self.assertEqual(self.plan_cli(self.plan).returncode, state.EXIT_OK)
         invalid = (
             {'version': 2, 'digest': 'a' * 64},
@@ -501,7 +501,7 @@ class TestDeploymentDraftCli(unittest.TestCase):
         self.assertEqual(result.returncode, state.EXIT_INVALID, result.stderr)
         self.assertIn('non-node checkpoint', result.stderr)
 
-    def test_a_worker_binding_keeps_the_review_digest(self):
+    def test_a_node_binding_keeps_the_review_digest(self):
         self.assertEqual(self.plan_cli(self.plan, '--reviewed').returncode, state.EXIT_OK)
         before = json.loads(self.run_cli('--load').stdout)['reviewed_digest']
         self.assertIsNotNone(before)
@@ -558,7 +558,7 @@ class TestDeploymentDraftCli(unittest.TestCase):
         document.update(overrides)
         return document
 
-    def security_report(self, host_id='machine-a', role='worker', status='verified'):
+    def security_report(self, host_id='machine-a', role='node', status='verified'):
         controls = {}
         for name in ('firewall', 'ssh_protection', 'security_updates', 'dot'):
             controls[name] = {

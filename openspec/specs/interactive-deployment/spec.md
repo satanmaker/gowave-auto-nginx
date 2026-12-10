@@ -94,7 +94,7 @@ When a retry inspects a remote VPS, it SHALL establish access exactly as onboard
 
 #### Scenario: Retry prompt explains the trusted source
 
-- **GIVEN** a retry presents a Worker host-key fingerprint
+- **GIVEN** a retry presents a Node host-key fingerprint
 - **WHEN** the prompt is shown
 - **THEN** it explains obtaining the value through the provider console or an already trusted session, entering the complete trusted value, and cancelling when it cannot be verified
 
@@ -144,14 +144,14 @@ The menu SHALL keep status and terminal operation results visible until the oper
 Interactive install and add-node SHALL display node identity and current stage before SSH, input, installation, verification and cleanup waits, including after country entry. Each wait SHALL have a documented finite budget and safe progress output. Final reports SHALL separate Panel and node outcomes, failed stage, reason and next action, remain readable until return and never expose raw credential-bearing output.
 
 #### Scenario: Mixed batch result
-- **WHEN** one of two workers fails after Panel installation
+- **WHEN** one of two nodes fails after Panel installation
 - **THEN** the wizard shows Panel installed, one of two registered, node names and failure reason; retry targets only failed work and returning preserves completed work.
 
 #### Scenario: Adding a single node
 - **WHEN** an existing Panel accepts or refuses a node
 - **THEN** the result is described as a node addition, success requires matching Panel readback, no untested data-path success is claimed and menu redraw does not hide the report.
 
-#### Scenario: Interaction while a worker is running
+#### Scenario: Interaction while a node is running
 - **WHEN** host-key confirmation or a hidden password is required
 - **THEN** the prompt is visible before reading input, passwords are not echoed and credential-bearing subprocess output is not used as progress.
 
@@ -183,7 +183,7 @@ The interactive flow SHALL persist accepted non-secret answers and reviewed plan
 - **THEN** the stored draft holds their topology, hosts and domains, and no node display name appears in it.
 
 ### Requirement: Resume reconciles durable operation checkpoints
-The flow SHALL checkpoint each Panel, local-node and remote-node operation and reconcile its actual state before confirmed continuation. A saved success alone SHALL NOT justify skipping verification or replaying mutations. Unreachable, incompatible or ambiguous state SHALL stop that operation with a recovery route while preserving independent completed work. A Worker SHALL retain its original plan checkpoint key through filtering, reporting and selective retry.
+The flow SHALL checkpoint each Panel, local-node and remote-node operation and reconcile its actual state before confirmed continuation. A saved success alone SHALL NOT justify skipping verification or replaying mutations. Unreachable, incompatible or ambiguous state SHALL stop that operation with a recovery route while preserving independent completed work. A Node SHALL retain its original plan checkpoint key through filtering, reporting and selective retry.
 
 #### Scenario: Resume mixed topology
 - **GIVEN** Panel and local Node are verified and the remote attempt was interrupted
@@ -194,10 +194,10 @@ The flow SHALL checkpoint each Panel, local-node and remote-node operation and r
 - **WHEN** a checkpoint schema is incompatible or readback conflicts with saved identity
 - **THEN** automatic continuation is refused with the specific mismatch and a safe recovery path, without deleting or adopting unrelated resources.
 
-#### Scenario: The first Worker stops without shifting a sibling
-- **GIVEN** a reviewed plan with two Workers and the first is stopped during resume
-- **WHEN** the second Worker is verified or retried
-- **THEN** the installer uses the second Worker's original checkpoint key and reports the outcome for that Worker without reading or updating the first Worker's checkpoint on its behalf.
+#### Scenario: The first Node stops without shifting a sibling
+- **GIVEN** a reviewed plan with two Nodes and the first is stopped during resume
+- **WHEN** the second Node is verified or retried
+- **THEN** the installer uses the second Node's original checkpoint key and reports the outcome for that Node without reading or updating the first Node's checkpoint on its behalf.
 
 ### Requirement: Mandatory failures survive interactive operation boundaries
 Interactive execution SHALL preserve mandatory-step failure and compensation semantics. A failed prerequisite SHALL prevent dependent mutations even when the menu captures its exit status. Final status SHALL distinguish deployment readiness, verification uncertainty and cleanup failure; a generic menu handler SHALL NOT replace the operation diagnosis.
@@ -258,11 +258,11 @@ Every stage with a finite budget SHALL record its own start time, keep it until 
 - **WHEN** the flow moves to the next stage and runs its timeout check
 - **THEN** the previous stage's start time is still readable and the timeout is measured from it
 
-#### Scenario: Captured mode still measures worker stages
+#### Scenario: Captured mode still measures node stages
 
 - **GIVEN** a run whose progress is captured and whose notice sink is not a terminal
-- **WHEN** a worker stage starts and later times out
-- **THEN** the worker stage was recorded and the timeout names it
+- **WHEN** a node stage starts and later times out
+- **THEN** the node stage was recorded and the timeout names it
 
 ### Requirement: An incomplete inspection is not an identity mismatch
 
@@ -304,30 +304,30 @@ The draft SHALL identify the installer that wrote it by a digest of the installe
 - **THEN** both values are the same content-derived identity and the draft resumes, instead of an absent value matching every other absent one.
 
 ### Requirement: Both installer journeys gate release on observed deployment outcomes
-Release acceptance SHALL execute the shipped interactive installer for fresh Panel deployment with a local and remote node and for adding a new Worker to a provisioned Panel. It SHALL use actual input validation, SSH bootstrap, registration and Panel readback. Fixtures replacing those stages, process status and exit from the menu SHALL NOT satisfy this gate.
+Release acceptance SHALL execute the shipped interactive installer for fresh Panel deployment with a local and remote node and for adding a new Node to a provisioned Panel. It SHALL use actual input validation, SSH bootstrap, registration and Panel readback. Fixtures replacing those stages, process status and exit from the menu SHALL NOT satisfy this gate.
 
 #### Scenario: Clean installation carries working DNS through prerequisite setup
 - **GIVEN** a fresh Debian 13 host with working provider-style system DNS and no `systemd-resolved` package
 - **WHEN** the quick-start wizard deploys the Panel, local node and remote node
-- **THEN** the resolver package transition leaves DNS working for the next download without manual intervention, certificates are served, the Panel confirms both registrations, and no Worker wizard key or timer remains.
+- **THEN** the resolver package transition leaves DNS working for the next download without manual intervention, certificates are served, the Panel confirms both registrations, and no Node wizard key or timer remains.
 
-#### Scenario: A new Worker is registered with a hostname and a spaced name
-- **GIVEN** a provisioned Panel with no record for the test Worker
+#### Scenario: A new Node is registered with a hostname and a spaced name
+- **GIVEN** a provisioned Panel with no record for the test Node
 - **WHEN** the operator flow enters a DNS name as SSH address and `NL 2` as the display name
-- **THEN** the real registration stores that exact name and the validated IP, the wizard reports verified success, and readback on the Worker confirms removal of temporary authorization and timers.
+- **THEN** the real registration stores that exact name and the validated IP, the wizard reports verified success, and readback on the Node confirms removal of temporary authorization and timers.
 
 #### Scenario: Missing evidence does not pass
-- **WHEN** either required journey is blocked, unrun, or omits registration readback or Worker cleanup evidence
+- **WHEN** either required journey is blocked, unrun, or omits registration readback or Node cleanup evidence
 - **THEN** the release gate does not pass, even if diagnostics or a mocked journey report success.
 
-### Requirement: Existing Panel is ready before Worker access
-Before the add-node wizard opens access to a Worker, it SHALL verify authenticated access to the local Panel and read the node inventory. A successful health response alone SHALL NOT authorize onboarding. Failure SHALL identify incomplete provisioning, authentication failure, or unreadable inventory without printing credentials.
+### Requirement: Existing Panel is ready before Node access
+Before the add-node wizard opens access to a Node, it SHALL verify authenticated access to the local Panel and read the node inventory. A successful health response alone SHALL NOT authorize onboarding. Failure SHALL identify incomplete provisioning, authentication failure, or unreadable inventory without printing credentials.
 
 #### Scenario: Listening but unprovisioned Panel refuses onboarding
 - **WHEN** a local Panel responds to health but has no usable admin credentials or cannot return its node list
-- **THEN** the wizard points to completing or recovering Panel provisioning and does not request the Worker password or authorize a temporary key.
+- **THEN** the wizard points to completing or recovering Panel provisioning and does not request the Node password or authorize a temporary key.
 
-### Requirement: The Worker SSH fingerprint is independently verifiable and copyable
+### Requirement: The Node SSH fingerprint is independently verifiable and copyable
 The wizard SHALL display the scanned `SHA256:` fingerprint alone on a line without trailing punctuation and SHALL require confirmation against a trusted source before granting temporary access. This applies to onboarding and retry.
 
 #### Scenario: Copying the full fingerprint line introduces no punctuation
