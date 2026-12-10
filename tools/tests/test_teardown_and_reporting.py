@@ -482,7 +482,11 @@ class TestTeardownAndReporting(unittest.TestCase):
             "overall": "INCOMPLETE",
             "trust": {"acme_mode": "production"},
         })
-        self.assertIn("ACME Mode:      production", txt_path.read_text())
+        text = txt_path.read_text()
+        # The ACME statement now leads the report, before the phase breakdown,
+        # instead of sitting in the footer where it was read after the verdict.
+        self.assertIn("ACME: production", text)
+        self.assertLess(text.index("ACME: production"), text.index("Phases Breakdown"))
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 Generated from `tests/cases/catalog.yaml`; do not edit by hand.
 
-Live scenarios: 131 — container 117, partial 12, live-only 2.
+Live scenarios: 143 — container 117, partial 12, live-only 14.
 
 | Live requirement group | Scenarios | Container | Partial | Live-only |
 |---|---:|---:|---:|---:|
@@ -21,7 +21,7 @@ Live scenarios: 131 — container 117, partial 12, live-only 2.
 | Real Subscription Delivery and User-Agent Policy | 4 | 4 | 0 | 0 |
 | UFW Firewall Isolation Verification | 4 | 3 | 1 | 0 |
 | NGINX SNI Routing and REALITY Cover Verification | 4 | 4 | 0 | 0 |
-| Data Plane E2E Traffic Through All VPN Endpoints | 15 | 12 | 3 | 0 |
+| Data Plane E2E Traffic Through All VPN Endpoints | 17 | 12 | 3 | 2 |
 | Negative Scenario and Fault Injection Tests | 8 | 4 | 4 | 0 |
 | Global Certbot Deploy Hook Ownership | 4 | 4 | 0 | 0 |
 | Signal-Safe and Verifiable Transaction Compensation | 3 | 3 | 0 | 0 |
@@ -32,7 +32,7 @@ Live scenarios: 131 — container 117, partial 12, live-only 2.
 | Redacted Diagnostic Artifact Collection | 3 | 3 | 0 | 0 |
 | Result Status Semantics | 3 | 3 | 0 | 0 |
 | Local Operator Credential Bootstrap and Cleanup | 2 | 0 | 2 | 0 |
-| Per-Case Data-Plane Packet Evidence | 3 | 3 | 0 | 0 |
+| Per-Case Data-Plane Packet Evidence | 4 | 3 | 0 | 1 |
 | Local interactive operator entrypoint | 2 | 2 | 0 | 0 |
 | Out-of-band SSH host identity verification | 2 | 2 | 0 | 0 |
 | Temporary SSH access with remote expiry | 2 | 2 | 0 | 0 |
@@ -40,6 +40,8 @@ Live scenarios: 131 — container 117, partial 12, live-only 2.
 | Local-only live VPS credential handling | 2 | 1 | 0 | 1 |
 | Redaction writes never follow symlinks | 2 | 2 | 0 | 0 |
 | Prerequisite and verification failures report their real status | 2 | 2 | 0 | 0 |
+| Startup advisory for a run that cannot measure everything | 4 | 0 | 0 | 4 |
+| Positive-control probe of the Hysteria2 UDP path | 5 | 0 | 0 | 5 |
 
 ## Scenario inventory
 
@@ -127,6 +129,8 @@ be published.
 | DP-13 | container | pre-push | Ingress evidence is ambiguous | Data Plane E2E Traffic Through All VPN Endpoints |
 | DP-14 | container | pre-push | Data Plane is explicitly disabled | Data Plane E2E Traffic Through All VPN Endpoints |
 | DP-15 | container | pre-push | One or more mandatory runtime cases fail | Data Plane E2E Traffic Through All VPN Endpoints |
+| DP-16 | live-only | pre-push | A UDP case on a path that is not ours is unmeasured | Data Plane E2E Traffic Through All VPN Endpoints |
+| DP-17 | live-only | pre-push | An unmeasured traffic phase is re-measurable | Data Plane E2E Traffic Through All VPN Endpoints |
 | NEG-01-15 | partial | pre-push | Matrix of fifteen fault scenarios verified (NEG-01..NEG-15) | Negative Scenario and Fault Injection Tests |
 | NEG-14 | container | pre-push | A registered Node name claimed for another address is rejected without mutation (NEG-14) | Negative Scenario and Fault Injection Tests |
 | NEG-13 | container | pre-push | Partial SSH deployment leaves no false COMMITTED journal state (NEG-13) | Negative Scenario and Fault Injection Tests |
@@ -168,6 +172,7 @@ be published.
 | PKT-01 | container | pre-push | Selected VPS receives the proxy request | Per-Case Data-Plane Packet Evidence |
 | PKT-02 | container | pre-push | Packet evidence is unavailable or ambiguous | Per-Case Data-Plane Packet Evidence |
 | PKT-03 | container | pre-push | Traffic reaches the wrong VPS | Per-Case Data-Plane Packet Evidence |
+| PKT-04 | live-only | pre-push | A non-PASS case carries the evidence its captures produced | Per-Case Data-Plane Packet Evidence |
 | OP-01 | container | pre-push | Five-domain input is validated before network access | Local interactive operator entrypoint |
 | OP-02 | container | pre-push | Password is hidden and not persisted | Local interactive operator entrypoint |
 | SSHID-01 | container | pre-push | Host key is confirmed | Out-of-band SSH host identity verification |
@@ -182,6 +187,15 @@ be published.
 | REDWRITE-02 | container | pre-push | Captured output is written atomically | Redaction writes never follow symlinks |
 | LIVESTATUS-01 | container | pre-push | A missing prerequisite is INCOMPLETE | Prerequisite and verification failures report their real status |
 | LIVESTATUS-02 | container | pre-push | A signature failure is not swallowed | Prerequisite and verification failures report their real status |
+| ADV-01 | live-only | pre-push | A staging run announces untrusted links before any host contact | Startup advisory for a run that cannot measure everything |
+| ADV-02 | live-only | pre-push | The path statement follows the measurement | Startup advisory for a run that cannot measure everything |
+| ADV-03 | live-only | pre-push | A production run with direct paths prints no warning block | Startup advisory for a run that cannot measure everything |
+| ADV-04 | live-only | pre-push | The advisory survives into the artifact | Startup advisory for a run that cannot measure everything |
+| PROBE-01 | live-only | pre-push | Datagrams arrive from the control address | Positive-control probe of the Hysteria2 UDP path |
+| PROBE-02 | live-only | pre-push | Datagrams arrive only through another address | Positive-control probe of the Hysteria2 UDP path |
+| PROBE-03 | live-only | pre-push | The target reports no control address | Positive-control probe of the Hysteria2 UDP path |
+| PROBE-04 | live-only | pre-push | Datagrams are absent while the control arrives | Positive-control probe of the Hysteria2 UDP path |
+| PROBE-05 | live-only | pre-push | The measurement itself cannot be trusted | Positive-control probe of the Hysteria2 UDP path |
 
 ## Partial splits
 
@@ -200,8 +214,20 @@ be published.
 
 ## Live-only exclusions
 
+- **DP-16** — Needs a real UDP path that is blocked, relayed or unattributable; a container cannot make the operator network present one.
+- **DP-17** — Needs a live traffic phase recorded INCOMPLETE and a second run against the same run id, commit and configuration fingerprint.
 - **TD-06** — Requires a provider snapshot and a real reboot; a container cannot reproduce the host lifecycle.
+- **PKT-04** — Needs one capture side to fail while the other completes on a real VPS pair; the container contour runs no tcpdump against live targets.
 - **LOCAL-02** — Starts the interactive operator against real disposable VPS instances; live infrastructure only.
+- **ADV-01** — Reads the startup output of a real run whose ACME mode is staging; the container contour issues no live certificates.
+- **ADV-02** — The statement follows a UDP measurement that only a live target can answer.
+- **ADV-03** — Needs a production-ACME live run whose measured path is direct; the container contour has neither.
+- **ADV-04** — Reads summary.txt and result.json of a real run, whose path verdict only a live measurement produces.
+- **PROBE-01** — Requires the operator network path and a live UDP listener; a container cannot reproduce either.
+- **PROBE-02** — Requires an in-network relay that rewrites the source address, which only the operator network provides.
+- **PROBE-03** — Requires a real SSH session whose source address the target cannot report.
+- **PROBE-04** — Requires a real path that drops UDP/443 while carrying TCP; a container cannot reproduce the provider drop.
+- **PROBE-05** — Requires a real capture that fails or a send that cannot leave, against a live target.
 
 ## Podman-first cases awaiting live promotion
 

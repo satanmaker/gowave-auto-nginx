@@ -58,6 +58,55 @@ Panel and Node are pinned like the core: an unset `GOWAVE_PANEL_VERSION` install
 - Attribution requires that both VPS instances report the same control-machine IPv4 address for the runner's SSH sessions. If NAT, provider filtering, or network topology presents a different address per target, every case is INCOMPLETE, never a heuristic PASS.
 - The default teardown policy is PRESERVE: temporary SSH access is revoked, but VPS instances are not destroyed and provider snapshots are not restored automatically. Review the report and remove disposable instances through the provider when appropriate.
 
+## When Hysteria2 is not measured
+
+Hysteria2 is UDP-only, and the Control Machine's path to the pair is not always
+the operator's own. The runner measures it before it classifies a Hysteria2 case:
+five QUIC-shaped datagrams and one TCP control are captured on the target in the
+same window, so an empty UDP capture is never read as a provider drop on its own.
+
+The verdict for each existing target and port is one of:
+
+- `arrived/direct` — the target saw datagrams from the address it reports for the
+  runner's SSH session. Foreign datagrams beside ours are recorded and do not
+  change the verdict.
+- `arrived/relayed` — datagrams arrived, none from that address; the observed
+  address is recorded. Something in between carried them.
+- `arrived/undetermined` — the target does not report the runner's address at
+  all, so the path cannot be attributed. It is gated like `relayed`, never as
+  direct.
+- `blocked` — no datagram from that address arrived, while the TCP control from
+  the same address did. The client is not started.
+- `unknown` — no capture summary, a failed send, or a control packet from another
+  address. The reason is recorded and it is never reported as `blocked`.
+
+A UDP case on a path that is not direct is recorded `INCOMPLETE` with its reason
+(`udp_path_blocked`, `udp_path_relayed`, `udp_path_undetermined`,
+`udp_path_unknown`), never `PASS` and never `FAIL`. A blocked case is not started
+and stays in the case matrix, so the expected case count does not move. A case
+whose packets reached the other host is `FAIL` on any path: that is a topology
+defect, not an unmeasured one. `summary.txt` lists the unmeasured cases by reason
+above the phase breakdown, and `result.json` carries the verdicts or states that
+no measurement was made.
+
+Exit code 2 means the run did not produce a complete measurement: a phase is
+`INCOMPLETE`, a prerequisite never reached a verdict, the pair-wide lock was
+lost, temporary SSH access could not be revoked, or a path was not direct. Exit
+code 1 is a failing run; 0 is a complete `PASS`.
+
+Staging ACME is the acceptance norm: it consumes no production rate limit, and
+its links are not meant to open in an ordinary client, which the run states
+before its first host contact. A production pair is needed only to prove that a
+real client imports the delivered subscription. A run on a relayed or blocked
+path does not satisfy the acceptance gate (`tools/check_acceptance_gate.py`
+requires `overall == "PASS"`); that is the gate refusing a dirty path, not a
+product defect. The traffic phase only reads the hosts, so a phase recorded
+`INCOMPLETE` may be run again with the same run id, commit and configuration
+fingerprint once the path recovers.
+
+Nothing here asks for a change on the router, the VPN or xkeen: the measurement
+reports what the network does and keeps the product's verdict honest about it.
+
 ## Local Multi-Node Podman transport acceptance
 
 Run `sudo tests/podman_testbed.sh multi-node` on a Linux host with rootful Podman. The target builds the systemd test image and creates an isolated three-container network (Control, Panel server, Node). It verifies a pinned-key Panel server-to-Node root SSH command, a real TLS 1.3 mTLS request, rejection of absent and untrusted client certificates, and Node TCP/3002 source filtering (Panel server allowed, Control dropped). The workflow executes this test on GitHub Actions as a separate job.

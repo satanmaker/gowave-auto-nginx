@@ -1990,8 +1990,8 @@ shared_contracts:
     contract: Data-plane case counts
     live_requirement: Data Plane E2E Traffic Through All VPN Endpoints
     live_asserts:
-      - "A fresh pair has twenty, twenty-two or twenty-four mandatory cases according to the independently enabled Vision inbounds."
-      - "It SHALL verify client egress and target ingress, including UDP/443 for Hysteria2."
+      - "A fresh pair has twenty, twenty-two or twenty-four mandatory cases by Vision inbounds."
+      - "verifying client egress and target ingress, including UDP/443 for Hysteria2."
     cases: [DP-15]
     agreement: >-
       Both suites require every active endpoint to be exercised by a real Xray
@@ -1999,7 +1999,7 @@ shared_contracts:
       twenty-four runtime cases and the Vision combinations add two each.
     counts:
       - observable: mandatory Data Plane runtime cases
-        live: "A fresh pair has twenty, twenty-two or twenty-four mandatory cases according to the independently enabled Vision inbounds."
+        live: "A fresh pair has twenty, twenty-two or twenty-four mandatory cases by Vision inbounds."
         podman: "matrix:multi-node:positive-cases"
 
   - id: vision-independence

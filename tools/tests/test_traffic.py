@@ -293,7 +293,10 @@ class TestTrafficModule(unittest.TestCase):
         self.assertEqual(evidence["node_captured"], 6)
         self.assertEqual(evidence["target_packets"], 0)
         self.assertEqual(evidence["observed_other_sources"], {"192.0.2.20": 6})
-        self.assertEqual(classify_case_status(True, evidence), "INCOMPLETE")
+        self.assertEqual(
+            classify_case_status(True, evidence, transport="tcp", path_verdict=None).status,
+            "INCOMPLETE",
+        )
 
     def test_control_ingress_ip_is_taken_from_the_target_ssh_session(self):
         ssh = MagicMock()
@@ -336,25 +339,36 @@ class TestTrafficModule(unittest.TestCase):
             "target_ingress_ok": False, "offload_ok": True,
         }
         # The tunnel demonstrably worked, so an empty capture is missing evidence, not a leak.
-        self.assertEqual(classify_case_status(True, empty), "INCOMPLETE")
+        self.assertEqual(
+            classify_case_status(True, empty, transport="tcp", path_verdict=None).status,
+            "INCOMPLETE",
+        )
         self.assertEqual(
             classify_case_status(
                 False, dict(empty, target_packets=4, target_ingress_ok=True),
-            ),
+                transport="tcp", path_verdict=None,
+            ).status,
             "FAIL",
         )
         self.assertEqual(
             classify_case_status(
                 True, dict(empty, offload_packets=2, offload_ok=False, target_ingress_ok=True),
-            ),
+                transport="tcp", path_verdict=None,
+            ).status,
             "FAIL",
         )
         self.assertEqual(
-            classify_case_status(True, {"target_ingress_ok": True, "offload_ok": True}),
+            classify_case_status(
+                True, {"target_ingress_ok": True, "offload_ok": True},
+                transport="tcp", path_verdict=None,
+            ).status,
             "PASS",
         )
         self.assertEqual(
-            classify_case_status(None, {"target_ingress_ok": True, "offload_ok": True}),
+            classify_case_status(
+                None, {"target_ingress_ok": True, "offload_ok": True},
+                transport="tcp", path_verdict=None,
+            ).status,
             "FAIL",
         )
 

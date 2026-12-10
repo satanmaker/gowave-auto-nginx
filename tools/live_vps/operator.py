@@ -38,6 +38,7 @@ sys.path.insert(0, str(REPO_ROOT))
 
 from live_vps.ssh import SSHClient
 from live_vps.config import load_config
+from live_vps.advisories import acme_question_note
 from live_vps.preflight import check_control_machine_tools
 from live_vps.dns import verify_all_domains
 from live_vps.reporting import write_result_json, write_junit_report, write_summary_txt
@@ -568,6 +569,11 @@ def run_interactive(acme_mode: str, mode: str = "full") -> int:
     node_domain = input("Node NGINX subdomain: ").strip()
     node_reality = input("Node REALITY subdomain: ").strip()
     node_vision = input("Node Vision domain (optional; Enter to disable): ").strip()
+    acme_note = acme_question_note(acme_mode)
+    if acme_note:
+        # One sentence as part of the question, not the runner's framed banner:
+        # the runner is the only printer of that block, and it runs later.
+        print(acme_note)
     admin_email = input("ACME registration email" + (" (required)" if mode == "full" else " (optional for preflight)") + ": ").strip()
     if mode == "full" and not admin_email:
         raise ValueError("A real ACME registration email is required for full deployment.")

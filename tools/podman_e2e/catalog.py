@@ -175,6 +175,8 @@ REQUIREMENT_PREFIX = {
     "Local-only live VPS credential handling": "LOCAL",
     "Redaction writes never follow symlinks": "REDWRITE",
     "Prerequisite and verification failures report their real status": "LIVESTATUS",
+    "Startup advisory for a run that cannot measure everything": "ADV",
+    "Positive-control probe of the Hysteria2 UDP path": "PROBE",
 }
 
 MULTI_NODE_ONLY = {
@@ -2472,10 +2474,10 @@ def validate_catalog(catalog: Dict[str, Any], spec_path: Path = LIVE_SPEC) -> Li
     # archived safe-http-logs change added the log-confidentiality and
     # collector-failure sentences on top of that split.
     expected = {
-        "live_total": 131,
+        "live_total": 143,
         "container": 117,
         "partial": 12,
-        "live_only": 2,
+        "live_only": 14,
     }
     for field_name, expected_value in expected.items():
         if counts.get(field_name) != expected_value:

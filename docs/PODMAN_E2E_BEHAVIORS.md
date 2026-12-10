@@ -13,18 +13,18 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 47 across 9 areas, naming 291 of 291 catalog cases.
+Behaviours: 50 across 9 areas, naming 303 of 303 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
 | installation | 12 | 33 | 17 |
 | provisioning | 8 | 29 | 19 |
 | subscription-representations | 2 | 8 | 4 |
-| data-plane | 5 | 51 | 11 |
+| data-plane | 7 | 54 | 16 |
 | cover | 2 | 9 | 2 |
 | tls-dns-acme | 6 | 10 | 10 |
 | network-policy | 2 | 10 | 6 |
-| lifecycle | 8 | 29 | 21 |
+| lifecycle | 9 | 32 | 22 |
 | failure-injection | 2 | 15 | 7 |
 
 ## installation
@@ -73,6 +73,8 @@ Behaviours: 47 across 9 areas, naming 291 of 291 catalog cases.
 | A runtime request traverses the endpoint its case selects | aio, multi-node | pre-push | `DP-01`, `DP-02`, `DP-03`, `DP-04`, `DP-05`, `DP-06`, `DP-07`, `DP-08` | `DP-13`, `DP-14` |
 | Both engines trust exactly the declared chain | aio, multi-node | pre-push | `DP-09`, `DP-10`, `DP-11` | `DP-12`, `TLS-VERIFY-ANCHORS` |
 | A payload is attributed to the node that carried it | aio, multi-node | pre-push | `MN-EGRESS`, `PKT-01` | `PKT-02`, `PKT-03`, `AIO-PKT-02`, `MN-PKT-03` |
+| The Hysteria2 UDP path is measured with a positive control | aio, multi-node | pre-push | `PROBE-01` | `PROBE-02`, `PROBE-03`, `PROBE-04`, `PROBE-05` |
+| A case on a path that is not ours is unmeasured and keeps its evidence | aio, multi-node | pre-push | `DP-16`, `DP-17` | `PKT-04` |
 
 ## cover
 
@@ -111,6 +113,7 @@ Behaviours: 47 across 9 areas, naming 291 of 291 catalog cases.
 | Diagnostics land in a run-owned root with the secrets removed | aio, multi-node | pre-push | `RED-01`, `RED-02`, `RED-03`, `REDWRITE-01`, `REDWRITE-02` | `STATE-01`, `STATE-02`, `RUNID-01`, `RESUME-01` |
 | An overall PASS is never reported for a run that lost a case | aio, multi-node | pre-push | `RES-03`, `GATE-STATUS`, `LIVESTATUS-01`, `LIVESTATUS-02` | `RES-01`, `RES-02`, `DP-15` |
 | The acceptance gate blocks a change it cannot prove | aio, multi-node | pre-push | `GATE-PREPUSH`, `GATE-BUDGET`, `GATE-COVERAGE`, `GATE-DIVERGENCE` | `NEG-ALL-PASS`, `NEG-NOT-SKIPPED` |
+| A run states what it cannot measure before the phases it changes | aio, multi-node | pre-push | `ADV-02`, `ADV-03`, `ADV-04` | `ADV-01` |
 
 ## failure-injection
 
