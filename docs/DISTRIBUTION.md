@@ -1,15 +1,16 @@
 # Исходники и установочный комплект
 
-> Опубликован стабильный [v0.2.1](https://github.com/satanmaker/gowave-auto-nginx/releases/tag/v0.2.1)
+> Опубликован стабильный [v0.3.0](https://github.com/satanmaker/gowave-auto-nginx/releases/tag/v0.3.0)
 > с компактным установочным комплектом. Все 12 сочетаний топологии и системы
 > прошли приёмку именно его байтов. Оба README используют этот способ установки.
-> SHA-256 runtime: `f1628f4071b34867a5745ab6f5ee697d54bca341de7ba8ab882074463548469f`.
-> Сохраняется и точная проверенная предварительная сборка
+> SHA-256 runtime: `df4a85bbbf3f28d9bc8d8cf6117254f26030e8197f4803a8e3c57f44f5a6ee67`.
+> SHA-256 манифеста: `85c10fd6e24f22a5e0e36de28097e7fe1f57179f452c820ddeb105d507d0b00d`.
+> Сохраняются и предыдущие выпуски, включая точную проверенную предварительную сборку
 > [installer-dev-d52dc90](https://github.com/satanmaker/gowave-auto-nginx/releases/tag/installer-dev-d52dc90cda50513962ee42538be549b68e06f68c).
 
-Для фиксации стабильной версии передайте загрузчику `--installer-version v0.2.1`;
+Для фиксации стабильной версии передайте загрузчику `--installer-version v0.3.0`;
 без селектора он получает последний стабильный комплект. Сам загрузчик можно
-скачать из `https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.2.1/install.sh`.
+скачать из `https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.3.0/install.sh`.
 Архивы и sidecar обоих выпусков скачаны обратно и побайтово проверены.
 
 ## Проверенный предварительный комплект
@@ -165,6 +166,11 @@ python3 tools/verify_distribution.py --archive /absolute/out/gowave-auto-nginx-r
 2–5. Публикация требует отдельного разрешения сопровождающего.
 
 ## Проверенное переключение Quick Start
+
+2026-12-10 опубликован стабильный v0.3.0 (коммит
+`d96e23cac00c825508f52f5785ad75b712dd215c`): его runtime-архив прошёл свою полную
+матрицу 12/12, `verify_distribution.py` ответил `PASS`, а приложенные архив,
+sidecar, `acceptance.json` и загрузчик скачаны обратно и совпали побайтово.
 
 С разрешения оператора опубликованы dev-комплект и отдельный стабильный
 v0.2.1. Каждый архив прошёл собственную полную матрицу и проверку скачанных

@@ -14,7 +14,7 @@ Canonical component, server and domain names are defined in the [bilingual gloss
 Run this in an SSH terminal on the Panel VPS as root (`sudo -i`, or `su -` without sudo).
 You need [DNS records pointing to the VPS](#domains). The loader downloads and verifies only the
 installation package: no Git history, tests or development tools. It runs from a temporary file,
-not a pipe, so the interactive menu keeps your terminal input. The loader below comes from v0.2.1;
+not a pipe, so the interactive menu keeps your terminal input. The loader below comes from v0.3.0;
 by default it selects the latest stable package. See [distribution details](docs/DISTRIBUTION.md)
 for exact versions, dev builds, checksum trust and offline reentry.
 
@@ -25,7 +25,7 @@ for exact versions, dev builds, checksum trust and offline reentry.
   installer=$(mktemp)
   trap 'rm -f -- "$installer"' EXIT
   curl --fail --show-error --location --proto '=https' --proto-redir '=https' \
-    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.2.1/install.sh \
+    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.3.0/install.sh \
     --output "$installer"
   bash "$installer"
 )
@@ -338,7 +338,7 @@ but not tests, development tools or Git history. The root-first block below is t
   installer=$(mktemp)
   trap 'rm -f -- "$installer"' EXIT
   curl --fail --show-error --location --proto '=https' --proto-redir '=https' \
-    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.2.1/install.sh \
+    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.3.0/install.sh \
     --output "$installer"
   bash "$installer"
 )
