@@ -96,7 +96,7 @@ class TestReadme(unittest.TestCase):
   installer=$(mktemp)
   trap 'rm -f -- "$installer"' EXIT
   curl --fail --show-error --location --proto '=https' --proto-redir '=https' \\
-    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.2.1/install.sh \\
+    https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.3.0/install.sh \\
     --output "$installer"
   bash "$installer"
 )''')
