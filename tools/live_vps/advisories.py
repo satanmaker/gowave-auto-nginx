@@ -31,6 +31,7 @@ NEUTRAL_LOSS_LINE = (
 
 UNKNOWN_REASON_TEXT = {
     "capture_missing": "нет сводки захвата",
+    "attribution_missing": "хост не назвал наш адрес, пакеты не с чем сопоставить",
     "send_failed": "не удалось отправить датаграммы",
     "control_not_from_control_address": "TCP-контроль пришёл не с нашего адреса",
 }

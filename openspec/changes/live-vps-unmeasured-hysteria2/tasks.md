@@ -4,7 +4,7 @@
 
 - [x] 1.1 Добавить `tools/live_vps/pathprobe.py` с неизменяемым `PathVerdict` и чистой функцией `evaluate_path(...)` по таблице D2, включая смешанный захват, `undetermined` и причину `unknown`; проверить `tests/test_live_vps_pathprobe.py`: шесть строк таблицы, «чужая UDP-датаграмма рядом с нашей → direct», «чужой SYN без нашего TCP → unknown», «нет сводки → unknown, не blocked».
 - [x] 1.2 Добавить `probe_udp_path(ssh, port, ...)`: два захвата (`udp` и `tcp`) на одном порту через `start_ingress_capture`/`stop_ingress_capture`, залп из пяти 1200-байтных датаграмм формы QUIC long header и одна TCP-попытка с таймаутом 5 с, остановка в `finally`; проверить тестом на фейковом SSH: оба захвата стартуют на одном порту, оба гасятся в `finally`, `datagrams_sent`/`datagrams_received` в записи, неудачная отправка даёт `unknown/send_failed`.
-- [x] 1.3 Определить ожидаемый источник на каждом хосте через `get_control_ingress_ip` и записать наблюдённые адреса; проверить тестом, где Panel и Node сообщают разные адреса: вердикты независимы, `relayed` называет именно тот адрес, с которого пришли пакеты, а отчёт отдельно фиксирует, что общий адрес атрибуции (`resolve_attribution_source`) недоступен.
+- [x] 1.3 Определить ожидаемый источник на каждом хосте через `get_control_ingress_ip` и записать наблюдённые адреса; проверить тестом, где Panel и Node сообщают разные адреса: вердикты независимы, `relayed` называет именно тот адрес, с которого пришли пакеты, а отчёт фиксирует адрес каждой стороны отдельно (посво́йная атрибуция вместо общего адреса введена доработкой 6.8).
 - [x] 1.4 Ключевать вердикт парой (хост, порт) и брать порт из инвентаря UDP-кейсов, а не из константы; проверить тестом с портом, отличным от 443: два порта дают две независимые записи.
 - [x] 1.5 Зарегистрировать новые классы `TestCase` в `SUITES` файла `tests/run_ci.py`; проверить `python3 tests/run_ci.py --check-completeness` → `COMPLETENESS: PASS`.
 
@@ -47,3 +47,31 @@
   Дельта уже синхронизирована 2026-12-10 (131 → 143 сценария), потому что каталог приёмки читает основную спеку;
   поэтому архивировать с `--skip-specs`, иначе дельта применится второй раз.
 - Живой прогон на VPS не является задачей этого change: он проверяет поведение раннера на управляющей машине.
+
+## Review follow-up (2026-12-10)
+
+Ревью реализации `e709cc5` дало пять блокирующих замечаний и одно дополнительное; все закрыты правками и тестами.
+
+- [x] 6.1 Отсутствующая сводка стороны больше не ноль: `_side_evidence` отдаёт `packets_from_control: None`, `offload_packets` и `offload_ok` остаются неизвестными, а `classify_case_status` не даёт `PASS` при неизвестном offload (`capture_missing`). Тест `TestAMissingSideIsNotAZero`: обе роли, оба транспорта; положительные счётчики соседа при умершей цели по-прежнему `FAIL`.
+- [x] 6.2 Классификация UDP читает захват кейса раньше egress: пустая цель с чужими источниками — `INCOMPLETE/udp_path_relayed` и при таймауте клиента; подтверждённый ingress цели с несовпавшим egress — `FAIL`. Тест `TestTheCaseCaptureDecidesBeforeEgress`.
+- [x] 6.3 Пустой `source_ip` больше не закрывает кейс до запроса: запрос выполняется ровно один раз, обе сводки и причина пути сохраняются, `PASS` не выдаётся. Тест `TestTheRequestRunsWithoutAttribution` для Xray и Mihomo.
+- [x] 6.4 TCP не изменился от UDP-гейта: ошибка клиента при двух отсутствующих сводках остаётся `FAIL` с его текстом, а причина «захват не ответил» пишется рядом в `capture_error`. Тест `TestAFailedTcpRequestKeepsItsError` для обоих клиентов.
+- [x] 6.5 Пропавшая TCP-сводка замера даёт `unknown/capture_missing`, а валидная сводка с нулём пакетов — нет. Тест `TestTheVerdictTable`.
+- [x] 6.6 `path_changed_since_preflight` сравнивает вердикты совпадающих пар (хост, порт); потери и появление целей записываются отдельно (`path_targets_lost`, `path_targets_added`). Тесты `TestTwoMeasurementsAreComparedByVerdict` и `test_the_same_verdict_with_fewer_datagrams_is_not_a_change`.
+- [x] 6.7 `docs/LIVE_VPS_TESTING.md` называет `capture_missing` пятой причиной `INCOMPLETE` для кейса.
+
+## Second review follow-up (2026-12-10)
+
+Второе ревью нашло два блокирующих замечания и два пробела в диагностике; все закрыты.
+
+- [x] 6.8 Атрибуция стала посво́йной: `resolve_attribution_sources` возвращает адрес каждого хоста, `finish_pair_ingress` принимает `panel_source` и `node_source`, и каждая сторона считается против своего адреса. Неизвестность на цели больше не обнуляет пакеты соседа: три пакета с нашего адреса на соседнем VPS по-прежнему `FAIL`. Тест `TestAttributionIsPerSide`.
+- [x] 6.9 TCP без адреса цели не запускает запрос и остаётся `INCOMPLETE` — иначе таймаут без атрибуции читался бы как дефект продукта. UDP продолжает работать: его собственный захват говорит, что стало с датаграммами. Тест `TestTcpWithoutAttributionIsNotAVerdict` для обоих клиентов.
+- [x] 6.10 Незапустившийся захват больше не теряет измеренный путь: запись кейса несёт `unmeasured_reason` (`udp_path_*` или `capture_missing`) и `path_verdict`, а запрос не отправляется. Тест `TestACaptureThatNeverStartedKeepsThePath` для обоих клиентов.
+- [x] 6.11 `relayed` читается только по чужим источникам цели (`target_other_sources`); посторонний трафик на соседнем VPS даёт `udp_path_unknown`. `observed_other_sources` остаётся объединением для отчёта, `offload_other_sources` — отдельно. Тест `TestOnlyTheTargetDecidesRelayed`.
+
+## Third review follow-up (2026-12-10)
+
+Третье ревью нашло одно блокирующее замечание и одну неточную причину; обе закрыты.
+
+- [x] 6.12 TCP-гейт требует адрес **обоих** хостов, не требуя их совпадения: вердикт TCP держится на двух сторонах — пакеты цели показывают, что запрос дошёл, пакеты соседа, что он не утёк. При неизвестном адресе соседа запрос не отправляется и кейс остаётся `INCOMPLETE`; при известных обоих адресах провал запроса по-прежнему `FAIL`. Тест `TestTcpNeedsBothAddresses` для обоих клиентов, включая обратный случай.
+- [x] 6.13 Причина разделена: `attribution_missing` — сводка пришла, но хост не назвал наш адрес; `capture_missing` — сводки нет. `finish_pair_ingress` пишет `target_unmeasured_reason` и `offload_unmeasured_reason`, `classify_case_status` читает их, `UNKNOWN_REASON_TEXT` и `docs/LIVE_VPS_TESTING.md` называют новую причину. Тест `TestAMissingAddressIsNotAMissingSummary` (оба направления).

@@ -71,12 +71,13 @@ from live_vps.traffic import (
     evaluate_traffic_suite_status,
     get_remote_egress_ip,
     classify_xray_outbound,
-    resolve_attribution_source,
+    resolve_attribution_sources,
     sweep_stale_captures,
     udp_ports_from_subscriptions,
 )
 from live_vps.pathprobe import (
     DEFAULT_HYSTERIA2_PORT,
+    compare_path_measurements,
     probe_udp_paths,
     topology_roles,
 )
@@ -827,17 +828,22 @@ def main() -> int:
             path_comparison: Dict[str, Any] = {}
             if preflight_paths:
                 if preflight_record.get("run_id") == run_id:
-                    path_comparison["path_changed_since_preflight"] = (
-                        preflight_paths != traffic_paths
+                    # Verdicts, not counters: 4 of 5 datagrams instead of 5 of 5
+                    # is a loss to report, not a changed path.
+                    path_comparison.update(
+                        compare_path_measurements(preflight_paths, traffic_paths)
                     )
                 else:
                     # A preflight record from another run is not a baseline.
                     path_comparison["preflight_path_stale"] = True
 
-            # Attribute inbound test traffic to this control machine using the address the
-            # targets themselves see on our SSH sessions; an external echo service answers
-            # from a different carrier-NAT address than the one that reaches the VPS.
-            control_ingress_ip, attribution_error = resolve_attribution_source(panel_ssh, node_ssh)
+            # Attribute inbound test traffic to this control machine using the address each
+            # target itself sees on our SSH session; an external echo service answers from
+            # a different carrier-NAT address than the one that reaches the VPS. The two
+            # hosts may see us differently, so each side keeps its own address.
+            panel_source, node_source, attribution_error = resolve_attribution_sources(
+                panel_ssh, node_ssh
+            )
             if attribution_error:
                 print(f"Traffic attribution unavailable: {attribution_error}")
             xray_case_results = []
@@ -873,7 +879,8 @@ def main() -> int:
                         is_node_endpoint=is_node,
                         timeout=config.traffic_timeout,
                         acme_mode=config.acme_mode,
-                        source_ip=control_ingress_ip,
+                        panel_source=panel_source,
+                        node_source=node_source,
                         target_host=config.node_ip if is_node else config.panel_ip,
                         path_verdicts=traffic_paths,
                     )
@@ -885,7 +892,8 @@ def main() -> int:
                 config=config,
                 panel_ssh=panel_ssh,
                 node_ssh=node_ssh,
-                source_ip=control_ingress_ip,
+                panel_source=panel_source,
+                node_source=node_source,
                 timeout=config.traffic_timeout,
                 path_verdicts=traffic_paths,
             )

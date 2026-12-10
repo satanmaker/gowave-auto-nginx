@@ -52,10 +52,10 @@ Panel and Node are pinned like the core: an unset `GOWAVE_PANEL_VERSION` install
 - DNS validation checks all configured domains and rejects unexpected A/AAAA answers or resolver disagreement.
 - The runner requires pinned software versions, TLS trust, and a clean repository worktree. The local Xray and Mihomo binaries must match their configured versions.
 - Every Xray and Mihomo proxy request is bracketed by simultaneous inbound tcpdump captures on Panel server and Node. The capture filter names only the exact destination port of the tested proxy service (excluding each host's SSH destination port); it deliberately contains no source address. Attribution is decided after the capture from the source addresses tcpdump actually saw, compared against the control machine's IPv4 as each target reports it on its own SSH session (`SSH_CONNECTION`). This is what makes the check independent of VPN split tunnelling and carrier-grade NAT, where different destinations — and sometimes different flows — leave through different public addresses. A public echo service such as api.ipify.org is never consulted: it answers from an address that does not reach the VPS.
-- A traffic case is PASS only when the intended VPS receives at least one matching inbound packet, the other VPS receives zero matching packets, and the observed egress IPv4 matches the expected VPS egress. Traffic observed on the wrong VPS is FAIL; an empty capture, or a capture whose packets all came from an address other than the reported control IPv4, is INCOMPLETE. Non-matching source addresses are recorded as `observed_other_sources`, so a rotated VPN exit shows up as an explicit address mismatch instead of a silent zero.
+- A traffic case is PASS only when the intended VPS receives at least one matching inbound packet, the other VPS receives zero matching packets, and the observed egress IPv4 matches the expected VPS egress. Traffic observed on the wrong VPS is FAIL; an empty capture, or a capture whose packets all came from an address other than the reported control IPv4, is INCOMPLETE. Non-matching source addresses are recorded as `observed_other_sources`, and the subset counted on the intended host as `target_other_sources`: only that subset makes a UDP path `relayed`, because background traffic on the neighbouring host says nothing about the path to this target. A rotated VPN exit therefore shows up as an explicit address mismatch instead of a silent zero.
 - Captures have a 45-second hard lifetime as a crash-safety bound. Only packet counts and evidence metadata are persisted; packet payloads and PCAP files are not.
 - `TRAFFIC_TIMEOUT` bounds each Xray and Mihomo egress request and also derives the curl connect budget (half the timeout, never below 10 seconds). Xray and Go cache no resolver answers, so a single dropped UDP/53 query costs a full 5-second stall; both VPS receive the same DNS-over-TLS hardening as a normal install — `best-effort` by default, strict only when `GOWAVE_DOT_POLICY=required` — so tunnel setup does not race the resolver.
-- Attribution requires that both VPS instances report the same control-machine IPv4 address for the runner's SSH sessions. If NAT, provider filtering, or network topology presents a different address per target, every case is INCOMPLETE, never a heuristic PASS.
+- Attribution is per side: each host is compared against the control-machine IPv4 it reports for its own SSH session, so the two may legitimately differ. A target that reports no address leaves only its own side unmeasured — a packet counted on the neighbouring host from the address that host reports is still proof of a leak, and still fails the case. A TCP case is INCOMPLETE without a request unless **both** hosts report an address, because a TCP verdict rests on both: the target's packets show the request arrived, the neighbour's show it did not leak. UDP still runs with one address missing, because its own capture says what happened to the datagrams.
 - The default teardown policy is PRESERVE: temporary SSH access is revoked, but VPS instances are not destroyed and provider snapshots are not restored automatically. Review the report and remove disposable instances through the provider when appropriate.
 
 ## When Hysteria2 is not measured
@@ -85,9 +85,15 @@ A UDP case on a path that is not direct is recorded `INCOMPLETE` with its reason
 `udp_path_unknown`), never `PASS` and never `FAIL`. A blocked case is not started
 and stays in the case matrix, so the expected case count does not move. A case
 whose packets reached the other host is `FAIL` on any path: that is a topology
-defect, not an unmeasured one. `summary.txt` lists the unmeasured cases by reason
-above the phase breakdown, and `result.json` carries the verdicts or states that
-no measurement was made.
+defect, not an unmeasured one. A case whose own capture returned no summary, on
+either transport, is `INCOMPLETE` with `capture_missing`: an absent count is not
+a zero, so it can neither pass nor be read as "nothing arrived". When a host
+does not report the control address, `attribution_missing` distinguishes a
+completed but unattributable capture or a TCP request skipped for that reason.
+A successful TCP request with completed captures but no matching packets on the
+target is `INCOMPLETE` with `target_ingress_unobserved`. `summary.txt` lists the
+unmeasured cases by reason above the phase breakdown, and `result.json` carries
+the verdicts or states that no measurement was made.
 
 Exit code 2 means the run did not produce a complete measurement: a phase is
 `INCOMPLETE`, a prerequisite never reached a verdict, the pair-wide lock was
