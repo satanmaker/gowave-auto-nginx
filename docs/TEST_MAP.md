@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 129 | 563 | 4452 |
+| `nonroot` | 129 | 574 | 4482 |
 | `integration` | 2 | 8 | 115 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **140** | **595** | **4667** |
+| **total** | **140** | **606** | **4697** |
 
 ## nonroot
 
@@ -227,12 +227,22 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestTheTransportIsReadOnce` | 5 | 40 | Both subscription shapes, and a port that is not 443. |
-| `TestThePathVerdictIsMandatory` | 2 | 67 | — (no docstring; methods: `test_a_call_without_the_verdict_raises`, `test_a_relayed_path_never_passes`) |
-| `TestClassificationByPathAndEvidence` | 10 | 80 | — (no docstring; methods: `test_a_direct_path_that_succeeds_passes`, `test_a_direct_path_that_fails_is_a_failure`,… |
-| `TestTheBlockedCaseIsNotStarted` | 2 | 133 | — (no docstring; methods: `test_a_blocked_udp_case_returns_before_the_client_runs`, `test_a_blocked_path_does_not_stop_a_tcp_case`) |
-| `TestOffloadReachesTheAggregate` | 1 | 181 | — (no docstring; methods: `test_an_unmeasured_case_with_offload_packets_fails_the_suite`) |
-| `TestEvidenceIsKeptPerSide` | 2 | 196 | — (no docstring; methods: `test_a_completed_side_keeps_its_counts_when_the_other_is_missing`, `test_no_side_answering_is_the_only_missing_evidence`) |
+| `TestTheTransportIsReadOnce` | 5 | 140 | Both subscription shapes, and a port that is not 443. |
+| `TestThePathVerdictIsMandatory` | 2 | 167 | — (no docstring; methods: `test_a_call_without_the_verdict_raises`, `test_a_relayed_path_never_passes`) |
+| `TestClassificationByPathAndEvidence` | 11 | 180 | — (no docstring; methods: `test_a_direct_path_that_succeeds_passes`, `test_a_direct_path_that_fails_is_a_failure`,… |
+| `TestTheBlockedCaseIsNotStarted` | 2 | 238 | — (no docstring; methods: `test_a_blocked_udp_case_returns_before_the_client_runs`, `test_a_blocked_path_does_not_stop_a_tcp_case`) |
+| `TestOffloadReachesTheAggregate` | 1 | 288 | — (no docstring; methods: `test_an_unmeasured_case_with_offload_packets_fails_the_suite`) |
+| `TestEvidenceIsKeptPerSide` | 2 | 303 | — (no docstring; methods: `test_a_completed_side_keeps_its_counts_when_the_other_is_missing`, `test_no_side_answering_is_the_only_missing_evidence`) |
+| `TestAMissingSideIsNotAZero` | 3 | 338 | A capture that produced no summary is unmeasured, never "nothing arrived". |
+| `TestTheCaseCaptureDecidesBeforeEgress` | 3 | 401 | D3: the case's own packets decide, so a timeout is not automatically red. |
+| `TestTheRequestRunsWithoutAttribution` | 2 | 426 | An unattributable path still runs the case, keeps its reason and never passes. |
+| `TestAFailedTcpRequestKeepsItsError` | 2 | 465 | The UDP gate does not change what a failed TCP request reports. |
+| `TestAttributionIsPerSide` | 2 | 505 | A silent target must not erase what the neighbouring host counted. |
+| `TestOnlyTheTargetDecidesRelayed` | 2 | 559 | Background traffic on the neighbouring host says nothing about this path. |
+| `TestTcpWithoutAttributionIsNotAVerdict` | 2 | 578 | A TCP request that cannot be attributed is unmeasured, not red. |
+| `TestACaptureThatNeverStartedKeepsThePath` | 2 | 604 | No request without its captures, but the measured path still explains it. |
+| `TestTcpNeedsBothAddresses` | 3 | 632 | A TCP verdict rests on both hosts, so one address is not enough. |
+| `TestAMissingAddressIsNotAMissingSummary` | 2 | 678 | Two different gaps, two different reasons: the capture itself worked. |
 
 ### `tests/test_live_vps_negative.py` — Suite nonroot: the live-vps negative probes judge only what they observed.
 
@@ -245,18 +255,19 @@ there is no need to grep `tests/` to learn what a class covers.
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
 | `TestPreflightMeasuresAndPrints` | 3 | 92 | — (no docstring; methods: `test_the_verdict_reaches_result_json`, `test_the_banner_leads_the_output`, `test_a_panel_only_run_does_not_name_the_panel`) |
-| `TestTrafficMeasuresByInventoryPort` | 4 | 117 | — (no docstring; methods: `test_the_port_comes_from_the_udp_case_inventory`, `test_the_verdict_reaches_the_traffic_record`,… |
-| `TestTheTrafficPhaseIsRemeasurable` | 3 | 204 | — (no docstring; methods: `test_an_unmeasured_traffic_phase_runs_again`, `test_a_passed_or_failed_traffic_phase_stays_terminal`,… |
-| `TestTheOperatorDoesNotPrintTheBanner` | 2 | 229 | — (no docstring; methods: `test_the_staging_consequence_is_part_of_the_question`, `test_production_prints_no_consequence`) |
+| `TestTrafficMeasuresByInventoryPort` | 5 | 117 | — (no docstring; methods: `test_the_port_comes_from_the_udp_case_inventory`, `test_the_verdict_reaches_the_traffic_record`,… |
+| `TestTheTrafficPhaseIsRemeasurable` | 3 | 220 | — (no docstring; methods: `test_an_unmeasured_traffic_phase_runs_again`, `test_a_passed_or_failed_traffic_phase_stays_terminal`,… |
+| `TestTheOperatorDoesNotPrintTheBanner` | 2 | 245 | — (no docstring; methods: `test_the_staging_consequence_is_part_of_the_question`, `test_production_prints_no_consequence`) |
 
 ### `tests/test_live_vps_pathprobe.py` — Suite nonroot: the UDP path probe decides from evidence, not from absence.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestTheVerdictTable` | 9 | 68 | The six rows of D2, each one read as a value. |
-| `TestTheProbeDrivesBothCaptures` | 4 | 141 | Two captures on one port, both stopped, and the counts recorded. |
-| `TestTheVerdictIsKeyedByHostAndPort` | 2 | 191 | — (no docstring; methods: `test_two_ports_give_two_independent_records`, `test_a_case_without_a_measurement_reads_unknown`) |
-| `TestTwoTargetsAreMeasuredIndependently` | 1 | 211 | Panel and Node may report different control addresses; each keeps its own verdict. |
+| `TestTheVerdictTable` | 11 | 68 | The six rows of D2, each one read as a value. |
+| `TestTheProbeDrivesBothCaptures` | 4 | 157 | Two captures on one port, both stopped, and the counts recorded. |
+| `TestTheVerdictIsKeyedByHostAndPort` | 2 | 207 | — (no docstring; methods: `test_two_ports_give_two_independent_records`, `test_a_case_without_a_measurement_reads_unknown`) |
+| `TestTwoTargetsAreMeasuredIndependently` | 1 | 227 | Panel and Node may report different control addresses; each keeps its own verdict. |
+| `TestTwoMeasurementsAreComparedByVerdict` | 3 | 254 | What a case reads is the verdict, so counters alone are not a changed path. |
 
 ### `tests/test_live_vps_status.py` — Suite nonroot: the live runner reports the status a run actually reached.
 
