@@ -198,7 +198,7 @@ class TestCLIRunnerAndIntegration(unittest.TestCase):
         # A public echo service reports a carrier-NAT address that never reaches the VPS,
         # so the traffic phase must resolve the source from the targets' SSH sessions.
         source = (REPO_ROOT / "tools" / "test_live_vps.py").read_text(encoding="utf-8")
-        self.assertIn("resolve_attribution_source(panel_ssh, node_ssh)", source)
+        self.assertIn("resolve_attribution_sources(\n                panel_ssh, node_ssh", source)
         self.assertNotIn("control_egress_ip", source)
 
     def test_report_builder_fails_closed_on_missing_phase_and_case_status(self):

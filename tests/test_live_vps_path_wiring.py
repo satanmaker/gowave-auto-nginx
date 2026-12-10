@@ -156,8 +156,8 @@ class TestTrafficMeasuresByInventoryPort(RunnerCase, unittest.TestCase):
             mock.patch.object(test_live_vps, "expected_proxy_count", lambda **_k: 1),
             mock.patch.object(test_live_vps, "fetch_and_validate_xray_subscription",
                               lambda *_a, **_k: (True, {})),
-            mock.patch.object(test_live_vps, "resolve_attribution_source",
-                              lambda *_a, **_k: ("192.0.2.71", "")),
+            mock.patch.object(test_live_vps, "resolve_attribution_sources",
+                              lambda *_a, **_k: ("192.0.2.71", "192.0.2.71", "")),
             mock.patch.object(test_live_vps, "fetch_v2ray_json_outbounds",
                               lambda *_a, **_k: [
                                   {"protocol": "hysteria", "tag": "HY2",
@@ -191,6 +191,22 @@ class TestTrafficMeasuresByInventoryPort(RunnerCase, unittest.TestCase):
         traffic = self.result()["results"]["traffic"]
         self.assertTrue(traffic["path_changed_since_preflight"])
         self.assertNotIn("preflight_path_stale", traffic)
+
+    def test_the_same_verdict_with_fewer_datagrams_is_not_a_change(self):
+        self.setUpState()
+        self.verdicts = {
+            f"{NODE}:8443": dict(
+                verdict("node", NODE, port=8443, state="direct"), datagrams_received=4,
+            ),
+        }
+        self.run_runner()
+        traffic = self.result()["results"]["traffic"]
+        self.assertFalse(
+            traffic["path_changed_since_preflight"],
+            "a loss is reported, but arrived/direct is still arrived/direct",
+        )
+        self.assertEqual(traffic["path_changed_targets"], [])
+        self.assertEqual(traffic["path_targets_lost"], [])
 
     def test_a_foreign_preflight_record_is_stale_not_a_baseline(self):
         self.status_of = self.status_of_default()

@@ -19,7 +19,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools.live_vps import pathprobe  # noqa: E402
-from tools.live_vps.traffic import resolve_attribution_source  # noqa: E402
+from tools.live_vps.traffic import resolve_attribution_sources  # noqa: E402
 
 CONTROL = "192.0.2.71"
 OTHER = "144.31.182.17"
@@ -127,6 +127,22 @@ class TestTheVerdictTable(unittest.TestCase):
         self.assertEqual(verdict.verdict, "unknown")
         self.assertEqual(verdict.unknown_reason, "capture_missing")
 
+    def test_a_missing_tcp_summary_makes_the_window_half_read(self):
+        arrived = {"captured": 5, "sources": {CONTROL: 5}}
+        verdict = self.verdict(udp_evidence=arrived, tcp_evidence=None)
+        self.assertEqual(verdict.verdict, "unknown")
+        self.assertEqual(verdict.unknown_reason, "capture_missing",
+                         "an arrival alone cannot be trusted without the control")
+
+    def test_a_valid_tcp_summary_with_zero_packets_still_reads_direct(self):
+        # A capture that completed and counted nothing is a measurement, not an
+        # absence, so the table still decides from the datagrams that arrived.
+        verdict = self.verdict(
+            udp_evidence={"captured": 5, "sources": {CONTROL: 5}},
+            tcp_evidence={"captured": 0, "sources": {}},
+        )
+        self.assertEqual((verdict.verdict, verdict.attribution), ("arrived", "direct"))
+
     def test_a_failed_send_is_unknown_and_says_so(self):
         verdict = self.verdict(datagrams_sent=0, send_error="OSError: network unreachable")
         self.assertEqual(verdict.verdict, "unknown")
@@ -228,9 +244,53 @@ class TestTwoTargetsAreMeasuredIndependently(unittest.TestCase):
         self.assertEqual(verdicts["203.0.113.11:443"]["attribution"], "relayed")
         self.assertEqual(verdicts["203.0.113.11:443"]["observed_sources"], {OTHER: 3})
 
-        shared, error = resolve_attribution_source(panel, node)
-        self.assertIsNone(shared, "a shared attribution address does not exist")
-        self.assertIn("different public IPv4", error)
+        panel_source, node_source, error = resolve_attribution_sources(panel, node)
+        self.assertEqual(panel_source, CONTROL)
+        self.assertEqual(node_source, "198.51.100.7",
+                         "each host keeps the address it reports")
+        self.assertEqual(error, "")
+
+
+class TestTwoMeasurementsAreComparedByVerdict(unittest.TestCase):
+    """What a case reads is the verdict, so counters alone are not a changed path."""
+
+    def record(self, state, received=5, port=443):
+        if state == "direct":
+            base = {"verdict": "arrived", "attribution": "direct", "datagrams_received": received}
+        elif state == "relayed":
+            base = {"verdict": "arrived", "attribution": "relayed",
+                    "observed_sources": {OTHER: received}}
+        else:
+            base = {"verdict": "blocked", "control_packets": 1}
+        return dict(base, port=port)
+
+    def test_fewer_datagrams_with_the_same_verdict_are_not_a_changed_path(self):
+        before = {"203.0.113.10:443": self.record("direct", received=5)}
+        after = {"203.0.113.10:443": self.record("direct", received=4)}
+        comparison = pathprobe.compare_path_measurements(before, after)
+        self.assertFalse(comparison["path_changed_since_preflight"])
+        self.assertEqual(comparison["path_changed_targets"], [])
+
+    def test_a_changed_verdict_is_a_changed_path(self):
+        before = {"203.0.113.10:443": self.record("direct")}
+        after = {"203.0.113.10:443": self.record("relayed")}
+        comparison = pathprobe.compare_path_measurements(before, after)
+        self.assertTrue(comparison["path_changed_since_preflight"])
+        self.assertEqual(comparison["path_changed_targets"], ["203.0.113.10:443"])
+
+    def test_a_target_that_disappeared_is_reported_separately(self):
+        before = {
+            "203.0.113.10:443": self.record("direct"),
+            "203.0.113.11:443": self.record("direct"),
+        }
+        after = {"203.0.113.10:443": self.record("direct")}
+        comparison = pathprobe.compare_path_measurements(before, after)
+        self.assertFalse(
+            comparison["path_changed_since_preflight"],
+            "a set that is not the same cannot be compared verdict by verdict",
+        )
+        self.assertEqual(comparison["path_targets_lost"], ["203.0.113.11:443"])
+        self.assertEqual(comparison["path_targets_added"], [])
 
 
 if __name__ == "__main__":

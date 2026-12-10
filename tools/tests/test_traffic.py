@@ -19,7 +19,7 @@ from live_vps.traffic import (
     classify_server_host,
     get_control_ingress_ip,
     parse_ingress_evidence,
-    resolve_attribution_source,
+    resolve_attribution_sources,
     run_mihomo_traffic_suite,
     start_ingress_capture,
     stop_ingress_capture,
@@ -263,7 +263,7 @@ class TestTrafficModule(unittest.TestCase):
             panel, node,
             ({"log_path": "/m.log", "pid_path": "/m.pid"},
              {"log_path": "/w.log", "pid_path": "/w.pid"}),
-            True, "198.51.100.25",
+            True, "198.51.100.25", "198.51.100.25",
         )
         self.assertEqual(evidence["target_packets"], 5)
         self.assertEqual(evidence["offload_packets"], 0)
@@ -288,7 +288,7 @@ class TestTrafficModule(unittest.TestCase):
             panel, node,
             ({"log_path": "/m.log", "pid_path": "/m.pid"},
              {"log_path": "/w.log", "pid_path": "/w.pid"}),
-            True, "198.51.100.25",
+            True, "198.51.100.25", "198.51.100.25",
         )
         self.assertEqual(evidence["node_captured"], 6)
         self.assertEqual(evidence["target_packets"], 0)
@@ -317,21 +317,27 @@ class TestTrafficModule(unittest.TestCase):
         ssh.run.return_value = MagicMock(ok=False, stdout="", stderr="ssh failed")
         self.assertIsNone(get_control_ingress_ip(ssh))
 
-    def test_attribution_requires_both_targets_to_see_one_control_address(self):
+    def test_attribution_is_read_per_side_and_one_unknown_keeps_the_other(self):
         panel, node = MagicMock(), MagicMock()
         panel.run.return_value = MagicMock(ok=True, stdout="192.0.2.71 5000 22\n", stderr="")
         node.run.return_value = MagicMock(ok=True, stdout="192.0.2.71 5001 22\n", stderr="")
-        self.assertEqual(resolve_attribution_source(panel, node), ("192.0.2.71", None))
+        self.assertEqual(
+            resolve_attribution_sources(panel, node), ("192.0.2.71", "192.0.2.71", "")
+        )
 
+        # The two hosts may see us differently; each keeps the address it reports.
         node.run.return_value = MagicMock(ok=True, stdout="198.51.100.7 5001 22\n", stderr="")
-        source, error = resolve_attribution_source(panel, node)
-        self.assertIsNone(source)
-        self.assertIn("different public IPv4", error)
+        self.assertEqual(
+            resolve_attribution_sources(panel, node),
+            ("192.0.2.71", "198.51.100.7", ""),
+        )
 
+        # A silent Node leaves only its own side unattributed.
         node.run.return_value = MagicMock(ok=True, stdout="", stderr="")
-        source, error = resolve_attribution_source(panel, node)
-        self.assertIsNone(source)
-        self.assertIn("did not report", error)
+        panel_source, node_source, error = resolve_attribution_sources(panel, node)
+        self.assertEqual(panel_source, "192.0.2.71")
+        self.assertIsNone(node_source)
+        self.assertIn("Node did not report", error)
 
     def test_case_status_never_passes_without_proof_of_intended_ingress(self):
         empty = {
@@ -359,17 +365,26 @@ class TestTrafficModule(unittest.TestCase):
         )
         self.assertEqual(
             classify_case_status(
-                True, {"target_ingress_ok": True, "offload_ok": True},
+                True, dict(empty, target_packets=4, target_ingress_ok=True),
                 transport="tcp", path_verdict=None,
             ).status,
             "PASS",
         )
         self.assertEqual(
             classify_case_status(
-                None, {"target_ingress_ok": True, "offload_ok": True},
+                None, dict(empty, target_packets=4, target_ingress_ok=True),
                 transport="tcp", path_verdict=None,
             ).status,
             "FAIL",
+        )
+        # Booleans without the counts behind them are not proof: an absent count
+        # is unmeasured, not zero, so this record cannot pass.
+        self.assertEqual(
+            classify_case_status(
+                True, {"target_ingress_ok": True, "offload_ok": True},
+                transport="tcp", path_verdict=None,
+            ).status,
+            "INCOMPLETE",
         )
 
     def test_empty_xray_evidence_is_incomplete(self):

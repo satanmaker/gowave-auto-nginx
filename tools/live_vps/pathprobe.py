@@ -152,6 +152,17 @@ def evaluate_path(
             expected_source=expected_source,
             datagrams_sent=datagrams_sent,
         )
+    if tcp_evidence is None:
+        # The control capture returned no summary, so the window is only half
+        # read: an arrival cannot be attributed to a path that could not also be
+        # shown to carry TCP. A summary that completed with zero packets is a
+        # different measurement and still reaches the table below.
+        return PathVerdict(
+            verdict=UNKNOWN,
+            unknown_reason=CAPTURE_MISSING,
+            expected_source=expected_source,
+            datagrams_sent=datagrams_sent,
+        )
 
     udp_sources: Dict[str, int] = dict(udp_evidence.get("sources") or {})
     tcp_sources: Dict[str, int] = dict((tcp_evidence or {}).get("sources") or {})
@@ -354,4 +365,32 @@ def verdict_for_case(
         "unknown_reason": CAPTURE_MISSING,
         "host": host,
         "port": port,
+    }
+
+
+def compare_path_measurements(
+    before: Optional[Dict[str, Any]], after: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """What changed between two measurements of the same targets.
+
+    The verdict is what a case reads, so it is what "the path changed" means:
+    ``4 of 5`` datagrams instead of ``5 of 5`` is a loss worth printing, but the
+    path is still ``arrived/direct`` and calling it changed would send the
+    operator after a measurement artefact. A target that appeared or disappeared
+    is reported separately, because a set that is not the same cannot be
+    compared verdict by verdict.
+    """
+    before_map = before if isinstance(before, dict) else {}
+    after_map = after if isinstance(after, dict) else {}
+    shared = sorted(set(before_map) & set(after_map))
+    changed = [
+        key for key in shared
+        if (before_map[key].get("verdict"), before_map[key].get("attribution"))
+        != (after_map[key].get("verdict"), after_map[key].get("attribution"))
+    ]
+    return {
+        "path_changed_since_preflight": bool(changed),
+        "path_changed_targets": changed,
+        "path_targets_lost": sorted(set(before_map) - set(after_map)),
+        "path_targets_added": sorted(set(after_map) - set(before_map)),
     }
