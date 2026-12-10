@@ -199,7 +199,7 @@ class TestNegativeScenarios(unittest.TestCase):
         self.assertEqual(result["status"], "FAIL")
 
     def test_neg_13_interrupted_dispatch_leaves_journal_uncommitted(self):
-        from live_vps.negative import run_neg_13_worker_deploy_interrupted_journal
+        from live_vps.negative import run_neg_13_node_deploy_interrupted_journal
 
         journal = {"op": "node_add", "state": "NODE_ADD_VERIFYING", "node_name": "neg13-interrupt"}
         journal_reads = []
@@ -223,9 +223,9 @@ class TestNegativeScenarios(unittest.TestCase):
             return SSHResult(0, "", "")
 
         config = MagicMock(
-            restore_timeout=120, worker_ssh_user="root", worker_ssh_port=22,
+            restore_timeout=120, node_ssh_user="root", node_ssh_port=22,
         )
-        result = run_neg_13_worker_deploy_interrupted_journal(FakeSSH(handler), config)
+        result = run_neg_13_node_deploy_interrupted_journal(FakeSSH(handler), config)
         self.assertEqual(result["status"], "PASS")
         self.assertEqual(result["post_kill_journal_state"], "NODE_ADD_VERIFYING")
         self.assertTrue(result["state_restored"])
@@ -233,7 +233,7 @@ class TestNegativeScenarios(unittest.TestCase):
         self.assertEqual(result["rollback_journal_state"], "NODE_ADD_ROLLED_BACK")
 
     def test_neg_13_dispatch_without_verifying_state_is_incomplete(self):
-        from live_vps.negative import run_neg_13_worker_deploy_interrupted_journal
+        from live_vps.negative import run_neg_13_node_deploy_interrupted_journal
 
         journal = {"op": "node_add", "state": "NODE_ADD_COMMITTED", "node_name": "neg13-interrupt"}
         journal_reads = []
@@ -253,12 +253,12 @@ class TestNegativeScenarios(unittest.TestCase):
                 return SSHResult(1, "", "")
             return SSHResult(0, "", "")
 
-        config = MagicMock(restore_timeout=120, worker_ssh_user="root", worker_ssh_port=22)
-        result = run_neg_13_worker_deploy_interrupted_journal(FakeSSH(handler), config)
+        config = MagicMock(restore_timeout=120, node_ssh_user="root", node_ssh_port=22)
+        result = run_neg_13_node_deploy_interrupted_journal(FakeSSH(handler), config)
         self.assertEqual(result["status"], "INCOMPLETE")
 
     def test_neg_13_volatile_state_fields_do_not_mask_restoration(self):
-        from live_vps.negative import run_neg_13_worker_deploy_interrupted_journal
+        from live_vps.negative import run_neg_13_node_deploy_interrupted_journal
 
         journal = {"op": "node_add", "state": "NODE_ADD_VERIFYING", "node_name": "neg13-interrupt"}
         state_reads = []
@@ -286,13 +286,13 @@ class TestNegativeScenarios(unittest.TestCase):
                 return SSHResult(0, "", "")
             return SSHResult(0, "", "")
 
-        config = MagicMock(restore_timeout=120, worker_ssh_user="root", worker_ssh_port=22)
-        result = run_neg_13_worker_deploy_interrupted_journal(FakeSSH(handler), config)
+        config = MagicMock(restore_timeout=120, node_ssh_user="root", node_ssh_port=22)
+        result = run_neg_13_node_deploy_interrupted_journal(FakeSSH(handler), config)
         self.assertEqual(result["status"], "PASS")
         self.assertTrue(result["state_restored"])
 
     def test_neg_13_orphan_node_entry_is_not_restored(self):
-        from live_vps.negative import run_neg_13_worker_deploy_interrupted_journal
+        from live_vps.negative import run_neg_13_node_deploy_interrupted_journal
 
         journal = {"op": "node_add", "state": "NODE_ADD_VERIFYING", "node_name": "neg13-interrupt"}
         state_reads = []
@@ -318,13 +318,13 @@ class TestNegativeScenarios(unittest.TestCase):
                 return SSHResult(0, "", "")
             return SSHResult(0, "", "")
 
-        config = MagicMock(restore_timeout=120, worker_ssh_user="root", worker_ssh_port=22)
-        result = run_neg_13_worker_deploy_interrupted_journal(FakeSSH(handler), config)
+        config = MagicMock(restore_timeout=120, node_ssh_user="root", node_ssh_port=22)
+        result = run_neg_13_node_deploy_interrupted_journal(FakeSSH(handler), config)
         self.assertFalse(result["state_restored"])
         self.assertEqual(result["status"], "INCOMPLETE")
 
     def test_neg_13_a_dispatch_that_moves_the_runs_holder_is_incomplete(self):
-        from live_vps.negative import run_neg_13_worker_deploy_interrupted_journal
+        from live_vps.negative import run_neg_13_node_deploy_interrupted_journal
 
         journal = {"op": "node_add", "state": "NODE_ADD_VERIFYING", "node_name": "neg13-interrupt"}
         journal_reads = []
@@ -347,8 +347,8 @@ class TestNegativeScenarios(unittest.TestCase):
                 return SSHResult(0, "", "")
             return SSHResult(0, "", "")
 
-        config = MagicMock(restore_timeout=120, worker_ssh_user="root", worker_ssh_port=22)
-        result = run_neg_13_worker_deploy_interrupted_journal(
+        config = MagicMock(restore_timeout=120, node_ssh_user="root", node_ssh_port=22)
+        result = run_neg_13_node_deploy_interrupted_journal(
             FakeSSH(handler, holder_pids=("4242", "9999")), config
         )
         self.assertFalse(result["lock_kept_by_the_run"])
@@ -356,7 +356,7 @@ class TestNegativeScenarios(unittest.TestCase):
         self.assertIn("changed the host mutation lock holder", result["message"])
 
     def test_neg_13_a_dispatch_that_leaves_the_runs_holder_passes(self):
-        from live_vps.negative import run_neg_13_worker_deploy_interrupted_journal
+        from live_vps.negative import run_neg_13_node_deploy_interrupted_journal
 
         journal = {"op": "node_add", "state": "NODE_ADD_VERIFYING", "node_name": "neg13-interrupt"}
         journal_reads = []
@@ -379,8 +379,8 @@ class TestNegativeScenarios(unittest.TestCase):
                 return SSHResult(0, "", "")
             return SSHResult(0, "", "")
 
-        config = MagicMock(restore_timeout=120, worker_ssh_user="root", worker_ssh_port=22)
-        result = run_neg_13_worker_deploy_interrupted_journal(FakeSSH(handler), config)
+        config = MagicMock(restore_timeout=120, node_ssh_user="root", node_ssh_port=22)
+        result = run_neg_13_node_deploy_interrupted_journal(FakeSSH(handler), config)
         self.assertTrue(result["lock_kept_by_the_run"])
         self.assertEqual(result["status"], "PASS")
 
@@ -405,7 +405,7 @@ class TestNegativeScenarios(unittest.TestCase):
         self.assertTrue(any(" restore " in call for call in fake.calls))
 
     def test_neg_13_committed_after_interruption_is_fail(self):
-        from live_vps.negative import run_neg_13_worker_deploy_interrupted_journal
+        from live_vps.negative import run_neg_13_node_deploy_interrupted_journal
 
         reads = []
 
@@ -426,8 +426,8 @@ class TestNegativeScenarios(unittest.TestCase):
                 return SSHResult(1, "", "")
             return SSHResult(0, "", "")
 
-        config = MagicMock(restore_timeout=120, worker_ssh_user="root", worker_ssh_port=22)
-        result = run_neg_13_worker_deploy_interrupted_journal(FakeSSH(handler), config)
+        config = MagicMock(restore_timeout=120, node_ssh_user="root", node_ssh_port=22)
+        result = run_neg_13_node_deploy_interrupted_journal(FakeSSH(handler), config)
         self.assertEqual(result["status"], "FAIL")
         self.assertEqual(result["post_kill_journal_state"], "NODE_ADD_COMMITTED")
 
@@ -453,14 +453,14 @@ class TestNegativeScenarios(unittest.TestCase):
     ):
         config = MagicMock()
         config.test_negative_suite = True
-        result = run_negative_suite(config, master_ssh=MagicMock())
+        result = run_negative_suite(config, panel_ssh=MagicMock())
         self.assertEqual(result["status"], "INCOMPLETE")
         self.assertEqual(result["scenarios"][4]["status"], "INCOMPLETE")
         self.assertTrue(all(item["status"] == "INCOMPLETE" for item in result["scenarios"][5:]))
         neg06.assert_not_called()
 
     @patch("live_vps.negative.run_mtls_negative_tests", return_value={"status": "INCOMPLETE", "untrusted_client_rejected": "INCOMPLETE"})
-    def test_neg_10_unreachable_worker_is_incomplete(self, mtls_negative):
+    def test_neg_10_unreachable_node_is_incomplete(self, mtls_negative):
         result = run_neg_10_mtls_forged_certificate(MagicMock(), "203.0.113.20")
         self.assertEqual(result["status"], "INCOMPLETE")
         mtls_negative.assert_called_once()
@@ -561,21 +561,21 @@ class TestNeg05PresentsTheRunsLease(unittest.TestCase):
     @patch("live_vps.negative.run_neg_03_dns_wrong_ip", return_value={"status": "PASS"})
     @patch("live_vps.negative.run_neg_02_ssh_port_unreachable", return_value={"status": "PASS"})
     @patch("live_vps.negative.run_neg_01_ssh_host_key_absent", return_value={"status": "PASS"})
-    def test_the_negative_suite_passes_the_masters_lease_to_the_acme_probe(
+    def test_the_negative_suite_passes_the_panels_lease_to_the_acme_probe(
         self, neg01, neg02, neg03, neg04, neg05
     ):
         config = MagicMock()
         config.test_negative_suite = True
-        config.master_panel_domain = "panel.gowave.test"
-        config.master_reality_domain = "reality.gowave.test"
-        master_ssh = MagicMock()
+        config.panel_domain = "panel.gowave.test"
+        config.panel_reality_domain = "reality.gowave.test"
+        panel_ssh = MagicMock()
 
         run_negative_suite(
-            config, master_ssh=master_ssh, master_lease_token="lease-of-this-run"
+            config, panel_ssh=panel_ssh, panel_lease_token="lease-of-this-run"
         )
 
         neg05.assert_called_once_with(
-            master_ssh,
+            panel_ssh,
             lease_token="lease-of-this-run",
             panel_domain="panel.gowave.test",
             reality_domain="reality.gowave.test",
@@ -632,7 +632,7 @@ class TestMutatingScenariosStageTheRunsLease(unittest.TestCase):
         from live_vps.negative import (
             NEG14_DUPLICATE_REFUSAL,
             NEG14_SECOND_ADDRESS,
-            run_neg_14_duplicate_worker_registration,
+            run_neg_14_duplicate_node_registration,
         )
 
         def handler(cmd):
@@ -644,7 +644,7 @@ class TestMutatingScenariosStageTheRunsLease(unittest.TestCase):
                 return SSHResult(
                     1,
                     "",
-                    f"Error: {NEG14_DUPLICATE_REFUSAL} worker-1 for the node at "
+                    f"Error: {NEG14_DUPLICATE_REFUSAL} node-1 for the node at "
                     "203.0.113.30; choose another name or remove that entry first.\n",
                 )
             return SSHResult(0, "", "")
@@ -654,12 +654,12 @@ class TestMutatingScenariosStageTheRunsLease(unittest.TestCase):
         for resource in ("get_nodes", "get_config_profiles", "get_internal_squads", "get_hosts"):
             getattr(panel_client, resource).return_value = []
         config = MagicMock(
-            worker_ssh_user="root", worker_ssh_port=22,
-            worker_domain="worker.example.com",
-            worker_reality_domain="worker-reality.example.com",
+            node_ssh_user="root", node_ssh_port=22,
+            node_domain="node.example.com",
+            node_reality_domain="node-reality.example.com",
         )
 
-        result = run_neg_14_duplicate_worker_registration(
+        result = run_neg_14_duplicate_node_registration(
             fake, "203.0.113.30", config, panel_client, lease_token=self.TOKEN
         )
 
@@ -690,7 +690,7 @@ class TestMutatingScenariosStageTheRunsLease(unittest.TestCase):
         self.assertLess(lease_removed[0], restore[0])
 
     def test_neg_14_a_refusal_that_does_not_name_the_recorded_address_fails(self):
-        from live_vps.negative import run_neg_14_duplicate_worker_registration
+        from live_vps.negative import run_neg_14_duplicate_node_registration
 
         def handler(cmd):
             if "sha256sum" in cmd and "state.json" in cmd:
@@ -700,7 +700,7 @@ class TestMutatingScenariosStageTheRunsLease(unittest.TestCase):
             if "node add" in cmd:
                 return SSHResult(
                     1, "",
-                    "Error: state.json already registers the name worker-1 for the node at "
+                    "Error: state.json already registers the name node-1 for the node at "
                     "198.51.100.7; choose another name or remove that entry first.\n",
                 )
             return SSHResult(0, "", "")
@@ -709,12 +709,12 @@ class TestMutatingScenariosStageTheRunsLease(unittest.TestCase):
         for resource in ("get_nodes", "get_config_profiles", "get_internal_squads", "get_hosts"):
             getattr(panel_client, resource).return_value = []
         config = MagicMock(
-            worker_ssh_user="root", worker_ssh_port=22,
-            worker_domain="worker.example.com",
-            worker_reality_domain="worker-reality.example.com",
+            node_ssh_user="root", node_ssh_port=22,
+            node_domain="node.example.com",
+            node_reality_domain="node-reality.example.com",
         )
 
-        result = run_neg_14_duplicate_worker_registration(
+        result = run_neg_14_duplicate_node_registration(
             FakeSSH(handler), "203.0.113.30", config, panel_client, lease_token=self.TOKEN
         )
 
@@ -722,7 +722,7 @@ class TestMutatingScenariosStageTheRunsLease(unittest.TestCase):
         self.assertFalse(result["explicit_duplicate_rejection"])
 
     def test_neg_14_a_known_hosts_left_changed_fails(self):
-        from live_vps.negative import run_neg_14_duplicate_worker_registration
+        from live_vps.negative import run_neg_14_duplicate_node_registration
 
         reads = []
 
@@ -735,7 +735,7 @@ class TestMutatingScenariosStageTheRunsLease(unittest.TestCase):
             if "node add" in cmd:
                 return SSHResult(
                     1, "",
-                    "Error: state.json already registers the name worker-1 for the node at "
+                    "Error: state.json already registers the name node-1 for the node at "
                     "203.0.113.30; choose another name or remove that entry first.\n",
                 )
             return SSHResult(0, "", "")
@@ -744,12 +744,12 @@ class TestMutatingScenariosStageTheRunsLease(unittest.TestCase):
         for resource in ("get_nodes", "get_config_profiles", "get_internal_squads", "get_hosts"):
             getattr(panel_client, resource).return_value = []
         config = MagicMock(
-            worker_ssh_user="root", worker_ssh_port=22,
-            worker_domain="worker.example.com",
-            worker_reality_domain="worker-reality.example.com",
+            node_ssh_user="root", node_ssh_port=22,
+            node_domain="node.example.com",
+            node_reality_domain="node-reality.example.com",
         )
 
-        result = run_neg_14_duplicate_worker_registration(
+        result = run_neg_14_duplicate_node_registration(
             FakeSSH(handler), "203.0.113.30", config, panel_client, lease_token=self.TOKEN
         )
 
@@ -758,7 +758,7 @@ class TestMutatingScenariosStageTheRunsLease(unittest.TestCase):
         self.assertFalse(result["known_hosts_restored"])
 
     def test_neg_14_a_pin_that_cannot_be_written_leaves_known_hosts_alone(self):
-        from live_vps.negative import run_neg_14_duplicate_worker_registration
+        from live_vps.negative import run_neg_14_duplicate_node_registration
 
         def handler(cmd):
             if "sha256sum" in cmd and "state.json" in cmd:
@@ -773,13 +773,13 @@ class TestMutatingScenariosStageTheRunsLease(unittest.TestCase):
         for resource in ("get_nodes", "get_config_profiles", "get_internal_squads", "get_hosts"):
             getattr(panel_client, resource).return_value = []
         config = MagicMock(
-            worker_ssh_user="root", worker_ssh_port=22,
-            worker_domain="worker.example.com",
-            worker_reality_domain="worker-reality.example.com",
+            node_ssh_user="root", node_ssh_port=22,
+            node_domain="node.example.com",
+            node_reality_domain="node-reality.example.com",
         )
 
         fake = FakeSSH(handler)
-        result = run_neg_14_duplicate_worker_registration(
+        result = run_neg_14_duplicate_node_registration(
             fake, "203.0.113.30", config, panel_client, lease_token=self.TOKEN
         )
 

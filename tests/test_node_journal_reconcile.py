@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """Suite nonroot: reconcile refuses a transaction whose residue no image covers.
 
-A `started` journal used to be closed by restoring the Worker-targets and
+A `started` journal used to be closed by restoring the Node-targets and
 firewall before-images alone and then deleting the transaction directory — with
 `packages-before.txt` inside it — while printing ``Reconciled … from its
 before-images``. The journal is written before ``setup_system_prereqs`` and
 ``configure_host_security``, so a run that died there had changed the package set,
 sysctl/swap/fstab, the DoT drop-in and the fail2ban jail, and the reconcile
-reported a Worker it had not put back.
+reported a Node it had not put back.
 
-The case drives the shipped ``reconcile_worker_transaction_journals`` against a
+The case drives the shipped ``reconcile_node_transaction_journals`` against a
 fixture state root: a transaction that got past the package baseline is named and
 retained, and a transaction with nothing but the journal is reconciled and pruned.
 """
@@ -21,7 +21,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 SOURCE = f'source "{REPO_ROOT / "gowave-node-auto.sh"}"\n'
-TRANSACTION = "worker_install_case1"
+TRANSACTION = "node_install_case1"
 
 
 class TestReconcileRefusesAnUncoveredTransaction(unittest.TestCase):
@@ -47,7 +47,7 @@ class TestReconcileRefusesAnUncoveredTransaction(unittest.TestCase):
         return subprocess.run(
             ["bash", "-c",
              SOURCE + script_before
-             + f"rc=0\nreconcile_worker_transaction_journals '' {self.state} {self.host} || rc=$?\n"
+             + f"rc=0\nreconcile_node_transaction_journals '' {self.state} {self.host} || rc=$?\n"
              + 'printf "RC=%s\\n" "$rc"\n'],
             capture_output=True, text=True, timeout=120,
         )
@@ -58,11 +58,11 @@ class TestReconcileRefusesAnUncoveredTransaction(unittest.TestCase):
         finished = self.reconcile()
         output = finished.stdout + finished.stderr
         # A retry has to be able to proceed: the journal is released and the
-        # baseline stays, but nothing claims the Worker was reconciled.
+        # baseline stays, but nothing claims the Node was reconciled.
         self.assertIn("RC=0", output, output[-4000:])
         self.assertIn("stages no before-image covers (packages, host security)", output,
                       "the uncovered stages were not named")
-        self.assertNotIn("Reconciled uncommitted Worker transaction", output,
+        self.assertNotIn("Reconciled uncommitted Node transaction", output,
                          "an uncovered transaction was reported as reconciled")
         self.assertTrue(baseline.exists(), "the package baseline was deleted")
         self.assertFalse((self.transaction_dir / "transaction-journal.json").exists(),
@@ -72,13 +72,13 @@ class TestReconcileRefusesAnUncoveredTransaction(unittest.TestCase):
         # A crash before the package baseline left only the journal and the
         # images: there is nothing the images cannot put back.
         capture = (
-            f"worker_targets_image capture {self.host} "
-            f"{self.transaction_dir}/worker-targets-before-image\n"
+            f"node_targets_image capture {self.host} "
+            f"{self.transaction_dir}/node-targets-before-image\n"
         )
         finished = self.reconcile(capture)
         output = finished.stdout + finished.stderr
         self.assertIn("RC=0", output, output[-4000:])
-        self.assertIn(f"Reconciled uncommitted Worker transaction {TRANSACTION}", output)
+        self.assertIn(f"Reconciled uncommitted Node transaction {TRANSACTION}", output)
         self.assertFalse((self.transaction_dir / "transaction-journal.json").exists(),
                          "the journal was not released")
         self.assertFalse(self.transaction_dir.exists(), "the transaction directory was not pruned")

@@ -1,6 +1,6 @@
-"""MTLS-01..08: the product's own mTLS 1.3 verifier against the deployed Worker.
+"""MTLS-01..08: the product's own mTLS 1.3 verifier against the deployed Node.
 
-The Master is the vantage an operator has: `modules/node.sh:extract_secret_key`
+The Panel is the vantage an operator has: `modules/node.sh:extract_secret_key`
 reads the already-Base64-encoded payload there, and `verify_node_mtls.py`
 consumes that value unchanged over stdin. Nothing here re-encodes the payload,
 and the derived SNI is dropped before anything is recorded — both are what the
@@ -35,19 +35,19 @@ set -euo pipefail
 # re-encoded here.
 source /repo/modules/node.sh
 secret="$(extract_secret_key)"
-verify_node_mtls_health "$secret" __NODE_PORT__ __WORKER_IP__ full
+verify_node_mtls_health "$secret" __NODE_PORT__ __NODE_IP__ full
 """
 
-# Runs on the Master with the deployed payload in hand. Every negative control
+# Runs on the Panel with the deployed payload in hand. Every negative control
 # is classified by *who* refused, because "the handshake failed" alone cannot
-# tell a Worker-side rejection from this side's own trust failure.
+# tell a Node-side rejection from this side's own trust failure.
 _NEGATIVE_SCRIPT = r'''
 import base64, json, socket, ssl, subprocess, sys, tempfile
 
 sys.path.insert(0, "/repo")
 from modules.verify_node_mtls import derive_sni, validate_payload_crypto
 
-worker_ip = "__WORKER_IP__"
+node_ip = "__NODE_IP__"
 port = __NODE_PORT__
 
 extracted = subprocess.run(
@@ -55,7 +55,7 @@ extracted = subprocess.run(
     capture_output=True, text=True,
 )
 if extracted.returncode != 0 or not extracted.stdout.strip():
-    print(json.dumps({"error": "the Master could not extract the secret key"}))
+    print(json.dumps({"error": "the Panel could not extract the secret key"}))
     raise SystemExit(1)
 
 payload = json.loads(base64.b64decode(extracted.stdout.strip()).decode("utf-8"))
@@ -70,7 +70,7 @@ results = {}
 def attempt(context, server_name):
     """One client-auth attempt, classified by which side refused it."""
     try:
-        with socket.create_connection((worker_ip, port), timeout=5) as sock:
+        with socket.create_connection((node_ip, port), timeout=5) as sock:
             with context.wrap_socket(sock, server_hostname=server_name) as tls:
                 tls.sendall(
                     b"GET /node/xray/healthcheck HTTP/1.1\r\nHost: "
@@ -85,8 +85,8 @@ def attempt(context, server_name):
                     "status_line": response.splitlines()[0].decode("ascii", errors="replace"),
                 }
     except ssl.SSLCertVerificationError as exc:
-        # This client refused the Worker's certificate: a trust failure on this
-        # side, never evidence that the Worker rejected the client.
+        # This client refused the Node's certificate: a trust failure on this
+        # side, never evidence that the Node rejected the client.
         return {"outcome": "SERVER_CERT_REJECTED", "error": type(exc).__name__}
     except ssl.SSLError as exc:
         return {"outcome": "TLS_REJECTED", "error": type(exc).__name__}
@@ -124,7 +124,7 @@ with tempfile.TemporaryDirectory() as td:
             ctx.load_cert_chain(cert, key)
         return ctx
 
-    # MTLS-04: a self-signed client certificate the Worker's CA never signed.
+    # MTLS-04: a self-signed client certificate the Node's CA never signed.
     results["untrusted_client"] = attempt(context(ca_file, untrusted_crt, untrusted_key), valid_sni)
 
     # MTLS-05: no client certificate at all.
@@ -168,20 +168,20 @@ print(json.dumps(results))
 '''
 
 
-def positive_script(worker_ip: str, port: int = NODE_PORT) -> str:
+def positive_script(node_ip: str, port: int = NODE_PORT) -> str:
     """The operator's own positive check, as `modules/node.sh` runs it."""
     return (
         _POSITIVE_SCRIPT
-        .replace("__WORKER_IP__", worker_ip)
+        .replace("__NODE_IP__", node_ip)
         .replace("__NODE_PORT__", str(port))
     )
 
 
-def negative_script(worker_ip: str, port: int = NODE_PORT) -> str:
+def negative_script(node_ip: str, port: int = NODE_PORT) -> str:
     """Every negative control in one process, so one payload decode serves all."""
     return (
         _NEGATIVE_SCRIPT
-        .replace("__WORKER_IP__", worker_ip)
+        .replace("__NODE_IP__", node_ip)
         .replace("__NODE_PORT__", str(port))
     )
 
@@ -261,11 +261,11 @@ def parse_negative_report(stdout: str) -> Dict[str, Any]:
 
 
 def run_positive(
-    podman: Any, container: str, worker_ip: str,
+    podman: Any, container: str, node_ip: str,
     timeout: int = VERIFIER_TIMEOUT_SECONDS,
 ) -> Dict[str, Any]:
-    """Run the product's verifier on the Master against the deployed Worker."""
-    result = podman.exec_bash(container, positive_script(worker_ip), check=False, timeout=timeout)
+    """Run the product's verifier on the Panel against the deployed Node."""
+    result = podman.exec_bash(container, positive_script(node_ip), check=False, timeout=timeout)
     facts = parse_verifier_output(result.stdout or "")
     facts["returncode"] = result.returncode
     facts["tail"] = safe_tail(result)
@@ -273,12 +273,12 @@ def run_positive(
 
 
 def run_negatives(
-    podman: Any, container: str, worker_ip: str,
+    podman: Any, container: str, node_ip: str,
     timeout: int = NEGATIVE_TIMEOUT_SECONDS,
 ) -> Dict[str, Any]:
-    """Run every negative control on the Master; one payload decode serves all."""
+    """Run every negative control on the Panel; one payload decode serves all."""
     result = podman.exec(
-        container, ["python3", "-c", negative_script(worker_ip)],
+        container, ["python3", "-c", negative_script(node_ip)],
         check=False, timeout=timeout,
     )
     return {

@@ -7,6 +7,8 @@ Panel and [GoWave Node](https://github.com/aaaSaZaN/gowave-node), with NGINX, pe
 SSH-based remote node provisioning. Start with the domain plan, deploy on the Panel VPS, then import a
 subscription into a compatible client and verify traffic—not just service status.
 
+Canonical component, server and domain names are defined in the [bilingual glossary](docs/GLOSSARY.md).
+
 ## Quick start
 
 Run this in an SSH terminal on the Panel VPS as root (`sudo -i`, or `su -` without sudo).
@@ -76,9 +78,9 @@ services, certificates, provisioning and recovery. It sets `GOWAVE_PROXY=externa
 ## 2. Features, profiles and clients
 
 - Interactive English/Russian setup and lifecycle menu, plus complete positional commands for automation.
-- Panel-only, All-in-One and multi-server deployment plans; remote Workers provisioned over SSH stdin.
-- NGINX Stream SNI routing on public TCP 443, TLS termination for web transports, and a static camouflage
-  site/REALITY loopback fallback. The decoy is not an open proxy.
+- Panel-only, All-in-One and multi-server deployment plans; remote Nodes provisioned over SSH stdin.
+- NGINX Stream SNI routing on public TCP 443, TLS termination for web transports, and a static REALITY
+  site/REALITY loopback fallback. The cover site is not an open proxy.
 - Per-node profiles and Host records, per-user subscriptions, optional confirmed egress-country labels.
 - Certificate renewal integration, UFW, Fail2ban, DNS-over-TLS (opportunistic `best-effort` by default; `GOWAVE_DOT_POLICY=required` for strict), swap and BBR configuration.
 - Mutation locking, snapshots, SQLite Online Backup, recovery journals and Format v1 backup/restore.
@@ -88,7 +90,7 @@ A traffic node receives these default profiles; a Panel-only host receives no tr
 
 | Profile | Transport/security | Client-facing endpoint |
 | --- | --- | --- |
-| VLESS REALITY Vision | TCP + REALITY, `xtls-rprx-vision` | Node entry domain:443, camouflage domain as SNI |
+| VLESS REALITY Vision | TCP + REALITY, `xtls-rprx-vision` | Node entry domain:443, REALITY domain as SNI |
 | VLESS XHTTP | XHTTP + TLS | Node entry domain:443, `/xhttp-down/` |
 | VLESS WebSocket | WebSocket + TLS | Node entry domain:443, `/ws` |
 | Trojan gRPC | gRPC + TLS | Node entry domain:443, service `trojan-grpc` |
@@ -114,29 +116,29 @@ Recommended separation:
 ```text
 Operator/browser ---- HTTPS ---- Panel VPS (Panel-only)
                                   NGINX -> GoWave Panel :3000
-                                  Panel -- restricted mTLS :3002 --> Worker VPS
-Client --------------------------- TCP :443 ---------------------> Worker VPS
+                                  Panel -- restricted mTLS :3002 --> Node VPS
+Client --------------------------- TCP :443 ---------------------> Node VPS
                                                                   NGINX -> Node/Xray
-                                                                  static decoy
+                                                                  Cover site
 ```
 
-On a traffic host, all public client protocols share TCP 443:
+On a traffic server, all public client protocols share TCP 443:
 
 ```text
 Public :443 -> NGINX Stream (SNI)
   entry domain       -> loopback TLS frontend :7443 -> web transports / Panel where present
-  camouflage domain  -> Xray REALITY :8443 -> unauthenticated fallback -> static decoy :9443
+  REALITY domain  -> Xray REALITY :8443 -> unauthenticated fallback -> Cover site :9443
   Vision domain      -> Xray TLS Vision :8444 (optional)
-  unknown SNI        -> static decoy, not the Panel or a general-purpose proxy
+  unknown SNI        -> Cover site, not the Panel or a general-purpose proxy
 ```
 
 | Topology | Panel host | Other hosts | Recommendation and failure boundary |
 | --- | --- | --- | --- |
-| Panel-only + remote nodes | Panel and static camouflage site; no local Xray traffic plane | One or more Workers | Recommended for production isolation: losing the control host does not itself remove a separate traffic endpoint |
+| Panel-only + remote nodes | Panel and static REALITY site; no local Xray traffic plane | One or more Nodes | Recommended for production isolation: losing the control host does not itself remove a separate traffic endpoint |
 | All-in-One | Panel and local Node/Xray | None required | Evaluation/personal use: one failure affects both management and traffic |
-| All-in-One + remote nodes | Panel and one traffic endpoint | Additional Workers | Supported, but still couples one traffic endpoint to the control plane |
+| All-in-One + remote nodes | Panel and one traffic endpoint | Additional Nodes | Supported, but still couples one traffic endpoint to the control plane |
 
-Panel-only by itself cannot carry VPN traffic: add at least one Worker before expecting a usable
+Panel-only by itself cannot carry VPN traffic: add at least one Node before expecting a usable
 subscription. A Panel outage can still affect subscriptions and management; isolation is not a promise
 that every existing session survives. **No topology automatically moves clients to another node.**
 That depends on client selection/failover settings and reachable configured nodes.
@@ -150,7 +152,7 @@ Before starting, check **each** planned server:
 | --- | --- |
 | Supported OS | Ubuntu **24.04 / 26.04 LTS**, Debian **12 / 13**, with systemd and APT |
 | CPU architecture | `x86_64` → `amd64`; `aarch64`/`arm64` → `arm64`. Other architectures are refused |
-| Privilege | Root, or `sudo`, on the Panel VPS and on every Worker host. A non-root call is refused before the first change; keep provider console/recovery access |
+| Privilege | Root, or `sudo`, on the Panel VPS and on every Node host. A non-root call is refused before the first change; keep provider console/recovery access |
 | Clean host | Prefer a fresh dedicated VPS, without another Panel, proxy, web server or conflicting listener/configuration |
 | Resources | Budget RAM/CPU for the Panel plus actual node traffic; disk for release staging, database, logs, snapshots and off-host backups. This guide does not assert an unmeasured universal minimum |
 | Public network | Stable reachable public address; DNS records must reach the actual installation host. Publish IPv6 only when it really works |
@@ -180,40 +182,40 @@ A domain argument is a hostname, not a URL, path or IP address.
 | Name/record | Example | A record target | Purpose |
 | --- | --- | --- | --- |
 | Panel entry | `panel.example.com` | Panel VPS, e.g. `203.0.113.10` | Browser, API and subscriptions; local web transports in All-in-One |
-| Panel camouflage | `cover.example.com` | Same Panel VPS | Static decoy; REALITY SNI if a local node exists |
+| Panel REALITY | `cdn.example.com` | Same Panel VPS | Cover site; REALITY SNI if a local node exists |
 | Optional Panel Vision | `vision.example.com` | Same Panel VPS | Local TLS Vision only; not accepted in Panel-only mode |
-| Worker entry | `node1.example.net` | Worker VPS, e.g. `203.0.113.20` | Remote client endpoint, not another Panel UI |
-| Worker camouflage | `cover1.example.net` | Same Worker VPS | Worker REALITY SNI/static decoy |
-| Optional Worker Vision | `vision1.example.net` | Same Worker VPS | Worker's TLS Vision endpoint |
-| Master cover apex | `example.com` | The Master VPS you select | Static cover site for the bare address; required in the interactive new-Panel plan, optional for a positional run via `GOWAVE_COVER_DOMAIN`; selected explicitly, never inferred |
-| Optional Master `www` alias | `www.example.com` | Same Master VPS | Second cover name, only when enabled with `GOWAVE_COVER_WWW=yes` (default `no`) |
+| Node entry | `node1.example.net` | Node VPS, e.g. `203.0.113.20` | Remote client endpoint, not another Panel UI |
+| Node REALITY | `cdn1.example.net` | Same Node VPS | Node REALITY SNI/Cover site |
+| Optional Node Vision | `vision1.example.net` | Same Node VPS | Node's TLS Vision endpoint |
+| Panel server cover domain | `example.com` | The Panel server VPS you select | Cover site for the bare address; required in the interactive new-Panel plan, optional for a positional run via `GOWAVE_COVER_DOMAIN`; selected explicitly, never inferred |
+| Optional Panel server `www` alias | `www.example.com` | Same Panel server VPS | Second cover name, only when enabled with `GOWAVE_COVER_WWW=yes` (default `no`) |
 
-Use distinct entry, camouflage and optional Vision names for each host. The wizard refuses duplicate
-names in the deployment plan and lets you correct the offending field. A Worker does not reuse the
-Panel's camouflage name on a different address. If sharing a registered domain across hosts, assign
+Use distinct entry, REALITY and optional Vision names for each server. The wizard refuses duplicate
+names in the deployment plan and lets you correct the offending field. A Node does not reuse the
+Panel's REALITY name on a different address. If sharing a registered domain across servers, assign
 separate subdomains and account for the shared issuance budget.
 
 Use **DNS-only** records, not Cloudflare orange-cloud/proxied records: the preflight refuses known
-proxied answers. HTTP-01 validation must reach this host on port 80. Do not add a speculative AAAA
+proxied answers. HTTP-01 validation must reach this server on port 80. Do not add a speculative AAAA
 record; a stale IPv6 answer can break validation and clients despite a correct A record.
 
-**The Master cover apex is selected, not derived.** The reviewed plan picks it, or a positional
+**The Panel server cover domain is selected, not derived.** The reviewed plan picks it, or a positional
 install sets `GOWAVE_COVER_DOMAIN`; `www` is a separate alias (`GOWAVE_COVER_WWW`, default `no`).
-There is no public-suffix guessing: a deployment that selects no apex serves no cover under an
+There is no public-suffix guessing: a deployment that selects no Cover domain serves no cover under an
 inferred one, and a selection that is not a hostname, repeats the Panel name, or does not resolve to
-this host is refused with its reason. A Worker has no apex at all: it serves the camouflage site
-under its own camouflage name, which is also its REALITY SNI, so a Worker never claims the Master's
-apex.
+this server is refused with its reason. A Node has no Cover domain at all: it serves its cover site
+under its own REALITY name, which is also its REALITY SNI, so a Node never claims the Panel server's
+Cover domain.
 
 DNS-to-host examples:
 
 | Topology | Records | Result |
 | --- | --- | --- |
-| Master with cover, own zone | `panel.example.com`, `cover.example.com`, `example.com`, optional `www.example.com` → `203.0.113.10` | One host owns the apex pair; the cover certificate names the names you selected |
-| Same-zone Worker | `node1.example.com`, `cover1.example.com`, `vision1.example.com` → `203.0.113.20` | Worker issues only its own names; the Master apex/`www` stay on the Master |
-| Worker in its own zone | `node2.example.net`, `cover2.example.net` → `203.0.113.30` | Worker camouflage lives under its own `cover2.example.net`; it does not claim `example.net` or another zone's apex |
+| Panel server with cover, own zone | `panel.example.com`, `cdn.example.com`, `example.com`, optional `www.example.com` → `203.0.113.10` | One server owns the Cover domain pair; the cover certificate names the names you selected |
+| Same-zone Node | `node1.example.com`, `cdn1.example.com`, `vision1.example.com` → `203.0.113.20` | Node issues only its own names; the Panel server Cover domain/`www` stay on the Panel server |
+| Node in its own zone | `node2.example.net`, `cdn2.example.net` → `203.0.113.30` | Node REALITY lives under its own `cdn2.example.net`; it does not claim `example.net` or another zone's Cover domain |
 
-Never move the Master apex or its `www` to a Worker: two hosts cannot validate the same HTTP-01
+Never move the Panel server's Cover domain or its `www` to a Node: two servers cannot validate the same HTTP-01
 names, and the certificate would be issued on the wrong machine.
 
 ### Port plan
@@ -222,24 +224,24 @@ All ports listed here are TCP unless noted as UDP. These are roles, not instruct
 
 | Port | Host/role | Allowed reachability |
 | --- | --- | --- |
-| SSH port, normally `22` | Every host | Your administrative source; Panel-to-Worker for provisioning |
+| SSH port, normally `22` | Every host | Your administrative source; Panel-to-Node for provisioning |
 | `80` | Every deployed web/traffic host | Public HTTP-01 challenge and web handling; allow at provider firewall too |
-| `443` (TCP) | Panel and Workers | Public HTTPS/SNI/client traffic |
-| `443` (UDP) | All-in-One and Workers (not Panel-only) | Public native Xray Hysteria2 QUIC/TLS traffic on the node's primary hostname (reuses the selected primary certificate; no Vision domain required) |
+| `443` (TCP) | Panel and Nodes | Public HTTPS/SNI/client traffic |
+| `443` (UDP) | All-in-One and Nodes (not Panel-only) | Public native Xray Hysteria2 QUIC/TLS traffic on the node's primary hostname (reuses the selected primary certificate; no Vision domain required) |
 | `3000` | Panel HTTP API/UI backend | Loopback behind NGINX; do not expose directly |
-| `3002` | Node management API | Local node: isolated from external access. Worker: allow only the Panel's address, with mTLS |
+| `3002` | Node management API | Local node: isolated from external access. Remote node: allow only the Panel's address, with mTLS |
 | `7443` | NGINX TLS frontend | Loopback, behind the stream entrypoint |
 | `8443` | Xray REALITY | NGINX upstream uses loopback, but the template does not restrict the bind address; block direct external access with host/provider firewalls |
 | `8444` | Optional Xray TLS Vision | Loopback, behind NGINX Stream |
-| `9443` | Static decoy/fallback | Loopback, not a separate public management interface |
+| `9443` | Cover site/fallback | Loopback, not a separate public management interface |
 | `10001`, `10002`, `10003` | XHTTP, WebSocket, Trojan gRPC backends | Loopback behind NGINX |
 
-On both Master and Worker, `/xhttp-down/` carries VLESS XHTTP `stream-up`. NGINX terminates TLS and forwards this location over cleartext HTTP/2 to Xray at `127.0.0.1:10001` using `grpc_pass`. This is an internal hop, not a gRPC subscription or another public port.
+On both Panel server and Node, `/xhttp-down/` carries VLESS XHTTP `stream-up`. NGINX terminates TLS and forwards this location over cleartext HTTP/2 to Xray at `127.0.0.1:10001` using `grpc_pass`. This is an internal hop, not a gRPC subscription or another public port.
 
 The port-443 stream router writes one line per connection to `/var/log/nginx/gowave-edge-access.log`: the SNI the client sent, the negotiated protocol, the client address and the local port. This is the file to read when you need to know which host carried a connection and under which name. It contains client addresses, so treat it like any other access log; the `gowave-*.log` rotation rule already covers it. The Panel and the transport locations stay unlogged.
 
 The preflight also reserves `3001` and `9444` along with the above managed ports. A free/reserved port
-does not mean a service should be listening on it. On Workers, replicate the Panel-only restriction for
+does not mean a service should be listening on it. On Nodes, replicate the Panel-only restriction for
 3002 in the provider firewall; allowing it globally is not required. For strict DoT, outbound TCP 853
 must work. Restrict inbound rules without blocking established outbound connections and ACME/downloads.
 The per-role rule matrix, the conflicts the preflight refuses, the exceptions it preserves and the
@@ -248,41 +250,41 @@ route back from a failed firewall change are documented in
 
 ### Certificate policy
 
-The wizard estimates the planned certificate budget as `2 + v_panel + 2N + k`: the Panel and camouflage
-orders, optional Panel Vision, two orders per remote node, and the optional Worker Vision orders.
-The camouflage certificate may include the owning apex and `www` as SANs, rather than separate orders.
+The wizard estimates the planned certificate budget as `2 + v_panel + 2N + k`: the Panel and REALITY
+orders, optional Panel Vision, two orders per remote node, and the optional Node Vision orders.
+The REALITY certificate covers the REALITY domain, while the Cover domain certificate may include the owning Cover domain and `www` as SANs, rather than separate orders.
 Let's Encrypt's **50 certificates per registered domain per 7 days** budget is shared by the cluster
 and any other service using that registered domain. The conservative plan ceilings are **24** nodes
-without Vision, **23** with Vision on the Panel host only, **16** with Vision on every Worker under a
-Panel-only host, and **15** with Vision everywhere under an All-in-One host. These are planning limits,
+without Vision, **23** with Vision on the Panel server only, **16** with Vision on every Node under a
+Panel-only server, and **15** with Vision everywhere under an All-in-One server. These are planning limits,
 not evidence that issuance is available now; other CA limits also apply.
 
 - **The remaining budget cannot be queried.** Preflight counts this plan, not previous issuance by you
   or other services. Do not repeatedly reinstall to investigate an ACME error.
-- **The apex and `www` camouflage certificate belongs to a single host.** Another host sharing that
-  registered apex can serve a decoy at its own subdomain, not independently own the same apex website.
-- **Wildcard is not a remedy for a shared domain.** Repeating `[domain, *.domain]` across hosts reaches
-  the five-per-exact-set limit at about five hosts per week; it does not remove the shared budget.
+- **The Cover domain and `www` certificate belongs to a single server.** Another server sharing that
+  registered domain can serve a cover site at its own subdomain, not independently own the same Cover domain website.
+- **Wildcard is not a remedy for a shared domain.** Repeating `[domain, *.domain]` across servers reaches
+  the five-per-exact-set limit at about five servers per week; it does not remove the shared budget.
 
 Prepare DNS first, allow propagation, and review the names and count before confirming deployment.
 
-### Browser fallback and what the camouflage listener serves
+### Browser fallback and what the REALITY listener serves
 
-The camouflage name is where a browser, a scanner or an unauthenticated TLS probe lands; it is not a
-control surface. Over HTTPS on any traffic host it serves the static cover site rendered from the
+The REALITY name is where a browser, a scanner or an unauthenticated TLS probe lands; it is not a
+control surface. Over HTTPS on any traffic server it serves the Cover site rendered from the
 bundled assets — the same site on the public listener, on the REALITY fallback through
-`127.0.0.1:9443` and on the Worker's own edge. A known asset comes from the rendered tree, an unknown
+`127.0.0.1:9443` and on the Node's own edge. A known asset comes from the rendered tree, an unknown
 ordinary path returns the site's branded `404` page, and a malformed ClientHello may be closed
 without any HTTP answer at all.
 
-- **No management content on that path.** On the Worker's primary listener `/api/` — management and
-  subscription paths alike — is refused before the static handler, and the decoy listener declares no
+- **No management content on that path.** On the Node's primary listener `/api/` — management and
+  subscription paths alike — is refused before the static handler, and the cover site listener declares no
   Panel, API or subscription location at all. An unauthenticated probe never reads control data,
   however it names the host.
 - **Unknown, absent or mismatched names fall back, they do not escalate.** An SNI the stream map does
   not list, an absent SNI and a request whose `Host` differs from the presented SNI end in cover or in
   a closed connection, never in Panel content.
-- **The fallback listeners are not public.** `9443` and the decoy are reachable on loopback only; do
+- **The fallback listeners are not public.** `9443` and the cover site are reachable on loopback only; do
   not open them at the provider or in the host firewall, and do not read the cover site's
   availability as evidence that the Panel is healthy.
 
@@ -292,15 +294,15 @@ Each role issues only the names it owns and serves them from the lineage it sele
 
 | Role | Names in its lineages | Never included |
 | --- | --- | --- |
-| Panel host | `panel_domain`, the camouflage name, optional Vision; the selected cover apex and `www` only when this host owns them | Names of another host |
-| Worker | Its entry name, its camouflage name, optional Vision | The Master's apex, `www` or camouflage name |
+| Panel server | `panel_domain`, the REALITY name, optional Vision; the selected cover domain and `www` only when this server owns them | Names of another server |
+| Node | Its entry name, its REALITY name, optional Vision | The Panel server's Cover domain, `www` or REALITY name |
 
 An existing certificate is adopted only when it covers the intended name, names the expected issuing
 directory and is still valid; the listener is then rendered from the live path that lineage actually
 uses, not from an assumed directory name. Wrong SANs, an expired leaf, a key that does not match or a
 name the host does not own are refused before activation, and after activation the served certificate
-is read back from the client side. A same-zone Worker renews only its own lineages; the Master's pair
-is never touched by a Worker step.
+is read back from the client side. A same-zone Node renews only its own lineages; the Panel server's pair
+is never touched by a Node step.
 
 ### Renewal and what a successful install proves
 
@@ -321,7 +323,7 @@ the Certbot logs, the renewal configuration and the port 80 path first.
 
 ### Interactive path (recommended)
 
-**Execution host:** the VPS that will run the Panel, not your laptop and not the future Worker.
+**Execution host:** the VPS that will run the Panel, not your laptop and not the future Node.
 **Prerequisites:** the checklist and DNS/port plan above. This procedure installs packages and changes
 host services/firewall; do not run it merely to inspect the menu on an unrelated production server.
 
@@ -346,7 +348,7 @@ but not tests, development tools or Git history. The root-first block below is t
    also starts the setup wizard.
 2. Choose topology. For production isolation, choose **Panel-only** and request remote nodes; for
    evaluation, All-in-One gives one local traffic node.
-3. Enter Panel/camouflage domains, ACME email and optional Vision where a traffic node exists. Give
+3. Enter Panel/REALITY domains, ACME email and optional Vision where a traffic node exists. Give
    each node a unique name: any non-blank text up to 64 characters without control characters, spaces
    included. The wizard trims names, rejects blanks and case-insensitive duplicates, and asks country
    confirmation for labels when applicable.
@@ -358,11 +360,11 @@ but not tests, development tools or Git history. The root-first block below is t
    time; a Panel-installed banner can precede remote node onboarding. Wait for the final summary.
 
 **Expected result:** a reachable HTTPS Panel, a protected credentials file, and an onboarding result for
-each planned Worker. A verified registration means the Panel returned the expected node identity; it
+each planned Node. A verified registration means the Panel returned the expected node identity; it
 is not proof that a client can carry traffic. Follow the next section before declaring deployment done.
 
 **On failure:** preserve the named stage and sanitized diagnostics. Do not erase the host or repeatedly
-reinstall. A Panel can be installed while one Worker fails; retain successful components and use the
+reinstall. A Panel can be installed while one Node fails; retain successful components and use the
 selective retry route. A critical/incomplete rollback message requires inspection of the recovery
 journal before another mutation.
 
@@ -375,13 +377,13 @@ guessing a plan.
 
 ```bash
 # Panel-only; add remote traffic nodes separately.
-sudo ./gowave-auto.sh install --panel-only panel.example.com cover.example.com admin@example.com
+sudo ./gowave-auto.sh install --panel-only panel.example.com cdn.example.com admin@example.com
 
 # All-in-One; local node name defaults to local-node.
-sudo ./gowave-auto.sh install panel.example.com cover.example.com admin@example.com
+sudo ./gowave-auto.sh install panel.example.com cdn.example.com admin@example.com
 
 # All-in-One with an additional local TLS Vision domain.
-sudo ./gowave-auto.sh install panel.example.com cover.example.com admin@example.com vision.example.com
+sudo ./gowave-auto.sh install panel.example.com cdn.example.com admin@example.com vision.example.com
 ```
 
 `--mode panel-only` is equivalent to `--panel-only`. Panel-only refuses the fourth Vision domain
@@ -489,7 +491,7 @@ sudo ./gowave-auto.sh status
 
 1. Refresh the subscription and confirm expected node/profile labels, addresses and port 443.
 2. Select one profile and load an HTTPS site you trust through the enabled client. Compare the observed
-   public egress with the selected Worker's expected outbound route, not the Panel's location.
+   public egress with the selected Node's expected outbound route, not the Panel's location.
 3. Review the client's handshake/connection log and the Panel's node/user traffic indications. Repeat
    for the other profiles you intend to use and for each node, including optional Vision separately.
 4. Confirm that disabling the client changes the route as expected. Do not publish raw client configs,
@@ -507,24 +509,24 @@ keys or reinstalling immediately.
 
 **Execution host:** the Panel VPS, in its repository checkout. Start the menu and choose
 **Connect a remote server as a node to the existing Panel**. This is not an instruction to install a
-second Panel on the Worker. The flow detects the Panel this host runs, verifies its API over the
-loopback before collecting Worker credentials, and refuses when no Panel is installed here: there is
+second Panel on the Node. The flow detects the Panel this host runs, verifies its API over the
+loopback before collecting Node credentials, and refuses when no Panel is installed here: there is
 no second Panel to name, and one installer manages one Panel.
 
-Before onboarding, prepare the Worker's supported OS, unique domains, DNS, SSH/root access and provider
-firewall rules. Through the provider console or another **already trusted** Worker session, obtain
+Before onboarding, prepare the Node's supported OS, unique domains, DNS, SSH/root access and provider
+firewall rules. Through the provider console or another **already trusted** Node session, obtain
 its Ed25519 host-key fingerprint:
 
 ```bash
 ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub -E sha256
 ```
 
-Run that command **on the Worker**. Compare its `SHA256:...` value with the wizard's scanned fingerprint
+Run that command **on the Node**. Compare its `SHA256:...` value with the wizard's scanned fingerprint
 and type the full value when requested. A key obtained by scanning the same untrusted connection is
 not independent verification. Stop on mismatch; do not disable host-key checks.
 
 The wizard authorizes a temporary key using the SSH password, runs onboarding, then revokes that
-specific `authorized_keys` entry on success **and** failure. A Worker systemd timer removes it within
+specific `authorized_keys` entry on success **and** failure. A Node systemd timer removes it within
 **two hours** if normal cleanup is interrupted; normal cleanup also disables/deletes that timer.
 The password is read once and is not put in argv. This is temporary automation access, not a change
 to your permanent SSH administration policy.
@@ -543,14 +545,14 @@ usable key/agent before running it. The remote payload needs root privileges; me
 unprivileged SSH user is not a privilege-elevation mechanism.
 
 ```bash
-sudo ./gowave-auto.sh node add worker-1 203.0.113.20 node1.example.net cover1.example.net
+sudo ./gowave-auto.sh node add node-1 203.0.113.20 node1.example.net cdn1.example.net
 
-# Alternative: a Worker with its own optional TLS Vision endpoint.
+# Alternative: a Node with its own optional TLS Vision endpoint.
 sudo ./gowave-auto.sh node add --vision-domain vision1.example.net \
-  worker-1 203.0.113.20 node1.example.net cover1.example.net root 22
+  node-1 203.0.113.20 node1.example.net cdn1.example.net root 22
 ```
 
-The two commands describe alternatives for the same Worker, not a batch to run blindly. Panel API
+The two commands describe alternatives for the same Node, not a batch to run blindly. Panel API
 credentials and the Node secret are obtained locally; no secret is a positional input. Remote variables
 and secrets are serialized over SSH stdin to `bash -s`, not included in the remote command line.
 
@@ -563,11 +565,11 @@ and secrets are serialized over SSH stdin to `bash -s`, not included in the remo
 - **Failed:** the result identifies a stage/reason (SSH scan/fingerprint, authorization, provisioning,
   cleanup or Panel verification). A missing/wrong Panel registration is not reported as success.
 
-A failed Worker does not require deleting the installed Panel or verified nodes. The wizard offers
+A failed Node does not require deleting the installed Panel or verified nodes. The wizard offers
 individual failed nodes for retry; fix that node's cause, confirm its identity again, and retry it or
 use the menu's add-node action later. Do not retry an unverified remote result as if it were a proven
 failure: first inspect the actual Panel to avoid conflicting registrations. `node list` shows stored
-state; also check the live Panel inventory and the Worker's service/logs.
+state; also check the live Panel inventory and the Node's service/logs.
 
 <a id="progress-stages"></a>
 ## Progress stages, budgets and recovery actions
@@ -581,25 +583,25 @@ no controlling terminal exists, safe events go to the documented event sink inst
 | Stage | Budget | Description | Recovery on timeout/failure |
 | --- | --- | --- | --- |
 | `prepare_key` | 2 min | Generate temporary Ed25519 key for bootstrap | Retry; key is disposable |
-| `resolve_ip` | 2 min | DNS resolve Worker address | Fix DNS; retry |
+| `resolve_ip` | 2 min | DNS resolve Node address | Fix DNS; retry |
 | `reachability` | 5 min | Confirm the resolved address answers on the SSH port | Check firewall/route; retry |
-| `scan` | 2 min | Read Worker SSH host public key | Verify network/DNS; retry |
+| `scan` | 2 min | Read Node SSH host public key | Verify network/DNS; retry |
 | `fingerprint` | 1 min | Compute SHA256 fingerprint | Retry; local operation |
 | `confirm_fingerprint` | 5 min | Wait for operator fingerprint confirmation | Operator action required |
 | `pin_host_key` | 1 min | Pin confirmed host key to known_hosts | Retry; local operation |
 | `prepare_password` | 3 min | Read SSH password for key authorization | Provide password file 0600 |
-| `authorise` | 3 min | Authorize temporary key on Worker | Verify password/key; retry |
+| `authorise` | 3 min | Authorize temporary key on Node | Verify password/key; retry |
 | `start_agent` | 2 min | Load key into SSH agent | Retry; local operation |
 | `country` | 3 min | Collect country entry for GeoIP | Operator input required |
 | `name` | no budget | Collect the display name when the plan has none | Operator input required |
 | `machine_binding` | no budget | Record the onboarded machine identity in the checkpoint | Retry; an unreadable identity stays unverified |
-| `registration` | 2 min | Register Worker in Panel API | Check Panel health; retry |
+| `registration` | 2 min | Register Node in Panel API | Check Panel health; retry |
 | `add_node` | 3 min | Panel node provisioning call | Verify Panel API; retry |
-| `deployment` | 60 min | Full SSH payload deployment | Check network; worker logs; budget notice |
+| `deployment` | 60 min | Full SSH payload deployment | Check network; node logs; budget notice |
 | `hardening` | 10 min | Prerequisites, firewall, Fail2ban, DoT, sysctl | Check target logs; retry |
 | `acme` | 15 min | Certificates and NGINX configuration | Check DNS/port 80; Certbot logs |
 | `verification` | 5 min | Service checks and security readback | Check service status; SSH access |
-| `revoke` | 2 min | Revoke temporary key on Worker | Automatic; timer cleanup ≤ 2 h |
+| `revoke` | 2 min | Revoke temporary key on Node | Automatic; timer cleanup ≤ 2 h |
 | `stop_agent` | 1 min | Unload temporary key from agent | Automatic |
 
 A stage absent from the budget map (`name`, `machine_binding`) has no timeout; every stage listed above
@@ -609,11 +611,11 @@ is bounded.
 
 During the 60-minute `deployment` stage the wizard prints heartbeat notices:
 ```
-Still waiting for worker-1 (stage: hardening).
+Still waiting for node-1 (stage: hardening).
 ```
 The notice shows the last reported stage. A timeout notice appears when a stage exceeds its budget:
 ```
-Stage hardening on worker-1 exceeded its budget: 720 seconds elapsed (budget: 10 minutes).
+Stage hardening on node-1 exceeded its budget: 720 seconds elapsed (budget: 10 minutes).
 ```
 
 ### Wizard exit codes
@@ -621,8 +623,8 @@ Stage hardening on worker-1 exceeded its budget: 720 seconds elapsed (budget: 10
 | Code | Meaning | Action |
 | --- | --- | --- |
 | `0` | All requested components confirmed | Proceed to traffic verification |
-| `1` | Panel failed or pre-deployment check blocked | Inspect Panel logs; do not retry Workers |
-| `2` | Panel ready but ≥1 Worker failed/unconfirmed | Inspect per-Worker result; retry only failed nodes |
+| `1` | Panel failed or pre-deployment check blocked | Inspect Panel logs; do not retry Nodes |
+| `2` | Panel ready but ≥1 Node failed/unconfirmed | Inspect per-Node result; retry only failed nodes |
 
 ### Recovery actions by failed stage
 
@@ -632,19 +634,19 @@ Stage hardening on worker-1 exceeded its budget: 720 seconds elapsed (budget: 10
 | Authorization | Password file 0600, key/agent in root context | Correct credentials; retry |
 | Country entry | Operator input | Re-enter country; plan preserved |
 | Panel registration | Panel API health, `/api/nodes` | Fix Panel; retry node |
-| Provisioning/deployment | Worker service logs, SSH session log | Fix cause; retry failed node |
+| Provisioning/deployment | Node service logs, SSH session log | Fix cause; retry failed node |
 | ACME | DNS A/AAAA, port 80, Certbot journal | Fix reachability/CA error; retry |
 | Verification | `systemctl status`, security report JSON | Fix service/control; retry verification |
-| Cleanup/revoke | Worker `authorized_keys`, timer status | Timer auto-cleans ≤ 2 h; verify |
+| Cleanup/revoke | Node `authorized_keys`, timer status | Timer auto-cleans ≤ 2 h; verify |
 
 ### Important distinctions
 
-- **Registration ≠ data-plane verification:** A Worker reported "registered and verified in the Panel"
+- **Registration ≠ data-plane verification:** A Node reported "registered and verified in the Panel"
   means the Panel API accepted the registration and local readback matched. You must still verify
-  actual client traffic through the Worker's port 443.
+  actual client traffic through the Node's port 443.
 - **Security report freshness:** The security report is valid for 300 seconds by default. Future or
   older reports are rejected for readiness checks.
-- **Partial completion:** Exit code 2 means the Panel is ready. Inspect the per-Worker result before
+- **Partial completion:** Exit code 2 means the Panel is ready. Inspect the per-Node result before
   retrying; an existing registration with unfinished cleanup is not a reason to register again.
 - **Draft preservation:** The wizard saves accepted answers to
   `/var/lib/gowave-auto-nginx/deployment/active.json` and keys that file to the installer's own
@@ -688,7 +690,7 @@ sudo ./gowave-auto.sh node list
 
 `status` prints services, selected listeners and certificate expiry. In Panel-only mode an absent local
 Node is expected. `health` checks the local Panel HTTP listener (with a root-page fallback) and reports
-UNHEALTHY when a node-mode host's Node listener is silent; **HEALTHY is not a public TLS, Worker,
+UNHEALTHY when a node-mode host's Node listener is silent; **HEALTHY is not a public TLS, Node,
 subscription or traffic test**.
 `node list` prints stored node state, not an independent live traffic measurement. Combine these with
 the Panel UI and a real client connection after every meaningful change.
@@ -702,7 +704,7 @@ button's return means the new release is live: read the helper log, actual runni
 public HTTPS and a subscription/client connection afterward.
 
 A channel operation is different: it snapshots local state, changes `GOWAVE_CHANNEL` and restarts/checks
-the Panel. It does **not** itself download a new release binary or upgrade every Worker.
+the Panel. It does **not** itself download a new release binary or upgrade every Node.
 
 ```bash
 sudo ./gowave-auto.sh channel dev
@@ -725,7 +727,7 @@ sudo ./gowave-auto.sh domain-change panel-new.example.com cover-new.example.com
 
 This obtains certificates, rewrites this host's NGINX/Panel environment and restarts/verifies the Panel
 with snapshot-based rollback on handled failures. It is **not a cluster-wide domain migration**: do
-not assume it updates remote Worker DNS, all stored API Host records, optional Vision endpoints,
+not assume it updates remote Node DNS, all stored API Host records, optional Vision endpoints,
 previously distributed subscription URLs or client caches. Inspect live records and reissue/reimport
 links as needed. Keep old DNS available until external HTTPS and client verification succeed. If rollback
 is reported incomplete, retain the journal/snapshot and investigate before changing DNS again.
@@ -734,13 +736,13 @@ is reported incomplete, retain the journal/snapshot and investigate before chang
 
 An install, or a `node reapply`, that finds a managed deployment already on the host does not
 overwrite it silently. The installer inspects the recorded identity and what the host actually serves,
-prints the preview of the identity it would adopt — the Worker's primary and camouflage routes, the
+prints the preview of the identity it would adopt — the Node's primary and REALITY routes, the
 vhosts and the lineages — and waits for you. Nothing mutates before that confirmation.
 
 - At a terminal the confirmation is the prompt's answer; in automation it is
   `GOWAVE_MIGRATE_EXISTING=yes` in the environment of the same command. Declining leaves the host
   exactly as it was, and a run with no terminal to ask on exits non-zero instead of guessing.
-- A Worker re-provision is refused for the same reason and names the command to rerun, so an
+- A Node re-provision is refused for the same reason and names the command to rerun, so an
   unattended `node reapply` cannot rewrite an edge nobody confirmed.
 - Registration, the node UUID, its profile and the Panel's Host records are reused; a migration does
   not create a second node for the same host.
@@ -758,9 +760,9 @@ if that check fails, the draft is left in place for you to inspect.
 ### Backup, verify and restore
 
 **Execution host:** the host whose state is being saved/restored. Panel backups are not full disk images
-and do not back up every Worker. Format v1 Panel archives contain a SQLite Online Backup, Panel `.env`,
+and do not back up every Node. Format v1 Panel archives contain a SQLite Online Backup, Panel `.env`,
 managed NGINX snippets, state and the included Let's Encrypt archive/live/renewal tree. Node archives
-contain the Worker's `.env`, not its binaries or the full traffic configuration. Keep the repository,
+contain the Node's `.env`, not its binaries or the full traffic configuration. Keep the repository,
 compatible upstream releases and a host/DNS inventory available for rebuilding services.
 
 The manifest describes the SQLite snapshot inside the archive. Restore publishes the live
@@ -775,7 +777,7 @@ using your own trusted backup process. Do not upload one as a troubleshooting at
 sudo ./gowave-auto.sh backup /var/backups/gowave/panel-before-maintenance.tar.gz
 sudo ./assets/backup/gowave-backup.sh verify /var/backups/gowave/panel-before-maintenance.tar.gz panel
 
-# On a Worker, from a complete checkout: separate credential backup.
+# On a Node, from a complete checkout: separate credential backup.
 sudo ./assets/backup/gowave-backup.sh backup --type node /var/backups/gowave/node-before-maintenance.tar.gz
 sudo ./assets/backup/gowave-backup.sh verify /var/backups/gowave/node-before-maintenance.tar.gz node
 ```
@@ -794,7 +796,7 @@ provisioning. Only after making that decision, on the target host:
 # Panel restore (overwrites covered Panel state).
 sudo ./gowave-auto.sh restore /var/backups/gowave/panel-before-maintenance.tar.gz
 
-# Worker restore (overwrites covered Worker credentials).
+# Node restore (overwrites covered Node credentials).
 sudo ./assets/backup/gowave-backup.sh restore /var/backups/gowave/node-before-maintenance.tar.gz --type node
 ```
 
@@ -807,7 +809,7 @@ pre-change backup.
 
 Recovery services use `/var/lib/gowave-auto-nginx/recovery/journal.json` and retained snapshots to
 recover interrupted **covered** file/provision operations. Preserve them and inspect the failing phase,
-logs and both Panel/Worker state before manual recovery. The `recover --boot-files` and
+logs and both Panel/Node state before manual recovery. The `recover --boot-files` and
 `recover --boot-provision` forms are boot/service repair entrypoints, not a generic user-facing
 “repair everything” command. A bare `recover` performs no repair.
 
@@ -820,7 +822,7 @@ sudo ./gowave-auto.sh uninstall
 The prompt requires `YES`; `uninstall --yes`/`-y` bypasses that confirmation. It stops/removes managed
 services and NGINX configuration, so the Panel and local traffic can become unavailable. It preserves
 application data, node binaries, backups, state and webroots for manual review; it is not a clean-room
-factory reset, a restoration of all pre-install hardening, or remote-Worker removal. Inspect preserved
+factory reset, a restoration of all pre-install hardening, or remote-Node removal. Inspect preserved
 contents and keep backups before deleting anything yourself. `gowave-cleanup.sh` is a separate,
 aggressive tool—not the normal uninstall/retry procedure.
 
@@ -836,13 +838,13 @@ menu; positional commands remain a separate automation interface.
 | --- | --- |
 | *(no arguments)* | Interactive language selection and lifecycle menu; needs a terminal for normal use |
 | `install` | Interactive installation wizard on a terminal; without one, usage/refusal |
-| `install [--panel-only \| --mode panel-only] <panel-domain> <camouflage-domain> <acme-email> [vision-domain]` | Complete positional install; optional Vision only with local traffic node |
+| `install [--panel-only \| --mode panel-only] <panel-domain> <REALITY-domain> <acme-email> [vision-domain]` | Complete positional install; optional Vision only with local traffic node |
 | `status` | Local service/listener/certificate report |
 | `health` | Local Panel health; a silent Node listener makes a node-mode host UNHEALTHY, which is still not an end-to-end verdict |
-| `node add [--vision-domain <domain>] <worker-name> <worker-ip> <worker-domain> <reality-domain> [ssh-user] [ssh-port]` | Provision/register a Worker using existing trusted key-only SSH; defaults `root`, `22` |
+| `node add [--vision-domain <domain>] <node-name> <node-ip> <node-domain> <reality-domain> [ssh-user] [ssh-port]` | Provision/register a Node using existing trusted key-only SSH; defaults `root`, `22` |
 | `node list` | Read stored node inventory |
-| `node reapply <worker-name> [ssh-user] [ssh-port]` | Reapply the stored Worker's deployment; mutates that host and needs working SSH/DNS |
-| `node rollback [--vision-domain <domain>] <worker-ip> <worker-domain> <reality-domain> [ssh-user] [ssh-port]` | Specialist remote compensating cleanup; not a general node-delete API; inspect ownership/state first |
+| `node reapply <node-name> [ssh-user] [ssh-port]` | Reapply the stored Node's deployment; mutates that host and needs working SSH/DNS |
+| `node rollback [--vision-domain <domain>] <node-ip> <node-domain> <reality-domain> [ssh-user] [ssh-port]` | Specialist remote compensating cleanup; not a general node-delete API; inspect ownership/state first |
 | `channel <stable\|dev>` | Change Panel update channel and restart/check; not a release download |
 | `channel stable true` | Risk acknowledgement for dev → stable; cannot undo schema migrations |
 | `domain-change <panel-domain> <reality-domain>` | Change local Panel/NGINX domains, not all cluster records |
@@ -862,9 +864,9 @@ replacement for `node add`.
 
 | Variable | Positional/flag equivalent | Default |
 | --- | --- | --- |
-| `GOWAVE_NODE_NAME` | `<worker-name>` | Required |
-| `GOWAVE_NODE_IP` | `<worker-ip>` | Required |
-| `GOWAVE_WORKER_DOMAIN` | `<worker-domain>` | Required |
+| `GOWAVE_NODE_NAME` | `<node-name>` | Required |
+| `GOWAVE_NODE_IP` | `<node-ip>` | Required |
+| `GOWAVE_NODE_DOMAIN` | `<node-domain>` | Required |
 | `GOWAVE_REALITY_DOMAIN` | `<reality-domain>` | Required |
 | `GOWAVE_SSH_USER` | `[ssh-user]` | `root` |
 | `GOWAVE_SSH_PORT` | `[ssh-port]` | `22` |
@@ -872,13 +874,13 @@ replacement for `node add`.
 | `XRAY_SERVER_VERSION` | No positional | `26.11.9` when unset; `latest` explicitly opts out of the pin |
 
 A non-empty positional input (or Vision flag) wins over its environment variable. An empty variable
-counts as unset. Both paths use the same field validation. No Worker secret is accepted through this
+counts as unset. Both paths use the same field validation. No Node secret is accepted through this
 input contract: the secret is read from the Panel's `.env` and passed over stdin, never as a node-add
-argument or an exported Worker-secret input.
+argument or an exported Node-secret input.
 
 ```bash
-sudo GOWAVE_NODE_NAME=worker-1 GOWAVE_NODE_IP=203.0.113.20 \
-  GOWAVE_WORKER_DOMAIN=node1.example.net GOWAVE_REALITY_DOMAIN=cover1.example.net \
+sudo GOWAVE_NODE_NAME=node-1 GOWAVE_NODE_IP=203.0.113.20 \
+  GOWAVE_NODE_DOMAIN=node1.example.net GOWAVE_REALITY_DOMAIN=cdn1.example.net \
   ./gowave-auto.sh node add
 ```
 
@@ -893,7 +895,7 @@ Use explicit `sudo NAME=value ...` assignments for the non-secret overrides you 
 | `GOWAVE_PANEL_VERSION` | Panel release selector at install; default `1.4.1`, with checksum verification. `latest` is the explicit opt-out |
 | `GOWAVE_NODE_VERSION` | Node release selector during deployment; default `1.1.7`, separate from the pinned installer/core. `latest` is the explicit opt-out |
 | `VISION_DOMAIN` | Legacy local-install optional Vision fallback; explicit fourth domain wins |
-| `GOWAVE_SSH_FINGERPRINT` | Independently verified Worker fingerprint for temporary-access bootstrap |
+| `GOWAVE_SSH_FINGERPRINT` | Independently verified Node fingerprint for temporary-access bootstrap |
 | `GOWAVE_SSH_PASSWORD_FILE` | Private mode-0600 password file for bootstrap; not a password value |
 | `GOWAVE_REALITY_FINGERPRINT` | REALITY uTLS preset; default `firefox`. Changing presets can affect compatibility |
 | `GOWAVE_MIHOMO_X25519` | Advanced subscription compatibility override; automatic behavior follows the pinned server. Do not change to mask an outdated client |
@@ -930,7 +932,7 @@ for the pinned pair, and a deployment that follows upstream can change under you
 | `/var/backups/gowave` | Default unencrypted secret-bearing Format v1 archives |
 | `/etc/nginx/conf.d/gowave-*.conf`, `/etc/nginx/stream-enabled/gowave-*.conf` | Managed HTTP/TLS/stream configuration |
 | `/etc/letsencrypt` | Certificate lineages, private keys, renewal configuration/hooks |
-| `/var/www/gowave-auto-nginx/cover-reality`, `/var/www/gowave-acme` | Static cover assets and HTTP-01 webroot |
+| `/var/www/gowave-auto-nginx/cover-reality`, `/var/www/gowave-acme` | Cover site assets and HTTP-01 webroot |
 | `gowave.service` | Native Panel service, unprivileged `gowave` account |
 | `gowave-node.service` | Node/Xray supervision on traffic hosts; absent on Panel-only |
 | `gowave-update.path`, `gowave-update.service` | Panel-requested root update helper; installed repository/helper paths must remain usable |
@@ -944,16 +946,16 @@ automatic reboot. SSH is inspected without rewriting its authentication policy. 
 side effects: applications outside GoWave may be affected by firewall, DNS or kernel-setting changes.
 A successful application rollback does not imply all these host changes were reversed.
 
-Trust boundaries matter: the Panel's Node secret and authenticated API control configuration; Workers
+Trust boundaries matter: the Panel's Node secret and authenticated API control configuration; Nodes
 accept management only from the Panel address and require mTLS; SSH host-key confirmation anchors
 bootstrap trust. A compromised root/Panel account or leaked backup/subscription is outside the protection
-of “hidden” ports or a decoy. The static cover does not make an endpoint invisible or guarantee safety
+of “hidden” ports or a cover site. The cover site does not make an endpoint invisible or guarantee safety
 from scanning or blocking.
 
 ### Security reports and readiness
 
 Every hardened host writes `/var/lib/gowave-auto-nginx/security-report.json`; after a multi-node
-deployment the Master combines those documents into
+deployment the Panel server combines those documents into
 `/var/lib/gowave-auto-nginx/security-report-aggregate.json`. Both are built from effective state — the
 live ruleset, the SSH jail, the update timers and the resolver are read back, not restated from the step
 that configured them — and both appear by atomic replacement (private temporary file, `fsync`, rename,
@@ -963,13 +965,13 @@ document, never a patched one.
 The readiness verdict is the weakest of the aggregate's hosts. A control declared `required` that is not
 `verified` blocks that host; a `best-effort` control can lower readiness to `ready-with-warnings` only
 when its rollback was verified. The aggregate names the host and the control that decided its verdict in
-`decided_by`, and each Worker entry lists its `blocking` and `warnings` controls, so a `failed` verdict is
-never anonymous. A Worker whose report could not be read stays as an explicit `fetch_failed` entry
+`decided_by`, and each Node entry lists its `blocking` and `warnings` controls, so a `failed` verdict is
+never anonymous. A Node whose report could not be read stays as an explicit `fetch_failed` entry
 instead of disappearing from the document.
 
 Freshness is part of the verdict: a report is evidence for 300 seconds. An older report, or one dated in
 the future, is stale, and an aggregate that would mix a stale host with fresh ones is refused rather
-than published; the refusal names the host and its age. When the Master's own report is outside the
+than published; the refusal names the host and its age. When the Panel server's own report is outside the
 window it is regenerated from effective state before combining, and a failed regeneration writes no
 aggregate. Stale files may remain on disk as history, but they are not current evidence.
 
@@ -1007,22 +1009,22 @@ certificate or SSH error by globally disabling verification.
 | Preflight reports occupied ports | `sudo ss -ltnp` on that host | Identify the owner; do not kill an unrelated service or flush its firewall blindly |
 | DNS mismatch/proxied answer | `getent ahostsv4 panel.example.com` on Panel VPS; check authoritative records separately | Point DNS-only A records at the actual host, remove stale AAAA, then wait for propagation |
 | ACME refused/connection timed out | DNS plus provider inbound 80 and local NGINX/Certbot logs on the named host | Fix reachability/CA error; budget is not queryable, and repeat orders can consume limits |
-| HTTPS serves decoy instead of Panel | Check requested hostname/SNI and DNS from the client | An IP-only request/unknown SNI can intentionally reach the decoy; use the Panel domain |
+| HTTPS serves cover site instead of Panel | Check requested hostname/SNI and DNS from the client | An IP-only request/unknown SNI can intentionally reach the cover site; use the Panel domain |
 | Panel banner appeared but install seems unfinished | Keep terminal; inspect final onboarding summary | Panel completion can precede SSH node steps; do not start a second install |
-| SSH fingerprint mismatch | Independently read Worker host key in provider console | Confirm rebuild/key rotation or investigate interception; stop before credentials are sent |
+| SSH fingerprint mismatch | Independently read Node host key in provider console | Confirm rebuild/key rotation or investigate interception; stop before credentials are sent |
 | Password file refused | `stat -c '%a %U %n'` on your private password file | Require 0600; never solve by placing the password on the command line |
 | Positional SSH authentication fails | Check root-context key/agent and pinned known-host entry on Panel VPS | Bare `node add` is key-only, unlike wizard bootstrap; repair intended access first |
-| Worker registered but absent/unverified in Panel | Read live Panel nodes and the failed verification phase | Do not equate stored state or SSH success with live registration; retry only after identity/conflict is resolved |
-| Empty/no-host subscription | Panel user squad, node/profile and Host inventory | Panel-only needs a Worker; other users need appropriate squad membership |
+| Node registered but absent/unverified in Panel | Read live Panel nodes and the failed verification phase | Do not equate stored state or SSH success with live registration; retry only after identity/conflict is resolved |
+| Empty/no-host subscription | Panel user squad, node/profile and Host inventory | Panel-only needs a Node; other users need appropriate squad membership |
 | Subscription download refused | Client logs: HTTPS, identifier and non-empty User-Agent | Correct family/header/user state without publishing the secret URL |
-| Import succeeds, traffic fails | Client core/version/handshake log; selected Worker's 443 and outbound route | Check modern REALITY support, transport availability, SNI and correct Worker; parser success is insufficient |
+| Import succeeds, traffic fails | Client core/version/handshake log; selected Node's 443 and outbound route | Check modern REALITY support, transport availability, SNI and correct Node; parser success is insufficient |
 | Pinned Xray archive unavailable/mismatched | Installer's named version/artifact error | Repair download/integrity cause; `XRAY_SERVER_VERSION=latest` is an explicit reproducibility/API opt-out, not silent repair |
 | `core reset` says no stock core | Check whether this host ever had a managed stock core | Expected on a fresh staged-core install; do not invent a `.stock` file |
 | `health` is green but public access fails | External HTTPS and real client on another network | Local Panel liveness does not prove provider firewall, SNI, subscription or data plane |
 | Update/restart failed or rollback incomplete | Helper/service journal and recovery journal on Panel VPS | Keep snapshots; resolve recorded phase before another mutation; a successful restart alone does not establish new version |
 | Restore validation fails | Run `verify` for the correct archive type | Do not extract/force an untrusted archive into `/`; obtain a valid matching backup |
 
-Useful bounded diagnostics, on the **affected** Panel or Worker host:
+Useful bounded diagnostics, on the **affected** Panel or Node host:
 
 ```bash
 sudo ./gowave-auto.sh status
@@ -1033,7 +1035,7 @@ sudo journalctl -u gowave.service -u gowave-node.service -u nginx.service --sinc
 sudo journalctl -u gowave-update.service --since '30 minutes ago' -n 100 --no-pager
 ```
 
-A Worker need not have `gowave.service`. The selected window and `-n` caps can truncate relevant events;
+A Node need not have `gowave.service`. The selected window and `-n` caps can truncate relevant events;
 state that limitation when reporting a problem. Review output privately before attaching it. For
 renewal problems also inspect the local Certbot logs and renewal configuration; a live certificate
 served on 443 is stronger evidence than merely finding a PEM file on disk.
@@ -1074,14 +1076,14 @@ bypass a fixture/permission problem.
 The container testbed runs the shipped installers against disposable systemd hosts, local DNS and an
 ACME fixture, then reads back state and drives client traffic. It supports `aio`, `multi-node` and
 `panel-only` topologies and the Ubuntu/Debian aliases in [images.lock.yaml](tests/cases/images.lock.yaml).
-Panel-only tests include onboarding to a separate Worker; they do not invent a local traffic plane.
+Panel-only tests include onboarding to a separate Node; they do not invent a local traffic plane.
 The client image installs the matrix's digest-verified real Xray and Mihomo engines, not just YAML/JSON
 parsers. Tuple coverage and topology are defined in [matrix.yaml](tests/cases/matrix.yaml), with case
 mapping in [traceability.yaml](tests/cases/traceability.yaml).
 
 **Execution host:** a dedicated Linux test machine with rootful Podman, cgroup v2, netavark/nftables,
 Python/PyYAML, sufficient disk and outbound artifact access. These commands create privileged test
-infrastructure; do not run them on the deployed Panel/Worker. From the repository root:
+infrastructure; do not run them on the deployed Panel/Node. From the repository root:
 
 ```bash
 sudo python3 -m tools.podman_e2e.environment
@@ -1128,9 +1130,9 @@ what was not run.
 | Location | Contents |
 | --- | --- |
 | [gowave-auto.sh](gowave-auto.sh) | Main lifecycle/menu/CLI entrypoint |
-| [gowave-node-auto.sh](gowave-node-auto.sh) | Remote Worker orchestrator and streamed payloads |
+| [gowave-node-auto.sh](gowave-node-auto.sh) | Remote Node orchestrator and streamed payloads |
 | [modules/](modules/) | OS/preflight, API, NGINX, security, locking and recovery helpers |
-| [assets/](assets/) | Backup helper, hardening tools, camouflage assets and canonical Xray profiles |
+| [assets/](assets/) | Backup helper, hardening tools, REALITY assets and canonical Xray profiles |
 | [tests/](tests/) and [tools/](tools/) | Suite registry, contracts, acceptance catalogs/runners and release tooling |
 | [openspec/specs/](openspec/specs/) | Behavioral requirements; declarations are not test results |
 | [Setup wizard guide](docs/SETUP_WIZARD.md) | Detailed plan editing, bootstrap and result/retry behavior |

@@ -324,25 +324,25 @@ class TestMeasure(unittest.TestCase):
             return {"status": 200}
 
         measurement = ingress.measure(
-            request, backend=backend, hosts=fake_hosts("master", "worker"),
-            engine="client-container", port=443, intended="master",
+            request, backend=backend, hosts=fake_hosts("panel", "node"),
+            engine="client-container", port=443, intended="panel",
         )
         self.assertEqual(measurement.request, {"status": 200})
         self.assertEqual(order[0], "spawn:client-container", "the identity connections come first")
-        self.assertEqual(order[1:3], ["spawn:master-container", "spawn:worker-container"])
+        self.assertEqual(order[1:3], ["spawn:panel-container", "spawn:node-container"])
         self.assertEqual(order[3], "request")
 
     def test_a_capture_that_cannot_start_does_not_cancel_the_request(self):
-        backend = FakeBackend(capture_errors={"worker": ("no_cap_net_raw", "no packet socket")})
+        backend = FakeBackend(capture_errors={"node": ("no_cap_net_raw", "no packet socket")})
         measured = []
         measurement = ingress.measure(
             lambda: measured.append(True),
-            backend=backend, hosts=fake_hosts("master", "worker"),
-            engine="client-container", port=443, intended="master",
+            backend=backend, hosts=fake_hosts("panel", "node"),
+            engine="client-container", port=443, intended="panel",
         )
         self.assertEqual(measured, [True])
-        self.assertIn("worker", measurement.capture_errors)
-        self.assertIn("no_cap_net_raw", measurement.capture_errors["worker"])
+        self.assertIn("node", measurement.capture_errors)
+        self.assertIn("no_cap_net_raw", measurement.capture_errors["node"])
 
     def test_no_host_is_refused(self):
         with self.assertRaises(IngressUnavailable) as caught:
@@ -352,8 +352,8 @@ class TestMeasure(unittest.TestCase):
 
     def test_no_session_outlives_the_measurement(self):
         backend = FakeBackend()
-        ingress.measure(lambda: None, backend=backend, hosts=fake_hosts("master"),
-                        engine="client-container", port=443, intended="master")
+        ingress.measure(lambda: None, backend=backend, hosts=fake_hosts("panel"),
+                        engine="client-container", port=443, intended="panel")
         self.assertTrue(backend.sessions)
         for session in backend.sessions:
             self.assertTrue(
@@ -364,18 +364,18 @@ class TestMeasure(unittest.TestCase):
     def test_every_probe_is_started_with_a_deadline(self):
         """`Popen` has no timeout of its own, so the session carries it instead."""
         backend = FakeBackend()
-        ingress.measure(lambda: None, backend=backend, hosts=fake_hosts("master", "worker"),
-                        engine="client-container", port=443, intended="master")
+        ingress.measure(lambda: None, backend=backend, hosts=fake_hosts("panel", "node"),
+                        engine="client-container", port=443, intended="panel")
         self.assertEqual(len(backend.deadlines), len(backend.sessions))
         for deadline in backend.deadlines:
             self.assertGreater(deadline, 0, "a probe was started without a deadline")
 
     def test_the_client_address_is_the_one_the_hosts_report(self):
         backend = FakeBackend()
-        measurement = ingress.measure(lambda: None, backend=backend, hosts=fake_hosts("master"),
-                                      engine="client-container", port=443, intended="master")
+        measurement = ingress.measure(lambda: None, backend=backend, hosts=fake_hosts("panel"),
+                                      engine="client-container", port=443, intended="panel")
         self.assertEqual(measurement.client, CLIENT)
-        self.assertEqual(measurement.addresses, {"master": CLIENT})
+        self.assertEqual(measurement.addresses, {"panel": CLIENT})
         peer_runs = [argv for _container, argv in backend.runs if "--scope" in argv]
         self.assertTrue(peer_runs)
         for argv in peer_runs:
@@ -384,13 +384,13 @@ class TestMeasure(unittest.TestCase):
 
     def test_hosts_that_disagree_about_the_client_are_incomplete(self):
         backend = FakeBackend()
-        answers = {"master-container": CLIENT, "worker-container": OTHER}
+        answers = {"panel-container": CLIENT, "node-container": OTHER}
         backend.run = lambda container, argv, timeout=60: subprocess.CompletedProcess(
             list(argv), 0, json.dumps({"peer": answers[container]}), ""
         )
         measurement = ingress.measure(lambda: None, backend=backend,
-                                      hosts=fake_hosts("master", "worker"),
-                                      engine="client-container", port=443, intended="master")
+                                      hosts=fake_hosts("panel", "node"),
+                                      engine="client-container", port=443, intended="panel")
         self.assertEqual(measurement.identity_error, "identity_disagreement")
         self.assertEqual(ingress.evaluate(measurement)["verdict"], ingress.INCOMPLETE)
 
@@ -398,17 +398,17 @@ class TestMeasure(unittest.TestCase):
 class TestEvaluate(unittest.TestCase):
     """The five branches, driven through the real measurement path."""
 
-    def measure(self, summaries=None, identity_error="", capture_errors=None, intended="master"):
+    def measure(self, summaries=None, identity_error="", capture_errors=None, intended="panel"):
         backend = FakeBackend(summaries or {}, identity_error=identity_error,
                               capture_errors=capture_errors)
         return ingress.measure(lambda: {"status": 200}, backend=backend,
-                               hosts=fake_hosts("master", "worker"),
+                               hosts=fake_hosts("panel", "node"),
                                engine="client-container", port=443, intended=intended)
 
     def test_intended_host_alone_is_a_pass(self):
         facts = ingress.evaluate(self.measure({
-            "master": summary(4, {CLIENT: 4}),
-            "worker": summary(6, {OTHER: 6}),
+            "panel": summary(4, {CLIENT: 4}),
+            "node": summary(6, {OTHER: 6}),
         }))
         self.assertEqual(facts["verdict"], ingress.PASS, facts["reason"])
         self.assertEqual(facts["intended_matched"], 4)
@@ -418,12 +418,12 @@ class TestEvaluate(unittest.TestCase):
 
     def test_the_other_host_capturing_the_client_is_a_fail_even_with_a_good_egress(self):
         facts = ingress.evaluate(self.measure({
-            "master": summary(4, {CLIENT: 4}),
-            "worker": summary(2, {CLIENT: 2}),
+            "panel": summary(4, {CLIENT: 4}),
+            "node": summary(2, {CLIENT: 2}),
         }))
         self.assertEqual(facts["verdict"], ingress.FAIL)
         self.assertEqual(facts["other_matched"], 2)
-        self.assertIn("worker", facts["reason"])
+        self.assertIn("node", facts["reason"])
 
     def test_no_identity_is_incomplete(self):
         facts = ingress.evaluate(self.measure(identity_error="no_identity_connection"))
@@ -432,8 +432,8 @@ class TestEvaluate(unittest.TestCase):
 
     def test_foreign_sources_only_is_incomplete_and_names_them(self):
         facts = ingress.evaluate(self.measure({
-            "master": summary(5, {OTHER: 5}),
-            "worker": summary(0, {}),
+            "panel": summary(5, {OTHER: 5}),
+            "node": summary(0, {}),
         }))
         self.assertEqual(facts["verdict"], ingress.INCOMPLETE)
         self.assertEqual(facts["intended_matched"], 0)
@@ -443,32 +443,32 @@ class TestEvaluate(unittest.TestCase):
 
     def test_an_empty_capture_on_both_hosts_is_incomplete_not_a_pass(self):
         facts = ingress.evaluate(self.measure({
-            "master": summary(0, {}),
-            "worker": summary(0, {}),
+            "panel": summary(0, {}),
+            "node": summary(0, {}),
         }))
         self.assertEqual(facts["verdict"], ingress.INCOMPLETE)
         self.assertIn("decides nothing", facts["reason"])
 
     def test_a_capture_that_ran_out_its_window_is_incomplete(self):
         facts = ingress.evaluate(self.measure({
-            "master": summary(3, {CLIENT: 3}, stopped_by="window"),
-            "worker": summary(0, {}),
+            "panel": summary(3, {CLIENT: 3}, stopped_by="window"),
+            "node": summary(0, {}),
         }))
         self.assertEqual(facts["verdict"], ingress.INCOMPLETE)
         self.assertIn("window", facts["reason"])
 
     def test_kernel_drops_are_incomplete(self):
         facts = ingress.evaluate(self.measure({
-            "master": summary(3, {CLIENT: 3}, drops=7),
-            "worker": summary(0, {}),
+            "panel": summary(3, {CLIENT: 3}, drops=7),
+            "node": summary(0, {}),
         }))
         self.assertEqual(facts["verdict"], ingress.INCOMPLETE)
         self.assertIn("dropped 7", facts["reason"])
 
     def test_a_missing_capture_tool_is_incomplete(self):
         facts = ingress.evaluate(self.measure(
-            {"worker": summary(0, {})},
-            capture_errors={"master": ("no_probe_summary", "python3: can't open file")},
+            {"node": summary(0, {})},
+            capture_errors={"panel": ("no_probe_summary", "python3: can't open file")},
         ))
         self.assertEqual(facts["verdict"], ingress.INCOMPLETE)
         self.assertIn("no_probe_summary", facts["reason"])
@@ -477,8 +477,8 @@ class TestEvaluate(unittest.TestCase):
         """A capture that counted segments but attributed none decides nothing."""
         broken = {"captured": 9, "sources": {"unparseable": 0}, "stopped_by": "harness", "drops": 0}
         facts = ingress.evaluate(self.measure({
-            "master": broken,
-            "worker": summary(0, {}),
+            "panel": broken,
+            "node": summary(0, {}),
         }))
         self.assertEqual(facts["verdict"], ingress.INCOMPLETE)
         self.assertEqual(facts["intended_matched"], 0)
@@ -489,8 +489,8 @@ class TestEvidenceAndRequire(unittest.TestCase):
 
     def test_evidence_is_a_flat_scalar_record(self):
         facts = ingress.evaluate(Measurement(
-            port=443, intended="master", client=CLIENT,
-            captures={"master": summary(3), "worker": summary(1, {OTHER: 1})},
+            port=443, intended="panel", client=CLIENT,
+            captures={"panel": summary(3), "node": summary(1, {OTHER: 1})},
         ))
         recorded = ingress.evidence(facts)
         self.assertEqual(len(recorded), 10)
@@ -500,12 +500,12 @@ class TestEvidenceAndRequire(unittest.TestCase):
 
     def test_evidence_names_both_hosts(self):
         facts = ingress.evaluate(Measurement(
-            port=443, intended="master", client=CLIENT,
-            captures={"master": summary(3), "worker": summary(1, {OTHER: 1})},
+            port=443, intended="panel", client=CLIENT,
+            captures={"panel": summary(3), "node": summary(1, {OTHER: 1})},
         ))
         recorded = ingress.evidence(facts)
-        self.assertEqual(recorded["ingress_intended"], "master")
-        self.assertEqual(recorded["ingress_other"], "worker")
+        self.assertEqual(recorded["ingress_intended"], "panel")
+        self.assertEqual(recorded["ingress_other"], "node")
         self.assertEqual(recorded["ingress_intended_matched"], 3)
         self.assertEqual(recorded["ingress_other_matched"], 0)
 
@@ -536,13 +536,13 @@ class TestEdgeLogWitness(unittest.TestCase):
         backend = FakeBackend(edge_lines=lines)
         measurement = ingress.measure(
             lambda: {"sni": self.SNI, "status": 200, "delivered": True},
-            backend=backend, hosts=fake_hosts("master", "worker"),
-            engine="client-container", port=443, intended="master",
+            backend=backend, hosts=fake_hosts("panel", "node"),
+            engine="client-container", port=443, intended="panel",
         )
         return ingress.evaluate(measurement), backend
 
     def test_a_logged_connection_on_the_intended_host_passes(self):
-        result, backend = self.verdict({"master-container": f"{self.SNI} TLSv1.3 203.0.114.11 443\n"})
+        result, backend = self.verdict({"panel-container": f"{self.SNI} TLSv1.3 203.0.114.11 443\n"})
         self.assertEqual(result["verdict"], ingress.PASS, result["reason"])
         self.assertEqual(result["intended_matched"], 1)
         captures = [s for s in backend.sessions if "packets" in s.argv]
@@ -550,7 +550,7 @@ class TestEdgeLogWitness(unittest.TestCase):
         self.assertTrue(any(argv[:2] == ["test", "-f"] for _c, argv in backend.runs))
 
     def test_a_connection_logged_on_the_other_host_fails(self):
-        result, _backend = self.verdict({"worker-container": f"{self.SNI} TLSv1.3 203.0.114.11 443\n"})
+        result, _backend = self.verdict({"node-container": f"{self.SNI} TLSv1.3 203.0.114.11 443\n"})
         self.assertEqual(result["verdict"], ingress.FAIL, result["reason"])
         self.assertEqual(result["other_matched"], 1)
 
@@ -560,7 +560,7 @@ class TestEdgeLogWitness(unittest.TestCase):
         self.assertIn("edge log holds no line", result["reason"])
 
     def test_a_line_for_another_name_does_not_count(self):
-        result, _backend = self.verdict({"master-container": "other.testbed.internal TLSv1.3 203.0.114.11 443\n"})
+        result, _backend = self.verdict({"panel-container": "other.testbed.internal TLSv1.3 203.0.114.11 443\n"})
         self.assertEqual(result["verdict"], ingress.INCOMPLETE, result["reason"])
 
     def test_udp_packet_capture_handles_mac_starting_with_ip_version_nibble(self):
@@ -588,13 +588,13 @@ class TestEdgeLogWitness(unittest.TestCase):
         )
         # UDP mode must bypass the TCP NGINX LogWitness and use packet capture
         backend = FakeBackend(
-            summaries={"master": summary(3), "worker": summary(0)},
-            edge_lines={"master-container": f"{self.SNI} TLSv1.3 203.0.114.11 443\n"},
+            summaries={"panel": summary(3), "node": summary(0)},
+            edge_lines={"panel-container": f"{self.SNI} TLSv1.3 203.0.114.11 443\n"},
         )
         measurement = ingress.measure(
             lambda: {"sni": self.SNI, "status": 200, "delivered": True},
-            backend=backend, hosts=fake_hosts("master", "worker"),
-            engine="client-container", port=443, intended="master", protocol="udp",
+            backend=backend, hosts=fake_hosts("panel", "node"),
+            engine="client-container", port=443, intended="panel", protocol="udp",
         )
         captures = [s for s in backend.sessions if "packets" in s.argv]
         self.assertTrue(captures, "UDP ingress must run packet capture instead of LogWitness")

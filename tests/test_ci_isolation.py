@@ -260,7 +260,7 @@ class TestNormalCiIsolation(unittest.TestCase):
 
     def test_the_tracked_example_holds_no_real_target(self):
         example = (REPO_ROOT / "tools" / "live_vps_config.env.example").read_text(encoding="utf-8")
-        addresses = re.findall(r"^(?:MASTER_IP|WORKER_IP)=(\S+)$", example, re.MULTILINE)
+        addresses = re.findall(r"^(?:PANEL_IP|NODE_IP)=(\S+)$", example, re.MULTILINE)
         self.assertEqual(len(addresses), 2, "the template must name both targets explicitly")
         for address in addresses:
             with self.subTest(address=address):

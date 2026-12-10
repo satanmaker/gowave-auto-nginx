@@ -8,7 +8,7 @@ fact about a real ``flock`` on a real host, so the cases here drive the product'
 own ``RemotePairLock`` over real SSH into the two containers this contour created
 and read the product's own lease validator out of ``modules/lock.sh``.
 
-What is not a VPS is the host: the Master and the Worker are the same containers
+What is not a VPS is the host: the Panel and the Node are the same containers
 the rest of this contour installs, reached from the Control Machine at their
 control-network addresses. Everything the sentences are about is real — the
 holder is a separate process on the host that owns a kernel lock, the lease is
@@ -171,16 +171,16 @@ def _topology(product: Any) -> Any:
 
 
 def _containers(host: Any) -> Tuple[str, str]:
-    return host.target_name, host.worker_name
+    return host.target_name, host.node_name
 
 
 def _addresses(host: Any) -> Tuple[str, str]:
-    return host.plan.target_ip, host.plan.worker_ip
+    return host.plan.target_ip, host.plan.node_ip
 
 
 def _container_for(host: Any, address: str) -> str:
-    master_address, worker_address = _addresses(host)
-    return host.target_name if address == master_address else host.worker_name
+    panel_address, node_address = _addresses(host)
+    return host.target_name if address == panel_address else host.node_name
 
 
 def _address_for(host: Any, container: str) -> str:
@@ -241,19 +241,19 @@ def _pair(host: Any) -> Iterator[Tuple[SSHClient, SSHClient]]:
 
         # One TCP connection per host, never a multiplexed channel: the sentence
         # these cases read is about a session that can be lost on its own.
-        master = SSHClient(
+        panel = SSHClient(
             host=_addresses(host)[0], port=22, user="root",
             key_path=key, known_hosts=known_hosts, multiplex=False,
         )
-        worker = SSHClient(
+        node = SSHClient(
             host=_addresses(host)[1], port=22, user="root",
             key_path=key, known_hosts=known_hosts, multiplex=False,
         )
         try:
-            yield master, worker
+            yield panel, node
         finally:
-            master.close()
-            worker.close()
+            panel.close()
+            node.close()
 
 
 def _lease(host: Any, container: str) -> Dict[str, Any]:
@@ -508,8 +508,8 @@ def case_pair_lock(product: Any) -> Dict[str, Any]:
     """LOCK-01: an occupied pair refuses a second runner, and existence is not ownership."""
     host = _topology(product)
     containers = _containers(host)
-    with _pair(host) as (master, worker):
-        owner = RemotePairLock(master, worker, run_id="podman-lock-owner")
+    with _pair(host) as (panel, node):
+        owner = RemotePairLock(panel, node, run_id="podman-lock-owner")
         require(
             LOCK_CASE_ID,
             owner.acquire(),
@@ -546,7 +546,7 @@ def case_pair_lock(product: Any) -> Dict[str, Any]:
             # A second runner is a second process competing for the same inode. It
             # must fail before it modifies anything, and it must not keep the half
             # of the pair it managed to open.
-            intruder = RemotePairLock(master, worker, run_id="podman-lock-intruder")
+            intruder = RemotePairLock(panel, node, run_id="podman-lock-intruder")
             taken = intruder.acquire()
             refusal = intruder.last_error
             require(
@@ -589,7 +589,7 @@ def case_pair_lock(product: Any) -> Dict[str, Any]:
                 "existence from ownership",
             )
         stale = {name: _lease(host, name) for name in containers}
-        third = RemotePairLock(master, worker, run_id="podman-lock-third")
+        third = RemotePairLock(panel, node, run_id="podman-lock-third")
         require(
             LOCK_CASE_ID,
             third.acquire(),
@@ -604,17 +604,17 @@ def case_pair_lock(product: Any) -> Dict[str, Any]:
                 "the new holder was handed the previous holder's tokens, so the lease is not "
                 "bound to the holder that published it",
             )
-            master_address = _addresses(host)[0]
-            master_container = containers[0]
+            panel_address = _addresses(host)[0]
+            panel_container = containers[0]
             require(
                 LOCK_CASE_ID,
-                not _validate_lease(host, master_container, stale[master_container]["lease_token"]),
+                not _validate_lease(host, panel_container, stale[panel_container]["lease_token"]),
                 "the product's own validator still accepts the lease of a holder that released "
                 "the lock, so a stale token is re-entrant authority",
             )
             require(
                 LOCK_CASE_ID,
-                _validate_lease(host, master_container, third_tokens[master_address]),
+                _validate_lease(host, panel_container, third_tokens[panel_address]),
                 "the product's own validator refuses the live holder's own lease, so no "
                 "management command could run under a legitimate run",
             )
@@ -640,11 +640,11 @@ def case_lock_loss(product: Any) -> Dict[str, Any]:
     """LOCK-02: a lost lock-holder session stops mutating phases and forces reacquisition."""
     host = _topology(product)
     containers = _containers(host)
-    with _pair(host) as (master, worker):
-        pair = RemotePairLock(master, worker, run_id="podman-lock-loss")
+    with _pair(host) as (panel, node):
+        pair = RemotePairLock(panel, node, run_id="podman-lock-loss")
         # TD-05 reads this case for the order the replacement pair is taken in, so
         # the order is asserted against the addresses rather than inferred from the
-        # host the loss was staged on. The clients are handed in Master-then-Worker
+        # host the loss was staged on. The clients are handed in Panel-then-Node
         # and must still come out in address order: a pair taken in the order the
         # caller happens to pass it is a pair two runners can deadlock on.
         order = [client.host for client in pair.clients]
@@ -727,7 +727,7 @@ def case_lock_loss(product: Any) -> Dict[str, Any]:
             # Taking neither: a contender that wins the freed host must release it when
             # the other host refuses, or the pair would be half-held by a run that never
             # started.
-            contender = RemotePairLock(master, worker, run_id="podman-lock-contender")
+            contender = RemotePairLock(panel, node, run_id="podman-lock-contender")
             require(
                 LOCK_LOSS_CASE_ID,
                 not contender.acquire(),
@@ -770,7 +770,7 @@ def case_lock_loss(product: Any) -> Dict[str, Any]:
                 all(released_free.values()),
                 f"a lock-holder session survived its release: {released_free}",
             )
-            resumed = RemotePairLock(master, worker, run_id="podman-lock-resumed")
+            resumed = RemotePairLock(panel, node, run_id="podman-lock-resumed")
             require(
                 LOCK_LOSS_CASE_ID,
                 resumed.acquire(),
@@ -830,7 +830,7 @@ def case_lock_path(product: Any) -> Dict[str, Any]:
     refused: Dict[str, str] = {}
     untouched: Dict[str, bool] = {}
     skipped: List[str] = []
-    with _pair(host) as (master, worker):
+    with _pair(host) as (panel, node):
         shapes = (
             ("a symlink", f"the lock file {LOCK_PATH} is a symlink"),
             ("a directory", f"the lock file {LOCK_PATH} is a directory"),
@@ -859,7 +859,7 @@ def case_lock_path(product: Any) -> Dict[str, Any]:
                         )
                         continue
                     before = _object(host, container)
-                    attempt = RemotePairLock(master, worker, run_id="podman-lock-shape")
+                    attempt = RemotePairLock(panel, node, run_id="podman-lock-shape")
                     acquired = attempt.acquire()
                     attempt.release()
                     after = _object(host, container)
@@ -907,7 +907,7 @@ def case_lock_path(product: Any) -> Dict[str, Any]:
                     ["bash", "-c", f"ln -s {LOCK_DIR}.case {LOCK_DIR}"],
                     timeout=SSH_TIMEOUT_SECONDS,
                 )
-                attempt = RemotePairLock(master, worker, run_id="podman-lock-directory")
+                attempt = RemotePairLock(panel, node, run_id="podman-lock-directory")
                 acquired = attempt.acquire()
                 attempt.release()
                 directory_refusals.append(attempt.last_error)
@@ -941,7 +941,7 @@ def case_lock_path(product: Any) -> Dict[str, Any]:
 
         # Every refusal above is about the object, not about a broken runner: with the
         # path restored, the same pair acquires both hosts.
-        control = RemotePairLock(master, worker, run_id="podman-lock-control")
+        control = RemotePairLock(panel, node, run_id="podman-lock-control")
         require(
             LOCK_PATH_CASE_ID,
             control.acquire(),
@@ -985,22 +985,22 @@ def case_cli_entry_points(product: Any) -> Dict[str, Any]:
     that the lock's own refusal is present, so a command that failed for any other
     reason cannot pass for a refusal.
 
-    The Worker half of the requirement — ``remote_payload`` and
-    ``remote_rollback`` — is not driven: a valid Worker lease would perform a full
-    reinstall of the Worker, which is a mutation this case is forbidden to make.
+    The Node half of the requirement — ``remote_payload`` and
+    ``remote_rollback`` — is not driven: a valid Node lease would perform a full
+    reinstall of the Node, which is a mutation this case is forbidden to make.
     """
     host = _topology(product)
-    master_container, worker_container = _containers(host)
-    channel = _current_channel(host, master_container)
+    panel_container, node_container = _containers(host)
+    channel = _current_channel(host, panel_container)
     host.podman.exec(
-        master_container,
+        panel_container,
         ["bash", "-c",
          f"umask 022; printf 'not-a-gowave-archive' > {INVALID_ARCHIVE}"],
         timeout=SSH_TIMEOUT_SECONDS,
     )
     try:
-        with _pair(host) as (master, worker):
-            holder = RemotePairLock(master, worker, run_id="podman-lock-cli")
+        with _pair(host) as (panel, node):
+            holder = RemotePairLock(panel, node, run_id="podman-lock-cli")
             require(
                 CLI_CASE_ID,
                 holder.acquire(),
@@ -1008,13 +1008,13 @@ def case_cli_entry_points(product: Any) -> Dict[str, Any]:
                 f"against: {holder.last_error}",
             )
             try:
-                before = _snapshot(host, master_container)
-                locks_before = _lock_files(host, master_container)
+                before = _snapshot(host, panel_container)
+                locks_before = _lock_files(host, panel_container)
                 refusals: Dict[str, str] = {}
                 exit_codes: Dict[str, int] = {}
                 outputs: Dict[str, str] = {}
                 for entry in _entry_points(channel):
-                    result = _run_cli(host, master_container, entry["argv"])
+                    result = _run_cli(host, panel_container, entry["argv"])
                     output = _combined(result)
                     # Recorded before the refusal below: the field that reports
                     # it has to be computed from the captured output, and a
@@ -1024,7 +1024,7 @@ def case_cli_entry_points(product: Any) -> Dict[str, Any]:
                         CLI_CASE_ID,
                         entry["marker"] not in output,
                         f"`{' '.join(entry['argv'])}` was not stopped by the lock that owns "
-                        f"{master_container}: it printed {entry['marker']!r}. A command that "
+                        f"{panel_container}: it printed {entry['marker']!r}. A command that "
                         "keeps a private lock, or does not take one, would mutate the host "
                         "underneath the runner",
                     )
@@ -1044,7 +1044,7 @@ def case_cli_entry_points(product: Any) -> Dict[str, Any]:
                     refusals[entry["label"]] = CLI_HELD_SENTENCE
                     exit_codes[entry["label"]] = result.returncode
 
-                after = _snapshot(host, master_container)
+                after = _snapshot(host, panel_container)
                 require(
                     CLI_CASE_ID,
                     after == before,
@@ -1056,7 +1056,7 @@ def case_cli_entry_points(product: Any) -> Dict[str, Any]:
                         sort_keys=True,
                     ),
                 )
-                locks_after = _lock_files(host, master_container)
+                locks_after = _lock_files(host, panel_container)
                 expected_locks = sorted([LOCK_PATH, LEASE_PATH])
                 require(
                     CLI_CASE_ID,
@@ -1080,43 +1080,43 @@ def case_cli_entry_points(product: Any) -> Dict[str, Any]:
                 holder.release()
     finally:
         host.podman.exec(
-            master_container, ["bash", "-c", f"rm -f {INVALID_ARCHIVE}"], check=False,
+            panel_container, ["bash", "-c", f"rm -f {INVALID_ARCHIVE}"], check=False,
             timeout=SSH_TIMEOUT_SECONDS,
         )
 
-    # The Worker is the other half of the same protocol: the lease the holder
+    # The Node is the other half of the same protocol: the lease the holder
     # published there is the one its own commands would be handed, and the file
-    # is the canonical one rather than a second, Worker-local name.
-    with _pair(host) as (master, worker):
-        worker_holder = RemotePairLock(master, worker, run_id="podman-lock-cli-worker")
+    # is the canonical one rather than a second, Node-local name.
+    with _pair(host) as (panel, node):
+        node_holder = RemotePairLock(panel, node, run_id="podman-lock-cli-node")
         require(
             CLI_CASE_ID,
-            worker_holder.acquire(),
-            f"the Worker half of the pair could not be taken: {worker_holder.last_error}",
+            node_holder.acquire(),
+            f"the Node half of the pair could not be taken: {node_holder.last_error}",
         )
         try:
-            worker_lease = _lease(host, worker_container)
+            node_lease = _lease(host, node_container)
             require(
                 CLI_CASE_ID,
-                worker_lease.get("run_id") == "podman-lock-cli-worker",
-                f"{worker_container} published {worker_lease!r}, which does not name the run "
+                node_lease.get("run_id") == "podman-lock-cli-node",
+                f"{node_container} published {node_lease!r}, which does not name the run "
                 "that holds it",
             )
             require(
                 CLI_CASE_ID,
-                _object(host, worker_container).get("kind") == "regular",
-                f"{worker_container} has no canonical lock file at {LOCK_PATH}, so its "
+                _object(host, node_container).get("kind") == "regular",
+                f"{node_container} has no canonical lock file at {LOCK_PATH}, so its "
                 "commands would take a lock the runner never touched",
             )
-            worker_held = not _flock_free(host, worker_container)
+            node_held = not _flock_free(host, node_container)
             require(
                 CLI_CASE_ID,
-                worker_held,
-                f"the canonical lock on {worker_container} is free while the runner holds the "
-                "pair, so a Worker command would not be refused",
+                node_held,
+                f"the canonical lock on {node_container} is free while the runner holds the "
+                "pair, so a Node command would not be refused",
             )
         finally:
-            worker_holder.release()
+            node_holder.release()
 
     return {
         "entry_points": len(refusals),
@@ -1128,7 +1128,7 @@ def case_cli_entry_points(product: Any) -> Dict[str, Any]:
         "lock_files": ",".join(Path(path).name for path in expected_locks),
         "lock_files_unchanged": locks_after == locks_before,
         "holder_session_survived": True,
-        "worker_lock_held": worker_held,
+        "node_lock_held": node_held,
     }
 
 
@@ -1144,13 +1144,13 @@ def case_nested_lease(product: Any) -> Dict[str, Any]:
     "the child took the lock the parent had already dropped".
     """
     host = _topology(product)
-    master_container, _ = _containers(host)
-    address = _address_for(host, master_container)
+    panel_container, _ = _containers(host)
+    address = _address_for(host, panel_container)
     child = ["domain-change"]
     marker = "Usage: gowave-auto.sh domain-change <panel-domain> <reality-domain>"
 
     def drive(**arguments: Any) -> Tuple[Any, str]:
-        result = _run_cli(host, master_container, child, **arguments)
+        result = _run_cli(host, panel_container, child, **arguments)
         return result, _combined(result)
 
     accepted_env = accepted_stdin = False
@@ -1159,8 +1159,8 @@ def case_nested_lease(product: Any) -> Dict[str, Any]:
     bare_output = stale_output = replayed_output = ""
     lost_rejected = False
     try:
-        with _pair(host) as (master, worker):
-            holder = RemotePairLock(master, worker, run_id="podman-lock-nested")
+        with _pair(host) as (panel, node):
+            holder = RemotePairLock(panel, node, run_id="podman-lock-nested")
             require(
                 NESTED_CASE_ID,
                 holder.acquire(),
@@ -1169,9 +1169,9 @@ def case_nested_lease(product: Any) -> Dict[str, Any]:
             )
             try:
                 live_token = holder.lease_tokens[address]
-                before = _snapshot(host, master_container)
+                before = _snapshot(host, panel_container)
                 lease_before = host.podman.exec(
-                    master_container, ["cat", LEASE_PATH], timeout=SSH_TIMEOUT_SECONDS,
+                    panel_container, ["cat", LEASE_PATH], timeout=SSH_TIMEOUT_SECONDS,
                 ).stdout
 
                 # 1. An operator with no lease at all: the lock refuses, so the
@@ -1185,7 +1185,7 @@ def case_nested_lease(product: Any) -> Dict[str, Any]:
                 )
 
                 # 2. The run's own lease in the environment.
-                token_file = _write_token(host, master_container, live_token)
+                token_file = _write_token(host, panel_container, live_token)
                 _, env_output = drive(token_file=token_file)
                 require(
                     NESTED_CASE_ID,
@@ -1213,7 +1213,7 @@ def case_nested_lease(product: Any) -> Dict[str, Any]:
                 accepted_stdin = True
 
                 lease_after = host.podman.exec(
-                    master_container, ["cat", LEASE_PATH], timeout=SSH_TIMEOUT_SECONDS,
+                    panel_container, ["cat", LEASE_PATH], timeout=SSH_TIMEOUT_SECONDS,
                 ).stdout
                 require(
                     NESTED_CASE_ID,
@@ -1223,7 +1223,7 @@ def case_nested_lease(product: Any) -> Dict[str, Any]:
                     "re-publish",
                 )
                 lease_unchanged = True
-                after = _snapshot(host, master_container)
+                after = _snapshot(host, panel_container)
                 require(
                     NESTED_CASE_ID,
                     after == before,
@@ -1239,7 +1239,7 @@ def case_nested_lease(product: Any) -> Dict[str, Any]:
                 holder_survived = True
                 require(
                     NESTED_CASE_ID,
-                    not _flock_free(host, master_container),
+                    not _flock_free(host, panel_container),
                     "the lock is free after the child ran: the child's own descriptor took "
                     "over instead of the parent keeping exclusivity",
                 )
@@ -1250,7 +1250,7 @@ def case_nested_lease(product: Any) -> Dict[str, Any]:
             #    other run, so the token is presented while the lock is genuinely
             #    occupied and the refusal is about the token, not about a free host.
             stale_token = live_token
-            successor = RemotePairLock(master, worker, run_id="podman-lock-nested-next")
+            successor = RemotePairLock(panel, node, run_id="podman-lock-nested-next")
             require(
                 NESTED_CASE_ID,
                 successor.acquire(),
@@ -1284,27 +1284,27 @@ def case_nested_lease(product: Any) -> Dict[str, Any]:
             # 5. A lease whose holder died: authority is the live session, not the
             #    bytes on disk, so the token is rejected by the product's own
             #    validator and by a command once another holder owns the host.
-            replay = RemotePairLock(master, worker, run_id="podman-lock-nested-replay")
+            replay = RemotePairLock(panel, node, run_id="podman-lock-nested-replay")
             require(
                 NESTED_CASE_ID,
                 replay.acquire(),
                 f"the pair could not be taken for the loss half: {replay.last_error}",
             )
             replayed_token = replay.lease_tokens[address]
-            lease = _lease(host, master_container)
+            lease = _lease(host, panel_container)
             require(
                 NESTED_CASE_ID,
                 isinstance(lease.get("holder_pid"), int),
-                f"{master_container} published no holder pid, so its session could not be lost",
+                f"{panel_container} published no holder pid, so its session could not be lost",
             )
             host.podman.exec(
-                master_container, ["kill", "-TERM", str(lease["holder_pid"])], check=False,
+                panel_container, ["kill", "-TERM", str(lease["holder_pid"])], check=False,
             )
             stopped = wait_until(
                 lambda: not replay.check_alive(),
                 HOLDER_STOP_TIMEOUT_SECONDS,
                 f"{NESTED_CASE_ID}: the runner still reports both holder sessions alive after "
-                f"{master_container} terminated its own",
+                f"{panel_container} terminated its own",
             )
             require(
                 NESTED_CASE_ID,
@@ -1314,13 +1314,13 @@ def case_nested_lease(product: Any) -> Dict[str, Any]:
             )
             require(
                 NESTED_CASE_ID,
-                not _validate_lease(host, master_container, replayed_token),
+                not _validate_lease(host, panel_container, replayed_token),
                 "the product's own validator still accepts the lease of a terminated holder",
             )
             lost_rejected = True
             replay.release()
 
-            successor = RemotePairLock(master, worker, run_id="podman-lock-nested-after")
+            successor = RemotePairLock(panel, node, run_id="podman-lock-nested-after")
             require(
                 NESTED_CASE_ID,
                 successor.acquire(),
@@ -1350,7 +1350,7 @@ def case_nested_lease(product: Any) -> Dict[str, Any]:
                 successor.release()
     finally:
         host.podman.exec(
-            master_container, ["bash", "-c", f"rm -f {NESTED_TOKEN_FILE}"], check=False,
+            panel_container, ["bash", "-c", f"rm -f {NESTED_TOKEN_FILE}"], check=False,
             timeout=SSH_TIMEOUT_SECONDS,
         )
 

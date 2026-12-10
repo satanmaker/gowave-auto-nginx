@@ -151,7 +151,7 @@ PYTHONPATH=. python3 -m tools.podman_e2e.live_status [--json]
 # a named subset on one cell, and keeping the hosts for inspection
 printf '%s\n' "$PW" | sudo -S -p '' env PYTHONPATH=. python3 -m tools.run_podman_e2e \
   --topology multi-node --distribution debian-13 \
-  --only MN-DP-master-XHTTP-xray,MN-DP-worker-XHTTP-xray --keep
+  --only MN-DP-panel-XHTTP-xray,MN-DP-node-XHTTP-xray --keep
 ```
 
 `live_status` is the cheapest look: it prints `topology distribution up=…
@@ -172,8 +172,8 @@ which is what to read instead of parsing the full result.
 - `dpkg-query -W -f='${Version}'` nested through `sudo -S bash -c` and
   `podman exec … sh -c` loses the escapes and prints nothing; read the version as
   `dpkg-query -W nginx | tr '\t' '='`.
-- A cell at `node add` with no `worker-*` nginx yet is progressing, not broken:
-  the Worker is provisioned by that step.
+- A cell at `node add` with no `node-*` nginx yet is progressing, not broken:
+  the Node is provisioned by that step.
 - An empty `evidence/diagnostics/` is not a green verdict either; the verdict is
   `result.json`.
 - `no free /24` at install is the address pool held by another live matrix, not

@@ -29,7 +29,7 @@ def bash(script, env=None):
         "GOWAVE_PREFLIGHT_ALLOW_PROXIED",
         "GOWAVE_NODE_NAME",
         "GOWAVE_NODE_IP",
-        "GOWAVE_WORKER_DOMAIN",
+        "GOWAVE_NODE_DOMAIN",
         "GOWAVE_REALITY_DOMAIN",
         "GOWAVE_SSH_USER",
         "GOWAVE_SSH_PORT",
@@ -71,7 +71,7 @@ class TestPreflightInputs(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("install requires the ACME contact email", result.stderr)
 
-    def test_panel_and_camouflage_must_differ(self):
+    def test_panel_and_reality_must_differ(self):
         result = self.contract(
             "install", "SAME.example.com", "same.example.com", "acme@example.com", ""
         )
@@ -87,36 +87,36 @@ class TestPreflightInputs(unittest.TestCase):
             "install", "p.example.com", "c.example.com", "acme@example.com", "not_a_domain"
         )
         self.assertEqual(malformed.returncode, 2)
-        self.assertIn("the XTLS domain", malformed.stderr)
+        self.assertIn("the Vision domain", malformed.stderr)
 
     def test_a_complete_node_invocation_passes(self):
         result = self.contract(
-            "node", "worker-1", "203.0.113.10", "worker-1.example.com", "cdn.example.com",
+            "node", "node-1", "203.0.113.10", "node-1.example.com", "cdn.example.com",
             "root", "22", "",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_a_missing_camouflage_domain_is_named(self):
+    def test_a_missing_reality_domain_is_named(self):
         result = self.contract(
-            "node", "worker-1", "203.0.113.10", "worker-1.example.com", "", "root", "22", ""
+            "node", "node-1", "203.0.113.10", "node-1.example.com", "", "root", "22", ""
         )
         self.assertEqual(result.returncode, 2)
-        self.assertIn("node requires the camouflage (REALITY) domain", result.stderr)
+        self.assertIn("node requires the REALITY domain", result.stderr)
 
     def test_every_node_field_is_checked(self):
-        good = ["worker-1", "203.0.113.10", "worker-1.example.com", "cdn.example.com",
+        good = ["node-1", "203.0.113.10", "node-1.example.com", "cdn.example.com",
                 "root", "22", ""]
         cases = (
-            (0, "bad\tname", "the Worker name"),
-            (1, "not-an-ip", "the Worker address"),
-            (1, "999.1.1.1", "the Worker address"),
-            (2, "not_a_domain", "the Worker domain"),
-            (3, "cdn", "the camouflage (REALITY) domain"),
+            (0, "bad\tname", "the Node name"),
+            (1, "not-an-ip", "the Node address"),
+            (1, "999.1.1.1", "the Node address"),
+            (2, "not_a_domain", "the Node domain"),
+            (3, "cdn", "the REALITY domain"),
             (4, "-bad", "the SSH user"),
             (5, "0", "the SSH port"),
             (5, "65536", "the SSH port"),
             (5, "22x", "the SSH port"),
-            (6, "not_a_domain", "the XTLS domain"),
+            (6, "not_a_domain", "the Vision domain"),
         )
         for index, value, label in cases:
             with self.subTest(field=index, value=value):
@@ -131,7 +131,7 @@ class TestPreflightInputs(unittest.TestCase):
         for name in ("NL 2", "DE 1", "NL-1", "US-East", "  NL 2  "):
             with self.subTest(name=name):
                 result = self.contract(
-                    "node", name, "203.0.113.10", "worker-1.example.com",
+                    "node", name, "203.0.113.10", "node-1.example.com",
                     "cdn.example.com", "root", "22", "",
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
@@ -151,10 +151,51 @@ class TestPreflightInputs(unittest.TestCase):
 
     def test_a_valid_ipv6_address_is_accepted(self):
         result = self.contract(
-            "node", "worker-1", "2001:db8::10", "worker-1.example.com", "cdn.example.com",
+            "node", "node-1", "2001:db8::10", "node-1.example.com", "cdn.example.com",
             "root", "22", "",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_node_add_and_payload_keep_distinct_field_tables(self):
+        result = bash(
+            SOURCE_PREFLIGHT
+            + 'printf "%s\\n" "${PREFLIGHT_NODE_FIELDS[*]}" '
+            + '"${PREFLIGHT_NODE_KINDS[*]}" "${#PREFLIGHT_NODE_LABELS[@]}" '
+            + '"${PREFLIGHT_NODE_PAYLOAD_FIELDS[*]}" '
+            + '"${PREFLIGHT_NODE_PAYLOAD_KINDS[*]}" "${#PREFLIGHT_NODE_PAYLOAD_LABELS[@]}"\n'
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [
+            "name address node_domain reality_domain ssh_user ssh_port vision_domain",
+            "node_name address hostname hostname ssh_user port optional_hostname",
+            "7",
+            "node_domain reality_domain vision_domain node_port",
+            "hostname hostname optional_hostname port",
+            "4",
+        ])
+        node_values = ["NL 2", "203.0.113.10", "node.example.com", "cdn.example.com",
+                       "root", "22", "vision.example.com"]
+        payload_values = ["node.example.com", "cdn.example.com", "vision.example.com", "3002"]
+        for component, values, fields in (
+            ("node", node_values, (0, 1, 2, 3, 4, 5)),
+            ("node-payload", payload_values, (0, 1, 3)),
+        ):
+            with self.subTest(component=component):
+                accepted = self.contract(component, *values)
+                self.assertEqual(accepted.returncode, 0, accepted.stderr)
+            for index in fields:
+                with self.subTest(component=component, missing_field=index):
+                    missing = list(values)
+                    missing[index] = ""
+                    refused = self.contract(component, *missing)
+                    self.assertEqual(refused.returncode, 2, refused.stdout)
+                    self.assertIn(f"{component} requires", refused.stderr)
+                    self.assertIn("not provided", refused.stderr)
+        for component, wrong_values in (("node", payload_values), ("node-payload", node_values)):
+            with self.subTest(component=component, wrong_contract=True):
+                refused = self.contract(component, *wrong_values)
+                self.assertEqual(refused.returncode, 2, refused.stdout)
+                self.assertIn(f"{component} requires", refused.stderr)
 
     def test_an_unknown_component_is_refused(self):
         result = self.contract("nonsense")
@@ -200,8 +241,8 @@ class TestNodeEnvironmentContract(unittest.TestCase):
             SOURCE_PREFLIGHT
             + function_text("resolve_node_inputs")
             + f"\nresolve_node_inputs {args}\n"
-            + "printf 'name=%s\\naddress=%s\\nworker=%s\\nreality=%s\\nuser=%s\\nport=%s\\nvision=%s\\n' "
-            + '"$NODE_INPUT_NAME" "$NODE_INPUT_ADDRESS" "$NODE_INPUT_WORKER_DOMAIN" '
+            + "printf 'name=%s\\naddress=%s\\nnode=%s\\nreality=%s\\nuser=%s\\nport=%s\\nvision=%s\\n' "
+            + '"$NODE_INPUT_NAME" "$NODE_INPUT_ADDRESS" "$NODE_INPUT_NODE_DOMAIN" '
             + '"$NODE_INPUT_REALITY_DOMAIN" "$NODE_INPUT_SSH_USER" "$NODE_INPUT_SSH_PORT" '
             + '"$NODE_INPUT_VISION_DOMAIN"\n'
         )
@@ -213,9 +254,9 @@ class TestNodeEnvironmentContract(unittest.TestCase):
 
     def environment(self, **overrides):
         values = {
-            "GOWAVE_NODE_NAME": "worker-env",
+            "GOWAVE_NODE_NAME": "node-env",
             "GOWAVE_NODE_IP": "203.0.113.10",
-            "GOWAVE_WORKER_DOMAIN": "worker-env.example.com",
+            "GOWAVE_NODE_DOMAIN": "node-env.example.com",
             "GOWAVE_REALITY_DOMAIN": "cdn.example.com",
         }
         values.update(overrides)
@@ -223,9 +264,9 @@ class TestNodeEnvironmentContract(unittest.TestCase):
 
     def test_an_environment_only_invocation_resolves_every_field(self):
         facts = self.resolved(self.run_resolver(self.environment()))
-        self.assertEqual(facts["name"], "worker-env")
+        self.assertEqual(facts["name"], "node-env")
         self.assertEqual(facts["address"], "203.0.113.10")
-        self.assertEqual(facts["worker"], "worker-env.example.com")
+        self.assertEqual(facts["node"], "node-env.example.com")
         self.assertEqual(facts["reality"], "cdn.example.com")
         self.assertEqual(facts["user"], "root")
         self.assertEqual(facts["port"], "22")
@@ -240,11 +281,11 @@ class TestNodeEnvironmentContract(unittest.TestCase):
     def test_a_positional_overrides_its_variable(self):
         facts = self.resolved(
             self.run_resolver(
-                self.environment(GOWAVE_NODE_NAME="worker-env", GOWAVE_SSH_PORT="2222"),
-                "worker-pos", "", "", "", "", "2200",
+                self.environment(GOWAVE_NODE_NAME="node-env", GOWAVE_SSH_PORT="2222"),
+                "node-pos", "", "", "", "", "2200",
             )
         )
-        self.assertEqual(facts["name"], "worker-pos")
+        self.assertEqual(facts["name"], "node-pos")
         self.assertEqual(facts["address"], "203.0.113.10", "an empty positional must not clear the variable")
         self.assertEqual(facts["port"], "2200")
 
@@ -260,7 +301,7 @@ class TestNodeEnvironmentContract(unittest.TestCase):
     def test_an_invalid_environment_value_is_refused_on_its_field(self):
         result = self.run_resolver(self.environment(GOWAVE_NODE_IP="not-an-ip"))
         self.assertEqual(result.returncode, 2)
-        self.assertIn("node requires the Worker address", result.stderr)
+        self.assertIn("node requires the Node address", result.stderr)
 
     def test_the_secret_is_not_an_input_of_this_contract(self):
         body = function_text("resolve_node_inputs")
@@ -270,12 +311,12 @@ class TestNodeEnvironmentContract(unittest.TestCase):
         self.assertNotIn("sentinel-secret", result.stdout + result.stderr)
 
 
-class TestWorkerPayloadContract(unittest.TestCase):
-    """The Worker side refuses the same fields, from the same module."""
+class TestNodePayloadContract(unittest.TestCase):
+    """The Node side refuses the same fields, from the same module."""
 
     def contract(self, *values):
         args = " ".join(shlex.quote(value) for value in values)
-        return bash(f"{SOURCE_PREFLIGHT}preflight_require_inputs worker {args}\n")
+        return bash(f"{SOURCE_PREFLIGHT}preflight_require_inputs node-payload {args}\n")
 
     def payload_main(self):
         text = NODE_AUTO.read_text(encoding="utf-8")
@@ -284,31 +325,31 @@ class TestWorkerPayloadContract(unittest.TestCase):
         start = text.index("\nmain() {") + 1
         return text[start:text.index('\nmain "$@"', start)]
 
-    def test_a_complete_worker_invocation_passes(self):
-        result = self.contract("worker-1.example.com", "cdn.example.com", "", "3002")
+    def test_a_complete_node_invocation_passes(self):
+        result = self.contract("node-1.example.com", "cdn.example.com", "", "3002")
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def test_a_missing_worker_domain_is_named(self):
+    def test_a_missing_node_domain_is_named(self):
         result = self.contract("", "cdn.example.com", "", "3002")
         self.assertEqual(result.returncode, 2)
-        self.assertIn("worker requires the Worker domain", result.stderr)
+        self.assertIn("node-payload requires the Node domain", result.stderr)
 
     def test_an_invalid_port_is_named(self):
-        result = self.contract("worker-1.example.com", "cdn.example.com", "", "70000")
+        result = self.contract("node-1.example.com", "cdn.example.com", "", "70000")
         self.assertEqual(result.returncode, 2)
-        self.assertIn("worker requires the Worker port", result.stderr)
+        self.assertIn("node-payload requires the Node port", result.stderr)
 
-    def test_the_worker_and_camouflage_domains_must_differ(self):
+    def test_the_node_and_reality_domains_must_differ(self):
         result = self.contract("same.example.com", "SAME.example.com", "", "3002")
         self.assertEqual(result.returncode, 2)
         self.assertIn("differ", result.stderr)
 
     def test_a_vision_name_is_validated_when_present(self):
-        malformed = self.contract("worker-1.example.com", "cdn.example.com", "not_a_domain", "3002")
+        malformed = self.contract("node-1.example.com", "cdn.example.com", "not_a_domain", "3002")
         self.assertEqual(malformed.returncode, 2)
-        self.assertIn("the XTLS domain", malformed.stderr)
-        duplicate = self.contract("worker-1.example.com", "cdn.example.com",
-                                  "worker-1.example.com", "3002")
+        self.assertIn("the Vision domain", malformed.stderr)
+        duplicate = self.contract("node-1.example.com", "cdn.example.com",
+                                  "node-1.example.com", "3002")
         self.assertEqual(duplicate.returncode, 2)
         self.assertIn("differ", duplicate.stderr)
 
@@ -321,9 +362,9 @@ class TestWorkerPayloadContract(unittest.TestCase):
 
     def test_the_contract_runs_before_the_first_mutation(self):
         body = self.payload_main()
-        self.assertEqual(body.count("preflight_require_inputs worker"), 1,
-                         "the Worker payload must call the contract exactly once")
-        contract = body.index("preflight_require_inputs worker")
+        self.assertEqual(body.count("preflight_require_inputs node-payload "), 1,
+                         "the Node payload must call the contract exactly once")
+        contract = body.index("preflight_require_inputs node-payload ")
         self.assertLess(contract, body.index("bootstrap_early_tools"))
         self.assertLess(contract, body.index("acquire_mutation_lock"))
         self.assertLess(contract, body.index("verify_deploy_hook_preflight"))
@@ -371,7 +412,7 @@ class TestPreflightProxyRefusal(unittest.TestCase):
             called = marker.read_text(encoding="utf-8") if marker.exists() else ""
         return result, called
 
-    def test_a_proxied_camouflage_name_stops_the_run(self):
+    def test_a_proxied_reality_name_stops_the_run(self):
         result, called = self.direct_check(
             {"panel.example.com": "203.0.113.10", "cdn.example.com": "104.16.1.2"},
             extra_args=("cdn.example.com",),
@@ -486,7 +527,7 @@ class TestPreflightDocumentation(unittest.TestCase):
         variables = (
             "GOWAVE_NODE_NAME",
             "GOWAVE_NODE_IP",
-            "GOWAVE_WORKER_DOMAIN",
+            "GOWAVE_NODE_DOMAIN",
             "GOWAVE_REALITY_DOMAIN",
             "GOWAVE_SSH_USER",
             "GOWAVE_SSH_PORT",
@@ -502,7 +543,7 @@ class TestPreflightDocumentation(unittest.TestCase):
         source = GOWAVE_AUTO.read_text(encoding="utf-8")
         usage = source[source.index('echo "Usage: gowave-auto.sh node add'):]
         usage = usage[: usage.index("\n", usage.index("\n") + 1)]
-        for variable in ("GOWAVE_NODE_NAME", "GOWAVE_NODE_IP", "GOWAVE_WORKER_DOMAIN",
+        for variable in ("GOWAVE_NODE_NAME", "GOWAVE_NODE_IP", "GOWAVE_NODE_DOMAIN",
                          "GOWAVE_REALITY_DOMAIN", "GOWAVE_SSH_USER", "GOWAVE_SSH_PORT",
                          "GOWAVE_VISION_DOMAIN"):
             self.assertIn(variable, usage)

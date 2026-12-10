@@ -8,8 +8,8 @@ the install wrote, every path that was here before is put back with its recorded
 content and metadata, and anything changed afterwards — or that no record can
 prove — is preserved with the cleanup reported as incomplete.
 
-The Worker payload answers that with a before-image taken before the first
-mutation: ``worker_targets_image capture`` records, for each inventoried path,
+The Node payload answers that with a before-image taken before the first
+mutation: ``node_targets_image capture`` records, for each inventoried path,
 whether it was absent, a file (with its bytes copied into the image, its mode,
 owner and digest), a symlink (with its target) or a directory. ``record`` writes
 the ownership record of what the transaction has written so far, once after the
@@ -33,7 +33,7 @@ from tools.podman_e2e.runner import CaseBlocked, require
 CASE_ID = "OWN-04"
 
 REPO_ROOT = Path(__file__).resolve().parent.parent.parent
-WORKER_INSTALLER = REPO_ROOT / "gowave-node-auto.sh"
+NODE_INSTALLER = REPO_ROOT / "gowave-node-auto.sh"
 
 _SENTENCES = {
     "image_is_per_transaction":
@@ -48,7 +48,7 @@ _SENTENCES = {
         "the before-image does not record where the link it restores pointed",
     "image_keeps_pre_existing_directory":
         "the before-image does not record a directory it restores",
-    "image_mode_is_private": "the Worker targets before-image is readable by every user",
+    "image_mode_is_private": "the Node targets before-image is readable by every user",
     "existing_image_refused": "a second capture overwrote the state the first one holds",
     "created_paths_removed": "the restore left a path this install created",
     "changed_created_path_preserved":
@@ -67,13 +67,13 @@ _SENTENCES = {
 }
 
 _FUNCTION_SIGNATURES = (
-    "worker_mutation_targets() {",
-    "worker_ownership_record() {",
-    "worker_targets_before_image() {",
-    "worker_targets_image() {",
-    "record_worker_targets_before_image() {",
-    "restore_worker_targets_before_image() {",
-    "record_worker_mutation_targets() {",
+    "node_mutation_targets() {",
+    "node_ownership_record() {",
+    "node_targets_before_image() {",
+    "node_targets_image() {",
+    "record_node_targets_before_image() {",
+    "restore_node_targets_before_image() {",
+    "record_node_mutation_targets() {",
 )
 
 _SCENARIOS = r"""report() { printf '%s=%s\n' "$1" "$2"; }
@@ -81,7 +81,7 @@ digest() { sha256sum "$1" | cut -d' ' -f1; }
 
 export FAKE_ROOT="$work/root"
 mkdir -p "$FAKE_ROOT"
-# The host this install finds: a Worker root, an Xray binary and the symlink the
+# The host this install finds: a Node root, an Xray binary and the symlink the
 # payload replaces. Everything else the inventory names is absent.
 mkdir -p "$FAKE_ROOT/opt/remnanode" "$FAKE_ROOT/usr/local/bin" "$FAKE_ROOT/etc/systemd/system"
 printf '#!/bin/sh\necho old\n' > "$FAKE_ROOT/usr/local/bin/xray"
@@ -89,14 +89,14 @@ chmod 0750 "$FAKE_ROOT/usr/local/bin/xray"
 ln -s /opt/remnanode/gowave-node "$FAKE_ROOT/usr/local/bin/gowave-node"
 xray_before=$(digest "$FAKE_ROOT/usr/local/bin/xray")
 xray_mode=$(stat -c '%a' "$FAKE_ROOT/usr/local/bin/xray")
-targets=$(worker_mutation_targets)
+targets=$(node_mutation_targets)
 expected=$(printf '%s\n' "$targets" | grep -c .)
 
 # 1. The image belongs to the transaction, and taking it changes nothing.
-ACME_TX_ID="worker_install_casetx"
-image=$(worker_targets_before_image "$FAKE_ROOT/var/lib/gowave-auto-nginx")
-report image_is_per_transaction "$(case "$image" in */var/lib/gowave-auto-nginx/recovery/worker_install_casetx/worker-targets-before-image) echo 1;; *) echo 0;; esac)"
-record_worker_targets_before_image "$FAKE_ROOT" "$image" >/dev/null 2>"$work/capture.err"
+ACME_TX_ID="node_install_casetx"
+image=$(node_targets_before_image "$FAKE_ROOT/var/lib/gowave-auto-nginx")
+report image_is_per_transaction "$(case "$image" in */var/lib/gowave-auto-nginx/recovery/node_install_casetx/node-targets-before-image) echo 1;; *) echo 0;; esac)"
+record_node_targets_before_image "$FAKE_ROOT" "$image" >/dev/null 2>"$work/capture.err"
 capture_rc=$?
 report capture_mutates_nothing "$([[ "$capture_rc" -eq 0 && "$(digest "$FAKE_ROOT/usr/local/bin/xray")" == "$xray_before" && "$(stat -c '%a' "$FAKE_ROOT/usr/local/bin/xray")" == "$xray_mode" && ! -e "$FAKE_ROOT/opt/gowave-node" ]] && echo 1 || echo 0)"
 
@@ -156,7 +156,7 @@ MANIFEST_FACTS
 report image_mode_is_private "$([[ "$(stat -c '%a' "$manifest" 2>/dev/null)" == "600" ]] && echo 1 || echo 0)"
 
 # 3. A second capture must not overwrite a restorable image.
-record_worker_targets_before_image "$FAKE_ROOT" "$image" >/dev/null 2>"$work/repeat.err"
+record_node_targets_before_image "$FAKE_ROOT" "$image" >/dev/null 2>"$work/repeat.err"
 report existing_image_refused "$([[ "$?" -ne 0 ]] && grep -q 'already exists' "$work/repeat.err" && echo 1 || echo 0)"
 
 # 4. The install writes what it owns, replaces the Xray binary and the symlink,
@@ -169,15 +169,15 @@ printf 'unit\n' > "$FAKE_ROOT/etc/systemd/system/gowave-node.service"
 printf '#!/bin/sh\necho new\n' > "$FAKE_ROOT/usr/local/bin/xray"
 chmod 0755 "$FAKE_ROOT/usr/local/bin/xray"
 ln -sfn /opt/gowave-node/gowave-node "$FAKE_ROOT/usr/local/bin/gowave-node"
-printf 'server { listen 443; }\n' > "$FAKE_ROOT/etc/nginx/conf.d/gowave-worker-https.conf"
-record_worker_mutation_targets "$FAKE_ROOT" >/dev/null 2>"$work/record.err"
-printf 'server { listen 443; server_name later; }\n' > "$FAKE_ROOT/etc/nginx/conf.d/gowave-worker-https.conf"
-touched=$(digest "$FAKE_ROOT/etc/nginx/conf.d/gowave-worker-https.conf")
+printf 'server { listen 443; }\n' > "$FAKE_ROOT/etc/nginx/conf.d/gowave-node-https.conf"
+record_node_mutation_targets "$FAKE_ROOT" >/dev/null 2>"$work/record.err"
+printf 'server { listen 443; server_name later; }\n' > "$FAKE_ROOT/etc/nginx/conf.d/gowave-node-https.conf"
+touched=$(digest "$FAKE_ROOT/etc/nginx/conf.d/gowave-node-https.conf")
 
-restore_worker_targets_before_image "$FAKE_ROOT" "$image" >/dev/null 2>"$work/restore.err"
+restore_node_targets_before_image "$FAKE_ROOT" "$image" >/dev/null 2>"$work/restore.err"
 restore_rc=$?
 report created_paths_removed "$([[ ! -e "$FAKE_ROOT/etc/systemd/system/gowave-node.service" && ! -e "$FAKE_ROOT/etc/systemd/system/gowave-node.service.d" && ! -e "$FAKE_ROOT/opt/gowave-node" && ! -e "$FAKE_ROOT/run/gowave-node" && ! -e "$FAKE_ROOT/var/www/gowave-acme" ]] && echo 1 || echo 0)"
-report changed_created_path_preserved "$([[ -f "$FAKE_ROOT/etc/nginx/conf.d/gowave-worker-https.conf" && "$(digest "$FAKE_ROOT/etc/nginx/conf.d/gowave-worker-https.conf")" == "$touched" ]] && echo 1 || echo 0)"
+report changed_created_path_preserved "$([[ -f "$FAKE_ROOT/etc/nginx/conf.d/gowave-node-https.conf" && "$(digest "$FAKE_ROOT/etc/nginx/conf.d/gowave-node-https.conf")" == "$touched" ]] && echo 1 || echo 0)"
 report pre_existing_file_restored "$([[ "$(digest "$FAKE_ROOT/usr/local/bin/xray")" == "$xray_before" ]] && echo 1 || echo 0)"
 report pre_existing_metadata_restored "$([[ "$(stat -c '%a' "$FAKE_ROOT/usr/local/bin/xray")" == "$xray_mode" ]] && echo 1 || echo 0)"
 report pre_existing_link_restored "$([[ -L "$FAKE_ROOT/usr/local/bin/gowave-node" && "$(readlink "$FAKE_ROOT/usr/local/bin/gowave-node")" == /opt/remnanode/gowave-node ]] && echo 1 || echo 0)"
@@ -185,10 +185,10 @@ report incomplete_is_reported "$([[ "$restore_rc" -ne 0 ]] && grep -q 'path(s) p
 
 # 5. Without the ownership record the restore cannot prove it wrote anything,
 # so every created path stays where it is and the cleanup says so.
-record="$(worker_ownership_record "$FAKE_ROOT")"
+record="$(node_ownership_record "$FAKE_ROOT")"
 mv "$record" "$work/record.away"
 mkdir -p "$FAKE_ROOT/opt/gowave-node"
-restore_worker_targets_before_image "$FAKE_ROOT" "$image" >/dev/null 2>"$work/unrecorded.err"
+restore_node_targets_before_image "$FAKE_ROOT" "$image" >/dev/null 2>"$work/unrecorded.err"
 unrecorded_rc=$?
 report unrecorded_paths_preserved "$([[ -d "$FAKE_ROOT/opt/gowave-node" && "$unrecorded_rc" -ne 0 ]] && grep -q 'no ownership record proves this transaction wrote it' "$work/unrecorded.err" && echo 1 || echo 0)"
 mv "$work/record.away" "$record"
@@ -196,15 +196,15 @@ rmdir "$FAKE_ROOT/opt/gowave-node"
 
 # 6. No image at all is a refusal, and a refusal removes nothing.
 mkdir -p "$FAKE_ROOT/run/gowave-node"
-restore_worker_targets_before_image "$FAKE_ROOT" "$work/no-such-image" >/dev/null 2>"$work/missing.err"
+restore_node_targets_before_image "$FAKE_ROOT" "$work/no-such-image" >/dev/null 2>"$work/missing.err"
 missing_rc=$?
-report missing_image_preserves_everything "$([[ "$missing_rc" -ne 0 && -d "$FAKE_ROOT/run/gowave-node" ]] && grep -q 'No Worker targets before-image at' "$work/missing.err" && echo 1 || echo 0)"
+report missing_image_preserves_everything "$([[ "$missing_rc" -ne 0 && -d "$FAKE_ROOT/run/gowave-node" ]] && grep -q 'No Node targets before-image at' "$work/missing.err" && echo 1 || echo 0)"
 rmdir "$FAKE_ROOT/run/gowave-node"
 
 # 7. A before-image copy that changed after it was taken is not written back:
 # the path it would restore keeps what is there and the cleanup says so.
 image_second="$work/image-second"
-record_worker_targets_before_image "$FAKE_ROOT" "$image_second" >/dev/null 2>&1
+record_node_targets_before_image "$FAKE_ROOT" "$image_second" >/dev/null 2>&1
 printf '#!/bin/sh\necho replaced\n' > "$FAKE_ROOT/usr/local/bin/xray"
 replaced=$(digest "$FAKE_ROOT/usr/local/bin/xray")
 copy=$(python3 - "$image_second/manifest.json" <<'COPY_OF'
@@ -217,7 +217,7 @@ print((data.get("targets") or {}).get("/usr/local/bin/xray", {}).get("copy") or 
 COPY_OF
 )
 printf 'tampered\n' > "$image_second/$copy"
-restore_worker_targets_before_image "$FAKE_ROOT" "$image_second" >/dev/null 2>"$work/corrupt.err"
+restore_node_targets_before_image "$FAKE_ROOT" "$image_second" >/dev/null 2>"$work/corrupt.err"
 corrupt_rc=$?
 report corrupted_copy_preserved "$([[ "$corrupt_rc" -ne 0 && "$(digest "$FAKE_ROOT/usr/local/bin/xray")" == "$replaced" ]] && echo 1 || echo 0)"
 
@@ -235,15 +235,15 @@ def _function_body(path: Path, signature: str) -> str:
 
 def guard_functions(path: Path = None) -> str:
     """The shipped functions the case drives, in the order they appear."""
-    source = path or WORKER_INSTALLER
+    source = path or NODE_INSTALLER
     return "".join(_function_body(source, signature) for signature in _FUNCTION_SIGNATURES)
 
 
 def block_body(path: Path = None) -> str:
     """The one heredoc the payload and the rollback script must agree on."""
-    source = (path or WORKER_INSTALLER).read_text(encoding="utf-8")
-    start = source.index("<<'WORKER_TARGETS_PY'\n") + len("<<'WORKER_TARGETS_PY'\n")
-    end = source.index("\nWORKER_TARGETS_PY\n", start)
+    source = (path or NODE_INSTALLER).read_text(encoding="utf-8")
+    start = source.index("<<'NODE_TARGETS_PY'\n") + len("<<'NODE_TARGETS_PY'\n")
+    end = source.index("\nNODE_TARGETS_PY\n", start)
     return source[start:end]
 
 
@@ -339,15 +339,15 @@ def case_panel_mutation_targets_are_restored(product: Any, run: Any) -> Dict[str
     return evidence
 
 
-def case_worker_mutation_targets_are_restored(product: Any, run: Any) -> Dict[str, Any]:
-    """OWN-04 on the multi-node contour: the inventory functions run on the Worker."""
+def case_node_mutation_targets_are_restored(product: Any, run: Any) -> Dict[str, Any]:
+    """OWN-04 on the multi-node contour: the inventory functions run on the Node."""
     host = getattr(product, "topology", None)
-    if host is None or not getattr(host, "worker_name", ""):
+    if host is None or not getattr(host, "node_name", ""):
         raise CaseBlocked(
-            f"{CASE_ID}: this case needs the worker container the run created, and no "
-            "topology with a worker exists yet"
+            f"{CASE_ID}: this case needs the node container the run created, and no "
+            "topology with a node exists yet"
         )
-    result = product.podman.exec_bash(host.worker_name, driver_script(), check=False, timeout=300)
+    result = product.podman.exec_bash(host.node_name, driver_script(), check=False, timeout=300)
     facts = _facts(result, list(EVIDENCE))
     evidence = {
         "image_is_per_transaction": facts["image_is_per_transaction"],

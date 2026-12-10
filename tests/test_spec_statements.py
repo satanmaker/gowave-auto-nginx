@@ -32,8 +32,8 @@ class TestCorrectedSpecStatements(unittest.TestCase):
     def test_the_operator_entrypoint_requires_two_domains_per_host(self):
         text = self.spec("live-vps-e2e")
         block = requirement(text, "### Requirement: Local interactive operator entrypoint")
-        self.assertNotIn("three required Master domains", text)
-        matches = re.findall(r"Exactly two Master domains and two Worker domains", block)
+        self.assertNotIn("three required Master domains", text)  # terminology-guard: allow
+        matches = re.findall(r"Exactly two Panel domains and two Node domains", block)
         self.assertEqual(len(matches), 1, "the rule is not stated once")
         self.assertIn("independently optional", block)
 
@@ -125,10 +125,10 @@ class TestCorrectedSpecStatements(unittest.TestCase):
             self.spec("panel-node-integration"),
             "### Requirement: Exact Node Config Profile and Inbound Association Payload",
         )
-        self.assertIn("`GoWave MVP Unified Profile - <node name>`", block)
+        self.assertIn("`GoWave Node <name> Profile`", block)
         script = (REPO_ROOT / "gowave-auto.sh").read_text(encoding="utf-8")
         self.assertEqual(
-            script.count('PROFILE_NAME = f"GoWave MVP Unified Profile - {local_node_name}"'), 1,
+            script.count('PROFILE_NAME = f"GoWave Node {local_node_name} Profile"'), 1,
             "the shipped profile name no longer carries the node suffix",
         )
 

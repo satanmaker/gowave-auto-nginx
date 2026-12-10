@@ -1,5 +1,5 @@
-"""NGINX Stream SNI demux, REALITY decoy fallback, and configuration verification.
-Verifies port 443 SNI demultiplexing, proxy protocol, and camouflage decoy fallbacks.
+"""NGINX Stream SNI demux, REALITY cover fallback, and configuration verification.
+Verifies port 443 SNI demultiplexing, proxy protocol, and cover site fallbacks.
 """
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ def verify_nginx_config_syntax(ssh: SSHClient) -> Tuple[bool, str]:
 
 
 def verify_cover_reality_assets(ssh: SSHClient) -> Tuple[bool, str]:
-    """Verify presence of cover-reality decoy assets and index marker."""
+    """Verify presence of cover-reality cover assets and index marker."""
     chk = ssh.run("test -d /opt/cover-reality && test -f /opt/cover-reality/index.html")
     if not chk.ok:
         return False, "Cover-reality directory or index.html missing"
@@ -59,7 +59,7 @@ def verify_panel_https(
         return {"status": "FAIL", "error": f"Failed connecting to Panel HTTPS: {e}"}
 
 
-def verify_reality_decoy_fallback(
+def verify_reality_cover_fallback(
     target_ip: str,
     reality_domain: str,
     ssl_context: ssl.SSLContext,
@@ -67,7 +67,7 @@ def verify_reality_decoy_fallback(
     timeout: int = 10,
 ) -> Dict[str, Any]:
     """Verify that TLS connection to port 443 with REALITY SNI without REALITY credentials
-    falls back to decoy static site (port 9443), and never returns GoWave API.
+    falls back to cover static site (port 9443), and never returns GoWave API.
     """
     try:
         # Connect raw socket to target_ip:443 and wrap with SSL using server_hostname=reality_domain
@@ -94,7 +94,7 @@ def verify_reality_decoy_fallback(
 
         resp_text = resp_bytes.decode("utf-8", errors="replace")
 
-        # Crucial security assertion: Decoy check FAILS if GoWave API content is returned
+        # Crucial security assertion: Cover check FAILS if GoWave API content is returned
         if "gowave" in resp_text.lower() or "accesstoken" in resp_text.lower() or "/api/" in resp_text:
             return {
                 "status": "FAIL",
@@ -102,23 +102,23 @@ def verify_reality_decoy_fallback(
                 "snippet": resp_text[:200],
             }
 
-        # A successful HTTP status alone is not decoy evidence: require an HTML
+        # A successful HTTP status alone is not cover evidence: require an HTML
         # document body and an explicit HTTP 200 response.
         status_line = resp_text.splitlines()[0] if resp_text.splitlines() else ""
         body = resp_text.partition("\r\n\r\n")[2].lower()
         http_200 = status_line.startswith("HTTP/") and status_line.split()[1:2] == ["200"]
-        is_decoy = http_200 and ("<!doctype html" in body or "<html" in body)
-        if not is_decoy:
+        is_cover = http_200 and ("<!doctype html" in body or "<html" in body)
+        if not is_cover:
             return {
                 "status": "FAIL",
-                "error": "REALITY fallback did not return decoy content",
+                "error": "REALITY fallback did not return cover content",
                 "snippet": resp_text[:200],
             }
 
         return {
             "status": "PASS",
-            "is_decoy": True,
+            "is_cover": True,
             "snippet": resp_text[:100],
         }
     except Exception as e:
-        return {"status": "FAIL", "error": f"Failed testing REALITY decoy fallback: {e}"}
+        return {"status": "FAIL", "error": f"Failed testing REALITY cover fallback: {e}"}

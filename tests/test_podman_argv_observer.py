@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Suite nonroot: the Master-side argv observer (WRK-01..03).
+"""Suite nonroot: the Panel-side argv observer (NODE-01..03).
 
 What a live Multi-Node run proves is that the dispatch really was traced on the
-Master and really did not carry the secret. What this file holds is the part the
+Panel and really did not carry the secret. What this file holds is the part the
 run depends on being right: the scanner reads strace the way strace writes it —
 escapes, a cut string, an abbreviated array, a record split across two lines —
 and the acceptance fixtures refuse an observer that cannot see a sentinel whole.
@@ -29,7 +29,7 @@ SSH_CLIENT = "ssh"
 
 
 def scan(text, secrets, client=SSH_CLIENT):
-    """The scanner with the client name a Master would have reported."""
+    """The scanner with the client name a Panel would have reported."""
     return argv_probe.scan_trace_text(text, list(secrets), client)
 
 
@@ -294,9 +294,9 @@ class TestObserverWiring(unittest.TestCase):
             self.assertIn(token, prefix)
         self.assertIn(argv_probe.TRACE_PATH, prefix)
 
-    def test_an_absent_strace_is_installed_and_the_limit_read_from_the_master(self):
+    def test_an_absent_strace_is_installed_and_the_limit_read_from_the_panel(self):
         podman = _FakePodman(strace_present=False)
-        facts = argv_probe.ensure_strace(podman, "master")
+        facts = argv_probe.ensure_strace(podman, "panel")
         self.assertTrue(facts["ok"], facts["error"])
         self.assertTrue(facts["installed"])
         self.assertEqual(facts["limit"], 131072)
@@ -304,19 +304,19 @@ class TestObserverWiring(unittest.TestCase):
         self.assertTrue(any("apt-get install" in call["script"] for call in podman.bash_calls))
 
     def test_an_install_that_fails_is_reported_rather_than_raised(self):
-        facts = argv_probe.ensure_strace(_FakePodman(strace_present=False, install_fails=True), "master")
+        facts = argv_probe.ensure_strace(_FakePodman(strace_present=False, install_fails=True), "panel")
         self.assertFalse(facts["ok"])
         self.assertIn("could not be installed", facts["error"])
 
-    def test_a_master_that_resolves_no_client_is_reported_rather_than_raised(self):
-        facts = argv_probe.ensure_strace(_FakePodman(client=""), "master")
+    def test_a_panel_that_resolves_no_client_is_reported_rather_than_raised(self):
+        facts = argv_probe.ensure_strace(_FakePodman(client=""), "panel")
         self.assertFalse(facts["ok"])
         self.assertEqual(facts["client"], "")
         self.assertIn("resolves no client", facts["error"])
 
     def test_the_observer_source_travels_over_stdin(self):
         podman = _FakePodman()
-        result = argv_probe.deliver(podman, "master")
+        result = argv_probe.deliver(podman, "panel")
         self.assertTrue(result["delivered"], result["error"])
         writes = [call for call in podman.bash_calls if call["script"].startswith("cat > ")]
         self.assertEqual(len(writes), 1)
@@ -338,22 +338,22 @@ class TestObserverWiring(unittest.TestCase):
 
     def test_the_secret_reaches_the_scanner_over_stdin_only(self):
         podman = _FakePodman()
-        argv_probe.scan(podman, "master", SECRET, SSH_CLIENT)
+        argv_probe.scan(podman, "panel", SECRET, SSH_CLIENT)
         scanned = [call for call in podman.exec_calls if "scan" in call["argv"]]
         self.assertEqual(len(scanned), 1)
         self.assertEqual(scanned[0]["input"], SECRET)
         self.assertNotIn(SECRET, " ".join(scanned[0]["argv"]))
         self.assertIn(SSH_CLIENT, scanned[0]["argv"],
-                      "the client the Master named travels as an argument, not as a secret")
+                      "the client the Panel named travels as an argument, not as a secret")
 
     def test_the_secret_is_read_through_the_products_own_extractor(self):
         podman = _FakePodman()
-        secret, error = argv_probe.extract_secret(podman, "master")
+        secret, error = argv_probe.extract_secret(podman, "panel")
         self.assertEqual((secret, error), (SECRET, ""))
         self.assertIn("modules/node.sh", " ".join(call["script"] for call in podman.bash_calls))
 
-    def test_a_master_that_cannot_print_its_secret_reports_why(self):
-        secret, error = argv_probe.extract_secret(_FakePodman(secret=""), "master")
+    def test_a_panel_that_cannot_print_its_secret_reports_why(self):
+        secret, error = argv_probe.extract_secret(_FakePodman(secret=""), "panel")
         self.assertEqual(secret, "")
         self.assertIn("could not print", error)
 
@@ -363,7 +363,7 @@ class _StubHost:
 
     def __init__(self, podman):
         self.podman = podman
-        self.target_name = "master"
+        self.target_name = "panel"
         self.argv_observer = None
         # The topology names the registration's evidence after itself; a stub
         # without the field would exercise a ``node_add`` no host can run.
@@ -378,14 +378,14 @@ class _StubHost:
     # get away with: ``node_add`` forwards every optional input, so a fake that
     # lacks one would fail a real dispatch the test claims to exercise.
     def node_add_script(
-        self, name, environment=None, address=None, worker_domain=None,
+        self, name, environment=None, address=None, node_domain=None,
         reality_domain=None, vision_domain=None,
     ):
         address = address or "10.89.0.12"
         vision = f"--vision-domain '{vision_domain}' " if vision_domain else ""
         command = (
             f"bash /repo/gowave-auto.sh node add {vision}'{name}' "
-            f"'{address}' 'worker.testbed.internal'"
+            f"'{address}' 'node.testbed.internal'"
         )
         prefix = " ".join(
             f"{key}={value}" for key, value in sorted((environment or {}).items())
@@ -399,7 +399,7 @@ class TestNodeAddIsTraced(unittest.TestCase):
     def test_the_dispatch_runs_under_the_observer(self):
         podman = _FakePodman()
         host = _StubHost(podman)
-        outcome = topology.MultiNodeTopology.node_add(host, "worker-1")
+        outcome = topology.MultiNodeTopology.node_add(host, "node-1")
         self.assertEqual(outcome.returncode, 0)
         self.assertTrue(host.argv_observer["ok"])
         scripts = [call["script"] for call in podman.bash_calls]
@@ -423,7 +423,7 @@ class TestNodeAddIsTraced(unittest.TestCase):
     def test_an_unusable_observer_still_runs_the_deployment_untraced(self):
         podman = _FakePodman(strace_present=False, install_fails=True)
         host = _StubHost(podman)
-        outcome = topology.MultiNodeTopology.node_add(host, "worker-1")
+        outcome = topology.MultiNodeTopology.node_add(host, "node-1")
         self.assertEqual(outcome.returncode, 0)
         self.assertFalse(host.argv_observer["ok"])
         self.assertNotIn("strace", outcome.command, "an unobserved deployment is still a deployment")
@@ -431,7 +431,7 @@ class TestNodeAddIsTraced(unittest.TestCase):
 
 
 class TestArgvObserverCase(unittest.TestCase):
-    """WRK-01..03 fail on every trace that is not complete and secret-free.
+    """NODE-01..03 fail on every trace that is not complete and secret-free.
 
     The case reads four answers — the observer state the deployment recorded, the
     delivery, the fixtures and the scan — and accepts only one combination. Each
@@ -453,8 +453,8 @@ class TestArgvObserverCase(unittest.TestCase):
                  secret=SECRET, secret_error="", verdict=None):
         product = types.SimpleNamespace(podman=object())
         observed = self.OBSERVER if observer is None else observer
-        product.require_worker = lambda: types.SimpleNamespace(
-            argv_observer=observed, target_name="master",
+        product.require_node = lambda: types.SimpleNamespace(
+            argv_observer=observed, target_name="panel",
         )
         answers = {
             "deliver": dict(self.DELIVERED) if delivered is None else delivered,
@@ -493,14 +493,14 @@ class TestArgvObserverCase(unittest.TestCase):
         # a trace the scanner itself called a finding.
         with self.assertRaises(AssertionError) as caught:
             self.evidence(verdict={**self.VERDICT, "secret_found": True})
-        self.assertIn("carries the Master's SECRET_KEY", str(caught.exception))
+        self.assertIn("carries the Panel's SECRET_KEY", str(caught.exception))
 
     def test_a_trace_without_the_ssh_client_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
             self.evidence(verdict={**self.VERDICT, "ssh_execs": 0})
         self.assertIn("did not cover the deployment's own remote dispatch", str(caught.exception))
 
-    def test_a_trace_left_on_the_master_is_refused(self):
+    def test_a_trace_left_on_the_panel_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
             self.evidence(verdict={**self.VERDICT, "trace_removed": False})
         self.assertIn("the trace carrying envp was not removed", str(caught.exception))
@@ -516,9 +516,9 @@ class TestArgvObserverCase(unittest.TestCase):
             self.evidence(observer={"ok": False, "error": "strace could not be installed"})
         self.assertIn("was not usable", str(caught.exception))
 
-    def test_a_master_that_cannot_print_its_secret_is_refused(self):
+    def test_a_panel_that_cannot_print_its_secret_is_refused(self):
         with self.assertRaises(AssertionError) as caught:
-            self.evidence(secret="", secret_error="the Master could not print its own SECRET_KEY")
+            self.evidence(secret="", secret_error="the Panel could not print its own SECRET_KEY")
         self.assertIn("could not print its own SECRET_KEY", str(caught.exception))
 
 
@@ -530,7 +530,7 @@ class TestObserverDocumentation(unittest.TestCase):
     mechanism behind it.
     """
 
-    HEADING = "## How the Master's own command line is observed"
+    HEADING = "## How the Panel server's own command line is observed"
 
     def section(self):
         page = (REPO_ROOT / "docs" / "PODMAN_E2E_DISCOVERY.md").read_text(encoding="utf-8")
@@ -545,7 +545,7 @@ class TestObserverDocumentation(unittest.TestCase):
             for case_id, observers in case_catalog.LIVE_PARITY_OBSERVERS.items()
             if observers.get("multi-node") == multi_node.ARGV_OBSERVER_CASE_ID
         }
-        self.assertEqual(observed, {"WRK-01", "WRK-02", "WRK-03"})
+        self.assertEqual(observed, {"NODE-01", "NODE-02", "NODE-03"})
         section = self.section()
         for case_id in sorted(observed) + [multi_node.ARGV_OBSERVER_CASE_ID]:
             self.assertIn(case_id, section, "the page stopped naming a case this observer answers")
@@ -574,7 +574,7 @@ class TestObserverDocumentation(unittest.TestCase):
     def test_the_page_says_an_unobserved_deployment_is_still_a_deployment(self):
         prose = " ".join(self.section().split())
         self.assertIn("runs untraced", prose)
-        self.assertIn("`WRK-04` still judges", prose)
+        self.assertIn("`NODE-04` still judges", prose)
 
 
 if __name__ == "__main__":

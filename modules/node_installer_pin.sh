@@ -3,7 +3,7 @@
 # GoWave Node installer (aaaSaZaN/gowave-node).
 #
 # Every consumer resolves the commit and its digest from this table and carries
-# no copy of them: the manager (through modules/node.sh), the streamed Worker
+# no copy of them: the manager (through modules/node.sh), the streamed Node
 # script (gowave-node-auto.sh), and the Podman acceptance harness
 # (tools/podman_e2e/aio.py), which reads this file rather than injecting a
 # literal of its own. A pin bump is one edit here.

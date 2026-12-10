@@ -19,7 +19,7 @@ from live_vps.traffic import (
     classify_server_host,
     get_control_ingress_ip,
     parse_ingress_evidence,
-    resolve_attribution_source,
+    resolve_attribution_sources,
     run_mihomo_traffic_suite,
     start_ingress_capture,
     stop_ingress_capture,
@@ -249,21 +249,21 @@ class TestTrafficModule(unittest.TestCase):
         self.assertIsNone(parse_ingress_evidence("listening on any\n"))
 
     def test_finish_pair_ingress_proves_target_and_rejects_offload(self):
-        master = MagicMock()
-        worker = MagicMock()
-        master.run.return_value = MagicMock(
+        panel = MagicMock()
+        node = MagicMock()
+        panel.run.return_value = MagicMock(
             ok=True, stdout="SUMMARY 0 packets captured\n", stderr="",
         )
-        worker.run.return_value = MagicMock(
+        node.run.return_value = MagicMock(
             ok=True,
             stdout="SUMMARY 5 packets captured\nSOURCE 198.51.100.25 5\n",
             stderr="",
         )
         evidence = finish_pair_ingress(
-            master, worker,
+            panel, node,
             ({"log_path": "/m.log", "pid_path": "/m.pid"},
              {"log_path": "/w.log", "pid_path": "/w.pid"}),
-            True, "198.51.100.25",
+            True, "198.51.100.25", "198.51.100.25",
         )
         self.assertEqual(evidence["target_packets"], 5)
         self.assertEqual(evidence["offload_packets"], 0)
@@ -274,26 +274,29 @@ class TestTrafficModule(unittest.TestCase):
     def test_finish_pair_ingress_reports_the_address_that_actually_arrived(self):
         # The VPN exit rotated: packets arrived, but from an address other than the one the
         # target reported for the SSH session. Evidence must name the address it saw.
-        master = MagicMock()
-        worker = MagicMock()
-        master.run.return_value = MagicMock(
+        panel = MagicMock()
+        node = MagicMock()
+        panel.run.return_value = MagicMock(
             ok=True, stdout="SUMMARY 0 packets captured\n", stderr="",
         )
-        worker.run.return_value = MagicMock(
+        node.run.return_value = MagicMock(
             ok=True,
             stdout="SUMMARY 6 packets captured\nSOURCE 192.0.2.20 6\n",
             stderr="",
         )
         evidence = finish_pair_ingress(
-            master, worker,
+            panel, node,
             ({"log_path": "/m.log", "pid_path": "/m.pid"},
              {"log_path": "/w.log", "pid_path": "/w.pid"}),
-            True, "198.51.100.25",
+            True, "198.51.100.25", "198.51.100.25",
         )
-        self.assertEqual(evidence["worker_captured"], 6)
+        self.assertEqual(evidence["node_captured"], 6)
         self.assertEqual(evidence["target_packets"], 0)
         self.assertEqual(evidence["observed_other_sources"], {"192.0.2.20": 6})
-        self.assertEqual(classify_case_status(True, evidence), "INCOMPLETE")
+        self.assertEqual(
+            classify_case_status(True, evidence, transport="tcp", path_verdict=None).status,
+            "INCOMPLETE",
+        )
 
     def test_control_ingress_ip_is_taken_from_the_target_ssh_session(self):
         ssh = MagicMock()
@@ -314,21 +317,27 @@ class TestTrafficModule(unittest.TestCase):
         ssh.run.return_value = MagicMock(ok=False, stdout="", stderr="ssh failed")
         self.assertIsNone(get_control_ingress_ip(ssh))
 
-    def test_attribution_requires_both_targets_to_see_one_control_address(self):
-        master, worker = MagicMock(), MagicMock()
-        master.run.return_value = MagicMock(ok=True, stdout="192.0.2.71 5000 22\n", stderr="")
-        worker.run.return_value = MagicMock(ok=True, stdout="192.0.2.71 5001 22\n", stderr="")
-        self.assertEqual(resolve_attribution_source(master, worker), ("192.0.2.71", None))
+    def test_attribution_is_read_per_side_and_one_unknown_keeps_the_other(self):
+        panel, node = MagicMock(), MagicMock()
+        panel.run.return_value = MagicMock(ok=True, stdout="192.0.2.71 5000 22\n", stderr="")
+        node.run.return_value = MagicMock(ok=True, stdout="192.0.2.71 5001 22\n", stderr="")
+        self.assertEqual(
+            resolve_attribution_sources(panel, node), ("192.0.2.71", "192.0.2.71", "")
+        )
 
-        worker.run.return_value = MagicMock(ok=True, stdout="198.51.100.7 5001 22\n", stderr="")
-        source, error = resolve_attribution_source(master, worker)
-        self.assertIsNone(source)
-        self.assertIn("different public IPv4", error)
+        # The two hosts may see us differently; each keeps the address it reports.
+        node.run.return_value = MagicMock(ok=True, stdout="198.51.100.7 5001 22\n", stderr="")
+        self.assertEqual(
+            resolve_attribution_sources(panel, node),
+            ("192.0.2.71", "198.51.100.7", ""),
+        )
 
-        worker.run.return_value = MagicMock(ok=True, stdout="", stderr="")
-        source, error = resolve_attribution_source(master, worker)
-        self.assertIsNone(source)
-        self.assertIn("did not report", error)
+        # A silent Node leaves only its own side unattributed.
+        node.run.return_value = MagicMock(ok=True, stdout="", stderr="")
+        panel_source, node_source, error = resolve_attribution_sources(panel, node)
+        self.assertEqual(panel_source, "192.0.2.71")
+        self.assertIsNone(node_source)
+        self.assertIn("Node did not report", error)
 
     def test_case_status_never_passes_without_proof_of_intended_ingress(self):
         empty = {
@@ -336,26 +345,46 @@ class TestTrafficModule(unittest.TestCase):
             "target_ingress_ok": False, "offload_ok": True,
         }
         # The tunnel demonstrably worked, so an empty capture is missing evidence, not a leak.
-        self.assertEqual(classify_case_status(True, empty), "INCOMPLETE")
+        self.assertEqual(
+            classify_case_status(True, empty, transport="tcp", path_verdict=None).status,
+            "INCOMPLETE",
+        )
         self.assertEqual(
             classify_case_status(
                 False, dict(empty, target_packets=4, target_ingress_ok=True),
-            ),
+                transport="tcp", path_verdict=None,
+            ).status,
             "FAIL",
         )
         self.assertEqual(
             classify_case_status(
                 True, dict(empty, offload_packets=2, offload_ok=False, target_ingress_ok=True),
-            ),
+                transport="tcp", path_verdict=None,
+            ).status,
             "FAIL",
         )
         self.assertEqual(
-            classify_case_status(True, {"target_ingress_ok": True, "offload_ok": True}),
+            classify_case_status(
+                True, dict(empty, target_packets=4, target_ingress_ok=True),
+                transport="tcp", path_verdict=None,
+            ).status,
             "PASS",
         )
         self.assertEqual(
-            classify_case_status(None, {"target_ingress_ok": True, "offload_ok": True}),
+            classify_case_status(
+                None, dict(empty, target_packets=4, target_ingress_ok=True),
+                transport="tcp", path_verdict=None,
+            ).status,
             "FAIL",
+        )
+        # Booleans without the counts behind them are not proof: an absent count
+        # is unmeasured, not zero, so this record cannot pass.
+        self.assertEqual(
+            classify_case_status(
+                True, {"target_ingress_ok": True, "offload_ok": True},
+                transport="tcp", path_verdict=None,
+            ).status,
+            "INCOMPLETE",
         )
 
     def test_empty_xray_evidence_is_incomplete(self):
@@ -380,19 +409,19 @@ class TestTrafficModule(unittest.TestCase):
 
     def test_endpoint_classification_uses_server_address_not_tag(self):
         config = MagicMock()
-        config.master_ip = "203.0.113.10"
-        config.master_panel_domain = "panel.example.test"
-        config.master_reality_domain = "decoy-master.example.test"
-        config.master_vision_domain = None
-        config.master_ipv6 = None
-        config.worker_ip = "203.0.113.20"
-        config.worker_domain = "worker.example.test"
-        config.worker_reality_domain = "decoy-worker.example.test"
-        config.worker_vision_domain = None
-        config.worker_ipv6 = None
+        config.panel_ip = "203.0.113.10"
+        config.panel_domain = "panel.example.test"
+        config.panel_reality_domain = "cover-panel.example.test"
+        config.panel_vision_domain = None
+        config.panel_ipv6 = None
+        config.node_ip = "203.0.113.20"
+        config.node_domain = "node.example.test"
+        config.node_reality_domain = "cover-node.example.test"
+        config.node_vision_domain = None
+        config.node_ipv6 = None
         self.assertIs(classify_server_host("203.0.113.20", config), True)
         self.assertIs(classify_server_host("203.0.113.10", config), False)
-        self.assertIsNone(classify_server_host("proxy-name-contains-worker", config))
+        self.assertIsNone(classify_server_host("proxy-name-contains-node", config))
 
     def test_mihomo_traffic_disabled_config_returns_incomplete(self):
         config = MagicMock()
@@ -402,8 +431,8 @@ class TestTrafficModule(unittest.TestCase):
             subscription_yaml_str="proxies: []",
             ca_bundle_path=Path("/tmp/ca.crt"),
             config=config,
-            master_ssh=MagicMock(),
-            worker_ssh=MagicMock(),
+            panel_ssh=MagicMock(),
+            node_ssh=MagicMock(),
         )
         self.assertEqual(res["status"], "INCOMPLETE")
         self.assertTrue(res.get("skipped"))
@@ -433,8 +462,8 @@ class TestTrafficModule(unittest.TestCase):
             subscription_yaml_str=subscription,
             ca_bundle_path=Path("/tmp/ca.crt"),
             config=config,
-            master_ssh=MagicMock(),
-            worker_ssh=MagicMock(),
+            panel_ssh=MagicMock(),
+            node_ssh=MagicMock(),
         )
         self.assertEqual(res["status"], "FAIL")
         self.assertEqual(res["proxies"], ["reality-legacy"])

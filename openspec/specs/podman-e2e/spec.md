@@ -45,57 +45,57 @@ The test framework MUST provide an isolated All-in-One topology that starts from
 
 ### Requirement: Independent Multi-Node acceptance topology
 
-The test framework MUST provide distinct Control, Master/Panel, and Worker roles. Control is the test orchestrator; the product's real `gowave-auto.sh install` command MUST run in the Master host context and the real `gowave-auto.sh node add` command MUST provision Worker from Master. Worker MUST be registered and reconciled through the real GoWave Panel API.
+The test framework MUST provide distinct Control, Panel/Panel, and Node roles. Control is the test orchestrator; the product's real `gowave-auto.sh install` command MUST run in the Panel host context and the real `gowave-auto.sh node add` command MUST provision Node from Panel. Node MUST be registered and reconciled through the real GoWave Panel API.
 
 #### Scenario: Multi-Node clean installation and registration
 
 - **WHEN** the Multi-Node acceptance suite runs against clean disposable nodes
-- **THEN** the real operator provisions Master and Worker according to the supported deployment flow
-- **AND** the Worker is registered through the real Panel API
-- **AND** the suite verifies the Worker's externally observable healthy/online state
-- **AND** no test-only API mock substitutes for the Panel or Worker
+- **THEN** the real operator provisions Panel and Node according to the supported deployment flow
+- **AND** the Node is registered through the real Panel API
+- **AND** the suite verifies the Node's externally observable healthy/online state
+- **AND** no test-only API mock substitutes for the Panel or Node
 
-#### Scenario: Master and Worker optional domain configuration
+#### Scenario: Panel and Node optional domain configuration
 
 - **WHEN** the suite runs all supported Multi-Node Vision combinations
-- **THEN** it covers neither Vision domain configured, Master only, Worker only, and both configured
+- **THEN** it covers neither Vision domain configured, Panel only, Node only, and both configured
 - **AND** only the host with a configured Vision domain provisions its Vision certificate, inbound, Panel host, and NGINX route
 - **AND** the other host remains installable and its core protocol cases continue to pass
 
-#### Scenario: Worker dispatch is observed without the secret
+#### Scenario: Node dispatch is observed without the secret
 
-- **WHEN** the Master runs the real `gowave-auto.sh node add` that provisions the Worker
-- **THEN** the Master traces its own descendant exec calls with
+- **WHEN** the Panel runs the real `gowave-auto.sh node add` that provisions the Node
+- **THEN** the Panel traces its own descendant exec calls with
   `strace -f -v -s 32*PAGE_SIZE -e trace=execve,execveat`, and before reading that trace the
   observer proves on the same host that a sentinel after byte 32 survives in both an `execve`
   and an `execveat` record and that a 128-element argv arrives in order with its sentinel last
 - **AND** only a complete trace passes: every argv vector whole, the SSH client's own exec record
   present, and no `SECRET_KEY` in raw or encoded form in any argv
-- **AND** the trace is removed on the Master, so the `envp` strace printed never enters a report or a log
-- **AND** the observation covers the Master-side process tree only, not the remote Worker beyond the
+- **AND** the trace is removed on the Panel, so the `envp` strace printed never enters a report or a log
+- **AND** the observation covers the Panel-side process tree only, not the remote Node beyond the
   SSH boundary
 
 #### Scenario: Multi-Node deployment with one failed node and partial success
 
-- **GIVEN** a Multi-Node deployment with multiple Workers planned
-- **WHEN** one Worker fails onboarding while the Panel installation and another Worker succeed
-- **THEN** the Panel deployment and the successful Worker onboarding continue
-- **AND** the failed Worker is recorded with its target, phase and diagnostic reason
+- **GIVEN** a Multi-Node deployment with multiple Nodes planned
+- **WHEN** one Node fails onboarding while the Panel installation and another Node succeed
+- **THEN** the Panel deployment and the successful Node onboarding continue
+- **AND** the failed Node is recorded with its target, phase and diagnostic reason
 - **AND** the command exits with the partial-success code distinct from a failed Panel installation
 - **AND** the per-node summary distinguishes successful and failed nodes
 
-#### Scenario: The composed wizard corrects a duplicate cover domain and retries one Worker
+#### Scenario: The composed wizard corrects a duplicate cover domain and retries one Node
 
-- **GIVEN** a Multi-Node deployment whose Worker is registered and connected in the Panel
-- **WHEN** the interactive wizard reads a plan whose second Worker enters a cover domain the
-  plan already holds, onboards a batch in which that Worker fails and the registered one
+- **GIVEN** a Multi-Node deployment whose Node is registered and connected in the Panel
+- **WHEN** the interactive wizard reads a plan whose second Node enters a cover domain the
+  plan already holds, onboards a batch in which that Node fails and the registered one
   succeeds, and offers the selective retry
 - **THEN** only the repeated cover-domain prompt is asked again and every earlier answer survives
-- **AND** the successful Worker is printed as registered and verified only with the uuid the
+- **AND** the successful Node is printed as registered and verified only with the uuid the
   Panel's own node list answered for it
-- **AND** the failed Worker is recorded with its phase and diagnostic and the batch exits with
+- **AND** the failed Node is recorded with its phase and diagnostic and the batch exits with
   the partial-success code
-- **AND** the retry list names the failed Worker alone, only that node is onboarded again, and
+- **AND** the retry list names the failed Node alone, only that node is onboarded again, and
   the operator is returned to the menu
 - **AND** the Panel's node list is unchanged, because the plan was entered but never applied
 
@@ -104,24 +104,24 @@ The test framework MUST provide distinct Control, Master/Panel, and Worker roles
 - **GIVEN** a host where no GoWave Panel is installed, so the local health endpoint answers nothing
 - **WHEN** an add-node attempt is made
 - **THEN** the attempt reports the failed verification and that nodes are added only from the Panel host, and asks for no address
-- **AND** no Worker-side deployment is attempted, no credentials are transmitted, and no remote node mutation begins
+- **AND** no Node-side deployment is attempted, no credentials are transmitted, and no remote node mutation begins
 
 ### Requirement: Independent Panel-only acceptance topology
 
-The test framework MUST provide an isolated Panel-only topology that installs the Panel and the static camouflage site on one clean supported image through the repository's real `gowave-auto.sh install --panel-only` command, provisioning no traffic plane — no local node, no backend listener, no Vision inbound — and MUST verify the resulting host and Panel state through the real API.
+The test framework MUST provide an isolated Panel-only topology that installs the Panel and the Cover site on one clean supported image through the repository's real `gowave-auto.sh install --panel-only` command, provisioning no traffic plane — no local node, no backend listener, no Vision inbound — and MUST verify the resulting host and Panel state through the real API.
 
 #### Scenario: Panel-only clean installation
 
 - **WHEN** the Panel-only acceptance suite executes the documented `install --panel-only` command against a clean disposable target
-- **THEN** the host runs the Panel, NGINX and the static decoy while declaring no node unit, running no traffic-engine process and listening on neither of the two backend ports
-- **AND** the credentials file is root-owned with mode `0600`, exactly the Panel and camouflage lineages are issued, and the camouflage name answers with the static site instead of any product content
+- **THEN** the host runs the Panel, NGINX and the Cover site while declaring no node unit, running no traffic-engine process and listening on neither of the two backend ports
+- **AND** the credentials file is root-owned with mode `0600`, exactly the Panel and cover lineages are issued, and the cover name answers with the static site instead of any product content
 - **AND** the Panel API reports the mode's own end state — no host, node, config profile or internal squad — with the default user and a scoped API token present, while `state.json` names the mode, holds an empty node array and carries no local-node fields
 - **AND** the run records a machine-readable result and sanitized diagnostics
 
-#### Scenario: Panel-only Worker registration
+#### Scenario: Panel-only Node registration
 
-- **WHEN** the Panel-only Master registers a Worker through the real `gowave-auto.sh node add`
-- **THEN** the Panel holds one internal squad that allows an inbound, one host record per matching inbound whose `ALLOW_ONLY` squad list names the identifier `state.json` stored, and the registered Worker as its only node
+- **WHEN** the Panel-only Panel registers a Node through the real `gowave-auto.sh node add`
+- **THEN** the Panel holds one internal squad that allows an inbound, one host record per matching inbound whose `ALLOW_ONLY` squad list names the identifier `state.json` stored, and the registered Node as its only node
 - **AND** a host record carrying a null squad entry either is refused by the Panel with the host count unchanged, or is stored without naming that identifier, and the probe removes whatever it created
 
 #### Scenario: Add-node refused by Panel API verification failure
@@ -129,7 +129,7 @@ The test framework MUST provide an isolated Panel-only topology that installs th
 - **GIVEN** a host where no GoWave Panel is installed, so the local health endpoint answers nothing
 - **WHEN** an add-node attempt is made
 - **THEN** the attempt reports the failed verification and that nodes are added only from the Panel host, and asks for no address
-- **AND** no Worker-side deployment is attempted, no credentials are transmitted, and no remote node mutation begins
+- **AND** no Node-side deployment is attempted, no credentials are transmitted, and no remote node mutation begins
 
 ### Requirement: Real Panel subscription lifecycle
 
@@ -206,7 +206,7 @@ The framework MUST use both actual supported client engines (Xray and Mihomo) an
 - **WHEN** the harness consumes the Panel-issued Xray JSON subscription to build a runnable Xray client configuration, or Mihomo loads the Panel-issued Mihomo YAML subscription, and the client connects using a supported inbound
 - **THEN** it transfers a unique payload through the intended inbound
 - **AND** the controlled external endpoint records the exact request ID and payload
-- **AND** the evidence proves that traffic egressed from the intended Master or Worker node
+- **AND** the evidence proves that traffic egressed from the intended Panel or Node
 - **AND** client exit status alone is not accepted as proof of successful traffic
 
 #### Scenario: Prohibited destination remains inaccessible
@@ -246,33 +246,33 @@ The framework MUST provide controlled DNS and ACME fixtures. Certificate issuanc
 - **AND** the previous working service state is independently verified where rollback is promised
 - **AND** the result is not classified as PASS unless the expected state is independently verified
 
-### Requirement: Camouflage decoy and certificate lineage
+### Requirement: Cover site and certificate lineage
 
-Every installed host MUST serve the camouflage decoy. The Master's cover apex MUST be the selected name, never a suffix guess, and a deployment that selects none MUST infer none. A Worker MUST own no apex: it serves its camouflage site under its own camouflage name, which is also its REALITY SNI. Each name used MUST resolve to its host, reach that host's camouflage listener, serve the rendered site and be covered by its REALITY lineage.
+Every installed host MUST serve the cover site. The Panel's cover domain MUST be the selected name, never a suffix guess, and a deployment that selects none MUST infer none. A Node MUST own no Cover domain: it serves its cover site under its own cover name, which is also its REALITY SNI. Each name used MUST resolve to its host, reach that host's cover listener, serve the rendered site and be covered by its REALITY lineage.
 
-#### Scenario: Decoy renders for the apex each role owns
+#### Scenario: Cover renders for the cover domain each role owns
 
-- **GIVEN** the Master's selected cover apex and its optional `www` alias resolving to the Master's IPv4 address, and a Worker whose own camouflage and REALITY names resolve to it
+- **GIVEN** the Panel's selected cover domain and its optional `www` alias resolving to the Panel's IPv4 address, and a Node whose own cover and REALITY names resolve to it
 - **WHEN** the operator completes installation or a domain change
-- **THEN** the case reports the name each role decided — the Master's selection, and for the Worker only its own camouflage name — and never a first-two-label guess or an apex the role does not own
+- **THEN** the case reports the name each role decided — the Panel's selection, and for the Node only its own cover name — and never a first-two-label guess or a Cover domain the role does not own
 - **AND** the cover site contains the expected `*.html`, `*.css`, and `*.svg` assets with that name's brand and no surviving `{{` placeholder
-- **AND** the Master's apex and `www` SNI terminate on the loopback decoy listener while every VPN SNI keeps its own route, and the Worker's camouflage name terminates on its own decoy
-- **AND** the decoy listener is unreachable from client networks and exposes no Panel, API, or management path
+- **AND** the Panel's Cover domain and `www` SNI terminate on the loopback cover listener while every VPN SNI keeps its own route, and the Node's cover name terminates on its own cover
+- **AND** the cover listener is unreachable from client networks and exposes no Panel, API, or management path
 
 #### Scenario: Unresolvable cover names block rendering
 
-- **GIVEN** a selected apex that is not a fully qualified domain name, a selected apex equal to the Panel's own name, or either the apex or `www.<apex>` not resolving to the Master's IPv4 address
-- **WHEN** the operator attempts to install or re-render the decoy
+- **GIVEN** a selected Cover domain that is not a fully qualified domain name, a selected Cover domain equal to the Panel's own name, or either the Cover domain or `www.<cover_domain>` not resolving to the Panel's IPv4 address
+- **WHEN** the operator attempts to install or re-render the cover
 - **THEN** it refuses before issuing the lineage and reports the reason, naming the records that did not resolve
-- **AND** no partial decoy configuration or stale `sites-enabled` entry remains
-- **AND** a Worker claims neither half of that apex and holds no lineage naming either, so the refusal cannot be answered by issuing the Master's names on the Worker
+- **AND** no partial cover configuration or stale `sites-enabled` entry remains
+- **AND** a Node claims neither half of that Cover domain and holds no lineage naming either, so the refusal cannot be answered by issuing the Panel's names on the Node
 
-#### Scenario: Worker keeps its decoy and ACME route
+#### Scenario: Node keeps its cover and ACME route
 
-- **GIVEN** a provisioned Worker host
-- **WHEN** the Worker is installed, restarted, or reconfigured
-- **THEN** its port 80 ACME vhost remains reachable for renewal, redirects its own primary, camouflage and Vision names to HTTPS, and refuses every other host
-- **AND** its decoy listener and SNI routes are unchanged unless the domain actually changed
+- **GIVEN** a provisioned Node host
+- **WHEN** the Node is installed, restarted, or reconfigured
+- **THEN** its port 80 ACME vhost remains reachable for renewal, redirects its own primary, cover and Vision names to HTTPS, and refuses every other host
+- **AND** its cover listener and SNI routes are unchanged unless the domain actually changed
 
 ### Requirement: Private test CA trust for both client engines
 
@@ -287,45 +287,45 @@ Certificates issued by the local ACME fixture MUST be trusted by both client eng
 
 ### Requirement: Non-bypassable node egress attribution
 
-The framework MUST isolate client ingress, management, and node-egress networks. Trusted/untrusted clients and Control MUST NOT share the external fixture's node-egress network. Master and Worker MUST have distinct observable egress identities, and the external fixture MUST accept product traffic only from that network.
+The framework MUST isolate client ingress, management, and node-egress networks. Trusted/untrusted clients and Control MUST NOT share the external fixture's node-egress network. Panel and Node MUST have distinct observable egress identities, and the external fixture MUST accept product traffic only from that network.
 
-#### Scenario: Worker data-plane traffic cannot bypass Worker
+#### Scenario: Node data-plane traffic cannot bypass Node
 
-- **WHEN** a client sends a payload through a Worker-issued inbound
-- **THEN** the external fixture receives the exact payload with the expected Worker source identity
+- **WHEN** a client sends a payload through a Node-issued inbound
+- **THEN** the external fixture receives the exact payload with the expected Node source identity
 - **AND** direct client-to-fixture and Control-to-fixture connections are denied
-- **AND** Master-originated egress for a Worker-targeted case is rejected as incorrect attribution
+- **AND** Panel-originated egress for a Node-targeted case is rejected as incorrect attribution
 - **AND** a client-supplied path marker without matching network-source evidence is insufficient for PASS
 
-### Requirement: Podman-only Master address selection for Worker provisioning
+### Requirement: Podman-only Panel address selection for Node provisioning
 
-The Podman adapter MUST invoke the real `gowave-auto.sh node add` command and use a validated Master address from the run-scoped management network. The override MUST require explicit Podman test-mode opt-in and MUST be rejected outside that mode. Live VPS target checks and the real SSH, firewall, Panel API, and Worker installation paths MUST remain unchanged.
+The Podman adapter MUST invoke the real `gowave-auto.sh node add` command and use a validated Panel address from the run-scoped management network. The override MUST require explicit Podman test-mode opt-in and MUST be rejected outside that mode. Live VPS target checks and the real SSH, firewall, Panel API, and Node installation paths MUST remain unchanged.
 
-#### Scenario: Worker provisioning uses the actual private Master address
+#### Scenario: Node provisioning uses the actual private Panel address
 
-- **GIVEN** Master and Worker are attached to a run-scoped Podman management network
-- **WHEN** the suite invokes the real `gowave-auto.sh node add` from Master with the Podman-only address override
-- **THEN** the operator uses the verified Master address reachable by Worker for its firewall allow rule
-- **AND** the Worker observes that same source address on the real mTLS connection
+- **GIVEN** Panel and Node are attached to a run-scoped Podman management network
+- **WHEN** the suite invokes the real `gowave-auto.sh node add` from Panel with the Podman-only address override
+- **THEN** the operator uses the verified Panel address reachable by Node for its firewall allow rule
+- **AND** the Node observes that same source address on the real mTLS connection
 - **AND** public IP echo services are not required for this Podman case
-- **AND** the override is rejected when the Podman test-mode opt-in is absent or the address is not assigned to Master on that network
+- **AND** the override is rejected when the Podman test-mode opt-in is absent or the address is not assigned to Panel on that network
 
 ### Requirement: Fail-closed local ACME test mode
 
-Both Master and Worker scripts MUST accept a local ACME fixture only under an explicit test-only opt-in. The fixture endpoint and CA MUST be pinned; the production/Staging allowlist and default MUST remain unchanged, and arbitrary ACME URLs MUST remain rejected.
+Both Panel and Node scripts MUST accept a local ACME fixture only under an explicit test-only opt-in. The fixture endpoint and CA MUST be pinned; the production/Staging allowlist and default MUST remain unchanged, and arbitrary ACME URLs MUST remain rejected.
 
 #### Scenario: Pebble endpoint is rejected outside test mode
 
 - **GIVEN** the test-only ACME opt-in is absent or disabled
 - **WHEN** the operator is configured with the Pebble directory URL or any arbitrary ACME URL
-- **THEN** both Master and Worker validation reject the URL before certificate issuance
+- **THEN** both Panel and Node validation reject the URL before certificate issuance
 - **AND** the existing Let's Encrypt Staging/Production allowlist and default behavior remain unchanged
 
 #### Scenario: Arbitrary ACME URL is rejected inside test mode
 
 - **GIVEN** the test-only ACME opt-in is enabled
 - **WHEN** the operator is configured with a directory URL other than the exact pinned fixture endpoint
-- **THEN** Master and Worker reject the URL before any ACME request
+- **THEN** Panel and Node reject the URL before any ACME request
 
 ### Requirement: Security and network isolation verification
 
@@ -333,13 +333,13 @@ The framework MUST test SSH trust, mTLS authentication, and network policy from 
 
 #### Scenario: Unauthorized management access
 
-- **WHEN** an untrusted client attempts SSH or management-plane access to the Worker
+- **WHEN** an untrusted client attempts SSH or management-plane access to the Node
 - **THEN** the connection is denied
 - **AND** an allowed management client continues to connect using the configured trust material
 
 #### Scenario: SSH host-key pinning rejects mismatch and supports rotation
 
-- **GIVEN** the Control-to-Master or Master-to-Worker SSH connection uses a pinned host key
+- **GIVEN** the Control-to-Panel or Panel-to-Node SSH connection uses a pinned host key
 - **WHEN** the peer presents a different key without an authorized rotation procedure
 - **THEN** the SSH operation fails before executing a remote command
 - **AND** after the expected key is rotated through an explicit trust-update step, the new key is accepted and the old key is rejected
@@ -347,19 +347,19 @@ The framework MUST test SSH trust, mTLS authentication, and network policy from 
 #### Scenario: mTLS rejects invalid client certificates
 
 - **WHEN** the caller presents a missing, untrusted, or expired client certificate
-- **THEN** the Worker rejects the TLS handshake before the application handler
+- **THEN** the Node rejects the TLS handshake before the application handler
 - **AND** a valid replacement certificate restores the authorized path
 - **AND** certificate revocation is tested only when the deployed trust mechanism actually enforces CRL/OCSP or an equivalent denylist; otherwise the revocation case is NOT_APPLICABLE with the mechanism limitation recorded
 
 ### Requirement: Lifecycle recovery acceptance
 
-The framework MUST exercise Panel and Worker backup/restore through the product's supported interfaces and the currently exposed stable-to-dev channel update (`gowave-auto.sh channel dev`) with its real snapshot rollback. It MUST NOT invent a general version-upgrade or downgrade interface that the product does not expose. The current dev-to-stable transition is NOT_APPLICABLE unless a separately documented migration/downgrade contract establishes that it is safe.
+The framework MUST exercise Panel and Node backup/restore through the product's supported interfaces and the currently exposed stable-to-dev channel update (`gowave-auto.sh channel dev`) with its real snapshot rollback. It MUST NOT invent a general version-upgrade or downgrade interface that the product does not expose. The current dev-to-stable transition is NOT_APPLICABLE unless a separately documented migration/downgrade contract establishes that it is safe.
 
-#### Scenario: Restore Panel and Worker backups
+#### Scenario: Restore Panel and Node backups
 
-- **WHEN** a valid Panel archive and a valid Worker Node archive are restored to their respective compatible targets after real operator provisioning
-- **THEN** the Panel database, environment, state, managed NGINX/ACME data, and Worker environment are restored according to the archive type contract
-- **AND** the Worker returns to the expected registered/healthy state
+- **WHEN** a valid Panel archive and a valid Node archive are restored to their respective compatible targets after real operator provisioning
+- **THEN** the Panel database, environment, state, managed NGINX/ACME data, and Node environment are restored according to the archive type contract
+- **AND** the Node returns to the expected registered/healthy state
 - **AND** a real Xray client and a real Mihomo client can use the restored subscriptions and transfer payloads
 
 #### Scenario: Failed channel update rolls back
@@ -370,11 +370,11 @@ The framework MUST exercise Panel and Worker backup/restore through the product'
 
 ### Requirement: Backup archive confidentiality
 
-The framework MUST treat Panel and Worker backup archives as secret-bearing files. The current archive formats are unencrypted and contain credentials and/or private material. Archives MUST remain in a run-private ephemeral volume with restrictive permissions and MUST NOT be uploaded to CI artifacts, attached to reports, or printed to logs. Only sanitized metadata, checksums, and independent restore assertions may be exported.
+The framework MUST treat Panel and Node backup archives as secret-bearing files. The current archive formats are unencrypted and contain credentials and/or private material. Archives MUST remain in a run-private ephemeral volume with restrictive permissions and MUST NOT be uploaded to CI artifacts, attached to reports, or printed to logs. Only sanitized metadata, checksums, and independent restore assertions may be exported.
 
 #### Scenario: Backup archives are excluded from exported evidence
 
-- **WHEN** Panel and Worker backup archives are created during a test run
+- **WHEN** Panel and Node backup archives are created during a test run
 - **THEN** they remain mode-restricted in run-private storage
 - **AND** no archive bytes or embedded credentials/private keys appear in CI artifacts, reports, or logs
 - **AND** cleanup removes the run-private archive storage
@@ -383,11 +383,11 @@ The framework MUST treat Panel and Worker backup archives as secret-bearing file
 
 The framework MUST support deterministic injection of dependency, network, service, filesystem, and process failures.
 
-#### Scenario: Recovery after Worker outage
+#### Scenario: Recovery after Node outage
 
-- **WHEN** the Worker is stopped or isolated during an established test
+- **WHEN** the Node is stopped or isolated during an established test
 - **THEN** the expected degraded behavior is observed
-- **AND** after the fault is removed, the Worker returns to the expected healthy state and client traffic succeeds again
+- **AND** after the fault is removed, the Node returns to the expected healthy state and client traffic succeeds again
 
 #### Scenario: Interrupted operator execution
 
@@ -450,7 +450,7 @@ A container command ceiling MUST be sized to the work it bounds and MUST be capp
 
 ### Requirement: Coverage completeness and error paths
 
-The framework MUST keep a checked-in inventory mapping every in-scope behavior to at least one case, and each behavior's error paths MUST be exercised. The inventory MUST cover installation, provisioning, subscription representations, data plane, decoy, TLS/DNS/ACME, network policy, lifecycle, and failure injection. The audit MUST fail when a behavior has no case or a case maps to no behavior, and shared contracts with the live acceptance capability MUST be asserted identically.
+The framework MUST keep a checked-in inventory mapping every in-scope behavior to at least one case, and each behavior's error paths MUST be exercised. The inventory MUST cover installation, provisioning, subscription representations, data plane, cover, TLS/DNS/ACME, network policy, lifecycle, and failure injection. The audit MUST fail when a behavior has no case or a case maps to no behavior, and shared contracts with the live acceptance capability MUST be asserted identically.
 
 #### Scenario: Unmapped behavior or orphan case fails the audit
 
@@ -751,13 +751,13 @@ An acceptance probe that reads live subscription or provisioning payloads SHALL 
 - **WHEN** the probe's test runs
 - **THEN** it searches the probe's own output for sentinel and unknown credential values and fails on any occurrence
 
-### Requirement: Worker configuration is read through the Node's own interface
+### Requirement: Node configuration is read through the Node's own interface
 
 A case that asserts the configuration a Node applied SHALL read it from an interface the installed Node provides, name the interface in its evidence, and fall back to an on-disk layout only when the installed release publishes none. A path the case remembers SHALL NOT be the only place it looks.
 
 #### Scenario: The applied configuration is the one the Node activated
 
-- **WHEN** a case compares the Panel's assignment with the configuration a Worker applied
+- **WHEN** a case compares the Panel's assignment with the configuration a Node applied
 - **THEN** it reads the configuration the Node holds for its running Xray core, and its evidence names the interface that answered
 
 #### Scenario: A release that keeps no configuration file is still measured
@@ -792,12 +792,12 @@ A case that reports a failed attempt as having changed nothing SHALL compare the
 The harness SHALL verify managed HTTP log confidentiality and positive refusal evidence against records emitted on installed hosts. It SHALL export only explicitly allowed diagnostic fields, not raw journal messages, logs or diagnostic command transcripts.
 
 #### Scenario: Refused subscription targets leave safe evidence
-- **WHEN** `SUB-EDGE-BAD` sends each existing invalid subscription target through the public Master edge
-- **THEN** each connection closes without a response and a new safe refusal record is found in the corresponding probe window on that Master.
+- **WHEN** `SUB-EDGE-BAD` sends each existing invalid subscription target through the public Panel edge
+- **THEN** each connection closes without a response and a new safe refusal record is found in the corresponding probe window on that Panel.
 - **AND** neither the rejected targets nor the served subscription identifier appear in the sampled request logs.
 
 #### Scenario: HTTP log confidentiality checks cover success and failure
-- **WHEN** disposable Master and Worker listeners process successful, refused and error-producing requests with distinct synthetic request markers
+- **WHEN** disposable Panel and Node listeners process successful, refused and error-producing requests with distinct synthetic request markers
 - **THEN** the harness scans new HTTP access and error records at the emitting host, including journal output, for those markers and publishes only safe match counts, observed outcomes and sample boundaries.
 - **AND** the coverage includes port 80, primary HTTPS and managed cover listeners, with Vision fallback exercised where enabled; missing or truncated evidence cannot pass.
 
@@ -806,7 +806,7 @@ The harness SHALL verify managed HTTP log confidentiality and positive refusal e
 - **THEN** the exported diagnostics and enclosing results contain only explicitly allowed fields and no raw text or markers, including when a diagnostic command fails.
 
 ### Requirement: Default Hysteria2 installation and rollback are observable
-Acceptance SHALL verify Hysteria2 through the installer on All-in-One and Worker, including without Vision. It SHALL verify certificate renewal, role isolation and failure compensation using observations from the node, Panel, firewall and client.
+Acceptance SHALL verify Hysteria2 through the installer on All-in-One and Node, including without Vision. It SHALL verify certificate renewal, role isolation and failure compensation using observations from the node, Panel, firewall and client.
 
 #### Scenario: Fresh nodes support both traffic planes without Vision
 - **WHEN** the installer creates traffic nodes without Vision

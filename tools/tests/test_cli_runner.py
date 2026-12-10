@@ -44,13 +44,13 @@ class TestCLIRunnerAndIntegration(unittest.TestCase):
         }
         arguments = {
             "tools_ok": True,
-            "master_trust_ok": True,
-            "worker_trust_ok": True,
+            "panel_trust_ok": True,
+            "node_trust_ok": True,
             "dns_ok": True,
-            "master_root_ok": True,
-            "worker_root_ok": True,
-            "master_baseline": baseline,
-            "worker_baseline": baseline,
+            "panel_root_ok": True,
+            "node_root_ok": True,
+            "panel_baseline": baseline,
+            "node_baseline": baseline,
         }
         arguments.update(overrides)
         return evaluate_preflight_eligibility(config, **arguments)
@@ -69,7 +69,7 @@ class TestCLIRunnerAndIntegration(unittest.TestCase):
         self.assertIsNone(ACME_MODE_URLS.get("http://arbitrary-acme.org"))
 
     def test_config_fingerprint_covers_all_parsed_values(self):
-        base = {"MASTER_IP": "93.184.216.34", "GOWAVE_PANEL_VERSION": "latest",
+        base = {"PANEL_IP": "93.184.216.34", "GOWAVE_PANEL_VERSION": "latest",
                 "XRAY_SERVER_VERSION": "latest", "TEST_NEGATIVE_SUITE": True}
         original = SimpleNamespace(values=dict(base))
         reordered = SimpleNamespace(values=dict(reversed(list(base.items()))))
@@ -80,29 +80,29 @@ class TestCLIRunnerAndIntegration(unittest.TestCase):
 
     def test_preflight_supports_independent_vision_topologies(self):
         topologies = (
-            ("master-vision.example.com", None, True),
-            (None, "worker-vision.example.com", True),
+            ("panel-vision.example.com", None, True),
+            (None, "node-vision.example.com", True),
             (None, None, False),
         )
-        for master_domain, worker_domain, requested in topologies:
-            with self.subTest(master=master_domain, worker=worker_domain):
+        for panel_domain, node_domain, requested in topologies:
+            with self.subTest(panel=panel_domain, node=node_domain):
                 result = self._evaluate_preflight(SimpleNamespace(
-                    master_vision_domain=master_domain,
-                    worker_vision_domain=worker_domain,
+                    panel_vision_domain=panel_domain,
+                    node_vision_domain=node_domain,
                 ))
                 self.assertEqual(result["status"], "PASS")
                 self.assertEqual(result["vision_requested"], requested)
                 self.assertTrue(result["vision_supported"])
 
     def test_preflight_fails_closed_when_any_required_prerequisite_fails(self):
-        config = SimpleNamespace(master_vision_domain=None, worker_vision_domain=None)
+        config = SimpleNamespace(panel_vision_domain=None, node_vision_domain=None)
         required_gates = (
             "tools_ok",
-            "master_trust_ok",
-            "worker_trust_ok",
+            "panel_trust_ok",
+            "node_trust_ok",
             "dns_ok",
-            "master_root_ok",
-            "worker_root_ok",
+            "panel_root_ok",
+            "node_root_ok",
         )
         for gate in required_gates:
             with self.subTest(gate=gate):
@@ -110,13 +110,13 @@ class TestCLIRunnerAndIntegration(unittest.TestCase):
                 self.assertEqual(result["status"], "FAIL")
 
     def test_preflight_fails_closed_when_either_host_is_not_disposable(self):
-        config = SimpleNamespace(master_vision_domain=None, worker_vision_domain=None)
+        config = SimpleNamespace(panel_vision_domain=None, node_vision_domain=None)
         occupied_baseline = {
             "existing_gowave_dirs": ["/opt/gowave"],
             "running_services": ["ssh.service"],
             "listening_ports": [22],
         }
-        for host in ("master", "worker"):
+        for host in ("panel", "node"):
             with self.subTest(host=host):
                 result = self._evaluate_preflight(
                     config, **{f"{host}_baseline": occupied_baseline}
@@ -137,13 +137,13 @@ class TestCLIRunnerAndIntegration(unittest.TestCase):
         self.assertIn("getpass.getpass", operator)
         self.assertIn("Type the complete fingerprint to confirm this host", operator)
         self.assertIn("systemctl enable --now", operator)
-        self.assertNotIn("MASTER_SSH_PASSWORD", operator)
-        self.assertNotIn("WORKER_SSH_PASSWORD", operator)
+        self.assertNotIn("PANEL_SSH_PASSWORD", operator)
+        self.assertNotIn("NODE_SSH_PASSWORD", operator)
 
     def test_non_vision_preflight_passes_with_integrated_pair_lock(self):
         config = SimpleNamespace(
-            master_vision_domain=None,
-            worker_vision_domain=None,
+            panel_vision_domain=None,
+            node_vision_domain=None,
         )
         result = self._evaluate_preflight(config)
         self.assertEqual(result["status"], "PASS")
@@ -161,7 +161,7 @@ class TestCLIRunnerAndIntegration(unittest.TestCase):
         state = {
             "test_run_id": "run-test-1",
             "repository_commit": "abcdef123456",
-            "config_fingerprint": {"master_ip": "198.51.100.1", "worker_ip": "198.51.100.2"},
+            "config_fingerprint": {"panel_ip": "198.51.100.1", "node_ip": "198.51.100.2"},
             "results": {"preflight": {"status": "PASS"}},
             "overall": "RUNNING",
         }
@@ -198,7 +198,7 @@ class TestCLIRunnerAndIntegration(unittest.TestCase):
         # A public echo service reports a carrier-NAT address that never reaches the VPS,
         # so the traffic phase must resolve the source from the targets' SSH sessions.
         source = (REPO_ROOT / "tools" / "test_live_vps.py").read_text(encoding="utf-8")
-        self.assertIn("resolve_attribution_source(master_ssh, worker_ssh)", source)
+        self.assertIn("resolve_attribution_sources(\n                panel_ssh, node_ssh", source)
         self.assertNotIn("control_egress_ip", source)
 
     def test_report_builder_fails_closed_on_missing_phase_and_case_status(self):
@@ -206,16 +206,16 @@ class TestCLIRunnerAndIntegration(unittest.TestCase):
             "results": {
                 "verify": {},
                 "traffic": {
-                    "xray_results": [{"tag": "xray-master"}],
-                    "mihomo_results": {"results": [{"proxy": "mihomo-worker"}]},
+                    "xray_results": [{"tag": "xray-panel"}],
+                    "mihomo_results": {"results": [{"proxy": "mihomo-node"}]},
                 },
                 "negative": {"scenarios": [{"id": "NEG-01"}]},
             }
         })
         by_name = {case["name"]: case for case in cases}
         self.assertEqual(by_name["phase_verify"]["status"], "INCOMPLETE")
-        self.assertEqual(by_name["traffic_xray_xray-master"]["status"], "INCOMPLETE")
-        self.assertEqual(by_name["traffic_mihomo_mihomo-worker"]["status"], "INCOMPLETE")
+        self.assertEqual(by_name["traffic_xray_xray-panel"]["status"], "INCOMPLETE")
+        self.assertEqual(by_name["traffic_mihomo_mihomo-node"]["status"], "INCOMPLETE")
         self.assertEqual(by_name["negative_NEG-01"]["status"], "INCOMPLETE")
 
     def test_report_builder_uses_mihomo_proxy_name_instead_of_unknown(self):
@@ -223,16 +223,16 @@ class TestCLIRunnerAndIntegration(unittest.TestCase):
             "results": {
                 "traffic": {
                     "status": "PASS",
-                    "xray_results": [{"tag": "master-reality", "status": "PASS"}],
+                    "xray_results": [{"tag": "panel-reality", "status": "PASS"}],
                     "mihomo_results": {
                         "status": "PASS",
-                        "results": [{"proxy": "worker-vision", "status": "PASS"}],
+                        "results": [{"proxy": "node-vision", "status": "PASS"}],
                     },
                 }
             }
         })
         names = {case["name"] for case in cases}
-        self.assertIn("traffic_mihomo_worker-vision", names)
+        self.assertIn("traffic_mihomo_node-vision", names)
         self.assertNotIn("traffic_mihomo_unknown", names)
 
 

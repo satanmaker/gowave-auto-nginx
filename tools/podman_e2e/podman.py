@@ -319,7 +319,7 @@ class Podman:
             timeout=operation_timeout(self.context, BUILD_CEILING_SECONDS, f"podman build {tag}"),
         )
         # A kept or adopted run must leave the tag behind: the container a later
-        # case starts (a secondary Worker, an on-demand engine client) is looked
+        # case starts (a secondary Node, an on-demand engine client) is looked
         # up by this tag, and removing it at exit would leave a cell that looks
         # alive and cannot be extended.
         if not getattr(self.context, "keep_resources", False):

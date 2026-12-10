@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# gowave-node-auto.sh - Distributed Edge Worker Deployment and Hardening Orchestrator
+# gowave-node-auto.sh - Distributed Edge Node Deployment and Hardening Orchestrator
 set -Eeuo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -184,10 +184,10 @@ check_acme_lineage() {
 # select_acme_lineage NAME TARGET_SERVER [LETSENCRYPT_ROOT]
 #
 # Print the live directory of a lineage that already covers NAME, or nothing when
-# the name has to be issued one of its own. A Worker in a shared zone is often
+# the name has to be issued one of its own. A Node in a shared zone is often
 # left with a suffixed lineage (`cover2.example.net-0001`); asking certbot for the
 # plain name would issue a second lineage beside it, and the vhost would then
-# serve whichever one its path happened to name. Adoption follows the Master's
+# serve whichever one its path happened to name. Adoption follows the Panel's
 # rules so both roles read the same tree the same way: the renewal config must
 # name TARGET_SERVER, the certificate must not be expired, and it must cover
 # NAME; the exact-name lineage is tried first, the rest in directory order.
@@ -775,10 +775,10 @@ verify_deploy_hook_preflight() {
     return 0
 }
 
-worker_mutation_targets() {
+node_mutation_targets() {
     # The paths this install creates and its rollback removes. A path that is
     # already here is only touched when the ownership record names it.
-    cat <<'WORKER_TARGETS'
+    cat <<'NODE_TARGETS'
 /etc/systemd/system/gowave-node.service
 /etc/systemd/system/gowave-node.service.d
 /etc/systemd/system/remnanode.service
@@ -787,33 +787,33 @@ worker_mutation_targets() {
 /opt/remnanode
 /usr/local/bin/gowave-node
 /usr/local/bin/xray
-/etc/nginx/conf.d/00-worker-acme-challenge.conf
-/etc/nginx/conf.d/00-bootstrap-worker-acme.conf
-/etc/nginx/conf.d/00-gowave-worker-log-formats.conf
-/etc/nginx/conf.d/gowave-worker-https.conf
-/etc/nginx/conf.d/gowave-worker-decoy.conf
-/etc/nginx/conf.d/gowave-worker-vision-fallback.conf
-/etc/nginx/stream-enabled/gowave-worker-stream.conf
+/etc/nginx/conf.d/00-node-acme-challenge.conf
+/etc/nginx/conf.d/00-bootstrap-node-acme.conf
+/etc/nginx/conf.d/00-gowave-node-log-formats.conf
+/etc/nginx/conf.d/gowave-node-https.conf
+/etc/nginx/conf.d/gowave-node-cover.conf
+/etc/nginx/conf.d/gowave-node-vision-fallback.conf
+/etc/nginx/stream-enabled/gowave-node-stream.conf
 /var/www/gowave-acme
 /var/www/gowave-auto-nginx/cover-reality
-WORKER_TARGETS
+NODE_TARGETS
 }
 
-worker_ownership_record() {
+node_ownership_record() {
     local base="${1:-/var/lib/gowave-auto-nginx}"
     # "/" is the host itself, where the state root is the product's own.
     [[ "$base" == "/" ]] && base="/var/lib/gowave-auto-nginx"
-    printf '%s\n' "$base/worker-install-ownership.json"
+    printf '%s\n' "$base/node-install-ownership.json"
 }
 
-verify_worker_mutation_targets_preflight() {
+verify_node_mutation_targets_preflight() {
     # The root and the record are arguments so a test can drive this guard over
     # a directory it owns; the install passes neither and gets the host.
     local root="${1:-/}"
-    local record="${2:-$(worker_ownership_record "$root")}"
+    local record="${2:-$(node_ownership_record "$root")}"
     local targets
-    targets=$(worker_mutation_targets)
-    python3 - "$root" "$record" "$targets" <<'WORKER_PREFLIGHT_PY'
+    targets=$(node_mutation_targets)
+    python3 - "$root" "$record" "$targets" <<'NODE_PREFLIGHT_PY'
 import hashlib
 import json
 import os
@@ -837,7 +837,7 @@ def digest(path):
 
 def refuse(path, what):
     print(
-        "Error: Pre-existing unowned Worker " + what + " " + path + ". Refusing to "
+        "Error: Pre-existing unowned Node " + what + " " + path + ". Refusing to "
         "overwrite or remove an unmanaged host resource.",
         file=sys.stderr,
     )
@@ -847,23 +847,23 @@ def refuse(path, what):
 recorded = {}
 if os.path.lexists(record):
     if os.path.islink(record) or not os.path.isfile(record):
-        print("Error: Worker ownership record " + record + " is not a regular file.", file=sys.stderr)
+        print("Error: Node ownership record " + record + " is not a regular file.", file=sys.stderr)
         raise SystemExit(1)
     try:
         with open(record, "r", encoding="utf-8") as stream:
             data = json.load(stream)
     except Exception:
-        print("Error: Worker ownership record " + record + " is not readable JSON.", file=sys.stderr)
+        print("Error: Node ownership record " + record + " is not readable JSON.", file=sys.stderr)
         raise SystemExit(1)
     if not isinstance(data, dict) or data.get("created_by_tx") is not True:
         print(
-            "Error: Worker ownership record " + record + " does not claim this product created anything.",
+            "Error: Node ownership record " + record + " does not claim this product created anything.",
             file=sys.stderr,
         )
         raise SystemExit(1)
     recorded = data.get("targets")
     if not isinstance(recorded, dict):
-        print("Error: Worker ownership record " + record + " names no targets.", file=sys.stderr)
+        print("Error: Node ownership record " + record + " names no targets.", file=sys.stderr)
         raise SystemExit(1)
 
 for target in targets:
@@ -872,7 +872,7 @@ for target in targets:
         continue
     entry = recorded.get(target)
     if os.path.islink(path):
-        # The upstream installer links the Worker binary into /usr/local/bin,
+        # The upstream installer links the Node binary into /usr/local/bin,
         # so a link this install wrote is adopted by the target it recorded.
         # Any other link stays foreign even when its target holds our bytes.
         if isinstance(entry, dict) and entry.get("kind") == "symlink" and entry.get("target") == os.readlink(path):
@@ -896,15 +896,15 @@ for target in targets:
     if os.environ.get("GOWAVE_ADOPT_UNOWNED") == "1":
         continue
     refuse(path, "file")
-WORKER_PREFLIGHT_PY
+NODE_PREFLIGHT_PY
 }
 
-record_worker_mutation_targets() {
+record_node_mutation_targets() {
     local root="${1:-/}"
-    local record="${2:-$(worker_ownership_record "$root")}"
+    local record="${2:-$(node_ownership_record "$root")}"
     local targets
-    targets=$(worker_mutation_targets)
-    python3 - "$root" "$record" "$targets" <<'WORKER_RECORD_PY'
+    targets=$(node_mutation_targets)
+    python3 - "$root" "$record" "$targets" <<'NODE_RECORD_PY'
 import hashlib
 import json
 import os
@@ -942,7 +942,7 @@ for target in targets:
 
 directory = os.path.dirname(record) or "."
 os.makedirs(directory, mode=0o700, exist_ok=True)
-handle, temporary = tempfile.mkstemp(dir=directory, prefix=".worker-ownership.", suffix=".tmp")
+handle, temporary = tempfile.mkstemp(dir=directory, prefix=".node-ownership.", suffix=".tmp")
 try:
     os.fchmod(handle, 0o600)
     with os.fdopen(handle, "w", encoding="utf-8") as stream:
@@ -962,7 +962,7 @@ try:
     os.fsync(directory_handle)
 finally:
     os.close(directory_handle)
-WORKER_RECORD_PY
+NODE_RECORD_PY
 }
 
 firewall_before_image() {
@@ -1246,7 +1246,7 @@ restore_firewall_before_image() {
     firewall_image restore "${1:-/}" "${2:-$(firewall_before_image)}"
 }
 
-worker_targets_before_image() {
+node_targets_before_image() {
     # Per transaction, beside the ACME snapshot and the firewall image: what
     # every inventoried path held before this transaction touched it. The
     # recovery root is removed by remote_finalize after a verified install, so
@@ -1255,13 +1255,13 @@ worker_targets_before_image() {
     local root="${1:-/var/lib/gowave-auto-nginx}"
     local transaction="${2:-${ACME_TX_ID:-}}"
     if [[ -z "$transaction" ]]; then
-        printf '%s\n' "$root/worker-targets-before-image"
+        printf '%s\n' "$root/node-targets-before-image"
         return 0
     fi
-    printf '%s\n' "$root/recovery/$transaction/worker-targets-before-image"
+    printf '%s\n' "$root/recovery/$transaction/node-targets-before-image"
 }
 
-worker_targets_image() {
+node_targets_image() {
     # The state of every inventoried path before this transaction wrote it, and
     # the way back to that state. A created path is removed only while it is
     # still what this install wrote — the ownership record is the proof — and a
@@ -1271,18 +1271,18 @@ worker_targets_image() {
     # the rollback script once; a test refuses the tree if the copies drift.
     local action="${1:-}"
     local root="${2:-/}"
-    local image="${3:-$(worker_targets_before_image)}"
-    local record="${4:-$(worker_ownership_record "$root")}"
+    local image="${3:-$(node_targets_before_image)}"
+    local record="${4:-$(node_ownership_record "$root")}"
     case "$action" in
         capture|restore) ;;
         *)
-            echo "Error: worker_targets_image needs capture or restore, not '$action'." >&2
+            echo "Error: node_targets_image needs capture or restore, not '$action'." >&2
             return 2
             ;;
     esac
     local targets
-    targets=$(worker_mutation_targets)
-    python3 - "$root" "$image" "$action" "$record" "$targets" <<'WORKER_TARGETS_PY'
+    targets=$(node_mutation_targets)
+    python3 - "$root" "$image" "$action" "$record" "$targets" <<'NODE_TARGETS_PY'
 import hashlib
 import json
 import os
@@ -1321,7 +1321,7 @@ def keep(path, why):
 def write_atomic(path, payload, mode):
     directory = os.path.dirname(path) or "."
     os.makedirs(directory, mode=0o755, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(dir=directory, prefix=".worker-targets.", suffix=".tmp")
+    handle, temporary = tempfile.mkstemp(dir=directory, prefix=".node-targets.", suffix=".tmp")
     try:
         os.fchmod(handle, mode)
         with os.fdopen(handle, "wb") as stream:
@@ -1373,7 +1373,7 @@ def record_entries():
 
 def capture():
     if os.path.lexists(image):
-        fail("Worker targets before-image " + image + " already exists; refusing to overwrite the state it holds.")
+        fail("Node targets before-image " + image + " already exists; refusing to overwrite the state it holds.")
     os.makedirs(image, mode=0o700, exist_ok=True)
     data = {"created_by_tx": True, "targets": {}}
     try:
@@ -1390,7 +1390,7 @@ def capture():
                 continue
             if not os.path.isfile(path):
                 fail(
-                    "Worker target " + path + " is not a regular file; refusing to record a state this install "
+                    "Node target " + path + " is not a regular file; refusing to record a state this install "
                     "cannot restore."
                 )
             with open(path, "rb") as stream:
@@ -1493,20 +1493,20 @@ def restore_pre_existing(path, entry):
 
 def restore():
     if not os.path.isfile(MANIFEST) or os.path.islink(MANIFEST):
-        fail("No Worker targets before-image at " + image + "; preserving every path this install wrote.")
+        fail("No Node targets before-image at " + image + "; preserving every path this install wrote.")
     try:
         with open(MANIFEST, "r", encoding="utf-8") as stream:
             data = json.load(stream)
     except Exception:
         fail(
-            "Worker targets before-image " + MANIFEST + " is not readable JSON; preserving every path this "
+            "Node targets before-image " + MANIFEST + " is not readable JSON; preserving every path this "
             "install wrote."
         )
     if not isinstance(data, dict) or data.get("created_by_tx") is not True:
-        fail("Worker targets before-image " + MANIFEST + " does not claim this product created it.")
+        fail("Node targets before-image " + MANIFEST + " does not claim this product created it.")
     recorded = data.get("targets")
     if not isinstance(recorded, dict):
-        fail("Worker targets before-image " + MANIFEST + " names no targets.")
+        fail("Node targets before-image " + MANIFEST + " names no targets.")
     entries = record_entries()
     for target in targets:
         path = under(target)
@@ -1525,7 +1525,7 @@ def restore():
             restore_pre_existing(path, entry)
     if preserved:
         print(
-            "Error: " + str(len(preserved)) + " Worker path(s) preserved, so the cleanup is incomplete: "
+            "Error: " + str(len(preserved)) + " Node path(s) preserved, so the cleanup is incomplete: "
             + ", ".join(preserved),
             file=sys.stderr,
         )
@@ -1536,14 +1536,14 @@ if action == "capture":
     capture()
 else:
     restore()
-WORKER_TARGETS_PY
+NODE_TARGETS_PY
 }
 
-record_worker_targets_before_image() {
-    worker_targets_image capture "${1:-/}" "${2:-$(worker_targets_before_image)}"
+record_node_targets_before_image() {
+    node_targets_image capture "${1:-/}" "${2:-$(node_targets_before_image)}"
 }
 
-worker_transaction_journal() {
+node_transaction_journal() {
     # One journal per transaction, beside the ACME snapshot and the two
     # before-images. It is the only record of a run that was killed before it
     # could finish: the next entrypoint reads it and knows what that run had
@@ -1554,7 +1554,7 @@ worker_transaction_journal() {
     printf '%s\n' "${root%/}/recovery/${transaction}/transaction-journal.json"
 }
 
-worker_journal_action() {
+node_journal_action() {
     # One writer for the journal, so the install, the reconcile and the rollback
     # all read the same bytes back. "started" is written before the first
     # mutation, "installed" once every mutation has been verified, and a
@@ -1583,21 +1583,21 @@ def refuse(message):
 
 def read():
     if os.path.islink(journal) or not os.path.isfile(journal):
-        refuse("Worker transaction journal " + journal + " is not a regular file.")
+        refuse("Node transaction journal " + journal + " is not a regular file.")
     try:
         with open(journal, "r", encoding="utf-8") as stream:
             data = json.load(stream)
     except Exception:
-        refuse("Worker transaction journal " + journal + " is not readable JSON.")
+        refuse("Node transaction journal " + journal + " is not readable JSON.")
     if not isinstance(data, dict) or data.get("schema") != 1:
-        refuse("Worker transaction journal " + journal + " is not a journal this product wrote.")
+        refuse("Node transaction journal " + journal + " is not a journal this product wrote.")
     if data.get("transaction") != transaction:
         refuse(
-            "Worker transaction journal " + journal + " records "
+            "Node transaction journal " + journal + " records "
             + json.dumps(data.get("transaction")) + ", not " + json.dumps(transaction) + "."
         )
     if data.get("state") not in STATES:
-        refuse("Worker transaction journal " + journal + " records no state this product knows.")
+        refuse("Node transaction journal " + journal + " records no state this product knows.")
     return data
 
 
@@ -1605,10 +1605,10 @@ def store(state):
     # An installed transaction is closed: rewriting it as started would let a
     # later run undo an install that already verified every path it wrote.
     if state == "started" and os.path.lexists(journal) and read().get("state") == "installed":
-        refuse("Worker transaction journal " + journal + " is already installed; refusing to reopen it.")
+        refuse("Node transaction journal " + journal + " is already installed; refusing to reopen it.")
     directory = os.path.dirname(journal)
     if os.path.islink(directory):
-        refuse("Worker transaction directory " + directory + " is a symlink.")
+        refuse("Node transaction directory " + directory + " is a symlink.")
     os.makedirs(directory, mode=0o700, exist_ok=True)
     document = {
         "schema": 1,
@@ -1644,21 +1644,21 @@ def remove():
     recovery_root = os.path.realpath(os.path.dirname(os.path.dirname(journal)))
     transaction_dir = os.path.realpath(os.path.dirname(journal))
     if recovery_root == os.sep or not transaction_dir.startswith(recovery_root + os.sep):
-        refuse("Worker transaction directory " + transaction_dir + " is not below " + recovery_root + ".")
+        refuse("Node transaction directory " + transaction_dir + " is not below " + recovery_root + ".")
     if os.path.islink(os.path.dirname(journal)):
-        refuse("Worker transaction directory " + os.path.dirname(journal) + " is a symlink.")
+        refuse("Node transaction directory " + os.path.dirname(journal) + " is a symlink.")
     if not os.path.isdir(transaction_dir):
-        refuse("Worker transaction directory " + transaction_dir + " is not a directory.")
+        refuse("Node transaction directory " + transaction_dir + " is not a directory.")
     shutil.rmtree(transaction_dir)
 
 
 if action == "write":
     if journal_state not in STATES:
-        refuse("Unknown Worker transaction state " + json.dumps(journal_state) + ".")
+        refuse("Unknown Node transaction state " + json.dumps(journal_state) + ".")
     store(journal_state)
 elif action == "mark":
     if journal_state not in STATES:
-        refuse("Unknown Worker transaction state " + json.dumps(journal_state) + ".")
+        refuse("Unknown Node transaction state " + json.dumps(journal_state) + ".")
     if not os.path.lexists(journal):
         raise SystemExit(0)
     read()
@@ -1669,28 +1669,28 @@ elif action == "remove":
     read()
     remove()
 else:
-    refuse("Unknown Worker transaction journal action " + json.dumps(action) + ".")
+    refuse("Unknown Node transaction journal action " + json.dumps(action) + ".")
 JOURNAL_PY
 }
 
-record_worker_transaction_journal() {
+record_node_transaction_journal() {
     local transaction="${1:-}"
     local root="${2:-/var/lib/gowave-auto-nginx}"
-    if [[ ! "$transaction" =~ ^worker_install_[A-Za-z0-9._-]{1,100}$ ]]; then
-        echo "Error: A Worker transaction journal needs a valid transaction ID." >&2
+    if [[ ! "$transaction" =~ ^node_install_[A-Za-z0-9._-]{1,100}$ ]]; then
+        echo "Error: A Node transaction journal needs a valid transaction ID." >&2
         return 1
     fi
-    worker_journal_action write "$(worker_transaction_journal "$root" "$transaction")" "$transaction" started
+    node_journal_action write "$(node_transaction_journal "$root" "$transaction")" "$transaction" started
 }
 
-mark_worker_transaction_state() {
+mark_node_transaction_state() {
     local transaction_state="${1:-}"
     local transaction="${2:-}"
     local root="${3:-/var/lib/gowave-auto-nginx}"
-    worker_journal_action mark "$(worker_transaction_journal "$root" "$transaction")" "$transaction" "$transaction_state"
+    node_journal_action mark "$(node_transaction_journal "$root" "$transaction")" "$transaction" "$transaction_state"
 }
 
-reconcile_worker_transaction_journals() {
+reconcile_node_transaction_journals() {
     # Every entrypoint pays for the previous run's crash before it writes
     # anything of its own. A transaction that never reached "installed" is
     # restored from its own before-images and its directory is released; a
@@ -1711,25 +1711,25 @@ reconcile_worker_transaction_journals() {
         transaction_dir="$(dirname "$journal")"
         transaction="$(basename "$transaction_dir")"
         [[ -n "$skip" && "$transaction" == "$skip" ]] && continue
-        if ! state="$(worker_journal_action state "$journal" "$transaction")"; then
-            echo "Error: Uncommitted Worker transaction $transaction cannot be read back; refusing to start a new install and retaining $transaction_dir." >&2
+        if ! state="$(node_journal_action state "$journal" "$transaction")"; then
+            echo "Error: Uncommitted Node transaction $transaction cannot be read back; refusing to start a new install and retaining $transaction_dir." >&2
             failed=1
             continue
         fi
         if [[ "$state" != "started" ]]; then
-            echo "Error: Worker transaction $transaction is '$state' and was never finalized; refusing to start a new install and retaining $transaction_dir. Finalize or roll it back first." >&2
+            echo "Error: Node transaction $transaction is '$state' and was never finalized; refusing to start a new install and retaining $transaction_dir. Finalize or roll it back first." >&2
             failed=1
             continue
         fi
-        if [[ -d "$transaction_dir/worker-targets-before-image" ]] &&
-            ! restore_worker_targets_before_image "$host_root" "$transaction_dir/worker-targets-before-image"; then
-            echo "Error: Worker transaction $transaction could not be restored to its Worker before-image; refusing to start a new install and retaining $transaction_dir." >&2
+        if [[ -d "$transaction_dir/node-targets-before-image" ]] &&
+            ! restore_node_targets_before_image "$host_root" "$transaction_dir/node-targets-before-image"; then
+            echo "Error: Node transaction $transaction could not be restored to its Node before-image; refusing to start a new install and retaining $transaction_dir." >&2
             failed=1
             continue
         fi
         if [[ -d "$transaction_dir/firewall-before-image" ]] &&
             ! restore_firewall_before_image "$host_root" "$transaction_dir/firewall-before-image"; then
-            echo "Error: Worker transaction $transaction could not be restored to its firewall before-image; refusing to start a new install and retaining $transaction_dir." >&2
+            echo "Error: Node transaction $transaction could not be restored to its firewall before-image; refusing to start a new install and retaining $transaction_dir." >&2
             failed=1
             continue
         fi
@@ -1740,19 +1740,19 @@ reconcile_worker_transaction_journals() {
         # baseline stays beside it for the operator who compensates by hand.
         if [[ -f "$transaction_dir/packages-before.txt" ]]; then
             if ! rm -f -- "$journal"; then
-                echo "Error: Worker transaction $transaction reached stages no before-image covers, and its journal could not be released; retaining $transaction_dir." >&2
+                echo "Error: Node transaction $transaction reached stages no before-image covers, and its journal could not be released; retaining $transaction_dir." >&2
                 failed=1
                 continue
             fi
-            echo "Notice: Worker transaction $transaction reached stages no before-image covers (packages, host security); its journal is released, $transaction_dir/packages-before.txt is kept, and those stages must be compensated by hand." >&2
+            echo "Notice: Node transaction $transaction reached stages no before-image covers (packages, host security); its journal is released, $transaction_dir/packages-before.txt is kept, and those stages must be compensated by hand." >&2
             continue
         fi
-        if ! worker_journal_action remove "$journal" "$transaction"; then
-            echo "Error: Worker transaction $transaction was restored but its journal could not be released; refusing to start a new install and retaining $transaction_dir." >&2
+        if ! node_journal_action remove "$journal" "$transaction"; then
+            echo "Error: Node transaction $transaction was restored but its journal could not be released; refusing to start a new install and retaining $transaction_dir." >&2
             failed=1
             continue
         fi
-        echo "Reconciled uncommitted Worker transaction $transaction from its before-images." >&2
+        echo "Reconciled uncommitted Node transaction $transaction from its before-images." >&2
     done
     return "$failed"
 }
@@ -1763,13 +1763,13 @@ reconcile_worker_transaction_journals() {
 # transaction still knows it, so a preserved host can be reported as carrying
 # residual state instead of being called clean.
 
-worker_package_record_dir() {
+node_package_record_dir() {
     local root="${1:-/var/lib/gowave-auto-nginx}"
     local transaction="${2:-}"
     printf '%s\n' "${root%/}/recovery/${transaction}"
 }
 
-worker_package_inventory() {
+node_package_inventory() {
     # One `package<TAB>version` line per installed package, sorted, so two runs
     # of the same host agree byte for byte and a diff of them is the package
     # change a transaction caused.
@@ -1779,18 +1779,18 @@ worker_package_inventory() {
     dpkg-query -W -f='${Package}\t${Version}\n' 2>/dev/null | LC_ALL=C sort
 }
 
-record_worker_package_baseline() {
+record_node_package_baseline() {
     local transaction="${1:-}"
     local root="${2:-/var/lib/gowave-auto-nginx}"
     local directory file temporary
-    directory="$(worker_package_record_dir "$root" "$transaction")"
+    directory="$(node_package_record_dir "$root" "$transaction")"
     if [[ ! -d "$directory" ]]; then
         echo "Error: The transaction directory $directory is absent, so a package baseline would not belong to a journal." >&2
         return 1
     fi
     file="$directory/packages-before.txt"
     temporary="$(mktemp "$directory/.packages-before.XXXXXX")" || return 1
-    if worker_package_inventory >"$temporary" && [[ -s "$temporary" ]]; then
+    if node_package_inventory >"$temporary" && [[ -s "$temporary" ]]; then
         :
     else
         # A host whose package manager cannot answer is not a host with no
@@ -1804,18 +1804,18 @@ record_worker_package_baseline() {
     fi
 }
 
-record_worker_package_changes() {
+record_node_package_changes() {
     local transaction="${1:-}"
     local root="${2:-/var/lib/gowave-auto-nginx}"
     local directory before after changes temporary
-    directory="$(worker_package_record_dir "$root" "$transaction")"
+    directory="$(node_package_record_dir "$root" "$transaction")"
     before="$directory/packages-before.txt"
     if [[ ! -f "$before" ]]; then
         echo "Error: The package baseline for $transaction is absent, so the package changes it caused cannot be stated." >&2
         return 1
     fi
     after="$(mktemp "$directory/.packages-after.XXXXXX")" || return 1
-    if worker_package_inventory >"$after" && [[ -s "$after" ]]; then
+    if node_package_inventory >"$after" && [[ -s "$after" ]]; then
         :
     else
         printf '%s\n' "#unavailable" >"$after"
@@ -1850,8 +1850,8 @@ record_worker_package_changes() {
         return 1
     fi
 }
-restore_worker_targets_before_image() {
-    worker_targets_image restore "${1:-/}" "${2:-$(worker_targets_before_image)}"
+restore_node_targets_before_image() {
+    node_targets_image restore "${1:-/}" "${2:-$(node_targets_before_image)}"
 }
 
 install_managed_deploy_hook() {
@@ -2172,17 +2172,17 @@ pack_cover_reality() {
 remote_payload() {
     local host="$1"
     local port="${2:-22}"
-    local worker_domain="$3"
+    local node_domain="$3"
     local reality_domain="$4"
     local ssh_user="${5:-root}"
 
     local node_port="${NODE_PORT:-$RECOMMENDED_NODE_PORT}"
     local panel_ip="${PANEL_IP:-}"
     local panel_ipv6="${PANEL_IPV6:-}"
-    local admin_email="${ADMIN_EMAIL:-admin@${worker_domain}}"
+    local admin_email="${ADMIN_EMAIL:-admin@${node_domain}}"
     local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
     local -a ssh_command=(ssh)
-    if [[ "${GOWAVE_WORKER_INTERACTIVE_DEPLOYMENT:-0}" == 1 ]]; then
+    if [[ "${GOWAVE_NODE_INTERACTIVE_DEPLOYMENT:-0}" == 1 ]]; then
         ssh_command=(timeout --kill-after=10s 60m ssh)
     fi
     validate_acme_server "${GOWAVE_ACME_SERVER:-}" || return 1
@@ -2213,14 +2213,14 @@ remote_payload() {
     if [[ -f "$SCRIPT_DIR/modules/verify_node_mtls.py" ]]; then
         verifier_b64=$(base64 -w 0 "$SCRIPT_DIR/modules/verify_node_mtls.py")
     else
-        echo "Error: mTLS verifier is required for remote worker acceptance." >&2
+        echo "Error: mTLS verifier is required for remote node acceptance." >&2
         return 1
     fi
     local security_helper_b64=""
     if [[ -f "$SCRIPT_DIR/assets/security/managed.py" ]]; then
         security_helper_b64=$(base64 -w 0 "$SCRIPT_DIR/assets/security/managed.py")
     else
-        echo "Error: Host security helper is required for remote worker hardening." >&2
+        echo "Error: Host security helper is required for remote node hardening." >&2
         return 1
     fi
 
@@ -2240,10 +2240,10 @@ remote_payload() {
         return 1
     fi
 
-    # Validate node port and warn on host collisions if worker host matches panel IP
+    # Validate node port and warn on host collisions if node host matches panel IP
     if [[ "$host" == "127.0.0.1" || "$host" == "localhost" || "$host" == "$panel_ip" ]]; then
         if [[ "$node_port" != "$RECOMMENDED_NODE_PORT" ]]; then
-            log_warn "Worker IP matches PANEL_IP or loopback; enforcing NODE_PORT=$RECOMMENDED_NODE_PORT to prevent port collision with Panel (3000)."
+            log_warn "Node IP matches PANEL_IP or loopback; enforcing NODE_PORT=$RECOMMENDED_NODE_PORT to prevent port collision with Panel (3000)."
             node_port="$RECOMMENDED_NODE_PORT"
         fi
     fi
@@ -2253,7 +2253,7 @@ remote_payload() {
     cover_b64=$(pack_cover_reality)
     cover_sha256=$(echo -n "$cover_b64" | base64 -d | sha256sum | awk '{print $1}')
 
-    log_info "Deploying GoWave Edge Worker to ${ssh_user}@${host}:${port} (Worker Domain: $worker_domain, Reality Domain: $reality_domain, Port: $node_port)..."
+    log_info "Deploying GoWave Edge Node to ${ssh_user}@${host}:${port} (Node Domain: $node_domain, Reality Domain: $reality_domain, Port: $node_port)..."
 
     {
         # 1. Environment variables strictly over stdin (NEVER in ssh argv)
@@ -2267,7 +2267,7 @@ remote_payload() {
         printf 'export XRAY_SERVER_VERSION=%q\n' "${XRAY_SERVER_VERSION:-}"
         printf 'export VERIFY_NODE_MTLS_B64=%q\n' "$verifier_b64"
         printf 'export SECURITY_HELPER_B64=%q\n' "$security_helper_b64"
-        printf 'export WORKER_DOMAIN=%q\n' "$worker_domain"
+        printf 'export NODE_DOMAIN=%q\n' "$node_domain"
         printf 'export REALITY_DOMAIN=%q\n' "$reality_domain"
         printf 'export VISION_DOMAIN=%q\n' "${VISION_DOMAIN:-}"
         printf 'export ADMIN_EMAIL=%q\n' "$admin_email"
@@ -2278,33 +2278,33 @@ remote_payload() {
         # materialized with mode 0600 and never placed in argv or logs.
         printf 'export GOWAVE_ACME_TEST_CA_B64=%q\n' "${GOWAVE_ACME_TEST_CA_B64:-}"
         printf 'export GOWAVE_PODMAN_TEST_MODE=%q\n' "${GOWAVE_PODMAN_TEST_MODE:-0}"
-        # An existing Worker's edge identity is rewritten only for a caller that
+        # An existing Node's edge identity is rewritten only for a caller that
         # confirmed the migration preview; `node reapply` sets this after its own
         # prompt, and a direct payload call stays `no`.
         printf 'export GOWAVE_MIGRATE_EXISTING=%q\n' "${GOWAVE_MIGRATE_EXISTING:-no}"
         printf 'export ACME_TX_ID=%q\n' "${ACME_TX_ID:-}"
-        # The Worker's re-entrant lease belongs to this host's lock holder, which
-        # the dispatching Master holds; it is forwarded only as an export so the
-        # Worker's own management code can prove the caller owns its lock.
-        printf 'export GOWAVE_LEASE_TOKEN=%q\n' "${GOWAVE_WORKER_LEASE_TOKEN:-}"
+        # The Node's re-entrant lease belongs to this host's lock holder, which
+        # the dispatching Panel holds; it is forwarded only as an export so the
+        # Node's own management code can prove the caller owns its lock.
+        printf 'export GOWAVE_LEASE_TOKEN=%q\n' "${GOWAVE_NODE_LEASE_TOKEN:-}"
         printf 'COVER_REALITY_B64=%q\n' "$cover_b64"
         printf 'COVER_REALITY_SHA256=%q\n' "$cover_sha256"
         # Secret strictly scoped, not exported globally
         printf '_NODE_SECRET_KEY=%q\n' "$SECRET_KEY"
 
         # 1b. The required-input contract travels as the module itself, not as a
-        # copy of it: the Worker refuses the same values the controller refused
+        # copy of it: the Node refuses the same values the controller refused
         # because it runs the same function bodies.
         cat "$preflight_module"
 
         # 1c. The pinned core is fetched and verified by the same body the
-        # controller runs, for the same reason: the Worker's own copy of the
+        # controller runs, for the same reason: the Node's own copy of the
         # pinned step calls fetch_verified_artifact, and a payload that carried
         # the call without the helper died on it at the pin.
         cat "$artifact_module"
 
         # 1d. The approved NGINX package policy travels as the same body the
-        # Master runs, so the Worker selects and verifies the same package.
+        # Panel runs, so the Node selects and verifies the same package.
         cat "$nginx_package_module"
 
         # 2. Remote helper functions
@@ -2475,10 +2475,10 @@ check_acme_lineage() {
 # select_acme_lineage NAME TARGET_SERVER [LETSENCRYPT_ROOT]
 #
 # Print the live directory of a lineage that already covers NAME, or nothing when
-# the name has to be issued one of its own. A Worker in a shared zone is often
+# the name has to be issued one of its own. A Node in a shared zone is often
 # left with a suffixed lineage (`cover2.example.net-0001`); asking certbot for the
 # plain name would issue a second lineage beside it, and the vhost would then
-# serve whichever one its path happened to name. Adoption follows the Master's
+# serve whichever one its path happened to name. Adoption follows the Panel's
 # rules so both roles read the same tree the same way: the renewal config must
 # name TARGET_SERVER, the certificate must not be expired, and it must cover
 # NAME; the exact-name lineage is tried first, the rest in directory order.
@@ -3066,10 +3066,10 @@ verify_deploy_hook_preflight() {
     return 0
 }
 
-worker_mutation_targets() {
+node_mutation_targets() {
     # The paths this install creates and its rollback removes. A path that is
     # already here is only touched when the ownership record names it.
-    cat <<'WORKER_TARGETS'
+    cat <<'NODE_TARGETS'
 /etc/systemd/system/gowave-node.service
 /etc/systemd/system/gowave-node.service.d
 /etc/systemd/system/remnanode.service
@@ -3078,33 +3078,33 @@ worker_mutation_targets() {
 /opt/remnanode
 /usr/local/bin/gowave-node
 /usr/local/bin/xray
-/etc/nginx/conf.d/00-worker-acme-challenge.conf
-/etc/nginx/conf.d/00-bootstrap-worker-acme.conf
-/etc/nginx/conf.d/00-gowave-worker-log-formats.conf
-/etc/nginx/conf.d/gowave-worker-https.conf
-/etc/nginx/conf.d/gowave-worker-decoy.conf
-/etc/nginx/conf.d/gowave-worker-vision-fallback.conf
-/etc/nginx/stream-enabled/gowave-worker-stream.conf
+/etc/nginx/conf.d/00-node-acme-challenge.conf
+/etc/nginx/conf.d/00-bootstrap-node-acme.conf
+/etc/nginx/conf.d/00-gowave-node-log-formats.conf
+/etc/nginx/conf.d/gowave-node-https.conf
+/etc/nginx/conf.d/gowave-node-cover.conf
+/etc/nginx/conf.d/gowave-node-vision-fallback.conf
+/etc/nginx/stream-enabled/gowave-node-stream.conf
 /var/www/gowave-acme
 /var/www/gowave-auto-nginx/cover-reality
-WORKER_TARGETS
+NODE_TARGETS
 }
 
-worker_ownership_record() {
+node_ownership_record() {
     local base="${1:-/var/lib/gowave-auto-nginx}"
     # "/" is the host itself, where the state root is the product's own.
     [[ "$base" == "/" ]] && base="/var/lib/gowave-auto-nginx"
-    printf '%s\n' "$base/worker-install-ownership.json"
+    printf '%s\n' "$base/node-install-ownership.json"
 }
 
-verify_worker_mutation_targets_preflight() {
+verify_node_mutation_targets_preflight() {
     # The root and the record are arguments so a test can drive this guard over
     # a directory it owns; the install passes neither and gets the host.
     local root="${1:-/}"
-    local record="${2:-$(worker_ownership_record "$root")}"
+    local record="${2:-$(node_ownership_record "$root")}"
     local targets
-    targets=$(worker_mutation_targets)
-    python3 - "$root" "$record" "$targets" <<'WORKER_PREFLIGHT_PY'
+    targets=$(node_mutation_targets)
+    python3 - "$root" "$record" "$targets" <<'NODE_PREFLIGHT_PY'
 import hashlib
 import json
 import os
@@ -3128,7 +3128,7 @@ def digest(path):
 
 def refuse(path, what):
     print(
-        "Error: Pre-existing unowned Worker " + what + " " + path + ". Refusing to "
+        "Error: Pre-existing unowned Node " + what + " " + path + ". Refusing to "
         "overwrite or remove an unmanaged host resource.",
         file=sys.stderr,
     )
@@ -3138,23 +3138,23 @@ def refuse(path, what):
 recorded = {}
 if os.path.lexists(record):
     if os.path.islink(record) or not os.path.isfile(record):
-        print("Error: Worker ownership record " + record + " is not a regular file.", file=sys.stderr)
+        print("Error: Node ownership record " + record + " is not a regular file.", file=sys.stderr)
         raise SystemExit(1)
     try:
         with open(record, "r", encoding="utf-8") as stream:
             data = json.load(stream)
     except Exception:
-        print("Error: Worker ownership record " + record + " is not readable JSON.", file=sys.stderr)
+        print("Error: Node ownership record " + record + " is not readable JSON.", file=sys.stderr)
         raise SystemExit(1)
     if not isinstance(data, dict) or data.get("created_by_tx") is not True:
         print(
-            "Error: Worker ownership record " + record + " does not claim this product created anything.",
+            "Error: Node ownership record " + record + " does not claim this product created anything.",
             file=sys.stderr,
         )
         raise SystemExit(1)
     recorded = data.get("targets")
     if not isinstance(recorded, dict):
-        print("Error: Worker ownership record " + record + " names no targets.", file=sys.stderr)
+        print("Error: Node ownership record " + record + " names no targets.", file=sys.stderr)
         raise SystemExit(1)
 
 for target in targets:
@@ -3163,7 +3163,7 @@ for target in targets:
         continue
     entry = recorded.get(target)
     if os.path.islink(path):
-        # The upstream installer links the Worker binary into /usr/local/bin,
+        # The upstream installer links the Node binary into /usr/local/bin,
         # so a link this install wrote is adopted by the target it recorded.
         # Any other link stays foreign even when its target holds our bytes.
         if isinstance(entry, dict) and entry.get("kind") == "symlink" and entry.get("target") == os.readlink(path):
@@ -3187,15 +3187,15 @@ for target in targets:
     if os.environ.get("GOWAVE_ADOPT_UNOWNED") == "1":
         continue
     refuse(path, "file")
-WORKER_PREFLIGHT_PY
+NODE_PREFLIGHT_PY
 }
 
-record_worker_mutation_targets() {
+record_node_mutation_targets() {
     local root="${1:-/}"
-    local record="${2:-$(worker_ownership_record "$root")}"
+    local record="${2:-$(node_ownership_record "$root")}"
     local targets
-    targets=$(worker_mutation_targets)
-    python3 - "$root" "$record" "$targets" <<'WORKER_RECORD_PY'
+    targets=$(node_mutation_targets)
+    python3 - "$root" "$record" "$targets" <<'NODE_RECORD_PY'
 import hashlib
 import json
 import os
@@ -3233,7 +3233,7 @@ for target in targets:
 
 directory = os.path.dirname(record) or "."
 os.makedirs(directory, mode=0o700, exist_ok=True)
-handle, temporary = tempfile.mkstemp(dir=directory, prefix=".worker-ownership.", suffix=".tmp")
+handle, temporary = tempfile.mkstemp(dir=directory, prefix=".node-ownership.", suffix=".tmp")
 try:
     os.fchmod(handle, 0o600)
     with os.fdopen(handle, "w", encoding="utf-8") as stream:
@@ -3253,7 +3253,7 @@ try:
     os.fsync(directory_handle)
 finally:
     os.close(directory_handle)
-WORKER_RECORD_PY
+NODE_RECORD_PY
 }
 
 firewall_before_image() {
@@ -3537,7 +3537,7 @@ restore_firewall_before_image() {
     firewall_image restore "${1:-/}" "${2:-$(firewall_before_image)}"
 }
 
-worker_targets_before_image() {
+node_targets_before_image() {
     # Per transaction, beside the ACME snapshot and the firewall image: what
     # every inventoried path held before this transaction touched it. The
     # recovery root is removed by remote_finalize after a verified install, so
@@ -3546,13 +3546,13 @@ worker_targets_before_image() {
     local root="${1:-/var/lib/gowave-auto-nginx}"
     local transaction="${2:-${ACME_TX_ID:-}}"
     if [[ -z "$transaction" ]]; then
-        printf '%s\n' "$root/worker-targets-before-image"
+        printf '%s\n' "$root/node-targets-before-image"
         return 0
     fi
-    printf '%s\n' "$root/recovery/$transaction/worker-targets-before-image"
+    printf '%s\n' "$root/recovery/$transaction/node-targets-before-image"
 }
 
-worker_targets_image() {
+node_targets_image() {
     # The state of every inventoried path before this transaction wrote it, and
     # the way back to that state. A created path is removed only while it is
     # still what this install wrote — the ownership record is the proof — and a
@@ -3562,18 +3562,18 @@ worker_targets_image() {
     # the rollback script once; a test refuses the tree if the copies drift.
     local action="${1:-}"
     local root="${2:-/}"
-    local image="${3:-$(worker_targets_before_image)}"
-    local record="${4:-$(worker_ownership_record "$root")}"
+    local image="${3:-$(node_targets_before_image)}"
+    local record="${4:-$(node_ownership_record "$root")}"
     case "$action" in
         capture|restore) ;;
         *)
-            echo "Error: worker_targets_image needs capture or restore, not '$action'." >&2
+            echo "Error: node_targets_image needs capture or restore, not '$action'." >&2
             return 2
             ;;
     esac
     local targets
-    targets=$(worker_mutation_targets)
-    python3 - "$root" "$image" "$action" "$record" "$targets" <<'WORKER_TARGETS_PY'
+    targets=$(node_mutation_targets)
+    python3 - "$root" "$image" "$action" "$record" "$targets" <<'NODE_TARGETS_PY'
 import hashlib
 import json
 import os
@@ -3612,7 +3612,7 @@ def keep(path, why):
 def write_atomic(path, payload, mode):
     directory = os.path.dirname(path) or "."
     os.makedirs(directory, mode=0o755, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(dir=directory, prefix=".worker-targets.", suffix=".tmp")
+    handle, temporary = tempfile.mkstemp(dir=directory, prefix=".node-targets.", suffix=".tmp")
     try:
         os.fchmod(handle, mode)
         with os.fdopen(handle, "wb") as stream:
@@ -3664,7 +3664,7 @@ def record_entries():
 
 def capture():
     if os.path.lexists(image):
-        fail("Worker targets before-image " + image + " already exists; refusing to overwrite the state it holds.")
+        fail("Node targets before-image " + image + " already exists; refusing to overwrite the state it holds.")
     os.makedirs(image, mode=0o700, exist_ok=True)
     data = {"created_by_tx": True, "targets": {}}
     try:
@@ -3681,7 +3681,7 @@ def capture():
                 continue
             if not os.path.isfile(path):
                 fail(
-                    "Worker target " + path + " is not a regular file; refusing to record a state this install "
+                    "Node target " + path + " is not a regular file; refusing to record a state this install "
                     "cannot restore."
                 )
             with open(path, "rb") as stream:
@@ -3784,20 +3784,20 @@ def restore_pre_existing(path, entry):
 
 def restore():
     if not os.path.isfile(MANIFEST) or os.path.islink(MANIFEST):
-        fail("No Worker targets before-image at " + image + "; preserving every path this install wrote.")
+        fail("No Node targets before-image at " + image + "; preserving every path this install wrote.")
     try:
         with open(MANIFEST, "r", encoding="utf-8") as stream:
             data = json.load(stream)
     except Exception:
         fail(
-            "Worker targets before-image " + MANIFEST + " is not readable JSON; preserving every path this "
+            "Node targets before-image " + MANIFEST + " is not readable JSON; preserving every path this "
             "install wrote."
         )
     if not isinstance(data, dict) or data.get("created_by_tx") is not True:
-        fail("Worker targets before-image " + MANIFEST + " does not claim this product created it.")
+        fail("Node targets before-image " + MANIFEST + " does not claim this product created it.")
     recorded = data.get("targets")
     if not isinstance(recorded, dict):
-        fail("Worker targets before-image " + MANIFEST + " names no targets.")
+        fail("Node targets before-image " + MANIFEST + " names no targets.")
     entries = record_entries()
     for target in targets:
         path = under(target)
@@ -3816,7 +3816,7 @@ def restore():
             restore_pre_existing(path, entry)
     if preserved:
         print(
-            "Error: " + str(len(preserved)) + " Worker path(s) preserved, so the cleanup is incomplete: "
+            "Error: " + str(len(preserved)) + " Node path(s) preserved, so the cleanup is incomplete: "
             + ", ".join(preserved),
             file=sys.stderr,
         )
@@ -3827,14 +3827,14 @@ if action == "capture":
     capture()
 else:
     restore()
-WORKER_TARGETS_PY
+NODE_TARGETS_PY
 }
 
-record_worker_targets_before_image() {
-    worker_targets_image capture "${1:-/}" "${2:-$(worker_targets_before_image)}"
+record_node_targets_before_image() {
+    node_targets_image capture "${1:-/}" "${2:-$(node_targets_before_image)}"
 }
 
-worker_transaction_journal() {
+node_transaction_journal() {
     # One journal per transaction, beside the ACME snapshot and the two
     # before-images. It is the only record of a run that was killed before it
     # could finish: the next entrypoint reads it and knows what that run had
@@ -3845,7 +3845,7 @@ worker_transaction_journal() {
     printf '%s\n' "${root%/}/recovery/${transaction}/transaction-journal.json"
 }
 
-worker_journal_action() {
+node_journal_action() {
     # One writer for the journal, so the install, the reconcile and the rollback
     # all read the same bytes back. "started" is written before the first
     # mutation, "installed" once every mutation has been verified, and a
@@ -3874,21 +3874,21 @@ def refuse(message):
 
 def read():
     if os.path.islink(journal) or not os.path.isfile(journal):
-        refuse("Worker transaction journal " + journal + " is not a regular file.")
+        refuse("Node transaction journal " + journal + " is not a regular file.")
     try:
         with open(journal, "r", encoding="utf-8") as stream:
             data = json.load(stream)
     except Exception:
-        refuse("Worker transaction journal " + journal + " is not readable JSON.")
+        refuse("Node transaction journal " + journal + " is not readable JSON.")
     if not isinstance(data, dict) or data.get("schema") != 1:
-        refuse("Worker transaction journal " + journal + " is not a journal this product wrote.")
+        refuse("Node transaction journal " + journal + " is not a journal this product wrote.")
     if data.get("transaction") != transaction:
         refuse(
-            "Worker transaction journal " + journal + " records "
+            "Node transaction journal " + journal + " records "
             + json.dumps(data.get("transaction")) + ", not " + json.dumps(transaction) + "."
         )
     if data.get("state") not in STATES:
-        refuse("Worker transaction journal " + journal + " records no state this product knows.")
+        refuse("Node transaction journal " + journal + " records no state this product knows.")
     return data
 
 
@@ -3896,10 +3896,10 @@ def store(state):
     # An installed transaction is closed: rewriting it as started would let a
     # later run undo an install that already verified every path it wrote.
     if state == "started" and os.path.lexists(journal) and read().get("state") == "installed":
-        refuse("Worker transaction journal " + journal + " is already installed; refusing to reopen it.")
+        refuse("Node transaction journal " + journal + " is already installed; refusing to reopen it.")
     directory = os.path.dirname(journal)
     if os.path.islink(directory):
-        refuse("Worker transaction directory " + directory + " is a symlink.")
+        refuse("Node transaction directory " + directory + " is a symlink.")
     os.makedirs(directory, mode=0o700, exist_ok=True)
     document = {
         "schema": 1,
@@ -3935,21 +3935,21 @@ def remove():
     recovery_root = os.path.realpath(os.path.dirname(os.path.dirname(journal)))
     transaction_dir = os.path.realpath(os.path.dirname(journal))
     if recovery_root == os.sep or not transaction_dir.startswith(recovery_root + os.sep):
-        refuse("Worker transaction directory " + transaction_dir + " is not below " + recovery_root + ".")
+        refuse("Node transaction directory " + transaction_dir + " is not below " + recovery_root + ".")
     if os.path.islink(os.path.dirname(journal)):
-        refuse("Worker transaction directory " + os.path.dirname(journal) + " is a symlink.")
+        refuse("Node transaction directory " + os.path.dirname(journal) + " is a symlink.")
     if not os.path.isdir(transaction_dir):
-        refuse("Worker transaction directory " + transaction_dir + " is not a directory.")
+        refuse("Node transaction directory " + transaction_dir + " is not a directory.")
     shutil.rmtree(transaction_dir)
 
 
 if action == "write":
     if journal_state not in STATES:
-        refuse("Unknown Worker transaction state " + json.dumps(journal_state) + ".")
+        refuse("Unknown Node transaction state " + json.dumps(journal_state) + ".")
     store(journal_state)
 elif action == "mark":
     if journal_state not in STATES:
-        refuse("Unknown Worker transaction state " + json.dumps(journal_state) + ".")
+        refuse("Unknown Node transaction state " + json.dumps(journal_state) + ".")
     if not os.path.lexists(journal):
         raise SystemExit(0)
     read()
@@ -3960,28 +3960,28 @@ elif action == "remove":
     read()
     remove()
 else:
-    refuse("Unknown Worker transaction journal action " + json.dumps(action) + ".")
+    refuse("Unknown Node transaction journal action " + json.dumps(action) + ".")
 JOURNAL_PY
 }
 
-record_worker_transaction_journal() {
+record_node_transaction_journal() {
     local transaction="${1:-}"
     local root="${2:-/var/lib/gowave-auto-nginx}"
-    if [[ ! "$transaction" =~ ^worker_install_[A-Za-z0-9._-]{1,100}$ ]]; then
-        echo "Error: A Worker transaction journal needs a valid transaction ID." >&2
+    if [[ ! "$transaction" =~ ^node_install_[A-Za-z0-9._-]{1,100}$ ]]; then
+        echo "Error: A Node transaction journal needs a valid transaction ID." >&2
         return 1
     fi
-    worker_journal_action write "$(worker_transaction_journal "$root" "$transaction")" "$transaction" started
+    node_journal_action write "$(node_transaction_journal "$root" "$transaction")" "$transaction" started
 }
 
-mark_worker_transaction_state() {
+mark_node_transaction_state() {
     local transaction_state="${1:-}"
     local transaction="${2:-}"
     local root="${3:-/var/lib/gowave-auto-nginx}"
-    worker_journal_action mark "$(worker_transaction_journal "$root" "$transaction")" "$transaction" "$transaction_state"
+    node_journal_action mark "$(node_transaction_journal "$root" "$transaction")" "$transaction" "$transaction_state"
 }
 
-reconcile_worker_transaction_journals() {
+reconcile_node_transaction_journals() {
     # Every entrypoint pays for the previous run's crash before it writes
     # anything of its own. A transaction that never reached "installed" is
     # restored from its own before-images and its directory is released; a
@@ -4002,25 +4002,25 @@ reconcile_worker_transaction_journals() {
         transaction_dir="$(dirname "$journal")"
         transaction="$(basename "$transaction_dir")"
         [[ -n "$skip" && "$transaction" == "$skip" ]] && continue
-        if ! state="$(worker_journal_action state "$journal" "$transaction")"; then
-            echo "Error: Uncommitted Worker transaction $transaction cannot be read back; refusing to start a new install and retaining $transaction_dir." >&2
+        if ! state="$(node_journal_action state "$journal" "$transaction")"; then
+            echo "Error: Uncommitted Node transaction $transaction cannot be read back; refusing to start a new install and retaining $transaction_dir." >&2
             failed=1
             continue
         fi
         if [[ "$state" != "started" ]]; then
-            echo "Error: Worker transaction $transaction is '$state' and was never finalized; refusing to start a new install and retaining $transaction_dir. Finalize or roll it back first." >&2
+            echo "Error: Node transaction $transaction is '$state' and was never finalized; refusing to start a new install and retaining $transaction_dir. Finalize or roll it back first." >&2
             failed=1
             continue
         fi
-        if [[ -d "$transaction_dir/worker-targets-before-image" ]] &&
-            ! restore_worker_targets_before_image "$host_root" "$transaction_dir/worker-targets-before-image"; then
-            echo "Error: Worker transaction $transaction could not be restored to its Worker before-image; refusing to start a new install and retaining $transaction_dir." >&2
+        if [[ -d "$transaction_dir/node-targets-before-image" ]] &&
+            ! restore_node_targets_before_image "$host_root" "$transaction_dir/node-targets-before-image"; then
+            echo "Error: Node transaction $transaction could not be restored to its Node before-image; refusing to start a new install and retaining $transaction_dir." >&2
             failed=1
             continue
         fi
         if [[ -d "$transaction_dir/firewall-before-image" ]] &&
             ! restore_firewall_before_image "$host_root" "$transaction_dir/firewall-before-image"; then
-            echo "Error: Worker transaction $transaction could not be restored to its firewall before-image; refusing to start a new install and retaining $transaction_dir." >&2
+            echo "Error: Node transaction $transaction could not be restored to its firewall before-image; refusing to start a new install and retaining $transaction_dir." >&2
             failed=1
             continue
         fi
@@ -4031,19 +4031,19 @@ reconcile_worker_transaction_journals() {
         # baseline stays beside it for the operator who compensates by hand.
         if [[ -f "$transaction_dir/packages-before.txt" ]]; then
             if ! rm -f -- "$journal"; then
-                echo "Error: Worker transaction $transaction reached stages no before-image covers, and its journal could not be released; retaining $transaction_dir." >&2
+                echo "Error: Node transaction $transaction reached stages no before-image covers, and its journal could not be released; retaining $transaction_dir." >&2
                 failed=1
                 continue
             fi
-            echo "Notice: Worker transaction $transaction reached stages no before-image covers (packages, host security); its journal is released, $transaction_dir/packages-before.txt is kept, and those stages must be compensated by hand." >&2
+            echo "Notice: Node transaction $transaction reached stages no before-image covers (packages, host security); its journal is released, $transaction_dir/packages-before.txt is kept, and those stages must be compensated by hand." >&2
             continue
         fi
-        if ! worker_journal_action remove "$journal" "$transaction"; then
-            echo "Error: Worker transaction $transaction was restored but its journal could not be released; refusing to start a new install and retaining $transaction_dir." >&2
+        if ! node_journal_action remove "$journal" "$transaction"; then
+            echo "Error: Node transaction $transaction was restored but its journal could not be released; refusing to start a new install and retaining $transaction_dir." >&2
             failed=1
             continue
         fi
-        echo "Reconciled uncommitted Worker transaction $transaction from its before-images." >&2
+        echo "Reconciled uncommitted Node transaction $transaction from its before-images." >&2
     done
     return "$failed"
 }
@@ -4054,13 +4054,13 @@ reconcile_worker_transaction_journals() {
 # transaction still knows it, so a preserved host can be reported as carrying
 # residual state instead of being called clean.
 
-worker_package_record_dir() {
+node_package_record_dir() {
     local root="${1:-/var/lib/gowave-auto-nginx}"
     local transaction="${2:-}"
     printf '%s\n' "${root%/}/recovery/${transaction}"
 }
 
-worker_package_inventory() {
+node_package_inventory() {
     # One `package<TAB>version` line per installed package, sorted, so two runs
     # of the same host agree byte for byte and a diff of them is the package
     # change a transaction caused.
@@ -4070,18 +4070,18 @@ worker_package_inventory() {
     dpkg-query -W -f='${Package}\t${Version}\n' 2>/dev/null | LC_ALL=C sort
 }
 
-record_worker_package_baseline() {
+record_node_package_baseline() {
     local transaction="${1:-}"
     local root="${2:-/var/lib/gowave-auto-nginx}"
     local directory file temporary
-    directory="$(worker_package_record_dir "$root" "$transaction")"
+    directory="$(node_package_record_dir "$root" "$transaction")"
     if [[ ! -d "$directory" ]]; then
         echo "Error: The transaction directory $directory is absent, so a package baseline would not belong to a journal." >&2
         return 1
     fi
     file="$directory/packages-before.txt"
     temporary="$(mktemp "$directory/.packages-before.XXXXXX")" || return 1
-    if worker_package_inventory >"$temporary" && [[ -s "$temporary" ]]; then
+    if node_package_inventory >"$temporary" && [[ -s "$temporary" ]]; then
         :
     else
         # A host whose package manager cannot answer is not a host with no
@@ -4095,18 +4095,18 @@ record_worker_package_baseline() {
     fi
 }
 
-record_worker_package_changes() {
+record_node_package_changes() {
     local transaction="${1:-}"
     local root="${2:-/var/lib/gowave-auto-nginx}"
     local directory before after changes temporary
-    directory="$(worker_package_record_dir "$root" "$transaction")"
+    directory="$(node_package_record_dir "$root" "$transaction")"
     before="$directory/packages-before.txt"
     if [[ ! -f "$before" ]]; then
         echo "Error: The package baseline for $transaction is absent, so the package changes it caused cannot be stated." >&2
         return 1
     fi
     after="$(mktemp "$directory/.packages-after.XXXXXX")" || return 1
-    if worker_package_inventory >"$after" && [[ -s "$after" ]]; then
+    if node_package_inventory >"$after" && [[ -s "$after" ]]; then
         :
     else
         printf '%s\n' "#unavailable" >"$after"
@@ -4141,8 +4141,8 @@ record_worker_package_changes() {
         return 1
     fi
 }
-restore_worker_targets_before_image() {
-    worker_targets_image restore "${1:-/}" "${2:-$(worker_targets_before_image)}"
+restore_node_targets_before_image() {
+    node_targets_image restore "${1:-/}" "${2:-$(node_targets_before_image)}"
 }
 
 install_managed_deploy_hook() {
@@ -4456,7 +4456,7 @@ setup_system_prereqs() {
     apt-get install -y --no-install-recommends \
         certbot python3 python3-systemd gnupg \
         curl tar gzip openssl ufw fail2ban iproute2 ca-certificates
-    # The Worker installs the same approved NGINX package as the Master: the
+    # The Node installs the same approved NGINX package as the Panel: the
     # distribution's nginx-full is replaced by the pinned official build, so it
     # is not requested above and the pin owns the package and Stream module.
     while IFS='=' read -r key value || [[ -n "$key" ]]; do
@@ -4475,16 +4475,16 @@ setup_system_prereqs() {
             debian-13) codename="trixie" ;;
         esac
     fi
-    configure_worker_dot </dev/null || return 1
+    configure_node_dot </dev/null || return 1
     install_pinned_nginx "$os_id" "$codename" || return 1
 }
 
 # The mutation lease and the ACME lineage snapshots are python3, and every
 # certificate check they make is openssl. Both arrive with setup_system_prereqs,
 # yet the snapshots run before it: on a minimal host the transaction died at its
-# first Python call and took the compensation down with it, leaving the Worker
-# half-provisioned. modules/os.sh bootstraps this same set on the Master before
-# its prerequisites; the Worker gets the payload without the checkout, so the
+# first Python call and took the compensation down with it, leaving the Node
+# half-provisioned. modules/os.sh bootstraps this same set on the Panel before
+# its prerequisites; the Node gets the payload without the checkout, so the
 # list is repeated here instead of sourced.
 get_bootstrap_packages() {
     cat <<'EOF'
@@ -4521,11 +4521,11 @@ bootstrap_early_tools() {
 
 materialize_security_helper() {
     # The shared host-security helper is streamed with the payload because the
-    # Worker never receives the project checkout at /opt/gowave-auto-nginx. The
+    # Node never receives the project checkout at /opt/gowave-auto-nginx. The
     # path is random per call: a fixed name in /tmp is a file another local
     # account can pre-create, and this process writes it as root.
     if [[ -z "${SECURITY_HELPER_B64:-}" ]]; then
-        log_warn "Host security helper was not delivered to this Worker."
+        log_warn "Host security helper was not delivered to this Node."
         return 1
     fi
     local helper
@@ -4581,7 +4581,7 @@ except Exception:
     return 1
 }
 
-configure_worker_fail2ban() {
+configure_node_fail2ban() {
     # Mandatory, unlike DoT: a jail that was never configured and read back
     # leaves the discovered SSH ports protected only by a package install,
     # which the security report must not call verified SSH protection.
@@ -4594,8 +4594,8 @@ configure_worker_fail2ban() {
     return "$rc"
 }
 
-configure_worker_security_updates() {
-    # Same policy and the same read-back as the Master. A host that installs
+configure_node_security_updates() {
+    # Same policy and the same read-back as the Panel. A host that installs
     # the package but leaves the periodic timers inactive is a host nothing
     # patches on a schedule.
     echo "Configuring unattended security updates..."
@@ -4607,7 +4607,7 @@ configure_worker_security_updates() {
     return "$rc"
 }
 
-configure_worker_dot() {
+configure_node_dot() {
     local dot_conf="${1:-/etc/systemd/resolved.conf.d/90-gowave-auto-nginx.conf}"
     if [[ -e "$dot_conf" ]]; then
         _DOT_CREATED_BY_US=0
@@ -4616,9 +4616,9 @@ configure_worker_dot() {
     fi
     if ! declare -F configure_dot >/dev/null 2>&1; then
         _DOT_CREATED_BY_US=0
-        log_warn "DNS-over-TLS helper unavailable; the Worker resolver remains unhardened."
+        log_warn "DNS-over-TLS helper unavailable; the Node resolver remains unhardened."
         if [[ "${GOWAVE_DOT_POLICY:-best-effort}" == "required" ]]; then
-            log_warn "Required DNS-over-TLS cannot even be attempted; stopping the Worker installation."
+            log_warn "Required DNS-over-TLS cannot even be attempted; stopping the Node installation."
             return 1
         fi
         return 0
@@ -4626,11 +4626,11 @@ configure_worker_dot() {
     # configure_dot owns the policy decision: it returns 0 after applying the
     # policy, after `off`, or after a best-effort failure whose resolver
     # rollback it verified. A non-zero result is a `required` failure or an
-    # unproven rollback, and neither may finish a Worker installation.
+    # unproven rollback, and neither may finish a Node installation.
     if configure_dot </dev/null; then
         return 0
     fi
-    log_warn "DNS-over-TLS was not applied and its rollback was not verified; stopping the Worker installation."
+    log_warn "DNS-over-TLS was not applied and its rollback was not verified; stopping the Node installation."
     return 1
 }
 
@@ -4724,13 +4724,13 @@ kernel_has_ipv6() {
     [[ -f "$if_inet6" ]] && grep -q '[^[:space:]]' "$if_inet6" 2>/dev/null
 }
 
-worker_firewall_policy_json() {
+node_firewall_policy_json() {
     local ipv6=false
     if kernel_has_ipv6; then ipv6=true; fi
     python3 - "${NODE_PORT:?}" "${PANEL_IP:-}" "${PANEL_IPV6:-}" "$ipv6" <<'PY' | python3 -c 'import base64, os; exec(compile(base64.b64decode(os.environ["SECURITY_HELPER_B64"], validate=True), "managed.py", "exec"))' --firewall-policy
 import json, sys
 port, v4, v6, ipv6 = sys.argv[1:]
-json.dump({'role': 'worker', 'node_port': int(port), 'master_sources': [value for value in (v4, v6) if value], 'ipv6': ipv6 == 'true'}, sys.stdout)
+json.dump({'role': 'node', 'node_port': int(port), 'panel_sources': [value for value in (v4, v6) if value], 'ipv6': ipv6 == 'true'}, sys.stdout)
 PY
 }
 
@@ -4753,14 +4753,14 @@ for name, value in (("SSH_PORT", ssh_port), ("NODE_PORT", node_port)):
         raise SystemExit(f"{name} must be a valid TCP port")
 PY
 
-    # The rules come from the shared helper, so the ports this Worker opens are
-    # the policy a Master would apply to a Node host — not a hand-written list
+    # The rules come from the shared helper, so the ports this Node opens are
+    # the policy a Panel would apply to a Node host — not a hand-written list
     # that can drift from it. The policy is preflighted against the persisted
     # UFW state, applied verbatim and read back from the running kernel; a
     # failure after the first mutation restores the captured baseline.
     local policy preflight helper preserved rules rc=0
-    if ! policy=$(worker_firewall_policy_json); then
-        echo "Fatal: the Worker firewall policy could not be derived; refusing to change a firewall without one." >&2
+    if ! policy=$(node_firewall_policy_json); then
+        echo "Fatal: the Node firewall policy could not be derived; refusing to change a firewall without one." >&2
         return 1
     fi
     helper=$(materialize_security_helper) || return 1
@@ -4774,7 +4774,7 @@ try:
     print(json.load(sys.stdin).get("error", "firewall preflight failed"))
 except Exception:
     print("firewall preflight failed")' 2>/dev/null || echo "firewall preflight failed")" >&2
-        echo "Fatal: the managed Worker ingress conflicts with existing firewall policy; resolve it before retrying." >&2
+        echo "Fatal: the managed Node ingress conflicts with existing firewall policy; resolve it before retrying." >&2
         return 1
     fi
     preserved=$(printf '%s' "$preflight" | python3 -c 'import json,sys
@@ -4804,7 +4804,7 @@ policy = json.load(sys.stdin)["policy"]
 for command in policy.get("commands", []):
     print("\x1f".join(str(token) for token in command))'); then
         rm -f "$helper"
-        echo "Fatal: the prepared Worker firewall policy is not readable." >&2
+        echo "Fatal: the prepared Node firewall policy is not readable." >&2
         return 1
     fi
     local -a rule
@@ -4860,16 +4860,16 @@ except Exception:
         # a state this attempt already rewrote.
         _UFW_RULES_CONFIGURED=0
         if restore_firewall_before_image; then
-            echo "Fatal: the Worker ingress could not be applied and verified; the firewall baseline was restored." >&2
+            echo "Fatal: the Node ingress could not be applied and verified; the firewall baseline was restored." >&2
         else
-            echo "CRITICAL: the Worker ingress failed and the firewall baseline could not be restored; the before-image is retained for operator intervention." >&2
+            echo "CRITICAL: the Node ingress failed and the firewall baseline could not be restored; the before-image is retained for operator intervention." >&2
         fi
         return 1
     fi
 }
 
-write_worker_security_report() {
-    # One report per Worker, produced from effective state: the helper reads the
+write_node_security_report() {
+    # One report per Node, produced from effective state: the helper reads the
     # firewall, the jail, the update schedule and the resolver back, so the file
     # describes this host now instead of restating the steps this run printed.
     local helper request output rc=0 ipv6=false
@@ -4879,8 +4879,8 @@ write_worker_security_report() {
         "${GOWAVE_DOT_POLICY:-best-effort}" "${_DOT_RECOVERY:-unknown}" "$ipv6" <<'PY'
 import json, sys
 port, v4, v6, policy, recovery, ipv6 = sys.argv[1:]
-json.dump({'role': 'worker', 'node_port': int(port),
-           'master_sources': [value for value in (v4, v6) if value],
+json.dump({'role': 'node', 'node_port': int(port),
+           'panel_sources': [value for value in (v4, v6) if value],
            'ipv6': ipv6 == 'true', 'dot_policy': policy,
            'dot_recovery': recovery}, sys.stdout)
 PY
@@ -4889,7 +4889,7 @@ PY
     rm -f "$helper"
     printf '%s\n' "$output"
     if [[ "$rc" -ne 0 ]]; then
-        log_warn "This Worker is not ready for deployment; the security report names the control that failed."
+        log_warn "This Node is not ready for deployment; the security report names the control that failed."
         return 1
     fi
 }
@@ -4908,11 +4908,11 @@ unpack_cover_reality() {
     _COVER_UNPACKED=1
 }
 
-# A Worker owns no cover apex. Its camouflage site is served under its own
-# camouflage name, which is also its REALITY SNI, so this payload carries no
+# A Node owns no Cover domain. Its cover site is served under its own
+# REALITY domain, which is also its REALITY SNI, so this payload carries no
 # apex decision at all: there is no suffix to derive and no name a shared zone
-# could lend it. Only the brand helper is needed, because the decoy is rendered
-# from a domain like the Master's is.
+# could lend it. Only the brand helper is needed, because the cover is rendered
+# from a domain like the Panel's is.
 cover_brand_from_domain() {
     local domain="${1:-}"
     local labels label word out=""
@@ -4967,20 +4967,20 @@ render_cover_site() {
     done < <(find "$cover_root" -type f \( -name '*.html' -o -name '*.css' -o -name '*.svg' \) -print)
 
     if grep -rq '{{' "$cover_root" --include='*.html' --include='*.css' --include='*.svg'; then
-        echo "Error: camouflage site still contains unrendered placeholders under $cover_root" >&2
+        echo "Error: cover site still contains unrendered placeholders under $cover_root" >&2
         return 1
     fi
-    echo "Rendered worker camouflage site for ${domain:-unknown domain}."
+    echo "Rendered node cover site for ${domain:-unknown domain}."
 }
 
-# The edge identity this Worker serves right now, read from the files this
+# The edge identity this Node serves right now, read from the files this
 # product manages: one `sni <name> <backend>` line per stream map entry and one
 # `cert <role> <live directory>` line per listener. An empty answer is a host
-# that serves no Worker edge yet, which is a first install rather than a
+# that serves no Node edge yet, which is a first install rather than a
 # migration. A managed path that is a symlink or not a regular file is refused
 # instead of followed, exactly as the install refuses to write through one.
-worker_edge_identity() {
-    local stream_file="${1:-/etc/nginx/stream-enabled/gowave-worker-stream.conf}"
+node_edge_identity() {
+    local stream_file="${1:-/etc/nginx/stream-enabled/gowave-node-stream.conf}"
     local conf_dir="${2:-/etc/nginx/conf.d}"
     python3 - "$stream_file" "$conf_dir" <<'PY'
 import os
@@ -4995,7 +4995,7 @@ def managed(path):
         return ""
     if os.path.islink(path) or not os.path.isfile(path):
         sys.stderr.write(
-            "Error: %s is not a regular file; refusing to read a managed Worker "
+            "Error: %s is not a regular file; refusing to read a managed Node "
             "listener through it.\n" % path
         )
         raise SystemExit(1)
@@ -5009,7 +5009,7 @@ def managed(path):
 
 def stream_entries(body):
     block = re.search(
-        r"map\s+\$ssl_preread_server_name\s+\$worker_dest\s*\{(.*?)\}",
+        r"map\s+\$ssl_preread_server_name\s+\$node_dest\s*\{(.*?)\}",
         body, re.DOTALL,
     )
     if not block:
@@ -5030,9 +5030,9 @@ def certificate_directory(body):
 
 for entry in stream_entries(managed(stream_file)):
     print(entry)
-for role, name in (("worker", "gowave-worker-https.conf"),
-                   ("reality", "gowave-worker-decoy.conf"),
-                   ("vision", "gowave-worker-vision-fallback.conf")):
+for role, name in (("node", "gowave-node-https.conf"),
+                   ("reality", "gowave-node-cover.conf"),
+                   ("vision", "gowave-node-vision-fallback.conf")):
     directory = certificate_directory(managed(os.path.join(conf_dir, name)))
     if directory:
         print("cert %s %s" % (role, directory))
@@ -5041,26 +5041,26 @@ PY
 
 # The edge identity this run is about to serve, from the values the controller
 # streamed and the lineages the run selected.
-worker_target_edge_identity() {
-    local worker_live="$1"
+node_target_edge_identity() {
+    local node_live="$1"
     local reality_live="$2"
     local vision_live="${3:-}"
-    printf 'sni %s 127.0.0.1:7443\n' "$WORKER_DOMAIN"
+    printf 'sni %s 127.0.0.1:7443\n' "$NODE_DOMAIN"
     printf 'sni %s 127.0.0.1:8443\n' "$REALITY_DOMAIN"
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
         printf 'sni %s 127.0.0.1:8444\n' "$VISION_DOMAIN"
     fi
     printf 'sni default 127.0.0.1:8443\n'
-    printf 'cert worker %s\n' "$worker_live"
+    printf 'cert node %s\n' "$node_live"
     printf 'cert reality %s\n' "$reality_live"
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
         printf 'cert vision %s\n' "$vision_live"
     fi
 }
 
-# require_worker_edge_migration_confirmation WORKER_LIVE_DIR REALITY_LIVE_DIR [VISION_LIVE_DIR] [STREAM_FILE] [CONF_DIR]
+# require_node_edge_migration_confirmation NODE_LIVE_DIR REALITY_LIVE_DIR [VISION_LIVE_DIR] [STREAM_FILE] [CONF_DIR]
 #
-# Rewriting an installed Worker's routes and certificate references is a
+# Rewriting an installed Node's routes and certificate references is a
 # migration, not a repair: it changes what every client of this host reaches.
 # The two identities are therefore printed and compared before the first managed
 # path is touched, and a difference needs the controller's confirmation
@@ -5068,19 +5068,19 @@ worker_target_edge_identity() {
 # prompt). A host that serves nothing yet, or already serves exactly this
 # identity, is not a migration and needs none. The last two arguments name where
 # the managed files live; the install leaves them at their defaults.
-require_worker_edge_migration_confirmation() {
-    local worker_live="$1"
+require_node_edge_migration_confirmation() {
+    local node_live="$1"
     local reality_live="$2"
     local vision_live="${3:-}"
-    local stream_file="${4:-/etc/nginx/stream-enabled/gowave-worker-stream.conf}"
+    local stream_file="${4:-/etc/nginx/stream-enabled/gowave-node-stream.conf}"
     local conf_dir="${5:-/etc/nginx/conf.d}"
     local current desired
 
-    current=$(worker_edge_identity "$stream_file" "$conf_dir") || return 1
-    desired=$(worker_target_edge_identity "$worker_live" "$reality_live" "$vision_live") || return 1
+    current=$(node_edge_identity "$stream_file" "$conf_dir") || return 1
+    desired=$(node_target_edge_identity "$node_live" "$reality_live" "$vision_live") || return 1
 
     if [[ -z "$current" ]]; then
-        echo "[MIGRATION] No managed Worker edge is installed on this host; nothing to migrate."
+        echo "[MIGRATION] No managed Node edge is installed on this host; nothing to migrate."
         return 0
     fi
 
@@ -5088,11 +5088,11 @@ require_worker_edge_migration_confirmation() {
     desired=$(printf '%s\n' "$desired" | LC_ALL=C sort)
 
     if [[ "$current" == "$desired" ]]; then
-        echo "[MIGRATION] The managed Worker edge already serves this identity; nothing to migrate."
+        echo "[MIGRATION] The managed Node edge already serves this identity; nothing to migrate."
         return 0
     fi
 
-    echo "[MIGRATION] Edge identity currently served by this Worker:"
+    echo "[MIGRATION] Edge identity currently served by this Node:"
     printf '%s\n' "$current" | while IFS= read -r entry; do
         [[ -n "$entry" ]] && printf '[MIGRATION]   %s\n' "$entry"
     done
@@ -5105,7 +5105,7 @@ require_worker_edge_migration_confirmation() {
         echo "[MIGRATION] Migration confirmed by GOWAVE_MIGRATE_EXISTING=yes."
         return 0
     fi
-    echo "Error: this Worker already serves a different edge identity, and nothing may be rewritten without an explicit migration confirmation." >&2
+    echo "Error: this Node already serves a different edge identity, and nothing may be rewritten without an explicit migration confirmation." >&2
     echo "Re-run the controller's 'node reapply' for this host: it shows the preview, asks for confirmation and streams GOWAVE_MIGRATE_EXISTING=yes." >&2
     return 1
 }
@@ -5115,7 +5115,7 @@ require_worker_edge_migration_confirmation() {
 # webroot vhost, the authenticator recorded in `renewal/<lineage>.conf` and the
 # deploy hook all take part only when a renewal runs. A dry run revalidates one
 # named lineage through that recorded path while NGINX serves, and it stores no
-# certificate, so a Worker can run it without touching the Master's lineages.
+# certificate, so a Node can run it without touching the Panel's lineages.
 # Endpoint selection stays isolated from issuance arguments: public ACME dry
 # runs always target Let's Encrypt staging, while validated local fixture mode
 # uses the pinned Pebble endpoint and CA trust.
@@ -5140,11 +5140,11 @@ configure_edge_nginx() {
     # re-derived: a suffixed lineage (`cover2.example.net-0001`) is served from the
     # path that was checked, and the heredocs below are rendered from that same
     # value, so no listener points at a lineage the run did not verify.
-    local worker_live="${1:-/etc/letsencrypt/live/$WORKER_DOMAIN}"
+    local node_live="${1:-/etc/letsencrypt/live/$NODE_DOMAIN}"
     local reality_live="${2:-/etc/letsencrypt/live/$REALITY_DOMAIN}"
     local vision_live="${3:-${VISION_DOMAIN:+/etc/letsencrypt/live/$VISION_DOMAIN}}"
-    local worker_lineage reality_lineage vision_lineage
-    worker_lineage=$(basename -- "$worker_live")
+    local node_lineage reality_lineage vision_lineage
+    node_lineage=$(basename -- "$node_live")
     reality_lineage=$(basename -- "$reality_live")
     if [[ -n "$vision_live" ]]; then
         vision_lineage=$(basename -- "$vision_live")
@@ -5153,17 +5153,17 @@ configure_edge_nginx() {
     mkdir -p /etc/nginx/stream-enabled /etc/nginx/conf.d /var/www/gowave-acme
     chmod 0755 /var/www/gowave-acme
 
-    # This Worker owns no cover apex. Its camouflage site is served under its
-    # own camouflage name on port 443 and under its primary name on the edge
+    # This Node owns no Cover domain. Its cover site is served under its
+    # own REALITY domain on port 443 and under its primary name on the edge
     # listener, so no apex or `www` name is inferred, requested from ACME or
-    # routed here: a name a shared zone lends the Master stays with the Master.
+    # routed here: a name a shared zone lends the Panel stays with the Panel.
 
     # Port 80 ACME webroot vhost. It stays in place after issuance: certbot's
     # HTTP-01 renewal revalidates through this same path, so removing it makes
     # every later `certbot renew` fail with a 404. A managed name keeps an
-    # ordinary HTTPS visit; a host this Worker was never configured with is
+    # ordinary HTTPS visit; a host this Node was never configured with is
     # refused, which is also what keeps a shared zone's apex from being served.
-    local managed_http_regex="${WORKER_DOMAIN//./\\.}|${REALITY_DOMAIN//./\\.}"
+    local managed_http_regex="${NODE_DOMAIN//./\\.}|${REALITY_DOMAIN//./\\.}"
     local http_listen_v6=""
     if kernel_has_ipv6; then
         http_listen_v6="listen [::]:80 default_server;"
@@ -5172,15 +5172,15 @@ configure_edge_nginx() {
         managed_http_regex+="|${VISION_DOMAIN//./\\.}"
     fi
     _NGINX_BOOTSTRAP_CREATED=1
-    cat > /etc/nginx/conf.d/00-worker-acme-challenge.conf <<EOF || return 1
-# Managed by GoWave Auto NGINX: Worker Port 80 ACME Challenge
-log_format gowave_worker_http_refusal 'refusal \$status';
+    cat > /etc/nginx/conf.d/00-node-acme-challenge.conf <<EOF || return 1
+# Managed by GoWave Auto NGINX: Node Port 80 ACME Challenge
+log_format gowave_node_http_refusal 'refusal \$status';
 server {
     listen 80 default_server;
     $http_listen_v6
-    server_name $WORKER_DOMAIN $REALITY_DOMAIN ${VISION_DOMAIN:-};
-    set \$gowave_worker_http_refused 0;
-    access_log /var/log/nginx/gowave-http-refusal.log gowave_worker_http_refusal if=\$gowave_worker_http_refused;
+    server_name $NODE_DOMAIN $REALITY_DOMAIN ${VISION_DOMAIN:-};
+    set \$gowave_node_http_refused 0;
+    access_log /var/log/nginx/gowave-http-refusal.log gowave_node_http_refusal if=\$gowave_node_http_refused;
     error_log /dev/null;
     location /.well-known/acme-challenge/ {
         root /var/www/gowave-acme;
@@ -5189,7 +5189,7 @@ server {
         if (\$host ~* ^(${managed_http_regex})\$) {
             return 301 https://\$host\$request_uri;
         }
-        set \$gowave_worker_http_refused 1;
+        set \$gowave_node_http_refused 1;
         return 444;
     }
 }
@@ -5203,17 +5203,17 @@ EOF
         certbot_extra_args+=(--server "$GOWAVE_ACME_SERVER")
     fi
 
-    echo "Acquiring Let's Encrypt TLS certificate for Worker ($WORKER_DOMAIN)..."
+    echo "Acquiring Let's Encrypt TLS certificate for Node ($NODE_DOMAIN)..."
     run_certbot certonly --webroot -w /var/www/gowave-acme \
-        -d "$WORKER_DOMAIN" --cert-name "$worker_lineage" \
+        -d "$NODE_DOMAIN" --cert-name "$node_lineage" \
         --non-interactive --agree-tos -m "$ADMIN_EMAIL" --keep-until-expiring \
         "${certbot_extra_args[@]}"
-    _ACME_WORKER_ISSUED=1
+    _ACME_NODE_ISSUED=1
 
-    echo "Acquiring Let's Encrypt TLS certificate for REALITY decoy ($REALITY_DOMAIN)..."
-    # One lineage backs the probe fallback and the camouflage site this Worker
-    # serves. It names the Worker's own camouflage name only: no apex or `www`
-    # of a shared zone is requested here, so a same-zone Master keeps its pair.
+    echo "Acquiring Let's Encrypt TLS certificate for REALITY cover ($REALITY_DOMAIN)..."
+    # One lineage backs the probe fallback and the cover site this Node
+    # serves. It names the Node's own REALITY domain only: no apex or `www`
+    # of a shared zone is requested here, so a same-zone Panel keeps its pair.
     run_certbot certonly --webroot -w /var/www/gowave-acme \
         -d "$REALITY_DOMAIN" --cert-name "$reality_lineage" \
         --non-interactive --agree-tos -m "$ADMIN_EMAIL" --keep-until-expiring \
@@ -5229,7 +5229,7 @@ EOF
         _ACME_VISION_ISSUED=1
     fi
 
-    verify_worker_certificate() {
+    verify_node_certificate() {
         local domain="$1" lineage="${2:-/etc/letsencrypt/live/$1}"
         local cert="$lineage/fullchain.pem" key="$lineage/privkey.pem"
         [[ -s "$cert" && -s "$key" ]] || { echo "Fatal: certificate/key missing for $domain" >&2; return 1; }
@@ -5243,13 +5243,13 @@ EOF
             return 1
         }
     }
-    verify_worker_certificate "$WORKER_DOMAIN" "$worker_live"
-    verify_worker_certificate "$REALITY_DOMAIN" "$reality_live"
+    verify_node_certificate "$NODE_DOMAIN" "$node_live"
+    verify_node_certificate "$REALITY_DOMAIN" "$reality_live"
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
-        verify_worker_certificate "$VISION_DOMAIN" "$vision_live"
+        verify_node_certificate "$VISION_DOMAIN" "$vision_live"
     fi
 
-    # Configure automated ACME reload hook for Worker
+    # Configure automated ACME reload hook for Node
     install_managed_deploy_hook "$_ACME_TX_ID" "/etc/letsencrypt/renewal-hooks/deploy/gowave-nginx.sh"
 
     # Hook top-level stream if missing
@@ -5269,21 +5269,21 @@ EOF
     fi
 
     # Stream SNI Preread on 443
-    local worker_vision=""
+    local node_vision=""
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
-        worker_vision="    $VISION_DOMAIN 127.0.0.1:8444;"
+        node_vision="    $VISION_DOMAIN 127.0.0.1:8444;"
     fi
     _NGINX_CONFIGS_CREATED=1
-    cat > /etc/nginx/stream-enabled/gowave-worker-stream.conf <<EOF || return 1
-# Managed by GoWave Auto NGINX: Worker Edge Stream
-# Same edge log as the Master: the Worker's 443 is the surface a client meets,
+    cat > /etc/nginx/stream-enabled/gowave-node-stream.conf <<EOF || return 1
+# Managed by GoWave Auto NGINX: Node Edge Stream
+# Same edge log as the Panel: the Node's 443 is the surface a client meets,
 # so an operator diagnosing "did this node carry the connection" reads here.
 log_format gowave_edge '\$ssl_preread_server_name \$ssl_preread_protocol \$remote_addr \$server_port \$time_iso8601';
 access_log /var/log/nginx/gowave-edge-access.log gowave_edge;
-map \$ssl_preread_server_name \$worker_dest {
-    $WORKER_DOMAIN 127.0.0.1:7443;
+map \$ssl_preread_server_name \$node_dest {
+    $NODE_DOMAIN 127.0.0.1:7443;
     $REALITY_DOMAIN 127.0.0.1:8443;
-$worker_vision
+$node_vision
     default 127.0.0.1:8443;
 }
 
@@ -5294,7 +5294,7 @@ server {
     proxy_protocol on;
     proxy_timeout 1h;
     proxy_connect_timeout 5s;
-    proxy_pass \$worker_dest;
+    proxy_pass \$node_dest;
 }
 EOF
 
@@ -5310,31 +5310,31 @@ EOF
     http2 on;"
     fi
 
-    # Every worker vhost that writes a fixed record names a format, and conf.d is
+    # Every node vhost that writes a fixed record names a format, and conf.d is
     # read in lexical order: a format declared beside one vhost is still unknown
     # to a vhost file that sorts first. Both are declared once, in a file whose
     # name sorts before all of them.
-    cat > /etc/nginx/conf.d/00-gowave-worker-log-formats.conf <<EOF || return 1
-# Managed by GoWave Auto NGINX: Worker fixed access-log formats
-log_format gowave_worker_refusal 'refusal \$status';
-log_format gowave_worker_cover 'cover \$time_iso8601 \$remote_addr \$status';
+    cat > /etc/nginx/conf.d/00-gowave-node-log-formats.conf <<EOF || return 1
+# Managed by GoWave Auto NGINX: Node fixed access-log formats
+log_format gowave_node_refusal 'refusal \$status';
+log_format gowave_node_cover 'cover \$time_iso8601 \$remote_addr \$status';
 EOF
 
     # Edge HTTPS listener on 7443
-    cat > /etc/nginx/conf.d/gowave-worker-https.conf <<EOF || return 1
-# Managed by GoWave Auto NGINX: Worker Edge HTTPS
+    cat > /etc/nginx/conf.d/gowave-node-https.conf <<EOF || return 1
+# Managed by GoWave Auto NGINX: Node Edge HTTPS
 server {
     $listen_7443
-    server_name $WORKER_DOMAIN;
+    server_name $NODE_DOMAIN;
     server_tokens off;
-    access_log /var/log/nginx/gowave-decoy-access.log gowave_worker_cover;
+    access_log /var/log/nginx/gowave-cover-access.log gowave_node_cover;
     error_log /dev/null;
 
     set_real_ip_from 127.0.0.1;
     real_ip_header proxy_protocol;
 
-    ssl_certificate $worker_live/fullchain.pem;
-    ssl_certificate_key $worker_live/privkey.pem;
+    ssl_certificate $node_live/fullchain.pem;
+    ssl_certificate_key $node_live/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     ssl_ciphers HIGH:!aNULL:!MD5;
 
@@ -5345,11 +5345,11 @@ server {
     index index.html;
     error_page 404 /404.html;
 
-    # No Panel runs on a Worker. Its management and subscription surface is
+    # No Panel runs on a Node. Its management and subscription surface is
     # refused before static handling, so a probe reads no control content and
     # nothing reaches a transport.
     location ^~ /api/ {
-        access_log /var/log/nginx/gowave-http-refusal.log gowave_worker_refusal;
+        access_log /var/log/nginx/gowave-http-refusal.log gowave_node_refusal;
         return 444;
     }
 
@@ -5393,9 +5393,9 @@ server {
 }
 EOF
 
-    # Decoy on 9443
-    cat > /etc/nginx/conf.d/gowave-worker-decoy.conf <<EOF || return 1
-# Managed by GoWave Auto NGINX: Worker Edge Decoy
+    # Cover on 9443
+    cat > /etc/nginx/conf.d/gowave-node-cover.conf <<EOF || return 1
+# Managed by GoWave Auto NGINX: Node Edge Cover
 server {
     $listen_9443
     server_name $REALITY_DOMAIN;
@@ -5409,15 +5409,15 @@ server {
     root /var/www/gowave-auto-nginx/cover-reality;
     index index.html;
     error_page 404 /404.html;
-    access_log /var/log/nginx/gowave-decoy-access.log gowave_worker_cover;
+    access_log /var/log/nginx/gowave-cover-access.log gowave_node_cover;
     error_log /dev/null;
 }
 EOF
     render_cover_site "/var/www/gowave-auto-nginx/cover-reality" "$REALITY_DOMAIN" || return 1
 
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
-        cat > /etc/nginx/conf.d/gowave-worker-vision-fallback.conf <<EOF || return 1
-# Managed by GoWave Auto NGINX: Worker Edge Vision Fallback Decoy
+        cat > /etc/nginx/conf.d/gowave-node-vision-fallback.conf <<EOF || return 1
+# Managed by GoWave Auto NGINX: Node Edge Vision Fallback Cover
 server {
     listen 127.0.0.1:9444 proxy_protocol;
     server_name $VISION_DOMAIN;
@@ -5428,7 +5428,7 @@ server {
 
     root /var/www/gowave-auto-nginx/cover-reality;
     index index.html;
-    access_log /var/log/nginx/gowave-vision-fallback-access.log gowave_worker_cover;
+    access_log /var/log/nginx/gowave-vision-fallback-access.log gowave_node_cover;
     error_log /dev/null;
 }
 EOF
@@ -5440,12 +5440,12 @@ EOF
 
     # The production vhost is live, so this is the path the next renewal takes:
     # the dry run proves that path answers while storing no certificate. Only the
-    # lineages this Worker owns are named, so a shared zone's Master pair is
+    # lineages this Node owns are named, so a shared zone's Panel pair is
     # never revalidated from here.
     local owned_lineage
-    for owned_lineage in "$worker_lineage" "$reality_lineage" ${vision_lineage:+"$vision_lineage"}; do
+    for owned_lineage in "$node_lineage" "$reality_lineage" ${vision_lineage:+"$vision_lineage"}; do
         verify_renewal_dry_run "$owned_lineage" || {
-            echo "Fatal: the renewal dry run for $owned_lineage failed; this Worker would not renew." >&2
+            echo "Fatal: the renewal dry run for $owned_lineage failed; this Node would not renew." >&2
             return 1
         }
     done
@@ -5643,7 +5643,7 @@ install_pinned_xray_core() {
 
 # gowave-node resolves the Xray core through one HTTPS GET to api.github.com with
 # a 10-second deadline and no retry of its own, so a single slow answer ends a
-# Worker whose whole provisioning then rolls back. A repeat is the only repair such
+# Node whose whole provisioning then rolls back. A repeat is the only repair such
 # a hiccup has, while a configuration error would only print itself twice: the
 # retry is therefore limited to failures whose own stderr names a network fault.
 NODE_INSTALLER_ATTEMPTS=3
@@ -5757,14 +5757,14 @@ EOF
     _NODE_SERVICE_CONFIGURED=1
 }
 
-compensate_remote_worker() {
+compensate_remote_node() {
     local exit_code="${1:-1}"
     if [[ "${_ROLLBACK_IN_PROGRESS:-0}" -eq 1 ]]; then
         return "$exit_code"
     fi
     _ROLLBACK_IN_PROGRESS=1
     local rollback_failed=0
-    echo "[ROLLBACK] Remote worker deployment failed (exit code: $exit_code). Initiating automated compensating rollback..." >&2
+    echo "[ROLLBACK] Remote node deployment failed (exit code: $exit_code). Initiating automated compensating rollback..." >&2
 
     # The state root is where this transaction recorded its before-images and
     # its ACME snapshot, and the host root is the tree those records describe.
@@ -5772,23 +5772,23 @@ compensate_remote_worker() {
     # a reconcile of the same journal is given. The service manager, the firewall
     # and the swap, sysctl and NGINX files belong to the host rather than to the
     # record, and stay where they are.
-    local state_root="${WORKER_STATE_ROOT:-/var/lib/gowave-auto-nginx}"
-    local host_root="${WORKER_HOST_ROOT:-/}"
+    local state_root="${NODE_STATE_ROOT:-/var/lib/gowave-auto-nginx}"
+    local host_root="${NODE_HOST_ROOT:-/}"
 
     # The before-image is the first thing this run captures and the
     # only thing a rollback restores from. Without it nothing this run
     # wrote can be proven and undone, so the refusal that stopped the
     # run is the whole outcome and the steps below have nothing to do.
     if [[ -z "${_ACME_TX_ID:-}" ]] ||
-        [[ ! -d "$(worker_targets_before_image "$state_root" "$_ACME_TX_ID")" ]]; then
-        echo "[ROLLBACK] No Worker before-image was captured; nothing to compensate." >&2
+        [[ ! -d "$(node_targets_before_image "$state_root" "$_ACME_TX_ID")" ]]; then
+        echo "[ROLLBACK] No Node before-image was captured; nothing to compensate." >&2
         return "$exit_code"
     fi
 
     # A rollback puts the paths back and leaves the packages installed. The
     # delta is recorded here, before the paths are restored, so the teardown
     # report can name the residue instead of calling the host clean.
-    record_worker_package_changes "$_ACME_TX_ID" "$state_root" ||
+    record_node_package_changes "$_ACME_TX_ID" "$state_root" ||
         echo "[ROLLBACK] The package changes this transaction caused could not be recorded; they stay on the host unrecorded." >&2
 
     # 1. Stop and remove GoWave Node and Xray systemd services
@@ -5801,7 +5801,7 @@ compensate_remote_worker() {
             if systemctl list-unit-files "$unit" --no-legend 2>/dev/null | grep -q "^$unit" ||
                 systemctl is-active --quiet "$unit" 2>/dev/null; then
                 systemctl stop "$unit" 2>/dev/null || rollback_failed=1
-                # A Worker that was already serving is not being uninstalled:
+                # A Node that was already serving is not being uninstalled:
                 # this run was a re-apply whose Panel registration is unchanged,
                 # and the unit the before-image is about to put back is started
                 # again for it rather than left disabled.
@@ -5820,17 +5820,17 @@ compensate_remote_worker() {
     # reported incomplete. The image is named from this transaction, as the
     # capture named it: the ambient ACME_TX_ID is empty on a fresh install, so a
     # default lookup would read an image no transaction wrote.
-    restore_worker_targets_before_image \
-        "$host_root" "$(worker_targets_before_image "$state_root" "$_ACME_TX_ID")" ||
+    restore_node_targets_before_image \
+        "$host_root" "$(node_targets_before_image "$state_root" "$_ACME_TX_ID")" ||
         rollback_failed=1
 
     # 1b. Put the service back the way this run found it. A failed re-apply of a
-    # serving Worker that leaves the host silent is a worse outcome than the
+    # serving Node that leaves the host silent is a worse outcome than the
     # refusal: the Panel still lists the node, so the operator sees a cluster
     # with a dead member and no message. Only a rollback that restored every
     # path starts it — a half-restored binary is not started to prove more.
     if [[ "${_NODE_SERVICE_WAS_ACTIVE:-0}" -eq 1 ]] && [[ "$rollback_failed" -eq 0 ]]; then
-        echo "[ROLLBACK] Restarting the Worker service this run found active..." >&2
+        echo "[ROLLBACK] Restarting the Node service this run found active..." >&2
         systemctl enable gowave-node.service 2>/dev/null || rollback_failed=1
         systemctl start gowave-node.service 2>/dev/null || rollback_failed=1
         systemctl is-active --quiet gowave-node.service || rollback_failed=1
@@ -5838,7 +5838,7 @@ compensate_remote_worker() {
 
     # 2. Revert NGINX and ACME bootstrap
     if [[ "${_NGINX_CONFIGS_CREATED:-0}" -eq 1 ]] || [[ "${_NGINX_BOOTSTRAP_CREATED:-0}" -eq 1 ]]; then
-        echo "[ROLLBACK] Cleaning up worker NGINX virtual hosts and stream routing..." >&2
+        echo "[ROLLBACK] Cleaning up node NGINX virtual hosts and stream routing..." >&2
         rollback_managed_deploy_hook "${_ACME_TX_ID:-}" "/etc/letsencrypt/renewal-hooks/deploy/gowave-nginx.sh" 2>/dev/null || rollback_failed=1
         if [[ "${_STREAM_INCLUDE_ADDED:-0}" -eq 1 ]]; then
             sed -i '\#stream { include /etc/nginx/stream-enabled/\*\.conf; }#d' /etc/nginx/nginx.conf 2>/dev/null || rollback_failed=1
@@ -5850,9 +5850,9 @@ compensate_remote_worker() {
         fi
     fi
 
-    # 3. Clean Cover Reality decoy site
+    # 3. Clean Cover Reality cover site
     if [[ "${_COVER_UNPACKED:-0}" -eq 1 ]]; then
-        echo "[ROLLBACK] Removing cover decoy site assets..." >&2
+        echo "[ROLLBACK] Removing cover site assets..." >&2
         if [[ -d /var/www/gowave-auto-nginx ]]; then
             rmdir /var/www/gowave-auto-nginx 2>/dev/null || rollback_failed=1
         fi
@@ -5864,17 +5864,17 @@ compensate_remote_worker() {
         # Restored under the lineage this run snapshotted: the plain name has no
         # manifest when a suffixed lineage was adopted, and restoring nothing there
         # would leave an issued certificate behind a rollback that claims to be done.
-        restore_acme_lineage "$_ACME_TX_ID" "${_WORKER_LINEAGE:-$WORKER_DOMAIN}" "$state_root/recovery" "$host_root/etc/letsencrypt" 2>/dev/null || rollback_failed=1
+        restore_acme_lineage "$_ACME_TX_ID" "${_NODE_LINEAGE:-$NODE_DOMAIN}" "$state_root/recovery" "$host_root/etc/letsencrypt" 2>/dev/null || rollback_failed=1
         restore_acme_lineage "$_ACME_TX_ID" "${_REALITY_LINEAGE:-$REALITY_DOMAIN}" "$state_root/recovery" "$host_root/etc/letsencrypt" 2>/dev/null || rollback_failed=1
         if [[ -n "${VISION_DOMAIN:-}" ]]; then
             restore_acme_lineage "$_ACME_TX_ID" "${_VISION_LINEAGE:-$VISION_DOMAIN}" "$state_root/recovery" "$host_root/etc/letsencrypt" 2>/dev/null || rollback_failed=1
         fi
     else
-        worker_lineage="${_WORKER_LINEAGE:-$WORKER_DOMAIN}"
-        if [[ "${_ACME_WORKER_ISSUED:-0}" -eq 1 ]] && [[ -n "${WORKER_DOMAIN:-}" ]]; then
-            echo "[ROLLBACK] Deleting ACME certificate for $worker_lineage..." >&2
-            certbot delete --cert-name "$worker_lineage" --non-interactive 2>/dev/null || rollback_failed=1
-            rm -rf "/etc/letsencrypt/live/$worker_lineage" "/etc/letsencrypt/archive/$worker_lineage" "/etc/letsencrypt/renewal/$worker_lineage.conf" 2>/dev/null || rollback_failed=1
+        node_lineage="${_NODE_LINEAGE:-$NODE_DOMAIN}"
+        if [[ "${_ACME_NODE_ISSUED:-0}" -eq 1 ]] && [[ -n "${NODE_DOMAIN:-}" ]]; then
+            echo "[ROLLBACK] Deleting ACME certificate for $node_lineage..." >&2
+            certbot delete --cert-name "$node_lineage" --non-interactive 2>/dev/null || rollback_failed=1
+            rm -rf "/etc/letsencrypt/live/$node_lineage" "/etc/letsencrypt/archive/$node_lineage" "/etc/letsencrypt/renewal/$node_lineage.conf" 2>/dev/null || rollback_failed=1
         fi
         reality_lineage="${_REALITY_LINEAGE:-$REALITY_DOMAIN}"
         if [[ "${_ACME_REALITY_ISSUED:-0}" -eq 1 ]] && [[ -n "${REALITY_DOMAIN:-}" ]]; then
@@ -5955,7 +5955,7 @@ compensate_remote_worker() {
     if [[ "$rollback_failed" -ne 0 ]]; then
         echo "[ROLLBACK] ERROR: compensating rollback incomplete; one or more cleanup operations failed." >&2
     else
-        echo "[ROLLBACK] Compensating rollback actions completed on worker host." >&2
+        echo "[ROLLBACK] Compensating rollback actions completed on node host." >&2
     fi
     return "$exit_code"
 }
@@ -5973,7 +5973,7 @@ main() {
     _UFW_RULES_CONFIGURED=0
     _COVER_UNPACKED=0
     _NGINX_BOOTSTRAP_CREATED=0
-    _ACME_WORKER_ISSUED=0
+    _ACME_NODE_ISSUED=0
     _ACME_REALITY_ISSUED=0
     _NGINX_CONFIGS_CREATED=0
     _STREAM_INCLUDE_ADDED=0
@@ -5996,7 +5996,7 @@ main() {
         [[ "${_COMPENSATED:-0}" -eq 0 ]] || return 0
         _COMPENSATED=1
         trap - ERR
-        compensate_remote_worker "$exit_code" ||
+        compensate_remote_node "$exit_code" ||
             printf '[ROLLBACK] Compensation exited %s for exit code %s.\n' "$?" "$exit_code" >&2
         return 0
     }
@@ -6023,8 +6023,8 @@ main() {
     # The controller validates the same fields before it opens the channel; the
     # side that has to act on them checks again, because the values arrive over
     # the stream and nothing here may reach a mutation on a spliced payload.
-    preflight_require_inputs worker \
-        "$WORKER_DOMAIN" "$REALITY_DOMAIN" "${VISION_DOMAIN:-}" "$NODE_PORT" || return 1
+    preflight_require_inputs node-payload \
+        "$NODE_DOMAIN" "$REALITY_DOMAIN" "${VISION_DOMAIN:-}" "$NODE_PORT" || return 1
 
     # The test-only trust anchor is the next thing written, so it comes after
     # the contract and inside the traps that remove it.
@@ -6037,7 +6037,7 @@ main() {
 
     # Before the lease and the snapshots, not after: both are python3, and a
     # snapshot that dies for a missing interpreter has no snapshot to roll back
-    # to, which is exactly how this Worker ended up half-provisioned.
+    # to, which is exactly how this Node ended up half-provisioned.
     bootstrap_early_tools </dev/null
     acquire_mutation_lock
     check_udp_port_availability 443 || return 1
@@ -6048,35 +6048,35 @@ main() {
     # only after the operator answers) adopts a regular file this product did
     # not record; an unconfirmed run keeps refusing it.
     if [[ "${GOWAVE_MIGRATE_EXISTING:-no}" == "yes" ]]; then
-        GOWAVE_ADOPT_UNOWNED=1 verify_worker_mutation_targets_preflight || return 1
+        GOWAVE_ADOPT_UNOWNED=1 verify_node_mutation_targets_preflight || return 1
     else
-        verify_worker_mutation_targets_preflight || return 1
+        verify_node_mutation_targets_preflight || return 1
     fi
 
     validate_acme_server "${GOWAVE_ACME_SERVER:-}"
     local effective_acme_server="${GOWAVE_ACME_SERVER:-https://acme-v02.api.letsencrypt.org/directory}"
     # The lineage a host already serves is adopted instead of issuing a second one
-    # beside it, exactly as the Master does: a Worker in a shared zone often has
+    # beside it, exactly as the Panel does: a Node in a shared zone often has
     # `cover2.example.net-0001`, and certbot named a plain lineage beside it would
     # leave one name with two answers. The selection is also the path the vhosts
     # are rendered from, so the listener serves the lineage that was checked.
-    _WORKER_LIVE_DIR=$(select_acme_lineage "$WORKER_DOMAIN" "$effective_acme_server") || return 1
+    _NODE_LIVE_DIR=$(select_acme_lineage "$NODE_DOMAIN" "$effective_acme_server") || return 1
     _REALITY_LIVE_DIR=$(select_acme_lineage "$REALITY_DOMAIN" "$effective_acme_server") || return 1
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
         _VISION_LIVE_DIR=$(select_acme_lineage "$VISION_DOMAIN" "$effective_acme_server") || return 1
     fi
-    _WORKER_LIVE_DIR="${_WORKER_LIVE_DIR:-/etc/letsencrypt/live/$WORKER_DOMAIN}"
+    _NODE_LIVE_DIR="${_NODE_LIVE_DIR:-/etc/letsencrypt/live/$NODE_DOMAIN}"
     _REALITY_LIVE_DIR="${_REALITY_LIVE_DIR:-/etc/letsencrypt/live/$REALITY_DOMAIN}"
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
         _VISION_LIVE_DIR="${_VISION_LIVE_DIR:-/etc/letsencrypt/live/$VISION_DOMAIN}"
     fi
-    _WORKER_LINEAGE=$(basename -- "$_WORKER_LIVE_DIR")
+    _NODE_LINEAGE=$(basename -- "$_NODE_LIVE_DIR")
     _REALITY_LINEAGE=$(basename -- "$_REALITY_LIVE_DIR")
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
         _VISION_LINEAGE=$(basename -- "$_VISION_LIVE_DIR")
     fi
-    check_acme_lineage "$WORKER_DOMAIN" "$effective_acme_server" \
-        "/etc/letsencrypt/renewal/$_WORKER_LINEAGE.conf" "$_WORKER_LIVE_DIR"
+    check_acme_lineage "$NODE_DOMAIN" "$effective_acme_server" \
+        "/etc/letsencrypt/renewal/$_NODE_LINEAGE.conf" "$_NODE_LIVE_DIR"
     check_acme_lineage "$REALITY_DOMAIN" "$effective_acme_server" \
         "/etc/letsencrypt/renewal/$_REALITY_LINEAGE.conf" "$_REALITY_LIVE_DIR"
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
@@ -6084,25 +6084,25 @@ main() {
             "/etc/letsencrypt/renewal/$_VISION_LINEAGE.conf" "$_VISION_LIVE_DIR"
     fi
 
-    # Before the snapshots and the before-image: an installed Worker keeps the
+    # Before the snapshots and the before-image: an installed Node keeps the
     # routes and certificates it serves until its controller confirms the
     # rewrite, and this refusal happens while there is nothing to roll back.
-    require_worker_edge_migration_confirmation \
-        "$_WORKER_LIVE_DIR" "$_REALITY_LIVE_DIR" "${_VISION_LIVE_DIR:-}" || return 1
+    require_node_edge_migration_confirmation \
+        "$_NODE_LIVE_DIR" "$_REALITY_LIVE_DIR" "${_VISION_LIVE_DIR:-}" || return 1
 
-    _ACME_TX_ID="${ACME_TX_ID:-worker_install_$(date +%s)}"
-    if [[ ! "$_ACME_TX_ID" =~ ^worker_install_[A-Za-z0-9._-]{1,100}$ ]]; then
-        echo "Error: Invalid Worker ACME transaction ID." >&2
+    _ACME_TX_ID="${ACME_TX_ID:-node_install_$(date +%s)}"
+    if [[ ! "$_ACME_TX_ID" =~ ^node_install_[A-Za-z0-9._-]{1,100}$ ]]; then
+        echo "Error: Invalid Node ACME transaction ID." >&2
         exit 1
     fi
     # A run that was killed before it could finish left its journal
     # behind: it is reconciled here, before this run records a
     # transaction of its own.
-    reconcile_worker_transaction_journals || return 1
+    reconcile_node_transaction_journals || return 1
     # Snapshotted under the lineage name, not the requested one: an adopted lineage
     # is thereby recorded as pre-existing, which is what keeps the rollback from
     # deleting a certificate this run did not create.
-    snapshot_acme_lineage "$_ACME_TX_ID" "$_WORKER_LINEAGE"
+    snapshot_acme_lineage "$_ACME_TX_ID" "$_NODE_LINEAGE"
     snapshot_acme_lineage "$_ACME_TX_ID" "$_REALITY_LINEAGE"
     if [[ -n "${VISION_DOMAIN:-}" ]]; then
         snapshot_acme_lineage "$_ACME_TX_ID" "$_VISION_LINEAGE"
@@ -6111,13 +6111,13 @@ main() {
     # rollback restores a pre-existing object from these bytes, removes a created
     # one only while the ownership record still matches it, and preserves
     # anything it cannot prove.
-    record_worker_targets_before_image \
-        "/" "$(worker_targets_before_image "/var/lib/gowave-auto-nginx" "$_ACME_TX_ID")" || return 1
+    record_node_targets_before_image \
+        "/" "$(node_targets_before_image "/var/lib/gowave-auto-nginx" "$_ACME_TX_ID")" || return 1
     # The intent record, written before the first mutation: it names every
     # inventoried path this transaction may create, so a failure part-way through
     # can still prove that a path the before-image found absent is this run's
     # residue. The post-image at the end replaces it with the digests it observed.
-    record_worker_mutation_targets "/" || return 1
+    record_node_mutation_targets "/" || return 1
 
     # Whether this run found the node already serving, which is what tells a
     # re-apply from a first install when the compensation decides whether the
@@ -6130,61 +6130,61 @@ main() {
     # Recorded after the before-image and before the first mutation: a
     # run that dies from here on leaves a journal a later entrypoint can
     # act on.
-    record_worker_transaction_journal "$_ACME_TX_ID" || return 1
+    record_node_transaction_journal "$_ACME_TX_ID" || return 1
 
     # The package inventory this run starts from, captured while the journal's
     # directory is still the only thing written: what the package manager
     # changes from here on is this transaction's residue, and a rollback
     # cannot undo it.
-    record_worker_package_baseline "$_ACME_TX_ID" || return 1
-    printf 'GOWAVE-WORKER-STAGE:hardening\n'
+    record_node_package_baseline "$_ACME_TX_ID" || return 1
+    printf 'GOWAVE-NODE-STAGE:hardening\n'
     setup_system_prereqs </dev/null
     configure_host_security </dev/null
-    # Before the firewall, as on the Master: the jail bantime and UFW are two
-    # controls, and a Worker that aborts here has not yet changed its ingress.
-    configure_worker_fail2ban </dev/null
-    configure_worker_security_updates </dev/null
+    # Before the firewall, as on the Panel: the jail bantime and UFW are two
+    # controls, and a Node that aborts here has not yet changed its ingress.
+    configure_node_fail2ban </dev/null
+    configure_node_security_updates </dev/null
     configure_firewall </dev/null
     umask 022
     unpack_cover_reality </dev/null
-    printf 'GOWAVE-WORKER-STAGE:acme\n'
-    configure_edge_nginx "$_WORKER_LIVE_DIR" "$_REALITY_LIVE_DIR" "${_VISION_LIVE_DIR:-}" </dev/null
+    printf 'GOWAVE-NODE-STAGE:acme\n'
+    configure_edge_nginx "$_NODE_LIVE_DIR" "$_REALITY_LIVE_DIR" "${_VISION_LIVE_DIR:-}" </dev/null
     umask 077
     printf '%s' "$VERIFY_NODE_MTLS_B64" | base64 -d > /tmp/gowave-verify-node-mtls.py
     chmod 0700 /tmp/gowave-verify-node-mtls.py
     # Pass secret strictly scoped to upstream installer execution only.
     SECRET_KEY="$_NODE_SECRET_KEY" run_upstream_node_installer </dev/null
     unset SECRET_KEY
-    printf 'GOWAVE-WORKER-STAGE:verification\n'
+    printf 'GOWAVE-NODE-STAGE:verification\n'
     systemctl is-active --quiet gowave-node.service
     printf '%s' "$_NODE_SECRET_KEY" | python3 /tmp/gowave-verify-node-mtls.py --host 127.0.0.1 --port "$NODE_PORT" --mode crypto-only
     nginx -t
     systemctl is-active --quiet nginx
 
     # The report is written once every control it covers has been applied and
-    # read back: a Worker whose ingress or jail drifted is not a finished host.
-    write_worker_security_report </dev/null
+    # read back: a Node whose ingress or jail drifted is not a finished host.
+    write_node_security_report </dev/null
 
     # Every package-mutating step is behind us, so the delta between the
     # baseline and the host now is what this run left installed.
-    record_worker_package_changes "$_ACME_TX_ID" || return 1
+    record_node_package_changes "$_ACME_TX_ID" || return 1
 
     # What this install now owns: the next run adopts these paths by digest
     # instead of refusing them, and a rollback can tell them apart from a host
     # object that was already here.
-    record_worker_mutation_targets
+    record_node_mutation_targets
 
     # The journal's last word from this side: every path this run wrote
     # has been verified, so a later entrypoint finds a transaction to
     # finalize rather than one to undo.
-    mark_worker_transaction_state installed "$_ACME_TX_ID" || return 1
+    mark_node_transaction_state installed "$_ACME_TX_ID" || return 1
 
     # Disable ERR compensation trap on verified success
     trap - ERR
     # Keep the ACME before-image until the controller durably commits NODE_ADD.
     # The controller calls remote_finalize only after that commit succeeds.
     unset _NODE_SECRET_KEY VERIFY_NODE_MTLS_B64 SECURITY_HELPER_B64
-    echo "GoWave Edge Worker deployment complete (service, NGINX, TLS and mTLS health verified)."
+    echo "GoWave Edge Node deployment complete (service, NGINX, TLS and mTLS health verified)."
 }
 main "$@" </dev/null
 REMOTE_EOF
@@ -6195,7 +6195,7 @@ REMOTE_EOF
 remote_rollback() {
     local host="$1"
     local port="${2:-22}"
-    local worker_domain="${3:-}"
+    local node_domain="${3:-}"
     local reality_domain="${4:-}"
     local ssh_user="${5:-root}"
 
@@ -6218,19 +6218,19 @@ remote_rollback() {
         printf 'export PANEL_IP=%q\n' "$panel_ip"
         printf 'export PANEL_IPV6=%q\n' "$panel_ipv6"
         printf 'export NODE_PORT=%q\n' "$node_port"
-        printf 'export WORKER_DOMAIN=%q\n' "$worker_domain"
+        printf 'export NODE_DOMAIN=%q\n' "$node_domain"
         printf 'export REALITY_DOMAIN=%q\n' "$reality_domain"
         printf 'export VISION_DOMAIN=%q\n' "${VISION_DOMAIN:-}"
         printf 'export ACME_TX_ID=%q\n' "${ACME_TX_ID:-}"
-        # A rollback is a mutation too: the run that owns the Worker's lock passes
+        # A rollback is a mutation too: the run that owns the Node's lock passes
         # its lease here, and a rollback started by anyone else still refuses.
-        printf 'export GOWAVE_LEASE_TOKEN=%q\n' "${GOWAVE_WORKER_LEASE_TOKEN:-}"
+        printf 'export GOWAVE_LEASE_TOKEN=%q\n' "${GOWAVE_NODE_LEASE_TOKEN:-}"
 
         cat <<'ROLLBACK_REMOTE_SCRIPT'
 set -Eeuo pipefail
 
-if [[ -n "${ACME_TX_ID:-}" && ! "$ACME_TX_ID" =~ ^worker_install_[A-Za-z0-9._-]{1,100}$ ]]; then
-    echo "Error: Invalid Worker ACME transaction ID." >&2
+if [[ -n "${ACME_TX_ID:-}" && ! "$ACME_TX_ID" =~ ^node_install_[A-Za-z0-9._-]{1,100}$ ]]; then
+    echo "Error: Invalid Node ACME transaction ID." >&2
     exit 1
 fi
 
@@ -6641,7 +6641,7 @@ PY
     return 0
 }
 
-# The compensation is python3 too, so a Worker left without an interpreter
+# The compensation is python3 too, so a Node left without an interpreter
 # cannot even be cleaned up. This is best effort: a host whose package manager
 # is broken still deserves the rest of the teardown attempt.
 if ! command -v python3 >/dev/null 2>&1; then
@@ -6651,12 +6651,12 @@ if ! command -v python3 >/dev/null 2>&1; then
 fi
 
 acquire_mutation_lock
-echo "Executing worker compensation teardown..." >&2
+echo "Executing node compensation teardown..." >&2
 
-worker_mutation_targets() {
+node_mutation_targets() {
     # The paths this install creates and its rollback removes. A path that is
     # already here is only touched when the ownership record names it.
-    cat <<'WORKER_TARGETS'
+    cat <<'NODE_TARGETS'
 /etc/systemd/system/gowave-node.service
 /etc/systemd/system/gowave-node.service.d
 /etc/systemd/system/remnanode.service
@@ -6665,26 +6665,26 @@ worker_mutation_targets() {
 /opt/remnanode
 /usr/local/bin/gowave-node
 /usr/local/bin/xray
-/etc/nginx/conf.d/00-worker-acme-challenge.conf
-/etc/nginx/conf.d/00-bootstrap-worker-acme.conf
-/etc/nginx/conf.d/00-gowave-worker-log-formats.conf
-/etc/nginx/conf.d/gowave-worker-https.conf
-/etc/nginx/conf.d/gowave-worker-decoy.conf
-/etc/nginx/conf.d/gowave-worker-vision-fallback.conf
-/etc/nginx/stream-enabled/gowave-worker-stream.conf
+/etc/nginx/conf.d/00-node-acme-challenge.conf
+/etc/nginx/conf.d/00-bootstrap-node-acme.conf
+/etc/nginx/conf.d/00-gowave-node-log-formats.conf
+/etc/nginx/conf.d/gowave-node-https.conf
+/etc/nginx/conf.d/gowave-node-cover.conf
+/etc/nginx/conf.d/gowave-node-vision-fallback.conf
+/etc/nginx/stream-enabled/gowave-node-stream.conf
 /var/www/gowave-acme
 /var/www/gowave-auto-nginx/cover-reality
-WORKER_TARGETS
+NODE_TARGETS
 }
 
-worker_ownership_record() {
+node_ownership_record() {
     local base="${1:-/var/lib/gowave-auto-nginx}"
     # "/" is the host itself, where the state root is the product's own.
     [[ "$base" == "/" ]] && base="/var/lib/gowave-auto-nginx"
-    printf '%s\n' "$base/worker-install-ownership.json"
+    printf '%s\n' "$base/node-install-ownership.json"
 }
 
-worker_targets_before_image() {
+node_targets_before_image() {
     # Per transaction, beside the ACME snapshot and the firewall image: what
     # every inventoried path held before this transaction touched it. The
     # recovery root is removed by remote_finalize after a verified install, so
@@ -6693,13 +6693,13 @@ worker_targets_before_image() {
     local root="${1:-/var/lib/gowave-auto-nginx}"
     local transaction="${2:-${ACME_TX_ID:-}}"
     if [[ -z "$transaction" ]]; then
-        printf '%s\n' "$root/worker-targets-before-image"
+        printf '%s\n' "$root/node-targets-before-image"
         return 0
     fi
-    printf '%s\n' "$root/recovery/$transaction/worker-targets-before-image"
+    printf '%s\n' "$root/recovery/$transaction/node-targets-before-image"
 }
 
-worker_targets_image() {
+node_targets_image() {
     # The state of every inventoried path before this transaction wrote it, and
     # the way back to that state. A created path is removed only while it is
     # still what this install wrote — the ownership record is the proof — and a
@@ -6709,18 +6709,18 @@ worker_targets_image() {
     # the rollback script once; a test refuses the tree if the copies drift.
     local action="${1:-}"
     local root="${2:-/}"
-    local image="${3:-$(worker_targets_before_image)}"
-    local record="${4:-$(worker_ownership_record "$root")}"
+    local image="${3:-$(node_targets_before_image)}"
+    local record="${4:-$(node_ownership_record "$root")}"
     case "$action" in
         capture|restore) ;;
         *)
-            echo "Error: worker_targets_image needs capture or restore, not '$action'." >&2
+            echo "Error: node_targets_image needs capture or restore, not '$action'." >&2
             return 2
             ;;
     esac
     local targets
-    targets=$(worker_mutation_targets)
-    python3 - "$root" "$image" "$action" "$record" "$targets" <<'WORKER_TARGETS_PY'
+    targets=$(node_mutation_targets)
+    python3 - "$root" "$image" "$action" "$record" "$targets" <<'NODE_TARGETS_PY'
 import hashlib
 import json
 import os
@@ -6759,7 +6759,7 @@ def keep(path, why):
 def write_atomic(path, payload, mode):
     directory = os.path.dirname(path) or "."
     os.makedirs(directory, mode=0o755, exist_ok=True)
-    handle, temporary = tempfile.mkstemp(dir=directory, prefix=".worker-targets.", suffix=".tmp")
+    handle, temporary = tempfile.mkstemp(dir=directory, prefix=".node-targets.", suffix=".tmp")
     try:
         os.fchmod(handle, mode)
         with os.fdopen(handle, "wb") as stream:
@@ -6811,7 +6811,7 @@ def record_entries():
 
 def capture():
     if os.path.lexists(image):
-        fail("Worker targets before-image " + image + " already exists; refusing to overwrite the state it holds.")
+        fail("Node targets before-image " + image + " already exists; refusing to overwrite the state it holds.")
     os.makedirs(image, mode=0o700, exist_ok=True)
     data = {"created_by_tx": True, "targets": {}}
     try:
@@ -6828,7 +6828,7 @@ def capture():
                 continue
             if not os.path.isfile(path):
                 fail(
-                    "Worker target " + path + " is not a regular file; refusing to record a state this install "
+                    "Node target " + path + " is not a regular file; refusing to record a state this install "
                     "cannot restore."
                 )
             with open(path, "rb") as stream:
@@ -6931,20 +6931,20 @@ def restore_pre_existing(path, entry):
 
 def restore():
     if not os.path.isfile(MANIFEST) or os.path.islink(MANIFEST):
-        fail("No Worker targets before-image at " + image + "; preserving every path this install wrote.")
+        fail("No Node targets before-image at " + image + "; preserving every path this install wrote.")
     try:
         with open(MANIFEST, "r", encoding="utf-8") as stream:
             data = json.load(stream)
     except Exception:
         fail(
-            "Worker targets before-image " + MANIFEST + " is not readable JSON; preserving every path this "
+            "Node targets before-image " + MANIFEST + " is not readable JSON; preserving every path this "
             "install wrote."
         )
     if not isinstance(data, dict) or data.get("created_by_tx") is not True:
-        fail("Worker targets before-image " + MANIFEST + " does not claim this product created it.")
+        fail("Node targets before-image " + MANIFEST + " does not claim this product created it.")
     recorded = data.get("targets")
     if not isinstance(recorded, dict):
-        fail("Worker targets before-image " + MANIFEST + " names no targets.")
+        fail("Node targets before-image " + MANIFEST + " names no targets.")
     entries = record_entries()
     for target in targets:
         path = under(target)
@@ -6963,7 +6963,7 @@ def restore():
             restore_pre_existing(path, entry)
     if preserved:
         print(
-            "Error: " + str(len(preserved)) + " Worker path(s) preserved, so the cleanup is incomplete: "
+            "Error: " + str(len(preserved)) + " Node path(s) preserved, so the cleanup is incomplete: "
             + ", ".join(preserved),
             file=sys.stderr,
         )
@@ -6974,14 +6974,14 @@ if action == "capture":
     capture()
 else:
     restore()
-WORKER_TARGETS_PY
+NODE_TARGETS_PY
 }
 
-record_worker_targets_before_image() {
-    worker_targets_image capture "${1:-/}" "${2:-$(worker_targets_before_image)}"
+record_node_targets_before_image() {
+    node_targets_image capture "${1:-/}" "${2:-$(node_targets_before_image)}"
 }
 
-worker_transaction_journal() {
+node_transaction_journal() {
     # One journal per transaction, beside the ACME snapshot and the two
     # before-images. It is the only record of a run that was killed before it
     # could finish: the next entrypoint reads it and knows what that run had
@@ -6992,7 +6992,7 @@ worker_transaction_journal() {
     printf '%s\n' "${root%/}/recovery/${transaction}/transaction-journal.json"
 }
 
-worker_journal_action() {
+node_journal_action() {
     # One writer for the journal, so the install, the reconcile and the rollback
     # all read the same bytes back. "started" is written before the first
     # mutation, "installed" once every mutation has been verified, and a
@@ -7021,21 +7021,21 @@ def refuse(message):
 
 def read():
     if os.path.islink(journal) or not os.path.isfile(journal):
-        refuse("Worker transaction journal " + journal + " is not a regular file.")
+        refuse("Node transaction journal " + journal + " is not a regular file.")
     try:
         with open(journal, "r", encoding="utf-8") as stream:
             data = json.load(stream)
     except Exception:
-        refuse("Worker transaction journal " + journal + " is not readable JSON.")
+        refuse("Node transaction journal " + journal + " is not readable JSON.")
     if not isinstance(data, dict) or data.get("schema") != 1:
-        refuse("Worker transaction journal " + journal + " is not a journal this product wrote.")
+        refuse("Node transaction journal " + journal + " is not a journal this product wrote.")
     if data.get("transaction") != transaction:
         refuse(
-            "Worker transaction journal " + journal + " records "
+            "Node transaction journal " + journal + " records "
             + json.dumps(data.get("transaction")) + ", not " + json.dumps(transaction) + "."
         )
     if data.get("state") not in STATES:
-        refuse("Worker transaction journal " + journal + " records no state this product knows.")
+        refuse("Node transaction journal " + journal + " records no state this product knows.")
     return data
 
 
@@ -7043,10 +7043,10 @@ def store(state):
     # An installed transaction is closed: rewriting it as started would let a
     # later run undo an install that already verified every path it wrote.
     if state == "started" and os.path.lexists(journal) and read().get("state") == "installed":
-        refuse("Worker transaction journal " + journal + " is already installed; refusing to reopen it.")
+        refuse("Node transaction journal " + journal + " is already installed; refusing to reopen it.")
     directory = os.path.dirname(journal)
     if os.path.islink(directory):
-        refuse("Worker transaction directory " + directory + " is a symlink.")
+        refuse("Node transaction directory " + directory + " is a symlink.")
     os.makedirs(directory, mode=0o700, exist_ok=True)
     document = {
         "schema": 1,
@@ -7082,21 +7082,21 @@ def remove():
     recovery_root = os.path.realpath(os.path.dirname(os.path.dirname(journal)))
     transaction_dir = os.path.realpath(os.path.dirname(journal))
     if recovery_root == os.sep or not transaction_dir.startswith(recovery_root + os.sep):
-        refuse("Worker transaction directory " + transaction_dir + " is not below " + recovery_root + ".")
+        refuse("Node transaction directory " + transaction_dir + " is not below " + recovery_root + ".")
     if os.path.islink(os.path.dirname(journal)):
-        refuse("Worker transaction directory " + os.path.dirname(journal) + " is a symlink.")
+        refuse("Node transaction directory " + os.path.dirname(journal) + " is a symlink.")
     if not os.path.isdir(transaction_dir):
-        refuse("Worker transaction directory " + transaction_dir + " is not a directory.")
+        refuse("Node transaction directory " + transaction_dir + " is not a directory.")
     shutil.rmtree(transaction_dir)
 
 
 if action == "write":
     if journal_state not in STATES:
-        refuse("Unknown Worker transaction state " + json.dumps(journal_state) + ".")
+        refuse("Unknown Node transaction state " + json.dumps(journal_state) + ".")
     store(journal_state)
 elif action == "mark":
     if journal_state not in STATES:
-        refuse("Unknown Worker transaction state " + json.dumps(journal_state) + ".")
+        refuse("Unknown Node transaction state " + json.dumps(journal_state) + ".")
     if not os.path.lexists(journal):
         raise SystemExit(0)
     read()
@@ -7107,28 +7107,28 @@ elif action == "remove":
     read()
     remove()
 else:
-    refuse("Unknown Worker transaction journal action " + json.dumps(action) + ".")
+    refuse("Unknown Node transaction journal action " + json.dumps(action) + ".")
 JOURNAL_PY
 }
 
-record_worker_transaction_journal() {
+record_node_transaction_journal() {
     local transaction="${1:-}"
     local root="${2:-/var/lib/gowave-auto-nginx}"
-    if [[ ! "$transaction" =~ ^worker_install_[A-Za-z0-9._-]{1,100}$ ]]; then
-        echo "Error: A Worker transaction journal needs a valid transaction ID." >&2
+    if [[ ! "$transaction" =~ ^node_install_[A-Za-z0-9._-]{1,100}$ ]]; then
+        echo "Error: A Node transaction journal needs a valid transaction ID." >&2
         return 1
     fi
-    worker_journal_action write "$(worker_transaction_journal "$root" "$transaction")" "$transaction" started
+    node_journal_action write "$(node_transaction_journal "$root" "$transaction")" "$transaction" started
 }
 
-mark_worker_transaction_state() {
+mark_node_transaction_state() {
     local transaction_state="${1:-}"
     local transaction="${2:-}"
     local root="${3:-/var/lib/gowave-auto-nginx}"
-    worker_journal_action mark "$(worker_transaction_journal "$root" "$transaction")" "$transaction" "$transaction_state"
+    node_journal_action mark "$(node_transaction_journal "$root" "$transaction")" "$transaction" "$transaction_state"
 }
 
-reconcile_worker_transaction_journals() {
+reconcile_node_transaction_journals() {
     # Every entrypoint pays for the previous run's crash before it writes
     # anything of its own. A transaction that never reached "installed" is
     # restored from its own before-images and its directory is released; a
@@ -7149,25 +7149,25 @@ reconcile_worker_transaction_journals() {
         transaction_dir="$(dirname "$journal")"
         transaction="$(basename "$transaction_dir")"
         [[ -n "$skip" && "$transaction" == "$skip" ]] && continue
-        if ! state="$(worker_journal_action state "$journal" "$transaction")"; then
-            echo "Error: Uncommitted Worker transaction $transaction cannot be read back; refusing to start a new install and retaining $transaction_dir." >&2
+        if ! state="$(node_journal_action state "$journal" "$transaction")"; then
+            echo "Error: Uncommitted Node transaction $transaction cannot be read back; refusing to start a new install and retaining $transaction_dir." >&2
             failed=1
             continue
         fi
         if [[ "$state" != "started" ]]; then
-            echo "Error: Worker transaction $transaction is '$state' and was never finalized; refusing to start a new install and retaining $transaction_dir. Finalize or roll it back first." >&2
+            echo "Error: Node transaction $transaction is '$state' and was never finalized; refusing to start a new install and retaining $transaction_dir. Finalize or roll it back first." >&2
             failed=1
             continue
         fi
-        if [[ -d "$transaction_dir/worker-targets-before-image" ]] &&
-            ! restore_worker_targets_before_image "$host_root" "$transaction_dir/worker-targets-before-image"; then
-            echo "Error: Worker transaction $transaction could not be restored to its Worker before-image; refusing to start a new install and retaining $transaction_dir." >&2
+        if [[ -d "$transaction_dir/node-targets-before-image" ]] &&
+            ! restore_node_targets_before_image "$host_root" "$transaction_dir/node-targets-before-image"; then
+            echo "Error: Node transaction $transaction could not be restored to its Node before-image; refusing to start a new install and retaining $transaction_dir." >&2
             failed=1
             continue
         fi
         if [[ -d "$transaction_dir/firewall-before-image" ]] &&
             ! restore_firewall_before_image "$host_root" "$transaction_dir/firewall-before-image"; then
-            echo "Error: Worker transaction $transaction could not be restored to its firewall before-image; refusing to start a new install and retaining $transaction_dir." >&2
+            echo "Error: Node transaction $transaction could not be restored to its firewall before-image; refusing to start a new install and retaining $transaction_dir." >&2
             failed=1
             continue
         fi
@@ -7178,19 +7178,19 @@ reconcile_worker_transaction_journals() {
         # baseline stays beside it for the operator who compensates by hand.
         if [[ -f "$transaction_dir/packages-before.txt" ]]; then
             if ! rm -f -- "$journal"; then
-                echo "Error: Worker transaction $transaction reached stages no before-image covers, and its journal could not be released; retaining $transaction_dir." >&2
+                echo "Error: Node transaction $transaction reached stages no before-image covers, and its journal could not be released; retaining $transaction_dir." >&2
                 failed=1
                 continue
             fi
-            echo "Notice: Worker transaction $transaction reached stages no before-image covers (packages, host security); its journal is released, $transaction_dir/packages-before.txt is kept, and those stages must be compensated by hand." >&2
+            echo "Notice: Node transaction $transaction reached stages no before-image covers (packages, host security); its journal is released, $transaction_dir/packages-before.txt is kept, and those stages must be compensated by hand." >&2
             continue
         fi
-        if ! worker_journal_action remove "$journal" "$transaction"; then
-            echo "Error: Worker transaction $transaction was restored but its journal could not be released; refusing to start a new install and retaining $transaction_dir." >&2
+        if ! node_journal_action remove "$journal" "$transaction"; then
+            echo "Error: Node transaction $transaction was restored but its journal could not be released; refusing to start a new install and retaining $transaction_dir." >&2
             failed=1
             continue
         fi
-        echo "Reconciled uncommitted Worker transaction $transaction from its before-images." >&2
+        echo "Reconciled uncommitted Node transaction $transaction from its before-images." >&2
     done
     return "$failed"
 }
@@ -7201,13 +7201,13 @@ reconcile_worker_transaction_journals() {
 # transaction still knows it, so a preserved host can be reported as carrying
 # residual state instead of being called clean.
 
-worker_package_record_dir() {
+node_package_record_dir() {
     local root="${1:-/var/lib/gowave-auto-nginx}"
     local transaction="${2:-}"
     printf '%s\n' "${root%/}/recovery/${transaction}"
 }
 
-worker_package_inventory() {
+node_package_inventory() {
     # One `package<TAB>version` line per installed package, sorted, so two runs
     # of the same host agree byte for byte and a diff of them is the package
     # change a transaction caused.
@@ -7217,18 +7217,18 @@ worker_package_inventory() {
     dpkg-query -W -f='${Package}\t${Version}\n' 2>/dev/null | LC_ALL=C sort
 }
 
-record_worker_package_baseline() {
+record_node_package_baseline() {
     local transaction="${1:-}"
     local root="${2:-/var/lib/gowave-auto-nginx}"
     local directory file temporary
-    directory="$(worker_package_record_dir "$root" "$transaction")"
+    directory="$(node_package_record_dir "$root" "$transaction")"
     if [[ ! -d "$directory" ]]; then
         echo "Error: The transaction directory $directory is absent, so a package baseline would not belong to a journal." >&2
         return 1
     fi
     file="$directory/packages-before.txt"
     temporary="$(mktemp "$directory/.packages-before.XXXXXX")" || return 1
-    if worker_package_inventory >"$temporary" && [[ -s "$temporary" ]]; then
+    if node_package_inventory >"$temporary" && [[ -s "$temporary" ]]; then
         :
     else
         # A host whose package manager cannot answer is not a host with no
@@ -7242,18 +7242,18 @@ record_worker_package_baseline() {
     fi
 }
 
-record_worker_package_changes() {
+record_node_package_changes() {
     local transaction="${1:-}"
     local root="${2:-/var/lib/gowave-auto-nginx}"
     local directory before after changes temporary
-    directory="$(worker_package_record_dir "$root" "$transaction")"
+    directory="$(node_package_record_dir "$root" "$transaction")"
     before="$directory/packages-before.txt"
     if [[ ! -f "$before" ]]; then
         echo "Error: The package baseline for $transaction is absent, so the package changes it caused cannot be stated." >&2
         return 1
     fi
     after="$(mktemp "$directory/.packages-after.XXXXXX")" || return 1
-    if worker_package_inventory >"$after" && [[ -s "$after" ]]; then
+    if node_package_inventory >"$after" && [[ -s "$after" ]]; then
         :
     else
         printf '%s\n' "#unavailable" >"$after"
@@ -7288,8 +7288,8 @@ record_worker_package_changes() {
         return 1
     fi
 }
-restore_worker_targets_before_image() {
-    worker_targets_image restore "${1:-/}" "${2:-$(worker_targets_before_image)}"
+restore_node_targets_before_image() {
+    node_targets_image restore "${1:-/}" "${2:-$(node_targets_before_image)}"
 }
 
 rollback_failed=0
@@ -7297,7 +7297,7 @@ rollback_failed=0
 # A previous run that was killed before it could finish left its
 # journal behind: it is reconciled under this lock, before this
 # entrypoint accepts work of its own.
-reconcile_worker_transaction_journals "${ACME_TX_ID:-}" || rollback_failed=1
+reconcile_node_transaction_journals "${ACME_TX_ID:-}" || rollback_failed=1
 
 # 1. Stop and disable systemd services that are actually installed or active.
 for unit in gowave-node.service xray.service; do
@@ -7311,10 +7311,10 @@ done
 # that did not exist is removed only while the ownership record still matches it,
 # a path that was here is restored with its content and metadata, and one changed
 # afterwards is preserved with the cleanup reported incomplete.
-restore_worker_targets_before_image || rollback_failed=1
+restore_node_targets_before_image || rollback_failed=1
 systemctl daemon-reload 2>/dev/null || rollback_failed=1
 
-# 2. Remove NGINX worker configs
+# 2. Remove NGINX node configs
 rollback_managed_deploy_hook "${ACME_TX_ID:-}" "/etc/letsencrypt/renewal-hooks/deploy/gowave-nginx.sh" 2>/dev/null || rollback_failed=1
 if [[ -d /var/www/gowave-auto-nginx ]]; then
     rmdir /var/www/gowave-auto-nginx 2>/dev/null || true
@@ -7357,7 +7357,7 @@ else
     # Without the original transaction ID there is no trustworthy snapshot
     # proving which certificate lineages predate this deployment. Preserve
     # all existing certificates rather than deleting operator-owned state.
-    for domain in "${WORKER_DOMAIN:-}" "${REALITY_DOMAIN:-}" "${VISION_DOMAIN:-}"; do
+    for domain in "${NODE_DOMAIN:-}" "${REALITY_DOMAIN:-}" "${VISION_DOMAIN:-}"; do
         [[ -n "$domain" ]] || continue
         if [[ -e "/etc/letsencrypt/live/$domain" ||
               -e "/etc/letsencrypt/archive/$domain" ||
@@ -7695,7 +7695,7 @@ sysctl --system 2>/dev/null || rollback_failed=1
 # Delete the ACME snapshot only after every rollback action has succeeded.
 # Retain it on any failure so an operator can retry or inspect recovery evidence.
 if [[ -n "${ACME_TX_ID:-}" && "$rollback_failed" -eq 0 ]]; then
-    if [[ ! "$ACME_TX_ID" =~ ^worker_install_[A-Za-z0-9._-]{1,100}$ ]] ||
+    if [[ ! "$ACME_TX_ID" =~ ^node_install_[A-Za-z0-9._-]{1,100}$ ]] ||
         [[ -L /var/lib/gowave-auto-nginx || -L /var/lib/gowave-auto-nginx/recovery ||
            -L "/var/lib/gowave-auto-nginx/recovery/$ACME_TX_ID" ]]; then
         rollback_failed=1
@@ -7705,10 +7705,10 @@ if [[ -n "${ACME_TX_ID:-}" && "$rollback_failed" -eq 0 ]]; then
 fi
 
 if [[ "$rollback_failed" -ne 0 ]]; then
-    echo "Error: Remote worker compensation teardown incomplete; one or more cleanup or restoration operations failed." >&2
+    echo "Error: Remote node compensation teardown incomplete; one or more cleanup or restoration operations failed." >&2
     exit 1
 fi
-echo "Remote worker compensation teardown finished." >&2
+echo "Remote node compensation teardown finished." >&2
 ROLLBACK_REMOTE_SCRIPT
     } | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" -o ServerAliveInterval=15 -p "$port" "${ssh_user}@${host}" 'bash -s'
 }
@@ -7719,8 +7719,8 @@ remote_finalize() {
     local ssh_user="${3:-root}"
     local acme_tx_id="${ACME_TX_ID:-}"
     local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
-    if [[ ! "$acme_tx_id" =~ ^worker_install_[A-Za-z0-9._-]{1,100}$ ]]; then
-        log_err "A valid Worker ACME transaction ID is required for finalization."
+    if [[ ! "$acme_tx_id" =~ ^node_install_[A-Za-z0-9._-]{1,100}$ ]]; then
+        log_err "A valid Node ACME transaction ID is required for finalization."
         return 1
     fi
     local host_key="$host"
@@ -7734,17 +7734,17 @@ remote_finalize() {
 
     {
         printf 'export ACME_TX_ID=%q\n' "$acme_tx_id"
-        # A finalization is a mutation too: the run that owns the Worker's lock
+        # A finalization is a mutation too: the run that owns the Node's lock
         # passes its lease here, and one started by anyone else still refuses.
-        printf 'export GOWAVE_LEASE_TOKEN=%q\n' "${GOWAVE_WORKER_LEASE_TOKEN:-}"
+        printf 'export GOWAVE_LEASE_TOKEN=%q\n' "${GOWAVE_NODE_LEASE_TOKEN:-}"
         cat <<'FINALIZE_REMOTE_SCRIPT'
 set -Eeuo pipefail
 if [[ "$(id -u)" -ne 0 ]]; then
-    echo "Error: Worker snapshot finalization requires root." >&2
+    echo "Error: Node snapshot finalization requires root." >&2
     exit 1
 fi
-if [[ ! "$ACME_TX_ID" =~ ^worker_install_[A-Za-z0-9._-]{1,100}$ ]]; then
-    echo "Error: Invalid Worker ACME transaction ID." >&2
+if [[ ! "$ACME_TX_ID" =~ ^node_install_[A-Za-z0-9._-]{1,100}$ ]]; then
+    echo "Error: Invalid Node ACME transaction ID." >&2
     exit 1
 fi
 recovery_root="/var/lib/gowave-auto-nginx/recovery"
@@ -7756,11 +7756,11 @@ for path in /var/lib/gowave-auto-nginx "$recovery_root" "$transaction_dir"; do
     fi
 done
 if [[ ! -e "$transaction_dir" ]]; then
-    echo "Worker ACME snapshot is already absent." >&2
+    echo "Node ACME snapshot is already absent." >&2
     exit 0
 fi
 if [[ ! -d "$transaction_dir" ]]; then
-    echo "Error: Worker ACME snapshot path is not a directory." >&2
+    echo "Error: Node ACME snapshot path is not a directory." >&2
     exit 1
 fi
 # Root-only, so the module's non-root lock fallback cannot apply here.
@@ -7855,15 +7855,15 @@ if ! flock -n 9; then
     fi
 fi
 rm -rf -- "$transaction_dir"
-echo "Worker ACME recovery snapshot finalized." >&2
+echo "Node ACME recovery snapshot finalized." >&2
 FINALIZE_REMOTE_SCRIPT
     } | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" -o ServerAliveInterval=15 -p "$port" "${ssh_user}@${host}" 'bash -s'
 }
 
 probe_primary_lineage() {
-    local host="${1:?Worker host is required}"
+    local host="${1:?Node host is required}"
     local port="${2:-22}"
-    local worker_domain="${3:?Worker primary domain is required}"
+    local node_domain="${3:?Node primary domain is required}"
     local ssh_user="${4:-root}"
     local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
     local effective_acme_server="${GOWAVE_ACME_SERVER:-https://acme-v02.api.letsencrypt.org/directory}"
@@ -7878,7 +7878,7 @@ probe_primary_lineage() {
     fi
 
     {
-        printf 'export WORKER_DOMAIN=%q\n' "$worker_domain"
+        printf 'export NODE_DOMAIN=%q\n' "$node_domain"
         printf 'export EFFECTIVE_ACME_SERVER=%q\n' "$effective_acme_server"
         printf 'export GOWAVE_ACME_TEST_MODE=%q\n' "${GOWAVE_ACME_TEST_MODE:-0}"
         cat <<'PROBE_PRIMARY_SCRIPT'
@@ -7886,11 +7886,11 @@ set -Eeuo pipefail
 GOWAVE_ACME_TEST_ENDPOINT="https://pebble.testbed.internal:14000/dir"
 live_root="/etc/letsencrypt/live"
 if [[ ! -d "$live_root" ]]; then
-    printf '/etc/letsencrypt/live/%s\n' "$WORKER_DOMAIN"
+    printf '/etc/letsencrypt/live/%s\n' "$NODE_DOMAIN"
     exit 0
 fi
 matches=()
-for dir in "$live_root/$WORKER_DOMAIN" "$live_root/$WORKER_DOMAIN-"*; do
+for dir in "$live_root/$NODE_DOMAIN" "$live_root/$NODE_DOMAIN-"*; do
     [[ -d "$dir" ]] || continue
     cert="$dir/fullchain.pem"
     key="$dir/privkey.pem"
@@ -7898,7 +7898,7 @@ for dir in "$live_root/$WORKER_DOMAIN" "$live_root/$WORKER_DOMAIN-"*; do
     if ! command -v openssl >/dev/null 2>&1; then
         continue
     fi
-    if openssl x509 -in "$cert" -noout -checkhost "$WORKER_DOMAIN" >/dev/null 2>&1 &&
+    if openssl x509 -in "$cert" -noout -checkhost "$NODE_DOMAIN" >/dev/null 2>&1 &&
        openssl x509 -in "$cert" -noout -checkend 86400 >/dev/null 2>&1; then
         cert_pub=$(openssl x509 -in "$cert" -noout -pubkey 2>/dev/null || true)
         key_pub=$(openssl pkey -in "$key" -pubout 2>/dev/null || true)
@@ -7912,15 +7912,15 @@ if [[ ${#matches[@]} -eq 1 ]]; then
 elif [[ ${#matches[@]} -gt 1 ]]; then
     # Prefer the exact basename lineage when present, else fail closed on ambiguous suffixed lineages.
     for dir in "${matches[@]}"; do
-        if [[ "$dir" == "$live_root/$WORKER_DOMAIN" ]]; then
+        if [[ "$dir" == "$live_root/$NODE_DOMAIN" ]]; then
             printf '%s\n' "$dir"
             exit 0
         fi
     done
-    echo "Error: multiple valid primary certificate lineages exist for $WORKER_DOMAIN." >&2
+    echo "Error: multiple valid primary certificate lineages exist for $NODE_DOMAIN." >&2
     exit 2
 else
-    printf '/etc/letsencrypt/live/%s\n' "$WORKER_DOMAIN"
+    printf '/etc/letsencrypt/live/%s\n' "$NODE_DOMAIN"
 fi
 PROBE_PRIMARY_SCRIPT
     } | ssh -T -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$known_hosts" -o ServerAliveInterval=15 -p "$port" "${ssh_user}@${host}" 'bash -s'

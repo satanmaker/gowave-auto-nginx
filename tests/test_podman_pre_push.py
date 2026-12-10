@@ -93,7 +93,7 @@ class TestPrePushGate(unittest.TestCase):
         for command in calls:
             with self.subTest(command=command):
                 self.assertEqual(command[1:3], ["-m", "tools.run_podman_e2e"])
-                for forbidden in ("--require-group", "--vision", "--worker-vision",
+                for forbidden in ("--require-group", "--vision", "--node-vision",
                                   "--distribution", "--budget-seconds"):
                     self.assertNotIn(forbidden, command)
                 joined = " ".join(command).lower()

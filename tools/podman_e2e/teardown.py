@@ -47,8 +47,8 @@ RUN_ID = "podman-{topology}-teardown-00000000"
 #: block instead of adding a third public literal the fixture-isolation guard
 #: would have to learn to allow.
 _ADDRESS_BLOCK = topology.DATA_PREFIX_CANDIDATES[0].rsplit(".", 1)[0]
-MASTER_ADDRESS = f"{_ADDRESS_BLOCK}.{topology.TARGET_OFFSET}"
-WORKER_ADDRESS = f"{_ADDRESS_BLOCK}.{topology.WORKER_OFFSET}"
+PANEL_ADDRESS = f"{_ADDRESS_BLOCK}.{topology.TARGET_OFFSET}"
+NODE_ADDRESS = f"{_ADDRESS_BLOCK}.{topology.NODE_OFFSET}"
 
 #: A hook name a shell would tear apart. The path reaches the hook whole because
 #: ``execute_teardown`` passes it as the program, and the hook records it as its
@@ -117,16 +117,16 @@ def _values(directory: Path, **overrides: str) -> Dict[str, str]:
     known = directory / "known_hosts"
     known.write_text("", encoding="utf-8")
     values = {
-        "MASTER_IP": MASTER_ADDRESS,
-        "WORKER_IP": WORKER_ADDRESS,
-        "MASTER_PANEL_DOMAIN": "panel.teardown.test",
-        "MASTER_REALITY_DOMAIN": "reality.teardown.test",
-        "WORKER_DOMAIN": "worker.teardown.test",
-        "WORKER_REALITY_DOMAIN": "worker-reality.teardown.test",
-        "MASTER_SSH_KEY_PATH": str(key),
-        "WORKER_SSH_KEY_PATH": str(key),
-        "MASTER_KNOWN_HOSTS_PATH": str(known),
-        "WORKER_KNOWN_HOSTS_PATH": str(known),
+        "PANEL_IP": PANEL_ADDRESS,
+        "NODE_IP": NODE_ADDRESS,
+        "PANEL_DOMAIN": "panel.teardown.test",
+        "PANEL_REALITY_DOMAIN": "reality.teardown.test",
+        "NODE_DOMAIN": "node.teardown.test",
+        "NODE_REALITY_DOMAIN": "node-reality.teardown.test",
+        "PANEL_SSH_KEY_PATH": str(key),
+        "NODE_SSH_KEY_PATH": str(key),
+        "PANEL_KNOWN_HOSTS_PATH": str(known),
+        "NODE_KNOWN_HOSTS_PATH": str(known),
         "GOWAVE_PANEL_VERSION": "latest",
         "GOWAVE_NODE_VERSION": "latest",
         "XRAY_SERVER_VERSION": "latest",
@@ -153,8 +153,8 @@ def _restore_values(directory: Path, hook: Path, **overrides: str) -> Dict[str, 
     values = _values(
         directory,
         TEST_TEARDOWN_POLICY="RESTORE_SNAPSHOT",
-        MASTER_SNAPSHOT_ID="snap-master-1",
-        WORKER_SNAPSHOT_ID="snap-worker-1",
+        PANEL_SNAPSHOT_ID="snap-panel-1",
+        NODE_SNAPSHOT_ID="snap-node-1",
         SNAPSHOT_RESTORE_HOOK=str(hook),
         SNAPSHOT_RESTORE_HOOK_SHA256=hashlib.sha256(hook.read_bytes()).hexdigest(),
     )
@@ -195,7 +195,7 @@ def _answer(directory: Path, reply: Any) -> None:
     (directory / "reply.json").write_text(text, encoding="utf-8")
 
 
-def _reply(master_id: str = "snap-master-1", worker_id: str = "snap-worker-1",
+def _reply(panel_id: str = "snap-panel-1", node_id: str = "snap-node-1",
            **overrides: Any) -> Dict[str, Any]:
     """The documented answer: both hosts, each with the id it was asked for.
 
@@ -206,8 +206,8 @@ def _reply(master_id: str = "snap-master-1", worker_id: str = "snap-worker-1",
     body: Dict[str, Any] = {
         "schema_version": 1,
         "status": "RESTORED",
-        "master": {"snapshot_id": master_id, "restored": True},
-        "worker": {"snapshot_id": worker_id, "restored": True},
+        "panel": {"snapshot_id": panel_id, "restored": True},
+        "node": {"snapshot_id": node_id, "restored": True},
     }
     body.update(overrides)
     return body
@@ -230,8 +230,8 @@ def _script(directory: Path, body: str, mode: int) -> Path:
 def _execute(
     config: LiveVPSConfig,
     run_id: str,
-    post_master: Dict[str, Any] = CLEAN_BASELINE,
-    post_worker: Dict[str, Any] = CLEAN_BASELINE,
+    post_panel: Dict[str, Any] = CLEAN_BASELINE,
+    post_node: Dict[str, Any] = CLEAN_BASELINE,
 ) -> Dict[str, Any]:
     """Run the real teardown with both hosts' post-restore manifests supplied.
 
@@ -244,13 +244,13 @@ def _execute(
     """
     with mock.patch.object(
         live_teardown, "collect_remote_baseline",
-        side_effect=[dict(post_master), dict(post_worker)],
+        side_effect=[dict(post_panel), dict(post_node)],
     ), mock.patch.object(live_teardown, "time"):
         return live_teardown.execute_teardown(
             config, run_id,
-            master_ssh=object(), worker_ssh=object(),
-            pre_baseline_master=dict(CLEAN_BASELINE),
-            pre_baseline_worker=dict(CLEAN_BASELINE),
+            panel_ssh=object(), node_ssh=object(),
+            pre_baseline_panel=dict(CLEAN_BASELINE),
+            pre_baseline_node=dict(CLEAN_BASELINE),
         )
 
 
@@ -283,7 +283,7 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
         # run it ran after — teardown is reported separately from the result.
         preserve = load_config(_write(root, "preserve.conf", _values(root, TEST_TEARDOWN_POLICY="PRESERVE")))
         untouched = live_teardown.execute_teardown(
-            preserve, run_id, master_ssh=_Uncontactable(), worker_ssh=_Uncontactable(),
+            preserve, run_id, panel_ssh=_Uncontactable(), node_ssh=_Uncontactable(),
         )
         assert untouched["status"] == "PASS", (
             f"PRESERVE reported {untouched['status']!r} rather than PASS: the policy that "
@@ -334,8 +334,8 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
         noexec = _script(root / "noexec", "#!/bin/sh\nexit 0\n", 0o600)
         writable = _script(root / "writable", "#!/bin/sh\nexit 0\n", 0o777)
         refusals: List[Tuple[str, Dict[str, str], str]] = [
-            ("no master snapshot id", {"MASTER_SNAPSHOT_ID": ""}, "MASTER_SNAPSHOT_ID is mandatory"),
-            ("no worker snapshot id", {"WORKER_SNAPSHOT_ID": ""}, "WORKER_SNAPSHOT_ID is mandatory"),
+            ("no panel snapshot id", {"PANEL_SNAPSHOT_ID": ""}, "PANEL_SNAPSHOT_ID is mandatory"),
+            ("no node snapshot id", {"NODE_SNAPSHOT_ID": ""}, "NODE_SNAPSHOT_ID is mandatory"),
             ("no hook path", {"SNAPSHOT_RESTORE_HOOK": ""}, "SNAPSHOT_RESTORE_HOOK is mandatory"),
             ("no hook digest", {"SNAPSHOT_RESTORE_HOOK_SHA256": ""}, "SNAPSHOT_RESTORE_HOOK_SHA256 is mandatory"),
             ("a relative hook", {"SNAPSHOT_RESTORE_HOOK": "hook.sh"}, "must be an absolute path"),
@@ -415,7 +415,7 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
             f"the hook was handed {handed['arguments']!r} in argv: the request belongs on "
             "stdin, where a process listing cannot read it"
         )
-        assert {"schema_version", "action", "test_run_id", "master", "worker"} <= set(request), (
+        assert {"schema_version", "action", "test_run_id", "panel", "node"} <= set(request), (
             f"the request carries {sorted(request)}: a hook written against the documented "
             "protocol reads fields this request does not send"
         )
@@ -427,8 +427,8 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
             "hook cannot tie a restore to the run that asked for it"
         )
         for host, address, snapshot in (
-            ("master", good.master_ip, "snap-master-1"),
-            ("worker", good.worker_ip, "snap-worker-1"),
+            ("panel", good.panel_ip, "snap-panel-1"),
+            ("node", good.node_ip, "snap-node-1"),
         ):
             assert request[host] == {"address": address, "snapshot_id": snapshot}, (
                 f"the {host} object reads {request[host]!r}, not the address and the snapshot "
@@ -460,12 +460,12 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
              {key: value for key, value in _reply().items() if key != "schema_version"},
              "schema_version"),
             ("a later schema version", _reply(schema_version=2), "schema_version"),
-            ("no master object", {k: v for k, v in _reply().items() if k != "master"},
-             "no master object"),
+            ("no panel object", {k: v for k, v in _reply().items() if k != "panel"},
+             "no panel object"),
             ("a host that was not restored",
-             _reply(master={"snapshot_id": "snap-master-1", "restored": False}),
-             "did not report the master as restored"),
-            ("an id the run did not ask for", _reply(master_id="snap-master-2"),
+             _reply(panel={"snapshot_id": "snap-panel-1", "restored": False}),
+             "did not report the panel as restored"),
+            ("an id the run did not ask for", _reply(panel_id="snap-panel-2"),
              "snapshot IDs mismatch"),
         )
         for label, answer, fragment in answers:
@@ -482,12 +482,12 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
         # TD-07's other half: a host that came back different is a host that was not
         # restored, and the difference is named rather than summarised.
         _answer(hook_dir, _reply())
-        drifted = _execute(good, run_id, post_master={**CLEAN_BASELINE, "swap_info": "1024M swap"})
+        drifted = _execute(good, run_id, post_panel={**CLEAN_BASELINE, "swap_info": "1024M swap"})
         assert drifted["status"] == "TEARDOWN_FAILED", (
-            f"a Master that came back with swap enabled reported {drifted['status']!r}"
+            f"a Panel that came back with swap enabled reported {drifted['status']!r}"
         )
-        assert drifted["master"]["changed_fields"] == ["swap_info"], (
-            f"the baseline difference was recorded as {drifted['master']['changed_fields']!r}, "
+        assert drifted["panel"]["changed_fields"] == ["swap_info"], (
+            f"the baseline difference was recorded as {drifted['panel']['changed_fields']!r}, "
             "which does not name the field that differs"
         )
 
@@ -521,7 +521,7 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
         _answer(hook_dir, _reply())
         unclean = _execute(
             good, run_id,
-            post_worker={**CLEAN_BASELINE, "existing_gowave_dirs": ["/opt/gowave"]},
+            post_node={**CLEAN_BASELINE, "existing_gowave_dirs": ["/opt/gowave"]},
         )
         failures.append(("a host that came back with the install still on it", unclean,
                          "disposable gate failed"))
@@ -570,7 +570,7 @@ def case_teardown_policy(context: RunContext) -> Dict[str, Any]:
         "baseline_comparison": restored["captured_baseline_comparison"],
         "pair_lock_reacquisition": restored["pair_lock_reacquisition"],
         "ownership_comparison": restored["complete_resource_ownership_comparison"],
-        "baseline_change_named": ",".join(drifted["master"]["changed_fields"]),
+        "baseline_change_named": ",".join(drifted["panel"]["changed_fields"]),
         "hook_failures": len(failures),
         "teardown_result_status": unclean["status"],
         "teardown_junit_errors": suite.get("errors"),

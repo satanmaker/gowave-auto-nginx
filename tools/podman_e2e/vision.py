@@ -1,7 +1,7 @@
 """Vision is two optional domains: what the configuration accepts, and which host owes the gate.
 
 ``openspec/specs/live-vps-e2e/spec.md`` §Independent Optional Vision Domains
-states that ``MASTER_VISION_DOMAIN`` and ``WORKER_VISION_DOMAIN`` are configured
+states that ``PANEL_VISION_DOMAIN`` and ``NODE_VISION_DOMAIN`` are configured
 independently, that every configured name is distinct from every other name the
 run carries, and that only the host whose own name is configured is required to
 keep the Vision ports free. Two of those sentences are decided before a single
@@ -41,8 +41,8 @@ RUN_ID = "podman-{topology}-vision-00000000"
 #: case binds either address; they are the two hosts the configuration names, and
 #: the gate is handed their manifests rather than connecting to them.
 _ADDRESS_BLOCK = topology.DATA_PREFIX_CANDIDATES[0].rsplit(".", 1)[0]
-MASTER_ADDRESS = f"{_ADDRESS_BLOCK}.{topology.TARGET_OFFSET}"
-WORKER_ADDRESS = f"{_ADDRESS_BLOCK}.{topology.WORKER_OFFSET}"
+PANEL_ADDRESS = f"{_ADDRESS_BLOCK}.{topology.TARGET_OFFSET}"
+NODE_ADDRESS = f"{_ADDRESS_BLOCK}.{topology.NODE_OFFSET}"
 
 #: The two ports the optional contour adds. They are the whole difference between
 #: the port set a configured host owes and the one an unconfigured host owes, so
@@ -56,23 +56,23 @@ DEFAULT_PORT = 443
 #: a duplicate can be produced by pointing one key at another's value.
 PANEL_DOMAIN = "panel.vision.test"
 REALITY_DOMAIN = "reality.vision.test"
-WORKER_DOMAIN = "worker.vision.test"
-WORKER_REALITY_DOMAIN = "worker-reality.vision.test"
-MASTER_VISION_DOMAIN = "master-vision.vision.test"
-WORKER_VISION_DOMAIN = "worker-vision.vision.test"
+NODE_DOMAIN = "node.vision.test"
+NODE_REALITY_DOMAIN = "node-reality.vision.test"
+PANEL_VISION_DOMAIN = "panel-vision.vision.test"
+NODE_VISION_DOMAIN = "node-vision.vision.test"
 
 
 def _values(
     directory: Path,
     *,
-    master_vision: Optional[str] = None,
-    worker_vision: Optional[str] = None,
+    panel_vision: Optional[str] = None,
+    node_vision: Optional[str] = None,
     panel_domain: str = PANEL_DOMAIN,
     reality_domain: str = REALITY_DOMAIN,
-    worker_domain: str = WORKER_DOMAIN,
-    worker_reality_domain: str = WORKER_REALITY_DOMAIN,
-    master_ip: str = MASTER_ADDRESS,
-    worker_ip: str = WORKER_ADDRESS,
+    node_domain: str = NODE_DOMAIN,
+    node_reality_domain: str = NODE_REALITY_DOMAIN,
+    panel_ip: str = PANEL_ADDRESS,
+    node_ip: str = NODE_ADDRESS,
 ) -> Dict[str, str]:
     """A complete configuration for two hosts, with the caller's names applied.
 
@@ -86,16 +86,16 @@ def _values(
     known = directory / "known_hosts"
     known.write_text("", encoding="utf-8")
     values = {
-        "MASTER_IP": master_ip,
-        "WORKER_IP": worker_ip,
-        "MASTER_PANEL_DOMAIN": panel_domain,
-        "MASTER_REALITY_DOMAIN": reality_domain,
-        "WORKER_DOMAIN": worker_domain,
-        "WORKER_REALITY_DOMAIN": worker_reality_domain,
-        "MASTER_SSH_KEY_PATH": str(key),
-        "WORKER_SSH_KEY_PATH": str(key),
-        "MASTER_KNOWN_HOSTS_PATH": str(known),
-        "WORKER_KNOWN_HOSTS_PATH": str(known),
+        "PANEL_IP": panel_ip,
+        "NODE_IP": node_ip,
+        "PANEL_DOMAIN": panel_domain,
+        "PANEL_REALITY_DOMAIN": reality_domain,
+        "NODE_DOMAIN": node_domain,
+        "NODE_REALITY_DOMAIN": node_reality_domain,
+        "PANEL_SSH_KEY_PATH": str(key),
+        "NODE_SSH_KEY_PATH": str(key),
+        "PANEL_KNOWN_HOSTS_PATH": str(known),
+        "NODE_KNOWN_HOSTS_PATH": str(known),
         "GOWAVE_PANEL_VERSION": "latest",
         "GOWAVE_NODE_VERSION": "latest",
         "XRAY_SERVER_VERSION": "latest",
@@ -104,10 +104,10 @@ def _values(
         "GOWAVE_NODE_INSTALLER_COMMIT": "0" * 40,
         "GOWAVE_NODE_INSTALLER_SHA256": "0" * 64,
     }
-    if master_vision:
-        values["MASTER_VISION_DOMAIN"] = master_vision
-    if worker_vision:
-        values["WORKER_VISION_DOMAIN"] = worker_vision
+    if panel_vision:
+        values["PANEL_VISION_DOMAIN"] = panel_vision
+    if node_vision:
+        values["NODE_VISION_DOMAIN"] = node_vision
     return values
 
 
@@ -149,12 +149,12 @@ def deployment_document(
     *,
     panel_domain: str,
     reality_domain: str,
-    worker_domain: str,
-    worker_reality_domain: str,
-    master_vision: Optional[str],
-    worker_vision: Optional[str],
-    master_ip: str = MASTER_ADDRESS,
-    worker_ip: str = WORKER_ADDRESS,
+    node_domain: str,
+    node_reality_domain: str,
+    panel_vision: Optional[str],
+    node_vision: Optional[str],
+    panel_ip: str = PANEL_ADDRESS,
+    node_ip: str = NODE_ADDRESS,
 ) -> LiveVPSConfig:
     """The configuration of one deployment, read back through the parser.
 
@@ -172,14 +172,14 @@ def deployment_document(
         root = Path(directory)
         path = _write(root, "deployment.conf", _values(
             root,
-            master_vision=master_vision,
-            worker_vision=worker_vision,
+            panel_vision=panel_vision,
+            node_vision=node_vision,
             panel_domain=panel_domain,
             reality_domain=reality_domain,
-            worker_domain=worker_domain,
-            worker_reality_domain=worker_reality_domain,
-            master_ip=master_ip,
-            worker_ip=worker_ip,
+            node_domain=node_domain,
+            node_reality_domain=node_reality_domain,
+            panel_ip=panel_ip,
+            node_ip=node_ip,
         ))
         return load_config(path)
 
@@ -202,45 +202,45 @@ def case_config_contract(context: RunContext) -> Dict[str, Any]:
 
         combinations: Dict[str, Tuple[Optional[str], Optional[str]]] = {
             "neither": (None, None),
-            "master-only": (MASTER_VISION_DOMAIN, None),
-            "worker-only": (None, WORKER_VISION_DOMAIN),
-            "both": (MASTER_VISION_DOMAIN, WORKER_VISION_DOMAIN),
+            "panel-only": (PANEL_VISION_DOMAIN, None),
+            "node-only": (None, NODE_VISION_DOMAIN),
+            "both": (PANEL_VISION_DOMAIN, NODE_VISION_DOMAIN),
         }
         accepted: Dict[str, Dict[str, Any]] = {}
-        for label, (master, worker) in combinations.items():
-            config = _accepted(root, f"{label}.conf", master_vision=master, worker_vision=worker)
-            assert config.master_vision_domain == master, (
-                f"the {label} configuration parsed MASTER_VISION_DOMAIN as "
-                f"{config.master_vision_domain!r} instead of {master!r}"
+        for label, (panel, node) in combinations.items():
+            config = _accepted(root, f"{label}.conf", panel_vision=panel, node_vision=node)
+            assert config.panel_vision_domain == panel, (
+                f"the {label} configuration parsed PANEL_VISION_DOMAIN as "
+                f"{config.panel_vision_domain!r} instead of {panel!r}"
             )
-            assert config.worker_vision_domain == worker, (
-                f"the {label} configuration parsed WORKER_VISION_DOMAIN as "
-                f"{config.worker_vision_domain!r} instead of {worker!r}"
+            assert config.node_vision_domain == node, (
+                f"the {label} configuration parsed NODE_VISION_DOMAIN as "
+                f"{config.node_vision_domain!r} instead of {node!r}"
             )
             accepted[label] = {
-                "master": config.master_vision_domain,
-                "worker": config.worker_vision_domain,
+                "panel": config.panel_vision_domain,
+                "node": config.node_vision_domain,
             }
 
         duplicates: List[Tuple[str, Dict[str, Any], str]] = [
             ("the two Vision names are equal",
-             {"master_vision": MASTER_VISION_DOMAIN, "worker_vision": MASTER_VISION_DOMAIN},
+             {"panel_vision": PANEL_VISION_DOMAIN, "node_vision": PANEL_VISION_DOMAIN},
              "globally distinct"),
-            ("a Vision name repeats the Master Panel name",
-             {"master_vision": PANEL_DOMAIN}, "MASTER_VISION_DOMAIN must differ"),
-            ("a Vision name repeats the Master REALITY name",
-             {"master_vision": REALITY_DOMAIN}, "MASTER_VISION_DOMAIN must differ"),
-            ("a Vision name repeats the Worker name",
-             {"worker_vision": WORKER_DOMAIN}, "WORKER_VISION_DOMAIN must differ"),
-            ("a Vision name repeats the Worker REALITY name",
-             {"worker_vision": WORKER_REALITY_DOMAIN}, "WORKER_VISION_DOMAIN must differ"),
-            ("the Master Vision name is the Worker's name",
-             {"master_vision": WORKER_DOMAIN}, "globally distinct"),
-            ("the Worker Vision name is the Master Panel name",
-             {"worker_vision": PANEL_DOMAIN}, "globally distinct"),
+            ("a Vision name repeats the Panel domain",
+             {"panel_vision": PANEL_DOMAIN}, "PANEL_VISION_DOMAIN must differ"),
+            ("a Vision name repeats the Panel REALITY name",
+             {"panel_vision": REALITY_DOMAIN}, "PANEL_VISION_DOMAIN must differ"),
+            ("a Vision name repeats the Node name",
+             {"node_vision": NODE_DOMAIN}, "NODE_VISION_DOMAIN must differ"),
+            ("a Vision name repeats the Node REALITY name",
+             {"node_vision": NODE_REALITY_DOMAIN}, "NODE_VISION_DOMAIN must differ"),
+            ("the Panel Vision name is the Node's name",
+             {"panel_vision": NODE_DOMAIN}, "globally distinct"),
+            ("the Node Vision name is the Panel domain",
+             {"node_vision": PANEL_DOMAIN}, "globally distinct"),
             ("the same name in two letter cases",
-             {"master_vision": MASTER_VISION_DOMAIN,
-              "worker_vision": MASTER_VISION_DOMAIN.upper()},
+             {"panel_vision": PANEL_VISION_DOMAIN,
+              "node_vision": PANEL_VISION_DOMAIN.upper()},
              "globally distinct"),
         ]
         refusals: Dict[str, str] = {}
@@ -256,7 +256,7 @@ def case_config_contract(context: RunContext) -> Dict[str, Any]:
         # configuration is being read and never creates the run directory it would
         # have filled with preflight evidence, so no host was contacted.
         duplicate = _write(root, "cli.conf", _values(
-            root, master_vision=MASTER_VISION_DOMAIN, worker_vision=MASTER_VISION_DOMAIN,
+            root, panel_vision=PANEL_VISION_DOMAIN, node_vision=PANEL_VISION_DOMAIN,
         ))
         entrypoint = Path(__file__).resolve().parents[2] / "tools" / "test_live_vps.py"
         done = subprocess.run(
@@ -279,13 +279,13 @@ def case_config_contract(context: RunContext) -> Dict[str, Any]:
 
     return {
         "combinations": len(accepted),
-        "master_only_vision": str(accepted["master-only"]["master"]),
-        "worker_only_vision": str(accepted["worker-only"]["worker"]),
-        "neither_master_vision": "absent" if accepted["neither"]["master"] is None else
-                                  str(accepted["neither"]["master"]),
+        "panel_only_vision": str(accepted["panel-only"]["panel"]),
+        "node_only_vision": str(accepted["node-only"]["node"]),
+        "neither_panel_vision": "absent" if accepted["neither"]["panel"] is None else
+                                  str(accepted["neither"]["panel"]),
         "duplicate_classes": len(refusals),
         "duplicate_message": refusals["the two Vision names are equal"],
-        "cross_node_message": refusals["the Master Vision name is the Worker's name"],
+        "cross_node_message": refusals["the Panel Vision name is the Node's name"],
         "runner_returncode": done.returncode,
         "runner_message": (done.stderr or "").strip().splitlines()[-1] if done.stderr else "",
         "runner_artifact_dir": artifact_dir.name,
@@ -305,7 +305,7 @@ def _baseline(**overrides: Any) -> Dict[str, Any]:
 
 
 def _gate(
-    config: LiveVPSConfig, master: Dict[str, Any], worker: Dict[str, Any],
+    config: LiveVPSConfig, panel: Dict[str, Any], node: Dict[str, Any],
 ) -> Dict[str, Any]:
     """The runner's own eligibility decision over two manifests and one configuration."""
     from tools.test_live_vps import evaluate_preflight_eligibility
@@ -313,13 +313,13 @@ def _gate(
     return evaluate_preflight_eligibility(
         config,
         tools_ok=True,
-        master_trust_ok=True,
-        worker_trust_ok=True,
+        panel_trust_ok=True,
+        node_trust_ok=True,
         dns_ok=True,
-        master_root_ok=True,
-        worker_root_ok=True,
-        master_baseline=master,
-        worker_baseline=worker,
+        panel_root_ok=True,
+        node_root_ok=True,
+        panel_baseline=panel,
+        node_baseline=node,
     )
 
 
@@ -331,18 +331,18 @@ def case_port_gate(context: RunContext) -> Dict[str, Any]:
     that separates a correct pairing from a run-wide switch is the one where both
     hosts hold the Vision ports and only one of them is refused — a gate that
     widened the set to both hosts would fail that, and a gate that never widened
-    it would fail the master-only clause. The default set is asked separately, so
+    it would fail the panel-only clause. The default set is asked separately, so
     the host that owes no Vision ports is still evaluated against something.
     """
     with tempfile.TemporaryDirectory(prefix=f"gowave-vision-gate-{context.topology}-") as directory:
         root = Path(directory)
         configs = {
             "neither": _accepted(root, "neither.conf"),
-            "master-only": _accepted(root, "master-only.conf", master_vision=MASTER_VISION_DOMAIN),
-            "worker-only": _accepted(root, "worker-only.conf", worker_vision=WORKER_VISION_DOMAIN),
+            "panel-only": _accepted(root, "panel-only.conf", panel_vision=PANEL_VISION_DOMAIN),
+            "node-only": _accepted(root, "node-only.conf", node_vision=NODE_VISION_DOMAIN),
             "both": _accepted(
                 root, "both.conf",
-                master_vision=MASTER_VISION_DOMAIN, worker_vision=WORKER_VISION_DOMAIN,
+                panel_vision=PANEL_VISION_DOMAIN, node_vision=NODE_VISION_DOMAIN,
             ),
         }
 
@@ -351,56 +351,56 @@ def case_port_gate(context: RunContext) -> Dict[str, Any]:
 
         both_held = {
             label: _gate(configs[label], vision_ports, vision_ports)
-            for label in ("master-only", "worker-only", "both", "neither")
+            for label in ("panel-only", "node-only", "both", "neither")
         }
-        assert both_held["master-only"]["master_gate_ok"] is False, (
-            "the Master holds 8444 and 9444 while its own Vision domain is configured and "
+        assert both_held["panel-only"]["panel_gate_ok"] is False, (
+            "the Panel holds 8444 and 9444 while its own Vision domain is configured and "
             "the disposable gate accepted it"
         )
-        assert both_held["master-only"]["worker_gate_ok"] is True, (
-            f"the Worker owes no Vision ports, but the gate refused it: "
-            f"{both_held['master-only']['worker_gate_errors']}"
+        assert both_held["panel-only"]["node_gate_ok"] is True, (
+            f"the Node owes no Vision ports, but the gate refused it: "
+            f"{both_held['panel-only']['node_gate_errors']}"
         )
-        assert both_held["worker-only"]["worker_gate_ok"] is False, (
-            "the Worker holds 8444 and 9444 while its own Vision domain is configured and "
+        assert both_held["node-only"]["node_gate_ok"] is False, (
+            "the Node holds 8444 and 9444 while its own Vision domain is configured and "
             "the disposable gate accepted it"
         )
-        assert both_held["worker-only"]["master_gate_ok"] is True, (
-            f"the Master owes no Vision ports, but the gate refused it: "
-            f"{both_held['worker-only']['master_gate_errors']}"
+        assert both_held["node-only"]["panel_gate_ok"] is True, (
+            f"the Panel owes no Vision ports, but the gate refused it: "
+            f"{both_held['node-only']['panel_gate_errors']}"
         )
-        assert both_held["both"]["master_gate_ok"] is False and \
-            both_held["both"]["worker_gate_ok"] is False, (
+        assert both_held["both"]["panel_gate_ok"] is False and \
+            both_held["both"]["node_gate_ok"] is False, (
             "both hosts hold the Vision ports and both are configured, yet the gate "
-            f"accepted {both_held['both']['master_gate_ok']!r}/"
-            f"{both_held['both']['worker_gate_ok']!r}"
+            f"accepted {both_held['both']['panel_gate_ok']!r}/"
+            f"{both_held['both']['node_gate_ok']!r}"
         )
-        assert both_held["neither"]["master_gate_ok"] is True and \
-            both_held["neither"]["worker_gate_ok"] is True, (
+        assert both_held["neither"]["panel_gate_ok"] is True and \
+            both_held["neither"]["node_gate_ok"] is True, (
             "no Vision domain is configured and the gate still demanded the Vision ports: "
-            f"{both_held['neither']['master_gate_errors']} "
-            f"{both_held['neither']['worker_gate_errors']}"
+            f"{both_held['neither']['panel_gate_errors']} "
+            f"{both_held['neither']['node_gate_errors']}"
         )
-        for label, wanted in (("master-only", "8444"), ("worker-only", "9444")):
+        for label, wanted in (("panel-only", "8444"), ("node-only", "9444")):
             errors = (
-                both_held[label]["master_gate_errors"] if label == "master-only"
-                else both_held[label]["worker_gate_errors"]
+                both_held[label]["panel_gate_errors"] if label == "panel-only"
+                else both_held[label]["node_gate_errors"]
             )
             assert any(wanted in error for error in errors), (
                 f"the {label} refusal does not name port {wanted}: {errors}"
             )
-        assert both_held["master-only"]["status"] == "FAIL", (
+        assert both_held["panel-only"]["status"] == "FAIL", (
             f"a host that holds a port its own Vision domain needs reported "
-            f"{both_held['master-only']['status']!r} rather than FAIL"
+            f"{both_held['panel-only']['status']!r} rather than FAIL"
         )
 
-        # The sharp clause: both hosts hold the Vision ports and only the Worker's
+        # The sharp clause: both hosts hold the Vision ports and only the Node's
         # own domain is configured, so neither gate may refuse. A gate widened to
         # the run rather than to the host fails here.
-        quiet = _gate(configs["master-only"], clean, vision_ports)
-        assert quiet["master_gate_ok"] is True and quiet["worker_gate_ok"] is True, (
-            "the Master's Vision domain is configured, only the Worker holds 8444/9444, and "
-            f"the gate refused {quiet['master_gate_ok']!r}/{quiet['worker_gate_ok']!r}: the "
+        quiet = _gate(configs["panel-only"], clean, vision_ports)
+        assert quiet["panel_gate_ok"] is True and quiet["node_gate_ok"] is True, (
+            "the Panel's Vision domain is configured, only the Node holds 8444/9444, and "
+            f"the gate refused {quiet['panel_gate_ok']!r}/{quiet['node_gate_ok']!r}: the "
             "port set was widened to a host that owes nothing"
         )
         assert quiet["status"] == "PASS", (
@@ -409,30 +409,30 @@ def case_port_gate(context: RunContext) -> Dict[str, Any]:
 
         # The default set still applies to the host that owes no Vision ports.
         default_held = _baseline(listening_ports=[22, DEFAULT_PORT])
-        default = _gate(configs["master-only"], clean, default_held)
-        assert default["worker_gate_ok"] is False, (
-            f"the Worker holds {DEFAULT_PORT} and the gate accepted it: a host exempt from "
+        default = _gate(configs["panel-only"], clean, default_held)
+        assert default["node_gate_ok"] is False, (
+            f"the Node holds {DEFAULT_PORT} and the gate accepted it: a host exempt from "
             "the Vision ports is not exempt from the default set"
         )
-        assert any(str(DEFAULT_PORT) in error for error in default["worker_gate_errors"]), (
+        assert any(str(DEFAULT_PORT) in error for error in default["node_gate_errors"]), (
             f"the default-set refusal does not name port {DEFAULT_PORT}: "
-            f"{default['worker_gate_errors']}"
+            f"{default['node_gate_errors']}"
         )
-        assert default["master_gate_ok"] is True, (
-            "the Master holds none of the required ports and the gate refused it"
+        assert default["panel_gate_ok"] is True, (
+            "the Panel holds none of the required ports and the gate refused it"
         )
 
     return {
         "combinations": len(configs),
-        "master_only_master_gate": both_held["master-only"]["master_gate_ok"],
-        "master_only_worker_gate": both_held["master-only"]["worker_gate_ok"],
-        "worker_only_master_gate": both_held["worker-only"]["master_gate_ok"],
-        "worker_only_worker_gate": both_held["worker-only"]["worker_gate_ok"],
-        "both_gates": f"{both_held['both']['master_gate_ok']}/{both_held['both']['worker_gate_ok']}",
-        "neither_gates": f"{both_held['neither']['master_gate_ok']}/"
-                         f"{both_held['neither']['worker_gate_ok']}",
+        "panel_only_panel_gate": both_held["panel-only"]["panel_gate_ok"],
+        "panel_only_node_gate": both_held["panel-only"]["node_gate_ok"],
+        "node_only_panel_gate": both_held["node-only"]["panel_gate_ok"],
+        "node_only_node_gate": both_held["node-only"]["node_gate_ok"],
+        "both_gates": f"{both_held['both']['panel_gate_ok']}/{both_held['both']['node_gate_ok']}",
+        "neither_gates": f"{both_held['neither']['panel_gate_ok']}/"
+                         f"{both_held['neither']['node_gate_ok']}",
         "vision_ports_named": ",".join(str(port) for port in VISION_PORTS),
-        "master_only_status": both_held["master-only"]["status"],
+        "panel_only_status": both_held["panel-only"]["status"],
         "unowed_vision_ports_status": quiet["status"],
         "default_port_status": default["status"],
         "default_port_named": str(DEFAULT_PORT),

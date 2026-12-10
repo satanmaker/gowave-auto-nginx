@@ -24,7 +24,7 @@ VISION_INBOUND = "VISION"
 
 AIO = "aio"
 MULTI_NODE = "multi-node"
-# The Panel and the camouflage site without a traffic plane. It is a topology
+# The Panel and the cover site without a traffic plane. It is a topology
 # the suite accepts, not a Vision combination: there is no node to configure.
 PANEL_ONLY = "panel-only"
 
@@ -103,27 +103,27 @@ def case_id(data: Dict[str, Any], topology: str, inbound_id: str, client: str, n
         raise KeyError(f"the {topology} case id pattern needs {exc} which the tuple does not carry")
 
 
-def combination(topology: str, vision: bool = False, worker_vision: bool = False) -> str:
+def combination(topology: str, vision: bool = False, node_vision: bool = False) -> str:
     """The matrix key that names the selected per-node Vision configuration.
 
     The All-in-One topology has one node, so it has two configurations. The
     Multi-Node topology configures Vision per node, so the same two flags give
-    four: neither, master-only, worker-only and both.
+    four: neither, panel-only, node-only and both.
     """
     if topology == AIO:
-        if worker_vision:
-            raise KeyError("the AIO topology has no Worker to configure Vision on")
+        if node_vision:
+            raise KeyError("the AIO topology has no Remote node to configure Vision on")
         return "enabled" if vision else "disabled"
     if topology == MULTI_NODE:
-        if vision and worker_vision:
+        if vision and node_vision:
             return "both"
         if vision:
-            return "master-only"
-        if worker_vision:
-            return "worker-only"
+            return "panel-only"
+        if node_vision:
+            return "node-only"
         return "neither"
     if topology == PANEL_ONLY:
-        if vision or worker_vision:
+        if vision or node_vision:
             raise KeyError(
                 "the Panel-only topology has no traffic plane, so it configures no Vision inbound"
             )
@@ -132,11 +132,11 @@ def combination(topology: str, vision: bool = False, worker_vision: bool = False
 
 
 def positive_count(
-    data: Dict[str, Any], topology: str, vision: bool = False, worker_vision: bool = False,
+    data: Dict[str, Any], topology: str, vision: bool = False, node_vision: bool = False,
 ) -> int:
     """How many positive cases the matrix owes for the selected configuration."""
     counts = (data.get("topologies") or {}).get(topology, {}).get("positive_case_counts") or {}
-    key = combination(topology, vision, worker_vision)
+    key = combination(topology, vision, node_vision)
     if key not in counts:
         raise KeyError(f"the matrix declares no positive case count for {topology}/{key}")
     return int(counts[key])

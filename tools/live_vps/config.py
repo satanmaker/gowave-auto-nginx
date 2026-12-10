@@ -22,24 +22,24 @@ if str(Path(__file__).resolve().parents[2]) not in sys.path:
 from modules.api_client import REALITY_DEFAULT_FINGERPRINT, REALITY_FINGERPRINTS  # noqa: E402
 
 WHITELIST_KEYS = {
-    "MASTER_IP",
-    "MASTER_PANEL_DOMAIN",
-    "MASTER_REALITY_DOMAIN",
-    "MASTER_VISION_DOMAIN",
-    "MASTER_SSH_PORT",
-    "MASTER_SSH_USER",
-    "WORKER_IP",
-    "WORKER_DOMAIN",
-    "WORKER_REALITY_DOMAIN",
-    "WORKER_VISION_DOMAIN",
-    "WORKER_SSH_PORT",
-    "WORKER_SSH_USER",
+    "PANEL_IP",
+    "PANEL_DOMAIN",
+    "PANEL_REALITY_DOMAIN",
+    "PANEL_VISION_DOMAIN",
+    "PANEL_SSH_PORT",
+    "PANEL_SSH_USER",
+    "NODE_IP",
+    "NODE_DOMAIN",
+    "NODE_REALITY_DOMAIN",
+    "NODE_VISION_DOMAIN",
+    "NODE_SSH_PORT",
+    "NODE_SSH_USER",
     "SSH_KEY_PATH",
     "SSH_KNOWN_HOSTS",
-    "MASTER_SSH_KEY_PATH",
-    "WORKER_SSH_KEY_PATH",
-    "MASTER_KNOWN_HOSTS_PATH",
-    "WORKER_KNOWN_HOSTS_PATH",
+    "PANEL_SSH_KEY_PATH",
+    "NODE_SSH_KEY_PATH",
+    "PANEL_KNOWN_HOSTS_PATH",
+    "NODE_KNOWN_HOSTS_PATH",
     "ACME_MODE",
     "INSTALL_MODE",
     "ADMIN_EMAIL",
@@ -52,10 +52,10 @@ WHITELIST_KEYS = {
     "MIHOMO_CLIENT_VERSION",
     "REALITY_FINGERPRINT",
     "ENABLE_IPV6",
-    "MASTER_IPV6",
-    "WORKER_IPV6",
-    "EXPECTED_MASTER_EGRESS_IP",
-    "EXPECTED_WORKER_EGRESS_IP",
+    "PANEL_IPV6",
+    "NODE_IPV6",
+    "EXPECTED_PANEL_EGRESS_IP",
+    "EXPECTED_NODE_EGRESS_IP",
     "NODE_READY_TIMEOUT",
     "API_TIMEOUT",
     "TRAFFIC_TIMEOUT",
@@ -64,19 +64,19 @@ WHITELIST_KEYS = {
     "TEST_MIHOMO_TRAFFIC",
     "TEST_NEGATIVE_SUITE",
     "TEST_TEARDOWN_POLICY",
-    "MASTER_SNAPSHOT_ID",
-    "WORKER_SNAPSHOT_ID",
+    "PANEL_SNAPSHOT_ID",
+    "NODE_SNAPSHOT_ID",
     "SNAPSHOT_RESTORE_HOOK",
     "SNAPSHOT_RESTORE_HOOK_SHA256",
 }
 
 MANDATORY_KEYS = {
-    "MASTER_IP",
-    "MASTER_PANEL_DOMAIN",
-    "MASTER_REALITY_DOMAIN",
-    "WORKER_IP",
-    "WORKER_DOMAIN",
-    "WORKER_REALITY_DOMAIN",
+    "PANEL_IP",
+    "PANEL_DOMAIN",
+    "PANEL_REALITY_DOMAIN",
+    "NODE_IP",
+    "NODE_DOMAIN",
+    "NODE_REALITY_DOMAIN",
     "GOWAVE_PANEL_VERSION",
     "GOWAVE_NODE_VERSION",
     "GOWAVE_NODE_INSTALLER_COMMIT",
@@ -238,74 +238,74 @@ def load_config(path: str | Path, skip_mode_check: bool = False) -> LiveVPSConfi
     parsed: Dict[str, Any] = {}
 
     # Target IPs
-    parsed["MASTER_IP"] = validate_public_ip(raw_pairs["MASTER_IP"], "MASTER_IP")
-    parsed["WORKER_IP"] = validate_public_ip(raw_pairs["WORKER_IP"], "WORKER_IP")
-    if parsed["MASTER_IP"] == parsed["WORKER_IP"]:
-        raise ValueError("MASTER_IP and WORKER_IP must identify different VPS hosts.")
+    parsed["PANEL_IP"] = validate_public_ip(raw_pairs["PANEL_IP"], "PANEL_IP")
+    parsed["NODE_IP"] = validate_public_ip(raw_pairs["NODE_IP"], "NODE_IP")
+    if parsed["PANEL_IP"] == parsed["NODE_IP"]:
+        raise ValueError("PANEL_IP and NODE_IP must identify different VPS hosts.")
 
     # Target Domains
-    parsed["MASTER_PANEL_DOMAIN"] = validate_domain(raw_pairs["MASTER_PANEL_DOMAIN"], "MASTER_PANEL_DOMAIN")
-    parsed["MASTER_REALITY_DOMAIN"] = validate_domain(raw_pairs["MASTER_REALITY_DOMAIN"], "MASTER_REALITY_DOMAIN")
-    if parsed["MASTER_PANEL_DOMAIN"].lower() == parsed["MASTER_REALITY_DOMAIN"].lower():
-        raise ValueError("MASTER_PANEL_DOMAIN and MASTER_REALITY_DOMAIN must be different.")
+    parsed["PANEL_DOMAIN"] = validate_domain(raw_pairs["PANEL_DOMAIN"], "PANEL_DOMAIN")
+    parsed["PANEL_REALITY_DOMAIN"] = validate_domain(raw_pairs["PANEL_REALITY_DOMAIN"], "PANEL_REALITY_DOMAIN")
+    if parsed["PANEL_DOMAIN"].lower() == parsed["PANEL_REALITY_DOMAIN"].lower():
+        raise ValueError("PANEL_DOMAIN and PANEL_REALITY_DOMAIN must be different.")
 
-    parsed["WORKER_DOMAIN"] = validate_domain(raw_pairs["WORKER_DOMAIN"], "WORKER_DOMAIN")
-    parsed["WORKER_REALITY_DOMAIN"] = validate_domain(raw_pairs["WORKER_REALITY_DOMAIN"], "WORKER_REALITY_DOMAIN")
-    if parsed["WORKER_DOMAIN"].lower() == parsed["WORKER_REALITY_DOMAIN"].lower():
-        raise ValueError("WORKER_DOMAIN and WORKER_REALITY_DOMAIN must be different.")
+    parsed["NODE_DOMAIN"] = validate_domain(raw_pairs["NODE_DOMAIN"], "NODE_DOMAIN")
+    parsed["NODE_REALITY_DOMAIN"] = validate_domain(raw_pairs["NODE_REALITY_DOMAIN"], "NODE_REALITY_DOMAIN")
+    if parsed["NODE_DOMAIN"].lower() == parsed["NODE_REALITY_DOMAIN"].lower():
+        raise ValueError("NODE_DOMAIN and NODE_REALITY_DOMAIN must be different.")
 
-    # Master and Worker Vision are independent endpoints. Master-only Vision is
-    # a supported topology; Worker Vision remains independently optional.
+    # Panel and Node Vision are independent endpoints. Panel-only Vision is
+    # a supported topology; Node Vision remains independently optional.
     # Optional Vision domains
-    if "MASTER_VISION_DOMAIN" in raw_pairs and raw_pairs["MASTER_VISION_DOMAIN"]:
-        parsed["MASTER_VISION_DOMAIN"] = validate_domain(raw_pairs["MASTER_VISION_DOMAIN"], "MASTER_VISION_DOMAIN")
-        if parsed["MASTER_VISION_DOMAIN"].lower() in (
-            parsed["MASTER_PANEL_DOMAIN"].lower(),
-            parsed["MASTER_REALITY_DOMAIN"].lower(),
+    if "PANEL_VISION_DOMAIN" in raw_pairs and raw_pairs["PANEL_VISION_DOMAIN"]:
+        parsed["PANEL_VISION_DOMAIN"] = validate_domain(raw_pairs["PANEL_VISION_DOMAIN"], "PANEL_VISION_DOMAIN")
+        if parsed["PANEL_VISION_DOMAIN"].lower() in (
+            parsed["PANEL_DOMAIN"].lower(),
+            parsed["PANEL_REALITY_DOMAIN"].lower(),
         ):
-            raise ValueError("MASTER_VISION_DOMAIN must differ from Master Panel and Reality domains.")
+            raise ValueError("PANEL_VISION_DOMAIN must differ from Panel and REALITY domains.")
     else:
-        parsed["MASTER_VISION_DOMAIN"] = None
+        parsed["PANEL_VISION_DOMAIN"] = None
 
-    if "WORKER_VISION_DOMAIN" in raw_pairs and raw_pairs["WORKER_VISION_DOMAIN"]:
-        parsed["WORKER_VISION_DOMAIN"] = validate_domain(raw_pairs["WORKER_VISION_DOMAIN"], "WORKER_VISION_DOMAIN")
-        if parsed["WORKER_VISION_DOMAIN"].lower() in (
-            parsed["WORKER_DOMAIN"].lower(),
-            parsed["WORKER_REALITY_DOMAIN"].lower(),
+    if "NODE_VISION_DOMAIN" in raw_pairs and raw_pairs["NODE_VISION_DOMAIN"]:
+        parsed["NODE_VISION_DOMAIN"] = validate_domain(raw_pairs["NODE_VISION_DOMAIN"], "NODE_VISION_DOMAIN")
+        if parsed["NODE_VISION_DOMAIN"].lower() in (
+            parsed["NODE_DOMAIN"].lower(),
+            parsed["NODE_REALITY_DOMAIN"].lower(),
         ):
-            raise ValueError("WORKER_VISION_DOMAIN must differ from Worker domain and Reality domains.")
+            raise ValueError("NODE_VISION_DOMAIN must differ from Node domain and Reality domains.")
     else:
-        parsed["WORKER_VISION_DOMAIN"] = None
+        parsed["NODE_VISION_DOMAIN"] = None
 
     domain_values = [
-        parsed["MASTER_PANEL_DOMAIN"], parsed["MASTER_REALITY_DOMAIN"],
-        parsed["WORKER_DOMAIN"], parsed["WORKER_REALITY_DOMAIN"],
+        parsed["PANEL_DOMAIN"], parsed["PANEL_REALITY_DOMAIN"],
+        parsed["NODE_DOMAIN"], parsed["NODE_REALITY_DOMAIN"],
     ]
-    if parsed["MASTER_VISION_DOMAIN"]:
-        domain_values.append(parsed["MASTER_VISION_DOMAIN"])
-    if parsed["WORKER_VISION_DOMAIN"]:
-        domain_values.append(parsed["WORKER_VISION_DOMAIN"])
+    if parsed["PANEL_VISION_DOMAIN"]:
+        domain_values.append(parsed["PANEL_VISION_DOMAIN"])
+    if parsed["NODE_VISION_DOMAIN"]:
+        domain_values.append(parsed["NODE_VISION_DOMAIN"])
     normalized_domains = [domain.lower() for domain in domain_values]
     if len(normalized_domains) != len(set(normalized_domains)):
-        raise ValueError("All configured Master/Worker Panel, REALITY, and independently configured Vision domains must be globally distinct.")
+        raise ValueError("All configured Panel/Node Panel, REALITY, and independently configured Vision domains must be globally distinct.")
 
     # SSH configuration. E2E v1 deliberately supports root SSH only; no sudo adapter exists.
-    parsed["MASTER_SSH_PORT"] = parse_port(raw_pairs.get("MASTER_SSH_PORT", "22"), "MASTER_SSH_PORT")
-    parsed["WORKER_SSH_PORT"] = parse_port(raw_pairs.get("WORKER_SSH_PORT", "22"), "WORKER_SSH_PORT")
-    parsed["MASTER_SSH_USER"] = raw_pairs.get("MASTER_SSH_USER", "root").strip()
-    parsed["WORKER_SSH_USER"] = raw_pairs.get("WORKER_SSH_USER", "root").strip()
-    if parsed["MASTER_SSH_USER"] != "root" or parsed["WORKER_SSH_USER"] != "root":
-        raise ValueError("E2E v1 requires MASTER_SSH_USER=root and WORKER_SSH_USER=root; sudo fallback is unsupported.")
+    parsed["PANEL_SSH_PORT"] = parse_port(raw_pairs.get("PANEL_SSH_PORT", "22"), "PANEL_SSH_PORT")
+    parsed["NODE_SSH_PORT"] = parse_port(raw_pairs.get("NODE_SSH_PORT", "22"), "NODE_SSH_PORT")
+    parsed["PANEL_SSH_USER"] = raw_pairs.get("PANEL_SSH_USER", "root").strip()
+    parsed["NODE_SSH_USER"] = raw_pairs.get("NODE_SSH_USER", "root").strip()
+    if parsed["PANEL_SSH_USER"] != "root" or parsed["NODE_SSH_USER"] != "root":
+        raise ValueError("E2E v1 requires PANEL_SSH_USER=root and NODE_SSH_USER=root; sudo fallback is unsupported.")
 
     # Support per-host credentials without requiring legacy shared paths.
     parsed["SSH_KEY_PATH"] = raw_pairs.get("SSH_KEY_PATH")
     parsed["SSH_KNOWN_HOSTS"] = raw_pairs.get("SSH_KNOWN_HOSTS")
-    parsed["MASTER_SSH_KEY_PATH"] = raw_pairs.get("MASTER_SSH_KEY_PATH", parsed["SSH_KEY_PATH"])
-    parsed["WORKER_SSH_KEY_PATH"] = raw_pairs.get("WORKER_SSH_KEY_PATH", parsed["SSH_KEY_PATH"])
-    parsed["MASTER_KNOWN_HOSTS_PATH"] = raw_pairs.get("MASTER_KNOWN_HOSTS_PATH", parsed["SSH_KNOWN_HOSTS"])
-    parsed["WORKER_KNOWN_HOSTS_PATH"] = raw_pairs.get("WORKER_KNOWN_HOSTS_PATH", parsed["SSH_KNOWN_HOSTS"])
-    for key in ("MASTER_SSH_KEY_PATH", "WORKER_SSH_KEY_PATH",
-                "MASTER_KNOWN_HOSTS_PATH", "WORKER_KNOWN_HOSTS_PATH"):
+    parsed["PANEL_SSH_KEY_PATH"] = raw_pairs.get("PANEL_SSH_KEY_PATH", parsed["SSH_KEY_PATH"])
+    parsed["NODE_SSH_KEY_PATH"] = raw_pairs.get("NODE_SSH_KEY_PATH", parsed["SSH_KEY_PATH"])
+    parsed["PANEL_KNOWN_HOSTS_PATH"] = raw_pairs.get("PANEL_KNOWN_HOSTS_PATH", parsed["SSH_KNOWN_HOSTS"])
+    parsed["NODE_KNOWN_HOSTS_PATH"] = raw_pairs.get("NODE_KNOWN_HOSTS_PATH", parsed["SSH_KNOWN_HOSTS"])
+    for key in ("PANEL_SSH_KEY_PATH", "NODE_SSH_KEY_PATH",
+                "PANEL_KNOWN_HOSTS_PATH", "NODE_KNOWN_HOSTS_PATH"):
         if not parsed[key]:
             raise ValueError(f"{key} (or its shared SSH_KEY_PATH/SSH_KNOWN_HOSTS fallback) is mandatory.")
 
@@ -324,9 +324,9 @@ def load_config(path: str | Path, skip_mode_check: bool = False) -> LiveVPSConfi
         raise ValueError(
             f"Invalid INSTALL_MODE: '{install_mode}'. Must be 'all-in-one' or 'panel-only'."
         )
-    if install_mode == "panel-only" and parsed["MASTER_VISION_DOMAIN"]:
+    if install_mode == "panel-only" and parsed["PANEL_VISION_DOMAIN"]:
         raise ValueError(
-            "MASTER_VISION_DOMAIN requires a traffic plane; INSTALL_MODE=panel-only deploys none on the Master."
+            "PANEL_VISION_DOMAIN requires a traffic plane; INSTALL_MODE=panel-only deploys none on the Panel."
         )
     parsed["INSTALL_MODE"] = install_mode
 
@@ -379,24 +379,24 @@ def load_config(path: str | Path, skip_mode_check: bool = False) -> LiveVPSConfi
     enable_ipv6 = parse_bool(raw_pairs.get("ENABLE_IPV6", "false"), "ENABLE_IPV6")
     parsed["ENABLE_IPV6"] = enable_ipv6
     if enable_ipv6:
-        if "MASTER_IPV6" not in raw_pairs or not raw_pairs["MASTER_IPV6"]:
-            raise ValueError("MASTER_IPV6 is mandatory when ENABLE_IPV6=true")
-        if "WORKER_IPV6" not in raw_pairs or not raw_pairs["WORKER_IPV6"]:
-            raise ValueError("WORKER_IPV6 is mandatory when ENABLE_IPV6=true")
-        parsed["MASTER_IPV6"] = validate_public_ip(raw_pairs["MASTER_IPV6"], "MASTER_IPV6", allow_v6=True)
-        parsed["WORKER_IPV6"] = validate_public_ip(raw_pairs["WORKER_IPV6"], "WORKER_IPV6", allow_v6=True)
+        if "PANEL_IPV6" not in raw_pairs or not raw_pairs["PANEL_IPV6"]:
+            raise ValueError("PANEL_IPV6 is mandatory when ENABLE_IPV6=true")
+        if "NODE_IPV6" not in raw_pairs or not raw_pairs["NODE_IPV6"]:
+            raise ValueError("NODE_IPV6 is mandatory when ENABLE_IPV6=true")
+        parsed["PANEL_IPV6"] = validate_public_ip(raw_pairs["PANEL_IPV6"], "PANEL_IPV6", allow_v6=True)
+        parsed["NODE_IPV6"] = validate_public_ip(raw_pairs["NODE_IPV6"], "NODE_IPV6", allow_v6=True)
     else:
-        parsed["MASTER_IPV6"] = raw_pairs.get("MASTER_IPV6")
-        parsed["WORKER_IPV6"] = raw_pairs.get("WORKER_IPV6")
+        parsed["PANEL_IPV6"] = raw_pairs.get("PANEL_IPV6")
+        parsed["NODE_IPV6"] = raw_pairs.get("NODE_IPV6")
 
     # Egress expectations
-    parsed["EXPECTED_MASTER_EGRESS_IP"] = (
-        validate_public_ip(raw_pairs["EXPECTED_MASTER_EGRESS_IP"], "EXPECTED_MASTER_EGRESS_IP")
-        if raw_pairs.get("EXPECTED_MASTER_EGRESS_IP") else None
+    parsed["EXPECTED_PANEL_EGRESS_IP"] = (
+        validate_public_ip(raw_pairs["EXPECTED_PANEL_EGRESS_IP"], "EXPECTED_PANEL_EGRESS_IP")
+        if raw_pairs.get("EXPECTED_PANEL_EGRESS_IP") else None
     )
-    parsed["EXPECTED_WORKER_EGRESS_IP"] = (
-        validate_public_ip(raw_pairs["EXPECTED_WORKER_EGRESS_IP"], "EXPECTED_WORKER_EGRESS_IP")
-        if raw_pairs.get("EXPECTED_WORKER_EGRESS_IP") else None
+    parsed["EXPECTED_NODE_EGRESS_IP"] = (
+        validate_public_ip(raw_pairs["EXPECTED_NODE_EGRESS_IP"], "EXPECTED_NODE_EGRESS_IP")
+        if raw_pairs.get("EXPECTED_NODE_EGRESS_IP") else None
     )
 
     # Timeouts
@@ -429,11 +429,11 @@ def load_config(path: str | Path, skip_mode_check: bool = False) -> LiveVPSConfi
     parsed["TEST_TEARDOWN_POLICY"] = policy
 
     if policy == "RESTORE_SNAPSHOT":
-        for k in ("MASTER_SNAPSHOT_ID", "WORKER_SNAPSHOT_ID", "SNAPSHOT_RESTORE_HOOK", "SNAPSHOT_RESTORE_HOOK_SHA256"):
+        for k in ("PANEL_SNAPSHOT_ID", "NODE_SNAPSHOT_ID", "SNAPSHOT_RESTORE_HOOK", "SNAPSHOT_RESTORE_HOOK_SHA256"):
             if k not in raw_pairs or not raw_pairs[k]:
                 raise ValueError(f"{k} is mandatory when TEST_TEARDOWN_POLICY=RESTORE_SNAPSHOT")
-        parsed["MASTER_SNAPSHOT_ID"] = raw_pairs["MASTER_SNAPSHOT_ID"]
-        parsed["WORKER_SNAPSHOT_ID"] = raw_pairs["WORKER_SNAPSHOT_ID"]
+        parsed["PANEL_SNAPSHOT_ID"] = raw_pairs["PANEL_SNAPSHOT_ID"]
+        parsed["NODE_SNAPSHOT_ID"] = raw_pairs["NODE_SNAPSHOT_ID"]
 
         hook_path = Path(raw_pairs["SNAPSHOT_RESTORE_HOOK"])
         if not hook_path.is_absolute():
@@ -459,8 +459,8 @@ def load_config(path: str | Path, skip_mode_check: bool = False) -> LiveVPSConfi
         parsed["SNAPSHOT_RESTORE_HOOK"] = str(hook_path)
         parsed["SNAPSHOT_RESTORE_HOOK_SHA256"] = hook_sha
     else:
-        parsed["MASTER_SNAPSHOT_ID"] = raw_pairs.get("MASTER_SNAPSHOT_ID")
-        parsed["WORKER_SNAPSHOT_ID"] = raw_pairs.get("WORKER_SNAPSHOT_ID")
+        parsed["PANEL_SNAPSHOT_ID"] = raw_pairs.get("PANEL_SNAPSHOT_ID")
+        parsed["NODE_SNAPSHOT_ID"] = raw_pairs.get("NODE_SNAPSHOT_ID")
         parsed["SNAPSHOT_RESTORE_HOOK"] = raw_pairs.get("SNAPSHOT_RESTORE_HOOK")
         parsed["SNAPSHOT_RESTORE_HOOK_SHA256"] = raw_pairs.get("SNAPSHOT_RESTORE_HOOK_SHA256")
 

@@ -33,7 +33,11 @@ def resolve_dig(domain: str, record_type: str = "A", resolver: Optional[str] = N
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=10, check=False)
         if proc.returncode != 0:
             return []
-        lines = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+        # ``dig +short`` still prints its own diagnostics on a timeout as lines
+        # that begin with ';'. Counting those as answers turned a slow resolver
+        # into "DNS mismatch" and refused a run whose records were correct.
+        lines = [line.strip() for line in proc.stdout.splitlines()
+                 if line.strip() and not line.strip().startswith(';')]
         # Filter out trailing dots or CNAME targets if only IPs are expected
         ips = [l for l in lines if not l.endswith(".")]
         return ips
@@ -56,7 +60,14 @@ def verify_domain_dns(
     all_resolved = set()
 
     for r in res_list:
+        # A resolver that answers nothing is retried before it is called a
+        # mismatch: the measured failure was a single timed-out query on an
+        # otherwise correct zone, and that query is transient by nature.
         ips = resolve_dig(domain, record_type=record_type, resolver=r)
+        for _attempt in range(2):
+            if ips:
+                break
+            ips = resolve_dig(domain, record_type=record_type, resolver=r)
         resolver_results[r] = ips
         all_resolved.update(ips)
 
@@ -168,18 +179,18 @@ def verify_all_domains(
     """Verify exact A/AAAA DNS targets (or the absence of AAAA) for both VPS."""
     results: Dict[str, DNSCheckResult] = {}
     domain_targets = {
-        "MASTER_PANEL_DOMAIN": (config.MASTER_PANEL_DOMAIN, config.MASTER_IP, config.MASTER_IPV6),
-        "MASTER_REALITY_DOMAIN": (config.MASTER_REALITY_DOMAIN, config.MASTER_IP, config.MASTER_IPV6),
-        "WORKER_DOMAIN": (config.WORKER_DOMAIN, config.WORKER_IP, config.WORKER_IPV6),
-        "WORKER_REALITY_DOMAIN": (config.WORKER_REALITY_DOMAIN, config.WORKER_IP, config.WORKER_IPV6),
+        "PANEL_DOMAIN": (config.PANEL_DOMAIN, config.PANEL_IP, config.PANEL_IPV6),
+        "PANEL_REALITY_DOMAIN": (config.PANEL_REALITY_DOMAIN, config.PANEL_IP, config.PANEL_IPV6),
+        "NODE_DOMAIN": (config.NODE_DOMAIN, config.NODE_IP, config.NODE_IPV6),
+        "NODE_REALITY_DOMAIN": (config.NODE_REALITY_DOMAIN, config.NODE_IP, config.NODE_IPV6),
     }
-    if config.MASTER_VISION_DOMAIN:
-        domain_targets["MASTER_VISION_DOMAIN"] = (
-            config.MASTER_VISION_DOMAIN, config.MASTER_IP, config.MASTER_IPV6
+    if config.PANEL_VISION_DOMAIN:
+        domain_targets["PANEL_VISION_DOMAIN"] = (
+            config.PANEL_VISION_DOMAIN, config.PANEL_IP, config.PANEL_IPV6
         )
-    if config.WORKER_VISION_DOMAIN:
-        domain_targets["WORKER_VISION_DOMAIN"] = (
-            config.WORKER_VISION_DOMAIN, config.WORKER_IP, config.WORKER_IPV6
+    if config.NODE_VISION_DOMAIN:
+        domain_targets["NODE_VISION_DOMAIN"] = (
+            config.NODE_VISION_DOMAIN, config.NODE_IP, config.NODE_IPV6
         )
 
     for key, (domain, ipv4, ipv6) in domain_targets.items():

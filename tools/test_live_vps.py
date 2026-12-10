@@ -43,13 +43,13 @@ from live_vps.runstate import (
     resume_gate,
 )
 from live_vps.deployment import (
-    prepare_master_repository,
-    ensure_strace_on_master,
-    install_master,
-    deploy_worker,
+    prepare_panel_repository,
+    ensure_strace_on_panel,
+    install_panel,
+    deploy_node,
 )
-from live_vps.panel_api import E2EPanelClient, read_master_credentials
-from live_vps.mtls import verify_worker_mtls, run_mtls_negative_tests
+from live_vps.panel_api import E2EPanelClient, read_panel_credentials
+from live_vps.mtls import verify_node_mtls, run_mtls_negative_tests
 from live_vps.subscriptions import (
     get_default_user_short_uuid,
     verify_user_agent_policy,
@@ -58,12 +58,12 @@ from live_vps.subscriptions import (
     expected_proxy_count,
     installed_node_count,
 )
-from live_vps.firewall import verify_master_firewall, verify_worker_firewall
+from live_vps.firewall import verify_panel_firewall, verify_node_firewall
 from live_vps.nginx import (
     verify_nginx_config_syntax,
     verify_cover_reality_assets,
     verify_panel_https,
-    verify_reality_decoy_fallback,
+    verify_reality_cover_fallback,
 )
 from live_vps.traffic import (
     run_xray_endpoint_test,
@@ -71,9 +71,17 @@ from live_vps.traffic import (
     evaluate_traffic_suite_status,
     get_remote_egress_ip,
     classify_xray_outbound,
-    resolve_attribution_source,
+    resolve_attribution_sources,
     sweep_stale_captures,
+    udp_ports_from_subscriptions,
 )
+from live_vps.pathprobe import (
+    DEFAULT_HYSTERIA2_PORT,
+    compare_path_measurements,
+    probe_udp_paths,
+    topology_roles,
+)
+from live_vps.advisories import acme_block, path_block
 from live_vps.negative import run_negative_suite
 from live_vps.teardown import execute_teardown
 from live_vps.reporting import (
@@ -109,33 +117,33 @@ def evaluate_preflight_eligibility(
     config: LiveVPSConfig,
     *,
     tools_ok: bool,
-    master_trust_ok: bool,
-    worker_trust_ok: bool,
+    panel_trust_ok: bool,
+    node_trust_ok: bool,
     dns_ok: bool,
-    master_root_ok: bool,
-    worker_root_ok: bool,
-    master_baseline: Dict[str, Any],
-    worker_baseline: Dict[str, Any],
+    panel_root_ok: bool,
+    node_root_ok: bool,
+    panel_baseline: Dict[str, Any],
+    node_baseline: Dict[str, Any],
 ) -> Dict[str, Any]:
     """Evaluate read-only preflight and fail closed until safety gates are implemented."""
-    master_vision_requested = bool(config.master_vision_domain)
-    worker_vision_requested = bool(config.worker_vision_domain)
-    vision_requested = master_vision_requested or worker_vision_requested
-    master_gate_ok, master_errors = check_disposable_gate(
-        master_baseline, vision_enabled=master_vision_requested
+    panel_vision_requested = bool(config.panel_vision_domain)
+    node_vision_requested = bool(config.node_vision_domain)
+    vision_requested = panel_vision_requested or node_vision_requested
+    panel_gate_ok, panel_errors = check_disposable_gate(
+        panel_baseline, vision_enabled=panel_vision_requested
     )
-    worker_gate_ok, worker_errors = check_disposable_gate(
-        worker_baseline, vision_enabled=worker_vision_requested
+    node_gate_ok, node_errors = check_disposable_gate(
+        node_baseline, vision_enabled=node_vision_requested
     )
     prerequisites_ok = all((
-        tools_ok, master_trust_ok, worker_trust_ok, dns_ok,
-        master_root_ok, worker_root_ok, master_gate_ok, worker_gate_ok,
+        tools_ok, panel_trust_ok, node_trust_ok, dns_ok,
+        panel_root_ok, node_root_ok, panel_gate_ok, node_gate_ok,
     ))
     # Canonical mutation lock and re-entrant leases are active.
     remote_pair_lock_supported = True
     # D19/D20 host-resource before-images and verified two-sided compensation are active.
     transactional_restore_supported = True
-    # Paired Master+Worker Vision setup and route verification are active.
+    # Paired Panel+Node Vision setup and route verification are active.
     vision_supported = True
     blockers = (
         not remote_pair_lock_supported
@@ -151,14 +159,14 @@ def evaluate_preflight_eligibility(
         "transactional_restore_supported": transactional_restore_supported,
         "tools_ok": tools_ok,
         "dns_ok": dns_ok,
-        "master_root": master_root_ok,
-        "worker_root": worker_root_ok,
-        "master_gate_ok": master_gate_ok,
-        "worker_gate_ok": worker_gate_ok,
-        "master_gate_errors": master_errors,
-        "worker_gate_errors": worker_errors,
-        "master_baseline": master_baseline,
-        "worker_baseline": worker_baseline,
+        "panel_root": panel_root_ok,
+        "node_root": node_root_ok,
+        "panel_gate_ok": panel_gate_ok,
+        "node_gate_ok": node_gate_ok,
+        "panel_gate_errors": panel_errors,
+        "node_gate_errors": node_errors,
+        "panel_baseline": panel_baseline,
+        "node_baseline": node_baseline,
     }
 
 
@@ -240,6 +248,19 @@ def save_run_state(artifact_dir: Path, state: Dict[str, Any]) -> None:
     os.replace(tmp_file, state_file)
 
 
+def case_message(case: Dict[str, Any]) -> str:
+    """The text a report reader sees for one case, with its reason kept.
+
+    JUnit reads only ``error`` or ``message``, so a reason stored on its own key
+    would disappear from the artifact a CI consumer reads.
+    """
+    text = str(case.get("error") or case.get("message") or "")
+    reason = str(case.get("unmeasured_reason") or "")
+    if not reason:
+        return text
+    return f"{text} [{reason}]" if text else reason
+
+
 def build_test_cases_from_state(state: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Build list of testcase dicts for JUnit reporting from state.
     Includes individual endpoints (20, 22, or 24) and individual negative scenarios.
@@ -263,7 +284,7 @@ def build_test_cases_from_state(state: Dict[str, Any]) -> List[Dict[str, Any]]:
                         "name": f"traffic_xray_{xc.get('tag', 'unknown')}",
                         "classname": "live_vps.traffic.xray",
                         "status": xc.get("status", "INCOMPLETE"),
-                        "message": xc.get("error") or xc.get("message") or "",
+                        "message": case_message(xc),
                         "duration": xc.get("duration", "0.0"),
                     })
                 m_res = p_data.get("mihomo_results", {})
@@ -273,7 +294,7 @@ def build_test_cases_from_state(state: Dict[str, Any]) -> List[Dict[str, Any]]:
                         "name": f"traffic_mihomo_{mc.get('proxy') or mc.get('name') or 'unknown'}",
                         "classname": "live_vps.traffic.mihomo",
                         "status": mc.get("status", "INCOMPLETE"),
-                        "message": mc.get("error") or mc.get("message") or "",
+                        "message": case_message(mc),
                         "duration": mc.get("duration", "0.0"),
                     })
             elif phase_name == "negative":
@@ -324,7 +345,7 @@ def main() -> int:
     if head_commit == "dirty_worktree":
         print(
             "Error: repository worktree is dirty; commit or discard local changes before E2E "
-            "so the recorded commit matches the source archived to Master",
+            "so the recorded commit matches the source archived to Panel",
             file=sys.stderr,
         )
         return 1
@@ -334,6 +355,15 @@ def main() -> int:
 
     artifact_root = (REPO_ROOT / "artifacts" / "live-vps").resolve()
     artifact_root.mkdir(parents=True, exist_ok=True)
+
+    # The ACME statement is known from the configuration, so it is printed before
+    # the first host is contacted; the path statement needs SSH and follows the
+    # measurement in preflight.
+    acme_lines = acme_block(config.acme_mode)
+    if acme_lines:
+        for line in acme_lines:
+            print(line)
+        print()
 
     is_fresh_run = args.mode in ("full", "preflight")
     if is_fresh_run:
@@ -376,25 +406,25 @@ def main() -> int:
         state = {}
 
     # Initialize SSH clients
-    master_ssh = SSHClient(
-        host=config.master_ip,
-        port=config.master_ssh_port,
-        user=config.master_ssh_user,
-        key_path=config.master_ssh_key_path,
-        known_hosts=config.master_known_hosts_path,
+    panel_ssh = SSHClient(
+        host=config.panel_ip,
+        port=config.panel_ssh_port,
+        user=config.panel_ssh_user,
+        key_path=config.panel_ssh_key_path,
+        known_hosts=config.panel_known_hosts_path,
     )
-    worker_ssh = SSHClient(
-        host=config.worker_ip,
-        port=config.worker_ssh_port,
-        user=config.worker_ssh_user,
-        key_path=config.worker_ssh_key_path,
-        known_hosts=config.worker_known_hosts_path,
+    node_ssh = SSHClient(
+        host=config.node_ip,
+        port=config.node_ssh_port,
+        user=config.node_ssh_user,
+        key_path=config.node_ssh_key_path,
+        known_hosts=config.node_known_hosts_path,
     )
 
     # Scoped local process lock
-    local_lock = LocalLock(f"gowave-live-vps-{config.master_ip}")
+    local_lock = LocalLock(f"gowave-live-vps-{config.panel_ip}")
     if not local_lock.acquire():
-        print("Error: Another runner is active on this Control Machine targeting Master", file=sys.stderr)
+        print("Error: Another runner is active on this Control Machine targeting Panel", file=sys.stderr)
         return 2
 
     # Scoped CA bundle and SSL context
@@ -416,13 +446,13 @@ def main() -> int:
         # resumed partial phases. The config fingerprint stores paths, not the
         # mutable file metadata or contents.
         ssh_preconditions = {
-            "master_private_key": check_private_key_file(config.master_ssh_key_path),
-            "worker_private_key": check_private_key_file(config.worker_ssh_key_path),
-            "master_known_hosts": check_ssh_trust(
-                config.master_ip, config.master_ssh_port, config.master_known_hosts_path
+            "panel_private_key": check_private_key_file(config.panel_ssh_key_path),
+            "node_private_key": check_private_key_file(config.node_ssh_key_path),
+            "panel_known_hosts": check_ssh_trust(
+                config.panel_ip, config.panel_ssh_port, config.panel_known_hosts_path
             ),
-            "worker_known_hosts": check_ssh_trust(
-                config.worker_ip, config.worker_ssh_port, config.worker_known_hosts_path
+            "node_known_hosts": check_ssh_trust(
+                config.node_ip, config.node_ssh_port, config.node_known_hosts_path
             ),
         }
         failed_ssh_preconditions = {
@@ -444,7 +474,7 @@ def main() -> int:
         # lock is only a fast guard on this Control Machine; exclusion against a
         # run started elsewhere lives in these two kernel locks, held by these
         # two sessions until the run ends.
-        remote_lock = RemotePairLock(master_ssh, worker_ssh, run_id=run_id)
+        remote_lock = RemotePairLock(panel_ssh, node_ssh, run_id=run_id)
         if not remote_lock.acquire():
             local_lock.release()
             print(
@@ -488,21 +518,21 @@ def main() -> int:
         if args.mode in ("full", "preflight"):
             tools_chk = check_control_machine_tools(config)
             tools_ok = all(t.ok for t in tools_chk.values())
-            m_key_ok, m_key_error = check_private_key_file(config.master_ssh_key_path)
-            w_key_ok, w_key_error = check_private_key_file(config.worker_ssh_key_path)
-            m_trust_ok, m_trust_error = check_ssh_trust(config.master_ip, config.master_ssh_port, config.master_known_hosts_path)
-            w_trust_ok, w_trust_error = check_ssh_trust(config.worker_ip, config.worker_ssh_port, config.worker_known_hosts_path)
+            m_key_ok, m_key_error = check_private_key_file(config.panel_ssh_key_path)
+            w_key_ok, w_key_error = check_private_key_file(config.node_ssh_key_path)
+            m_trust_ok, m_trust_error = check_ssh_trust(config.panel_ip, config.panel_ssh_port, config.panel_known_hosts_path)
+            w_trust_ok, w_trust_error = check_ssh_trust(config.node_ip, config.node_ssh_port, config.node_known_hosts_path)
             ssh_local_ok = m_key_ok and w_key_ok and m_trust_ok and w_trust_ok
 
             # Never contact either target unless both SSH credentials and both
             # pinned host identities passed local metadata/trust validation.
             if ssh_local_ok:
-                m_base = collect_remote_baseline(master_ssh)
-                w_base = collect_remote_baseline(worker_ssh)
+                m_base = collect_remote_baseline(panel_ssh)
+                w_base = collect_remote_baseline(node_ssh)
                 m_gate_ok, m_errs = check_disposable_gate(m_base)
                 w_gate_ok, w_errs = check_disposable_gate(w_base)
-                root_m_ok = master_ssh.run("test \"$(id -u)\" -eq 0").ok
-                root_w_ok = worker_ssh.run("test \"$(id -u)\" -eq 0").ok
+                root_m_ok = panel_ssh.run("test \"$(id -u)\" -eq 0").ok
+                root_w_ok = node_ssh.run("test \"$(id -u)\" -eq 0").ok
             else:
                 m_base, w_base = {}, {}
                 m_gate_ok = w_gate_ok = root_m_ok = root_w_ok = False
@@ -517,24 +547,43 @@ def main() -> int:
             preflight_result = evaluate_preflight_eligibility(
                 config,
                 tools_ok=tools_ok,
-                master_trust_ok=m_key_ok and m_trust_ok,
-                worker_trust_ok=w_key_ok and w_trust_ok,
+                panel_trust_ok=m_key_ok and m_trust_ok,
+                node_trust_ok=w_key_ok and w_trust_ok,
                 dns_ok=dns_ok,
-                master_root_ok=root_m_ok,
-                worker_root_ok=root_w_ok,
-                master_baseline=m_base,
-                worker_baseline=w_base,
+                panel_root_ok=root_m_ok,
+                node_root_ok=root_w_ok,
+                panel_baseline=m_base,
+                node_baseline=w_base,
             )
             preflight_pass = preflight_result["status"] == "PASS"
             state["results"]["preflight"] = {
                 **preflight_result,
-                "master_ssh_key_ok": m_key_ok,
-                "worker_ssh_key_ok": w_key_ok,
-                "master_known_hosts_ok": m_trust_ok,
-                "worker_known_hosts_ok": w_trust_ok,
+                "panel_ssh_key_ok": m_key_ok,
+                "node_ssh_key_ok": w_key_ok,
+                "panel_known_hosts_ok": m_trust_ok,
+                "node_known_hosts_ok": w_trust_ok,
                 "ssh_local_errors": [value for value in (m_key_error, w_key_error, m_trust_error, w_trust_error) if value],
                 "dns_details": dns_details,
             }
+            # Measured after the record is rebuilt and before its verdict is read:
+            # the statement belongs to the run even when preflight itself fails,
+            # and it must be printed before any installing phase.
+            if ssh_local_ok:
+                path_roles = topology_roles(config.install_mode)
+                path_targets = []
+                if "panel" in path_roles:
+                    path_targets.append(("panel", panel_ssh))
+                if "node" in path_roles:
+                    path_targets.append(("node", node_ssh))
+                preflight_paths = probe_udp_paths(path_targets, [DEFAULT_HYSTERIA2_PORT])
+            else:
+                preflight_paths = {}
+            state["results"]["preflight"]["udp_path"] = preflight_paths
+            state["results"]["preflight"]["run_id"] = run_id
+            state["path_probe"] = "measured" if preflight_paths else "not-run"
+            for line in path_block(config.acme_mode, preflight_paths or None):
+                print(line)
+            print()
             save_run_state(artifact_dir, state)
             if not preflight_pass:
                 print("Preflight failed. Halting.", file=sys.stderr)
@@ -561,9 +610,9 @@ def main() -> int:
             # and the install stops before its first remote write on any drift.
             drift = baseline_drift(
                 state.get("results", {}).get("preflight", {}),
-                collect_remote_baseline(master_ssh),
-                collect_remote_baseline(worker_ssh),
-                vision_enabled=bool(config.master_vision_domain) or bool(config.worker_vision_domain),
+                collect_remote_baseline(panel_ssh),
+                collect_remote_baseline(node_ssh),
+                vision_enabled=bool(config.panel_vision_domain) or bool(config.node_vision_domain),
             )
             if drift:
                 state["results"]["install"] = {"status": "FAIL", "error": drift}
@@ -571,46 +620,46 @@ def main() -> int:
                 print(f"Error: {drift}", file=sys.stderr)
                 return 1
 
-            prep_ok = prepare_master_repository(master_ssh, REPO_ROOT)
+            prep_ok = prepare_panel_repository(panel_ssh, REPO_ROOT)
             if not prep_ok:
-                state["results"]["install"] = {"status": "FAIL", "error": "Failed copying repo to Master"}
+                state["results"]["install"] = {"status": "FAIL", "error": "Failed copying repo to Panel"}
                 save_run_state(artifact_dir, state)
                 return 1
 
-            master_token = remote_lock.lease_tokens.get(config.master_ip, "")
-            inst_ok, inst_details = install_master(master_ssh, config, lease_token=master_token)
+            panel_token = remote_lock.lease_tokens.get(config.panel_ip, "")
+            inst_ok, inst_details = install_panel(panel_ssh, config, lease_token=panel_token)
             if not inst_ok:
                 state["results"]["install"] = {"status": "FAIL", "details": inst_details}
                 save_run_state(artifact_dir, state)
                 return 1
 
-            worker_ok, worker_details = deploy_worker(
-                master_ssh,
-                worker_ssh,
+            node_ok, node_details = deploy_node(
+                panel_ssh,
+                node_ssh,
                 config,
-                lease_token=master_token,
-                worker_lease_token=remote_lock.lease_tokens.get(config.worker_ip, ""),
+                lease_token=panel_token,
+                node_lease_token=remote_lock.lease_tokens.get(config.node_ip, ""),
             )
             state["results"]["install"] = {
-                "status": "PASS" if worker_ok else "FAIL",
-                "master_install": inst_details,
-                "worker_deploy": worker_details,
+                "status": "PASS" if node_ok else "FAIL",
+                "panel_install": inst_details,
+                "node_deploy": node_details,
             }
             save_run_state(artifact_dir, state)
-            if not worker_ok:
-                print("Worker deployment failed", file=sys.stderr)
+            if not node_ok:
+                print("Node deployment failed", file=sys.stderr)
                 return 1
 
         # Panel client for verification phases
         panel_client = E2EPanelClient(
-            panel_domain=config.master_panel_domain,
+            panel_domain=config.panel_domain,
             ssl_context=ssl_ctx,
             timeout=config.api_timeout,
         )
         panel_credentials: Optional[Dict[str, str]] = None
 
-        def read_panel_credentials() -> Dict[str, str]:
-            """The Master's admin credential, read only after a phase gate passed.
+        def panel_credentials_once() -> Dict[str, str]:
+            """The Panel's admin credential, read only after a phase gate passed.
 
             The credential records the phases that reached the Panel. Reading it
             before the gate made a run whose install never passed touch the one
@@ -618,7 +667,7 @@ def main() -> int:
             """
             nonlocal panel_credentials
             if panel_credentials is None:
-                panel_credentials = read_master_credentials(master_ssh)
+                panel_credentials = read_panel_credentials(panel_ssh)
                 register_secret(panel_credentials["ADMIN_PASSWORD"])
                 register_secret(panel_credentials["SCOPED_API_TOKEN"])
             return panel_credentials
@@ -634,42 +683,42 @@ def main() -> int:
                 )
                 return prerequisite_exit_status(install_record.get("status"))
 
-            credentials = read_panel_credentials()
+            credentials = panel_credentials_once()
             # Login to Panel
             token = panel_client.login(credentials["ADMIN_USERNAME"], credentials["ADMIN_PASSWORD"])
             register_secret(token)
 
             # mTLS verification
-            mtls_res = verify_worker_mtls(
-                master_ssh, config.worker_ip, panel_client, ready_timeout=config.node_ready_timeout
+            mtls_res = verify_node_mtls(
+                panel_ssh, config.node_ip, panel_client, ready_timeout=config.node_ready_timeout
             )
-            mtls_negative_res = run_mtls_negative_tests(master_ssh, config.worker_ip)
-            fw_m_res = verify_master_firewall(
-                master_ssh, config.master_ip,
-                enable_ipv6=config.enable_ipv6, master_ipv6=config.master_ipv6,
+            mtls_negative_res = run_mtls_negative_tests(panel_ssh, config.node_ip)
+            fw_m_res = verify_panel_firewall(
+                panel_ssh, config.panel_ip,
+                enable_ipv6=config.enable_ipv6, panel_ipv6=config.panel_ipv6,
                 has_local_node=config.install_mode != "panel-only",
             )
-            fw_w_res = verify_worker_firewall(
-                master_ssh, worker_ssh, config.worker_ip,
-                enable_ipv6=config.enable_ipv6, worker_ipv6=config.worker_ipv6,
+            fw_w_res = verify_node_firewall(
+                panel_ssh, node_ssh, config.node_ip,
+                enable_ipv6=config.enable_ipv6, node_ipv6=config.node_ipv6,
             )
-            ng_m_ok, _ = verify_nginx_config_syntax(master_ssh)
-            ng_w_ok, _ = verify_nginx_config_syntax(worker_ssh)
-            panel_https_res = verify_panel_https(config.master_panel_domain, ssl_ctx)
-            reality_decoy_res = verify_reality_decoy_fallback(config.master_ip, config.master_reality_domain, ssl_ctx)
+            ng_m_ok, _ = verify_nginx_config_syntax(panel_ssh)
+            ng_w_ok, _ = verify_nginx_config_syntax(node_ssh)
+            panel_https_res = verify_panel_https(config.panel_domain, ssl_ctx)
+            reality_cover_res = verify_reality_cover_fallback(config.panel_ip, config.panel_reality_domain, ssl_ctx)
 
             short_uuid = get_default_user_short_uuid(panel_client)
-            ua_res = verify_user_agent_policy(config.master_panel_domain, short_uuid, ssl_ctx)
-            vision_count = int(bool(config.master_vision_domain)) + int(bool(config.worker_vision_domain))
+            ua_res = verify_user_agent_policy(config.panel_domain, short_uuid, ssl_ctx)
+            vision_count = int(bool(config.panel_vision_domain)) + int(bool(config.node_vision_domain))
             node_count = installed_node_count(config.install_mode)
             xray_sub_ok, xray_sub_res = fetch_and_validate_xray_subscription(
-                config.master_panel_domain, short_uuid, ssl_ctx,
+                config.panel_domain, short_uuid, ssl_ctx,
                 vision_count=vision_count, ca_bundle_path=ca_bundle,
                 reality_fingerprint=config.reality_fingerprint,
                 node_count=node_count,
             )
             mih_sub_ok, mih_sub_res = fetch_and_validate_mihomo_subscription(
-                config.master_panel_domain, short_uuid, ssl_ctx,
+                config.panel_domain, short_uuid, ssl_ctx,
                 vision_count=vision_count, ca_bundle_path=ca_bundle,
                 reality_fingerprint=config.reality_fingerprint,
                 node_count=node_count,
@@ -683,7 +732,7 @@ def main() -> int:
                 "PASS" if ng_m_ok else "FAIL",
                 "PASS" if ng_w_ok else "FAIL",
                 panel_https_res.get("status"),
-                reality_decoy_res.get("status"),
+                reality_cover_res.get("status"),
                 ua_res.get("status"),
                 "PASS" if xray_sub_ok else "FAIL",
                 "PASS" if mih_sub_ok else "FAIL",
@@ -700,10 +749,10 @@ def main() -> int:
                 "status": verification_status,
                 "mtls": mtls_res,
                 "mtls_negative": mtls_negative_res,
-                "firewall_master": fw_m_res,
-                "firewall_worker": fw_w_res,
-                "nginx_master": ng_m_ok,
-                "nginx_worker": ng_w_ok,
+                "firewall_panel": fw_m_res,
+                "firewall_node": fw_w_res,
+                "nginx_panel": ng_m_ok,
+                "nginx_node": ng_w_ok,
                 "user_agent_policy": ua_res,
                 "xray_subscription": xray_sub_res,
                 "mihomo_subscription": mih_sub_res,
@@ -724,23 +773,23 @@ def main() -> int:
             if lock_lost("traffic"):
                 return 2
 
-            credentials = read_panel_credentials()
+            credentials = panel_credentials_once()
             token = panel_client.login(credentials["ADMIN_USERNAME"], credentials["ADMIN_PASSWORD"])
             short_uuid = get_default_user_short_uuid(panel_client)
 
             # Drop capture files a previously interrupted case may have leaked; a live
             # capture would keep recording later cases and blur their attribution.
-            sweep_stale_captures(master_ssh)
-            sweep_stale_captures(worker_ssh)
+            sweep_stale_captures(panel_ssh)
+            sweep_stale_captures(node_ssh)
 
             # Fetch subscriptions
             traffic_node_count = installed_node_count(config.install_mode)
-            traffic_vision_count = int(bool(config.master_vision_domain)) + int(bool(config.worker_vision_domain))
+            traffic_vision_count = int(bool(config.panel_vision_domain)) + int(bool(config.node_vision_domain))
             _, xray_sub_res = fetch_and_validate_xray_subscription(
-                config.master_panel_domain, short_uuid, ssl_ctx, ca_bundle_path=ca_bundle,
+                config.panel_domain, short_uuid, ssl_ctx, ca_bundle_path=ca_bundle,
                 vision_count=traffic_vision_count, node_count=traffic_node_count,
             )
-            mihomo_sub_url = f"https://{config.master_panel_domain}/api/sub/{short_uuid}/mihomo"
+            mihomo_sub_url = f"https://{config.panel_domain}/api/sub/{short_uuid}/mihomo"
             req = urllib.request.Request(mihomo_sub_url, headers={"User-Agent": "mihomo"})
             with urllib.request.urlopen(req, context=ssl_ctx, timeout=10) as resp:
                 mihomo_yaml_str = resp.read().decode("utf-8")
@@ -753,15 +802,48 @@ def main() -> int:
             xray_fetch_error = ""
             try:
                 xray_raw_outbounds = fetch_v2ray_json_outbounds(
-                    config.master_panel_domain, short_uuid, ssl_ctx
+                    config.panel_domain, short_uuid, ssl_ctx
                 )
             except Exception as error:  # noqa: BLE001 - the failure is named, not dropped
                 xray_fetch_error = describe_fetch_failure(error)
 
-            # Attribute inbound test traffic to this control machine using the address the
-            # targets themselves see on our SSH sessions; an external echo service answers
-            # from a different carrier-NAT address than the one that reaches the VPS.
-            control_ingress_ip, attribution_error = resolve_attribution_source(master_ssh, worker_ssh)
+            # The path is measured again here, not inherited from preflight: an
+            # install happened in between, and the operator's path flipped within
+            # 45 minutes once already. The port comes from the inventory above.
+            traffic_udp_ports = udp_ports_from_subscriptions(xray_raw_outbounds, mihomo_yaml_str)
+            traffic_paths: Dict[str, Any] = {}
+            if traffic_udp_ports:
+                traffic_roles = topology_roles(config.install_mode)
+                traffic_targets = []
+                if "panel" in traffic_roles:
+                    traffic_targets.append(("panel", panel_ssh))
+                if "node" in traffic_roles:
+                    traffic_targets.append(("node", node_ssh))
+                traffic_paths = probe_udp_paths(traffic_targets, traffic_udp_ports)
+            preflight_record = state.get("results", {}).get("preflight", {})
+            preflight_paths = (
+                preflight_record.get("udp_path")
+                if isinstance(preflight_record, dict) else None
+            )
+            path_comparison: Dict[str, Any] = {}
+            if preflight_paths:
+                if preflight_record.get("run_id") == run_id:
+                    # Verdicts, not counters: 4 of 5 datagrams instead of 5 of 5
+                    # is a loss to report, not a changed path.
+                    path_comparison.update(
+                        compare_path_measurements(preflight_paths, traffic_paths)
+                    )
+                else:
+                    # A preflight record from another run is not a baseline.
+                    path_comparison["preflight_path_stale"] = True
+
+            # Attribute inbound test traffic to this control machine using the address each
+            # target itself sees on our SSH session; an external echo service answers from
+            # a different carrier-NAT address than the one that reaches the VPS. The two
+            # hosts may see us differently, so each side keeps its own address.
+            panel_source, node_source, attribution_error = resolve_attribution_sources(
+                panel_ssh, node_ssh
+            )
             if attribution_error:
                 print(f"Traffic attribution unavailable: {attribution_error}")
             xray_case_results = []
@@ -770,17 +852,17 @@ def main() -> int:
                 xray_case_results.append(xray_fetch_failure_record(xray_fetch_error))
             for ob in xray_raw_outbounds:
                 if ob.get("protocol") in ("vless", "trojan", "vmess", "shadowsocks", "hysteria"):
-                    is_worker = classify_xray_outbound(ob, config)
-                    if is_worker is None:
+                    is_node = classify_xray_outbound(ob, config)
+                    if is_node is None:
                         xray_case_results.append({
                             "status": "INCOMPLETE", "tag": ob.get("tag"),
-                            "error": "Cannot identify Master/Worker endpoint from Xray outbound server address",
+                            "error": "Cannot identify Panel/Node endpoint from Xray outbound server address",
                         })
                         continue
                     expected_egress = (
-                        config.expected_worker_egress_ip or get_remote_egress_ip(worker_ssh)
-                        if is_worker else
-                        config.expected_master_egress_ip or get_remote_egress_ip(master_ssh)
+                        config.expected_node_egress_ip or get_remote_egress_ip(node_ssh)
+                        if is_node else
+                        config.expected_panel_egress_ip or get_remote_egress_ip(panel_ssh)
                     )
                     if not expected_egress:
                         xray_case_results.append({
@@ -792,12 +874,15 @@ def main() -> int:
                         outbound=ob,
                         ca_bundle_path=ca_bundle,
                         expected_egress_ip=expected_egress,
-                        master_ssh=master_ssh,
-                        worker_ssh=worker_ssh,
-                        is_worker_endpoint=is_worker,
+                        panel_ssh=panel_ssh,
+                        node_ssh=node_ssh,
+                        is_node_endpoint=is_node,
                         timeout=config.traffic_timeout,
                         acme_mode=config.acme_mode,
-                        source_ip=control_ingress_ip,
+                        panel_source=panel_source,
+                        node_source=node_source,
+                        target_host=config.node_ip if is_node else config.panel_ip,
+                        path_verdicts=traffic_paths,
                     )
                     xray_case_results.append(res)
 
@@ -805,10 +890,12 @@ def main() -> int:
                 subscription_yaml_str=mihomo_yaml_str,
                 ca_bundle_path=ca_bundle,
                 config=config,
-                master_ssh=master_ssh,
-                worker_ssh=worker_ssh,
-                source_ip=control_ingress_ip,
+                panel_ssh=panel_ssh,
+                node_ssh=node_ssh,
+                panel_source=panel_source,
+                node_source=node_source,
                 timeout=config.traffic_timeout,
+                path_verdicts=traffic_paths,
             )
 
             # The traffic suite runs one case per delivered endpoint, so its expected
@@ -827,7 +914,14 @@ def main() -> int:
                 "status": traffic_status,
                 "xray_results": xray_case_results,
                 "mihomo_results": mihomo_suite_res,
+                **path_comparison,
             }
+            # Assigned by key, so the path record does not replace the phase record.
+            state["results"]["traffic"]["udp_path"] = traffic_paths
+            if traffic_paths:
+                state["path_probe"] = "measured"
+            else:
+                state.setdefault("path_probe", "not-run")
             if xray_fetch_error:
                 state["results"]["traffic"]["xray_subscription"] = {
                     "status": "INCOMPLETE",
@@ -847,19 +941,19 @@ def main() -> int:
                 return prerequisite_exit_status(install_record.get("status"))
             if lock_lost("negative"):
                 return 2
-            credentials = read_panel_credentials()
+            credentials = panel_credentials_once()
             token = panel_client.login(credentials["ADMIN_USERNAME"], credentials["ADMIN_PASSWORD"])
             short_uuid = get_default_user_short_uuid(panel_client)
             neg_res = run_negative_suite(
                 config=config,
-                master_ssh=master_ssh,
-                worker_ssh=worker_ssh,
+                panel_ssh=panel_ssh,
+                node_ssh=node_ssh,
                 panel_client=panel_client,
                 short_uuid=short_uuid,
                 ssl_context=ssl_ctx,
                 # NEG-05 installs through the same lock this run holds, so it
-                # needs the Master's lease the way `node add` does.
-                master_lease_token=getattr(remote_lock, "lease_tokens", {}).get(master_ssh.host),
+                # needs the Panel's lease the way `node add` does.
+                panel_lease_token=getattr(remote_lock, "lease_tokens", {}).get(panel_ssh.host),
             )
             state["results"]["negative"] = neg_res
             save_run_state(artifact_dir, state)
@@ -867,26 +961,26 @@ def main() -> int:
         # Phase: Teardown
         if args.mode in ("full", "teardown"):
             if args.mode == "teardown" and (
-                not state.get("results", {}).get("preflight", {}).get("master_baseline")
-                or not state.get("results", {}).get("preflight", {}).get("worker_baseline")
+                not state.get("results", {}).get("preflight", {}).get("panel_baseline")
+                or not state.get("results", {}).get("preflight", {}).get("node_baseline")
             ):
                 print("Prerequisite preflight baselines for both VPS are missing; refusing teardown", file=sys.stderr)
                 return prerequisite_exit_status("INCOMPLETE")
             if lock_lost("teardown"):
                 return 2
             # Collect diagnostics before teardown
-            collect_diagnostics(artifact_dir, master_ssh, worker_ssh)
+            collect_diagnostics(artifact_dir, panel_ssh, node_ssh)
 
-            m_pre = state.get("results", {}).get("preflight", {}).get("master_baseline")
-            w_pre = state.get("results", {}).get("preflight", {}).get("worker_baseline")
+            m_pre = state.get("results", {}).get("preflight", {}).get("panel_baseline")
+            w_pre = state.get("results", {}).get("preflight", {}).get("node_baseline")
 
             teardown_res = execute_teardown(
                 config=config,
                 run_id=run_id,
-                master_ssh=master_ssh,
-                worker_ssh=worker_ssh,
-                pre_baseline_master=m_pre,
-                pre_baseline_worker=w_pre,
+                panel_ssh=panel_ssh,
+                node_ssh=node_ssh,
+                pre_baseline_panel=m_pre,
+                pre_baseline_node=w_pre,
             )
             state["results"]["teardown"] = teardown_res
             save_run_state(artifact_dir, state)
@@ -923,13 +1017,13 @@ def main() -> int:
                 # A restore is a mutation like any other: it runs only while this
                 # runner still holds both hosts exclusively.
                 if (
-                    master_ssh
-                    and worker_ssh
+                    panel_ssh
+                    and node_ssh
                     and remote_lock is not None
                     and remote_lock.check_alive()
                 ):
                     try:
-                        collect_diagnostics(artifact_dir, master_ssh, worker_ssh)
+                        collect_diagnostics(artifact_dir, panel_ssh, node_ssh)
                     except Exception as diagnostics_error:
                         print(
                             f"Pre-restore diagnostics incomplete: {type(diagnostics_error).__name__}",
@@ -938,10 +1032,10 @@ def main() -> int:
                     state["results"]["teardown"] = execute_teardown(
                         config=config,
                         run_id=run_id,
-                        master_ssh=master_ssh,
-                        worker_ssh=worker_ssh,
-                        pre_baseline_master=state["results"]["preflight"].get("master_baseline"),
-                        pre_baseline_worker=state["results"]["preflight"].get("worker_baseline"),
+                        panel_ssh=panel_ssh,
+                        node_ssh=node_ssh,
+                        pre_baseline_panel=state["results"]["preflight"].get("panel_baseline"),
+                        pre_baseline_node=state["results"]["preflight"].get("node_baseline"),
                     )
                 else:
                     state["results"]["teardown"] = {
@@ -986,8 +1080,8 @@ def main() -> int:
         except Exception as report_error:
             print(f"Failed to persist terminal E2E report: {type(report_error).__name__}", file=sys.stderr)
         finally:
-            master_ssh.close()
-            worker_ssh.close()
+            panel_ssh.close()
+            node_ssh.close()
             if remote_lock is not None:
                 remote_lock.release()
             local_lock.release()

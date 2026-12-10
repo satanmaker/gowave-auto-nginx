@@ -14,10 +14,10 @@ sudo ./gowave-auto.sh install
 
 # Non-interactive install (prompt-free):
 sudo ./gowave-auto.sh install [--panel-only | --mode panel-only] \
-    <panel-domain> <camouflage-domain> <acme-email> [vision-domain]
+    <panel-domain> <REALITY-domain> <acme-email> [vision-domain]
 ```
 
-`--panel-only` and `--mode panel-only` are the same flag. Panel-only accepts no XTLS domain: it deploys
+`--panel-only` and `--mode panel-only` are the same flag. Panel-only accepts no Vision domain: it deploys
 no traffic plane, so the fourth positional argument is refused.
 
 ## Interactive menu
@@ -46,9 +46,9 @@ never waits, because a script or a CI case has nobody to press Enter.
 
 | Variant | What runs on this host | Production use |
 | --- | --- | --- |
-| Panel only | Panel and a static camouflage site; stream `default` goes to the decoy at `:9443` | Recommended: control plane only, no client traffic |
-| Panel and one node | Panel and a local Node, with Xray/REALITY/XTLS on `:8443`/`:8444` | Evaluation and personal use only |
-| Panel and one node plus remote nodes | The same host, then each Worker onboarded over SSH | Not recommended: one host is both control plane and one of the traffic endpoints |
+| Panel only | Panel and a static REALITY site; stream `default` goes to the cover at `:9443` | Recommended: control plane only, no client traffic |
+| Panel and one node | Panel and a local Node, with Xray/REALITY/Vision on `:8443`/`:8444` | Evaluation and personal use only |
+| Panel and one node plus remote nodes | The same host, then each Node onboarded over SSH | Not recommended: one host is both control plane and one of the traffic endpoints |
 
 The recommended shape is Panel-only on this host with every node on a separate server: losing the
 Panel host then costs the control plane but no client endpoint. Every variant that runs a node here
@@ -60,7 +60,7 @@ inventory, not of this installer.
 
 Every server in the plan is given a name of the operator's own choosing, asked separately from its
 domain: the local node right after the Panel card, each remote node right after its own card. A
-Panel-only host runs no local node, so it asks for no local name and no XTLS. The name is what the
+Panel-only host runs no local node, so it asks for no local name and no Vision. The name is what the
 Panel, the subscriptions and the Host records call the server, so it is not derived from DNS and does
 not have to look like one — `ams-01` is a fine name for a host whose domain is `node1.example.com`.
 
@@ -84,7 +84,7 @@ install does not register a second local node under a new name.
 ## Reviewing the plan
 
 Collecting the answers builds a plan; nothing on a server changes until the review is started. A name
-the plan already holds — the Panel host, the Panel camouflage, a node's own two other names, or the
+the plan already holds — the Panel host, the Panel REALITY, a node's own two other names, or the
 name another server was given — is refused at the field that typed it and asked again, so a second
 node's cover domain cannot cost the Panel and the first node. The review prints the summary and four
 kinds of action:
@@ -99,25 +99,25 @@ kinds of action:
 Adding remote nodes puts one `Edit node N` line per node, so node 2 is always action 4 and cannot
 reach node 1's fields. Each editor lists that group's fields with their current values and a number
 for each, and `0` returns to the action list. An empty answer keeps the current value everywhere,
-including the XTLS domain: Enter preserves the selection the plan already holds, and typing `off`
-disables XTLS explicitly. A refused value prints its reason and leaves the editor open, so the
+including the Vision domain: Enter preserves the selection the plan already holds, and typing `off`
+disables Vision explicitly. A refused value prints its reason and leaves the editor open, so the
 operator fixes that one field instead of retyping the whole card.
 
-Every server line says what its names serve, so a Worker is never read as a second Panel:
+Every server line says what its names serve, so a Node is never read as a second Panel:
 
-- the Panel host shows `panel=` (the browser address, API and subscriptions), `camouflage=` (the
-  REALITY SNI) and `XTLS=`;
-- a Worker shows `transport=` — XHTTP, WS and gRPC plus the static cover its primary name answers —
-  `camouflage=` (the REALITY SNI) and `XTLS=`, and never `panel=`;
-- the Master cover apex is its own owned name on its own line: `Master static cover:` shows the
-  selected apex and, when chosen, its `www` alias, or `none selected — no apex is inferred`.
+- the Panel server shows `panel=` (the browser address, API and subscriptions), `REALITY=` (the
+  REALITY SNI) and `Vision=`;
+- a Node shows `transport=` — XHTTP, WS and gRPC plus the cover site its primary name answers —
+  `REALITY=` (the REALITY SNI) and `Vision=`, and never `panel=`;
+- the Panel server cover domain is its own owned name on its own line: `Panel server cover site:` shows the
+  selected domain and, when chosen, its `www` alias, or `none selected — no domain is inferred`.
 
-The Worker question carries the same distinction: the primary name is asked as the XHTTP/WS/gRPC and
-static-cover name "no Panel runs here", and the second name as the REALITY SNI. With XTLS the
-Worker owns three names; without it, two. The four mandatory profiles stay in the plan either way.
+The Node question carries the same distinction: the primary name is asked as the XHTTP/WS/gRPC and
+cover-site name "no Panel runs here", and the second name as the REALITY SNI. With Vision the
+Node owns three names; without it, two. The four mandatory profiles stay in the plan either way.
 
 The reviewed names are not only a screen: before the first certificate is ordered they are written
-to `state.json` as `domainOwnership` — the role (`master` or `worker`), each name by role, and the
+to `state.json` as `domainOwnership` — the role (`panel` or `node`), each name by role, and the
 SAN set each certificate has to carry — so a later domain change or resume reads the selection the
 operator made instead of re-deriving one.
 
@@ -126,7 +126,7 @@ be started anyway. A failure that belongs to one answer is routed back to the fi
 instead of restarting the plan:
 
 - a name that does not answer while the same resolver answers control names prints
-  `Back to <field>: <name> does not resolve here, while this host resolves other names — fix this
+  `Back to <field>: <name> does not resolve here, while this server resolves other names — fix this
   record.` and asks only for that field — the Panel, the other nodes, the language and every earlier
   answer stay;
 - when no name answers at all, the installing host's resolver is the problem, not the record: the
@@ -139,39 +139,39 @@ instead of restarting the plan:
 
 The shared-domain consent is remembered for the reviewed names and the certificate count together, so
 a repeated check with the same plan does not ask twice, while editing any covered domain — the Panel,
-a node, its camouflage or XTLS name, or the cover apex — asks again even when the count is unchanged.
+a node, its REALITY or Vision name, or the cover domain — asks again even when the count is unchanged.
 Cancel prints `Deployment cancelled. No server was changed.` and returns to the menu with the plan
 discarded: no lock is taken, and no install step runs.
 
 ## Adding nodes to an existing Panel (menu option 3)
 
-The "Connect a remote server as a node to the existing Panel" menu option onboards a new Worker to a
+The "Connect a remote server as a node to the existing Panel" menu option onboards a new Node to a
 Panel that is already deployed. The flow is:
 
 1. **Local Panel detection** — If a `gowave.service` is active on this host, its domain is read
    from NGINX config, `state.json`, or `.env` and printed with a `Ctrl+C` hint; the flow continues
    with that Panel without asking a question whose only answer is yes. A Panel that is installed
    here but whose service is not active is a refusal that names `gowave.service`, and a host with
-   no Panel installed is refused too: this installer manages one Panel, adds Workers only from the
+   no Panel installed is refused too: this installer manages one Panel, adds Nodes only from the
    Panel host, and there is no second Panel to name.
-2. **Panel API verification** — Before any SSH credentials are collected or the Worker is mutated,
+2. **Panel API verification** — Before any SSH credentials are collected or the Node is mutated,
    the Panel API this host runs is verified over the loopback: plaintext HTTP to
    `127.0.0.1:3000/api/system/health`, and then the credentials file plus an authenticated node
    read. The Panel itself speaks plaintext on 3000; TLS is terminated by the NGINX in front of it.
-   An unreachable API is rejected before any Worker access or credential transmission. A health
+   An unreachable API is rejected before any Node access or credential transmission. A health
    response alone does not pass: a Panel with no usable admin credentials, or one that cannot list
    its nodes, is reported as incomplete provisioning or an unreadable inventory and the action
-   stops before asking for the Worker password or authorising a key. Resume means finishing the
+   stops before asking for the Node password or authorising a key. Resume means finishing the
    Panel install (`install` and the authenticated readback it already performs) or repairing
    `gowave.service`; there is no partial add-node state to undo because nothing was sent.
-3. **Worker details** — Worker name, IP, domain, and camouflage domain are prompted. The name is
+3. **Node details** — Node name, IP, domain, and REALITY domain are prompted. The name is
    read with the same rules as in a deployment plan: trimmed, never blank, and only the characters
    the Panel accepts, so a rejected name costs one question instead of a finished SSH session. The
    question also holds the Panel's own node list: a name the Panel already lists is refused there
    and answered with the address of the node that holds it, because registering it again would
    rewrite that server's address and move its traffic. A list that cannot be read says so and
    offers to read it again before the question, never treating an unread list as a free name.
-4. **Onboarding** — The Worker is registered via the Panel API and provisioned over SSH with
+4. **Onboarding** — The Node is registered via the Panel API and provisioned over SSH with
    temporary key authorisation (same process as initial deployment). The registration repeats the
    name check against the live Panel, and a name held by a different address or port is refused
    before any profile, inbound or Host record exists, so a collision that appeared since the
@@ -180,7 +180,7 @@ Panel that is already deployed. The flow is:
 ## The result screen
 
 The install does not announce completion because the Panel started. The Panel step is reported in its
-own words (`Panel installed: …`), then every planned Worker is onboarded and the run ends with a
+own words (`Panel installed: …`), then every planned Node is onboarded and the run ends with a
 summary that states what the Panel itself holds:
 
 ```
@@ -196,13 +196,13 @@ retry, and one can also be added from the menu (option 3).
 Each node is one of three states:
 
 - **registered and verified in the Panel** — `node add` succeeded *and* the Panel's own `/api/nodes`
-  list, read from this host with this host's token, answered with the same name, address and port, and
+  list, read from this server with this server's token, answered with the same name, address and port, and
   its own uuid. The uuid on the screen is that answer, not a value the installer chose.
-- **registered; a Panel on another host cannot confirm it from here** — `node add` succeeded but the
-  Panel is remote, so no read-back is possible: its token is not this host's to hold. Nothing was
+- **registered; a Panel on another server cannot confirm it from here** — `node add` succeeded but the
+  Panel is remote, so no read-back is possible: its token is not this server's to hold. Nothing was
   disproved, so the node is not reported as a failure and no retry is offered for it — but an
   unconfirmed registration is not readiness either, so the run does not exit zero.
-- **failed, with the stage and a reason** — the Worker's own failing stage (`prepare_key`, `scan`,
+- **failed, with the stage and a reason** — the Node's own failing stage (`prepare_key`, `scan`,
   `fingerprint`, `confirm_fingerprint`, `resolve_ip`, `pin_host_key`, `prepare_password`,
   `authorise`, `start_agent`, `add_node`, `revoke`, `stop_agent`), or the stage `verify` when the Panel
   answered and does not hold what `node add` claimed — either the name is absent
@@ -238,7 +238,7 @@ Choice: 1
 ```
 
 Choosing a node prints that node's read-only diagnostics — whether the recovery journal names it,
-whether its SSH server answers, and whether the host already holds a managed install — and then asks
+whether its SSH server answers, and whether the server already holds a managed install — and then asks
 `Retry onboarding for fra-01 now? [y/N]: `. Nothing is mutated before that `y`. A confirmed retry
 prints `Retrying fra-01...` and reruns the onboarding for that node alone: the Panel step and the
 sibling that succeeded are not touched, and the retried node's row in the summary and in the saved
@@ -250,7 +250,7 @@ nodes that still failed, so the numbers always name the node the next answer is 
 
 A node that neither record answered for is refused before the question is asked: `Refusing to retry
 fra-01: neither its recovery journal nor its SSH server answered, so its state cannot be verified
-from here.` Its failed attempt may have left the host half-provisioned, and rerunning the onboarding
+from here.` Its failed attempt may have left the server half-provisioned, and rerunning the onboarding
 over that is exactly what the inspection exists to prevent — finish a `node rollback` on it first.
 `Skip retry for all failed nodes` prints `Retry skipped.` and leaves everything as it was.
 
@@ -270,7 +270,7 @@ Retry kept the registration the failed attempt made: the Panel holds fra-01 at 2
 temporary key was removed cannot be checked from here, so the run stays incomplete.
 ```
 
-The temporary key is bounded by its own revoke timer on the Worker, which removes it at the end of
+The temporary key is bounded by its own revoke timer on the Node, which removes it at the end of
 `GOWAVE_SSH_LIFETIME_MINUTES` whether or not the panel-side revoke ran; what cannot be done from here
 is confirming that it went early. The node therefore keeps its failed row and the run keeps exit `2`
 — a registration is not a completed cleanup.
@@ -290,7 +290,7 @@ Press Enter to confirm, or type a two-letter country code:
 ```
 
 The request is made by the node, not by the Panel on its behalf: on the local node it leaves through
-this host's own outbound route, and on a Worker it runs over the SSH session the temporary key was
+this host's own outbound route, and on a Node it runs over the SSH session the temporary key was
 already authorised for. That is why the two nodes of one deployment can be offered different
 countries even when the Panel is somewhere else entirely. No name, domain, token or password is sent;
 the service necessarily sees the node's source address, and that disclosure is the sentence printed
@@ -311,7 +311,7 @@ install that asks nothing keeps the label the operator already confirmed.
 
 Only the interactive wizard and the add-node menu ask. A positional install — `gowave-auto.sh
 install …`, a scripted run, a CI case — neither prompts nor contacts the service, and a Panel-only
-host asks nothing because it runs no traffic node of its own; its Workers are asked when they are
+host asks nothing because it runs no traffic node of its own; its Nodes are asked when they are
 onboarded. The plan review names the country as still to come rather than opening SSH to a server
 before the operator starts the deployment.
 
@@ -342,22 +342,22 @@ one field produces one flag everywhere, and a name rewritten in the Panel does n
 
 ```
 🇳🇱 ams-01 VLESS-REALITY
-🇳🇱 ams-01 VLESS-XTLS
+🇳🇱 ams-01 VLESS-VISION
 🇳🇱 ams-01 VLESS-XHTTP
 🇳🇱 ams-01 VLESS-WS
 🇳🇱 ams-01 TROJAN-GRPC
 🇳🇱 ams-01 HYSTERIA2
 ```
 
-The XTLS line is the optional profile: a deployment that was not given a third domain publishes
+The Vision line is the optional profile: a deployment that was not given a third domain publishes
 the other five, and a node whose country was never confirmed — a positional install, a scripted run
 — carries the same names without a flag rather than with a guessed one. Two nodes that exit through
 one country are told apart by the last part of the line, which is the node's name and nothing else.
 
-The wizard introduces the mode once as **VLESS + XTLS Vision** and then calls it **XTLS** in both
+The wizard introduces the mode once as **VLESS TLS Vision** and then calls it **Vision** in both
 languages. This is a label change only: `--vision-domain`, the saved-plan `vision` fields, the
 `xtls-rprx-vision` flow and every managed identifier keep their names, so an existing plan shows its
-current XTLS selection under the new label and no migration is needed.
+current Vision selection under the new label and no migration is needed.
 
 Only the label changes with either of them. The address a client dials, the SNI it presents, the
 ALPN it offers, the transport path and the protocol settings are the same records as before, and
@@ -384,8 +384,8 @@ configuration rather than added as a share link. The ordinary share links of eve
 `vless://`, `ss://` and the rest — are not rewritten by any preset: they are built from the same Hosts
 and credentials before and after the split.
 
-Мастер предлагает три варианта: оставить шаблоны как есть (по умолчанию и для неинтерактивного
-запуска), полный туннель через выходной узел для Mihomo или RU-сплит для всех семейств. Сплит
+Мастер настройки предлагает три варианта: оставить шаблоны как есть (по умолчанию и для неинтерактивного
+запуска), полный туннель через выходную ноду для Mihomo или RU-сплит для всех семейств. Сплит
 покрывает **Xray JSON, Mihomo, sing-box и Stash**: шаблон каждого семейства загружается и
 проверяется до первого `PATCH`, а сбой любого семейства оставляет все строки шаблонов без изменений.
 
@@ -403,7 +403,7 @@ and credentials before and after the split.
 ## Edge access log / Журнал соединений на краю
 
 The port-443 stream router writes one line per connection to
-`/var/log/nginx/gowave-edge-access.log` on the Master and on every Worker:
+`/var/log/nginx/gowave-edge-access.log` on the Panel server and on every Node:
 
 ```
 panel.testbed.internal TLSv1.3 203.0.113.7 443 2026-11-27T13:45:01+00:00
@@ -437,14 +437,14 @@ configuration can restore its earlier logging behaviour.
 
 ## Temporary SSH access for remote nodes
 
-The wizard authorises an Ed25519 key on a Worker only after the operator types the Worker's host-key
-fingerprint in full. The flow prints the fingerprint the Worker presents, then asks for it, so the operator
+The wizard authorises an Ed25519 key on a Node only after the operator types the Node's host-key
+fingerprint in full. The flow prints the fingerprint the Node presents, then asks for it, so the operator
 confirms that value against the one the provider's console shows; the question and the password prompt are
 written to the terminal, not to the captured diagnostic stream. The fingerprint is printed alone on its
 line, with no trailing punctuation, so copying that line yields exactly the value the console shows:
 
 ```
-The host worker.example.com presents this SSH host-key fingerprint:
+The host node.example.com presents this SSH host-key fingerprint:
 SHA256:<fingerprint-from-your-provider-console>
 
 Compare it with the provider console or a session you already trust. Type the confirmed fingerprint in full (Ctrl+C to cancel):
@@ -452,45 +452,45 @@ Compare it with the provider console or a session you already trust. Type the co
 
 Onboarding and its retry render the same block. A mismatch, a different key or Ctrl+C refuses before
 `authorized_keys` is touched. A completed registration and a refused one both remove the temporary key
-and its expiry timer on the Worker; the timer is the bound when the cleanup itself cannot run. Two
+and its expiry timer on the Node; the timer is the bound when the cleanup itself cannot run. Two
 variables provide the non-interactive inputs:
 
-- `GOWAVE_SSH_FINGERPRINT` — the SHA-256 fingerprint the operator read from the Worker. It must equal the
-  key the Worker presents; a mismatch refuses the onboarding before `authorized_keys` is touched.
+- `GOWAVE_SSH_FINGERPRINT` — the SHA-256 fingerprint the operator read from the Node. It must equal the
+  key the Node presents; a mismatch refuses the onboarding before `authorized_keys` is touched.
 - `GOWAVE_SSH_PASSWORD_FILE` — a file containing the SSH password, mode `0600`. A file with any other mode
   is refused. The password is read once, written into the private key directory, and never placed in a
   command line: `ssh` reads it through an `SSH_ASKPASS` helper.
 
 ```bash
 sudo GOWAVE_SSH_FINGERPRINT='SHA256:...' \
-     GOWAVE_SSH_PASSWORD_FILE=/root/worker-password.txt \
+     GOWAVE_SSH_PASSWORD_FILE=/root/node-password.txt \
      ./gowave-auto.sh install
 ```
 
 The plan questions still come from the terminal; the two variables replace only the SSH prompts of the
 onboarding step. The wizard reads them around the `node add` it runs, so the operator is asked once per
-Worker.
+Node.
 
 The SSH address is decided before the host-key question: a literal IPv4 is used as typed, and a DNS name
 must answer with exactly one IPv4. A name that answers with several addresses is refused with the list
 and the sentence that this action will not choose one, because the key that is pinned, the session that
 is opened and the address `node add` registers must all be the same. A name that does not resolve is
 refused the same way. Both refusals happen before any key is generated or authorised, so there is no
-partial Worker state to clean up. Enter the address the Worker answers on, or a name with a single
+partial Node state to clean up. Enter the address the Node answers on, or a name with a single
 `A` record.
 
-A systemd timer on the Worker removes the temporary entry within two hours, and the entry is also revoked
+A systemd timer on the Node removes the temporary entry within two hours, and the entry is also revoked
 at the end of `node add` on success and on failure.
 
 After country entry, the wizard announces Panel registration, SSH deployment, hardening, ACME
 and NGINX, service and security verification, and temporary-access cleanup. The remote deployment
 SSH session has a 60-minute budget. During a silent interval, the terminal reports the last known
 stage after a minute, at most 59 times for that session. If the budget expires, the installer reports
-the timeout and attempts recovery. A disconnected SSH session does not prove that the Worker stopped
+the timeout and attempts recovery. A disconnected SSH session does not prove that the Node stopped
 or rolled back. Inspect the transaction journal before retrying. A registration in the Panel does
-not by itself prove that traffic reaches the Worker or that its security controls are effective.
+not by itself prove that traffic reaches the Node or that its security controls are effective.
 
-Each onboarding and Worker stage that appears in the budget map is bounded; `name` and
+Each onboarding and Node stage that appears in the budget map is bounded; `name` and
 `machine_binding` carry no budget and no timeout. If a bounded stage exceeds its budget,
 the operator sees a timeout notice naming the stage, the host, elapsed seconds and the budget.
 Budgets (minutes): `prepare_key` 2, `resolve_ip` 2, `reachability` 5, `scan` 2, `fingerprint` 1,
@@ -499,16 +499,16 @@ Budgets (minutes): `prepare_key` 2, `resolve_ip` 2, `reachability` 5, `scan` 2, 
 `verification` 5, `revoke` 2, `stop_agent` 1. Timeout attribution survives SSH disconnects —
 the final check runs when the session ends so the operator always sees which stage overran.
 
-После выбора страны мастер сообщает о регистрации в панели, удалённом развёртывании, настройке
+После выбора страны Мастер настройки сообщает о регистрации в панели, удалённом развёртывании, настройке
 защиты, выпуске сертификатов и настройке NGINX, проверке служб и защиты, а также об отзыве временного
-доступа. SSH-сеанс развёртывания ограничен 60 минутами. Если Worker минуту не выдаёт новых строк,
+доступа. SSH-сеанс развёртывания ограничен 60 минутами. Если нода минуту не выдаёт новых строк,
 терминал показывает последний известный этап — не более 59 таких сообщений за сеанс. По истечении
 лимита установщик сообщает об этом и пытается выполнить восстановление. Разрыв SSH не доказывает,
-что Worker остановился или откатился. Перед повтором проверьте журнал транзакции. Регистрация в панели
-сама по себе не доказывает, что Worker принимает трафик или что его настройки защиты действуют.
+что нода остановилась или откатилась. Перед повтором проверьте журнал транзакции. Регистрация в панели
+сама по себе не доказывает, что нода принимает трафик или что её настройки защиты действуют.
 
-Каждый этап подключения и этап Worker имеет фиксированный бюджет таймаута. Если этап превышает
-свой бюджет, оператор видит уведомление с именем этапа, хостом, затраченными секундами и бюджетом.
+Каждый этап подключения и этап ноды имеет фиксированный бюджет таймаута. Если этап превышает
+свой бюджет, оператор видит уведомление с именем этапа, сервером, затраченными секундами и бюджетом.
 Бюджеты (минуты): `prepare_key` 2, `scan` 2, `fingerprint` 1, `confirm_fingerprint` 5,
 `resolve_ip` 2, `pin_host_key` 1, `prepare_password` 3, `authorise` 3, `start_agent` 2,
 `country` 3, `registration` 2, `add_node` 3, `deployment` 60, `hardening` 10, `acme` 15,
@@ -523,30 +523,30 @@ and the routing choice are written with the rest. A resumed run therefore restor
 asking again, the same way it restores the Panel and node names. Only a question the draft never
 reached is asked, and the review shows the restored values before anything is built. The routing
 choice falls back to no change only when the draft holds none; an answered `none` is a recorded
-answer, not an empty field. An empty answer on an XTLS field keeps the selection, and `off` is the
+answer, not an empty field. An empty answer on an Vision field keeps the selection, and `off` is the
 explicit way to remove it.
 
 Черновик хранит ответы, описывающие план, а не только домены: ответ про общий домен и выбор
 маршрутизации записываются вместе с остальными. Поэтому возобновлённый запуск восстанавливает их, а
-не спрашивает заново, — так же, как восстанавливает имена панели и узлов. Спрашивается только то,
+не спрашивает заново, — так же, как восстанавливает имена панели и нод. Спрашивается только то,
 до чего черновик не дошёл, а обзор показывает восстановленные значения до начала работ. Маршрутизация
 считается «без изменений» только когда в черновике её нет; записанный ответ `none` — это ответ, а не
-пустое поле. Пустой ответ в поле XTLS сохраняет выбор, а `off` — явный способ его убрать.
+пустое поле. Пустой ответ в поле Vision сохраняет выбор, а `off` — явный способ его убрать.
 
-## Held Workers on resume / Удержанные Worker при возобновлении
+## Held Nodes on resume / Удержанные ноды при возобновлении
 
-Before a planned Worker is registered, the wizard reads its machine identity over
+Before a planned Node is registered, the wizard reads its machine identity over
 the already authorised SSH session and records only a versioned digest in the
 protected draft. A resume compares that record with the machine answering now
 before it accepts a saved registration, repairs its Panel association or marks
-it for recreation. A Worker the check cannot vouch for is held out of the batch,
+it for recreation. A Node the check cannot vouch for is held out of the batch,
 shown in the summary, and never offered for retry.
 
-The outcomes are separate. `not the one this Worker was registered from` means a
+The outcomes are separate. `not the one this Node was registered from` means a
 different machine answers; `no recorded machine binding` means the draft predates
 the binding or never recorded one; `could not be read over trusted SSH` means the
 machine was not reachable under a pinned host key. An ambiguous Panel ownership
-is reported on its own. In every case the Worker's Panel records are left
+is reported on its own. In every case the Node's Panel records are left
 untouched and the rest of the deployment continues.
 
 Reconcile explicitly: check the original machine in the provider console, compare
@@ -556,11 +556,11 @@ host key without checking it out of band, do not keep temporary credentials or a
 temporary key for later, and do not delete Panel records merely to make the
 resume pass.
 
-До регистрации запланированного Worker мастер читает идентичность его машины по
+До регистрации запланированной ноды Мастер настройки читает идентичность её машины по
 уже разрешённой сессии SSH и записывает в защищённый черновик только версию и
 дайджест. При возобновлении эта запись сверяется с машиной, которая отвечает
 сейчас, — до того как принять сохранённую регистрацию, исправить её привязку в
-панели или пометить узел на пересоздание. Worker, за которого проверка не
+панели или пометить ноду на пересоздание. Нода, за которую проверка не
 ручается, удерживается вне пакета, показывается в итогах и не предлагается для
 повтора.
 
@@ -568,11 +568,11 @@ resume pass.
 машину; `нет записанной привязки к машине` — черновик старше этой записи или её
 никогда не было; `не удалось прочитать по доверенному SSH` — машина недоступна
 при закреплённом ключе хоста. Неоднозначная принадлежность записей в панели
-сообщается отдельно. Во всех случаях записи Worker в панели не меняются, а
+сообщается отдельно. Во всех случаях записи ноды в панели не меняются, а
 остальное развёртывание продолжается.
 
 Согласуйте вручную: проверьте исходную машину в консоли провайдера, сверьте имя
-узла, UUID, профиль и привязки Host в панели, восстановите доверенный доступ к
+ноды, UUID, профиль и привязки Host в панели, восстановите доверенный доступ к
 той машине, которую хотите оставить, и повторите возобновление. Не подтверждайте
 новый ключ хоста без проверки по другому каналу, не сохраняйте временные учётные
 данные или временный ключ на будущее и не удаляйте записи панели только ради
@@ -581,63 +581,63 @@ resume pass.
 ## Deployment persistence and security-report formats / Форматы состояния и отчёта
 
 The security report is written by every role this installer hardens. An All-in-One or Panel-only
-installation writes it after the firewall has been applied and read back; a Worker writes it after its
+installation writes it after the firewall has been applied and read back; a Node writes it after its
 own ingress, SSH jail, update schedule and resolver have been verified. The helper re-reads every
 control — the live ruleset, the SSH jail, the update schedule and the resolver — and writes
 `/var/lib/gowave-auto-nginx/security-report.json` atomically, so the file describes the host at the end
 of hardening rather than restating what an earlier step printed. A report that cannot be produced, or
 whose verdict is `failed`, stops the installation.
 
-After a successful multi-node deployment, the Master aggregates all Worker reports into
-`/var/lib/gowave-auto-nginx/security-report-aggregate.json`. The aggregate contains the Master's own
-report under `master` and one entry per Worker under `workers`, keyed by the planned host name. A
-Worker whose report could not be fetched or is invalid is recorded with `status: "fetch_failed"` or
+After a successful multi-node deployment, the Panel server aggregates all Node reports into
+`/var/lib/gowave-auto-nginx/security-report-aggregate.json`. The aggregate contains the Panel server's own
+report under `panel` and one entry per Node under `nodes`, keyed by the planned host name. A
+Node whose report could not be fetched or is invalid is recorded with `status: "fetch_failed"` or
 `"invalid"` so the operator sees the gap. The aggregate is written atomically (tmp → sync → rename
-→ sync) at mode 0600 and is produced only after all requested Workers have been onboarded.
+→ sync) at mode 0600 and is produced only after all requested Nodes have been onboarded.
 
-A Worker derives its ingress from the same helper as the Master: the rules are the role policy, not a
-hand-written set, so a Worker that would expose an internal port or an unrestricted Node API port is
+A Node derives its ingress from the same helper as the Panel server: the rules are the role policy, not a
+hand-written set, so a Node that would expose an internal port or an unrestricted Node API port is
 refused by the preflight before the first rule changes instead of passing as hardened.
 
 The setup wizard saves accepted answers and offers three actions when it finds a compatible draft:
 
-1. **Continue** restores the answers, asks for missing fields, and shows the plan for review before changes. You can edit pending work, but you cannot change the identity of a completed component or remove a Worker whose registration was already recorded. Use a separate migration for identity changes. An unfinished transaction blocks deployment until recovery is complete.
+1. **Continue** restores the answers, asks for missing fields, and shows the plan for review before changes. You can edit pending work, but you cannot change the identity of a completed component or remove a Node whose registration was already recorded. Use a separate migration for identity changes. An unfinished transaction blocks deployment until recovery is complete.
 2. **Start over** discards the draft before collecting new answers. It does not uninstall or roll back anything the previous run deployed.
 3. **Leave without installing** keeps the draft for another run and makes no deployment changes.
 
-For a plan started in the wizard, exit `0` means all requested components were confirmed. Exit `1` means the Panel could not be deployed or verified, or a pre-deployment check blocked the run. Exit `2` means the Panel is ready but at least one requested Worker remains failed or unconfirmed. Inspect the per-Worker result before retrying: an existing registration with unfinished cleanup is not a reason to register the Worker again.
+For a plan started in the wizard, exit `0` means all requested components were confirmed. Exit `1` means the Panel could not be deployed or verified, or a pre-deployment check blocked the run. Exit `2` means the Panel is ready but at least one requested Node remains failed or unconfirmed. Inspect the per-Node result before retrying: an existing registration with unfinished cleanup is not a reason to register the Node again.
 
-A recorded Worker is checked against its registered UUID, profile and Host associations, then against its public TLS listeners and effective security controls. The security check needs existing non-interactive root SSH access with a trusted host key (`GOWAVE_SSH_PORT`, default `22`); it does not install another temporary key. If access or a check fails, the Worker stays unconfirmed and is not rebuilt. Check the affected Worker before resuming. A previous best-effort DNS recovery verdict is not reused as evidence of current readiness.
+A recorded Node is checked against its registered UUID, profile and Host associations, then against its public TLS listeners and effective security controls. The security check needs existing non-interactive root SSH access with a trusted host key (`GOWAVE_SSH_PORT`, default `22`); it does not install another temporary key. If access or a check fails, the Node stays unconfirmed and is not rebuilt. Check the affected Node before resuming. A previous best-effort DNS recovery verdict is not reused as evidence of current readiness.
 
 Отчёт защиты записывает каждая роль, которую этот установщик защищает. Установка All-in-One или
-Panel-only пишет его после того, как файрвол применён и прочитан обратно; воркер — после проверки
+Panel-only пишет его после того, как файрвол применён и прочитан обратно; нода — после проверки
 своего входящего трафика, jail SSH, расписания обновлений и резолвера. Хелпер заново читает каждый
 контроль — действующий набор правил, jail SSH, расписание обновлений и резолвер — и атомарно пишет
-`/var/lib/gowave-auto-nginx/security-report.json`, так что файл описывает хост в конце настройки защиты,
+`/var/lib/gowave-auto-nginx/security-report.json`, так что файл описывает сервер в конце настройки защиты,
 а не пересказывает вывод предыдущего шага. Если отчёт не удалось создать или его вердикт `failed`,
 установка останавливается.
 
-После успешного развёртывания в режиме multi-node мастер агрегирует все отчёты Worker'ов в
+После успешного развёртывания в режиме multi-node Мастер настройки агрегирует все отчёты нод в
 `/var/lib/gowave-auto-nginx/security-report-aggregate.json`. Агрегат содержит собственный отчёт
-мастера под `master` и по одной записи на Worker под `workers`, ключ — запланированное имя хоста.
-Worker, чей отчёт не удалось получить или он невалиден, записывается со статусом `fetch_failed`
+сервера панели под `panel` и по одной записи на ноду под `nodes`, ключ — запланированное имя сервера.
+Нода, чей отчёт не удалось получить или он невалиден, записывается со статусом `fetch_failed`
 или `invalid`, чтобы оператор увидел пробел. Агрегат пишется атомарно (tmp → sync → rename → sync)
-с правом 0600 и создаётся только после того, как все запрошенные Worker'ы подключены.
+с правом 0600 и создаётся только после того, как все запрошенные ноды подключены.
 
-Воркер выводит входящий трафик тем же хелпером, что и Master: правила — это ролевая политика, а не
-написанный вручную набор, поэтому воркер, который открыл бы внутренний порт или Node API без
+Нода выводит входящий трафик тем же хелпером, что и сервер панели: правила — это ролевая политика, а не
+написанный вручную набор, поэтому нода, которая открыла бы внутренний порт или Node API без
 ограничения источника, отклоняется префлайтом до изменения первого правила, а не проходит как
 защищённый.
 
-Мастер сохраняет принятые ответы и предлагает три действия, если найдёт совместимый черновик:
+Мастер настройки сохраняет принятые ответы и предлагает три действия, если найдёт совместимый черновик:
 
-1. **Продолжить** — восстановить ответы, заполнить пропуски и проверить план до внесения изменений. Можно править ещё не выполненную часть плана, но нельзя менять идентичность готового компонента или исключать Worker, регистрация которого уже записана. Для смены идентичности нужна отдельная миграция. Если прежняя транзакция не завершена, сначала нужно закончить восстановление.
+1. **Продолжить** — восстановить ответы, заполнить пропуски и проверить план до внесения изменений. Можно править ещё не выполненную часть плана, но нельзя менять идентичность готового компонента или исключать ноду, регистрация которой уже записана. Для смены идентичности нужна отдельная миграция. Если прежняя транзакция не завершена, сначала нужно закончить восстановление.
 2. **Начать заново** — удалить черновик перед сбором новых ответов. Уже развёрнутые компоненты не удаляются и не откатываются.
 3. **Выйти без установки** — оставить черновик для следующего запуска и ничего не менять в развёртывании.
 
-Для плана, запущенного из мастера, код `0` означает, что все запрошенные компоненты подтверждены. Код `1` означает, что панель не удалось развернуть или подтвердить либо проверка остановила запуск до установки. Код `2` означает, что панель готова, но как минимум один запрошенный Worker завершился с ошибкой или не подтверждён. Перед повтором проверьте итог по конкретному Worker: незавершённая очистка после регистрации не повод регистрировать узел повторно.
+Для плана, запущенного из Мастера настройки, код `0` означает, что все запрошенные компоненты подтверждены. Код `1` означает, что панель не удалось развернуть или подтвердить либо проверка остановила запуск до установки. Код `2` означает, что панель готова, но как минимум одна запрошенная нода завершилась с ошибкой или не подтверждена. Перед повтором проверьте итог по конкретной ноде: незавершённая очистка после регистрации не повод регистрировать ноду повторно.
 
-Для записанного в черновике Worker мастер сверяет UUID, профиль и привязки Host-записей, затем проверяет публичные TLS-слушатели и действующие настройки безопасности. Для проверки настроек нужен уже настроенный неинтерактивный SSH-доступ от root с доверенным ключом хоста (`GOWAVE_SSH_PORT`, по умолчанию `22`); новый временный ключ не устанавливается. Если доступ или одна из проверок не сработали, Worker остаётся неподтверждённым, а мастер не развёртывает его повторно. Проверьте этот Worker перед продолжением. Старый результат восстановления DNS при `best-effort` не считается подтверждением текущей готовности.
+Для записанной в черновике ноды Мастер настройки сверяет UUID, профиль и привязки Host-записей, затем проверяет публичные TLS-слушатели и действующие настройки безопасности. Для проверки настроек нужен уже настроенный неинтерактивный SSH-доступ от root с доверенным ключом хоста (`GOWAVE_SSH_PORT`, по умолчанию `22`); новый временный ключ не устанавливается. Если доступ или одна из проверок не сработали, нода остаётся неподтверждённой, а Мастер настройки не развёртывает её повторно. Проверьте эту ноду перед продолжением. Старый результат восстановления DNS при `best-effort` не считается подтверждением текущей готовности.
 
 | File / Файл | Format / Формат | Access / Доступ |
 | --- | --- | --- |
@@ -691,7 +691,7 @@ orchestration responsibilities. Do not delete an active file to bypass a writer 
 
 Слой хранения сам не удаляет и не просрочивает файлы. Сохраняйте неуспешную операцию до сверки с
 реальным состоянием; сохранённый успех не заменяет повторную проверку. Отказ от черновика не должен
-удалять компоненты или откатывать готовые узлы. Отказ, rollback ресурсов и переход к новой операции
+удалять компоненты или откатывать готовые ноды. Отказ, rollback ресурсов и переход к новой операции
 пока не реализованы в слое хранения: это задачи оркестратора. Не удаляйте активный файл ради обхода
 конфликта записи.
 
@@ -755,16 +755,16 @@ UFW — единственный файрвол, которым управляе
 | Role / Роль | Node API | Rule / Правило | Verdict / Вердикт |
 | --- | --- | --- | --- |
 | `aio` | `3002`, the only port this role installs / единственный порт этой роли | source-independent deny, no public allow / deny независимо от источника, публичного allow нет | `denied-to-every-source` |
-| `worker` | the port `node add` returned, `3002` by default / порт, который вернул `node add`, по умолчанию `3002` | allow from the Master's single addresses, then deny the same port to everyone / allow с одиночных адресов Master, затем deny того же порта всем | `allowed-only-from-the-master` |
-| `panel-only` | none: no Node and no listener / нет: узла и слушателя нет | no rule and no listener / ни правила, ни слушателя | `no-rule-and-no-listener` |
+| `node` | the port `node add` returned, `3002` by default / порт, который вернул `node add`, по умолчанию `3002` | allow from the Panel server's single addresses, then deny the same port to everyone / allow с одиночных адресов Panel server, затем deny того же порта всем | `allowed-only-from-the-panel` |
+| `panel-only` | none: no Node and no listener / нет: ноды и слушателя нет | no rule and no listener / ни правила, ни слушателя | `no-rule-and-no-listener` |
 
-A Worker registered on a non-default port gets the same protection: the acceptance case asks the
+A Node registered on a non-default port gets the same protection: the acceptance case asks the
 shipped renderer for `3302`, a port the install never uses, and requires the answer to differ in the
 port number and in nothing else. On a Panel-only host both answers name no Node port at all. The
 All-in-One role reads only `3002`, because `install_local_node` hardwires it; a non-default port has
 no installed counterpart there, and the case says so instead of inventing one.
 
-Воркер, зарегистрированный не на стандартном порту, получает ту же защиту: приёмочный кейс
+Нода, зарегистрированная не на стандартном порту, получает ту же защиту: приёмочный кейс
 запрашивает у отгруженного рендерера `3302` — порт, который установка не использует, — и требует,
 чтобы ответ отличался номером порта и ничем больше. На Panel-only оба ответа не содержат порта Node
 вовсе. Роль All-in-One читает только `3002`, потому что `install_local_node` жёстко его задаёт: у
@@ -774,7 +774,7 @@ no installed counterpart there, and the case says so instead of inventing one.
 
 Before any mutation the preflight reads the persisted `/etc/ufw/user.rules` and `user6.rules` and
 classifies them. An ACCEPT rule that reaches a protected port from a broad, range or single-port
-source is refused unless it is exactly the Worker's allow from its own Master; a rule shape this
+source is refused unless it is exactly the Node's allow from its own Panel server; a rule shape this
 installer does not model is refused rather than guessed at, as is a symlinked rules file. Remediate by
 scoping the rule to the source that needs it, removing it, or stopping the competing manager — not by
 disabling UFW and not by widening a managed rule. Allows outside the managed ports, and allows for
@@ -783,7 +783,7 @@ installer wrote itself are not reported back to the operator on a rerun.
 
 До любых изменений preflight читает сохранённые `/etc/ufw/user.rules` и `user6.rules` и
 классифицирует их. Правило ACCEPT, открывающее защищённый порт широкому, диапазонному или одиночному
-источнику, отклоняется, кроме ровно того allow воркера с его Master; форма правила, которую установщик
+источнику, отклоняется, кроме ровно того allow ноды с его Panel server; форма правила, которую установщик
 не моделирует, отклоняется, а не угадывается, как и файл правил, являющийся символической ссылкой.
 Лечится это сужением правила до нужного источника, его удалением или остановкой конкурирующего
 менеджера — не отключением UFW и не расширением управляемого правила. Allow вне управляемых портов и
@@ -818,13 +818,13 @@ its absence is the record that nothing is pending.
 состояния. Проверенная установка удаляет снимок: его отсутствие и есть запись о том, что ничего не
 висит.
 
-The matrix above is enforced by `FW-05` (All-in-One), `FW-06` (Worker) and `PO-FIREWALL` (Panel-only)
+The matrix above is enforced by `FW-05` (All-in-One), `FW-06` (Node) and `PO-FIREWALL` (Panel-only)
 in the disposable Podman suite. They read the applied rules, the declared policy for the installed and
 for a non-default port, the discovered SSH ports, and the rules again after `systemctl restart
 ufw.service`, the unit a boot runs. Container acceptance proves the host rule set; it does not prove
 the provider firewall or a real internet path, which remain live-host checks.
 
-Матрицу выше проверяют `FW-05` (All-in-One), `FW-06` (Воркер) и `PO-FIREWALL` (Panel-only) в
+Матрицу выше проверяют `FW-05` (All-in-One), `FW-06` (Нода) и `PO-FIREWALL` (Panel-only) в
 одноразовом наборе Podman. Они читают применённые правила, объявленную политику для установленного и
 для нестандартного порта, найденные порты SSH и правила снова после `systemctl restart ufw.service`,
 той самой службы, которую запускает загрузка. Приёмка в контейнере доказывает набор правил хоста, но
@@ -840,7 +840,7 @@ to English.
 
 Both roles run one control through `assets/security/managed.py`, and the policy is selected with the
 `GOWAVE_DOT_POLICY` environment variable. It is an environment variable rather than a positional
-argument so the command line keeps its shape, a rerun reads the same value, and the streamed Worker
+argument so the command line keeps its shape, a rerun reads the same value, and the streamed Node
 payload receives it without a new flag. The default is `best-effort`.
 
 The step runs before the pinned NGINX package is fetched. Installing `systemd-resolved` on a fresh
@@ -864,7 +864,7 @@ fully hardened.
 
 Обе роли выполняют один и тот же шаг через `assets/security/managed.py`, а политика выбирается
 переменной окружения `GOWAVE_DOT_POLICY`. Переменная, а не позиционный аргумент: командная строка
-сохраняет свою форму, повторный запуск читает то же значение, а потоковый payload воркера получает
+сохраняет свою форму, повторный запуск читает то же значение, а потоковый payload ноды получает
 его без нового флага. По умолчанию — `best-effort`.
 
 Шаг выполняется до загрузки закреплённого пакета NGINX. Установка `systemd-resolved` на свежем
@@ -877,13 +877,13 @@ Debian переводит `/etc/resolv.conf` на stub-резолвер, а сл
 | `GOWAVE_DOT_POLICY` | Управляемый drop-in | Проверенное состояние | При сбое |
 | --- | --- | --- | --- |
 | `best-effort` (по умолчанию) | `DNSOverTLS=opportunistic` в `/etc/systemd/resolved.conf.d/90-gowave-auto-nginx.conf` | режим opportunistic читается обратно, запросы без кэша разрешаются | вернуть исходные файлы и состояние службы, проверить разрешение имён и продолжить, отчитавшись о сбое контроля |
-| `required` | `DNSOverTLS=yes` в том же файле | строгий режим читается обратно, запросы без кэша разрешаются | остановить хост |
-| `off` | ни одного документа, которым владеет установщик; drop-in прошлого запуска удаляется | проверяется только разрешение имён, режим не заявляется | остановить хост |
+| `required` | `DNSOverTLS=yes` в том же файле | строгий режим читается обратно, запросы без кэша разрешаются | остановить сервер |
+| `off` | ни одного документа, которым владеет установщик; drop-in прошлого запуска удаляется | проверяется только разрешение имён, режим не заявляется | остановить сервер |
 
 Продолжать можно только при проверенном откате: исходные файлы резолвера и состояние
 `systemd-resolved` вернулись, а запрос разрешается. Непроверенное восстановление останавливает
 установку в любом режиме, а `required` — даже после проверенного. Контроль и восстановление
-отчитываются раздельно, поэтому хост, продолживший после сбоя `best-effort`, никогда не называется
+отчитываются раздельно, поэтому сервер, продолживший после сбоя `best-effort`, никогда не называется
 полностью защищённым.
 
 Three limits are part of the choice and not footnotes. The control covers the global
@@ -896,17 +896,17 @@ are rewritten and read back, so the policy can be changed without uninstalling a
 Три ограничения входят в сам выбор, а не в сноски. Контроль охватывает только глобальный резолвер
 `systemd-resolved`: DNS-маршрут link или VPN и приложение со своим резолвером его обходят, поэтому
 после установки стоит посмотреть `resolvectl status`. Это не DNSSEC — у него своя цепочка доверия. И
-это не невидимость: шифрованный DNS по TCP/853 не доказывает, что DPI или апстрим-флуд не видят хост.
+это не невидимость: шифрованный DNS по TCP/853 не доказывает, что DPI или апстрим-флуд не видят сервер.
 На повторном запуске поверх уже установленного пакета те же файлы перезаписываются и читаются
 обратно, поэтому политику можно сменить, ничего не удаляя.
 
 ## Domain and certificate policy
 
 The preflight counts `C = 2 + v_panel + 2N + k` certificates, where `v_panel` is 1 when the Panel host has
-XTLS, `N` is the number of Workers, and `k` is the number of Workers with XTLS. The 50-per-7-days
+Vision, `N` is the number of Nodes, and `k` is the number of Nodes with Vision. The 50-per-7-days
 Let's Encrypt limit for a registered domain yields four node ceilings:
 
-| XTLS placement | Ceiling under one registered domain |
+| Vision placement | Ceiling under one registered domain |
 | --- | --- |
 | None | 24 nodes |
 | Panel host only | 23 nodes |
@@ -921,13 +921,13 @@ Three limits are stated rather than worked around:
 
 1. **The remaining budget cannot be queried.** Let's Encrypt exposes no endpoint for it, so the preflight
    counts only the plan in front of it.
-2. **The apex and `www` camouflage certificate belongs to a single host.** A second host on the same apex
-   cannot serve that website; it can only run a decoy at its own subdomain.
+2. **The Cover domain and `www` certificate belongs to a single server.** A second server on the same domain
+   cannot serve that website; it can only run a cover at its own subdomain.
 3. **Wildcard is not a remedy for a shared domain.** Every host would order the identical
    `[domain, *.domain]` set, and the five-per-exact-set limit caps a shared-domain cluster at about five
    hosts per week.
 
-**The Master cover apex is required in the interactive new-Panel plan and is never derived.** A
+**The Panel server cover domain is required in the interactive new-Panel plan and is never derived.** A
 positional run may leave `GOWAVE_COVER_DOMAIN` unset, and the installer then renders no cover site; a
 Panel-only plan asks nothing. The plan asks for it as
 one owned name (`GOWAVE_COVER_DOMAIN` for a positional install). It offers a suggestion only when the
@@ -938,28 +938,28 @@ shown suggestion; without one the answer is mandatory. A value that is not a ful
 name that repeats another planned role, or a name that does not resolve here is refused with the record
 to fix.
 
-`www.<apex>` is not a second question. After the apex is entered, the wizard reads both names' IPv4
-answers: `www` joins the certificate and redirects to the apex only when it answers on the same
+`www.<domain>` is not a second question. After the domain is entered, the wizard reads both names' IPv4
+answers: `www` joins the certificate and redirects to the domain only when it answers on the same
 addresses and no other planned role owns it. A missing alias, an alias on another address, or a name
 already used by the Panel or a node is omitted with its reason printed, and the review can exclude the
 verified alias explicitly. Nothing is added silently later: the approved names are revalidated before
-issuance. Over HTTPS the alias answers with a redirect to the apex rather than a second copy of the
+issuance. Over HTTPS the alias answers with a redirect to the domain rather than a second copy of the
 site, while port 80 keeps serving `/.well-known/acme-challenge/` for both names without a redirect, so
 a renewal is never sent to the certificate it is trying to obtain.
 
 An existing installation, a resumed plan and an add-node run keep the cover ownership they already
-have; the question is asked only for a new Panel whose plan holds no apex. A Worker has no apex at
-all: it serves the camouflage site under its own camouflage name, which is also its REALITY SNI.
+have; the question is asked only for a new Panel whose plan holds no Cover domain. A Node has no Cover domain at
+all: it serves the REALITY site under its own REALITY name, which is also its REALITY SNI.
 
 DNS-to-host examples:
 
 | Topology | Records | Ownership |
 | --- | --- | --- |
-| Master with cover in its own zone | `panel.example.com`, `cover.example.com`, `example.com`, optional `www.example.com` → `203.0.113.10` | The Master owns the apex pair and its Panel names |
-| Worker in the Master's zone | `node1.example.com`, `cover1.example.com`, `vision1.example.com` → `203.0.113.20` | The Worker issues only its own names; the apex and `www` stay on the Master |
-| Worker in its own zone | `node2.example.net`, `cover2.example.net` → `203.0.113.30` | The Worker owns its primary and camouflage names, not `example.net` or another zone's apex |
+| Panel server with cover in its own zone | `panel.example.com`, `cdn.example.com`, `example.com`, optional `www.example.com` → `203.0.113.10` | The Panel server owns the Cover domain pair and its Panel names |
+| Node in the Panel server's zone | `node1.example.com`, `cdn1.example.com`, `vision1.example.com` → `203.0.113.20` | The Node issues only its own names; the Cover domain and `www` stay on the Panel server |
+| Node in its own zone | `node2.example.net`, `cdn2.example.net` → `203.0.113.30` | The Node owns its primary and REALITY names, not `example.net` or another zone's Cover domain |
 
-Never move the Master apex or its `www` to a Worker: two hosts cannot validate the same HTTP-01
+Never move the Panel server's Cover domain or its `www` to a Node: two servers cannot validate the same HTTP-01
 names, and the certificate would be issued on the wrong machine.
 
 ## DNS preflight
@@ -991,17 +991,17 @@ the contact and the account identity, so it is classified from a private log tha
 
 Проверка имён различает сломанный локальный резолвер и неверную запись. Если запланированные имена не
 разрешаются, а контрольное имя (`debian.org`, `nginx.org`) тем же резолвером разрешается — виновата
-запись, и мастер переспрашивает только её поле. Если не разрешается ни одно имя, проблема в резолвере
-устанавливающего хоста: мастер сохраняет все ответы, сообщает, что имена не проверены, а не признаны
+запись, и Мастер настройки переспрашивает только её поле. Если не разрешается ни одно имя, проблема в резолвере
+устанавливающего хоста: Мастер настройки сохраняет все ответы, сообщает, что имена не проверены, а не признаны
 неверными, и предлагает повторную проверку вместо редактора поля. Списки контрольных имён задаются
 через `GOWAVE_WIZARD_CONTROL_NAMES` и `GOWAVE_PREFLIGHT_CONTROL_NAMES`. Не меняйте запись, которая
 разрешается с другого резолвера, пока не исправлен локальный.
 
-Email, который собирает мастер, — это контакт аккаунта ACME. Центр сертификации использует его для
+Email, который собирает Мастер настройки, — это контакт аккаунта ACME. Центр сертификации использует его для
 уведомлений об истечении и политике; это не пользователь панели, не логин и не адрес для пароля
 администратора. Позиционная установка передаёт тот же адрес третьим аргументом. Let's Encrypt
 отклоняет контакт, домен которого не заканчивается действительным публичным суффиксом, и возвращает
-`invalidContact` до выдачи сертификата. В интерактивной установке мастер откатывает цепочки
+`invalidContact` до выдачи сертификата. В интерактивной установке Мастер настройки откатывает цепочки
 сертификатов, сообщает об отказе и просит один исправленный адрес; остальной план сохраняется, а
 заказ повторяется один раз. Повторный отказ, любая другая ошибка ЦС и каждый неинтерактивный запуск
 останавливаются с конкретной причиной и ничего не спрашивают. Вывод Certbot содержит контакт и

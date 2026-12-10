@@ -2,13 +2,15 @@
 
 ## 1. Project Purpose & Scope
 
+Use the canonical component, server and domain terms in the [bilingual glossary](docs/GLOSSARY.md).
+
 GoWave Auto NGINX is a standalone, modular infrastructure installer and lifecycle manager for the [GoWave](https://github.com/aaaSaZaN/gowave) ecosystem. It delivers:
 - Single-command All-in-One deployment (GoWave Panel + local GoWave Node) without port conflicts.
-- High-performance NGINX Stream SNI demultiplexing on port 443 with REALITY loopback fallback to static camouflage decoy sites.
+- High-performance NGINX Stream SNI demultiplexing on port 443 with REALITY loopback fallback to Cover sites.
 - Deterministic per-user Xray JSON and Mihomo YAML subscription delivery with mandatory User-Agent compliance.
 - Automated Host record provisioning linking public domain/IP to nodes and managed Internal Squads.
 - Transaction-safe updates and channel switching (`stable` vs `dev`) with pre-update SQLite Online Backup and crash recovery journaling.
-- Distributed Edge worker deployment (`gowave-node-auto.sh`) via SSH stdin pipelines with complete traffic-plane offloading.
+- Remote node deployment (`gowave-node-auto.sh`) via SSH stdin pipelines with complete traffic-plane offloading.
 - VPS host hardening (non-destructive SSH inspection, Fail2ban with systemd backend, DNS-over-TLS — `best-effort` by default, strict under `GOWAVE_DOT_POLICY=required` — UFW, swap, and BBR sysctl tuning).
 - Hardened Backup & Restore Format v1 with 15-point preflight validation.
 
@@ -22,11 +24,11 @@ The codebase adheres strictly to modular separation of concerns:
 
 ```
 ├── gowave-auto.sh             # Central lifecycle manager and CLI entrypoint
-├── gowave-node-auto.sh        # Distributed Edge worker installer & orchestrator
+├── gowave-node-auto.sh        # Remote node installer & orchestrator
 ├── gowave-cleanup.sh          # Destructive-path cleanup entrypoint
 ├── assets/
 │   ├── backup/                # Backup & Restore Format v1 (gowave-backup.sh)
-│   ├── cover-sites/           # Static multi-asset camouflage sites (cover-reality)
+│   ├── cover-sites/           # Static multi-asset cover sites (cover-reality)
 │   ├── security/              # Host hardening & non-destructive SSH (managed.py)
 │   └── xray/                  # Canonical raw inbound templates for MVP profiles
 ├── modules/                   # Reusable submodules, sourced or imported by both scripts
@@ -51,7 +53,7 @@ All Bash scripts (`*.sh`) must follow these strict requirements:
    #!/usr/bin/env bash
    set -Eeuo pipefail
    ```
-   The same line opens every payload streamed over SSH. `-E` is what makes an `ERR` trap fire for a command that fails inside a function: without it the compensating rollback of a worker step never runs, and the host stays half-provisioned.
+   The same line opens every payload streamed over SSH. `-E` is what makes an `ERR` trap fire for a command that fails inside a function: without it the compensating rollback of a node step never runs, and the host stays half-provisioned.
 2. **Linting & Validation**:
    - Must pass `bash -n <script>` syntax check.
    - Must pass `shellcheck --severity=error <script>` without errors.
@@ -84,7 +86,7 @@ Protecting sensitive credentials is a non-negotiable security requirement:
    - Pass secret keys and tokens via standard input (`stdin`) or temporary files with POSIX mode `0600`.
    - Temporary files must be created in `mode 0600` and cleaned up immediately in signal traps (`trap 'rm -f "$tmp"' EXIT HUP INT TERM`).
 3. **Remote SSH Streaming (`remote_payload`)**:
-   - When orchestrating remote worker nodes, serialize variables strictly over the SSH stdin stream (`ssh -T ... 'bash -s'`).
+   - When orchestrating remote nodes, serialize variables strictly over the SSH stdin stream (`ssh -T ... 'bash -s'`).
    - Unset secret variables immediately after ingestion:
      `trap 'unset _NODE_SECRET_KEY SECRET_KEY' EXIT HUP INT TERM`.
 4. **Credential File Security**:

@@ -2,12 +2,12 @@
 """Regression test suite for Vision capability (Task 10.9 & Task 1.7).
 
 Verifies:
-1. Master and Worker Vision domains are configured independently.
-2. Master Vision Certbot/verification failure aborts and rolls back.
-3. Worker --vision-domain reaches API profile, host provisioning, bootstrap HTTP-01 server_name, and SSH stdin.
-4. Worker issues/validates Vision certificate using selected ACME server.
-5. NGINX maps Vision SNI to 8444 and Xray xver: 1 fallback reaches 127.0.0.1:9444 PROXY-protocol decoy.
-6. Worker rollback removes only transaction-owned Vision artifacts and preserves unrelated lineages.
+1. Panel and Node Vision domains are configured independently.
+2. Panel Vision Certbot/verification failure aborts and rolls back.
+3. Node --vision-domain reaches API profile, host provisioning, bootstrap HTTP-01 server_name, and SSH stdin.
+4. Node issues/validates Vision certificate using selected ACME server.
+5. NGINX maps Vision SNI to 8444 and Xray xver: 1 fallback reaches 127.0.0.1:9444 PROXY-protocol cover.
+6. Node rollback removes only transaction-owned Vision artifacts and preserves unrelated lineages.
 7. Failpoints cover challenge issuance, certificate validation, NGINX syntax, and API provisioning.
 8. Disabled Vision retains 4 inbounds and no Vision certificate/route/fallback.
 9. Case matrix enforces 16, 18, or 20 runtime cases for zero, one, or two Vision domains.
@@ -52,30 +52,30 @@ PACKET_EVIDENCE = {
 class TestVisionRegressionCoverage(unittest.TestCase):
     """Test matrix and lifecycle regression tests for Vision capability."""
 
-    def test_master_and_worker_vision_domains_are_independent(self):
-        """Parser accepts Master-only and Worker-only Vision topologies."""
+    def test_panel_and_node_vision_domains_are_independent(self):
+        """Parser accepts Panel-only and Node-only Vision topologies."""
         example_cfg = (REPO_ROOT / "tools" / "live_vps_config.env.example").read_text()
         example_cfg = example_cfg.replace("203.0.113.10", "93.184.216.34").replace("203.0.113.20", "93.184.216.35")
         with tempfile.TemporaryDirectory() as td:
             cfg = Path(td) / "live_vps_config.env"
-            for addition, expected_master, expected_worker in (
-                ("\nMASTER_VISION_DOMAIN=vision.master.com\n", "vision.master.com", None),
-                ("\nWORKER_VISION_DOMAIN=vision.worker.com\n", None, "vision.worker.com"),
+            for addition, expected_panel, expected_node in (
+                ("\nPANEL_VISION_DOMAIN=vision.panel.com\n", "vision.panel.com", None),
+                ("\nNODE_VISION_DOMAIN=vision.node.com\n", None, "vision.node.com"),
             ):
                 with self.subTest(addition=addition):
                     cfg.write_text(example_cfg + addition)
                     cfg.chmod(0o600)
                     parsed = load_config(cfg)
-                    self.assertEqual(parsed.master_vision_domain, expected_master)
-                    self.assertEqual(parsed.worker_vision_domain, expected_worker)
+                    self.assertEqual(parsed.panel_vision_domain, expected_panel)
+                    self.assertEqual(parsed.node_vision_domain, expected_node)
 
-    def test_worker_vision_domain_propagation_and_inbound_counts(self):
-        """Worker compile_config_profile and provision_hosts generate 5 inbounds/hosts with Vision, 4 without."""
+    def test_node_vision_domain_propagation_and_inbound_counts(self):
+        """Node compile_config_profile and provision_hosts generate 5 inbounds/hosts with Vision, 4 without."""
         dummy_client = GoWaveClient(base_url="http://127.0.0.1:9999")
 
         # Disabled Vision: exactly 4 inbounds
         cfg_no_vis = json.loads(dummy_client.compile_config_profile(
-            "test-worker",
+            "test-node",
             "reality.example.com",
             "test-key",
             vision_domain=None,
@@ -83,25 +83,25 @@ class TestVisionRegressionCoverage(unittest.TestCase):
         inbounds_no_vis = cfg_no_vis["inbounds"]
         self.assertEqual(len(inbounds_no_vis), 4)
         tags_no_vis = [i["tag"] for i in inbounds_no_vis]
-        self.assertNotIn("vless-vision-test-worker", tags_no_vis)
+        self.assertNotIn("vless-vision-test-node", tags_no_vis)
 
         # Enabled Vision: exactly 5 inbounds
         cfg_vis = json.loads(dummy_client.compile_config_profile(
-            "test-worker",
+            "test-node",
             "reality.example.com",
             "test-key",
-            vision_domain="vision.worker.com",
+            vision_domain="vision.node.com",
         ))
         inbounds_vis = cfg_vis["inbounds"]
         self.assertEqual(len(inbounds_vis), 5)
         tags_vis = [i["tag"] for i in inbounds_vis]
-        self.assertIn("vless-vision-test-worker", tags_vis)
-        vision_inbound = next(i for i in inbounds_vis if i["tag"] == "vless-vision-test-worker")
+        self.assertIn("vless-vision-test-node", tags_vis)
+        vision_inbound = next(i for i in inbounds_vis if i["tag"] == "vless-vision-test-node")
         self.assertEqual(vision_inbound["port"], 8444)
         self.assertEqual(vision_inbound["streamSettings"]["security"], "tls")
         self.assertTrue(vision_inbound["streamSettings"]["tcpSettings"]["acceptProxyProtocol"])
 
-        # The camouflage site answers every HTTPS visitor, so the fallback that
+        # The cover site answers every HTTPS visitor, so the fallback that
         # hands it out cannot be filtered on ALPN: a client that offers none would
         # be closed rather than shown the site, which is what a live run found.
         fallbacks = vision_inbound["settings"]["fallbacks"]
@@ -109,60 +109,60 @@ class TestVisionRegressionCoverage(unittest.TestCase):
         for fallback in fallbacks:
             self.assertEqual(fallback["dest"], "127.0.0.1:9444")
             self.assertEqual(fallback["xver"], 1)
-            self.assertEqual(fallback["name"], "vision.worker.com")
+            self.assertEqual(fallback["name"], "vision.node.com")
         self.assertTrue(
             any(not fallback.get("alpn") for fallback in fallbacks),
             "every fallback is filtered on ALPN, so a client that offers none is refused "
-            "instead of being handed to the decoy",
+            "instead of being handed to the cover",
         )
 
-    def test_worker_bootstrap_vhost_includes_vision_domain(self):
-        """00-bootstrap-worker-acme.conf includes WORKER_VISION_DOMAIN in server_name."""
+    def test_node_bootstrap_vhost_includes_vision_domain(self):
+        """00-bootstrap-node-acme.conf includes NODE_VISION_DOMAIN in server_name."""
         with tempfile.TemporaryDirectory() as td:
             out = Path(td) / "bootstrap.conf"
             # Without vision
-            cmd_no = f'source "{NGINX_SH}" && generate_bootstrap_acme_vhost "panel.worker.com" "reality.worker.com" "{out}" "off"'
+            cmd_no = f'source "{NGINX_SH}" && generate_bootstrap_acme_vhost "panel.node.com" "reality.node.com" "{out}" "off"'
             subprocess.run(["bash", "-c", cmd_no], check=True)
             content_no = out.read_text()
-            self.assertIn("server_name panel.worker.com reality.worker.com;", content_no)
-            self.assertNotIn("vision.worker.com", content_no)
+            self.assertIn("server_name panel.node.com reality.node.com;", content_no)
+            self.assertNotIn("vision.node.com", content_no)
 
             # With vision
-            cmd_vis = f'source "{NGINX_SH}" && generate_bootstrap_acme_vhost "panel.worker.com" "reality.worker.com" "{out}" "off" "vision.worker.com"'
+            cmd_vis = f'source "{NGINX_SH}" && generate_bootstrap_acme_vhost "panel.node.com" "reality.node.com" "{out}" "off" "vision.node.com"'
             subprocess.run(["bash", "-c", cmd_vis], check=True)
             content_vis = out.read_text()
-            self.assertIn("server_name panel.worker.com reality.worker.com vision.worker.com;", content_vis)
+            self.assertIn("server_name panel.node.com reality.node.com vision.node.com;", content_vis)
 
     def test_nginx_vision_sni_and_fallback_vhost_generation(self):
-        """NGINX stream routes Vision SNI to 8444; cleartext proxy_protocol vhost listens on 9444 with decoy."""
+        """NGINX stream routes Vision SNI to 8444; cleartext proxy_protocol vhost listens on 9444 with cover."""
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
             stream_out = tmp / "stream.conf"
             # Generate stream config with vision
-            cmd_stream = f'source "{NGINX_SH}" && generate_stream_config "panel.worker.com" "reality.worker.com" "{stream_out}" "off" "vision.worker.com"'
+            cmd_stream = f'source "{NGINX_SH}" && generate_stream_config "panel.node.com" "reality.node.com" "{stream_out}" "off" "vision.node.com"'
             subprocess.run(["bash", "-c", cmd_stream], check=True)
             stream_content = stream_out.read_text()
-            self.assertIn("vision.worker.com 127.0.0.1:8444;", stream_content)
+            self.assertIn("vision.node.com 127.0.0.1:8444;", stream_content)
             self.assertIn("proxy_protocol on;", stream_content)
 
             # Generate 9444 fallback vhost
             vhost_out = tmp / "vision-fallback.conf"
             cover_dir = tmp / "cover-reality"
             cover_dir.mkdir()
-            (cover_dir / "index.html").write_text("Decoy Cover Site")
-            cmd_vhost = f'source "{NGINX_SH}" && generate_vision_fallback_vhost "vision.worker.com" "{vhost_out}" "{cover_dir}"'
+            (cover_dir / "index.html").write_text("Cover Site")
+            cmd_vhost = f'source "{NGINX_SH}" && generate_vision_fallback_vhost "vision.node.com" "{vhost_out}" "{cover_dir}"'
             subprocess.run(["bash", "-c", cmd_vhost], check=True)
             vhost_content = vhost_out.read_text()
             self.assertIn("listen 127.0.0.1:9444 proxy_protocol;", vhost_content)
-            self.assertIn("server_name vision.worker.com;", vhost_content)
+            self.assertIn("server_name vision.node.com;", vhost_content)
             self.assertIn(f"root {cover_dir};", vhost_content)
-            self.assertNotIn("/api/", vhost_content)  # Must serve decoy, not Panel/API
+            self.assertNotIn("/api/", vhost_content)  # Must serve cover, not Panel/API
 
-    def test_master_vision_certbot_failure_fail_closed(self):
-        """Master installation fails closed if Vision certificate verification fails."""
+    def test_panel_vision_certbot_failure_fail_closed(self):
+        """Panel installation fails closed if Vision certificate verification fails."""
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
-            live_dir = tmp / "live" / "vision.master.com"
+            live_dir = tmp / "live" / "vision.panel.com"
             live_dir.mkdir(parents=True)
             cert_file = live_dir / "fullchain.pem"
             key_file = live_dir / "privkey.pem"
@@ -171,16 +171,16 @@ class TestVisionRegressionCoverage(unittest.TestCase):
             subprocess.run([
                 "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
                 "-keyout", str(key_file), "-out", str(cert_file),
-                "-days", "30", "-subj", "/CN=other.master.com",
-                "-addext", "subjectAltName=DNS:other.master.com"
+                "-days", "30", "-subj", "/CN=other.panel.com",
+                "-addext", "subjectAltName=DNS:other.panel.com"
             ], check=True, stderr=subprocess.DEVNULL)
 
-            cmd = f'source "{NGINX_SH}" && verify_acme_certificate "vision.master.com" "{live_dir}"'
+            cmd = f'source "{NGINX_SH}" && verify_acme_certificate "vision.panel.com" "{live_dir}"'
             res = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
             self.assertNotEqual(res.returncode, 0)
-            self.assertIn("Certificate SAN/CN does not cover vision.master.com", res.stderr)
+            self.assertIn("Certificate SAN/CN does not cover vision.panel.com", res.stderr)
 
-    def test_worker_remote_payload_serializes_vision_domain(self):
+    def test_node_remote_payload_serializes_vision_domain(self):
         """gowave-node-auto.sh remote_payload serializes VISION_DOMAIN over SSH stdin."""
         with tempfile.TemporaryDirectory() as td:
             tmp = Path(td)
@@ -199,14 +199,14 @@ class TestVisionRegressionCoverage(unittest.TestCase):
             env["SECRET_KEY"] = "bW9jay1zZWNyZXQ="
             env["GOWAVE_NODE_INSTALLER_COMMIT"] = "7b3514d1ab8c674050597820d52d55525d4bece7"
             env["GOWAVE_NODE_INSTALLER_SHA256"] = "9a524f1383d3a6a8be42ac370699b0ec6725678ece4abe5b5bc61e8c2af682d0"
-            env["VISION_DOMAIN"] = "vision.worker.example.com"
+            env["VISION_DOMAIN"] = "vision.node.example.com"
 
-            cmd = [NODE_AUTO_SH, "remote_payload", "127.0.0.1", "22", "worker.example.com", "reality.example.com", "root"]
+            cmd = [NODE_AUTO_SH, "remote_payload", "127.0.0.1", "22", "node.example.com", "reality.example.com", "root"]
             res = subprocess.run(cmd, env=env, capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
             captured = payload_capture.read_text()
-            self.assertIn("export VISION_DOMAIN=vision.worker.example.com", captured)
-            self.assertIn("gowave-worker-vision-fallback.conf", captured)
+            self.assertIn("export VISION_DOMAIN=vision.node.example.com", captured)
+            self.assertIn("gowave-node-vision-fallback.conf", captured)
 
     def test_acme_snapshot_restores_preexisting_vision_lineage(self):
         """ACME snapshot recovery restores the original Vision certificate after tampering."""
@@ -214,7 +214,7 @@ class TestVisionRegressionCoverage(unittest.TestCase):
             tmp = Path(td)
             rec_dir = tmp / "recovery"
             le_dir = tmp / "letsencrypt"
-            domain = "vision.worker.com"
+            domain = "vision.node.com"
 
             # 1. Create a pre-existing lineage for vision domain
             renewal_dir = le_dir / "renewal"
@@ -421,7 +421,7 @@ nginx_was_active="$WAS_ACTIVE"
             self.assertTrue(hook.exists())
             self.assertIn("exists without an ownership manifest", missing_manifest.stderr)
 
-    def test_worker_deploy_hook_rollback_copies_share_strict_contract(self):
+    def test_node_deploy_hook_rollback_copies_share_strict_contract(self):
         script = (REPO_ROOT / "gowave-node-auto.sh").read_text(encoding="utf-8")
         matches = list(re.finditer(r"(?ms)^rollback_managed_deploy_hook\(\) \{\n.*?^\}", script))
         self.assertEqual(len(matches), 3, "expected local, remote-payload, and standalone rollback copies")
@@ -434,21 +434,21 @@ nginx_was_active="$WAS_ACTIVE"
             self.assertIn('rm -f "$hook_file" || {', function)
             self.assertIn('sync "$(dirname "$hook_file")" || {', function)
 
-    def test_worker_compensation_removes_vision_artifacts_and_restores_lineage(self):
-        """Worker ERR compensation removes the Vision fallback and restores its ACME lineage."""
+    def test_node_compensation_removes_vision_artifacts_and_restores_lineage(self):
+        """Node ERR compensation removes the Vision fallback and restores its ACME lineage."""
         node_script = (REPO_ROOT / "gowave-node-auto.sh").read_text(encoding="utf-8")
-        start = node_script.index("compensate_remote_worker() {")
+        start = node_script.index("compensate_remote_node() {")
         end = node_script.index("\n}\n", start) + len("\n}\n")
         compensation = node_script[start:end]
 
         # The fallback is inventoried with the rest of the paths this install
         # writes, so the compensation removes it only through the before-image.
-        inventory_start = node_script.index("worker_mutation_targets() {")
+        inventory_start = node_script.index("node_mutation_targets() {")
         inventory_end = node_script.index("\n}\n", inventory_start) + len("\n}\n")
-        self.assertIn("/etc/nginx/conf.d/gowave-worker-vision-fallback.conf",
+        self.assertIn("/etc/nginx/conf.d/gowave-node-vision-fallback.conf",
                       node_script[inventory_start:inventory_end])
-        self.assertIn('restore_worker_targets_before_image \\\n'
-                      '        "$host_root" "$(worker_targets_before_image "$state_root" '
+        self.assertIn('restore_node_targets_before_image \\\n'
+                      '        "$host_root" "$(node_targets_before_image "$state_root" '
                       '"$_ACME_TX_ID")" ||\n'
                       '        rollback_failed=1\n',
                       compensation)

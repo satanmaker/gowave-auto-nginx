@@ -33,16 +33,19 @@ COMMIT = "4f8f6b1a2c3d4e5f60718293a4b5c6d7e8f90123"
 def fake_config(**overrides) -> SimpleNamespace:
     """The configuration fields the runner reads on the way to a phase gate."""
     config = SimpleNamespace(
-        master_ip="203.0.113.10", master_ssh_port=22, master_ssh_user="root",
-        master_ssh_key_path="/dev/null", master_known_hosts_path="/dev/null",
-        worker_ip="203.0.113.11", worker_ssh_port=22, worker_ssh_user="root",
-        worker_ssh_key_path="/dev/null", worker_known_hosts_path="/dev/null",
-        acme_mode="staging", master_panel_domain="panel.example.invalid",
-        api_timeout=5, master_vision_domain=None, worker_vision_domain=None,
+        panel_ip="203.0.113.10", panel_ssh_port=22, panel_ssh_user="root",
+        panel_ssh_key_path="/dev/null", panel_known_hosts_path="/dev/null",
+        node_ip="203.0.113.11", node_ssh_port=22, node_ssh_user="root",
+        node_ssh_key_path="/dev/null", node_known_hosts_path="/dev/null",
+        acme_mode="staging", panel_domain="panel.example.invalid",
+        node_domain="node.example.invalid",
+        panel_reality_domain="panel-reality.example.invalid",
+        node_reality_domain="node-reality.example.invalid",
+        api_timeout=5, panel_vision_domain=None, node_vision_domain=None,
         install_mode="all-in-one", test_traffic_verification=True,
         traffic_timeout=5, node_ready_timeout=5, enable_ipv6=False,
-        master_ipv6=None, worker_ipv6=None, reality_fingerprint="",
-        expected_master_egress_ip="", expected_worker_egress_ip="",
+        panel_ipv6=None, node_ipv6=None, reality_fingerprint="",
+        expected_panel_egress_ip="", expected_node_egress_ip="",
         test_teardown_policy="KEEP", values={},
     )
     config.__dict__.update(overrides)
@@ -144,7 +147,7 @@ class RunnerCase:
             mock.patch.object(test_live_vps, "resume_gate",
                               lambda *_a, **_k: ResumeVerdict(True, "")),
             mock.patch.object(test_live_vps, "E2EPanelClient", FakePanelClient),
-            mock.patch.object(test_live_vps, "read_master_credentials", self.read_credentials),
+            mock.patch.object(test_live_vps, "read_panel_credentials", self.read_credentials),
         ]
 
     def extra_patches(self):
@@ -229,8 +232,8 @@ class TestAFailedSubscriptionFetchIsNamed(RunnerCase, unittest.TestCase):
             mock.patch.object(test_live_vps, "expected_proxy_count", lambda **_k: 1),
             mock.patch.object(test_live_vps, "fetch_and_validate_xray_subscription",
                               lambda *_a, **_k: (True, {})),
-            mock.patch.object(test_live_vps, "resolve_attribution_source",
-                              lambda *_a, **_k: ("", "")),
+            mock.patch.object(test_live_vps, "resolve_attribution_sources",
+                              lambda *_a, **_k: ("", "", "no address")),
             mock.patch.object(test_live_vps, "run_mihomo_traffic_suite",
                               lambda **_k: {"status": "PASS", "results": []}),
             mock.patch.object(urllib.request, "urlopen", urlopen),
@@ -307,7 +310,7 @@ class TestSubscriptionFetchRaisesRatherThanEmptying(unittest.TestCase):
 
 
 class TestPrerequisiteExitStatus(unittest.TestCase):
-    def test_master_policy_failure_stops_both_live_topologies(self):
+    def test_panel_policy_failure_stops_both_live_topologies(self):
         for topology in ("all-in-one", "multi-node"):
             with self.subTest(topology=topology), tempfile.TemporaryDirectory() as directory:
                 bundle = Path(directory) / "fixture.crt"
@@ -318,8 +321,8 @@ class TestPrerequisiteExitStatus(unittest.TestCase):
                 ssh.run.side_effect = [passed, passed, passed, passed, failed]
                 config = fake_config(install_mode=topology)
                 with mock.patch.object(deployment, "build_runtime_ca_bundle", return_value=bundle), \
-                     mock.patch.object(deployment, "master_install_command", return_value=("install", {})):
-                    ok, details = deployment.install_master(ssh, config)
+                     mock.patch.object(deployment, "panel_install_command", return_value=("install", {})):
+                    ok, details = deployment.install_panel(ssh, config)
                 self.assertFalse(ok)
                 self.assertEqual(details["stderr"], "ReadWritePaths: missing")
                 self.assertEqual(ssh.run.call_args.args, ("bash -s",))

@@ -96,11 +96,11 @@ def ssh_ports(effective, socket_listen=''):
     return sorted(ports)
 
 
-def firewall_policy(role, ports, node_port=3002, master_sources=(), ipv6=False, hysteria2=None):
-    if role not in {'panel-only', 'aio', 'worker'} or type(ipv6) is not bool:
+def firewall_policy(role, ports, node_port=3002, panel_sources=(), ipv6=False, hysteria2=None):
+    if role not in {'panel-only', 'aio', 'node'} or type(ipv6) is not bool:
         raise ValueError('Invalid firewall role or family')
     if hysteria2 is None:
-        hysteria2 = role in {'aio', 'worker'}
+        hysteria2 = role in {'aio', 'node'}
     if type(hysteria2) is not bool:
         raise ValueError('Invalid Hysteria2 policy')
     if role == 'panel-only' and hysteria2:
@@ -115,30 +115,30 @@ def firewall_policy(role, ports, node_port=3002, master_sources=(), ipv6=False, 
     if set(ports) & set(protected) or (role != 'panel-only' and node_port in set(ports) | {80, 443} | set(protected)):
         raise ValueError('SSH or Node API port conflicts with managed listeners')
     sources = []
-    for source in master_sources:
+    for source in panel_sources:
         address = ipaddress.ip_address(source)
         if address.is_unspecified or address.is_multicast or address.is_loopback:
-            raise ValueError('Invalid Master source address')
+            raise ValueError('Invalid Panel source address')
         if address.version == 6 and not ipv6:
-            raise ValueError('IPv6 Master source requires enabled IPv6')
+            raise ValueError('IPv6 Panel source requires enabled IPv6')
         sources.append(str(address))
-    if role == 'worker' and not sources:
-        raise ValueError('Worker requires explicit Master sources')
-    if role != 'worker' and sources:
-        raise ValueError('Master source exceptions are Worker-only')
+    if role == 'node' and not sources:
+        raise ValueError('Node requires explicit Panel sources')
+    if role != 'node' and sources:
+        raise ValueError('Panel source exceptions are Node-only')
     commands = [['default', 'deny', 'incoming'], ['default', 'allow', 'outgoing']]
     commands.extend(['allow', f'{port}/tcp'] for port in sorted(set(ports) | {80, 443}))
     if hysteria2:
         commands.append(['allow', '443/udp'])
     commands.extend(['deny', f'{port}/tcp'] for port in protected)
-    if role == 'worker':
+    if role == 'node':
         commands.extend(['allow', 'proto', 'tcp', 'from', source, 'to', 'any', 'port', str(node_port)]
                         for source in sorted(set(sources)))
     if role != 'panel-only':
         commands.append(['deny', f'{node_port}/tcp'])
     return {'role': role, 'ipv6': ipv6, 'ssh_ports': sorted(set(ports)),
             'node_port': None if role == 'panel-only' else node_port,
-            'master_sources': sorted(set(sources)), 'internal_ports': protected,
+            'panel_sources': sorted(set(sources)), 'internal_ports': protected,
             'hysteria2': hysteria2, 'udp_ports': [443] if hysteria2 else [],
             'commands': commands}
 
@@ -278,12 +278,12 @@ def firewall_conflicts(policy, rules, active_managers=()):
                 exceptions.append(located)
                 continue
             source = entry['source']
-            allowed_master = (
-                policy['role'] == 'worker' and selected == {policy['node_port']}
+            allowed_panel = (
+                policy['role'] == 'node' and selected == {policy['node_port']}
                 and source is not None and source.num_addresses == 1
-                and str(source.network_address) in policy['master_sources']
+                and str(source.network_address) in policy['panel_sources']
             )
-            if not allowed_master:
+            if not allowed_panel:
                 conflicts.append({**located, 'ports': sorted(selected)})
     return {'conflicts': conflicts, 'preserved_exceptions': exceptions}
 
@@ -354,8 +354,8 @@ def firewall_effective(policy, dumps, status_verbose='', declaration=''):
             if not any(entry['target'] in {'DROP', 'REJECT'} and entry['protocol'] in {'tcp', 'all'}
                        and (entry['ports'] is None or port in entry['ports']) for entry in rules):
                 missing.append({'family': family, 'rule': 'deny ' + str(port)})
-        if policy['role'] == 'worker':
-            for source in policy['master_sources']:
+        if policy['role'] == 'node':
+            for source in policy['panel_sources']:
                 network = ipaddress.ip_network(source, strict=False)
                 if network.version != family:
                     continue
@@ -842,7 +842,7 @@ def configure_apt(root=Path('/')):
 
 
 REPORT_PATH = '/var/lib/gowave-auto-nginx/security-report.json'
-REPORT_ROLES = ('aio', 'panel-only', 'worker')
+REPORT_ROLES = ('aio', 'panel-only', 'node')
 REPORT_RECOVERY = ('not-needed', 'verified', 'failed', 'unknown')
 
 
@@ -896,9 +896,9 @@ def security_report(request, root=Path('/')):
     node_port = request.get('node_port')
     if node_port is not None and (type(node_port) is not int or not 1 <= node_port <= 65535):
         raise ValueError('Invalid Node API port for a security report')
-    sources = request.get('master_sources') or []
+    sources = request.get('panel_sources') or []
     if not isinstance(sources, list) or not all(isinstance(value, str) for value in sources):
-        raise ValueError('Invalid Master source list for a security report')
+        raise ValueError('Invalid Panel source list for a security report')
     ipv6 = request.get('ipv6', False)
     if type(ipv6) is not bool:
         raise ValueError('Invalid IPv6 decision for a security report')
@@ -913,7 +913,7 @@ def security_report(request, root=Path('/')):
                                                  # exception; the role decides that, not
                                                  # the port, which stays valid input.
                                                  node_port=3002 if node_port is None else node_port,
-                                                 master_sources=sources,
+                                                 panel_sources=sources,
                                                  ipv6=ipv6), root)),
         ('ssh_protection', 'JAIL_ACTIVE', 'JAIL_NOT_EFFECTIVE',
          lambda: verify_fail2ban(inspect_ssh_ports())),
@@ -955,7 +955,7 @@ def security_report(request, root=Path('/')):
 def report_readiness(report):
     """The same reduction `modules/security_report.py` applies on the Panel.
 
-    It is duplicated here because this helper is streamed to a Worker without
+    It is duplicated here because this helper is streamed to a Node without
     the project tree; `tests/test_security_report.py` compares the two verdicts
     so the copies cannot drift.
     """
@@ -1026,7 +1026,7 @@ if __name__ == '__main__':
             result = verify_firewall(policy, root)
         elif sys.argv[1:] == ['--firewall-policy']:
             request = json.load(sys.stdin)
-            if not isinstance(request, dict) or (set(request) - {'hysteria2'}) != {'role', 'node_port', 'master_sources', 'ipv6'}:
+            if not isinstance(request, dict) or (set(request) - {'hysteria2'}) != {'role', 'node_port', 'panel_sources', 'ipv6'}:
                 raise ValueError('Invalid firewall policy request')
             result = {'status': 'success', 'policy': firewall_policy(ports=inspect_ssh_ports(), **request)}
         elif sys.argv[1:] == ['--configure-fail2ban']:
@@ -1037,13 +1037,13 @@ if __name__ == '__main__':
             result = prepare_dns(state=Path(sys.argv[2]) if len(sys.argv) == 3 else None, policy=dot_policy())
         elif len(sys.argv) == 3 and sys.argv[1] == '--rollback-dns':
             result = rollback_dns_checkpoint(Path(sys.argv[2]))
-        elif sys.argv[1:2] == ['--worker-security-readback'] and len(sys.argv) == 6:
+        elif sys.argv[1:2] == ['--node-security-readback'] and len(sys.argv) == 6:
             port, ipv4, ipv6, policy = sys.argv[2:]
             with open('/proc/net/if_inet6', encoding='ascii') as interfaces:
                 has_ipv6 = bool(interfaces.read().strip())
             report, _ = security_report({
-                'role': 'worker', 'node_port': int(port), 'dot_policy': policy,
-                'master_sources': [value for value in (ipv4, ipv6) if value],
+                'role': 'node', 'node_port': int(port), 'dot_policy': policy,
+                'panel_sources': [value for value in (ipv4, ipv6) if value],
                 'ipv6': has_ipv6,
             })
             print(json.dumps(report))
