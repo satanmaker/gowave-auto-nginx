@@ -118,9 +118,8 @@ Recommended separation:
 Operator/browser ---- HTTPS ---- Panel VPS (Panel-only)
                                   NGINX -> GoWave Panel :3000
                                   Panel -- restricted mTLS :3002 --> Node VPS
-Client --------------------------- TCP :443 ---------------------> Node VPS: NGINX -> Node/Xray
+Client --------------------------- TCP :443 ---------------------> Node VPS: NGINX -> Node/Xray; Cover site
 Client (Hysteria2) --------------- UDP :443 ---------------------> Node VPS: native Xray
-                                                                  Cover site
 ```
 
 On a traffic server, TCP-based client protocols share TCP 443 through NGINX Stream. Hysteria2 uses UDP 443 directly on Xray.
