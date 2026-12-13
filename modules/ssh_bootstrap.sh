@@ -678,7 +678,9 @@ ssh_bootstrap_onboard_one() {
     fi
 
     _ssh_phase "fingerprint"
-    expected=$(printf '%s\n' "$scanned" | ssh_bootstrap_fingerprint)
+    # Here-string, not a pipeline: under `pipefail` and `errexit` a reader that
+    # exits before the scan output is written would abort the step with SIGPIPE.
+    expected=$(ssh_bootstrap_fingerprint <<<"$scanned")
     if [[ -z "$expected" ]]; then
         printf '%s\n' "$(tf wizard.ssh.scan_failed "$host")" >&2
         return 1

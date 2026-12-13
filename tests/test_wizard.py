@@ -4513,7 +4513,8 @@ class TestDiagnosticsRefuseAMismatchedHostKey(unittest.TestCase):
     `wizard_check_ssh_reachable` in the same file refuses a mismatch.
     """
 
-    def run_diagnostics(self, directory, trusted):
+    def run_diagnostics(self, directory, trusted, presented="SHA256:presented",
+                        payload_bytes=0, scan_fails=False):
         write_ssh_keyscan_mock(directory, reachable=("node.example.com",))
         ssh_log = Path(directory) / "ssh-calls"
         marker = Path(directory) / "ssh"
@@ -4525,10 +4526,24 @@ class TestDiagnosticsRefuseAMismatchedHostKey(unittest.TestCase):
         known_hosts = Path(directory) / "known_hosts"
         known_hosts.write_text("", encoding="utf-8")
         # The scan is a read of the network; this case is the decision the probe
-        # makes about the value it returns, so both are pinned here.
+        # makes about the value it returns, so both are pinned here. An empty
+        # `presented` is the scan that came back without a parseable key, and
+        # `payload_bytes` makes the scan answer longer than a pipe buffer.
+        scan = (
+            "return 1"
+            if scan_fails
+            else (
+                f"head -c {payload_bytes} /dev/zero | tr '\\0' 'A'; printf '\\n'"
+                if payload_bytes
+                else f"printf '%s\\n' {shlex.quote('node.example.com ssh-ed25519 AAAA')}"
+            )
+        )
         prototype = (
-            "ssh_bootstrap_scan() { printf 'node.example.com ssh-ed25519 AAAA\\n'; }\n"
-            "ssh_bootstrap_fingerprint() { printf 'SHA256:presented'; }\n"
+            f"ssh_bootstrap_scan() {{ {scan}; }}\n"
+            + (
+                f"ssh_bootstrap_fingerprint() {{ printf '%s' {shlex.quote(presented)}; }}\n"
+                if presented else "ssh_bootstrap_fingerprint() { :; }\n"
+            )
         )
         script = (
             SOURCE_WIZARD
@@ -4560,6 +4575,44 @@ class TestDiagnosticsRefuseAMismatchedHostKey(unittest.TestCase):
         # reads.
         self.assertFalse(ssh_ran, "the probe connected to a host it had just refused")
         self.assertEqual(known_hosts, "", "a known_hosts entry was written for a refused host")
+
+    def test_a_scan_without_a_parseable_key_is_not_connected_to(self):
+        """A trusted value with nothing to compare against is a refusal, not a pass.
+
+        The scan can answer with a banner instead of a key, and
+        `StrictHostKeyChecking=no` would then accept whatever the host presents.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            result, ssh_ran, known_hosts = self.run_diagnostics(
+                directory, trusted="SHA256:trustedvalue", presented="")
+        self.assertIn("no host key to compare", result.stderr)
+        self.assertFalse(ssh_ran, "the probe connected to a host it could not verify")
+        self.assertEqual(known_hosts, "",
+                         "a known_hosts entry was written for an unverified host")
+
+    def test_a_scan_payload_the_reader_leaves_unconsumed_does_not_abort_the_probe(self):
+        """The fingerprint step must survive a write the reader does not finish.
+
+        Measured on CI: the probe printed nothing and opened no connection when
+        the pipeline writer failed with SIGPIPE under `pipefail` and `errexit`.
+        The payload here is larger than a pipe buffer, so a reader that ignores
+        its stdin makes that write fail every time.
+        """
+        with tempfile.TemporaryDirectory() as directory:
+            result, ssh_ran, _known_hosts = self.run_diagnostics(
+                directory, trusted="SHA256:trustedvalue", payload_bytes=200_000)
+        self.assertIn("does not match the trusted", result.stderr)
+        self.assertFalse(ssh_ran, "the probe connected instead of reporting the mismatch")
+
+    def test_a_failed_scan_with_a_trusted_key_does_not_abort_the_probe(self):
+        """The refusal reads the fingerprint even when the scan returned nothing."""
+        with tempfile.TemporaryDirectory() as directory:
+            result, ssh_ran, known_hosts = self.run_diagnostics(
+                directory, trusted="SHA256:trustedvalue", scan_fails=True)
+        self.assertIn("SSH unreachable", result.stdout)
+        self.assertIn("=== End Diagnostics ===", result.stdout)
+        self.assertFalse(ssh_ran, "the probe connected although its scan failed")
+        self.assertEqual(known_hosts, "")
 
     def test_the_probe_keeps_known_hosts_clean_when_it_does_connect(self):
         with tempfile.TemporaryDirectory() as directory:
