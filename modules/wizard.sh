@@ -1109,7 +1109,10 @@ wizard_check_ssh_reachable() {
             continue
         fi
 
-        expected=$(printf '%s\n' "$scanned" | ssh_bootstrap_fingerprint)
+        # A here-string keeps the writer out of a pipeline: a reader that exits
+        # before the write finishes would otherwise fail with SIGPIPE, and
+        # `pipefail` plus `errexit` would abandon the reachability check.
+        expected=$(ssh_bootstrap_fingerprint <<<"$scanned")
         if [[ -z "$expected" ]]; then
             printf '%s\n' "$(t ssh_reach.banner)" >&2
             failed+=("$host")
@@ -2785,10 +2788,11 @@ except Exception as e:
     # 2. Check VPS SSH reachability (unauthenticated scan)
     printf '%s\n' "$(t wizard.diagnostics.ssh_check)"
     local port="${GOWAVE_SSH_PORT:-22}"
-    local scanned
+    # Declared before the scan so the refusal below can read it when the scan
+    # itself failed: an unset value would abort the probe under `nounset`.
+    local scanned fingerprint=""
     if scanned=$(ssh_bootstrap_scan "$host" "$port" 2>/dev/null); then
-        local fingerprint
-        fingerprint=$(printf '%s\n' "$scanned" | ssh_bootstrap_fingerprint)
+        fingerprint=$(ssh_bootstrap_fingerprint <<<"$scanned")
         if [[ -n "$fingerprint" ]]; then
             ssh_answered=1
             printf '%s\n' "$(tf wizard.diagnostics.ssh_ok "$host" "$fingerprint")"
@@ -2807,7 +2811,11 @@ except Exception as e:
     # state" and left a trusted entry behind.
     printf '%s\n' "$(t wizard.diagnostics.vps_check)"
     local trusted_fingerprint="${GOWAVE_SSH_FINGERPRINT:-}"
-    if [[ -n "$trusted_fingerprint" && -n "$fingerprint" && "$fingerprint" != "$trusted_fingerprint" ]]; then
+    if [[ -n "$trusted_fingerprint" && -z "$fingerprint" ]]; then
+        # Nothing to compare the trusted value with: `StrictHostKeyChecking=no`
+        # would accept whatever key this host presents, so the probe refuses.
+        printf '%s\n' "$(tf wizard.diagnostics.ssh_unverified "$host" "$trusted_fingerprint")" >&2
+    elif [[ -n "$trusted_fingerprint" && "$fingerprint" != "$trusted_fingerprint" ]]; then
         printf '%s\n' "$(tf wizard.diagnostics.ssh_mismatch "$host" "$trusted_fingerprint")" >&2
     elif ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=no \
         -o UserKnownHostsFile=/dev/null -p "$port" "root@$host" 'true' 2>/dev/null; then
