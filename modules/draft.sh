@@ -110,6 +110,7 @@ draft_plan_document() {
             "${GOWAVE_PLAN_NODE_NAMES[$i]:-}"
             "${GOWAVE_PLAN_NODE_REALITY[$i]:-}"
             "${GOWAVE_PLAN_NODE_VISION[$i]:-}"
+            "${GOWAVE_PLAN_NODE_SERVER_ROUTING[$i]:-}"
         )
     done
     python3 - \
@@ -118,12 +119,13 @@ draft_plan_document() {
         "${GOWAVE_PLAN_PANEL_NAME:-}" "${GOWAVE_PLAN_REALITY_NAME:-}" "${GOWAVE_PLAN_VISION_NAME:-}" \
         "${GOWAVE_PLAN_COVER_DOMAIN:-}" "${GOWAVE_PLAN_COVER_WWW:-}" "${GOWAVE_PLAN_EMAIL:-}" \
         "${GOWAVE_PLAN_SHARED_DOMAIN:-}" "${GOWAVE_PLAN_ROUTING_PRESET:-}" \
+        "${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-}" \
         "${node_arguments[@]}" <<'PY'
 import json
 import sys
 
 (kind, topology, language, revision, panel, reality, vision, cover,
- cover_www, email, shared_domain, routing_preset, *nodes) = sys.argv[1:]
+ cover_www, email, shared_domain, routing_preset, server_routing_preset, *nodes) = sys.argv[1:]
 
 # The wizard names the scheme the operator chose; the schema names the topology
 # the installer runs. `all-in-one` and `aio` are the same plan, and a draft that
@@ -154,16 +156,19 @@ if shared_domain in ('yes', 'no'):
     answers['shared_domain'] = shared_domain
 if routing_preset:
     answers['routing_preset'] = routing_preset
+if server_routing_preset and topology != 'panel-only':
+    answers['server_routing_preset'] = server_routing_preset
 
 collection = {}
-for position in range(0, len(nodes), 3):
-    name, node_reality, node_vision = nodes[position:position + 3]
+for position in range(0, len(nodes), 4):
+    name, node_reality, node_vision, node_server_routing = nodes[position:position + 4]
     node = {}
     for key, value in (('primary_domain', name),
-                       ('reality_domain', node_reality), ('vision_domain', node_vision)):
+                       ('reality_domain', node_reality), ('vision_domain', node_vision),
+                       ('server_routing_preset', node_server_routing)):
         if present(value):
             node[key] = value
-    collection['node-%d' % (position // 3 + 1)] = node
+    collection['node-%d' % (position // 4 + 1)] = node
 
 json.dump({
     'kind': kind,
@@ -251,16 +256,17 @@ for key in ("primary_domain", "reality_domain", "vision_domain", "cover_domain",
         print("answer\t%s\t%s" % (key, value(answers[key])))
 if "cover_www" in answers:
     print("answer\tcover_www\t" + ("yes" if answers["cover_www"] else "no"))
-for key in ("shared_domain", "routing_preset"):
+for key in ("shared_domain", "routing_preset", "server_routing_preset"):
     if key in answers:
         print("answer\t%s\t%s" % (key, value(answers[key])))
 for identity in sorted(document["nodes"], key=lambda item: int(item.split("-")[1])):
     node = document["nodes"][identity]
-    print("node\t%s\t%s\t%s\t%s" % (
+    print("node\t%s\t%s\t%s\t%s\t%s" % (
         identity.split("-")[1],
         value(node.get("primary_domain")),
         value(node.get("reality_domain")),
         value(node.get("vision_domain")),
+        value(node.get("server_routing_preset")),
     ))
 '
 }
@@ -278,6 +284,7 @@ draft_restore() {
     GOWAVE_PLAN_NODE_NAMES=()
     GOWAVE_PLAN_NODE_REALITY=()
     GOWAVE_PLAN_NODE_VISION=()
+    GOWAVE_PLAN_NODE_SERVER_ROUTING=()
     GOWAVE_PLAN_NODE_KEYS=()
     while IFS= read -r line; do
         [[ -z "$line" ]] && continue
@@ -301,6 +308,7 @@ draft_restore() {
                         GOWAVE_PLAN_SHARED_ANSWERED=1
                         ;;
                     routing_preset) GOWAVE_PLAN_ROUTING_PRESET="${fields[2]}" ;;
+                    server_routing_preset) GOWAVE_PLAN_SERVER_ROUTING_PRESET="${fields[2]}" ;;
                 esac
                 ;;
             node)
@@ -312,6 +320,7 @@ draft_restore() {
                 GOWAVE_PLAN_NODE_NAMES[index]=$(_draft_blank "${fields[2]}")
                 GOWAVE_PLAN_NODE_REALITY[index]=$(_draft_blank "${fields[3]}")
                 GOWAVE_PLAN_NODE_VISION[index]=$(_draft_blank "${fields[4]}")
+                GOWAVE_PLAN_NODE_SERVER_ROUTING[index]=$(_draft_blank "${fields[5]:--}")
                 GOWAVE_PLAN_NODE_COUNT="${fields[1]}"
                 ;;
         esac

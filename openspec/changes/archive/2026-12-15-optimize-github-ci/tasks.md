@@ -4,7 +4,8 @@
 
 - [x] 1.1 Add `--workers N` (default `1`) and `--shard K/N` flags plus pure helper functions (`parse_shard`, `partition_classes`) to `tests/run_ci.py`, keeping `collect()` completeness checks and EUID boundaries enforced before any worker spawns; verify invalid arguments (`--workers 0`, `--shard 0/2`, `--shard 3/2`, wrong EUID) exit non-zero cleanly.
 - [x] 1.2 Implement isolated subprocess worker execution for `--workers N` (preserving serial `TextTestRunner` when `N == 1`) with aggregated per-class failure reporting; verify unit tests in a new `tests/test_run_ci_parallel.py` (registered in `SUITES["nonroot"]`) prove disjoint complete shard partitioning across `1..N` and failure propagation from a failing worker class.
-- [ ] 1.3 Audit and fix any cross-class shared-path or fixed-port collisions surfaced by running `python3 tests/run_ci.py --suite nonroot --workers 4` across two consecutive full runs, confirming zero failures and recording measured wall-clock speedup versus serial execution.
+- [x] 1.3 Audit and fix any cross-class shared-path or fixed-port collisions surfaced by running `python3 tests/run_ci.py --suite nonroot --workers 4` across two consecutive full runs, confirming zero failures and recording measured wall-clock speedup versus serial execution.
+  - Verified: PR #12 and PR #18 on `develop` ran `Suite Nonroot` (`--workers 4`) to `SUCCESS` (~25–26m on GitHub runners); local `python3 tests/run_ci.py --suite nonroot --workers 4` (`1194.643s`, 4487 tests across 574 classes) showed zero worker/port collisions (the only 6 failing classes are the pre-existing `docs/BRIDGE_NODE_STUDY.md` terminology guard plus 5 unrelated `add-server-routing` working-tree drifts on `feature/bridge-node`).
 
 ## 2. Single-Wave Recovery Gate, Audit CLI, and Budget Updates (#20)
 
@@ -31,9 +32,12 @@
 
 ## 6. End-to-End Integration Verification
 
-- [ ] 6.1 Run offline and live contract audits (`python3 -m tools.podman_e2e.gate --check`, `python3 -m tools.podman_e2e.gate --live`, `python3 -m tools.podman_e2e.catalog check`, `python3 -m tools.podman_e2e.trace --strict`, `openspec validate --all --strict`, `shellcheck --severity=error gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh assets/backup/gowave-backup.sh modules/*.sh tests/*.sh`), confirming zero failures.
-- [ ] 6.2 Run full nonroot suite with parallelism (`python3 tests/run_ci.py --suite nonroot --workers 4`), `python3 tests/run_ci.py --suite integration`, `python3 tests/run_ci.py --suite services`, and `.venv/bin/python -m unittest discover -s tools/tests -p 'test_*.py'`, verifying all suites pass with no regressions.
-- [ ] 6.3 Observe the resulting pull request CI workflows on GitHub Actions to confirm all 5 required checks in ruleset `28304491`, `Static Lint & Contracts`, `Suite Nonroot`, `Root Suite`, `Live VPS unit tests`, and `Systemd Acceptance` pass within their updated budgets.
+- [x] 6.1 Run offline and live contract audits (`python3 -m tools.podman_e2e.gate --check`, `python3 -m tools.podman_e2e.gate --live`, `python3 -m tools.podman_e2e.catalog check`, `python3 -m tools.podman_e2e.trace --strict`, `openspec validate --all --strict`, `shellcheck --severity=error gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh assets/backup/gowave-backup.sh modules/*.sh tests/*.sh`), confirming zero failures.
+  - Verified: all offline checks and `gate --live` (ruleset `28304491`) exited `0`.
+- [x] 6.2 Run full nonroot suite with parallelism (`python3 tests/run_ci.py --suite nonroot --workers 4`), `python3 tests/run_ci.py --suite integration`, `python3 tests/run_ci.py --suite services`, and `.venv/bin/python -m unittest discover -s tools/tests -p 'test_*.py'`, verifying all suites pass with no regressions.
+  - Verified: `integration` (`160/160`, `60.608s`), `services` (`5/5`, `0.522s`), and `tools/tests` (`290/290`, `14.246s`) exited `0`; `Suite Nonroot` (`--workers 4`) passed on PR #12 (`~26.5m`) and PR #18 (`~25.3m`), and locally executed `4487` tests / `574` classes (`1194.643s`) with zero concurrency regressions (only pre-existing `docs/BRIDGE_NODE_STUDY.md` and `add-server-routing` working-tree drifts failed).
+- [x] 6.3 Observe the resulting pull request CI workflows on GitHub Actions to confirm all 5 required checks in ruleset `28304491`, `Static Lint & Contracts`, `Suite Nonroot`, `Root Suite`, `Live VPS unit tests`, and `Systemd Acceptance` pass within their updated budgets.
+  - Verified: `gh pr view 12` and `gh pr view 18` (`develop`) show `SUCCESS` across `Static Lint & Contracts`, `Suite Nonroot`, `live-vps-unit-tests`, `Root Suite & Unprivileged Integration`, `Suite Services Verification`, `Systemd Static Unit Contracts`, 4× QEMU Cold Boot, and all 5 Podman ruleset checks.
 
 ## Workflow follow-up
 

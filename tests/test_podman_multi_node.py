@@ -6066,7 +6066,16 @@ class TestBackupCase(unittest.TestCase):
         paths = _BACKUP_NODE_PATHS + ("opt/gowave-node/gowave-node",)
         with self.assertRaises(AssertionError) as caught:
             self.run_case(podman=_BackupPodman(facts={"node": _node_facts(paths=paths)}))
-        self.assertIn("credentials-only", str(caught.exception))
+        self.assertIn("allowlist", str(caught.exception))
+
+    def test_a_node_archive_with_allowlisted_geodata_and_manifest_passes(self):
+        paths = _BACKUP_NODE_PATHS + (
+            "opt/gowave-node/geosite.dat",
+            "opt/gowave-node/geoip.dat",
+            "opt/gowave-node/geodata-manifest.json",
+        )
+        evidence = self.run_case(podman=_BackupPodman(facts={"node": _node_facts(paths=paths)}))
+        self.assertEqual(sorted(evidence["roles"]["node"]["members"]), sorted(paths))
 
     def test_a_node_archive_without_its_secret_fails_the_case(self):
         with self.assertRaises(AssertionError) as caught:

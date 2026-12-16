@@ -50,6 +50,7 @@ GOWAVE_PLAN_NODE_COUNT=0
 GOWAVE_PLAN_NODE_NAMES=()
 GOWAVE_PLAN_NODE_REALITY=()
 GOWAVE_PLAN_NODE_VISION=()
+GOWAVE_PLAN_NODE_SERVER_ROUTING=()
 # The draft identity each planned node was reviewed under. It travels beside
 # the other node arrays because a node held out of a resumed batch compacts
 # them: a key derived from the remaining position would name a sibling.
@@ -73,10 +74,12 @@ GOWAVE_PLAN_UNRESOLVED=()
 # file is sourced by every entrypoint: a bare assignment would overwrite the
 # value an acceptance run hands in through the environment.
 GOWAVE_PLAN_ROUTING_PRESET="${GOWAVE_PLAN_ROUTING_PRESET:-}"
+GOWAVE_PLAN_SERVER_ROUTING_PRESET="${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-}"
 
 wizard_reset_plan() {
     GOWAVE_PLAN_VARIANT=""
     GOWAVE_PLAN_ROUTING_PRESET=""
+    GOWAVE_PLAN_SERVER_ROUTING_PRESET=""
     GOWAVE_PLAN_SHARED_DOMAIN="no"
     GOWAVE_PLAN_SHARED_CONFIRMED_COUNT=""
     GOWAVE_PLAN_SHARED_CONFIRMED_SCOPE=""
@@ -91,6 +94,7 @@ wizard_reset_plan() {
     GOWAVE_PLAN_NODE_NAMES=()
     GOWAVE_PLAN_NODE_REALITY=()
     GOWAVE_PLAN_NODE_VISION=()
+    GOWAVE_PLAN_NODE_SERVER_ROUTING=()
     GOWAVE_PLAN_NODE_KEYS=()
     GOWAVE_PLAN_LOCAL_LABEL=""
     GOWAVE_PLAN_NODE_LABELS=()
@@ -694,6 +698,78 @@ wizard_read_routing_preset() {
     done
 }
 
+# Shared server-side local bypass preset catalog, reader, and summary.
+# Reused by both the installation/add-node wizard and the interactive `r` menu
+# so both flows validate identical choices and display identical consequences.
+_wizard_server_routing_table() {
+    printf '%s\t%s\n' "off" "wizard.server_routing.option_off"
+    printf '%s\t%s\n' "RU" "wizard.server_routing.option_ru"
+    printf '%s\t%s\n' "CN" "wizard.server_routing.option_cn"
+    printf '%s\t%s\n' "IR" "wizard.server_routing.option_ir"
+}
+
+wizard_normalize_server_routing_preset() {
+    local raw="${1:-}"
+    case "${raw^^}" in
+        1|OFF) printf 'off' ;;
+        2|RU) printf 'RU' ;;
+        3|CN) printf 'CN' ;;
+        4|IR) printf 'IR' ;;
+        *) return 1 ;;
+    esac
+}
+
+wizard_read_server_routing_preset() {
+    local target_label="${1:-node}" current="${2:-off}"
+    local answer="" value="" key="" normalized="" count=0
+    local -a keys=()
+    if ! current=$(wizard_normalize_server_routing_preset "$current"); then
+        current="off"
+    fi
+    while IFS=$'\t' read -r value key; do
+        keys+=("$key")
+    done < <(_wizard_server_routing_table)
+    count=${#keys[@]}
+    printf '%s\n' "$(tf wizard.server_routing.intro "$target_label")" >&2
+    for key in "${keys[@]}"; do
+        printf '%s\n' "$(t "$key")" >&2
+    done
+    while true; do
+        if ! answer=$(_wizard_prompt_read "$(tf wizard.server_routing.prompt "$count" "$current")"); then
+            printf '%s' "$current"
+            return 0
+        fi
+        if [[ -z "$answer" ]]; then
+            printf '%s' "$current"
+            return 0
+        fi
+        if normalized=$(wizard_normalize_server_routing_preset "$answer"); then
+            printf '%s' "$normalized"
+            return 0
+        fi
+        printf '%s\n' "$(tf wizard.server_routing.invalid "$count")" >&2
+    done
+}
+
+wizard_server_routing_summary() {
+    local preset="${1:-off}" target_label="${2:-node}" normalized=""
+    if ! normalized=$(wizard_normalize_server_routing_preset "$preset"); then
+        normalized="off"
+    fi
+    case "$normalized" in
+        RU) printf '%s\n' "$(tf wizard.server_routing.summary_ru "$target_label")" ;;
+        CN) printf '%s\n' "$(tf wizard.server_routing.summary_cn "$target_label")" ;;
+        IR) printf '%s\n' "$(tf wizard.server_routing.summary_ir "$target_label")" ;;
+        *)  printf '%s\n' "$(tf wizard.server_routing.summary_off "$target_label")" ;;
+    esac
+    printf '%s\n' "$(t wizard.server_routing.summary_exit_note)"
+    printf '%s\n' "$(t wizard.server_routing.summary_cascade_scope)"
+    printf '%s\n' "$(t wizard.server_routing.summary_ads_note)"
+    if [[ "$normalized" != "off" ]]; then
+        printf '%s\n' "$(t routing.warn.sni_spoof)"
+    fi
+}
+
 # Registers one host. Validates the whole set before assigning anything, so a
 # rejected reality name leaves the plan exactly as it was.
 wizard_register_host() {
@@ -1206,6 +1282,12 @@ wizard_plan_summary() {
         printf '%s\n' "$(t wizard.plan.separate)"
     fi
     printf '%s\n' "$(wizard_routing_plan_line)"
+    if [[ "$GOWAVE_PLAN_VARIANT" != "panel-only" ]]; then
+        wizard_server_routing_summary "${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-off}" "$(t wizard.owner.local_node)"
+    fi
+    for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
+        wizard_server_routing_summary "${GOWAVE_PLAN_NODE_SERVER_ROUTING[$i]:-off}" "${GOWAVE_PLAN_NODE_NAMES[$i]}"
+    done
 }
 
 # What the chosen preset does per family, as one plan line.
@@ -1426,6 +1508,10 @@ wizard_collect_plan() {
         GOWAVE_PLAN_EMAIL=$(wizard_read_email) || return 1
         draft_save_plan || true
     fi
+    if [[ "$GOWAVE_PLAN_VARIANT" != "panel-only" && -z "${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-}" && -t 0 ]]; then
+        GOWAVE_PLAN_SERVER_ROUTING_PRESET=$(wizard_read_server_routing_preset "$(t wizard.owner.local_node)" "off") || return 1
+        draft_save_plan || true
+    fi
 
     # A Panel-only host has no local node, so its nodes are the whole traffic
     # plane; only the All-in-One variant ends at the local host.
@@ -1435,7 +1521,7 @@ wizard_collect_plan() {
             draft_save_plan || true
         fi
         for ((i = 1; i <= GOWAVE_PLAN_NODE_COUNT; i++)); do
-            local node_name node_reality node_vision=""
+            local node_name node_reality node_vision="" node_sr=""
             # A node the draft already holds is not asked again; a node the
             # interruption never reached is asked whole. The two answers of one
             # card are saved together, so the saved count is the whole card.
@@ -1450,6 +1536,10 @@ wizard_collect_plan() {
                 if ! wizard_register_host node "$node_name" "$node_reality" "$node_vision"; then
                     return 1
                 fi
+            fi
+            if [[ -z "${GOWAVE_PLAN_NODE_SERVER_ROUTING[$((i - 1))]:-}" && -t 0 ]]; then
+                node_sr=$(wizard_read_server_routing_preset "${GOWAVE_PLAN_NODE_NAMES[$((i - 1))]}" "off") || return 1
+                GOWAVE_PLAN_NODE_SERVER_ROUTING[$((i - 1))]="$node_sr"
             fi
             draft_save_plan || true
         done
@@ -1500,10 +1590,12 @@ _wizard_review_value() {
         vision_domain) printf '%s' "${GOWAVE_PLAN_VISION_NAME:-}" ;;
         email) printf '%s' "$GOWAVE_PLAN_EMAIL" ;;
         shared_domain) printf '%s' "$GOWAVE_PLAN_SHARED_DOMAIN" ;;
+        server_routing_preset) printf '%s' "${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-off}" ;;
         node_count) printf '%s' "$GOWAVE_PLAN_NODE_COUNT" ;;
         node_name_*) printf '%s' "${GOWAVE_PLAN_NODE_NAMES[${field#node_name_}]}" ;;
         node_reality_*) printf '%s' "${GOWAVE_PLAN_NODE_REALITY[${field#node_reality_}]}" ;;
         node_vision_*) printf '%s' "${GOWAVE_PLAN_NODE_VISION[${field#node_vision_}]:-}" ;;
+        node_server_routing_*) printf '%s' "${GOWAVE_PLAN_NODE_SERVER_ROUTING[${field#node_server_routing_}]:-off}" ;;
     esac
 }
 
@@ -1511,7 +1603,7 @@ _wizard_review_value() {
 _wizard_review_label() {
     local field="$1" index=0
     case "$field" in
-        node_name_*|node_reality_*|node_vision_*)
+        node_name_*|node_reality_*|node_vision_*|node_server_routing_*)
             index=$(( ${field##*_} + 1 ))
             ;;
     esac
@@ -1524,10 +1616,12 @@ _wizard_review_label() {
         vision_domain) t plan_review.field.vision_domain ;;
         email) t plan_review.field.email ;;
         shared_domain) t plan_review.field.shared_domain ;;
+        server_routing_preset) t plan_review.field.server_routing_preset ;;
         node_count) t plan_review.field.node_count ;;
         node_name_*) tf plan_review.field.node_name "$index" ;;
         node_reality_*) tf plan_review.field.node_reality "$index" ;;
         node_vision_*) tf plan_review.field.node_vision "$index" ;;
+        node_server_routing_*) tf plan_review.field.node_server_routing "$index" ;;
     esac
 }
 
@@ -1663,6 +1757,16 @@ _wizard_review_apply() {
             esac
             GOWAVE_PLAN_SHARED_DOMAIN="$new_value"
             ;;
+        server_routing_preset)
+            if [[ "$GOWAVE_PLAN_VARIANT" == "panel-only" ]]; then
+                return 1
+            fi
+            if ! new_value=$(wizard_normalize_server_routing_preset "$new_value"); then
+                printf '%s\n' "$(tf wizard.server_routing.invalid 4)" >&2
+                return 1
+            fi
+            GOWAVE_PLAN_SERVER_ROUTING_PRESET="$new_value"
+            ;;
         node_count)
             if ! [[ "$new_value" =~ ^[0-9]+$ ]] || (( 10#$new_value < 1 )); then
                 printf '%s\n' "$(t wizard.nodes.invalid)" >&2
@@ -1699,6 +1803,7 @@ _wizard_review_apply() {
                 GOWAVE_PLAN_NODE_NAMES=("${GOWAVE_PLAN_NODE_NAMES[@]:0:new_value}")
                 GOWAVE_PLAN_NODE_REALITY=("${GOWAVE_PLAN_NODE_REALITY[@]:0:new_value}")
                 GOWAVE_PLAN_NODE_VISION=("${GOWAVE_PLAN_NODE_VISION[@]:0:new_value}")
+                GOWAVE_PLAN_NODE_SERVER_ROUTING=("${GOWAVE_PLAN_NODE_SERVER_ROUTING[@]:0:new_value}")
             fi
             GOWAVE_PLAN_NODE_COUNT="$new_value"
             ;;
@@ -1740,6 +1845,14 @@ _wizard_review_apply() {
                 return 1
             fi
             GOWAVE_PLAN_NODE_VISION[$node_idx]="$new_value"
+            ;;
+        node_server_routing_*)
+            node_idx="${field#node_server_routing_}"
+            if ! new_value=$(wizard_normalize_server_routing_preset "$new_value"); then
+                printf '%s\n' "$(tf wizard.server_routing.invalid 4)" >&2
+                return 1
+            fi
+            GOWAVE_PLAN_NODE_SERVER_ROUTING[$node_idx]="$new_value"
             ;;
     esac
     return 0
@@ -1804,6 +1917,9 @@ wizard_review_plan() {
     local choice index
     local -a panel_keys=(variant panel_domain reality_domain vision_domain)
     panel_keys+=(email shared_domain node_count cover_domain cover_www)
+    if [[ "$GOWAVE_PLAN_VARIANT" != "panel-only" ]]; then
+        panel_keys+=(server_routing_preset)
+    fi
     while true; do
         printf '\n%s\n' "$(t plan_review.title)"
         wizard_plan_summary
@@ -1840,7 +1956,7 @@ wizard_review_plan() {
                 if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 3 && choice - 3 < GOWAVE_PLAN_NODE_COUNT )); then
                     index=$((choice - 3))
                     _wizard_review_edit_group "$(tf plan_review.node_title "$((index + 1))")" \
-                        "node_name_$index" "node_reality_$index" "node_vision_$index" || return 1
+                        "node_name_$index" "node_reality_$index" "node_vision_$index" "node_server_routing_$index" || return 1
                     draft_save_plan || true
                 else
                     printf '%s\n' "$(t plan_review.invalid_choice)" >&2
@@ -1859,10 +1975,12 @@ wizard_apply_plan() {
     case "$GOWAVE_PLAN_VARIANT" in
         panel-only)
             GOWAVE_INSTALL_MODE="panel-only"
+            GOWAVE_SERVER_ROUTING_PRESET=""
             GOWAVE_INSTALL_POSITIONAL=("$GOWAVE_PLAN_PANEL_NAME" "$GOWAVE_PLAN_REALITY_NAME" "$GOWAVE_PLAN_EMAIL")
             ;;
         all-in-one|multi-node)
             GOWAVE_INSTALL_MODE="all-in-one"
+            GOWAVE_SERVER_ROUTING_PRESET="${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-}"
             GOWAVE_INSTALL_POSITIONAL=("$GOWAVE_PLAN_PANEL_NAME" "$GOWAVE_PLAN_REALITY_NAME" "$GOWAVE_PLAN_EMAIL" "$GOWAVE_PLAN_VISION_NAME")
             ;;
         *)
@@ -2176,7 +2294,8 @@ wizard_onboard_nodes() {
                     ;;
             esac
         fi
-        if ! _wizard_onboard_record record "$host" "$reality" "$vision" "$label" "" \
+        if ! GOWAVE_NODE_SERVER_ROUTING_PRESET="${GOWAVE_PLAN_NODE_SERVER_ROUTING[$i]:-}" \
+            _wizard_onboard_record record "$host" "$reality" "$vision" "$label" "" \
             "$panel_address" "$identity_key"; then
             : # the record carries the outcome; the failing status is not needed here
         fi

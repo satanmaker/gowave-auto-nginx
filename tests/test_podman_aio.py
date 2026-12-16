@@ -5201,6 +5201,10 @@ class TestAcmeOutageCase(unittest.TestCase):
             f"{aio.ACME_LINEAGE_DIR}/{aio.PANEL_DOMAIN}/fullchain.pem", "0C2D", silent,
         )
         attempt["live_after"] = dict(attempt["live_before_renewal"])
+        attempt["archive_before_renewal"] = list(attempt["archive"]) + [
+            {"path": f"{aio.ACME_ARCHIVE_DIR}/{aio.PANEL_DOMAIN}/cert2.pem", "sha256": "c" * 64},
+        ]
+        attempt["archive_after"] = list(attempt["archive_before_renewal"])
         attempt["renewal"]["attempts"] = [
             {"attempt": 1, "returncode": 0, "challenged": False, "serial_before": "0A1B"},
             {"attempt": 2, "returncode": 1, "challenged": True, "serial_before": "0C2D"},

@@ -3,6 +3,8 @@
 Adheres strictly to API_CONTRACTS.md and Section 2 of design.md.
 """
 import base64
+import copy
+import ipaddress
 import json
 import os
 from pathlib import Path
@@ -25,6 +27,637 @@ XRAY_ASSETS_DIR = REPO_ROOT / "assets" / "xray"
 # only send the hybrid share when the proxy carries support-x25519mlkem768,
 # which GoWave emits from the Host record flag mihomoX25519.
 REALITY_MLKEM_MIN_XRAY_VERSION = (26, 9, 9)
+
+DEFAULT_GEODATA_SOURCE = "Loyalsoldier/v2ray-rules-dat"
+PINNED_GEODATA_RELEASE = "202612142204"
+PINNED_GEOSITE_SHA256 = "338ee3a952623c7e8d62e59ee1076bb43f645a124fac749a8e0e66d8687ba196"
+PINNED_GEOIP_SHA256 = "51f2d65dc6427334235b09e1477963c087241d25f0c16bbf9da744d1f4b51013"
+ADS_BLOCK_DOMAIN_RULE = "geosite:category-ads-all"
+DEFAULT_GEODATA_CRON = "@every 15m"
+
+MANDATORY_BLOCK_IPS = (
+    "127.0.0.0/8",
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "169.254.0.0/16",
+    "100.64.0.0/10",
+    "::1/128",
+    "fc00::/7",
+    "fe80::/10",
+)
+
+SERVER_ROUTING_LIST_KEYS = (
+    "directDomains",
+    "directIps",
+    "blockDomains",
+    "blockIps",
+)
+MAX_SERVER_ROUTING_RULES_FILE_BYTES = 1024 * 1024
+MAX_SERVER_ROUTING_RULES = 10000
+
+SERVER_ROUTING_PRESETS = {
+    "off": {
+        "domains": (),
+        "ips": (),
+        "geosite": (),
+        "geoip": (),
+    },
+    "RU": {
+        "domains": (
+            "domain:ru",
+            "domain:su",
+            "domain:xn--p1ai",
+            "domain:xn--p1acf",
+            "domain:xn--80asehdb",
+            "domain:xn--c1avg",
+            "domain:xn--80aswg",
+            "domain:xn--80adxhks",
+            "domain:moscow",
+            "domain:xn--d1acj3b",
+            "geosite:category-ru",
+        ),
+        "ips": ("geoip:ru",),
+        "geosite": ("category-ru",),
+        "geoip": ("ru",),
+    },
+    "CN": {
+        "domains": ("geosite:cn",),
+        "ips": ("geoip:cn",),
+        "geosite": ("cn",),
+        "geoip": ("cn",),
+    },
+    "IR": {
+        "domains": ("domain:ir", "geosite:category-ir"),
+        "ips": ("geoip:ir",),
+        "geosite": ("category-ir",),
+        "geoip": ("ir",),
+    },
+}
+
+_DOMAIN_LABEL_RE = re.compile(r"^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+_SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+_API_INBOUND_TAGS = frozenset({"api", "GOWAVE_NODE_API_INBOUND"})
+_API_OUTBOUND_TAGS = frozenset({"api", "GOWAVE_NODE_API"})
+
+SERVER_ROUTING_STATE_VERSION = 1
+SERVER_ROUTING_STATE_FIELDS = frozenset({
+    "version",
+    "preset",
+    "directDomains",
+    "directIps",
+    "blockDomains",
+    "blockIps",
+    "profileUuid",
+    "geodataSource",
+    "geodataRelease",
+    "geodataPublishedAt",
+    "geositeSha256",
+    "geoipSha256",
+})
+
+
+class ServerRoutingValidationError(ValueError):
+    """Raised when server routing preset, rule, or rules-file input fails validation."""
+
+
+def _dedup_preserve_order(items):
+    """Return a list of unique items preserving their first-seen order."""
+    seen = set()
+    result = []
+    for item in items:
+        if item not in seen:
+            seen.add(item)
+            result.append(item)
+    return result
+
+
+def validate_server_routing_preset(preset):
+    """Validate an exact geographic whitelist preset name."""
+    if not isinstance(preset, str) or preset not in SERVER_ROUTING_PRESETS:
+        supported = ", ".join(SERVER_ROUTING_PRESETS)
+        raise ServerRoutingValidationError(
+            f"Unsupported server routing preset {preset!r}; expected one of: {supported}"
+        )
+    return preset
+
+
+def validate_custom_domain_rule(raw):
+    """Validate and canonicalize a custom domain rule (`domain:<name>` or `full:<name>`)."""
+    if not isinstance(raw, str) or not raw:
+        raise ServerRoutingValidationError("Domain rule must be a non-empty string")
+    if any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in raw):
+        raise ServerRoutingValidationError(f"Domain rule contains whitespace or control characters: {raw!r}")
+    prefix, sep, rest = raw.partition(":")
+    if sep != ":" or prefix not in ("domain", "full") or not rest:
+        raise ServerRoutingValidationError(
+            f"Domain rule {raw!r} must begin with 'domain:' or 'full:'"
+        )
+    if any(ch in rest for ch in (":", "/", "?", "#", "@", "*", "\\")):
+        raise ServerRoutingValidationError(f"Domain rule {raw!r} contains disallowed URL, port, or wildcard syntax")
+    if rest.endswith("."):
+        rest = rest[:-1]
+    if not rest or rest.startswith(".") or rest.endswith(".") or ".." in rest:
+        raise ServerRoutingValidationError(f"Domain rule {raw!r} has an empty or invalid label")
+
+    ascii_labels = []
+    for label in rest.split("."):
+        lowered = label.lower()
+        if not lowered:
+            raise ServerRoutingValidationError(f"Domain rule {raw!r} contains an empty label")
+        if not lowered.isascii():
+            try:
+                lowered = lowered.encode("idna").decode("ascii").lower()
+            except UnicodeError as exc:
+                raise ServerRoutingValidationError(f"Domain rule {raw!r} has invalid IDN syntax") from exc
+        if not _DOMAIN_LABEL_RE.fullmatch(lowered):
+            raise ServerRoutingValidationError(f"Domain rule {raw!r} contains invalid DNS label {lowered!r}")
+        ascii_labels.append(lowered)
+
+    canonical_name = ".".join(ascii_labels)
+    if len(canonical_name) > 253:
+        raise ServerRoutingValidationError(f"Domain rule {raw!r} exceeds 253 ASCII characters")
+    try:
+        ipaddress.ip_address(canonical_name)
+    except ValueError:
+        pass
+    else:
+        raise ServerRoutingValidationError(f"Domain rule {raw!r} must not be an IP address")
+    return f"{prefix}:{canonical_name}"
+
+
+def validate_custom_ip_rule(raw):
+    """Validate and canonicalize an IPv4/IPv6 literal or CIDR block."""
+    if not isinstance(raw, str) or not raw:
+        raise ServerRoutingValidationError("IP rule must be a non-empty string")
+    if any(ord(ch) <= 0x20 or ord(ch) == 0x7F for ch in raw) or "%" in raw:
+        raise ServerRoutingValidationError(f"IP rule contains invalid whitespace, control, or zone characters: {raw!r}")
+    try:
+        if "/" in raw:
+            return str(ipaddress.ip_network(raw, strict=True))
+        addr = ipaddress.ip_address(raw)
+        return str(ipaddress.ip_network(f"{addr}/{addr.max_prefixlen}", strict=True))
+    except ValueError as exc:
+        raise ServerRoutingValidationError(f"Invalid IP or CIDR rule {raw!r}: {exc}") from exc
+
+
+def normalize_server_routing_policy(policy=None):
+    """Validate, canonicalize, and deduplicate a node server routing policy."""
+    if policy is None:
+        policy = {}
+    if not isinstance(policy, dict):
+        raise ServerRoutingValidationError("Server routing policy must be a JSON object")
+    preset = validate_server_routing_preset(policy.get("preset", "off"))
+
+    normalized = {"preset": preset}
+    total_count = 0
+    for key in SERVER_ROUTING_LIST_KEYS:
+        raw_list = policy.get(key, [])
+        if not isinstance(raw_list, list):
+            raise ServerRoutingValidationError(f"Policy field {key!r} must be a list of strings")
+        validator = validate_custom_domain_rule if key.endswith("Domains") else validate_custom_ip_rule
+        validated_items = []
+        for item in raw_list:
+            total_count += 1
+            if total_count > MAX_SERVER_ROUTING_RULES:
+                raise ServerRoutingValidationError(
+                    f"Server routing policy exceeds {MAX_SERVER_ROUTING_RULES} custom rule entries"
+                )
+            validated_items.append(validator(item))
+        normalized[key] = _dedup_preserve_order(validated_items)
+    return normalized
+
+
+def load_server_routing_rules_file(path, existing=None):
+    """Safely load, validate, and merge a `--rules-file` JSON document."""
+    base = normalize_server_routing_policy(existing) if existing is not None else {
+        "preset": "off",
+        **{key: [] for key in SERVER_ROUTING_LIST_KEYS},
+    }
+    try:
+        fd = os.open(str(path), os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError as exc:
+        raise ServerRoutingValidationError(f"Cannot open rules file {path!r}: {exc}") from exc
+
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ServerRoutingValidationError(f"Rules file {path!r} must be a regular file")
+        if st.st_size > MAX_SERVER_ROUTING_RULES_FILE_BYTES:
+            raise ServerRoutingValidationError(
+                f"Rules file {path!r} exceeds {MAX_SERVER_ROUTING_RULES_FILE_BYTES} bytes"
+            )
+        stream = os.fdopen(fd, "rb")
+        fd = -1
+        with stream as handle:
+            raw_bytes = handle.read(MAX_SERVER_ROUTING_RULES_FILE_BYTES + 1)
+    finally:
+        if fd >= 0:
+            os.close(fd)
+
+    if len(raw_bytes) > MAX_SERVER_ROUTING_RULES_FILE_BYTES:
+        raise ServerRoutingValidationError(
+            f"Rules file {path!r} exceeds {MAX_SERVER_ROUTING_RULES_FILE_BYTES} bytes"
+        )
+    try:
+        raw_text = raw_bytes.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        raise ServerRoutingValidationError(f"Rules file {path!r} is not valid UTF-8") from exc
+
+    def _reject_duplicate_keys(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ServerRoutingValidationError(f"Duplicate JSON key {key!r} in rules file")
+            obj[key] = value
+        return obj
+
+    try:
+        document = json.loads(raw_text, object_pairs_hook=_reject_duplicate_keys)
+    except json.JSONDecodeError as exc:
+        raise ServerRoutingValidationError(f"Invalid JSON in rules file {path!r}: {exc}") from exc
+
+    if not isinstance(document, dict):
+        raise ServerRoutingValidationError("Rules file root must be a JSON object")
+    unknown_keys = set(document) - set(SERVER_ROUTING_LIST_KEYS)
+    if unknown_keys:
+        raise ServerRoutingValidationError(
+            f"Unsupported key(s) in rules file: {', '.join(sorted(unknown_keys))}"
+        )
+
+    raw_total = 0
+    for key, value in document.items():
+        if not isinstance(value, list):
+            raise ServerRoutingValidationError(f"Rules file field {key!r} must be an array of strings")
+        for item in value:
+            if not isinstance(item, str):
+                raise ServerRoutingValidationError(f"Rules file field {key!r} must contain only strings")
+        raw_total += len(value)
+    if raw_total > MAX_SERVER_ROUTING_RULES:
+        raise ServerRoutingValidationError(
+            f"Rules file exceeds {MAX_SERVER_ROUTING_RULES} rule entries"
+        )
+
+    merged = {"preset": base["preset"]}
+    for key in SERVER_ROUTING_LIST_KEYS:
+        merged[key] = list(document[key]) if key in document else list(base[key])
+    return normalize_server_routing_policy(merged)
+
+
+def server_routing_is_active(policy):
+    """Return True when a policy enables a geographic preset or any custom rule list."""
+    norm = normalize_server_routing_policy(policy)
+    if norm["preset"] != "off":
+        return True
+    return any(norm[key] for key in SERVER_ROUTING_LIST_KEYS)
+
+
+def server_routing_required_categories(policy, *, include_ads_block=False):
+    """Return the deduplicated geosite and geoip category names required by a policy."""
+    norm = normalize_server_routing_policy(policy)
+    preset_meta = SERVER_ROUTING_PRESETS[norm["preset"]]
+    geosite = []
+    if include_ads_block:
+        geosite.append("category-ads-all")
+    geosite.extend(preset_meta["geosite"])
+    geoip = list(preset_meta["geoip"])
+    return {
+        "geosite": _dedup_preserve_order(geosite),
+        "geoip": _dedup_preserve_order(geoip),
+    }
+
+
+def build_direct_outbound(block_ips=()):
+    """Build the DIRECT freedom outbound with mandatory and custom post-DNS finalRules."""
+    normalized_block_ips = [validate_custom_ip_rule(ip) for ip in block_ips]
+    final_ips = _dedup_preserve_order([*MANDATORY_BLOCK_IPS, *normalized_block_ips])
+    return {
+        "tag": "DIRECT",
+        "protocol": "freedom",
+        "settings": {
+            "finalRules": [
+                {
+                    "action": "block",
+                    "ip": final_ips,
+                }
+            ]
+        },
+    }
+
+
+def _is_api_inbound(inbound):
+    if not isinstance(inbound, dict):
+        return False
+    tag = str(inbound.get("tag") or "")
+    protocol = str(inbound.get("protocol") or "")
+    if tag in _API_INBOUND_TAGS:
+        return True
+    return protocol in {"dokodemo-door", "tunnel"} and "api" in tag.lower()
+
+
+def _is_api_rule(rule):
+    if not isinstance(rule, dict):
+        return False
+    if rule.get("outboundTag") in _API_OUTBOUND_TAGS:
+        return True
+    inbound_tags = rule.get("inboundTag") or []
+    if isinstance(inbound_tags, list):
+        return any(tag in _API_INBOUND_TAGS for tag in inbound_tags)
+    return False
+
+
+def extract_managed_inbound_tags(config, *, trunk_inbound_tags=()):
+    """Read real inbound tags from a config document, excluding internal API listeners."""
+    trunk_set = {
+        str(tag) for tag in trunk_inbound_tags
+        if isinstance(tag, str) and tag and tag not in _API_INBOUND_TAGS
+    }
+    client_tags = []
+    seen_tags = []
+    for inbound in config.get("inbounds") or []:
+        if not isinstance(inbound, dict) or _is_api_inbound(inbound):
+            continue
+        tag = inbound.get("tag")
+        if not isinstance(tag, str) or not tag:
+            continue
+        seen_tags.append(tag)
+        if tag not in trunk_set:
+            client_tags.append(tag)
+
+    client_tags = _dedup_preserve_order(client_tags)
+    managed_block_tags = _dedup_preserve_order([*client_tags, *sorted(trunk_set)])
+    return client_tags, managed_block_tags
+
+
+def _nonempty_str_list(values):
+    if not isinstance(values, (list, tuple)):
+        return []
+    return _dedup_preserve_order([v for v in values if isinstance(v, str) and v])
+
+
+def apply_server_routing_to_config(
+    raw_config,
+    policy=None,
+    *,
+    include_ads_block=False,
+    geodata_cron=None,
+    cascade_state=None,
+    trunk_inbound_tags=(),
+):
+    """Compile first-match-wins server routing rules, sniffing, and outbounds into an Xray config."""
+    was_string = isinstance(raw_config, str)
+    config = copy.deepcopy(json.loads(raw_config) if was_string else raw_config)
+    if not isinstance(config, dict):
+        raise ValueError("Xray config must be a JSON object")
+
+    norm_policy = normalize_server_routing_policy(policy)
+    preset_meta = SERVER_ROUTING_PRESETS[norm_policy["preset"]]
+    active = server_routing_is_active(norm_policy)
+
+    cstate = cascade_state if isinstance(cascade_state, dict) else {}
+    cascades = list(cstate.get("cascades") or [])
+    direct_trojan_users = _nonempty_str_list(cstate.get("direct_trojan_users"))
+    direct_vless_pairs = list(cstate.get("direct_vless_pairs") or [])
+    retained_derived_marks = bool(cstate.get("retained_derived_marks"))
+    protected_mode = bool(
+        cstate.get("protected_mode")
+        or cascades
+        or direct_trojan_users
+        or direct_vless_pairs
+        or retained_derived_marks
+    )
+
+    client_tags, managed_block_tags = extract_managed_inbound_tags(
+        config, trunk_inbound_tags=trunk_inbound_tags
+    )
+    client_tag_set = set(client_tags)
+
+    for inbound in config.get("inbounds") or []:
+        if not isinstance(inbound, dict) or _is_api_inbound(inbound):
+            continue
+        if inbound.get("tag") in client_tag_set and isinstance(inbound.get("sniffing"), dict):
+            inbound["sniffing"]["routeOnly"] = bool(active or protected_mode)
+
+    existing_rules = ((config.get("routing") or {}).get("rules") or [])
+    rules = [copy.deepcopy(rule) for rule in existing_rules if _is_api_rule(rule)]
+
+    # 1. Mandatory SSRF & BitTorrent protections
+    rules.append({
+        "type": "field",
+        "outboundTag": "BLOCK",
+        "ip": list(MANDATORY_BLOCK_IPS),
+    })
+    rules.append({
+        "type": "field",
+        "outboundTag": "BLOCK",
+        "protocol": ["bittorrent"],
+    })
+
+    # 2. Standard ads block and custom domain/IP blocks on managed client + trunk payload inbounds
+    if managed_block_tags:
+        if include_ads_block:
+            rules.append({
+                "type": "field",
+                "inboundTag": list(managed_block_tags),
+                "domain": [ADS_BLOCK_DOMAIN_RULE],
+                "outboundTag": "BLOCK",
+            })
+        if norm_policy["blockDomains"]:
+            rules.append({
+                "type": "field",
+                "inboundTag": list(managed_block_tags),
+                "domain": list(norm_policy["blockDomains"]),
+                "outboundTag": "BLOCK",
+            })
+        if norm_policy["blockIps"]:
+            rules.append({
+                "type": "field",
+                "inboundTag": list(managed_block_tags),
+                "ip": list(norm_policy["blockIps"]),
+                "outboundTag": "BLOCK",
+            })
+
+    # 3 & 4. Separate local DIRECT domain and IP rules
+    direct_domains = _dedup_preserve_order([*preset_meta["domains"], *norm_policy["directDomains"]])
+    direct_ips = _dedup_preserve_order([*preset_meta["ips"], *norm_policy["directIps"]])
+
+    if not protected_mode:
+        if client_tags and direct_domains:
+            rules.append({
+                "type": "field",
+                "inboundTag": list(client_tags),
+                "domain": direct_domains,
+                "outboundTag": "DIRECT",
+            })
+        if client_tags and direct_ips:
+            rules.append({
+                "type": "field",
+                "inboundTag": list(client_tags),
+                "ip": direct_ips,
+                "outboundTag": "DIRECT",
+            })
+    else:
+        valid_cascades = []
+        for entry in cascades:
+            if not isinstance(entry, dict):
+                continue
+            c_inbounds = [t for t in _nonempty_str_list(entry.get("inbound_tags")) if t not in _API_INBOUND_TAGS]
+            c_users = _nonempty_str_list(entry.get("users"))
+            c_route = entry.get("vless_route")
+            c_trunk = entry.get("trunk_tag")
+            if not (c_inbounds and c_users and isinstance(c_route, str) and c_route and isinstance(c_trunk, str) and c_trunk):
+                continue
+            valid_cascades.append((c_inbounds, c_users, c_route, c_trunk))
+            if direct_domains:
+                rules.append({
+                    "type": "field",
+                    "inboundTag": c_inbounds,
+                    "user": c_users,
+                    "vlessRoute": c_route,
+                    "domain": direct_domains,
+                    "outboundTag": "DIRECT",
+                })
+            if direct_ips:
+                rules.append({
+                    "type": "field",
+                    "inboundTag": c_inbounds,
+                    "user": c_users,
+                    "vlessRoute": c_route,
+                    "ip": direct_ips,
+                    "outboundTag": "DIRECT",
+                })
+
+        # 5. Exact cascade trunk routes and exact direct permissions
+        for c_inbounds, c_users, c_route, c_trunk in valid_cascades:
+            rules.append({
+                "type": "field",
+                "inboundTag": c_inbounds,
+                "user": c_users,
+                "vlessRoute": c_route,
+                "outboundTag": c_trunk,
+            })
+
+        trojan_tags = _nonempty_str_list(cstate.get("trojan_inbound_tags"))
+        if not trojan_tags:
+            trojan_tags = [
+                str(inb["tag"])
+                for inb in (config.get("inbounds") or [])
+                if isinstance(inb, dict)
+                and not _is_api_inbound(inb)
+                and inb.get("protocol") == "trojan"
+                and inb.get("tag") in client_tag_set
+            ]
+        if trojan_tags and direct_trojan_users:
+            rules.append({
+                "type": "field",
+                "inboundTag": trojan_tags,
+                "user": direct_trojan_users,
+                "outboundTag": "DIRECT",
+            })
+
+        for pair in direct_vless_pairs:
+            if isinstance(pair, dict):
+                p_inbounds = [t for t in _nonempty_str_list(pair.get("inbound_tags")) if t not in _API_INBOUND_TAGS]
+                p_user = pair.get("user")
+                p_route = pair.get("vless_route")
+            elif isinstance(pair, (list, tuple)) and len(pair) == 3:
+                p_inbounds = [t for t in _nonempty_str_list(pair[0]) if t not in _API_INBOUND_TAGS]
+                p_user = pair[1]
+                p_route = pair[2]
+            else:
+                continue
+            if p_inbounds and isinstance(p_user, str) and p_user and isinstance(p_route, str) and p_route:
+                rules.append({
+                    "type": "field",
+                    "inboundTag": p_inbounds,
+                    "user": [p_user],
+                    "vlessRoute": p_route,
+                    "outboundTag": "DIRECT",
+                })
+
+    config["routing"] = {
+        "domainStrategy": "AsIs" if (active or protected_mode) else "IPIfNonMatch",
+        "rules": rules,
+    }
+
+    direct_outbound = build_direct_outbound(norm_policy["blockIps"] if active else ())
+    block_outbound = {"tag": "BLOCK", "protocol": "blackhole"}
+    if protected_mode:
+        trunk_outbounds = [
+            copy.deepcopy(ob) for ob in (cstate.get("trunk_outbounds") or [])
+            if isinstance(ob, dict) and ob.get("tag") not in {"DIRECT", "BLOCK", *_API_OUTBOUND_TAGS}
+        ]
+        config["outbounds"] = [block_outbound, *trunk_outbounds, direct_outbound]
+    else:
+        config["outbounds"] = [direct_outbound, block_outbound]
+
+    if isinstance(geodata_cron, str) and geodata_cron:
+        config["geodata"] = {"cron": geodata_cron}
+        log_cfg = dict(config.get("log") or {})
+        log_cfg["access"] = "none"
+        if str(log_cfg.get("loglevel") or "").lower() != "debug":
+            log_cfg["loglevel"] = "info"
+        config["log"] = log_cfg
+
+    return json.dumps(config, indent=2) if was_string else config
+
+
+def _load_xray_config_dict(raw_config):
+    if isinstance(raw_config, str):
+        try:
+            parsed = json.loads(raw_config)
+        except json.JSONDecodeError:
+            return None
+        return parsed if isinstance(parsed, dict) else None
+    return raw_config if isinstance(raw_config, dict) else None
+
+
+def profile_has_ads_block(raw_config):
+    """Return True iff `geosite:category-ads-all` -> BLOCK precedes any user route rule."""
+    config = _load_xray_config_dict(raw_config)
+    if config is None:
+        return False
+    rules = (config.get("routing") or {}).get("rules") or []
+    for rule in rules:
+        if not isinstance(rule, dict):
+            continue
+        if _is_api_rule(rule):
+            continue
+        if rule.get("outboundTag") == "BLOCK":
+            domains = rule.get("domain") or []
+            if isinstance(domains, list) and ADS_BLOCK_DOMAIN_RULE in domains:
+                return True
+        elif rule.get("outboundTag"):
+            return False
+    return False
+
+
+def profile_geodata_cron(raw_config):
+    """Return the configured `geodata.cron` string, or `''`."""
+    config = _load_xray_config_dict(raw_config)
+    if config is None:
+        return ""
+    geodata = config.get("geodata")
+    if not isinstance(geodata, dict):
+        return ""
+    cron = geodata.get("cron")
+    return cron if isinstance(cron, str) else ""
+
+
+def profile_has_external_geodata_assets(raw_config):
+    """Return True iff `geodata.assets` is configured and non-empty."""
+    config = _load_xray_config_dict(raw_config)
+    if config is None:
+        return False
+    geodata = config.get("geodata")
+    if not isinstance(geodata, dict):
+        return False
+    return bool(geodata.get("assets"))
+
+
+def server_routing_ads_status(raw_config):
+    """Return the separate advertising-block status for operator diagnostics."""
+    return "enabled" if profile_has_ads_block(raw_config) else "legacy-missing"
 
 
 def parse_core_version(value):
@@ -216,6 +849,157 @@ class GoWaveHostConflict(GoWaveAPIError):
     therefore left alone, and the run stops before it writes a duplicate or
     adopts a stranger's Host.
     """
+
+
+class ServerRoutingStateError(GoWaveAPIError):
+    """Raised when `state.json.serverRouting` has an invalid schema, version, or secret field."""
+
+
+def validate_server_routing_entry(entry):
+    """Validate one node's `state.json.serverRouting` entry without secrets."""
+    if not isinstance(entry, dict):
+        raise ServerRoutingStateError("serverRouting entry must be a JSON object")
+    unknown = set(entry) - SERVER_ROUTING_STATE_FIELDS
+    if unknown:
+        raise ServerRoutingStateError(
+            f"Unexpected field(s) in serverRouting entry: {', '.join(sorted(unknown))}"
+        )
+    missing = SERVER_ROUTING_STATE_FIELDS - set(entry)
+    if missing:
+        raise ServerRoutingStateError(
+            f"Missing required field(s) in serverRouting entry: {', '.join(sorted(missing))}"
+        )
+    version = entry.get("version")
+    if type(version) is not int or version != SERVER_ROUTING_STATE_VERSION:
+        raise ServerRoutingStateError(
+            f"Unsupported serverRouting entry version {version!r}; expected {SERVER_ROUTING_STATE_VERSION}"
+        )
+    try:
+        normalized_policy = normalize_server_routing_policy({
+            "preset": entry["preset"],
+            **{key: entry[key] for key in SERVER_ROUTING_LIST_KEYS},
+        })
+    except ServerRoutingValidationError as exc:
+        raise ServerRoutingStateError(str(exc)) from exc
+
+    profile_uuid = entry["profileUuid"]
+    if not isinstance(profile_uuid, str) or not profile_uuid.strip():
+        raise ServerRoutingStateError("serverRouting entry profileUuid must be a non-empty string")
+    for text_key in ("geodataSource", "geodataRelease", "geodataPublishedAt"):
+        if not isinstance(entry[text_key], str):
+            raise ServerRoutingStateError(f"serverRouting field {text_key!r} must be a string")
+    for hash_key in ("geositeSha256", "geoipSha256"):
+        digest = entry[hash_key]
+        if not isinstance(digest, str) or (digest and not _SHA256_HEX_RE.fullmatch(digest)):
+            raise ServerRoutingStateError(
+                f"serverRouting field {hash_key!r} must be empty or a 64-character lowercase hex SHA-256"
+            )
+
+    return {
+        "version": SERVER_ROUTING_STATE_VERSION,
+        **normalized_policy,
+        "profileUuid": profile_uuid,
+        "geodataSource": entry["geodataSource"],
+        "geodataRelease": entry["geodataRelease"],
+        "geodataPublishedAt": entry["geodataPublishedAt"],
+        "geositeSha256": entry["geositeSha256"],
+        "geoipSha256": entry["geoipSha256"],
+    }
+
+
+def build_server_routing_state_entry(
+    policy,
+    profile_uuid,
+    *,
+    geodata_source=DEFAULT_GEODATA_SOURCE,
+    geodata_release="",
+    geodata_published_at="",
+    geosite_sha256="",
+    geoip_sha256="",
+):
+    """Build and validate a `state.json.serverRouting` entry for one node."""
+    norm = normalize_server_routing_policy(policy)
+    return validate_server_routing_entry({
+        "version": SERVER_ROUTING_STATE_VERSION,
+        **norm,
+        "profileUuid": profile_uuid,
+        "geodataSource": geodata_source,
+        "geodataRelease": geodata_release,
+        "geodataPublishedAt": geodata_published_at,
+        "geositeSha256": geosite_sha256,
+        "geoipSha256": geoip_sha256,
+    })
+
+
+def get_server_routing_map(state_data):
+    """Return validated `{node_uuid: entry}` from `state.json`, or `{}` on legacy state."""
+    if not isinstance(state_data, dict):
+        raise ServerRoutingStateError("state.json root must be a JSON object")
+    raw_map = state_data.get("serverRouting")
+    if raw_map is None:
+        return {}
+    if not isinstance(raw_map, dict):
+        raise ServerRoutingStateError("state.json serverRouting must be an object keyed by node UUID")
+    validated = {}
+    for node_uuid, entry in raw_map.items():
+        if not isinstance(node_uuid, str) or not node_uuid.strip():
+            raise ServerRoutingStateError("serverRouting keys must be non-empty node UUID strings")
+        validated[node_uuid] = validate_server_routing_entry(entry)
+    return validated
+
+
+def get_node_server_routing(state_data, node_uuid):
+    """Return the validated serverRouting entry for `node_uuid`, or None."""
+    return get_server_routing_map(state_data).get(str(node_uuid or ""))
+
+
+def set_node_server_routing(state_data, node_uuid, entry):
+    """Validate and store `entry` under `state_data['serverRouting'][node_uuid]`."""
+    if not isinstance(node_uuid, str) or not node_uuid.strip():
+        raise ServerRoutingStateError("node_uuid must be a non-empty string")
+    current = get_server_routing_map(state_data)
+    current[node_uuid] = validate_server_routing_entry(entry)
+    state_data["serverRouting"] = current
+    return state_data
+
+
+def remove_node_server_routing(state_data, node_uuid):
+    """Remove only `node_uuid` from `state_data['serverRouting']`."""
+    if not isinstance(state_data, dict) or "serverRouting" not in state_data:
+        return state_data
+    current = get_server_routing_map(state_data)
+    current.pop(str(node_uuid or ""), None)
+    state_data["serverRouting"] = current
+    return state_data
+
+
+def resolve_node_profile_uuid(state_data, node_uuid):
+    """Resolve `profileUuid` for `node_uuid`; root `profileUuid` applies only to `localNodeUuid`."""
+    if not isinstance(state_data, dict) or not isinstance(node_uuid, str) or not node_uuid:
+        return ""
+    for entry in state_data.get("nodes") or []:
+        if isinstance(entry, dict) and entry.get("uuid") == node_uuid:
+            prof = entry.get("profileUuid")
+            if isinstance(prof, str) and prof:
+                return prof
+    if node_uuid == state_data.get("localNodeUuid"):
+        root_prof = state_data.get("profileUuid")
+        if isinstance(root_prof, str) and root_prof:
+            return root_prof
+    return ""
+
+
+def find_orphaned_server_routing_entries(state_data):
+    """Return sorted node UUIDs in `serverRouting` not matching any known local or remote node."""
+    sr_map = get_server_routing_map(state_data)
+    known = set()
+    local_uuid = state_data.get("localNodeUuid")
+    if isinstance(local_uuid, str) and local_uuid:
+        known.add(local_uuid)
+    for entry in state_data.get("nodes") or []:
+        if isinstance(entry, dict) and isinstance(entry.get("uuid"), str) and entry["uuid"]:
+            known.add(entry["uuid"])
+    return sorted(uuid for uuid in sr_map if uuid not in known)
 
 
 def host_ownership(record):
@@ -518,7 +1302,9 @@ class GoWaveClient:
 
     def compile_config_profile(self, node_name, reality_domain, private_key, short_ids=None,
                                public_key=None, vision_domain=None, panel_domain=None,
-                               vision_cert_dir=None, primary_cert_dir=None, include_hysteria2=None):
+                               vision_cert_dir=None, primary_cert_dir=None, include_hysteria2=None,
+                               server_routing=None, include_ads_block=True, geodata_cron=None,
+                               cascade_state=None, trunk_inbound_tags=()):
         if short_ids is None:
             short_ids = [secrets.token_hex(8) for _ in range(8)]
 
@@ -638,7 +1424,15 @@ class GoWaveClient:
             ],
             "routing": routing_block,
         }
-        return json.dumps(raw_xray, indent=2)
+        compiled = apply_server_routing_to_config(
+            raw_xray,
+            policy=server_routing,
+            include_ads_block=include_ads_block,
+            geodata_cron=geodata_cron,
+            cascade_state=cascade_state,
+            trunk_inbound_tags=trunk_inbound_tags,
+        )
+        return json.dumps(compiled, indent=2)
 
     def get_subscription_templates(self):
         """Every subscription-template row the Panel holds.
@@ -745,6 +1539,54 @@ class GoWaveClient:
         else:
             inbounds_list = []
         return [item for item in inbounds_list if isinstance(item, dict)]
+
+    def list_config_profiles(self):
+        """Return all config profiles currently held by the Panel."""
+        return _extract_list(self.request("GET", "/api/config-profiles"), "configProfiles")
+
+    def get_config_profile(self, profile_uuid):
+        """Fetch one config profile by UUID and validate it carries a complete config snapshot."""
+        if not profile_uuid:
+            raise GoWaveAPIError("Cannot fetch a config profile without its UUID")
+        for profile in self.list_config_profiles():
+            if isinstance(profile, dict) and str(profile.get("uuid") or "") == str(profile_uuid):
+                if not isinstance(profile.get("name"), str) or "config" not in profile:
+                    raise GoWaveAPIError(
+                        f"Cannot safely read profile {profile_uuid}: the Panel returned no complete profile"
+                    )
+                return profile
+        raise GoWaveAPIError(f"Config profile {profile_uuid} was not found on the Panel")
+
+    def get_computed_config(self, profile_uuid):
+        """Fetch and parse `/api/config-profiles/{uuid}/computed-config`."""
+        computed = self.request("GET", f"/api/config-profiles/{profile_uuid}/computed-config")
+        computed_data = computed.get("response", computed) if isinstance(computed, dict) else computed
+        if isinstance(computed_data, dict) and "config" in computed_data:
+            config_val = computed_data["config"]
+            parsed = json.loads(config_val) if isinstance(config_val, str) else config_val
+        elif isinstance(computed_data, str):
+            parsed = json.loads(computed_data)
+        else:
+            parsed = computed_data
+        if not isinstance(parsed, dict):
+            raise GoWaveAPIError(
+                f"Panel computed-config for profile {profile_uuid} did not return a JSON object"
+            )
+        return parsed
+
+    def patch_config_profile(self, profile_uuid, name, raw_config, *, before=None):
+        """Update one config profile via PATCH and return its Panel-computed Xray config."""
+        if not profile_uuid:
+            raise GoWaveAPIError("Cannot update a config profile without its UUID")
+        if before is not None:
+            self._record_transaction_entity("profile", profile_uuid, "updated", before)
+        raw_str = json.dumps(raw_config, indent=2) if isinstance(raw_config, dict) else str(raw_config)
+        self.request(
+            "PATCH",
+            f"/api/config-profiles/{profile_uuid}",
+            {"name": name, "config": raw_str},
+        )
+        return self.get_computed_config(profile_uuid)
 
     def list_nodes(self):
         """The nodes the Panel already holds.
@@ -1406,6 +2248,8 @@ def confirmed_country(value, previous=""):
 
 
 def atomic_write_state(state_data, state_path="/var/lib/gowave-auto-nginx/state.json"):
+    if isinstance(state_data, dict) and "serverRouting" in state_data:
+        get_server_routing_map(state_data)
     path = Path(state_path)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp_path = path.parent / f"{path.name}.tmp"
@@ -1501,6 +2345,14 @@ def rollback_provisioning(journal_path="/var/lib/gowave-auto-nginx/recovery/jour
     if state in ("PROVISION_COMMITTED", "NODE_ADD_COMMITTED", "PROVISION_ROLLED_BACK", "NODE_ADD_ROLLED_BACK"):
         return True
 
+    if op == "server_routing":
+        return rollback_server_routing(
+            journal_path,
+            state_path,
+            credentials_path,
+            base_url=base_url,
+        )
+
     if op not in ("provision", "node_add"):
         print(f"Refusing provisioning rollback for unsupported operation: {op}", file=sys.stderr)
         return False
@@ -1533,6 +2385,14 @@ def rollback_provisioning(journal_path="/var/lib/gowave-auto-nginx/recovery/jour
         return False
 
     # Continue with API authentication only when there are recorded side effects.
+    if op == "server_routing":
+        return rollback_server_routing(
+            journal_path,
+            state_path,
+            credentials_path,
+            base_url=base_url,
+        )
+
     if op not in ("provision", "node_add"):
         print(f"Refusing provisioning rollback for unsupported operation: {op}", file=sys.stderr)
         return False
@@ -1730,8 +2590,22 @@ def rollback_provisioning(journal_path="/var/lib/gowave-auto-nginx/recovery/jour
 
         if not rollback_errors and op == "node_add":
             original_nodes = state_data["nodes"]
+            removed_uuids = {
+                str(node.get("uuid"))
+                for node in original_nodes
+                if isinstance(node, dict) and node.get("name") == node_name and node.get("uuid")
+            }
             remaining_nodes = [node for node in original_nodes if node.get("name") != node_name]
-            if remaining_nodes != original_nodes or state_source != state_file:
+            sr_map = state_data.get("serverRouting")
+            sr_changed = False
+            if isinstance(sr_map, dict) and removed_uuids:
+                for removed_uuid in removed_uuids:
+                    if removed_uuid in sr_map:
+                        sr_map.pop(removed_uuid, None)
+                        sr_changed = True
+                if not sr_map:
+                    state_data.pop("serverRouting", None)
+            if remaining_nodes != original_nodes or sr_changed or state_source != state_file:
                 state_data["nodes"] = remaining_nodes
                 try:
                     atomic_write_state(state_data, str(state_file))
@@ -1754,6 +2628,130 @@ def rollback_provisioning(journal_path="/var/lib/gowave-auto-nginx/recovery/jour
         return True
 
     return True
+
+
+def rollback_server_routing(
+    journal_path="/var/lib/gowave-auto-nginx/recovery/journal.json",
+    state_path="/var/lib/gowave-auto-nginx/state.json",
+    credentials_path="/root/gowave-credentials.txt",
+    *,
+    base_url="http://127.0.0.1:3000",
+    remote_verifier=None,
+    local_verifier=None,
+    local_node_dir="/opt/gowave-node",
+):
+    """Restore pre-change Panel profile, state.json, and verify target Node readback for `server_routing`."""
+    try:
+        from modules.recovery import load_journal_file, record_rollback_sides, validate_journal, write_journal_atomically
+    except ImportError:
+        from recovery import load_journal_file, record_rollback_sides, validate_journal, write_journal_atomically
+
+    jpath = Path(journal_path)
+    if not os.path.lexists(jpath) or os.path.islink(jpath):
+        print("Refusing server_routing rollback: journal file is missing or symlinked.", file=sys.stderr)
+        return False
+    try:
+        journal_data = load_journal_file(str(jpath))
+        validate_journal(journal_data)
+    except Exception as exc:
+        print(f"Refusing server_routing rollback because journal validation failed ({type(exc).__name__}).", file=sys.stderr)
+        return False
+
+    if journal_data.get("op") != "server_routing":
+        print(f"Refusing server_routing rollback for operation {journal_data.get('op')!r}.", file=sys.stderr)
+        return False
+
+    state = journal_data.get("state", "")
+    if state in ("SERVER_ROUTING_COMMITTED", "SERVER_ROUTING_ROLLED_BACK"):
+        return True
+
+    raw_snap = journal_data.get("snapshot_dir", "")
+    recovery_root = jpath.resolve().parent
+    if not raw_snap or os.path.islink(raw_snap):
+        journal_data["state"] = "SERVER_ROUTING_ROLLBACK_REQUIRED"
+        journal_data["rollback_error"] = "Server routing snapshot path is missing or symlinked."
+        write_journal_atomically(str(jpath), journal_data)
+        return False
+    snap_dir = Path(raw_snap).resolve()
+    if snap_dir == recovery_root or recovery_root not in snap_dir.parents or not snap_dir.is_dir():
+        journal_data["state"] = "SERVER_ROUTING_ROLLBACK_REQUIRED"
+        journal_data["rollback_error"] = f"Snapshot directory {snap_dir} is outside recovery root {recovery_root}."
+        write_journal_atomically(str(jpath), journal_data)
+        return False
+
+    before_profile_file = snap_dir / "before-profile.json"
+    before_state_file = snap_dir / "before-state.json"
+    if not before_profile_file.is_file() or os.path.islink(before_profile_file):
+        journal_data["state"] = "SERVER_ROUTING_ROLLBACK_REQUIRED"
+        journal_data["rollback_error"] = "Pre-change profile snapshot is missing."
+        write_journal_atomically(str(jpath), journal_data)
+        return False
+
+    before_profile = json.loads(before_profile_file.read_text(encoding="utf-8"))
+    prof_uuid = str(before_profile.get("uuid") or journal_data.get("profile_uuid") or "")
+    prof_name = str(before_profile.get("name") or "")
+    before_raw = before_profile.get("config")
+    before_doc = json.loads(before_raw) if isinstance(before_raw, str) else before_raw
+    if not prof_uuid or not isinstance(before_doc, dict):
+        journal_data["state"] = "SERVER_ROUTING_ROLLBACK_REQUIRED"
+        journal_data["rollback_error"] = "Incomplete before-profile snapshot."
+        write_journal_atomically(str(jpath), journal_data)
+        return False
+
+    credentials = read_admin_credentials(credentials_path)
+    if not credentials["username"] or not credentials["password"]:
+        journal_data["state"] = "SERVER_ROUTING_ROLLBACK_REQUIRED"
+        journal_data["rollback_error"] = "Panel admin credentials unavailable for API rollback."
+        write_journal_atomically(str(jpath), journal_data)
+        return False
+
+    try:
+        client = GoWaveClient(base_url)
+        client.login(credentials["username"], credentials["password"])
+        client.patch_config_profile(prof_uuid, prof_name, before_raw)
+        if before_state_file.is_file() and not os.path.islink(before_state_file):
+            before_state = json.loads(before_state_file.read_text(encoding="utf-8"))
+            atomic_write_state(before_state, str(state_path))
+    except Exception as exc:
+        journal_data["state"] = "SERVER_ROUTING_ROLLBACK_REQUIRED"
+        journal_data["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        journal_data["rollback_error"] = f"Panel API or state rollback failed: {type(exc).__name__}: {exc}"
+        write_journal_atomically(str(jpath), journal_data)
+        print(journal_data["rollback_error"], file=sys.stderr)
+        return False
+
+    is_local = bool(journal_data.get("is_local", False))
+    node_status = "INCOMPLETE"
+    if is_local:
+        geodata_snap = snap_dir / "before-geodata"
+        if geodata_snap.is_dir():
+            from modules.geodata_refresh import atomic_write_bytes
+            node_dir_path = Path(local_node_dir)
+            for fname, fmode in (("geosite.dat", 0o644), ("geoip.dat", 0o644), ("geodata-manifest.json", 0o644)):
+                src_f = geodata_snap / fname
+                if src_f.is_file() and not os.path.islink(src_f):
+                    atomic_write_bytes(node_dir_path / fname, src_f.read_bytes(), mode=fmode)
+        if local_verifier is None:
+            from modules.server_routing_runtime import verify_runtime_readback_local
+            local_verifier = verify_runtime_readback_local
+        try:
+            local_verifier(before_doc)
+            node_status = "ROLLED_BACK"
+        except Exception as exc:
+            print(f"Local Node readback after rollback failed: {exc}", file=sys.stderr)
+            node_status = "INCOMPLETE"
+    else:
+        if remote_verifier is None:
+            node_status = "PENDING"
+        else:
+            try:
+                remote_verifier(before_doc)
+                node_status = "ROLLED_BACK"
+            except Exception as exc:
+                print(f"Remote Node readback after rollback failed: {exc}", file=sys.stderr)
+                node_status = "INCOMPLETE"
+
+    return record_rollback_sides(str(jpath), node_status, "ROLLED_BACK")
 
 
 def save_credentials(username, password, panel_url, token=None, creds_path="/root/gowave-credentials.txt", login_url=None):

@@ -12,6 +12,61 @@ RECOVERY_STORE="${RECOVERY_STORE:-/var/lib/gowave-auto-nginx/recovery}"
 JOURNAL_FILE="${JOURNAL_FILE:-${RECOVERY_STORE}/journal.json}"
 DEFAULT_GOWAVE_DIR="${GOWAVE_DIR:-/opt/gowave}"
 DEFAULT_NODE_DIR="${NODE_DIR:-/opt/gowave-node}"
+STATE_FILE="${STATE_FILE:-/var/lib/gowave-auto-nginx/state.json}"
+NODE_GEODATA_STATE_DIR="${GOWAVE_NODE_GEODATA_STATE_DIR:-/var/lib/gowave-node/geodata-refresh}"
+if [[ -n "${GOWAVE_NODE_GEODATA_LOCK_FILE:-}" ]]; then
+    NODE_GEODATA_LOCK_FILE="$GOWAVE_NODE_GEODATA_LOCK_FILE"
+elif [[ "$(id -u)" -ne 0 ]]; then
+    NODE_GEODATA_LOCK_FILE="/tmp/gowave-node-geodata-$(id -u).lock"
+else
+    NODE_GEODATA_LOCK_FILE="${NODE_GEODATA_STATE_DIR}/geodata.lock"
+fi
+
+acquire_node_geodata_lock() {
+    if [[ "${_NODE_GEODATA_LOCK_HELD:-0}" -eq 1 ]]; then
+        return 0
+    fi
+    local lock_file="${1:-$NODE_GEODATA_LOCK_FILE}"
+    local lock_dir
+    lock_dir="$(dirname "$lock_file")"
+    if [[ -L "$lock_dir" ]]; then
+        die "Geodata lock directory $lock_dir is a symlink"
+    fi
+    mkdir -p "$lock_dir"
+    if [[ -L "$lock_file" ]] || [[ -e "$lock_file" && ! -f "$lock_file" ]]; then
+        die "Geodata lock path $lock_file is unsafe"
+    fi
+    ( umask 0177; : >> "$lock_file" )
+    chmod 0600 "$lock_file" 2>/dev/null || true
+    exec 7>>"$lock_file"
+    if ! flock -n 7; then
+        die "Another geodata refresh, backup, or profile operation holds $lock_file"
+    fi
+    _NODE_GEODATA_LOCK_HELD=1
+}
+
+assert_no_pending_geodata_refresh() {
+    local state_dir="${1:-$NODE_GEODATA_STATE_DIR}"
+    local journal="$state_dir/journal.json"
+    if [[ -L "$state_dir" || -L "$journal" ]]; then
+        die "Refusing operation on symlinked geodata refresh journal: $journal"
+    fi
+    [[ -e "$journal" ]] || return 0
+    [[ -f "$journal" ]] || die "Geodata refresh journal is not a regular file: $journal"
+    if ! python3 - "$journal" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as handle:
+    data = json.load(handle)
+if isinstance(data, dict) and data.get("state") in ("PUBLISHED", "ROLLBACK_PENDING"):
+    print(f"Geodata refresh transaction in state {data['state']} requires recovery first", file=sys.stderr)
+    sys.exit(1)
+PY
+    then
+        die "Pending geodata refresh/rollback requires recovery before backup or restore."
+    fi
+}
 
 log_info() { printf '[INFO] %s\n' "$*"; }
 log_warn() { printf '[WARN] %s\n' "$*" >&2; }
@@ -57,6 +112,9 @@ PANEL_ALLOWLIST_PATTERNS = [
 
 NODE_ALLOWLIST_PATTERNS = [
     "opt/gowave-node/.env",
+    "opt/gowave-node/geosite.dat",
+    "opt/gowave-node/geoip.dat",
+    "opt/gowave-node/geodata-manifest.json",
 ]
 
 # A restore applies what the archive carries, so an archive without its
@@ -292,7 +350,7 @@ publish_archive() {
 create_panel_backup() {
     local output_file="$1"
     local gowave_dir="${2:-$DEFAULT_GOWAVE_DIR}"
-    local state_file="/var/lib/gowave-auto-nginx/state.json"
+    local state_file="${STATE_FILE:-/var/lib/gowave-auto-nginx/state.json}"
 
     # The archive is refused at creation, not at restore: PANEL_REQUIRED_MEMBERS
     # names the database, and a backup without it is one the preflight rejects
@@ -442,6 +500,8 @@ create_node_backup() {
         echo "Error: $node_dir/.env is missing, so a Node backup would not restore. Nothing was published." >&2
         return 1
     fi
+    acquire_node_geodata_lock
+    assert_no_pending_geodata_refresh
 
     echo "==> Creating GoWave Node Backup (Format v1)..."
     echo "SECURITY WARNING: Archive is UNENCRYPTED and contains Node credentials." >&2
@@ -458,6 +518,46 @@ create_node_backup() {
         local env_sha
         env_sha=$(sha256sum "$tmp_staging/files/opt/gowave-node/.env" | awk '{print $1}')
         files_meta+=("{\"path\": \"opt/gowave-node/.env\", \"sha256\": \"$env_sha\", \"mode\": \"0600\", \"owner\": \"root\", \"group\": \"root\"}")
+    fi
+
+    local has_geosite=0 has_geoip=0 gs_sha="" gi_sha=""
+    if [[ -f "$node_dir/geosite.dat" && ! -L "$node_dir/geosite.dat" ]]; then
+        cp "$node_dir/geosite.dat" "$tmp_staging/files/opt/gowave-node/geosite.dat"
+        chmod 0644 "$tmp_staging/files/opt/gowave-node/geosite.dat"
+        gs_sha=$(sha256sum "$tmp_staging/files/opt/gowave-node/geosite.dat" | awk '{print $1}')
+        files_meta+=("{\"path\": \"opt/gowave-node/geosite.dat\", \"sha256\": \"$gs_sha\", \"mode\": \"0644\", \"owner\": \"root\", \"group\": \"root\"}")
+        has_geosite=1
+    fi
+    if [[ -f "$node_dir/geoip.dat" && ! -L "$node_dir/geoip.dat" ]]; then
+        cp "$node_dir/geoip.dat" "$tmp_staging/files/opt/gowave-node/geoip.dat"
+        chmod 0644 "$tmp_staging/files/opt/gowave-node/geoip.dat"
+        gi_sha=$(sha256sum "$tmp_staging/files/opt/gowave-node/geoip.dat" | awk '{print $1}')
+        files_meta+=("{\"path\": \"opt/gowave-node/geoip.dat\", \"sha256\": \"$gi_sha\", \"mode\": \"0644\", \"owner\": \"root\", \"group\": \"root\"}")
+        has_geoip=1
+    fi
+    if (( has_geosite == 1 && has_geoip == 1 )) && [[ -f "$node_dir/geodata-manifest.json" && ! -L "$node_dir/geodata-manifest.json" ]]; then
+        if python3 - "$node_dir/geodata-manifest.json" "$gs_sha" "$gi_sha" <<'PY' >/dev/null 2>&1
+import json
+import sys
+
+m = json.load(open(sys.argv[1], encoding="utf-8"))
+sys.exit(
+    0
+    if isinstance(m, dict)
+    and m.get("source") == "Loyalsoldier/v2ray-rules-dat"
+    and m.get("release")
+    and m.get("geositeSha256") == sys.argv[2]
+    and m.get("geoipSha256") == sys.argv[3]
+    else 1
+)
+PY
+        then
+            cp "$node_dir/geodata-manifest.json" "$tmp_staging/files/opt/gowave-node/geodata-manifest.json"
+            chmod 0644 "$tmp_staging/files/opt/gowave-node/geodata-manifest.json"
+            local mf_sha
+            mf_sha=$(sha256sum "$tmp_staging/files/opt/gowave-node/geodata-manifest.json" | awk '{print $1}')
+            files_meta+=("{\"path\": \"opt/gowave-node/geodata-manifest.json\", \"sha256\": \"$mf_sha\", \"mode\": \"0644\", \"owner\": \"root\", \"group\": \"root\"}")
+        fi
     fi
 
     local files_json
@@ -489,6 +589,10 @@ cmd_restore() {
     if command -v acquire_mutation_lock >/dev/null 2>&1; then
         acquire_mutation_lock || die "Could not acquire host mutation lock"
     fi
+    if [[ "$expected_type" == "node" || -f "$NODE_GEODATA_STATE_DIR/journal.json" ]]; then
+        acquire_node_geodata_lock
+        assert_no_pending_geodata_refresh
+    fi
 
     echo "==> Initiating Restore from $archive (type: $expected_type)..."
 
@@ -499,7 +603,8 @@ cmd_restore() {
     echo "Running 15-point preflight archive security validation..."
     validate_archive_py "$archive" "$expected_type" "$staging_dir"
 
-    # Pre-check: verify SQLite integrity of staged database before stopping services or modifying live files
+    # Pre-check: verify SQLite integrity, schema compatibility, state consistency,
+    # and scope-local geodata readiness BEFORE stopping services or modifying live files.
     if [[ "$expected_type" == "panel" ]]; then
         [[ -s "$staging_dir/files/opt/gowave/gowave.db" ]] || die "Panel archive does not contain a non-empty gowave.db"
         echo "Verifying staged SQLite database integrity..."
@@ -524,6 +629,306 @@ PY
             die "Pre-restore check failed: staged database integrity check returned: $integrity_ok"
         fi
         echo "Staged database integrity check PASSED."
+
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+            "$staging_dir" "$STATE_FILE" "$DEFAULT_NODE_DIR" "${XRAY_CORE_BIN:-$DEFAULT_NODE_DIR/rw-core}" <<'PY' || die "Pre-restore Panel schema/policy/geodata preflight failed"
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+
+staging_dir_s, live_state_s, node_dir_s, core_bin_s = sys.argv[1:5]
+staging_dir = Path(staging_dir_s)
+db_path = staging_dir / "files" / "opt" / "gowave" / "gowave.db"
+archived_state_path = staging_dir / "files" / "var" / "lib" / "gowave-auto-nginx" / "state.json"
+live_state_path = Path(live_state_s)
+node_dir = Path(node_dir_s)
+
+from modules.api_client import GoWaveAPIError, get_server_routing_map
+
+
+def fail(msg):
+    print(f"Pre-restore check failed: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def _extract_geodata_refs(raw_cfg_text):
+    try:
+        cfg = json.loads(raw_cfg_text) if isinstance(raw_cfg_text, str) else raw_cfg_text
+    except (ValueError, TypeError):
+        return [], []
+    if not isinstance(cfg, dict):
+        return [], []
+    geosites, geoips = [], []
+    for rule in ((cfg.get("routing") or {}).get("rules") or []):
+        if not isinstance(rule, dict):
+            continue
+        for d in (rule.get("domain") or []):
+            if isinstance(d, str) and d.startswith("geosite:") and d not in geosites:
+                geosites.append(d)
+        for ip_item in (rule.get("ip") or []):
+            if isinstance(ip_item, str) and ip_item.startswith("geoip:") and ip_item not in geoips:
+                geoips.append(ip_item)
+    return geosites, geoips
+
+
+conn = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+try:
+    cp_cols = {row[1] for row in conn.execute("PRAGMA table_info(config_profiles);").fetchall()}
+    node_cols = {row[1] for row in conn.execute("PRAGMA table_info(nodes);").fetchall()}
+    if not {"uuid", "name", "config"} <= cp_cols:
+        fail(f"SQLite table 'config_profiles' lacks required columns (uuid, name, config); found {sorted(cp_cols)}")
+    if not {"uuid", "name", "active_config_profile_uuid"} <= node_cols:
+        fail(f"SQLite table 'nodes' lacks required columns (uuid, name, active_config_profile_uuid); found {sorted(node_cols)}")
+
+    db_profiles = {}
+    for p_uuid, p_name, p_cfg in conn.execute("SELECT uuid, name, config FROM config_profiles;").fetchall():
+        db_profiles[str(p_uuid)] = {"name": str(p_name or ""), "config": p_cfg}
+
+    has_addr = "address" in node_cols
+    query = "SELECT uuid, name, active_config_profile_uuid" + (", address" if has_addr else "") + " FROM nodes;"
+    db_nodes = {}
+    for row in conn.execute(query).fetchall():
+        n_uuid = str(row[0])
+        db_nodes[n_uuid] = {
+            "name": str(row[1] or ""),
+            "active_profile_uuid": str(row[2] or ""),
+            "address": str(row[3] or "") if has_addr else "",
+        }
+finally:
+    conn.close()
+
+state_source = "none"
+effective_state = None
+if archived_state_path.is_file() and not archived_state_path.is_symlink():
+    try:
+        effective_state = json.loads(archived_state_path.read_text(encoding="utf-8"))
+        state_source = "archived"
+    except (OSError, ValueError) as exc:
+        fail(f"archived state.json is unreadable: {exc}")
+elif os.path.lexists(live_state_path):
+    if live_state_path.is_symlink():
+        fail(f"preserved state.json path is a symlink: {live_state_path}")
+    try:
+        effective_state = json.loads(live_state_path.read_text(encoding="utf-8"))
+        state_source = "preserved"
+    except (OSError, ValueError) as exc:
+        fail(f"preserved state.json is unreadable: {exc}")
+
+if effective_state is not None:
+    if not isinstance(effective_state, dict):
+        fail(f"{state_source} state.json root must be a JSON object")
+    if "serverRouting" in effective_state:
+        try:
+            sr_map = get_server_routing_map(effective_state)
+        except GoWaveAPIError as exc:
+            fail(f"{state_source} state.json has invalid serverRouting: {exc}")
+    else:
+        sr_map = {}
+
+    for uid, entry in sr_map.items():
+        if uid not in db_nodes:
+            fail(f"{state_source} state.json serverRouting references missing node UUID '{uid}' in archived database")
+        p_ref = str(entry.get("profileUuid") or "")
+        if p_ref:
+            if p_ref not in db_profiles:
+                fail(f"{state_source} state.json serverRouting references missing profile UUID '{p_ref}' in archived database")
+            active_p = db_nodes[uid]["active_profile_uuid"]
+            if active_p and active_p != p_ref:
+                fail(f"{state_source} state.json profileUuid '{p_ref}' mismatches archived node '{uid}' active_config_profile_uuid '{active_p}'")
+
+    if state_source == "preserved":
+        local_uid = str(effective_state.get("localNodeUuid") or "")
+        local_puid = str(effective_state.get("profileUuid") or "")
+        if local_uid and local_uid not in db_nodes:
+            fail(f"preserved state.json localNodeUuid '{local_uid}' does not exist in archived database")
+        if local_puid and local_puid not in db_profiles:
+            fail(f"preserved state.json profileUuid '{local_puid}' does not exist in archived database")
+        for n_item in (effective_state.get("nodes") or []):
+            if not isinstance(n_item, dict):
+                continue
+            n_uid = str(n_item.get("uuid") or "")
+            n_puid = str(n_item.get("profileUuid") or "")
+            if n_uid and n_uid not in db_nodes:
+                fail(f"preserved state.json node UUID '{n_uid}' does not exist in archived database")
+            if n_puid and n_puid not in db_profiles:
+                fail(f"preserved state.json node profileUuid '{n_puid}' does not exist in archived database")
+else:
+    unmanaged_geoprofiles = []
+    for p_uid, p_meta in db_profiles.items():
+        gs, gi = _extract_geodata_refs(p_meta["config"])
+        if gs or gi:
+            unmanaged_geoprofiles.append(f"{p_meta['name']} ({p_uid})")
+    if unmanaged_geoprofiles:
+        print(
+            "WARNING: Neither archived nor live state.json exists; geodata-dependent profiles marked unmanaged without inventing policy: "
+            + ", ".join(unmanaged_geoprofiles),
+            file=sys.stderr,
+        )
+
+# Scope boundary: validate local .dat only for local AIO node with geodata dependencies.
+local_aio_profile_uuid = ""
+has_remote_nodes = False
+if effective_state is not None:
+    local_uid = str(effective_state.get("localNodeUuid") or "")
+    mode = str(effective_state.get("installationMode") or "")
+    for uid, n_meta in db_nodes.items():
+        if uid == local_uid or n_meta["address"] == "127.0.0.1":
+            local_aio_profile_uuid = n_meta["active_profile_uuid"] or str(effective_state.get("profileUuid") or "")
+        elif n_meta["address"] and n_meta["address"] != "127.0.0.1":
+            has_remote_nodes = True
+    for s_node in (effective_state.get("nodes") or []):
+        if isinstance(s_node, dict):
+            s_addr = str(s_node.get("address") or "")
+            if s_addr and s_addr != "127.0.0.1":
+                has_remote_nodes = True
+    if mode == "panel-only" and db_nodes:
+        has_remote_nodes = True
+    if not local_aio_profile_uuid and mode == "all-in-one":
+        local_aio_profile_uuid = str(effective_state.get("profileUuid") or "")
+else:
+    for uid, n_meta in db_nodes.items():
+        if n_meta["address"] == "127.0.0.1":
+            local_aio_profile_uuid = n_meta["active_profile_uuid"]
+        elif n_meta["address"] and n_meta["address"] != "127.0.0.1":
+            has_remote_nodes = True
+
+if local_aio_profile_uuid and local_aio_profile_uuid in db_profiles:
+    gs_cats, gi_cats = _extract_geodata_refs(db_profiles[local_aio_profile_uuid]["config"])
+    if gs_cats or gi_cats:
+        gs_file = node_dir / "geosite.dat"
+        gi_file = node_dir / "geoip.dat"
+        if not (gs_file.is_file() and not gs_file.is_symlink() and gs_file.stat().st_size > 0
+                and gi_file.is_file() and not gi_file.is_symlink() and gi_file.stat().st_size > 0):
+            fail(
+                f"AIO local node profile uses geodata dependencies ({', '.join(gs_cats + gi_cats)}) "
+                f"but geosite.dat/geoip.dat are missing in {node_dir}. "
+                "Restore node scope or deliver geodata assets before restoring the Panel."
+            )
+        core_bin = Path(core_bin_s)
+        if core_bin.is_file() and os.access(core_bin, os.X_OK):
+            test_cfg = staging_dir / "aio-geodata-preflight.json"
+            rules = []
+            if gs_cats:
+                rules.append({"type": "field", "domain": gs_cats, "outboundTag": "DIRECT"})
+            if gi_cats:
+                rules.append({"type": "field", "ip": gi_cats, "outboundTag": "DIRECT"})
+            test_cfg.write_text(
+                json.dumps({
+                    "log": {"loglevel": "error"},
+                    "inbounds": [{"tag": "dummy", "listen": "127.0.0.1", "port": 19991, "protocol": "dokodemo-door", "settings": {"address": "127.0.0.1"}}],
+                    "outbounds": [{"tag": "DIRECT", "protocol": "freedom"}],
+                    "routing": {"rules": rules},
+                }),
+                encoding="utf-8",
+            )
+            env = dict(os.environ, XRAY_LOCATION_ASSET=str(node_dir))
+            proc = subprocess.run([str(core_bin), "run", "-test", "-c", str(test_cfg)], env=env, capture_output=True, text=True, check=False)
+            test_cfg.unlink(missing_ok=True)
+            if proc.returncode != 0:
+                fail(f"local AIO geodata category check failed in {core_bin}: {(proc.stderr or proc.stdout).strip()}")
+
+if has_remote_nodes:
+    print(
+        "WARNING: Remote node geodata readiness was not verified locally (Panel restore performs no hidden SSH to nodes).",
+        file=sys.stderr,
+    )
+PY
+    else
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+            "$staging_dir" "$DEFAULT_NODE_DIR" "${XRAY_CORE_BIN:-$DEFAULT_NODE_DIR/rw-core}" <<'PY' || die "Pre-restore Node geodata preflight failed"
+import hashlib
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+staging_dir = Path(sys.argv[1])
+node_dir = Path(sys.argv[2])
+core_bin = Path(sys.argv[3])
+staged_node = staging_dir / "files" / "opt" / "gowave-node"
+gs = staged_node / "geosite.dat"
+gi = staged_node / "geoip.dat"
+mf = staged_node / "geodata-manifest.json"
+
+
+def fail(msg):
+    print(f"Pre-restore check failed: {msg}", file=sys.stderr)
+    sys.exit(1)
+
+
+def sha256_file(path):
+    h = hashlib.sha256()
+    with path.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+has_gs = gs.is_file()
+has_gi = gi.is_file()
+has_mf = mf.is_file()
+if has_gs != has_gi:
+    fail("Node archive must include both geosite.dat and geoip.dat together or neither")
+if has_mf and not (has_gs and has_gi):
+    fail("Node archive carries geodata-manifest.json without both geosite.dat and geoip.dat")
+if not has_gs and not has_gi:
+    print("Legacy node archive contains no geodata files; existing local geodata will be preserved.")
+    sys.exit(0)
+
+if gs.stat().st_size == 0 or gi.stat().st_size == 0:
+    fail("Staged geosite.dat or geoip.dat is empty")
+
+if has_mf:
+    try:
+        m = json.loads(mf.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        fail(f"Malformed geodata-manifest.json in Node archive: {exc}")
+    if not isinstance(m, dict) or m.get("source") != "Loyalsoldier/v2ray-rules-dat" or not m.get("release"):
+        fail("geodata-manifest.json in Node archive has unsupported source or missing release")
+    if sha256_file(gs) != m.get("geositeSha256"):
+        fail("geosite.dat SHA-256 mismatch against geodata-manifest.json in Node archive")
+    if sha256_file(gi) != m.get("geoipSha256"):
+        fail("geoip.dat SHA-256 mismatch against geodata-manifest.json in Node archive")
+else:
+    print(
+        "WARNING: Node archive includes geodata without geodata-manifest.json; assets are unconfirmed and timer remains disabled.",
+        file=sys.stderr,
+    )
+
+if core_bin.is_file() and os.access(core_bin, os.X_OK):
+    test_cfg = staging_dir / "node-geodata-preflight.json"
+    test_cfg.write_text(
+        json.dumps({
+            "log": {"loglevel": "error"},
+            "inbounds": [{"tag": "dummy", "listen": "127.0.0.1", "port": 19992, "protocol": "dokodemo-door", "settings": {"address": "127.0.0.1"}}],
+            "outbounds": [{"tag": "DIRECT", "protocol": "freedom"}],
+            "routing": {
+                "rules": [
+                    {
+                        "type": "field",
+                        "domain": ["geosite:category-ads-all", "geosite:category-ru", "geosite:cn", "geosite:category-ir"],
+                        "outboundTag": "DIRECT",
+                    },
+                    {
+                        "type": "field",
+                        "ip": ["geoip:ru", "geoip:cn", "geoip:ir"],
+                        "outboundTag": "DIRECT",
+                    },
+                ]
+            },
+        }),
+        encoding="utf-8",
+    )
+    env = dict(os.environ, XRAY_LOCATION_ASSET=str(staged_node))
+    proc = subprocess.run([str(core_bin), "run", "-test", "-c", str(test_cfg)], env=env, capture_output=True, text=True, check=False)
+    test_cfg.unlink(missing_ok=True)
+    if proc.returncode != 0:
+        fail(f"Node archive geodata categories failed rw-core verification: {(proc.stderr or proc.stdout).strip()}")
+PY
     fi
 
     local ts
@@ -608,8 +1013,8 @@ PY
         if [[ -f "$DEFAULT_GOWAVE_DIR/.env" ]]; then
             cp -p "$DEFAULT_GOWAVE_DIR/.env" "$restore_snap/.env" || fail_snapshot_preflight "Could not snapshot the Panel environment"
         fi
-        if [[ -f "/var/lib/gowave-auto-nginx/state.json" ]]; then
-            cp -p "/var/lib/gowave-auto-nginx/state.json" "$restore_snap/state.json" || fail_snapshot_preflight "Could not snapshot installation state"
+        if [[ -f "$STATE_FILE" ]]; then
+            cp -p "$STATE_FILE" "$restore_snap/state.json" || fail_snapshot_preflight "Could not snapshot installation state"
         fi
         if [[ -d /etc/nginx ]]; then
             mkdir -p "$restore_snap/etc"
@@ -623,6 +1028,20 @@ PY
         if [[ -f "$DEFAULT_NODE_DIR/.env" ]]; then
             cp -p "$DEFAULT_NODE_DIR/.env" "$restore_snap/.env" || fail_snapshot_preflight "Could not snapshot the Node environment"
         fi
+        local had_gs=0 had_gi=0 had_mf=0
+        if [[ -f "$DEFAULT_NODE_DIR/geosite.dat" ]]; then
+            had_gs=1
+            cp -p "$DEFAULT_NODE_DIR/geosite.dat" "$restore_snap/geosite.dat" || fail_snapshot_preflight "Could not snapshot geosite.dat"
+        fi
+        if [[ -f "$DEFAULT_NODE_DIR/geoip.dat" ]]; then
+            had_gi=1
+            cp -p "$DEFAULT_NODE_DIR/geoip.dat" "$restore_snap/geoip.dat" || fail_snapshot_preflight "Could not snapshot geoip.dat"
+        fi
+        if [[ -f "$DEFAULT_NODE_DIR/geodata-manifest.json" ]]; then
+            had_mf=1
+            cp -p "$DEFAULT_NODE_DIR/geodata-manifest.json" "$restore_snap/geodata-manifest.json" || fail_snapshot_preflight "Could not snapshot geodata-manifest.json"
+        fi
+        printf 'HAD_GEOSITE=%s\nHAD_GEOIP=%s\nHAD_MANIFEST=%s\n' "$had_gs" "$had_gi" "$had_mf" > "$restore_snap/presence.env"
     fi
 
     # Prune recovery snapshots
@@ -666,7 +1085,8 @@ PY
                 fi
             fi
             if [[ -f "$restore_snap/state.json" ]]; then
-                install -m 0600 "$restore_snap/state.json" "/var/lib/gowave-auto-nginx/state.json"
+                mkdir -p "$(dirname "$STATE_FILE")"
+                install -m 0600 "$restore_snap/state.json" "$STATE_FILE"
             fi
             if [[ -d "$restore_snap/etc/nginx" ]]; then
                 mkdir -p /etc/nginx/conf.d /etc/nginx/stream-enabled
@@ -699,6 +1119,36 @@ PY
                 cp -p "$restore_snap/.env" "$DEFAULT_NODE_DIR/.env"
                 chmod 0600 "$DEFAULT_NODE_DIR/.env" 2>/dev/null || true
             fi
+            local HAD_GEOSITE=0 HAD_GEOIP=0 HAD_MANIFEST=0
+            if [[ -f "$restore_snap/presence.env" ]]; then
+                local pk pv
+                while IFS='=' read -r pk pv; do
+                    case "$pk" in
+                        HAD_GEOSITE) HAD_GEOSITE="$pv" ;;
+                        HAD_GEOIP) HAD_GEOIP="$pv" ;;
+                        HAD_MANIFEST) HAD_MANIFEST="$pv" ;;
+                    esac
+                done < "$restore_snap/presence.env"
+            fi
+            if (( HAD_GEOSITE == 1 )) && [[ -f "$restore_snap/geosite.dat" ]]; then
+                cp -p "$restore_snap/geosite.dat" "$DEFAULT_NODE_DIR/geosite.dat"
+                chmod 0644 "$DEFAULT_NODE_DIR/geosite.dat" 2>/dev/null || true
+            elif (( HAD_GEOSITE == 0 )); then
+                rm -f "$DEFAULT_NODE_DIR/geosite.dat"
+            fi
+            if (( HAD_GEOIP == 1 )) && [[ -f "$restore_snap/geoip.dat" ]]; then
+                cp -p "$restore_snap/geoip.dat" "$DEFAULT_NODE_DIR/geoip.dat"
+                chmod 0644 "$DEFAULT_NODE_DIR/geoip.dat" 2>/dev/null || true
+            elif (( HAD_GEOIP == 0 )); then
+                rm -f "$DEFAULT_NODE_DIR/geoip.dat"
+            fi
+            if (( HAD_MANIFEST == 1 )) && [[ -f "$restore_snap/geodata-manifest.json" ]]; then
+                cp -p "$restore_snap/geodata-manifest.json" "$DEFAULT_NODE_DIR/geodata-manifest.json"
+                chmod 0644 "$DEFAULT_NODE_DIR/geodata-manifest.json" 2>/dev/null || true
+            elif (( HAD_MANIFEST == 0 )); then
+                rm -f "$DEFAULT_NODE_DIR/geodata-manifest.json"
+            fi
+            sync "$DEFAULT_NODE_DIR" 2>/dev/null || true
             if [[ "$gowave_node_was_active" == "true" ]] && [[ "$(id -u)" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
                 systemctl start gowave-node.service 2>/dev/null || true
             fi
@@ -745,10 +1195,10 @@ PY
 
         # Restore state.json
         if [[ -f "$staging_dir/files/var/lib/gowave-auto-nginx/state.json" ]]; then
-            mkdir -p /var/lib/gowave-auto-nginx
-            cp "$staging_dir/files/var/lib/gowave-auto-nginx/state.json" /var/lib/gowave-auto-nginx/state.json.restoring
-            mv -f /var/lib/gowave-auto-nginx/state.json.restoring /var/lib/gowave-auto-nginx/state.json
-            chmod 0600 /var/lib/gowave-auto-nginx/state.json
+            mkdir -p "$(dirname "$STATE_FILE")"
+            cp "$staging_dir/files/var/lib/gowave-auto-nginx/state.json" "$STATE_FILE.restoring"
+            mv -f "$STATE_FILE.restoring" "$STATE_FILE"
+            chmod 0600 "$STATE_FILE"
         fi
 
         # Restore NGINX configurations if present
@@ -779,13 +1229,36 @@ PY
             cp -a "$staging_dir"/files/etc/letsencrypt/. /etc/letsencrypt/
         fi
     else
-        # Node restore
+        # Node restore (never enables geodata refresh timer)
         if [[ -f "$staging_dir/files/opt/gowave-node/.env" ]]; then
             mkdir -p "$DEFAULT_NODE_DIR"
-            cp "$staging_dir/files/opt/gowave-node/.env" "$DEFAULT_NODE_DIR/.env.restoring"
-            mv -f "$DEFAULT_NODE_DIR/.env.restoring" "$DEFAULT_NODE_DIR/.env"
-            chmod 0600 "$DEFAULT_NODE_DIR/.env"
+            cp "$staging_dir/files/opt/gowave-node/.env" "$DEFAULT_NODE_DIR/.env.restoring" || rollback_restore "Could not stage Node .env"
+            sync "$DEFAULT_NODE_DIR/.env.restoring" 2>/dev/null || true
+            mv -f "$DEFAULT_NODE_DIR/.env.restoring" "$DEFAULT_NODE_DIR/.env" || rollback_restore "Could not publish Node .env"
+            chmod 0600 "$DEFAULT_NODE_DIR/.env" || rollback_restore "Could not set permissions on Node .env"
         fi
+        if [[ -f "$staging_dir/files/opt/gowave-node/geosite.dat" && -f "$staging_dir/files/opt/gowave-node/geoip.dat" ]]; then
+            mkdir -p "$DEFAULT_NODE_DIR"
+            cp "$staging_dir/files/opt/gowave-node/geosite.dat" "$DEFAULT_NODE_DIR/geosite.dat.restoring" || rollback_restore "Could not stage geosite.dat"
+            chmod 0644 "$DEFAULT_NODE_DIR/geosite.dat.restoring" || rollback_restore "Could not set permissions on geosite.dat"
+            sync "$DEFAULT_NODE_DIR/geosite.dat.restoring" 2>/dev/null || true
+            mv -f "$DEFAULT_NODE_DIR/geosite.dat.restoring" "$DEFAULT_NODE_DIR/geosite.dat" || rollback_restore "Could not publish geosite.dat"
+
+            cp "$staging_dir/files/opt/gowave-node/geoip.dat" "$DEFAULT_NODE_DIR/geoip.dat.restoring" || rollback_restore "Could not stage geoip.dat"
+            chmod 0644 "$DEFAULT_NODE_DIR/geoip.dat.restoring" || rollback_restore "Could not set permissions on geoip.dat"
+            sync "$DEFAULT_NODE_DIR/geoip.dat.restoring" 2>/dev/null || true
+            mv -f "$DEFAULT_NODE_DIR/geoip.dat.restoring" "$DEFAULT_NODE_DIR/geoip.dat" || rollback_restore "Could not publish geoip.dat"
+
+            if [[ -f "$staging_dir/files/opt/gowave-node/geodata-manifest.json" ]]; then
+                cp "$staging_dir/files/opt/gowave-node/geodata-manifest.json" "$DEFAULT_NODE_DIR/geodata-manifest.json.restoring" || rollback_restore "Could not stage geodata-manifest.json"
+                chmod 0644 "$DEFAULT_NODE_DIR/geodata-manifest.json.restoring" || rollback_restore "Could not set permissions on geodata-manifest.json"
+                sync "$DEFAULT_NODE_DIR/geodata-manifest.json.restoring" 2>/dev/null || true
+                mv -f "$DEFAULT_NODE_DIR/geodata-manifest.json.restoring" "$DEFAULT_NODE_DIR/geodata-manifest.json" || rollback_restore "Could not publish geodata-manifest.json"
+            else
+                rm -f "$DEFAULT_NODE_DIR/geodata-manifest.json"
+            fi
+        fi
+        sync "$DEFAULT_NODE_DIR" 2>/dev/null || true
     fi
 
     # Step 4: Transition to VERIFYING & Health check

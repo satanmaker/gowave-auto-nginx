@@ -47,7 +47,7 @@ from tools.podman_e2e import (
     signal_compensation,
     skip_policy, staging_trust, status, teardown, tls_anchors, topology, transaction_recovery,
     trust_bundle,
-    vision as vision_policy, node_journal,
+    vision as vision_policy, node_journal, server_routing,
 )
 from tools.podman_e2e.podman import wait_until
 from tools.podman_e2e.runner import Case, CaseBlocked, CaseIncomplete, require
@@ -378,6 +378,11 @@ BACKUP_PANEL_REQUIRED_PREFIXES = (
 # The Node archive is its `.env` credentials only; it is not a system image and
 # it does not carry the Panel's database.
 BACKUP_NODE_PATHS = ("opt/gowave-node/.env",)
+BACKUP_NODE_OPTIONAL_PATHS = (
+    "opt/gowave-node/geosite.dat",
+    "opt/gowave-node/geoip.dat",
+    "opt/gowave-node/geodata-manifest.json",
+)
 # The key whose presence makes each archive secret-bearing. Only the name is read.
 BACKUP_SECRET_KEYS: Dict[str, str] = {"panel": "APP_SECRET", "node": "SECRET_KEY"}
 # A restore is only proven by what it undoes: this case creates a client and a
@@ -11151,12 +11156,12 @@ def require_backup_archive(case_id: str, role: str, facts: Dict[str, Any],
             "archives are mixed",
         )
     else:
+        allowed_node_paths = set(BACKUP_NODE_PATHS) | set(BACKUP_NODE_OPTIONAL_PATHS)
         require(
             case_id,
-            paths == set(BACKUP_NODE_PATHS),
-            f"{role}'s Node archive carries {sorted(paths)} instead of exactly "
-            f"{list(BACKUP_NODE_PATHS)}, so it is not the documented "
-            "credentials-only archive",
+            set(BACKUP_NODE_PATHS).issubset(paths) and paths.issubset(allowed_node_paths),
+            f"{role}'s Node archive carries {sorted(paths)} outside the documented "
+            f"Node allowlist (required {list(BACKUP_NODE_PATHS)}, optional {list(BACKUP_NODE_OPTIONAL_PATHS)})",
         )
     secret_keys = facts.get("env_keys") or {}
     required_key = BACKUP_SECRET_KEYS[type_name]
@@ -13122,6 +13127,12 @@ def cases(
         Case(COMPOSED_MIXED_CASE_ID, "multi-node",
              lambda context: case_composed_mixed_topology(product),
              timeout_seconds=COMPOSED_MIXED_TIMEOUT_SECONDS),
+        Case(server_routing.MN_CASE_ID, "multi-node",
+             lambda context: server_routing.case_mn_server_routing(product),
+             timeout_seconds=600),
+        Case(server_routing.MN_NEG_CASE_ID, "multi-node",
+             lambda context: server_routing.case_mn_server_routing_neg(product),
+             timeout_seconds=600),
         # The lifecycle cases run last: they revoke a client and fault the
         # Node's own unit, so nothing that observes a healthy cluster may run
         # after them and no earlier case may be blamed for their state.
