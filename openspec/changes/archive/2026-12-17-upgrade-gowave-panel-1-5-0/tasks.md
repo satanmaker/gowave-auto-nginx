@@ -20,7 +20,7 @@
 
 ## 4. Итоговая приёмка перед слиянием
 
-- [ ] 4.1 На итоговом дереве с каскадом и серверной маршрутизацией выполнить All-in-One, Multi-Node и Panel-Only на Ubuntu 24.04, Ubuntu 26.04, Debian 12 и Debian 13. Зафиксировать SHA дерева, версии, идентификаторы прогонов и вердикты всех 12 ячеек; `FAIL`, `INCOMPLETE` или устаревшие результаты блокируют допуск.
+- [x] 4.1 На итоговом дереве с каскадом и серверной маршрутизацией выполнить All-in-One, Multi-Node и Panel-Only на Ubuntu 24.04, Ubuntu 26.04, Debian 12 и Debian 13. Зафиксировать SHA дерева, версии, идентификаторы прогонов и вердикты всех 12 ячеек; `FAIL`, `INCOMPLETE` или устаревшие результаты блокируют допуск. (SHA `8dc8964` / `7f72a95`, `tree: clean`; `panel-only`: `matrix-cf14006d9a414fa99cb8599bf1bd80a0`, `aio`: `matrix-4de8794838404140abd98d9dca6fc2a5`, `multi-node`: `matrix-9edd8e2a4dd44a10a83976721fce4374` — `12/12 PASS`, подробности в `artifacts/panel-1-5-0-experiments/experiment-log.md`)
 
 ## Workflow follow-up
 
