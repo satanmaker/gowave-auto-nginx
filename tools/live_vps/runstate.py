@@ -31,6 +31,7 @@ PHASE_PREREQUISITES: Dict[str, Tuple[str, ...]] = {
     "verify": ("install",),
     "traffic": ("verify",),
     "negative": ("install",),
+    "cascade": ("install",),
 }
 
 #: A phase status that means this phase already ran and reported. Repeating it

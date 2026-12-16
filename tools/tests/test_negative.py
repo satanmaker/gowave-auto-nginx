@@ -788,6 +788,37 @@ class TestMutatingScenariosStageTheRunsLease(unittest.TestCase):
         restore = [call for call in fake.calls if "neg14-known-hosts.bak" in call and "cat" in call]
         self.assertTrue(restore, "a pin that never landed was left in known_hosts")
 
+    def test_neg_13_restores_journal_backup_in_finally(self):
+        from live_vps.negative import RECOVERY_JOURNAL_PATH, run_neg_13_node_deploy_interrupted_journal
+
+        journal = {"op": "node_add", "state": "NODE_ADD_VERIFYING", "node_name": "neg13-interrupt"}
+        journal_reads = []
+
+        def handler(cmd):
+            if "cat /var/lib/gowave-auto-nginx/state.json" in cmd:
+                return SSHResult(0, json.dumps({"nodes": []}), "")
+            if "nohup setsid" in cmd:
+                return SSHResult(0, "PID:4242\n", "")
+            if f"cat {RECOVERY_JOURNAL_PATH}" in cmd:
+                journal_reads.append(True)
+                served = {"op": "provision", "state": "PROVISION_COMMITTED"} if len(journal_reads) == 1 else journal
+                return SSHResult(0, json.dumps(served), "")
+            if "kill -0 -4242" in cmd:
+                return SSHResult(1, "", "")
+            if "validate_journal" in cmd:
+                return SSHResult(0, "", "")
+            if "rollback_provisioning" in cmd:
+                journal["state"] = "NODE_ADD_ROLLBACK_REQUIRED"
+                return SSHResult(0, "", "")
+            return SSHResult(0, "", "")
+
+        fake = FakeSSH(handler)
+        config = MagicMock(restore_timeout=120, node_ssh_user="root", node_ssh_port=22)
+        result = run_neg_13_node_deploy_interrupted_journal(fake, config)
+        self.assertEqual(result["status"], "PASS")
+        self.assertTrue(any("/tmp/neg13-journal.bak" in c and f"cp -p {RECOVERY_JOURNAL_PATH}" in c for c in fake.calls))
+        self.assertTrue(any("/tmp/neg13-journal.bak" in c and f"cp -p /tmp/neg13-journal.bak {RECOVERY_JOURNAL_PATH}" in c for c in fake.calls))
+
 
 if __name__ == "__main__":
     unittest.main()

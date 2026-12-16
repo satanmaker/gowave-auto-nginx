@@ -99,6 +99,7 @@ def _http_via_socks5(
     path: str = "/traffic",
     timeout: float = 20.0,
     post_bytes: int = 0,
+    http_host: str = "",
 ) -> dict:
     """Send HTTP GET/POST through local SOCKS5 TCP CONNECT tunnel and decode JSON echo response."""
     sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -117,11 +118,12 @@ def _http_via_socks5(
         rep = sock.recv(10)
         if len(rep) < 4 or rep[1] != 0:
             raise RuntimeError(f"SOCKS5 TCP CONNECT refused: {rep!r}")
+        host_header = http_host.strip() if http_host.strip() else f"{dst_ip}:{dst_port}"
         if post_bytes > 0:
             payload = ("A" * post_bytes).encode("ascii")
             http_req = (
                 f"POST {path} HTTP/1.1\r\n"
-                f"Host: {dst_ip}:{dst_port}\r\n"
+                f"Host: {host_header}\r\n"
                 f"X-Request-Id: {req_id}\r\n"
                 f"Content-Length: {len(payload)}\r\n"
                 f"Connection: close\r\n\r\n"
@@ -129,7 +131,7 @@ def _http_via_socks5(
         else:
             http_req = (
                 f"GET {path} HTTP/1.1\r\n"
-                f"Host: {dst_ip}:{dst_port}\r\n"
+                f"Host: {host_header}\r\n"
                 f"X-Request-Id: {req_id}\r\n"
                 f"Connection: close\r\n\r\n"
             ).encode("ascii")
@@ -159,11 +161,13 @@ def _http_via_http_proxy(
     path: str = "/traffic",
     timeout: float = 20.0,
     post_bytes: int = 0,
+    http_host: str = "",
 ) -> dict:
     """Send HTTP GET/POST through local HTTP proxy (Mihomo mixed-port)."""
     conn = http.client.HTTPConnection("127.0.0.1", proxy_port, timeout=timeout)
     req_id = uuid.uuid4().hex
     target = f"http://{dst_ip}:{dst_port}{path}"
+    host_header = http_host.strip() if http_host.strip() else f"{dst_ip}:{dst_port}"
     try:
         if post_bytes > 0:
             payload = ("A" * post_bytes).encode("ascii")
@@ -172,7 +176,7 @@ def _http_via_http_proxy(
                 target,
                 body=payload,
                 headers={
-                    "Host": f"{dst_ip}:{dst_port}",
+                    "Host": host_header,
                     "X-Request-Id": req_id,
                     "Content-Length": str(len(payload)),
                     "Connection": "close",
@@ -182,7 +186,7 @@ def _http_via_http_proxy(
             conn.request(
                 "GET",
                 target,
-                headers={"Host": f"{dst_ip}:{dst_port}", "X-Request-Id": req_id, "Connection": "close"},
+                headers={"Host": host_header, "X-Request-Id": req_id, "Connection": "close"},
             )
         resp = conn.getresponse()
         body = resp.read().decode("utf-8", errors="replace")
@@ -234,6 +238,15 @@ def fetch_sub_raw(url: str, ca_file: str, user_agent: str) -> str:
         return resp.read().decode("utf-8")
 
 
+def _rewrite_vless_route_id(raw_uuid: str, route_id: int) -> str:
+    """Overwrite VLESS UUID bytes 6..7 with unsigned 16-bit big-endian ``route_id``."""
+    if not (0 <= route_id <= 65535):
+        raise ValueError(f"tamper_route_id out of 0..65535 range: {route_id}")
+    raw = bytearray(uuid.UUID(str(raw_uuid).strip()).bytes)
+    raw[6:8] = route_id.to_bytes(2, "big")
+    return str(uuid.UUID(bytes=bytes(raw)))
+
+
 def probe_xray(
     raw_json_text: str,
     *,
@@ -247,6 +260,8 @@ def probe_xray(
     post_bytes: int = 0,
     send_udp: bool = False,
     udp_marker: str = "",
+    http_host: str = "",
+    tamper_route_id: int | None = None,
 ) -> dict:
     """Run Xray client against one selected entry from `/v2ray-json` array or object."""
     parsed = json.loads(raw_json_text)
@@ -285,6 +300,12 @@ def probe_xray(
     outbounds = [o for o in (selected.get("outbounds") or []) if isinstance(o, dict)]
     proxy_obs = [o for o in outbounds if o.get("protocol") not in ("freedom", "blackhole", "dns")]
     selected_ob = proxy_obs[0] if proxy_obs else outbounds[0]
+    if tamper_route_id is not None:
+        vnext = (selected_ob.get("settings") or {}).get("vnext") or []
+        users = (vnext[0].get("users") or []) if vnext and isinstance(vnext[0], dict) else []
+        if not users or not isinstance(users[0], dict) or not users[0].get("id"):
+            raise RuntimeError(f"Selected outbound {selected_ob.get('tag')!r} has no VLESS user id to tamper")
+        users[0]["id"] = _rewrite_vless_route_id(str(users[0]["id"]), tamper_route_id)
     selected["outbounds"] = [selected_ob, {"tag": "DIRECT", "protocol": "freedom"}]
     selected["routing"] = {
         "domainStrategy": "AsIs",
@@ -298,7 +319,13 @@ def probe_xray(
         proc = spawn_engine_process(["xray", "run", "-c", str(cfg_p)], log_p, timeout=30.0)
         try:
             traffic_probe.wait_port(socks_port, 15, "xray", log_p)
-            http_res = _http_via_socks5(socks_port, echo_ip, echo_http_port, post_bytes=post_bytes)
+            http_res = _http_via_socks5(
+                socks_port,
+                echo_ip,
+                echo_http_port,
+                post_bytes=post_bytes,
+                http_host=http_host,
+            )
             udp_res = None
             if send_udp:
                 marker = udp_marker or f"xray-udp-{uuid.uuid4().hex[:10]}"
@@ -325,6 +352,7 @@ def probe_mihomo(
     post_bytes: int = 0,
     send_udp: bool = False,
     udp_marker: str = "",
+    http_host: str = "",
 ) -> dict:
     """Run Mihomo Meta client selecting matching proxy across Selector groups."""
     prepared_yaml, meta = traffic_probe.mihomo_config(raw_yaml_text, ca_file)
@@ -354,7 +382,13 @@ def probe_mihomo(
             traffic_probe.wait_port(ctrl_port, 15, "mihomo-controller", log_p)
             traffic_probe.wait_port(mixed_port, 15, "mihomo-mixed", log_p)
             traffic_probe.select_mihomo_proxy(target_proxy, ctrl_port)
-            http_res = _http_via_http_proxy(mixed_port, echo_ip, echo_http_port, post_bytes=post_bytes)
+            http_res = _http_via_http_proxy(
+                mixed_port,
+                echo_ip,
+                echo_http_port,
+                post_bytes=post_bytes,
+                http_host=http_host,
+            )
             udp_res = None
             if send_udp:
                 marker = udp_marker or f"mihomo-udp-{uuid.uuid4().hex[:10]}"
@@ -496,6 +530,8 @@ def main(argv: list[str] | None = None) -> int:
     p_xray.add_argument("--post-bytes", type=int, default=0)
     p_xray.add_argument("--udp", action="store_true")
     p_xray.add_argument("--udp-marker", default="")
+    p_xray.add_argument("--http-host", default="")
+    p_xray.add_argument("--tamper-route-id", type=int, default=None)
     p_xray.add_argument("--ua", default="v2rayNG/1.9.0")
 
     p_mih = sub.add_parser("mihomo")
@@ -510,6 +546,7 @@ def main(argv: list[str] | None = None) -> int:
     p_mih.add_argument("--post-bytes", type=int, default=0)
     p_mih.add_argument("--udp", action="store_true")
     p_mih.add_argument("--udp-marker", default="")
+    p_mih.add_argument("--http-host", default="")
     p_mih.add_argument("--ua", default="ClashMeta/1.19.0")
 
     p_fetch = sub.add_parser("fetch-sub")
@@ -550,6 +587,8 @@ def main(argv: list[str] | None = None) -> int:
                 post_bytes=args.post_bytes,
                 send_udp=args.udp,
                 udp_marker=args.udp_marker,
+                http_host=args.http_host,
+                tamper_route_id=args.tamper_route_id,
             )
         elif args.cmd == "mihomo":
             out = probe_mihomo(
@@ -563,6 +602,7 @@ def main(argv: list[str] | None = None) -> int:
                 post_bytes=args.post_bytes,
                 send_udp=args.udp,
                 udp_marker=args.udp_marker,
+                http_host=args.http_host,
             )
         else:
             out = probe_open_quic(

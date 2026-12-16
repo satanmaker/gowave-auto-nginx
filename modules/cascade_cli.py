@@ -287,7 +287,7 @@ def resolve_node_in_state(state_data: dict, identifier: str) -> dict:
             "country": str(item.get("countryCode") or item.get("country") or "").strip().upper(),
             "is_local": is_local,
             "host_uuids": [str(h) for h in (item.get("hostUuids") or []) if h],
-            "vision_domain": str(item.get("visionDomain") or ""),
+            "vision_domain": str(item.get("visionDomain") or (state_data.get("visionDomain") if is_local else "") or ""),
         })
 
     sel = str(identifier or "").strip()
@@ -326,6 +326,40 @@ def local_entry_warning_text(entry_name: str) -> str:
         "Client traffic load, attacks, or node restarts on the Entry node may affect Panel management. "
         "For production deployments, a dedicated Entry server separate from the Panel is recommended."
     )
+
+
+def _resolve_entry_vision_domain(
+    entry_meta: dict,
+    entry_inbounds: list[dict],
+    all_hosts: list[dict],
+) -> str | None:
+    """Resolve Entry VLESS Vision domain from state or active direct Vision Host."""
+    recorded = str(entry_meta.get("vision_domain") or "").strip()
+    if recorded:
+        return recorded
+    vision_inb_uuids = {
+        str(inb.get("uuid") or "")
+        for inb in (entry_inbounds or [])
+        if isinstance(inb, dict)
+        and str(inb.get("tag") or ((inb.get("rawInbound") or {}).get("tag") if isinstance(inb.get("rawInbound"), dict) else "") or "").startswith("vless-vision-")
+        and inb.get("uuid")
+    }
+    if not vision_inb_uuids:
+        return None
+    entry_uuid = str(entry_meta.get("uuid") or "")
+    for host in all_hosts or []:
+        if not isinstance(host, dict) or host.get("isDisabled") is True:
+            continue
+        own = host_ownership(host)
+        if own is None:
+            continue
+        _, h_inb_uuid, h_nodes, h_route = own
+        if h_route is not None or entry_uuid not in h_nodes or h_inb_uuid not in vision_inb_uuids:
+            continue
+        resolved = str(host.get("address") or host.get("sni") or "").strip()
+        if resolved:
+            return resolved
+    return None
 
 
 def check_node_cascade_dependencies(
@@ -710,7 +744,7 @@ def execute_cascade_add(
             direct_exit=bool(opts["direct_exit"]),
             direct_entry_host_uuids=direct_entry_hosts,
             direct_exit_host_uuids=direct_exit_hosts,
-            entry_vision_domain=entry_meta["vision_domain"] or None,
+            entry_vision_domain=_resolve_entry_vision_domain(entry_meta, entry_inbounds, all_hosts),
             disambiguate=bool(disamb_preview.get(cascade_id, False)),
         )
         hosts_published = True

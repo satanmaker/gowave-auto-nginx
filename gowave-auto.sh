@@ -1307,6 +1307,8 @@ local_node_entry = {
     "uuid": node_uuid,
     "hysteria2": hysteria2_record,
 }
+if vision_domain:
+    local_node_entry["visionDomain"] = vision_domain
 if local_country:
     local_node_entry["country"] = local_country
 if host_uuids:

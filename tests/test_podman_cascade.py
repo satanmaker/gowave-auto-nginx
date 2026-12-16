@@ -17,7 +17,7 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 from tests.fixtures import echo_server  # noqa: E402
-from tools.podman_e2e import catalog, cascade_e2e, multi_node, panel_only, topology  # noqa: E402
+from tools.podman_e2e import cascade_e2e, cascade_probe, catalog, multi_node, panel_only, topology  # noqa: E402
 from tools.podman_e2e.runner import RunContext  # noqa: E402
 
 
@@ -236,6 +236,99 @@ class TestPodmanCascade(unittest.TestCase):
                 cascade_e2e.case_mn_cascade_2server_neg(SimpleNamespace())
 
         self.assertIn("cascade remove mn-b --yes", cli_calls)
+
+    def test_cascade_probe_http_host_and_tamper_route_id(self):
+        self.assertEqual(
+            cascade_probe._rewrite_vless_route_id("11223344-5566-7788-99aa-bbccddeeff00", 1099),
+            "11223344-5566-044b-99aa-bbccddeeff00",
+        )
+        with self.assertRaises(ValueError):
+            cascade_probe._rewrite_vless_route_id("11223344-5566-7788-99aa-bbccddeeff00", 70000)
+
+        captured_cfgs = []
+        raw_sub = json.dumps([
+            {
+                "remarks": "Cas-1",
+                "outbounds": [
+                    {
+                        "tag": "proxy",
+                        "protocol": "vless",
+                        "settings": {"vnext": [{"address": "127.0.0.1", "port": 8443, "users": [{"id": "11223344-5566-7788-99aa-bbccddeeff00"}]}]},
+                    }
+                ],
+            }
+        ])
+
+        def fake_spawn(cmd, log_path, timeout=30.0, env=None):
+            _ = (log_path, timeout, env)
+            captured_cfgs.append(json.loads(Path(cmd[cmd.index("-c") + 1]).read_text(encoding="utf-8")))
+            return SimpleNamespace(poll=lambda: None, send_signal=lambda _s: None, wait=lambda timeout=5: None)
+
+        seen_hosts = []
+        with tempfile.TemporaryDirectory() as tmp:
+            ca_p = Path(tmp) / "ca.pem"
+            ca_p.write_text("", encoding="utf-8")
+            with mock.patch.object(cascade_probe, "spawn_engine_process", side_effect=fake_spawn), \
+                    mock.patch.object(cascade_probe.traffic_probe, "wait_port"), \
+                    mock.patch.object(
+                        cascade_probe,
+                        "_http_via_socks5",
+                        side_effect=lambda *_a, **kw: seen_hosts.append(kw.get("http_host")) or {"source_ip": "203.0.114.12"},
+                    ):
+                res = cascade_probe.probe_xray(
+                    raw_sub,
+                    ca_file=str(ca_p),
+                    echo_ip="203.0.114.99",
+                    echo_http_port=18080,
+                    echo_udp_port=443,
+                    remarks_substr="Cas-1",
+                    http_host="local-bypass.ru",
+                    tamper_route_id=1099,
+                )
+        self.assertTrue(res["ok"])
+        self.assertEqual(seen_hosts, ["local-bypass.ru"])
+        tampered_uid = captured_cfgs[0]["outbounds"][0]["settings"]["vnext"][0]["users"][0]["id"]
+        self.assertEqual(tampered_uid, "11223344-5566-044b-99aa-bbccddeeff00")
+
+    def test_edge_log_lines_refuses_missing_log_and_fanout_exports_joint_keys(self):
+        fake_prod = SimpleNamespace(
+            host=SimpleNamespace(
+                podman=SimpleNamespace(
+                    exec_bash=lambda *_a, **_kw: SimpleNamespace(returncode=1, stdout="", stderr="No such file"),
+                )
+            )
+        )
+        with self.assertRaisesRegex(AssertionError, "observation unavailable"):
+            cascade_e2e._edge_log_lines(fake_prod, "exit-node-1")
+
+        fake_ok_prod = SimpleNamespace(
+            host=SimpleNamespace(
+                podman=SimpleNamespace(
+                    exec_bash=lambda *_a, **_kw: SimpleNamespace(returncode=0, stdout="42\n", stderr=""),
+                )
+            )
+        )
+        self.assertEqual(cascade_e2e._edge_log_lines(fake_ok_prod, "exit-node-1"), 42)
+
+        import ast
+        fanout_tree = ast.parse((REPO_ROOT / "tools" / "podman_e2e" / "cascade_e2e.py").read_text(encoding="utf-8"))
+        fanout_fn = next(
+            n for n in fanout_tree.body if isinstance(n, ast.FunctionDef) and n.name == "case_po_cascade_fanout"
+        )
+        keys = set(catalog.evidence_keys(fanout_fn, fanout_tree))
+        self.assertTrue(
+            {
+                "joint_trunk_obs_baseline",
+                "joint_ru_local_bypass_zero_trunk",
+                "joint_nonlocal_selected_exits",
+                "joint_foreign_and_retired_blocked",
+                "joint_local_outage_no_failover",
+                "joint_trunk_outage_isolated",
+                "joint_exit_block_isolated",
+                "joint_fault_rollback_restored",
+            }
+            <= keys
+        )
 
 
 if __name__ == "__main__":
