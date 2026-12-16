@@ -21,7 +21,7 @@ from typing import Any, Dict, List, Optional
 
 from tools.live_vps.versions import output_matches_expected_version, version_token
 
-from . import aio, ingress_matrix, topology, unreachable
+from . import aio, cascade_e2e, ingress_matrix, topology, unreachable
 from . import matrix as matrix_data
 from .runner import Case, CaseBlocked, require
 
@@ -1015,4 +1015,16 @@ def cases(
         Case(ADD_NODE_REFUSED_CASE_ID, "panel-only",
              lambda context: case_add_node_refused(product),
              timeout_seconds=PROBE_TIMEOUT_SECONDS),
+        Case(cascade_e2e.PO_PAIR_CASE_ID, "panel-only",
+             lambda context: cascade_e2e.case_po_cascade_pair(product),
+             timeout_seconds=cascade_e2e.TIMEOUT_SECONDS),
+        Case(cascade_e2e.PO_PAIR_NEG_CASE_ID, "panel-only",
+             lambda context: cascade_e2e.case_po_cascade_pair_neg(product),
+             timeout_seconds=cascade_e2e.TIMEOUT_SECONDS),
+        Case(cascade_e2e.PO_FANOUT_CASE_ID, "panel-only",
+             lambda context: cascade_e2e.case_po_cascade_fanout(product),
+             timeout_seconds=cascade_e2e.TIMEOUT_SECONDS),
+        Case(cascade_e2e.PO_FANOUT_NEG_CASE_ID, "panel-only",
+             lambda context: cascade_e2e.case_po_cascade_fanout_neg(product),
+             timeout_seconds=cascade_e2e.TIMEOUT_SECONDS),
     ]

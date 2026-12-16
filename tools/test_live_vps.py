@@ -82,6 +82,7 @@ from live_vps.pathprobe import (
     topology_roles,
 )
 from live_vps.advisories import acme_block, path_block
+from live_vps.cascade import run_live_cascade_suite
 from live_vps.negative import run_negative_suite
 from live_vps.teardown import execute_teardown
 from live_vps.reporting import (
@@ -956,6 +957,17 @@ def main() -> int:
                 panel_lease_token=getattr(remote_lock, "lease_tokens", {}).get(panel_ssh.host),
             )
             state["results"]["negative"] = neg_res
+            save_run_state(artifact_dir, state)
+
+        # Phase: Optional Cascade Live Verification
+        if args.mode == "full" and config.get("TEST_CASCADE_SUITE"):
+            if lock_lost("cascade"):
+                return 2
+            state["results"]["cascade"] = run_live_cascade_suite(
+                config=config,
+                panel_ssh=panel_ssh,
+                node_ssh=node_ssh,
+            )
             save_run_state(artifact_dir, state)
 
         # Phase: Teardown

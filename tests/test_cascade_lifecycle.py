@@ -734,3 +734,155 @@ class TestCascadeLifecycleGuards(unittest.TestCase):
             api_client.restore_domain_change_identity(str(id_file), str(sp))
             restored_st = json.loads(sp.read_text(encoding="utf-8"))
             self.assertEqual(restored_st["cascades"]["ru-local"]["trunk"]["exit_reality_sni"], "nl-old.example.com")
+
+    def test_exit_node_with_retired_routes_allows_live_trunk_and_cleans_on_remove(self):
+        from modules import cascade as cascade_mod
+
+        fake = _FullPanelFake()
+        fake.squads.append({"uuid": "sq-mvp", "name": "Default MVP Squad", "inbounds": []})
+        fake.add_node_fixture(node_uuid="entry-uuid-11111111", name="ru-1", prof_uuid="prof-entry-1", address="127.0.0.1", sni="reality.example.com", direct_user_squad="sq-mvp")
+        fake.add_node_fixture(node_uuid="exit-uuid-22222222", name="nl-1", prof_uuid="prof-exit-1", address="198.51.100.20", sni="nl-r.example.com", direct_user_squad="sq-mvp")
+        seed = {
+            "schemaVersion": 2,
+            "panelDomain": "panel.example.com",
+            "realityDomain": "reality.example.com",
+            "localNodeUuid": "entry-uuid-11111111",
+            "profileUuid": "prof-entry-1",
+            "nodes": [
+                {
+                    "uuid": "entry-uuid-11111111", "name": "ru-1", "address": "127.0.0.1", "port": 3002,
+                    "panelDomain": "panel.example.com", "realityDomain": "reality.example.com", "profileUuid": "prof-entry-1", "countryCode": "RU",
+                },
+                {
+                    "uuid": "exit-uuid-22222222", "name": "nl-1", "address": "198.51.100.20", "port": 3002,
+                    "nodeDomain": "nl.example.com", "realityDomain": "nl-r.example.com", "profileUuid": "prof-exit-1", "countryCode": "NL",
+                },
+            ],
+            "serverRouting": {
+                "entry-uuid-11111111": {
+                    "version": 1, "preset": "RU", "directDomains": [], "directIps": [],
+                    "blockDomains": [], "blockIps": [], "profileUuid": "prof-entry-1",
+                    "geodataSource": "Loyalsoldier/v2ray-rules-dat", "geodataRelease": "202612142204",
+                    "geodataPublishedAt": "", "geositeSha256": api_client.PINNED_GEOSITE_SHA256, "geoipSha256": api_client.PINNED_GEOIP_SHA256,
+                },
+                "exit-uuid-22222222": {
+                    "version": 1, "preset": "off", "directDomains": [], "directIps": [],
+                    "blockDomains": [], "blockIps": [], "profileUuid": "prof-exit-1",
+                    "geodataSource": "Loyalsoldier/v2ray-rules-dat", "geodataRelease": "202612142204",
+                    "geodataPublishedAt": "", "geositeSha256": api_client.PINNED_GEOSITE_SHA256, "geoipSha256": api_client.PINNED_GEOIP_SHA256,
+                },
+            },
+        }
+        with tempfile.TemporaryDirectory() as td:
+            td_p = Path(td)
+            state_path = td_p / "state.json"
+            geo_dir = td_p / "geo"
+            geo_dir.mkdir()
+            (geo_dir / "geosite.dat").write_bytes(b"gs")
+            (geo_dir / "geoip.dat").write_bytes(b"gi")
+            rec_dir = td_p / "recovery"
+            jpath = rec_dir / "journal.json"
+            state_path.write_text(json.dumps(seed, indent=2), encoding="utf-8")
+
+            # A -> B add + remove leaves cascadeRetiredRoutes[ru-1] = [1002]
+            cascade_cli.execute_cascade_add(
+                cascade_cli.parse_cascade_args(["add", "--entry", "ru-1", "--exit", "nl-1", "--id", "a-b", "--yes"]),
+                state_path=state_path, recovery_dir=rec_dir, journal_path=jpath, local_geodata_dir=geo_dir,
+                client_factory=lambda: fake, live_probe_runner=lambda c, e, cfg: True, stderr=io.StringIO(),
+            )
+            cascade_cli.execute_cascade_remove(
+                {"cascade_id": "a-b"},
+                state_path=state_path, recovery_dir=rec_dir, journal_path=jpath, client_factory=lambda: fake,
+            )
+
+            # Reverse B -> A: Exit ru-1 stays in protected_mode (BLOCK first) and allows live Trunk user onto DIRECT
+            rev = cascade_cli.execute_cascade_add(
+                cascade_cli.parse_cascade_args(["add", "--entry", "nl-1", "--exit", "ru-1", "--id", "b-a", "--yes"]),
+                state_path=state_path, recovery_dir=rec_dir, journal_path=jpath, local_geodata_dir=geo_dir,
+                client_factory=lambda: fake, live_probe_runner=lambda c, e, cfg: True, stderr=io.StringIO(),
+            )
+            trunk_user = fake.get_user_by_username(rev["trunk"]["service_user_name"])
+            trunk_uid_str = str(int(trunk_user["id"]))
+            trunk_route = str(cascade_mod.extract_uuid_vless_route_id(trunk_user["vlessUuid"]))
+            exit_cfg = fake.get_computed_config("prof-entry-1")
+            self.assertEqual(exit_cfg["outbounds"][0]["tag"], "BLOCK")
+            self.assertTrue(
+                any(
+                    r.get("outboundTag") == "DIRECT"
+                    and rev["trunk"]["exit_reality_inbound_tag"] in (r.get("inboundTag") or [])
+                    and r.get("user") == [trunk_uid_str]
+                    and r.get("vlessRoute") == trunk_route
+                    for r in exit_cfg["routing"]["rules"]
+                )
+            )
+
+            # Removing B -> A scrubs the deleted Trunk user's allow rule while preserving BLOCK first
+            cascade_cli.execute_cascade_remove(
+                {"cascade_id": "b-a"},
+                state_path=state_path, recovery_dir=rec_dir, journal_path=jpath, client_factory=lambda: fake,
+            )
+            exit_cfg_after = fake.get_computed_config("prof-entry-1")
+            self.assertEqual(exit_cfg_after["outbounds"][0]["tag"], "BLOCK")
+            self.assertFalse(
+                any(trunk_uid_str in (r.get("user") or []) for r in exit_cfg_after["routing"]["rules"])
+            )
+
+    def test_verify_domain_change_allows_single_domain_rename_when_panel_unchanged(self):
+        fake = _FullPanelFake()
+        fake.profiles["prof-exit-local"] = {
+            "uuid": "prof-exit-local",
+            "name": "local-prof",
+            "config": {
+                "inbounds": [
+                    {"tag": "vless-reality-local", "protocol": "vless", "streamSettings": {"security": "reality", "realitySettings": {"serverNames": ["nl-old.example.com"]}}}
+                ],
+                "outbounds": [api_client.build_direct_outbound()],
+            },
+        }
+        fake.hosts.append({
+            "uuid": "h-local-r",
+            "inbound": {"configProfileUuid": "prof-exit-local", "configProfileInboundUuid": "i-loc"},
+            "nodes": ["exit-local-11111111"],
+            "remark": "local VLESS-REALITY",
+            "address": "panel.example.com",
+            "port": 443,
+            "sni": "nl-old.example.com",
+            "path": None,
+            "host": None,
+            "alpn": "h2",
+            "fingerprint": "firefox",
+            "securityLayer": "DEFAULT",
+            "internalSquads": {"mode": "ALLOW_ONLY", "squads": ["sq-mvp"]},
+            "isDisabled": False,
+        })
+        state = {
+            "schemaVersion": 2,
+            "panelDomain": "panel.example.com",
+            "realityDomain": "nl-old.example.com",
+            "localNodeUuid": "exit-local-11111111",
+            "profileUuid": "prof-exit-local",
+            "nodes": [
+                {
+                    "uuid": "exit-local-11111111",
+                    "name": "local-node",
+                    "address": "127.0.0.1",
+                    "port": 3002,
+                    "panelDomain": "panel.example.com",
+                    "realityDomain": "nl-old.example.com",
+                    "profileUuid": "prof-exit-local",
+                    "hostUuids": ["h-local-r"],
+                }
+            ],
+        }
+        identity = api_client.domain_change_identity(state)
+        api_client.rename_host_domains(fake, identity, "panel.example.com", "nl-old.example.com", "panel.example.com", "nl-new.example.com")
+        api_client.rename_profile_domains(fake, identity, "nl-old.example.com", "nl-new.example.com", "panel.example.com", "panel.example.com")
+        state_copy = copy.deepcopy(state)
+        api_client.rewrite_state_identity(state_copy, "panel.example.com", "nl-old.example.com", "panel.example.com", "nl-new.example.com")
+        report = api_client.verify_domain_change(fake, identity, state_copy, "panel.example.com", "nl-new.example.com")
+        self.assertEqual(report["realityDomain"], "nl-new.example.com")
+
+        # Stale reality SNI on Host still raises even when panelDomain stayed identical
+        fake.hosts[0]["sni"] = "nl-old.example.com"
+        with self.assertRaises(api_client.GoWaveAPIError):
+            api_client.verify_domain_change(fake, identity, state_copy, "panel.example.com", "nl-new.example.com")

@@ -7,8 +7,8 @@ counts:
   container: 117
   partial: 12
   live_only: 14
-  podman_first: 164
-  total: 307
+  podman_first: 170
+  total: 313
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -10637,6 +10637,162 @@ cases:
       - mutation_returncode
       - node_add_compensation_verified
       - remote_service_preserved
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: PO-CASCADE-PAIR
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: On a 3-server standalone Panel deployment (`panel` + `node-1` Exit + `node-2` Entry), a single
+    Entry -> Exit Cascade provisions pure-API over all 5 transports, verifies `cascade+direct-exit`, preserves
+    direct `TROJAN-GRPC`, proves Exit IP egress and separate HY2 QUIC vs destination UDP/443 marker delivery
+    on Xray and Mihomo, and confirms combined direct+cascade quota triggers `LIMITED` without Trunk double-charge
+    alongside an independent open-QUIC observation window.
+  assertion_sha256: ee6b22b53f83281c0c45136e6c9f0dccd999d29a24867c98cb37d4eb3eb84ea0
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - panel-only
+  gate: pr
+  driver_status: implemented
+  drivers:
+    panel-only:
+      driver: cascade_e2e:case_po_cascade_pair
+      evidence:
+      - po_cascade_transports
+      - po_control_has_trojan
+      - po_fresh_both_blocked
+      - po_mihomo_hy2_udp_source
+      - po_open_quic_observation
+      - po_trunk_service_user
+      - po_trunk_used_delta_bytes
+      - po_user_limited_observed
+      - po_user_used_bytes
+      - po_xray_hy2_udp_source
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: PO-CASCADE-PAIR-NEG
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: On a 3-server standalone Panel deployment, `node remove` and `node rollback` refuse on dependent
+    Cascade nodes, an Exit Trunk outage fails closed without Entry-DIRECT fallback and recovers cleanly,
+    squad revocation plus `cascade reapply` blocks Cascade access while preserving direct access, and
+    `cascade remove` retires routes safely.
+  assertion_sha256: 4baf2fae8318e4c11d9165a1f3afbe45e684b54e9293983d63be128d683d1f87
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - panel-only
+  gate: pr
+  driver_status: implemented
+  drivers:
+    panel-only:
+      driver: cascade_e2e:case_po_cascade_pair_neg
+      evidence:
+      - po_node_remove_refused
+      - po_node_rollback_refused
+      - po_retired_routes_preserved
+      - po_squad_revoked_reapplied
+      - po_trunk_outage_fail_closed
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: PO-CASCADE-FANOUT
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: On a 4-server standalone Panel deployment (`panel`, `node-1`, `node-2`, `node-3`), 1 -> 2
+    fan-out delivers disambiguated routes to distinct Exit IPs (`data_node_ip` vs `data_third_node_ip`)
+    and 2 -> 1 fan-in preserves the surviving link, traffic, and shared Exit Trunk service user when removing
+    one of two inbound links.
+  assertion_sha256: fd860a89b0c3d1422a0a084b7076eda5683e06c9c7f3e0ebc99f434707de1e24
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - panel-only
+  gate: pr
+  driver_status: implemented
+  drivers:
+    panel-only:
+      driver: cascade_e2e:case_po_cascade_fanout
+      evidence:
+      - po_fanin_shared_service_user
+      - po_fanin_surviving_exit_ip
+      - po_fanout_exit1_ip
+      - po_fanout_exit3_ip
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: PO-CASCADE-FANOUT-NEG
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: On a 4-server standalone Panel deployment, non-bipartite `cascade add` refuses before mutating
+    state and removing the last Cascade targeting an Exit deletes its Trunk service identity cleanly while
+    preserving retired route blocks on Entry nodes.
+  assertion_sha256: 5db49184e64039b2ee62eae647cbf8af3759cfb8dbc10af84e7d69380a27881f
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - panel-only
+  gate: pr
+  driver_status: implemented
+  drivers:
+    panel-only:
+      driver: cascade_e2e:case_po_cascade_fanout_neg
+      evidence:
+      - po_exit_service_cleaned
+      - po_non_bipartite_refused
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: MN-CASCADE-2SERVER
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: In a 2-server Multi-Node cluster, both placements (Panel+local Entry -> remote Exit with
+    non-blocking wizard and CLI warning, and remote Entry -> Panel+local Exit) carry Cascade traffic through
+    the selected Exit IP, local Exit `domain-change` propagates updated Trunk SNI cleanly to the remote
+    Entry, and Format v1 Panel backup captures compatible state.
+  assertion_sha256: 7a8f459531a1b72d11894eb1cdb15dc6f880f836af7d422966810731a6b892b2
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    multi-node:
+      driver: cascade_e2e:case_mn_cascade_2server
+      evidence:
+      - mn_compatible_backup_rc
+      - mn_domain_change_propagated
+      - mn_local_entry_warning_non_blocking
+      - mn_local_to_remote_exit_ip
+      - mn_remote_to_local_exit_ip
+      - mn_wizard_local_warning_rc
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: MN-CASCADE-2SERVER-NEG
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: In a 2-server Multi-Node cluster, a faulted local Exit `domain-change` rolls back both the
+    Panel identity and dependent remote Entry Trunk jointly, Format v1 Panel `restore` preflight rejects
+    incompatible archives without `state.json` before stopping `gowave.service` (`MainPID` unchanged),
+    and final `cascade remove` leaves clean direct cluster state.
+  assertion_sha256: c7732e2f5083f045c7e4cc5ed05b9bd9b241c607379e61ad66aa55e43c5a16a8
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    multi-node:
+      driver: cascade_e2e:case_mn_cascade_2server_neg
+      evidence:
+      - mn_cascade_cleaned
+      - mn_gowave_pid_unchanged
+      - mn_restore_refused_before_stop
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-DP-REALITY-xray
   requirement: Real client data-plane verification

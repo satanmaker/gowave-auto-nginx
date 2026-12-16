@@ -189,6 +189,24 @@ Verified on a disposable multi-node `debian-13` Podman cell (`node-1` Entry at `
 - **`mihomoX25519` requirement on Cascade `VLESS-REALITY`**: `Mihomo v1.19.34` failed `REALITY authentication failed` when a `VLESS-REALITY` Host set `mihomoX25519: false` (`is using X25519MLKEM768: false`), whereas `mihomoX25519: true` (`support-x25519mlkem768: true`) authenticated cleanly (`REALITY Authentication: true`) and exited via `node-1` (`203.0.114.11`). Cascade Host projection MUST therefore retain `mihomoX25519: mihomo_x25519_enabled()`.
 - **Exact direct UUID mark, foreign route refusal, and revocation**: Unmodified `VLESS-REALITY` and `HYSTERIA2` (`vlessRoute="17816"`, inside reserved `16384..20479`) matched Rule 6a and exited via Entry `203.0.114.11`; foreign active route `1003` (permitted only for `user=["999999"]`) was refused (`BLOCK`, absent from echo diagnostics). After removing `Gate21 Cascade Squad` from `gate21_user` and recompiling the Entry profile without rule `1002`, cached cascade `1002` connections (`VLESS-REALITY` & `HYSTERIA2`) were refused while unmodified direct `17816` continued delivering via Entry `203.0.114.11`.
 
+### Podman Cascade Acceptance Results (`debian-13`)
+
+Executed against real pinned runtime (`GoWave v1.4.1`, `Node v1.1.7`, `Xray 26.11.9`, `Mihomo Meta v1.19.34`) inside isolated rootful Podman systemd cells:
+
+1. **Multi-Node 2-server cell** (`podman-multi-node-20261216T070410-deceab82`, commit `5971222`, `PASS 4/4`: `MN-INSTALL`, `NODE-04`, `MN-CASCADE-2SERVER`, `MN-CASCADE-2SERVER-NEG`):
+   - `MN-CASCADE-2SERVER`: verified non-blocking local-Entry warning in interactive wizard (`rc=0`) and `cascade add --yes`; Placement A (`local-node -> node-1`) exited via `203.0.114.11` and Placement B (`node-1 -> local-node`) exited via `203.0.114.10` (`local-node` retaining retired route protection in `outbounds[0] = BLOCK` alongside live Trunk ingress rule); `domain-change` propagated updated local Exit SNI to remote Entry Trunk while keeping `cascade` backup compatible (`rc=0`).
+   - `MN-CASCADE-2SERVER-NEG`: verified one-shot `domain-change` fault triggers joint rollback of Entry Trunk + Panel API + journal, incompatible Format v1 Panel archive preflight refuses before stopping `gowave.service` (`MainPID 12238` unchanged), and `cascade remove mn-b --yes` cleans up cleanly (`mn_cascade_cleaned: True`).
+
+2. **Standalone Panel 3- and 4-server cell** (`podman-panel-only-20261216T094258-24689c9f`, commit `5499802` with harness-only `topology.py` / `cascade_probe.py` testbed fixes over product tree `5971222`, `PASS 6/6`: `PO-INSTALL`, `PO-SQUAD`, `PO-CASCADE-PAIR`, `PO-CASCADE-PAIR-NEG`, `PO-CASCADE-FANOUT`, `PO-CASCADE-FANOUT-NEG`):
+   - `PO-CASCADE-PAIR`: all 5 Cascade transports (`VLESS-REALITY`, `VLESS-VISION`, `VLESS-XHTTP`, `VLESS-WS`, `HYSTERIA2`) exited via Exit IP `203.0.114.11` while preserving control `trojan-grpc` (`po_control_has_trojan: True`); both Xray and Mihomo delivered UDP/443 payloads to isolated echo via `203.0.114.11`; combined direct + Cascade traffic (`cas_pair_u1`: `156732` bytes total) crossed the `120000`-byte limit into `LIMITED` while Trunk `gw-cascade-trunk-00c4546b` accounted `77068` bytes without double-charging the direct leg, and fresh connections on both entries were subsequently blocked (`po_fresh_both_blocked: True`).
+   - **Empirical open-QUIC observation (`PO-CASCADE-PAIR`, `cas_quic_open`)**: across a `20.0`s window after exceeding quota on `node-2 → node-1 HYSTERIA2`, the already-established Mihomo/Hysteria2 QUIC UDP association continued forwarding (`continued_on_open_quic: True`), whereas newly dialed Hysteria2 connections after `LIMITED` were rejected (`fresh_blocked_after: True`).
+   - `PO-CASCADE-PAIR-NEG`: `node remove` and `node rollback` refused before changes, Exit outage failed closed (`BLOCK`, zero Entry-DIRECT leakage), squad revocation + `cascade reapply` invalidated cached Cascade payloads while keeping direct control intact, and `cascade remove` preserved `cascadeRetiredRoutes`.
+   - `PO-CASCADE-FANOUT` & `PO-CASCADE-FANOUT-NEG`: `1 → 2` fan-out delivered via `203.0.114.11` (`node-1`) and `203.0.114.13` (`node-3`), `2 → 1` fan-in shared Trunk service user `gw-cascade-trunk-2d31b846` across `fan-2` and `fin-1`, removing `fin-1` preserved `fan-2` (`203.0.114.13`), non-bipartite `node-3 -> node-1` refused, and final removal deleted `gw-cascade-trunk-2d31b846`.
+
+3. **Explicit Unrun Scope**:
+   - Other distribution cells (`debian-12`, `ubuntu-24.04`, `ubuntu-26.04`) were not executed in Podman E2E.
+   - Task `7.5` (`tools/live_vps/cascade.py`, `tools/live_vps/config.py` `EXIT_*` whitelist, `tools/tests/test_cascade_live.py`) passed mocked unit tests; live multi-VPS execution was not run (no target VPS hosts attached).
+
 ## Migration Plan
 
 1. Existing deployments remain untouched (`schemaVersion: 2`, absent `cascades` treated as `{}`).

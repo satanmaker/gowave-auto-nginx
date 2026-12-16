@@ -1982,8 +1982,8 @@ class TestContourBoundary(unittest.TestCase):
         environments = {}
         for case in catalog["cases"]:
             environments[case["environment"]] = environments.get(case["environment"], 0) + 1
-        self.assertEqual(len(catalog["cases"]), 307, "the catalog changed size; the page quotes its total")
-        self.assertEqual(environments, {"container": 281, "partial": 12, "live-only": 14})
+        self.assertEqual(len(catalog["cases"]), 313, "the catalog changed size; the page quotes its total")
+        self.assertEqual(environments, {"container": 287, "partial": 12, "live-only": 14})
         self.assertIn(f"The catalog holds {len(catalog['cases'])} entries",
                       " ".join(boundary_section().split()),
                       "the page states a total the catalog does not have")

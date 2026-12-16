@@ -475,6 +475,31 @@ behaviors:
     cases: [AIO-SERVER-ROUTING, MN-SERVER-ROUTING]
     error_paths: [AIO-SERVER-ROUTING-NEG, MN-SERVER-ROUTING-NEG]
 
+  - name: Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages
+    area: data-plane
+    description: >-
+      Pure-API M x N Cascade across 3-server single pair and 4-server 1->2 / 2->1
+      topologies on standalone Panel verifies all 5 Cascade transports, separate Entry
+      QUIC vs destination UDP/443 markers, combined direct+cascade quota accounting,
+      fail-closed Trunk outages, squad revocation reapply, shared Exit service preservation,
+      and clean last-link removal.
+    topology: [panel-only]
+    gate: pr
+    cases: [PO-CASCADE-PAIR, PO-CASCADE-FANOUT]
+    error_paths: [PO-CASCADE-PAIR-NEG, PO-CASCADE-FANOUT-NEG]
+
+  - name: Two-server Cascade placements propagate domain-change and refuse unsafe Panel restore preflight
+    area: data-plane
+    description: >-
+      Both 2-server placements (local Entry with non-blocking warning and remote Entry to
+      local Exit) carry Cascade traffic, propagate local Exit domain-change across dependent
+      remote Entries with joint rollback on fault, and fail closed before stopping Panel
+      services on incompatible Format v1 restore archives.
+    topology: [multi-node]
+    gate: pre-push
+    cases: [MN-CASCADE-2SERVER]
+    error_paths: [MN-CASCADE-2SERVER-NEG]
+
   # ----------------------------------------------------------------------- cover
   - name: The selected cover domain is rendered complete and refused when unresolved
     area: cover

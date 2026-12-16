@@ -605,6 +605,7 @@ SUITES = {
         "test_podman_redaction.TestProbeStdoutHoldsNoSentinel",
         "test_podman_traceability.TestTraceabilityRules",
         "test_podman_traceability.TestNamedBehaviours",
+        "test_podman_cascade.TestPodmanCascade",
         "test_run_ci_parallel.TestRunCiParallel",
     ),
     "integration": (

@@ -354,6 +354,12 @@ be published.
 - **AIO-SERVER-ROUTING-NEG** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-SERVER-ROUTING** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **MN-SERVER-ROUTING-NEG** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **PO-CASCADE-PAIR** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **PO-CASCADE-PAIR-NEG** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **PO-CASCADE-FANOUT** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **PO-CASCADE-FANOUT-NEG** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-CASCADE-2SERVER** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-CASCADE-2SERVER-NEG** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-REALITY-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-REALITY-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-XHTTP-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints

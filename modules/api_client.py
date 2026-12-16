@@ -3793,6 +3793,8 @@ def verify_domain_change(client, identity, state_data, new_panel, new_reality,
         _domain_key(previous.get("realityDomain")),
     }
     previous_domains.discard("")
+    expected_domains = {expected_panel, expected_reality}
+    stale_previous_domains = previous_domains - expected_domains
     rename_is_real = (
         _domain_key(previous.get("panelDomain")) != expected_panel
         or _domain_key(previous.get("realityDomain")) != expected_reality
@@ -3819,7 +3821,7 @@ def verify_domain_change(client, identity, state_data, new_panel, new_reality,
                 )
         if rename_is_real:
             for field in ("realityDomain", "nodeDomain"):
-                if _domain_key(entry.get(field)) in previous_domains:
+                if _domain_key(entry.get(field)) in stale_previous_domains:
                     raise GoWaveAPIError(
                         f"node {entry.get('name')} still records the previous {field} "
                         f"{entry.get(field)!r}"
@@ -3840,7 +3842,7 @@ def verify_domain_change(client, identity, state_data, new_panel, new_reality,
             raise GoWaveAPIError(f"profile {uuid} compiled no configuration object")
         names = _reality_server_names(document)
         compiled_names.extend(names)
-        if rename_is_real and any(_domain_key(name) in previous_domains for name in names):
+        if rename_is_real and any(_domain_key(name) in stale_previous_domains for name in names):
             raise GoWaveAPIError(
                 f"profile {uuid} still compiles the previous REALITY name: {names}"
             )
@@ -3910,7 +3912,7 @@ def verify_domain_change(client, identity, state_data, new_panel, new_reality,
         if record is None:
             raise GoWaveAPIError(f"the Panel no longer holds Host {uuid}")
         for field in ("address", "sni"):
-            if _domain_key(record.get(field)) in previous_domains:
+            if _domain_key(record.get(field)) in stale_previous_domains:
                 raise GoWaveAPIError(
                     f"Host {uuid} still records the previous {field} {record.get(field)!r}"
                 )
