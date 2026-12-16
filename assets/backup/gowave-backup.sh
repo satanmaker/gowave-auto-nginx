@@ -646,7 +646,8 @@ archived_state_path = staging_dir / "files" / "var" / "lib" / "gowave-auto-nginx
 live_state_path = Path(live_state_s)
 node_dir = Path(node_dir_s)
 
-from modules.api_client import GoWaveAPIError, get_server_routing_map
+from modules.api_client import GoWaveAPIError, atomic_write_state, get_server_routing_map
+from modules.cascade_backup import CascadeBackupPreflightError, preflight_panel_cascade_restore
 
 
 def fail(msg):
@@ -702,18 +703,23 @@ finally:
 
 state_source = "none"
 effective_state = None
+archived_state_obj = None
+live_state_obj = None
 if archived_state_path.is_file() and not archived_state_path.is_symlink():
     try:
-        effective_state = json.loads(archived_state_path.read_text(encoding="utf-8"))
+        archived_state_obj = json.loads(archived_state_path.read_text(encoding="utf-8"))
+        effective_state = archived_state_obj
         state_source = "archived"
     except (OSError, ValueError) as exc:
         fail(f"archived state.json is unreadable: {exc}")
-elif os.path.lexists(live_state_path):
+if os.path.lexists(live_state_path):
     if live_state_path.is_symlink():
         fail(f"preserved state.json path is a symlink: {live_state_path}")
     try:
-        effective_state = json.loads(live_state_path.read_text(encoding="utf-8"))
-        state_source = "preserved"
+        live_state_obj = json.loads(live_state_path.read_text(encoding="utf-8"))
+        if effective_state is None:
+            effective_state = live_state_obj
+            state_source = "preserved"
     except (OSError, ValueError) as exc:
         fail(f"preserved state.json is unreadable: {exc}")
 
@@ -767,6 +773,14 @@ else:
             + ", ".join(unmanaged_geoprofiles),
             file=sys.stderr,
         )
+
+try:
+    cascade_res = preflight_panel_cascade_restore(db_path, archived_state_obj, live_state_obj)
+except CascadeBackupPreflightError as exc:
+    fail(str(exc))
+if cascade_res.get("checked") and cascade_res.get("state_modified") and state_source == "archived":
+    effective_state = cascade_res["merged_state"]
+    atomic_write_state(effective_state, archived_state_path)
 
 # Scope boundary: validate local .dat only for local AIO node with geodata dependencies.
 local_aio_profile_uuid = ""

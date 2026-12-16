@@ -416,6 +416,28 @@ def migrate_managed_profile_to_standard(
     if not managed_inbounds:
         raise ServerRoutingRuntimeError("Target config profile has no managed client inbound tags")
 
+    # Preserve Cascade protected mode (`BLOCK` [0], `cascade-trunk-*` outbounds, scoped routing rules)
+    # when `node reapply` refreshes standard metadata/geodata on an Entry node.
+    outbounds = doc.get("outbounds") or []
+    is_cascade_protected = (
+        bool(outbounds) and isinstance(outbounds[0], dict) and outbounds[0].get("tag") == "BLOCK"
+    ) or any(
+        isinstance(ob, dict) and str(ob.get("tag") or "").startswith("cascade-trunk-")
+        for ob in outbounds
+    )
+    if is_cascade_protected:
+        if isinstance(geodata_cron, str) and geodata_cron:
+            doc["geodata"] = {"cron": geodata_cron}
+        log_cfg = dict(doc.get("log") or {})
+        log_cfg["access"] = "none"
+        if str(log_cfg.get("loglevel") or "").lower() != "debug":
+            log_cfg["loglevel"] = "info"
+        doc["log"] = log_cfg
+        for inbound in doc.get("inbounds") or []:
+            if isinstance(inbound, dict) and not _is_api_inbound(inbound) and isinstance(inbound.get("sniffing"), dict):
+                inbound["sniffing"]["routeOnly"] = True
+        return doc
+
     return apply_server_routing_to_config(
         doc,
         policy=policy_entry,

@@ -104,6 +104,7 @@ _draft_blank() {
 # during collection keeps the answers given so far.
 draft_plan_document() {
     local -a node_arguments=()
+    local -a cascade_arguments=()
     local i
     for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         node_arguments+=(
@@ -113,6 +114,16 @@ draft_plan_document() {
             "${GOWAVE_PLAN_NODE_SERVER_ROUTING[$i]:-}"
         )
     done
+    for i in "${!GOWAVE_PLAN_CASCADE_ENTRIES[@]}"; do
+        cascade_arguments+=(
+            "${GOWAVE_PLAN_CASCADE_IDS[$i]:-cascade-$((i + 1))}"
+            "${GOWAVE_PLAN_CASCADE_ENTRIES[$i]:-}"
+            "${GOWAVE_PLAN_CASCADE_EXITS[$i]:-}"
+            "${GOWAVE_PLAN_CASCADE_COMPOSITIONS[$i]:-cascade+direct-exit}"
+            "${GOWAVE_PLAN_CASCADE_DIRECT_ENTRY[$i]:-no}"
+            "${GOWAVE_PLAN_CASCADE_DIRECT_EXIT[$i]:-yes}"
+        )
+    done
     python3 - \
         "$GOWAVE_DRAFT_KIND" "${GOWAVE_PLAN_VARIANT:-}" "$(wizard_language)" \
         "$(draft_installer_revision)" \
@@ -120,12 +131,18 @@ draft_plan_document() {
         "${GOWAVE_PLAN_COVER_DOMAIN:-}" "${GOWAVE_PLAN_COVER_WWW:-}" "${GOWAVE_PLAN_EMAIL:-}" \
         "${GOWAVE_PLAN_SHARED_DOMAIN:-}" "${GOWAVE_PLAN_ROUTING_PRESET:-}" \
         "${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-}" \
-        "${node_arguments[@]}" <<'PY'
+        "${#node_arguments[@]}" \
+        "${node_arguments[@]}" \
+        "${cascade_arguments[@]}" <<'PY'
 import json
 import sys
 
 (kind, topology, language, revision, panel, reality, vision, cover,
- cover_www, email, shared_domain, routing_preset, server_routing_preset, *nodes) = sys.argv[1:]
+ cover_www, email, shared_domain, routing_preset, server_routing_preset,
+ node_arg_count_s, *rest) = sys.argv[1:]
+node_arg_count = int(node_arg_count_s)
+nodes = rest[:node_arg_count]
+cascade_args = rest[node_arg_count:]
 
 # The wizard names the scheme the operator chose; the schema names the topology
 # the installer runs. `all-in-one` and `aio` are the same plan, and a draft that
@@ -170,14 +187,31 @@ for position in range(0, len(nodes), 4):
             node[key] = value
     collection['node-%d' % (position // 4 + 1)] = node
 
-json.dump({
+cascades = []
+for position in range(0, len(cascade_args), 6):
+    cid, entry, exit_node, comp, d_entry, d_exit = cascade_args[position:position + 6]
+    item = {
+        'id': cid,
+        'entry': entry,
+        'exit': exit_node,
+        'composition': comp,
+        'direct_entry': d_entry == 'yes',
+        'direct_exit': d_exit == 'yes',
+    }
+    cascades.append(item)
+
+document = {
     'kind': kind,
     'topology': topology,
     'language': language,
     'installer_revision': revision,
     'answers': answers,
     'nodes': collection,
-}, sys.stdout)
+}
+if cascades:
+    document['cascades'] = cascades
+
+json.dump(document, sys.stdout)
 PY
 }
 
@@ -268,6 +302,19 @@ for identity in sorted(document["nodes"], key=lambda item: int(item.split("-")[1
         value(node.get("vision_domain")),
         value(node.get("server_routing_preset")),
     ))
+for idx, item in enumerate(document.get("cascades") or []):
+    comp = item.get("composition") or "cascade+direct-exit"
+    d_entry = item.get("direct_entry", False)
+    d_exit = item.get("direct_exit", comp != "cascade-only")
+    print("cascade\t%d\t%s\t%s\t%s\t%s\t%s\t%s" % (
+        idx,
+        value(item.get("id") or ("cascade-%d" % (idx + 1))),
+        value(item.get("entry")),
+        value(item.get("exit")),
+        value(comp),
+        "yes" if d_entry else "no",
+        "yes" if d_exit else "no",
+    ))
 '
 }
 
@@ -286,6 +333,13 @@ draft_restore() {
     GOWAVE_PLAN_NODE_VISION=()
     GOWAVE_PLAN_NODE_SERVER_ROUTING=()
     GOWAVE_PLAN_NODE_KEYS=()
+    GOWAVE_PLAN_CASCADE_COUNT=0
+    GOWAVE_PLAN_CASCADE_IDS=()
+    GOWAVE_PLAN_CASCADE_ENTRIES=()
+    GOWAVE_PLAN_CASCADE_EXITS=()
+    GOWAVE_PLAN_CASCADE_COMPOSITIONS=()
+    GOWAVE_PLAN_CASCADE_DIRECT_ENTRY=()
+    GOWAVE_PLAN_CASCADE_DIRECT_EXIT=()
     while IFS= read -r line; do
         [[ -z "$line" ]] && continue
         fields=()
@@ -322,6 +376,16 @@ draft_restore() {
                 GOWAVE_PLAN_NODE_VISION[index]=$(_draft_blank "${fields[4]}")
                 GOWAVE_PLAN_NODE_SERVER_ROUTING[index]=$(_draft_blank "${fields[5]:--}")
                 GOWAVE_PLAN_NODE_COUNT="${fields[1]}"
+                ;;
+            cascade)
+                index="${fields[1]}"
+                GOWAVE_PLAN_CASCADE_IDS[index]=$(_draft_blank "${fields[2]}")
+                GOWAVE_PLAN_CASCADE_ENTRIES[index]=$(_draft_blank "${fields[3]}")
+                GOWAVE_PLAN_CASCADE_EXITS[index]=$(_draft_blank "${fields[4]}")
+                GOWAVE_PLAN_CASCADE_COMPOSITIONS[index]=$(_draft_blank "${fields[5]}")
+                GOWAVE_PLAN_CASCADE_DIRECT_ENTRY[index]=$(_draft_blank "${fields[6]}")
+                GOWAVE_PLAN_CASCADE_DIRECT_EXIT[index]=$(_draft_blank "${fields[7]}")
+                GOWAVE_PLAN_CASCADE_COUNT=$((index + 1))
                 ;;
         esac
     done <<< "$lines"
