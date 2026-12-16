@@ -10716,6 +10716,14 @@ cases:
     panel-only:
       driver: cascade_e2e:case_po_cascade_fanout
       evidence:
+      - joint_exit_block_isolated
+      - joint_fault_rollback_restored
+      - joint_foreign_and_retired_blocked
+      - joint_local_outage_no_failover
+      - joint_nonlocal_selected_exits
+      - joint_ru_local_bypass_zero_trunk
+      - joint_trunk_obs_baseline
+      - joint_trunk_outage_isolated
       - po_fanin_shared_service_user
       - po_fanin_surviving_exit_ip
       - po_fanout_exit1_ip

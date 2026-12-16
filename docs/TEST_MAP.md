@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 133 | 589 | 4523 |
+| `nonroot` | 133 | 589 | 4525 |
 | `integration` | 9 | 18 | 168 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **151** | **631** | **4791** |
+| **total** | **151** | **631** | **4793** |
 
 ## nonroot
 
@@ -486,7 +486,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestPodmanCascade` | 6 | 24 | — (no docstring; methods: `test_echo_server_udp_allowlist_and_diagnostics`, `test_four_server_network_plan_offsets_allow_sources_and_dns_merge`,… |
+| `TestPodmanCascade` | 8 | 24 | — (no docstring; methods: `test_echo_server_udp_allowlist_and_diagnostics`, `test_four_server_network_plan_offsets_allow_sources_and_dns_merge`,… |
 
 ### `tests/test_podman_catalog.py` — Suite nonroot: the catalog states what the code runs, and the code is checked.
 

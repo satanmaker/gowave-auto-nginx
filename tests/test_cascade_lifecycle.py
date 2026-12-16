@@ -893,3 +893,50 @@ class TestCascadeLifecycleGuards(unittest.TestCase):
         fake.hosts[0]["sni"] = "nl-old.example.com"
         with self.assertRaises(api_client.GoWaveAPIError):
             api_client.verify_domain_change(fake, identity, state_copy, "panel.example.com", "nl-new.example.com")
+
+    def test_resolve_entry_vision_domain_prefers_recorded_and_falls_back_to_host(self):
+        entry_inbounds = [
+            {"uuid": "inb-vis", "tag": "vless-vision-local-node"},
+            {"uuid": "inb-real", "tag": "vless-reality-local-node"},
+        ]
+        hosts = [
+            {
+                "uuid": "h-vis",
+                "tag": "vless-vision-local-node",
+                "inbound": {"configProfileInboundUuid": "inb-vis", "configProfileUuid": "prof-1"},
+                "nodes": ["entry-1"],
+                "vlessRouteId": None,
+                "address": "xtls.example.com",
+                "sni": "xtls.example.com",
+                "isDisabled": False,
+            }
+        ]
+        # 1. Recorded vision_domain takes precedence
+        self.assertEqual(
+            cascade_cli._resolve_entry_vision_domain(
+                {"uuid": "entry-1", "vision_domain": "custom-vision.example.com"},
+                entry_inbounds,
+                hosts,
+            ),
+            "custom-vision.example.com",
+        )
+        # 2. Falls back to live direct vless-vision Host when state omitted visionDomain
+        self.assertEqual(
+            cascade_cli._resolve_entry_vision_domain(
+                {"uuid": "entry-1", "vision_domain": ""},
+                entry_inbounds,
+                hosts,
+            ),
+            "xtls.example.com",
+        )
+        # 3. Returns None when neither recorded vision_domain nor direct Vision Host exists
+        self.assertIsNone(
+            cascade_cli._resolve_entry_vision_domain(
+                {"uuid": "entry-1", "vision_domain": ""},
+                entry_inbounds,
+                [],
+            )
+        )
+        # Installer stores local-node visionDomain when provided
+        gowave_auto_src = (Path(__file__).resolve().parent.parent / "gowave-auto.sh").read_text(encoding="utf-8")
+        self.assertIn('local_node_entry["visionDomain"] = vision_domain', gowave_auto_src)
