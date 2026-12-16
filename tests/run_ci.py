@@ -804,15 +804,40 @@ def _resolve_test_class(class_name, tests_dir):
     return obj
 
 
+REQUIRED_NONROOT_TESTS = frozenset({
+    "test_cascade.TestCascadeCoreXrayValidation.test_compiled_profile_passes_xray_run_test_and_user_empty_rule_behavior",
+    "test_cascade.TestCascadeCoreXrayValidation.test_retired_only_profile_passes_xray_run_test_with_csv_block_and_uuidv4_range",
+})
+
+
+class _CiTestResult(unittest.TextTestResult):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.required_successes = set()
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        if test.id() in REQUIRED_NONROOT_TESTS:
+            self.required_successes.add(test.id())
+
+
+def _required_tests_passed(successes, required):
+    missing = required.difference(successes)
+    for test_id in sorted(missing):
+        print(f"REQUIRED TEST: FAIL — no successful result for {test_id}", file=sys.stderr)
+    return not missing
+
+
 def _run_worker_class(class_name, result_path, tests_dir=None):
     target_dir = Path(tests_dir) if tests_dir else Path(__file__).resolve().parent
     started = time.monotonic()
     cls = _resolve_test_class(class_name, target_dir)
     suite = unittest.TestLoader().loadTestsFromTestCase(cls)
     with open(os.devnull, "w", encoding="utf-8") as sink:
-        result = unittest.TextTestRunner(stream=sink, verbosity=0).run(suite)
+        result = unittest.TextTestRunner(stream=sink, verbosity=0, resultclass=_CiTestResult).run(suite)
     payload = {
         "class_name": class_name,
+        "required_successes": sorted(result.required_successes),
         "tests_run": result.testsRun,
         "failures": [(test.id(), tb) for test, tb in result.failures],
         "errors": [(test.id(), tb) for test, tb in result.errors],
@@ -903,7 +928,7 @@ def _execute_class_subprocess(class_name, suite_name, result_dir, tests_dir=None
     }
 
 
-def run_parallel_classes(class_entries, suite_name, workers, tests_dir=None):
+def run_parallel_classes(class_entries, suite_name, workers, tests_dir=None, *, required=frozenset()):
     """Execute ``(class_name, weight)`` entries across ``workers`` isolated subprocesses."""
     started = time.monotonic()
     ordered = sorted(class_entries, key=lambda item: (-item[1], item[0]))
@@ -956,10 +981,15 @@ def run_parallel_classes(class_entries, suite_name, workers, tests_dir=None):
         details.append(f"unexpected successes={total_unexpected}")
     if total_skipped:
         details.append(f"skipped={total_skipped}")
-    verdict = "OK" if not failed_classes else "FAILED"
+    required_ok = _required_tests_passed(
+        (test_id for item in results if item["was_successful"] for test_id in item.get("required_successes", ())),
+        required,
+    )
+    passed = not failed_classes and required_ok
+    verdict = "OK" if passed else "FAILED"
     suffix = f" ({', '.join(details)})" if details else ""
     print(f"\n{summary_parts[0]}\n{verdict}{suffix}", flush=True)
-    return 0 if not failed_classes else 1
+    return 0 if passed else 1
 
 
 def main(argv=None):
@@ -1010,6 +1040,14 @@ def main(argv=None):
     if args.check_completeness:
         return 0
 
+    required = frozenset()
+    if args.suite == "nonroot" and os.environ.get("GITHUB_ACTIONS") == "true":
+        xray_bin = Path(os.environ.get("GOWAVE_TEST_XRAY_BIN", ""))
+        if not xray_bin.is_absolute() or not xray_bin.is_file() or not os.access(xray_bin, os.X_OK):
+            print("REQUIRED TEST: FAIL — GOWAVE_TEST_XRAY_BIN must name an absolute executable file", file=sys.stderr)
+            return 1
+        required = REQUIRED_NONROOT_TESTS
+
     class_entries = suites_by_class[args.suite]
     if shard is not None:
         shard_index, shard_count = shard
@@ -1023,17 +1061,19 @@ def main(argv=None):
             flush=True,
         )
         if not class_entries:
-            return 0
+            return 0 if _required_tests_passed((), required) else 1
 
     if args.workers == 1:
         suite_to_run = unittest.TestSuite([test for _, tests in class_entries for test in tests])
-        result = unittest.TextTestRunner(verbosity=2).run(suite_to_run)
-        return 0 if result.wasSuccessful() else 1
+        result = unittest.TextTestRunner(verbosity=2, resultclass=_CiTestResult).run(suite_to_run)
+        required_ok = _required_tests_passed(result.required_successes, required)
+        return 0 if result.wasSuccessful() and required_ok else 1
 
     return run_parallel_classes(
         [(name, len(tests)) for name, tests in class_entries],
         suite_name=args.suite,
         workers=args.workers,
+        required=required,
     )
 
 

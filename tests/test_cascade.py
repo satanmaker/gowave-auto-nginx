@@ -17,7 +17,8 @@ from tools.podman_e2e import server_routing
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 XRAY_ASSETS_DIR = REPO_ROOT / "assets" / "xray"
-XRAY_BIN = Path(os.environ.get("GOWAVE_TEST_XRAY_BIN", "/home/dmitry/.local/bin/xray"))
+# Public X25519 test vector from RFC 7748, section 6.1.
+REALITY_TEST_PRIVATE_KEY = "dwdtCnMYpX08FsFyUbJmRd9ML4frwJkqsXf7pR25LCo"
 
 
 def _sample_cascade_entry(
@@ -381,8 +382,7 @@ class TestCascadeStateSchema(unittest.TestCase):
 class TestCascadeGeodataAndSniffing(unittest.TestCase):
     def test_reuses_server_routing_geodata_and_blocks_trunk_ads(self):
         inbounds = _build_entry_inbounds("e1")
-        x25519 = subprocess.run([str(XRAY_BIN), "x25519"], capture_output=True, text=True, check=True, timeout=5).stdout
-        priv_key = next(line.split(":", 1)[1].strip() for line in x25519.splitlines() if line.startswith("PrivateKey:"))
+        priv_key = REALITY_TEST_PRIVATE_KEY
         inbounds[0]["rawInbound"]["streamSettings"]["realitySettings"] = {
             "show": False,
             "dest": "127.0.0.1:9443",
@@ -443,8 +443,7 @@ class TestCascadeGeodataAndSniffing(unittest.TestCase):
 
     def test_compiled_entry_enables_route_only_without_mutating_assets(self):
         inbounds = _build_entry_inbounds("e2")
-        x25519 = subprocess.run([str(XRAY_BIN), "x25519"], capture_output=True, text=True, check=True, timeout=5).stdout
-        priv_key = next(line.split(":", 1)[1].strip() for line in x25519.splitlines() if line.startswith("PrivateKey:"))
+        priv_key = REALITY_TEST_PRIVATE_KEY
         inbounds[0]["rawInbound"]["streamSettings"]["realitySettings"] = {
             "show": False,
             "dest": "127.0.0.1:9443",
@@ -584,10 +583,40 @@ class TestCascadeHostOwnershipAndReconciliation(unittest.TestCase):
 
 
 class TestCascadeCompilerAndCoreRules(unittest.TestCase):
+    def test_compiler_and_core_outcomes_with_absent_or_invalid_xray_path(self):
+        compiler_cases = (
+            TestCascadeGeodataAndSniffing("test_reuses_server_routing_geodata_and_blocks_trunk_ads"),
+            TestCascadeGeodataAndSniffing("test_compiled_entry_enables_route_only_without_mutating_assets"),
+            TestCascadeCompilerAndCoreRules("test_multi_cascade_ru_policy_direct_uuid_preservation_and_fail_closed_validation"),
+        )
+        core_class = TestCascadeCoreXrayValidation
+        with mock.patch.dict(os.environ):
+            os.environ.pop("GOWAVE_TEST_XRAY_BIN", None)
+            result = unittest.TestResult()
+            unittest.TestSuite((*compiler_cases, unittest.defaultTestLoader.loadTestsFromTestCase(core_class))).run(result)
+            self.assertEqual(result.testsRun, 5)
+            self.assertTrue(result.wasSuccessful(), (result.failures, result.errors))
+            self.assertEqual(len(result.skipped), 2)
+            for test, reason in result.skipped:
+                self.assertIsInstance(test, core_class)
+                self.assertIn("GOWAVE_TEST_XRAY_BIN", reason)
+
+        with tempfile.TemporaryDirectory() as td:
+            nonexec = Path(td) / "non-executable"
+            nonexec.touch(mode=0o600)
+            for invalid in (Path(td) / "missing", nonexec):
+                with self.subTest(path=invalid), mock.patch.dict(os.environ, GOWAVE_TEST_XRAY_BIN=str(invalid)):
+                    result = unittest.TestResult()
+                    unittest.defaultTestLoader.loadTestsFromTestCase(core_class).run(result)
+                    self.assertEqual(result.testsRun, 2)
+                    self.assertEqual(len(result.errors), 2)
+                    self.assertFalse(result.skipped)
+                    for _, error in result.errors:
+                        self.assertIn("GOWAVE_TEST_XRAY_BIN is not an executable file", error)
+
     def test_multi_cascade_ru_policy_direct_uuid_preservation_and_fail_closed_validation(self):
         inbounds = _build_entry_inbounds("e1")
-        x25519 = subprocess.run([str(XRAY_BIN), "x25519"], capture_output=True, text=True, check=True, timeout=5).stdout
-        priv_key = next(line.split(":", 1)[1].strip() for line in x25519.splitlines() if line.startswith("PrivateKey:"))
+        priv_key = REALITY_TEST_PRIVATE_KEY
         inbounds[0]["rawInbound"]["streamSettings"]["realitySettings"] = {
             "show": False,
             "dest": "127.0.0.1:9443",
@@ -722,16 +751,23 @@ class TestCascadeCompilerAndCoreRules(unittest.TestCase):
 
 
 class TestCascadeCoreXrayValidation(unittest.TestCase):
+    def setUp(self):
+        configured = os.environ.get("GOWAVE_TEST_XRAY_BIN")
+        if configured is None:
+            self.skipTest("GOWAVE_TEST_XRAY_BIN is not set")
+        self.xray_bin = Path(configured).resolve()
+        if not self.xray_bin.is_file() or not os.access(self.xray_bin, os.X_OK):
+            raise ValueError(f"GOWAVE_TEST_XRAY_BIN is not an executable file: {configured!r}")
+
     @staticmethod
     def _free_port():
         with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
             s.bind(("127.0.0.1", 0))
             return s.getsockname()[1]
 
-    @unittest.skipUnless(XRAY_BIN.is_file(), "Pinned local Xray binary unavailable")
     def test_compiled_profile_passes_xray_run_test_and_user_empty_rule_behavior(self):
         inbounds = _build_entry_inbounds("e-core")
-        x25519 = subprocess.run([str(XRAY_BIN), "x25519"], capture_output=True, text=True, check=True, timeout=5).stdout
+        x25519 = subprocess.run([str(self.xray_bin), "x25519"], capture_output=True, text=True, check=True, timeout=5).stdout
         priv_key = next(line.split(":", 1)[1].strip() for line in x25519.splitlines() if line.startswith("PrivateKey:"))
         pub_key = next(line.split(":", 1)[1].strip() for line in x25519.splitlines() if line.startswith("Password"))
         inbounds[0]["rawInbound"]["streamSettings"]["realitySettings"] = {
@@ -768,7 +804,7 @@ class TestCascadeCoreXrayValidation(unittest.TestCase):
             p = td_path / "entry.json"
             p.write_text(json.dumps(test_doc), encoding="utf-8")
             env = {**os.environ, "XRAY_LOCATION_ASSET": str(td_path)}
-            proc = subprocess.run([str(XRAY_BIN), "run", "-test", "-c", str(p)], capture_output=True, text=True, env=env, timeout=15)
+            proc = subprocess.run([str(self.xray_bin), "run", "-test", "-c", str(p)], capture_output=True, text=True, env=env, timeout=15)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
         # Empirically prove on pinned Xray 26.11.9: omitted user or user=[] allows all, empty rules fall through to BLOCK[0].
@@ -825,7 +861,7 @@ class TestCascadeCoreXrayValidation(unittest.TestCase):
                     lp = Path(td) / "x.log"
                     cp.write_text(json.dumps(doc), encoding="utf-8")
                     with lp.open("w", encoding="utf-8") as logf:
-                        proc = subprocess.Popen([str(XRAY_BIN), "run", "-c", str(cp)], stdout=logf, stderr=subprocess.STDOUT)
+                        proc = subprocess.Popen([str(self.xray_bin), "run", "-c", str(cp)], stdout=logf, stderr=subprocess.STDOUT)
                         s = None
                         try:
                             for target_p in (socks_port, vless_port):
@@ -874,10 +910,9 @@ class TestCascadeCoreXrayValidation(unittest.TestCase):
             srv_sock.close()
             t.join(timeout=2)
 
-    @unittest.skipUnless(XRAY_BIN.is_file(), "Pinned local Xray binary unavailable")
     def test_retired_only_profile_passes_xray_run_test_with_csv_block_and_uuidv4_range(self):
         inbounds = _build_entry_inbounds("e-ret")
-        x25519 = subprocess.run([str(XRAY_BIN), "x25519"], capture_output=True, text=True, check=True, timeout=5).stdout
+        x25519 = subprocess.run([str(self.xray_bin), "x25519"], capture_output=True, text=True, check=True, timeout=5).stdout
         priv_key = next(line.split(":", 1)[1].strip() for line in x25519.splitlines() if line.startswith("PrivateKey:"))
         inbounds[0]["rawInbound"]["streamSettings"]["realitySettings"] = {
             "show": False,
@@ -914,7 +949,7 @@ class TestCascadeCoreXrayValidation(unittest.TestCase):
             p = td_path / "retired.json"
             p.write_text(json.dumps(test_doc), encoding="utf-8")
             env = {**os.environ, "XRAY_LOCATION_ASSET": str(td_path)}
-            proc = subprocess.run([str(XRAY_BIN), "run", "-test", "-c", str(p)], capture_output=True, text=True, env=env, timeout=15)
+            proc = subprocess.run([str(self.xray_bin), "run", "-test", "-c", str(p)], capture_output=True, text=True, env=env, timeout=15)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
 
 

@@ -876,10 +876,17 @@ more, what it must not be quoted as proving.
 | `tests/systemd/boot.sh` | `tests/run_ci.py --suite systemd` inside the guest, under a real systemd PID 1 on all four base images, booted from a `Containerfile.testbed` rootfs | an operator install; `qemu-cold-boot` never runs `gowave-auto.sh install`, which is the split §The OS matrix describes |
 | `.github/workflows/podman-acceptance.yml` | the product install, the traffic plane, the five representations and the recovery contract, as three jobs — `aio-podman-acceptance`, `multi-node-podman-acceptance` and `panel-only-podman-acceptance` (with `--require-group recovery` on the two traffic-plane matrices and artifact-backed `aio-recovery-required` / `multi-node-recovery-required` audit jobs) | the transport scaffold's claims, and any row other than `ubuntu-24.04` |
 | `.github/workflows/systemd-acceptance.yml` | four jobs that are not an install: `services` and the static `systemd` unit contracts on the runner, `multi-node-podman` running the transport scaffold, and `qemu-cold-boot` booting all four images | a product install: none of the four invokes the installer, which is what `qemu-cold-boot` is checked against |
-| `.github/workflows/lint-and-nonroot.yml` | fast-fail `static-lint-and-contracts` (`shellcheck`, pinned `openspec`, `--check-completeness`, `catalog`, `trace`, `gate`, `test_map`) followed by parallel `--suite nonroot --nodes 4` on a runner that installs nothing | acceptance: no container is started |
+| `.github/workflows/lint-and-nonroot.yml` | fast-fail `static-lint-and-contracts` (`shellcheck`, pinned `openspec`, `--check-completeness`, `catalog`, `trace`, `gate`, `test_map`) followed by parallel `--suite nonroot --workers 4` with Xray verified against `tests/cases/matrix.yaml` and supplied via `GOWAVE_TEST_XRAY_BIN` | acceptance: no container is started |
 | `.github/workflows/root-integration.yml` | `--suite root` with sudo, then `--suite integration` without | acceptance, for the same reason |
 | `.github/workflows/live-vps-unit.yml` | the live runner's unit tests | the live suite: nothing in this job reaches a VPS |
 | `.github/workflows/main-release-guard.yml` | a pull request into `main` comes from this repository's `develop` branch | product acceptance: the job checks the PR source, not an installation or a deployment |
+
+In `--runtime-archive` mode, containers mount the verified product archive at
+`/repo` and the test-only support files at `/harness`, both read-only. The
+Cascade and server-routing probes and their test dependencies come from
+`/harness`; product modules still come from `/repo`. Source mode instead mounts
+the checkout at `/repo`, so a source-mode pass does not prove that the archive
+and its separate harness contain everything the probes need.
 
 The fixtures are pinned so that a case can never report "the resolver answered
 wrongly" about a resolver that was swapped underneath it:

@@ -11,7 +11,7 @@ SUPPORT_FILES = (
     'tools/podman_e2e/panel_surface.py', 'tools/podman_e2e/http_log_probe.py',
     'tools/podman_e2e/ingress_probe.py', 'tools/podman_e2e/template_compat.py',
     'tools/podman_e2e/client_trust.py', 'tools/podman_e2e/distribution_bootstrap_probe.py',
-    'tools/podman_e2e/server_routing.py',
+    'tools/podman_e2e/server_routing.py', 'tools/podman_e2e/cascade_probe.py',
     'tests/fixtures/dns_server.py', 'tests/fixtures/echo_server.py',
     # The surface probe imports the controller's own Panel client, so the
     # support tree carries that client and the redaction helper it imports.

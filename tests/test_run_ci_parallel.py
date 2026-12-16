@@ -181,6 +181,39 @@ class TestRunCiParallel(unittest.TestCase):
                 self.assertNotEqual(completed.returncode, 0)
                 self.assertIn("ARGUMENTS: FAIL", completed.stderr)
 
+    def test_ci_nonroot_rejects_missing_xray_path(self):
+        stderr = io.StringIO()
+        with mock.patch.dict(os.environ, GITHUB_ACTIONS="true"), \
+                mock.patch.object(run_ci, "_check_privilege", return_value=True), \
+                mock.patch.object(run_ci, "collect_classes"), contextlib.redirect_stderr(stderr):
+            os.environ.pop("GOWAVE_TEST_XRAY_BIN", None)
+            self.assertEqual(run_ci.main(["--suite", "nonroot", "--workers", "4"]), 1)
+        self.assertIn("GOWAVE_TEST_XRAY_BIN must name an absolute executable file", stderr.getvalue())
+
+    def test_parallel_ci_requires_success_of_each_exact_test_id(self):
+        required = sorted(run_ci.REQUIRED_NONROOT_TESTS)
+        for missing in (None, *required):
+            for skipped in (False, True):
+                with self.subTest(missing=missing, skipped=skipped):
+                    payload = {
+                        "class_name": "synthetic", "tests_run": 3, "elapsed_seconds": 0,
+                        "failures": [], "errors": [], "unexpected_successes": [],
+                        "skipped": [(missing if missing and skipped else "other.test", "not available")],
+                        "required_successes": [test for test in required if test != missing],
+                        "was_successful": True,
+                    }
+                    out, err = io.StringIO(), io.StringIO()
+                    with mock.patch.object(run_ci, "_execute_class_subprocess", return_value=payload), \
+                            contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                        rc = run_ci.run_parallel_classes(
+                            [("synthetic", 3)], "nonroot", 2, required=run_ci.REQUIRED_NONROOT_TESTS,
+                        )
+                    self.assertEqual(rc, int(missing is not None))
+                    if missing:
+                        self.assertIn(missing, err.getvalue())
+                    else:
+                        self.assertIn("OK (skipped=1)", out.getvalue())
+
     def test_worker_timeout_decodes_bytes_stderr_cleanly(self):
         exc = subprocess.TimeoutExpired(cmd=["python3"], timeout=1, stderr=b"timed-out-detail\n")
         with tempfile.TemporaryDirectory(prefix="gowave-run-ci-timeout-") as tmp:
