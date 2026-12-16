@@ -236,6 +236,7 @@ class TestPodmanServerRouting(unittest.TestCase):
         )
         geo_json = json.dumps({
             "manifest_present": True, "geosite_present": True, "geoip_present": True,
+            "executor_present": True, "unit_present": True, "timer_unit_present": True,
             "geosite_sha256": "aa" * 32, "geoip_sha256": "bb" * 32,
             "manifest_geosite_sha256": "aa" * 32, "manifest_geoip_sha256": "bb" * 32,
             "release": "202612142204", "source": "Loyalsoldier/v2ray-rules-dat",
@@ -398,6 +399,7 @@ class TestPodmanServerRouting(unittest.TestCase):
         host = SimpleNamespace(plan=SimpleNamespace(data_echo_ip="203.0.114.254", data_subnet="203.0.114.0/24"))
         geo_json = json.dumps({
             "manifest_present": True, "geosite_present": True, "geoip_present": True,
+            "executor_present": True, "unit_present": True, "timer_unit_present": True,
             "geosite_sha256": hashlib.sha256(b"g").hexdigest(),
             "geoip_sha256": hashlib.sha256(b"i").hexdigest(),
             "manifest_geosite_sha256": hashlib.sha256(b"g").hexdigest(),
@@ -411,7 +413,7 @@ class TestPodmanServerRouting(unittest.TestCase):
             "nodes": [{"uuid": "u-local", "name": "local-node", "address": "127.0.0.1", "profileUuid": "p-local"}],
         })
 
-        def make_neg_host(bad_sha_rc: int = 1, rec_rc: int = 0):
+        def make_neg_host(bad_sha_rc: int = 1, rec_rc: int = 0, bad_sha_out: str = "SHA-256 mismatch"):
             def _run(script: str, timeout: int = 120):
                 if "systemctl" in script and "geodata-manifest.json" in script:
                     return subprocess.CompletedProcess([], 0, geo_json, "")
@@ -420,7 +422,7 @@ class TestPodmanServerRouting(unittest.TestCase):
                 if "routing status" in script and "--json" in script:
                     return subprocess.CompletedProcess([], 0, json.dumps({"policy": {"preset": "off"}}), "")
                 if "209901010000" in script:
-                    return subprocess.CompletedProcess([], 0, json.dumps({"rc": bad_sha_rc, "pid_before": "101", "pid_after": "101"}), "")
+                    return subprocess.CompletedProcess([], 0, json.dumps({"rc": bad_sha_rc, "pid_before": "101", "pid_after": "101", "out": bad_sha_out}), "")
                 if "GOWAVE_SERVER_ROUTING_FAULT_AFTER_PATCH=1" in script:
                     return subprocess.CompletedProcess([], 1, "", "Simulated fault")
                 if "journal.json" in script and "cat " in script:
@@ -488,6 +490,15 @@ class TestPodmanServerRouting(unittest.TestCase):
         )
         with self.assertRaises(AssertionError):
             server_routing.case_aio_server_routing_neg(product_bad_rec)
+
+        product_missing_script_rc2 = SimpleNamespace(
+            require_installed=lambda: host,
+            host_script=make_neg_host(bad_sha_rc=2, rec_rc=0, bad_sha_out="No such file or directory"),
+            wait_tunnel_ready=lambda cid: {"delivered": True},
+            transfer_facts=lambda cid, inbound, client: {"delivered": True, "request_id_match": True, "body_match": True},
+        )
+        with self.assertRaises(AssertionError):
+            server_routing.case_aio_server_routing_neg(product_missing_script_rc2)
 
     def test_host_python_script_prefers_repo_before_harness(self):
         script = server_routing._host_python_script(

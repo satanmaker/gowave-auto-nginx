@@ -633,18 +633,27 @@ _install_local_geodata_timer_locked() {
 
     if [[ "${GOWAVE_GEODATA_TIMER_SKIP_READY_CHECK:-0}" != "1" ]]; then
         if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$assets_dir" "$runtime_dir" <<'PY'
+import os
 from pathlib import Path
 import sys
+import time
 
 from modules.geodata_refresh import GeodataRefreshError, check_hot_reload_ready, read_node_internal_config
 
 assets_dir, runtime_dir = Path(sys.argv[1]), Path(sys.argv[2])
-try:
-    live_cfg = read_node_internal_config(runtime_dir)
-    check_hot_reload_ready(assets_dir, live_cfg)
-except GeodataRefreshError as exc:
-    print(f"Error: {exc}", file=sys.stderr)
-    sys.exit(1)
+timeout_sec = max(0.0, float(os.environ.get("GOWAVE_GEODATA_TIMER_READY_TIMEOUT_SEC", "15")))
+interval_sec = max(0.05, float(os.environ.get("GOWAVE_GEODATA_TIMER_READY_INTERVAL_SEC", "1.0")))
+deadline = time.monotonic() + timeout_sec
+while True:
+    try:
+        live_cfg = read_node_internal_config(runtime_dir)
+        check_hot_reload_ready(assets_dir, live_cfg)
+        break
+    except GeodataRefreshError as exc:
+        if time.monotonic() >= deadline:
+            print(f"Error: {exc}", file=sys.stderr)
+            sys.exit(1)
+        time.sleep(min(interval_sec, max(0.01, deadline - time.monotonic())))
 PY
         then
             return 1

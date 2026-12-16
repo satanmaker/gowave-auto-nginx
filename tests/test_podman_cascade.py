@@ -12,6 +12,7 @@ import threading
 import time
 import unittest
 from types import SimpleNamespace
+from unittest import mock
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -143,6 +144,98 @@ class TestPodmanCascade(unittest.TestCase):
         ):
             self.assertIn(cid, by_id)
             self.assertEqual(by_id[cid]["driver_status"], "implemented")
+
+    def test_wait_for_node_sync_unwraps_list_and_nodes_shapes_strictly(self):
+        responses = [
+            (200, {"response": {"nodes": []}}),
+            (200, {"response": {"nodes": [{"isConnected": True, "isXrayRunning": False}]}}),
+            (200, {"response": [{"isConnected": False, "isXrayRunning": True}]}),
+            (200, {"response": {"nodes": [{"isConnected": True, "isXrayRunning": True}]}}),
+        ]
+        seen = []
+
+        def fake_api(_product, _method, _path):
+            seen.append(len(seen))
+            return responses.pop(0)
+
+        with mock.patch.object(cascade_e2e, "_panel_api", side_effect=fake_api), \
+                mock.patch.object(cascade_e2e.time, "sleep"):
+            cascade_e2e.wait_for_node_sync(SimpleNamespace(), timeout_s=30)
+        self.assertEqual(len(seen), 4)
+
+    def test_case_mn_cascade_2server_restores_reality_domain_in_finally_on_probe_failure(self):
+        cli_calls = []
+        state_docs = [
+            {"localNodeUuid": "u-local", "nodes": [{"uuid": "u-local", "name": "local-node"}, {"uuid": "u-remote", "name": "node-1"}]},
+            {"cascades": {"mn-a": {"client_squad_uuid": "sq-a"}}},
+            {"cascades": {"mn-b": {"client_squad_uuid": "sq-b"}}},
+            {"cascades": {"mn-b": {"trunk": {"exit_reality_sni": "rel2-rel.example.com"}}}},
+        ]
+        probe_calls = {"n": 0}
+
+        def fake_cli(_product, cmd, **_kwargs):
+            cli_calls.append(cmd)
+            if "cascade add" in cmd:
+                return (0, "Warning: local entry", "")
+            return (0, "ok", "")
+
+        def fake_probe(_product, **kwargs):
+            probe_calls["n"] += 1
+            if probe_calls["n"] <= 2:
+                return {"http": {"source_ip": "203.0.114.11" if probe_calls["n"] == 1 else "203.0.114.10"}}
+            raise AssertionError(f"Simulated probe timeout={kwargs.get('timeout_s')}")
+
+        host = SimpleNamespace(
+            target_name="panel-host",
+            panel_domain="panel.example.com",
+            reality_domain="rel.example.com",
+            node_domain="node.example.com",
+            podman=SimpleNamespace(exec_bash=lambda *_a, **_kw: SimpleNamespace(returncode=0, stdout="Warning\n", stderr="")),
+            plan=SimpleNamespace(target_ip="10.89.0.10", data_target_ip="203.0.114.10", data_node_ip="203.0.114.11"),
+            add_dns_records=lambda _rec: None,
+            install_environment=lambda: {},
+        )
+        with mock.patch.object(cascade_e2e, "_host", return_value=host), \
+                mock.patch.object(cascade_e2e, "_panel_state", side_effect=lambda _p: state_docs.pop(0)), \
+                mock.patch.object(cascade_e2e, "_create_user_with_squads", return_value={"shortUuid": "u1"}), \
+                mock.patch.object(cascade_e2e, "_run_gowave_cli", side_effect=fake_cli), \
+                mock.patch.object(cascade_e2e, "wait_for_node_sync") as sync_mock, \
+                mock.patch.object(cascade_e2e, "wait_for_probe_ok", side_effect=fake_probe):
+            with self.assertRaisesRegex(AssertionError, "timeout=60"):
+                cascade_e2e.case_mn_cascade_2server(SimpleNamespace())
+
+        self.assertIn("domain-change panel.example.com rel2-rel.example.com", cli_calls)
+        self.assertIn("domain-change panel.example.com rel.example.com", cli_calls)
+        self.assertGreaterEqual(sync_mock.call_count, 4)
+
+    def test_case_mn_cascade_2server_neg_cleans_mn_b_on_early_failure(self):
+        cli_calls = []
+
+        def fake_cli(_product, cmd, **_kwargs):
+            cli_calls.append(cmd)
+            return (0, "ok", "")  # faulted domain-change unexpectedly returns 0 -> early failure!
+
+        fake_podman = SimpleNamespace(
+            exec=lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stdout="1234\n", stderr=""),
+            exec_bash=lambda *_args, **_kwargs: SimpleNamespace(returncode=0, stdout="", stderr=""),
+        )
+        host = SimpleNamespace(
+            target_name="panel-host",
+            panel_domain="panel.example.com",
+            reality_domain="rel.example.com",
+            plan=SimpleNamespace(target_ip="10.89.0.10"),
+            podman=fake_podman,
+            add_dns_records=lambda _rec: None,
+            install_environment=lambda: {},
+        )
+        with mock.patch.object(cascade_e2e, "_host", return_value=host), \
+                mock.patch.object(cascade_e2e, "_panel_state", return_value={"cascades": {"mn-b": {}}}), \
+                mock.patch.object(cascade_e2e, "_run_gowave_cli", side_effect=fake_cli), \
+                mock.patch.object(cascade_e2e, "wait_for_node_sync"):
+            with self.assertRaisesRegex(AssertionError, "unexpectedly succeeded"):
+                cascade_e2e.case_mn_cascade_2server_neg(SimpleNamespace())
+
+        self.assertIn("cascade remove mn-b --yes", cli_calls)
 
 
 if __name__ == "__main__":

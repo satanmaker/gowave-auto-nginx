@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Suite nonroot: image digest pinning and runtime fingerprint for the Podman E2E."""
 import json
+import subprocess
 import sys
 import tempfile
 import unittest
-import unittest.mock
+from unittest import mock
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -161,6 +162,53 @@ class TestPodmanImagePinning(unittest.TestCase):
         runner._built_images = set()
         with self.assertRaises(UnpinnedImageError):
             runner.ensure_image("mystery-image")
+
+    def test_ensure_image_uses_cached_local_digest_without_pulling(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            context = RunContext("aio", Path(tmpdir), budget_seconds=60)
+            runner = Podman(context)
+            digest = f"sha256:{'a' * 64}"
+            pinned = f"docker.io/library/debian@{digest}"
+            calls = []
+
+            def fake_run(argv, **kwargs):
+                calls.append(list(argv))
+                if argv[1:3] == ["image", "inspect"]:
+                    return subprocess.CompletedProcess(argv, 0, json.dumps([pinned]), "")
+                return subprocess.CompletedProcess(argv, 0, "", "")
+
+            with mock.patch("tools.podman_e2e.podman.resolve", return_value=pinned), \
+                    mock.patch("tools.podman_e2e.podman.subprocess.run", side_effect=fake_run):
+                self.assertEqual(runner.ensure_image("debian-12"), pinned)
+            self.assertEqual([c for c in calls if c[1:2] == ["pull"]], [])
+            self.assertEqual(context.environment["images_resolved"]["debian-12"], pinned)
+
+    def test_ensure_image_pulls_when_local_digest_is_absent(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            context = RunContext("aio", Path(tmpdir), budget_seconds=60)
+            runner = Podman(context)
+            digest = f"sha256:{'b' * 64}"
+            pinned = f"docker.io/library/ubuntu@{digest}"
+            pulled = False
+            calls = []
+
+            def fake_run(argv, **kwargs):
+                nonlocal pulled
+                calls.append(list(argv))
+                if argv[1:2] == ["pull"]:
+                    pulled = True
+                    return subprocess.CompletedProcess(argv, 0, "", "")
+                if argv[1:3] == ["image", "inspect"]:
+                    if pulled:
+                        return subprocess.CompletedProcess(argv, 0, json.dumps([pinned]), "")
+                    return subprocess.CompletedProcess(argv, 1, "", "Error: image not known")
+                return subprocess.CompletedProcess(argv, 0, "", "")
+
+            with mock.patch("tools.podman_e2e.podman.resolve", return_value=pinned), \
+                    mock.patch("tools.podman_e2e.podman.subprocess.run", side_effect=fake_run):
+                self.assertEqual(runner.ensure_image("ubuntu-24.04"), pinned)
+            self.assertEqual(len([c for c in calls if c[1:2] == ["pull"]]), 1)
+            self.assertEqual(context.environment["images_resolved"]["ubuntu-24.04"], pinned)
 
 
 class TestPodmanEnvironmentFingerprint(unittest.TestCase):

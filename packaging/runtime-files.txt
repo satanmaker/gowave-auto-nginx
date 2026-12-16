@@ -37,6 +37,9 @@ modules/acme.sh
 modules/address.sh
 modules/api_client.py
 modules/artifact.sh
+modules/cascade.py
+modules/cascade_backup.py
+modules/cascade_cli.py
 modules/deployment_state.py
 modules/draft.sh
 modules/firewall.sh

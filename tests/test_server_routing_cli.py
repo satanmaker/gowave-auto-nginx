@@ -297,7 +297,7 @@ class TestServerRoutingCLI(unittest.TestCase):
     def test_i18n_and_cli_router_expose_routing(self):
         txt = GOWAVE_AUTO_SH.read_text(encoding="utf-8")
         self.assertIn('cmd_routing "$@"', txt)
-        self.assertIn("|node|routing|channel|", txt)
+        self.assertIn("|node|routing|cascade|channel|", txt)
         res = subprocess.run(
             ["bash", "-c", f'source "{I18N_SH}"; LANG=en; t menu.option.server_routing; t routing.warn.sni_spoof'],
             capture_output=True, text=True, check=False,

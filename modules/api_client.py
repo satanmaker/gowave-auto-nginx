@@ -411,7 +411,72 @@ def _validate_user_list_strict(raw_users, *, field_name="user"):
     return _dedup_preserve_order(cleaned)
 
 
-def validate_compiled_protected_routing(config):
+def _parse_vless_route_ranges(spec):
+    """Parse an Xray vlessRoute string ('1002,1003' or '16384-20479') into (lo, hi) pairs."""
+    if isinstance(spec, bool) or not isinstance(spec, str) or not spec.strip():
+        return []
+    ranges = []
+    for token in spec.split(","):
+        part = token.strip()
+        if not part:
+            return []
+        if "-" in part:
+            bounds = part.split("-", 1)
+            if len(bounds) != 2 or not bounds[0].strip().isdigit() or not bounds[1].strip().isdigit():
+                return []
+            lo, hi = int(bounds[0].strip()), int(bounds[1].strip())
+            if lo > hi:
+                return []
+            ranges.append((lo, hi))
+        elif part.isdigit():
+            val = int(part)
+            ranges.append((val, val))
+        else:
+            return []
+    return ranges
+
+
+def _vless_route_covers(spec, mark):
+    return any(lo <= mark <= hi for lo, hi in _parse_vless_route_ranges(spec))
+
+
+def _parse_retired_routes(raw_routes):
+    if raw_routes is None:
+        return []
+    if not isinstance(raw_routes, (list, tuple, set)):
+        raise ValueError(f"retired_routes must be a sequence of positive integers, got {type(raw_routes).__name__}")
+    cleaned = set()
+    for item in raw_routes:
+        if isinstance(item, bool) or not isinstance(item, int) or item < 1 or item > 65535:
+            raise ValueError(f"retired_routes entries must be integers in 1..65535, got {item!r}")
+        cleaned.add(item)
+    return sorted(cleaned)
+
+
+def _normalize_vless_pair(pair):
+    if isinstance(pair, dict):
+        p_inbounds = [t for t in _nonempty_str_list(pair.get("inbound_tags")) if t not in _API_INBOUND_TAGS]
+        p_user = pair.get("user")
+        p_route = pair.get("vless_route")
+    elif isinstance(pair, (list, tuple)) and len(pair) == 3:
+        p_inbounds = [t for t in _nonempty_str_list(pair[0]) if t not in _API_INBOUND_TAGS]
+        p_user = pair[1]
+        p_route = pair[2]
+    else:
+        return None
+    if isinstance(p_user, bool) or not isinstance(p_user, str) or not p_user.strip():
+        raise ValueError(f"direct_vless_pairs user must be a non-empty string, got {p_user!r}")
+    if isinstance(p_route, bool) or not isinstance(p_route, str) or not p_route.strip():
+        raise ValueError(f"direct_vless_pairs vless_route must be a non-empty string, got {p_route!r}")
+    return p_inbounds, p_user, p_route
+
+
+def validate_compiled_protected_routing(
+    config,
+    *,
+    require_user_allow_lists=True,
+    expected_retired_routes=(),
+):
     """Fail-closed verifier for compiled Cascade / protected-mode Entry Xray configs."""
     if not isinstance(config, dict):
         raise ValueError("Compiled Xray config must be a JSON object")
@@ -431,18 +496,26 @@ def validate_compiled_protected_routing(config):
             raise ValueError(
                 f"Protected routing inbound {inbound.get('tag')!r} must have sniffing.routeOnly=True"
             )
+
+    retired_checks = sorted({int(r) for r in expected_retired_routes or ()})
+    seen_allow_rule = False
+    early_blocked_specs = []
     for rule in routing.get("rules") or []:
         if not isinstance(rule, dict) or _is_api_rule(rule):
             continue
         if rule.get("outboundTag") == "BLOCK":
+            if not seen_allow_rule and isinstance(rule.get("vlessRoute"), str):
+                early_blocked_specs.append(rule["vlessRoute"])
             continue
-        users = rule.get("user")
-        if not isinstance(users, list) or not users or any(
-            isinstance(u, bool) or not isinstance(u, str) or not u.strip() for u in users
-        ):
-            raise ValueError(
-                f"Protected routing allow rule must carry a non-empty list of string 'user' IDs: {rule!r}"
-            )
+        seen_allow_rule = True
+        if require_user_allow_lists:
+            users = rule.get("user")
+            if not isinstance(users, list) or not users or any(
+                isinstance(u, bool) or not isinstance(u, str) or not u.strip() for u in users
+            ):
+                raise ValueError(
+                    f"Protected routing allow rule must carry a non-empty list of string 'user' IDs: {rule!r}"
+                )
         inbounds_list = rule.get("inboundTag") or []
         is_trojan_only = bool(inbounds_list) and all(
             isinstance(tag, str) and "trojan" in tag.lower() for tag in inbounds_list
@@ -453,6 +526,21 @@ def validate_compiled_protected_routing(config):
                 raise ValueError(
                     f"Non-Trojan protected allow rule must carry non-empty string 'vlessRoute': {rule!r}"
                 )
+            for mark in retired_checks:
+                if _vless_route_covers(route, mark):
+                    raise ValueError(
+                        f"Retired-only allow rule overlaps retired vlessRoute {mark}: {rule!r}"
+                    )
+
+    if not require_user_allow_lists and retired_checks:
+        uncovered = [
+            mark for mark in retired_checks
+            if not any(_vless_route_covers(spec, mark) for spec in early_blocked_specs)
+        ]
+        if uncovered:
+            raise ValueError(
+                f"Retired-only protected routing must BLOCK retired vlessRoute marks {uncovered} before allow rules"
+            )
     return config
 
 
@@ -479,24 +567,30 @@ def apply_server_routing_to_config(
     cascades = list(cstate.get("cascades") or [])
     direct_trojan_users = _nonempty_str_list(cstate.get("direct_trojan_users"))
     direct_vless_pairs = list(cstate.get("direct_vless_pairs") or [])
+    exit_trunk_pairs = list(cstate.get("exit_trunk_pairs") or [])
+    retired_routes = _parse_retired_routes(cstate.get("retired_routes"))
     retained_derived_marks = bool(cstate.get("retained_derived_marks"))
     protected_mode = bool(
         cstate.get("protected_mode")
         or cascades
         or direct_trojan_users
         or direct_vless_pairs
+        or exit_trunk_pairs
         or retained_derived_marks
+        or retired_routes
     )
+    retired_only_mode = bool(protected_mode and not cascades and retired_routes)
 
     client_tags, managed_block_tags = extract_managed_inbound_tags(
         config, trunk_inbound_tags=trunk_inbound_tags
     )
     client_tag_set = set(client_tags)
+    managed_tag_set = set(managed_block_tags)
 
     for inbound in config.get("inbounds") or []:
         if not isinstance(inbound, dict) or _is_api_inbound(inbound):
             continue
-        if inbound.get("tag") in client_tag_set:
+        if inbound.get("tag") in managed_tag_set:
             if isinstance(inbound.get("sniffing"), dict):
                 inbound["sniffing"]["routeOnly"] = bool(active or protected_mode)
             elif protected_mode:
@@ -550,6 +644,19 @@ def apply_server_routing_to_config(
     direct_domains = _dedup_preserve_order([*preset_meta["domains"], *norm_policy["directDomains"]])
     direct_ips = _dedup_preserve_order([*preset_meta["ips"], *norm_policy["directIps"]])
 
+    def _resolve_trojan_tags():
+        tags = _nonempty_str_list(cstate.get("trojan_inbound_tags"))
+        if tags:
+            return tags
+        return [
+            str(inb["tag"])
+            for inb in (config.get("inbounds") or [])
+            if isinstance(inb, dict)
+            and not _is_api_inbound(inb)
+            and inb.get("protocol") == "trojan"
+            and inb.get("tag") in client_tag_set
+        ]
+
     if not protected_mode:
         if client_tags and direct_domains:
             rules.append({
@@ -563,6 +670,110 @@ def apply_server_routing_to_config(
                 "type": "field",
                 "inboundTag": list(client_tags),
                 "ip": direct_ips,
+                "outboundTag": "DIRECT",
+            })
+    elif retired_only_mode:
+        trojan_tags = _resolve_trojan_tags()
+        trojan_tag_set = set(trojan_tags)
+        non_trojan_tags = [
+            t for t in _nonempty_str_list(cstate.get("non_trojan_inbound_tags"))
+            if t not in _API_INBOUND_TAGS and t not in trojan_tag_set
+        ]
+        if not non_trojan_tags:
+            non_trojan_tags = [t for t in client_tags if t not in trojan_tag_set]
+
+        retired_set = set(retired_routes)
+        retired_csv = ",".join(str(r) for r in retired_routes)
+        if non_trojan_tags:
+            rules.append({
+                "type": "field",
+                "inboundTag": list(non_trojan_tags),
+                "vlessRoute": retired_csv,
+                "outboundTag": "BLOCK",
+            })
+
+        emitted_pairs = set()
+        for pair in exit_trunk_pairs:
+            norm = _normalize_vless_pair(pair)
+            if norm is None:
+                continue
+            p_inbounds, p_user, p_route = norm
+            if p_inbounds and not any(_vless_route_covers(p_route, m) for m in retired_set):
+                key = (tuple(p_inbounds), p_user, p_route)
+                emitted_pairs.add(key)
+                rules.append({
+                    "type": "field",
+                    "inboundTag": p_inbounds,
+                    "user": [p_user],
+                    "vlessRoute": p_route,
+                    "outboundTag": "DIRECT",
+                })
+
+        for pair in direct_vless_pairs:
+            norm = _normalize_vless_pair(pair)
+            if norm is None:
+                continue
+            p_inbounds, p_user, p_route = norm
+            ranges = _parse_vless_route_ranges(p_route)
+            in_uuidv4_range = bool(ranges) and all(
+                UUIDV4_ROUTE_MIN <= lo and hi <= UUIDV4_ROUTE_MAX for lo, hi in ranges
+            )
+            if in_uuidv4_range or any(_vless_route_covers(p_route, m) for m in retired_set):
+                continue
+            key = (tuple(p_inbounds), p_user, p_route)
+            if p_inbounds and key not in emitted_pairs:
+                emitted_pairs.add(key)
+                rules.append({
+                    "type": "field",
+                    "inboundTag": p_inbounds,
+                    "user": [p_user],
+                    "vlessRoute": p_route,
+                    "outboundTag": "DIRECT",
+                })
+
+        uuidv4_route_range = f"{UUIDV4_ROUTE_MIN}-{UUIDV4_ROUTE_MAX}"
+        if non_trojan_tags and direct_domains:
+            rules.append({
+                "type": "field",
+                "inboundTag": list(non_trojan_tags),
+                "vlessRoute": uuidv4_route_range,
+                "domain": direct_domains,
+                "outboundTag": "DIRECT",
+            })
+        if non_trojan_tags and direct_ips:
+            rules.append({
+                "type": "field",
+                "inboundTag": list(non_trojan_tags),
+                "vlessRoute": uuidv4_route_range,
+                "ip": direct_ips,
+                "outboundTag": "DIRECT",
+            })
+        if trojan_tags and direct_domains:
+            rules.append({
+                "type": "field",
+                "inboundTag": trojan_tags,
+                "domain": direct_domains,
+                "outboundTag": "DIRECT",
+            })
+        if trojan_tags and direct_ips:
+            rules.append({
+                "type": "field",
+                "inboundTag": trojan_tags,
+                "ip": direct_ips,
+                "outboundTag": "DIRECT",
+            })
+
+        if non_trojan_tags:
+            rules.append({
+                "type": "field",
+                "inboundTag": list(non_trojan_tags),
+                "vlessRoute": uuidv4_route_range,
+                "outboundTag": "DIRECT",
+            })
+        if trojan_tags:
+            rules.append({
+                "type": "field",
+                "inboundTag": trojan_tags,
                 "outboundTag": "DIRECT",
             })
     else:
@@ -614,16 +825,7 @@ def apply_server_routing_to_config(
             direct_trojan_users = _validate_user_list_strict(
                 cstate.get("direct_trojan_users"), field_name="direct_trojan_users"
             )
-        trojan_tags = _nonempty_str_list(cstate.get("trojan_inbound_tags"))
-        if not trojan_tags:
-            trojan_tags = [
-                str(inb["tag"])
-                for inb in (config.get("inbounds") or [])
-                if isinstance(inb, dict)
-                and not _is_api_inbound(inb)
-                and inb.get("protocol") == "trojan"
-                and inb.get("tag") in client_tag_set
-            ]
+        trojan_tags = _resolve_trojan_tags()
         if trojan_tags and direct_trojan_users:
             rules.append({
                 "type": "field",
@@ -633,20 +835,10 @@ def apply_server_routing_to_config(
             })
 
         for pair in direct_vless_pairs:
-            if isinstance(pair, dict):
-                p_inbounds = [t for t in _nonempty_str_list(pair.get("inbound_tags")) if t not in _API_INBOUND_TAGS]
-                p_user = pair.get("user")
-                p_route = pair.get("vless_route")
-            elif isinstance(pair, (list, tuple)) and len(pair) == 3:
-                p_inbounds = [t for t in _nonempty_str_list(pair[0]) if t not in _API_INBOUND_TAGS]
-                p_user = pair[1]
-                p_route = pair[2]
-            else:
+            norm = _normalize_vless_pair(pair)
+            if norm is None:
                 continue
-            if isinstance(p_user, bool) or not isinstance(p_user, str) or not p_user.strip():
-                raise ValueError(f"direct_vless_pairs user must be a non-empty string, got {p_user!r}")
-            if isinstance(p_route, bool) or not isinstance(p_route, str) or not p_route.strip():
-                raise ValueError(f"direct_vless_pairs vless_route must be a non-empty string, got {p_route!r}")
+            p_inbounds, p_user, p_route = norm
             if p_inbounds:
                 rules.append({
                     "type": "field",
@@ -681,7 +873,11 @@ def apply_server_routing_to_config(
         config["log"] = log_cfg
 
     if protected_mode:
-        validate_compiled_protected_routing(config)
+        validate_compiled_protected_routing(
+            config,
+            require_user_allow_lists=not retired_only_mode,
+            expected_retired_routes=retired_routes if retired_only_mode else (),
+        )
 
     return json.dumps(config, indent=2) if was_string else config
 

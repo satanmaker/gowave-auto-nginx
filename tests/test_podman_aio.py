@@ -4657,6 +4657,19 @@ class TestAcmeRenewalCase(unittest.TestCase):
         expired["archive_after"] = expired["archive"]
         self.reject("holds 1 certificate(s) after a forced renewal", after=expired)
 
+    def test_a_pruned_six_cert_archive_rotation_passes_forced_renewal(self):
+        rotated = acme_probe("renew")
+        rotated["archive"] = [
+            {"path": f"{aio.ACME_ARCHIVE_DIR}/{aio.PANEL_DOMAIN}/cert{i}.pem", "sha256": f"{i:064x}"}
+            for i in range(1, 7)
+        ]
+        rotated["archive_after"] = [
+            {"path": f"{aio.ACME_ARCHIVE_DIR}/{aio.PANEL_DOMAIN}/cert{i}.pem", "sha256": f"{i:064x}"}
+            for i in range(2, 8)
+        ]
+        evidence, _podman = self.contract(after=rotated)
+        self.assertEqual(evidence["renewal"]["installed_certificates_after"], 6)
+
     def test_a_renewal_that_never_reloads_nginx_fails_the_case(self):
         self.reject("did not reload NGINX after the renewal",
                     after=acme_probe("renew", workers_after=("4243", "4244")))  # NGINX process terms # terminology-guard: allow
@@ -4788,7 +4801,8 @@ class TestAcmeRenewalProbe(unittest.TestCase):
             "done\n"
             'mkdir -p "$log_dir"\n'
             f"printf '%s\\n' 'http-01 challenge for {domain}' >> \"$log_dir/letsencrypt.log\"\n"
-            f"printf '%s\\n' '{aio.CERTBOT_RENEWAL_SUCCEEDED}: ' >> \"$log_dir/letsencrypt.log\"\n"
+            f"head -c 25000 /dev/zero | tr '\\0' 'x' >> \"$log_dir/letsencrypt.log\"\n"
+            f"printf '\\n%s\\n' '{aio.CERTBOT_RENEWAL_SUCCEEDED}: ' >> \"$log_dir/letsencrypt.log\"\n"
             'printf %s "$REQUESTS_CA_BUNDLE" > ' + str(anchor) + "\n"
             f"printf 'new' > {archive}/cert2.pem\n"
             f"printf 'new' > {live}/fullchain.pem\n"
@@ -5187,6 +5201,18 @@ class TestAcmeOutageCase(unittest.TestCase):
             self.first_renewal,
         )
         self.reject("changed the installed certificate", challenge_attempt=attempt)
+
+    def test_a_failed_attempt_that_rotated_a_pruned_six_cert_archive_fails_the_case(self):
+        attempt = acme_failed_attempt("challenge", issued_epoch=self.installed)
+        attempt["archive_before_renewal"] = [
+            {"path": f"{aio.ACME_ARCHIVE_DIR}/{aio.PANEL_DOMAIN}/cert{i}.pem", "sha256": f"{i:064x}"}
+            for i in range(1, 7)
+        ]
+        attempt["archive_after"] = [
+            {"path": f"{aio.ACME_ARCHIVE_DIR}/{aio.PANEL_DOMAIN}/cert{i}.pem", "sha256": f"{i:064x}"}
+            for i in range(2, 8)
+        ]
+        self.reject("added a certificate to the archive", challenge_attempt=attempt)
 
     def test_a_silent_success_before_the_failed_attempt_is_not_blamed_on_it(self):
         # The fixture answered the phase's first attempt with a certificate and no

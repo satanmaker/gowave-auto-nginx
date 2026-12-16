@@ -88,12 +88,16 @@ def _echo_diagnostics(product: Any) -> dict:
 
 
 def wait_for_node_sync(product: Any, timeout_s: int = NODE_SYNC_TIMEOUT_SECONDS) -> None:
-    """Bounded poll until Panel node endpoints show connected."""
+    """Bounded poll until Panel node endpoints show connected and running Xray."""
     deadline = time.monotonic() + timeout_s
     while time.monotonic() < deadline:
         st, body = _panel_api(product, "GET", "/api/nodes")
-        items = (body.get("response") or []) if isinstance(body, dict) else []
-        if st == 200 and items and all(bool(n.get("isConnected", True)) for n in items if isinstance(n, dict)):
+        resp = body.get("response") if isinstance(body, dict) else None
+        items = resp if isinstance(resp, list) else (resp.get("nodes") if isinstance(resp, dict) else [])
+        nodes = [n for n in (items or []) if isinstance(n, dict)]
+        if st == 200 and nodes and all(
+            n.get("isConnected") is True and n.get("isXrayRunning") is True for n in nodes
+        ):
             return
         time.sleep(1.5)
 
@@ -707,23 +711,29 @@ rm -f /tmp/wiz-test-draft.json
     alt_reality = f"rel2-{host.reality_domain}"
     host.add_dns_records({alt_reality: {"A": [host.plan.target_ip]}})
     acme_env = host.install_environment()
-    rc_dc, out_dc, err_dc = _run_gowave_cli(product, f"domain-change {host.panel_domain} {alt_reality}", extra_env=acme_env)
-    require(MN_2SERVER_CASE_ID, rc_dc == 0, f"domain-change failed: {out_dc}\n{err_dc}")
-    wait_for_node_sync(product)
-    st_dc = _panel_state(product)
-    require(
-        MN_2SERVER_CASE_ID,
-        st_dc["cascades"]["mn-b"]["trunk"]["exit_reality_sni"] == alt_reality,
-        f"Remote Entry Trunk SNI did not update to {alt_reality}: {st_dc['cascades']['mn-b']['trunk']!r}",
-    )
-    p_dc = wait_for_probe_ok(product, engine="xray", sub_url=sub_url, target_substr="→,VLESS-REALITY")
-    require(MN_2SERVER_CASE_ID, p_dc.get("http", {}).get("source_ip") == str(host.plan.data_target_ip), f"Post domain-change traffic failed: {p_dc!r}")
-    require(
-        MN_2SERVER_CASE_ID,
-        _run_gowave_cli(product, f"domain-change {host.panel_domain} {host.reality_domain}", extra_env=acme_env)[0] == 0,
-        "domain-change restore failed",
-    )
-    wait_for_node_sync(product)
+    domain_changed = False
+    restored = False
+    try:
+        rc_dc, out_dc, err_dc = _run_gowave_cli(product, f"domain-change {host.panel_domain} {alt_reality}", extra_env=acme_env)
+        require(MN_2SERVER_CASE_ID, rc_dc == 0, f"domain-change failed: {out_dc}\n{err_dc}")
+        domain_changed = True
+        wait_for_node_sync(product)
+        st_dc = _panel_state(product)
+        require(
+            MN_2SERVER_CASE_ID,
+            st_dc["cascades"]["mn-b"]["trunk"]["exit_reality_sni"] == alt_reality,
+            f"Remote Entry Trunk SNI did not update to {alt_reality}: {st_dc['cascades']['mn-b']['trunk']!r}",
+        )
+        p_dc = wait_for_probe_ok(product, engine="xray", sub_url=sub_url, target_substr="→,VLESS-REALITY", timeout_s=60)
+        require(MN_2SERVER_CASE_ID, p_dc.get("http", {}).get("source_ip") == str(host.plan.data_target_ip), f"Post domain-change traffic failed: {p_dc!r}")
+        rc_res, out_res, err_res = _run_gowave_cli(product, f"domain-change {host.panel_domain} {host.reality_domain}", extra_env=acme_env)
+        require(MN_2SERVER_CASE_ID, rc_res == 0, f"domain-change restore failed: {out_res}\n{err_res}")
+        restored = True
+        wait_for_node_sync(product)
+    finally:
+        if domain_changed and not restored:
+            _run_gowave_cli(product, f"domain-change {host.panel_domain} {host.reality_domain}", extra_env=acme_env)
+            wait_for_node_sync(product)
 
     # Backup compatible state
     arc_path = f"{topology.BACKUP_STORE}/mn-cascade-compat.tar.gz"
@@ -757,10 +767,12 @@ def case_mn_cascade_2server_neg(product: Any) -> Dict[str, Any]:
     fault_flag = "/run/gowave-cascade-once-fail.flag"
     alt_fail_reality = f"fail-{host.reality_domain}"
     host.add_dns_records({alt_fail_reality: {"A": [host.plan.target_ip]}})
+    bad_arc = "/tmp/mn-bad-no-state.tar.gz"
     try:
-        host.podman.exec_bash(
-            host.target_name,
-            f"""
+        try:
+            host.podman.exec_bash(
+                host.target_name,
+                f"""
 cat > {fault_bin} <<'EOF'
 #!/usr/bin/env bash
 if [[ -f {fault_flag} ]]; then
@@ -775,32 +787,31 @@ mkdir -p /etc/systemd/system/gowave.service.d
 printf '[Service]\\nExecStartPre=+{fault_bin}\\n' > {fault_dropin}
 systemctl daemon-reload
 """,
-            check=True,
-            timeout=30,
+                check=True,
+                timeout=30,
+            )
+            rc_fail, _, _ = _run_gowave_cli(
+                product,
+                f"domain-change {host.panel_domain} {alt_fail_reality}",
+                extra_env=host.install_environment(),
+            )
+            require(MN_2SERVER_NEG_CASE_ID, rc_fail != 0, "Faulted domain-change unexpectedly succeeded")
+        finally:
+            host.podman.exec_bash(host.target_name, f"rm -f {fault_dropin} {fault_bin} {fault_flag} && systemctl daemon-reload", check=False, timeout=45)
+            wait_for_node_sync(product)
+        st_rb = _panel_state(product)
+        require(
+            MN_2SERVER_NEG_CASE_ID,
+            st_rb["cascades"]["mn-b"]["trunk"]["exit_reality_sni"] == host.reality_domain,
+            f"Joint rollback did not restore Entry Trunk SNI: {st_rb['cascades']['mn-b']['trunk']!r}",
         )
-        rc_fail, _, _ = _run_gowave_cli(
-            product,
-            f"domain-change {host.panel_domain} {alt_fail_reality}",
-            extra_env=host.install_environment(),
-        )
-        require(MN_2SERVER_NEG_CASE_ID, rc_fail != 0, "Faulted domain-change unexpectedly succeeded")
-    finally:
-        host.podman.exec_bash(host.target_name, f"rm -f {fault_dropin} {fault_bin} {fault_flag} && systemctl daemon-reload", check=False, timeout=45)
-        wait_for_node_sync(product)
-    st_rb = _panel_state(product)
-    require(
-        MN_2SERVER_NEG_CASE_ID,
-        st_rb["cascades"]["mn-b"]["trunk"]["exit_reality_sni"] == host.reality_domain,
-        f"Joint rollback did not restore Entry Trunk SNI: {st_rb['cascades']['mn-b']['trunk']!r}",
-    )
 
-    pid_before = host.podman.exec(host.target_name, ["systemctl", "show", "-p", "MainPID", "--value", "gowave.service"], check=True, timeout=30).stdout.strip()
+        pid_before = host.podman.exec(host.target_name, ["systemctl", "show", "-p", "MainPID", "--value", "gowave.service"], check=True, timeout=30).stdout.strip()
 
-    # Construct empty-state incompatible archive inside target and confirm restore refuses without restarting Panel
-    bad_arc = "/tmp/mn-bad-no-state.tar.gz"
-    make_bad = host.podman.exec_bash(
-        host.target_name,
-        f"""
+        # Construct empty-state incompatible archive inside target and confirm restore refuses without restarting Panel
+        make_bad = host.podman.exec_bash(
+            host.target_name,
+            f"""
 python3 - <<'PY'
 import hashlib, io, json, sqlite3, tarfile, tempfile
 from pathlib import Path
@@ -820,11 +831,10 @@ with tempfile.TemporaryDirectory() as td:
         ti2 = tarfile.TarInfo("files/opt/gowave/gowave.db"); ti2.size = len(raw); ti2.mode = 0o600; tar.addfile(ti2, io.BytesIO(raw))
 PY
 """,
-        check=True,
-        timeout=60,
-    )
-    _ = make_bad
-    try:
+            check=True,
+            timeout=60,
+        )
+        _ = make_bad
         res_bad = host.podman.exec(
             host.target_name,
             ["bash", f"{topology.REPO_IN_CONTAINER}/assets/backup/gowave-backup.sh", "restore", bad_arc, "--type", "panel"],

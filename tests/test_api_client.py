@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import copy
 import http.server
 import io
 import json
@@ -3070,16 +3071,62 @@ class TestServerRoutingCompiler(unittest.TestCase):
         self.assertEqual(disabled["outbounds"][0]["tag"], "BLOCK")
         self.assertTrue(any(r.get("outboundTag") == "trunk-nl" for r in disabled["routing"]["rules"]))
 
-        # Removing the last cascade while keeping derived marks stays in protected mode.
-        retained_only = apply_server_routing_to_config(
+        # Removing the last cascade while retaining retired routes keeps fail-closed BLOCK first,
+        # explicitly blocks retired marks, and allows UUIDv4 direct + Trojan traffic without freezing user IDs.
+        retired_only = apply_server_routing_to_config(
+            base,
+            {"preset": "RU"},
+            include_ads_block=True,
+            cascade_state={
+                "protected_mode": True,
+                "retired_routes": [1002, 1003],
+                "cascades": [],
+            },
+        )
+        self.assertEqual(retired_only["routing"]["domainStrategy"], "AsIs")
+        self.assertEqual(retired_only["outbounds"][0]["tag"], "BLOCK")
+        retired_rules = retired_only["routing"]["rules"]
+        block_retired = next(r for r in retired_rules if r.get("outboundTag") == "BLOCK" and r.get("vlessRoute") == "1002,1003")
+        allow_uuidv4 = next(r for r in retired_rules if r.get("outboundTag") == "DIRECT" and r.get("vlessRoute") == "16384-20479" and "domain" not in r and "ip" not in r)
+        allow_trojan = next(r for r in retired_rules if r.get("outboundTag") == "DIRECT" and r.get("inboundTag") == ["trojan-grpc-entry-node"] and "domain" not in r and "ip" not in r)
+        self.assertLess(retired_rules.index(block_retired), retired_rules.index(allow_uuidv4))
+        self.assertNotIn("user", allow_uuidv4)
+        self.assertNotIn("user", allow_trojan)
+        with self.assertRaises(ValueError):
+            bad_overlap = copy.deepcopy(retired_only)
+            bad_overlap["routing"]["rules"].append({"type": "field", "inboundTag": ["vless-reality-entry-node"], "vlessRoute": "1000-1005", "outboundTag": "DIRECT"})
+            api_client.validate_compiled_protected_routing(bad_overlap, require_user_allow_lists=False, expected_retired_routes=[1002, 1003])
+
+    def test_protected_mode_applies_route_only_to_managed_trunk_inbounds(self):
+        base = json.loads(self.client.compile_config_profile("entry-node", "reality.example.com", "priv-123"))
+        base["inbounds"].append({
+            "tag": "trunk-in",
+            "listen": "127.0.0.1",
+            "port": 18080,
+            "protocol": "dokodemo-door",
+            "settings": {"address": "127.0.0.1", "port": 18081, "network": "tcp"},
+            "sniffing": {"enabled": True, "destOverride": ["http", "tls"], "routeOnly": False},
+        })
+        compiled = apply_server_routing_to_config(
             base,
             {"preset": "off"},
             include_ads_block=True,
-            cascade_state={"retained_derived_marks": True, "cascades": [{"inbound_tags": ["vless-reality-entry-node"], "users": [], "vless_route": "1", "trunk_tag": "trunk-nl"}]},
+            trunk_inbound_tags=("trunk-in",),
+            cascade_state={
+                "protected_mode": True,
+                "cascades": [{
+                    "inbound_tags": ["vless-reality-entry-node"],
+                    "users": ["alice@test"],
+                    "vless_route": "1",
+                    "trunk_tag": "trunk-nl",
+                }],
+                "trunk_outbounds": [{"tag": "trunk-nl", "protocol": "vless"}],
+            },
         )
-        self.assertEqual(retained_only["routing"]["domainStrategy"], "AsIs")
-        self.assertEqual(retained_only["outbounds"][0]["tag"], "BLOCK")
-        self.assertFalse(any(r.get("outboundTag") == "trunk-nl" for r in retained_only["routing"]["rules"]))
+        trunk_inb = next(i for i in compiled["inbounds"] if i.get("tag") == "trunk-in")
+        self.assertIs(trunk_inb["sniffing"]["routeOnly"], True)
+        ads_rule = next(r for r in compiled["routing"]["rules"] if r.get("domain") == [ADS_BLOCK_DOMAIN_RULE])
+        self.assertIn("trunk-in", ads_rule["inboundTag"])
 
     def test_standard_compiler_enables_ads_block_by_default_and_reports_status(self):
         default_cfg = json.loads(

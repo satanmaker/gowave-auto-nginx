@@ -1476,15 +1476,6 @@ class AioTopology:
         return outcome
 
     # ---------------------------------------------------------------- evidence
-    def echo_allow_sources(self) -> List[str]:
-        """Authorize Panel + all up to 3 remote Cascade node data-plane egress IPs."""
-        return [
-            str(self.plan.data_target_ip),
-            str(self.plan.data_node_ip),
-            str(self.plan.data_second_node_ip),
-            str(self.plan.data_third_node_ip),
-        ]
-
     def evidence(self, outcome: Optional[InstallOutcome] = None) -> Dict[str, Any]:
         record: Dict[str, Any] = {
             "distribution": self.distribution,
@@ -2157,15 +2148,6 @@ class MultiNodeTopology(AioTopology):
         self.context.evidence_text(f"{prefix}.stdout.log", outcome.stdout)
         self.context.evidence_text(f"{prefix}.stderr.log", outcome.stderr)
         return outcome
-
-    def echo_allow_sources(self) -> List[str]:
-        """Authorize Panel + all up to 3 remote Cascade node data-plane egress IPs."""
-        return [
-            str(self.plan.data_target_ip),
-            str(self.plan.data_node_ip),
-            str(self.plan.data_second_node_ip),
-            str(self.plan.data_third_node_ip),
-        ]
 
     def evidence(self, outcome: Optional[InstallOutcome] = None) -> Dict[str, Any]:
         record = super().evidence(outcome)
