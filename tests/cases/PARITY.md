@@ -2,7 +2,7 @@
 
 Generated from `tests/cases/catalog.yaml`; do not edit by hand.
 
-Live scenarios: 143 — container 117, partial 12, live-only 14.
+Live scenarios: 146 — container 117, partial 12, live-only 17.
 
 | Live requirement group | Scenarios | Container | Partial | Live-only |
 |---|---:|---:|---:|---:|
@@ -42,6 +42,7 @@ Live scenarios: 143 — container 117, partial 12, live-only 14.
 | Prerequisite and verification failures report their real status | 2 | 2 | 0 | 0 |
 | Startup advisory for a run that cannot measure everything | 4 | 0 | 0 | 4 |
 | Positive-control probe of the Hysteria2 UDP path | 5 | 0 | 0 | 5 |
+| Live VPS acceptance gate verifies real Cascade traffic across 2-server and optional 3-server setups | 3 | 0 | 0 | 3 |
 
 ## Scenario inventory
 
@@ -196,6 +197,9 @@ be published.
 | PROBE-03 | live-only | pre-push | The target reports no control address | Positive-control probe of the Hysteria2 UDP path |
 | PROBE-04 | live-only | pre-push | Datagrams are absent while the control arrives | Positive-control probe of the Hysteria2 UDP path |
 | PROBE-05 | live-only | pre-push | The measurement itself cannot be trusted | Positive-control probe of the Hysteria2 UDP path |
+| CAS-01 | live-only | pre-push | Real clients prove Cascade, Mihomo HY2 UDP/443, bypass, and fail-closed outage on live VPS | Live VPS acceptance gate verifies real Cascade traffic across 2-server and optional 3-server setups |
+| CAS-02 | live-only | pre-push | Live quota combines direct and Cascade usage for one identity | Live VPS acceptance gate verifies real Cascade traffic across 2-server and optional 3-server setups |
+| CAS-03 | live-only | pre-push | Cascade live run restores or tears down managed state cleanly | Live VPS acceptance gate verifies real Cascade traffic across 2-server and optional 3-server setups |
 
 ## Partial splits
 
@@ -228,6 +232,9 @@ be published.
 - **PROBE-03** — Requires a real SSH session whose source address the target cannot report.
 - **PROBE-04** — Requires a real path that drops UDP/443 while carrying TCP; a container cannot reproduce the provider drop.
 - **PROBE-05** — Requires a real capture that fails or a send that cannot leave, against a live target.
+- **CAS-01** — Requires two or three real VPS hosts with public IPs, live TLS/REALITY/HY2 edges, real TCP/UDP network paths, and Panel-to-Node Cascade provisioning.
+- **CAS-02** — Requires live Panel quota accounting across real Xray and Mihomo clients transmitting traffic through direct and Cascade paths on VPS hosts.
+- **CAS-03** — Verifies live Panel profile, squad, Host, and state.json rollback/teardown against real VPS hosts after a Cascade run.
 
 ## Podman-first cases awaiting live promotion
 

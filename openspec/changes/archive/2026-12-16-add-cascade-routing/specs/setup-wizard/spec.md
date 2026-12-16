@@ -3,11 +3,11 @@
 ## ADDED Requirements
 
 ### Requirement: Setup Wizard configures optional M x N Cascade routing cleanly
-После настройки нод мастер SHALL позволять интерактивно добавить 1..N каскадов, выбирая локальный или удалённый вход и отдельный выход. Состав по умолчанию — `cascade+direct-exit`; доступны обход и свои правила. Применение идёт через API Панели без сохранения временных ключей SSH. Без терминала мастер не задаёт интерактивных вопросов.
+После настройки нод Мастер настройки SHALL позволять интерактивно добавить 1..N каскадов, выбирая локальный или удалённый вход и отдельный выход. Состав по умолчанию — `cascade+direct-exit`; доступны обход и свои правила. Применение идёт через API Панели без сохранения временных ключей SSH. Без терминала Мастер настройки не задаёт интерактивных вопросов.
 
 #### Scenario: Choosing the local Entry shows a warning without blocking
 - **WHEN** оператор выбирает входную ноду на сервере Панели
-- **THEN** мастер показывает предупреждение из `cascade-routing` и позволяет продолжить настройку.
+- **THEN** Мастер настройки показывает предупреждение из `cascade-routing` и позволяет продолжить настройку.
 
 #### Scenario: Recommended defaults and review of effective route permissions
 - **WHEN** the operator enables one or more Cascades in the Setup Wizard

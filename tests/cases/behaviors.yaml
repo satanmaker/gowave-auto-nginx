@@ -497,7 +497,7 @@ behaviors:
       services on incompatible Format v1 restore archives.
     topology: [multi-node]
     gate: pre-push
-    cases: [MN-CASCADE-2SERVER]
+    cases: [MN-CASCADE-2SERVER, CAS-01, CAS-02, CAS-03]
     error_paths: [MN-CASCADE-2SERVER-NEG]
 
   # ----------------------------------------------------------------------- cover

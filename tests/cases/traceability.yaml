@@ -842,6 +842,121 @@ requirements:
         jobs:
           - "Suite Nonroot"
 
+  - requirement: Per-topology echo egress allow-lists stay scoped to declared nodes
+    scenarios:
+      - scenario: Basic AIO and Multi-Node topologies reject unowned egress IPs
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_topology.TestPodmanTopology
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+
+  - requirement: Local Podman image reuse avoids redundant registry pulls
+    scenarios:
+      - scenario: Cached pinned digest skips Docker Hub pull
+        topologies: [aio, multi-node, panel-only]
+        tests:
+          - tests.test_podman_images.TestPodmanImagePinning
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Panel-only Podman Acceptance]
+
+  - requirement: ACME renewal evidence handles full per-attempt logs and archive pruning
+    scenarios:
+      - scenario: P-384 Certbot debug logs and 6-certificate archive pass ACME-01 and ACME-02
+        cases: [ACME-01, ACME-02]
+        topologies: [aio]
+        tests:
+          - tests.test_podman_aio.TestAcmeRenewalCase
+          - tests.test_podman_aio.TestAcmeRenewalProbe
+        jobs: [All-in-One Podman Acceptance]
+
+  - requirement: Cascade and restart Podman cases synchronize readiness and restore host state
+    scenarios:
+      - scenario: Transient domain-change or node-restart failure cleans up and avoids races
+        cases: [AIO-RESTART]
+        topologies: [aio, multi-node, panel-only]
+        tests:
+          - tests.test_podman_aio.TestRestartCase
+          - tests.test_podman_aio.TestDomainChangeCase
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Panel-only Podman Acceptance]
+
+  - requirement: Server routing has isolated positive and negative acceptance
+    scenarios:
+      - scenario: Offline fixtures exercise geographic alternatives
+        cases: [AIO-SERVER-ROUTING, MN-SERVER-ROUTING]
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_server_routing.TestPodmanServerRouting
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Invalid category and failed activation preserve service
+        cases: [AIO-SERVER-ROUTING-NEG, MN-SERVER-ROUTING-NEG]
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_server_routing.TestPodmanServerRouting
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Shared whitelist preserves selected Cascade and permissions
+        topologies: [aio, multi-node, panel-only]
+        tests:
+          - tests.test_podman_server_routing.TestPodmanServerRouting
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Panel-only Podman Acceptance]
+      - scenario: Standard advertising block survives migration and overrides local exceptions
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_server_routing.TestPodmanServerRouting
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Refresh activates a distinct dataset without replacing Xray
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_server_routing.TestPodmanServerRouting
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: The node timer performs the same verified refresh as the manual command
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_server_routing.TestPodmanServerRouting
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Case ownership is complete before archive
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_server_routing.TestPodmanServerRouting
+          - tests.test_podman_runtime_distribution.TestRuntimeMount
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+
+  - requirement: Podman acceptance gate verifies M x N Cascade topologies across 5 transports
+    scenarios:
+      - scenario: Both two-server placements carry Cascade traffic
+        cases: [PO-CASCADE-PAIR, MN-CASCADE-2SERVER]
+        topologies: [panel-only, multi-node]
+        tests:
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [Panel-only Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Real clients distinguish entry QUIC and destination UDP
+        topologies: [panel-only, multi-node]
+        tests:
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [Panel-only Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Fan-out isolates valid routes and fan-in preserves service identity
+        cases: [PO-CASCADE-FANOUT, PO-CASCADE-FANOUT-NEG]
+        topologies: [panel-only]
+        tests:
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [Panel-only Podman Acceptance]
+      - scenario: Subscription modes and existing direct access coexist
+        topologies: [panel-only, multi-node]
+        tests:
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [Panel-only Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Outage, accounting, revocation and lifecycle
+        cases: [PO-CASCADE-PAIR-NEG, MN-CASCADE-2SERVER-NEG]
+        topologies: [panel-only, multi-node]
+        tests:
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [Panel-only Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Shared quota blocks fresh connections on both paths
+        topologies: [panel-only, multi-node]
+        tests:
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [Panel-only Podman Acceptance, Multi-Node Podman Acceptance]
+
 cases_by_requirement:
   - requirement: Trustworthy result and diagnostics
     cases: [DIST-RUNTIME, DIST-RUNTIME-REFUSED, DIST-BOOTSTRAP]
@@ -1730,30 +1845,6 @@ cases_by_requirement:
       start ends ROLLED_BACK with the previous pair back in the state, the Host
       records, the profile and the subscription base, with neither attempted
       pair left behind.
-  - requirement: Real client data-plane verification
-    cases: [AIO-SERVER-ROUTING, AIO-SERVER-ROUTING-NEG, MN-SERVER-ROUTING, MN-SERVER-ROUTING-NEG]
-    topologies: [aio, multi-node]
-    tests: [tests.test_podman_server_routing.TestPodmanServerRouting]
-    jobs: [aio, multi-node]
-    reason: >-
-      Real client transfers prove tunnel delivery while an isolated two-outbound
-      pinned-Xray runtime probe on the allocated data subnet with test-only
-      geodata fixtures separates matched DIRECT classification from unmatched
-      ALT_OUT fallback, verifies ads override and mandatory SSRF blocking alongside
-      protected cascade compilation rules, exercises live CLI routing set/disable
-      plus WebUI user creation without recompile, and proves bad-SHA geodata
-      refusal and post-PATCH boot-provision recovery without breaking live traffic.
-  - requirement: Real client data-plane verification
-    cases: [PO-CASCADE-PAIR, PO-CASCADE-PAIR-NEG, PO-CASCADE-FANOUT, PO-CASCADE-FANOUT-NEG, MN-CASCADE-2SERVER, MN-CASCADE-2SERVER-NEG]
-    topologies: [panel-only, multi-node]
-    tests: [tests.test_podman_cascade.TestPodmanCascade]
-    jobs: [panel-only, multi-node]
-    reason: >-
-      Standalone Panel 3- and 4-server topologies and both 2-server Multi-Node placements
-      prove M x N Cascade across all 5 transports, separate Entry QUIC vs destination UDP/443
-      echo delivery, combined quota accounting, fail-closed outages and revocations, shared
-      Exit ref-counting, local Exit domain-change propagation with joint rollback, and Format v1
-      Panel restore preflight before service stop.
 
 # What the published report has to cover, one declaration at a time. A plain
 # path is met by any behaviour that quotes it; `every_value` makes every element

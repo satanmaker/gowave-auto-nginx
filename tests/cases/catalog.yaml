@@ -1,14 +1,14 @@
 version: 1
 schema: gowave-case-catalog/v1
 live_spec: openspec/specs/live-vps-e2e/spec.md
-live_spec_sha256: 4c64be09cd72edd3a696ec5bf974ead3c44a115ce6cacf12970dc44c19371a25
+live_spec_sha256: c2ce577bafd1ad7d3e8a073c3891d9e68b66a4562d294d4d40ccdb509ecb1b95
 counts:
-  live_total: 143
+  live_total: 146
   container: 117
   partial: 12
-  live_only: 14
+  live_only: 17
   podman_first: 170
-  total: 313
+  total: 316
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -6681,6 +6681,76 @@ cases:
   driver_status: not-applicable
   drivers: {}
   live_only_reason: Requires a real capture that fails or a send that cannot leave, against a live target.
+  promotion_target: null
+- id: CAS-01
+  requirement: Live VPS acceptance gate verifies real Cascade traffic across 2-server and optional 3-server
+    setups
+  live_scenario: Real clients prove Cascade, Mihomo HY2 UDP/443, bypass, and fail-closed outage on live
+    VPS
+  assertion: '**WHEN** the Live VPS runner executes Cascade verification with real Xray and Mihomo clients
+    in 2-server or 3-server (`EXIT_*`) mode
+
+    **THEN** Cascade probes show Exit server egress IP and Entry-to-Exit ingress across the 5 Cascade
+    transports, для Xray и Mihomo отдельно подтверждены входной QUIC на UDP/443 и доставка полезной UDP-нагрузки
+    с уникальной меткой на конечный UDP/443; отказ магистрали не перенаправляет трафик на DIRECT или другой
+    выход.'
+  assertion_sha256: f7991eb1fd057e3ef4a714d3aaf937ba6b9da04768b36e1a2aa2b969421654cf
+  runs_in:
+  - live
+  state: live-only
+  environment: live-only
+  topology:
+  - multi-node
+  gate: pre-push
+  driver_status: not-applicable
+  drivers: {}
+  live_only_reason: Requires two or three real VPS hosts with public IPs, live TLS/REALITY/HY2 edges,
+    real TCP/UDP network paths, and Panel-to-Node Cascade provisioning.
+  promotion_target: null
+- id: CAS-02
+  requirement: Live VPS acceptance gate verifies real Cascade traffic across 2-server and optional 3-server
+    setups
+  live_scenario: Live quota combines direct and Cascade usage for one identity
+  assertion: '**WHEN** проверочный пользователь успешно передаёт трафик по прямой и каскадной записям
+    из HTTPS-подписки и лимит достигается только суммой этих передач
+
+    **THEN** прогон сверяет расход того же ID и статус `LIMITED` в Панели, а после синхронизации нод подтверждает
+    отказ свежих соединений по обеим записям без повторного начисления расхода магистрали. Для Hysteria2
+    результат по уже открытому QUIC-соединению и окно наблюдения записываются отдельно от отказа свежих
+    соединений и проверки доставки UDP-нагрузки.'
+  assertion_sha256: ca80a9e9c99a93c6eaca1c172f87b94af24d2ff478bbd0b87cbc4f634f1f0a20
+  runs_in:
+  - live
+  state: live-only
+  environment: live-only
+  topology:
+  - multi-node
+  gate: pre-push
+  driver_status: not-applicable
+  drivers: {}
+  live_only_reason: Requires live Panel quota accounting across real Xray and Mihomo clients transmitting
+    traffic through direct and Cascade paths on VPS hosts.
+  promotion_target: null
+- id: CAS-03
+  requirement: Live VPS acceptance gate verifies real Cascade traffic across 2-server and optional 3-server
+    setups
+  live_scenario: Cascade live run restores or tears down managed state cleanly
+  assertion: '**WHEN** a Live VPS Cascade test finishes or aborts on a failure
+
+    **THEN** rollback or teardown restores Panel profiles, squads, Hosts, and `state.json` cleanly, leaving
+    no leaked credentials or orphaned services.'
+  assertion_sha256: b6787ed309bfcc61c752999dd301f6be5a675779d6ea860dc35f1b5412f9c2df
+  runs_in:
+  - live
+  state: live-only
+  environment: live-only
+  topology:
+  - multi-node
+  gate: pre-push
+  driver_status: not-applicable
+  drivers: {}
+  live_only_reason: Verifies live Panel profile, squad, Host, and state.json rollback/teardown against
+    real VPS hosts after a Cascade run.
   promotion_target: null
 - id: AIO-INSTALL
   requirement: All-in-One Panel VPS Installation Verification

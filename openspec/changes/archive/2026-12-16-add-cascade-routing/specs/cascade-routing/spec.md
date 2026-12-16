@@ -29,7 +29,7 @@ Orchestrates automated, fail-closed `M × N` two-hop cascade routing from local 
 - **THEN** the Entry Trunk dials the Exit node's persisted public `exit_dial_address` (REALITY domain or public IP, never `127.0.0.1`) and routes Entry node → local Exit node → Internet.
 
 #### Scenario: Local Entry is allowed with a non-blocking warning
-- **WHEN** оператор выбирает локальную входную ноду и отдельную выходную в мастере или через `cascade add`
+- **WHEN** оператор выбирает локальную входную ноду и отдельную выходную в Мастере настройки или через `cascade add`
 - **THEN** до изменений установщик предупреждает об общем риске отказа и нагрузки для Панели и входа, рекомендует разделить их и не отклоняет корректную конфигурацию. При `--yes` предупреждение не требует дополнительного ввода.
 
 #### Scenario: Rejection of invalid cascade graphs before mutation

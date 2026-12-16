@@ -24,17 +24,17 @@ The backup subsystem SHALL use the SQLite Online Backup API under the unprivileg
 - **AND** the database is moved to the snapshot destination with mode `0600`, passes integrity verification before archive compression, and its manifest entry agrees with the database member's mode and ownership, independent of the source database mode
 
 ### Requirement: Independent Panel and Node Backup Scopes
-The backup tool SHALL support separate backup scopes for Central Panel servers and Edge Nodes.
+Резервное копирование SHALL сохранять отдельные области Панели и ноды в Format v1. Панель сохраняет БД и доступное управляемое состояние; нода — обязательный `.env` и опциональные установленные `.dat`. Новые геофайлы не становятся обязательными членами старых архивов.
 
 #### Scenario: Panel backup creation
-- **GIVEN** a running Central Panel deployment with active SQLite database and TLS certificates
-- **WHEN** `gowave-backup.sh backup --type panel` is executed
-- **THEN** the archive captures the SQLite database (including panel CA and JWT keys), `.env`, NGINX configurations, and Let's Encrypt certificates.
+- **GIVEN** работающая Панель с SQLite и сертификатами
+- **WHEN** выполняется `gowave-backup.sh backup --type panel`
+- **THEN** архив содержит БД с CA/JWT, `.env`, конфигурацию NGINX, сертификаты и state при его наличии, но не удалённые геоданные.
 
 #### Scenario: Node backup creation
-- **GIVEN** an active Edge Node deployment with local node configuration and environment state
-- **WHEN** `gowave-backup.sh backup --type node` is executed on an edge server
-- **THEN** the archive captures `/opt/gowave-node/.env` containing its specific assigned `SECRET_KEY`, local service configuration, and node metadata.
+- **GIVEN** действующая нода
+- **WHEN** выполняется `gowave-backup.sh backup --type node`
+- **THEN** `.env` с SECRET_KEY обязателен, geosite.dat/geoip.dat включаются при наличии, для управляемой пары сохраняется локальный манифест выпуска. Снимок согласуется с локальной блокировкой таймера; незавершённое обновление требует восстановления до создания снимка.
 
 ### Requirement: 15-Point Archive Preflight Security Validation
 The restore subsystem SHALL inspect tarball headers using a dedicated Python preflight validator before extraction, rejecting malicious archives containing traversal attacks, paths outside managed roots, SUID binaries, or resource exhaustion vectors.
@@ -135,3 +135,44 @@ Format v1 backup and restore SHALL preserve managed Hysteria2 state within each 
 #### Scenario: A legacy archive without Hysteria2 remains valid
 - **WHEN** an otherwise valid Format v1 archive has no Hysteria2 state
 - **THEN** it passes archive preflight and restores without creating a Hysteria2 endpoint or UDP allowance from the current installer defaults. Restore remains limited to resources owned by its scope.
+
+### Requirement: Restore validates only dependencies available in its scope
+Preflight SHALL разделять panel и node. Panel проверяет БД и итоговый state; локальные геозависимости проверяет только для локальной ноды AIO. Node проверяет присутствующие геофайлы без БД/state Панели. Удалённая готовность не объявляется доказанной по локальным данным.
+
+#### Scenario: Legacy archive without geographic dependencies remains valid
+- **WHEN** node-архив не содержит `.dat`
+- **THEN** прежние геоданные сохраняются; БД Панели не запрашивается и совместимость её профиля не выдумывается.
+
+#### Scenario: Missing required assets refuse before service stop
+- **WHEN** panel restore на AIO требует отсутствующие локальные геоданные
+- **THEN** отказ происходит до остановки служб с указанием сначала восстановить node scope или доставить данные.
+
+#### Scenario: Panel only does not require remote assets locally
+- **WHEN** восстанавливается Панель с удалёнными нодами
+- **THEN** отсутствие их `.dat` на сервере Панели не вызывает отказ; выводится предупреждение о непроверенной готовности удалённых нод.
+
+#### Scenario: Database without archived state uses explicit precedence
+- **WHEN** архив не содержит state
+- **THEN** сохраняемый state сверяется с архивной БД; при отсутствии обоих state проверяется структура БД без выдуманной политики. Несогласованные ссылки сохраняемого state отклоняются до остановки.
+
+#### Scenario: Node rollback restores geodata presence as well as contents
+- **WHEN** node restore не завершён
+- **THEN** откат возвращает прежние `.env` и `.dat`, включая удаление привнесённых геофайлов, если раньше их не было.
+
+### Requirement: Format v1 Node Backup and Restore preserve optional geodata assets
+Format v1 `node` backups SHALL optionally include `/opt/gowave-node/geosite.dat` and `/opt/gowave-node/geoip.dat` in `NODE_ALLOWLIST_PATTERNS` and pre-restore snapshots under the mutation lock, while keeping legacy `.env`-only node archives valid.
+
+#### Scenario: Node backup and restore retain geodata assets cleanly
+- **WHEN** a Format v1 `node` backup containing `opt/gowave-node/.env` and optional `geosite.dat`/`geoip.dat` is restored (or a legacy `.env`-only backup is restored)
+- **THEN** создание архива включает имеющиеся геоданные; перед восстановлением фиксируются содержимое или отсутствие каждого заменяемого файла, под блокировкой устанавливаются файлы из архива, а при откате возвращаются прежние файлы и удаляются только добавленные восстановлением. Архив только с `.env` остаётся допустимым и не затрагивает геоданные.
+
+### Requirement: Format v1 Panel Restore runs fail-closed Cascade preflight before startup
+Восстановление Панели SHALL до остановки служб проверить итоговую пару БД и `state.json`, включая граф, метки, активные входы, пользователей, группы, Host, магистрали и разрешения. Несовместимость или неподдерживаемая схема БД при проверке каскадов приводит к отказу без изменения действующей установки.
+
+#### Scenario: Archive without state cannot leave incompatible live links
+- **WHEN** в архиве нет `state.json`, а действующее состояние содержит каскады или зарезервированные метки
+- **THEN** проверяется архивная БД вместе с сохраняемым действующим состоянием; несовместимая пара отклоняется до остановки служб.
+
+#### Scenario: Restore does not recycle exposed route markers
+- **WHEN** архив предшествует публикации или удалению каскада
+- **THEN** проверка учитывает метки из архивного и действующего состояния. Восстановление отклоняется до остановки служб, если итоговый профиль разрешит выведенной метке прямой выход или другую магистраль, возобновит выведенную связь либо не сохранит резервирование.
