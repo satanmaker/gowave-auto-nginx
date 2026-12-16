@@ -1595,6 +1595,31 @@ class TestInstalledVersionCases(unittest.TestCase):
             product.require_configured_versions()
         self.assertIn("printed no version", str(caught.exception))
 
+    def test_cell_override_sets_expected_version_and_rejects_mismatch(self):
+        report_150 = self.report(panel=("/opt/gowave/gowave-server", "GoWave Server v1.5.0\n"))
+        product = aio.AioProduct(
+            self.product_with(report_150).podman, "debian-13", panel_version="1.5.0",
+        )
+        product.host = topology.AioTopology(
+            product.podman, distribution="debian-13", panel_version=product.panel_version,
+            plan=topology.NetworkPlan("203.0.114.0/24"), egress_resolvers=["192.0.2.53"],
+        )
+        product.outcome = topology.InstallOutcome(0, "", "", 0.1, "install")
+        self.assertEqual(product.expected_panel_version(), "1.5.0")
+        self.assertEqual(product.host.install_environment()["GOWAVE_PANEL_VERSION"], "1.5.0")
+        evidence = product.require_configured_versions()
+        self.assertEqual(evidence["panel_version"], "1.5.0")
+        self.assertEqual(evidence["panel_version_expected"], "1.5.0")
+
+        mismatch_product = aio.AioProduct(
+            self.product_with(self.report()).podman, "debian-13", panel_version="1.5.0",
+        )
+        mismatch_product.host = product.host
+        mismatch_product.outcome = product.outcome
+        with self.assertRaises(AssertionError) as caught:
+            mismatch_product.require_configured_versions()
+        self.assertIn("1.5.0", str(caught.exception))
+
     def test_an_engine_that_reports_another_build_fails_the_tuple(self):
         product = self.product_with(self.report())
         product.podman.exec = lambda name, argv, check=True, input_text=None, timeout=0: (

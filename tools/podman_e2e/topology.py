@@ -617,6 +617,7 @@ class AioTopology:
             },
             "pre_install": dict(self._clean_facts),
             "pre_install_node": dict(getattr(self, "node_clean_facts", {}) or {}),
+            "panel_version": self.panel_version or "",
         }
 
     def persist_setup(self) -> Path:
@@ -2333,6 +2334,7 @@ def adopt_topology(podman: Any, record: Dict[str, Any]) -> AioTopology:
         "admin_email": str(record["admin_email"]),
         "plan": plan,
         "egress_resolvers": [str(entry) for entry in record["egress_resolvers"]],
+        "panel_version": str(record.get("panel_version") or "").strip() or None,
     }
     if kind == "aio":
         host: AioTopology = AioTopology(podman, **shared)

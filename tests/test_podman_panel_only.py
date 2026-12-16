@@ -517,6 +517,28 @@ class TestPanelOnlyInstallCase(unittest.TestCase):
             product.require_panel_version()
         self.assertIn("printed no version", str(caught.exception))
 
+    def test_cell_panel_version_override_is_checked_against_installed_binary(self):
+        product = panel_only.PanelOnlyProduct(
+            FakePodman(self.context, []), distribution="debian-13", panel_version="1.5.0",
+        )
+        host = topology.PanelOnlyTopology(
+            product.podman, distribution="debian-13", panel_version=product.panel_version,
+            plan=topology.NetworkPlan("203.0.114.0/24"), egress_resolvers=["192.0.2.53"],
+        )
+        product.host = host
+        product.outcome = topology.InstallOutcome(0, "", "", 0.1, "install")
+        self.assertEqual(host.install_environment()["GOWAVE_PANEL_VERSION"], "1.5.0")
+        product.podman.version_report = installed_version_report(panel="1.5.0")
+        facts = product.require_panel_version()
+        self.assertEqual(facts["panel_version"], "1.5.0")
+        self.assertEqual(facts["panel_version_expected"], "1.5.0")
+
+        product.podman.version_report = installed_version_report(panel="1.4.1")
+        product._installed_versions = None
+        with self.assertRaises(AssertionError) as caught:
+            product.require_panel_version()
+        self.assertIn("1.5.0", str(caught.exception))
+
 
 class TestPanelOnlyHostCase(unittest.TestCase):
     """PO-HOST: the Panel and the cover site answer; nothing listens for a tunnel."""
