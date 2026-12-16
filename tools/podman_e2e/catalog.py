@@ -177,6 +177,7 @@ REQUIREMENT_PREFIX = {
     "Prerequisite and verification failures report their real status": "LIVESTATUS",
     "Startup advisory for a run that cannot measure everything": "ADV",
     "Positive-control probe of the Hysteria2 UDP path": "PROBE",
+    "Live VPS acceptance gate verifies real Cascade traffic across 2-server and optional 3-server setups": "CAS",
 }
 
 MULTI_NODE_ONLY = {
@@ -187,6 +188,7 @@ MULTI_NODE_ONLY = {
     "Pair-Wide Run Locking",
     "Shared Mutation Lock Across All Management Entry Points",
     "Local-only live VPS credential handling",
+    "Live VPS acceptance gate verifies real Cascade traffic across 2-server and optional 3-server setups",
 }
 
 PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
@@ -2544,10 +2546,10 @@ def validate_catalog(catalog: Dict[str, Any], spec_path: Path = LIVE_SPEC) -> Li
     # archived safe-http-logs change added the log-confidentiality and
     # collector-failure sentences on top of that split.
     expected = {
-        "live_total": 143,
+        "live_total": 146,
         "container": 117,
         "partial": 12,
-        "live_only": 14,
+        "live_only": 17,
     }
     for field_name, expected_value in expected.items():
         if counts.get(field_name) != expected_value:

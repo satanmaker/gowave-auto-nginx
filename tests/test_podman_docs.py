@@ -1982,8 +1982,8 @@ class TestContourBoundary(unittest.TestCase):
         environments = {}
         for case in catalog["cases"]:
             environments[case["environment"]] = environments.get(case["environment"], 0) + 1
-        self.assertEqual(len(catalog["cases"]), 313, "the catalog changed size; the page quotes its total")
-        self.assertEqual(environments, {"container": 287, "partial": 12, "live-only": 14})
+        self.assertEqual(len(catalog["cases"]), 316, "the catalog changed size; the page quotes its total")
+        self.assertEqual(environments, {"container": 287, "partial": 12, "live-only": 17})
         self.assertIn(f"The catalog holds {len(catalog['cases'])} entries",
                       " ".join(boundary_section().split()),
                       "the page states a total the catalog does not have")
@@ -2035,8 +2035,8 @@ class TestContourBoundary(unittest.TestCase):
         self.assertEqual(named & catalogued, expected["partial"] | expected["live-only"],
                          "the page names a case id that is not on the boundary, or omits one that is")
         total = len(expected["partial"]) + len(expected["live-only"])
-        self.assertEqual(total, 26)
-        self.assertIn("The twenty-six entries that are not fully container-answerable",
+        self.assertEqual(total, 29)
+        self.assertIn("The twenty-nine entries that are not fully container-answerable",
                       " ".join(page.split()),
                       "the page stopped counting the boundary entries")
 

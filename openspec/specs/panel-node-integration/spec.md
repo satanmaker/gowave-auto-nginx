@@ -227,20 +227,21 @@ On an installation that restarts the node, the orchestrator SHALL install the pi
 - **THEN** the pinned step does not act and the requested version is handled by the explicit-version path
 
 ### Requirement: Version-Based Idempotency of the Pinned Core Step
-
-On an installation that restarts the node, the pinned core step SHALL treat an installed core as satisfied only when its reported version names the pinned version as a version token, not as a substring. A core whose version differs SHALL be replaced, and a repeat installation that already finds the pinned version SHALL not download the artifact again.
+При установке с перезапуском ноды готовый комплект SHALL иметь точную закреплённую версию ядра и проверенные `geosite.dat`/`geoip.dat` из именованного выпуска Loyalsoldier в каталоге assets службы. Полный комплект не скачивается повторно. Починка данных не заменяет исправное ядро и не понижает уже обновлённый выпуск.
 
 #### Scenario: A repeat installation does not download the core again
-
-- **GIVEN** a host whose `rw-core` already reports the pinned version
-- **WHEN** node installation restarts the node
-- **THEN** no artifact is downloaded and the running core is left untouched
+- **GIVEN** ядро сообщает закреплённую версию, оба файла геоданных соответствуют активному выпуску ноды
+- **WHEN** установка повторяется
+- **THEN** архив не скачивается повторно и ядро не заменяется.
 
 #### Scenario: A foreign core is replaced instead of accepted
+- **GIVEN** установленное ядро сообщает другую версию
+- **WHEN** установка выполняется с версией по умолчанию
+- **THEN** до upstream-установщика доставляется закреплённый комплект из проверенного для архитектуры архива.
 
-- **GIVEN** a host whose `rw-core` reports a different version than the pin
-- **WHEN** node installation runs with the default version
-- **THEN** the pinned core is installed in its place before the upstream installer runs
+#### Scenario: Missing geodata is not a successful fast path
+- **WHEN** версия ядра верна, но один из файлов геоданных отсутствует или не соответствует закреплённому комплекту
+- **THEN** быстрый путь не объявляет готовность; файлы доставляются с правами `0644` и проверяются до применения зависимого профиля.
 
 ### Requirement: Fail-Closed Delivery on the Pinned Path
 
@@ -562,3 +563,55 @@ The installer SHALL record a locally comparable machine binding (`gowave-node-bi
 - **WHEN** operation evidence is missing or inconclusive and Panel readback finds no registration
 - **THEN** resume and selective retry hold that Remote node for explicit reconciliation instead of treating it as never started or creating Panel objects.
 
+### Requirement: Remote node compensation confines geodata timer cleanup to NODE_HOST_ROOT
+Remote node rollback compensation (`compensate_remote_node`) SHALL prefix all geodata refresh systemd unit, executor script, and state marker deletions with the resolved `NODE_HOST_ROOT` root so isolated tests and root-prefixed runs cannot delete files from `/`.
+
+#### Scenario: Isolated NODE_HOST_ROOT compensation preserves live host files
+- **GIVEN** `compensate_remote_node` executes with `NODE_HOST_ROOT` set to an isolated directory and `_NODE_SERVICE_WAS_ACTIVE=0`
+- **WHEN** compensation removes geodata refresh timer artifacts
+- **THEN** only paths beneath `NODE_HOST_ROOT` are deleted and `/usr/local/lib/gowave-node/geodata_refresh.py` and systemd units on `/` remain untouched
+
+#### Scenario: Default production NODE_HOST_ROOT cleans host units
+- **GIVEN** `NODE_HOST_ROOT` is unset or `/` on a failed initial Remote node install
+- **WHEN** `compensate_remote_node` runs
+- **THEN** `/etc/systemd/system/gowave-geodata-refresh.{timer,service}`, `/usr/local/lib/gowave-node/geodata_refresh.py`, and `/var/lib/gowave-node/geodata-refresh/timer-initialized` are removed
+
+### Requirement: Local geodata timer readiness tolerates transient Panel-Node resync
+Timer installation (`_install_local_geodata_timer_locked`) MUST perform a bounded retry when `read_node_internal_config` or `check_hot_reload_ready` reports a transient `GeodataHotReloadUnsupportedError` immediately after profile reconciliation, and UFW before-image rollback MUST quiesce `fail2ban` and emit a normalized ruleset diff on mismatch across all shipped `firewall_image.py` copies.
+
+#### Scenario: Transient empty geodata.cron converges within retry window
+- **WHEN** `/internal/get-config` transiently returns an empty or pre-sync `geodata.cron` immediately after profile convergence and stabilizes within the retry deadline
+- **THEN** `_install_local_geodata_timer_locked` retries, observes `@every 15m`, and installs and enables the geodata refresh timer
+
+#### Scenario: Firewall before-image rollback stops fail2ban and surfaces diffs
+- **WHEN** UFW rollback restores `iptables`/`ip6tables` before-images while `fail2ban` is installed or when a post-restore ruleset differs
+- **THEN** all four synchronized firewall helper copies quiesce `fail2ban` before restoring rules and print the unified normalized diff if verification still fails
+
+### Requirement: New remote nodes activate policy after delivery
+Свежая удалённая нода SHALL добавляться двухфазно: базовый профиль, remote_payload с ядром и геоданными, проверка кандидата на ноде, PATCH политики и runtime readback, фиксация state. Это выполняется до отзыва временного ключа; ошибка компенсируется родительской транзакцией node_add.
+
+#### Scenario: Fresh host needs no preexisting core
+- **WHEN** node add развёртывает чистый хост, в том числе с геопресетом `off`
+- **THEN** отсутствие ядра до remote_payload не мешает созданию базового профиля, но политика не объявляется применённой до проверки установленного комплекта и runtime readback.
+
+### Requirement: Geodata hashes support offline fast path
+Таблица пинов SHALL включать SHA-256 обоих `.dat` во всех копиях, матрице и parity-тесте. Исправление данных не перезаписывает работающий бинарник. Повторный install обслуживающей локальной ноды не выполняет скрытый backfill; явные reapply/set обеспечивают данные перед зависимым профилем.
+
+#### Scenario: Default provisioning needs no release discovery
+- **WHEN** новая нода получает стартовый комплект по умолчанию
+- **THEN** файлы загружаются по URL закреплённого выпуска и сверяются с заранее записанными SHA-256 без запроса к `api.github.com`; поиск следующего выпуска выполняется только по явной команде обновления.
+
+#### Scenario: Data repair leaves running executable intact
+- **WHEN** исправляется только неверный геофайл
+- **THEN** rw-core не заменяется; корректный комплект проверяется без скачивания ZIP.
+
+### Requirement: Geographic policies require verified target assets
+Включение геопресета SHALL требовать закреплённого ядра и проверки файлов, категорий и кандидата на целевой ноде. Для удалённой ноды используется разовый проверенный SSH-доступ без сохранения временного ключа; для локальной — проверка на месте. Серверу только с Панелью ядро не требуется.
+
+#### Scenario: No inspection access means no profile mutation
+- **WHEN** доступ для проверки удалённой ноды отсутствует либо кандидат не проходит проверку
+- **THEN** операция прекращается до PATCH профиля и не выдаёт проверку локальной копии архива за состояние ноды.
+
+#### Scenario: Unpinned version cannot silently enable a geographic policy
+- **WHEN** оператор включает RU/CN/IR с `latest` либо иной незакреплённой версией ядра
+- **THEN** операция отказывает до изменения профиля. Явный `latest` без геопресета остаётся доступен, если фактическое ядро проходит проверку стандартного профиля с рекламной категорией.

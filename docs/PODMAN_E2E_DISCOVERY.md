@@ -914,27 +914,27 @@ image.
 
 `tests/cases/catalog.yaml` defines each scenario once and stamps it with an
 `environment`, so the boundary between the contours is a checked field rather
-than a sentence in a document. The catalog holds 313 entries:
+than a sentence in a document. The catalog holds 316 entries:
 
 | Environment | Entries | Which contour answers it |
 | --- | ---: | --- |
 | `container` | 287 | A rootful Podman run on a pinned image, because nothing in the case needs a provider, a reboot or a public address. The run executes the subset its gates select, and an entry whose driver is still planned appears in no `result.json` case list — `python3 -m tools.podman_e2e.catalog gaps` keeps that visible rather than letting it read as a pass. |
 | `partial` | 12 | Both: the container half runs here against a fixture, and the live half stays in `live-vps-e2e`. The sentence that splits each one is generated from the catalog into `tests/cases/PARITY.md` (§Partial splits), not copied into this page. |
-| `live-only` | 14 | Only the live suite. Every Podman run prints each one as a justified exclusion and records it in `result.json` as `environment.justified_exclusions`, carrying the catalog's own limitation; `tools/podman_e2e/catalog.py` refuses a catalog that lets one run here, or that leaves one without a written reason. |
+| `live-only` | 17 | Only the live suite. Every Podman run prints each one as a justified exclusion and records it in `result.json` as `environment.justified_exclusions`, carrying the catalog's own limitation; `tools/podman_e2e/catalog.py` refuses a catalog that lets one run here, or that leaves one without a written reason. |
 
-Of the 143 live scenarios projected into this catalog, 117 are container, 12 are
-partial and 14 are live-only; the other 170 entries are Podman-first cases with a
+Of the 146 live scenarios projected into this catalog, 117 are container, 12 are
+partial and 17 are live-only; the other 170 entries are Podman-first cases with a
 promotion target, which `tests/cases/PARITY.md` lists separately. That file also
 answers per scenario rather than per group: one row names the live scenario, the
 catalog case that covers it, the environment classification and the gate that
 blocks on it, and `catalog check` refuses the file when it is not the text the
 catalog renders to, so a scenario added without a row cannot pass as published.
 
-The twenty-six entries that are not fully container-answerable are, by id:
+The twenty-nine entries that are not fully container-answerable are, by id:
 `PRE-04`, `FW-03`, `DP-09`, `DP-10`, `DP-11`, `TD-05`, `BOOT-01`, `BOOT-02`,
 `NEG-01-15`, `NEG-01-10`, `NEG-ALL-PASS`, `NEG-NOT-SKIPPED` (partial) and
 `TD-06`, `LOCAL-02`, `DP-16`, `DP-17`, `PKT-04`, `ADV-01`, `ADV-02`, `ADV-03`,
-`ADV-04`, `PROBE-01`, `PROBE-02`, `PROBE-03`, `PROBE-04`, `PROBE-05` (live-only).
+`ADV-04`, `PROBE-01`, `PROBE-02`, `PROBE-03`, `PROBE-04`, `PROBE-05`, `CAS-01`, `CAS-02`, `CAS-03` (live-only).
 Their reasons are not restated here: `tests/cases/PARITY.md` is
 regenerated from the catalog, and the guard on this page compares both lists, so
 an id that changes section in the catalog has to change here as well.

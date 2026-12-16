@@ -513,8 +513,8 @@ class TestJustifiedExclusions(unittest.TestCase):
             case["id"]: case for case in self.document["cases"]
             if case["environment"] == "live-only"
         }
-        self.assertEqual(self.document["counts"]["live_only"], 14)
-        self.assertEqual(len(live_only), 14)
+        self.assertEqual(self.document["counts"]["live_only"], 17)
+        self.assertEqual(len(live_only), 17)
         self.assertTrue({"LOCAL-02", "TD-06"} <= set(live_only))
         for case_id, case in live_only.items():
             self.assertEqual(case["runs_in"], ["live"], case_id)
@@ -530,7 +530,7 @@ class TestJustifiedExclusions(unittest.TestCase):
         one = self.exclusions("aio")
         both = self.exclusions("multi-node")
         self.assertEqual(sorted(entry["id"] for entry in one),
-                         sorted(live_only - {"LOCAL-02"}))
+                         sorted(live_only - {"LOCAL-02", "CAS-01", "CAS-02", "CAS-03"}))
         self.assertEqual(sorted(entry["id"] for entry in both), sorted(live_only))
         for entry in both:
             self.assertEqual(entry["environment"], "live-only")
@@ -781,8 +781,8 @@ class TestScenarioClassification(unittest.TestCase):
 
     def test_every_live_scenario_is_classified_and_the_counts_agree(self):
         scenarios = catalog.parse_live_spec()
-        self.assertEqual(len(scenarios), 143)
-        self.assertEqual(len(self.table), 143)
+        self.assertEqual(len(scenarios), 146)
+        self.assertEqual(len(self.table), 146)
         counted = {"container": 0, "partial": 0, "live-only": 0}
         for scenario in scenarios:
             environment, note = catalog.classify(scenario.requirement, scenario.title, self.table)
