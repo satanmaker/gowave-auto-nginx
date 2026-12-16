@@ -908,7 +908,7 @@ Use explicit `sudo NAME=value ...` assignments for the non-secret overrides you 
 | Identifier | Meaning/default and caution |
 | --- | --- |
 | `GOWAVE_WIZARD_LANG` | `en` or `ru`; otherwise terminal language selection |
-| `GOWAVE_PANEL_VERSION` | Panel release selector at install; default `1.4.1`, with checksum verification. `latest` is the explicit opt-out |
+| `GOWAVE_PANEL_VERSION` | Panel release selector at install; default `1.5.0`, with checksum verification. `latest` is the explicit opt-out |
 | `GOWAVE_NODE_VERSION` | Node release selector during deployment; default `1.1.7`, separate from the pinned installer/core. `latest` is the explicit opt-out |
 | `VISION_DOMAIN` | Legacy local-install optional Vision fallback; explicit fourth domain wins |
 | `GOWAVE_SSH_FINGERPRINT` | Independently verified Node fingerprint for temporary-access bootstrap |
@@ -927,7 +927,7 @@ in argv, issue attachments or diagnostic logs. Redact values, not just variable 
 
 #### Pinned Panel and Node releases
 
-This release is written against GoWave Panel `1.4.1` and GoWave Node `1.1.7`, and the installers
+This release is written against GoWave Panel `1.5.0` and GoWave Node `1.1.7`, and the installers
 configure exactly those two releases when `GOWAVE_PANEL_VERSION` and `GOWAVE_NODE_VERSION` are unset.
 The pin moves with a script release: a newer Panel or Node arrives when a GoWave Auto NGINX release
 names it, together with the acceptance cases written against it. Pointing either variable at another
@@ -1007,7 +1007,7 @@ undone. Keep independent backups and provider recovery access.
 
 Panel release assets are verified against release `SHA256SUMS`; Node installer content is pinned by
 commit/digest, and the default Xray archive by version/digest. Panel and Node **release versions** are
-pinned by default (`1.4.1` and `1.1.7`); `latest` is the explicit opt-out. Checksums establish
+pinned by default (`1.5.0` and `1.1.7`); `latest` is the explicit opt-out. Checksums establish
 correspondence with the selected source, not an independent security audit. This repository neither
 vendors nor modifies the upstream binaries.
 

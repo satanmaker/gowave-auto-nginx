@@ -417,12 +417,16 @@ class TestNodeIntegration(unittest.TestCase):
             tmp = Path(tmpdir)
             mock_server = tmp / "gowave-server"
             fake_secret = base64.b64encode(b'{"caCertPem":"CA","jwtPublicKey":"JWT","nodeCertPem":"CERT","nodeKeyPem":"KEY"}').decode()
-            mock_server.write_text(f'#!/bin/sh\nif [ "$1" = "rescue" ] && [ "$2" = "--print-secret-key-raw" ]; then echo "{fake_secret}"; fi\n')
+            mock_server.write_text(
+                '#!/bin/sh\n'
+                'if [ "${GOWAVE_KEEP_ROOT_DB:-}" != "1" ]; then echo "missing keep-root-db" >&2; exit 2; fi\n'
+                f'if [ "$1" = "rescue" ] && [ "$2" = "--print-secret-key-raw" ]; then echo "{fake_secret}"; fi\n'
+            )
             mock_server.chmod(0o755)
 
             cmd = f'source "{NODE_SH}" && extract_secret_key "{tmp}"'
             res = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0)
+            self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(res.stdout, fake_secret)
 
     def test_configure_node_env(self):
