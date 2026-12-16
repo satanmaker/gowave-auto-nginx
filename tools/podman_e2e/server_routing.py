@@ -869,6 +869,9 @@ assets = Path("/opt/gowave-node")
 manifest_p = assets / "geodata-manifest.json"
 geosite_p = assets / "geosite.dat"
 geoip_p = assets / "geoip.dat"
+exec_p = Path("/usr/local/lib/gowave-node/geodata_refresh.py")
+unit_p = Path("/etc/systemd/system/gowave-geodata-refresh.service")
+timer_p = Path("/etc/systemd/system/gowave-geodata-refresh.timer")
 manifest = json.loads(manifest_p.read_text(encoding="utf-8")) if manifest_p.is_file() else {}
 def sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest() if p.is_file() else ""
@@ -877,6 +880,9 @@ print(json.dumps({
     "manifest_present": manifest_p.is_file(),
     "geosite_present": geosite_p.is_file(),
     "geoip_present": geoip_p.is_file(),
+    "executor_present": exec_p.is_file(),
+    "unit_present": unit_p.is_file(),
+    "timer_unit_present": timer_p.is_file(),
     "geosite_sha256": sha(geosite_p),
     "geoip_sha256": sha(geoip_p),
     "manifest_geosite_sha256": manifest.get("geositeSha256") or "",
@@ -892,6 +898,8 @@ PY"""
     data = json.loads(res.stdout or "{}")
     require(case_id, data.get("manifest_present"), f"{label}: missing geodata-manifest.json")
     require(case_id, data.get("geosite_present") and data.get("geoip_present"), f"{label}: missing geosite.dat/geoip.dat")
+    require(case_id, data.get("executor_present"), f"{label}: missing {MANAGED_REFRESH_EXEC}")
+    require(case_id, data.get("unit_present") and data.get("timer_unit_present"), f"{label}: missing geodata refresh systemd unit files")
     require(case_id, data.get("geosite_sha256") == data.get("manifest_geosite_sha256"), f"{label}: geosite SHA mismatch")
     require(case_id, data.get("geoip_sha256") == data.get("manifest_geoip_sha256"), f"{label}: geoip SHA mismatch")
     require(case_id, data.get("timer_active"), f"{label}: {GEODATA_TIMER_UNIT} is not active")
@@ -1601,7 +1609,10 @@ print(json.dumps({"rc": proc.returncode, "pid_before": pid_before, "pid_after": 
     require(AIO_NEG_CASE_ID, bad_sha_res.returncode == 0,
             f"bad SHA host probe crashed: {(bad_sha_res.stderr or bad_sha_res.stdout or '')[-500:]}")
     bad_sha = json.loads(bad_sha_res.stdout or "{}")
-    require(AIO_NEG_CASE_ID, int(bad_sha.get("rc") or 0) != 0, f"bad SHA refresh succeeded unexpectedly: {bad_sha}")
+    require(AIO_NEG_CASE_ID, int(bad_sha.get("rc") or 0) == 1,
+            f"bad SHA refresh did not fail with SHA verification exit 1: {bad_sha}")
+    require(AIO_NEG_CASE_ID, "sha" in str(bad_sha.get("out") or "").lower(),
+            f"bad SHA refresh did not report SHA verification error: {bad_sha}")
     require(AIO_NEG_CASE_ID, bad_sha.get("pid_before") == bad_sha.get("pid_after"),
             f"rw-core PID changed during refused bad-SHA refresh: {bad_sha}")
     evidence["bad_sha_refused"] = True

@@ -632,6 +632,54 @@ class StreamedNodeParityTests(unittest.TestCase):
         right = json.loads((remote.recovery / 'image' / 'manifest.json').read_text())
         self.assertEqual(left, right)
 
+    def test_restore_quiesces_fail2ban_and_emits_unified_diff_on_mismatch(self):
+        source = NODE_AUTO.read_text()
+        self.assertEqual(source.count('def quiesce_fail2ban():'), 3)
+        self.assertEqual(source.count('def diff_summary(expected, actual):'), 3)
+
+        host = Host()
+        self.addCleanup(host.close)
+        sys_log = host.root / 'systemctl.log'
+        fake_sys = host.bin / 'systemctl'
+        fake_sys.write_text(
+            f'#!/usr/bin/env bash\n'
+            f'printf "%s\\n" "$*" >> "{sys_log}"\n'
+            f'if [[ "$1" == "is-active" ]]; then exit 0; fi\n'
+            f'exit 0\n',
+            encoding='utf-8',
+        )
+        fake_sys.chmod(0o755)
+        img = host.recovery / 'image'
+        cap = subprocess.run(
+            ['python3', str(FIREWALL_IMAGE_PY), str(host.root), str(img), 'capture'],
+            capture_output=True, text=True, env=host.env(), timeout=60,
+        )
+        self.assertEqual(cap.returncode, 0, cap.stderr)
+
+        # Inject a stray f2b rule into live iptables-save to trigger normalized diff
+        (host.state / 'body4').write_text('-A ufw-user-input -j f2b-sshd\n', encoding='utf-8')
+        fake_save_v4 = host.bin / 'iptables-save'
+        fake_save_orig = fake_save_v4.read_text(encoding='utf-8')
+        fake_save_v4.write_text(
+            fake_save_orig + '\n# mocked override\n',
+            encoding='utf-8',
+        )
+        # Override iptables-restore so it does not wipe our injected mismatch
+        (host.bin / 'iptables-restore').write_text('#!/usr/bin/env bash\ncat >/dev/null\nexit 0\n', encoding='utf-8')
+        (host.bin / 'iptables-restore').chmod(0o755)
+        rst = subprocess.run(
+            ['python3', str(FIREWALL_IMAGE_PY), str(host.root), str(img), 'restore'],
+            capture_output=True, text=True, env=host.env(), timeout=60,
+        )
+        self.assertNotEqual(rst.returncode, 0)
+        self.assertIn('The restored IPv4 ruleset does not match the before-image.', rst.stderr)
+        self.assertIn('--- before-image', rst.stderr)
+        self.assertIn('+++ restored', rst.stderr)
+        self.assertIn('+-A ufw-user-input -j f2b-sshd', rst.stderr)
+        sys_calls = sys_log.read_text(encoding='utf-8').splitlines()
+        self.assertIn('is-active --quiet fail2ban', sys_calls)
+        self.assertIn('stop fail2ban', sys_calls)
+
 
 if __name__ == '__main__':
     unittest.main()

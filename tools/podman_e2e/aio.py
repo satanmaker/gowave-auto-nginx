@@ -1095,7 +1095,7 @@ def renewal_log(directory):
     try:
         with open(os.path.join(directory, "letsencrypt.log"), encoding="utf-8",
                   errors="replace") as handle:
-            return handle.read()[-20000:]
+            return handle.read()
     except OSError:
         return ""
 
@@ -6167,6 +6167,12 @@ def require_webroot_route(case_id: str, role: str, domain: str, probe: Dict[str,
     }
 
 
+def _archive_sequence(entry: Dict[str, Any]) -> int:
+    name = os.path.basename(str(entry.get("path") or ""))
+    digits = "".join(character for character in name if character.isdigit())
+    return int(digits or 0)
+
+
 def require_renewal_issued(case_id: str, role: str, domain: str, facts: Dict[str, Any]) -> Dict[str, Any]:
     """A forced renewal performs a real HTTP-01 challenge and yields a new certificate.
 
@@ -6201,7 +6207,10 @@ def require_renewal_issued(case_id: str, role: str, domain: str, facts: Dict[str
             f"was received: {renewal.get('tail')}")
     before = facts.get("archive") or []
     after = facts.get("archive_after") or []
-    require(case_id, len(after) > len(before),
+    before_seq = max((_archive_sequence(item) for item in before), default=0)
+    after_seq = max((_archive_sequence(item) for item in after), default=0)
+    require(case_id,
+            (after_seq > before_seq) or (before_seq == 0 and after_seq == 0 and len(after) > len(before)),
             f"{role}: the archive for {domain} holds {len(after)} certificate(s) after a forced "
             f"renewal, the same count it held before it ({[item.get('path') for item in after]})")
     old = facts.get("live") or {}
@@ -6516,15 +6525,17 @@ def require_failure_left_the_lineage_alone(
             f"{role}: a failed renewal for {domain} changed the installed certificate "
             f"({before.get('serial')!r}/{before.get('not_before')!r} -> "
             f"{after.get('serial')!r}/{after.get('not_before')!r})")
-    archive_before = len(facts.get("archive_before_renewal") or facts.get("archive") or [])
-    archive_after = len(facts.get("archive_after") or [])
-    require(case_id, archive_before == archive_after,
+    before_entries = facts.get("archive_before_renewal") or facts.get("archive") or []
+    after_entries = facts.get("archive_after") or []
+    before_paths = [item.get("path") for item in before_entries]
+    after_paths = [item.get("path") for item in after_entries]
+    require(case_id, before_paths == after_paths,
             f"{role}: a failed renewal for {domain} added a certificate to the archive "
-            f"({archive_before} -> {archive_after})")
+            f"({len(before_paths)} -> {len(after_paths)}; {before_paths!r} -> {after_paths!r})")
     return {
         "serial": after.get("serial"),
         "not_before": after.get("not_before"),
-        "archive": archive_after,
+        "archive": len(after_paths),
         "attempts": (facts.get("renewal") or {}).get("attempts") or [],
     }
 

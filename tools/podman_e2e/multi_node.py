@@ -9841,13 +9841,21 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
     identity = node_cluster_identity(case_id, product)
     evidence["identity"] = identity
 
-    def require_tls(stage: str) -> None:
+    def require_tls(stage: str, *, wait: bool = False) -> None:
         for label, domain in (("primary", host.node_domain),
                               ("reality", host.node_reality_domain),
                               ("vision", host.node_vision_domain)):
             if not domain:
                 continue
-            ok = verify_public_tls_sni(product, case_id, domain, host.plan.node_ip, 443)
+            if wait:
+                ok = wait_until(
+                    lambda d=domain: verify_public_tls_sni(product, case_id, d, host.plan.node_ip, 443),
+                    RESTART_TIMEOUT_SECONDS,
+                    f"{case_id} Node TLS {label} {stage}",
+                    interval_seconds=RECOVERY_INTERVAL_SECONDS,
+                )
+            else:
+                ok = verify_public_tls_sni(product, case_id, domain, host.plan.node_ip, 443)
             require(case_id, ok,
                     f"the Node does not serve a valid certificate for its {label} name "
                     f"{domain} {stage}")
@@ -9967,7 +9975,8 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
     # 6. Restart the Node's own unit and read the cluster back.
     product.podman.exec_bash(host.node_name, "systemctl restart gowave-node.service", check=False)
     product.wait_for_node_connection(case_id, True, RESTART_TIMEOUT_SECONDS)
-    require_tls("after the restart")
+    product.wait_for_node_peer(case_id, RESTART_TIMEOUT_SECONDS)
+    require_tls("after the restart", wait=True)
     security = verify_node_security_readback_via_ssh(product, case_id, host)
     require(case_id, security.get("ready") in ("ready", "ready-with-warnings"),
             f"the Node security readback is not ready after the cycle: "

@@ -687,6 +687,7 @@ sudo ./gowave-auto.sh status
 sudo ./gowave-auto.sh health
 sudo ./gowave-auto.sh node list
 sudo ./gowave-auto.sh routing status
+sudo ./gowave-auto.sh cascade status
 ```
 
 `status` prints services, selected listeners and certificate expiry. In Panel-only mode an absent local
@@ -695,7 +696,8 @@ UNHEALTHY when a node-mode host's Node listener is silent; **HEALTHY is not a pu
 subscription or traffic test**.
 `node list` prints stored node state, not an independent live traffic measurement. `routing status`
 inspects the node-level geographic whitelist preset and custom routing rules documented in
-[`docs/SERVER_ROUTING.md`](docs/SERVER_ROUTING.md). Combine these with
+[`docs/SERVER_ROUTING.md`](docs/SERVER_ROUTING.md). `cascade status` inspects active Entry-to-Exit
+Cascade tunnels and retired route marks without modifying Panel or node state. Combine these with
 the Panel UI and a real client connection after every meaningful change.
 
 ### Panel releases versus channels

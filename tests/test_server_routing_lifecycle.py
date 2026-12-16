@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
 """Suite nonroot: server routing target verification, migration, and timer lifecycle (Tasks 2.2, 2.3, 2.7)."""
 import fcntl
+import hashlib
 import http.server
 import json
 import os
 from pathlib import Path
 import socket
+import socketserver
 import subprocess
 import sys
 import tempfile
@@ -680,6 +682,149 @@ exit 0
                 capture_output=True, text=True, check=False, timeout=30,
             )
             self.assertEqual(res.returncode, 0, res.stderr)
+
+    def test_compensate_remote_node_scopes_geodata_cleanup_to_host_root(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            scratch_host = root / "host-root"
+            scratch_state = root / "state-root"
+            (scratch_state / "before").mkdir(parents=True, exist_ok=True)
+            targets = [
+                scratch_host / "etc/systemd/system/gowave-geodata-refresh.timer",
+                scratch_host / "etc/systemd/system/gowave-geodata-refresh.service",
+                scratch_host / "usr/local/lib/gowave-node/geodata_refresh.py",
+                scratch_host / "var/lib/gowave-node/geodata-refresh/timer-initialized",
+            ]
+            for p in targets:
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("x", encoding="utf-8")
+
+            node_txt = NODE_AUTO_SH.read_text(encoding="utf-8")
+            start = node_txt.index("compensate_remote_node() {")
+            end = node_txt.index("\nRUNNER_FUNCS", start)
+            func_body = node_txt[start:end]
+            rm_log = root / "rm_args.log"
+            script_path = root / "test_comp.sh"
+            script_path.write_text(
+                func_body + "\n"
+                f'RM_LOG="{rm_log}"\n'
+                'systemctl() { return 0; }\n'
+                'record_node_package_changes() { return 0; }\n'
+                'node_targets_before_image() { printf "%s\\n" "$1/before"; }\n'
+                'restore_node_targets_before_image() { return 0; }\n'
+                'restore_acme_lineage() { return 0; }\n'
+                f'rm() {{ printf "%s\\n" "$@" >> "$RM_LOG"; for a in "$@"; do [[ "$a" == {scratch_host}/* ]] && command rm -f -- "$a"; done; }}\n'
+                'NODE_STATE_ROOT="' + str(scratch_state) + '"\n'
+                'NODE_HOST_ROOT="' + str(scratch_host) + '"\n'
+                '_ACME_TX_ID="tx1"\n'
+                '_NODE_SERVICE_WAS_ACTIVE=0\n'
+                '_NODE_SERVICE_CONFIGURED=0\n'
+                '_NGINX_CONFIGS_CREATED=0\n'
+                '_NGINX_BOOTSTRAP_CREATED=0\n'
+                '_COVER_UNPACKED=0\n'
+                '_UFW_RULES_CONFIGURED=0\n'
+                '_SWAP_CREATED_BY_US=0\n'
+                '_SYSCTL_CREATED_BY_US=0\n'
+                '_DOT_CREATED_BY_US=0\n'
+                'NODE_DOMAIN="n.example.com"\n'
+                'REALITY_DOMAIN="r.example.com"\n'
+                'compensate_remote_node 1 || true\n',
+                encoding="utf-8",
+            )
+            res = subprocess.run(["bash", str(script_path)], capture_output=True, text=True, check=False, timeout=20)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            for p in targets:
+                self.assertFalse(p.exists(), f"{p} should have been removed under NODE_HOST_ROOT")
+            rm_lines = [line for line in rm_log.read_text(encoding="utf-8").splitlines() if not line.startswith("-")]
+            geodata_lines = [
+                line for line in rm_lines
+                if "geodata" in line or "timer-initialized" in line
+            ]
+            self.assertEqual(len(geodata_lines), 4, geodata_lines)
+            self.assertTrue(all(line.startswith(str(scratch_host)) for line in geodata_lines), geodata_lines)
+
+    def test_install_local_geodata_timer_retries_transient_empty_config_and_fails_on_timeout(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            node_dir = root / "node"
+            sysd_dir = root / "systemd"
+            lib_dir = root / "lib"
+            state_dir = root / "state"
+            rt_dir = root / "run"
+            lock_file = root / "geodata.lock"
+            for d in (node_dir, sysd_dir, lib_dir, state_dir, rt_dir):
+                d.mkdir(parents=True, exist_ok=True)
+            (node_dir / ".env").write_text("SECRET_KEY=dummy\nNODE_PORT=3002\n", encoding="utf-8")
+            (node_dir / "geosite.dat").write_bytes(b"gs")
+            (node_dir / "geoip.dat").write_bytes(b"gi")
+            (node_dir / "geodata-manifest.json").write_text(
+                json.dumps({
+                    "version": 1,
+                    "source": "Loyalsoldier/v2ray-rules-dat",
+                    "release": "r1",
+                    "geositeSha256": hashlib.sha256(b"gs").hexdigest(),
+                    "geoipSha256": hashlib.sha256(b"gi").hexdigest(),
+                }),
+                encoding="utf-8",
+            )
+
+            sock_path = root / "node.sock"
+            (rt_dir / "connection.json").write_text(json.dumps({"socket": str(sock_path), "token": "tok"}), encoding="utf-8")
+            state = {"calls": 0, "force_empty": False}
+
+            class Handler(http.server.BaseHTTPRequestHandler):
+                def address_string(self):
+                    return "127.0.0.1"
+                def do_GET(self):
+                    state["calls"] += 1
+                    payload = {} if (state["force_empty"] or state["calls"] <= 2) else {"geodata": {"cron": "@every 15m"}, "log": {"loglevel": "info"}}
+                    body = json.dumps(payload).encode("utf-8")
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", str(len(body)))
+                    self.end_headers()
+                    self.wfile.write(body)
+                def log_message(self, fmt, *args):
+                    return
+
+            srv = socketserver.UnixStreamServer(str(sock_path), Handler)
+            t = threading.Thread(target=srv.serve_forever, daemon=True)
+            t.start()
+            try:
+                fake_sys = root / "systemctl"
+                fake_sys.write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+                fake_sys.chmod(0o755)
+                env = {
+                    **os.environ,
+                    "GOWAVE_SYSTEMD_DIR": str(sysd_dir),
+                    "GOWAVE_GEODATA_LIB_DIR": str(lib_dir),
+                    "GOWAVE_NODE_GEODATA_STATE_DIR": str(state_dir),
+                    "GOWAVE_NODE_RUNTIME_DIR": str(rt_dir),
+                    "GOWAVE_NODE_GEODATA_LOCK_FILE": str(lock_file),
+                    "GOWAVE_SYSTEMCTL_BIN": str(fake_sys),
+                    "GOWAVE_GEODATA_TIMER_READY_TIMEOUT_SEC": "3.0",
+                    "GOWAVE_GEODATA_TIMER_READY_INTERVAL_SEC": "0.05",
+                }
+                ok = subprocess.run(
+                    ["bash", "-c", f'source "{NODE_SH}" && install_local_geodata_refresh_timer "{node_dir}" "{sysd_dir}" "{lib_dir}" "{state_dir}" "{rt_dir}"'],
+                    capture_output=True, text=True, env=env, check=False, timeout=20,
+                )
+                self.assertEqual(ok.returncode, 0, ok.stderr)
+                self.assertGreaterEqual(state["calls"], 3)
+                self.assertTrue((sysd_dir / "gowave-geodata-refresh.timer").is_file())
+
+                state["force_empty"] = True
+                fail = subprocess.run(
+                    ["bash", "-c", f'source "{NODE_SH}" && install_local_geodata_refresh_timer "{node_dir}" "{sysd_dir}" "{lib_dir}" "{state_dir}" "{rt_dir}"'],
+                    capture_output=True, text=True,
+                    env={**env, "GOWAVE_GEODATA_TIMER_READY_TIMEOUT_SEC": "0.25", "GOWAVE_GEODATA_TIMER_READY_INTERVAL_SEC": "0.05"},
+                    check=False, timeout=20,
+                )
+                self.assertNotEqual(fail.returncode, 0)
+                self.assertIn("Unsupported geodata.cron", fail.stderr)
+            finally:
+                srv.shutdown()
+                srv.server_close()
 
 
 if __name__ == "__main__":

@@ -794,6 +794,13 @@ class TestCascadeLifecycleGuards(unittest.TestCase):
                 {"cascade_id": "a-b"},
                 state_path=state_path, recovery_dir=rec_dir, journal_path=jpath, client_factory=lambda: fake,
             )
+            entry_after_remove = fake.get_computed_config("prof-entry-1")
+            self.assertEqual(entry_after_remove["outbounds"][0]["tag"], "BLOCK")
+            erules = entry_after_remove["routing"]["rules"]
+            ret_block = next(r for r in erules if r.get("outboundTag") == "BLOCK" and r.get("vlessRoute") == "1002")
+            dir_v4 = next(r for r in erules if r.get("outboundTag") == "DIRECT" and r.get("vlessRoute") == "16384-20479")
+            self.assertLess(erules.index(ret_block), erules.index(dir_v4))
+            self.assertNotIn("user", dir_v4)
 
             # Reverse B -> A: Exit ru-1 stays in protected_mode (BLOCK first) and allows live Trunk user onto DIRECT
             rev = cascade_cli.execute_cascade_add(

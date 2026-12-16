@@ -874,6 +874,49 @@ class TestCascadeCoreXrayValidation(unittest.TestCase):
             srv_sock.close()
             t.join(timeout=2)
 
+    @unittest.skipUnless(XRAY_BIN.is_file(), "Pinned local Xray binary unavailable")
+    def test_retired_only_profile_passes_xray_run_test_with_csv_block_and_uuidv4_range(self):
+        inbounds = _build_entry_inbounds("e-ret")
+        x25519 = subprocess.run([str(XRAY_BIN), "x25519"], capture_output=True, text=True, check=True, timeout=5).stdout
+        priv_key = next(line.split(":", 1)[1].strip() for line in x25519.splitlines() if line.startswith("PrivateKey:"))
+        inbounds[0]["rawInbound"]["streamSettings"]["realitySettings"] = {
+            "show": False,
+            "dest": "127.0.0.1:9443",
+            "xver": 1,
+            "serverNames": ["reality.example.com"],
+            "privateKey": priv_key,
+            "shortIds": ["abcd1234"],
+        }
+        inbounds[1]["rawInbound"]["streamSettings"]["security"] = "none"
+        cfg = _make_baseline_entry_profile(inbounds)
+        compiled = cascade.compile_entry_cascade_profile(
+            cfg,
+            "entry-uuid-11111111",
+            {"preset": "RU"},
+            {"cascades": {}, "cascadeRetiredRoutes": {"entry-uuid-11111111": [1002, 1003]}},
+            [],
+            [],
+            {},
+            entry_inbounds=inbounds,
+        )
+        rules = compiled["routing"]["rules"]
+        block_ret = next(r for r in rules if r.get("outboundTag") == "BLOCK" and r.get("vlessRoute") == "1002,1003")
+        allow_v4 = next(r for r in rules if r.get("outboundTag") == "DIRECT" and r.get("vlessRoute") == "16384-20479" and "domain" not in r and "ip" not in r)
+        self.assertLess(rules.index(block_ret), rules.index(allow_v4))
+        test_doc = copy.deepcopy(compiled)
+        test_doc["inbounds"] = [i for i in test_doc["inbounds"] if i.get("protocol") != "hysteria"]
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            (td_path / "geosite.dat").write_bytes(
+                server_routing.build_test_geosite_dat({"category-ads-all": [(2, "ads.example")], "category-ru": [(2, "ru")]})
+            )
+            (td_path / "geoip.dat").write_bytes(server_routing.build_test_geoip_dat({"ru": ["192.0.2.0/24"]}))
+            p = td_path / "retired.json"
+            p.write_text(json.dumps(test_doc), encoding="utf-8")
+            env = {**os.environ, "XRAY_LOCATION_ASSET": str(td_path)}
+            proc = subprocess.run([str(XRAY_BIN), "run", "-test", "-c", str(p)], capture_output=True, text=True, env=env, timeout=15)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
 
 class TestCascadeLabelsAndComposition(unittest.TestCase):
     def test_labels_disambiguation_allocator_and_composition_matrix(self):

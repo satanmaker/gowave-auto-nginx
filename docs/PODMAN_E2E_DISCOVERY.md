@@ -88,8 +88,8 @@ describes what each one represents. The suite accepts:
 - `panel-only` — one disposable systemd host running the Panel and the static
   cover site, with no node, no Xray and no inbound listener, installed
   through `install --panel-only`. Its manifest entry declares no data-plane
-  tuple and no Vision combination, because the mode has neither, and it names
-  no gate tier: no workflow runs it yet.
+  tuple and no Vision combination, because the mode has neither, and it is
+  gated at `pr` (`gate: [pr]`).
 
 All three topologies run on the same four pinned distributions; the next section
 says which of them a workflow actually executes.

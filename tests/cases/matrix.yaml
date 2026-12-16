@@ -256,9 +256,10 @@ topologies:
   # gate keeps spending its minutes on the two traffic-plane suites.
   #
   # Its budget is 2700 s, not the 6300 s the Multi-Node cell carries: it installs
-  # one host with no Node, no Xray and no traffic plane, runs eight cases and has
-  # no `--require-group recovery` contract, which only the two traffic-plane
-  # topologies run. The measured PASS cell
+  # one Panel host with no local Node, runs fourteen declared cases (including
+  # runtime archive checks, firewall/API/squad checks, and PO-CASCADE-* tests),
+  # and has no `--require-group recovery` contract, which only the two
+  # traffic-plane topologies run. The measured PASS cell
   # `podman-panel-only-20261201T143148-51c5a0b5` spent 1079 s of the 2700 s
   # ceiling (>2.5x margin), so the `pr` wave bounds one install plus the API,
   # squad and refusal probes without over-allocating runner timeout.

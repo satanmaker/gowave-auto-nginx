@@ -728,6 +728,7 @@ def compile_entry_cascade_profile(
             exit_trunk_allow.setdefault(svc_uname, set()).add(ex_tag)
 
     direct_vless_pairs = []
+    exit_trunk_pairs = []
     direct_trojan_users = []
     for u in sorted(active_users, key=lambda item: int(item["id"])):
         uid_str = str(int(u["id"]))
@@ -742,9 +743,12 @@ def compile_entry_cascade_profile(
         extra_trunk_tags = sorted(exit_trunk_allow.get(str(u.get("username") or "").strip(), ()))
         if extra_trunk_tags:
             allowed_non_trojan = _dedup_preserve_order([*allowed_non_trojan, *extra_trunk_tags])
-        if allowed_non_trojan and isinstance(u.get("vlessUuid"), str) and u["vlessUuid"].strip():
+        if (allowed_non_trojan or extra_trunk_tags) and isinstance(u.get("vlessUuid"), str) and u["vlessUuid"].strip():
             orig_route = str(extract_uuid_vless_route_id(u["vlessUuid"]))
-            direct_vless_pairs.append((allowed_non_trojan, uid_str, orig_route))
+            if allowed_non_trojan:
+                direct_vless_pairs.append((allowed_non_trojan, uid_str, orig_route))
+            if extra_trunk_tags:
+                exit_trunk_pairs.append((extra_trunk_tags, uid_str, orig_route))
         allowed_trojan = any(
             tag in direct_host_squads_by_tag
             and (direct_host_squads_by_tag[tag] is None or bool(u_squads & direct_host_squads_by_tag[tag]))
@@ -759,11 +763,14 @@ def compile_entry_cascade_profile(
     cascade_state = {
         "protected_mode": bool(entry_cascades or retired_marks),
         "retained_derived_marks": bool(retired_marks),
+        "retired_routes": sorted(retired_marks),
         "trunk_outbounds": trunk_outbounds,
         "cascades": compiled_cascades,
         "direct_trojan_users": direct_trojan_users,
         "trojan_inbound_tags": list(trojan_tags),
+        "non_trojan_inbound_tags": list(non_trojan_tags),
         "direct_vless_pairs": direct_vless_pairs,
+        "exit_trunk_pairs": exit_trunk_pairs,
     }
     return apply_server_routing_to_config(
         entry_raw_config,
