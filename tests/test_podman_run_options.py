@@ -1204,7 +1204,7 @@ class TestPanelVersionOption(EntrypointCase, unittest.TestCase):
                 with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
                     status = run_podman_e2e.main([
                         "--topology", "aio",
-                        "--panel-version", "1.5.0",
+                        "--panel-version", "1.6.0",
                         "--artifact-root", str(self.root),
                     ])
         finally:
@@ -1212,9 +1212,9 @@ class TestPanelVersionOption(EntrypointCase, unittest.TestCase):
                 p.stop()
 
         self.assertEqual(status, 0)
-        self.assertEqual(recorded, ["1.5.0"])
-        self.assertEqual(self.podmen[0].context.environment["panel_version_expected"], "1.5.0")
-        self.assertEqual(self.podmen[0].context.environment["panel_version_override"], "1.5.0")
+        self.assertEqual(recorded, ["1.6.0"])
+        self.assertEqual(self.podmen[0].context.environment["panel_version_expected"], "1.6.0")
+        self.assertEqual(self.podmen[0].context.environment["panel_version_override"], "1.6.0")
 
     def test_blank_panel_version_exits_2(self):
         err = self.run_main_expecting_exit_2(["--topology", "aio", "--panel-version", "   "])
@@ -1237,14 +1237,14 @@ class TestPanelVersionOption(EntrypointCase, unittest.TestCase):
                 contextlib.redirect_stdout(stdout):
             status = run_podman_e2e.main([
                 "--topology", "aio", "--all-distributions",
-                "--panel-version", "1.5.0",
+                "--panel-version", "1.6.0",
                 "--artifact-root", str(self.root),
             ])
         self.assertEqual(status, 0)
         self.assertEqual(len(calls), 4)
         for cmd in calls:
             self.assertIn("--panel-version", cmd)
-            self.assertEqual(cmd[cmd.index("--panel-version") + 1], "1.5.0")
+            self.assertEqual(cmd[cmd.index("--panel-version") + 1], "1.6.0")
 
 
 if __name__ == "__main__":

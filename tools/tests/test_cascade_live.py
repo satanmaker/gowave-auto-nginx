@@ -29,7 +29,7 @@ def _base_env_lines():
         "NODE_REALITY_DOMAIN=node1-rel.example.com",
         "SSH_KEY_PATH=/tmp/id_ed25519",
         "SSH_KNOWN_HOSTS=/tmp/known_hosts",
-        "GOWAVE_PANEL_VERSION=1.4.1",
+        "GOWAVE_PANEL_VERSION=1.5.0",
         "GOWAVE_NODE_VERSION=1.1.7",
         "GOWAVE_NODE_INSTALLER_COMMIT=" + ("a" * 40),
         "GOWAVE_NODE_INSTALLER_SHA256=" + ("b" * 64),

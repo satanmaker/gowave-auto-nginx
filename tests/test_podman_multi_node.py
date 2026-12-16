@@ -1057,10 +1057,10 @@ class TestRunnerEntrypoint(unittest.TestCase):
         self.assertEqual(caught.exception.code, 2)
 
     def test_panel_version_flag_forwards_to_suite_and_environment(self):
-        captured = self._main(["--topology", "multi-node", "--panel-version", "1.5.0"])
-        self.assertEqual(captured["panel_version"], "1.5.0")
-        self.assertEqual(captured["environment"]["panel_version_expected"], "1.5.0")
-        self.assertEqual(captured["environment"]["panel_version_override"], "1.5.0")
+        captured = self._main(["--topology", "multi-node", "--panel-version", "1.6.0"])
+        self.assertEqual(captured["panel_version"], "1.6.0")
+        self.assertEqual(captured["environment"]["panel_version_expected"], "1.6.0")
+        self.assertEqual(captured["environment"]["panel_version_override"], "1.6.0")
 
     def test_panel_version_omitted_uses_matrix_default(self):
         captured = self._main(["--topology", "aio"])
@@ -1071,13 +1071,13 @@ class TestRunnerEntrypoint(unittest.TestCase):
 
     def test_multi_node_product_propagates_panel_version_override(self):
         podman = _StubPodman(Path(self.tmp.name))
-        product = multi_node.MultiNodeProduct(podman, "debian-13", panel_version="1.5.0")
-        self.assertEqual(product.panel.expected_panel_version(), "1.5.0")
+        product = multi_node.MultiNodeProduct(podman, "debian-13", panel_version="1.6.0")
+        self.assertEqual(product.panel.expected_panel_version(), "1.6.0")
         topo = topology.MultiNodeTopology(
             podman, distribution="debian-13", panel_version=product.panel_version,
             plan=topology.NetworkPlan("203.0.114.0/24"), egress_resolvers=["192.0.2.53"],
         )
-        self.assertEqual(topo.install_environment()["GOWAVE_PANEL_VERSION"], "1.5.0")
+        self.assertEqual(topo.install_environment()["GOWAVE_PANEL_VERSION"], "1.6.0")
 
 
 class TestMultiNodeCounts(unittest.TestCase):

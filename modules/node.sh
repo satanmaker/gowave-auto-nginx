@@ -32,8 +32,17 @@ extract_secret_key() {
     fi
 
     local secret
-    secret=$(cd "$gowave_dir" && "$gowave_bin" rescue --print-secret-key-raw </dev/null 2>/dev/null || true)
+    secret=$(cd "$gowave_dir" && GOWAVE_KEEP_ROOT_DB=1 "$gowave_bin" rescue --print-secret-key-raw </dev/null 2>/dev/null || true)
     secret="${secret//[[:space:]]/}"
+
+    if [[ "$(id -u)" -eq 0 ]] && id -u gowave >/dev/null 2>&1; then
+        local db_file
+        for db_file in "$gowave_dir/gowave.db" "$gowave_dir/gowave.db-wal" "$gowave_dir/gowave.db-shm"; do
+            [[ -f "$db_file" && ! -L "$db_file" ]] || continue
+            chmod 0600 "$db_file" || true
+            chown gowave:gowave "$db_file" || true
+        done
+    fi
 
     if [[ -z "$secret" ]]; then
         echo "Error: Failed to extract SECRET_KEY via rescue --print-secret-key-raw" >&2
