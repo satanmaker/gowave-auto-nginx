@@ -335,6 +335,18 @@ cmd_status() {
     PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli status-summary "$STATE_FILE" "$JOURNAL_FILE" 2>/dev/null || echo "Server Routing      : unavailable"
 
     echo ""
+    echo "--- Cascade Routing ---"
+    if [[ -f "$STATE_FILE" ]]; then
+        GOWAVE_STATE_FILE="$STATE_FILE" \
+        GOWAVE_CREDENTIALS_FILE="$CREDENTIALS_FILE" \
+        GOWAVE_RECOVERY_DIR="$RECOVERY_DIR" \
+        GOWAVE_JOURNAL_FILE="$JOURNAL_FILE" \
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.cascade_cli status 2>/dev/null || echo "Cascade Routing     : unavailable"
+    else
+        echo "Active Cascades: 0"
+    fi
+
+    echo ""
     echo "--- Certificate Lineages ---"
     if [[ -d /etc/letsencrypt/live ]]; then
         for cert in /etc/letsencrypt/live/*; do
@@ -576,6 +588,10 @@ cmd_install() {
     # of resolved, and nothing is written until the operator confirms it: a host
     # that predates the explicit ownership record keeps serving what it serves.
     CURRENT_STEP="install: existing-state inspection"
+    if [[ -f "$STATE_FILE" || -L "$STATE_FILE" ]]; then
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.cascade_cli guard-repeat \
+            --state "$STATE_FILE" --op install || return $?
+    fi
     local migration_rc=0
     migration_confirm_existing "$STATE_FILE" || migration_rc=$?
     case "$migration_rc" in
@@ -1457,6 +1473,11 @@ install_finish() {
         # Aggregate Node security reports onto the Panel
         echo "Aggregating security reports from Nodes..."
         aggregate_node_security_reports || echo "Warning: security report aggregation had issues; see above." >&2
+        if (( ${GOWAVE_PLAN_CASCADE_COUNT:-0} > 0 )); then
+            if ! wizard_apply_cascades; then
+                return 2
+            fi
+        fi
     fi
 
     # Node onboarding above writes the database through the Panel, after the
@@ -2301,6 +2322,10 @@ cmd_node() {
             local ssh_port="$NODE_INPUT_SSH_PORT"
             vision_domain="$NODE_INPUT_VISION_DOMAIN"
 
+            PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.cascade_cli guard-repeat \
+                --state "$STATE_FILE" --op node_add \
+                --name "$name" --ip "$ip" --domain "$node_domain" --reality-domain "$reality_domain" || return $?
+
             validate_acme_server "${GOWAVE_ACME_SERVER:-}" || return 1
 
             local panel_ip panel_ipv6
@@ -2762,6 +2787,8 @@ except ValueError:
             fi
             require_root "gowave-auto.sh node $subcmd" || return 1
             require_no_incomplete_journal "$JOURNAL_FILE" || return 1
+            PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.cascade_cli guard-node-remove \
+                --state "$STATE_FILE" "$ip" "$node_domain" "$reality_domain" || return $?
             local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
             local panel_ip panel_ipv6
             panel_ip=$(resolve_panel_ipv4) || return 1
@@ -3259,6 +3286,89 @@ _menu_routing_run_with_ssh_bootstrap() {
     fi
     cleanup_temp
     return "$rc"
+}
+
+cmd_cascade() {
+    local parsed_json=""
+    local parse_rc=0
+    parsed_json=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.cascade_cli parse "$@") || parse_rc=$?
+    if (( parse_rc != 0 )); then
+        return "$parse_rc"
+    fi
+
+    local subcmd=""
+    subcmd=$(python3 -c 'import json, sys; print(json.load(sys.stdin).get("subcommand", ""))' <<< "$parsed_json")
+    if [[ "$subcmd" == "status" ]]; then
+        GOWAVE_STATE_FILE="$STATE_FILE" \
+        GOWAVE_CREDENTIALS_FILE="$CREDENTIALS_FILE" \
+        GOWAVE_RECOVERY_DIR="$RECOVERY_DIR" \
+        GOWAVE_JOURNAL_FILE="$JOURNAL_FILE" \
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.cascade_cli "$@"
+        return $?
+    fi
+
+    require_root "gowave-auto.sh cascade $subcmd" || return 1
+    acquire_lock
+    require_no_incomplete_journal "$JOURNAL_FILE" || return 1
+    GOWAVE_STATE_FILE="$STATE_FILE" \
+    GOWAVE_CREDENTIALS_FILE="$CREDENTIALS_FILE" \
+    GOWAVE_RECOVERY_DIR="$RECOVERY_DIR" \
+    GOWAVE_JOURNAL_FILE="$JOURNAL_FILE" \
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.cascade_cli "$@"
+}
+
+menu_cascade_action() {
+    local c_action="" c_entry="" c_exit="" c_id="" c_comp=""
+    read -r -p "$(t menu.prompt.cascade_action)" c_action
+    case "$c_action" in
+        status)
+            cmd_cascade status
+            return $?
+            ;;
+        add)
+            read -r -p "$(t menu.prompt.cascade_entry)" c_entry
+            read -r -p "$(t menu.prompt.cascade_exit)" c_exit
+            read -r -p "$(t menu.prompt.cascade_id)" c_id
+            read -r -p "$(t menu.prompt.cascade_composition)" c_comp
+            c_comp="${c_comp:-cascade+direct-exit}"
+            local -a cas_args=(add --entry "$c_entry" --exit "$c_exit" --composition "$c_comp")
+            if [[ -n "$c_id" ]]; then
+                cas_args+=(--id "$c_id")
+            fi
+            if [[ "$c_comp" == "custom" ]]; then
+                if wizard_read_yes_no "$(t menu.prompt.cascade_direct_entry)" no; then
+                    cas_args+=(--direct-entry)
+                else
+                    cas_args+=(--no-direct-entry)
+                fi
+                if wizard_read_yes_no "$(t menu.prompt.cascade_direct_exit)" yes; then
+                    cas_args+=(--direct-exit)
+                else
+                    cas_args+=(--no-direct-exit)
+                fi
+            fi
+            cmd_cascade "${cas_args[@]}"
+            return $?
+            ;;
+        remove)
+            read -r -p "$(t menu.prompt.cascade_id)" c_id
+            cmd_cascade remove "$c_id"
+            return $?
+            ;;
+        reapply)
+            read -r -p "$(t menu.prompt.cascade_id)" c_id
+            if [[ -n "$c_id" ]]; then
+                cmd_cascade reapply "$c_id"
+            else
+                cmd_cascade reapply
+            fi
+            return $?
+            ;;
+        *)
+            echo "Invalid cascade action: $c_action" >&2
+            return 2
+            ;;
+    esac
 }
 
 menu_routing_action() {
@@ -4115,6 +4225,7 @@ main_menu() {
     printf ' 8) %s\n' "$(t menu.option.user_links)"
     printf ' 9) %s\n' "$(t menu.option.uninstall)"
     printf ' r) %s\n' "$(t menu.option.server_routing)"
+    printf ' c) %s\n' "$(t menu.option.cascade)"
     printf ' 0) %s\n' "$(t menu.option.exit)"
     echo ""
     local choice
@@ -4148,6 +4259,7 @@ main_menu() {
             ;;
         9) menu_action cmd_uninstall ;;
         r|R) menu_action menu_routing_action ;;
+        c|C) menu_action menu_cascade_action ;;
         0) exit 0 ;;
         *) echo "Invalid option." ;;
     esac
@@ -4159,7 +4271,7 @@ cmd_interactive() {
     local configured="${GOWAVE_WIZARD_LANG:-}"
     if [[ -z "$configured" || ! $(wizard_language_for "$configured" >/dev/null 2>&1; echo $?) -eq 0 ]]; then
         if [[ ! -t 0 ]]; then
-            printf 'Usage: gowave-auto.sh {status|health|install|node|routing|channel|domain-change|backup|restore|uninstall|user links <id>|recover}\n' >&2
+            printf 'Usage: gowave-auto.sh {status|health|install|node|routing|cascade|channel|domain-change|backup|restore|uninstall|user links <id>|recover}\n' >&2
             return 2
         fi
     fi
@@ -4195,6 +4307,12 @@ else
             cmd_routing "$@" || routing_rc=$?
             exit "$routing_rc"
             ;;
+        cascade)
+            shift
+            cascade_rc=0
+            cmd_cascade "$@" || cascade_rc=$?
+            exit "$cascade_rc"
+            ;;
         channel) shift; switch_channel "$@" ;;
         domain-change) shift; cmd_domain_change "$@" ;;
         backup) shift; "$SCRIPT_DIR/assets/backup/gowave-backup.sh" backup "$@" ;;
@@ -4227,7 +4345,7 @@ else
             esac
             ;;
         *)
-            echo "Usage: gowave-auto.sh {status|health|install|node|routing|channel|domain-change|backup|restore|uninstall|user links <id>|recover}"
+            echo "Usage: gowave-auto.sh {status|health|install|node|routing|cascade|channel|domain-change|backup|restore|uninstall|user links <id>|recover}"
             exit 1
             ;;
     esac

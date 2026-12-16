@@ -15,7 +15,18 @@ import sys
 import time
 import tempfile
 
-VALID_OPS = {"provision", "node_add", "update", "channel_switch", "restore", "server_routing"}
+VALID_OPS = {
+    "provision",
+    "node_add",
+    "update",
+    "channel_switch",
+    "restore",
+    "server_routing",
+    "cascade_add",
+    "cascade_remove",
+    "cascade_reapply",
+}
+CASCADE_OPS = ("cascade_add", "cascade_remove", "cascade_reapply")
 OP_ALLOWED_STATES = {
     "provision": {
         "PROVISION_PREPARED", "PROVISION_APPLYING", "PROVISION_VERIFYING",
@@ -29,6 +40,18 @@ OP_ALLOWED_STATES = {
         "SERVER_ROUTING_PREPARED", "SERVER_ROUTING_APPLYING", "SERVER_ROUTING_VERIFYING",
         "SERVER_ROUTING_COMMITTED", "SERVER_ROUTING_ROLLBACK_REQUIRED", "SERVER_ROUTING_ROLLED_BACK",
     },
+    "cascade_add": {
+        "CASCADE_ADD_PREPARED", "CASCADE_ADD_APPLYING", "CASCADE_ADD_VERIFYING",
+        "CASCADE_ADD_COMMITTED", "CASCADE_ADD_ROLLBACK_REQUIRED", "CASCADE_ADD_ROLLED_BACK",
+    },
+    "cascade_remove": {
+        "CASCADE_REMOVE_PREPARED", "CASCADE_REMOVE_APPLYING", "CASCADE_REMOVE_VERIFYING",
+        "CASCADE_REMOVE_COMMITTED", "CASCADE_REMOVE_ROLLBACK_REQUIRED", "CASCADE_REMOVE_ROLLED_BACK",
+    },
+    "cascade_reapply": {
+        "CASCADE_REAPPLY_PREPARED", "CASCADE_REAPPLY_APPLYING", "CASCADE_REAPPLY_VERIFYING",
+        "CASCADE_REAPPLY_COMMITTED", "CASCADE_REAPPLY_ROLLBACK_REQUIRED", "CASCADE_REAPPLY_ROLLED_BACK",
+    },
     "update": {"PREPARED", "APPLYING", "VERIFYING", "COMMITTED", "ROLLBACK_REQUIRED", "ROLLED_BACK"},
     "restore": {"PREPARED", "APPLYING", "VERIFYING", "COMMITTED", "ROLLBACK_REQUIRED", "ROLLED_BACK"},
     "channel_switch": {"PREPARED", "APPLYING", "VERIFYING", "COMMITTED", "ROLLBACK_REQUIRED", "ROLLED_BACK"},
@@ -38,6 +61,9 @@ TERMINAL_STATES = {
     "PROVISION_COMMITTED", "PROVISION_ROLLED_BACK",
     "NODE_ADD_COMMITTED", "NODE_ADD_ROLLED_BACK",
     "SERVER_ROUTING_COMMITTED", "SERVER_ROUTING_ROLLED_BACK",
+    "CASCADE_ADD_COMMITTED", "CASCADE_ADD_ROLLED_BACK",
+    "CASCADE_REMOVE_COMMITTED", "CASCADE_REMOVE_ROLLED_BACK",
+    "CASCADE_REAPPLY_COMMITTED", "CASCADE_REAPPLY_ROLLED_BACK",
     "COMMITTED", "ROLLED_BACK",
 }
 
@@ -90,7 +116,7 @@ def validate_journal(journal_data):
     else:
         raise JournalValidationError(f"Invalid timestamp in journal: {ts}")
 
-    if op in ("provision", "node_add") and "entities" in journal_data:
+    if op in ("provision", "node_add", *CASCADE_OPS) and "entities" in journal_data:
         entities = journal_data["entities"]
         if not isinstance(entities, (dict, list)):
             raise JournalValidationError("Provisioning entities must be a list or a legacy object")
@@ -164,6 +190,30 @@ def validate_journal(journal_data):
                 if side_key in sides and sides[side_key] not in {"ROLLED_BACK", "PENDING", "INCOMPLETE"}:
                     raise JournalValidationError(f"Invalid rollback_sides[{side_key}] status: {sides[side_key]!r}")
 
+    if op in CASCADE_OPS:
+        prefix = op.upper()
+        if state in {
+            f"{prefix}_PREPARED",
+            f"{prefix}_APPLYING",
+            f"{prefix}_VERIFYING",
+            f"{prefix}_ROLLBACK_REQUIRED",
+        }:
+            snapshot_dir = journal_data.get("snapshot_dir")
+            if not isinstance(snapshot_dir, str) or not snapshot_dir.startswith("/"):
+                raise JournalValidationError(f"Missing absolute recovery snapshot path for state {state}")
+        for field in ("cascade_id", "entry_node_uuid", "exit_node_uuid"):
+            if field in journal_data:
+                val = journal_data[field]
+                if not isinstance(val, str) or not val.strip():
+                    raise JournalValidationError(f"Invalid {field} in {op} journal")
+        if "rollback_sides" in journal_data:
+            sides = journal_data["rollback_sides"]
+            if not isinstance(sides, dict):
+                raise JournalValidationError("rollback_sides must be an object")
+            for side_key in ("api", "state", "node"):
+                if side_key in sides and sides[side_key] not in {"ROLLED_BACK", "PENDING", "INCOMPLETE"}:
+                    raise JournalValidationError(f"Invalid rollback_sides[{side_key}] status: {sides[side_key]!r}")
+
     if "transaction_id" in journal_data:
         tid = journal_data["transaction_id"]
         if not isinstance(tid, str) or not tid.strip():
@@ -226,28 +276,48 @@ ROLLBACK_SIDES = ("ROLLED_BACK", "INCOMPLETE")
 SERVER_ROUTING_ROLLBACK_SIDES = ("ROLLED_BACK", "PENDING", "INCOMPLETE")
 
 
-def record_rollback_sides(journal_path, node_status, api_status):
-    """Record both compensation sides and refuse to call a one-sided result rolled back.
-
-    The Panel API rollback writes this journal itself and finalizes it as
-    ROLLED_BACK; the Node restore is a separate server whose verdict arrives
-    afterwards. Writing both outcomes here is what keeps the later, failing side
-    from being hidden behind the earlier side's success: the transaction reaches
-    ROLLED_BACK only when both sides are, and otherwise keeps the recovery record
-    with the side that is still open.
-    """
+def record_rollback_sides(journal_path, node_status, api_status, *, state_status=None):
+    """Record multi-side compensation outcomes without hiding an incomplete side behind a green one."""
     data = load_journal_file(journal_path)
     validate_journal(data)
     op = data["op"]
-    if op not in ("provision", "node_add", "server_routing"):
+    if op not in ("provision", "node_add", "server_routing", *CASCADE_OPS):
         raise JournalValidationError(f"Refusing a rollback outcome for operation: {op}")
+    if api_status not in ROLLBACK_SIDES:
+        raise JournalValidationError(f"Invalid Panel API rollback status: {api_status}")
+    committed_states = {
+        "PROVISION_COMMITTED",
+        "NODE_ADD_COMMITTED",
+        "SERVER_ROUTING_COMMITTED",
+        "CASCADE_ADD_COMMITTED",
+        "CASCADE_REMOVE_COMMITTED",
+        "CASCADE_REAPPLY_COMMITTED",
+    }
+    if data["state"] in committed_states:
+        raise JournalValidationError("Refusing to rewrite a committed transaction as a rollback")
+
+    if op in CASCADE_OPS:
+        eff_state = state_status if state_status is not None else node_status
+        if eff_state not in SERVER_ROUTING_ROLLBACK_SIDES:
+            raise JournalValidationError(f"Invalid state rollback status: {eff_state}")
+        sides = {"api": api_status, "state": eff_state}
+        if state_status is not None and node_status is not None:
+            if node_status not in SERVER_ROUTING_ROLLBACK_SIDES:
+                raise JournalValidationError(f"Invalid Node rollback status: {node_status}")
+            sides["node"] = node_status
+        verified = all(v == "ROLLED_BACK" for v in sides.values())
+        data["rollback_sides"] = sides
+        data["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        prefix = op.upper()
+        data["state"] = f"{prefix}_ROLLED_BACK" if verified else f"{prefix}_ROLLBACK_REQUIRED"
+        if verified:
+            data.pop("rollback_errors", None)
+        write_journal_atomically(journal_path, data)
+        return verified
+
     allowed_node_sides = SERVER_ROUTING_ROLLBACK_SIDES if op == "server_routing" else ROLLBACK_SIDES
     if node_status not in allowed_node_sides:
         raise JournalValidationError(f"Invalid Node rollback status: {node_status}")
-    if api_status not in ROLLBACK_SIDES:
-        raise JournalValidationError(f"Invalid Panel API rollback status: {api_status}")
-    if data["state"] in ("PROVISION_COMMITTED", "NODE_ADD_COMMITTED", "SERVER_ROUTING_COMMITTED"):
-        raise JournalValidationError("Refusing to rewrite a committed transaction as a rollback")
 
     verified = node_status == "ROLLED_BACK" and api_status == "ROLLED_BACK"
     data["rollback_sides"] = {"node": node_status, "api": api_status}
@@ -296,6 +366,7 @@ def prune_snapshots(recovery_dir, max_snapshots=3, max_bytes=5 * 1024 * 1024 * 1
             or item.name.startswith("restore-")
             or item.name.startswith("pre-channel-")
             or item.name.startswith("server-routing-")
+            or item.name.startswith("cascade-")
         ):
             if active_snap is not None and item.resolve() == active_snap:
                 continue

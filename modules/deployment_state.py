@@ -46,6 +46,8 @@ MAX_DOCUMENT = 1024 * 1024
 _REVISION_DIGEST = re.compile(r'^d-[0-9a-f]{12}$')
 
 PLAN_FIELDS = {'kind', 'topology', 'language', 'answers', 'nodes', 'installer_revision'}
+CASCADE_PLAN_FIELDS = {'id', 'entry', 'exit', 'composition', 'direct_entry', 'direct_exit', 'squad'}
+CASCADE_COMPOSITIONS = {'cascade-only', 'cascade+direct-exit', 'custom'}
 #: The plan's own vocabulary. A node display name is not here: it is asked during
 #: onboarding, after review, and recorded on the checkpoint that used it.
 ANSWER_FIELDS = {
@@ -153,7 +155,56 @@ def _answers(answers):
 
 def plan_digest(document):
     plan = {key: document[key] for key in ('kind', 'topology', 'language', 'answers', 'nodes')}
+    if document.get('cascades'):
+        plan['cascades'] = document['cascades']
     return hashlib.sha256(json.dumps(plan, sort_keys=True, ensure_ascii=True).encode()).hexdigest()
+
+
+def _cascades(cascades, topology, nodes):
+    if not isinstance(cascades, list) or len(cascades) > 100:
+        raise StateError('invalid cascade collection')
+    valid_nodes = ({'local-node'} if topology != 'panel-only' else set()) | set(nodes.keys())
+    entries = set()
+    exits = set()
+    pairs = set()
+    seen_ids = set()
+    for item in cascades:
+        _fields(item, {'entry', 'exit', 'composition'}, {'id', 'direct_entry', 'direct_exit', 'squad'})
+        entry = item['entry']
+        exit_node = item['exit']
+        _text(entry, r'[a-zA-Z0-9_-]+', 64)
+        _text(exit_node, r'[a-zA-Z0-9_-]+', 64)
+        if entry not in valid_nodes or exit_node not in valid_nodes:
+            raise StateError('cascade references unknown node')
+        if entry == exit_node:
+            raise StateError('cascade entry and exit must differ')
+        pair = (entry, exit_node)
+        if pair in pairs:
+            raise StateError('duplicate cascade pair')
+        pairs.add(pair)
+        entries.add(entry)
+        exits.add(exit_node)
+        if not entries.isdisjoint(exits):
+            raise StateError('cascade graph must be bipartite')
+        composition = item['composition']
+        if composition not in CASCADE_COMPOSITIONS:
+            raise StateError('invalid cascade composition')
+        for flag in ('direct_entry', 'direct_exit'):
+            if flag in item and type(item[flag]) is not bool:
+                raise StateError('invalid cascade direct flag')
+        if composition == 'cascade-only':
+            if item.get('direct_entry', False) or item.get('direct_exit', False):
+                raise StateError('cascade-only cannot enable direct flags')
+        elif composition == 'cascade+direct-exit':
+            if item.get('direct_entry', False) or not item.get('direct_exit', True):
+                raise StateError('cascade+direct-exit conflicts with direct flags')
+        if 'id' in item:
+            _text(item['id'], r'[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}', 64)
+            if item['id'] in seen_ids:
+                raise StateError('duplicate cascade id')
+            seen_ids.add(item['id'])
+        if 'squad' in item:
+            _text(item['squad'], NODE_NAME_PATTERN)
 
 
 def validate(document):
@@ -168,7 +219,7 @@ def validate(document):
     _fields(document, {
         'schema_version', 'revision', 'installer_revision', 'operation_id', 'kind',
         'topology', 'language', 'answers', 'nodes', 'reviewed_digest', 'checkpoints',
-    })
+    }, ('cascades',))
     if type(document['revision']) is not int or document['revision'] < 1:
         raise StateError('invalid revision')
     _text(document['installer_revision'], r'[a-zA-Z0-9._-]+', 64)
@@ -188,6 +239,8 @@ def validate(document):
     for identity, answers in nodes.items():
         _text(identity, r'[a-zA-Z0-9_-]+', 64)
         _answers(answers)
+    if 'cascades' in document:
+        _cascades(document['cascades'], document['topology'], nodes)
     checkpoints = document['checkpoints']
     if not isinstance(checkpoints, dict):
         raise StateError('invalid checkpoints')
@@ -352,7 +405,7 @@ def _plan_fields(document, stored):
     # Only the accepted answers and the reviewed plan come from the wizard;
     # the operation identity belongs to the draft, and a plan that arrives
     # under another installer revision is not the plan this draft recorded.
-    _fields(document, PLAN_FIELDS, ('operation_id',))
+    _fields(document, PLAN_FIELDS, ('operation_id', 'cascades'))
     # A stored value that is not this scheme's digest is a plan written before the
     # identity was derived from the installer's content: it is accepted and the
     # next save records the digest, so a legacy draft is not stranded.
@@ -370,7 +423,7 @@ def _plan_fields(document, stored):
         identity: checkpoint for identity, checkpoint in stored['checkpoints'].items()
         if identity in {'panel', 'local-node'} | nodes.keys()
     }
-    return {
+    planned = {
         'schema_version': SCHEMA_VERSION,
         'revision': stored['revision'] if stored else 0,
         'installer_revision': document['installer_revision'],
@@ -383,6 +436,11 @@ def _plan_fields(document, stored):
         'reviewed_digest': None,
         'checkpoints': checkpoints,
     }
+    if document.get('cascades'):
+        planned['cascades'] = document['cascades']
+    elif 'cascades' in document and not isinstance(document['cascades'], list):
+        raise StateError('invalid cascade collection')
+    return planned
 
 
 def checkpoint_expectation(document, identity):

@@ -565,7 +565,35 @@ def main(argv: list[str] | None = None) -> int:
         client.login(admin_user, password)
         check_profile_shared_with_other_nodes(client, profile_uuid, node_uuid)
         profile = client.get_config_profile(profile_uuid)
-        candidate = migrate_managed_profile_to_standard(profile["config"], policy_entry=next_policy)
+        has_entry_cascades = any(
+            isinstance(c, dict) and (c.get("entry_node") or {}).get("uuid") == node_uuid
+            for c in (state_data.get("cascades") or {}).values()
+        )
+        has_retired_routes = bool((state_data.get("cascadeRetiredRoutes") or {}).get(node_uuid))
+        if has_entry_cascades or has_retired_routes:
+            from modules.cascade import compile_entry_cascade_profile, lookup_trunk_service_vless_uuid
+
+            entry_inbounds = client.list_profile_inbounds(profile_uuid)
+            all_users = client.list_users()
+            all_hosts = client.list_hosts()
+            trunk_vless_uuids = {
+                cid: lookup_trunk_service_vless_uuid(client, cdata["trunk"]["service_user_name"])
+                for cid, cdata in (state_data.get("cascades") or {}).items()
+                if isinstance(cdata, dict) and (cdata.get("entry_node") or {}).get("uuid") == node_uuid
+            }
+            candidate = compile_entry_cascade_profile(
+                profile["config"],
+                node_uuid,
+                next_policy,
+                state_data,
+                all_users,
+                all_hosts,
+                trunk_vless_uuids,
+                entry_inbounds=entry_inbounds,
+                include_ads_block=True,
+            )
+        else:
+            candidate = migrate_managed_profile_to_standard(profile["config"], policy_entry=next_policy)
 
         safe_node = _SAFE_TX_PART_RE.sub("_", node_uuid)[:24]
         tx_id = f"sr_{int(time.time())}_{os.getpid()}_{safe_node}"

@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 129 | 574 | 4489 |
+| `nonroot` | 132 | 588 | 4509 |
 | `integration` | 9 | 18 | 165 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **147** | **616** | **4754** |
+| **total** | **150** | **630** | **4774** |
 
 ## nonroot
 
@@ -81,6 +81,35 @@ there is no need to grep `tests/` to learn what a class covers.
 | --- | ---: | ---: | --- |
 | `TestBackupRefusesAMissingRequiredMember` | 2 | 24 | — (no docstring; methods: `test_a_panel_directory_without_its_database_publishes_nothing`, `test_a_node_directory_without_its_environment_publishes_nothing`) |
 | `TestRestoreKeepsTheBootstrapVhost` | 1 | 67 | — (no docstring; methods: `test_the_restore_path_does_not_delete_a_file_it_cannot_restore`) |
+
+### `tests/test_cascade.py` — — (no module docstring)
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestCascadeStateSchema` | 2 | 302 | — (no docstring; methods: `test_valid_mxn_state_and_atomic_write_roundtrip`, `test_rejects_graph_violations_loopback_route_range_and_secrets`) |
+| `TestCascadeGeodataAndSniffing` | 2 | 381 | — (no docstring; methods: `test_reuses_server_routing_geodata_and_blocks_trunk_ads`, `test_compiled_entry_enables_route_only_without_mutating_assets`) |
+| `TestCascadeTrunkServiceIdentity` | 1 | 483 | — (no docstring; methods: `test_provision_refuses_unmanaged_collisions_and_refcounts_exit_deletion`) |
+| `TestCascadeHostOwnershipAndReconciliation` | 1 | 525 | — (no docstring; methods: `test_4tuple_ownership_multiple_routes_per_inbound_exact_tags_and_reconcile`) |
+| `TestCascadeCompilerAndCoreRules` | 1 | 586 | — (no docstring; methods: `test_multi_cascade_ru_policy_direct_uuid_preservation_and_fail_closed_validation`) |
+| `TestCascadeCoreXrayValidation` | 1 | 724 | — (no docstring; methods: `test_compiled_profile_passes_xray_run_test_and_user_empty_rule_behavior`) |
+| `TestCascadeLabelsAndComposition` | 1 | 878 | — (no docstring; methods: `test_labels_disambiguation_allocator_and_composition_matrix`) |
+
+### `tests/test_cascade_lifecycle.py` — — (no module docstring)
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestCascadeRecovery` | 1 | 307 | — (no docstring; methods: `test_cascade_journal_ops_validation_and_multiside_rollback`) |
+| `TestCascadeCLI` | 1 | 349 | — (no docstring; methods: `test_parser_rejects_ssh_and_bypass_flags_and_accepts_independent_custom`) |
+| `TestCascadeTransactions` | 1 | 384 | — (no docstring; methods: `test_add_reapply_status_drift_revocation_and_refcounted_remove_plus_fault_rollback`) |
+| `TestCascadeLifecycleGuards` | 1 | 568 | — (no docstring; methods: `test_node_remove_repeat_install_node_add_guards_reapply_and_domain_change_propagation`) |
+
+### `tests/test_cascade_wizard_backup.py` — Contract tests for Cascade Setup Wizard, secret-free drafts, and Format v1 backup/restore (Tasks 6.1-6.3).
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestCascadeDeploymentDraft` | 3 | 164 | — (no docstring; methods: `test_legacy_plan_digest_unchanged_without_cascades`, `test_cascade_draft_roundtrip_and_secret_bipartite_validation`,… |
+| `TestCascadeWizard` | 1 | 322 | — (no docstring; methods: `test_wizard_cascade_prompts_local_entry_warning_custom_and_non_terminal_guard`) |
+| `TestCascadeBackupRestore` | 2 | 423 | — (no docstring; methods: `test_compatible_panel_restore_and_retired_route_merge`,… |
 
 ### `tests/test_ci_isolation.py` — Suite nonroot: normal CI cannot reach a live VPS and needs no live credential.
 
@@ -1195,7 +1224,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestTerminologyGuard` | 7 | 107 | — (no docstring; methods: `test_active_repository_vocabulary`, `test_marked_lists_do_not_exempt_surrounding_prose`, `test_inline_exemptions_are_local`, …) |
+| `TestTerminologyGuard` | 8 | 109 | — (no docstring; methods: `test_active_repository_vocabulary`, `test_marked_lists_do_not_exempt_surrounding_prose`, `test_inline_exemptions_are_local`, …) |
 
 ### `tests/test_test_map.py` — Suite nonroot: `docs/TEST_MAP.md` is the registry rendered, not a second list.
 

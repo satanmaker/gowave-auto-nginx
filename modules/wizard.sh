@@ -68,6 +68,13 @@ GOWAVE_PLAN_NODE_LABELS=()
 # this list instead of restarting collection, so a name that does not resolve
 # costs the operator the field that holds it and nothing else.
 GOWAVE_PLAN_UNRESOLVED=()
+GOWAVE_PLAN_CASCADE_COUNT=0
+GOWAVE_PLAN_CASCADE_IDS=()
+GOWAVE_PLAN_CASCADE_ENTRIES=()
+GOWAVE_PLAN_CASCADE_EXITS=()
+GOWAVE_PLAN_CASCADE_COMPOSITIONS=()
+GOWAVE_PLAN_CASCADE_DIRECT_ENTRY=()
+GOWAVE_PLAN_CASCADE_DIRECT_EXIT=()
 # The client-routing preset the operator chose: `none` leaves every Panel
 # subscription template as it is. It is asked at review, so a resumed plan and a
 # positional install both start from `none`. The default is `:-` because this
@@ -99,6 +106,13 @@ wizard_reset_plan() {
     GOWAVE_PLAN_LOCAL_LABEL=""
     GOWAVE_PLAN_NODE_LABELS=()
     GOWAVE_PLAN_UNRESOLVED=()
+    GOWAVE_PLAN_CASCADE_COUNT=0
+    GOWAVE_PLAN_CASCADE_IDS=()
+    GOWAVE_PLAN_CASCADE_ENTRIES=()
+    GOWAVE_PLAN_CASCADE_EXITS=()
+    GOWAVE_PLAN_CASCADE_COMPOSITIONS=()
+    GOWAVE_PLAN_CASCADE_DIRECT_ENTRY=()
+    GOWAVE_PLAN_CASCADE_DIRECT_EXIT=()
 }
 
 # The wizard is the only entrypoint that reads answers, and only when the
@@ -1288,6 +1302,393 @@ wizard_plan_summary() {
     for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
         wizard_server_routing_summary "${GOWAVE_PLAN_NODE_SERVER_ROUTING[$i]:-off}" "${GOWAVE_PLAN_NODE_NAMES[$i]}"
     done
+    wizard_cascade_summary
+}
+
+_wizard_plan_node_keys() {
+    local i
+    if [[ "$GOWAVE_PLAN_VARIANT" != "panel-only" && -n "$GOWAVE_PLAN_PANEL_NAME" ]]; then
+        printf '%s\n' "local-node"
+    fi
+    for i in "${!GOWAVE_PLAN_NODE_NAMES[@]}"; do
+        printf 'node-%d\n' "$((i + 1))"
+    done
+}
+
+_wizard_plan_node_display() {
+    local key="$1" idx
+    if [[ "$key" == "local-node" ]]; then
+        printf 'local-node (%s)' "${GOWAVE_PLAN_PANEL_NAME:-local}"
+    elif [[ "$key" == node-* ]]; then
+        idx=$(( ${key#node-} - 1 ))
+        printf '%s (%s)' "$key" "${GOWAVE_PLAN_NODE_NAMES[$idx]:-$key}"
+    else
+        printf '%s' "$key"
+    fi
+}
+
+_wizard_plan_node_routing_preset() {
+    local key="$1" idx
+    if [[ "$key" == "local-node" ]]; then
+        printf '%s' "${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-off}"
+    elif [[ "$key" == node-* ]]; then
+        idx=$(( ${key#node-} - 1 ))
+        printf '%s' "${GOWAVE_PLAN_NODE_SERVER_ROUTING[$idx]:-off}"
+    else
+        printf 'off'
+    fi
+}
+
+_wizard_cascade_pair_exists() {
+    local cand_entry="$1" cand_exit="$2" i
+    for ((i = 0; i < GOWAVE_PLAN_CASCADE_COUNT; i++)); do
+        if [[ "${GOWAVE_PLAN_CASCADE_ENTRIES[$i]}" == "$cand_entry" && "${GOWAVE_PLAN_CASCADE_EXITS[$i]}" == "$cand_exit" ]]; then
+            return 0
+        fi
+    done
+    return 1
+}
+
+_wizard_cascade_is_entry() {
+    local cand="$1" i
+    for ((i = 0; i < GOWAVE_PLAN_CASCADE_COUNT; i++)); do
+        [[ "${GOWAVE_PLAN_CASCADE_ENTRIES[$i]}" == "$cand" ]] && return 0
+    done
+    return 1
+}
+
+_wizard_cascade_is_exit() {
+    local cand="$1" i
+    for ((i = 0; i < GOWAVE_PLAN_CASCADE_COUNT; i++)); do
+        [[ "${GOWAVE_PLAN_CASCADE_EXITS[$i]}" == "$cand" ]] && return 0
+    done
+    return 1
+}
+
+_wizard_cascade_next_id() {
+    local seq=1 i taken cand
+    while true; do
+        cand="cascade-$seq"
+        taken=0
+        for ((i = 0; i < GOWAVE_PLAN_CASCADE_COUNT; i++)); do
+            if [[ "${GOWAVE_PLAN_CASCADE_IDS[$i]:-}" == "$cand" ]]; then
+                taken=1
+                break
+            fi
+        done
+        if (( taken == 0 )); then
+            printf '%s' "$cand"
+            return 0
+        fi
+        ((seq++))
+    done
+}
+
+_wizard_cascade_prune_invalid() {
+    local -a valid_keys=() new_ids=() new_entries=() new_exits=() new_comps=() new_d_entry=() new_d_exit=()
+    local k i ent ext found_ent found_ext
+    while IFS= read -r k; do
+        [[ -n "$k" ]] && valid_keys+=("$k")
+    done < <(_wizard_plan_node_keys)
+    for ((i = 0; i < GOWAVE_PLAN_CASCADE_COUNT; i++)); do
+        ent="${GOWAVE_PLAN_CASCADE_ENTRIES[$i]}"
+        ext="${GOWAVE_PLAN_CASCADE_EXITS[$i]}"
+        found_ent=0
+        found_ext=0
+        for k in "${valid_keys[@]}"; do
+            [[ "$k" == "$ent" ]] && found_ent=1
+            [[ "$k" == "$ext" ]] && found_ext=1
+        done
+        if (( found_ent == 1 && found_ext == 1 )); then
+            new_ids+=("${GOWAVE_PLAN_CASCADE_IDS[$i]}")
+            new_entries+=("$ent")
+            new_exits+=("$ext")
+            new_comps+=("${GOWAVE_PLAN_CASCADE_COMPOSITIONS[$i]}")
+            new_d_entry+=("${GOWAVE_PLAN_CASCADE_DIRECT_ENTRY[$i]}")
+            new_d_exit+=("${GOWAVE_PLAN_CASCADE_DIRECT_EXIT[$i]}")
+        fi
+    done
+    GOWAVE_PLAN_CASCADE_IDS=("${new_ids[@]}")
+    GOWAVE_PLAN_CASCADE_ENTRIES=("${new_entries[@]}")
+    GOWAVE_PLAN_CASCADE_EXITS=("${new_exits[@]}")
+    GOWAVE_PLAN_CASCADE_COMPOSITIONS=("${new_comps[@]}")
+    GOWAVE_PLAN_CASCADE_DIRECT_ENTRY=("${new_d_entry[@]}")
+    GOWAVE_PLAN_CASCADE_DIRECT_EXIT=("${new_d_exit[@]}")
+    GOWAVE_PLAN_CASCADE_COUNT=${#GOWAVE_PLAN_CASCADE_ENTRIES[@]}
+}
+
+wizard_cascade_summary() {
+    local i ent ext cid comp d_entry d_exit sr_preset perms
+    (( GOWAVE_PLAN_CASCADE_COUNT == 0 )) && return 0
+    printf '%s\n' "$(tf wizard.cascade.summary_header "$GOWAVE_PLAN_CASCADE_COUNT")"
+    for ((i = 0; i < GOWAVE_PLAN_CASCADE_COUNT; i++)); do
+        cid="${GOWAVE_PLAN_CASCADE_IDS[$i]}"
+        ent="${GOWAVE_PLAN_CASCADE_ENTRIES[$i]}"
+        ext="${GOWAVE_PLAN_CASCADE_EXITS[$i]}"
+        comp="${GOWAVE_PLAN_CASCADE_COMPOSITIONS[$i]}"
+        d_entry="${GOWAVE_PLAN_CASCADE_DIRECT_ENTRY[$i]}"
+        d_exit="${GOWAVE_PLAN_CASCADE_DIRECT_EXIT[$i]}"
+        sr_preset=$(_wizard_plan_node_routing_preset "$ent")
+        printf '%s\n' "$(tf wizard.cascade.summary_pair "$cid" \
+            "$(_wizard_plan_node_display "$ent")" "$(_wizard_plan_node_display "$ext")" \
+            "$comp" "$d_entry" "$d_exit" "$sr_preset")"
+        perms="Cascade"
+        if [[ "$d_entry" == "yes" ]]; then
+            perms="$perms, direct Entry ($ent)"
+        fi
+        if [[ "$d_exit" == "yes" ]]; then
+            perms="$perms, direct Exit ($ext)"
+        fi
+        printf '%s\n' "$(tf wizard.cascade.summary_permissions "$cid" "$perms")"
+        if [[ "$ent" == "local-node" ]]; then
+            printf '%s\n' "$(t wizard.cascade.local_entry_warn)"
+        fi
+    done
+}
+
+wizard_collect_cascades() {
+    local force_prompts="${GOWAVE_WIZARD_FORCE_CASCADE_PROMPTS:-0}"
+    if [[ ! -t 0 && "$force_prompts" != "1" ]]; then
+        return 0
+    fi
+    local -a all_nodes=() eligible_entries=() eligible_exits=()
+    local k e x has_exit choice entry_key exit_key comp_choice comp d_entry d_exit cid
+    while IFS= read -r k; do
+        [[ -n "$k" ]] && all_nodes+=("$k")
+    done < <(_wizard_plan_node_keys)
+    (( ${#all_nodes[@]} >= 2 )) || return 0
+
+    if ! wizard_read_yes_no "$(t wizard.cascade.enable_prompt)" no; then
+        return 0
+    fi
+
+    while true; do
+        eligible_entries=()
+        for e in "${all_nodes[@]}"; do
+            if _wizard_cascade_is_exit "$e"; then
+                continue
+            fi
+            has_exit=0
+            for x in "${all_nodes[@]}"; do
+                [[ "$x" == "$e" ]] && continue
+                _wizard_cascade_is_entry "$x" && continue
+                _wizard_cascade_pair_exists "$e" "$x" && continue
+                has_exit=1
+                break
+            done
+            if (( has_exit == 1 )); then
+                eligible_entries+=("$e")
+            fi
+        done
+        if (( ${#eligible_entries[@]} == 0 )); then
+            printf '%s\n' "$(t wizard.cascade.summary_no_more_pairs)" >&2
+            break
+        fi
+
+        while true; do
+            local idx=1
+            for e in "${eligible_entries[@]}"; do
+                printf '  %d) %s\n' "$idx" "$(_wizard_plan_node_display "$e")" >&2
+                ((idx++))
+            done
+            choice=$(_wizard_prompt_read "$(tf wizard.cascade.select_entry "${#eligible_entries[@]}")") || return 1
+            if [[ "$choice" == "0" ]]; then
+                return 0
+            fi
+            if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#eligible_entries[@]} )); then
+                entry_key="${eligible_entries[$((choice - 1))]}"
+                break
+            fi
+            printf '%s\n' "$(t wizard.cascade.invalid_choice)" >&2
+        done
+
+        if [[ "$entry_key" == "local-node" ]]; then
+            printf '%s\n' "$(t wizard.cascade.local_entry_warn)"
+        fi
+
+        eligible_exits=()
+        for x in "${all_nodes[@]}"; do
+            [[ "$x" == "$entry_key" ]] && continue
+            _wizard_cascade_is_entry "$x" && continue
+            _wizard_cascade_pair_exists "$entry_key" "$x" && continue
+            eligible_exits+=("$x")
+        done
+
+        while true; do
+            local idx=1
+            for x in "${eligible_exits[@]}"; do
+                printf '  %d) %s\n' "$idx" "$(_wizard_plan_node_display "$x")" >&2
+                ((idx++))
+            done
+            choice=$(_wizard_prompt_read "$(tf wizard.cascade.select_exit "$(_wizard_plan_node_display "$entry_key")" "${#eligible_exits[@]}")") || return 1
+            if [[ "$choice" =~ ^[0-9]+$ ]] && (( choice >= 1 && choice <= ${#eligible_exits[@]} )); then
+                exit_key="${eligible_exits[$((choice - 1))]}"
+                break
+            fi
+            printf '%s\n' "$(t wizard.cascade.invalid_choice)" >&2
+        done
+
+        printf '  1) %s\n' "$(t wizard.cascade.composition_default)" >&2
+        printf '  2) %s\n' "$(t wizard.cascade.composition_only)" >&2
+        printf '  3) %s\n' "$(t wizard.cascade.composition_custom)" >&2
+        comp_choice=$(_wizard_prompt_read "$(tf wizard.cascade.composition_prompt "$entry_key" "$exit_key")") || return 1
+        case "${comp_choice,,}" in
+            ""|1|cascade+direct-exit)
+                comp="cascade+direct-exit"
+                d_entry="no"
+                d_exit="yes"
+                ;;
+            2|cascade-only)
+                comp="cascade-only"
+                d_entry="no"
+                d_exit="no"
+                ;;
+            3|custom)
+                comp="custom"
+                if wizard_read_yes_no "$(t wizard.cascade.direct_entry_prompt)" no; then
+                    d_entry="yes"
+                else
+                    d_entry="no"
+                fi
+                if wizard_read_yes_no "$(t wizard.cascade.direct_exit_prompt)" yes; then
+                    d_exit="yes"
+                else
+                    d_exit="no"
+                fi
+                ;;
+            *)
+                printf '%s\n' "$(t wizard.cascade.invalid_choice)" >&2
+                comp="cascade+direct-exit"
+                d_entry="no"
+                d_exit="yes"
+                ;;
+        esac
+
+        cid=$(_wizard_cascade_next_id)
+        GOWAVE_PLAN_CASCADE_IDS+=("$cid")
+        GOWAVE_PLAN_CASCADE_ENTRIES+=("$entry_key")
+        GOWAVE_PLAN_CASCADE_EXITS+=("$exit_key")
+        GOWAVE_PLAN_CASCADE_COMPOSITIONS+=("$comp")
+        GOWAVE_PLAN_CASCADE_DIRECT_ENTRY+=("$d_entry")
+        GOWAVE_PLAN_CASCADE_DIRECT_EXIT+=("$d_exit")
+        GOWAVE_PLAN_CASCADE_COUNT=${#GOWAVE_PLAN_CASCADE_ENTRIES[@]}
+        draft_save_plan || true
+
+        local remaining=0
+        for e in "${all_nodes[@]}"; do
+            _wizard_cascade_is_exit "$e" && continue
+            for x in "${all_nodes[@]}"; do
+                [[ "$x" == "$e" ]] && continue
+                _wizard_cascade_is_entry "$x" && continue
+                _wizard_cascade_pair_exists "$e" "$x" && continue
+                remaining=1
+                break 2
+            done
+        done
+        if (( remaining == 0 )); then
+            break
+        fi
+        if ! wizard_read_yes_no "$(t wizard.cascade.add_another_prompt)" no; then
+            break
+        fi
+    done
+    return 0
+}
+
+_wizard_resolve_planned_node_selector() {
+    local key="$1" state_file="${STATE_FILE:-/var/lib/gowave-auto-nginx/state.json}"
+    local ck_uuid="" planned_domain="" idx=""
+    if [[ "$key" == node-* ]]; then
+        idx=$(( ${key#node-} - 1 ))
+        planned_domain="${GOWAVE_PLAN_NODE_NAMES[$idx]:-}"
+        ck_uuid=$(draft_checkpoint_field "$key" node_uuid 2>/dev/null || true)
+        [[ "$ck_uuid" == "missing" ]] && ck_uuid=""
+    fi
+    if [[ -n "$ck_uuid" && "$ck_uuid" =~ ^[a-fA-F0-9-]{36}$ ]]; then
+        printf '%s' "$ck_uuid"
+        return 0
+    fi
+    if [[ -f "$state_file" ]]; then
+        python3 - "$state_file" "$key" "$planned_domain" <<'PY'
+import json
+import sys
+
+state_path, key, planned_domain = sys.argv[1:4]
+try:
+    state = json.load(open(state_path, encoding="utf-8"))
+except (OSError, ValueError):
+    print("")
+    raise SystemExit(0)
+
+if key == "local-node":
+    print(state.get("localNodeUuid") or "")
+    raise SystemExit(0)
+
+for node in state.get("nodes") or []:
+    if not isinstance(node, dict):
+        continue
+    if planned_domain and (
+        node.get("nodeDomain") == planned_domain
+        or node.get("domain") == planned_domain
+        or node.get("name") == planned_domain
+    ):
+        print(node.get("uuid") or node.get("name") or "")
+        raise SystemExit(0)
+print("")
+PY
+        return 0
+    fi
+    if [[ -n "$planned_domain" ]]; then
+        printf '%s' "$planned_domain"
+    elif [[ "$key" == "local-node" ]]; then
+        printf '%s' "${GOWAVE_PLAN_PANEL_NAME:-local-node}"
+    fi
+}
+
+wizard_apply_cascades() {
+    local i cid ent ext comp d_entry d_exit entry_sel exit_sel
+    local -a cmd=()
+    (( ${GOWAVE_PLAN_CASCADE_COUNT:-0} == 0 )) && return 0
+    printf '%s\n' "$(tf wizard.cascade.applying "$GOWAVE_PLAN_CASCADE_COUNT")"
+    for ((i = 0; i < GOWAVE_PLAN_CASCADE_COUNT; i++)); do
+        cid="${GOWAVE_PLAN_CASCADE_IDS[$i]}"
+        ent="${GOWAVE_PLAN_CASCADE_ENTRIES[$i]}"
+        ext="${GOWAVE_PLAN_CASCADE_EXITS[$i]}"
+        comp="${GOWAVE_PLAN_CASCADE_COMPOSITIONS[$i]}"
+        d_entry="${GOWAVE_PLAN_CASCADE_DIRECT_ENTRY[$i]}"
+        d_exit="${GOWAVE_PLAN_CASCADE_DIRECT_EXIT[$i]}"
+        entry_sel=$(_wizard_resolve_planned_node_selector "$ent")
+        exit_sel=$(_wizard_resolve_planned_node_selector "$ext")
+        if [[ -z "$entry_sel" || -z "$exit_sel" ]]; then
+            printf '%s\n' "$(tf wizard.cascade.apply_failed "$cid")" >&2
+            return 1
+        fi
+        cmd=(
+            "${GOWAVE_CASCADE_APPLY_CMD:-cmd_cascade}" add
+            --entry "$entry_sel"
+            --exit "$exit_sel"
+            --id "$cid"
+            --composition "$comp"
+        )
+        if [[ "$comp" == "custom" ]]; then
+            if [[ "$d_entry" == "yes" ]]; then
+                cmd+=(--direct-entry)
+            else
+                cmd+=(--no-direct-entry)
+            fi
+            if [[ "$d_exit" == "yes" ]]; then
+                cmd+=(--direct-exit)
+            else
+                cmd+=(--no-direct-exit)
+            fi
+        fi
+        cmd+=(--yes)
+        if ! "${cmd[@]}"; then
+            printf '%s\n' "$(tf wizard.cascade.apply_failed "$cid")" >&2
+            return 1
+        fi
+    done
+    return 0
 }
 
 # What the chosen preset does per family, as one plan line.
@@ -1565,6 +1966,10 @@ wizard_collect_plan() {
         GOWAVE_PLAN_ROUTING_PRESET=$(wizard_read_routing_preset) || return 1
     fi
 
+    if (( GOWAVE_PLAN_CASCADE_COUNT == 0 )); then
+        wizard_collect_cascades || return 1
+    fi
+
     wizard_plan_summary
     wizard_authorize_plan || return 1
     # The review that follows is the confirmation: it shows the same plan again
@@ -1700,6 +2105,7 @@ _wizard_review_apply() {
                 *) printf '%s\n' "$(t wizard.variant.invalid)" >&2; return 1 ;;
             esac
             GOWAVE_PLAN_VARIANT="$new_value"
+            _wizard_cascade_prune_invalid
             ;;
         panel_domain)
             if ! wizard_validate_hostname "$new_value"; then
@@ -1806,6 +2212,7 @@ _wizard_review_apply() {
                 GOWAVE_PLAN_NODE_SERVER_ROUTING=("${GOWAVE_PLAN_NODE_SERVER_ROUTING[@]:0:new_value}")
             fi
             GOWAVE_PLAN_NODE_COUNT="$new_value"
+            _wizard_cascade_prune_invalid
             ;;
         node_name_*)
             node_idx="${field#node_name_}"
@@ -1928,9 +2335,31 @@ wizard_review_plan() {
         for ((index = 0; index < GOWAVE_PLAN_NODE_COUNT; index++)); do
             printf '  %d) %s\n' "$((index + 3))" "$(tf plan_review.edit_node "$((index + 1))")"
         done
+        local -a _rev_nodes=()
+        while IFS= read -r _rk; do
+            [[ -n "$_rk" ]] && _rev_nodes+=("$_rk")
+        done < <(_wizard_plan_node_keys)
+        if (( ${#_rev_nodes[@]} >= 2 )); then
+            printf '  c) %s\n' "$(t plan_review.edit_cascades)"
+        fi
         printf '  0) %s\n\n' "$(t plan_review.cancel)"
         choice=$(_wizard_prompt_read "$(t plan_review.edit_field)") || return 1
         case "$choice" in
+            c|C)
+                if (( ${#_rev_nodes[@]} >= 2 )); then
+                    GOWAVE_PLAN_CASCADE_COUNT=0
+                    GOWAVE_PLAN_CASCADE_IDS=()
+                    GOWAVE_PLAN_CASCADE_ENTRIES=()
+                    GOWAVE_PLAN_CASCADE_EXITS=()
+                    GOWAVE_PLAN_CASCADE_COMPOSITIONS=()
+                    GOWAVE_PLAN_CASCADE_DIRECT_ENTRY=()
+                    GOWAVE_PLAN_CASCADE_DIRECT_EXIT=()
+                    wizard_collect_cascades || return 1
+                    draft_save_plan || true
+                else
+                    printf '%s\n' "$(t plan_review.invalid_choice)" >&2
+                fi
+                ;;
             1)
                 # Authorization is the plan's, not the screen's: every failure
                 # re-reads the field it names and nothing else, and only a plan

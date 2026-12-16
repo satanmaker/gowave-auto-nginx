@@ -58,7 +58,7 @@ CONTROL_PREFIX_CANDIDATES = ("10.89.0.0/24", "10.90.0.0/24", "10.91.0.0/24", "10
 #     cost a full debugging pass: proxy/freedom getDefaultFinalRule returns
 #     defaultBlockPrivateRule -> geodata.GetPrivateIPMatcher.
 # Candidates are therefore global unicast space, which both guards forward. The
-# data network is created internal, so it is a bridge with a connected route and
+# data network is created internal, so it is an internal bridge with a connected route and
 # no gateway: the node's dial is delivered locally and there is no route by which
 # a packet addressed into the block could leave the workstation, even though the
 # bytes look routable. Each candidate sits next to a documentation block so it is
