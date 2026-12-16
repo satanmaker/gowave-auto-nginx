@@ -1185,5 +1185,67 @@ def read_setup(host) -> dict:
     return run_setup.read_setup(host.context.artifact_dir)
 
 
+class TestPanelVersionOption(EntrypointCase, unittest.TestCase):
+    """``--panel-version`` overrides the matrix Panel pin across install, probe and report."""
+
+    def test_panel_version_reaches_build_suite_and_report_environment(self):
+        recorded = []
+
+        def fake_build_suite(*args, **kwargs):
+            recorded.append(kwargs.get("panel_version"))
+            return list(self.cases)
+
+        patchers = self.patchers()
+        for p in patchers:
+            p.start()
+        try:
+            with mock.patch.object(run_podman_e2e, "build_suite", fake_build_suite):
+                stdout, stderr = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                    status = run_podman_e2e.main([
+                        "--topology", "aio",
+                        "--panel-version", "1.5.0",
+                        "--artifact-root", str(self.root),
+                    ])
+        finally:
+            for p in reversed(patchers):
+                p.stop()
+
+        self.assertEqual(status, 0)
+        self.assertEqual(recorded, ["1.5.0"])
+        self.assertEqual(self.podmen[0].context.environment["panel_version_expected"], "1.5.0")
+        self.assertEqual(self.podmen[0].context.environment["panel_version_override"], "1.5.0")
+
+    def test_blank_panel_version_exits_2(self):
+        err = self.run_main_expecting_exit_2(["--topology", "aio", "--panel-version", "   "])
+        self.assertIn("--panel-version", err)
+
+    def test_all_distributions_forwards_panel_version(self):
+        calls = []
+
+        def fake_run(cmd, check=False, timeout=None):
+            calls.append(list(cmd))
+            # Create matching result.json so run_distribution_matrix sees PASS
+            idx = cmd.index("--artifact-root") + 1
+            art = Path(cmd[idx]) / "podman-aio-fake"
+            art.mkdir(parents=True, exist_ok=True)
+            (art / "result.json").write_text(json.dumps({"overall": PASS}), encoding="utf-8")
+            return mock.Mock(returncode=0)
+
+        stdout = io.StringIO()
+        with mock.patch.object(run_podman_e2e.subprocess, "run", side_effect=fake_run), \
+                contextlib.redirect_stdout(stdout):
+            status = run_podman_e2e.main([
+                "--topology", "aio", "--all-distributions",
+                "--panel-version", "1.5.0",
+                "--artifact-root", str(self.root),
+            ])
+        self.assertEqual(status, 0)
+        self.assertEqual(len(calls), 4)
+        for cmd in calls:
+            self.assertIn("--panel-version", cmd)
+            self.assertEqual(cmd[cmd.index("--panel-version") + 1], "1.5.0")
+
+
 if __name__ == "__main__":
     unittest.main()

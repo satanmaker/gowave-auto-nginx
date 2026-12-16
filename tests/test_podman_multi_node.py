@@ -995,6 +995,7 @@ class TestRunnerEntrypoint(unittest.TestCase):
             captured.update(
                 topology=topology, distribution=distribution,
                 vision=vision, node_vision=node_vision,
+                panel_version=kwargs.get("panel_version"),
             )
             return []
 
@@ -1054,6 +1055,29 @@ class TestRunnerEntrypoint(unittest.TestCase):
         with self.assertRaises(SystemExit) as caught:
             self._main(["--topology", "aio", "--node-vision"])
         self.assertEqual(caught.exception.code, 2)
+
+    def test_panel_version_flag_forwards_to_suite_and_environment(self):
+        captured = self._main(["--topology", "multi-node", "--panel-version", "1.5.0"])
+        self.assertEqual(captured["panel_version"], "1.5.0")
+        self.assertEqual(captured["environment"]["panel_version_expected"], "1.5.0")
+        self.assertEqual(captured["environment"]["panel_version_override"], "1.5.0")
+
+    def test_panel_version_omitted_uses_matrix_default(self):
+        captured = self._main(["--topology", "aio"])
+        expected_pin = str(matrix.product(matrix.load())["panel_version"])
+        self.assertIsNone(captured["panel_version"])
+        self.assertEqual(captured["environment"]["panel_version_expected"], expected_pin)
+        self.assertNotIn("panel_version_override", captured["environment"])
+
+    def test_multi_node_product_propagates_panel_version_override(self):
+        podman = _StubPodman(Path(self.tmp.name))
+        product = multi_node.MultiNodeProduct(podman, "debian-13", panel_version="1.5.0")
+        self.assertEqual(product.panel.expected_panel_version(), "1.5.0")
+        topo = topology.MultiNodeTopology(
+            podman, distribution="debian-13", panel_version=product.panel_version,
+            plan=topology.NetworkPlan("203.0.114.0/24"), egress_resolvers=["192.0.2.53"],
+        )
+        self.assertEqual(topo.install_environment()["GOWAVE_PANEL_VERSION"], "1.5.0")
 
 
 class TestMultiNodeCounts(unittest.TestCase):

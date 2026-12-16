@@ -1271,6 +1271,7 @@ class MultiNodeProduct:
     def __init__(
         self, podman: Any, distribution: str = "ubuntu-24.04",
         vision: bool = False, node_vision: bool = False,
+        panel_version: Optional[str] = None,
     ) -> None:
         self.podman = podman
         self.context = podman.context
@@ -1279,9 +1280,11 @@ class MultiNodeProduct:
         # the Multi-Node matrix 16, 18 or 20 positive cases.
         self.vision = vision
         self.node_vision = node_vision
+        self.panel_version: Optional[str] = (panel_version or "").strip() or None
         self.matrix = matrix_data.load()
         self.panel = aio.AioProduct(
             podman, distribution, vision=vision, install_case_id=INSTALL_CASE_ID,
+            panel_version=self.panel_version,
         )
         # The data-plane body is shared with the All-in-One suite, but its case ids
         # belong to this topology: a cluster case names its node, because both
@@ -1390,6 +1393,7 @@ class MultiNodeProduct:
             distribution=self.distribution,
             vision_domain=topology.VISION_DOMAIN if self.vision else None,
             node_vision_domain=topology.NODE_VISION_DOMAIN if self.node_vision else None,
+            panel_version=self.panel_version,
         )
         host.create()
         # Every role the run declares must exist before the install is asked to
@@ -12584,6 +12588,7 @@ def cases(
     vision: bool = False, node_vision: bool = False,
     adopted: Optional[topology.MultiNodeTopology] = None, source_run_id: str = "",
     node_registered: bool = False,
+    panel_version: Optional[str] = None,
 ) -> List[Case]:
     """The Multi-Node suite: install, Node provisioning, then observation.
 
@@ -12593,6 +12598,7 @@ def cases(
     """
     product = MultiNodeProduct(
         podman, distribution, vision=vision, node_vision=node_vision,
+        panel_version=panel_version,
     )
     if adopted is not None:
         product.adopt(adopted, source_run_id, node_registered=node_registered)

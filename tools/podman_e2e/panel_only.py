@@ -306,9 +306,13 @@ class PanelOnlyProduct(aio.AioProduct):
     # The matrix topology this install's case ids are named after.
     case_topology = "panel-only"
 
-    def __init__(self, podman: Any, distribution: str = "ubuntu-24.04") -> None:
+    def __init__(
+        self, podman: Any, distribution: str = "ubuntu-24.04",
+        panel_version: Optional[str] = None,
+    ) -> None:
         super().__init__(
             podman, distribution, vision=False, install_case_id=INSTALL_CASE_ID,
+            panel_version=panel_version,
         )
         self.node_add_outcome: Optional[topology.InstallOutcome] = None
         self.trust: Dict[str, Any] = {}
@@ -326,7 +330,9 @@ class PanelOnlyProduct(aio.AioProduct):
             raise AssertionError(
                 f"{self.install_case_id}: the host is installed once per run and reused by later cases"
             )
-        host = topology.PanelOnlyTopology(self.podman, distribution=self.distribution)
+        host = topology.PanelOnlyTopology(
+            self.podman, distribution=self.distribution, panel_version=self.panel_version,
+        )
         host.create()
         host.require_roles()
         self.host = host
@@ -338,7 +344,10 @@ class PanelOnlyProduct(aio.AioProduct):
             f"{self.outcome.tail(6000)}",
         )
         record = host.evidence(self.outcome)
-        record.update(self.require_panel_version())
+        versions = self.require_panel_version()
+        record.update(versions)
+        self.context.environment["panel_version_expected"] = versions["panel_version_expected"]
+        self.context.environment["panel_version_actual"] = versions["panel_version"]
         return record
 
     def adopt(
@@ -376,7 +385,7 @@ class PanelOnlyProduct(aio.AioProduct):
         report = self.installed_versions()
         facts = report.get("panel") or {}
         output = f"{facts.get('stdout') or ''}\n{facts.get('stderr') or ''}"
-        expected = matrix_data.product(self.matrix).get("panel_version", "")
+        expected = self.expected_panel_version()
         require(
             self.install_case_id,
             bool(facts.get("binary")),
@@ -967,6 +976,7 @@ def cases(
     podman: Any, distribution: str = "ubuntu-24.04",
     adopted: Optional[topology.PanelOnlyTopology] = None, source_run_id: str = "",
     node_registered: bool = False,
+    panel_version: Optional[str] = None,
 ) -> List[Case]:
     """The Panel-only suite in run order.
 
@@ -979,7 +989,7 @@ def cases(
     and the registration stay declared, and an adopting run refuses to select
     them: both provision, and the flag exists to avoid exactly that.
     """
-    product = PanelOnlyProduct(podman, distribution)
+    product = PanelOnlyProduct(podman, distribution, panel_version=panel_version)
     if adopted is not None:
         product.adopt(adopted, source_run_id, node_registered=node_registered)
     from tools.podman_e2e import distribution_cases

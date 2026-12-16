@@ -503,6 +503,7 @@ SUITES = {
         "test_podman_run_options.TestKeepFromTheCommandLine",
         "test_podman_run_options.TestReuseFromTheCommandLine",
         "test_podman_run_options.TestReuseResolution",
+        "test_podman_run_options.TestPanelVersionOption",
         "test_podman_teardown.TestTeardownCase",
         "test_podman_preflight_cases.TestPreflightRegistration",
         "test_podman_preflight_cases.TestPreflightLocalCases",
