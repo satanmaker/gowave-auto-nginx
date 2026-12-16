@@ -1157,6 +1157,48 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "topology": ["multi-node"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
+    {
+        "id": "PO-CASCADE-PAIR",
+        "requirement": "Real client data-plane verification",
+        "assertion": "On a 3-server standalone Panel deployment (`panel` + `node-1` Exit + `node-2` Entry), a single Entry -> Exit Cascade provisions pure-API over all 5 transports, verifies `cascade+direct-exit`, preserves direct `TROJAN-GRPC`, proves Exit IP egress and separate HY2 QUIC vs destination UDP/443 marker delivery on Xray and Mihomo, and confirms combined direct+cascade quota triggers `LIMITED` without Trunk double-charge alongside an independent open-QUIC observation window.",
+        "topology": ["panel-only"],
+        "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+    },
+    {
+        "id": "PO-CASCADE-PAIR-NEG",
+        "requirement": "Real client data-plane verification",
+        "assertion": "On a 3-server standalone Panel deployment, `node remove` and `node rollback` refuse on dependent Cascade nodes, an Exit Trunk outage fails closed without Entry-DIRECT fallback and recovers cleanly, squad revocation plus `cascade reapply` blocks Cascade access while preserving direct access, and `cascade remove` retires routes safely.",
+        "topology": ["panel-only"],
+        "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+    },
+    {
+        "id": "PO-CASCADE-FANOUT",
+        "requirement": "Real client data-plane verification",
+        "assertion": "On a 4-server standalone Panel deployment (`panel`, `node-1`, `node-2`, `node-3`), 1 -> 2 fan-out delivers disambiguated routes to distinct Exit IPs (`data_node_ip` vs `data_third_node_ip`) and 2 -> 1 fan-in preserves the surviving link, traffic, and shared Exit Trunk service user when removing one of two inbound links.",
+        "topology": ["panel-only"],
+        "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+    },
+    {
+        "id": "PO-CASCADE-FANOUT-NEG",
+        "requirement": "Real client data-plane verification",
+        "assertion": "On a 4-server standalone Panel deployment, non-bipartite `cascade add` refuses before mutating state and removing the last Cascade targeting an Exit deletes its Trunk service identity cleanly while preserving retired route blocks on Entry nodes.",
+        "topology": ["panel-only"],
+        "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+    },
+    {
+        "id": "MN-CASCADE-2SERVER",
+        "requirement": "Real client data-plane verification",
+        "assertion": "In a 2-server Multi-Node cluster, both placements (Panel+local Entry -> remote Exit with non-blocking wizard and CLI warning, and remote Entry -> Panel+local Exit) carry Cascade traffic through the selected Exit IP, local Exit `domain-change` propagates updated Trunk SNI cleanly to the remote Entry, and Format v1 Panel backup captures compatible state.",
+        "topology": ["multi-node"],
+        "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+    },
+    {
+        "id": "MN-CASCADE-2SERVER-NEG",
+        "requirement": "Real client data-plane verification",
+        "assertion": "In a 2-server Multi-Node cluster, a faulted local Exit `domain-change` rolls back both the Panel identity and dependent remote Entry Trunk jointly, Format v1 Panel `restore` preflight rejects incompatible archives without `state.json` before stopping `gowave.service` (`MainPID` unchanged), and final `cascade remove` leaves clean direct cluster state.",
+        "topology": ["multi-node"],
+        "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+    },
 ]
 
 SCENARIO_RE = re.compile(r"^#### Scenario:\s*(.+?)\s*$")

@@ -591,6 +591,9 @@ class TestJustifiedExclusions(unittest.TestCase):
                 # The host also proves the bytes it runs: the mounted runtime
                 # inventory and its refusal are measured here like everywhere.
                 "DIST-RUNTIME", "DIST-RUNTIME-REFUSED",
+                # Standalone Panel 3- and 4-server Cascade cases run here too.
+                "PO-CASCADE-PAIR", "PO-CASCADE-PAIR-NEG",
+                "PO-CASCADE-FANOUT", "PO-CASCADE-FANOUT-NEG",
             },
         )
 
@@ -721,7 +724,7 @@ class TestPodmanFirstPromotion(unittest.TestCase):
     def test_every_podman_first_case_names_an_owner_and_a_target_the_specs_state(self):
         vocabulary = self.vocabulary()
         self.assertEqual(len(self.extras), self.document["counts"]["podman_first"])
-        self.assertEqual(len(self.extras), 164)
+        self.assertEqual(len(self.extras), 170)
         for case in self.extras:
             self.assertEqual(case["runs_in"], ["podman"], case["id"])
             self.assertEqual(case["state"], "incubating", case["id"])

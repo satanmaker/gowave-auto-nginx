@@ -1743,6 +1743,17 @@ cases_by_requirement:
       protected cascade compilation rules, exercises live CLI routing set/disable
       plus WebUI user creation without recompile, and proves bad-SHA geodata
       refusal and post-PATCH boot-provision recovery without breaking live traffic.
+  - requirement: Real client data-plane verification
+    cases: [PO-CASCADE-PAIR, PO-CASCADE-PAIR-NEG, PO-CASCADE-FANOUT, PO-CASCADE-FANOUT-NEG, MN-CASCADE-2SERVER, MN-CASCADE-2SERVER-NEG]
+    topologies: [panel-only, multi-node]
+    tests: [tests.test_podman_cascade.TestPodmanCascade]
+    jobs: [panel-only, multi-node]
+    reason: >-
+      Standalone Panel 3- and 4-server topologies and both 2-server Multi-Node placements
+      prove M x N Cascade across all 5 transports, separate Entry QUIC vs destination UDP/443
+      echo delivery, combined quota accounting, fail-closed outages and revocations, shared
+      Exit ref-counting, local Exit domain-change propagation with joint rollback, and Format v1
+      Panel restore preflight before service stop.
 
 # What the published report has to cover, one declaration at a time. A plain
 # path is met by any behaviour that quotes it; `every_value` makes every element

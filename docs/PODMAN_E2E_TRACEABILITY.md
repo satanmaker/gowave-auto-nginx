@@ -168,6 +168,7 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 | Trustworthy result and diagnostics | `FAIL-STEP` |
 | Lifecycle recovery acceptance | `AIO-DOMAIN-CHANGE`, `AIO-DOMAIN-CHANGE-NEG` |
 | Real client data-plane verification | `AIO-SERVER-ROUTING`, `AIO-SERVER-ROUTING-NEG`, `MN-SERVER-ROUTING`, `MN-SERVER-ROUTING-NEG` |
+| Real client data-plane verification | `PO-CASCADE-PAIR`, `PO-CASCADE-PAIR-NEG`, `PO-CASCADE-FANOUT`, `PO-CASCADE-FANOUT-NEG`, `MN-CASCADE-2SERVER`, `MN-CASCADE-2SERVER-NEG` |
 
 ## Named behaviours
 

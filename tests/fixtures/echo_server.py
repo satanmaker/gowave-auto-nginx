@@ -38,6 +38,8 @@ DEFAULT_CONTROL: Dict[str, Any] = {
 
 RECENT: Deque[Dict[str, Any]] = deque(maxlen=1000)
 RECENT_LOCK = threading.Lock()
+RECENT_UDP: Deque[Dict[str, Any]] = deque(maxlen=1000)
+UDP_LOCK = threading.Lock()
 CONTROL_PATH: Optional[Path] = None
 LOG_PATH: Optional[Path] = None
 # The product's own egress identities. A payload is accepted only from one of
@@ -65,6 +67,17 @@ def load_control(path: Optional[Path]) -> Dict[str, Any]:
 def log_event(event: Dict[str, Any]) -> None:
     with RECENT_LOCK:
         RECENT.append(event)
+    if LOG_PATH is None:
+        return
+    with LOG_PATH.open("a", encoding="utf-8") as handle:
+        handle.write(json.dumps(event, sort_keys=True) + "\n")
+        handle.flush()
+        os.fsync(handle.fileno())
+
+
+def log_udp_event(event: Dict[str, Any]) -> None:
+    with UDP_LOCK:
+        RECENT_UDP.append(event)
     if LOG_PATH is None:
         return
     with LOG_PATH.open("a", encoding="utf-8") as handle:
@@ -101,10 +114,14 @@ class EchoHandler(BaseHTTPRequestHandler):
         if parsed.path == "/diagnostics":
             with RECENT_LOCK:
                 recent = list(RECENT)
+            with UDP_LOCK:
+                recent_udp = list(RECENT_UDP)
             self._send_json(200, {
                 "ok": True,
                 "requests": [event for event in recent if not event.get("denied")],
                 "denied": [event for event in recent if event.get("denied")],
+                "udp_requests": [event for event in recent_udp if not event.get("denied")],
+                "udp_denied": [event for event in recent_udp if event.get("denied")],
                 "allowed_sources": sorted(ALLOWED_SOURCES),
                 "control": load_control(CONTROL_PATH),
             })
@@ -208,11 +225,21 @@ class EchoHandler(BaseHTTPRequestHandler):
 
 
 class DualStackServer:
-    """HTTP server plus an optional TLS listener sharing the same handler."""
+    """HTTP server plus optional TLS and UDP echo listeners sharing the same allowlist."""
 
-    def __init__(self, host: str, http_port: int, https_port: int, cert: Optional[Path], key: Optional[Path]) -> None:
+    def __init__(
+        self,
+        host: str,
+        http_port: int,
+        https_port: int,
+        cert: Optional[Path],
+        key: Optional[Path],
+        udp_port: int = 0,
+    ) -> None:
         self.http = ThreadingHTTPServer((host, http_port), EchoHandler)
         self.https: Optional[ThreadingHTTPServer] = None
+        self.udp_sock: Optional[socket.socket] = None
+        self._udp_stop = threading.Event()
         if https_port and cert and key and cert.exists() and key.exists():
             context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
             context.load_cert_chain(certfile=str(cert), keyfile=str(key))
@@ -228,13 +255,76 @@ class DualStackServer:
             context.set_servername_callback(remember_sni)
             self.https = ThreadingHTTPServer((host, https_port), EchoHandler)
             self.https.socket = context.wrap_socket(self.https.socket, server_side=True)
+        if udp_port and udp_port > 0:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            sock.settimeout(0.25)
+            sock.bind((host, udp_port))
+            self.udp_sock = sock
+
+    def _serve_udp(self) -> None:
+        assert self.udp_sock is not None
+        _, udp_port = self.udp_sock.getsockname()
+        while not self._udp_stop.is_set():
+            try:
+                data, addr = self.udp_sock.recvfrom(65535)
+            except socket.timeout:
+                continue
+            except OSError:
+                break
+            source_ip, source_port = addr[0], addr[1]
+            digest = hashlib.sha256(data).hexdigest()
+            text = data.decode("utf-8", errors="replace")[:512]
+            if not source_allowed(source_ip):
+                log_udp_event({
+                    "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                    "protocol": "udp",
+                    "port": udp_port,
+                    "source_ip": source_ip,
+                    "source_port": source_port,
+                    "payload_sha256": digest,
+                    "payload_length": len(data),
+                    "denied": True,
+                    "reason": "source-not-allowed",
+                })
+                continue
+            event = {
+                "timestamp": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                "protocol": "udp",
+                "port": udp_port,
+                "source_ip": source_ip,
+                "source_port": source_port,
+                "payload_text": text,
+                "payload_sha256": digest,
+                "payload_length": len(data),
+                "denied": False,
+            }
+            log_udp_event(event)
+            reply = json.dumps({
+                "ok": True,
+                "source_ip": source_ip,
+                "marker": text,
+                "sha256": digest,
+            }, sort_keys=True).encode("utf-8")
+            try:
+                self.udp_sock.sendto(reply, addr)
+            except OSError:
+                pass
 
     def start(self) -> None:
         threading.Thread(target=self.http.serve_forever, daemon=True).start()
         if self.https is not None:
             threading.Thread(target=self.https.serve_forever, daemon=True).start()
+        if self.udp_sock is not None:
+            threading.Thread(target=self._serve_udp, daemon=True).start()
 
     def close(self) -> None:
+        self._udp_stop.set()
+        if self.udp_sock is not None:
+            try:
+                self.udp_sock.close()
+            except OSError:
+                pass
         self.http.shutdown()
         self.http.server_close()
         if self.https is not None:
@@ -248,6 +338,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--listen", default="0.0.0.0")
     parser.add_argument("--http-port", type=int, default=8080)
     parser.add_argument("--https-port", type=int, default=0)
+    parser.add_argument("--udp-port", type=int, default=0)
     parser.add_argument("--control", type=Path, default=Path("/fixtures/echo-control.json"))
     parser.add_argument("--log", type=Path, default=Path("/fixtures/echo-requests.jsonl"))
     parser.add_argument("--cert", type=Path)
@@ -263,12 +354,19 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     ALLOWED_SOURCES = frozenset(args.allow_source)
     args.log.parent.mkdir(parents=True, exist_ok=True)
 
-    server = DualStackServer(args.listen, args.http_port, args.https_port, args.cert, args.key)
+    server = DualStackServer(
+        args.listen,
+        args.http_port,
+        args.https_port,
+        args.cert,
+        args.key,
+        udp_port=args.udp_port,
+    )
     server.start()
     print(
         f"echo-fixture http={args.listen}:{args.http_port} "
-        f"https={args.listen}:{args.https_port} control={args.control} "
-        f"allowed={','.join(sorted(ALLOWED_SOURCES)) or '*'}",
+        f"https={args.listen}:{args.https_port} udp={args.listen}:{args.udp_port} "
+        f"control={args.control} allowed={','.join(sorted(ALLOWED_SOURCES)) or '*'}",
         flush=True,
     )
 

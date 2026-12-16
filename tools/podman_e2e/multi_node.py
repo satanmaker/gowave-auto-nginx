@@ -47,7 +47,7 @@ from tools.podman_e2e import (
     signal_compensation,
     skip_policy, staging_trust, status, teardown, tls_anchors, topology, transaction_recovery,
     trust_bundle,
-    vision as vision_policy, node_journal, server_routing,
+    vision as vision_policy, node_journal, server_routing, cascade_e2e,
 )
 from tools.podman_e2e.podman import wait_until
 from tools.podman_e2e.runner import Case, CaseBlocked, CaseIncomplete, require
@@ -13133,6 +13133,12 @@ def cases(
         Case(server_routing.MN_NEG_CASE_ID, "multi-node",
              lambda context: server_routing.case_mn_server_routing_neg(product),
              timeout_seconds=600),
+        Case(cascade_e2e.MN_2SERVER_CASE_ID, "multi-node",
+             lambda context: cascade_e2e.case_mn_cascade_2server(product),
+             timeout_seconds=cascade_e2e.TIMEOUT_SECONDS),
+        Case(cascade_e2e.MN_2SERVER_NEG_CASE_ID, "multi-node",
+             lambda context: cascade_e2e.case_mn_cascade_2server_neg(product),
+             timeout_seconds=cascade_e2e.TIMEOUT_SECONDS),
         # The lifecycle cases run last: they revoke a client and fault the
         # Node's own unit, so nothing that observes a healthy cluster may run
         # after them and no earlier case may be blamed for their state.

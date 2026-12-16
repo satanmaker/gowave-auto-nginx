@@ -717,6 +717,16 @@ def compile_entry_cascade_profile(
             "trunk_tag": f"cascade-trunk-{cid}",
         })
 
+    exit_trunk_allow: dict[str, set[str]] = {}
+    for cdata in cascades.values():
+        if cdata["exit_node"]["uuid"] != entry_node_uuid:
+            continue
+        tinfo = cdata.get("trunk") or {}
+        svc_uname = str(tinfo.get("service_user_name") or "").strip()
+        ex_tag = str(tinfo.get("exit_reality_inbound_tag") or "").strip()
+        if svc_uname and ex_tag:
+            exit_trunk_allow.setdefault(svc_uname, set()).add(ex_tag)
+
     direct_vless_pairs = []
     direct_trojan_users = []
     for u in sorted(active_users, key=lambda item: int(item["id"])):
@@ -729,6 +739,9 @@ def compile_entry_cascade_profile(
             if tag in direct_host_squads_by_tag
             and (direct_host_squads_by_tag[tag] is None or bool(u_squads & direct_host_squads_by_tag[tag]))
         ]
+        extra_trunk_tags = sorted(exit_trunk_allow.get(str(u.get("username") or "").strip(), ()))
+        if extra_trunk_tags:
+            allowed_non_trojan = _dedup_preserve_order([*allowed_non_trojan, *extra_trunk_tags])
         if allowed_non_trojan and isinstance(u.get("vlessUuid"), str) and u["vlessUuid"].strip():
             orig_route = str(extract_uuid_vless_route_id(u["vlessUuid"]))
             direct_vless_pairs.append((allowed_non_trojan, uid_str, orig_route))

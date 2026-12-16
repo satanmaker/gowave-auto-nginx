@@ -25,6 +25,7 @@ from modules.api_client import (
     get_node_server_routing,
     host_ownership,
     normalize_server_routing_policy,
+    profile_geodata_cron,
     read_admin_credentials,
 )
 from modules.cascade import (
@@ -635,13 +636,16 @@ def execute_cascade_add(
         raise CascadeCliRuntimeError(str(exc)) from exc
 
     # Prepare journal + snapshot before-images.
+    retired_map = get_cascade_retired_routes_map(state) if "cascadeRetiredRoutes" in state else {}
+    exit_has_retired = bool(retired_map.get(exit_meta["uuid"]))
+    profiles_to_touch = _dedup_preserve_order([entry_meta["profile_uuid"]] + ([exit_meta["profile_uuid"]] if exit_has_retired else []))
     rec_dir = Path(recovery_dir)
     snap_dir = rec_dir / f"cascade-add-{int(time.time())}-{os.getpid()}"
     snap_dir.mkdir(parents=True, exist_ok=True)
     snap_dir.chmod(0o700)
     before_panel = _capture_panel_before(
         client,
-        [entry_meta["profile_uuid"]],
+        profiles_to_touch,
         extra_host_uuids=[*entry_meta["host_uuids"], *exit_meta["host_uuids"]],
     )
     _write_private_json(state, snap_dir / "state.json.before")
@@ -807,6 +811,27 @@ def execute_cascade_add(
             before=before_panel["profiles"][entry_meta["profile_uuid"]],
         )
 
+        if exit_has_retired:
+            exit_prof = client.get_config_profile(exit_meta["profile_uuid"])
+            exit_sr_policy = get_node_server_routing(next_state, exit_meta["uuid"]) or normalize_server_routing_policy({"preset": "off"})
+            compiled_exit_cfg = compile_entry_cascade_profile(
+                exit_prof["config"],
+                exit_meta["uuid"],
+                exit_sr_policy,
+                next_state,
+                live_users,
+                live_hosts,
+                {},
+                entry_inbounds=exit_inbounds,
+                geodata_cron=profile_geodata_cron(exit_prof["config"]) or None,
+            )
+            client.patch_config_profile(
+                exit_meta["profile_uuid"],
+                exit_prof["name"],
+                compiled_exit_cfg,
+                before=before_panel["profiles"][exit_meta["profile_uuid"]],
+            )
+
         j_base["state"] = "CASCADE_ADD_VERIFYING"
         j_base["timestamp"] = _utc_now()
         write_journal_atomically(str(journal_path), j_base)
@@ -842,7 +867,7 @@ def execute_cascade_add(
         return new_entry
 
     except Exception as exc:
-        api_ok = _restore_transaction_tx_entities(client, before_panel, profiles_touched=[entry_meta["profile_uuid"]])
+        api_ok = _restore_transaction_tx_entities(client, before_panel, profiles_touched=profiles_to_touch)
         state_ok = True
         try:
             rb_state = copy.deepcopy(state)
@@ -886,6 +911,10 @@ def execute_cascade_remove(
     entry_uuid = target["entry_node"]["uuid"]
     exit_uuid = target["exit_node"]["uuid"]
     entry_profile_uuid = target["entry_node"]["profile_uuid"]
+    exit_profile_uuid = target["exit_node"]["profile_uuid"]
+    retired_map = get_cascade_retired_routes_map(state) if "cascadeRetiredRoutes" in state else {}
+    exit_has_retired = bool(retired_map.get(exit_uuid))
+    profiles_to_touch = _dedup_preserve_order([entry_profile_uuid] + ([exit_profile_uuid] if exit_has_retired else []))
 
     client = client_factory() if client_factory is not None else _build_api_client(Path(credentials_path))
     entry_prof = client.get_config_profile(entry_profile_uuid)
@@ -897,7 +926,7 @@ def execute_cascade_remove(
     snap_dir.chmod(0o700)
     before_panel = _capture_panel_before(
         client,
-        [entry_profile_uuid],
+        profiles_to_touch,
         extra_squad_uuids=[target["client_squad_uuid"], target["trunk"]["service_squad_uuid"]],
         extra_host_uuids=[*target.get("managed_host_uuids", []), *(target.get("direct_host_refs") or {}).get("entry", []), *(target.get("direct_host_refs") or {}).get("exit", [])],
     )
@@ -956,6 +985,29 @@ def execute_cascade_remove(
 
         exit_deleted = cleanup_trunk_service_if_unreferenced(client, exit_uuid, next_cascades, target["trunk"])
 
+        if exit_has_retired:
+            exit_prof = client.get_config_profile(exit_profile_uuid)
+            exit_inbounds = client.list_profile_inbounds(exit_profile_uuid)
+            exit_sr_policy = get_node_server_routing(next_state, exit_uuid) or normalize_server_routing_policy({"preset": "off"})
+            live_users_after = client.list_users()
+            compiled_exit_cfg = compile_entry_cascade_profile(
+                exit_prof["config"],
+                exit_uuid,
+                exit_sr_policy,
+                next_state,
+                live_users_after,
+                live_hosts,
+                {},
+                entry_inbounds=exit_inbounds,
+                geodata_cron=profile_geodata_cron(exit_prof["config"]) or None,
+            )
+            client.patch_config_profile(
+                exit_profile_uuid,
+                exit_prof["name"],
+                compiled_exit_cfg,
+                before=before_panel["profiles"][exit_profile_uuid],
+            )
+
         j_base["state"] = "CASCADE_REMOVE_VERIFYING"
         j_base["timestamp"] = _utc_now()
         write_journal_atomically(str(journal_path), j_base)
@@ -977,7 +1029,7 @@ def execute_cascade_remove(
         prune_snapshots(str(rec_dir), journal_path=str(journal_path))
         return {"removed": cascade_id, "retired_route_id": retired_rid, "exit_service_deleted": exit_deleted}
     except Exception as exc:
-        api_ok = _restore_transaction_tx_entities(client, before_panel, profiles_touched=[entry_profile_uuid])
+        api_ok = _restore_transaction_tx_entities(client, before_panel, profiles_touched=profiles_to_touch)
         state_ok = True
         try:
             atomic_write_state(state, state_path=str(state_path))
@@ -1018,8 +1070,22 @@ def execute_cascade_reapply(
         target_ids = sorted(cascades)
 
     entry_uuids = _dedup_preserve_order([cascades[cid]["entry_node"]["uuid"] for cid in target_ids])
+    retired_map = get_cascade_retired_routes_map(state) if "cascadeRetiredRoutes" in state else {}
+    retired_exit_uuids = _dedup_preserve_order([
+        cascades[cid]["exit_node"]["uuid"]
+        for cid in target_ids
+        if retired_map.get(cascades[cid]["exit_node"]["uuid"])
+    ])
+    exit_profile_uuids = [
+        cascades[cid]["exit_node"]["profile_uuid"]
+        for cid in target_ids
+        if cascades[cid]["exit_node"]["uuid"] in set(retired_exit_uuids)
+    ]
     # Expand to all active Cascades on each touched Entry so multi-Cascade Entry rules compile together.
-    profile_uuids = _dedup_preserve_order([cascades[cid]["entry_node"]["profile_uuid"] for cid in cascades if cascades[cid]["entry_node"]["uuid"] in set(entry_uuids)])
+    profile_uuids = _dedup_preserve_order(
+        [cascades[cid]["entry_node"]["profile_uuid"] for cid in cascades if cascades[cid]["entry_node"]["uuid"] in set(entry_uuids)]
+        + exit_profile_uuids
+    )
 
     client = client_factory() if client_factory is not None else _build_api_client(Path(credentials_path))
     rec_dir = Path(recovery_dir)
@@ -1111,6 +1177,30 @@ def execute_cascade_reapply(
             )
 
         next_state["cascades"] = next_cascades
+
+        for x_uuid in retired_exit_uuids:
+            x_cas = next(cdata for cdata in next_cascades.values() if cdata["exit_node"]["uuid"] == x_uuid)
+            x_prof_uuid = x_cas["exit_node"]["profile_uuid"]
+            x_prof = client.get_config_profile(x_prof_uuid)
+            x_inbounds = exit_inb_cache.get(x_prof_uuid) or client.list_profile_inbounds(x_prof_uuid)
+            x_sr_policy = get_node_server_routing(next_state, x_uuid) or normalize_server_routing_policy({"preset": "off"})
+            compiled_x_cfg = compile_entry_cascade_profile(
+                x_prof["config"],
+                x_uuid,
+                x_sr_policy,
+                next_state,
+                live_users,
+                live_hosts,
+                {},
+                entry_inbounds=x_inbounds,
+                geodata_cron=profile_geodata_cron(x_prof["config"]) or None,
+            )
+            client.patch_config_profile(
+                x_prof_uuid,
+                x_prof["name"],
+                compiled_x_cfg,
+                before=before_panel["profiles"][x_prof_uuid],
+            )
 
         j_base["state"] = "CASCADE_REAPPLY_VERIFYING"
         j_base["timestamp"] = _utc_now()
