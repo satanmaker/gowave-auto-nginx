@@ -462,6 +462,19 @@ behaviors:
     cases: [DP-16, DP-17]
     error_paths: [PKT-04]
 
+  - name: Server routing distinguishes matched egress from fallback, blocks ads/SSRF, and survives faults
+    area: data-plane
+    description: >-
+      Server routing geodata assets, presets, ads blocking, mandatory private-address
+      refusals, protected/cascade compilation rules, CLI set/disable across AIO and
+      multi-node SSH, post-PATCH boot recovery, and bad-SHA refresh refusals are
+      verified with pinned Xray and isolated test fixtures without weakening SSRF rules
+      or dropping live subscriptions.
+    topology: [aio, multi-node]
+    gate: pre-push
+    cases: [AIO-SERVER-ROUTING, MN-SERVER-ROUTING]
+    error_paths: [AIO-SERVER-ROUTING-NEG, MN-SERVER-ROUTING-NEG]
+
   # ----------------------------------------------------------------------- cover
   - name: The selected cover domain is rendered complete and refused when unresolved
     area: cover

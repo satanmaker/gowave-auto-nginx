@@ -331,6 +331,10 @@ cmd_status() {
     printf '%s\n' "$(routing_status_lines)"
 
     echo ""
+    echo "--- Server Routing ---"
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli status-summary "$STATE_FILE" "$JOURNAL_FILE" 2>/dev/null || echo "Server Routing      : unavailable"
+
+    echo ""
     echo "--- Certificate Lineages ---"
     if [[ -d /etc/letsencrypt/live ]]; then
         for cert in /etc/letsencrypt/live/*; do
@@ -529,6 +533,12 @@ cmd_install() {
     # name so its state, tags and remarks stay what earlier versions produced.
     local local_node_name="${GOWAVE_LOCAL_NODE_NAME:-local-node}"
     acquire_lock
+    if (( GOWAVE_DRAFT_RESUMED == 1 )); then
+        CURRENT_STEP="resume: transaction recovery"
+        wizard_resume_require_recovery || return 1
+    else
+        require_no_incomplete_journal "$JOURNAL_FILE" || return 1
+    fi
     local panel_domain="${GOWAVE_INSTALL_POSITIONAL[0]:-}"
     local reality_domain="${GOWAVE_INSTALL_POSITIONAL[1]:-}"
     local admin_email="${GOWAVE_INSTALL_POSITIONAL[2]:-}"
@@ -560,11 +570,6 @@ cmd_install() {
     # fails for a product reason rather than a missing interpreter.
     CURRENT_STEP="install: input contract"
     preflight_require_inputs install "$panel_domain" "$reality_domain" "$admin_email" "$vision_domain" || return $?
-
-    if (( GOWAVE_DRAFT_RESUMED == 1 )); then
-        CURRENT_STEP="resume: transaction recovery"
-        wizard_resume_require_recovery || return 1
-    fi
 
     # An installed host is migrated, never re-derived. The identity its own
     # managed configuration serves is read back, an ambiguity is named instead
@@ -1034,6 +1039,19 @@ PY
         fi
     fi
 
+    if ! validate_existing_server_routing_state "$STATE_FILE"; then
+        if [[ "$install_mode" == "all-in-one" ]]; then
+            rollback_acme_lineages
+        fi
+        return 1
+    fi
+    if [[ "$install_mode" == "all-in-one" ]]; then
+        if ! verify_local_aio_policy_before_install "$STATE_FILE"; then
+            rollback_acme_lineages
+            return 1
+        fi
+    fi
+
     if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" \
         XRAY_SERVER_VERSION="${XRAY_SERVER_VERSION:-}" \
         GOWAVE_MIHOMO_X25519="${GOWAVE_MIHOMO_X25519:-}" \
@@ -1045,6 +1063,7 @@ PY
         GOWAVE_LOCAL_COUNTRY="$local_country" \
         GOWAVE_PANEL_LOGIN_URL="$panel_login_url" \
         GOWAVE_ROUTING_PRESET="${GOWAVE_PLAN_ROUTING_PRESET:-}" \
+        GOWAVE_SERVER_ROUTING_PRESET="${GOWAVE_SERVER_ROUTING_PRESET:-${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-}}" \
         python3 - \
         "$SCRIPT_DIR" "$panel_domain" "$reality_domain" "$admin_user" \
         "$JOURNAL_FILE" "$STATE_FILE" "$CREDENTIALS_FILE" "$vision_domain" "$install_mode" 3<<< "$admin_pass" <<'PY'
@@ -1065,7 +1084,7 @@ panel_login_url = (os.environ.get("GOWAVE_PANEL_LOGIN_URL") or "").strip() or No
 admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
 
 sys.path.insert(0, script_dir)
-from modules.api_client import GoWaveClient, atomic_write_state, confirmed_country, save_credentials
+from modules.api_client import DEFAULT_GEODATA_CRON, GoWaveClient, atomic_write_state, confirmed_country, save_credentials
 from modules.recovery import write_journal_atomically
 
 journal = {
@@ -1193,6 +1212,18 @@ if mode == "panel-only":
 # A repeated install reuses the REALITY material and the API token the installed
 # Panel already publishes: new keys would invalidate every subscription already
 # served, and a new token would leave a duplicate behind.
+existing_local_uuid = str(existing_state.get("localNodeUuid") or "")
+existing_sr_map = existing_state.get("serverRouting")
+existing_local_policy = (
+    existing_sr_map.get(existing_local_uuid)
+    if existing_local_uuid and isinstance(existing_sr_map, dict)
+    else None
+)
+planned_server_preset = (os.environ.get("GOWAVE_SERVER_ROUTING_PRESET") or "").strip()
+if existing_local_policy is None and planned_server_preset in ("RU", "CN", "IR"):
+    initial_local_policy = {"preset": planned_server_preset}
+else:
+    initial_local_policy = existing_local_policy
 installed_material = client.existing_reality_material(PROFILE_NAME, reality_domain)
 if installed_material:
     x25519 = {
@@ -1210,6 +1241,8 @@ raw_config = client.compile_config_profile(
     vision_cert_dir=os.environ.get("GOWAVE_VISION_CERT_DIR") or None,
     primary_cert_dir=primary_cert_dir,
     include_hysteria2=True,
+    server_routing=initial_local_policy,
+    geodata_cron=DEFAULT_GEODATA_CRON,
 )
 profile = client.provision_config_profile(PROFILE_NAME, raw_config)
 profile_uuid = profile["profile_uuid"]
@@ -1322,6 +1355,11 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
     # A verified install keeps no firewall baseline behind; a failed one keeps
     # the image its compensation restored from.
     firewall_commit_transaction
+
+    if [[ "$install_mode" == "all-in-one" ]]; then
+        wait_and_install_local_geodata_timer || return 1
+        record_local_node_server_routing_after_install "$STATE_FILE" || return 1
+    fi
 
     # The Panel answered its own health check, its public SNI and its API, so
     # this is the moment the draft may call it verified. A checkpoint records a
@@ -1675,6 +1713,453 @@ resume_recorded_panel() {
 # journal by modules.recovery, and the operation is reported INCOMPLETE unless
 # both sides verified. The caller's panel_ip, panel_ipv6, node_port,
 # vision_domain and known_hosts are read from the enclosing scope.
+validate_existing_server_routing_state() {
+    local state_file="${1:-$STATE_FILE}"
+    [[ -f "$state_file" ]] || return 0
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$state_file" <<'PY'
+import json
+import sys
+
+from modules.api_client import GoWaveAPIError, get_server_routing_map
+
+try:
+    with open(sys.argv[1], encoding="utf-8") as handle:
+        data = json.load(handle)
+except (OSError, ValueError) as exc:
+    raise SystemExit(f"Error: cannot read state file {sys.argv[1]}: {exc}")
+if isinstance(data, dict) and "serverRouting" in data:
+    try:
+        get_server_routing_map(data)
+    except GoWaveAPIError as exc:
+        raise SystemExit(f"Error: invalid serverRouting state in {sys.argv[1]}: {exc}")
+PY
+}
+
+verify_local_aio_policy_before_install() {
+    local state_file="${1:-$STATE_FILE}"
+    local node_dir="${2:-${GOWAVE_NODE_INSTALL_DIR:-/opt/gowave-node}}"
+    local planned_preset="${GOWAVE_SERVER_ROUTING_PRESET:-${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-off}}"
+    local preset="off"
+    if [[ -f "$state_file" ]]; then
+        preset=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$state_file" "$planned_preset" <<'PY'
+import json
+import sys
+from modules.api_client import get_node_server_routing
+
+planned = sys.argv[2] if sys.argv[2] in ("off", "RU", "CN", "IR") else "off"
+with open(sys.argv[1], encoding="utf-8") as handle:
+    state = json.load(handle)
+if not isinstance(state, dict):
+    print(planned)
+    raise SystemExit(0)
+local_uuid = str(state.get("localNodeUuid") or "")
+if not local_uuid:
+    for item in state.get("nodes") or []:
+        if isinstance(item, dict) and item.get("address") == "127.0.0.1" and item.get("uuid"):
+            local_uuid = str(item["uuid"])
+            break
+sr_map = state.get("serverRouting") if isinstance(state.get("serverRouting"), dict) else {}
+if local_uuid and local_uuid in sr_map:
+    policy = get_node_server_routing(state, local_uuid)
+    print(policy.get("preset") or "off")
+else:
+    print(planned)
+PY
+        ) || return 1
+    elif [[ "$planned_preset" =~ ^(RU|CN|IR)$ ]]; then
+        preset="$planned_preset"
+    else
+        return 0
+    fi
+
+    local core_bin="$node_dir/rw-core"
+    if [[ ! -x "$core_bin" ]]; then
+        echo "Error: local rw-core binary $core_bin is missing before AIO provisioning." >&2
+        return 1
+    fi
+    local core_ver assets_dir
+    core_ver=$("$core_bin" version </dev/null 2>/dev/null || true)
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_runtime check-core \
+        --preset "$preset" --core-version-output "$core_ver" >/dev/null || return 1
+    node_env_has_external_geodata_urls "$node_dir/.env" || return 1
+    assets_dir=$(resolve_node_assets_dir "$node_dir") || return 1
+    local fname
+    for fname in geosite.dat geoip.dat; do
+        if [[ -L "$assets_dir/$fname" || ! -f "$assets_dir/$fname" ]]; then
+            echo "Error: missing or unsafe geodata asset $assets_dir/$fname; run 'node reapply' first." >&2
+            return 1
+        fi
+    done
+    verify_geodata_categories "$core_bin" "$assets_dir" || return 1
+}
+
+wait_and_install_local_geodata_timer() {
+    local node_dir="${1:-${GOWAVE_NODE_INSTALL_DIR:-/opt/gowave-node}}"
+    local runtime_dir="${2:-${GOWAVE_NODE_RUNTIME_DIR:-/run/gowave-node}}"
+    local assets_dir
+    assets_dir=$(resolve_node_assets_dir "$node_dir") || return 1
+    local attempt=0
+    while (( attempt < 30 )); do
+        if PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$assets_dir" "$runtime_dir" <<'PY' >/dev/null 2>&1
+from pathlib import Path
+import sys
+from modules.geodata_refresh import GeodataRefreshError, check_hot_reload_ready, read_node_internal_config
+
+cfg = read_node_internal_config(Path(sys.argv[2]))
+check_hot_reload_ready(Path(sys.argv[1]), cfg)
+PY
+        then
+            break
+        fi
+        sleep 1
+        attempt=$(( attempt + 1 ))
+    done
+    install_local_geodata_refresh_timer "$node_dir" "${GOWAVE_SYSTEMD_DIR:-/etc/systemd/system}" \
+        "${GOWAVE_GEODATA_LIB_DIR:-/usr/local/lib/gowave-node}" \
+        "${GOWAVE_NODE_GEODATA_STATE_DIR:-/var/lib/gowave-node/geodata-refresh}" \
+        "$runtime_dir"
+}
+
+record_local_node_server_routing_after_install() {
+    local state_file="${1:-$STATE_FILE}"
+    local node_dir="${2:-${GOWAVE_NODE_INSTALL_DIR:-/opt/gowave-node}}"
+    [[ -f "$state_file" ]] || return 0
+    local assets_dir=""
+    assets_dir=$(resolve_node_assets_dir "$node_dir" 2>/dev/null) || assets_dir="$node_dir"
+    local planned_preset="${GOWAVE_SERVER_ROUTING_PRESET:-${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-off}}"
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$state_file" "$assets_dir" "$planned_preset" <<'PY'
+import json
+from pathlib import Path
+import sys
+from modules.api_client import (
+    atomic_write_state,
+    build_server_routing_state_entry,
+    get_server_routing_map,
+    set_node_server_routing,
+)
+
+state_path, assets_dir_s, planned = sys.argv[1:4]
+if planned not in ("off", "RU", "CN", "IR"):
+    planned = "off"
+with open(state_path, encoding="utf-8") as handle:
+    state = json.load(handle)
+if not isinstance(state, dict):
+    raise SystemExit(0)
+sr = get_server_routing_map(state)
+local_uuid = str(state.get("localNodeUuid") or "")
+profile_uuid = str(state.get("profileUuid") or "")
+if not local_uuid or not profile_uuid:
+    raise SystemExit(0)
+if local_uuid in sr:
+    raise SystemExit(0)
+manifest = {}
+manifest_path = Path(assets_dir_s) / "geodata-manifest.json"
+if manifest_path.is_file() and not manifest_path.is_symlink():
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(manifest, dict):
+            manifest = {}
+    except (OSError, ValueError):
+        manifest = {}
+entry = build_server_routing_state_entry(
+    {"preset": planned},
+    profile_uuid,
+    geodata_source=str(manifest.get("source") or ""),
+    geodata_release=str(manifest.get("release") or ""),
+    geodata_published_at=str(manifest.get("publishedAt") or ""),
+    geosite_sha256=str(manifest.get("geositeSha256") or ""),
+    geoip_sha256=str(manifest.get("geoipSha256") or ""),
+)
+set_node_server_routing(state, local_uuid, entry)
+atomic_write_state(state, state_path)
+PY
+}
+
+cleanup_removed_node_server_routing() {
+    local state_file="${1:-$STATE_FILE}"
+    local target_ip="${2:-}"
+    [[ -f "$state_file" && -n "$target_ip" && "$target_ip" != "127.0.0.1" ]] || return 0
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$state_file" "$target_ip" <<'PY'
+import json
+import sys
+from modules.api_client import atomic_write_state
+
+state_path, target_ip = sys.argv[1:3]
+with open(state_path, encoding="utf-8") as handle:
+    state = json.load(handle)
+if not isinstance(state, dict):
+    raise SystemExit(0)
+nodes = state.get("nodes") or []
+removed_uuids = {
+    str(n.get("uuid"))
+    for n in nodes
+    if isinstance(n, dict) and str(n.get("address") or "") == target_ip and n.get("uuid")
+}
+if not removed_uuids:
+    raise SystemExit(0)
+remaining = [n for n in nodes if not (isinstance(n, dict) and str(n.get("address") or "") == target_ip)]
+changed = remaining != nodes
+state["nodes"] = remaining
+sr = state.get("serverRouting")
+if isinstance(sr, dict):
+    for uid in removed_uuids:
+        if uid in sr:
+            sr.pop(uid, None)
+            changed = True
+    if not sr:
+        state.pop("serverRouting", None)
+if changed:
+    atomic_write_state(state, state_path)
+PY
+}
+
+converge_node_standard_profile() {
+    local mode="$1"
+    local name="$2"
+    local host_ip="$3"
+    local ssh_port="$4"
+    local ssh_user="$5"
+    local admin_user="$6"
+    local state_file="$7"
+    local known_hosts="$8"
+    local ssh_key="${9:-}"
+    local is_local="${10:-0}"
+
+    local admin_pass=""
+    if [[ -r "$CREDENTIALS_FILE" ]]; then
+        admin_pass=$(grep -s '^ADMIN_PASSWORD=' "$CREDENTIALS_FILE" | cut -d= -f2- || true)
+    fi
+    if [[ -z "$admin_pass" ]]; then
+        echo "Error: Panel admin password is missing from $CREDENTIALS_FILE; cannot converge node '$name'." >&2
+        return 1
+    fi
+
+    local workdir
+    workdir=$(mktemp -d "/tmp/gowave-node-converge-XXXXXX") || return 1
+    track_temp_dir "$workdir"
+    chmod 0700 "$workdir"
+
+    if ! GOWAVE_NODE_SERVER_ROUTING_PRESET="${GOWAVE_NODE_SERVER_ROUTING_PRESET:-}" \
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$state_file" "$name" "$admin_user" "$mode" \
+        "$workdir/before.json" "$workdir/candidate.json" "$workdir/meta.env" \
+        3<<< "$admin_pass" <<'PY'
+import json
+import os
+import sys
+
+state_path, node_name, admin_user, mode, before_out, candidate_out, meta_out = sys.argv[1:8]
+admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
+
+from modules.api_client import GoWaveClient, get_node_server_routing, get_server_routing_map, normalize_server_routing_policy
+from modules.server_routing_runtime import (
+    ServerRoutingRuntimeError,
+    check_profile_shared_with_other_nodes,
+    migrate_managed_profile_to_standard,
+)
+
+with open(state_path, encoding="utf-8") as handle:
+    state = json.load(handle)
+sr_map = get_server_routing_map(state)
+
+matched = None
+for item in state.get("nodes") or []:
+    if isinstance(item, dict) and item.get("name") == node_name:
+        matched = item
+        break
+if matched is None:
+    raise SystemExit(f"Error: node '{node_name}' was not found in {state_path}")
+
+node_uuid = str(matched.get("uuid") or state.get("localNodeUuid") or "")
+profile_uuid = str(matched.get("profileUuid") or state.get("profileUuid") or "")
+if not node_uuid or not profile_uuid:
+    raise SystemExit(f"Error: node '{node_name}' in {state_path} is missing uuid or profileUuid")
+
+planned_preset = (os.environ.get("GOWAVE_NODE_SERVER_ROUTING_PRESET") or "").strip()
+if mode == "add" and node_uuid not in sr_map:
+    eff_preset = planned_preset if planned_preset in ("off", "RU", "CN", "IR") else "off"
+    policy_entry = normalize_server_routing_policy({"preset": eff_preset})
+else:
+    policy_entry = get_node_server_routing(state, node_uuid)
+if policy_entry is None:
+    policy_entry = normalize_server_routing_policy({"preset": "off"})
+preset = str(policy_entry.get("preset") or "off")
+
+client = GoWaveClient("http://127.0.0.1:3000")
+client.login(admin_user, admin_password)
+
+check_profile_shared_with_other_nodes(client, profile_uuid, node_uuid)
+profile = client.get_config_profile(profile_uuid)
+candidate = migrate_managed_profile_to_standard(profile["config"], policy_entry=policy_entry)
+
+with open(before_out, "w", encoding="utf-8") as handle:
+    json.dump({"name": profile["name"], "config": profile["config"]}, handle)
+with open(candidate_out, "w", encoding="utf-8") as handle:
+    json.dump(candidate, handle, indent=2)
+with open(meta_out, "w", encoding="utf-8") as handle:
+    handle.write(f"CONVERGE_NODE_UUID={node_uuid}\n")
+    handle.write(f"CONVERGE_PROFILE_UUID={profile_uuid}\n")
+    handle.write(f"CONVERGE_PROFILE_NAME={profile['name']}\n")
+    handle.write(f"CONVERGE_PRESET={preset}\n")
+PY
+    then
+        release_temp_dir "$workdir"
+        return 1
+    fi
+
+    local CONVERGE_NODE_UUID="" CONVERGE_PROFILE_UUID="" CONVERGE_PROFILE_NAME="" CONVERGE_PRESET="off"
+    while IFS='=' read -r k v; do
+        case "$k" in
+            CONVERGE_NODE_UUID) CONVERGE_NODE_UUID="$v" ;;
+            CONVERGE_PROFILE_UUID) CONVERGE_PROFILE_UUID="$v" ;;
+            CONVERGE_PROFILE_NAME) CONVERGE_PROFILE_NAME="$v" ;;
+            CONVERGE_PRESET) CONVERGE_PRESET="$v" ;;
+        esac
+    done < "$workdir/meta.env"
+
+    if (( is_local == 1 )); then
+        if ! verify_local_node_candidate_config "$workdir/candidate.json" "$CONVERGE_PRESET" "${GOWAVE_NODE_INSTALL_DIR:-/opt/gowave-node}" 1; then
+            echo "Error: local target-node candidate verification failed for '$name'; Panel profile was not modified." >&2
+            release_temp_dir "$workdir"
+            return 1
+        fi
+    else
+        if ! GOWAVE_SSH_KEY="$ssh_key" SSH_KNOWN_HOSTS="$known_hosts" \
+            "$SCRIPT_DIR/gowave-node-auto.sh" remote_verify_candidate "$host_ip" "$ssh_port" "$ssh_user" "$CONVERGE_PRESET" 1 < "$workdir/candidate.json"; then
+            echo "Error: remote target-node candidate verification failed for '$name'; Panel profile was not modified." >&2
+            release_temp_dir "$workdir"
+            return 1
+        fi
+    fi
+
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$admin_user" "$CONVERGE_PROFILE_UUID" "$CONVERGE_PROFILE_NAME" "$workdir/candidate.json" \
+        3<<< "$admin_pass" <<'PY'
+import json
+import os
+import sys
+from modules.api_client import GoWaveClient
+
+admin_user, profile_uuid, profile_name, candidate_path = sys.argv[1:5]
+admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
+with open(candidate_path, encoding="utf-8") as handle:
+    candidate = json.load(handle)
+client = GoWaveClient("http://127.0.0.1:3000")
+client.login(admin_user, admin_password)
+client.patch_config_profile(profile_uuid, profile_name, candidate)
+PY
+    then
+        echo "Error: Panel profile PATCH failed during $mode convergence for '$name'." >&2
+        release_temp_dir "$workdir"
+        return 1
+    fi
+
+    local readback_ok=1
+    if (( is_local == 1 )); then
+        if ! verify_local_node_runtime_readback "$workdir/candidate.json" 60 "${GOWAVE_NODE_RUNTIME_DIR:-/run/gowave-node}"; then
+            readback_ok=0
+        fi
+    else
+        if ! GOWAVE_SSH_KEY="$ssh_key" SSH_KNOWN_HOSTS="$known_hosts" \
+            "$SCRIPT_DIR/gowave-node-auto.sh" remote_readback_config "$host_ip" "$ssh_port" "$ssh_user" 60 < "$workdir/candidate.json"; then
+            readback_ok=0
+        fi
+    fi
+
+    if (( readback_ok == 0 )); then
+        echo "Error: runtime readback failed after PATCH for '$name'; restoring pre-PATCH profile snapshot..." >&2
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+            "$admin_user" "$CONVERGE_PROFILE_UUID" "$workdir/before.json" \
+            3<<< "$admin_pass" <<'PY' || true
+import json
+import os
+import sys
+from modules.api_client import GoWaveClient
+
+admin_user, profile_uuid, before_path = sys.argv[1:4]
+admin_password = os.fdopen(3, "r", encoding="utf-8").read().rstrip("\n")
+with open(before_path, encoding="utf-8") as handle:
+    before = json.load(handle)
+client = GoWaveClient("http://127.0.0.1:3000")
+client.login(admin_user, admin_password)
+client.patch_config_profile(profile_uuid, before["name"], before["config"])
+PY
+        release_temp_dir "$workdir"
+        return 1
+    fi
+
+    if (( is_local == 1 )); then
+        if ! install_local_geodata_refresh_timer "${GOWAVE_NODE_INSTALL_DIR:-/opt/gowave-node}" \
+            "${GOWAVE_SYSTEMD_DIR:-/etc/systemd/system}" \
+            "${GOWAVE_GEODATA_LIB_DIR:-/usr/local/lib/gowave-node}" \
+            "${GOWAVE_NODE_GEODATA_STATE_DIR:-/var/lib/gowave-node/geodata-refresh}" \
+            "${GOWAVE_NODE_RUNTIME_DIR:-/run/gowave-node}"; then
+            release_temp_dir "$workdir"
+            return 1
+        fi
+    else
+        if ! GOWAVE_SSH_KEY="$ssh_key" SSH_KNOWN_HOSTS="$known_hosts" \
+            "$SCRIPT_DIR/gowave-node-auto.sh" remote_manage_timer install "$host_ip" "$ssh_port" "$ssh_user"; then
+            release_temp_dir "$workdir"
+            return 1
+        fi
+    fi
+
+    local local_manifest_dir=""
+    if (( is_local == 1 )); then
+        local_manifest_dir=$(resolve_node_assets_dir "${GOWAVE_NODE_INSTALL_DIR:-/opt/gowave-node}" 2>/dev/null) || local_manifest_dir="${GOWAVE_NODE_INSTALL_DIR:-/opt/gowave-node}"
+    fi
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+        "$state_file" "$CONVERGE_NODE_UUID" "$CONVERGE_PROFILE_UUID" "$CONVERGE_PRESET" "$local_manifest_dir" <<'PY'
+import json
+from pathlib import Path
+import sys
+from modules.api_client import (
+    atomic_write_state,
+    build_server_routing_state_entry,
+    get_server_routing_map,
+    normalize_server_routing_policy,
+    set_node_server_routing,
+)
+
+state_path, node_uuid, profile_uuid, preset, manifest_dir_s = sys.argv[1:6]
+with open(state_path, encoding="utf-8") as handle:
+    state = json.load(handle)
+sr = get_server_routing_map(state)
+cur = sr.get(node_uuid)
+policy = cur if cur is not None else normalize_server_routing_policy({"preset": preset})
+manifest = {}
+if manifest_dir_s:
+    manifest_path = Path(manifest_dir_s) / "geodata-manifest.json"
+    if manifest_path.is_file() and not manifest_path.is_symlink():
+        try:
+            manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if not isinstance(manifest, dict):
+                manifest = {}
+        except (OSError, ValueError):
+            manifest = {}
+entry = build_server_routing_state_entry(
+    policy,
+    profile_uuid,
+    geodata_source=str(manifest.get("source") or (cur or {}).get("geodataSource") or ""),
+    geodata_release=str(manifest.get("release") or (cur or {}).get("geodataRelease") or ""),
+    geodata_published_at=str(manifest.get("publishedAt") or (cur or {}).get("geodataPublishedAt") or ""),
+    geosite_sha256=str(manifest.get("geositeSha256") or (cur or {}).get("geositeSha256") or ""),
+    geoip_sha256=str(manifest.get("geoipSha256") or (cur or {}).get("geoipSha256") or ""),
+)
+set_node_server_routing(state, node_uuid, entry)
+atomic_write_state(state, state_path)
+PY
+    then
+        release_temp_dir "$workdir"
+        return 1
+    fi
+
+    release_temp_dir "$workdir"
+    return 0
+}
+
 finalize_failed_node_add() {
     local name="$1"
     local ip="$2"
@@ -1803,6 +2288,7 @@ cmd_node() {
                 echo "Every input may also come from GOWAVE_NODE_NAME, GOWAVE_NODE_IP, GOWAVE_NODE_DOMAIN, GOWAVE_REALITY_DOMAIN, GOWAVE_SSH_USER, GOWAVE_SSH_PORT and GOWAVE_VISION_DOMAIN." >&2
                 return 1
             fi
+            require_no_incomplete_journal "$JOURNAL_FILE" || return 1
             resolve_node_inputs \
                 "${positional_args[0]:-}" "${positional_args[1]:-}" "${positional_args[2]:-}" \
                 "${positional_args[3]:-}" "${positional_args[4]:-}" "${positional_args[5]:-}" \
@@ -2035,6 +2521,7 @@ raw_config = client.compile_config_profile(
     panel_domain=node_domain,
     primary_cert_dir=node_primary_cert_dir,
     include_hysteria2=True,
+    include_ads_block=False,
 )
 profile = client.provision_config_profile(f"GoWave Node {name} Profile", raw_config)
 profile_uuid = profile["profile_uuid"]
@@ -2164,6 +2651,13 @@ sys.exit(0 if rollback_provisioning('$JOURNAL_FILE', '$STATE_FILE', '$CREDENTIAL
                 return 1
             fi
 
+            if ! converge_node_standard_profile add "$name" "$ip" "$ssh_port" "$ssh_user" "$admin_user" "$STATE_FILE" "$known_hosts" "${GOWAVE_SSH_KEY:-}" 0; then
+                echo "Remote Node Phase-2 standard profile activation failed; rolling back Node host configuration and Panel API entities." >&2
+                finalize_failed_node_add "$name" "$ip" "$ssh_port" \
+                    "$node_domain" "$reality_domain" "$ssh_user" "$acme_tx_id" || true
+                return 1
+            fi
+
             # 5. Commit transaction. If the durable commit record fails after
             # remote deployment succeeded, compensate both remote and API state.
             if ! python3 -c "
@@ -2267,6 +2761,7 @@ except ValueError:
                 return 2
             fi
             require_root "gowave-auto.sh node $subcmd" || return 1
+            require_no_incomplete_journal "$JOURNAL_FILE" || return 1
             local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
             local panel_ip panel_ipv6
             panel_ip=$(resolve_panel_ipv4) || return 1
@@ -2275,7 +2770,8 @@ except ValueError:
             PANEL_IP="$panel_ip" PANEL_IPV6="$panel_ipv6" NODE_PORT="$node_port" SSH_KNOWN_HOSTS="$known_hosts" \
                 VISION_DOMAIN="$vision_domain" \
                 GOWAVE_NODE_LEASE_TOKEN="${GOWAVE_NODE_LEASE_TOKEN:-}" \
-                "$SCRIPT_DIR/gowave-node-auto.sh" remote_rollback "$ip" "$ssh_port" "$node_domain" "$reality_domain" "$ssh_user"
+                "$SCRIPT_DIR/gowave-node-auto.sh" remote_rollback "$ip" "$ssh_port" "$node_domain" "$reality_domain" "$ssh_user" || return 1
+            cleanup_removed_node_server_routing "$STATE_FILE" "$ip"
             ;;
         reapply)
             local name="${1:-}"
@@ -2284,6 +2780,7 @@ except ValueError:
 
             require_root "gowave-auto.sh node reapply" || return 1
             acquire_lock
+            require_no_incomplete_journal "$JOURNAL_FILE" || return 1
             if [[ -z "$name" ]]; then
                 echo "Usage: gowave-auto.sh node reapply <node-name> [ssh-user] [ssh-port]" >&2
                 return 1
@@ -2310,19 +2807,31 @@ import json
 import sys
 
 state_path, name = sys.argv[1:]
-nodes = json.load(open(state_path, encoding="utf-8")).get("nodes", [])
+state_doc = json.load(open(state_path, encoding="utf-8"))
+nodes = state_doc.get("nodes", [])
 matches = [item for item in nodes if isinstance(item, dict) and item.get("name") == name]
 if not matches:
     raise SystemExit(f"Node name is not registered in state.json: {name}")
 node = matches[0]
+is_local = (
+    str(node.get("address") or "") == "127.0.0.1"
+    or (state_doc.get("localNodeUuid") and str(node.get("uuid") or "") == str(state_doc.get("localNodeUuid")))
+)
+node_domain = node.get("nodeDomain") or (state_doc.get("panelDomain") if is_local else "")
+reality_domain = node.get("realityDomain") or (state_doc.get("realityDomain") if is_local else "")
+node_payload = dict(node)
+if is_local:
+    node_payload.setdefault("nodeDomain", node_domain)
+    node_payload.setdefault("realityDomain", reality_domain)
 for field in ("address", "port", "nodeDomain", "realityDomain"):
-    if not node.get(field):
+    if not node_payload.get(field):
         raise SystemExit(f"state.json node '{name}' is missing {field}.")
-print(f"address={node['address']}")
-print(f"port={node['port']}")
-print(f"node_domain={node['nodeDomain']}")
-print(f"reality_domain={node['realityDomain']}")
-print(f"vision_domain={node.get('visionDomain') or ''}")
+print(f"address={node_payload['address']}")
+print(f"port={node_payload['port']}")
+print(f"node_domain={node_payload['nodeDomain']}")
+print(f"reality_domain={node_payload['realityDomain']}")
+print(f"vision_domain={node_payload.get('visionDomain') or ''}")
+print(f"is_local={'1' if is_local else '0'}")
 PY
             ); then
                 echo "Error: cannot re-apply Node '$name': $identity_text" >&2
@@ -2330,7 +2839,7 @@ PY
             fi
             # Read by label: a name may legitimately be empty (a Node without
             # Vision), and command substitution drops trailing empty lines.
-            local ip="" node_port="" node_domain="" reality_domain="" vision_domain=""
+            local ip="" node_port="" node_domain="" reality_domain="" vision_domain="" is_local="0"
             while IFS='=' read -r key value; do
                 case "$key" in
                     address) ip="$value" ;;
@@ -2338,6 +2847,7 @@ PY
                     node_domain) node_domain="$value" ;;
                     reality_domain) reality_domain="$value" ;;
                     vision_domain) vision_domain="$value" ;;
+                    is_local) is_local="$value" ;;
                 esac
             done <<< "$identity_text"
             if [[ -z "$ip" || -z "$node_port" || -z "$node_domain" || -z "$reality_domain" ]]; then
@@ -2347,6 +2857,23 @@ PY
             if [[ ! "$node_port" =~ ^[0-9]+$ ]] || (( node_port < 1 || node_port > 65535 )); then
                 echo "Error: state.json node '$name' carries an invalid port: $node_port" >&2
                 return 1
+            fi
+
+            if (( is_local == 1 )); then
+                local migrate_local_rc=0
+                node_confirm_edge_migration "$name" "$node_domain" "$reality_domain" \
+                    "$vision_domain" "$node_port" || migrate_local_rc=$?
+                if (( migrate_local_rc == 3 )); then
+                    return 0
+                elif (( migrate_local_rc != 0 )); then
+                    return "$migrate_local_rc"
+                fi
+                echo "Re-applying standard profile and geodata on local Node '$name'..."
+                converge_node_standard_profile reapply "$name" "$ip" "$ssh_port" "$ssh_user" \
+                    "$(panel_admin_user)" "$STATE_FILE" "${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}" \
+                    "${GOWAVE_SSH_KEY:-}" 1 || return 1
+                echo "Local Node '$name' re-applied."
+                return 0
             fi
 
             local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
@@ -2414,6 +2941,11 @@ PY
                 echo "Error: re-applying Node '$name' failed; its Panel registration is unchanged." >&2
                 return 1
             fi
+            if ! converge_node_standard_profile reapply "$name" "$ip" "$ssh_port" "$ssh_user" \
+                "$(panel_admin_user)" "$STATE_FILE" "$known_hosts" "${GOWAVE_SSH_KEY:-}" 0; then
+                echo "Error: standard profile convergence failed during re-apply of Node '$name'." >&2
+                return 1
+            fi
             if ! ACME_TX_ID="$acme_tx_id" SSH_KNOWN_HOSTS="$known_hosts" \
                 GOWAVE_NODE_LEASE_TOKEN="${GOWAVE_NODE_LEASE_TOKEN:-}" \
                 "$SCRIPT_DIR/gowave-node-auto.sh" remote_finalize "$ip" "$ssh_port" "$ssh_user"; then
@@ -2427,9 +2959,421 @@ PY
     esac
 }
 
+cmd_routing() {
+    local parsed_json=""
+    local parse_rc=0
+    parsed_json=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli parse-args "$@") || parse_rc=$?
+    if (( parse_rc != 0 )); then
+        return "$parse_rc"
+    fi
+
+    local subcmd="" node_sel="" preset="" rules_file="" ssh_user="root" ssh_port="22" ssh_key="" release_tag="" yes_flag="0"
+    while IFS=$'\t' read -r key val; do
+        case "$key" in
+            subcommand) subcmd="$val" ;;
+            node) node_sel="$val" ;;
+            preset) preset="$val" ;;
+            rules_file) rules_file="$val" ;;
+            ssh_user) ssh_user="$val" ;;
+            ssh_port) ssh_port="$val" ;;
+            ssh_key) ssh_key="$val" ;;
+            release) release_tag="$val" ;;
+            yes) yes_flag="$val" ;;
+        esac
+    done < <(python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+for k in ("subcommand", "node", "preset", "rules_file", "ssh_user", "ssh_port", "ssh_key", "release"):
+    v = d.get(k)
+    print(k + "\t" + ("" if v is None else str(v)))
+print("yes\t" + ("1" if d.get("yes") else "0"))
+' <<< "$parsed_json")
+
+    if [[ "$subcmd" == "status" ]]; then
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli status \
+            "$STATE_FILE" "$JOURNAL_FILE" \
+            "${GOWAVE_NODE_INSTALL_DIR:-/opt/gowave-node}" \
+            "${GOWAVE_NODE_RUNTIME_DIR:-/run/gowave-node}" \
+            "${GOWAVE_NODE_GEODATA_STATE_DIR:-/var/lib/gowave-node/geodata-refresh}" \
+            "${@:2}"
+        return $?
+    fi
+
+    require_root "gowave-auto.sh routing $subcmd" || return 1
+    acquire_lock
+    require_no_incomplete_journal "$JOURNAL_FILE" || return 1
+
+    if [[ -n "$ssh_key" && ( -L "$ssh_key" || ! -f "$ssh_key" ) ]]; then
+        echo "Error: SSH key path is missing or unsafe: $ssh_key" >&2
+        return 1
+    fi
+
+    local known_hosts="${SSH_KNOWN_HOSTS:-/root/.ssh/known_hosts}"
+    local node_dir="${GOWAVE_NODE_INSTALL_DIR:-/opt/gowave-node}"
+    local runtime_dir="${GOWAVE_NODE_RUNTIME_DIR:-/run/gowave-node}"
+    local geodata_state_dir="${GOWAVE_NODE_GEODATA_STATE_DIR:-/var/lib/gowave-node/geodata-refresh}"
+
+    if [[ "$subcmd" == "refresh-data" ]]; then
+        local resolved_json="" node_uuid="" node_name="" node_addr="" is_local="0"
+        if ! resolved_json=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli resolve-node "$STATE_FILE" "$node_sel"); then
+            return 1
+        fi
+        while IFS=$'\t' read -r key val; do
+            case "$key" in
+                uuid) node_uuid="$val" ;;
+                name) node_name="$val" ;;
+                address) node_addr="$val" ;;
+                isLocal) is_local="$val" ;;
+            esac
+        done < <(python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+for k in ("uuid", "name", "address"):
+    print(k + "\t" + str(d.get(k) or ""))
+print("isLocal\t" + ("1" if d.get("isLocal") else "0"))
+' <<< "$resolved_json")
+
+        printf '%s\n' "$(t routing.warn.refresh_classification)" >&2
+        if [[ -t 0 ]] && (( yes_flag == 0 )); then
+            local ans=""
+            read -r -p "Proceed with geodata refresh for '$node_name'? [y/N]: " ans
+            if [[ "${ans,,}" != "y" && "${ans,,}" != "yes" ]]; then
+                echo "Geodata refresh cancelled."
+                return 0
+            fi
+        fi
+
+        local refresh_out="" refresh_rc=0
+        if (( is_local == 1 )); then
+            local exec_py="/usr/local/lib/gowave-node/geodata_refresh.py"
+            if [[ ! -f "$exec_py" ]]; then
+                echo "Error: node lacks managed geodata refresh executor ($exec_py); run 'node reapply' first." >&2
+                return 1
+            fi
+            local -a refresh_cmd=(
+                python3 "$exec_py" refresh --mode manual
+                --assets-dir "$node_dir"
+                --runtime-dir "$runtime_dir"
+                --state-dir "$geodata_state_dir"
+                --lock-file "${GOWAVE_NODE_GEODATA_LOCK_FILE:-/var/lib/gowave-node/geodata-refresh/geodata.lock}"
+                --core-bin "$node_dir/rw-core"
+                --node-bin "$node_dir/gowave-node"
+                --json
+            )
+            if [[ -n "$release_tag" ]]; then
+                refresh_cmd+=(--release "$release_tag")
+            fi
+            refresh_out=$("${refresh_cmd[@]}") || refresh_rc=$?
+        else
+            refresh_out=$(
+                GOWAVE_SSH_KEY="$ssh_key" SSH_KNOWN_HOSTS="$known_hosts" \
+                "$SCRIPT_DIR/gowave-node-auto.sh" remote_refresh_geodata \
+                    "$node_addr" "$ssh_port" "$ssh_user" "$release_tag"
+            ) || refresh_rc=$?
+        fi
+        printf '%s\n' "$refresh_out"
+        if (( refresh_rc != 0 )); then
+            return 1
+        fi
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli record-refresh \
+            "$STATE_FILE" "$node_uuid" "$refresh_out" || return 1
+        return 0
+    fi
+
+    local admin_pass=""
+    if [[ -r "$CREDENTIALS_FILE" ]]; then
+        admin_pass=$(grep -s '^ADMIN_PASSWORD=' "$CREDENTIALS_FILE" | cut -d= -f2- || true)
+    fi
+    if [[ -z "$admin_pass" ]]; then
+        echo "Error: Panel admin password is missing from $CREDENTIALS_FILE." >&2
+        return 1
+    fi
+
+    if [[ "$subcmd" == "set" && "${preset^^}" != "OFF" ]]; then
+        printf '%s\n' "$(t routing.warn.sni_spoof)" >&2
+        if [[ -t 0 ]] && (( yes_flag == 0 )); then
+            local ans=""
+            read -r -p "Apply server routing preset '$preset' to '$node_sel'? [y/N]: " ans
+            if [[ "${ans,,}" != "y" && "${ans,,}" != "yes" ]]; then
+                echo "Server routing change cancelled."
+                return 0
+            fi
+        fi
+    fi
+
+    local workdir
+    workdir=$(mktemp -d "/tmp/gowave-routing-op-XXXXXX") || return 1
+    track_temp_dir "$workdir"
+    chmod 0700 "$workdir"
+
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli prepare \
+        "$subcmd" "$STATE_FILE" "$JOURNAL_FILE" "$CREDENTIALS_FILE" "$RECOVERY_DIR" "$workdir" \
+        "$node_sel" "${preset:-off}" "$rules_file" 3<<< "$admin_pass"; then
+        release_temp_dir "$workdir"
+        return 1
+    fi
+
+    local meta_is_local="0" meta_addr="" meta_preset="off" meta_name=""
+    while IFS=$'\t' read -r key val; do
+        case "$key" in
+            isLocal) meta_is_local="$val" ;;
+            address) meta_addr="$val" ;;
+            preset) meta_preset="$val" ;;
+            nodeName) meta_name="$val" ;;
+        esac
+    done < <(python3 - "$workdir/meta.json" <<'PY'
+import json, sys
+m = json.load(open(sys.argv[1], encoding="utf-8"))
+print("isLocal\t" + ("1" if m.get("isLocal") else "0"))
+print("address\t" + str(m.get("address") or ""))
+print("preset\t" + str(m.get("preset") or "off"))
+print("nodeName\t" + str(m.get("nodeName") or ""))
+PY
+    )
+
+    if (( meta_is_local == 1 )); then
+        if ! verify_local_node_candidate_config "$workdir/candidate.json" "$meta_preset" "$node_dir" 0; then
+            PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli abort-prepared "$JOURNAL_FILE" || true
+            release_temp_dir "$workdir"
+            return 1
+        fi
+    else
+        if ! GOWAVE_SSH_KEY="$ssh_key" SSH_KNOWN_HOSTS="$known_hosts" \
+            "$SCRIPT_DIR/gowave-node-auto.sh" remote_verify_candidate "$meta_addr" "$ssh_port" "$ssh_user" "$meta_preset" 0 < "$workdir/candidate.json"; then
+            PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli abort-prepared "$JOURNAL_FILE" || true
+            release_temp_dir "$workdir"
+            return 1
+        fi
+    fi
+
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli set-journal-state \
+        "$JOURNAL_FILE" "SERVER_ROUTING_APPLYING" || { release_temp_dir "$workdir"; return 1; }
+
+    if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli patch-profile \
+        "$workdir/meta.json" "$workdir/candidate.json" 3<<< "$admin_pass"; then
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli rollback \
+            "$JOURNAL_FILE" "$STATE_FILE" "$CREDENTIALS_FILE" "$SCRIPT_DIR/gowave-node-auto.sh" \
+            "$meta_addr" "$ssh_port" "$ssh_user" "$known_hosts" "$ssh_key" "$runtime_dir" "$node_dir" || true
+        release_temp_dir "$workdir"
+        return 1
+    fi
+
+    if [[ "${GOWAVE_SERVER_ROUTING_FAULT_AFTER_PATCH:-0}" == "1" ]]; then
+        echo "Simulated fault after PATCH before state commit." >&2
+        release_temp_dir "$workdir"
+        return 1
+    fi
+
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli set-journal-state \
+        "$JOURNAL_FILE" "SERVER_ROUTING_VERIFYING" || true
+
+    local readback_ok=1
+    if (( meta_is_local == 1 )); then
+        if ! verify_local_node_runtime_readback "$workdir/candidate.json" 60 "$runtime_dir"; then
+            readback_ok=0
+        fi
+    else
+        if ! GOWAVE_SSH_KEY="$ssh_key" SSH_KNOWN_HOSTS="$known_hosts" \
+            "$SCRIPT_DIR/gowave-node-auto.sh" remote_readback_config "$meta_addr" "$ssh_port" "$ssh_user" 60 < "$workdir/candidate.json"; then
+            readback_ok=0
+        fi
+    fi
+
+    if (( readback_ok == 0 )); then
+        echo "Error: runtime readback verification failed for '$meta_name'; initiating server routing rollback..." >&2
+        PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli rollback \
+            "$JOURNAL_FILE" "$STATE_FILE" "$CREDENTIALS_FILE" "$SCRIPT_DIR/gowave-node-auto.sh" \
+            "$meta_addr" "$ssh_port" "$ssh_user" "$known_hosts" "$ssh_key" "$runtime_dir" "$node_dir" || true
+        release_temp_dir "$workdir"
+        return 1
+    fi
+
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli commit \
+        "$STATE_FILE" "$JOURNAL_FILE" "$workdir/meta.json" "$workdir/next_policy.json" "$node_dir" || {
+        release_temp_dir "$workdir"
+        return 1
+    }
+    echo "Server routing ($subcmd) verified and committed for Node '$meta_name' (standard ads block retained; policy ready for Cascade if configured)."
+    release_temp_dir "$workdir"
+    return 0
+}
+
+_menu_routing_run_with_ssh_bootstrap() {
+    local host="$1" port="$2"
+    shift 2
+    local -a routing_args=("$@")
+    local scanned="" expected="" password_file="" rc=0
+    local cleanup_temp=""
+
+    cleanup_temp() {
+        ssh_bootstrap_stop_agent
+        if [[ -n "${GOWAVE_SSH_TEMP_ROOT:-}" ]] && declare -F release_temp_dir >/dev/null 2>&1; then
+            release_temp_dir "$GOWAVE_SSH_TEMP_ROOT"
+            GOWAVE_SSH_TEMP_ROOT=""
+            GOWAVE_SSH_KEY=""
+            GOWAVE_SSH_KNOWN_HOSTS=""
+            GOWAVE_SSH_MARKER=""
+            GOWAVE_SSH_TIMER_ID=""
+        fi
+    }
+
+    ssh_bootstrap_prepare_key || {
+        printf '%s\n' "$(tf wizard.ssh.failed "$host")" >&2
+        return 1
+    }
+    if ! scanned=$(ssh_bootstrap_scan "$host" "$port"); then
+        printf '%s\n' "$(tf wizard.ssh.scan_failed "$host")" >&2
+        cleanup_temp
+        return 1
+    fi
+    expected=$(printf '%s\n' "$scanned" | ssh_bootstrap_fingerprint)
+    if [[ -z "$expected" ]]; then
+        printf '%s\n' "$(tf wizard.ssh.scan_failed "$host")" >&2
+        cleanup_temp
+        return 1
+    fi
+    if ! ssh_bootstrap_confirm_fingerprint "$host" "$expected"; then
+        cleanup_temp
+        return 1
+    fi
+    ssh_bootstrap_pin_host_key "$scanned" "$host" "$port"
+    if ! password_file=$(ssh_bootstrap_prepare_password "$host"); then
+        cleanup_temp
+        return 1
+    fi
+    if ! ssh_bootstrap_authorise "$host" "$port" "$password_file"; then
+        cleanup_temp
+        return 1
+    fi
+    if ! ssh_bootstrap_start_agent; then
+        ssh_bootstrap_revoke "$host" "$port" "$password_file" || true
+        cleanup_temp
+        return 1
+    fi
+
+    SSH_KNOWN_HOSTS="$GOWAVE_SSH_KNOWN_HOSTS" \
+        cmd_routing "${routing_args[@]}" --yes --ssh-user root --ssh-port "$port" --ssh-key "$GOWAVE_SSH_KEY" || rc=$?
+
+    if ! ssh_bootstrap_revoke "$host" "$port" "$password_file"; then
+        rc=1
+    fi
+    cleanup_temp
+    return "$rc"
+}
+
+menu_routing_action() {
+    local r_action="" r_node="" r_preset="" r_rules="" r_rel=""
+    read -r -p "$(t menu.prompt.routing_action)" r_action
+    read -r -p "$(t menu.prompt.routing_node)" r_node
+    if [[ -z "$r_node" ]]; then
+        echo "Error: node selector is required." >&2
+        return 2
+    fi
+
+    local resolved_is_local="1" resolved_addr="" current_preset="off"
+    if [[ -r "$STATE_FILE" ]]; then
+        local resolved_json=""
+        if resolved_json=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_cli resolve-node "$STATE_FILE" "$r_node" 2>/dev/null); then
+            read -r resolved_is_local resolved_addr current_preset < <(
+                python3 - "$resolved_json" "$STATE_FILE" <<'PY'
+import json
+import sys
+
+node = json.loads(sys.argv[1])
+is_local = "1" if node.get("isLocal") else "0"
+addr = str(node.get("address") or "")
+preset = "off"
+try:
+    st = json.load(open(sys.argv[2], encoding="utf-8"))
+    sr = st.get("serverRouting") or {}
+    entry = sr.get(node.get("uuid") or "") or {}
+    if entry.get("preset") in ("off", "RU", "CN", "IR"):
+        preset = entry["preset"]
+except (OSError, ValueError):
+    pass
+print(f"{is_local}\t{addr}\t{preset}")
+PY
+            ) || true
+        fi
+    fi
+
+    local -a cmd_args=()
+    case "$r_action" in
+        status)
+            cmd_routing status "$r_node"
+            return $?
+            ;;
+        set)
+            cmd_routing status "$r_node" || true
+            r_preset=$(wizard_read_server_routing_preset "$r_node" "$current_preset") || return 1
+            read -r -p "$(t menu.prompt.routing_rules_file)" r_rules
+            wizard_server_routing_summary "$r_preset" "$r_node"
+            if ! wizard_read_yes_no "$(t menu.routing.confirm)" no; then
+                printf '%s\n' "$(t menu.routing.cancelled)"
+                return 0
+            fi
+            cmd_args=(set "$r_node" --preset "$r_preset")
+            if [[ -n "$r_rules" ]]; then
+                cmd_args+=(--rules-file "$r_rules")
+            fi
+            ;;
+        disable)
+            cmd_routing status "$r_node" || true
+            wizard_server_routing_summary "off" "$r_node"
+            if ! wizard_read_yes_no "$(t menu.routing.confirm)" no; then
+                printf '%s\n' "$(t menu.routing.cancelled)"
+                return 0
+            fi
+            cmd_args=(disable "$r_node")
+            ;;
+        refresh-data)
+            cmd_routing status "$r_node" || true
+            read -r -p "$(t menu.prompt.routing_release)" r_rel
+            printf '%s\n' "$(t routing.warn.refresh_classification)"
+            if ! wizard_read_yes_no "$(t menu.routing.confirm)" no; then
+                printf '%s\n' "$(t menu.routing.cancelled)"
+                return 0
+            fi
+            cmd_args=(refresh-data "$r_node")
+            if [[ -n "$r_rel" ]]; then
+                cmd_args+=(--release "$r_rel")
+            fi
+            ;;
+        *)
+            echo "Invalid routing action: $r_action" >&2
+            return 2
+            ;;
+    esac
+
+    if [[ "$resolved_is_local" == "0" && -n "$resolved_addr" ]]; then
+        if wizard_read_yes_no "$(t menu.routing.ssh_mode_prompt)" yes; then
+            local r_port=""
+            read -r -p "$(t menu.routing.ssh_port_prompt)" r_port
+            r_port="${r_port:-22}"
+            _menu_routing_run_with_ssh_bootstrap "$resolved_addr" "$r_port" "${cmd_args[@]}"
+            return $?
+        fi
+        local r_user="" r_port="" r_key=""
+        read -r -p "$(t menu.routing.ssh_user_prompt)" r_user
+        read -r -p "$(t menu.routing.ssh_port_prompt)" r_port
+        read -r -p "$(t menu.routing.ssh_key_prompt)" r_key
+        r_user="${r_user:-root}"
+        r_port="${r_port:-22}"
+        cmd_args+=(--yes --ssh-user "$r_user" --ssh-port "$r_port")
+        if [[ -n "$r_key" ]]; then
+            cmd_args+=(--ssh-key "$r_key")
+        fi
+        cmd_routing "${cmd_args[@]}"
+        return $?
+    fi
+
+    cmd_routing "${cmd_args[@]}" --yes
+}
+
 cmd_domain_change() {
     require_root "gowave-auto.sh domain-change" || return 1
     acquire_lock
+    require_no_incomplete_journal "$JOURNAL_FILE" || return 1
     local install_mode
     if ! install_mode=$(installation_mode_from_state); then
         # A state this release cannot read is a refusal, not a default: the mode
@@ -2620,6 +3564,20 @@ print(
 )
 PY
     then
+        if [[ -f "$JOURNAL_FILE" ]]; then
+            PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$JOURNAL_FILE" <<'PY' || true
+import sys, time
+from pathlib import Path
+from modules.recovery import load_journal_file, write_journal_atomically
+p = Path(sys.argv[1])
+data = load_journal_file(str(p))
+if isinstance(data, dict) and data.get("state") == "PREPARED":
+    data["state"] = "ROLLED_BACK"
+    data["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    data["error"] = "Panel records capture failed before mutation; nothing was changed"
+    write_journal_atomically(str(p), data)
+PY
+        fi
         echo "Error: the Panel records this rename must rewrite could not be captured; nothing was changed." >&2
         return 1
     fi
@@ -2872,6 +3830,7 @@ cmd_uninstall() {
     if [[ "$(id -u)" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
         systemctl stop --no-ask-password gowave-update.path gowave-update.service gowave.service gowave-node.service 2>/dev/null || true
         systemctl disable --no-ask-password gowave-update.path gowave-update.service gowave.service gowave-node.service gowave-recover.service gowave-recover-provision.service 2>/dev/null || true
+        remove_local_geodata_refresh_timer || true
         rm -f /etc/systemd/system/gowave-update.path \
               /etc/systemd/system/gowave-update.service \
               /etc/systemd/system/gowave.service \
@@ -3050,6 +4009,11 @@ wizard_add_node_to_panel() {
         node_vision=$(wizard_read_plan_hostname "$(t wizard.name.vision)" yes "$wdom $rdom") || return 1
     fi
     read -r -p "$(t menu.prompt.node_ip)" wip
+    local node_sr_preset=""
+    if [[ -t 0 ]]; then
+        node_sr_preset=$(wizard_read_server_routing_preset "$wdom" "off") || return 1
+        wizard_server_routing_summary "$node_sr_preset" "$wdom"
+    fi
 
     # The same temporary-access onboarding the install runs: the operator types
     # the Node's host-key fingerprint, the key is authorised with the password
@@ -3060,7 +4024,8 @@ wizard_add_node_to_panel() {
     # before this action and its state is untouched here. A registration the
     # Panel will not confirm is reported as what it is, never as a success.
     local record="" state="" first="" second="" add_rc=0 node_name=""
-    _wizard_onboard_record record "$wdom" "$rdom" "$node_vision" "" "$wip" \
+    GOWAVE_NODE_SERVER_ROUTING_PRESET="$node_sr_preset" \
+        _wizard_onboard_record record "$wdom" "$rdom" "$node_vision" "" "$wip" \
         "$panel_domain" || add_rc=$?
     # The name the onboarding asked for after the country; the domain only stands
     # in when nothing was asked (a skipped node has no name to report).
@@ -3149,6 +4114,7 @@ main_menu() {
     printf ' 7) %s\n' "$(t menu.option.restore)"
     printf ' 8) %s\n' "$(t menu.option.user_links)"
     printf ' 9) %s\n' "$(t menu.option.uninstall)"
+    printf ' r) %s\n' "$(t menu.option.server_routing)"
     printf ' 0) %s\n' "$(t menu.option.exit)"
     echo ""
     local choice
@@ -3181,6 +4147,7 @@ main_menu() {
             menu_action cmd_user_links "${uid:-default-user}"
             ;;
         9) menu_action cmd_uninstall ;;
+        r|R) menu_action menu_routing_action ;;
         0) exit 0 ;;
         *) echo "Invalid option." ;;
     esac
@@ -3192,7 +4159,7 @@ cmd_interactive() {
     local configured="${GOWAVE_WIZARD_LANG:-}"
     if [[ -z "$configured" || ! $(wizard_language_for "$configured" >/dev/null 2>&1; echo $?) -eq 0 ]]; then
         if [[ ! -t 0 ]]; then
-            printf 'Usage: gowave-auto.sh {status|health|install|node|channel|domain-change|backup|restore|uninstall|user links <id>|recover}\n' >&2
+            printf 'Usage: gowave-auto.sh {status|health|install|node|routing|channel|domain-change|backup|restore|uninstall|user links <id>|recover}\n' >&2
             return 2
         fi
     fi
@@ -3222,6 +4189,12 @@ else
         health) cmd_health ;;
         install) shift; cmd_install "$@" ;;
         node) shift; cmd_node "$@" ;;
+        routing)
+            shift
+            routing_rc=0
+            cmd_routing "$@" || routing_rc=$?
+            exit "$routing_rc"
+            ;;
         channel) shift; switch_channel "$@" ;;
         domain-change) shift; cmd_domain_change "$@" ;;
         backup) shift; "$SCRIPT_DIR/assets/backup/gowave-backup.sh" backup "$@" ;;
@@ -3254,7 +4227,7 @@ else
             esac
             ;;
         *)
-            echo "Usage: gowave-auto.sh {status|health|install|node|channel|domain-change|backup|restore|uninstall|user links <id>|recover}"
+            echo "Usage: gowave-auto.sh {status|health|install|node|routing|channel|domain-change|backup|restore|uninstall|user links <id>|recover}"
             exit 1
             ;;
     esac

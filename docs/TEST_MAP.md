@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 129 | 574 | 4482 |
-| `integration` | 2 | 8 | 115 |
+| `nonroot` | 129 | 574 | 4489 |
+| `integration` | 9 | 18 | 165 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **140** | **606** | **4697** |
+| **total** | **147** | **616** | **4754** |
 
 ## nonroot
 
@@ -67,7 +67,7 @@ there is no need to grep `tests/` to learn what a class covers.
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
 | `TestBackupFormatV1` | 10 | 16 | → `test_letsencrypt_relative_symlink_allowed`: Certbot relative symlinks (../../archive/domain/fullchain1.pem) are accepted (M-06). |
-| `TestIncompleteArchiveRejection` | 5 | 399 | An archive that cannot deliver its contract must never be applied. |
+| `TestIncompleteArchiveRejection` | 5 | 410 | An archive that cannot deliver its contract must never be applied. |
 
 ### `tests/test_backup_path_injection.py` — Suite nonroot: a backup path is an argument, not Python source.
 
@@ -194,18 +194,18 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestInstallArgumentContract` | 5 | 199 | — (no docstring; methods: `test_default_mode_is_all_in_one`, `test_panel_only_flag_is_accepted_in_either_position`,… |
-| `TestPanelOnlyNginxRendering` | 6 | 265 | → `test_a_selected_www_alias_redirects_to_the_apex`: The alias is one certificate and one redirect, not a second site. |
-| `TestInstallSourceContract` | 5 | 364 | → `test_install_records_the_owned_names_before_issuing_certificates`: A run that dies mid-issuance still leaves the selection it made. |
-| `TestInstallProvisioning` | 8 | 634 | → `test_the_confirmed_country_reaches_the_node_record_not_its_name`: The Panel draws the flag from `countryCode`; the name stays plain. |
-| `TestNodeSquadProvisioning` | 7 | 791 | → `test_a_name_with_a_space_is_registered_as_typed`: The wizard accepts any non-blank name; the registration must too. |
-| `TestLocalNodeOrder` | 6 | 560 | The local node asks its country, then its name, and neither answer aborts. |
-| `TestLocalNodeStepOrder` | 2 | 1237 | The local node takes the same order, with the Panel's own address. |
-| `TestSquadReuse` | 1 | 948 | — (no docstring; methods: `test_the_second_node_reuses_the_squad_without_a_duplicate_post`) |
-| `TestPanelOnlyHealthAndStatus` | 3 | 970 | — (no docstring; methods: `test_health_is_healthy_without_a_local_node`, `test_a_silent_node_in_a_node_mode_is_unhealthy`,… |
-| `TestRootPrecondition` | 5 | 1130 | A mutating subcommand refuses a non-root caller before the first change. |
-| `TestNodeRollbackArgumentContract` | 1 | 1080 | `node rollback`/`node remove` refuse a bad target before any ssh. |
-| `TestRouterRefusesUnknownInput` | 3 | 1044 | An unmatched word in a routed arm is a usage error, not a silent success. |
+| `TestInstallArgumentContract` | 5 | 201 | — (no docstring; methods: `test_default_mode_is_all_in_one`, `test_panel_only_flag_is_accepted_in_either_position`,… |
+| `TestPanelOnlyNginxRendering` | 6 | 267 | → `test_a_selected_www_alias_redirects_to_the_apex`: The alias is one certificate and one redirect, not a second site. |
+| `TestInstallSourceContract` | 5 | 366 | → `test_install_records_the_owned_names_before_issuing_certificates`: A run that dies mid-issuance still leaves the selection it made. |
+| `TestInstallProvisioning` | 8 | 636 | → `test_the_confirmed_country_reaches_the_node_record_not_its_name`: The Panel draws the flag from `countryCode`; the name stays plain. |
+| `TestNodeSquadProvisioning` | 7 | 793 | → `test_a_name_with_a_space_is_registered_as_typed`: The wizard accepts any non-blank name; the registration must too. |
+| `TestLocalNodeOrder` | 6 | 562 | The local node asks its country, then its name, and neither answer aborts. |
+| `TestLocalNodeStepOrder` | 2 | 1239 | The local node takes the same order, with the Panel's own address. |
+| `TestSquadReuse` | 1 | 950 | — (no docstring; methods: `test_the_second_node_reuses_the_squad_without_a_duplicate_post`) |
+| `TestPanelOnlyHealthAndStatus` | 3 | 972 | — (no docstring; methods: `test_health_is_healthy_without_a_local_node`, `test_a_silent_node_in_a_node_mode_is_unhealthy`,… |
+| `TestRootPrecondition` | 5 | 1132 | A mutating subcommand refuses a non-root caller before the first change. |
+| `TestNodeRollbackArgumentContract` | 1 | 1082 | `node rollback`/`node remove` refuse a bad target before any ssh. |
+| `TestRouterRefusesUnknownInput` | 3 | 1046 | An unmatched word in a routed arm is a usage error, not a silent success. |
 
 ### `tests/test_install_order.py` — Suite nonroot: the role policy is in force before anything starts a listener.
 
@@ -305,23 +305,23 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestNodeIntegration` | 70 | 276 | → `test_node_payload_contains_automated_compensation`: Node deployment must include automated compensating rollback on error. |
-| `TestNodeFirewallPolicy` | 7 | 3906 | The Node applies the shared role policy instead of a hand-written list. |
-| `TestNodePayloadBootstrap` | 5 | 3154 | The Node payload must provision python3 before the transaction that uses it. |
-| `TestLocalNodeIdempotency` | 6 | 2953 | A repeated install must not restart a node that is already serving. |
-| `TestPinnedNodeInstaller` | 3 | 2129 | The pinned commit and digest are the installer contract, not a vendored file. |
-| `TestPinnedXrayCore` | 21 | 2519 | The pinned core is the bytes the harness, the product and the payload name. |
-| `TestNodeInstallerRetry` | 4 | 3051 | One slow answer from api.github.com must not end a whole deployment. |
-| `TestRemoteNodeInstallerRetry` | 2 | 3273 | The Node payload absorbs the same transient fault before it rolls back. |
-| `TestNodeReapply` | 6 | 3782 | `node reapply` reconverges a registered Node without re-registering it. |
-| `TestNodeDeployHookOwnership` | 2 | 3833 | The Node payload must accept the deploy hook an earlier payload installed. |
-| `TestNodeLineageSelection` | 6 | 3333 | A Node adopts the lineage it already serves, and serves the one it checked. |
-| `TestNodeEdgeMigrationGate` | 7 | 3617 | An installed Node keeps the edge it serves until the controller confirms it. |
-| `TestNoDeadDeployHookCleanup` | 2 | 175 | The manifest cleanup lives in `modules/nginx.sh`, where its rollback runs. |
-| `TestMtlsVerifierPublishesItsVerdict` | 3 | 147 | `verify_node_mtls` names what it proved and never calls a 401 a pass. |
-| `TestFloatingInstallerTempFile` | 3 | 194 | A failing floating install removes its temporary script. |
-| `TestDefaultInstallerIsDigestVerified` | 6 | 2238 | An ordinary install runs the pinned installer, never the mutable branch. |
-| `TestInstallerPinTable` | 4 | 2424 | One table names the installer commit and its digest, and every reader reads it. |
+| `TestNodeIntegration` | 70 | 277 | → `test_node_payload_contains_automated_compensation`: Node deployment must include automated compensating rollback on error. |
+| `TestNodeFirewallPolicy` | 7 | 4208 | The Node applies the shared role policy instead of a hand-written list. |
+| `TestNodePayloadBootstrap` | 5 | 3456 | The Node payload must provision python3 before the transaction that uses it. |
+| `TestLocalNodeIdempotency` | 7 | 3224 | A repeated install must not restart a node that is already serving. |
+| `TestPinnedNodeInstaller` | 3 | 2130 | The pinned commit and digest are the installer contract, not a vendored file. |
+| `TestPinnedXrayCore` | 25 | 2521 | The pinned core is the bytes the harness, the product and the payload name. |
+| `TestNodeInstallerRetry` | 4 | 3353 | One slow answer from api.github.com must not end a whole deployment. |
+| `TestRemoteNodeInstallerRetry` | 2 | 3575 | The Node payload absorbs the same transient fault before it rolls back. |
+| `TestNodeReapply` | 6 | 4084 | `node reapply` reconverges a registered Node without re-registering it. |
+| `TestNodeDeployHookOwnership` | 2 | 4135 | The Node payload must accept the deploy hook an earlier payload installed. |
+| `TestNodeLineageSelection` | 6 | 3635 | A Node adopts the lineage it already serves, and serves the one it checked. |
+| `TestNodeEdgeMigrationGate` | 7 | 3919 | An installed Node keeps the edge it serves until the controller confirms it. |
+| `TestNoDeadDeployHookCleanup` | 2 | 176 | The manifest cleanup lives in `modules/nginx.sh`, where its rollback runs. |
+| `TestMtlsVerifierPublishesItsVerdict` | 3 | 148 | `verify_node_mtls` names what it proved and never calls a 401 a pass. |
+| `TestFloatingInstallerTempFile` | 3 | 195 | A failing floating install removes its temporary script. |
+| `TestDefaultInstallerIsDigestVerified` | 6 | 2239 | An ordinary install runs the pinned installer, never the mutable branch. |
+| `TestInstallerPinTable` | 4 | 2426 | One table names the installer commit and its digest, and every reader reads it. |
 
 ### `tests/test_node_journal_reconcile.py` — Suite nonroot: reconcile refuses a transaction whose residue no image covers.
 
@@ -401,31 +401,31 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestIdempotentCase` | 23 | 3454 | — (no docstring; methods: `test_an_unchanged_install_is_accepted`, `test_a_duplicate_token_fails_the_case`, `test_a_duplicate_host_fails_the_case`, …) |
 | `TestNegativeCases` | 18 | 1085 | The negative cases: a refusal only counts against a working control. |
 | `TestVisionFailureCase` | 26 | 1286 | VIS-05: the failed Vision stage reports a rollback and leaves no side effect. |
-| `TestFaultCases` | 12 | 6776 | AIO-FAULT-PANEL / -XRAY / -LATENCY: the rendered probes, executed. |
+| `TestFaultCases` | 12 | 6780 | AIO-FAULT-PANEL / -XRAY / -LATENCY: the rendered probes, executed. |
 | `TestBackupStoreFullCase` | 7 | 2244 | AIO-FAULT-DISK: what counts as "the failed backup damaged nothing". |
 | `TestNginxConfigCase` | 22 | 4048 | NGX-05: a valid tree is reloaded, a broken one never reaches the running configuration. |
 | `TestRestoreDeadlineCase` | 3 | 4458 | NGX-05's cleanup: the runner's deadline is not a restore failure. |
 | `TestInstalledVersionCases` | 6 | 1505 | VER-01/VER-03: each installed component is compared with the pin it was given. |
-| `TestTlsSurfaceCase` | 19 | 5391 | TLS-01: the certificate a client validates is the one this role serves. |
+| `TestTlsSurfaceCase` | 19 | 5395 | TLS-01: the certificate a client validates is the one this role serves. |
 | `TestTlsCaBundleCase` | 12 | 981 | AIO-02: the installer's probe trusts the per-run bundle and nothing else. |
-| `TestCoverCase` | 18 | 5621 | COVER-01: the cover listener never answers as a management interface. |
-| `TestHygieneCase` | 21 | 5966 | NGX-HYGIENE / NGX-SCANNER: what the panel vhost tells, and whom it believes. |
-| `TestHttpLogCase` | 17 | 8130 | NGX-LOG-SAFE: the records a managed host writes carry no request text. |
-| `TestVhostHygieneProbe` | 8 | 6362 | The probe forges every header and attributes each record to the request that caused it. |
-| `TestPreflightInputCase` | 13 | 6183 | PRE-INPUTS / PRE-INPUTS-BAD: a request that cannot be honoured changes nothing. |
-| `TestVisionRouteCase` | 15 | 6553 | NGX-04: the delegated name's own contour, and its absence when none is configured. |
-| `TestTlsPolicyParse` | 3 | 5517 | The policy probe reads vhosts, not a file the harness thinks it knows. |
+| `TestCoverCase` | 18 | 5625 | COVER-01: the cover listener never answers as a management interface. |
+| `TestHygieneCase` | 21 | 5970 | NGX-HYGIENE / NGX-SCANNER: what the panel vhost tells, and whom it believes. |
+| `TestHttpLogCase` | 17 | 8134 | NGX-LOG-SAFE: the records a managed host writes carry no request text. |
+| `TestVhostHygieneProbe` | 8 | 6366 | The probe forges every header and attributes each record to the request that caused it. |
+| `TestPreflightInputCase` | 13 | 6187 | PRE-INPUTS / PRE-INPUTS-BAD: a request that cannot be honoured changes nothing. |
+| `TestVisionRouteCase` | 15 | 6557 | NGX-04: the delegated name's own contour, and its absence when none is configured. |
+| `TestTlsPolicyParse` | 3 | 5521 | The policy probe reads vhosts, not a file the harness thinks it knows. |
 | `TestAcmeRenewalCase` | 24 | 4520 | ACME-01: the certificate is issued and renewed through the webroot route. |
 | `TestAcmeRenewalProbe` | 7 | 4718 | ACME-01's host probe: what it reads, and what it runs, on a real tree. |
 | `TestAcmeOutageCase` | 18 | 5051 | ACME-02: both ACME outages fail closed and leave the working lineage serving. |
-| `TestAcmeOutageProbe` | 4 | 5296 | ACME-02's outage probe: what it changes on a real tree, and what it puts back. |
+| `TestAcmeOutageProbe` | 4 | 5300 | ACME-02's outage probe: what it changes on a real tree, and what it puts back. |
 | `TestChannelCases` | 24 | 1608 | AIO-CHANNEL-NOOP / -DEV / -ROLLBACK / -INTERRUPT: what each case accepts as proof. |
-| `TestDomainChangeCase` | 16 | 7849 | AIO-DOMAIN-CHANGE / -NEG: what a rename case accepts as proof, and what it refuses. |
-| `TestPacketEvidenceCase` | 12 | 7105 | AIO-PKT-02: each way the packet evidence is missing has to say INCOMPLETE. |
-| `TestRedactedCredentialsCase` | 8 | 7336 | RED-01: the credentials file reaches an artifact as names, never values. |
-| `TestDiagnosticArtifactsCase` | 13 | 7477 | RED-02: the bundle a failure leaves behind carries the fields it names. |
-| `TestDiagnosticFailureCase` | 10 | 7610 | RED-03: a hostile diagnostic source reaches the bundle as a category. |
-| `TestRevocationTransferRetry` | 6 | 7749 | The positive matrix AIO-REVOKE takes before it revokes anything. |
+| `TestDomainChangeCase` | 16 | 7853 | AIO-DOMAIN-CHANGE / -NEG: what a rename case accepts as proof, and what it refuses. |
+| `TestPacketEvidenceCase` | 12 | 7109 | AIO-PKT-02: each way the packet evidence is missing has to say INCOMPLETE. |
+| `TestRedactedCredentialsCase` | 8 | 7340 | RED-01: the credentials file reaches an artifact as names, never values. |
+| `TestDiagnosticArtifactsCase` | 13 | 7481 | RED-02: the bundle a failure leaves behind carries the fields it names. |
+| `TestDiagnosticFailureCase` | 10 | 7614 | RED-03: a hostile diagnostic source reaches the bundle as a category. |
+| `TestRevocationTransferRetry` | 6 | 7753 | The positive matrix AIO-REVOKE takes before it revokes anything. |
 
 ### `tests/test_podman_argv_observer.py` — Suite nonroot: the Panel-side argv observer (NODE-01..03).
 
@@ -735,37 +735,37 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestVisionRouteCase` | 3 | 2399 | NGX-04 on a cluster: each node's own contour, or its own absence. |
 | `TestAcme80Case` | 14 | 5589 | NGX-NODE-ACME80: port 80 keeps renewing across a re-provision. |
 | `TestCoverUnresolvedCase` | 23 | 3709 | NGX-COVER-UNRESOLVED steers the cover domain pair and reads both roles' state. |
-| `TestNodeEdgeCase` | 11 | 9594 | MN-NODE-EDGE: the Node's public 443 is what a scanning client meets. |
-| `TestLogSafeBothNodes` | 3 | 10094 | MN-LOG-SAFE: neither role's records carry the text its listeners received. |
-| `TestNodeMigrationCase` | 9 | 9719 | MN-MIGRATE: a legacy Node edge is rewritten only on the operator's word. |
-| `TestNodeResumeAndComposedMixedCase` | 8 | 9877 | MN-NODE-RESUME and MN-COMPOSED-MIXED are declared once, in their windows. |
-| `TestNginxPinCase` | 5 | 10037 | NGX-PIN reads the pin back from the hosts, not from the installer's word. |
-| `TestInsecurePeerSan` | 1 | 9842 | The independent probe reports SAN even when it does not verify the peer. |
+| `TestNodeEdgeCase` | 11 | 9603 | MN-NODE-EDGE: the Node's public 443 is what a scanning client meets. |
+| `TestLogSafeBothNodes` | 3 | 10103 | MN-LOG-SAFE: neither role's records carry the text its listeners received. |
+| `TestNodeMigrationCase` | 9 | 9728 | MN-MIGRATE: a legacy Node edge is rewritten only on the operator's word. |
+| `TestNodeResumeAndComposedMixedCase` | 8 | 9886 | MN-NODE-RESUME and MN-COMPOSED-MIXED are declared once, in their windows. |
+| `TestNginxPinCase` | 5 | 10046 | NGX-PIN reads the pin back from the hosts, not from the installer's word. |
+| `TestInsecurePeerSan` | 1 | 9851 | The independent probe reports SAN even when it does not verify the peer. |
 | `TestBackupProbeScript` | 3 | 5839 | `backup_probe_script` reads an archive without disclosing what it holds. |
-| `TestBackupCase` | 20 | 5973 | MN-BACKUP: both archive types come out of the operator's own interface. |
-| `TestBackupArchiveParsing` | 2 | 6156 | The archive path is the one line the product prints, and nothing else. |
-| `TestBackupVolumeProbe` | 7 | 6267 | What the container is asked about its archive store before anything is written. |
-| `TestArtifactLeaks` | 6 | 6325 | The artifact tree is scanned by shape, never by trusting a file name alone. |
-| `TestBackupVolumeCase` | 16 | 6374 | MN-BACKUP-VOL: the unencrypted archives never leave a run-owned volume. |
-| `TestBackupRejectCase` | 12 | 6640 | MN-BACKUP-BAD: a restore refuses what it cannot honour, and touches nothing. |
-| `TestRestoreScope` | 8 | 7088 | The probe's restore steps, driven through the HTTP the Panel really serves. |
-| `TestRestoreCase` | 25 | 7475 | MN-RESTORE: the product restores what its own archive captured, on both roles. |
-| `TestNodeEnvProbe` | 4 | 7654 | The Node fingerprint is one line of key=value facts, and nothing else. |
+| `TestBackupCase` | 21 | 5973 | MN-BACKUP: both archive types come out of the operator's own interface. |
+| `TestBackupArchiveParsing` | 2 | 6165 | The archive path is the one line the product prints, and nothing else. |
+| `TestBackupVolumeProbe` | 7 | 6276 | What the container is asked about its archive store before anything is written. |
+| `TestArtifactLeaks` | 6 | 6334 | The artifact tree is scanned by shape, never by trusting a file name alone. |
+| `TestBackupVolumeCase` | 16 | 6383 | MN-BACKUP-VOL: the unencrypted archives never leave a run-owned volume. |
+| `TestBackupRejectCase` | 12 | 6649 | MN-BACKUP-BAD: a restore refuses what it cannot honour, and touches nothing. |
+| `TestRestoreScope` | 8 | 7097 | The probe's restore steps, driven through the HTTP the Panel really serves. |
+| `TestRestoreCase` | 25 | 7484 | MN-RESTORE: the product restores what its own archive captured, on both roles. |
+| `TestNodeEnvProbe` | 4 | 7663 | The Node fingerprint is one line of key=value facts, and nothing else. |
 | `TestNodeOutageCase` | 7 | 4478 | MN-OUTAGE fails closed on every way the degradation could be misread. |
 | `TestNodePeerWait` | 2 | 4630 | The control dial is waited for, never inferred from the Panel's flag. |
 | `TestNodeRestartCase` | 8 | 4666 | MN-RESTART proves a new process came up without a new registration. |
 | `TestSshServiceDownCase` | 13 | 1780 | MN-SSH-DOWN: losing sshd blocks the controller and nothing else. |
 | `TestNodeUnitControl` | 3 | 4785 | The unit action is the operator's own and its exit code is never lost. |
 | `TestPanelAccessCase` | 9 | 4990 | FW-03 is only a firewall verdict when the denials are attributable. |
-| `TestDuplicateAddCase` | 16 | 6916 | MN-DUP-ADD: the second registration is refused before anything is mutated. |
+| `TestDuplicateAddCase` | 16 | 6925 | MN-DUP-ADD: the second registration is refused before anything is mutated. |
 | `TestIpv6PolicyCase` | 17 | 5177 | FW-04 only means something if both branches are forced, not inherited. |
-| `TestPacketWrongHostCase` | 7 | 7690 | MN-PKT-03: a correct Node payload judged as the Panel's has to fail. |
-| `TestVisionCompensationCase` | 23 | 7952 | VIS-06: an incomplete compensation is reported, not hidden. |
-| `TestAddNodeRefusedCase` | 6 | 8721 | MN-ADD-NODE-REFUSED: refused before any Node mutation. |
-| `TestPartialSuccessCase` | 10 | 8284 | MN-PARTIAL-SUCCESS: one Node fails, its sibling survives, the code says so. |
-| `TestWizardFlowCase` | 13 | 8574 | MN-WIZARD-FLOW: one plan card, a mixed batch, one retry, the menu. |
-| `TestNodeNameCase` | 8 | 8495 | MN-NODE-NAME: the proposal counts the Panel, the record keeps the country. |
-| `TestEnvContractCase` | 11 | 9042 | MN-ENV-CONTRACT: the case body itself runs, not only its assertions. |
+| `TestPacketWrongHostCase` | 7 | 7699 | MN-PKT-03: a correct Node payload judged as the Panel's has to fail. |
+| `TestVisionCompensationCase` | 23 | 7961 | VIS-06: an incomplete compensation is reported, not hidden. |
+| `TestAddNodeRefusedCase` | 6 | 8730 | MN-ADD-NODE-REFUSED: refused before any Node mutation. |
+| `TestPartialSuccessCase` | 10 | 8293 | MN-PARTIAL-SUCCESS: one Node fails, its sibling survives, the code says so. |
+| `TestWizardFlowCase` | 13 | 8583 | MN-WIZARD-FLOW: one plan card, a mixed batch, one retry, the menu. |
+| `TestNodeNameCase` | 8 | 8504 | MN-NODE-NAME: the proposal counts the Panel, the record keeps the country. |
+| `TestEnvContractCase` | 11 | 9051 | MN-ENV-CONTRACT: the case body itself runs, not only its assertions. |
 
 ### `tests/test_podman_mutation_baseline.py` — Suite nonroot: compensation restores every transaction-owned resource.
 
@@ -922,8 +922,8 @@ there is no need to grep `tests/` to learn what a class covers.
 | --- | ---: | ---: | --- |
 | `TestRollbackSidesRegistration` | 2 | 211 | The id is registered on both contours, each with the driver it runs. |
 | `TestRollbackSidesCase` | 3 | 233 | The two-sided record holds on this tree and reports the facts it decides. |
-| `TestRollbackSideRecord` | 3 | 273 | The writer's own refusals, which no scenario of the case reaches. |
-| `TestRollbackSidesDamage` | 11 | 323 | Each clause is damaged on its own and the case refuses for that reason. |
+| `TestRollbackSideRecord` | 3 | 274 | The writer's own refusals, which no scenario of the case reaches. |
+| `TestRollbackSidesDamage` | 11 | 324 | Each clause is damaged on its own and the case refuses for that reason. |
 
 ### `tests/test_podman_run_options.py` — Suite nonroot: the compact summary and the run's case-selection options.
 
@@ -960,7 +960,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestRuntimeMount` | 8 | 10 | — (no docstring; methods: `test_runtime_mounts_product_instead_of_the_checkout`, `test_source_mode_keeps_the_checkout_mount_only`,… |
+| `TestRuntimeMount` | 9 | 10 | — (no docstring; methods: `test_runtime_mounts_product_instead_of_the_checkout`, `test_source_mode_keeps_the_checkout_mount_only`,… |
 
 ### `tests/test_podman_signal_compensation.py` — Suite nonroot: an interrupted Node install compensates once and says so.
 
@@ -1213,7 +1213,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestDiagnosticsRefuseAMismatchedHostKey` | 2 | 4508 | The diagnostics probe never accepts a key the operator did not trust. |
+| `TestDiagnosticsRefuseAMismatchedHostKey` | 2 | 4509 | The diagnostics probe never accepts a key the operator did not trust. |
 | `TestWizardCatalog` | 8 | 217 | — (no docstring; methods: `test_both_catalogs_declare_the_same_keys`, `test_a_missing_russian_entry_falls_back_to_english`,… |
 | `TestVariantMenu` | 5 | 928 | The scheme menu states where the Panel and the nodes run, in both languages. |
 | `TestHostnameValidation` | 4 | 353 | — (no docstring; methods: `test_valid_names_are_accepted`, `test_invalid_names_are_rejected`, `test_a_name_longer_than_the_dns_limit_is_rejected`, …) |
@@ -1227,10 +1227,10 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestMenuActionStrictness` | 5 | 1168 | A menu-startable mutation keeps its own errexit; the menu outlives it. |
 | `TestRoutingQuestion` | 6 | 3909 | The client-routing choice, and the plan line that carries it. |
 | `TestPlanReview` | 25 | 4069 | The review screen: start, edit the Panel, edit one node, or cancel. |
-| `TestLocalNodeName` | 3 | 4454 | The local node's name is the one its onboarding asked for. |
+| `TestLocalNodeName` | 3 | 4455 | The local node's name is the one its onboarding asked for. |
 | `TestNodeNameReader` | 14 | 458 | The name is proposed, not demanded: `<code> <N>`, then the next free one. |
 | `TestWizardDocumentation` | 9 | 3757 | The three domain limits and the two SSH variables are policy, not prose. |
-| `TestSSHReachability` | 7 | 4570 | Tests for the SSH reachability check using ssh-keyscan. |
+| `TestSSHReachability` | 7 | 4571 | Tests for the SSH reachability check using ssh-keyscan. |
 | `TestOnboardingOutcomes` | 15 | 1532 | wizard_onboard_nodes: the exit codes, the verified readback, one scratch tree. |
 | `TestDeploymentDraftPersistence` | 7 | 1927 | The draft across processes: restored answers, review and abandonment. |
 | `TestResumedCollection` | 4 | 2143 | wizard_collect_plan over a saved plan: only the unanswered questions. |
@@ -1239,13 +1239,13 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestNodeRegistrationReadback` | 6 | 3405 | wizard_verify_node_registration: the Panel's list decides, not the exit code. |
 | `TestInstallCompletionScreen` | 5 | 3475 | The install tail: Panel progress first, completion only when nothing remains. |
 | `TestSelectiveRetry` | 10 | 3528 | The failed-node retry: inspected, confirmed, and alone in what it reruns. |
-| `TestPanelApiVerification` | 13 | 4920 | wizard_verify_panel_api talks to this host's Panel over the loopback. |
+| `TestPanelApiVerification` | 13 | 4921 | wizard_verify_panel_api talks to this host's Panel over the loopback. |
 | `TestCertificateConsentScope` | 4 | 4002 | A shared-domain consent covers the SAN set it reviewed, not just a count. |
-| `TestXtlsLabel` | 3 | 4708 | One introduction, then the short name, in both languages. |
-| `TestCoverDomain` | 9 | 4754 | One reviewed domain, and a `www` decided by DNS rather than by a question. |
-| `TestNodeAddressResolution` | 5 | 4855 | A Node address is decided once, before any key is authorised. |
-| `TestPanelNodeName` | 6 | 5178 | The name question holds the Panel's inventory, not a guess. |
-| `TestPanelInventoryRead` | 6 | 5266 | What the inventory read answers, and what it refuses to guess. |
+| `TestXtlsLabel` | 3 | 4709 | One introduction, then the short name, in both languages. |
+| `TestCoverDomain` | 9 | 4755 | One reviewed domain, and a `www` decided by DNS rather than by a question. |
+| `TestNodeAddressResolution` | 5 | 4856 | A Node address is decided once, before any key is authorised. |
+| `TestPanelNodeName` | 6 | 5179 | The name question holds the Panel's inventory, not a guess. |
+| `TestPanelInventoryRead` | 6 | 5267 | What the inventory read answers, and what it refuses to guess. |
 
 
 ## integration
@@ -1254,19 +1254,64 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestAPIClient` | 54 | 232 | → `test_optional_vision_provisioning_flow`: When panel_domain and vision_domain are provided, 6 inbounds (including Hysteria2 and Vision) are provisioned. |
-| `TestAttachSquadToUser` | 4 | 2244 | A Panel-only user is created without a squad and joins the first one. |
-| `TestHostLabels` | 8 | 1533 | The label a subscription shows is one of five documented forms. |
-| `TestNodeCountryIsARecordedField` | 7 | 1633 | A node's country is the record's `countryCode`, never part of its name. |
-| `TestHostReconciliation` | 12 | 1758 | A relabelled node keeps the Hosts it already published. |
-| `TestDomainChangeRecords` | 14 | 2330 | A rename rewrites the Panel records and proves it did. |
-| `TestRepeatedInstallContract` | 9 | 2113 | A second operator run must reuse what the installed Panel already publishes. |
+| `TestAPIClient` | 54 | 263 | → `test_optional_vision_provisioning_flow`: When panel_domain and vision_domain are provided, 6 inbounds (including Hysteria2 and Vision) are provisioned. |
+| `TestAttachSquadToUser` | 4 | 2275 | A Panel-only user is created without a squad and joins the first one. |
+| `TestHostLabels` | 8 | 1564 | The label a subscription shows is one of five documented forms. |
+| `TestNodeCountryIsARecordedField` | 7 | 1664 | A node's country is the record's `countryCode`, never part of its name. |
+| `TestHostReconciliation` | 12 | 1789 | A relabelled node keeps the Hosts it already published. |
+| `TestDomainChangeRecords` | 14 | 2361 | A rename rewrites the Panel records and proves it did. |
+| `TestRepeatedInstallContract` | 9 | 2144 | A second operator run must reuse what the installed Panel already publishes. |
+| `TestServerRoutingCatalog` | 3 | 2775 | — (no docstring; methods: `test_preset_catalog_matches_v2rayng_and_ru_suffix_contract`, `test_custom_domain_and_ip_grammar_and_dedup`,… |
+| `TestServerRoutingCompiler` | 4 | 2924 | — (no docstring; methods: `test_ordinary_node_first_match_wins_and_final_rules`, `test_preserves_api_rule_real_inbound_tags_and_disable_restores_defaults`,… |
+| `TestServerRoutingState` | 2 | 3122 | — (no docstring; methods: `test_legacy_state_unknown_version_and_secret_rejection`, `test_atomic_write_uuid_resolution_and_orphans`) |
+
+### `tests/test_geodata_refresh.py` — Unit tests for modules/geodata_refresh.py (shared local executor & reload observer).
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestGeodataRefresh` | 6 | 122 | — (no docstring; methods: `test_successful_refresh_updates_manifest_without_restart_and_ignores_stale_cycle`, `test_guards_refuse_before_any_mutation`,… |
 
 ### `tests/test_integration.py` — Suite integration: Concurrent SQLite backup, GoWave API bootstrap, config profile provisioning,
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
 | `TestIntegration` | 7 | 193 | → `test_concurrent_sqlite_writes_during_backup`: Preflight WAL checkpoint and staged backup must not deadlock during active concurrent writes. |
+
+### `tests/test_podman_server_routing.py` — Unit tests for the Podman E2E server routing acceptance cases and geodata fixtures.
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestPodmanServerRouting` | 9 | 104 | Verify protobuf `.dat` fixture builders, compiler probes, case registration, and failure modes. |
+
+### `tests/test_server_routing_backup.py` — Contract tests for Format v1 server routing backup and restore scopes (tasks 3.4, 5.4).
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestServerRoutingBackup` | 4 | 65 | — (no docstring; methods: `test_node_backup_and_restore_with_geodata_and_legacy_archive`,… |
+
+### `tests/test_server_routing_cli.py` — Suite nonroot: CLI validation, status output, node resolution, and i18n/menu for `routing` (Tasks 3.1, 5.2).
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestServerRoutingCLI` | 4 | 71 | — (no docstring; methods: `test_exit_2_before_root_and_rules_validation`, `test_node_resolution_unreadable_state_and_status_output_no_secrets`,… |
+
+### `tests/test_server_routing_lifecycle.py` — Suite nonroot: server routing target verification, migration, and timer lifecycle (Tasks 2.2, 2.3, 2.7).
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestServerRoutingLifecycle` | 8 | 142 | — (no docstring; methods: `test_core_compatibility_and_local_xray_location_asset_verification`,… |
+
+### `tests/test_server_routing_recovery.py` — Suite nonroot: `server_routing` crash recovery, boot-provision, snapshot pruning, and guard (Tasks 3.3, 5.3).
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestServerRoutingRecovery` | 4 | 72 | — (no docstring; methods: `test_boot_files_ignores_server_routing_and_local_rollback_verifies_both_sides`,… |
+
+### `tests/test_server_routing_wizard.py` — Contract tests for server routing wizard/draft/menu/lifecycle boundaries (tasks 3.2, 5.6).
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestServerRoutingWizard` | 6 | 23 | — (no docstring; methods: `test_deployment_state_contract_preserves_old_digest_and_rejects_panel_only`,… |
 
 
 ## services

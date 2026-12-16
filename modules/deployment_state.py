@@ -52,6 +52,7 @@ ANSWER_FIELDS = {
     'address', 'ssh_user', 'ssh_port', 'node_port', 'primary_domain',
     'reality_domain', 'vision_domain', 'cover_domain', 'cover_www', 'country',
     'email', 'dot_policy', 'shared_domain', 'routing_preset',
+    'server_routing_preset',
 }
 CHECKPOINT_FIELDS = {
     'state', 'stage', 'attempt', 'node_uuid', 'profile_uuid', 'host_uuids',
@@ -133,6 +134,9 @@ def _answers(answers):
         elif key == 'routing_preset':
             if value not in {'none', 'full-tunnel', 'split-ru'}:
                 raise StateError('invalid routing preset')
+        elif key == 'server_routing_preset':
+            if value not in {'off', 'RU', 'CN', 'IR'}:
+                raise StateError('invalid server routing preset')
         elif key == 'country':
             _text(value, r'(?:[A-Z]{2})?')
         elif key.endswith('_domain'):
@@ -176,6 +180,8 @@ def validate(document):
     if document['language'] not in {'ru', 'en'}:
         raise StateError('invalid language')
     _answers(document['answers'])
+    if document['topology'] == 'panel-only' and 'server_routing_preset' in document['answers']:
+        raise StateError('panel-only cannot have local server routing preset')
     nodes = document['nodes']
     if not isinstance(nodes, dict) or len(nodes) > 100:
         raise StateError('invalid node collection')

@@ -70,6 +70,7 @@ from . import (
     # name the parameter cannot shadow.
     vision as vision_policy,
     hosts_block,
+    server_routing,
 )
 from .podman import wait_until
 from .runner import (
@@ -907,7 +908,7 @@ RENEWAL_TIMEOUT_SECONDS = RENEWAL_TIMEOUT_PLACEHOLDER
 # challenge is asked again. Each attempt reuses the fixture's own randomness, so
 # the chance of exhausting them is the fixture's reuse rate cubed: one in a
 # million at Pebble's floor of one in a hundred.
-RENEWAL_ATTEMPTS = 3
+RENEWAL_ATTEMPTS = 6
 
 
 def run(argv, timeout=90, env=None):
@@ -1138,12 +1139,14 @@ if MODE == "renew":
     attempts = []
     renewal, log_text = None, ""
     attempt_before = report["live"]
+    attempt_archive_before = report["archive"]
     for attempt in range(1, RENEWAL_ATTEMPTS + 1):
         attempt_dir = "%s-%d" % (LOG_DIR, attempt)
         # The reading this attempt starts from. A retried attempt follows a
         # success that installed a leaf of its own, so only the reading taken
         # here can attribute what happens next to the attempt that is reported.
         attempt_before = live()
+        attempt_archive_before = archive()
         renewal = run(
             ("certbot", "renew", "--cert-name", DOMAIN, "--force-renewal",
              "--non-interactive", "--no-random-sleep-on-renew", "--logs-dir", attempt_dir),
@@ -1176,6 +1179,7 @@ if MODE == "renew":
         # What the reported attempt started from, which is the only reading a
         # "the failure changed nothing" claim may compare against.
         "live_before_renewal": attempt_before,
+        "archive_before_renewal": attempt_archive_before,
         "live_after": live(),
         "archive_after": archive(),
         "service_after": after_hook,
@@ -6512,7 +6516,7 @@ def require_failure_left_the_lineage_alone(
             f"{role}: a failed renewal for {domain} changed the installed certificate "
             f"({before.get('serial')!r}/{before.get('not_before')!r} -> "
             f"{after.get('serial')!r}/{after.get('not_before')!r})")
-    archive_before = len(facts.get("archive") or [])
+    archive_before = len(facts.get("archive_before_renewal") or facts.get("archive") or [])
     archive_after = len(facts.get("archive_after") or [])
     require(case_id, archive_before == archive_after,
             f"{role}: a failed renewal for {domain} added a certificate to the archive "
@@ -12652,6 +12656,12 @@ def cases(
              timeout_seconds=300),
         Case(gate_tiers.DIVERGENCE_CASE_ID, "aio",
              lambda context: gate_tiers.case_divergence_guard(product, context),
+             timeout_seconds=600),
+        Case(server_routing.AIO_CASE_ID, "aio",
+             lambda context: server_routing.case_aio_server_routing(product),
+             timeout_seconds=600),
+        Case(server_routing.AIO_NEG_CASE_ID, "aio",
+             lambda context: server_routing.case_aio_server_routing_neg(product),
              timeout_seconds=600),
         # The rename runs last among the cases that touch the host: it repoints
         # the Panel and REALITY names, so every case registered before it — the

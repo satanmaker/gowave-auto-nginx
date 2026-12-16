@@ -471,8 +471,32 @@ requirements:
         jobs:
           - All-in-One Podman Acceptance
           - Multi-Node Podman Acceptance
+          - Panel-only Podman Acceptance
           - All-in-One Lifecycle and Recovery Acceptance
           - Multi-Node Lifecycle and Recovery Acceptance
+      - scenario: Single-wave matrix proves both full suite and recovery contract without duplicate execution
+        tests:
+          - tests.test_ci_workflows.TestIndependentAcceptanceWorkflows
+          - tests.test_podman_gate.TestPodmanGateContract
+        jobs:
+          - All-in-One Podman Acceptance
+          - Multi-Node Podman Acceptance
+          - All-in-One Lifecycle and Recovery Acceptance
+          - Multi-Node Lifecycle and Recovery Acceptance
+      - scenario: Deleted or failing recovery case fails the recovery audit check
+        tests:
+          - tests.test_podman_gate.TestPodmanGateContract
+        jobs:
+          - All-in-One Lifecycle and Recovery Acceptance
+          - Multi-Node Lifecycle and Recovery Acceptance
+          - Suite Nonroot
+      - scenario: Contract audit rejects unaligned single-wave recovery gates
+        tests:
+          - tests.test_podman_gate.TestPodmanGateContract
+          - tests.test_ci_workflows.TestIndependentAcceptanceWorkflows
+        jobs:
+          - Static Lint & Contracts
+          - Suite Nonroot
 
   - requirement: Pre-push and pull-request acceptance gate
     scenarios:
@@ -496,6 +520,14 @@ requirements:
           - Multi-Node Podman Acceptance
           - All-in-One Lifecycle and Recovery Acceptance
           - Multi-Node Lifecycle and Recovery Acceptance
+          - Suite Nonroot
+      - scenario: Raised All-in-One budget prevents slow-runner exhaustion
+        tests:
+          - tests.test_podman_budget.TestDeclaredBudget
+          - tests.test_podman_gate.TestPodmanGateContract
+        jobs:
+          - All-in-One Podman Acceptance
+          - Static Lint & Contracts
           - Suite Nonroot
 
   - requirement: Harness ceilings never decide a product verdict
@@ -1698,6 +1730,19 @@ cases_by_requirement:
       start ends ROLLED_BACK with the previous pair back in the state, the Host
       records, the profile and the subscription base, with neither attempted
       pair left behind.
+  - requirement: Real client data-plane verification
+    cases: [AIO-SERVER-ROUTING, AIO-SERVER-ROUTING-NEG, MN-SERVER-ROUTING, MN-SERVER-ROUTING-NEG]
+    topologies: [aio, multi-node]
+    tests: [tests.test_podman_server_routing.TestPodmanServerRouting]
+    jobs: [aio, multi-node]
+    reason: >-
+      Real client transfers prove tunnel delivery while an isolated two-outbound
+      pinned-Xray runtime probe on the allocated data subnet with test-only
+      geodata fixtures separates matched DIRECT classification from unmatched
+      ALT_OUT fallback, verifies ads override and mandatory SSRF blocking alongside
+      protected cascade compilation rules, exercises live CLI routing set/disable
+      plus WebUI user creation without recompile, and proves bad-SHA geodata
+      refusal and post-PATCH boot-provision recovery without breaking live traffic.
 
 # What the published report has to cover, one declaration at a time. A plain
 # path is met by any behaviour that quotes it; `every_value` makes every element

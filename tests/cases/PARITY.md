@@ -350,6 +350,10 @@ be published.
 - **MN-NODE-RESUME** — promotion target: Distributed Node VPS Deployment Verification
 - **MN-RESUME-IDENTITY** — promotion target: Distributed Node VPS Deployment Verification
 - **MN-COMPOSED-MIXED** — promotion target: Distributed Node VPS Deployment Verification
+- **AIO-SERVER-ROUTING** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **AIO-SERVER-ROUTING-NEG** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-SERVER-ROUTING** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
+- **MN-SERVER-ROUTING-NEG** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-REALITY-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-REALITY-mihomo** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints
 - **AIO-DP-XHTTP-xray** — promotion target: Data Plane E2E Traffic Through All VPN Endpoints

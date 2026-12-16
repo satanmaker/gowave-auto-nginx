@@ -102,3 +102,7 @@ class TestRuntimeMount(unittest.TestCase):
         instance._run = lambda args, **kwargs: captured.setdefault('args', list(args))
         instance.exec('host', ['python3', '/repo/tools/podman_e2e/http_probe.py'])
         self.assertEqual(captured['args'][-1], '/harness/tools/podman_e2e/http_probe.py')
+
+    def test_support_files_include_server_routing(self):
+        from tools.podman_e2e import runtime_distribution
+        self.assertIn('tools/podman_e2e/server_routing.py', runtime_distribution.SUPPORT_FILES)

@@ -40,6 +40,16 @@ product:
   node_api_port: 3002
   panel_api_port: 3000
 
+geodata:
+  source: "Loyalsoldier/v2ray-rules-dat"
+  release: "202612142204"
+  geosite:
+    url: "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612142204/geosite.dat"
+    sha256: "338ee3a952623c7e8d62e59ee1076bb43f645a124fac749a8e0e66d8687ba196"
+  geoip:
+    url: "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612142204/geoip.dat"
+    sha256: "51f2d65dc6427334235b09e1477963c087241d25f0c16bbf9da744d1f4b51013"
+
 inbounds:
   - id: REALITY
     tag: vless-reality

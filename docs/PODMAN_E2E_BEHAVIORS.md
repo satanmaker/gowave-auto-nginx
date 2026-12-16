@@ -13,14 +13,14 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 50 across 9 areas, naming 303 of 303 catalog cases.
+Behaviours: 51 across 9 areas, naming 307 of 307 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
 | installation | 12 | 33 | 17 |
 | provisioning | 8 | 29 | 19 |
 | subscription-representations | 2 | 8 | 4 |
-| data-plane | 7 | 54 | 16 |
+| data-plane | 8 | 56 | 18 |
 | cover | 2 | 9 | 2 |
 | tls-dns-acme | 6 | 10 | 10 |
 | network-policy | 2 | 10 | 6 |
@@ -75,6 +75,7 @@ Behaviours: 50 across 9 areas, naming 303 of 303 catalog cases.
 | A payload is attributed to the node that carried it | aio, multi-node | pre-push | `MN-EGRESS`, `PKT-01` | `PKT-02`, `PKT-03`, `AIO-PKT-02`, `MN-PKT-03` |
 | The Hysteria2 UDP path is measured with a positive control | aio, multi-node | pre-push | `PROBE-01` | `PROBE-02`, `PROBE-03`, `PROBE-04`, `PROBE-05` |
 | A case on a path that is not ours is unmeasured and keeps its evidence | aio, multi-node | pre-push | `DP-16`, `DP-17` | `PKT-04` |
+| Server routing distinguishes matched egress from fallback, blocks ads/SSRF, and survives faults | aio, multi-node | pre-push | `AIO-SERVER-ROUTING`, `MN-SERVER-ROUTING` | `AIO-SERVER-ROUTING-NEG`, `MN-SERVER-ROUTING-NEG` |
 
 ## cover
 

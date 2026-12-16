@@ -592,7 +592,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-BACKUP",
         "requirement": "Lifecycle recovery acceptance",
-        "assertion": "Both archive types are produced through the operator's own interface — --type panel on Panel and --type node on Node — as mode-0600 Format v1 archives whose actual contents match their documented allowlists: the Panel archive carries the database, environment, NGINX vhosts, the complete certificate lineage and run state with every declared checksum present and no binary, while the Node archive carries exactly its environment file, and the product's own validator accepts both.",
+        "assertion": "Both archive types are produced through the operator's own interface — --type panel on Panel and --type node on Node — as mode-0600 Format v1 archives whose actual contents match their documented allowlists: the Panel archive carries the database, environment, NGINX vhosts, the complete certificate lineage and run state with every declared checksum present and no binary, while the Node archive carries its required environment file plus only the allowlisted geodata and manifest files when present, and the product's own validator accepts both.",
         "topology": ["multi-node"],
         "promotion_target": "Signal-Safe and Verifiable Transaction Compensation",
     },
@@ -1128,6 +1128,34 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "assertion": "A full mixed-topology deployment (Panel + local Node + 1 remote Node) runs through the real wizard flow with country entry, installs successfully, then simulates a Node onboarding failure by breaking SSH connectivity, verifies the failure is clean, restores SSH and retries the Node, sends SIGTERM to the process group the retry recorded for itself and requires the product's own exit status rather than the launcher's, applies that same assertion to a retry that traps SIGTERM and requires it to fail, restarts the Node service, and finally verifies the Panel readback shows the Node as connected with TLS verified, security report ready, and all identities (node name, credentials) preserved across the failure/retry/interrupt/restart cycle.",
         "topology": ["multi-node"],
         "promotion_target": "Distributed Node VPS Deployment Verification",
+    },
+    {
+        "id": "AIO-SERVER-ROUTING",
+        "requirement": "Real client data-plane verification",
+        "assertion": "On an installed All-in-One host, the shipped geodata files carry the required categories and match their manifest hashes, the refresh timer is active with no test fixtures installed into `/opt/gowave-node`, an isolated two-outbound pinned-Xray runtime probe proves against minimal test-only `.dat` assets on the allocated data subnet that matched domains and subnet CIDRs leave via `DIRECT`, unmatched destinations leave via `ALT_OUT`, switching between distinct V1 and V2 datasets flips both domain and IP routes, `geosite:category-ads-all` blocks even whitelisted exceptions, private addresses stay blocked, protected-mode cascade and direct rules keep `blockIps` in `finalRules`, `gowave-auto.sh routing set RU` and `disable` preserve live REALITY transfers and WebUI user creation without recompiling profiles, `gowave-auto.sh node reapply` migrates standard `geosite:category-ads-all` enforcement onto a legacy profile while keeping inbound tags, live zero-restart `--mode timer` hot-reload swaps to a controlled V2 dataset without changing `rw-core` PID/binary hash, skipping unchanged re-runs and downgrades while persistent TCP (VLESS-REALITY) and QUIC (HYSTERIA2) sessions stay open across the swap, and a mutation expecting `RU` routing under `preset=off` fails non-zero.",
+        "topology": ["aio"],
+        "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+    },
+    {
+        "id": "AIO-SERVER-ROUTING-NEG",
+        "requirement": "Real client data-plane verification",
+        "assertion": "On an installed All-in-One host, a geodata refresh serving a mismatched SHA-256 refuses before modifying `/opt/gowave-node/geosite.dat` or restarting `rw-core`, `GOWAVE_SERVER_ROUTING_FAULT_AFTER_PATCH=1` records an incomplete `server_routing` recovery journal that `gowave-auto.sh recover --boot-provision` rolls back cleanly to the prior policy, a partial mixed-state reload with corrupt `geosite.dat` fails live `xlogs` observation and recovers to pre-fault hashes without restarting `rw-core` via `geodata_refresh.py recover` and interrupted `ROLLBACK_PENDING` timer recovery refusal, live REALITY transfers continue working without altering shipped geodata hashes, and an empty `geosite.dat` mutation fails pinned `rw-core run -test` non-zero.",
+        "topology": ["aio"],
+        "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+    },
+    {
+        "id": "MN-SERVER-ROUTING",
+        "requirement": "Real client data-plane verification",
+        "assertion": "In a multi-node cluster, both the Panel and remote Node carry verified Loyalsoldier geodata manifests and active refresh timers with no leaked test fixtures, `gowave-auto.sh routing set` and `disable` apply and revert the `RU` preset over pinned SSH while live remote REALITY transfers deliver payloads from `data_node_ip`, and a mutation probe on the remote Node expecting `RU` matching under `preset=off` fails non-zero.",
+        "topology": ["multi-node"],
+        "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+    },
+    {
+        "id": "MN-SERVER-ROUTING-NEG",
+        "requirement": "Real client data-plane verification",
+        "assertion": "In a multi-node cluster, `gowave-auto.sh routing set` with an unknown geosite category refuses before mutating the remote Node, `remove_node_server_routing` clears orphaned phase-2 node entries cleanly, the remote Node keeps its prior routing policy, geodata checksums, and live REALITY traffic path from `data_node_ip`, and a mutation probe checking mandatory private-address SSRF blocking before `RU` rules confirms non-zero enforcement.",
+        "topology": ["multi-node"],
+        "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
 ]
 

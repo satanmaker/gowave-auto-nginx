@@ -40,6 +40,7 @@ modules/artifact.sh
 modules/deployment_state.py
 modules/draft.sh
 modules/firewall.sh
+modules/geodata_refresh.py
 modules/geoip.sh
 modules/i18n.sh
 modules/install_args.sh
@@ -58,6 +59,8 @@ modules/recovery.sh
 modules/resume_reconcile.py
 modules/security.sh
 modules/security_report.py
+modules/server_routing_cli.py
+modules/server_routing_runtime.py
 modules/ssh_bootstrap.sh
 modules/subscription_presets.py
 modules/tempdir.sh
