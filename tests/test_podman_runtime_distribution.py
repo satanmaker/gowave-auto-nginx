@@ -102,3 +102,87 @@ class TestRuntimeMount(unittest.TestCase):
         instance._run = lambda args, **kwargs: captured.setdefault('args', list(args))
         instance.exec('host', ['python3', '/repo/tools/podman_e2e/http_probe.py'])
         self.assertEqual(captured['args'][-1], '/harness/tools/podman_e2e/http_probe.py')
+
+    def test_archive_layout_resolves_rendered_probes_without_checkout(self):
+        import ast
+        import os
+        import re
+        import shutil
+        import subprocess
+        import tempfile
+        from tools.podman_e2e import cascade_e2e, runtime_distribution, server_routing
+
+        checkout = Path(__file__).resolve().parents[1]
+        product_paths = (checkout / 'packaging/runtime-files.txt').read_text().splitlines()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            product, harness = root / 'repo', root / 'harness'
+            for name in product_paths:
+                if name.startswith('modules/') and name.endswith('.py'):
+                    target = product / name
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(checkout / name, target)
+            runtime_distribution.prepare_support(checkout, harness)
+            instance, _ = self.make(product, harness)
+            host = SimpleNamespace(
+                podman=instance, target_name='target', engine_client=lambda: 'engines',
+                plan=SimpleNamespace(data_echo_ip='203.0.114.10'),
+            )
+            deployment = SimpleNamespace(host=host)
+            with mock.patch.object(instance, '_run', return_value=SimpleNamespace(
+                    returncode=0, stdout='{"status": 200, "body": {}}', stderr='')) as captured:
+                cascade_e2e._probe_engine(deployment, engine='xray', sub_url='https://panel.example/sub', target_substr='test')
+                command = captured.call_args.args[0]
+                probe_path = next(arg for arg in command if arg.endswith('/cascade_probe.py'))
+                cascade_e2e._panel_api(deployment, 'GET', '/api/nodes')
+                command = captured.call_args.args[0]
+                cascade_script = next(arg for arg in command if 'from panel_surface import' in arg)
+
+            self.assertEqual(probe_path, '/harness/tools/podman_e2e/cascade_probe.py')
+            self.assertNotIn('tools/podman_e2e/cascade_probe.py', product_paths)
+            self.assertNotIn('tools/podman_e2e/server_routing.py', product_paths)
+            self.assertFalse((harness / 'tools/podman_e2e/absent_ingress_probe.py').exists())
+            routing_script, = instance._runtime_paths([
+                server_routing._dual_outbound_host_probe_script('203.0.114.10', '203.0.114.0/24', '203.0.114.11')
+            ])
+            self.assertIn('/harness/tools/podman_e2e', cascade_script)
+            self.assertIn('/harness', routing_script)
+            env = {**os.environ, 'PYTHONPATH': '', 'PYTHONNOUSERSITE': '1'}
+
+            def run_imports(script):
+                # Keep the actual shell invocation and Python import preamble, not the live probe body.
+                start = re.search(r"<<'([^']+)'\n", script)
+                end = '\n' + start[1]
+                code = script[start.end():script.index(end, start.end())]
+                source = ''.join(
+                    ast.get_source_segment(code, node) + '\n'
+                    for node in ast.parse(code).body
+                    if isinstance(node, (ast.Import, ast.ImportFrom))
+                    or (isinstance(node, ast.Expr) and ast.unparse(node).startswith('sys.path.insert('))
+                )
+                command = (script[:start.end()] + source + start[1] + '\n')
+                command = command.replace('/harness', str(harness)).replace('/repo', str(product))
+                return subprocess.run(['bash', '-c', command], cwd=root, env=env, capture_output=True, text=True, timeout=10)
+
+            probe = harness / probe_path.removeprefix('/harness/')
+
+            def run_probe():
+                return subprocess.run(['python3', '-I', str(probe), '--help'], cwd=root, env=env,
+                                      capture_output=True, text=True, timeout=10)
+
+            for result in (run_probe(), run_imports(cascade_script), run_imports(routing_script)):
+                self.assertEqual(result.returncode, 0, result.stderr)
+            for missing in (probe, probe.with_name('traffic_probe.py')):
+                with self.subTest(missing=missing.name):
+                    saved = missing.with_suffix('.saved')
+                    missing.rename(saved)
+                    try:
+                        result = run_probe()
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn(missing.stem, result.stderr)
+                    finally:
+                        saved.rename(missing)
+            (probe.parent / 'server_routing.py').unlink()
+            result = run_imports(routing_script)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('tools.podman_e2e.server_routing', result.stderr)

@@ -389,7 +389,7 @@ def _node(component, recorded, live):
                 component, AMBIGUOUS, 'host_unattributable',
                 f'Host {host_uuid} carries no profile/inbound/node pairing, so it cannot be '
                 'attributed to this node. Repair or remove the record before resuming.', node_uuid)
-        owner_profile, owner_inbound, owner_nodes = ownership
+        owner_profile, owner_inbound, owner_nodes, owner_route = ownership
         if owner_profile != profile_uuid:
             return _verdict(
                 component, AMBIGUOUS, 'host_profile_conflict',
@@ -402,6 +402,11 @@ def _node(component, recorded, live):
                 f'Host {host_uuid} is claimed by node(s) {", ".join(owner_nodes) or "none"}, not '
                 f'only the recorded {node_uuid}. Rewriting it would move another node\'s '
                 'endpoint; repair the record before resuming.', node_uuid)
+        if owner_route is not None:
+            return _verdict(
+                component, DRIFT, 'host_route_changed',
+                f'Direct Host {host_uuid} carries vlessRouteId={owner_route}; direct records must not '
+                'carry a cascade route mark. Re-apply the Host record.', node_uuid)
         if owner_inbound not in set(recorded_inbounds):
             return _verdict(
                 component, DRIFT, 'host_inbound_changed',
@@ -416,6 +421,49 @@ def _node(component, recorded, live):
             f'({", ".join(sorted(set(recorded_inbounds) - set(owned_inbounds))) or "no gap"}, '
             f'{", ".join(sorted(owned_inbounds)) or "none"} covered). Re-apply the Host records.',
             node_uuid)
+
+    cascade_hosts = recorded.get('cascade_hosts') or []
+    seen_cascade_pairs = set()
+    for entry in cascade_hosts:
+        if isinstance(entry, dict):
+            c_uuid = _text(entry.get('uuid'))
+            c_route = entry.get('vless_route_id')
+        elif isinstance(entry, (list, tuple)) and len(entry) == 2:
+            c_uuid = _text(entry[0])
+            c_route = entry[1]
+        else:
+            continue
+        if not c_uuid:
+            continue
+        found_c = by_uuid.get(c_uuid, [])
+        if not found_c:
+            return _verdict(
+                component, DRIFT, 'cascade_host_missing',
+                f'the recorded Cascade Host {c_uuid} is absent from the Panel.', node_uuid)
+        if len(found_c) > 1:
+            return _verdict(
+                component, AMBIGUOUS, 'host_uuid_duplicated',
+                f'the Panel answered {len(found_c)} Host records with UUID {c_uuid}.', node_uuid)
+        c_own = host_ownership(found_c[0])
+        if c_own is None:
+            return _verdict(
+                component, AMBIGUOUS, 'host_unattributable',
+                f'Cascade Host {c_uuid} carries no valid ownership tuple.', node_uuid)
+        c_prof, c_inb, c_nodes, c_actual_route = c_own
+        if c_prof != profile_uuid or c_nodes != (node_uuid,) or c_inb not in set(recorded_inbounds):
+            return _verdict(
+                component, AMBIGUOUS, 'host_claim_conflict',
+                f'Cascade Host {c_uuid} ownership drifted ({c_prof}, {c_inb}, {c_nodes}).', node_uuid)
+        if not isinstance(c_actual_route, int) or (c_route is not None and c_actual_route != c_route):
+            return _verdict(
+                component, DRIFT, 'cascade_host_route_changed',
+                f'Cascade Host {c_uuid} vlessRouteId={c_actual_route!r}, expected {c_route!r}.', node_uuid)
+        c_pair = (c_inb, c_actual_route)
+        if c_pair in seen_cascade_pairs:
+            return _verdict(
+                component, AMBIGUOUS, 'cascade_host_duplicate_route',
+                f'Multiple Cascade Hosts share inbound {c_inb} and route {c_actual_route}.', node_uuid)
+        seen_cascade_pairs.add(c_pair)
 
     # A Host record is a dialable endpoint; the domains the plan answered are
     # what it must name. A recorded record that lost one of them is drift, and

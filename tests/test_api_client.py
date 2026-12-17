@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import copy
 import http.server
 import io
 import json
@@ -46,6 +47,37 @@ from modules.api_client import (
     country_flag,
     host_label,
     host_projection,
+    ADS_BLOCK_DOMAIN_RULE,
+    DEFAULT_GEODATA_CRON,
+    DEFAULT_GEODATA_SOURCE,
+    MANDATORY_BLOCK_IPS,
+    MAX_SERVER_ROUTING_RULES,
+    MAX_SERVER_ROUTING_RULES_FILE_BYTES,
+    PINNED_GEODATA_RELEASE,
+    SERVER_ROUTING_PRESETS,
+    ServerRoutingStateError,
+    ServerRoutingValidationError,
+    apply_server_routing_to_config,
+    build_direct_outbound,
+    build_server_routing_state_entry,
+    find_orphaned_server_routing_entries,
+    get_node_server_routing,
+    get_server_routing_map,
+    load_server_routing_rules_file,
+    normalize_server_routing_policy,
+    profile_geodata_cron,
+    profile_has_ads_block,
+    profile_has_external_geodata_assets,
+    remove_node_server_routing,
+    resolve_node_profile_uuid,
+    server_routing_ads_status,
+    server_routing_is_active,
+    server_routing_required_categories,
+    set_node_server_routing,
+    validate_custom_domain_rule,
+    validate_custom_ip_rule,
+    validate_server_routing_entry,
+    validate_server_routing_preset,
 )
 from modules.recovery import sqlite_online_backup, write_journal_atomically
 
@@ -2739,6 +2771,458 @@ class TestDomainChangeRecords(unittest.TestCase):
         )
         self.assertNotIn("hysteria2", legacy_state)
         self.assertNotIn("hysteria2", legacy_state["nodes"][0])
+
+
+class TestServerRoutingCatalog(unittest.TestCase):
+    def test_preset_catalog_matches_v2rayng_and_ru_suffix_contract(self):
+        self.assertEqual(set(SERVER_ROUTING_PRESETS), {"off", "RU", "CN", "IR"})
+        self.assertEqual(
+            SERVER_ROUTING_PRESETS["RU"]["domains"],
+            (
+                "domain:ru",
+                "domain:su",
+                "domain:xn--p1ai",
+                "domain:xn--p1acf",
+                "domain:xn--80asehdb",
+                "domain:xn--c1avg",
+                "domain:xn--80aswg",
+                "domain:xn--80adxhks",
+                "domain:moscow",
+                "domain:xn--d1acj3b",
+                "geosite:category-ru",
+            ),
+        )
+        self.assertEqual(SERVER_ROUTING_PRESETS["RU"]["ips"], ("geoip:ru",))
+        self.assertEqual(SERVER_ROUTING_PRESETS["CN"]["domains"], ("geosite:cn",))
+        self.assertEqual(SERVER_ROUTING_PRESETS["CN"]["ips"], ("geoip:cn",))
+        self.assertEqual(SERVER_ROUTING_PRESETS["IR"]["domains"], ("domain:ir", "geosite:category-ir"))
+        self.assertEqual(SERVER_ROUTING_PRESETS["IR"]["ips"], ("geoip:ir",))
+
+        for preset, meta in SERVER_ROUTING_PRESETS.items():
+            for rule in (*meta["domains"], *meta["ips"]):
+                self.assertNotIn("private", rule)
+                self.assertNotIn("google", rule)
+                self.assertNotIn("udp", rule)
+                self.assertNotIn("bittorrent", rule)
+
+        with self.assertRaises(ServerRoutingValidationError):
+            validate_server_routing_preset("US")
+        with self.assertRaises(ServerRoutingValidationError):
+            validate_server_routing_preset("ru")
+
+    def test_custom_domain_and_ip_grammar_and_dedup(self):
+        self.assertEqual(validate_custom_domain_rule("domain:ru"), "domain:ru")
+        self.assertEqual(validate_custom_domain_rule("domain:Example.RU."), "domain:example.ru")
+        self.assertEqual(validate_custom_domain_rule("full:API.Test.Example."), "full:api.test.example")
+        self.assertEqual(validate_custom_domain_rule("domain:рф"), "domain:xn--p1ai")
+        self.assertEqual(validate_custom_domain_rule("domain:пример.рф"), "domain:xn--e1afmkfd.xn--p1ai")
+
+        invalid_domains = [
+            "",
+            "ir",
+            "example.com",
+            "regexp:.*\\.ru$",
+            "geosite:google",
+            "ext:custom.dat:ru",
+            "keyword:yandex",
+            "https://example.ru",
+            "example.ru/path",
+            "domain:example.ru:443",
+            "domain:*.ru",
+            "domain:a..b.ru",
+            "domain:.example.ru",
+            "domain:example.ru..",
+            "domain:198.51.100.1",
+            "full:bad space.ru",
+        ]
+        for bad in invalid_domains:
+            with self.subTest(bad=bad):
+                with self.assertRaises(ServerRoutingValidationError):
+                    validate_custom_domain_rule(bad)
+
+        self.assertEqual(validate_custom_ip_rule("198.51.100.5"), "198.51.100.5/32")
+        self.assertEqual(validate_custom_ip_rule("2001:0db8::1"), "2001:db8::1/128")
+        self.assertEqual(validate_custom_ip_rule("2001:0db8::/32"), "2001:db8::/32")
+        for bad_ip in ("", "geoip:ru", "ext:geoip.dat:ru", "198.51.100.5/24", "not-an-ip", "fe80::1%eth0"):
+            with self.subTest(bad_ip=bad_ip):
+                with self.assertRaises(ServerRoutingValidationError):
+                    validate_custom_ip_rule(bad_ip)
+
+        normalized = normalize_server_routing_policy({
+            "preset": "RU",
+            "directDomains": ["domain:Example.RU.", "domain:example.ru"],
+            "directIps": ["198.51.100.5", "198.51.100.5/32"],
+            "blockDomains": ["full:Ads.Example.Test"],
+            "blockIps": ["2001:0db8::1", "2001:db8::1/128"],
+        })
+        self.assertEqual(normalized["directDomains"], ["domain:example.ru"])
+        self.assertEqual(normalized["directIps"], ["198.51.100.5/32"])
+        self.assertEqual(normalized["blockDomains"], ["full:ads.example.test"])
+        self.assertEqual(normalized["blockIps"], ["2001:db8::1/128"])
+        self.assertTrue(server_routing_is_active(normalized))
+        self.assertFalse(server_routing_is_active({"preset": "off"}))
+        self.assertEqual(
+            server_routing_required_categories({"preset": "IR"}, include_ads_block=True),
+            {"geosite": ["category-ads-all", "category-ir"], "geoip": ["ir"]},
+        )
+
+    def test_rules_file_validation_limits_and_merge_semantics(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            root = Path(tmpdir)
+            rules_path = root / "rules.json"
+            existing = {
+                "preset": "RU",
+                "directDomains": ["domain:keep.test"],
+                "directIps": ["198.51.100.10/32"],
+                "blockDomains": ["full:old-block.test"],
+                "blockIps": [],
+            }
+            rules_path.write_text(json.dumps({
+                "directDomains": [],
+                "blockIps": ["203.0.113.7"],
+            }), encoding="utf-8")
+            merged = load_server_routing_rules_file(rules_path, existing=existing)
+            self.assertEqual(merged["preset"], "RU")
+            self.assertEqual(merged["directDomains"], [])
+            self.assertEqual(merged["directIps"], ["198.51.100.10/32"])
+            self.assertEqual(merged["blockDomains"], ["full:old-block.test"])
+            self.assertEqual(merged["blockIps"], ["203.0.113.7/32"])
+
+            dup_path = root / "dup.json"
+            dup_path.write_text('{"directDomains": [], "directDomains": ["domain:a.ru"]}', encoding="utf-8")
+            with self.assertRaises(ServerRoutingValidationError):
+                load_server_routing_rules_file(dup_path)
+
+            unknown_path = root / "unknown.json"
+            unknown_path.write_text('{"extraKey": []}', encoding="utf-8")
+            with self.assertRaises(ServerRoutingValidationError):
+                load_server_routing_rules_file(unknown_path)
+
+            null_path = root / "null.json"
+            null_path.write_text('{"directDomains": null}', encoding="utf-8")
+            with self.assertRaises(ServerRoutingValidationError):
+                load_server_routing_rules_file(null_path)
+
+            oversize_path = root / "oversize.json"
+            oversize_path.write_bytes(b" " * (MAX_SERVER_ROUTING_RULES_FILE_BYTES + 1))
+            with self.assertRaises(ServerRoutingValidationError):
+                load_server_routing_rules_file(oversize_path)
+
+            too_many_path = root / "too_many.json"
+            too_many_path.write_text(
+                json.dumps({"directDomains": [f"domain:n{i}.test" for i in range(MAX_SERVER_ROUTING_RULES + 1)]}),
+                encoding="utf-8",
+            )
+            with self.assertRaises(ServerRoutingValidationError):
+                load_server_routing_rules_file(too_many_path)
+
+            link_path = root / "link.json"
+            link_path.symlink_to(rules_path)
+            with self.assertRaises(ServerRoutingValidationError):
+                load_server_routing_rules_file(link_path)
+
+
+class TestServerRoutingCompiler(unittest.TestCase):
+    def setUp(self):
+        self.client = GoWaveClient("http://panel.example.test")
+
+    def test_ordinary_node_first_match_wins_and_final_rules(self):
+        raw_cfg = self.client.compile_config_profile(
+            "node-alpha",
+            "reality.example.com",
+            "priv-key-abc",
+            short_ids=["0123456789abcdef"],
+            public_key="pub-key-abc",
+            panel_domain="panel.example.com",
+            server_routing={
+                "preset": "RU",
+                "directDomains": ["full:override.example.test"],
+                "directIps": [],
+                "blockDomains": ["domain:blocked.example.test"],
+                "blockIps": ["198.51.100.25"],
+            },
+            include_ads_block=True,
+            geodata_cron=DEFAULT_GEODATA_CRON,
+        )
+        cfg = json.loads(raw_cfg)
+        self.assertEqual(cfg["routing"]["domainStrategy"], "AsIs")
+        self.assertEqual(cfg["geodata"], {"cron": "@every 15m"})
+        self.assertEqual(cfg["log"], {"access": "none", "loglevel": "info"})
+
+        expected_tags = [
+            "vless-reality-node-alpha",
+            "vless-xhttp-node-alpha",
+            "vless-ws-node-alpha",
+            "trojan-grpc-node-alpha",
+            "hysteria2-node-alpha",
+        ]
+        self.assertEqual([inb["tag"] for inb in cfg["inbounds"]], expected_tags)
+        self.assertEqual(
+            cfg["inbounds"][0]["streamSettings"]["realitySettings"]["privateKey"],
+            "priv-key-abc",
+        )
+        for inb in cfg["inbounds"]:
+            self.assertIs(inb["sniffing"]["routeOnly"], True)
+
+        direct_ob = cfg["outbounds"][0]
+        self.assertEqual(direct_ob["tag"], "DIRECT")
+        self.assertEqual(cfg["outbounds"][1]["tag"], "BLOCK")
+        final_ips = direct_ob["settings"]["finalRules"][0]["ip"]
+        for mandatory in MANDATORY_BLOCK_IPS:
+            self.assertIn(mandatory, final_ips)
+        self.assertIn("198.51.100.25/32", final_ips)
+
+        rules = cfg["routing"]["rules"]
+        self.assertEqual(rules[0]["outboundTag"], "BLOCK")
+        self.assertEqual(rules[0]["ip"], list(MANDATORY_BLOCK_IPS))
+        self.assertEqual(rules[1]["protocol"], ["bittorrent"])
+        self.assertEqual(rules[2]["domain"], [ADS_BLOCK_DOMAIN_RULE])
+        self.assertEqual(rules[2]["inboundTag"], expected_tags)
+        self.assertEqual(rules[3]["domain"], ["domain:blocked.example.test"])
+        self.assertEqual(rules[4]["ip"], ["198.51.100.25/32"])
+        self.assertEqual(rules[5]["outboundTag"], "DIRECT")
+        self.assertEqual(rules[5]["inboundTag"], expected_tags)
+        self.assertIn("full:override.example.test", rules[5]["domain"])
+        self.assertNotIn("ip", rules[5])
+        self.assertNotIn("user", rules[5])
+        self.assertEqual(rules[6]["outboundTag"], "DIRECT")
+        self.assertEqual(rules[6]["ip"], ["geoip:ru"])
+        self.assertNotIn("domain", rules[6])
+
+    def test_preserves_api_rule_real_inbound_tags_and_disable_restores_defaults(self):
+        runtime_doc = {
+            "inbounds": [
+                {"tag": "GOWAVE_NODE_API_INBOUND", "protocol": "tunnel", "port": 10000},
+                {"tag": "custom-edge-vless", "protocol": "vless", "sniffing": {"enabled": True, "routeOnly": False}},
+            ],
+            "outbounds": [
+                {"tag": "DIRECT", "protocol": "freedom"},
+                {"tag": "BLOCK", "protocol": "blackhole"},
+            ],
+            "routing": {
+                "domainStrategy": "IPIfNonMatch",
+                "rules": [
+                    {"inboundTag": ["GOWAVE_NODE_API_INBOUND"], "outboundTag": "GOWAVE_NODE_API"},
+                ],
+            },
+        }
+        enabled = apply_server_routing_to_config(
+            runtime_doc,
+            {"preset": "IR", "directDomains": [], "directIps": [], "blockDomains": [], "blockIps": []},
+            include_ads_block=True,
+            trunk_inbound_tags=["trunk-in-from-exit"],
+        )
+        self.assertEqual(enabled["routing"]["rules"][0], {"inboundTag": ["GOWAVE_NODE_API_INBOUND"], "outboundTag": "GOWAVE_NODE_API"})
+        ads_rule = next(r for r in enabled["routing"]["rules"] if r.get("domain") == [ADS_BLOCK_DOMAIN_RULE])
+        self.assertEqual(ads_rule["inboundTag"], ["custom-edge-vless", "trunk-in-from-exit"])
+        direct_domain_rule = next(r for r in enabled["routing"]["rules"] if r.get("outboundTag") == "DIRECT" and "domain" in r)
+        self.assertEqual(direct_domain_rule["inboundTag"], ["custom-edge-vless"])
+        self.assertEqual(direct_domain_rule["domain"], ["domain:ir", "geosite:category-ir"])
+
+        disabled = apply_server_routing_to_config(enabled, {"preset": "off"}, include_ads_block=True)
+        self.assertEqual(disabled["routing"]["domainStrategy"], "IPIfNonMatch")
+        self.assertIs(disabled["inbounds"][1]["sniffing"]["routeOnly"], False)
+        self.assertFalse(any(r.get("outboundTag") == "DIRECT" for r in disabled["routing"]["rules"]))
+        self.assertTrue(any(r.get("domain") == [ADS_BLOCK_DOMAIN_RULE] for r in disabled["routing"]["rules"]))
+        self.assertEqual(disabled["outbounds"][0]["settings"]["finalRules"][0]["ip"], list(MANDATORY_BLOCK_IPS))
+
+    def test_cascade_protected_mode_exact_pairs_and_disable_retention(self):
+        base = json.loads(self.client.compile_config_profile("entry-node", "reality.example.com", "priv-123"))
+        cascade_state = {
+            "protected_mode": True,
+            "trunk_outbounds": [{"tag": "trunk-nl", "protocol": "vless"}],
+            "cascades": [
+                {
+                    "inbound_tags": ["vless-reality-entry-node", "vless-xhttp-entry-node"],
+                    "users": ["alice@test", "bob@test"],
+                    "vless_route": "1",
+                    "trunk_tag": "trunk-nl",
+                }
+            ],
+            "direct_trojan_users": ["trojan-u1"],
+            "direct_vless_pairs": [
+                (["vless-reality-entry-node"], "direct-u1", "16384"),
+                (["vless-reality-entry-node"], "direct-u2", "16385"),
+            ],
+        }
+        compiled = apply_server_routing_to_config(
+            base,
+            {"preset": "RU", "blockIps": ["203.0.113.44"]},
+            include_ads_block=True,
+            cascade_state=cascade_state,
+        )
+        self.assertEqual([ob["tag"] for ob in compiled["outbounds"]], ["BLOCK", "trunk-nl", "DIRECT"])
+        self.assertIn("203.0.113.44/32", compiled["outbounds"][2]["settings"]["finalRules"][0]["ip"])
+        rules = compiled["routing"]["rules"]
+        local_domain = next(r for r in rules if r.get("outboundTag") == "DIRECT" and "domain" in r)
+        self.assertEqual(local_domain["vlessRoute"], "1")
+        self.assertEqual(local_domain["user"], ["alice@test", "bob@test"])
+        trojan_rule = next(r for r in rules if r.get("inboundTag") == ["trojan-grpc-entry-node"] and r.get("outboundTag") == "DIRECT")
+        self.assertEqual(trojan_rule["user"], ["trojan-u1"])
+        self.assertNotIn("vlessRoute", trojan_rule)
+        vless_pair_rules = [r for r in rules if r.get("outboundTag") == "DIRECT" and r.get("vlessRoute") in {"16384", "16385"}]
+        self.assertEqual(len(vless_pair_rules), 2)
+        self.assertEqual({(tuple(r["user"]), r["vlessRoute"]) for r in vless_pair_rules}, {(("direct-u1",), "16384"), (("direct-u2",), "16385")})
+
+        # Disabling server policy in protected mode retains AsIs, routeOnly, BLOCK first, and permissions.
+        disabled = apply_server_routing_to_config(base, {"preset": "off"}, include_ads_block=True, cascade_state=cascade_state)
+        self.assertEqual(disabled["routing"]["domainStrategy"], "AsIs")
+        self.assertIs(disabled["inbounds"][0]["sniffing"]["routeOnly"], True)
+        self.assertEqual(disabled["outbounds"][0]["tag"], "BLOCK")
+        self.assertTrue(any(r.get("outboundTag") == "trunk-nl" for r in disabled["routing"]["rules"]))
+
+        # Removing the last cascade while retaining retired routes keeps fail-closed BLOCK first,
+        # explicitly blocks retired marks, and allows UUIDv4 direct + Trojan traffic without freezing user IDs.
+        retired_only = apply_server_routing_to_config(
+            base,
+            {"preset": "RU"},
+            include_ads_block=True,
+            cascade_state={
+                "protected_mode": True,
+                "retired_routes": [1002, 1003],
+                "cascades": [],
+            },
+        )
+        self.assertEqual(retired_only["routing"]["domainStrategy"], "AsIs")
+        self.assertEqual(retired_only["outbounds"][0]["tag"], "BLOCK")
+        retired_rules = retired_only["routing"]["rules"]
+        block_retired = next(r for r in retired_rules if r.get("outboundTag") == "BLOCK" and r.get("vlessRoute") == "1002,1003")
+        allow_uuidv4 = next(r for r in retired_rules if r.get("outboundTag") == "DIRECT" and r.get("vlessRoute") == "16384-20479" and "domain" not in r and "ip" not in r)
+        allow_trojan = next(r for r in retired_rules if r.get("outboundTag") == "DIRECT" and r.get("inboundTag") == ["trojan-grpc-entry-node"] and "domain" not in r and "ip" not in r)
+        self.assertLess(retired_rules.index(block_retired), retired_rules.index(allow_uuidv4))
+        self.assertNotIn("user", allow_uuidv4)
+        self.assertNotIn("user", allow_trojan)
+        with self.assertRaises(ValueError):
+            bad_overlap = copy.deepcopy(retired_only)
+            bad_overlap["routing"]["rules"].append({"type": "field", "inboundTag": ["vless-reality-entry-node"], "vlessRoute": "1000-1005", "outboundTag": "DIRECT"})
+            api_client.validate_compiled_protected_routing(bad_overlap, require_user_allow_lists=False, expected_retired_routes=[1002, 1003])
+
+    def test_protected_mode_applies_route_only_to_managed_trunk_inbounds(self):
+        base = json.loads(self.client.compile_config_profile("entry-node", "reality.example.com", "priv-123"))
+        base["inbounds"].append({
+            "tag": "trunk-in",
+            "listen": "127.0.0.1",
+            "port": 18080,
+            "protocol": "dokodemo-door",
+            "settings": {"address": "127.0.0.1", "port": 18081, "network": "tcp"},
+            "sniffing": {"enabled": True, "destOverride": ["http", "tls"], "routeOnly": False},
+        })
+        compiled = apply_server_routing_to_config(
+            base,
+            {"preset": "off"},
+            include_ads_block=True,
+            trunk_inbound_tags=("trunk-in",),
+            cascade_state={
+                "protected_mode": True,
+                "cascades": [{
+                    "inbound_tags": ["vless-reality-entry-node"],
+                    "users": ["alice@test"],
+                    "vless_route": "1",
+                    "trunk_tag": "trunk-nl",
+                }],
+                "trunk_outbounds": [{"tag": "trunk-nl", "protocol": "vless"}],
+            },
+        )
+        trunk_inb = next(i for i in compiled["inbounds"] if i.get("tag") == "trunk-in")
+        self.assertIs(trunk_inb["sniffing"]["routeOnly"], True)
+        ads_rule = next(r for r in compiled["routing"]["rules"] if r.get("domain") == [ADS_BLOCK_DOMAIN_RULE])
+        self.assertIn("trunk-in", ads_rule["inboundTag"])
+
+    def test_standard_compiler_enables_ads_block_by_default_and_reports_status(self):
+        default_cfg = json.loads(
+            self.client.compile_config_profile("std-node", "reality.example.com", "priv-std")
+        )
+        self.assertTrue(profile_has_ads_block(default_cfg))
+        self.assertEqual(server_routing_ads_status(default_cfg), "enabled")
+        self.assertEqual(profile_geodata_cron(default_cfg), "")
+        self.assertFalse(profile_has_external_geodata_assets(default_cfg))
+
+        ads_idx = next(
+            idx for idx, r in enumerate(default_cfg["routing"]["rules"])
+            if r.get("outboundTag") == "BLOCK" and ADS_BLOCK_DOMAIN_RULE in (r.get("domain") or [])
+        )
+        self.assertEqual(
+            default_cfg["routing"]["rules"][ads_idx]["inboundTag"],
+            ["vless-reality-std-node", "vless-xhttp-std-node", "vless-ws-std-node", "trojan-grpc-std-node"],
+        )
+
+        # Standard ads block survives off / disable and stays before any whitelist or trunk rule.
+        with_ru = json.loads(self.client.compile_config_profile(
+            "std-node", "reality.example.com", "priv-std",
+            server_routing={"preset": "RU", "directDomains": ["domain:ads.ru"]},
+            geodata_cron=DEFAULT_GEODATA_CRON,
+        ))
+        self.assertEqual(profile_geodata_cron(with_ru), "@every 15m")
+        ru_rules = with_ru["routing"]["rules"]
+        ads_pos = next(i for i, r in enumerate(ru_rules) if r.get("domain") == [ADS_BLOCK_DOMAIN_RULE])
+        direct_pos = next(i for i, r in enumerate(ru_rules) if r.get("outboundTag") == "DIRECT")
+        self.assertLess(ads_pos, direct_pos)
+
+        legacy_cfg = json.loads(self.client.compile_config_profile(
+            "legacy-node", "reality.example.com", "priv-leg", include_ads_block=False,
+        ))
+        self.assertFalse(profile_has_ads_block(legacy_cfg))
+        self.assertEqual(server_routing_ads_status(legacy_cfg), "legacy-missing")
+        self.assertTrue(profile_has_external_geodata_assets({"geodata": {"assets": [{"url": "https://x"}]}}))
+
+
+class TestServerRoutingState(unittest.TestCase):
+    def test_legacy_state_unknown_version_and_secret_rejection(self):
+        self.assertEqual(get_server_routing_map({"schemaVersion": 2, "nodes": []}), {})
+        entry = build_server_routing_state_entry(
+            {"preset": "RU", "directDomains": ["domain:example.ru"]},
+            "prof-local",
+            geodata_release=PINNED_GEODATA_RELEASE,
+            geodata_published_at="2026-12-14T22:04:00Z",
+            geosite_sha256="a" * 64,
+            geoip_sha256="b" * 64,
+        )
+        self.assertEqual(validate_server_routing_entry(entry)["version"], 1)
+
+        for bad_version in (0, 2, "1", True, None):
+            bad = dict(entry, version=bad_version)
+            with self.assertRaises(ServerRoutingStateError):
+                validate_server_routing_entry(bad)
+
+        for secret_key in ("secretKey", "sshKey", "token", "password", "privateKey"):
+            bad = dict(entry, **{secret_key: "leaked"})
+            with self.assertRaises(ServerRoutingStateError):
+                validate_server_routing_entry(bad)
+
+    def test_atomic_write_uuid_resolution_and_orphans(self):
+        entry_local = build_server_routing_state_entry({"preset": "RU"}, "prof-local")
+        entry_remote = build_server_routing_state_entry({"preset": "CN"}, "prof-remote")
+        state = {
+            "localNodeUuid": "node-local-uuid",
+            "profileUuid": "prof-local",
+            "nodes": [
+                {"uuid": "node-remote-uuid", "name": "edge-1", "profileUuid": "prof-remote"},
+                {"uuid": "node-no-prof", "name": "edge-2"},
+            ],
+        }
+        set_node_server_routing(state, "node-local-uuid", entry_local)
+        set_node_server_routing(state, "node-remote-uuid", entry_remote)
+        self.assertEqual(resolve_node_profile_uuid(state, "node-local-uuid"), "prof-local")
+        self.assertEqual(resolve_node_profile_uuid(state, "node-remote-uuid"), "prof-remote")
+        self.assertEqual(resolve_node_profile_uuid(state, "node-no-prof"), "")
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            state_path = Path(tmpdir) / "state.json"
+            atomic_write_state(state, str(state_path))
+            self.assertEqual(stat.S_IMODE(state_path.stat().st_mode), 0o600)
+            loaded = json.loads(state_path.read_text(encoding="utf-8"))
+            self.assertEqual(get_node_server_routing(loaded, "node-local-uuid")["preset"], "RU")
+            self.assertEqual(get_node_server_routing(loaded, "node-remote-uuid")["preset"], "CN")
+
+            bad_state = dict(loaded)
+            bad_state["serverRouting"] = {"node-local-uuid": dict(entry_local, version=99)}
+            with self.assertRaises(ServerRoutingStateError):
+                atomic_write_state(bad_state, str(state_path))
+
+        set_node_server_routing(state, "orphan-uuid", entry_local)
+        self.assertEqual(find_orphaned_server_routing_entries(state), ["orphan-uuid"])
+        remove_node_server_routing(state, "orphan-uuid")
+        self.assertEqual(find_orphaned_server_routing_entries(state), [])
 
 
 if __name__ == "__main__":

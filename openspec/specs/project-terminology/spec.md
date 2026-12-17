@@ -63,3 +63,10 @@ The test suite SHALL include an automated terminology guard registered in `tests
 #### Scenario: Marked normative prohibition lists and negative self-tests pass without exempting prose
 - **WHEN** `docs/GLOSSARY.md`, `openspec/specs/project-terminology/spec.md`, or negative regression assertions in `tests/` and `tools/tests/` (such as `tests/test_terminology_guard.py`) contain explicitly delimited prohibition lists or inline markers (`<!-- terminology-guard: allow-legacy-list-start -->` / `<!-- terminology-guard: allow-legacy-list-end -->`, inline `<!-- terminology-guard: allow -->`, or Python `# terminology-guard: allow`)
 - **THEN** the guard allows those marked lines without excluding the whole file, and still fails with filename and line number if an unmarked legacy term (such as `worker`) appears in ordinary prose of the same document. <!-- terminology-guard: allow -->
+
+### Requirement: Canonical bilingual Cascade routing vocabulary and guard exemptions
+Глоссарий и проверка терминологии SHALL закреплять `Cascade` / «Каскад», `Entry node` / «Входная нода», `Exit node` / «Выходная нода», `Trunk` / «Магистраль» и запрещать устаревшие синонимы (`Bridge` / «Мост») в действующей документации. Исторический документ остаётся в `FROZEN`, технические сетевые выражения — в `TECHNICAL`. <!-- terminology-guard: allow -->
+
+#### Scenario: Glossary and CI terminology guard pass with frozen research and Podman bridge exemptions
+- **WHEN** `docs/GLOSSARY.md` and `tests/test_terminology_guard.py` are evaluated in CI
+- **THEN** проверка применяет канонические термины к действующей документации и спецификациям, исключает `docs/BRIDGE_NODE_STUDY.md` через `FROZEN` и не отклоняет сетевые выражения из `TECHNICAL`. <!-- terminology-guard: allow -->

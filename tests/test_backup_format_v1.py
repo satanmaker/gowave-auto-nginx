@@ -288,14 +288,25 @@ class TestBackupFormatV1(unittest.TestCase):
             conn = sqlite3.connect(str(db_file))
             conn.execute("CREATE TABLE users (id INT, name TEXT);")
             conn.execute("INSERT INTO users VALUES (1, 'initial_user');")
+            conn.execute("CREATE TABLE config_profiles (uuid TEXT PRIMARY KEY, name TEXT, config TEXT);")
+            conn.execute(
+                "INSERT INTO config_profiles VALUES ('prof-1', 'Standard', '{\"routing\":{\"rules\":[]}}');"
+            )
+            conn.execute(
+                "CREATE TABLE nodes (uuid TEXT PRIMARY KEY, name TEXT, address TEXT, active_config_profile_uuid TEXT);"
+            )
+            conn.execute(
+                "INSERT INTO nodes VALUES ('node-1', 'local-node', '127.0.0.1', 'prof-1');"
+            )
             conn.commit()
             conn.close()
 
             env_file = gowave_dir / ".env"
             env_file.write_text("PANEL_PORT=3000\nINITIAL_SECRET=xyz\n")
 
+            state_file = tmp / "state.json"
             out_archive = tmp / "backup-roundtrip.tar.gz"
-            cmd_backup = f'"{BACKUP_SH}" backup --type panel "{out_archive}" "{gowave_dir}"'
+            cmd_backup = f'STATE_FILE="{state_file}" "{BACKUP_SH}" backup --type panel "{out_archive}" "{gowave_dir}"'
             subprocess.run(["bash", "-c", cmd_backup], check=True, capture_output=True)
 
             # Now modify live DB and .env to simulate state before restore
@@ -307,7 +318,7 @@ class TestBackupFormatV1(unittest.TestCase):
 
             # Execute restore
             recovery_dir = tmp / "recovery"
-            cmd_restore = f'GOWAVE_DIR="{gowave_dir}" RECOVERY_STORE="{recovery_dir}" "{BACKUP_SH}" restore "{out_archive}" panel'
+            cmd_restore = f'STATE_FILE="{state_file}" GOWAVE_DIR="{gowave_dir}" RECOVERY_STORE="{recovery_dir}" "{BACKUP_SH}" restore "{out_archive}" panel'
             res = subprocess.run(["bash", "-c", cmd_restore], capture_output=True, text=True)
             self.assertEqual(res.returncode, 0, res.stderr)
 
@@ -332,7 +343,7 @@ class TestBackupFormatV1(unittest.TestCase):
             db_file.chmod(0o640)
             result = subprocess.run(
                 ["bash", str(BACKUP_SH), "restore", str(legacy_archive), "panel"],
-                env={**os.environ, "GOWAVE_DIR": str(gowave_dir), "RECOVERY_STORE": str(recovery_dir)},
+                env={**os.environ, "GOWAVE_DIR": str(gowave_dir), "RECOVERY_STORE": str(recovery_dir), "STATE_FILE": str(state_file)},
                 capture_output=True, text=True, timeout=30,
             )
             self.assertEqual(result.returncode, 0, result.stderr)

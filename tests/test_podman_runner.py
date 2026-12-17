@@ -174,6 +174,41 @@ class TestPodmanRunnerContract(unittest.TestCase):
         self.assertEqual(result.status, FAIL)
         self.assertIn("timed out", result.message)
 
+    def test_cascade_timeout_reports_the_limit_that_armed_the_timer(self):
+        from unittest import mock
+
+        def timed_out(ctx):
+            raise CaseTimeout()
+
+        for remaining, expected, message in (
+            (1500, 1200, "case timed out after 1200s"),
+            (450, 450, "runtime budget exhausted after 450s"),
+        ):
+            with self.subTest(remaining=remaining):
+                context = self.context()
+                runner = Runner(context)
+                runner.add(Case("PO-CASCADE-PAIR", "panel-only", timed_out,
+                                timeout_seconds=1200, incomplete_on_timeout=True))
+                with mock.patch.object(context, "remaining", return_value=remaining), \
+                        mock.patch.object(runner, "_arm_timeout") as arm:
+                    self.assertEqual(runner.execute(), 1)
+                arm.assert_called_once_with(expected)
+                self.assertEqual(runner.results[0].status, INCOMPLETE)
+                self.assertEqual(runner.results[0].message, message)
+                report = json.loads((context.artifact_dir / "result.json").read_text())
+                self.assertEqual(report["overall"], INCOMPLETE)
+
+    def test_cascade_product_failure_is_not_an_incomplete_timeout(self):
+        def failing(ctx):
+            raise AssertionError("cascade payload mismatch")
+
+        runner = Runner(self.context(budget_seconds=1500))
+        runner.add(Case("PO-CASCADE-PAIR", "panel-only", failing,
+                        timeout_seconds=1200, incomplete_on_timeout=True))
+        self.assertEqual(runner.execute(), 1)
+        self.assertEqual(runner.results[0].status, FAIL)
+        self.assertEqual(runner.results[0].message, "cascade payload mismatch")
+
     def test_budget_overrun_marks_case_incomplete(self):
         context = self.context(budget_seconds=1)
         runner = Runner(context)

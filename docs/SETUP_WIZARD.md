@@ -34,6 +34,7 @@ Running `gowave-auto.sh` without arguments (and with a terminal) enters the inte
    - Create Backup
    - Restore Backup
    - Show User Subscription Links
+   - Configure server routing / geodata refresh
    - Uninstall
    - Exit
 
@@ -399,6 +400,24 @@ and credentials before and after the split.
 как конфигурация, а не добавляется ссылкой подписки. Обычные ссылки профилей — `vless://`, `ss://` и
 остальные — ни один пресет не переписывает: они строятся из тех же Hosts и учётных данных до и после
 включения сплита.
+
+## Server routing presets / Серверная маршрутизация и белые списки
+
+Independently of client subscription templates, the setup wizard asks for each traffic node's **server-side local bypass preset** (`off`, `RU`, `CN`, `IR`; default `off`) immediately after that node's parameters and before the final plan review. A **Panel-only** host runs no local traffic node, so it never asks or stores a local `server_routing_preset`.
+
+When saved to a deployment draft, `server_routing_preset` is written to `ANSWER_FIELDS` (and per-node entries under `nodes`) only when explicitly answered, leaving legacy drafts and their `reviewed_digest` intact. Selecting a server preset never patches Panel subscription templates (`routingTemplates` / `routingPreset`).
+
+Before confirmation, the plan summary shows for each node:
+
+- the selected preset (`RU` lists all 10 RU suffixes `.ru`, `.su`, `.xn--p1ai` / `.рф`, `.moscow`, `.xn--80adxhks`, `.tatar`, `.yandex`, `.vk`, `.sber`, `.ru.com` plus `geosite:category-ru` and `geoip:ru`; `CN` lists `geosite:cn` and `geoip:cn`; `IR` lists `domain:ir`, `geosite:category-ir` and `geoip:ir`; `off` uses no geo whitelist);
+- that matching exclusions exit from the node itself while remaining permitted traffic uses its normal outbound or selected cascade trunk;
+- that the policy applies uniformly to every cascade configured on that node;
+- that standard server ads blocking (`geosite:category-ads-all -> BLOCK`) stays enabled separately even when the geo whitelist preset is `off`;
+- the TLS SNI / plaintext hostname spoofing warning whenever domain-based local exclusions are active (`off` excluded).
+
+Menu option `r` (**Configure server routing / geodata refresh**) reuses the same interactive preset selector, summary renderer, and confirmation prompt without creating a `deployment_state` draft or introducing a new draft kind. For remote nodes, interactive maintenance uses the temporary SSH bootstrap (host-key fingerprint confirmation, time-bounded expiry timer, and explicit revocation) or operator-provided SSH key options.
+
+Мастер настройки предлагает серверный пресет локального обхода (`off`, `RU`, `CN`, `IR`, по умолчанию `off`) независимо от клиентских шаблонов подписок — после параметров соответствующей ноды и до итогового подтверждения. Сервер **Panel-only** не запускает локальную ноду и не получает вопрос про локальный `server_routing_preset`. В черновиках это поле сохраняется в `ANSWER_FIELDS` только при явном ответе, сохраняя прежний `digest` старых черновиков. Пункт меню `r` использует тот же общий диалог и итог без создания черновика `install`/`node_add`, а для удалённых нод применяет временный SSH-ключ с таймером и отзывом.
 
 ## Edge access log / Журнал соединений на краю
 

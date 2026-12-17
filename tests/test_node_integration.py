@@ -23,6 +23,7 @@ ARTIFACT_SH = REPO_ROOT / "modules" / "artifact.sh"
 PREFLIGHT_SH = REPO_ROOT / "modules" / "preflight.sh"
 NGINX_PACKAGE_SH = REPO_ROOT / "modules" / "nginx_package.sh"
 NODE_AUTO_SH = REPO_ROOT / "gowave-node-auto.sh"
+API_CLIENT_PY = REPO_ROOT / "modules" / "api_client.py"
 MATRIX_YAML = REPO_ROOT / "tests" / "cases" / "matrix.yaml"
 
 
@@ -416,12 +417,16 @@ class TestNodeIntegration(unittest.TestCase):
             tmp = Path(tmpdir)
             mock_server = tmp / "gowave-server"
             fake_secret = base64.b64encode(b'{"caCertPem":"CA","jwtPublicKey":"JWT","nodeCertPem":"CERT","nodeKeyPem":"KEY"}').decode()
-            mock_server.write_text(f'#!/bin/sh\nif [ "$1" = "rescue" ] && [ "$2" = "--print-secret-key-raw" ]; then echo "{fake_secret}"; fi\n')
+            mock_server.write_text(
+                '#!/bin/sh\n'
+                'if [ "${GOWAVE_KEEP_ROOT_DB:-}" != "1" ]; then echo "missing keep-root-db" >&2; exit 2; fi\n'
+                f'if [ "$1" = "rescue" ] && [ "$2" = "--print-secret-key-raw" ]; then echo "{fake_secret}"; fi\n'
+            )
             mock_server.chmod(0o755)
 
             cmd = f'source "{NODE_SH}" && extract_secret_key "{tmp}"'
             res = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True)
-            self.assertEqual(res.returncode, 0)
+            self.assertEqual(res.returncode, 0, res.stderr)
             self.assertEqual(res.stdout, fake_secret)
 
     def test_configure_node_env(self):
@@ -2327,6 +2332,7 @@ class TestDefaultInstallerIsDigestVerified(unittest.TestCase):
             f'source "{NODE_SH}"\n'
             "configure_node_env() { :; }\n"
             "deploy_node_systemd_dropins() { :; }\n"
+            "ensure_pinned_geodata() { :; }\n"
             'install_local_node "test-secret" 3002\n'
         )
         return (
@@ -2539,13 +2545,47 @@ class TestPinnedXrayCore(unittest.TestCase):
             bundle.writestr(info, member)
         return archive, hashlib.sha256(archive.read_bytes()).hexdigest()
 
-    def _stub_curl(self, directory: Path, archive: Path | None, exit_code: int = 0):
+    def _geodata_pair(self, directory: Path,
+                      geosite_bytes: bytes = b"FAKE_GEOSITE_V1",
+                      geoip_bytes: bytes = b"FAKE_GEOIP_V1") -> tuple[Path, str, Path, str]:
+        gs = directory / "fixture-geosite.dat"
+        gi = directory / "fixture-geoip.dat"
+        gs.write_bytes(geosite_bytes)
+        gi.write_bytes(geoip_bytes)
+        return (
+            gs,
+            hashlib.sha256(geosite_bytes).hexdigest(),
+            gi,
+            hashlib.sha256(geoip_bytes).hexdigest(),
+        )
+
+    def _stub_curl(self, directory: Path, archive: Path | None, exit_code: int = 0,
+                   url_map: dict[str, Path] | None = None):
         bin_dir = directory / "bin"
         bin_dir.mkdir(exist_ok=True)
         args_log = directory / "curl-args.txt"
         lines = ["#!/bin/sh", f'printf \'%s\\n\' "$@" >> "{args_log}"']
         if exit_code != 0:
             lines.append(f"exit {exit_code}")
+        elif url_map:
+            lines += [
+                'out=""',
+                'url=""',
+                'while [ "$#" -gt 0 ]; do',
+                '  case "$1" in',
+                '    -o) out="$2"; shift 2 ;;',
+                '    https://*|http://*) url="$1"; shift ;;',
+                '    *) shift ;;',
+                '  esac',
+                'done',
+                'case "$url" in',
+            ]
+            for pattern_url, src_path in url_map.items():
+                lines.append(f'  "{pattern_url}") cp "{src_path}" "$out" ;;')
+            lines += [
+                '  *) exit 22 ;;',
+                'esac',
+            ]
         else:
             lines += [
                 'while [ "$#" -gt 0 ]; do',
@@ -2561,7 +2601,9 @@ class TestPinnedXrayCore(unittest.TestCase):
         return bin_dir, args_log
 
     def _install(self, directory: Path, bin_dir: Path, digest: str, *,
-                 version: str | None = None, install_dir: Path | None = None):
+                 version: str | None = None, install_dir: Path | None = None,
+                 geosite_sha: str | None = None, geoip_sha: str | None = None,
+                 geodata_url_map: dict[str, Path] | None = None):
         env = os.environ.copy()
         env.pop("XRAY_SERVER_VERSION", None)
         if version is not None:
@@ -2569,15 +2611,44 @@ class TestPinnedXrayCore(unittest.TestCase):
         env["PATH"] = f"{bin_dir}:{env['PATH']}"
         env["FIXTURE_URL"] = "https://fixture.invalid/Xray-linux-64.zip"
         env["FIXTURE_SHA"] = digest
+        if geosite_sha is None or geoip_sha is None:
+            gs, gs_sha, gi, gi_sha = self._geodata_pair(directory)
+            if geosite_sha is None:
+                geosite_sha = gs_sha
+            if geoip_sha is None:
+                geoip_sha = gi_sha
+            if geodata_url_map is None and not (bin_dir / "curl.real_map").exists():
+                # Update curl if default stub used single archive
+                pass
+        env["FIXTURE_GEOSITE_URL"] = "https://fixture.invalid/geosite.dat"
+        env["FIXTURE_GEOSITE_SHA"] = geosite_sha
+        env["FIXTURE_GEOIP_URL"] = "https://fixture.invalid/geoip.dat"
+        env["FIXTURE_GEOIP_SHA"] = geoip_sha
         env["FIXTURE_DIR"] = str(install_dir or (directory / "install"))
         script = (
             f'source "{XRAY_CORE_SH}" && '
             'GOWAVE_PINNED_XRAY_AMD64_URL="$FIXTURE_URL" '
             'GOWAVE_PINNED_XRAY_AMD64_SHA256="$FIXTURE_SHA" '
+            'GOWAVE_PINNED_GEOSITE_URL="$FIXTURE_GEOSITE_URL" '
+            'GOWAVE_PINNED_GEOSITE_SHA256="$FIXTURE_GEOSITE_SHA" '
+            'GOWAVE_PINNED_GEOIP_URL="$FIXTURE_GEOIP_URL" '
+            'GOWAVE_PINNED_GEOIP_SHA256="$FIXTURE_GEOIP_SHA" '
             'install_pinned_xray_core "$FIXTURE_DIR"'
         )
         return subprocess.run(["bash", "-c", script], env=env,
                               capture_output=True, text=True, timeout=120)
+
+    def _separate_fixtures(self, directory: Path, *, core_member: str = MEMBER,
+                           exit_code: int = 0):
+        archive, digest = self._archive(directory, member=core_member)
+        gs, gs_sha, gi, gi_sha = self._geodata_pair(directory)
+        url_map = {
+            "https://fixture.invalid/Xray-linux-64.zip": archive,
+            "https://fixture.invalid/geosite.dat": gs,
+            "https://fixture.invalid/geoip.dat": gi,
+        }
+        bin_dir, args_log = self._stub_curl(directory, archive, exit_code=exit_code, url_map=url_map)
+        return archive, digest, gs_sha, gi_sha, bin_dir, args_log
 
     @staticmethod
     def _urls(args_log: Path) -> list[str]:
@@ -2594,45 +2665,55 @@ class TestPinnedXrayCore(unittest.TestCase):
     def test_a_matching_core_is_not_downloaded_again(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
-            archive, digest = self._archive(tmp)
-            bin_dir, args_log = self._stub_curl(tmp, archive)
+            _, digest, gs_sha, gi_sha, bin_dir, args_log = self._separate_fixtures(tmp)
             install = tmp / "install"
             install.mkdir()
             core = install / "rw-core"
             core.write_text(self.MEMBER, encoding="utf-8")
             core.chmod(0o755)
+            (install / "geosite.dat").write_bytes(b"FAKE_GEOSITE_V1")
+            (install / "geoip.dat").write_bytes(b"FAKE_GEOIP_V1")
 
-            result = self._install(tmp, bin_dir, digest)
+            result = self._install(tmp, bin_dir, digest, geosite_sha=gs_sha, geoip_sha=gi_sha)
 
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(self._urls(args_log), [], "a satisfied pin must not download")
             self.assertEqual(core.read_text(encoding="utf-8"), self.MEMBER)
+            self.assertEqual((install / "geosite.dat").stat().st_mode & 0o777, 0o644)
+            self.assertEqual((install / "geoip.dat").stat().st_mode & 0o777, 0o644)
 
     def test_a_foreign_core_is_replaced(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
-            archive, digest = self._archive(tmp)
-            bin_dir, args_log = self._stub_curl(tmp, archive)
+            _, digest, gs_sha, gi_sha, bin_dir, args_log = self._separate_fixtures(tmp)
             install = tmp / "install"
             install.mkdir()
             core = install / "rw-core"
             core.write_text(self.OTHER_MEMBER, encoding="utf-8")
             core.chmod(0o755)
 
-            result = self._install(tmp, bin_dir, digest)
+            result = self._install(tmp, bin_dir, digest, geosite_sha=gs_sha, geoip_sha=gi_sha)
 
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(core.read_text(encoding="utf-8"), self.MEMBER)
-            self.assertEqual(len(self._urls(args_log)), 1)
+            self.assertEqual(
+                self._urls(args_log),
+                [
+                    "https://fixture.invalid/Xray-linux-64.zip",
+                    "https://fixture.invalid/geosite.dat",
+                    "https://fixture.invalid/geoip.dat",
+                ],
+            )
             self.assertEqual(core.stat().st_mode & 0o777, 0o755)
+            self.assertEqual((install / "geosite.dat").stat().st_mode & 0o777, 0o644)
+            self.assertEqual((install / "geoip.dat").stat().st_mode & 0o777, 0o644)
 
     def test_a_digest_mismatch_is_terminal(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
-            archive, _ = self._archive(tmp)
-            bin_dir, args_log = self._stub_curl(tmp, archive)
+            _, _, gs_sha, gi_sha, bin_dir, args_log = self._separate_fixtures(tmp)
 
-            result = self._install(tmp, bin_dir, "0" * 64)
+            result = self._install(tmp, bin_dir, "0" * 64, geosite_sha=gs_sha, geoip_sha=gi_sha)
 
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("did not match the pinned SHA-256", result.stderr)
@@ -2643,10 +2724,9 @@ class TestPinnedXrayCore(unittest.TestCase):
     def test_no_host_delivers_the_archive(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
-            archive, digest = self._archive(tmp)
-            bin_dir, _ = self._stub_curl(tmp, archive, exit_code=1)
+            _, digest, gs_sha, gi_sha, bin_dir, _ = self._separate_fixtures(tmp, exit_code=1)
 
-            result = self._install(tmp, bin_dir, digest)
+            result = self._install(tmp, bin_dir, digest, geosite_sha=gs_sha, geoip_sha=gi_sha)
 
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("no artifact host delivered the archive", result.stderr)
@@ -2655,10 +2735,9 @@ class TestPinnedXrayCore(unittest.TestCase):
     def test_a_member_reporting_another_version_is_refused(self):
         with tempfile.TemporaryDirectory() as tmpdir:
             tmp = Path(tmpdir)
-            archive, digest = self._archive(tmp, member=self.OTHER_MEMBER)
-            bin_dir, _ = self._stub_curl(tmp, archive)
+            _, digest, gs_sha, gi_sha, bin_dir, _ = self._separate_fixtures(tmp, core_member=self.OTHER_MEMBER)
 
-            result = self._install(tmp, bin_dir, digest)
+            result = self._install(tmp, bin_dir, digest, geosite_sha=gs_sha, geoip_sha=gi_sha)
 
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("the extracted core reports", result.stderr)
@@ -2669,17 +2748,151 @@ class TestPinnedXrayCore(unittest.TestCase):
         for version in (None, "26.11.9", "v26.11.9"):
             with self.subTest(version=version), tempfile.TemporaryDirectory() as tmpdir:
                 tmp = Path(tmpdir)
-                archive, digest = self._archive(tmp)
-                bin_dir, args_log = self._stub_curl(tmp, archive)
+                _, digest, gs_sha, gi_sha, bin_dir, args_log = self._separate_fixtures(tmp)
 
-                result = self._install(tmp, bin_dir, digest, version=version)
+                result = self._install(
+                    tmp, bin_dir, digest, version=version, geosite_sha=gs_sha, geoip_sha=gi_sha
+                )
 
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(self._installed_core(tmp).read_text(encoding="utf-8"),
                                  self.MEMBER)
-                self.assertEqual(len(self._urls(args_log)), 1)
+                self.assertEqual(
+                    self._urls(args_log),
+                    [
+                        "https://fixture.invalid/Xray-linux-64.zip",
+                        "https://fixture.invalid/geosite.dat",
+                        "https://fixture.invalid/geoip.dat",
+                    ],
+                )
                 self.assertIn(f"Installed pinned Xray core {self.VERSION}", result.stdout)
                 self.assertIn(digest, result.stdout)
+
+    def test_missing_or_corrupt_geodata_repairs_only_data_without_replacing_core(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            _, digest, gs_sha, gi_sha, bin_dir, args_log = self._separate_fixtures(tmp)
+            install = tmp / "install"
+            install.mkdir()
+            core = install / "rw-core"
+            core.write_text(self.MEMBER, encoding="utf-8")
+            core.chmod(0o755)
+            before_stat = core.stat()
+            (install / "geoip.dat").write_bytes(b"CORRUPT")
+
+            result = self._install(tmp, bin_dir, digest, geosite_sha=gs_sha, geoip_sha=gi_sha)
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            after_stat = core.stat()
+            self.assertEqual(before_stat.st_ino, after_stat.st_ino)
+            self.assertEqual(before_stat.st_mtime_ns, after_stat.st_mtime_ns)
+            self.assertEqual(
+                self._urls(args_log),
+                [
+                    "https://fixture.invalid/geosite.dat",
+                    "https://fixture.invalid/geoip.dat",
+                ],
+            )
+            self.assertEqual((install / "geosite.dat").read_bytes(), b"FAKE_GEOSITE_V1")
+            self.assertEqual((install / "geoip.dat").read_bytes(), b"FAKE_GEOIP_V1")
+            self.assertEqual((install / "geosite.dat").stat().st_mode & 0o777, 0o644)
+            self.assertEqual((install / "geoip.dat").stat().st_mode & 0o777, 0o644)
+            manifest = json.loads((install / "geodata-manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest["geositeSha256"], gs_sha)
+            self.assertEqual(manifest["geoipSha256"], gi_sha)
+
+    def test_refreshed_manifest_is_fast_path_without_network_or_downgrade(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            _, digest, _, _, bin_dir, args_log = self._separate_fixtures(tmp, exit_code=1)
+            install = tmp / "install"
+            install.mkdir()
+            core = install / "rw-core"
+            core.write_text(self.MEMBER, encoding="utf-8")
+            core.chmod(0o755)
+            newer_gs = b"REFRESHED_GEOSITE_20261220"
+            newer_gi = b"REFRESHED_GEOIP_20261220"
+            (install / "geosite.dat").write_bytes(newer_gs)
+            (install / "geoip.dat").write_bytes(newer_gi)
+            (install / "geodata-manifest.json").write_text(json.dumps({
+                "version": 1,
+                "source": "Loyalsoldier/v2ray-rules-dat",
+                "release": "202612200000",
+                "publishedAt": "2026-12-20T00:00:00Z",
+                "geositeSha256": hashlib.sha256(newer_gs).hexdigest(),
+                "geoipSha256": hashlib.sha256(newer_gi).hexdigest(),
+            }), encoding="utf-8")
+
+            result = self._install(tmp, bin_dir, digest)
+
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(self._urls(args_log), [])
+            self.assertEqual((install / "geosite.dat").read_bytes(), newer_gs)
+            self.assertEqual((install / "geoip.dat").read_bytes(), newer_gi)
+            self.assertEqual(
+                json.loads((install / "geodata-manifest.json").read_text(encoding="utf-8"))["release"],
+                "202612200000",
+            )
+
+    def test_geodata_sha_mismatch_is_terminal_and_preserves_existing(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            _, digest, _, gi_sha, bin_dir, _ = self._separate_fixtures(tmp)
+            install = tmp / "install"
+            install.mkdir()
+            core = install / "rw-core"
+            core.write_text(self.MEMBER, encoding="utf-8")
+            core.chmod(0o755)
+
+            result = self._install(tmp, bin_dir, digest, geosite_sha="0" * 64, geoip_sha=gi_sha)
+
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("did not match the pinned SHA-256", result.stderr)
+            self.assertFalse((install / "geosite.dat").exists())
+            self.assertFalse((install / "geodata-manifest.json").exists())
+
+    def test_verify_geodata_categories_checks_all_seven_and_reports_failure(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            assets = tmp / "assets"
+            assets.mkdir()
+            (assets / "geosite.dat").write_bytes(b"gs")
+            (assets / "geoip.dat").write_bytes(b"gi")
+            cfg_seen = tmp / "seen.json"
+            core = tmp / "rw-core"
+            core.write_text(
+                "#!/bin/sh\n"
+                'if [ "${FAIL_CAT:-0}" = "1" ]; then echo "failed to check code CATEGORY-RU" >&2; exit 23; fi\n'
+                'while [ "$#" -gt 0 ]; do\n'
+                '  if [ "$1" = "-config" ]; then cp "$2" "' + str(cfg_seen) + '"; fi\n'
+                '  shift\n'
+                'done\n'
+                'echo "Configuration OK."\n',
+                encoding="utf-8",
+            )
+            core.chmod(0o755)
+
+            ok_res = subprocess.run(
+                ["bash", "-c", f'source "{XRAY_CORE_SH}" && verify_geodata_categories "{core}" "{assets}"'],
+                capture_output=True, text=True, timeout=60,
+            )
+            self.assertEqual(ok_res.returncode, 0, ok_res.stderr)
+            seen = json.loads(cfg_seen.read_text(encoding="utf-8"))
+            domains = seen["routing"]["rules"][0]["domain"]
+            ips = seen["routing"]["rules"][1]["ip"]
+            self.assertEqual(
+                domains,
+                ["geosite:category-ads-all", "geosite:category-ru", "geosite:cn", "geosite:category-ir"],
+            )
+            self.assertEqual(ips, ["geoip:ru", "geoip:cn", "geoip:ir"])
+
+            bad_env = dict(os.environ, FAIL_CAT="1")
+            bad_res = subprocess.run(
+                ["bash", "-c", f'source "{XRAY_CORE_SH}" && verify_geodata_categories "{core}" "{assets}"'],
+                env=bad_env, capture_output=True, text=True, timeout=60,
+            )
+            self.assertNotEqual(bad_res.returncode, 0)
+            self.assertIn("CATEGORY-RU", bad_res.stderr)
 
     def test_latest_and_foreign_versions_download_nothing(self):
         for version in ("latest", "vlatest", "1.2.3", "v1.2.3"):
@@ -2717,7 +2930,7 @@ class TestPinnedXrayCore(unittest.TestCase):
 
     @staticmethod
     def _assignments(text: str) -> dict[str, str]:
-        return dict(re.findall(r'^(GOWAVE_PINNED_XRAY_[A-Z0-9_]+)="([^"]*)"$', text, re.M))
+        return dict(re.findall(r'^(GOWAVE_PINNED_(?:XRAY|GEO[A-Z0-9_]*)_[A-Z0-9_]+|GOWAVE_PINNED_GEODATA_[A-Z0-9_]+)="([^"]*)"$', text, re.M))
 
     @staticmethod
     def _matrix_artifact(text: str) -> dict[str, str]:
@@ -2730,11 +2943,31 @@ class TestPinnedXrayCore(unittest.TestCase):
             raise AssertionError("the matrix has no xray artifact url/sha256")
         return {"url": url.group(1), "sha256": sha.group(1)}
 
+    @staticmethod
+    def _matrix_geodata(text: str) -> dict[str, str]:
+        import yaml
+        data = yaml.safe_load(text) or {}
+        geo = data.get("geodata") or {}
+        return {
+            "source": str(geo.get("source") or ""),
+            "release": str(geo.get("release") or ""),
+            "geosite_url": str((geo.get("geosite") or {}).get("url") or ""),
+            "geosite_sha256": str((geo.get("geosite") or {}).get("sha256") or ""),
+            "geoip_url": str((geo.get("geoip") or {}).get("url") or ""),
+            "geoip_sha256": str((geo.get("geoip") or {}).get("sha256") or ""),
+        }
+
+    @staticmethod
+    def _api_geodata(text: str) -> dict[str, str]:
+        return dict(re.findall(r'^(DEFAULT_GEODATA_SOURCE|PINNED_GEODATA_RELEASE|PINNED_GEOSITE_SHA256|PINNED_GEOIP_SHA256) = "([^"]*)"$', text, re.M))
+
     def _parity_problems(self, module_text: str, payload_text: str,
-                         matrix_text: str) -> list[str]:
+                         matrix_text: str, api_text: str | None = None) -> list[str]:
         module = self._assignments(module_text)
         payload = self._assignments(payload_text)
         matrix = self._matrix_artifact(matrix_text)
+        matrix_geo = self._matrix_geodata(matrix_text)
+        api_geo = self._api_geodata(api_text if api_text is not None else API_CLIENT_PY.read_text(encoding="utf-8"))
         problems = []
 
         for arch in ("AMD64", "ARM64"):
@@ -2757,6 +2990,38 @@ class TestPinnedXrayCore(unittest.TestCase):
         if not re.fullmatch(r"[0-9a-f]{64}",
                             module.get("GOWAVE_PINNED_XRAY_ARM64_SHA256", "")):
             problems.append("the arm64 row has no 64-hex digest")
+
+        geo_keys = (
+            "GOWAVE_PINNED_GEODATA_SOURCE",
+            "GOWAVE_PINNED_GEODATA_RELEASE",
+            "GOWAVE_PINNED_GEOSITE_URL",
+            "GOWAVE_PINNED_GEOSITE_SHA256",
+            "GOWAVE_PINNED_GEOIP_URL",
+            "GOWAVE_PINNED_GEOIP_SHA256",
+        )
+        for key in geo_keys:
+            if module.get(key) != payload.get(key):
+                problems.append(f"{key}: module={module.get(key)!r} payload={payload.get(key)!r}")
+        if matrix_geo["source"] != module.get("GOWAVE_PINNED_GEODATA_SOURCE"):
+            problems.append("matrix geodata source differs from module")
+        if matrix_geo["release"] != module.get("GOWAVE_PINNED_GEODATA_RELEASE"):
+            problems.append("matrix geodata release differs from module")
+        if matrix_geo["geosite_url"] != module.get("GOWAVE_PINNED_GEOSITE_URL"):
+            problems.append("matrix geosite url differs from module")
+        if matrix_geo["geosite_sha256"] != module.get("GOWAVE_PINNED_GEOSITE_SHA256"):
+            problems.append("matrix geosite sha256 differs from module")
+        if matrix_geo["geoip_url"] != module.get("GOWAVE_PINNED_GEOIP_URL"):
+            problems.append("matrix geoip url differs from module")
+        if matrix_geo["geoip_sha256"] != module.get("GOWAVE_PINNED_GEOIP_SHA256"):
+            problems.append("matrix geoip sha256 differs from module")
+        if api_geo.get("DEFAULT_GEODATA_SOURCE") != module.get("GOWAVE_PINNED_GEODATA_SOURCE"):
+            problems.append("api_client geodata source differs from module")
+        if api_geo.get("PINNED_GEODATA_RELEASE") != module.get("GOWAVE_PINNED_GEODATA_RELEASE"):
+            problems.append("api_client geodata release differs from module")
+        if api_geo.get("PINNED_GEOSITE_SHA256") != module.get("GOWAVE_PINNED_GEOSITE_SHA256"):
+            problems.append("api_client geosite sha256 differs from module")
+        if api_geo.get("PINNED_GEOIP_SHA256") != module.get("GOWAVE_PINNED_GEOIP_SHA256"):
+            problems.append("api_client geoip sha256 differs from module")
         return problems
 
     def test_the_product_and_the_matrix_name_the_same_amd64_bytes(self):
@@ -2764,6 +3029,7 @@ class TestPinnedXrayCore(unittest.TestCase):
             XRAY_CORE_SH.read_text(encoding="utf-8"),
             NODE_AUTO_SH.read_text(encoding="utf-8"),
             MATRIX_YAML.read_text(encoding="utf-8"),
+            API_CLIENT_PY.read_text(encoding="utf-8"),
         )
         self.assertEqual(problems, [])
 
@@ -2771,16 +3037,25 @@ class TestPinnedXrayCore(unittest.TestCase):
         module_text = XRAY_CORE_SH.read_text(encoding="utf-8")
         payload_text = NODE_AUTO_SH.read_text(encoding="utf-8")
         matrix_text = MATRIX_YAML.read_text(encoding="utf-8")
+        api_text = API_CLIENT_PY.read_text(encoding="utf-8")
         digest = self._assignments(module_text)["GOWAVE_PINNED_XRAY_AMD64_SHA256"]
         matrix_sha = self._matrix_artifact(matrix_text)["sha256"]
+        geosite_sha = self._assignments(module_text)["GOWAVE_PINNED_GEOSITE_SHA256"]
+        geoip_sha = self._assignments(module_text)["GOWAVE_PINNED_GEOIP_SHA256"]
         flipped = ("0" if digest[0] != "0" else "1") + digest[1:]
         matrix_flipped = ("0" if matrix_sha[0] != "0" else "1") + matrix_sha[1:]
+        gs_flipped = ("0" if geosite_sha[0] != "0" else "1") + geosite_sha[1:]
+        gi_flipped = ("0" if geoip_sha[0] != "0" else "1") + geoip_sha[1:]
 
         damaged = {
-            "module": (module_text.replace(digest, flipped, 1), payload_text, matrix_text),
-            "payload": (module_text, payload_text.replace(digest, flipped, 1), matrix_text),
+            "module": (module_text.replace(digest, flipped, 1), payload_text, matrix_text, api_text),
+            "payload": (module_text, payload_text.replace(digest, flipped, 1), matrix_text, api_text),
             "matrix": (module_text, payload_text,
-                       matrix_text.replace(matrix_sha, matrix_flipped, 1)),
+                       matrix_text.replace(matrix_sha, matrix_flipped, 1), api_text),
+            "module-geosite": (module_text.replace(geosite_sha, gs_flipped, 1), payload_text, matrix_text, api_text),
+            "payload-geosite": (module_text, payload_text.replace(geosite_sha, gs_flipped, 1), matrix_text, api_text),
+            "matrix-geoip": (module_text, payload_text, matrix_text.replace(geoip_sha, gi_flipped, 1), api_text),
+            "api-geosite": (module_text, payload_text, matrix_text, api_text.replace(geosite_sha, gs_flipped, 1)),
         }
         for name, texts in damaged.items():
             with self.subTest(damaged=name):
@@ -3046,6 +3321,37 @@ class TestLocalNodeIdempotency(unittest.TestCase):
                         install.index('run_node_installer_with_retry "$upstream_installer"'))
         self.assertIn("if (( node_restart_required == 1 )) && "
                       '[[ "$(id -u)" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then', install)
+
+    def test_serving_local_install_does_not_backfill_missing_geodata(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            tmp = Path(tmpdir)
+            install_dir = self._fake_tools(tmp)
+            bin_dir = tmp / "bin"
+            ufw = bin_dir / "ufw"
+            ufw.write_text("#!/bin/sh\necho 'Status: active'\necho '3002/tcp DENY Anywhere'\n", encoding="utf-8")
+            ufw.chmod(0o755)
+            curl_log = tmp / "curl.log"
+            curl = bin_dir / "curl"
+            curl.write_text(f"#!/bin/sh\necho \"$@\" >> '{curl_log}'\nexit 99\n", encoding="utf-8")
+            curl.chmod(0o755)
+
+            env = os.environ.copy()
+            env["PATH"] = f"{bin_dir}:{env['PATH']}"
+            env["FAKE_SERVICE_ACTIVE"] = "1"
+            env["GOWAVE_NODE_VERSION"] = "1.0.5"
+            env["GOWAVE_NODE_ALLOW_FLOATING_INSTALLER"] = "1"
+            cmd = (
+                f'source "{NODE_SH}"\n'
+                "configure_node_env() { :; }\n"
+                "deploy_node_systemd_dropins() { :; }\n"
+                f'GOWAVE_NODE_INSTALL_DIR="{install_dir}" '
+                'install_local_node "secret" 3002\n'
+            )
+            res = subprocess.run(["bash", "-c", cmd], capture_output=True, text=True, env=env, timeout=60)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertFalse(curl_log.exists(), "serving local install must not fetch geodata")
+            self.assertFalse((install_dir / "geosite.dat").exists())
+            self.assertFalse((install_dir / "geoip.dat").exists())
 
 
 class TestNodeInstallerRetry(unittest.TestCase):

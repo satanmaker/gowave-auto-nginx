@@ -68,6 +68,19 @@ WHITELIST_KEYS = {
     "NODE_SNAPSHOT_ID",
     "SNAPSHOT_RESTORE_HOOK",
     "SNAPSHOT_RESTORE_HOOK_SHA256",
+    "EXIT_IP",
+    "EXIT_DOMAIN",
+    "EXIT_REALITY_DOMAIN",
+    "EXIT_VISION_DOMAIN",
+    "EXIT_SSH_PORT",
+    "EXIT_SSH_USER",
+    "EXIT_SSH_KEY_PATH",
+    "EXIT_KNOWN_HOSTS_PATH",
+    "EXIT_IPV6",
+    "EXPECTED_EXIT_EGRESS_IP",
+    "EXIT_SNAPSHOT_ID",
+    "TEST_CASCADE_SUITE",
+    "CASCADE_PLACEMENT",
 }
 
 MANDATORY_KEYS = {
@@ -463,5 +476,80 @@ def load_config(path: str | Path, skip_mode_check: bool = False) -> LiveVPSConfi
         parsed["NODE_SNAPSHOT_ID"] = raw_pairs.get("NODE_SNAPSHOT_ID")
         parsed["SNAPSHOT_RESTORE_HOOK"] = raw_pairs.get("SNAPSHOT_RESTORE_HOOK")
         parsed["SNAPSHOT_RESTORE_HOOK_SHA256"] = raw_pairs.get("SNAPSHOT_RESTORE_HOOK_SHA256")
+
+    # Optional Cascade E2E configuration & third EXIT server (Task 7.5)
+    parsed["TEST_CASCADE_SUITE"] = parse_bool(raw_pairs.get("TEST_CASCADE_SUITE", "false"), "TEST_CASCADE_SUITE")
+    placement = (raw_pairs.get("CASCADE_PLACEMENT", "both-2server").strip().lower() or "both-2server")
+    if placement not in ("panel-entry", "panel-exit", "both-2server", "three-server"):
+        raise ValueError(
+            f"Invalid CASCADE_PLACEMENT: '{placement}'. Expected panel-entry, panel-exit, both-2server, or three-server."
+        )
+    parsed["CASCADE_PLACEMENT"] = placement
+
+    exit_ip_raw = raw_pairs.get("EXIT_IP", "").strip()
+    if exit_ip_raw:
+        parsed["EXIT_IP"] = validate_public_ip(exit_ip_raw, "EXIT_IP")
+        if parsed["EXIT_IP"] in (parsed["PANEL_IP"], parsed["NODE_IP"]):
+            raise ValueError("EXIT_IP must differ from PANEL_IP and NODE_IP.")
+        for k in ("EXIT_DOMAIN", "EXIT_REALITY_DOMAIN"):
+            if not raw_pairs.get(k, "").strip():
+                raise ValueError(f"{k} is mandatory when EXIT_IP is configured.")
+        parsed["EXIT_DOMAIN"] = validate_domain(raw_pairs["EXIT_DOMAIN"], "EXIT_DOMAIN")
+        parsed["EXIT_REALITY_DOMAIN"] = validate_domain(raw_pairs["EXIT_REALITY_DOMAIN"], "EXIT_REALITY_DOMAIN")
+        if parsed["EXIT_DOMAIN"].lower() == parsed["EXIT_REALITY_DOMAIN"].lower():
+            raise ValueError("EXIT_DOMAIN and EXIT_REALITY_DOMAIN must be different.")
+        if raw_pairs.get("EXIT_VISION_DOMAIN", "").strip():
+            parsed["EXIT_VISION_DOMAIN"] = validate_domain(raw_pairs["EXIT_VISION_DOMAIN"], "EXIT_VISION_DOMAIN")
+            if parsed["EXIT_VISION_DOMAIN"].lower() in (
+                parsed["EXIT_DOMAIN"].lower(),
+                parsed["EXIT_REALITY_DOMAIN"].lower(),
+            ):
+                raise ValueError("EXIT_VISION_DOMAIN must differ from EXIT_DOMAIN and EXIT_REALITY_DOMAIN.")
+        else:
+            parsed["EXIT_VISION_DOMAIN"] = None
+        exit_domains = [parsed["EXIT_DOMAIN"].lower(), parsed["EXIT_REALITY_DOMAIN"].lower()]
+        if parsed["EXIT_VISION_DOMAIN"]:
+            exit_domains.append(parsed["EXIT_VISION_DOMAIN"].lower())
+        existing_lower = {d.lower() for d in domain_values}
+        overlap = [d for d in exit_domains if d in existing_lower]
+        if overlap:
+            raise ValueError(f"Exit server domains collide with Panel/Node domains: {', '.join(overlap)}")
+
+        parsed["EXIT_SSH_PORT"] = parse_port(raw_pairs.get("EXIT_SSH_PORT", "22"), "EXIT_SSH_PORT")
+        parsed["EXIT_SSH_USER"] = raw_pairs.get("EXIT_SSH_USER", "root").strip()
+        if parsed["EXIT_SSH_USER"] != "root":
+            raise ValueError("E2E v1 requires EXIT_SSH_USER=root; sudo fallback is unsupported.")
+        parsed["EXIT_SSH_KEY_PATH"] = raw_pairs.get("EXIT_SSH_KEY_PATH", parsed["SSH_KEY_PATH"])
+        parsed["EXIT_KNOWN_HOSTS_PATH"] = raw_pairs.get("EXIT_KNOWN_HOSTS_PATH", parsed["SSH_KNOWN_HOSTS"])
+        for key in ("EXIT_SSH_KEY_PATH", "EXIT_KNOWN_HOSTS_PATH"):
+            if not parsed[key]:
+                raise ValueError(f"{key} (or its shared SSH_KEY_PATH/SSH_KNOWN_HOSTS fallback) is mandatory when EXIT_IP is set.")
+        if enable_ipv6:
+            if not raw_pairs.get("EXIT_IPV6", "").strip():
+                raise ValueError("EXIT_IPV6 is mandatory when ENABLE_IPV6=true and EXIT_IP is set.")
+            parsed["EXIT_IPV6"] = validate_public_ip(raw_pairs["EXIT_IPV6"], "EXIT_IPV6", allow_v6=True)
+        else:
+            parsed["EXIT_IPV6"] = raw_pairs.get("EXIT_IPV6")
+        parsed["EXPECTED_EXIT_EGRESS_IP"] = (
+            validate_public_ip(raw_pairs["EXPECTED_EXIT_EGRESS_IP"], "EXPECTED_EXIT_EGRESS_IP")
+            if raw_pairs.get("EXPECTED_EXIT_EGRESS_IP") else None
+        )
+        if policy == "RESTORE_SNAPSHOT" and not raw_pairs.get("EXIT_SNAPSHOT_ID", "").strip():
+            raise ValueError("EXIT_SNAPSHOT_ID is mandatory when TEST_TEARDOWN_POLICY=RESTORE_SNAPSHOT and EXIT_IP is set.")
+        parsed["EXIT_SNAPSHOT_ID"] = raw_pairs.get("EXIT_SNAPSHOT_ID")
+    else:
+        if placement == "three-server":
+            raise ValueError("CASCADE_PLACEMENT=three-server requires EXIT_IP to be configured.")
+        parsed["EXIT_IP"] = None
+        parsed["EXIT_DOMAIN"] = None
+        parsed["EXIT_REALITY_DOMAIN"] = None
+        parsed["EXIT_VISION_DOMAIN"] = None
+        parsed["EXIT_SSH_PORT"] = parse_port(raw_pairs.get("EXIT_SSH_PORT", "22"), "EXIT_SSH_PORT")
+        parsed["EXIT_SSH_USER"] = "root"
+        parsed["EXIT_SSH_KEY_PATH"] = None
+        parsed["EXIT_KNOWN_HOSTS_PATH"] = None
+        parsed["EXIT_IPV6"] = None
+        parsed["EXPECTED_EXIT_EGRESS_IP"] = None
+        parsed["EXIT_SNAPSHOT_ID"] = None
 
     return LiveVPSConfig(raw=raw_pairs, values=parsed)

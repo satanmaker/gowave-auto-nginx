@@ -47,7 +47,7 @@ from tools.podman_e2e import (
     signal_compensation,
     skip_policy, staging_trust, status, teardown, tls_anchors, topology, transaction_recovery,
     trust_bundle,
-    vision as vision_policy, node_journal,
+    vision as vision_policy, node_journal, server_routing, cascade_e2e,
 )
 from tools.podman_e2e.podman import wait_until
 from tools.podman_e2e.runner import Case, CaseBlocked, CaseIncomplete, require
@@ -378,6 +378,11 @@ BACKUP_PANEL_REQUIRED_PREFIXES = (
 # The Node archive is its `.env` credentials only; it is not a system image and
 # it does not carry the Panel's database.
 BACKUP_NODE_PATHS = ("opt/gowave-node/.env",)
+BACKUP_NODE_OPTIONAL_PATHS = (
+    "opt/gowave-node/geosite.dat",
+    "opt/gowave-node/geoip.dat",
+    "opt/gowave-node/geodata-manifest.json",
+)
 # The key whose presence makes each archive secret-bearing. Only the name is read.
 BACKUP_SECRET_KEYS: Dict[str, str] = {"panel": "APP_SECRET", "node": "SECRET_KEY"}
 # A restore is only proven by what it undoes: this case creates a client and a
@@ -1266,6 +1271,7 @@ class MultiNodeProduct:
     def __init__(
         self, podman: Any, distribution: str = "ubuntu-24.04",
         vision: bool = False, node_vision: bool = False,
+        panel_version: Optional[str] = None,
     ) -> None:
         self.podman = podman
         self.context = podman.context
@@ -1274,9 +1280,11 @@ class MultiNodeProduct:
         # the Multi-Node matrix 16, 18 or 20 positive cases.
         self.vision = vision
         self.node_vision = node_vision
+        self.panel_version: Optional[str] = (panel_version or "").strip() or None
         self.matrix = matrix_data.load()
         self.panel = aio.AioProduct(
             podman, distribution, vision=vision, install_case_id=INSTALL_CASE_ID,
+            panel_version=self.panel_version,
         )
         # The data-plane body is shared with the All-in-One suite, but its case ids
         # belong to this topology: a cluster case names its node, because both
@@ -1385,6 +1393,7 @@ class MultiNodeProduct:
             distribution=self.distribution,
             vision_domain=topology.VISION_DOMAIN if self.vision else None,
             node_vision_domain=topology.NODE_VISION_DOMAIN if self.node_vision else None,
+            panel_version=self.panel_version,
         )
         host.create()
         # Every role the run declares must exist before the install is asked to
@@ -9836,13 +9845,21 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
     identity = node_cluster_identity(case_id, product)
     evidence["identity"] = identity
 
-    def require_tls(stage: str) -> None:
+    def require_tls(stage: str, *, wait: bool = False) -> None:
         for label, domain in (("primary", host.node_domain),
                               ("reality", host.node_reality_domain),
                               ("vision", host.node_vision_domain)):
             if not domain:
                 continue
-            ok = verify_public_tls_sni(product, case_id, domain, host.plan.node_ip, 443)
+            if wait:
+                ok = wait_until(
+                    lambda d=domain: verify_public_tls_sni(product, case_id, d, host.plan.node_ip, 443),
+                    RESTART_TIMEOUT_SECONDS,
+                    f"{case_id} Node TLS {label} {stage}",
+                    interval_seconds=RECOVERY_INTERVAL_SECONDS,
+                )
+            else:
+                ok = verify_public_tls_sni(product, case_id, domain, host.plan.node_ip, 443)
             require(case_id, ok,
                     f"the Node does not serve a valid certificate for its {label} name "
                     f"{domain} {stage}")
@@ -9962,7 +9979,8 @@ def case_composed_mixed_topology(product: MultiNodeProduct) -> Dict[str, Any]:
     # 6. Restart the Node's own unit and read the cluster back.
     product.podman.exec_bash(host.node_name, "systemctl restart gowave-node.service", check=False)
     product.wait_for_node_connection(case_id, True, RESTART_TIMEOUT_SECONDS)
-    require_tls("after the restart")
+    product.wait_for_node_peer(case_id, RESTART_TIMEOUT_SECONDS)
+    require_tls("after the restart", wait=True)
     security = verify_node_security_readback_via_ssh(product, case_id, host)
     require(case_id, security.get("ready") in ("ready", "ready-with-warnings"),
             f"the Node security readback is not ready after the cycle: "
@@ -11151,12 +11169,12 @@ def require_backup_archive(case_id: str, role: str, facts: Dict[str, Any],
             "archives are mixed",
         )
     else:
+        allowed_node_paths = set(BACKUP_NODE_PATHS) | set(BACKUP_NODE_OPTIONAL_PATHS)
         require(
             case_id,
-            paths == set(BACKUP_NODE_PATHS),
-            f"{role}'s Node archive carries {sorted(paths)} instead of exactly "
-            f"{list(BACKUP_NODE_PATHS)}, so it is not the documented "
-            "credentials-only archive",
+            set(BACKUP_NODE_PATHS).issubset(paths) and paths.issubset(allowed_node_paths),
+            f"{role}'s Node archive carries {sorted(paths)} outside the documented "
+            f"Node allowlist (required {list(BACKUP_NODE_PATHS)}, optional {list(BACKUP_NODE_OPTIONAL_PATHS)})",
         )
     secret_keys = facts.get("env_keys") or {}
     required_key = BACKUP_SECRET_KEYS[type_name]
@@ -12570,6 +12588,7 @@ def cases(
     vision: bool = False, node_vision: bool = False,
     adopted: Optional[topology.MultiNodeTopology] = None, source_run_id: str = "",
     node_registered: bool = False,
+    panel_version: Optional[str] = None,
 ) -> List[Case]:
     """The Multi-Node suite: install, Node provisioning, then observation.
 
@@ -12579,6 +12598,7 @@ def cases(
     """
     product = MultiNodeProduct(
         podman, distribution, vision=vision, node_vision=node_vision,
+        panel_version=panel_version,
     )
     if adopted is not None:
         product.adopt(adopted, source_run_id, node_registered=node_registered)
@@ -13122,6 +13142,18 @@ def cases(
         Case(COMPOSED_MIXED_CASE_ID, "multi-node",
              lambda context: case_composed_mixed_topology(product),
              timeout_seconds=COMPOSED_MIXED_TIMEOUT_SECONDS),
+        Case(server_routing.MN_CASE_ID, "multi-node",
+             lambda context: server_routing.case_mn_server_routing(product),
+             timeout_seconds=600),
+        Case(server_routing.MN_NEG_CASE_ID, "multi-node",
+             lambda context: server_routing.case_mn_server_routing_neg(product),
+             timeout_seconds=600),
+        Case(cascade_e2e.MN_2SERVER_CASE_ID, "multi-node",
+             lambda context: cascade_e2e.case_mn_cascade_2server(product),
+             timeout_seconds=cascade_e2e.TIMEOUT_SECONDS, incomplete_on_timeout=True),
+        Case(cascade_e2e.MN_2SERVER_NEG_CASE_ID, "multi-node",
+             lambda context: cascade_e2e.case_mn_cascade_2server_neg(product),
+             timeout_seconds=cascade_e2e.TIMEOUT_SECONDS, incomplete_on_timeout=True),
         # The lifecycle cases run last: they revoke a client and fault the
         # Node's own unit, so nothing that observes a healthy cluster may run
         # after them and no earlier case may be blamed for their state.
