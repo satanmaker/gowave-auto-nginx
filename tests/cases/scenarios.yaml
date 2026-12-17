@@ -459,3 +459,15 @@ environments:
     scenario: 'The measurement itself cannot be trusted'
     environment: live-only
     live_only_reason: 'Requires a real capture that fails or a send that cannot leave, against a live target.'
+  - requirement: 'Live VPS acceptance gate verifies real Cascade traffic across 2-server and optional 3-server setups'
+    scenario: 'Real clients prove Cascade, Mihomo HY2 UDP/443, bypass, and fail-closed outage on live VPS'
+    environment: live-only
+    live_only_reason: 'Requires two or three real VPS hosts with public IPs, live TLS/REALITY/HY2 edges, real TCP/UDP network paths, and Panel-to-Node Cascade provisioning.'
+  - requirement: 'Live VPS acceptance gate verifies real Cascade traffic across 2-server and optional 3-server setups'
+    scenario: 'Live quota combines direct and Cascade usage for one identity'
+    environment: live-only
+    live_only_reason: 'Requires live Panel quota accounting across real Xray and Mihomo clients transmitting traffic through direct and Cascade paths on VPS hosts.'
+  - requirement: 'Live VPS acceptance gate verifies real Cascade traffic across 2-server and optional 3-server setups'
+    scenario: 'Cascade live run restores or tears down managed state cleanly'
+    environment: live-only
+    live_only_reason: 'Verifies live Panel profile, squad, Host, and state.json rollback/teardown against real VPS hosts after a Cascade run.'

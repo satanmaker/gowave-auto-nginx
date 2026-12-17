@@ -32,8 +32,17 @@ extract_secret_key() {
     fi
 
     local secret
-    secret=$(cd "$gowave_dir" && "$gowave_bin" rescue --print-secret-key-raw </dev/null 2>/dev/null || true)
+    secret=$(cd "$gowave_dir" && GOWAVE_KEEP_ROOT_DB=1 "$gowave_bin" rescue --print-secret-key-raw </dev/null 2>/dev/null || true)
     secret="${secret//[[:space:]]/}"
+
+    if [[ "$(id -u)" -eq 0 ]] && id -u gowave >/dev/null 2>&1; then
+        local db_file
+        for db_file in "$gowave_dir/gowave.db" "$gowave_dir/gowave.db-wal" "$gowave_dir/gowave.db-shm"; do
+            [[ -f "$db_file" && ! -L "$db_file" ]] || continue
+            chmod 0600 "$db_file" || true
+            chown gowave:gowave "$db_file" || true
+        done
+    fi
 
     if [[ -z "$secret" ]]; then
         echo "Error: Failed to extract SECRET_KEY via rescue --print-secret-key-raw" >&2
@@ -401,6 +410,7 @@ install_local_node() {
                 exit "$installer_rc"
             )
         fi
+        ensure_pinned_geodata "$GOWAVE_NODE_INSTALL_DIR" || return 1
     fi
 
     # Ensure hardening and port configuration in .env and drop-in
@@ -433,4 +443,314 @@ verify_node_mtls_health() {
         --host "$host" \
         --port "$node_port" \
         --mode "$mode"
+}
+
+resolve_node_assets_dir() {
+    local node_dir="${1:-$GOWAVE_NODE_INSTALL_DIR}"
+    local systemd_dir="${2:-${GOWAVE_SYSTEMD_DIR:-/etc/systemd/system}}"
+
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$node_dir" "$systemd_dir" <<'PY'
+from pathlib import Path
+import re
+import sys
+
+node_dir = Path(sys.argv[1])
+systemd_dir = Path(sys.argv[2])
+resolved = ""
+
+def parse_asset_from_env_line(line: str) -> str:
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#"):
+        return ""
+    if stripped.startswith("Environment="):
+        stripped = stripped[len("Environment="):].strip().strip('"').strip("'")
+    match = re.search(r'(?:^|\s)XRAY_LOCATION_ASSET=(?:"([^"]*)"|\x27([^\x27]*)\x27|([^\s"]+))', stripped)
+    if not match:
+        return ""
+    for grp in match.groups():
+        if grp:
+            return grp.strip()
+    return ""
+
+env_file = node_dir / ".env"
+if env_file.is_file() and not env_file.is_symlink():
+    for raw in env_file.read_text(encoding="utf-8", errors="replace").splitlines():
+        val = parse_asset_from_env_line(raw)
+        if val:
+            resolved = val
+
+unit_files = [systemd_dir / "gowave-node.service"]
+dropin_dir = systemd_dir / "gowave-node.service.d"
+if dropin_dir.is_dir():
+    unit_files.extend(sorted(dropin_dir.glob("*.conf")))
+for uf in unit_files:
+    if uf.is_file() and not uf.is_symlink():
+        for raw in uf.read_text(encoding="utf-8", errors="replace").splitlines():
+            val = parse_asset_from_env_line(raw)
+            if val:
+                resolved = val
+
+print(resolved or str(node_dir))
+PY
+}
+
+node_env_has_external_geodata_urls() {
+    local env_file="${1:-$GOWAVE_NODE_INSTALL_DIR/.env}"
+    [[ -e "$env_file" ]] || return 0
+    if [[ -L "$env_file" || ! -f "$env_file" ]]; then
+        echo "Error: Node env file is unsafe: $env_file" >&2
+        return 1
+    fi
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$env_file" <<'PY'
+from pathlib import Path
+import sys
+
+env_path = Path(sys.argv[1])
+for raw in env_path.read_text(encoding="utf-8", errors="replace").splitlines():
+    line = raw.strip()
+    if not line or line.startswith("#") or "=" not in line:
+        continue
+    k, v = line.split("=", 1)
+    k = k.strip()
+    v = v.strip().strip('"').strip("'")
+    if k in ("GEOIP_URL", "GEOSITE_URL") and v:
+        print(f"Error: external {k} is configured in {env_path}; refusing managed geodata operation.", file=sys.stderr)
+        sys.exit(1)
+PY
+}
+
+_with_node_geodata_lock() {
+    local lock_file="${GOWAVE_NODE_GEODATA_LOCK_FILE:-/var/lib/gowave-node/geodata-refresh/geodata.lock}"
+    local lock_dir
+    lock_dir="$(dirname "$lock_file")"
+    if [[ -L "$lock_dir" ]]; then
+        echo "Error: Geodata lock directory $lock_dir is a symlink." >&2
+        return 1
+    fi
+    mkdir -p "$lock_dir"
+    if [[ -L "$lock_file" ]] || [[ -e "$lock_file" && ! -f "$lock_file" ]]; then
+        echo "Error: Geodata lock path $lock_file is unsafe." >&2
+        return 1
+    fi
+    ( umask 0177; : >> "$lock_file" )
+    chmod 0600 "$lock_file" 2>/dev/null || true
+    exec 8>>"$lock_file"
+    if ! flock -n 8; then
+        echo "Error: Another geodata refresh, backup, or profile operation holds $lock_file." >&2
+        return 1
+    fi
+    "$@"
+}
+
+_verify_local_node_candidate_locked() {
+    local candidate_json="$1"
+    local preset="${2:-off}"
+    local node_dir="${3:-$GOWAVE_NODE_INSTALL_DIR}"
+    local repair_geodata="${4:-0}"
+    local core_bin="$node_dir/rw-core"
+
+    if [[ -z "$candidate_json" || -L "$candidate_json" || ! -f "$candidate_json" ]]; then
+        echo "Error: Candidate config file is missing or unsafe: $candidate_json" >&2
+        return 1
+    fi
+    if [[ ! -x "$core_bin" ]]; then
+        echo "Error: GoWave Node core binary $core_bin is missing or not executable." >&2
+        return 1
+    fi
+
+    node_env_has_external_geodata_urls "$node_dir/.env" || return 1
+
+    local core_ver
+    core_ver=$("$core_bin" version </dev/null 2>/dev/null || true)
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_runtime check-core \
+        --preset "$preset" --core-version-output "$core_ver" >/dev/null || return 1
+
+    local assets_dir
+    assets_dir=$(resolve_node_assets_dir "$node_dir") || return 1
+    if [[ ! -d "$assets_dir" || -L "$assets_dir" ]]; then
+        if [[ "$repair_geodata" == "1" && ! -L "$assets_dir" ]]; then
+            mkdir -p "$assets_dir"
+        else
+            echo "Error: Geodata assets directory is missing or unsafe: $assets_dir" >&2
+            return 1
+        fi
+    fi
+
+    if [[ "$repair_geodata" == "1" ]]; then
+        ensure_pinned_geodata "$assets_dir" || return 1
+    fi
+
+    local fname
+    for fname in geosite.dat geoip.dat; do
+        local fpath="$assets_dir/$fname"
+        if [[ -L "$fpath" || ! -f "$fpath" || ! -r "$fpath" ]]; then
+            echo "Error: Required geodata file missing or unsafe: $fpath" >&2
+            return 1
+        fi
+    done
+
+    verify_geodata_categories "$core_bin" "$assets_dir" || return 1
+
+    local test_err=""
+    if ! test_err=$(XRAY_LOCATION_ASSET="$assets_dir" "$core_bin" run -test -config "$candidate_json" </dev/null 2>&1); then
+        echo "Error: rw-core run -test failed for candidate profile:" >&2
+        printf '%s\n' "$test_err" >&2
+        return 1
+    fi
+    return 0
+}
+
+verify_local_node_candidate_config() {
+    local candidate_json="$1"
+    local preset="${2:-off}"
+    local node_dir="${3:-$GOWAVE_NODE_INSTALL_DIR}"
+    local repair_geodata="${4:-0}"
+    (
+        _with_node_geodata_lock _verify_local_node_candidate_locked "$candidate_json" "$preset" "$node_dir" "$repair_geodata"
+    )
+}
+
+verify_local_node_runtime_readback() {
+    local expected_json="$1"
+    local timeout_s="${2:-60}"
+    local runtime_dir="${3:-${GOWAVE_NODE_RUNTIME_DIR:-/run/gowave-node}}"
+
+    if [[ -z "$expected_json" || -L "$expected_json" || ! -f "$expected_json" ]]; then
+        echo "Error: Expected runtime config file is missing or unsafe: $expected_json" >&2
+        return 1
+    fi
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -m modules.server_routing_runtime readback \
+        --runtime-dir "$runtime_dir" --timeout "$timeout_s" < "$expected_json"
+}
+
+_install_local_geodata_timer_locked() {
+    local node_dir="${1:-$GOWAVE_NODE_INSTALL_DIR}"
+    local systemd_dir="${2:-${GOWAVE_SYSTEMD_DIR:-/etc/systemd/system}}"
+    local lib_dir="${3:-${GOWAVE_GEODATA_LIB_DIR:-/usr/local/lib/gowave-node}}"
+    local state_dir="${4:-${GOWAVE_NODE_GEODATA_STATE_DIR:-/var/lib/gowave-node/geodata-refresh}}"
+    local runtime_dir="${5:-${GOWAVE_NODE_RUNTIME_DIR:-/run/gowave-node}}"
+    local executor_src="$SCRIPT_DIR/modules/geodata_refresh.py"
+    local executor_dst="$lib_dir/geodata_refresh.py"
+
+    if [[ ! -f "$executor_src" ]]; then
+        echo "Error: Geodata refresh executor not found: $executor_src" >&2
+        return 1
+    fi
+
+    local assets_dir
+    assets_dir=$(resolve_node_assets_dir "$node_dir" "$systemd_dir") || return 1
+
+    if [[ "${GOWAVE_GEODATA_TIMER_SKIP_READY_CHECK:-0}" != "1" ]]; then
+        if ! PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$assets_dir" "$runtime_dir" <<'PY'
+import os
+from pathlib import Path
+import sys
+import time
+
+from modules.geodata_refresh import GeodataRefreshError, check_hot_reload_ready, read_node_internal_config
+
+assets_dir, runtime_dir = Path(sys.argv[1]), Path(sys.argv[2])
+timeout_sec = max(0.0, float(os.environ.get("GOWAVE_GEODATA_TIMER_READY_TIMEOUT_SEC", "15")))
+interval_sec = max(0.05, float(os.environ.get("GOWAVE_GEODATA_TIMER_READY_INTERVAL_SEC", "1.0")))
+deadline = time.monotonic() + timeout_sec
+while True:
+    try:
+        live_cfg = read_node_internal_config(runtime_dir)
+        check_hot_reload_ready(assets_dir, live_cfg)
+        break
+    except GeodataRefreshError as exc:
+        if time.monotonic() >= deadline:
+            print(f"Error: {exc}", file=sys.stderr)
+            sys.exit(1)
+        time.sleep(min(interval_sec, max(0.01, deadline - time.monotonic())))
+PY
+        then
+            return 1
+        fi
+    fi
+
+    mkdir -p "$lib_dir" "$systemd_dir" "$state_dir"
+    local tmp_exec tmp_svc tmp_tmr
+    tmp_exec=$(mktemp "$lib_dir/.geodata_refresh.py.XXXXXX") || return 1
+    cp "$executor_src" "$tmp_exec"
+    chmod 0755 "$tmp_exec"
+    sync "$tmp_exec" 2>/dev/null || true
+    mv -f "$tmp_exec" "$executor_dst"
+
+    tmp_svc=$(mktemp "$systemd_dir/.gowave-geodata-refresh.service.XXXXXX") || return 1
+    tmp_tmr=$(mktemp "$systemd_dir/.gowave-geodata-refresh.timer.XXXXXX") || return 1
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$executor_dst" "$tmp_svc" "$tmp_tmr" <<'PY'
+from pathlib import Path
+import sys
+from modules.geodata_refresh import render_systemd_service, render_systemd_timer
+
+exec_dst, svc_out, tmr_out = sys.argv[1:4]
+Path(svc_out).write_text(render_systemd_service(exec_dst), encoding="utf-8")
+Path(tmr_out).write_text(render_systemd_timer(), encoding="utf-8")
+PY
+    chmod 0644 "$tmp_svc" "$tmp_tmr"
+    mv -f "$tmp_svc" "$systemd_dir/gowave-geodata-refresh.service"
+    mv -f "$tmp_tmr" "$systemd_dir/gowave-geodata-refresh.timer"
+
+    local sentinel="$state_dir/timer-initialized"
+    local sys_cmd="${GOWAVE_SYSTEMCTL_BIN:-}"
+    if [[ -z "$sys_cmd" ]] && [[ "$(id -u)" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
+        sys_cmd="systemctl"
+    fi
+    if [[ -n "$sys_cmd" ]]; then
+        "$sys_cmd" daemon-reload --no-ask-password 2>/dev/null || "$sys_cmd" daemon-reload 2>/dev/null || true
+        if [[ -f "$sentinel" ]]; then
+            local enabled_state=""
+            enabled_state=$("$sys_cmd" is-enabled gowave-geodata-refresh.timer 2>/dev/null || true)
+            case "$enabled_state" in
+                disabled|masked)
+                    echo "Preserving manual disable/mask state of gowave-geodata-refresh.timer."
+                    return 0
+                    ;;
+            esac
+        fi
+        "$sys_cmd" enable --now --no-ask-password gowave-geodata-refresh.timer 2>/dev/null || \
+            "$sys_cmd" enable --now gowave-geodata-refresh.timer || return 1
+    fi
+
+    if [[ ! -f "$sentinel" ]]; then
+        date -u +%Y-%m-%dT%H:%M:%SZ > "$sentinel"
+        chmod 0644 "$sentinel"
+    fi
+}
+
+install_local_geodata_refresh_timer() {
+    local node_dir="${1:-$GOWAVE_NODE_INSTALL_DIR}"
+    local systemd_dir="${2:-${GOWAVE_SYSTEMD_DIR:-/etc/systemd/system}}"
+    local lib_dir="${3:-${GOWAVE_GEODATA_LIB_DIR:-/usr/local/lib/gowave-node}}"
+    local state_dir="${4:-${GOWAVE_NODE_GEODATA_STATE_DIR:-/var/lib/gowave-node/geodata-refresh}}"
+    local runtime_dir="${5:-${GOWAVE_NODE_RUNTIME_DIR:-/run/gowave-node}}"
+    (
+        _with_node_geodata_lock _install_local_geodata_timer_locked \
+            "$node_dir" "$systemd_dir" "$lib_dir" "$state_dir" "$runtime_dir"
+    )
+}
+
+remove_local_geodata_refresh_timer() {
+    local systemd_dir="${1:-${GOWAVE_SYSTEMD_DIR:-/etc/systemd/system}}"
+    local lib_dir="${2:-${GOWAVE_GEODATA_LIB_DIR:-/usr/local/lib/gowave-node}}"
+    local state_dir="${3:-${GOWAVE_NODE_GEODATA_STATE_DIR:-/var/lib/gowave-node/geodata-refresh}}"
+    local sys_cmd="${GOWAVE_SYSTEMCTL_BIN:-}"
+    if [[ -z "$sys_cmd" ]] && [[ "$(id -u)" -eq 0 ]] && command -v systemctl >/dev/null 2>&1; then
+        sys_cmd="systemctl"
+    fi
+    if [[ -n "$sys_cmd" ]]; then
+        "$sys_cmd" stop --no-ask-password gowave-geodata-refresh.timer gowave-geodata-refresh.service 2>/dev/null || \
+            "$sys_cmd" stop gowave-geodata-refresh.timer gowave-geodata-refresh.service 2>/dev/null || true
+        "$sys_cmd" disable --no-ask-password gowave-geodata-refresh.timer 2>/dev/null || \
+            "$sys_cmd" disable gowave-geodata-refresh.timer 2>/dev/null || true
+    fi
+    rm -f -- \
+        "$systemd_dir/gowave-geodata-refresh.timer" \
+        "$systemd_dir/gowave-geodata-refresh.service" \
+        "$lib_dir/geodata_refresh.py" \
+        "$state_dir/timer-initialized"
+    if [[ -n "$sys_cmd" ]]; then
+        "$sys_cmd" daemon-reload --no-ask-password 2>/dev/null || "$sys_cmd" daemon-reload 2>/dev/null || true
+    fi
 }

@@ -513,8 +513,8 @@ class TestJustifiedExclusions(unittest.TestCase):
             case["id"]: case for case in self.document["cases"]
             if case["environment"] == "live-only"
         }
-        self.assertEqual(self.document["counts"]["live_only"], 14)
-        self.assertEqual(len(live_only), 14)
+        self.assertEqual(self.document["counts"]["live_only"], 17)
+        self.assertEqual(len(live_only), 17)
         self.assertTrue({"LOCAL-02", "TD-06"} <= set(live_only))
         for case_id, case in live_only.items():
             self.assertEqual(case["runs_in"], ["live"], case_id)
@@ -530,7 +530,7 @@ class TestJustifiedExclusions(unittest.TestCase):
         one = self.exclusions("aio")
         both = self.exclusions("multi-node")
         self.assertEqual(sorted(entry["id"] for entry in one),
-                         sorted(live_only - {"LOCAL-02"}))
+                         sorted(live_only - {"LOCAL-02", "CAS-01", "CAS-02", "CAS-03"}))
         self.assertEqual(sorted(entry["id"] for entry in both), sorted(live_only))
         for entry in both:
             self.assertEqual(entry["environment"], "live-only")
@@ -591,6 +591,9 @@ class TestJustifiedExclusions(unittest.TestCase):
                 # The host also proves the bytes it runs: the mounted runtime
                 # inventory and its refusal are measured here like everywhere.
                 "DIST-RUNTIME", "DIST-RUNTIME-REFUSED",
+                # Standalone Panel 3- and 4-server Cascade cases run here too.
+                "PO-CASCADE-PAIR", "PO-CASCADE-PAIR-NEG",
+                "PO-CASCADE-FANOUT", "PO-CASCADE-FANOUT-NEG",
             },
         )
 
@@ -721,7 +724,7 @@ class TestPodmanFirstPromotion(unittest.TestCase):
     def test_every_podman_first_case_names_an_owner_and_a_target_the_specs_state(self):
         vocabulary = self.vocabulary()
         self.assertEqual(len(self.extras), self.document["counts"]["podman_first"])
-        self.assertEqual(len(self.extras), 160)
+        self.assertEqual(len(self.extras), 170)
         for case in self.extras:
             self.assertEqual(case["runs_in"], ["podman"], case["id"])
             self.assertEqual(case["state"], "incubating", case["id"])
@@ -778,8 +781,8 @@ class TestScenarioClassification(unittest.TestCase):
 
     def test_every_live_scenario_is_classified_and_the_counts_agree(self):
         scenarios = catalog.parse_live_spec()
-        self.assertEqual(len(scenarios), 143)
-        self.assertEqual(len(self.table), 143)
+        self.assertEqual(len(scenarios), 146)
+        self.assertEqual(len(self.table), 146)
         counted = {"container": 0, "partial": 0, "live-only": 0}
         for scenario in scenarios:
             environment, note = catalog.classify(scenario.requirement, scenario.title, self.table)

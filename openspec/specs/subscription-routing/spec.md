@@ -123,3 +123,10 @@ RU split SHALL be released only after each emitted family is either observed to 
 #### Scenario: One broken representation rolls back the preset
 - **WHEN** one covered representation is empty or loses its required routing or working outbound after a change
 - **THEN** the application reports the affected family and restores all rows it changed, without exposing subscription URLs or credentials.
+
+### Requirement: Server policy never rewrites client routing templates
+Серверная политика SHALL настраиваться независимо от клиентского `routing_preset`. Её применение, отключение и восстановление не меняют строки шаблонов подписки и не добавляют клиентские DNS, LAN или UDP/443 правила. Клиентские маршруты не подменяют серверную проверку прав.
+
+#### Scenario: Applying server routing preserves subscription templates
+- **WHEN** на ноде включается или выключается серверная политика
+- **THEN** содержимое клиентских шаблонов, их идентичность и выбранный клиентский пресет остаются прежними; запросы к API изменения шаблонов не выполняются.

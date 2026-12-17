@@ -96,5 +96,10 @@ jobs:
           npm install -g @fission-ai/openspec@2.3.0
           python3 -m pip install --disable-pip-version-check PyYAML
 
+      - name: Install pinned Xray
+        run: python3 tests/install_client_artifact.py --matrix-client xray --dest "$RUNNER_TEMP/gowave-test-xray"
+
       - name: Run Suite Nonroot (parallel)
+        env:
+          GOWAVE_TEST_XRAY_BIN: ${{ runner.temp }}/gowave-test-xray
         run: python3 tests/run_ci.py --suite nonroot --workers 4

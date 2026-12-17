@@ -1982,8 +1982,8 @@ class TestContourBoundary(unittest.TestCase):
         environments = {}
         for case in catalog["cases"]:
             environments[case["environment"]] = environments.get(case["environment"], 0) + 1
-        self.assertEqual(len(catalog["cases"]), 303, "the catalog changed size; the page quotes its total")
-        self.assertEqual(environments, {"container": 277, "partial": 12, "live-only": 14})
+        self.assertEqual(len(catalog["cases"]), 316, "the catalog changed size; the page quotes its total")
+        self.assertEqual(environments, {"container": 287, "partial": 12, "live-only": 17})
         self.assertIn(f"The catalog holds {len(catalog['cases'])} entries",
                       " ".join(boundary_section().split()),
                       "the page states a total the catalog does not have")
@@ -2035,8 +2035,8 @@ class TestContourBoundary(unittest.TestCase):
         self.assertEqual(named & catalogued, expected["partial"] | expected["live-only"],
                          "the page names a case id that is not on the boundary, or omits one that is")
         total = len(expected["partial"]) + len(expected["live-only"])
-        self.assertEqual(total, 26)
-        self.assertIn("The twenty-six entries that are not fully container-answerable",
+        self.assertEqual(total, 29)
+        self.assertIn("The twenty-nine entries that are not fully container-answerable",
                       " ".join(page.split()),
                       "the page stopped counting the boundary entries")
 
@@ -2152,9 +2152,12 @@ class TestPodmanE2EDocumentation(unittest.TestCase):
 
     def test_documented_budgets_are_the_matrix_values(self):
         matrix = yaml.safe_load((REPO_ROOT / "tests" / "cases" / "matrix.yaml").read_text(encoding="utf-8"))
+        labels = {"aio": "AIO", "multi-node": "Multi-Node", "panel-only": "Panel-only"}
         for topology, entry in matrix["topologies"].items():
             with self.subTest(topology=topology):
-                self.assertIn(str(entry["runtime_budget_seconds"]), documented())
+                budget = str(entry["runtime_budget_seconds"])
+                self.assertIn(budget, documented())
+                self.assertIn(f"`{budget}` ({labels[topology]})", documented())
         for tier, key in (("pre-push", "pre_push_total_seconds"), ("pr", "pr_total_seconds")):
             with self.subTest(tier=tier):
                 self.assertIn(tier, documented())

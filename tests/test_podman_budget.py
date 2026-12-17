@@ -308,11 +308,18 @@ class TestOperationCeilings(unittest.TestCase):
         """Every ``podman`` invocation with the timeout it was given."""
         calls = []
         pinned = f"docker.io/library/ubuntu@{self.DIGEST}"
+        pulled = False
 
         def run(argv, **kwargs):
+            nonlocal pulled
             calls.append((list(argv), kwargs.get("timeout")))
+            if list(argv)[1:2] == ["pull"]:
+                pulled = True
+                return subprocess.CompletedProcess(argv, 0, "", "")
             if list(argv)[1:2] == ["image"]:
-                return subprocess.CompletedProcess(argv, 0, json.dumps([pinned]), "")
+                if pulled:
+                    return subprocess.CompletedProcess(argv, 0, json.dumps([pinned]), "")
+                return subprocess.CompletedProcess(argv, 1, "", "no such image")
             return subprocess.CompletedProcess(argv, 0, "", "")
 
         return calls, run, pinned

@@ -4202,10 +4202,11 @@ class TestPlanReview(unittest.TestCase):
             "Number of remote nodes",
             "Panel server cover domain (empty — none)",
             "Cover www alias",
+            "Local node server routing preset",
         ):
             self.assertIn(f"{label} [", result.stdout)
         rows = [line for line in result.stdout.splitlines() if re.match(r"^\s+\d+\) .+ \[.*\]$", line)]
-        self.assertEqual(len(rows), 9, rows)
+        self.assertEqual(len(rows), 10, rows)
 
     def test_the_node_group_names_the_transport_and_the_reality_sni(self):
         """A Node's rows say what each name serves, and never call it a Panel."""

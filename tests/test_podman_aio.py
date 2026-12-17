@@ -478,7 +478,7 @@ class TestAioSuite(unittest.TestCase):
             "Simulating renewal of an existing certificate for reality.testbed.internal\n"
             "Congratulations, all simulated renewals succeeded:\n"
             "  /etc/letsencrypt/live/reality.testbed.internal/fullchain.pem (success)\n"
-            "Downloading GoWave Panel release (1.4.1, amd64)...\n"
+            "Downloading GoWave Panel release (1.5.0, amd64)...\n"
         )
         probe = {
             "invocations": [
@@ -1594,6 +1594,31 @@ class TestInstalledVersionCases(unittest.TestCase):
         with self.assertRaises(AssertionError) as caught:
             product.require_configured_versions()
         self.assertIn("printed no version", str(caught.exception))
+
+    def test_cell_override_sets_expected_version_and_rejects_mismatch(self):
+        report_160 = self.report(panel=("/opt/gowave/gowave-server", "GoWave Server v1.6.0\n"))
+        product = aio.AioProduct(
+            self.product_with(report_160).podman, "debian-13", panel_version="1.6.0",
+        )
+        product.host = topology.AioTopology(
+            product.podman, distribution="debian-13", panel_version=product.panel_version,
+            plan=topology.NetworkPlan("203.0.114.0/24"), egress_resolvers=["192.0.2.53"],
+        )
+        product.outcome = topology.InstallOutcome(0, "", "", 0.1, "install")
+        self.assertEqual(product.expected_panel_version(), "1.6.0")
+        self.assertEqual(product.host.install_environment()["GOWAVE_PANEL_VERSION"], "1.6.0")
+        evidence = product.require_configured_versions()
+        self.assertEqual(evidence["panel_version"], "1.6.0")
+        self.assertEqual(evidence["panel_version_expected"], "1.6.0")
+
+        mismatch_product = aio.AioProduct(
+            self.product_with(self.report()).podman, "debian-13", panel_version="1.6.0",
+        )
+        mismatch_product.host = product.host
+        mismatch_product.outcome = product.outcome
+        with self.assertRaises(AssertionError) as caught:
+            mismatch_product.require_configured_versions()
+        self.assertIn("1.6.0", str(caught.exception))
 
     def test_an_engine_that_reports_another_build_fails_the_tuple(self):
         product = self.product_with(self.report())
@@ -4657,6 +4682,19 @@ class TestAcmeRenewalCase(unittest.TestCase):
         expired["archive_after"] = expired["archive"]
         self.reject("holds 1 certificate(s) after a forced renewal", after=expired)
 
+    def test_a_pruned_six_cert_archive_rotation_passes_forced_renewal(self):
+        rotated = acme_probe("renew")
+        rotated["archive"] = [
+            {"path": f"{aio.ACME_ARCHIVE_DIR}/{aio.PANEL_DOMAIN}/cert{i}.pem", "sha256": f"{i:064x}"}
+            for i in range(1, 7)
+        ]
+        rotated["archive_after"] = [
+            {"path": f"{aio.ACME_ARCHIVE_DIR}/{aio.PANEL_DOMAIN}/cert{i}.pem", "sha256": f"{i:064x}"}
+            for i in range(2, 8)
+        ]
+        evidence, _podman = self.contract(after=rotated)
+        self.assertEqual(evidence["renewal"]["installed_certificates_after"], 6)
+
     def test_a_renewal_that_never_reloads_nginx_fails_the_case(self):
         self.reject("did not reload NGINX after the renewal",
                     after=acme_probe("renew", workers_after=("4243", "4244")))  # NGINX process terms # terminology-guard: allow
@@ -4788,7 +4826,8 @@ class TestAcmeRenewalProbe(unittest.TestCase):
             "done\n"
             'mkdir -p "$log_dir"\n'
             f"printf '%s\\n' 'http-01 challenge for {domain}' >> \"$log_dir/letsencrypt.log\"\n"
-            f"printf '%s\\n' '{aio.CERTBOT_RENEWAL_SUCCEEDED}: ' >> \"$log_dir/letsencrypt.log\"\n"
+            f"head -c 25000 /dev/zero | tr '\\0' 'x' >> \"$log_dir/letsencrypt.log\"\n"
+            f"printf '\\n%s\\n' '{aio.CERTBOT_RENEWAL_SUCCEEDED}: ' >> \"$log_dir/letsencrypt.log\"\n"
             'printf %s "$REQUESTS_CA_BUNDLE" > ' + str(anchor) + "\n"
             f"printf 'new' > {archive}/cert2.pem\n"
             f"printf 'new' > {live}/fullchain.pem\n"
@@ -5188,6 +5227,18 @@ class TestAcmeOutageCase(unittest.TestCase):
         )
         self.reject("changed the installed certificate", challenge_attempt=attempt)
 
+    def test_a_failed_attempt_that_rotated_a_pruned_six_cert_archive_fails_the_case(self):
+        attempt = acme_failed_attempt("challenge", issued_epoch=self.installed)
+        attempt["archive_before_renewal"] = [
+            {"path": f"{aio.ACME_ARCHIVE_DIR}/{aio.PANEL_DOMAIN}/cert{i}.pem", "sha256": f"{i:064x}"}
+            for i in range(1, 7)
+        ]
+        attempt["archive_after"] = [
+            {"path": f"{aio.ACME_ARCHIVE_DIR}/{aio.PANEL_DOMAIN}/cert{i}.pem", "sha256": f"{i:064x}"}
+            for i in range(2, 8)
+        ]
+        self.reject("added a certificate to the archive", challenge_attempt=attempt)
+
     def test_a_silent_success_before_the_failed_attempt_is_not_blamed_on_it(self):
         # The fixture answered the phase's first attempt with a certificate and no
         # challenge, so that attempt legitimately installed a leaf and the retry is
@@ -5201,6 +5252,10 @@ class TestAcmeOutageCase(unittest.TestCase):
             f"{aio.ACME_LINEAGE_DIR}/{aio.PANEL_DOMAIN}/fullchain.pem", "0C2D", silent,
         )
         attempt["live_after"] = dict(attempt["live_before_renewal"])
+        attempt["archive_before_renewal"] = list(attempt["archive"]) + [
+            {"path": f"{aio.ACME_ARCHIVE_DIR}/{aio.PANEL_DOMAIN}/cert2.pem", "sha256": "c" * 64},
+        ]
+        attempt["archive_after"] = list(attempt["archive_before_renewal"])
         attempt["renewal"]["attempts"] = [
             {"attempt": 1, "returncode": 0, "challenged": False, "serial_before": "0A1B"},
             {"attempt": 2, "returncode": 1, "challenged": True, "serial_before": "0C2D"},

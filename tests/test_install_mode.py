@@ -39,6 +39,8 @@ STUB_CLIENT = r'''
 import json
 import os
 
+DEFAULT_GEODATA_CRON = "@every 15m"
+
 
 def _log(name, *args):
     with open(os.environ["CALL_LOG"], "a", encoding="utf-8") as handle:

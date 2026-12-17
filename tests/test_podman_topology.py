@@ -631,6 +631,8 @@ class TestPanelOnlyTopology(unittest.TestCase):
                 # topologies run it: Panel-only is where the mutation boundary it
                 # asserts stays crossed by construction.
                 "MN-ADD-NODE-REFUSED",
+                "PO-CASCADE-PAIR", "PO-CASCADE-PAIR-NEG",
+                "PO-CASCADE-FANOUT", "PO-CASCADE-FANOUT-NEG",
             ],
         )
         self.assertEqual({case.topology for case in suite}, {"panel-only"})
@@ -666,6 +668,8 @@ class TestPanelOnlyTopology(unittest.TestCase):
                 "PO-INSTALL", "DIST-RUNTIME", "DIST-RUNTIME-REFUSED", "PO-HOST",
                 "PO-UNREACHABLE", "PO-FIREWALL", "PO-API",
                 "PO-SQUAD", "PO-SQUAD-REFUSED", "MN-ADD-NODE-REFUSED",
+                "PO-CASCADE-PAIR", "PO-CASCADE-PAIR-NEG",
+                "PO-CASCADE-FANOUT", "PO-CASCADE-FANOUT-NEG",
             ],
         )
         self.assertEqual(run_podman_e2e.TOPOLOGIES, ("aio", "multi-node", "panel-only"))
