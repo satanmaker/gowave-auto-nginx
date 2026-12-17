@@ -268,6 +268,7 @@ duplicating it.
 | client lifecycle | `POST /api/users` | `internal/server/server.go:554` | `modules/api_client.py:995` `provision_user` |
 | client lifecycle | `GET /api/users/by-username/{username}` | `internal/server/server.go:581` | `modules/api_client.py:974` `provision_user` |
 | client lifecycle | `GET /api/users` | `internal/server/server.go:553` | `modules/api_client.py:1979` `list_users` |
+| client lifecycle | `GET /api/users?start={}&size={}` | `internal/server/server.go:553` | `modules/api_client.py:2183` `list_users` |
 | client lifecycle | `DELETE /api/users/{userId}` | `internal/server/server.go:579` | `modules/api_client.py:1090` `delete_user` |
 
 **Update operations.** The pinned Panel exposes an update for every object an

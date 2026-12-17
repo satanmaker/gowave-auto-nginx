@@ -700,6 +700,60 @@ inspects the node-level geographic whitelist preset and custom routing rules doc
 Cascade tunnels and retired route marks without modifying Panel or node state. Combine these with
 the Panel UI and a real client connection after every meaningful change.
 
+### Repair a v0.4.0 Cascade without `default-user` access
+
+A Cascade created by an installer v0.4.0 wizard can have published Hosts and a Trunk outbound but
+no allow rule for `default-user`: `compiled_member_ids` is empty and `cascade status` reports
+`no-access` (or `DRIFT` after a later group change). Repair it in place without recreating the
+Cascade or changing its route label:
+
+1. Snapshot the Panel and `/var/lib/gowave-auto-nginx/state.json` first.
+2. In the Panel, open `default-user` and add only the Cascade client group
+   `GoWave Cascade Squad (<cascade-id>)`, keeping every existing group and direct Host access.
+   Never add the user to the Trunk service group `GoWave Cascade Trunk Squad (<exit-name>)`.
+3. Confirm the membership with `sudo ./gowave-auto.sh cascade status <cascade-id>`, then rebuild
+   the Entry profile: `sudo ./gowave-auto.sh cascade reapply <cascade-id> --yes`. `reapply` applies
+   the confirmed membership and does not grant groups on its own.
+4. Verify with a real client that the Cascade subscription record connects and the direct record
+   still works. If verification fails, restore the recorded memberships, profiles and state from
+   the snapshot; do not report the recovery as successful before the traffic check.
+
+### Mandatory fresh-Cascade probe
+
+A fresh install that includes a Cascade passes `cascade add --default-user-id`: the wizard
+verifies the route with a real client before recording the Cascade as committed. The probe needs
+separately supplied, checksum-pinned client binaries and a controlled receiver; it never uses the
+server core or downloads anything at probe time.
+
+- Put executable `Xray 26.11.9` and `Mihomo 1.19.34` at `/opt/gowave-auto-nginx-probe/xray` and
+  `/opt/gowave-auto-nginx-probe/mihomo` (or set `GOWAVE_PROBE_XRAY_BIN` and
+  `GOWAVE_PROBE_MIHOMO_BIN`). Executable checksums `e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d`
+  (Xray) and `0a68807c7c93963bb66d07717fe0f3ac3945b422b525f8a1e19438d278d7ae11` (Mihomo) on
+  `x86_64`, and `c2d1e66a130556d32089adcf38202fcb6f9027e41fb456cc2cda9a5fabdc093a` (Xray) and
+  `022da41e03ce70641a2f50c485b4f69ade8f1c7aeeece2cf1ec45c614a029441` (Mihomo) on `aarch64`, plus
+  the reported versions are verified before any mutation.
+- Set `GOWAVE_PROBE_RECEIVER_HOST` to a non-loopback controlled receiver (not the entry dial name)
+  and `GOWAVE_PROBE_RECEIVER_TCP_PORT`/`GOWAVE_PROBE_RECEIVER_UDP_PORT` when they are not 443.
+  Its TCP endpoint answers `GET /gowave-probe/<nonce>` with JSON carrying the received `path` and
+  observed `source_ip`; its UDP endpoint echoes a marked payload as JSON carrying `marker` and
+  `source_ip` (the repository's `tests/fixtures/echo_server.py` implements this contract). The
+  receiver must be reachable from the Panel host.
+- Set `GOWAVE_PROBE_EXPECTED_EGRESS` to the exit node's observed egress address, or a JSON object
+  mapping exit UUID, name, address or dial name to its address. `GOWAVE_PROBE_PANEL_URL` overrides
+  the `https://<panelDomain>` subscription base; `GOWAVE_PROBE_CA_FILE` anchors a private CA.
+- Every request is bounded to 5 seconds, with at most two attempts and 180 seconds for the whole
+  check; while the node restarts its core after the profile push, transport-level failures and
+  a different observed egress address retry for up to a 45-second readiness window (path/marker
+  mismatches and negative-label deliveries are never retried). Positive delivery must be accompanied by an increase in the Trunk service user's
+  `userTraffic.usedTrafficBytes` read from the Panel API; HY2 requires the marked UDP payload and
+  its reply, not only an opened QUIC session. Direct Host records, an unknown or foreign route
+  label and computed profiles are checked separately.
+- A wrong path or a delivered negative label is a route failure; a missing client, unreachable
+  receiver, malformed subscription or absent Trunk counter is a probe-unavailable result. In both
+  cases the wizard does not declare the Cascade working: a started `cascade add` is compensated
+  from its journal, and `cascade status` reports `unknown` rather than `in-sync` when membership
+  cannot be confirmed.
+
 ### Panel releases versus channels
 
 Use the **Panel's own update interface** for Panel release upgrades. This installer provisions

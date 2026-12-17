@@ -2173,8 +2173,47 @@ class GoWaveClient:
         return _extract_list(self.request("GET", "/api/internal-squads"), "internalSquads")
 
     def list_users(self):
-        """Return all users currently held by the Panel."""
-        return _extract_list(self.request("GET", "/api/users"), "users")
+        """Return all users currently held by the Panel across every page."""
+        users = []
+        seen_ids = set()
+        start = 0
+        size = 1000
+        total = None
+        while True:
+            res = self.request("GET", f"/api/users?start={start}&size={size}")
+            data = res.get("response", res) if isinstance(res, dict) else res
+            if isinstance(data, dict):
+                page = data.get("users")
+                page_total = data.get("total")
+                if page_total is not None:
+                    if type(page_total) is not int or page_total < 0:
+                        raise GoWaveAPIError(f"Panel returned invalid user total: {page_total!r}")
+                    total = page_total
+            elif isinstance(data, list):
+                page = data
+            else:
+                raise GoWaveAPIError("Panel returned a malformed user list")
+            if not isinstance(page, list) or len(page) > size:
+                raise GoWaveAPIError("Panel returned a malformed user page")
+            for user in page:
+                if not isinstance(user, dict) or "id" not in user:
+                    raise GoWaveAPIError("Panel returned a malformed user record")
+                uid = user["id"]
+                if uid in seen_ids:
+                    raise GoWaveAPIError(f"Panel returned duplicate user id {uid!r}")
+                seen_ids.add(uid)
+                users.append(user)
+            if total is not None:
+                if len(users) > total:
+                    raise GoWaveAPIError("Panel returned more users than its reported total")
+                if len(users) == total:
+                    break
+            if not page or (total is None and len(page) < size):
+                break
+            start += len(page)
+        if total is not None and len(users) != total:
+            raise GoWaveAPIError(f"Panel user list is incomplete: got {len(users)} of {total}")
+        return users
 
     def get_user_by_username(self, username):
         """Fetch one user by username, returning ``None`` on 404."""
