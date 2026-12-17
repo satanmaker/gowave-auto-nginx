@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 133 | 590 | 4543 |
+| `nonroot` | 133 | 590 | 4546 |
 | `integration` | 9 | 18 | 168 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **151** | **632** | **4811** |
+| **total** | **151** | **632** | **4814** |
 
 ## nonroot
 
@@ -1249,7 +1249,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestDiagnosticsRefuseAMismatchedHostKey` | 2 | 4509 | The diagnostics probe never accepts a key the operator did not trust. |
+| `TestDiagnosticsRefuseAMismatchedHostKey` | 5 | 4509 | The diagnostics probe never accepts a key the operator did not trust. |
 | `TestWizardCatalog` | 8 | 217 | — (no docstring; methods: `test_both_catalogs_declare_the_same_keys`, `test_a_missing_russian_entry_falls_back_to_english`,… |
 | `TestVariantMenu` | 5 | 928 | The scheme menu states where the Panel and the nodes run, in both languages. |
 | `TestHostnameValidation` | 4 | 353 | — (no docstring; methods: `test_valid_names_are_accepted`, `test_invalid_names_are_rejected`, `test_a_name_longer_than_the_dns_limit_is_rejected`, …) |
@@ -1266,7 +1266,7 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestLocalNodeName` | 3 | 4455 | The local node's name is the one its onboarding asked for. |
 | `TestNodeNameReader` | 14 | 458 | The name is proposed, not demanded: `<code> <N>`, then the next free one. |
 | `TestWizardDocumentation` | 9 | 3757 | The three domain limits and the two SSH variables are policy, not prose. |
-| `TestSSHReachability` | 7 | 4571 | Tests for the SSH reachability check using ssh-keyscan. |
+| `TestSSHReachability` | 7 | 4624 | Tests for the SSH reachability check using ssh-keyscan. |
 | `TestOnboardingOutcomes` | 15 | 1532 | wizard_onboard_nodes: the exit codes, the verified readback, one scratch tree. |
 | `TestDeploymentDraftPersistence` | 7 | 1927 | The draft across processes: restored answers, review and abandonment. |
 | `TestResumedCollection` | 4 | 2143 | wizard_collect_plan over a saved plan: only the unanswered questions. |
@@ -1275,13 +1275,13 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestNodeRegistrationReadback` | 6 | 3405 | wizard_verify_node_registration: the Panel's list decides, not the exit code. |
 | `TestInstallCompletionScreen` | 5 | 3475 | The install tail: Panel progress first, completion only when nothing remains. |
 | `TestSelectiveRetry` | 10 | 3528 | The failed-node retry: inspected, confirmed, and alone in what it reruns. |
-| `TestPanelApiVerification` | 13 | 4921 | wizard_verify_panel_api talks to this host's Panel over the loopback. |
+| `TestPanelApiVerification` | 13 | 4974 | wizard_verify_panel_api talks to this host's Panel over the loopback. |
 | `TestCertificateConsentScope` | 4 | 4002 | A shared-domain consent covers the SAN set it reviewed, not just a count. |
-| `TestXtlsLabel` | 3 | 4709 | One introduction, then the short name, in both languages. |
-| `TestCoverDomain` | 9 | 4755 | One reviewed domain, and a `www` decided by DNS rather than by a question. |
-| `TestNodeAddressResolution` | 5 | 4856 | A Node address is decided once, before any key is authorised. |
-| `TestPanelNodeName` | 6 | 5179 | The name question holds the Panel's inventory, not a guess. |
-| `TestPanelInventoryRead` | 6 | 5267 | What the inventory read answers, and what it refuses to guess. |
+| `TestXtlsLabel` | 3 | 4762 | One introduction, then the short name, in both languages. |
+| `TestCoverDomain` | 9 | 4808 | One reviewed domain, and a `www` decided by DNS rather than by a question. |
+| `TestNodeAddressResolution` | 5 | 4909 | A Node address is decided once, before any key is authorised. |
+| `TestPanelNodeName` | 6 | 5232 | The name question holds the Panel's inventory, not a guess. |
+| `TestPanelInventoryRead` | 6 | 5320 | What the inventory read answers, and what it refuses to guess. |
 
 
 ## integration
