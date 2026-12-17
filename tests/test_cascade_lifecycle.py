@@ -868,6 +868,23 @@ class TestCascadeTransactions(unittest.TestCase):
             self.assertTrue(unknown_rep["panel_check_error"])
             self.assertIn("unknown", cascade_cli._format_status_text(unknown_rep))
 
+    def test_list_users_walks_pages_and_refuses_incomplete_or_duplicate(self):
+        client = object.__new__(api_client.GoWaveClient)
+        pages = iter([
+            {"response": {"users": [{"id": 1}], "total": 2}},
+            {"response": {"users": [{"id": 2}], "total": 2}},
+        ])
+        calls = []
+        client.request = lambda method, path: (calls.append(path) or next(pages))
+        self.assertEqual([u["id"] for u in client.list_users()], [1, 2])
+        self.assertEqual(calls, ["/api/users?start=0&size=1000", "/api/users?start=1&size=1000"])
+        client.request = lambda method, path: {"response": {"users": [{"id": 1}], "total": 2}}
+        with self.assertRaises(api_client.GoWaveAPIError):
+            client.list_users()
+        client.request = lambda method, path: {"response": {"users": [{"id": 1}, {"id": 1}], "total": 2}}
+        with self.assertRaises(api_client.GoWaveAPIError):
+            client.list_users()
+
     def test_rules_without_string_user_list_are_never_emitted(self):
         base = _baseline_profile_cfg(_make_node_inbounds("x"))
         for bad_users in (None, [1], [True], ["1", ""]):

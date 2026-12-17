@@ -1079,6 +1079,7 @@ PY
         GOWAVE_LOCAL_COUNTRY="$local_country" \
         GOWAVE_PANEL_LOGIN_URL="$panel_login_url" \
         GOWAVE_ROUTING_PRESET="${GOWAVE_PLAN_ROUTING_PRESET:-}" \
+        GOWAVE_CASCADE_PLANNED="$(( ${GOWAVE_PLAN_CASCADE_COUNT:-0} > 0 ? 1 : 0 ))" \
         GOWAVE_SERVER_ROUTING_PRESET="${GOWAVE_SERVER_ROUTING_PRESET:-${GOWAVE_PLAN_SERVER_ROUTING_PRESET:-}}" \
         python3 - \
         "$SCRIPT_DIR" "$panel_domain" "$reality_domain" "$admin_user" \
@@ -1179,6 +1180,7 @@ for known in existing_state.get("nodes") or []:
 local_country = confirmed_country(
     os.environ.get("GOWAVE_LOCAL_COUNTRY"), previous_local_country
 )
+cascade_planned = os.environ.get("GOWAVE_CASCADE_PLANNED") == "1"
 
 if mode == "panel-only":
     # Nothing exists that an inbound could reference, so the install stops at
@@ -1286,7 +1288,7 @@ host_uuids = client.provision_hosts(
 journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
 
-short_uuid = client.provision_user("default-user", squad_uuid)
+short_uuid = client.provision_user("default-user", None if cascade_planned else squad_uuid)
 default_user = client.get_user_by_username("default-user") or {}
 token_info = client.ensure_api_token(
     existing_token=stored_credentials(credentials_path).get("SCOPED_API_TOKEN", "")
@@ -2585,9 +2587,12 @@ state_data["squadUuid"] = squad_uuid
 # user holds no squad and its subscription would answer "No Hosts Available".
 # Attaching it here is what makes a Panel-only plan deliver the node's endpoints;
 # a user that already holds a squad is left exactly as the operator set it.
-client.attach_squad_to_user("default-user", squad_uuid)
-journal["entities"] = client.transaction_entities
-write_journal_atomically(journal_path, journal)
+# A fresh plan with Cascades owns the default user's membership through the
+# selected cascade client groups instead of granting the broad MVP squad.
+if os.environ.get("GOWAVE_CASCADE_PLANNED") != "1":
+    client.attach_squad_to_user("default-user", squad_uuid)
+    journal["entities"] = client.transaction_entities
+    write_journal_atomically(journal_path, journal)
 host_uuids = client.provision_hosts(
     profile_uuid, inbounds, node_uuid, squad_uuid,
     node_domain, reality_domain, name,

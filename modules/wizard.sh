@@ -2738,6 +2738,7 @@ wizard_onboard_nodes() {
             esac
         fi
         if ! GOWAVE_NODE_SERVER_ROUTING_PRESET="${GOWAVE_PLAN_NODE_SERVER_ROUTING[$i]:-}" \
+            GOWAVE_CASCADE_PLANNED="$(( ${GOWAVE_PLAN_CASCADE_COUNT:-0} > 0 ? 1 : 0 ))" \
             _wizard_onboard_record record "$host" "$reality" "$vision" "$label" "" \
             "$panel_address" "$identity_key"; then
             : # the record carries the outcome; the failing status is not needed here
