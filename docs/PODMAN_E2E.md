@@ -357,12 +357,15 @@ ids existed at all.
   `mktemp -d` directory with mode `0700` outside it and removed when the run
   ends. Every artifact writer passes text through `redact()`, and a file that
   changes when redacted is scrubbed and fails the run.
-- The workflow builds one `installer-runtime-<run_id>-<attempt>` artifact and
-  every cell downloads those exact bytes before it runs.
+- The workflow builds one `installer-runtime-<run_id>` artifact and every
+  cell downloads those exact bytes before it runs. Names carry no attempt
+  number and uploads set `overwrite: true`, so a partial rerun of failed cells
+  reuses the base artifact from the first attempt and replaces the same
+  per-run names instead of colliding with them.
 - CI uploads `artifacts/podman-e2e/` on every outcome (`if: always()`) as
-  `podman-aio-<distribution>-<run_id>-<attempt>`,
-  `podman-multi-node-<distribution>-<run_id>-<attempt>`, or
-  `podman-panel-only-<distribution>-<run_id>-<attempt>`, retained for 14 days.
+  `podman-aio-<distribution>-<run_id>`,
+  `podman-multi-node-<distribution>-<run_id>`, or
+  `podman-panel-only-<distribution>-<run_id>`, retained for 14 days.
 
 Prune local runs explicitly when their evidence is no longer needed:
 

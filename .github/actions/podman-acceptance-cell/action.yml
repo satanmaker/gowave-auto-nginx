@@ -17,7 +17,7 @@ inputs:
     required: false
     default: ""
   artifact-prefix:
-    description: Artifact name prefix before distribution, run_id, and run_attempt
+    description: Artifact name prefix before distribution and run_id
     required: true
 
 runs:
@@ -72,7 +72,7 @@ runs:
     - name: Download the exact installer candidate
       uses: actions/download-artifact@v4
       with:
-        name: installer-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+        name: installer-runtime-${{ github.run_id }}
         path: ${{ runner.temp }}/installer-runtime
 
     - name: Resolve the runtime archive
@@ -115,7 +115,8 @@ runs:
       if: always()
       uses: actions/upload-artifact@v4
       with:
-        name: ${{ inputs.artifact-prefix }}${{ inputs.distribution }}-${{ github.run_id }}-${{ github.run_attempt }}
+        name: ${{ inputs.artifact-prefix }}${{ inputs.distribution }}-${{ github.run_id }}
         path: artifacts/podman-e2e/
         if-no-files-found: warn
+        overwrite: true
         retention-days: 14
