@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 133 | 590 | 4561 |
+| `nonroot` | 133 | 590 | 4562 |
 | `integration` | 9 | 18 | 168 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **151** | **632** | **4829** |
+| **total** | **151** | **632** | **4830** |
 
 ## nonroot
 
@@ -100,8 +100,8 @@ there is no need to grep `tests/` to learn what a class covers.
 | --- | ---: | ---: | --- |
 | `TestCascadeRecovery` | 1 | 311 | — (no docstring; methods: `test_cascade_journal_ops_validation_and_multiside_rollback`) |
 | `TestCascadeCLI` | 2 | 353 | — (no docstring; methods: `test_parser_rejects_ssh_and_bypass_flags_and_accepts_independent_custom`,… |
-| `TestCascadeTransactions` | 13 | 407 | — (no docstring; methods: `test_add_reapply_status_drift_revocation_and_refcounted_remove_plus_fault_rollback`,… |
-| `TestCascadeLifecycleGuards` | 4 | 1122 | — (no docstring; methods: `test_node_remove_repeat_install_node_add_guards_reapply_and_domain_change_propagation`,… |
+| `TestCascadeTransactions` | 14 | 407 | — (no docstring; methods: `test_add_reapply_status_drift_revocation_and_refcounted_remove_plus_fault_rollback`,… |
+| `TestCascadeLifecycleGuards` | 4 | 1149 | — (no docstring; methods: `test_node_remove_repeat_install_node_add_guards_reapply_and_domain_change_propagation`,… |
 
 ### `tests/test_cascade_wizard_backup.py` — Contract tests for Cascade Setup Wizard, secret-free drafts, and Format v1 backup/restore (Tasks 6.1-6.3).
 

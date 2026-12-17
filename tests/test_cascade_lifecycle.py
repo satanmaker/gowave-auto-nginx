@@ -1016,6 +1016,33 @@ class TestCascadeTransactions(unittest.TestCase):
             with self.assertRaises(cascade_live_probe.ProbeRouteFailure):
                 cascade_live_probe.run_probe(panel, state, entry, config)
 
+    def test_production_probe_uses_foreign_cascade_label_when_user_lacks_its_group(self):
+        panel, state, entry, config, subscription, exits = self._probe_fixture()
+        state["cascades"]["c2"] = {
+            "id": "c2", "vless_route_id": 1003, "client_squad_uuid": "sq-other",
+            "entry_node": {"uuid": "entry-1"}, "trunk": {"service_user_name": "gw-cascade-trunk-exit"},
+        }
+        seen_negative_route = []
+
+        def fake_probe(config, selected, *, path, udp_marker, timeout, deadline):
+            if "negative" in path:
+                for outbound in selected.get("outbounds") or []:
+                    if isinstance(outbound, dict) and outbound.get("protocol") == "vless":
+                        vnext = (outbound.get("settings") or {}).get("vnext") or []
+                        users = vnext[0].get("users") or [] if vnext else []
+                        raw = uuid.UUID(users[0]["id"]).bytes if users else b""
+                        seen_negative_route.append(int.from_bytes(raw[6:8], "big") if raw else None)
+                return True, {"ok": False, "retryable": False, "error": "blocked"}
+            if "→" in selected["remarks"]:
+                exits["userTraffic"]["usedTrafficBytes"] += 100
+            return True, {"ok": True, "source_ip": config["expected_egress"], "udp": None}
+
+        with mock.patch.object(cascade_live_probe, "_fetch_subscription", return_value=subscription), \
+                mock.patch.object(cascade_live_probe, "_run_xray_probe", side_effect=fake_probe):
+            result = cascade_live_probe.run_probe(panel, state, entry, config)
+        self.assertEqual(result["negative"], {"kind": "foreign", "label": 1003, "delivered": False})
+        self.assertEqual(seen_negative_route, [1003])
+
     def test_production_probe_hy2_needs_marked_udp_payload_not_just_quic(self):
         default = {"shortUuid": "short-default", "status": "ACTIVE", "activeInternalSquads": [], "userTraffic": {"usedTrafficBytes": 1}}
         trunk = {"userTraffic": {"usedTrafficBytes": 10}}
