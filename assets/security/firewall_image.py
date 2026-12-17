@@ -10,6 +10,7 @@ The streamed Node payload carries the same two actions as a heredoc, because
 a remote host has no repository to read them from. `tests/test_firewall.py`
 runs both copies against one fake host and refuses the tree when they disagree.
 """
+import difflib
 import hashlib
 import json
 import os
@@ -73,6 +74,34 @@ def normalized(text):
             line = line[: line.rindex("[")] + "[0:0]"
         lines.append(line)
     return "\n".join(lines)
+
+
+def diff_summary(expected, actual):
+    lines = list(difflib.unified_diff(
+        normalized(expected).splitlines(),
+        normalized(actual).splitlines(),
+        fromfile="before-image",
+        tofile="restored",
+        lineterm="",
+    ))
+    if not lines:
+        return ""
+    snippet = "\n".join(lines[:40])
+    if len(snippet) > 1500:
+        snippet = snippet[:1500] + "\n...<truncated>"
+    return "\n" + snippet
+
+
+def quiesce_fail2ban():
+    try:
+        code, _, _ = run(["systemctl", "is-active", "--quiet", "fail2ban"])
+    except OSError:
+        return
+    if code == 0:
+        try:
+            run(["systemctl", "stop", "fail2ban"])
+        except OSError:
+            pass
 
 
 def write_atomic(path, payload, mode):
@@ -214,6 +243,7 @@ def restore():
             os.chown(target, int(meta.get("uid") or 0), int(meta.get("gid") or 0))
         except OSError:
             pass
+    quiesce_fail2ban()
     # The enabled state first: `ufw --force disable` flushes the chains, so a
     # dump applied before it would be the rules this install added, not these.
     state = "enable" if data["enabled"] else "disable"
@@ -239,13 +269,13 @@ def restore():
         fail("The restored firewall does not read back as the before-image.")
     code, saved, _ = run(["iptables-save"])
     if code != 0 or normalized(saved) != normalized(restored.get("iptables", "")):
-        fail("The restored IPv4 ruleset does not match the before-image.")
+        fail("The restored IPv4 ruleset does not match the before-image." + (diff_summary(restored.get("iptables", ""), saved) if code == 0 else ""))
     # A dual-stack host filters on two tables, and a restored v4 ruleset proves
     # nothing about the v6 one the previous run opened.
     if "ip6tables" in restored:
         code, saved, _ = run(["ip6tables-save"])
         if code != 0 or normalized(saved) != normalized(restored["ip6tables"]):
-            fail("The restored IPv6 ruleset does not match the before-image.")
+            fail("The restored IPv6 ruleset does not match the before-image." + (diff_summary(restored["ip6tables"], saved) if code == 0 else ""))
 
 
 if action == "capture":

@@ -716,6 +716,12 @@ def run_neg_13_node_deploy_interrupted_journal(
         }
 
     journal_before = _read_remote_journal(panel_ssh)
+    journal_backup = "/tmp/neg13-journal.bak"
+    panel_ssh.run(
+        f"if [ -f {shlex.quote(RECOVERY_JOURNAL_PATH)} ]; then "
+        f"cp -p {shlex.quote(RECOVERY_JOURNAL_PATH)} {shlex.quote(journal_backup)}; "
+        f"else rm -f {shlex.quote(journal_backup)}; fi"
+    )
 
     prepared = panel_ssh.run(
         f"cp -p {shlex.quote(known_hosts)} {shlex.quote(known_hosts_backup)} && "
@@ -874,6 +880,10 @@ def run_neg_13_node_deploy_interrupted_journal(
             f"if [ -f {shlex.quote(known_hosts_backup)} ]; then "
             f"cat {shlex.quote(known_hosts_backup)} > {shlex.quote(known_hosts)}; "
             f"rm -f {shlex.quote(known_hosts_backup)}; fi; "
+            f"if [ -f {shlex.quote(journal_backup)} ]; then "
+            f"cp -p {shlex.quote(journal_backup)} {shlex.quote(RECOVERY_JOURNAL_PATH)}; "
+            f"rm -f {shlex.quote(journal_backup)}; "
+            f"else rm -f {shlex.quote(RECOVERY_JOURNAL_PATH)}; fi; "
             f"rm -f {shlex.quote(dummy_key)} {shlex.quote(dummy_key)}.pub {shlex.quote(log_path)}"
         )
         _reap_stale_dispatch_holders(panel_ssh)

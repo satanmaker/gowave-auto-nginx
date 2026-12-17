@@ -27,7 +27,7 @@ product:
   # moving the pin is a deliberate commit that carries the cases with it, and the
   # product defaults in `modules/panel.sh` and `modules/node.sh` carry the same
   # numbers.
-  panel_version: "1.4.1"
+  panel_version: "1.5.0"
   node_version: "1.1.7"
   xray_version: "26.11.9"
   xray_client_version: "26.11.9"
@@ -39,6 +39,16 @@ product:
   reality_fingerprint: "firefox"
   node_api_port: 3002
   panel_api_port: 3000
+
+geodata:
+  source: "Loyalsoldier/v2ray-rules-dat"
+  release: "202612142204"
+  geosite:
+    url: "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612142204/geosite.dat"
+    sha256: "338ee3a952623c7e8d62e59ee1076bb43f645a124fac749a8e0e66d8687ba196"
+  geoip:
+    url: "https://github.com/Loyalsoldier/v2ray-rules-dat/releases/download/202612142204/geoip.dat"
+    sha256: "51f2d65dc6427334235b09e1477963c087241d25f0c16bbf9da744d1f4b51013"
 
 inbounds:
   - id: REALITY
@@ -245,19 +255,18 @@ topologies:
   # `pr` only: the pull request runs it as its own required check, while the push
   # gate keeps spending its minutes on the two traffic-plane suites.
   #
-  # Its budget is 2700 s, not the 6300 s the Multi-Node cell carries: it installs
-  # one host with no Node, no Xray and no traffic plane, runs eight cases and has
-  # no `--require-group recovery` contract, which only the two traffic-plane
-  # topologies run. The measured PASS cell
-  # `podman-panel-only-20261201T143148-51c5a0b5` spent 1079 s of the 2700 s
-  # ceiling (>2.5x margin), so the `pr` wave bounds one install plus the API,
-  # squad and refusal probes without over-allocating runner timeout.
+  # Its budget is 3600 s with a 75-minute job timeout (900 s headroom), rather
+  # than the 6300 s the Multi-Node cell carries: it installs one Panel host with
+  # no local Node, runs fourteen declared cases (including runtime archive,
+  # firewall/API/squad checks, and PO-CASCADE-* tests), and has no
+  # `--require-group recovery` contract. Any updated margin statement requires
+  # fresh runtime-archive runs.
   panel-only:
     nodes: []
     vision_combinations: []
     positive_case_counts: {}
     case_id_pattern: ""
-    runtime_budget_seconds: 2700
+    runtime_budget_seconds: 3600
     gate: [pr]
 
 runtime_budget:

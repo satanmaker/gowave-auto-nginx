@@ -397,17 +397,40 @@ The framework MUST support deterministic injection of dependency, network, servi
 
 ### Requirement: Independent topology CI gates
 
-The framework MUST publish separate required CI jobs and reports for All-in-One and Multi-Node acceptance. Missing, skipped, or incomplete topology jobs MUST prevent an overall PASS. Lifecycle CI MUST gate changes to backup, restore, channel update, and rollback.
+The framework MUST publish separate required CI checks for All-in-One, Multi-Node, Panel-only, and All-in-One/Multi-Node Lifecycle and Recovery. Each traffic-plane matrix MUST run once with `--require-group recovery`, and the two recovery checks MUST verify recovery completeness from the primary matrix artifacts. Missing, skipped, or incomplete checks MUST prevent an overall PASS.
 
 #### Scenario: One topology job is absent or incomplete
 
 - **WHEN** CI evaluates a change requiring product-level Podman acceptance
-- **THEN** both All-in-One and Multi-Node jobs execute as separate required checks
-- **AND** a missing, skipped, blocked, or incomplete job prevents an overall acceptance PASS
+- **THEN** All-in-One, Multi-Node, Panel-only, and their corresponding Lifecycle and Recovery checks report as separate required checks
+- **AND** a missing, skipped, blocked, or incomplete job or distribution cell prevents an overall acceptance PASS
+
+#### Scenario: Single-wave matrix proves both full suite and recovery contract without duplicate execution
+
+- **WHEN** `podman-acceptance.yml` runs for All-in-One or Multi-Node on a `push` or `pull_request` to `develop`
+- **THEN** each traffic-plane matrix invokes `--require-group recovery` directly in its single four-distribution run
+- **AND** the corresponding Lifecycle and Recovery check downloads all four distribution `result.json` artifacts and runs `python3 -m tools.podman_e2e.gate --verify-group recovery` to confirm every distribution passed at one commit and declared and passed every ID in the recovery group
+
+#### Scenario: Deleted or failing recovery case fails the recovery audit check
+
+- **GIVEN** any distribution's downloaded `result.json` omits a recovery case ID, reports a non-PASS status for one, or records a different repository commit SHA
+- **WHEN** the Lifecycle and Recovery audit job evaluates the matrix artifacts
+- **THEN** the audit command exits non-zero naming the distribution and unmet recovery case or commit mismatch, keeping the required status check red
+
+#### Scenario: Contract audit rejects unaligned single-wave recovery gates
+
+- **WHEN** `python3 -m tools.podman_e2e.gate --check` audits `tests/cases/gates.yaml` against `.github/workflows/podman-acceptance.yml` and local composite actions
+- **THEN** it fails if a traffic-plane matrix omits `--require-group recovery`, if a recovery audit check fails to download and verify all four distribution artifacts of its source matrix, or if any check loses commit/completeness enforcement
+
+#### Scenario: Recovery audit requires routing and Cascade recovery cases
+
+- **WHEN** CI проверяет группу `recovery` существующих матриц
+- **THEN** All-in-One требует `AIO-SERVER-ROUTING-NEG`, а Multi-Node требует `MN-CASCADE-2SERVER` и `MN-CASCADE-2SERVER-NEG` в дополнение к прежним сценариям
+- **AND** Panel-only остаётся без отдельной группы восстановления; дополнительные прогоны не запускаются.
 
 ### Requirement: Pre-push and pull-request acceptance gate
 
-The full All-in-One and Multi-Node suites MUST run automatically before every push and as separate required pull-request checks, without live credentials and within the runtime budget declared in the protocol/client matrix. A run that exceeds the budget or omits cases MUST report INCOMPLETE and MUST NOT pass.
+The full All-in-One and Multi-Node suites MUST run automatically before every push and as separate required pull-request checks, without live credentials and within the runtime budgets declared in `tests/cases/matrix.yaml` (`>= 3600s` / `75m` for All-in-One, `3600s` / `75m` for Panel-only, and single-wave PR tier total). A run that exceeds its budget or omits cases MUST report INCOMPLETE and MUST NOT pass.
 
 #### Scenario: Pre-push run blocks a regressed change
 
@@ -421,6 +444,24 @@ The full All-in-One and Multi-Node suites MUST run automatically before every pu
 - **WHEN** the declared runtime budget is exhausted before every case ran
 - **THEN** the suite reports INCOMPLETE naming the unexecuted cases
 - **AND** no aggregate job may convert that run into PASS
+
+#### Scenario: Raised All-in-One budget prevents slow-runner exhaustion
+
+- **WHEN** All-in-One runs its full case set including Hysteria2 on a slower CI runner that exceeds `2700s` but finishes within `3600s`
+- **THEN** the suite completes all remaining cases inside its `3600s` runtime budget before the `75`-minute workflow timeout
+- **AND** `gate --check` continues verifying at least `900s` headroom between `runtime_budget_seconds` and job `timeout-minutes` for every required check
+
+#### Scenario: Panel-only budget leaves time for evidence publication
+
+- **WHEN** GitHub Actions запускает полную ячейку Panel-only с каскадом
+- **THEN** бюджет прогона составляет `3600s`, предел задания — `75m`, а проверка контракта подтверждает запас не менее `900s`.
+
+#### Scenario: Cascade case ceiling does not mask an incomplete run
+
+- **WHEN** исполняется один из шести сценариев `PO-CASCADE-*` или `MN-CASCADE-2SERVER*`
+- **THEN** стенд применяет меньший из двух пределов: `1200s` на сценарий и остаток бюджета прогона
+- **AND** исчерпание любого предела даёт `INCOMPLETE` с указанием сработавшего ограничения; провал продуктовой проверки остаётся `FAIL`
+- **AND** для остальных сценариев действующие правила классификации таймаута не меняются.
 
 ### Requirement: Harness ceilings never decide a product verdict
 
@@ -815,3 +856,107 @@ Acceptance SHALL verify Hysteria2 through the installer on All-in-One and Node, 
 #### Scenario: Late failure leaves the prior state intact
 - **WHEN** an installation fails after changing Hysteria2-owned resources
 - **THEN** readback verifies removal or restoration of those resources, including Panel associations, rules and listener state; unrelated resources are unchanged.
+
+### Requirement: Per-topology echo egress allow-lists stay scoped to declared nodes
+The echo fixture allow-list MUST expose only the declared egress addresses of each topology: `[.10]` for `AioTopology`, `[.10, .11]` for `MultiNodeTopology`, and `[.10, .11, .12, .13]` for `PanelOnlyTopology` with dynamic Cascade nodes.
+
+#### Scenario: Basic AIO and Multi-Node topologies reject unowned egress IPs
+- **WHEN** `AioTopology.echo_allow_sources()` or `MultiNodeTopology.echo_allow_sources()` is evaluated
+- **THEN** AIO returns only `[data_target_ip]` and Multi-Node returns only `[data_target_ip, data_node_ip]`, while `PanelOnlyTopology` retains `[.10..13]` for Cascade cells
+
+### Requirement: Local Podman image reuse avoids redundant registry pulls
+Before executing `podman pull` in `Podman.ensure_image()`, the harness SHALL inspect local Podman image digests and skip the network pull whenever the pinned digest is already present in the rootful store.
+
+#### Scenario: Cached pinned digest skips Docker Hub pull
+- **GIVEN** the distribution's pinned `repo@sha256:...` digest is loaded in local Podman storage
+- **WHEN** `ENV-01` or `ENV-02` invokes `ensure_image()`
+- **THEN** local `podman image inspect` satisfies the digest check without invoking `podman pull`
+
+### Requirement: ACME renewal evidence handles full per-attempt logs and archive pruning
+`ACME_RENEWAL_SCRIPT` MUST scan the full per-attempt `letsencrypt.log` for HTTP-01 challenge lines rather than slicing the last 20,000 characters, and archive verification MUST compare highest certificate sequence numbers when Certbot >= 2.3.0 prunes `/etc/letsencrypt/archive` at six certificates while preserving exact archive path lists on failure.
+
+#### Scenario: P-384 Certbot debug logs and 6-certificate archive pass ACME-01 and ACME-02
+- **WHEN** a renewal produces debug logs exceeding 20 KB or renews after the archive already holds 6 pruned certificates
+- **THEN** challenge detection finds the HTTP-01 line in the full log and issuance asserts `sequence(after[-1]) > sequence(before[-1])`
+
+### Requirement: Cascade and restart Podman cases synchronize readiness and restore host state
+`wait_for_node_sync()` MUST reject malformed or unready node payloads (`response` list or `response.nodes`) instead of passing vacuously, Cascade domain changes MUST restore `host.reality_domain` and `mn-b` inside `finally:` cleanup, `MN-COMPOSED-MIXED` MUST poll Node TLS readiness after service restart, and `AIO-SERVER-ROUTING-NEG` MUST verify on-disk geodata assets and explicit `rc == 1` SHA refusal.
+
+#### Scenario: Transient domain-change or node-restart failure cleans up and avoids races
+- **WHEN** `MN-CASCADE-2SERVER`, `MN-CASCADE-2SERVER-NEG`, `MN-COMPOSED-MIXED`, or `AIO-SERVER-ROUTING-NEG` runs across all four distributions
+- **THEN** post-mutation probes wait up to bounded readiness deadlines, `finally:` restores panel/REALITY domain and removes temporary Cascades on failure, and geodata probes verify on-disk files and exit-1 SHA errors
+
+### Requirement: Server routing has isolated positive and negative acceptance
+Приёмка SHALL проверять политику реальным клиентом и закреплённым Xray в изолированной сети: категории, локальный выход, запреты, выключение, сохранность подписки и откат. Прохождение проверки конфигурации не заменяет доставку и независимое наблюдение маршрута. Отсутствие наблюдения не считается нулём пакетов.
+
+#### Scenario: Offline fixtures exercise geographic alternatives
+- **WHEN** запускается приёмка геопресетов без доступа в Интернет
+- **THEN** реальные `.dat` проверяются на наличие категорий; отдельные минимальные тестовые `.dat` с теми же именами категорий и контролируемыми доменами/адресами доказывают раздельное доменное и IP-сопоставление. Тестовые данные строятся под фактически выделенную data-plane подсеть существующего стенда и не устанавливаются в продуктовый комплект. На обычной ноде одинаковый IP выхода не доказывает совпадение: классификация проверяется отдельным pinned-Xray опытом с различимыми выходами, блокировки — получателем. Недоступный тег правила в runtime не заменяется предположением о совпадении.
+
+#### Scenario: Invalid category and failed activation preserve service
+- **WHEN** категория отсутствует либо активация кандидата завершается ошибкой
+- **THEN** прежние профиль, состояние и маршрут сохраняются или восстанавливаются; управление и существующая подписка продолжают работать, без безусловного DIRECT.
+
+#### Scenario: Shared whitelist preserves selected Cascade and permissions
+- **WHEN** после реализации каскадов один вход обслуживает два выхода и получает общий RU-список
+- **THEN** разрешённое локальное назначение выходит с входа по обеим записям без передачи через магистрали; несовпавшее использует выбранный выход, а чужая или отозванная метка блокируется. Отказ выбранного пути не переключает маршрут.
+
+#### Scenario: Standard advertising block survives migration and overrides local exceptions
+- **WHEN** новая нода получает стандарт, а действующая применяет его через `node reapply`, включая `off` и `routing disable`
+- **THEN** рекламный домен не достигает контролируемого получателя ни локально, ни через каскад. Нерекламный контроль проходит; прежняя подписка, разрешения и ключи остаются рабочими.
+
+#### Scenario: Refresh activates a distinct dataset without replacing Xray
+- **WHEN** операция обновляет проверенный старый набор до другого и отдельно испытывает сбой активации
+- **THEN** получатель подтверждает отдельно новый доменный и IP-маршрут, открытое TCP-соединение продолжает передавать данные, PID и хеш бинарника не меняются. При частичном сбое фиксируется смешанное состояние, возврат файлов не считается откатом до восстановления обоих маршрутов; неполное восстановление видно в статусе. Для Hysteria2 отдельно проверяется продолжение передачи по той же QUIC-сессии, не только успех нового подключения.
+
+#### Scenario: The node timer performs the same verified refresh as the manual command
+- **WHEN** таймер ноды запускает обновление с контролируемого источника без доступа к Панели и SSH
+- **THEN** проверяются изменение маршрутов, отсутствие понижения и повторной записи неизменных файлов, отказ до замены при плохом хеше и отсутствие перезапуска, включая восстановление после прерванного запуска.
+
+#### Scenario: Case ownership is complete before archive
+- **WHEN** серверная маршрутизация готовится к архивированию
+- **THEN** Podman-first случаи зарегистрированы в `catalog.yaml`, `behaviors.yaml`, `matrix.yaml` и `SUITES` в `tests/run_ci.py`
+- **AND** каждый сценарий этого требования сопоставлен со строкой в `tests/cases/traceability.yaml` с перегенерированными страницами (`docs/PODMAN_E2E_TRACEABILITY.md`, `docs/PODMAN_E2E_BEHAVIORS.md`, `tests/cases/PARITY.md`)
+- **AND** контейнерные пробы совместимы с `--runtime-archive` (`/repo` без `tools/`, обвязка стенда в `/harness`)
+- **AND** проверки `catalog check`, `trace --strict`, `gate --check` и `run_ci.py --check-completeness` проходят без открытых пробелов (`scenarios.yaml` остаётся классификацией 1:1 для `live-vps-e2e`).
+
+### Requirement: Podman acceptance gate verifies M x N Cascade topologies across 5 transports
+Приёмка SHALL проверять отдельную Панель с одной парой, схемы 1 → 2 и 2 → 1 с отдельной Панелью и обе двухсерверные схемы: Панель с локальным входом и Панель с локальным выходом. Реальные клиенты Xray и Mihomo SHALL подтверждать состав подписки, маршруты, изоляцию, учёт и сохранность конфигурации.
+
+#### Scenario: Both two-server placements carry Cascade traffic
+- **WHEN** Панель поочерёдно размещена на сервере входной и выходной ноды
+- **THEN** в обеих схемах каскад достигает выбранного выхода, выданный прямой доступ сохраняется, а при локальном входе предупреждение не блокирует настройку.
+
+#### Scenario: Real clients distinguish entry QUIC and destination UDP
+- **WHEN** клиент использует записи из настоящей подписки на каждом включённом транспорте
+- **THEN** HTTPS показывает адрес выбранного выхода; для HY2 отдельно подтверждаются входной QUIC на UDP/443 и доставка полезной UDP-нагрузки с уникальной меткой на конечный UDP/443 через магистраль.
+
+#### Scenario: Fan-out isolates valid routes and fan-in preserves service identity
+- **WHEN** на четырёх серверных контейнерах проверяются 1 → 2 и 2 → 1
+- **THEN** оба разрешённых пути достигают своих выходов; чужая действующая и неизвестная метки не дают ни обхода, ни прямого выхода. Удаление одной связи сохраняет другую и общий служебный аккаунт, пока на него есть ссылки.
+
+#### Scenario: Subscription modes and existing direct access coexist
+- **WHEN** для новых пользователей проверяются все варианты состава, включая пересечение групп, а контрольный пользователь использует старые прямые записи
+- **THEN** выдача и действительные права совпадают, дубликатов нет, старый прямой доступ включая Trojan сохраняется; после удаления метка старого подключения не отправляет трафик на другой выход.
+
+#### Scenario: Outage, accounting, revocation and lifecycle
+- **WHEN** переданы раздельные порции трафика по трём путям и испытаны отключение пользователя, отказ магистрали и операции жизненного цикла
+- **THEN** после сбора статистики Панель начисляет расход пользовательскому ID один раз, служебный расход отдельно; отказ магистрали не переключает маршрут; проверяются свежие подключения после отзыва, удаление связей, запрет удаления зависимых нод, смена домена и восстановление.
+
+#### Scenario: Shared quota blocks fresh connections on both paths
+- **WHEN** один пользователь успешно передаёт отдельные порции трафика по прямой и каскадной записям из подписки и только суммарный расход достигает лимита
+- **THEN** приёмка сверяет `LIMITED`, расход без повторного начисления магистрали и отказ новых соединений по обеим записям после синхронизации нод; для Hysteria2 отдельно фиксирует, когда прекращается передача в уже открытом QUIC-соединении, либо что она не прекратилась за указанное окно наблюдения.
+
+### Requirement: Runtime-mode acceptance probes are shipped with the harness
+
+В режиме `--runtime-archive` контейнерные пробы каскада и серверной маршрутизации и их зависимости от стенда SHALL разрешаться из `/harness` без доступа к дереву исходников. Пробы SHALL оставаться вне продуктового архива.
+
+#### Scenario: An isolated runtime layout can execute the probes
+
+- **WHEN** стенд готовит `/repo` из продуктового архива и отдельный `/harness`
+- **THEN** контейнерные точки входа проб и их зависимости доступны по фактическим путям запуска и импорта без подстановки дерева исходников.
+
+#### Scenario: Missing support file is detected before container acceptance
+
+- **WHEN** дешёвая контрактная проверка получает раскладку, в которой отсутствует контейнерная проба каскада или серверной маршрутизации либо её зависимость от стенда
+- **THEN** проверка завершается ошибкой и называет недоступный путь или импорт без развёртывания GoWave.

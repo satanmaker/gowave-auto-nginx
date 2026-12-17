@@ -472,10 +472,22 @@ def apply_reuse_record(args: argparse.Namespace, record: Dict[str, Any]) -> None
             f"--reuse {run_id}: the kept run was installed without Node Vision, so "
             "--node-vision would build a suite whose cases it cannot answer"
         )
+    recorded_panel_version = str(record.get("panel_version") or "").strip() or None
+    if (
+        getattr(args, "panel_version", None) is not None
+        and recorded_panel_version is not None
+        and args.panel_version != recorded_panel_version
+    ):
+        raise ReuseRefused(
+            f"--reuse {run_id}: the kept run installed Panel {recorded_panel_version}, and "
+            f"--panel-version {args.panel_version} names another version"
+        )
     args.topology = kind
     args.distribution = distribution
     args.vision = bool(vision.get("enabled"))
     args.node_vision = bool(vision.get("node_enabled"))
+    if getattr(args, "panel_version", None) is None and recorded_panel_version is not None:
+        args.panel_version = recorded_panel_version
 
 
 def plan_adoption(args: argparse.Namespace, source: Dict[str, object]) -> Adoption:
@@ -530,22 +542,26 @@ def build_suite(
     vision: bool = False, node_vision: bool = False,
     adopted: Optional[Any] = None, source_run_id: str = "",
     node_registered: bool = False,
+    panel_version: Optional[str] = None,
 ) -> List[Case]:
     if topology == "aio":
         return aio.cases(
             podman, distribution, vision=vision,
             adopted=adopted, source_run_id=source_run_id,
+            panel_version=panel_version,
         )
     if topology == "multi-node":
         return multi_node.cases(
             podman, distribution, vision=vision, node_vision=node_vision,
             adopted=adopted, source_run_id=source_run_id,
             node_registered=node_registered,
+            panel_version=panel_version,
         )
     if topology == "panel-only":
         return panel_only.cases(
             podman, distribution, adopted=adopted, source_run_id=source_run_id,
             node_registered=node_registered,
+            panel_version=panel_version,
         )
     raise ValueError(f"unsupported topology: {topology!r}")
 
@@ -561,6 +577,8 @@ def run_distribution_matrix(
         options.append("--node-vision")
     if args.require_group:
         options.extend(["--require-group", args.require_group])
+    if getattr(args, "panel_version", None):
+        options.extend(["--panel-version", args.panel_version])
     if only is not None:
         # Every cell runs the same subset; the selection is part of the question,
         # not of one cell's answer.
@@ -661,6 +679,15 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             "Omitted, the install keeps the Panel's own templates"
         ),
     )
+    parser.add_argument(
+        "--panel-version",
+        default=None,
+        help=(
+            "Override the Panel release version from tests/cases/matrix.yaml for "
+            "installation (GOWAVE_PANEL_VERSION), version verification, and the cell report; "
+            "omitted, the matrix pin is used"
+        ),
+    )
     parser.add_argument("--budget-seconds", type=int, default=None)
     parser.add_argument(
         "--only",
@@ -704,6 +731,10 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         ),
     )
     args = parser.parse_args(argv)
+    if args.panel_version is not None:
+        args.panel_version = args.panel_version.strip()
+        if not args.panel_version:
+            parser.error("--panel-version must be a non-empty version or 'latest'")
     if args.routing_preset and args.routing_preset != "none":
         # The install reads this from its own environment, exactly as the wizard
         # answers it; passing it through argv would put the choice nowhere the
@@ -818,6 +849,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     if args.topology == "multi-node":
         context.environment["node_vision"] = "enabled" if args.node_vision else "disabled"
+    expected_panel_version = args.panel_version or str(
+        matrix.product(matrix.load()).get("panel_version", "")
+    )
+    context.environment["panel_version_expected"] = expected_panel_version
+    if args.panel_version:
+        context.environment["panel_version_override"] = args.panel_version
     # What this run does not execute is part of what it claims. A live-only
     # scenario left unmentioned reads as parity in a green artifact, so every run
     # states each omission with the limitation that justifies it, and the block
@@ -882,6 +919,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         adopted=adopted_host,
         source_run_id=adoption.run_id if adoption is not None else "",
         node_registered=bool(adoption and adoption.node_registered),
+        panel_version=args.panel_version,
     )
     try:
         catalog.require_executable([(case.id, case.topology) for case in suite])

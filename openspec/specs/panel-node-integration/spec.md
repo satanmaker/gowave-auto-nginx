@@ -227,20 +227,21 @@ On an installation that restarts the node, the orchestrator SHALL install the pi
 - **THEN** the pinned step does not act and the requested version is handled by the explicit-version path
 
 ### Requirement: Version-Based Idempotency of the Pinned Core Step
-
-On an installation that restarts the node, the pinned core step SHALL treat an installed core as satisfied only when its reported version names the pinned version as a version token, not as a substring. A core whose version differs SHALL be replaced, and a repeat installation that already finds the pinned version SHALL not download the artifact again.
+При установке с перезапуском ноды готовый комплект SHALL иметь точную закреплённую версию ядра и проверенные `geosite.dat`/`geoip.dat` из именованного выпуска Loyalsoldier в каталоге assets службы. Полный комплект не скачивается повторно. Починка данных не заменяет исправное ядро и не понижает уже обновлённый выпуск.
 
 #### Scenario: A repeat installation does not download the core again
-
-- **GIVEN** a host whose `rw-core` already reports the pinned version
-- **WHEN** node installation restarts the node
-- **THEN** no artifact is downloaded and the running core is left untouched
+- **GIVEN** ядро сообщает закреплённую версию, оба файла геоданных соответствуют активному выпуску ноды
+- **WHEN** установка повторяется
+- **THEN** архив не скачивается повторно и ядро не заменяется.
 
 #### Scenario: A foreign core is replaced instead of accepted
+- **GIVEN** установленное ядро сообщает другую версию
+- **WHEN** установка выполняется с версией по умолчанию
+- **THEN** до upstream-установщика доставляется закреплённый комплект из проверенного для архитектуры архива.
 
-- **GIVEN** a host whose `rw-core` reports a different version than the pin
-- **WHEN** node installation runs with the default version
-- **THEN** the pinned core is installed in its place before the upstream installer runs
+#### Scenario: Missing geodata is not a successful fast path
+- **WHEN** версия ядра верна, но один из файлов геоданных отсутствует или не соответствует закреплённому комплекту
+- **THEN** быстрый путь не объявляет готовность; файлы доставляются с правами `0644` и проверяются до применения зависимого профиля.
 
 ### Requirement: Fail-Closed Delivery on the Pinned Path
 
@@ -495,7 +496,7 @@ The installer SHALL establish and verify the role ingress policy before any step
 
 ### Requirement: Pinned Panel and Node releases
 
-The product SHALL pin the Panel and the Node to named releases, and the acceptance matrix SHALL name the same two releases. `GOWAVE_PANEL_VERSION=latest` and `GOWAVE_NODE_VERSION=latest` SHALL remain the only way to install an unnamed build, and no other default SHALL resolve to `latest`.
+The product SHALL pin the Panel and the Node to named releases, and the acceptance matrix SHALL name the same two releases. `GOWAVE_PANEL_VERSION=latest` and `GOWAVE_NODE_VERSION=latest` SHALL remain the only way to install an unnamed build, and no other default SHALL resolve to `latest`. Для новой стабильной установки скрипт SHALL по умолчанию устанавливать GoWave Panel 1.5.0.
 
 #### Scenario: The product pin and the acceptance matrix name the same release
 
@@ -514,6 +515,48 @@ The product SHALL pin the Panel and the Node to named releases, and the acceptan
 - **GIVEN** a script release that moves either pin
 - **WHEN** the acceptance suite runs
 - **THEN** the configured version, the matrix entry and the installed binary agree, and a case that still expects the previous layout fails
+
+#### Scenario: Контрольная ячейка проверяет именно запрошенную версию
+
+- **GIVEN** одна ревизия стенда Podman с неизменённой матрицей и двумя чистыми прогонами — контрольным на 1.4.1 и кандидатным на 1.5.0
+- **WHEN** стенд устанавливает и проверяет Панель
+- **THEN** установка, проверка и отчёт используют одну ожидаемую версию в каждой ячейке, отдельно фиксируется фактическая версия запущенной Панели, а несовпадение проваливает сценарий
+
+#### Scenario: Чистая установка кандидата сохраняет рабочий путь от Панели до клиента
+
+- **GIVEN** изолированный стенд Debian 13, явный выбор Panel 1.5.0 и неизменённые версии GoWave Node, Xray и геоданных из проверяемой базовой ветки
+- **WHEN** установщик развёртывает Панель и подключает локальную и удалённую ноды в применимых топологиях
+- **THEN** через внешний NGINX работает вход в Панель по настроенному префиксу, выдаются подписки Xray и Mihomo, а реальные клиенты передают трафик через вновь применённые профили; после перезапуска Панели и повторной синхронизации результат сохраняется
+- **AND** на готовой конфигурации каскада и серверной маршрутизации получатель подтверждает прямой и каскадный маршруты, включая доставку UDP/443 без незаметного прямого выхода, и ожидаемый выход для контрольных назначений серверной маршрутизации
+- **AND** отзыв каскадного доступа прекращает новые каскадные соединения, сохраняя разрешённый прямой путь; трафик разрешённых соединений учитывается у того же пользователя Панели в соответствии с контрактом каскада
+
+#### Scenario: Заполненная установка сохраняет данные после миграции
+
+- **GIVEN** рабочая Panel 1.4.1 с заполненной SQLite, настроенными нодами, пользователем, профилями, Host, внутренними группами, подпиской и ненулевым учётом трафика, а также предобновленческий снимок
+- **WHEN** штатный запрос Панели запускает помощник через systemd, помощник получает фиксированные артефакты `v1.5.0` с опубликованными SHA-256 без обращения к внешнему `latest`, и Панель выполняет миграции 012–014
+- **THEN** SHA-256 исполняемого файла работающего процесса совпадает с опубликованным бинарником 1.5.0, SQLite проходит проверку целостности, прежние сущности, связи и исторический учёт сохраняются, а вход, старая подписка и контрольный клиентский трафик работают без повторного развёртывания нод
+- **AND** эффективная обязательная политика systemd сохраняется, а БД остаётся `0600 gowave:gowave`; другой выпуск или неверная контрольная сумма не засчитываются
+
+#### Scenario: После миграции изменённый доступ применяется к существующему пользователю
+
+- **GIVEN** обновлённая Панель обслуживает прежних пользователя и ноды, а каскадный и прямой трафик подтверждены до изменения доступа
+- **WHEN** Панель 1.5.0 отзывает каскадный доступ у того же пользователя и синхронизирует ноды без их регистрации заново и без перевыпуска пользователя
+- **THEN** свежие загрузки по прежним URL Xray и Mihomo отражают отзыв, новая попытка по сохранённой каскадной конфигурации не доставляет трафик, а новое разрешённое прямое соединение доставляет его
+- **AND** у того же пользователя отдельно от исторического значения измеряется прирост учёта разрешённой передачи
+
+#### Scenario: Восстановление возвращает рабочую установку после миграции
+
+- **GIVEN** на отдельной копии заполненной установки доказано, что 1.5.0 уже применила миграции SQLite и добавила отсутствовавший до обновления `90-unprivileged.conf`
+- **WHEN** проверка после обновления управляемо завершается неуспехом и при остановленной Панели применяется полный предобновленческий снимок с перечитыванием systemd до запуска
+- **THEN** восстановлены согласованные бинарник 1.4.1, фронтенд, `.env`, БД `0600 gowave:gowave` со схемой и контрольными данными до миграций, исходный состав units и drop-in, их состояния и эффективная политика, а через прежние имена и подписку снова работают вход в Панель и клиентский трафик
+- **AND** замена одного бинарника, HTTP 200 без проверки версии или один успешный выход команды не считаются доказательством восстановления
+
+#### Scenario: Новый пин допускается только поверх готовых доработок
+
+- **GIVEN** оба контрольных опыта завершены и доработки каскада и серверной маршрутизации готовы в целевой ветке
+- **WHEN** рассматривается слияние смены пина в целевую ветку
+- **THEN** на дереве, включающем эти доработки и новый пин, пройдены All-in-One, Multi-Node и Panel-Only на Ubuntu 24.04, Ubuntu 26.04, Debian 12 и Debian 13
+- **AND** непройденный, неполный или устаревший результат не разрешает слияние
 
 ### Requirement: A pinned release is the supported combination
 
@@ -562,3 +605,55 @@ The installer SHALL record a locally comparable machine binding (`gowave-node-bi
 - **WHEN** operation evidence is missing or inconclusive and Panel readback finds no registration
 - **THEN** resume and selective retry hold that Remote node for explicit reconciliation instead of treating it as never started or creating Panel objects.
 
+### Requirement: Remote node compensation confines geodata timer cleanup to NODE_HOST_ROOT
+Remote node rollback compensation (`compensate_remote_node`) SHALL prefix all geodata refresh systemd unit, executor script, and state marker deletions with the resolved `NODE_HOST_ROOT` root so isolated tests and root-prefixed runs cannot delete files from `/`.
+
+#### Scenario: Isolated NODE_HOST_ROOT compensation preserves live host files
+- **GIVEN** `compensate_remote_node` executes with `NODE_HOST_ROOT` set to an isolated directory and `_NODE_SERVICE_WAS_ACTIVE=0`
+- **WHEN** compensation removes geodata refresh timer artifacts
+- **THEN** only paths beneath `NODE_HOST_ROOT` are deleted and `/usr/local/lib/gowave-node/geodata_refresh.py` and systemd units on `/` remain untouched
+
+#### Scenario: Default production NODE_HOST_ROOT cleans host units
+- **GIVEN** `NODE_HOST_ROOT` is unset or `/` on a failed initial Remote node install
+- **WHEN** `compensate_remote_node` runs
+- **THEN** `/etc/systemd/system/gowave-geodata-refresh.{timer,service}`, `/usr/local/lib/gowave-node/geodata_refresh.py`, and `/var/lib/gowave-node/geodata-refresh/timer-initialized` are removed
+
+### Requirement: Local geodata timer readiness tolerates transient Panel-Node resync
+Timer installation (`_install_local_geodata_timer_locked`) MUST perform a bounded retry when `read_node_internal_config` or `check_hot_reload_ready` reports a transient `GeodataHotReloadUnsupportedError` immediately after profile reconciliation, and UFW before-image rollback MUST quiesce `fail2ban` and emit a normalized ruleset diff on mismatch across all shipped `firewall_image.py` copies.
+
+#### Scenario: Transient empty geodata.cron converges within retry window
+- **WHEN** `/internal/get-config` transiently returns an empty or pre-sync `geodata.cron` immediately after profile convergence and stabilizes within the retry deadline
+- **THEN** `_install_local_geodata_timer_locked` retries, observes `@every 15m`, and installs and enables the geodata refresh timer
+
+#### Scenario: Firewall before-image rollback stops fail2ban and surfaces diffs
+- **WHEN** UFW rollback restores `iptables`/`ip6tables` before-images while `fail2ban` is installed or when a post-restore ruleset differs
+- **THEN** all four synchronized firewall helper copies quiesce `fail2ban` before restoring rules and print the unified normalized diff if verification still fails
+
+### Requirement: New remote nodes activate policy after delivery
+Свежая удалённая нода SHALL добавляться двухфазно: базовый профиль, remote_payload с ядром и геоданными, проверка кандидата на ноде, PATCH политики и runtime readback, фиксация state. Это выполняется до отзыва временного ключа; ошибка компенсируется родительской транзакцией node_add.
+
+#### Scenario: Fresh host needs no preexisting core
+- **WHEN** node add развёртывает чистый хост, в том числе с геопресетом `off`
+- **THEN** отсутствие ядра до remote_payload не мешает созданию базового профиля, но политика не объявляется применённой до проверки установленного комплекта и runtime readback.
+
+### Requirement: Geodata hashes support offline fast path
+Таблица пинов SHALL включать SHA-256 обоих `.dat` во всех копиях, матрице и parity-тесте. Исправление данных не перезаписывает работающий бинарник. Повторный install обслуживающей локальной ноды не выполняет скрытый backfill; явные reapply/set обеспечивают данные перед зависимым профилем.
+
+#### Scenario: Default provisioning needs no release discovery
+- **WHEN** новая нода получает стартовый комплект по умолчанию
+- **THEN** файлы загружаются по URL закреплённого выпуска и сверяются с заранее записанными SHA-256 без запроса к `api.github.com`; поиск следующего выпуска выполняется только по явной команде обновления.
+
+#### Scenario: Data repair leaves running executable intact
+- **WHEN** исправляется только неверный геофайл
+- **THEN** rw-core не заменяется; корректный комплект проверяется без скачивания ZIP.
+
+### Requirement: Geographic policies require verified target assets
+Включение геопресета SHALL требовать закреплённого ядра и проверки файлов, категорий и кандидата на целевой ноде. Для удалённой ноды используется разовый проверенный SSH-доступ без сохранения временного ключа; для локальной — проверка на месте. Серверу только с Панелью ядро не требуется.
+
+#### Scenario: No inspection access means no profile mutation
+- **WHEN** доступ для проверки удалённой ноды отсутствует либо кандидат не проходит проверку
+- **THEN** операция прекращается до PATCH профиля и не выдаёт проверку локальной копии архива за состояние ноды.
+
+#### Scenario: Unpinned version cannot silently enable a geographic policy
+- **WHEN** оператор включает RU/CN/IR с `latest` либо иной незакреплённой версией ядра
+- **THEN** операция отказывает до изменения профиля. Явный `latest` без геопресета остаётся доступен, если фактическое ядро проходит проверку стандартного профиля с рекламной категорией.

@@ -252,12 +252,13 @@ class TestRollbackSidesCase(unittest.TestCase):
 
     def test_both_failure_paths_go_through_one_finalizer(self):
         text = rollback_sides.AUTO_SCRIPT.read_text(encoding="utf-8")
-        # The remote failure and the commit-record failure are the two ways a
-        # node add can end after the Node was dispatched, and neither may
-        # compensate on its own: a second copy is a second place to forget a side.
-        self.assertEqual(text.count('finalize_failed_node_add "'), 2)
+        # The remote failure, Phase-2 standard profile failure, and commit-record
+        # failure are the three ways a node add can end after the Node was
+        # dispatched, and none may compensate on its own: an inline copy is a
+        # place to forget a side.
+        self.assertEqual(text.count('finalize_failed_node_add "'), 3)
         cmd_node = text[text.index("cmd_node() {"):text.index("\ncmd_domain_change() {")]
-        self.assertEqual(cmd_node.count('finalize_failed_node_add "'), 2)
+        self.assertEqual(cmd_node.count('finalize_failed_node_add "'), 3)
         # The registration failure runs before any Node mutation, so it keeps
         # its own API-only rollback: the one inline call is that one, and it is
         # above the dispatch.

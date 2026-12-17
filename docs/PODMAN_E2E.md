@@ -100,13 +100,14 @@ sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery
 | `--vision` | off | Install the optional VLESS Vision inbound. The positive-case count becomes 10 instead of 8 (AIO) or 18/20 instead of 16 (Multi-Node). Refused on `panel-only`, which has no traffic plane to terminate it. |
 | `--node-vision` | off | Configure the same optional inbound on the Multi-Node Remote node. Refused on `aio`, which has no Remote node, and on `panel-only`, which has no node. |
 | `--artifact-root` | `artifacts/podman-e2e` | Directory the run's own run directory is created under. |
-| `--budget-seconds` | the matrix's `runtime_budget_seconds`: `3600` (AIO), `6300` (Multi-Node), `2700` (Panel-only) | Wall-clock deadline for the whole suite. It may be lowered, never raised. On exhaustion the cases that did not run are reported `INCOMPLETE`, never dropped and never made green. |
+| `--budget-seconds` | the matrix's `runtime_budget_seconds`: `3600` (AIO), `6300` (Multi-Node), `3600` (Panel-only) | Wall-clock deadline for the whole suite. It may be lowered, never raised. On exhaustion the cases that did not run are reported `INCOMPLETE`, never dropped and never made green. |
 | `--all-distributions` | off | Run the selected suite concurrently on all four pinned distributions, each in its own run directory; the exit status is `0` only if every cell passes and left a `PASS` result. |
 | `--only CASE[,CASE...]` | every declared case | Run only the named cases, in the suite's declared order. An id the suite does not declare exits `2` before any container is created (also honoured by each cell of `--all-distributions`). |
 | `--keep` | off | Leave the run's hosts, network, volumes and run directory in place and print the run id and how to reuse it. Nothing else about the verdict changes. |
 | `--reuse RUN_ID` | — | Adopt a kept run instead of installing again. The run writes `run-setup.json` (0600) at creation — network plan, role addresses, image references, fixture and secret directories — and `--keep` leaves those resources in place. Adoption verifies every recorded container, both networks with their subnets, the secret directory and the fixture paths, and refuses with the first missing item named, never reinstalling under the name of reuse. The adopted run gets a new artifact directory that records `reused: true` and the source run id, starts no install, and excludes the provisioning cases (naming one explicitly is an error). Chained adoption is refused. |
 | `--require-group` | — | Fail the run unless every case id of a declared group was present and passed. Today the only group is `recovery`. |
 | `--routing-preset {none,full-tunnel,split-ru,split-ru-strict-ads}` | `none` | Install with this client-routing preset: the install applies it to the Panel's `Default` subscription templates, and `SUB-SERVED` asserts the served bodies carry it. The choice reaches the install as `GOWAVE_PLAN_ROUTING_PRESET` in its environment, the same variable the wizard sets; omitted, the install keeps the Panel's own templates. |
+| `--panel-version VERSION` | `product.panel_version` in `tests/cases/matrix.yaml` | Single expected Panel version forwarded to installation (`GOWAVE_PANEL_VERSION`), install-time version verification (`VER-01` / `PO-INSTALL`), and the cell report (`panel_version_expected` / `panel_version_actual`); fails when the running Panel binary reports a different version. |
 
 Exit status is `0` only when `result.json` says `overall: PASS`; every other
 state exits `1`. Argument errors, including `--node-vision` on the AIO
@@ -115,14 +116,17 @@ above the declared budget, exit `2` before any container is created.
 
 `panel-only` drives the operator's own command — `gowave-auto.sh install
 --panel-only <panel> <cover> <email>`, with no fourth positional argument
-— and declares six cases against it: the install (`PO-INSTALL`), the shape of
-the host it leaves (`PO-HOST`), the Panel's read surface and `state.json`
+— and declares fourteen cases against it: the install (`PO-INSTALL`), runtime
+distribution checks (`DIST-RUNTIME`, `DIST-RUNTIME-REFUSED`), the shape of the
+host it leaves (`PO-HOST`), unreachable Panel refusal (`PO-UNREACHABLE`),
+firewall state (`PO-FIREWALL`), the Panel's read surface and `state.json`
 (`PO-API`), the squad the first registration creates (`PO-SQUAD`), the Panel's
-answer to a null squad entry (`PO-SQUAD-REFUSED`), and the wizard's refusal to
-add a node to an unverifiable Panel (`MN-ADD-NODE-REFUSED`, which the topology
-runs beside the Multi-Node suite). The registration runs through the operator's
-own `node add` against a second clean host, because a Panel-only deployment has
-no local node whose squad could be read.
+answer to a null squad entry (`PO-SQUAD-REFUSED`), the wizard's refusal to add a
+node to an unverifiable Panel (`MN-ADD-NODE-REFUSED`, which the topology runs
+beside the Multi-Node suite), and the Cascade pair/fanout suites
+(`PO-CASCADE-PAIR`, `PO-CASCADE-PAIR-NEG`, `PO-CASCADE-FANOUT`,
+`PO-CASCADE-FANOUT-NEG`). The registration and Cascade checks run through the
+operator's own `node add` / `cascade` flows against clean remote hosts.
 
 A data-plane case proves that a request reached the intended host by reading
 that host's own stream access log — `/var/log/nginx/gowave-edge-access.log`, one
@@ -135,7 +139,7 @@ unprivileged container namespace it can observe nothing at all, so an empty
 capture no longer decides a verdict.
 
 The deadline is the `runtime_budget_seconds` the manifest declares for the
-topology — 3600 s, 6300 s and 2700 s — and it is a ceiling rather than a
+topology — 3600 s, 6300 s and 3600 s — and it is a ceiling rather than a
 default: a run that asks for more wall clock than the matrix promises has left
 the envelope the `pre-push` and `pr` tiers are defined by, so the entrypoint
 refuses it (`--budget-seconds` may only tighten). Every run also executes `GATE-BUDGET`

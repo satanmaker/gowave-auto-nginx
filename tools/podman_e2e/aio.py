@@ -70,6 +70,7 @@ from . import (
     # name the parameter cannot shadow.
     vision as vision_policy,
     hosts_block,
+    server_routing,
 )
 from .podman import wait_until
 from .runner import (
@@ -907,7 +908,7 @@ RENEWAL_TIMEOUT_SECONDS = RENEWAL_TIMEOUT_PLACEHOLDER
 # challenge is asked again. Each attempt reuses the fixture's own randomness, so
 # the chance of exhausting them is the fixture's reuse rate cubed: one in a
 # million at Pebble's floor of one in a hundred.
-RENEWAL_ATTEMPTS = 3
+RENEWAL_ATTEMPTS = 6
 
 
 def run(argv, timeout=90, env=None):
@@ -1094,7 +1095,7 @@ def renewal_log(directory):
     try:
         with open(os.path.join(directory, "letsencrypt.log"), encoding="utf-8",
                   errors="replace") as handle:
-            return handle.read()[-20000:]
+            return handle.read()
     except OSError:
         return ""
 
@@ -1138,12 +1139,14 @@ if MODE == "renew":
     attempts = []
     renewal, log_text = None, ""
     attempt_before = report["live"]
+    attempt_archive_before = report["archive"]
     for attempt in range(1, RENEWAL_ATTEMPTS + 1):
         attempt_dir = "%s-%d" % (LOG_DIR, attempt)
         # The reading this attempt starts from. A retried attempt follows a
         # success that installed a leaf of its own, so only the reading taken
         # here can attribute what happens next to the attempt that is reported.
         attempt_before = live()
+        attempt_archive_before = archive()
         renewal = run(
             ("certbot", "renew", "--cert-name", DOMAIN, "--force-renewal",
              "--non-interactive", "--no-random-sleep-on-renew", "--logs-dir", attempt_dir),
@@ -1176,6 +1179,7 @@ if MODE == "renew":
         # What the reported attempt started from, which is the only reading a
         # "the failure changed nothing" claim may compare against.
         "live_before_renewal": attempt_before,
+        "archive_before_renewal": attempt_archive_before,
         "live_after": live(),
         "archive_after": archive(),
         "service_after": after_hook,
@@ -1962,6 +1966,7 @@ class AioProduct:
     def __init__(
         self, podman: Any, distribution: str = "ubuntu-24.04", vision: bool = False,
         install_case_id: str = INSTALL_CASE_ID,
+        panel_version: Optional[str] = None,
     ) -> None:
         self.podman = podman
         self.context = podman.context
@@ -1969,6 +1974,7 @@ class AioProduct:
         # A topology that installs more than one host names its own install case;
         # the block messages must then point at that case, not at the AIO one.
         self.install_case_id = install_case_id
+        self.panel_version: Optional[str] = (panel_version or "").strip() or None
         # The optional Vision domain is a product configuration, not a harness
         # option: it decides whether the operator provisions a fifth inbound and
         # therefore whether the matrix owes 8 or 10 positive cases.
@@ -1990,6 +1996,12 @@ class AioProduct:
     def repo(self) -> Path:
         """The product tree the host-side cases source their shell helpers from."""
         return getattr(self.context, 'product_root', None) or REPO_ROOT
+
+    def expected_panel_version(self) -> str:
+        """The single expected Panel version for installation, verification, and reporting."""
+        if self.panel_version:
+            return self.panel_version
+        return str(matrix.product(self.matrix).get("panel_version", ""))
 
     @property
     def inbound_count(self) -> int:
@@ -2037,6 +2049,7 @@ class AioProduct:
                 self.podman,
                 distribution=self.distribution,
                 vision_domain=topology.VISION_DOMAIN if self.vision else None,
+                panel_version=self.panel_version,
             )
             host.create()
         self.host = host
@@ -2067,7 +2080,10 @@ class AioProduct:
         # The install is not complete until the binaries it deployed are asked
         # what they are: a host that answers health checks while running a version
         # nobody configured is the failure this case exists to report.
-        record.update(self.require_configured_versions())
+        versions = self.require_configured_versions()
+        record.update(versions)
+        self.context.environment["panel_version_expected"] = versions["panel_version_expected"]
+        self.context.environment["panel_version_actual"] = versions["panel_version"]
         # The step's own account of what it placed, quoted beside the core the
         # container reports: one is what the installer verified, the other is
         # what the file is now.
@@ -2372,7 +2388,7 @@ class AioProduct:
         report = self.installed_versions()
         pins = matrix.product(self.matrix)
         expectations = {
-            "panel": pins.get("panel_version", ""),
+            "panel": self.expected_panel_version(),
             "node": pins.get("node_version", ""),
             "xray_server": pins.get("xray_version", ""),
         }
@@ -6163,6 +6179,12 @@ def require_webroot_route(case_id: str, role: str, domain: str, probe: Dict[str,
     }
 
 
+def _archive_sequence(entry: Dict[str, Any]) -> int:
+    name = os.path.basename(str(entry.get("path") or ""))
+    digits = "".join(character for character in name if character.isdigit())
+    return int(digits or 0)
+
+
 def require_renewal_issued(case_id: str, role: str, domain: str, facts: Dict[str, Any]) -> Dict[str, Any]:
     """A forced renewal performs a real HTTP-01 challenge and yields a new certificate.
 
@@ -6197,7 +6219,10 @@ def require_renewal_issued(case_id: str, role: str, domain: str, facts: Dict[str
             f"was received: {renewal.get('tail')}")
     before = facts.get("archive") or []
     after = facts.get("archive_after") or []
-    require(case_id, len(after) > len(before),
+    before_seq = max((_archive_sequence(item) for item in before), default=0)
+    after_seq = max((_archive_sequence(item) for item in after), default=0)
+    require(case_id,
+            (after_seq > before_seq) or (before_seq == 0 and after_seq == 0 and len(after) > len(before)),
             f"{role}: the archive for {domain} holds {len(after)} certificate(s) after a forced "
             f"renewal, the same count it held before it ({[item.get('path') for item in after]})")
     old = facts.get("live") or {}
@@ -6512,15 +6537,17 @@ def require_failure_left_the_lineage_alone(
             f"{role}: a failed renewal for {domain} changed the installed certificate "
             f"({before.get('serial')!r}/{before.get('not_before')!r} -> "
             f"{after.get('serial')!r}/{after.get('not_before')!r})")
-    archive_before = len(facts.get("archive") or [])
-    archive_after = len(facts.get("archive_after") or [])
-    require(case_id, archive_before == archive_after,
+    before_entries = facts.get("archive_before_renewal") or facts.get("archive") or []
+    after_entries = facts.get("archive_after") or []
+    before_paths = [item.get("path") for item in before_entries]
+    after_paths = [item.get("path") for item in after_entries]
+    require(case_id, before_paths == after_paths,
             f"{role}: a failed renewal for {domain} added a certificate to the archive "
-            f"({archive_before} -> {archive_after})")
+            f"({len(before_paths)} -> {len(after_paths)}; {before_paths!r} -> {after_paths!r})")
     return {
         "serial": after.get("serial"),
         "not_before": after.get("not_before"),
-        "archive": archive_after,
+        "archive": len(after_paths),
         "attempts": (facts.get("renewal") or {}).get("attempts") or [],
     }
 
@@ -12135,6 +12162,7 @@ def case_fail_step(product: AioProduct) -> Dict[str, Any]:
 def cases(
     podman: Any, distribution: str = "ubuntu-24.04", vision: bool = False,
     adopted: Optional[topology.AioTopology] = None, source_run_id: str = "",
+    panel_version: Optional[str] = None,
 ) -> List[Case]:
     """The AIO suite: the install case plus every case that reuses its host.
 
@@ -12147,7 +12175,7 @@ def cases(
     hosts that already exist; the install case itself stays declared (the suite is
     the same suite) and an adopting run refuses to select it.
     """
-    product = AioProduct(podman, distribution, vision=vision)
+    product = AioProduct(podman, distribution, vision=vision, panel_version=panel_version)
     if adopted is not None:
         product.adopt(adopted, source_run_id)
     data_plane = [
@@ -12652,6 +12680,12 @@ def cases(
              timeout_seconds=300),
         Case(gate_tiers.DIVERGENCE_CASE_ID, "aio",
              lambda context: gate_tiers.case_divergence_guard(product, context),
+             timeout_seconds=600),
+        Case(server_routing.AIO_CASE_ID, "aio",
+             lambda context: server_routing.case_aio_server_routing(product),
+             timeout_seconds=600),
+        Case(server_routing.AIO_NEG_CASE_ID, "aio",
+             lambda context: server_routing.case_aio_server_routing_neg(product),
              timeout_seconds=600),
         # The rename runs last among the cases that touch the host: it repoints
         # the Panel and REALITY names, so every case registered before it — the

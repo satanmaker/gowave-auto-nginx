@@ -160,17 +160,34 @@ def install(
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="Install one pinned client-engine artifact")
-    parser.add_argument("--url", required=True)
-    parser.add_argument("--sha256", required=True)
-    parser.add_argument("--archive", choices=("zip", "gz", "tar.gz"), required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--matrix-client")
+    source.add_argument("--url")
+    parser.add_argument("--sha256")
+    parser.add_argument("--archive", choices=("zip", "gz", "tar.gz"))
     parser.add_argument("--member", default="")
     parser.add_argument("--dest", required=True, type=Path)
-    parser.add_argument("--expect", required=True)
+    parser.add_argument("--expect")
     parser.add_argument("--version-arg", default="version")
     args = parser.parse_args(argv)
-    facts = install(
-        args.url, args.sha256, args.archive, args.member, args.dest, args.expect, args.version_arg
-    )
+    if args.matrix_client:
+        import yaml
+
+        matrix = yaml.safe_load(Path(__file__).with_name("cases").joinpath("matrix.yaml").read_text(encoding="utf-8"))
+        client = next((entry for entry in matrix["clients"] if entry["id"] == args.matrix_client), None)
+        if client is None:
+            parser.error(f"unknown matrix client: {args.matrix_client}")
+        artifact, check = client["artifact"], client["version_check"]
+        facts = install(
+            artifact["url"], artifact["sha256"], artifact["archive"], artifact["member"],
+            args.dest, check["contains"], check["argument"],
+        )
+    else:
+        if not (args.sha256 and args.archive and args.expect):
+            parser.error("--url requires --sha256, --archive and --expect")
+        facts = install(
+            args.url, args.sha256, args.archive, args.member, args.dest, args.expect, args.version_arg
+        )
     print(json.dumps(facts, sort_keys=True))
     return 0
 

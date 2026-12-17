@@ -471,8 +471,41 @@ requirements:
         jobs:
           - All-in-One Podman Acceptance
           - Multi-Node Podman Acceptance
+          - Panel-only Podman Acceptance
           - All-in-One Lifecycle and Recovery Acceptance
           - Multi-Node Lifecycle and Recovery Acceptance
+      - scenario: Single-wave matrix proves both full suite and recovery contract without duplicate execution
+        tests:
+          - tests.test_ci_workflows.TestIndependentAcceptanceWorkflows
+          - tests.test_podman_gate.TestPodmanGateContract
+        jobs:
+          - All-in-One Podman Acceptance
+          - Multi-Node Podman Acceptance
+          - All-in-One Lifecycle and Recovery Acceptance
+          - Multi-Node Lifecycle and Recovery Acceptance
+      - scenario: Deleted or failing recovery case fails the recovery audit check
+        tests:
+          - tests.test_podman_gate.TestPodmanGateContract
+        jobs:
+          - All-in-One Lifecycle and Recovery Acceptance
+          - Multi-Node Lifecycle and Recovery Acceptance
+          - Suite Nonroot
+      - scenario: Contract audit rejects unaligned single-wave recovery gates
+        tests:
+          - tests.test_podman_gate.TestPodmanGateContract
+          - tests.test_ci_workflows.TestIndependentAcceptanceWorkflows
+        jobs:
+          - Static Lint & Contracts
+          - Suite Nonroot
+      - scenario: Recovery audit requires routing and Cascade recovery cases
+        tests:
+          - tests.test_podman_groups.TestGroupDefinitions
+          - tests.test_podman_gate.TestPodmanGateContract
+          - tests.test_ci_workflows.TestIndependentAcceptanceWorkflows
+        jobs:
+          - All-in-One Lifecycle and Recovery Acceptance
+          - Multi-Node Lifecycle and Recovery Acceptance
+          - Suite Nonroot
 
   - requirement: Pre-push and pull-request acceptance gate
     scenarios:
@@ -496,6 +529,32 @@ requirements:
           - Multi-Node Podman Acceptance
           - All-in-One Lifecycle and Recovery Acceptance
           - Multi-Node Lifecycle and Recovery Acceptance
+          - Suite Nonroot
+      - scenario: Raised All-in-One budget prevents slow-runner exhaustion
+        tests:
+          - tests.test_podman_budget.TestDeclaredBudget
+          - tests.test_podman_gate.TestPodmanGateContract
+        jobs:
+          - All-in-One Podman Acceptance
+          - Static Lint & Contracts
+          - Suite Nonroot
+      - scenario: Panel-only budget leaves time for evidence publication
+        tests:
+          - tests.test_podman_matrix.TestProtocolMatrix
+          - tests.test_podman_matrix.TestMatrixCatalog
+          - tests.test_podman_gate.TestPodmanGateContract
+          - tests.test_podman_docs.TestPodmanE2EDocumentation
+        jobs:
+          - Panel-only Podman Acceptance
+          - Static Lint & Contracts
+          - Suite Nonroot
+      - scenario: Cascade case ceiling does not mask an incomplete run
+        tests:
+          - tests.test_podman_runner.TestPodmanRunnerContract
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs:
+          - Panel-only Podman Acceptance
+          - Multi-Node Podman Acceptance
           - Suite Nonroot
 
   - requirement: Harness ceilings never decide a product verdict
@@ -809,6 +868,137 @@ requirements:
           - tests.test_preflight.TestHysteria2PreflightAndHealth.test_udp_443_conflict_refuses_unrelated_listener_and_allows_managed_node
         jobs:
           - "Suite Nonroot"
+
+  - requirement: Per-topology echo egress allow-lists stay scoped to declared nodes
+    scenarios:
+      - scenario: Basic AIO and Multi-Node topologies reject unowned egress IPs
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_topology.TestPodmanTopology
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+
+  - requirement: Local Podman image reuse avoids redundant registry pulls
+    scenarios:
+      - scenario: Cached pinned digest skips Docker Hub pull
+        topologies: [aio, multi-node, panel-only]
+        tests:
+          - tests.test_podman_images.TestPodmanImagePinning
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Panel-only Podman Acceptance]
+
+  - requirement: ACME renewal evidence handles full per-attempt logs and archive pruning
+    scenarios:
+      - scenario: P-384 Certbot debug logs and 6-certificate archive pass ACME-01 and ACME-02
+        cases: [ACME-01, ACME-02]
+        topologies: [aio]
+        tests:
+          - tests.test_podman_aio.TestAcmeRenewalCase
+          - tests.test_podman_aio.TestAcmeRenewalProbe
+        jobs: [All-in-One Podman Acceptance]
+
+  - requirement: Cascade and restart Podman cases synchronize readiness and restore host state
+    scenarios:
+      - scenario: Transient domain-change or node-restart failure cleans up and avoids races
+        cases: [AIO-RESTART]
+        topologies: [aio, multi-node, panel-only]
+        tests:
+          - tests.test_podman_aio.TestRestartCase
+          - tests.test_podman_aio.TestDomainChangeCase
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Panel-only Podman Acceptance]
+
+  - requirement: Server routing has isolated positive and negative acceptance
+    scenarios:
+      - scenario: Offline fixtures exercise geographic alternatives
+        cases: [AIO-SERVER-ROUTING, MN-SERVER-ROUTING]
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_server_routing.TestPodmanServerRouting
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Invalid category and failed activation preserve service
+        cases: [AIO-SERVER-ROUTING-NEG, MN-SERVER-ROUTING-NEG]
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_server_routing.TestPodmanServerRouting
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Shared whitelist preserves selected Cascade and permissions
+        topologies: [aio, multi-node, panel-only]
+        tests:
+          - tests.test_podman_server_routing.TestPodmanServerRouting
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Panel-only Podman Acceptance]
+      - scenario: Standard advertising block survives migration and overrides local exceptions
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_server_routing.TestPodmanServerRouting
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Refresh activates a distinct dataset without replacing Xray
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_server_routing.TestPodmanServerRouting
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: The node timer performs the same verified refresh as the manual command
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_server_routing.TestPodmanServerRouting
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Case ownership is complete before archive
+        topologies: [aio, multi-node]
+        tests:
+          - tests.test_podman_server_routing.TestPodmanServerRouting
+          - tests.test_podman_runtime_distribution.TestRuntimeMount
+        jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
+
+  - requirement: Podman acceptance gate verifies M x N Cascade topologies across 5 transports
+    scenarios:
+      - scenario: Both two-server placements carry Cascade traffic
+        cases: [PO-CASCADE-PAIR, MN-CASCADE-2SERVER]
+        topologies: [panel-only, multi-node]
+        tests:
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [Panel-only Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Real clients distinguish entry QUIC and destination UDP
+        topologies: [panel-only, multi-node]
+        tests:
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [Panel-only Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Fan-out isolates valid routes and fan-in preserves service identity
+        cases: [PO-CASCADE-FANOUT, PO-CASCADE-FANOUT-NEG]
+        topologies: [panel-only]
+        tests:
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [Panel-only Podman Acceptance]
+      - scenario: Subscription modes and existing direct access coexist
+        topologies: [panel-only, multi-node]
+        tests:
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [Panel-only Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Outage, accounting, revocation and lifecycle
+        cases: [PO-CASCADE-PAIR-NEG, MN-CASCADE-2SERVER-NEG]
+        topologies: [panel-only, multi-node]
+        tests:
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [Panel-only Podman Acceptance, Multi-Node Podman Acceptance]
+      - scenario: Shared quota blocks fresh connections on both paths
+        topologies: [panel-only, multi-node]
+        tests:
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs: [Panel-only Podman Acceptance, Multi-Node Podman Acceptance]
+
+  - requirement: Runtime-mode acceptance probes are shipped with the harness
+    scenarios:
+      - scenario: An isolated runtime layout can execute the probes
+        tests:
+          - tests.test_podman_runtime_distribution.TestRuntimeMount
+        jobs:
+          - All-in-One Podman Acceptance
+          - Multi-Node Podman Acceptance
+          - Panel-only Podman Acceptance
+          - Suite Nonroot
+      - scenario: Missing support file is detected before container acceptance
+        tests:
+          - tests.test_podman_runtime_distribution.TestRuntimeMount
+        jobs:
+          - Suite Nonroot
 
 cases_by_requirement:
   - requirement: Trustworthy result and diagnostics

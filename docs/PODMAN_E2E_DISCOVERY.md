@@ -21,7 +21,7 @@ suite rather than being discovered by a reader.
 `gowave-auto.sh` takes exactly one command word, and `node` takes its own:
 
 ```
-gowave-auto.sh {status|health|install|node|channel|domain-change|backup|restore|uninstall|user links <id>|recover}
+gowave-auto.sh {status|health|install|node|routing|cascade|channel|domain-change|backup|restore|uninstall|user links <id>|recover}
 gowave-auto.sh node {add|list|reapply|rollback}
 ```
 
@@ -39,6 +39,8 @@ entrypoint is unimportant.
 | `node list` | Lists the Nodes the Panel server manages. | none |
 | `node reapply` | Re-sends the Node payload without re-registering the node. | `NGX-NODE-ACME80` |
 | `node rollback` | Rolls a Node back to a previous payload. | none |
+| `routing` | Inspects, configures, disables, or refreshes per-Node server routing policies and geodata. | none |
+| `cascade` | Manages pure-API M x N Cascade links (`add|remove|reapply|status`) across Entry and Exit nodes. | `PO-CASCADE-PAIR`, `PO-CASCADE-PAIR-NEG`, `PO-CASCADE-FANOUT`, `PO-CASCADE-FANOUT-NEG`, `MN-CASCADE-2SERVER`, `MN-CASCADE-2SERVER-NEG` |
 | `channel` | Switches between the `stable` and `dev` release channels, taking a snapshot first. | `AIO-CHANNEL-NOOP`, `AIO-CHANNEL-DEV`, `AIO-CHANNEL-ROLLBACK`, `AIO-INTERRUPT` |
 | `domain-change` | Changes the Panel and REALITY domains and re-renders what depends on them. | `NGX-NODE-ACME80` |
 | `backup` | Writes a Panel or Node archive through the operator's own interface. | `MN-BACKUP`, `MN-BACKUP-VOL`, `MN-BACKUP-BAD` |
@@ -59,10 +61,11 @@ entrypoint is unimportant.
 - **Panel-only** — `gowave-auto.sh install --panel-only` on one host installs
   the Panel and the Cover site and stops there: no GoWave Node, no
   Xray and no inbound listener, so the stream map sends `default` to the cover
-  at `:9443`. Ten cases run against that one host: `PO-INSTALL`, `PO-HOST`,
+  at `:9443`. Fourteen cases run against that one host: `PO-INSTALL`, `PO-HOST`,
   `PO-API`, `PO-SQUAD`, `PO-SQUAD-REFUSED`, `PO-FIREWALL`, `PO-UNREACHABLE`,
-  `MN-ADD-NODE-REFUSED`, `DIST-RUNTIME` and `DIST-RUNTIME-REFUSED`;
-  `panel-only-podman-acceptance` runs them on all four base images and
+  `MN-ADD-NODE-REFUSED`, `DIST-RUNTIME`, `DIST-RUNTIME-REFUSED`,
+  `PO-CASCADE-PAIR`, `PO-CASCADE-PAIR-NEG`, `PO-CASCADE-FANOUT` and
+  `PO-CASCADE-FANOUT-NEG`; `panel-only-podman-acceptance` runs them on all four base images and
   `panel-only-required` gates the run.
 - **Channel switching** — a host installed on `stable` can move to `dev` and
   back; the product snapshots before it switches and rolls back a release that
@@ -85,8 +88,8 @@ describes what each one represents. The suite accepts:
 - `panel-only` — one disposable systemd host running the Panel and the static
   cover site, with no node, no Xray and no inbound listener, installed
   through `install --panel-only`. Its manifest entry declares no data-plane
-  tuple and no Vision combination, because the mode has neither, and it names
-  no gate tier: no workflow runs it yet.
+  tuple and no Vision combination, because the mode has neither, and it is
+  gated at `pr` (`gate: [pr]`).
 
 All three topologies run on the same four pinned distributions; the next section
 says which of them a workflow actually executes.
@@ -139,7 +142,7 @@ sudo python3 -m tools.run_podman_e2e --topology aio --distribution ubuntu-24.04
 
 **Deadlines.** One `runtime_budget_seconds` per topology, applied per runner and
 never raised by the runner itself: `aio` 3600 s, `multi-node` 6300 s and
-`panel-only` 2700 s. `runtime_budget.pre_push_total_seconds` is 10500 s and
+`panel-only` 3600 s. The Panel-only job allows 75 minutes, leaving 900 s outside the cell budget for setup, cleanup and evidence upload. `runtime_budget.pre_push_total_seconds` is 10500 s and
 `runtime_budget.pr_total_seconds` is 7200 s. `--budget-seconds` may only
 tighten a deadline, never raise it past the declared value, and a suite that
 reaches its deadline reports what it did not reach as `INCOMPLETE` instead of a
@@ -264,6 +267,7 @@ duplicating it.
 | --- | --- | --- | --- |
 | client lifecycle | `POST /api/users` | `internal/server/server.go:554` | `modules/api_client.py:995` `provision_user` |
 | client lifecycle | `GET /api/users/by-username/{username}` | `internal/server/server.go:581` | `modules/api_client.py:974` `provision_user` |
+| client lifecycle | `GET /api/users` | `internal/server/server.go:553` | `modules/api_client.py:1979` `list_users` |
 | client lifecycle | `DELETE /api/users/{userId}` | `internal/server/server.go:579` | `modules/api_client.py:1090` `delete_user` |
 
 **Update operations.** The pinned Panel exposes an update for every object an
@@ -872,10 +876,17 @@ more, what it must not be quoted as proving.
 | `tests/systemd/boot.sh` | `tests/run_ci.py --suite systemd` inside the guest, under a real systemd PID 1 on all four base images, booted from a `Containerfile.testbed` rootfs | an operator install; `qemu-cold-boot` never runs `gowave-auto.sh install`, which is the split §The OS matrix describes |
 | `.github/workflows/podman-acceptance.yml` | the product install, the traffic plane, the five representations and the recovery contract, as three jobs — `aio-podman-acceptance`, `multi-node-podman-acceptance` and `panel-only-podman-acceptance` (with `--require-group recovery` on the two traffic-plane matrices and artifact-backed `aio-recovery-required` / `multi-node-recovery-required` audit jobs) | the transport scaffold's claims, and any row other than `ubuntu-24.04` |
 | `.github/workflows/systemd-acceptance.yml` | four jobs that are not an install: `services` and the static `systemd` unit contracts on the runner, `multi-node-podman` running the transport scaffold, and `qemu-cold-boot` booting all four images | a product install: none of the four invokes the installer, which is what `qemu-cold-boot` is checked against |
-| `.github/workflows/lint-and-nonroot.yml` | fast-fail `static-lint-and-contracts` (`shellcheck`, pinned `openspec`, `--check-completeness`, `catalog`, `trace`, `gate`, `test_map`) followed by parallel `--suite nonroot --nodes 4` on a runner that installs nothing | acceptance: no container is started |
+| `.github/workflows/lint-and-nonroot.yml` | fast-fail `static-lint-and-contracts` (`shellcheck`, pinned `openspec`, `--check-completeness`, `catalog`, `trace`, `gate`, `test_map`) followed by parallel `--suite nonroot --workers 4` with Xray verified against `tests/cases/matrix.yaml` and supplied via `GOWAVE_TEST_XRAY_BIN` | acceptance: no container is started |
 | `.github/workflows/root-integration.yml` | `--suite root` with sudo, then `--suite integration` without | acceptance, for the same reason |
 | `.github/workflows/live-vps-unit.yml` | the live runner's unit tests | the live suite: nothing in this job reaches a VPS |
 | `.github/workflows/main-release-guard.yml` | a pull request into `main` comes from this repository's `develop` branch | product acceptance: the job checks the PR source, not an installation or a deployment |
+
+In `--runtime-archive` mode, containers mount the verified product archive at
+`/repo` and the test-only support files at `/harness`, both read-only. The
+Cascade and server-routing probes and their test dependencies come from
+`/harness`; product modules still come from `/repo`. Source mode instead mounts
+the checkout at `/repo`, so a source-mode pass does not prove that the archive
+and its separate harness contain everything the probes need.
 
 The fixtures are pinned so that a case can never report "the resolver answered
 wrongly" about a resolver that was swapped underneath it:
@@ -910,27 +921,27 @@ image.
 
 `tests/cases/catalog.yaml` defines each scenario once and stamps it with an
 `environment`, so the boundary between the contours is a checked field rather
-than a sentence in a document. The catalog holds 303 entries:
+than a sentence in a document. The catalog holds 316 entries:
 
 | Environment | Entries | Which contour answers it |
 | --- | ---: | --- |
-| `container` | 277 | A rootful Podman run on a pinned image, because nothing in the case needs a provider, a reboot or a public address. The run executes the subset its gates select, and an entry whose driver is still planned appears in no `result.json` case list — `python3 -m tools.podman_e2e.catalog gaps` keeps that visible rather than letting it read as a pass. |
+| `container` | 287 | A rootful Podman run on a pinned image, because nothing in the case needs a provider, a reboot or a public address. The run executes the subset its gates select, and an entry whose driver is still planned appears in no `result.json` case list — `python3 -m tools.podman_e2e.catalog gaps` keeps that visible rather than letting it read as a pass. |
 | `partial` | 12 | Both: the container half runs here against a fixture, and the live half stays in `live-vps-e2e`. The sentence that splits each one is generated from the catalog into `tests/cases/PARITY.md` (§Partial splits), not copied into this page. |
-| `live-only` | 14 | Only the live suite. Every Podman run prints each one as a justified exclusion and records it in `result.json` as `environment.justified_exclusions`, carrying the catalog's own limitation; `tools/podman_e2e/catalog.py` refuses a catalog that lets one run here, or that leaves one without a written reason. |
+| `live-only` | 17 | Only the live suite. Every Podman run prints each one as a justified exclusion and records it in `result.json` as `environment.justified_exclusions`, carrying the catalog's own limitation; `tools/podman_e2e/catalog.py` refuses a catalog that lets one run here, or that leaves one without a written reason. |
 
-Of the 143 live scenarios projected into this catalog, 117 are container, 12 are
-partial and 14 are live-only; the other 160 entries are Podman-first cases with a
+Of the 146 live scenarios projected into this catalog, 117 are container, 12 are
+partial and 17 are live-only; the other 170 entries are Podman-first cases with a
 promotion target, which `tests/cases/PARITY.md` lists separately. That file also
 answers per scenario rather than per group: one row names the live scenario, the
 catalog case that covers it, the environment classification and the gate that
 blocks on it, and `catalog check` refuses the file when it is not the text the
 catalog renders to, so a scenario added without a row cannot pass as published.
 
-The twenty-six entries that are not fully container-answerable are, by id:
+The twenty-nine entries that are not fully container-answerable are, by id:
 `PRE-04`, `FW-03`, `DP-09`, `DP-10`, `DP-11`, `TD-05`, `BOOT-01`, `BOOT-02`,
 `NEG-01-15`, `NEG-01-10`, `NEG-ALL-PASS`, `NEG-NOT-SKIPPED` (partial) and
 `TD-06`, `LOCAL-02`, `DP-16`, `DP-17`, `PKT-04`, `ADV-01`, `ADV-02`, `ADV-03`,
-`ADV-04`, `PROBE-01`, `PROBE-02`, `PROBE-03`, `PROBE-04`, `PROBE-05` (live-only).
+`ADV-04`, `PROBE-01`, `PROBE-02`, `PROBE-03`, `PROBE-04`, `PROBE-05`, `CAS-01`, `CAS-02`, `CAS-03` (live-only).
 Their reasons are not restated here: `tests/cases/PARITY.md` is
 regenerated from the catalog, and the guard on this page compares both lists, so
 an id that changes section in the catalog has to change here as well.

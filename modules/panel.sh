@@ -14,7 +14,7 @@ GOWAVE_INSTALL_DIR="/opt/gowave"
 # operator between two runs, and on 2026-12-03 that happened to the Node — 1.1.6
 # became 1.1.7 overnight and the node stopped leaving its applied config where
 # this tree reads it. `GOWAVE_PANEL_VERSION=latest` remains the explicit opt-out.
-GOWAVE_DEFAULT_VERSION="1.4.1"
+GOWAVE_DEFAULT_VERSION="1.5.0"
 GOWAVE_REPO="aaaSaZaN/gowave"
 
 ensure_gowave_user() {

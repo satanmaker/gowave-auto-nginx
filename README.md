@@ -686,13 +686,18 @@ start concurrent mutations on the same deployment.
 sudo ./gowave-auto.sh status
 sudo ./gowave-auto.sh health
 sudo ./gowave-auto.sh node list
+sudo ./gowave-auto.sh routing status
+sudo ./gowave-auto.sh cascade status
 ```
 
 `status` prints services, selected listeners and certificate expiry. In Panel-only mode an absent local
 Node is expected. `health` checks the local Panel HTTP listener (with a root-page fallback) and reports
 UNHEALTHY when a node-mode host's Node listener is silent; **HEALTHY is not a public TLS, Node,
 subscription or traffic test**.
-`node list` prints stored node state, not an independent live traffic measurement. Combine these with
+`node list` prints stored node state, not an independent live traffic measurement. `routing status`
+inspects the node-level geographic whitelist preset and custom routing rules documented in
+[`docs/SERVER_ROUTING.md`](docs/SERVER_ROUTING.md). `cascade status` inspects active Entry-to-Exit
+Cascade tunnels and retired route marks without modifying Panel or node state. Combine these with
 the Panel UI and a real client connection after every meaningful change.
 
 ### Panel releases versus channels
@@ -762,8 +767,19 @@ if that check fails, the draft is left in place for you to inspect.
 **Execution host:** the host whose state is being saved/restored. Panel backups are not full disk images
 and do not back up every Node. Format v1 Panel archives contain a SQLite Online Backup, Panel `.env`,
 managed NGINX snippets, state and the included Let's Encrypt archive/live/renewal tree. Node archives
-contain the Node's `.env`, not its binaries or the full traffic configuration. Keep the repository,
-compatible upstream releases and a host/DNS inventory available for rebuilding services.
+contain the Node's mandatory `.env` plus optional installed `geosite.dat`, `geoip.dat`, and
+verified `geodata-manifest.json` (never node binaries or the full Panel database; legacy `.env`-only
+archives remain valid). Keep the repository, compatible upstream releases and a host/DNS inventory
+available for rebuilding services.
+
+Panel restore preflight validates SQLite schema compatibility via column introspection
+(`config_profiles`, `nodes`), reconciles the archived DB against archived `state.json` (or preserved
+live `state.json` if omitted), and checks local `.dat` categories only for an All-in-One local Node
+without requiring remote node `.dat` files on the Panel host or opening hidden SSH. Node restore
+restores `.env` and any included `.dat`/manifest atomically (preserving existing `.dat` for legacy
+archives, deleting newly introduced `.dat` on rollback, and never re-enabling a disabled refresh
+timer). See [`docs/SERVER_ROUTING.md`](docs/SERVER_ROUTING.md#8-backup-and-restore-format-v1) for the
+full scope rules.
 
 The manifest describes the SQLite snapshot inside the archive. Restore publishes the live
 Panel database as `0600 gowave:gowave` before startup, including when restoring an older v1 archive.
@@ -892,7 +908,7 @@ Use explicit `sudo NAME=value ...` assignments for the non-secret overrides you 
 | Identifier | Meaning/default and caution |
 | --- | --- |
 | `GOWAVE_WIZARD_LANG` | `en` or `ru`; otherwise terminal language selection |
-| `GOWAVE_PANEL_VERSION` | Panel release selector at install; default `1.4.1`, with checksum verification. `latest` is the explicit opt-out |
+| `GOWAVE_PANEL_VERSION` | Panel release selector at install; default `1.5.0`, with checksum verification. `latest` is the explicit opt-out |
 | `GOWAVE_NODE_VERSION` | Node release selector during deployment; default `1.1.7`, separate from the pinned installer/core. `latest` is the explicit opt-out |
 | `VISION_DOMAIN` | Legacy local-install optional Vision fallback; explicit fourth domain wins |
 | `GOWAVE_SSH_FINGERPRINT` | Independently verified Node fingerprint for temporary-access bootstrap |
@@ -911,7 +927,7 @@ in argv, issue attachments or diagnostic logs. Redact values, not just variable 
 
 #### Pinned Panel and Node releases
 
-This release is written against GoWave Panel `1.4.1` and GoWave Node `1.1.7`, and the installers
+This release is written against GoWave Panel `1.5.0` and GoWave Node `1.1.7`, and the installers
 configure exactly those two releases when `GOWAVE_PANEL_VERSION` and `GOWAVE_NODE_VERSION` are unset.
 The pin moves with a script release: a newer Panel or Node arrives when a GoWave Auto NGINX release
 names it, together with the acceptance cases written against it. Pointing either variable at another
@@ -991,7 +1007,7 @@ undone. Keep independent backups and provider recovery access.
 
 Panel release assets are verified against release `SHA256SUMS`; Node installer content is pinned by
 commit/digest, and the default Xray archive by version/digest. Panel and Node **release versions** are
-pinned by default (`1.4.1` and `1.1.7`); `latest` is the explicit opt-out. Checksums establish
+pinned by default (`1.5.0` and `1.1.7`); `latest` is the explicit opt-out. Checksums establish
 correspondence with the selected source, not an independent security audit. This repository neither
 vendors nor modifies the upstream binaries.
 
@@ -1136,6 +1152,7 @@ what was not run.
 | [tests/](tests/) and [tools/](tools/) | Suite registry, contracts, acceptance catalogs/runners and release tooling |
 | [openspec/specs/](openspec/specs/) | Behavioral requirements; declarations are not test results |
 | [Setup wizard guide](docs/SETUP_WIZARD.md) | Detailed plan editing, bootstrap and result/retry behavior |
+| [Server routing guide](docs/SERVER_ROUTING.md) | Node-level geographic whitelist presets, custom rules and `state.json.serverRouting` |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | Development setup, checks and contribution route |
 | [AGENTS.md](AGENTS.md) | Repository engineering and credential-handling rules |
 
