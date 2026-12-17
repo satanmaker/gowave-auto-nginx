@@ -17,9 +17,10 @@ from types import SimpleNamespace
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from tools.podman_e2e import aio, groups, multi_node  # noqa: E402
+from tools.podman_e2e import aio, gate, groups, multi_node, target_image  # noqa: E402
 from tools.podman_e2e.runner import (  # noqa: E402
     FAIL,
+    INCOMPLETE,
     NOT_APPLICABLE,
     PASS,
     Case,
@@ -28,6 +29,13 @@ from tools.podman_e2e.runner import (  # noqa: E402
     RunContext,
     Runner,
 )
+
+
+# Independent of the audited registry: deleting an entry there must turn red.
+ROUTING_RECOVERY = {
+    "aio": ("AIO-SERVER-ROUTING-NEG",),
+    "multi-node": ("MN-CASCADE-2SERVER", "MN-CASCADE-2SERVER-NEG"),
+}
 
 
 class TestGroupDefinitions(unittest.TestCase):
@@ -59,6 +67,43 @@ class TestGroupDefinitions(unittest.TestCase):
                     missing, [],
                     f"the recovery group names cases the {topology} suite does not declare",
                 )
+
+    def test_recovery_requires_routing_cases_only_on_their_topologies(self):
+        for topology, expected in ROUTING_RECOVERY.items():
+            for case_id in expected:
+                with self.subTest(topology=topology, case_id=case_id):
+                    self.assertIn(case_id, groups.required_ids("recovery", topology))
+        with self.assertRaisesRegex(ValueError, "declares no cases for topology 'panel-only'"):
+            groups.required_ids("recovery", "panel-only")
+
+    def test_artifact_audit_refuses_missing_or_nonpassing_routing_results(self):
+        for topology, expected in ROUTING_RECOVERY.items():
+            declared = sorted(self.suite_ids(topology))
+            for case_id in expected:
+                with self.subTest(topology=topology, case_id=case_id), tempfile.TemporaryDirectory() as tmp:
+                    root = Path(tmp)
+                    for distro in target_image.DISTRIBUTIONS:
+                        directory = root / distro
+                        directory.mkdir()
+                        cases = [{"id": cid, "status": PASS} for cid in declared]
+                        if distro == "debian-12":
+                            cases = [row for row in cases if row["id"] != case_id]
+                        elif distro == "debian-13":
+                            next(row for row in cases if row["id"] == case_id)["status"] = FAIL
+                        elif distro == "ubuntu-24.04":
+                            next(row for row in cases if row["id"] == case_id)["status"] = INCOMPLETE
+                        # Keep overall green: the audit must judge the case rows themselves.
+                        result = {
+                            "schema": gate.RESULT_SCHEMA, "overall": PASS, "topology": topology,
+                            "distribution": distro, "cases": cases,
+                            "environment": {"repository": {"commit": "a" * 40},
+                                            "vision": "disabled" if topology == "aio" else "neither"},
+                        }
+                        (directory / "result.json").write_text(json.dumps(result), encoding="utf-8")
+                    problems = gate.verify_group_problems(root, "recovery", topology)
+                    self.assertIn(f"debian-12 (debian-12): recovery case {case_id}: not declared in this run", problems)
+                    self.assertIn(f"debian-13 (debian-13): recovery case {case_id}: FAIL", problems)
+                    self.assertIn(f"ubuntu-24.04 (ubuntu-24.04): recovery case {case_id}: INCOMPLETE", problems)
 
     def test_an_unknown_group_is_refused(self):
         with self.assertRaises(ValueError) as caught:

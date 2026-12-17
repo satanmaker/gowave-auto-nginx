@@ -74,6 +74,7 @@ answers = [
     "NODE_COVER_PLACEHOLDER\n",
     "n\n",
     "NODE_ADDRESS_PLACEHOLDER\n",
+    "\n",
     "2\n",
 ]
 panel, slave = pty.openpty()

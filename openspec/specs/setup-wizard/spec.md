@@ -243,3 +243,32 @@ In review or preflight correction the wizard SHALL preserve the current Vision s
 - **WHEN** the operator explicitly disables Vision on a Panel server or Remote node
 - **THEN** the reviewed plan drops that Vision name and updates the certificate count before deployment.
 
+### Requirement: Server policy selection is distinct from client routing
+Мастер настройки SHALL предлагать `off`, `RU`, `CN`, `IR` отдельно от клиентских шаблонов после параметров соответствующей ноды и до итогового подтверждения. Итог показывает локальные исключения, обычный выход и общую область действия на все каскады ноды. Геопресет по умолчанию `off`; итог отдельно показывает, что стандартная блокировка рекламы остаётся включённой.
+
+#### Scenario: Operator can review server and client choices independently
+- **WHEN** оператор выбирает серверный RU и оставляет клиентские шаблоны без изменений
+- **THEN** план сохраняет server_routing_preset независимо от клиентского выбора; поле добавляется в ANSWER_FIELDS только при явном ответе, локальный panel-only вопрос не получает. Итог показывает десять RU-суффиксов и геокатегории, подписочные шаблоны не меняются.
+
+#### Scenario: Old drafts retain their identity
+- **WHEN** читается прежний черновик без поля серверной политики
+- **THEN** его сохранённая контрольная сумма остаётся действительной; новое развёртывание не включает политику, а обслуживание не стирает уже действующую настройку ноды.
+
+#### Scenario: Menu uses the same wizard
+- **WHEN** оператор выбирает настройку серверной маршрутизации в меню
+- **THEN** используется общий диалог с текущими значениями и итоговым подтверждением, без создания install/node_add-черновика и нового kind; интерактивный SSH использует временный ключ с таймером и отзывом.
+
+### Requirement: Setup Wizard configures optional M x N Cascade routing cleanly
+После настройки нод Мастер настройки SHALL позволять интерактивно добавить 1..N каскадов, выбирая локальный или удалённый вход и отдельный выход. Состав по умолчанию — `cascade+direct-exit`; доступны обход и свои правила. Применение идёт через API Панели без сохранения временных ключей SSH. Без терминала Мастер настройки не задаёт интерактивных вопросов.
+
+#### Scenario: Choosing the local Entry shows a warning without blocking
+- **WHEN** оператор выбирает входную ноду на сервере Панели
+- **THEN** Мастер настройки показывает предупреждение из `cascade-routing` и позволяет продолжить настройку.
+
+#### Scenario: Recommended defaults and review of effective route permissions
+- **WHEN** the operator enables one or more Cascades in the Setup Wizard
+- **THEN** по умолчанию выбран `cascade+direct-exit` без прямого входа. В `custom` прямой вход и прямой выход выбираются независимо. Выбранные пути добавляют права и записи только соответствующей группе; перед применением установщик показывает все пары и итоговые права с учётом пересечения групп.
+
+#### Scenario: Non-terminal and secret-free draft behavior without SSH handoff hacks
+- **WHEN** a draft containing planned Cascade answers is saved/resumed via `modules/deployment_state.py` or fed from a non-terminal stream (`! -t 0`), or when `cascade add` runs after `node add`
+- **THEN** черновик хранит параметры каскада без секретов и `vlessUuid`; прежние черновики без каскадов читаются с исходной контрольной суммой. Неинтерактивный запуск не ждёт ввода, а `node add` отзывает временный ключ SSH до запуска `cascade add`.

@@ -1,0 +1,1154 @@
+"""Podman acceptance drivers for M x N Cascade routing across 2-, 3-, and 4-server topologies."""
+from __future__ import annotations
+
+import hashlib
+import http.client
+import json
+import shlex
+import socket
+import time
+import urllib.parse
+import uuid
+from typing import Any, Dict, List, Optional, Sequence
+
+from . import topology
+from .runner import require
+
+PO_PAIR_CASE_ID = "PO-CASCADE-PAIR"
+PO_PAIR_NEG_CASE_ID = "PO-CASCADE-PAIR-NEG"
+PO_FANOUT_CASE_ID = "PO-CASCADE-FANOUT"
+PO_FANOUT_NEG_CASE_ID = "PO-CASCADE-FANOUT-NEG"
+MN_2SERVER_CASE_ID = "MN-CASCADE-2SERVER"
+MN_2SERVER_NEG_CASE_ID = "MN-CASCADE-2SERVER-NEG"
+
+TIMEOUT_SECONDS = 1200
+NODE_SYNC_TIMEOUT_SECONDS = 45
+QUOTA_SYNC_TIMEOUT_SECONDS = 90
+CASCADE_TRANSPORTS = ("VLESS-REALITY", "VLESS-VISION", "VLESS-XHTTP", "VLESS-WS", "HYSTERIA2")
+
+
+def _host(product: Any) -> Any:
+    return getattr(product, "topology", None) or product.host
+
+
+def _panel_api(product: Any, method: str, path: str, body: Any = None) -> tuple[int, Any]:
+    host = _host(product)
+    payload_arg = json.dumps(body) if body is not None else ""
+    script = f"""
+python3 - {shlex.quote(method)} {shlex.quote(path)} {shlex.quote(payload_arg)} <<'PY'
+import json
+import sys
+from pathlib import Path
+
+sys.path.insert(0, "/repo/tools/podman_e2e")
+from panel_surface import Panel, login, read_credentials
+
+method, path, payload_s = sys.argv[1:4]
+u, p = read_credentials(Path("/root/gowave-credentials.txt"))
+panel = Panel("http://127.0.0.1:3000")
+login(panel, u, p)
+payload = json.loads(payload_s) if payload_s else None
+status, resp = panel.call(method, path, payload)
+print(json.dumps({{"status": status, "body": resp}}))
+PY
+"""
+    proc = host.podman.exec_bash(host.target_name, script, check=True, timeout=60)
+    parsed = json.loads((proc.stdout or "{}").strip().splitlines()[-1])
+    return int(parsed["status"]), parsed["body"]
+
+
+def _run_gowave_cli(product: Any, args_cmd: str, *, check: bool = False, extra_env: Optional[Dict[str, str]] = None) -> tuple[int, str, str]:
+    host = _host(product)
+    env_parts = []
+    if getattr(topology, "REPO_IN_CONTAINER", None):
+        env_parts.append(f"PYTHONPATH={topology.REPO_IN_CONTAINER}")
+    for k, v in sorted((extra_env or {}).items()):
+        env_parts.append(f"{k}={shlex.quote(str(v))}")
+    env_prefix = " ".join(env_parts)
+    cmd = f"{env_prefix} bash {topology.REPO_IN_CONTAINER}/gowave-auto.sh {args_cmd}".strip()
+    proc = host.podman.exec_bash(host.target_name, cmd, check=check, timeout=180)
+    return proc.returncode, proc.stdout or "", proc.stderr or ""
+
+
+def _panel_state(product: Any) -> dict:
+    host = _host(product)
+    proc = host.podman.exec(host.target_name, ["cat", "/var/lib/gowave-auto-nginx/state.json"], check=True, timeout=30)
+    return json.loads(proc.stdout)
+
+
+def _echo_diagnostics(product: Any) -> dict:
+    host = _host(product)
+    conn = http.client.HTTPConnection(host.plan.echo_ip, topology.ECHO_HTTP_PORT, timeout=10)
+    try:
+        conn.request("GET", "/diagnostics")
+        resp = conn.getresponse()
+        return json.loads(resp.read().decode("utf-8"))
+    finally:
+        conn.close()
+
+
+def wait_for_node_sync(product: Any, timeout_s: int = NODE_SYNC_TIMEOUT_SECONDS) -> None:
+    """Bounded poll until Panel node endpoints show connected and running Xray."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        st, body = _panel_api(product, "GET", "/api/nodes")
+        resp = body.get("response") if isinstance(body, dict) else None
+        items = resp if isinstance(resp, list) else (resp.get("nodes") if isinstance(resp, dict) else [])
+        nodes = [n for n in (items or []) if isinstance(n, dict)]
+        if st == 200 and nodes and all(
+            n.get("isConnected") is True and n.get("isXrayRunning") is True for n in nodes
+        ):
+            return
+        time.sleep(1.5)
+
+
+def wait_for_user_limited(product: Any, username: str, timeout_s: int = QUOTA_SYNC_TIMEOUT_SECONDS) -> dict:
+    """Bounded poll until `username` reaches status == 'LIMITED' on the Panel."""
+    deadline = time.monotonic() + timeout_s
+    while time.monotonic() < deadline:
+        _, body = _panel_api(product, "GET", f"/api/users?size=100&start=0")
+        users = (body.get("response") or {}).get("users") or (body.get("response") if isinstance(body, dict) and isinstance(body.get("response"), list) else [])
+        for u in users:
+            if isinstance(u, dict) and u.get("username") == username:
+                if u.get("status") == "LIMITED":
+                    return u
+        time.sleep(2.0)
+    return {}
+
+
+def _edge_log_lines(product: Any, container_name: str) -> int:
+    """Read NGINX stream access log line count on an Exit container; never treat missing log as 0."""
+    host = _host(product)
+    log_path = "/var/log/nginx/gowave-edge-access.log"
+    proc = host.podman.exec_bash(
+        container_name,
+        f"test -r {log_path} && wc -l < {log_path}",
+        check=False,
+        timeout=20,
+    )
+    raw = (proc.stdout or "").strip()
+    if proc.returncode != 0 or not raw.isdigit():
+        raise AssertionError(
+            f"Exit Trunk observation unavailable on {container_name} ({log_path}): "
+            f"rc={proc.returncode} out={raw!r} err={(proc.stderr or '')[:200]!r}"
+        )
+    return int(raw)
+
+
+def _probe_engine(
+    product: Any,
+    *,
+    engine: str,
+    sub_url: str,
+    target_substr: str,
+    exclude_substr: str = "",
+    post_bytes: int = 0,
+    send_udp: bool = False,
+    udp_marker: str = "",
+    http_host: str = "",
+    tamper_route_id: Optional[int] = None,
+) -> dict:
+    host = _host(product)
+    eng = host.engine_client()
+    cmd = [
+        "python3",
+        f"{topology.REPO_IN_CONTAINER}/tools/podman_e2e/cascade_probe.py",
+        engine,
+        "--sub-url",
+        sub_url,
+        "--ca",
+        f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}",
+        "--echo-ip",
+        str(host.plan.data_echo_ip),
+        "--echo-http-port",
+        str(topology.ECHO_HTTP_PORT),
+        "--echo-udp-port",
+        str(topology.ECHO_UDP_PORT),
+    ]
+    if engine == "xray":
+        cmd.extend(["--remarks", target_substr])
+    else:
+        cmd.extend(["--proxy", target_substr])
+    if exclude_substr:
+        cmd.extend(["--exclude", exclude_substr])
+    if post_bytes > 0:
+        cmd.extend(["--post-bytes", str(post_bytes)])
+    if send_udp:
+        cmd.append("--udp")
+    if udp_marker:
+        cmd.extend(["--udp-marker", udp_marker])
+    if http_host:
+        cmd.extend(["--http-host", http_host])
+    if tamper_route_id is not None and engine == "xray":
+        cmd.extend(["--tamper-route-id", str(tamper_route_id)])
+    proc = host.podman.exec(eng, cmd, check=False, timeout=60)
+    try:
+        data = json.loads((proc.stdout or "{}").strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        data = {"ok": False, "error": (proc.stderr or proc.stdout or "")[:400]}
+    data["returncode"] = proc.returncode
+    return data
+
+
+def wait_for_probe_ok(
+    product: Any,
+    *,
+    engine: str,
+    sub_url: str,
+    target_substr: str,
+    exclude_substr: str = "",
+    post_bytes: int = 0,
+    send_udp: bool = False,
+    udp_marker: str = "",
+    http_host: str = "",
+    timeout_s: int = 20,
+) -> dict:
+    """Bounded retry on positive Cascade probes while rw-core applies an updated config."""
+    deadline = time.monotonic() + timeout_s
+    last: dict = {"ok": False, "error": "not attempted"}
+    while time.monotonic() < deadline:
+        last = _probe_engine(
+            product,
+            engine=engine,
+            sub_url=sub_url,
+            target_substr=target_substr,
+            exclude_substr=exclude_substr,
+            post_bytes=post_bytes,
+            send_udp=send_udp,
+            udp_marker=udp_marker,
+            http_host=http_host,
+        )
+        if last.get("ok") and (not send_udp or (last.get("udp") or {}).get("ok")):
+            return last
+        time.sleep(2.0)
+    return last
+
+
+def _probe_open_quic(
+    product: Any,
+    *,
+    sub_url: str,
+    target_substr: str,
+    exhaust_bytes: int,
+    observe_seconds: float,
+    marker_before: str,
+    marker_after: str,
+) -> dict:
+    host = _host(product)
+    eng = host.engine_client()
+    cmd = [
+        "python3",
+        f"{topology.REPO_IN_CONTAINER}/tools/podman_e2e/cascade_probe.py",
+        "open-quic",
+        "--sub-url",
+        sub_url,
+        "--ca",
+        f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}",
+        "--echo-ip",
+        str(host.plan.data_echo_ip),
+        "--echo-http-port",
+        str(topology.ECHO_HTTP_PORT),
+        "--echo-udp-port",
+        str(topology.ECHO_UDP_PORT),
+        "--proxy",
+        target_substr,
+        "--exhaust-bytes",
+        str(exhaust_bytes),
+        "--observe-seconds",
+        str(observe_seconds),
+        "--marker-before",
+        marker_before,
+        "--marker-after",
+        marker_after,
+    ]
+    proc = host.podman.exec(eng, cmd, check=False, timeout=int(observe_seconds) + 60)
+    try:
+        return json.loads((proc.stdout or "{}").strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {"ok": False, "error": (proc.stderr or proc.stdout or "")[:400]}
+
+
+def _user_record(product: Any, username: str) -> dict:
+    _, body = _panel_api(product, "GET", "/api/users?size=100&start=0")
+    users = (body.get("response") or {}).get("users") or (
+        body.get("response") if isinstance(body, dict) and isinstance(body.get("response"), list) else []
+    )
+    for u in users:
+        if isinstance(u, dict) and u.get("username") == username:
+            return u
+    return {}
+
+
+def _fetch_sub_on_engine(product: Any, url: str, ua: str) -> str:
+    host = _host(product)
+    eng = host.engine_client()
+    proc = host.podman.exec(
+        eng,
+        [
+            "python3",
+            f"{topology.REPO_IN_CONTAINER}/tools/podman_e2e/cascade_probe.py",
+            "fetch-sub",
+            "--sub-url",
+            url,
+            "--ca",
+            f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}",
+            "--ua",
+            ua,
+        ],
+        check=True,
+        timeout=30,
+    )
+    return proc.stdout or ""
+
+
+def _create_user_with_squads(product: Any, username: str, squad_uuids: Sequence[str], traffic_limit_bytes: int = 0) -> dict:
+    payload = {
+        "username": username,
+        "status": "ACTIVE",
+        "trafficLimitBytes": traffic_limit_bytes,
+        "trafficLimitStrategy": "NO_RESET",
+        "expireAt": "2035-01-01T00:00:00.000Z",
+        "activeInternalSquads": list(squad_uuids),
+    }
+    st, body = _panel_api(product, "POST", "/api/users", payload)
+    require("cascade-user", st in (200, 201), f"Failed creating test user {username}: status={st} body={body!r}")
+    return (body.get("response") or body) if isinstance(body, dict) else {}
+
+
+def _set_user_squads(product: Any, user_id: str, squad_uuids: Sequence[str]) -> None:
+    st, body = _panel_api(product, "PATCH", f"/api/users/{user_id}", {"activeInternalSquads": list(squad_uuids)})
+    require("cascade-user-squad", st == 200, f"PATCH /api/users/{user_id} failed: status={st} body={body!r}")
+
+
+def _node_by_uuid_or_name(state: dict, sel: str) -> dict:
+    for node in state.get("nodes") or []:
+        if node.get("uuid") == sel or node.get("name") == sel:
+            return node
+    return {}
+
+
+def case_po_cascade_pair(product: Any) -> Dict[str, Any]:
+    """3-server standalone Panel Cascade acceptance: compositions, 5 transports, UDP/443, and quota."""
+    host = _host(product)
+    host.start_cascade_node(
+        host.context.resource_name("node2"),
+        host.plan.second_node_ip,
+        host.plan.data_second_node_ip,
+        [topology.NODE2_DOMAIN, topology.NODE2_REALITY_DOMAIN, topology.NODE2_VISION_DOMAIN],
+    )
+    add2 = host.node_add(
+        "node-2",
+        address=host.plan.second_node_ip,
+        node_domain=topology.NODE2_DOMAIN,
+        reality_domain=topology.NODE2_REALITY_DOMAIN,
+        vision_domain=topology.NODE2_VISION_DOMAIN,
+        observe=False,
+        evidence_prefix="po-cascade-node2-add",
+    )
+    require(PO_PAIR_CASE_ID, add2.ok, f"node-2 onboarding failed: {add2.tail(2000)}")
+    wait_for_node_sync(product)
+
+    st_add, out_add, err_add = _run_gowave_cli(
+        product,
+        "cascade add --entry node-2 --exit node-1 --id pair-cas --composition cascade+direct-exit --yes",
+    )
+    require(PO_PAIR_CASE_ID, st_add == 0, f"cascade add failed: {out_add}\n{err_add}")
+    wait_for_node_sync(product)
+
+    state = _panel_state(product)
+    cas = (state.get("cascades") or {}).get("pair-cas") or {}
+    cli_sq = str(cas.get("client_squad_uuid") or "")
+    mvp_sq = str(state.get("squadUuid") or "")
+
+    # Verify compositions & preserved Trojan-gRPC direct Host
+    u_pair = _create_user_with_squads(product, "cas_pair_u1", [cli_sq], traffic_limit_bytes=120_000)
+    u_ctrl = _create_user_with_squads(product, "cas_ctrl_direct", [mvp_sq], traffic_limit_bytes=0)
+    u_quic = _create_user_with_squads(product, "cas_quic_open", [cli_sq], traffic_limit_bytes=60_000)
+    require(PO_PAIR_CASE_ID, _run_gowave_cli(product, "cascade reapply --yes")[0] == 0, "cascade reapply for pair users failed")
+    wait_for_node_sync(product)
+
+    xray_sub_url = f"https://{host.panel_domain}/api/sub/{u_pair['shortUuid']}/v2ray-json"
+    mihomo_sub_url = f"https://{host.panel_domain}/api/sub/{u_pair['shortUuid']}/mihomo"
+    ctrl_sub_url = f"https://{host.panel_domain}/api/sub/{u_ctrl['shortUuid']}/v2ray-json"
+    quic_mih_url = f"https://{host.panel_domain}/api/sub/{u_quic['shortUuid']}/mihomo"
+    quic_xray_url = f"https://{host.panel_domain}/api/sub/{u_quic['shortUuid']}/v2ray-json"
+
+    ctrl_raw = _fetch_sub_on_engine(product, ctrl_sub_url, "v2rayNG/1.9.0")
+    pair_xray_raw = _fetch_sub_on_engine(product, xray_sub_url, "v2rayNG/1.9.0")
+    pair_mih_raw = _fetch_sub_on_engine(product, mihomo_sub_url, "ClashMeta/1.19.0")
+
+    require(PO_PAIR_CASE_ID, "trojan" in ctrl_raw.lower(), "Direct control user lost trojan-grpc host")
+    require(PO_PAIR_CASE_ID, "→" in pair_xray_raw and "→" in pair_mih_raw, "Cascade labels missing '→'")
+
+    # Probe all 5 Cascade transports exiting via Exit data_node_ip + direct Exit without →
+    transport_egress = {}
+    xray_udp_marker = f"po-xray-hy2-{uuid.uuid4().hex[:8]}"
+    for tok in CASCADE_TRANSPORTS:
+        res_x = wait_for_probe_ok(
+            product,
+            engine="xray",
+            sub_url=xray_sub_url,
+            target_substr=f"→,{tok}",
+            send_udp=(tok == "HYSTERIA2"),
+            udp_marker=xray_udp_marker if tok == "HYSTERIA2" else "",
+        )
+        require(PO_PAIR_CASE_ID, res_x.get("ok"), f"Xray transport probe {tok} failed: {res_x!r}")
+        require(
+            PO_PAIR_CASE_ID,
+            res_x["http"].get("source_ip") == str(host.plan.data_node_ip),
+            f"Expected Exit IP {host.plan.data_node_ip} for {tok}, got {res_x!r}",
+        )
+        transport_egress[tok] = res_x["http"].get("source_ip")
+
+    udp_marker = f"po-mih-udp443-{uuid.uuid4().hex[:8]}"
+    res_mih_hy2 = wait_for_probe_ok(
+        product,
+        engine="mihomo",
+        sub_url=mihomo_sub_url,
+        target_substr="→,HYSTERIA2",
+        send_udp=True,
+        udp_marker=udp_marker,
+    )
+    require(PO_PAIR_CASE_ID, res_mih_hy2.get("ok") and res_mih_hy2.get("udp", {}).get("ok"), f"Mihomo HY2 UDP failed: {res_mih_hy2!r}")
+    diag = _echo_diagnostics(product)
+    xray_udp_hits = [e for e in diag.get("udp_requests") or [] if e.get("payload_text") == xray_udp_marker]
+    udp_hits = [e for e in diag.get("udp_requests") or [] if e.get("payload_text") == udp_marker]
+    require(
+        PO_PAIR_CASE_ID,
+        bool(xray_udp_hits) and xray_udp_hits[0].get("source_ip") == str(host.plan.data_node_ip),
+        f"Echo UDP/443 did not record Xray Exit IP delivery for marker {xray_udp_marker}: {xray_udp_hits!r}",
+    )
+    require(
+        PO_PAIR_CASE_ID,
+        bool(udp_hits) and udp_hits[0].get("source_ip") == str(host.plan.data_node_ip),
+        f"Echo UDP/443 did not record Mihomo Exit IP delivery for marker {udp_marker}: {udp_hits!r}",
+    )
+
+    # Combined direct + cascade quota triggers LIMITED without Trunk double charge
+    trunk_uname = (cas.get("trunk") or {}).get("service_user_name", "")
+    trunk_before = _user_record(product, trunk_uname)
+    trunk_used_before = int((trunk_before.get("userTraffic") or {}).get("usedTrafficBytes") or trunk_before.get("usedTrafficBytes") or 0)
+
+    res_dir = _probe_engine(
+        product,
+        engine="xray",
+        sub_url=xray_sub_url,
+        target_substr="node-1,VLESS-REALITY",
+        exclude_substr="→",
+        post_bytes=75_000,
+    )
+    require(PO_PAIR_CASE_ID, res_dir.get("ok"), f"Direct Exit quota leg failed: {res_dir!r}")
+    res_cas_q = _probe_engine(
+        product,
+        engine="xray",
+        sub_url=xray_sub_url,
+        target_substr="→,VLESS-REALITY",
+        post_bytes=75_000,
+    )
+    require(PO_PAIR_CASE_ID, res_cas_q.get("ok"), f"Cascade quota leg failed: {res_cas_q!r}")
+
+    limited = wait_for_user_limited(product, "cas_pair_u1")
+    require(PO_PAIR_CASE_ID, limited.get("status") == "LIMITED", f"cas_pair_u1 did not transition to LIMITED: {limited!r}")
+    wait_for_node_sync(product)
+    after_limited_dir = _probe_engine(
+        product,
+        engine="xray",
+        sub_url=xray_sub_url,
+        target_substr="node-1,VLESS-REALITY",
+        exclude_substr="→",
+    )
+    after_limited_x = _probe_engine(product, engine="xray", sub_url=xray_sub_url, target_substr="→,VLESS-REALITY")
+    require(
+        PO_PAIR_CASE_ID,
+        not after_limited_dir.get("ok") and not after_limited_x.get("ok"),
+        f"Fresh connections stayed open after LIMITED: direct={after_limited_dir!r} cascade={after_limited_x!r}",
+    )
+    trunk_after = _user_record(product, trunk_uname)
+    trunk_used_after = int((trunk_after.get("userTraffic") or {}).get("usedTrafficBytes") or trunk_after.get("usedTrafficBytes") or 0)
+    user_used = int((limited.get("userTraffic") or {}).get("usedTrafficBytes") or limited.get("usedTrafficBytes") or 0)
+
+    # Separate open-QUIC observation over an already-established Hysteria2 connection when quota exhausts
+    open_quic_result = _probe_open_quic(
+        product,
+        sub_url=quic_mih_url,
+        target_substr="→,HYSTERIA2",
+        exhaust_bytes=85_000,
+        observe_seconds=20.0,
+        marker_before=f"quic-before-{uuid.uuid4().hex[:6]}",
+        marker_after=f"quic-after-{uuid.uuid4().hex[:6]}",
+    )
+    quic_limited = wait_for_user_limited(product, "cas_quic_open", timeout_s=30)
+    quic_fresh_blocked = not _probe_engine(product, engine="xray", sub_url=quic_xray_url, target_substr="→,HYSTERIA2").get("ok") if quic_limited else False
+
+    evidence: Dict[str, Any] = {}
+    evidence["po_cascade_transports"] = transport_egress
+    evidence["po_xray_hy2_udp_source"] = xray_udp_hits[0].get("source_ip")
+    evidence["po_mihomo_hy2_udp_source"] = udp_hits[0].get("source_ip")
+    evidence["po_control_has_trojan"] = "trojan" in ctrl_raw.lower()
+    evidence["po_user_limited_observed"] = limited.get("status") == "LIMITED"
+    evidence["po_user_used_bytes"] = user_used
+    evidence["po_trunk_used_delta_bytes"] = max(0, trunk_used_after - trunk_used_before)
+    evidence["po_fresh_both_blocked"] = (not after_limited_dir.get("ok")) and (not after_limited_x.get("ok"))
+    evidence["po_open_quic_observation"] = {**open_quic_result, "fresh_blocked_after": quic_fresh_blocked}
+    evidence["po_trunk_service_user"] = trunk_uname
+    return evidence
+
+
+def case_po_cascade_pair_neg(product: Any) -> Dict[str, Any]:
+    """Fail-closed Trunk outage, node removal guard, squad revocation + reapply, and clean remove."""
+    host = _host(product)
+    rc_rm, out_rm, err_rm = _run_gowave_cli(
+        product,
+        f"node remove {host.plan.second_node_ip} {topology.NODE2_DOMAIN} {topology.NODE2_REALITY_DOMAIN}",
+    )
+    require(PO_PAIR_NEG_CASE_ID, rc_rm != 0 and "pair-cas" in (out_rm + err_rm), f"node remove should refuse: {out_rm}\n{err_rm}")
+
+    rc_rb, out_rb, err_rb = _run_gowave_cli(
+        product,
+        f"node rollback {host.plan.node_ip} {host.node_domain} {host.reality_domain}",
+    )
+    require(PO_PAIR_NEG_CASE_ID, rc_rb != 0 and "pair-cas" in (out_rb + err_rb), f"node rollback should refuse: {out_rb}\n{err_rb}")
+
+    # Trunk outage fail-closed: stop Exit node service -> verify zero Entry-DIRECT fallback -> restore!
+    u_neg = _create_user_with_squads(
+        product,
+        "cas_neg_u1",
+        [str((_panel_state(product).get("cascades") or {})["pair-cas"]["client_squad_uuid"])],
+    )
+    require(PO_PAIR_NEG_CASE_ID, _run_gowave_cli(product, "cascade reapply pair-cas --yes")[0] == 0, "cascade reapply failed")
+    wait_for_node_sync(product)
+    xray_sub_url = f"https://{host.panel_domain}/api/sub/{u_neg['shortUuid']}/v2ray-json"
+    cached_sub_file = "/tmp/cas_neg_cached_xray.json"
+    cached_raw = _fetch_sub_on_engine(product, xray_sub_url, "v2rayNG/1.9.0")
+    host.podman.exec(host.engine_client(), ["bash", "-c", f"cat > {cached_sub_file}"], input_text=cached_raw, check=True, timeout=20)
+    ctrl_direct_sub = f"https://{host.panel_domain}/api/sub/{_user_record(product, 'cas_ctrl_direct')['shortUuid']}/v2ray-json"
+
+    before_reqs = len((_echo_diagnostics(product)).get("requests") or [])
+    host.podman.exec(host.node_name, ["systemctl", "stop", "gowave-node.service"], check=True, timeout=60)
+    try:
+        outage_probe = _probe_engine(product, engine="xray", sub_url=xray_sub_url, target_substr="→,VLESS-REALITY")
+        require(PO_PAIR_NEG_CASE_ID, not outage_probe.get("ok"), f"Cascade succeeded during Exit outage: {outage_probe!r}")
+        after_reqs = (_echo_diagnostics(product)).get("requests") or []
+        entry_leaks = [r for r in after_reqs[before_reqs:] if r.get("source_ip") == str(host.plan.data_second_node_ip)]
+        require(PO_PAIR_NEG_CASE_ID, not entry_leaks, f"Outage leaked Entry-DIRECT fallback: {entry_leaks!r}")
+    finally:
+        host.podman.exec(host.node_name, ["systemctl", "start", "gowave-node.service"], check=True, timeout=60)
+        wait_for_node_sync(product)
+
+    # Squad revocation + cascade reapply refuses cached cascade while keeping control direct access
+    _set_user_squads(product, str(u_neg.get("uuid") or u_neg.get("id")), [])
+    rc_re, out_re, err_re = _run_gowave_cli(product, "cascade reapply pair-cas --yes")
+    require(PO_PAIR_NEG_CASE_ID, rc_re == 0, f"cascade reapply failed: {out_re}\n{err_re}")
+    wait_for_node_sync(product)
+    cached_probe_proc = host.podman.exec(
+        host.engine_client(),
+        [
+            "python3",
+            f"{topology.REPO_IN_CONTAINER}/tools/podman_e2e/cascade_probe.py",
+            "xray",
+            "--config-file",
+            cached_sub_file,
+            "--ca",
+            f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}",
+            "--echo-ip",
+            str(host.plan.data_echo_ip),
+            "--remarks",
+            "→,VLESS-REALITY",
+        ],
+        check=False,
+        timeout=30,
+    )
+    host.podman.exec(host.engine_client(), ["rm", "-f", cached_sub_file], check=False, timeout=15)
+    try:
+        require(PO_PAIR_NEG_CASE_ID, cached_probe_proc.returncode != 0, f"Revoked user still passed cached Cascade: {cached_probe_proc.stdout!r}")
+        ctrl_after = wait_for_probe_ok(product, engine="xray", sub_url=ctrl_direct_sub, target_substr="VLESS-REALITY", exclude_substr="→")
+        require(PO_PAIR_NEG_CASE_ID, ctrl_after.get("ok"), f"Direct control user broke after cascade revocation: {ctrl_after!r}")
+
+        # Clean removal leaves retired route blocked and zero leaked active pairs
+        rc_del, out_del, err_del = _run_gowave_cli(product, "cascade remove pair-cas --yes")
+        require(PO_PAIR_NEG_CASE_ID, rc_del == 0, f"cascade remove failed: {out_del}\n{err_del}")
+    finally:
+        if "pair-cas" in (_panel_state(product).get("cascades") or {}):
+            _run_gowave_cli(product, "cascade remove pair-cas --yes")
+    post_state = _panel_state(product)
+    require(PO_PAIR_NEG_CASE_ID, "pair-cas" not in (post_state.get("cascades") or {}), "pair-cas remained in state.json")
+    require(PO_PAIR_NEG_CASE_ID, bool(post_state.get("cascadeRetiredRoutes")), "cascadeRetiredRoutes not preserved after remove")
+
+    evidence: Dict[str, Any] = {}
+    evidence["po_node_remove_refused"] = True
+    evidence["po_node_rollback_refused"] = True
+    evidence["po_trunk_outage_fail_closed"] = True
+    evidence["po_squad_revoked_reapplied"] = True
+    evidence["po_retired_routes_preserved"] = bool(post_state.get("cascadeRetiredRoutes"))
+    return evidence
+
+
+def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
+    """4-server 1 -> 2 fan-out and 2 -> 1 fan-in acceptance on standalone Panel."""
+    host = _host(product)
+    n3_name = host.context.resource_name("node3")
+    host.start_cascade_node(
+        n3_name,
+        host.plan.third_node_ip,
+        host.plan.data_third_node_ip,
+        [topology.NODE3_DOMAIN, topology.NODE3_REALITY_DOMAIN, topology.NODE3_VISION_DOMAIN],
+    )
+    add3 = host.node_add(
+        "node-3",
+        address=host.plan.third_node_ip,
+        node_domain=topology.NODE3_DOMAIN,
+        reality_domain=topology.NODE3_REALITY_DOMAIN,
+        vision_domain=topology.NODE3_VISION_DOMAIN,
+        observe=False,
+        evidence_prefix="po-cascade-node3-add",
+    )
+    require(PO_FANOUT_CASE_ID, add3.ok, f"node-3 onboarding failed: {add3.tail(2000)}")
+    wait_for_node_sync(product)
+
+    # 1 -> 2: node-2 -> node-1 (fan-1) and node-2 -> node-3 (fan-2)
+    rc_f1, out_f1, err_f1 = _run_gowave_cli(product, "cascade add --entry node-2 --exit node-1 --id fan-1 --yes")
+    require(PO_FANOUT_CASE_ID, rc_f1 == 0, f"fan-1 add failed: {out_f1}\n{err_f1}")
+    rc_f2, out_f2, err_f2 = _run_gowave_cli(product, "cascade add --entry node-2 --exit node-3 --id fan-2 --yes")
+    require(PO_FANOUT_CASE_ID, rc_f2 == 0, f"fan-2 add failed: {out_f2}\n{err_f2}")
+    wait_for_node_sync(product)
+
+    state = _panel_state(product)
+    c_f1 = state["cascades"]["fan-1"]
+    c_f2 = state["cascades"]["fan-2"]
+    u_fan = _create_user_with_squads(product, "cas_fan_u1", [c_f1["client_squad_uuid"], c_f2["client_squad_uuid"]])
+    rc_fr, out_fr, err_fr = _run_gowave_cli(product, "cascade reapply --yes")
+    require(PO_FANOUT_CASE_ID, rc_fr == 0, f"cascade reapply fan-out failed: {out_fr}\n{err_fr}")
+    wait_for_node_sync(product)
+    sub_url = f"https://{host.panel_domain}/api/sub/{u_fan['shortUuid']}/v2ray-json"
+    p_exit1 = wait_for_probe_ok(product, engine="xray", sub_url=sub_url, target_substr="→,node-1")
+    p_exit3 = wait_for_probe_ok(product, engine="xray", sub_url=sub_url, target_substr="→,node-3")
+    require(PO_FANOUT_CASE_ID, p_exit1.get("http", {}).get("source_ip") == str(host.plan.data_node_ip), f"fan-1 wrong exit IP: {p_exit1!r}")
+    require(PO_FANOUT_CASE_ID, p_exit3.get("http", {}).get("source_ip") == str(host.plan.data_third_node_ip), f"fan-2 wrong exit IP: {p_exit3!r}")
+
+    # Task 4.3: Joint 1 -> 2 server-routing + Cascade verification
+    host.add_dns_records({
+        "nonlocal-base.testbed.internal": {"A": [str(host.plan.data_echo_ip)]},
+        "nonlocal-target.testbed.internal": {"A": [str(host.plan.data_echo_ip)]},
+        "local-bypass.ru": {"A": [str(host.plan.data_echo_ip)]},
+        "exit-blocked.testbed.internal": {"A": [str(host.plan.data_echo_ip)]},
+    })
+    n1_container = host.node_name
+    n2_container = host.context.resource_name("node2")
+    n3_container = n3_name
+    ssh_flags = "--ssh-user root --ssh-port 22 --ssh-key /root/.ssh/id_ed25519 --yes"
+    joint_evidence: Dict[str, Any] = {}
+    try:
+        # 1. Positive Trunk observation baseline on both Exit containers
+        n1_base = _edge_log_lines(product, n1_container)
+        n3_base = _edge_log_lines(product, n3_container)
+        base1 = wait_for_probe_ok(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-1,VLESS-REALITY",
+            http_host="nonlocal-base.testbed.internal",
+        )
+        base3 = wait_for_probe_ok(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-3,VLESS-REALITY",
+            http_host="nonlocal-base.testbed.internal",
+        )
+        require(PO_FANOUT_CASE_ID, base1.get("http", {}).get("source_ip") == str(host.plan.data_node_ip), f"joint baseline fan-1 failed: {base1!r}")
+        require(PO_FANOUT_CASE_ID, base3.get("http", {}).get("source_ip") == str(host.plan.data_third_node_ip), f"joint baseline fan-2 failed: {base3!r}")
+        n1_after_base = _edge_log_lines(product, n1_container)
+        n3_after_base = _edge_log_lines(product, n3_container)
+        require(
+            PO_FANOUT_CASE_ID,
+            n1_after_base > n1_base and n3_after_base > n3_base,
+            f"Exit edge logs did not advance on positive baseline: n1 {n1_base}->{n1_after_base}, n3 {n3_base}->{n3_after_base}",
+        )
+        joint_evidence["joint_trunk_obs_baseline"] = True
+
+        # 2. Apply unified RU whitelist on Entry node-2
+        rc_ru, out_ru, err_ru = _run_gowave_cli(product, f"routing set node-2 --preset RU {ssh_flags}")
+        require(PO_FANOUT_CASE_ID, rc_ru == 0, f"routing set node-2 RU failed: {out_ru}\n{err_ru}")
+        wait_for_node_sync(product)
+
+        n1_before_ru = _edge_log_lines(product, n1_container)
+        n3_before_ru = _edge_log_lines(product, n3_container)
+        loc_f1 = wait_for_probe_ok(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-1,VLESS-REALITY",
+            http_host="local-bypass.ru",
+        )
+        loc_f2 = wait_for_probe_ok(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-3,VLESS-REALITY",
+            http_host="local-bypass.ru",
+        )
+        require(
+            PO_FANOUT_CASE_ID,
+            loc_f1.get("http", {}).get("source_ip") == str(host.plan.data_second_node_ip)
+            and loc_f2.get("http", {}).get("source_ip") == str(host.plan.data_second_node_ip),
+            f"RU local bypass did not exit via Entry (.12): f1={loc_f1!r} f2={loc_f2!r}",
+        )
+        n1_after_loc = _edge_log_lines(product, n1_container)
+        n3_after_loc = _edge_log_lines(product, n3_container)
+        require(
+            PO_FANOUT_CASE_ID,
+            n1_after_loc == n1_before_ru and n3_after_loc == n3_before_ru,
+            f"Local RU request touched Exit Trunk logs: n1 {n1_before_ru}->{n1_after_loc}, n3 {n3_before_ru}->{n3_after_loc}",
+        )
+        joint_evidence["joint_ru_local_bypass_zero_trunk"] = True
+
+        # 3. Non-local targets still route via selected Exit only
+        non_f1 = wait_for_probe_ok(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-1,VLESS-REALITY",
+            http_host="nonlocal-target.testbed.internal",
+        )
+        n1_after_non1 = _edge_log_lines(product, n1_container)
+        n3_after_non1 = _edge_log_lines(product, n3_container)
+        require(
+            PO_FANOUT_CASE_ID,
+            non_f1.get("http", {}).get("source_ip") == str(host.plan.data_node_ip)
+            and n1_after_non1 > n1_after_loc
+            and n3_after_non1 == n3_after_loc,
+            f"fan-1 non-local did not stay isolated to node-1: {non_f1!r} n1={n1_after_non1}/{n1_after_loc} n3={n3_after_non1}/{n3_after_loc}",
+        )
+        non_f2 = wait_for_probe_ok(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-3,VLESS-REALITY",
+            http_host="nonlocal-target.testbed.internal",
+        )
+        n1_after_non2 = _edge_log_lines(product, n1_container)
+        n3_after_non2 = _edge_log_lines(product, n3_container)
+        require(
+            PO_FANOUT_CASE_ID,
+            non_f2.get("http", {}).get("source_ip") == str(host.plan.data_third_node_ip)
+            and n3_after_non2 > n3_after_non1
+            and n1_after_non2 == n1_after_non1,
+            f"fan-2 non-local did not stay isolated to node-3: {non_f2!r} n1={n1_after_non2}/{n1_after_non1} n3={n3_after_non2}/{n3_after_non1}",
+        )
+        joint_evidence["joint_nonlocal_selected_exits"] = True
+
+        # 4. Foreign & retired vlessRouteId blocked even for local-bypass.ru
+        entry_uuid = c_f1["entry_node"]["uuid"]
+        entry_retired = [int(x) for x in ((state.get("cascadeRetiredRoutes") or {}).get(entry_uuid) or [])]
+        require(PO_FANOUT_CASE_ID, bool(entry_retired), f"Missing retired route IDs on {entry_uuid}: {state.get('cascadeRetiredRoutes')!r}")
+        used_marks = {int(c_f1["vless_route_id"]), int(c_f2["vless_route_id"]), *entry_retired}
+        foreign_id = next(candidate for candidate in range(1099, 1200) if candidate not in used_marks)
+        retired_id = entry_retired[0]
+        for label, bad_mark in (("foreign", foreign_id), ("retired", retired_id)):
+            bad_probe = _probe_engine(
+                product,
+                engine="xray",
+                sub_url=sub_url,
+                target_substr="→,node-1,VLESS-REALITY",
+                http_host="local-bypass.ru",
+                tamper_route_id=bad_mark,
+            )
+            require(PO_FANOUT_CASE_ID, not bad_probe.get("ok"), f"{label} vlessRouteId {bad_mark} bypassed block: {bad_probe!r}")
+        joint_evidence["joint_foreign_and_retired_blocked"] = True
+
+        # 5. Local egress outage on Entry -> local-bypass.ru fails with 0 Trunk failover
+        drop_rule = f"-d {host.plan.data_echo_ip} -p tcp --dport {topology.ECHO_HTTP_PORT} -j DROP"
+        host.podman.exec_bash(n2_container, f"iptables -I OUTPUT {drop_rule}", check=True, timeout=20)
+        try:
+            n1_pre_drop = _edge_log_lines(product, n1_container)
+            n3_pre_drop = _edge_log_lines(product, n3_container)
+            loc_down = _probe_engine(
+                product, engine="xray", sub_url=sub_url, target_substr="→,node-1,VLESS-REALITY",
+                http_host="local-bypass.ru",
+            )
+            require(PO_FANOUT_CASE_ID, not loc_down.get("ok"), f"Local RU traffic bypassed local outage: {loc_down!r}")
+            require(
+                PO_FANOUT_CASE_ID,
+                _edge_log_lines(product, n1_container) == n1_pre_drop and _edge_log_lines(product, n3_container) == n3_pre_drop,
+                "Local RU outage spilled onto Exit Trunk",
+            )
+            non_while_loc_down = wait_for_probe_ok(
+                product, engine="xray", sub_url=sub_url, target_substr="→,node-1,VLESS-REALITY",
+                http_host="nonlocal-target.testbed.internal",
+            )
+            require(
+                PO_FANOUT_CASE_ID,
+                non_while_loc_down.get("http", {}).get("source_ip") == str(host.plan.data_node_ip),
+                f"fan-1 non-local failed during Entry local drop: {non_while_loc_down!r}",
+            )
+        finally:
+            host.podman.exec_bash(n2_container, f"iptables -D OUTPUT {drop_rule} || true", check=False, timeout=20)
+        joint_evidence["joint_local_outage_no_failover"] = True
+
+        # 6. Trunk outage on node-1 -> fan-1 non-local fails closed; local-bypass.ru and fan-2 stay up
+        host.podman.exec(n1_container, ["systemctl", "stop", "gowave-node.service"], check=True, timeout=60)
+        try:
+            f1_down = _probe_engine(
+                product, engine="xray", sub_url=sub_url, target_substr="→,node-1,VLESS-REALITY",
+                http_host="nonlocal-target.testbed.internal",
+            )
+            require(PO_FANOUT_CASE_ID, not f1_down.get("ok"), f"fan-1 non-local succeeded during node-1 outage: {f1_down!r}")
+            loc_still = wait_for_probe_ok(
+                product, engine="xray", sub_url=sub_url, target_substr="→,node-1,VLESS-REALITY",
+                http_host="local-bypass.ru",
+            )
+            f2_still = wait_for_probe_ok(
+                product, engine="xray", sub_url=sub_url, target_substr="→,node-3,VLESS-REALITY",
+                http_host="nonlocal-target.testbed.internal",
+            )
+            require(
+                PO_FANOUT_CASE_ID,
+                loc_still.get("http", {}).get("source_ip") == str(host.plan.data_second_node_ip)
+                and f2_still.get("http", {}).get("source_ip") == str(host.plan.data_third_node_ip),
+                f"Surviving paths failed during node-1 Trunk outage: loc={loc_still!r} f2={f2_still!r}",
+            )
+        finally:
+            host.podman.exec(n1_container, ["systemctl", "start", "gowave-node.service"], check=True, timeout=60)
+            wait_for_node_sync(product)
+        joint_evidence["joint_trunk_outage_isolated"] = True
+
+        # 7. Exit BLOCK on node-1 blocks only on fan-1 while fan-2 & other targets on fan-1 continue
+        rules_path = "/tmp/joint_exit_block_rules.json"
+        host.podman.exec(
+            host.target_name,
+            ["bash", "-c", f"cat > {rules_path} <<'JSON'\n{{\"blockDomains\": [\"domain:exit-blocked.testbed.internal\"]}}\nJSON"],
+            check=True,
+            timeout=20,
+        )
+        try:
+            rc_blk, out_blk, err_blk = _run_gowave_cli(
+                product, f"routing set node-1 --preset off --rules-file {rules_path} {ssh_flags}"
+            )
+            require(PO_FANOUT_CASE_ID, rc_blk == 0, f"Exit BLOCK set on node-1 failed: {out_blk}\n{err_blk}")
+        finally:
+            host.podman.exec(host.target_name, ["rm", "-f", rules_path], check=False, timeout=15)
+        wait_for_node_sync(product)
+
+        blk_f1 = _probe_engine(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-1,VLESS-REALITY",
+            http_host="exit-blocked.testbed.internal",
+        )
+        require(PO_FANOUT_CASE_ID, not blk_f1.get("ok"), f"Exit BLOCK failed on fan-1: {blk_f1!r}")
+        blk_f2 = wait_for_probe_ok(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-3,VLESS-REALITY",
+            http_host="exit-blocked.testbed.internal",
+        )
+        allow_f1 = wait_for_probe_ok(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-1,VLESS-REALITY",
+            http_host="nonlocal-target.testbed.internal",
+        )
+        require(
+            PO_FANOUT_CASE_ID,
+            blk_f2.get("http", {}).get("source_ip") == str(host.plan.data_third_node_ip)
+            and allow_f1.get("http", {}).get("source_ip") == str(host.plan.data_node_ip),
+            f"Exit BLOCK leaked to fan-2 or blocked non-matching on fan-1: f2={blk_f2!r} f1={allow_f1!r}",
+        )
+        joint_evidence["joint_exit_block_isolated"] = True
+
+        # 8. Joint rollback after PATCH fault on Entry node-2 preserves RU + both Cascades
+        rc_flt, out_flt, err_flt = _run_gowave_cli(
+            product,
+            f"routing set node-2 --preset CN {ssh_flags}",
+            extra_env={"GOWAVE_SERVER_ROUTING_FAULT_AFTER_PATCH": "1"},
+        )
+        require(PO_FANOUT_CASE_ID, rc_flt != 0, f"Fault injection unexpectedly returned 0: {out_flt}\n{err_flt}")
+        node2_addr = _node_by_uuid_or_name(state, "node-2").get("address") or str(host.plan.second_node_ip)
+        rb_cmd = (
+            f"PYTHONPATH={topology.REPO_IN_CONTAINER} python3 -m modules.server_routing_cli rollback "
+            "/var/lib/gowave-auto-nginx/recovery/journal.json "
+            "/var/lib/gowave-auto-nginx/state.json "
+            "/root/gowave-credentials.txt "
+            f"{topology.REPO_IN_CONTAINER}/gowave-node-auto.sh "
+            f"{shlex.quote(str(node2_addr))} 22 root /root/.ssh/known_hosts /root/.ssh/id_ed25519"
+        )
+        rb_proc = host.podman.exec_bash(host.target_name, rb_cmd, check=False, timeout=120)
+        require(
+            PO_FANOUT_CASE_ID,
+            rb_proc.returncode == 0,
+            f"Joint server-routing rollback failed ({rb_proc.returncode}): {rb_proc.stdout}\n{rb_proc.stderr}",
+        )
+        wait_for_node_sync(product)
+        post_rb_state = _panel_state(product)
+        require(
+            PO_FANOUT_CASE_ID,
+            (post_rb_state.get("serverRouting") or {}).get(entry_uuid, {}).get("preset") == "RU",
+            f"Entry preset not restored to RU: {post_rb_state.get('serverRouting')!r}",
+        )
+        rb_loc = wait_for_probe_ok(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-1,VLESS-REALITY",
+            http_host="local-bypass.ru",
+        )
+        rb_f1 = wait_for_probe_ok(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-1,VLESS-REALITY",
+            http_host="nonlocal-target.testbed.internal",
+        )
+        rb_f2 = wait_for_probe_ok(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-3,VLESS-REALITY",
+            http_host="nonlocal-target.testbed.internal",
+        )
+        require(
+            PO_FANOUT_CASE_ID,
+            rb_loc.get("http", {}).get("source_ip") == str(host.plan.data_second_node_ip)
+            and rb_f1.get("http", {}).get("source_ip") == str(host.plan.data_node_ip)
+            and rb_f2.get("http", {}).get("source_ip") == str(host.plan.data_third_node_ip),
+            f"Post-rollback routing check failed: loc={rb_loc!r} f1={rb_f1!r} f2={rb_f2!r}",
+        )
+        joint_evidence["joint_fault_rollback_restored"] = True
+    finally:
+        _run_gowave_cli(product, f"routing disable node-1 {ssh_flags}")
+        _run_gowave_cli(product, f"routing disable node-2 {ssh_flags}")
+        wait_for_node_sync(product)
+
+    # Convert to 2 -> 1 fan-in onto node-3 (node-2 -> node-3 + node-1 -> node-3)
+    rc_rm1, out_rm1, err_rm1 = _run_gowave_cli(product, "cascade remove fan-1 --yes")
+    require(PO_FANOUT_CASE_ID, rc_rm1 == 0, f"fan-1 remove failed: {out_rm1}\n{err_rm1}")
+    rc_fi, out_fi, err_fi = _run_gowave_cli(product, "cascade add --entry node-1 --exit node-3 --id fin-1 --yes")
+    require(PO_FANOUT_CASE_ID, rc_fi == 0, f"fin-1 add failed: {out_fi}\n{err_fi}")
+    wait_for_node_sync(product)
+
+    st_shared = _panel_state(product)
+    svc_u_fan2 = st_shared["cascades"]["fan-2"]["trunk"]["service_user_name"]
+    svc_u_fin1 = st_shared["cascades"]["fin-1"]["trunk"]["service_user_name"]
+    require(PO_FANOUT_CASE_ID, svc_u_fan2 == svc_u_fin1, f"Shared Exit service user mismatch: {svc_u_fan2} vs {svc_u_fin1}")
+
+    # Remove fin-1 and confirm fan-2 & shared service user stay intact
+    rc_rm2, out_rm2, err_rm2 = _run_gowave_cli(product, "cascade remove fin-1 --yes")
+    require(PO_FANOUT_CASE_ID, rc_rm2 == 0, f"fin-1 remove failed: {out_rm2}\n{err_rm2}")
+    p_surv = wait_for_probe_ok(product, engine="xray", sub_url=sub_url, target_substr="→,node-3")
+    require(PO_FANOUT_CASE_ID, p_surv.get("http", {}).get("source_ip") == str(host.plan.data_third_node_ip), f"Surviving fan-2 failed: {p_surv!r}")
+
+    evidence: Dict[str, Any] = {}
+    evidence["joint_trunk_obs_baseline"] = joint_evidence["joint_trunk_obs_baseline"]
+    evidence["joint_ru_local_bypass_zero_trunk"] = joint_evidence["joint_ru_local_bypass_zero_trunk"]
+    evidence["joint_nonlocal_selected_exits"] = joint_evidence["joint_nonlocal_selected_exits"]
+    evidence["joint_foreign_and_retired_blocked"] = joint_evidence["joint_foreign_and_retired_blocked"]
+    evidence["joint_local_outage_no_failover"] = joint_evidence["joint_local_outage_no_failover"]
+    evidence["joint_trunk_outage_isolated"] = joint_evidence["joint_trunk_outage_isolated"]
+    evidence["joint_exit_block_isolated"] = joint_evidence["joint_exit_block_isolated"]
+    evidence["joint_fault_rollback_restored"] = joint_evidence["joint_fault_rollback_restored"]
+    evidence["po_fanout_exit1_ip"] = p_exit1["http"].get("source_ip")
+    evidence["po_fanout_exit3_ip"] = p_exit3["http"].get("source_ip")
+    evidence["po_fanin_shared_service_user"] = svc_u_fan2
+    evidence["po_fanin_surviving_exit_ip"] = p_surv["http"].get("source_ip")
+    return evidence
+
+
+def case_po_cascade_fanout_neg(product: Any) -> Dict[str, Any]:
+    """Cross-Exit isolation, non-bipartite refusal, and last-link Exit service cleanup."""
+    host = _host(product)
+    # Non-bipartite: node-3 is already Exit for fan-2, so cannot become Entry
+    rc_bip, out_bip, err_bip = _run_gowave_cli(product, "cascade add --entry node-3 --exit node-1 --id bad-bip --yes")
+    require(PO_FANOUT_NEG_CASE_ID, rc_bip != 0, f"Non-bipartite graph accepted: {out_bip}\n{err_bip}")
+
+    # Remove last Cascade targeting node-3 and confirm Exit service user is cleaned up
+    st_before = _panel_state(product)
+    svc_name = st_before["cascades"]["fan-2"]["trunk"]["service_user_name"]
+    require(PO_FANOUT_NEG_CASE_ID, _run_gowave_cli(product, "cascade remove fan-2 --yes")[0] == 0, "fan-2 remove failed")
+
+    _, users_body = _panel_api(product, "GET", "/api/users?size=100&start=0")
+    remaining_names = [
+        u.get("username")
+        for u in ((users_body.get("response") or {}).get("users") or [])
+        if isinstance(u, dict)
+    ]
+    require(PO_FANOUT_NEG_CASE_ID, svc_name not in remaining_names, f"Exit service user {svc_name!r} leaked after last remove")
+
+    evidence: Dict[str, Any] = {}
+    evidence["po_non_bipartite_refused"] = rc_bip != 0
+    evidence["po_exit_service_cleaned"] = svc_name not in remaining_names
+    return evidence
+
+
+def case_mn_cascade_2server(product: Any) -> Dict[str, Any]:
+    """2-server placements (local Entry warning & remote->local Exit domain-change + Format v1 restore)."""
+    host = _host(product)
+    state = _panel_state(product)
+    local_uuid = str(state["localNodeUuid"])
+    remote_nodes = [n for n in (state.get("nodes") or []) if isinstance(n, dict) and n.get("uuid") != local_uuid]
+    require(MN_2SERVER_CASE_ID, bool(remote_nodes), f"Expected remote node besides localNodeUuid={local_uuid}: {state.get('nodes')!r}")
+    remote_uuid = str(remote_nodes[0]["uuid"])
+
+    # Placement A: Panel+local Entry -> remote Exit (wizard & CLI non-blocking local-Entry warning)
+    wiz_proc = host.podman.exec_bash(
+        host.target_name,
+        f"""
+GOWAVE_DRAFT_PATH=/tmp/wiz-test-draft.json
+GOWAVE_WIZARD_LANG=en GOWAVE_WIZARD_FORCE_CASCADE_PROMPTS=1
+source {topology.REPO_IN_CONTAINER}/modules/wizard.sh
+GOWAVE_PLAN_VARIANT=multi-node
+GOWAVE_PLAN_PANEL_NAME={host.panel_domain}
+GOWAVE_PLAN_NODE_COUNT=1
+GOWAVE_PLAN_NODE_NAMES=({host.node_domain})
+printf 'y\\n1\\n1\\n\\n' | wizard_collect_cascades
+rm -f /tmp/wiz-test-draft.json
+""",
+        check=False,
+        timeout=60,
+    )
+    rc_wiz = wiz_proc.returncode
+    require(MN_2SERVER_CASE_ID, rc_wiz == 0 and "Warning" in (wiz_proc.stdout or ""), f"Wizard local Entry warning missing: {wiz_proc.stdout!r}")
+    rc_a, out_a, err_a = _run_gowave_cli(
+        product,
+        f"cascade add --entry {local_uuid} --exit {remote_uuid} --id mn-a --yes",
+    )
+    require(MN_2SERVER_CASE_ID, rc_a == 0, f"Placement A failed: {out_a}\n{err_a}")
+    require(MN_2SERVER_CASE_ID, "Warning" in (out_a + err_a), "Local Entry warning missing on cascade add --yes")
+    u_a = _create_user_with_squads(product, "cas_mn_a", [_panel_state(product)["cascades"]["mn-a"]["client_squad_uuid"]])
+    require(MN_2SERVER_CASE_ID, _run_gowave_cli(product, "cascade reapply mn-a --yes")[0] == 0, "cascade reapply mn-a failed")
+    wait_for_node_sync(product)
+    p_a = wait_for_probe_ok(product, engine="xray", sub_url=f"https://{host.panel_domain}/api/sub/{u_a['shortUuid']}/v2ray-json", target_substr="→,VLESS-REALITY")
+    require(MN_2SERVER_CASE_ID, p_a.get("http", {}).get("source_ip") == str(host.plan.data_node_ip), f"Placement A wrong Exit IP: {p_a!r}")
+    require(MN_2SERVER_CASE_ID, _run_gowave_cli(product, "cascade remove mn-a --yes")[0] == 0, "mn-a remove failed")
+
+    # Placement B: remote Entry -> Panel+local Exit + domain-change propagation + backup/restore
+    rc_b, out_b, err_b = _run_gowave_cli(
+        product,
+        f"cascade add --entry {remote_uuid} --exit {local_uuid} --id mn-b --yes",
+    )
+    require(MN_2SERVER_CASE_ID, rc_b == 0, f"Placement B failed: {out_b}\n{err_b}")
+    wait_for_node_sync(product)
+
+    st_b = _panel_state(product)
+    u_mn = _create_user_with_squads(product, "cas_mn_u1", [st_b["cascades"]["mn-b"]["client_squad_uuid"]])
+    require(MN_2SERVER_CASE_ID, _run_gowave_cli(product, "cascade reapply mn-b --yes")[0] == 0, "cascade reapply mn-b failed")
+    wait_for_node_sync(product)
+    sub_url = f"https://{host.panel_domain}/api/sub/{u_mn['shortUuid']}/v2ray-json"
+    p_b = wait_for_probe_ok(product, engine="xray", sub_url=sub_url, target_substr="→,VLESS-REALITY")
+    require(MN_2SERVER_CASE_ID, p_b.get("http", {}).get("source_ip") == str(host.plan.data_target_ip), f"Placement B wrong Exit IP: {p_b!r}")
+
+    # Local Exit domain-change propagates Trunk dial address & REALITY SNI to remote Entry while preserving direct Hosts/keys
+    alt_reality = f"rel2-{host.reality_domain}"
+    host.add_dns_records({alt_reality: {"A": [host.plan.target_ip]}})
+    acme_env = host.install_environment()
+    domain_changed = False
+    restored = False
+    try:
+        rc_dc, out_dc, err_dc = _run_gowave_cli(product, f"domain-change {host.panel_domain} {alt_reality}", extra_env=acme_env)
+        require(MN_2SERVER_CASE_ID, rc_dc == 0, f"domain-change failed: {out_dc}\n{err_dc}")
+        domain_changed = True
+        wait_for_node_sync(product)
+        st_dc = _panel_state(product)
+        require(
+            MN_2SERVER_CASE_ID,
+            st_dc["cascades"]["mn-b"]["trunk"]["exit_reality_sni"] == alt_reality,
+            f"Remote Entry Trunk SNI did not update to {alt_reality}: {st_dc['cascades']['mn-b']['trunk']!r}",
+        )
+        p_dc = wait_for_probe_ok(product, engine="xray", sub_url=sub_url, target_substr="→,VLESS-REALITY", timeout_s=60)
+        require(MN_2SERVER_CASE_ID, p_dc.get("http", {}).get("source_ip") == str(host.plan.data_target_ip), f"Post domain-change traffic failed: {p_dc!r}")
+        rc_res, out_res, err_res = _run_gowave_cli(product, f"domain-change {host.panel_domain} {host.reality_domain}", extra_env=acme_env)
+        require(MN_2SERVER_CASE_ID, rc_res == 0, f"domain-change restore failed: {out_res}\n{err_res}")
+        restored = True
+        wait_for_node_sync(product)
+    finally:
+        if domain_changed and not restored:
+            _run_gowave_cli(product, f"domain-change {host.panel_domain} {host.reality_domain}", extra_env=acme_env)
+            wait_for_node_sync(product)
+
+    # Backup compatible state
+    arc_path = f"{topology.BACKUP_STORE}/mn-cascade-compat.tar.gz"
+    rc_bk = host.podman.exec(
+        host.target_name,
+        ["bash", f"{topology.REPO_IN_CONTAINER}/assets/backup/gowave-backup.sh", "backup", "--type", "panel", arc_path],
+        check=False,
+        timeout=120,
+    ).returncode
+    require(MN_2SERVER_CASE_ID, rc_bk == 0, f"Panel backup failed rc={rc_bk}")
+
+    evidence: Dict[str, Any] = {}
+    evidence["mn_wizard_local_warning_rc"] = rc_wiz
+    evidence["mn_local_entry_warning_non_blocking"] = "Warning" in (out_a + err_a)
+    evidence["mn_local_to_remote_exit_ip"] = p_a["http"].get("source_ip")
+    evidence["mn_remote_to_local_exit_ip"] = p_b["http"].get("source_ip")
+    evidence["mn_domain_change_propagated"] = st_dc["cascades"]["mn-b"]["trunk"]["exit_reality_sni"] == alt_reality
+    evidence["mn_compatible_backup_rc"] = rc_bk
+    return evidence
+
+
+def case_mn_cascade_2server_neg(product: Any) -> Dict[str, Any]:
+    """2-server domain-change joint rollback, Format v1 Panel restore preflight refusal before stop, and teardown."""
+    host = _host(product)
+    pid_proc = host.podman.exec(host.target_name, ["systemctl", "show", "-p", "MainPID", "--value", "gowave.service"], check=True, timeout=30)
+    pid_before = pid_proc.stdout.strip()
+
+    # Joint rollback on domain-change fault restores both local Exit & dependent remote Entry Trunk
+    fault_dropin = "/etc/systemd/system/gowave.service.d/99-cascade-fault.conf"
+    fault_bin = "/usr/local/sbin/gowave-cascade-once-fail"
+    fault_flag = "/run/gowave-cascade-once-fail.flag"
+    alt_fail_reality = f"fail-{host.reality_domain}"
+    host.add_dns_records({alt_fail_reality: {"A": [host.plan.target_ip]}})
+    bad_arc = "/tmp/mn-bad-no-state.tar.gz"
+    try:
+        try:
+            host.podman.exec_bash(
+                host.target_name,
+                f"""
+cat > {fault_bin} <<'EOF'
+#!/usr/bin/env bash
+if [[ -f {fault_flag} ]]; then
+    rm -f {fault_flag}
+    exit 1
+fi
+exit 0
+EOF
+chmod 0755 {fault_bin}
+touch {fault_flag}
+mkdir -p /etc/systemd/system/gowave.service.d
+printf '[Service]\\nExecStartPre=+{fault_bin}\\n' > {fault_dropin}
+systemctl daemon-reload
+""",
+                check=True,
+                timeout=30,
+            )
+            rc_fail, _, _ = _run_gowave_cli(
+                product,
+                f"domain-change {host.panel_domain} {alt_fail_reality}",
+                extra_env=host.install_environment(),
+            )
+            require(MN_2SERVER_NEG_CASE_ID, rc_fail != 0, "Faulted domain-change unexpectedly succeeded")
+        finally:
+            host.podman.exec_bash(host.target_name, f"rm -f {fault_dropin} {fault_bin} {fault_flag} && systemctl daemon-reload", check=False, timeout=45)
+            wait_for_node_sync(product)
+        st_rb = _panel_state(product)
+        require(
+            MN_2SERVER_NEG_CASE_ID,
+            st_rb["cascades"]["mn-b"]["trunk"]["exit_reality_sni"] == host.reality_domain,
+            f"Joint rollback did not restore Entry Trunk SNI: {st_rb['cascades']['mn-b']['trunk']!r}",
+        )
+
+        pid_before = host.podman.exec(host.target_name, ["systemctl", "show", "-p", "MainPID", "--value", "gowave.service"], check=True, timeout=30).stdout.strip()
+
+        # Construct empty-state incompatible archive inside target and confirm restore refuses without restarting Panel
+        make_bad = host.podman.exec_bash(
+            host.target_name,
+            f"""
+python3 - <<'PY'
+import hashlib, io, json, sqlite3, tarfile, tempfile
+from pathlib import Path
+
+with tempfile.TemporaryDirectory() as td:
+    db = Path(td) / "b0.db"
+    conn = sqlite3.connect(str(db))
+    conn.execute("CREATE TABLE config_profiles (uuid TEXT PRIMARY KEY, name TEXT, config TEXT);")
+    conn.execute("CREATE TABLE nodes (uuid TEXT PRIMARY KEY, name TEXT, address TEXT, active_config_profile_uuid TEXT);")
+    conn.commit()
+    conn.close()
+    raw = db.read_bytes()
+    meta = {{"format_version": 1, "backup_type": "panel", "files": [{{"path": "opt/gowave/gowave.db", "sha256": hashlib.sha256(raw).hexdigest()}}]}}
+    with tarfile.open("{bad_arc}", "w:gz") as tar:
+        mb = json.dumps(meta).encode()
+        ti = tarfile.TarInfo("meta.json"); ti.size = len(mb); tar.addfile(ti, io.BytesIO(mb))
+        ti2 = tarfile.TarInfo("files/opt/gowave/gowave.db"); ti2.size = len(raw); ti2.mode = 0o600; tar.addfile(ti2, io.BytesIO(raw))
+PY
+""",
+            check=True,
+            timeout=60,
+        )
+        _ = make_bad
+        res_bad = host.podman.exec(
+            host.target_name,
+            ["bash", f"{topology.REPO_IN_CONTAINER}/assets/backup/gowave-backup.sh", "restore", bad_arc, "--type", "panel"],
+            check=False,
+            timeout=60,
+        )
+        require(MN_2SERVER_NEG_CASE_ID, res_bad.returncode != 0, "Incompatible archive without state.json was accepted")
+        pid_after = host.podman.exec(host.target_name, ["systemctl", "show", "-p", "MainPID", "--value", "gowave.service"], check=True, timeout=30).stdout.strip()
+        require(MN_2SERVER_NEG_CASE_ID, pid_before == pid_after, f"gowave.service restarted during refused preflight ({pid_before} -> {pid_after})")
+        rc_clean, out_clean, err_clean = _run_gowave_cli(product, "cascade remove mn-b --yes")
+        require(MN_2SERVER_NEG_CASE_ID, rc_clean == 0, f"cascade remove mn-b failed: {out_clean}\n{err_clean}")
+    finally:
+        host.podman.exec(host.target_name, ["rm", "-f", bad_arc], check=False, timeout=20)
+        if "mn-b" in (_panel_state(product).get("cascades") or {}):
+            _run_gowave_cli(product, "cascade remove mn-b --yes")
+
+    evidence: Dict[str, Any] = {}
+    evidence["mn_restore_refused_before_stop"] = True
+    evidence["mn_gowave_pid_unchanged"] = pid_before
+    evidence["mn_cascade_cleaned"] = "mn-b" not in (_panel_state(product).get("cascades") or {})
+    return evidence

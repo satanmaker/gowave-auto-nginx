@@ -82,6 +82,7 @@ from live_vps.pathprobe import (
     topology_roles,
 )
 from live_vps.advisories import acme_block, path_block
+from live_vps.cascade import run_live_cascade_suite
 from live_vps.negative import run_negative_suite
 from live_vps.teardown import execute_teardown
 from live_vps.reporting import (
@@ -321,7 +322,7 @@ def main() -> int:
     parser.add_argument("--config", default="tools/live_vps_config.env", help="Path to config file")
     parser.add_argument(
         "--mode",
-        choices=["preflight", "install", "verify", "traffic", "negative", "teardown", "full"],
+        choices=["preflight", "install", "verify", "traffic", "negative", "cascade", "teardown", "full"],
         default="full",
         help="Execution mode (default: full)",
     )
@@ -505,9 +506,20 @@ def main() -> int:
         def lock_lost(phase: str) -> bool:
             """Stop before a mutating phase whose lock-holder sessions are gone."""
             gate = pair_lock_gate(remote_lock, phase)
+            if gate.ok and phase == "cascade" and not remote_lock.check_alive():
+                nonlocal overall_status
+                overall_status = "INCOMPLETE"
+                err = (
+                    "the pair-wide mutation lock was lost before cascade started: at least one "
+                    "SSH lock-holder session is gone, so this runner no longer holds the host "
+                    "exclusively; the phase was not started"
+                )
+                state["results"][phase] = {"status": "INCOMPLETE", "error": err}
+                save_run_state(artifact_dir, state)
+                print(f"Error: {err}", file=sys.stderr)
+                return True
             if gate.ok:
                 return False
-            nonlocal overall_status
             overall_status = "INCOMPLETE"
             state["results"][phase] = gate.record()
             save_run_state(artifact_dir, state)
@@ -956,6 +968,42 @@ def main() -> int:
                 panel_lease_token=getattr(remote_lock, "lease_tokens", {}).get(panel_ssh.host),
             )
             state["results"]["negative"] = neg_res
+            save_run_state(artifact_dir, state)
+
+        # Phase: Optional Cascade Live Verification
+        if (args.mode == "full" and config.get("TEST_CASCADE_SUITE")) or args.mode == "cascade":
+            install_record = state.get("results", {}).get("install", {})
+            if args.mode == "cascade" and install_record.get("status") != "PASS":
+                print(
+                    "Prerequisite install is not PASS "
+                    f"(recorded: {install_record.get('status', 'missing')})",
+                    file=sys.stderr,
+                )
+                return prerequisite_exit_status(install_record.get("status"))
+            if lock_lost("cascade"):
+                return 2
+            if not getattr(panel_client.client, "token", None):
+                credentials = panel_credentials_once()
+                tok = panel_client.login(credentials["ADMIN_USERNAME"], credentials["ADMIN_PASSWORD"])
+                register_secret(tok)
+            cas_panel_source, cas_node_source, _ = resolve_attribution_sources(panel_ssh, node_ssh)
+            cas_paths = (
+                state.get("results", {}).get("traffic", {}).get("udp_path")
+                or state.get("results", {}).get("preflight", {}).get("udp_path")
+            )
+            state["results"]["cascade"] = run_live_cascade_suite(
+                config=config,
+                panel_ssh=panel_ssh,
+                node_ssh=node_ssh,
+                panel_client=panel_client,
+                ca_bundle=ca_bundle,
+                ssl_ctx=ssl_ctx,
+                panel_source=cas_panel_source,
+                node_source=cas_node_source,
+                acme_mode=config.acme_mode,
+                path_verdicts=cas_paths,
+                panel_lease_token=getattr(remote_lock, "lease_tokens", {}).get(panel_ssh.host),
+            )
             save_run_state(artifact_dir, state)
 
         # Phase: Teardown

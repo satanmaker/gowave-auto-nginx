@@ -257,6 +257,14 @@ class TestIndependentAcceptanceWorkflows(unittest.TestCase):
 
         nonroot_text = "\n".join(step.get("run", "") for step in jobs["nonroot-suite"]["steps"])
         self.assertIn("tests/run_ci.py --suite nonroot --workers 4", nonroot_text)
+        steps = jobs["nonroot-suite"]["steps"]
+        install = next(i for i, step in enumerate(steps) if "tests/install_client_artifact.py" in step.get("run", ""))
+        run = next(i for i, step in enumerate(steps) if "tests/run_ci.py --suite nonroot" in step.get("run", ""))
+        self.assertLess(install, run)
+        self.assertEqual(steps[install]["run"],
+                         'python3 tests/install_client_artifact.py --matrix-client xray --dest "$RUNNER_TEMP/gowave-test-xray"')
+        self.assertFalse(steps[install].get("continue-on-error", False))
+        self.assertEqual(steps[run]["env"]["GOWAVE_TEST_XRAY_BIN"], "${{ runner.temp }}/gowave-test-xray")
 
         for job_id in ("static-lint-and-contracts", "nonroot-suite"):
             text = "\n".join(step.get("run", "") for step in jobs[job_id]["steps"])

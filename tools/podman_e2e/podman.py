@@ -283,6 +283,18 @@ class Podman:
         except ImageLockError as exc:
             raise UnpinnedImageError(str(exc)) from exc
         repository, digest = pinned.rsplit("@", 1)
+        local = self._run(
+            ["image", "inspect", "--format", "{{json .RepoDigests}}", pinned],
+            check=False,
+        )
+        if local.returncode == 0:
+            try:
+                local_digests = json.loads(local.stdout or "[]")
+            except json.JSONDecodeError:
+                local_digests = []
+            if any(str(entry).endswith(f"@{digest}") for entry in local_digests):
+                self.context.environment.setdefault("images_resolved", {})[alias] = f"{repository}@{digest}"
+                return pinned
         self._run(
             ["pull", pinned],
             timeout=operation_timeout(self.context, PULL_CEILING_SECONDS, f"podman pull {pinned}"),

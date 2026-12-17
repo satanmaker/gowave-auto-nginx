@@ -77,7 +77,7 @@ checks:
     topology: panel-only
     group:
     events: [push, pull_request, workflow_dispatch]
-    timeout_minutes: 60
+    timeout_minutes: 75
     artifact_prefix: podman-panel-only-
   - name: All-in-One Lifecycle and Recovery Acceptance
     mode: recovery-audit

@@ -9,19 +9,21 @@ PATTERNS = (
     re.compile(r'master|worker|decoy|camouflage', re.IGNORECASE),  # terminology-guard: allow
     re.compile(r'cover[ _-]*apex|static[ _-]+cover|XTLS[ _-]+domain|домен\s+XTLS|VLESS-XTLS', re.IGNORECASE),  # terminology-guard: allow
     re.compile(r'\b(?:воркер\w*|узел\w*|узл\w*|камуфляж\w*|заглуш(?:к\w*|ек)|маскировочн\w*|апекс\w*|мастер\w*)', re.IGNORECASE),  # terminology-guard: allow
+    re.compile(r'\b(?:bridge\w*|мост\w*)\b', re.IGNORECASE),  # terminology-guard: allow
 )
 WIZARD = re.compile(r'\bмастер(?:а|у|ом|е)? настройки\b', re.IGNORECASE)  # terminology-guard: allow
 START = '<!-- terminology-guard: allow-legacy-list-start -->'
 END = '<!-- terminology-guard: allow-legacy-list-end -->'
 INLINE = '<!-- terminology-guard: allow -->'
 PYTHON_INLINE = '# terminology-guard: allow'
-FROZEN = {'docs/DECOY_ROTATION_EVALUATION.md', 'TECHNICAL_AUDIT.md', 'XRAY_CORE_PIN_SWAP_STUDY.md'}  # terminology-guard: allow
+FROZEN = {'docs/DECOY_ROTATION_EVALUATION.md', 'docs/BRIDGE_NODE_STUDY.md', 'TECHNICAL_AUDIT.md', 'XRAY_CORE_PIN_SWAP_STUDY.md'}  # terminology-guard: allow
 TECHNICAL = (
     'master process', 'to the master:', 'worker_processes', 'worker_connections',  # terminology-guard: allow
     'worker generation', 'worker process', 'max_workers', '--workers',  # terminology-guard: allow
     'xtls-rprx-vision', 'XTLS/Xray-core', 'github.com/XTLS/',
     'after_workers', 'before_workers', 'worker_pids', 'wait_for_new_workers',
     'NGINX master', 'read no worker', 'master_pid', 'Master running', 'master running', 'sqlite_master', 'ControlMaster',
+    'Podman bridge', 'bridge network', 'network bridge', 'internal bridge',  # terminology-guard: allow
 )
 POOL_PATHS = {'tests/run_ci.py', 'tests/test_run_ci_parallel.py'}
 POOL_TOKENS = (
@@ -151,6 +153,13 @@ class TestTerminologyGuard(unittest.TestCase):
         self.assertEqual(violations('README.md', 'static cover site\n'), [('README.md', 1, 'static cover')])  # terminology-guard: allow
         ci_text = 'SUITES = {\n    "nonroot": [\n        "test_worker_foo.TestWorker",\n    ],\n}\n'  # terminology-guard: allow
         self.assertTrue(violations('tests/run_ci.py', ci_text))
+
+    def test_cascade_vocabulary_and_bridge_exemptions(self):  # terminology-guard: allow
+        self.assertFalse(active_path(Path('docs/BRIDGE_NODE_STUDY.md')))  # terminology-guard: allow
+        allowed = 'Podman bridge; bridge network; network bridge; internal bridge.\n'  # terminology-guard: allow
+        self.assertEqual(violations('tools/podman_e2e/topology.py', allowed), [])
+        self.assertEqual(violations('docs/guide.md', 'Bridge node\n'), [('docs/guide.md', 1, 'Bridge')])  # terminology-guard: allow
+        self.assertEqual(violations('openspec/specs/cascade-routing/spec.md', 'Мост трафика.\n'), [('openspec/specs/cascade-routing/spec.md', 1, 'Мост')])  # terminology-guard: allow
 
 
 if __name__ == '__main__':

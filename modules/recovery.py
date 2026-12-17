@@ -15,7 +15,18 @@ import sys
 import time
 import tempfile
 
-VALID_OPS = {"provision", "node_add", "update", "channel_switch", "restore"}
+VALID_OPS = {
+    "provision",
+    "node_add",
+    "update",
+    "channel_switch",
+    "restore",
+    "server_routing",
+    "cascade_add",
+    "cascade_remove",
+    "cascade_reapply",
+}
+CASCADE_OPS = ("cascade_add", "cascade_remove", "cascade_reapply")
 OP_ALLOWED_STATES = {
     "provision": {
         "PROVISION_PREPARED", "PROVISION_APPLYING", "PROVISION_VERIFYING",
@@ -25,11 +36,36 @@ OP_ALLOWED_STATES = {
         "NODE_ADD_PREPARED", "NODE_ADD_APPLYING", "NODE_ADD_VERIFYING",
         "NODE_ADD_COMMITTED", "NODE_ADD_ROLLBACK_REQUIRED", "NODE_ADD_ROLLED_BACK",
     },
+    "server_routing": {
+        "SERVER_ROUTING_PREPARED", "SERVER_ROUTING_APPLYING", "SERVER_ROUTING_VERIFYING",
+        "SERVER_ROUTING_COMMITTED", "SERVER_ROUTING_ROLLBACK_REQUIRED", "SERVER_ROUTING_ROLLED_BACK",
+    },
+    "cascade_add": {
+        "CASCADE_ADD_PREPARED", "CASCADE_ADD_APPLYING", "CASCADE_ADD_VERIFYING",
+        "CASCADE_ADD_COMMITTED", "CASCADE_ADD_ROLLBACK_REQUIRED", "CASCADE_ADD_ROLLED_BACK",
+    },
+    "cascade_remove": {
+        "CASCADE_REMOVE_PREPARED", "CASCADE_REMOVE_APPLYING", "CASCADE_REMOVE_VERIFYING",
+        "CASCADE_REMOVE_COMMITTED", "CASCADE_REMOVE_ROLLBACK_REQUIRED", "CASCADE_REMOVE_ROLLED_BACK",
+    },
+    "cascade_reapply": {
+        "CASCADE_REAPPLY_PREPARED", "CASCADE_REAPPLY_APPLYING", "CASCADE_REAPPLY_VERIFYING",
+        "CASCADE_REAPPLY_COMMITTED", "CASCADE_REAPPLY_ROLLBACK_REQUIRED", "CASCADE_REAPPLY_ROLLED_BACK",
+    },
     "update": {"PREPARED", "APPLYING", "VERIFYING", "COMMITTED", "ROLLBACK_REQUIRED", "ROLLED_BACK"},
     "restore": {"PREPARED", "APPLYING", "VERIFYING", "COMMITTED", "ROLLBACK_REQUIRED", "ROLLED_BACK"},
     "channel_switch": {"PREPARED", "APPLYING", "VERIFYING", "COMMITTED", "ROLLBACK_REQUIRED", "ROLLED_BACK"},
 }
 VALID_STATES = {st for states in OP_ALLOWED_STATES.values() for st in states}
+TERMINAL_STATES = {
+    "PROVISION_COMMITTED", "PROVISION_ROLLED_BACK",
+    "NODE_ADD_COMMITTED", "NODE_ADD_ROLLED_BACK",
+    "SERVER_ROUTING_COMMITTED", "SERVER_ROUTING_ROLLED_BACK",
+    "CASCADE_ADD_COMMITTED", "CASCADE_ADD_ROLLED_BACK",
+    "CASCADE_REMOVE_COMMITTED", "CASCADE_REMOVE_ROLLED_BACK",
+    "CASCADE_REAPPLY_COMMITTED", "CASCADE_REAPPLY_ROLLED_BACK",
+    "COMMITTED", "ROLLED_BACK",
+}
 
 
 class JournalValidationError(Exception):
@@ -80,7 +116,7 @@ def validate_journal(journal_data):
     else:
         raise JournalValidationError(f"Invalid timestamp in journal: {ts}")
 
-    if op in ("provision", "node_add") and "entities" in journal_data:
+    if op in ("provision", "node_add", *CASCADE_OPS) and "entities" in journal_data:
         entities = journal_data["entities"]
         if not isinstance(entities, (dict, list)):
             raise JournalValidationError("Provisioning entities must be a list or a legacy object")
@@ -129,12 +165,82 @@ def validate_journal(journal_data):
         if not isinstance(snapshot_dir, str) or not snapshot_dir.startswith("/"):
             raise JournalValidationError(f"Missing absolute recovery snapshot path for state {state}")
 
+    if op == "server_routing":
+        if state in {
+            "SERVER_ROUTING_PREPARED",
+            "SERVER_ROUTING_APPLYING",
+            "SERVER_ROUTING_VERIFYING",
+            "SERVER_ROUTING_ROLLBACK_REQUIRED",
+        }:
+            snapshot_dir = journal_data.get("snapshot_dir")
+            if not isinstance(snapshot_dir, str) or not snapshot_dir.startswith("/"):
+                raise JournalValidationError(f"Missing absolute recovery snapshot path for state {state}")
+        for field in ("node_uuid", "profile_uuid"):
+            if field in journal_data:
+                val = journal_data[field]
+                if not isinstance(val, str) or not val.strip():
+                    raise JournalValidationError(f"Invalid {field} in server_routing journal")
+        if "is_local" in journal_data and not isinstance(journal_data["is_local"], bool):
+            raise JournalValidationError("Invalid is_local flag in server_routing journal")
+        if "rollback_sides" in journal_data:
+            sides = journal_data["rollback_sides"]
+            if not isinstance(sides, dict):
+                raise JournalValidationError("rollback_sides must be an object")
+            for side_key in ("node", "api"):
+                if side_key in sides and sides[side_key] not in {"ROLLED_BACK", "PENDING", "INCOMPLETE"}:
+                    raise JournalValidationError(f"Invalid rollback_sides[{side_key}] status: {sides[side_key]!r}")
+
+    if op in CASCADE_OPS:
+        prefix = op.upper()
+        if state in {
+            f"{prefix}_PREPARED",
+            f"{prefix}_APPLYING",
+            f"{prefix}_VERIFYING",
+            f"{prefix}_ROLLBACK_REQUIRED",
+        }:
+            snapshot_dir = journal_data.get("snapshot_dir")
+            if not isinstance(snapshot_dir, str) or not snapshot_dir.startswith("/"):
+                raise JournalValidationError(f"Missing absolute recovery snapshot path for state {state}")
+        for field in ("cascade_id", "entry_node_uuid", "exit_node_uuid"):
+            if field in journal_data:
+                val = journal_data[field]
+                if not isinstance(val, str) or not val.strip():
+                    raise JournalValidationError(f"Invalid {field} in {op} journal")
+        if "rollback_sides" in journal_data:
+            sides = journal_data["rollback_sides"]
+            if not isinstance(sides, dict):
+                raise JournalValidationError("rollback_sides must be an object")
+            for side_key in ("api", "state", "node"):
+                if side_key in sides and sides[side_key] not in {"ROLLED_BACK", "PENDING", "INCOMPLETE"}:
+                    raise JournalValidationError(f"Invalid rollback_sides[{side_key}] status: {sides[side_key]!r}")
+
     if "transaction_id" in journal_data:
         tid = journal_data["transaction_id"]
         if not isinstance(tid, str) or not tid.strip():
             raise JournalValidationError(f"Invalid transaction_id in journal: {tid}")
 
     return True
+
+
+def is_journal_incomplete(journal_path):
+    """Return `(incomplete, journal_data, reason)` without masking unreadable journals."""
+    path = Path(journal_path)
+    if not os.path.lexists(path):
+        return False, None, ""
+    if os.path.islink(path):
+        return True, None, f"Recovery journal is a symlink: {path}"
+    try:
+        data = load_journal_file(str(path))
+        validate_journal(data)
+    except Exception as exc:
+        return True, None, f"Recovery journal at {path} is unreadable or invalid ({type(exc).__name__})"
+    state = data.get("state", "")
+    if state in TERMINAL_STATES:
+        sides = data.get("rollback_sides")
+        if isinstance(sides, dict) and any(v != "ROLLED_BACK" for v in sides.values()):
+            return True, data, f"Incomplete {data.get('op')} rollback_sides in state {state}"
+        return False, data, ""
+    return True, data, f"Incomplete {data.get('op')} transaction in state {state}"
 
 
 def write_journal_atomically(journal_path, journal_data):
@@ -167,54 +273,104 @@ def write_journal_atomically(journal_path, journal_data):
 
 
 ROLLBACK_SIDES = ("ROLLED_BACK", "INCOMPLETE")
+SERVER_ROUTING_ROLLBACK_SIDES = ("ROLLED_BACK", "PENDING", "INCOMPLETE")
 
 
-def record_rollback_sides(journal_path, node_status, api_status):
-    """Record both compensation sides and refuse to call a one-sided result rolled back.
-
-    The Panel API rollback writes this journal itself and finalizes it as
-    ROLLED_BACK; the Node restore is a separate server whose verdict arrives
-    afterwards. Writing both outcomes here is what keeps the later, failing side
-    from being hidden behind the earlier side's success: the transaction reaches
-    ROLLED_BACK only when both sides are, and otherwise keeps the recovery record
-    with the side that is still open.
-    """
-    for label, value in (("Node", node_status), ("Panel API", api_status)):
-        if value not in ROLLBACK_SIDES:
-            raise JournalValidationError(f"Invalid {label} rollback status: {value}")
-
+def record_rollback_sides(journal_path, node_status, api_status, *, state_status=None):
+    """Record multi-side compensation outcomes without hiding an incomplete side behind a green one."""
     data = load_journal_file(journal_path)
     validate_journal(data)
     op = data["op"]
-    if op not in ("provision", "node_add"):
+    if op not in ("provision", "node_add", "server_routing", *CASCADE_OPS):
         raise JournalValidationError(f"Refusing a rollback outcome for operation: {op}")
-    if data["state"] in ("PROVISION_COMMITTED", "NODE_ADD_COMMITTED"):
+    if api_status not in ROLLBACK_SIDES:
+        raise JournalValidationError(f"Invalid Panel API rollback status: {api_status}")
+    committed_states = {
+        "PROVISION_COMMITTED",
+        "NODE_ADD_COMMITTED",
+        "SERVER_ROUTING_COMMITTED",
+        "CASCADE_ADD_COMMITTED",
+        "CASCADE_REMOVE_COMMITTED",
+        "CASCADE_REAPPLY_COMMITTED",
+    }
+    if data["state"] in committed_states:
         raise JournalValidationError("Refusing to rewrite a committed transaction as a rollback")
+
+    if op in CASCADE_OPS:
+        eff_state = state_status if state_status is not None else node_status
+        if eff_state not in SERVER_ROUTING_ROLLBACK_SIDES:
+            raise JournalValidationError(f"Invalid state rollback status: {eff_state}")
+        sides = {"api": api_status, "state": eff_state}
+        if state_status is not None and node_status is not None:
+            if node_status not in SERVER_ROUTING_ROLLBACK_SIDES:
+                raise JournalValidationError(f"Invalid Node rollback status: {node_status}")
+            sides["node"] = node_status
+        verified = all(v == "ROLLED_BACK" for v in sides.values())
+        data["rollback_sides"] = sides
+        data["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        prefix = op.upper()
+        data["state"] = f"{prefix}_ROLLED_BACK" if verified else f"{prefix}_ROLLBACK_REQUIRED"
+        if verified:
+            data.pop("rollback_errors", None)
+        write_journal_atomically(journal_path, data)
+        return verified
+
+    allowed_node_sides = SERVER_ROUTING_ROLLBACK_SIDES if op == "server_routing" else ROLLBACK_SIDES
+    if node_status not in allowed_node_sides:
+        raise JournalValidationError(f"Invalid Node rollback status: {node_status}")
 
     verified = node_status == "ROLLED_BACK" and api_status == "ROLLED_BACK"
     data["rollback_sides"] = {"node": node_status, "api": api_status}
     data["timestamp"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     if verified:
-        data["state"] = "PROVISION_ROLLED_BACK" if op == "provision" else "NODE_ADD_ROLLED_BACK"
+        if op == "provision":
+            data["state"] = "PROVISION_ROLLED_BACK"
+        elif op == "node_add":
+            data["state"] = "NODE_ADD_ROLLED_BACK"
+        else:
+            data["state"] = "SERVER_ROUTING_ROLLED_BACK"
         data.pop("rollback_errors", None)
     else:
-        data["state"] = "PROVISION_ROLLBACK_REQUIRED" if op == "provision" else "NODE_ADD_ROLLBACK_REQUIRED"
+        if op == "provision":
+            data["state"] = "PROVISION_ROLLBACK_REQUIRED"
+        elif op == "node_add":
+            data["state"] = "NODE_ADD_ROLLBACK_REQUIRED"
+        else:
+            data["state"] = "SERVER_ROUTING_ROLLBACK_REQUIRED"
     write_journal_atomically(journal_path, data)
     return verified
 
 
-def prune_snapshots(recovery_dir, max_snapshots=3, max_bytes=5 * 1024 * 1024 * 1024):
-    """Enforce retention: keep last 3 snapshots and enforce a 5 GB storage ceiling."""
+def prune_snapshots(recovery_dir, max_snapshots=3, max_bytes=5 * 1024 * 1024 * 1024, journal_path=None):
+    """Enforce retention: keep last 3 snapshots and 5 GB ceiling, never deleting active incomplete snapshots."""
     rdir = Path(recovery_dir)
     if not rdir.exists():
         return
 
-    # Find snapshot directories (e.g. update-*, restore-*, pre-channel-switch-*)
+    active_snap = None
+    jpath = Path(journal_path) if journal_path else (rdir / "journal.json")
+    incomplete, jdata, _ = is_journal_incomplete(jpath)
+    if incomplete:
+        if jdata is None:
+            # Corrupt/unreadable journal: keep all recovery snapshots intact.
+            return
+        raw_snap = jdata.get("snapshot_dir")
+        if isinstance(raw_snap, str) and raw_snap:
+            active_snap = Path(raw_snap).resolve()
+
+    # Find snapshot directories (e.g. update-*, restore-*, pre-channel-switch-*, server-routing-*)
     snapshots = []
     for item in rdir.iterdir():
-        if item.is_dir() and (item.name.startswith("update-") or item.name.startswith("restore-") or item.name.startswith("pre-channel-")):
+        if item.is_dir() and (
+            item.name.startswith("update-")
+            or item.name.startswith("restore-")
+            or item.name.startswith("pre-channel-")
+            or item.name.startswith("server-routing-")
+            or item.name.startswith("cascade-")
+        ):
+            if active_snap is not None and item.resolve() == active_snap:
+                continue
             try:
-                # Calculate size
                 size = sum(f.stat().st_size for f in item.rglob("*") if f.is_file())
                 snapshots.append((item.stat().st_mtime, size, item))
             except Exception:

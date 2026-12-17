@@ -17,9 +17,9 @@ from typing import Any, Dict, Iterable, List, Sequence, Tuple
 
 RECOVERY = "recovery"
 
-# The cases that take a role down on purpose — or replay the operator's own
-# lifecycle against an installed host — and require the product to come back.
-# A case that only reads a healthy install is not here.
+# Recovery covers service outages and operator lifecycle changes, including
+# server-routing rollback on AIO and establishing and recovering a two-server
+# Cascade on Multi-Node. A case that only reads a healthy install is not here.
 GROUP_CASES: Dict[str, Dict[str, Tuple[str, ...]]] = {
     RECOVERY: {
         "aio": (
@@ -36,6 +36,7 @@ GROUP_CASES: Dict[str, Dict[str, Tuple[str, ...]]] = {
             "AIO-INTERRUPT",
             "AIO-CHANNEL-DEV",
             "AIO-DOMAIN-CHANGE-NEG",
+            "AIO-SERVER-ROUTING-NEG",
         ),
         "multi-node": (
             "MN-SSH-DOWN",
@@ -45,6 +46,8 @@ GROUP_CASES: Dict[str, Dict[str, Tuple[str, ...]]] = {
             "MN-RESTORE",
             "MN-BACKUP-BAD",
             "NGX-NODE-ACME80",
+            "MN-CASCADE-2SERVER",
+            "MN-CASCADE-2SERVER-NEG",
         ),
     },
 }

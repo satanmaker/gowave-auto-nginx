@@ -521,9 +521,9 @@ recover_boot_provision() {
     local state
     state=$(PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 -c "from modules.recovery import load_journal_file; print(load_journal_file('$JOURNAL_FILE').get('state', ''))")
 
-    if [[ "$state" =~ ^PROVISION_ || "$state" =~ ^NODE_ADD_ ]]; then
-        if [[ "$state" != "PROVISION_COMMITTED" && "$state" != "NODE_ADD_COMMITTED" && "$state" != "PROVISION_ROLLED_BACK" && "$state" != "NODE_ADD_ROLLED_BACK" ]]; then
-            echo "Detected uncommitted provisioning state $state. Waiting for panel health before API rollback..."
+    if [[ "$state" =~ ^PROVISION_ || "$state" =~ ^NODE_ADD_ || "$state" =~ ^SERVER_ROUTING_ ]]; then
+        if [[ "$state" != "PROVISION_COMMITTED" && "$state" != "NODE_ADD_COMMITTED" && "$state" != "SERVER_ROUTING_COMMITTED" && "$state" != "PROVISION_ROLLED_BACK" && "$state" != "NODE_ADD_ROLLED_BACK" && "$state" != "SERVER_ROUTING_ROLLED_BACK" ]]; then
+            echo "Detected uncommitted provisioning/routing state $state. Waiting for panel health before API rollback..."
             # Wait for panel to respond
             for i in {1..30}; do
                 if curl -fsSL -o /dev/null http://127.0.0.1:3000/api/system/health 2>/dev/null; then
@@ -547,9 +547,29 @@ sys.exit(0 if ok else 1)
     fi
 }
 
+require_no_incomplete_journal() {
+    local journal_path="${1:-$JOURNAL_FILE}"
+    if [[ ! -e "$journal_path" && ! -L "$journal_path" ]]; then
+        return 0
+    fi
+    PYTHONPATH="$SCRIPT_DIR${PYTHONPATH:+:$PYTHONPATH}" python3 - "$journal_path" <<'PY'
+import sys
+from modules.recovery import is_journal_incomplete
+
+incomplete, data, reason = is_journal_incomplete(sys.argv[1])
+if incomplete:
+    sys.stderr.write(
+        f"Error: {reason}. Refusing mutation until recovery completes; "
+        "run 'gowave-auto.sh recover --boot-files' or '--boot-provision' (with node access for pending remote routing rollback).\n"
+    )
+    sys.exit(1)
+PY
+}
+
 switch_channel() {
     require_root "gowave-auto.sh channel" || return 1
     acquire_mutation_lock || return 1
+    require_no_incomplete_journal "$JOURNAL_FILE" || return 1
     local target_channel="$1"
     local force="${2:-false}"
     local env_file="$GOWAVE_DIR/.env"

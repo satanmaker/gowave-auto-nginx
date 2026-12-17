@@ -58,7 +58,7 @@ CONTROL_PREFIX_CANDIDATES = ("10.89.0.0/24", "10.90.0.0/24", "10.91.0.0/24", "10
 #     cost a full debugging pass: proxy/freedom getDefaultFinalRule returns
 #     defaultBlockPrivateRule -> geodata.GetPrivateIPMatcher.
 # Candidates are therefore global unicast space, which both guards forward. The
-# data network is created internal, so it is a bridge with a connected route and
+# data network is created internal, so it is an internal bridge with a connected route and
 # no gateway: the node's dial is delivered locally and there is no route by which
 # a packet addressed into the block could leave the workstation, even though the
 # bytes look routable. Each candidate sits next to a documentation block so it is
@@ -83,6 +83,7 @@ NODE_OFFSET = 11
 # This one is an alias of the Node's own interface, added by the case that
 # needs it: the host is one, the records the Panel holds are two.
 SECOND_NODE_OFFSET = 12
+THIRD_NODE_OFFSET = 13
 UNTRUSTED_OFFSET = 44
 
 DNS_PORT = 53
@@ -113,6 +114,7 @@ ACME_CA_BUNDLE_NAME = "acme-trust.pem"
 ECHO_MOUNT = "/fixtures/echo"
 ECHO_HTTP_PORT = 18080
 ECHO_HTTPS_PORT = 18443
+ECHO_UDP_PORT = 443
 ECHO_CERT_NAME = "echo.crt"
 ECHO_KEY_NAME = "echo.key"
 
@@ -136,6 +138,12 @@ NODE_VISION_DOMAIN = "node-vision.testbed.internal"
 # The node name the operator registers the Node under; the Panel reports it
 # back, so the cases match the registered node instead of counting nodes.
 NODE_NODE_NAME = "node-1"
+NODE2_DOMAIN = "node2.testbed.internal"
+NODE2_REALITY_DOMAIN = "node2-reality.testbed.internal"
+NODE2_VISION_DOMAIN = "node2-vision.testbed.internal"
+NODE3_DOMAIN = "node3.testbed.internal"
+NODE3_REALITY_DOMAIN = "node3-reality.testbed.internal"
+NODE3_VISION_DOMAIN = "node3-vision.testbed.internal"
 
 # The product reads the kernel, not a flag, to decide whether it publishes IPv6
 # listeners and mirrors its firewall rules onto ip6tables. A run that has to
@@ -240,8 +248,20 @@ class NetworkPlan:
         return self._address(SECOND_NODE_OFFSET)
 
     @property
+    def third_node_ip(self) -> str:
+        return self._address(THIRD_NODE_OFFSET)
+
+    @property
     def data_node_ip(self) -> str:
         return self._address(NODE_OFFSET, self.data_subnet)
+
+    @property
+    def data_second_node_ip(self) -> str:
+        return self._address(SECOND_NODE_OFFSET, self.data_subnet)
+
+    @property
+    def data_third_node_ip(self) -> str:
+        return self._address(THIRD_NODE_OFFSET, self.data_subnet)
 
     @property
     def untrusted_ip(self) -> str:
@@ -597,6 +617,7 @@ class AioTopology:
             },
             "pre_install": dict(self._clean_facts),
             "pre_install_node": dict(getattr(self, "node_clean_facts", {}) or {}),
+            "panel_version": self.panel_version or "",
         }
 
     def persist_setup(self) -> Path:
@@ -914,6 +935,20 @@ class AioTopology:
                 f"{container} did not keep {IPV6_HOST_ADDRESS}: it reports {addresses}"
             )
 
+    def add_dns_records(self, additions: Dict[str, Dict[str, List[str]]]) -> None:
+        """Merge additional A/AAAA records into the running fixture DNS zone atomically."""
+        if self.dns_dir is None:
+            raise TopologyError("cannot update DNS zone before _start_dns has created it")
+        zone_path = self.dns_dir / DNS_ZONE_NAME
+        current = json.loads(zone_path.read_text(encoding="utf-8") or "{}")
+        records = dict(current.get("records") or {})
+        for domain, rr in additions.items():
+            records[str(domain)] = dict(rr)
+        current["records"] = records
+        tmp_path = zone_path.with_suffix(".tmp")
+        tmp_path.write_text(json.dumps(current, sort_keys=True), encoding="utf-8")
+        os.replace(tmp_path, zone_path)
+
     def _start_echo(self) -> None:
         """The controlled endpoint the data plane has to reach.
 
@@ -955,6 +990,7 @@ class AioTopology:
                 "python3", ECHO_FIXTURE_SCRIPT,
                 "--http-port", str(ECHO_HTTP_PORT),
                 "--https-port", str(ECHO_HTTPS_PORT),
+                "--udp-port", str(ECHO_UDP_PORT),
                 "--control", f"{ECHO_MOUNT}/control.json",
                 "--log", f"{ECHO_MOUNT}/requests.jsonl",
                 "--cert", f"{CA_MOUNT}/{ECHO_CERT_NAME}",
@@ -1550,6 +1586,7 @@ class MultiNodeTopology(AioTopology):
         hosts = super().engine_hosts()
         for domain in self.node_domains():
             hosts[domain] = str(self.plan.node_ip)
+        hosts.update(getattr(self, "_cascade_engine_hosts", {}))
         return hosts
 
     def subscription_domains(self) -> Dict[str, Set[str]]:
@@ -1977,6 +2014,34 @@ class MultiNodeTopology(AioTopology):
             "panel_key_fingerprint": self._key_fingerprint(public_key),
         }
 
+    def start_cascade_node(
+        self, container: str, address: str, data_address: str, domains: Sequence[str],
+    ) -> Dict[str, Any]:
+        """Start a clean Cascade remote node host on both control and data subnets, pin SSH, and register DNS."""
+        info = self.start_secondary_node(container, address, domains)
+        self.podman.network_connect(container, self.data_network, ip=data_address)
+        trust = self.pin_secondary_trust(container, address)
+        self.add_dns_records({str(domain): {"A": [address]} for domain in domains})
+        extra_hosts = getattr(self, "_cascade_engine_hosts", None)
+        if extra_hosts is None:
+            extra_hosts = {}
+            self._cascade_engine_hosts = extra_hosts
+        for domain in domains:
+            extra_hosts[str(domain)] = str(address)
+        if self._engine_image:
+            lines = "".join(f"{address} {domain}\n" for domain in domains)
+            self.podman.exec(
+                self.engine_client_name,
+                ["bash", "-c", "cat >> /etc/hosts"],
+                input_text=lines,
+                timeout=30,
+            )
+        info.update({
+            "data_address": data_address,
+            "trust": trust,
+        })
+        return info
+
     @staticmethod
     def _key_fingerprint(public_key: str) -> str:
         """The SHA256 fingerprint of an OpenSSH public key, computed without a key file."""
@@ -2173,6 +2238,15 @@ class PanelOnlyTopology(MultiNodeTopology):
     def reinstall(self) -> InstallOutcome:
         return self._install("panel-only-reinstall")
 
+    def echo_allow_sources(self) -> List[str]:
+        """Authorize Panel + all up to 3 remote Cascade node data-plane egress IPs."""
+        return [
+            str(self.plan.data_target_ip),
+            str(self.plan.data_node_ip),
+            str(self.plan.data_second_node_ip),
+            str(self.plan.data_third_node_ip),
+        ]
+
     def evidence(self, outcome: Optional[InstallOutcome] = None) -> Dict[str, Any]:
         record = super().evidence(outcome)
         record["installation_mode"] = "panel-only"
@@ -2260,6 +2334,7 @@ def adopt_topology(podman: Any, record: Dict[str, Any]) -> AioTopology:
         "admin_email": str(record["admin_email"]),
         "plan": plan,
         "egress_resolvers": [str(entry) for entry in record["egress_resolvers"]],
+        "panel_version": str(record.get("panel_version") or "").strip() or None,
     }
     if kind == "aio":
         host: AioTopology = AioTopology(podman, **shared)
