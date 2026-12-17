@@ -112,6 +112,15 @@ class GoWaveClient:
         _log("provision_user", username, squad_uuid)
         return "short-stub"
 
+    def get_user_by_username(self, username):
+        return {
+            "id": 1,
+            "username": username,
+            "status": "ACTIVE",
+            "shortUuid": "short-stub",
+            "activeInternalSquads": [],
+        }
+
     def attach_squad_to_user(self, username, squad_uuid):
         _log("attach_squad_to_user", username, squad_uuid)
         return os.environ.get("STUB_ATTACH", "True") != "None"
@@ -703,6 +712,7 @@ class TestInstallProvisioning(unittest.TestCase):
         document = json.loads(state)
         self.assertEqual(document["installationMode"], "all-in-one")
         self.assertEqual(document["schemaVersion"], 2)
+        self.assertEqual(document["defaultUserId"], 1)
         self.assertEqual(document["squadUuid"], "squad-stub")
         self.assertEqual([node["name"] for node in document["nodes"]], ["local-node"])
 
@@ -711,6 +721,17 @@ class TestInstallProvisioning(unittest.TestCase):
         self.assertEqual(finished.returncode, 0, finished.stderr)
         document = json.loads(state)
         self.assertEqual(document["nodes"][0]["hostUuids"], ["host-stub"])
+
+    def test_a_fresh_cascade_plan_creates_default_user_without_the_broad_squad(self):
+        finished, calls, state, _credentials = self.run_install_heredoc("all-in-one", env="GOWAVE_CASCADE_PLANNED=1 ")
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        user_calls = [call for call in calls if call["name"] == "provision_user"]
+        self.assertEqual(user_calls[0]["args"], ["'default-user'", "None"])
+        self.assertEqual(json.loads(state)["defaultUserId"], 1)
+        plain, plain_calls, _state, _credentials = self.run_install_heredoc("all-in-one")
+        self.assertEqual(plain.returncode, 0, plain.stderr)
+        plain_user = [call for call in plain_calls if call["name"] == "provision_user"]
+        self.assertEqual(plain_user[0]["args"], ["'default-user'", "'squad-stub'"])
         self.assertEqual(
             [call["name"] for call in calls if call["name"] == "provision_hosts_known"],
             [],
@@ -791,7 +812,7 @@ class TestInstallProvisioning(unittest.TestCase):
 
 
 class TestNodeSquadProvisioning(unittest.TestCase):
-    def run_node_add(self, state_document, squad, name="node-1"):
+    def run_node_add(self, state_document, squad, name="node-1", env=""):
         body = _heredoc_after(NODE_ADD_HEREDOC_MARKER)
         with tempfile.TemporaryDirectory() as tmpdir:
             root = Path(tmpdir)
@@ -805,7 +826,7 @@ class TestNodeSquadProvisioning(unittest.TestCase):
             journal = root / "journal.json"
             log = root / "calls.jsonl"
             command = (
-                f'CALL_LOG={shlex.quote(str(log))} STUB_SQUAD={shlex.quote(squad)} '
+                f'CALL_LOG={shlex.quote(str(log))} STUB_SQUAD={shlex.quote(squad)} {env}'
                 f'python3 {shlex.quote(str(script))} '
                 f'{_quote(script_dir, name, "203.0.113.10", "w1.example.com", "w1-cdn.example.com", "3002", "admin", journal, state, "")} '
                 f"3<<<'admin-password'"
@@ -891,6 +912,16 @@ class TestNodeSquadProvisioning(unittest.TestCase):
         self.assertEqual(entry["country"], "DE", "a run that asked nothing keeps the confirmed country")
         self.assertEqual([call["args"] for call in calls if call["name"] == "provision_hosts_country"],
                          [["'DE'"]], "the relabelled records carry the country the entry already held")
+
+    def test_a_fresh_cascade_plan_does_not_attach_the_broad_squad_to_default_user(self):
+        finished, calls, _state = self.run_node_add(
+            {"schemaVersion": 2, "installationMode": "panel-only", "nodes": []},
+            "squad-new",
+            env="GOWAVE_CASCADE_PLANNED=1 ",
+        )
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertEqual([call for call in calls if call["name"] == "attach_squad_to_user"], [])
+        self.assertEqual(len([call for call in calls if call["name"] == "provision_hosts"]), 1)
 
     def test_an_already_assigned_user_does_not_stop_the_node(self):
         # An All-in-One node add finds the user already holding the squad, so the

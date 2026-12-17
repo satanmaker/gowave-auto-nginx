@@ -338,7 +338,14 @@ printf 'NON_TTY_COUNT=%s\\n' "$GOWAVE_PLAN_CASCADE_COUNT"
         self.assertIn("NON_TTY_COUNT=0", res_nt.stdout)
 
         # 2. Interactive prompts (forced): local-node Entry prints non-blocking warning + default cascade+direct-exit + summary + pure-API apply
-        script_int = f"""
+        with tempfile.TemporaryDirectory() as tmp:
+            state_p = Path(tmp) / "state.json"
+            state_p.write_text(json.dumps({
+                "defaultUserId": 7,
+                "localNodeUuid": "uuid-local-entry",
+                "nodes": [{"uuid": "uuid-remote-exit", "name": "nl.example.com", "nodeDomain": "nl.example.com"}],
+            }), encoding="utf-8")
+            script_int = f"""
 set -Eeuo pipefail
 source "{REPO_ROOT}/modules/wizard.sh"
 GOWAVE_WIZARD_LANG="en"
@@ -353,35 +360,35 @@ GOWAVE_PLAN_NODE_COUNT=1
 GOWAVE_PLAN_NODE_NAMES=("nl.example.com")
 GOWAVE_PLAN_NODE_REALITY=("nl-rel.example.com")
 GOWAVE_PLAN_NODE_SERVER_ROUTING=("off")
-STATE_FILE="{REPO_ROOT}/nonexistent-state.json"
+STATE_FILE="{state_p}"
 mock_cascade() {{ printf 'APPLIED:%s\\n' "$*"; }}
 GOWAVE_CASCADE_APPLY_CMD=mock_cascade
 wizard_collect_cascades
 wizard_cascade_summary
 wizard_apply_cascades
 """
-        # Answers: y (enable), 1 (local-node Entry), 1 (node-1 Exit), "" (default cascade+direct-exit)
-        res_def = subprocess.run(
-            ["bash", "-c", script_int],
-            input="y\n1\n1\n\n",
-            cwd=str(REPO_ROOT),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertEqual(res_def.returncode, 0, res_def.stderr)
-        self.assertIn("Warning: Local Entry node selected", res_def.stdout)
-        self.assertIn("composition=cascade+direct-exit, direct_entry=no, direct_exit=yes, entry_routing=RU", res_def.stdout)
-        self.assertIn("Effective route permissions (cascade-1): Cascade, direct Exit (node-1)", res_def.stdout)
-        self.assertIn("APPLIED:add --entry", res_def.stdout)
-        self.assertNotIn("--ssh-", res_def.stdout)
+            # Answers: y (enable), 1 (local-node Entry), 1 (node-1 Exit), "" (default cascade+direct-exit)
+            res_def = subprocess.run(
+                ["bash", "-c", script_int],
+                input="y\n1\n1\n\n",
+                cwd=str(REPO_ROOT),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(res_def.returncode, 0, res_def.stderr)
+            self.assertIn("Warning: Local Entry node selected", res_def.stdout)
+            self.assertIn("composition=cascade+direct-exit, direct_entry=no, direct_exit=yes, entry_routing=RU", res_def.stdout)
+            self.assertIn("Effective route permissions (cascade-1): Cascade, direct Exit (node-1)", res_def.stdout)
+            self.assertIn("APPLIED:add --entry", res_def.stdout)
+            self.assertIn("--default-user-id 7", res_def.stdout)
+            self.assertNotIn("--ssh-", res_def.stdout)
 
-        # 3. Custom composition chooses direct_entry=yes and direct_exit=no independently
-        with tempfile.TemporaryDirectory() as tmp:
-            state_p = Path(tmp) / "state.json"
+            # 3. Custom composition chooses direct_entry=yes and direct_exit=no independently
             state_p.write_text(
                 json.dumps({
                     "localNodeUuid": "uuid-local-entry",
+                    "defaultUserId": 42,
                     "nodes": [{"uuid": "uuid-remote-exit", "name": "nl-1", "nodeDomain": "nl.example.com"}],
                 }),
                 encoding="utf-8",
@@ -415,9 +422,41 @@ wizard_apply_cascades
             self.assertEqual(res_c.returncode, 0, res_c.stderr)
             self.assertIn("Effective route permissions (cascade-1): Cascade, direct Entry (local-node)", res_c.stdout)
             self.assertIn(
-                "APPLIED:add --entry uuid-local-entry --exit uuid-remote-exit --id cascade-1 --composition custom --direct-entry --no-direct-exit --yes",
+                "APPLIED:add --entry uuid-local-entry --exit uuid-remote-exit --id cascade-1 --composition custom --direct-entry --no-direct-exit --default-user-id 42 --yes",
                 res_c.stdout,
             )
+
+            # 4. Missing or malformed default user ID refuses before invoking cascade add
+            for bad_state in ({}, {"defaultUserId": None}, {"defaultUserId": "7"}, {"defaultUserId": 0}, {"defaultUserId": True}):
+                state_p.write_text(json.dumps(bad_state), encoding="utf-8")
+                script_bad = f"""
+set -Eeuo pipefail
+source "{REPO_ROOT}/modules/wizard.sh"
+GOWAVE_WIZARD_LANG="en"
+GOWAVE_WIZARD_FORCE_CASCADE_PROMPTS=1
+GOWAVE_PLAN_VARIANT="multi-node"
+GOWAVE_PLAN_PANEL_NAME="panel.example.com"
+GOWAVE_PLAN_SERVER_ROUTING_PRESET="off"
+GOWAVE_PLAN_NODE_COUNT=1
+GOWAVE_PLAN_NODE_NAMES=("nl.example.com")
+GOWAVE_PLAN_NODE_SERVER_ROUTING=("off")
+STATE_FILE="{state_p}"
+mock_cascade() {{ printf 'APPLIED:%s\\n' "$*"; }}
+GOWAVE_CASCADE_APPLY_CMD=mock_cascade
+wizard_collect_cascades
+wizard_apply_cascades
+"""
+                res_bad = subprocess.run(
+                    ["bash", "-c", script_bad],
+                    input="y\n1\n1\n3\ny\nn\n",
+                    cwd=str(REPO_ROOT),
+                    capture_output=True,
+                    text=True,
+                    check=False,
+                )
+                self.assertNotEqual(res_bad.returncode, 0, bad_state)
+                self.assertNotIn("APPLIED:", res_bad.stdout, bad_state)
+                self.assertIn("defaultUserId", res_bad.stderr, bad_state)
 
 
 class TestCascadeBackupRestore(unittest.TestCase):
