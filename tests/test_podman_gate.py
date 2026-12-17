@@ -839,9 +839,18 @@ class TestPodmanGateContract(unittest.TestCase):
         doc1 = copy.deepcopy(self.document)
         for step in self.direct_job(doc1, "All-in-One Lifecycle and Recovery Acceptance")["steps"]:
             if str(step.get("uses") or "").startswith("actions/download-artifact"):
-                step["with"]["pattern"] = "podman-aio-debian-12-${{ github.run_id }}-${{ github.run_attempt }}"
+                step["with"]["pattern"] = "podman-aio-debian-12-${{ github.run_id }}"
         problems1 = self.problems(document=doc1)
         self.assertTrue(any("does not match all distributions" in p for p in problems1), problems1)
+
+        # An attempt-scoped pattern must be refused: a partial rerun reuses the
+        # artifacts the first attempt uploaded
+        doc1b = copy.deepcopy(self.document)
+        for step in self.direct_job(doc1b, "All-in-One Lifecycle and Recovery Acceptance")["steps"]:
+            if str(step.get("uses") or "").startswith("actions/download-artifact"):
+                step["with"]["pattern"] = "podman-aio-*-${{ github.run_id }}-${{ github.run_attempt }}"
+        problems1b = self.problems(document=doc1b)
+        self.assertTrue(any("run_id alone" in p for p in problems1b), problems1b)
 
         # continue-on-error on recovery audit steps must be refused
         doc2 = copy.deepcopy(self.document)

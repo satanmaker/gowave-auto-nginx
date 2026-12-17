@@ -64,6 +64,22 @@ class TestIndependentAcceptanceWorkflows(unittest.TestCase):
         downloads = [step for step in steps if step.get("uses") == "actions/download-artifact@v4"]
         self.assertEqual(len(downloads), 1)
         self.assertEqual(uploads[0]["with"]["name"], downloads[0]["with"]["name"])
+        self.assertNotIn("run_attempt", uploads[0]["with"]["name"])
+        self.assertIs(uploads[0]["with"].get("overwrite"), True)
+        action_uploads = [step for step in steps if step.get("uses") == "actions/upload-artifact@v4"]
+        self.assertEqual(len(action_uploads), 1)
+        self.assertNotIn("run_attempt", action_uploads[0]["with"]["name"])
+        self.assertIs(action_uploads[0]["with"].get("overwrite"), True)
+        for job_id in ("aio-recovery-required", "multi-node-recovery-required"):
+            with self.subTest(job=job_id):
+                audit_downloads = [
+                    step for step in workflow["jobs"][job_id]["steps"]
+                    if step.get("uses") == "actions/download-artifact@v4"
+                ]
+                self.assertEqual(len(audit_downloads), 1)
+                pattern = audit_downloads[0]["with"]["pattern"]
+                self.assertIn("${{ github.run_id }}", pattern)
+                self.assertNotIn("run_attempt", pattern)
         commands = [step["run"] for step in steps if "-m tools.run_podman_e2e" in step.get("run", "")]
         self.assertEqual(len(commands), 2)
         for command in commands:

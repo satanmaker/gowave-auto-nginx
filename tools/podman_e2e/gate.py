@@ -227,13 +227,19 @@ def run_text(job: Dict[str, Any], root: Path = REPO_ROOT) -> str:
     )
 
 
+def upload_step(job: Dict[str, Any], root: Path = REPO_ROOT) -> Optional[Dict[str, Any]]:
+    """The actions/upload-artifact step of a job, when present."""
+    for step in resolved_steps(job, root=root):
+        if str(step.get("uses") or "").startswith("actions/upload-artifact"):
+            return step
+    return None
+
+
 def upload_name(job: Dict[str, Any], root: Path = REPO_ROOT) -> str:
     """The name the job uploads its artifacts under, when it uploads any."""
-    for step in resolved_steps(job, root=root):
-        when = (step or {}).get("with") or {}
-        if str(step.get("uses") or "").startswith("actions/upload-artifact"):
-            return str(when.get("name") or "")
-    return ""
+    step = upload_step(job, root=root)
+    when = (step or {}).get("with") or {}
+    return str(when.get("name") or "")
 
 
 def download_step(job: Dict[str, Any], root: Path = REPO_ROOT) -> Optional[Dict[str, Any]]:
@@ -366,15 +372,25 @@ def contract_problems(
                 or cell.get("continue-on-error")):
             problems.append(f"{name!r} must run all four distributions without masking failures")
         cell_text = run_text(cell, root=root)
-        uploaded = upload_name(cell, root=root)
+        upload = upload_step(cell, root=root)
+        upload_with = (upload or {}).get("with") or {}
+        uploaded = str(upload_with.get("name") or "")
         dist_selected = (
             f"--distribution '{distribution}'" in cell_text
             or f'--distribution "{distribution}"' in cell_text
             or f"--distribution {distribution}" in cell_text
         )
         if (not dist_selected
-                or distribution not in uploaded or "${{ github.run_attempt }}" not in uploaded):
-            problems.append(f"{name!r} must select and identify each distribution in its artifacts")
+                or distribution not in uploaded
+                or "${{ github.run_id }}" not in uploaded
+                or "${{ github.run_attempt }}" in uploaded):
+            problems.append(
+                f"{name!r} must select and identify each distribution in rerun-stable artifacts"
+            )
+        if upload_with.get("overwrite") is not True:
+            problems.append(
+                f"{name!r} must overwrite its artifact so a rerun replaces the same run artifact"
+            )
 
     matrix_names = [str(check.get("name") or "") for check in matrix_checks]
     for name in sorted(set(available) - set(matrix_names)):
@@ -704,16 +720,16 @@ def _recovery_audit_check_problems(
             problems.append(
                 f"{name!r} must download artifacts matching {prefix}*, got {pattern!r}"
             )
-        if "${{ github.run_id }}" not in pattern or "${{ github.run_attempt }}" not in pattern:
+        if "${{ github.run_id }}" not in pattern or "${{ github.run_attempt }}" in pattern:
             problems.append(
-                f"{name!r} must scope downloaded artifacts to run_id and run_attempt"
+                f"{name!r} must scope downloaded artifacts to run_id alone so a partial rerun reuses them"
             )
         if prefix and pattern:
             unmatched_distros = [
                 distro
                 for distro in sorted(target_image.DISTRIBUTIONS)
                 if not fnmatch.fnmatchcase(
-                    f"{prefix}{distro}-${{{{ github.run_id }}}}-${{{{ github.run_attempt }}}}",
+                    f"{prefix}{distro}-${{{{ github.run_id }}}}",
                     pattern,
                 )
             ]
