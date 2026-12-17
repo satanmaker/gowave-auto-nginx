@@ -718,6 +718,42 @@ Cascade or changing its route label:
    still works. If verification fails, restore the recorded memberships, profiles and state from
    the snapshot; do not report the recovery as successful before the traffic check.
 
+### Mandatory fresh-Cascade probe
+
+A fresh install that includes a Cascade passes `cascade add --default-user-id`: the wizard
+verifies the route with a real client before recording the Cascade as committed. The probe needs
+separately supplied, checksum-pinned client binaries and a controlled receiver; it never uses the
+server core or downloads anything at probe time.
+
+- Put executable `Xray 26.11.9` and `Mihomo 1.19.34` at `/opt/gowave-auto-nginx-probe/xray` and
+  `/opt/gowave-auto-nginx-probe/mihomo` (or set `GOWAVE_PROBE_XRAY_BIN` and
+  `GOWAVE_PROBE_MIHOMO_BIN`). Executable checksums `e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d`
+  (Xray) and `0a68807c7c93963bb66d07717fe0f3ac3945b422b525f8a1e19438d278d7ae11` (Mihomo) on
+  `x86_64`, and `c2d1e66a130556d32089adcf38202fcb6f9027e41fb456cc2cda9a5fabdc093a` (Xray) and
+  `022da41e03ce70641a2f50c485b4f69ade8f1c7aeeece2cf1ec45c614a029441` (Mihomo) on `aarch64`, plus
+  the reported versions are verified before any mutation.
+- Set `GOWAVE_PROBE_RECEIVER_HOST` to a non-loopback controlled receiver (not the entry dial name)
+  and `GOWAVE_PROBE_RECEIVER_TCP_PORT`/`GOWAVE_PROBE_RECEIVER_UDP_PORT` when they are not 443.
+  Its TCP endpoint answers `GET /gowave-probe/<nonce>` with JSON carrying the received `path` and
+  observed `source_ip`; its UDP endpoint echoes a marked payload as JSON carrying `marker` and
+  `source_ip` (the repository's `tests/fixtures/echo_server.py` implements this contract). The
+  receiver must be reachable from the Panel host.
+- Set `GOWAVE_PROBE_EXPECTED_EGRESS` to the exit node's observed egress address, or a JSON object
+  mapping exit UUID, name, address or dial name to its address. `GOWAVE_PROBE_PANEL_URL` overrides
+  the `https://<panelDomain>` subscription base; `GOWAVE_PROBE_CA_FILE` anchors a private CA.
+- Every request is bounded to 5 seconds, with at most two attempts and 180 seconds for the whole
+  check; while the node restarts its core after the profile push, transport-level failures retry
+  for up to a 45-second readiness window (semantic mismatches and negative-label deliveries are
+  never retried). Positive delivery must be accompanied by an increase in the Trunk service user's
+  `userTraffic.usedTrafficBytes` read from the Panel API; HY2 requires the marked UDP payload and
+  its reply, not only an opened QUIC session. Direct Host records, an unknown or foreign route
+  label and computed profiles are checked separately.
+- A wrong path or a delivered negative label is a route failure; a missing client, unreachable
+  receiver, malformed subscription or absent Trunk counter is a probe-unavailable result. In both
+  cases the wizard does not declare the Cascade working: a started `cascade add` is compensated
+  from its journal, and `cascade status` reports `unknown` rather than `in-sync` when membership
+  cannot be confirmed.
+
 ### Panel releases versus channels
 
 Use the **Panel's own update interface** for Panel release upgrades. This installer provisions

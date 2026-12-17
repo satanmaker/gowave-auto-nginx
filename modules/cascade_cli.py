@@ -48,6 +48,7 @@ from modules.cascade import (
     trunk_service_squad_name,
     trunk_service_username,
 )
+from modules import cascade_live_probe
 from modules.recovery import (
     load_journal_file,
     prune_snapshots,
@@ -533,7 +534,9 @@ def _capture_panel_before(client, profile_uuids: list[str], extra_squad_uuids: l
 def _restore_transaction_tx_entities(client, before_snap: dict, *, profiles_touched: list[str]) -> bool:
     """Restore recorded Panel entities from `client` journal tracking + captured profile snapshots."""
     ok = True
-    tx = getattr(client, "_transaction_entities", None)
+    tx = getattr(client, "transaction_entities", None)
+    if not isinstance(tx, list):
+        tx = getattr(client, "_transaction_entities", None)
     if isinstance(tx, list):
         for ent in reversed(tx):
             etype = ent.get("type")
@@ -803,6 +806,22 @@ def execute_cascade_add(
         extra_trunk_users=[(trunk_service_username(exit_meta["uuid"]),
                             _existing_group_uuid(client, trunk_service_squad_name(exit_meta["name"])))],
     )
+    probe_config = None
+    if default_user_id is not None and live_probe_runner is None:
+        probe_context = {
+            "id": cascade_id,
+            "entry_node": {"uuid": entry_meta["uuid"], "name": entry_meta["name"]},
+            "exit_node": {
+                "uuid": exit_meta["uuid"],
+                "name": exit_meta["name"],
+                "address": exit_meta.get("address") or "",
+            },
+            "trunk": {"exit_dial_address": dial_addr},
+        }
+        try:
+            probe_config = cascade_live_probe.preflight_probe(state, probe_context, client)
+        except cascade_live_probe.CascadeLiveProbeError as exc:
+            raise CascadeCliRuntimeError(f"Cascade probe unavailable before activation: {exc}") from exc
     try:
         route_id = allocate_vless_route_id(
             entry_meta["uuid"],
@@ -1062,6 +1081,10 @@ def execute_cascade_add(
         if live_probe_runner is not None:
             try:
                 live_probe_runner(client, new_entry, compiled_cfg)
+            except cascade_live_probe.ProbeUnavailable as exc:
+                raise CascadeCliRuntimeError(f"Cascade probe unavailable: {exc}") from exc
+            except cascade_live_probe.ProbeRouteFailure as exc:
+                raise CascadeCliRuntimeError(f"Cascade route probe failed: {exc}") from exc
             except Exception as exc:
                 msg = str(exc)
                 if "geosite" in msg.lower() or "geoip" in msg.lower() or ".dat" in msg.lower():
@@ -1070,6 +1093,13 @@ def execute_cascade_add(
                         f"Run `gowave-auto.sh node reapply {entry_meta['name']}` first."
                     ) from exc
                 raise
+        elif default_user_id is not None:
+            try:
+                cascade_live_probe.run_probe(client, next_state, new_entry, probe_config)
+            except cascade_live_probe.ProbeUnavailable as exc:
+                raise CascadeCliRuntimeError(f"Cascade probe unavailable: {exc}") from exc
+            except cascade_live_probe.ProbeRouteFailure as exc:
+                raise CascadeCliRuntimeError(f"Cascade route probe failed: {exc}") from exc
 
         atomic_write_state(next_state, state_path=str(state_path))
         j_base["state"] = "CASCADE_ADD_COMMITTED"
