@@ -497,6 +497,15 @@ requirements:
         jobs:
           - Static Lint & Contracts
           - Suite Nonroot
+      - scenario: Recovery audit requires routing and Cascade recovery cases
+        tests:
+          - tests.test_podman_groups.TestGroupDefinitions
+          - tests.test_podman_gate.TestPodmanGateContract
+          - tests.test_ci_workflows.TestIndependentAcceptanceWorkflows
+        jobs:
+          - All-in-One Lifecycle and Recovery Acceptance
+          - Multi-Node Lifecycle and Recovery Acceptance
+          - Suite Nonroot
 
   - requirement: Pre-push and pull-request acceptance gate
     scenarios:
@@ -528,6 +537,24 @@ requirements:
         jobs:
           - All-in-One Podman Acceptance
           - Static Lint & Contracts
+          - Suite Nonroot
+      - scenario: Panel-only budget leaves time for evidence publication
+        tests:
+          - tests.test_podman_matrix.TestProtocolMatrix
+          - tests.test_podman_matrix.TestMatrixCatalog
+          - tests.test_podman_gate.TestPodmanGateContract
+          - tests.test_podman_docs.TestPodmanE2EDocumentation
+        jobs:
+          - Panel-only Podman Acceptance
+          - Static Lint & Contracts
+          - Suite Nonroot
+      - scenario: Cascade case ceiling does not mask an incomplete run
+        tests:
+          - tests.test_podman_runner.TestPodmanRunnerContract
+          - tests.test_podman_cascade.TestPodmanCascade
+        jobs:
+          - Panel-only Podman Acceptance
+          - Multi-Node Podman Acceptance
           - Suite Nonroot
 
   - requirement: Harness ceilings never decide a product verdict
@@ -956,6 +983,22 @@ requirements:
         tests:
           - tests.test_podman_cascade.TestPodmanCascade
         jobs: [Panel-only Podman Acceptance, Multi-Node Podman Acceptance]
+
+  - requirement: Runtime-mode acceptance probes are shipped with the harness
+    scenarios:
+      - scenario: An isolated runtime layout can execute the probes
+        tests:
+          - tests.test_podman_runtime_distribution.TestRuntimeMount
+        jobs:
+          - All-in-One Podman Acceptance
+          - Multi-Node Podman Acceptance
+          - Panel-only Podman Acceptance
+          - Suite Nonroot
+      - scenario: Missing support file is detected before container acceptance
+        tests:
+          - tests.test_podman_runtime_distribution.TestRuntimeMount
+        jobs:
+          - Suite Nonroot
 
 cases_by_requirement:
   - requirement: Trustworthy result and diagnostics
