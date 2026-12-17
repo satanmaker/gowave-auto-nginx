@@ -52,9 +52,10 @@ jobs:
       - name: Upload the tested installer candidate
         uses: actions/upload-artifact@v4
         with:
-          name: installer-runtime-${{ github.run_id }}-${{ github.run_attempt }}
+          name: installer-runtime-${{ github.run_id }}
           path: ${{ runner.temp }}/installer-runtime/
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
 
       # Every cell pulls the same digest-pinned bases, and concurrent anonymous
@@ -199,7 +200,7 @@ jobs:
       - name: Download All-in-One matrix artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: podman-aio-*-${{ github.run_id }}-${{ github.run_attempt }}
+          pattern: podman-aio-*-${{ github.run_id }}
           path: downloaded-artifacts
           merge-multiple: false
 
@@ -231,7 +232,7 @@ jobs:
       - name: Download Multi-Node matrix artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: podman-multi-node-*-${{ github.run_id }}-${{ github.run_attempt }}
+          pattern: podman-multi-node-*-${{ github.run_id }}
           path: downloaded-artifacts
           merge-multiple: false
 
