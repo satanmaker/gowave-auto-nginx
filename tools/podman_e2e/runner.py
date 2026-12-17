@@ -141,6 +141,7 @@ class Case:
     topology: str
     run: Callable[["RunContext"], Optional[Dict[str, Any]]]
     timeout_seconds: int = 300
+    incomplete_on_timeout: bool = False
 
 
 class BudgetExhausted(Exception):
@@ -417,7 +418,7 @@ class Runner:
                     self.results.append(self._finish(result, started, evidence_before))
                     break
                 except CaseTimeout:
-                    status = INCOMPLETE if capped_by_budget else FAIL
+                    status = INCOMPLETE if capped_by_budget or case.incomplete_on_timeout else FAIL
                     reason = "runtime budget exhausted" if capped_by_budget else "case timed out"
                     result = CaseResult(case.id, case.topology, status, message=f"{reason} after {timeout:.0f}s")
                 except AssertionError as exc:

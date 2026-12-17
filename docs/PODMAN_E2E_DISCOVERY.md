@@ -142,7 +142,7 @@ sudo python3 -m tools.run_podman_e2e --topology aio --distribution ubuntu-24.04
 
 **Deadlines.** One `runtime_budget_seconds` per topology, applied per runner and
 never raised by the runner itself: `aio` 3600 s, `multi-node` 6300 s and
-`panel-only` 2700 s. `runtime_budget.pre_push_total_seconds` is 10500 s and
+`panel-only` 3600 s. The Panel-only job allows 75 minutes, leaving 900 s outside the cell budget for setup, cleanup and evidence upload. `runtime_budget.pre_push_total_seconds` is 10500 s and
 `runtime_budget.pr_total_seconds` is 7200 s. `--budget-seconds` may only
 tighten a deadline, never raise it past the declared value, and a suite that
 reaches its deadline reports what it did not reach as `INCOMPLETE` instead of a

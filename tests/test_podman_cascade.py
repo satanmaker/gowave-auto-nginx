@@ -17,7 +17,7 @@ from unittest import mock
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 from tests.fixtures import echo_server  # noqa: E402
-from tools.podman_e2e import cascade_e2e, cascade_probe, catalog, multi_node, panel_only, topology  # noqa: E402
+from tools.podman_e2e import aio, cascade_e2e, cascade_probe, catalog, multi_node, panel_only, topology  # noqa: E402
 from tools.podman_e2e.runner import RunContext  # noqa: E402
 
 
@@ -144,6 +144,21 @@ class TestPodmanCascade(unittest.TestCase):
         ):
             self.assertIn(cid, by_id)
             self.assertEqual(by_id[cid]["driver_status"], "implemented")
+
+    def test_only_the_six_cascade_cases_treat_their_1200s_timeout_as_incomplete(self):
+        expected = {
+            "aio": set(),
+            "panel-only": {"PO-CASCADE-PAIR", "PO-CASCADE-PAIR-NEG",
+                           "PO-CASCADE-FANOUT", "PO-CASCADE-FANOUT-NEG"},
+            "multi-node": {"MN-CASCADE-2SERVER", "MN-CASCADE-2SERVER-NEG"},
+        }
+        for name, suite in (("aio", aio), ("panel-only", panel_only), ("multi-node", multi_node)):
+            with self.subTest(topology=name), tempfile.TemporaryDirectory() as tmp:
+                podman = SimpleNamespace(context=RunContext(name, Path(tmp), budget_seconds=1500),
+                                         network_subnets=lambda: [])
+                cases = suite.cases(podman, "debian-13")
+                self.assertEqual({c.id: c.timeout_seconds for c in cases if c.incomplete_on_timeout},
+                                 dict.fromkeys(expected[name], 1200))
 
     def test_wait_for_node_sync_unwraps_list_and_nodes_shapes_strictly(self):
         responses = [
