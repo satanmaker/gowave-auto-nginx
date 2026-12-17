@@ -35,6 +35,7 @@ from modules.cascade import (
     CascadePrerequisiteError,
     allocate_vless_route_id,
     apply_cascade_hosts_and_squad,
+    cascade_squad_name,
     check_entry_standard_policy_ready,
     cleanup_trunk_service_if_unreferenced,
     compile_entry_cascade_profile,
@@ -44,6 +45,8 @@ from modules.cascade import (
     remove_cascade_hosts_and_retire_route,
     resolve_composition_flags,
     resolve_exit_reality_inbound,
+    trunk_service_squad_name,
+    trunk_service_username,
 )
 from modules.recovery import (
     load_journal_file,
@@ -189,9 +192,17 @@ def parse_cascade_args(argv: list[str]) -> dict:
                 raise CascadeCliUsageError(f"--route-id must be between 1 and 65535, got {rid}")
             opts["route_id"] = rid
             i += 1 if "=" in tok else 2
+        elif tok == "--default-user-id" or tok.startswith("--default-user-id="):
+            if subcmd != "add" or opts.get("default_user_id") or opts["squad"]:
+                raise CascadeCliUsageError("--default-user-id is only allowed once on 'cascade add' and cannot be combined with --squad")
+            value = tok.split("=", 1)[1] if "=" in tok else _require_option_value(rest, i, "--default-user-id")
+            if not value.isascii() or not value.isdecimal() or value.startswith("0") or len(value) > 19:
+                raise CascadeCliUsageError("--default-user-id must be a positive decimal Panel user ID")
+            opts["default_user_id"] = int(value)
+            i += 1 if "=" in tok else 2
         elif tok == "--squad" or tok.startswith("--squad="):
-            if subcmd != "add":
-                raise CascadeCliUsageError("--squad is only supported on 'cascade add'")
+            if subcmd != "add" or opts.get("default_user_id"):
+                raise CascadeCliUsageError("--squad is only supported on 'cascade add' without --default-user-id")
             opts["squad"] = tok.split("=", 1)[1] if "=" in tok else _require_option_value(rest, i, "--squad")
             i += 1 if "=" in tok else 2
         elif tok.startswith("-"):
@@ -586,15 +597,132 @@ def _default_convergence_check(client, entry_uuid: str, exit_uuid: str, entry_pr
             raise CascadeCliRuntimeError(f"Step 6 convergence failed: Trunk user {uname!r} is missing or inactive")
 
 
-def _active_member_ids_for_squad(users: list[dict], squad_uuid: str) -> list[str]:
-    ids = []
-    for u in users or []:
-        if not isinstance(u, dict) or u.get("status") != "ACTIVE" or u.get("id") is None:
-            continue
-        sqs = {str(s.get("uuid") if isinstance(s, dict) else s) for s in (u.get("activeInternalSquads") or [])}
-        if squad_uuid in sqs:
-            ids.append(str(int(u["id"])))
+class MembershipUnknown(CascadeCliRuntimeError):
+    """Raised when Panel membership cannot be confirmed by a consistent snapshot."""
+
+
+def _normalize_user_record(user) -> dict:
+    if not isinstance(user, dict):
+        raise MembershipUnknown("Panel returned a malformed user record")
+    uid = user.get("id")
+    username = user.get("username")
+    status = user.get("status")
+    squads = user.get("activeInternalSquads")
+    if type(uid) is not int or uid <= 0:
+        raise MembershipUnknown("Panel user record has no positive numeric id")
+    if not isinstance(username, str) or not username or not isinstance(status, str) or not status:
+        raise MembershipUnknown("Panel user record has no username or status")
+    if not isinstance(squads, list):
+        raise MembershipUnknown(f"Panel user {username!r} has no activeInternalSquads list")
+    groups = []
+    for item in squads:
+        if not isinstance(item, dict) or not isinstance(item.get("uuid"), str) or not item["uuid"]:
+            raise MembershipUnknown(f"Panel user {username!r} carries an unidentifiable squad entry")
+        groups.append(item["uuid"])
+    return {"id": uid, "username": username, "status": status, "groups": sorted(set(groups))}
+
+
+def _verified_users_snapshot(client) -> list[dict]:
+    """Build one normalized user snapshot, requiring list and exact reads to agree."""
+    listed = client.list_users()
+    if not isinstance(listed, list):
+        raise MembershipUnknown("Panel returned no user list")
+    verified = []
+    seen_ids = set()
+    seen_names = set()
+    for raw in listed:
+        rec = _normalize_user_record(raw)
+        if rec["id"] in seen_ids or rec["username"] in seen_names:
+            raise MembershipUnknown("Panel user list holds duplicate identities")
+        seen_ids.add(rec["id"])
+        seen_names.add(rec["username"])
+        detail = client.get_user_by_username(rec["username"])
+        drec = _normalize_user_record(detail)
+        if (drec["id"], drec["username"], drec["status"], drec["groups"]) != (
+            rec["id"], rec["username"], rec["status"], rec["groups"]
+        ):
+            raise MembershipUnknown(f"Panel list and exact read disagree for {rec['username']!r}")
+        canonical = dict(detail)
+        canonical["activeInternalSquads"] = [{"uuid": group} for group in drec["groups"]]
+        canonical["id"] = drec["id"]
+        canonical["username"] = drec["username"]
+        canonical["status"] = drec["status"]
+        canonical["_groups"] = list(drec["groups"])
+        verified.append(canonical)
+    return verified
+
+
+def _verified_member_ids(verified_users: list[dict], squad_uuid: str) -> list[str]:
+    ids = [
+        str(u["id"])
+        for u in verified_users
+        if u.get("status") == "ACTIVE" and squad_uuid in (u.get("_groups") or [])
+    ]
     return sorted(set(ids), key=int)
+
+
+def _assert_isolated_roles(
+    verified_users: list[dict],
+    cascades: dict,
+    *,
+    default_user_id: int | None = None,
+    extra_client_squads=(),
+    extra_trunk_squads=(),
+    extra_trunk_users=(),
+) -> None:
+    """Refuse mixed client/Trunk roles from the verified snapshot."""
+    client_squads = {
+        str(c["client_squad_uuid"]) for c in cascades.values() if c.get("client_squad_uuid")
+    }
+    client_squads.update(str(s) for s in extra_client_squads if s)
+    trunk_squads = set()
+    trunk_owner = {}
+    for cdata in cascades.values():
+        trunk = cdata.get("trunk") or {}
+        sq = str(trunk.get("service_squad_uuid") or "")
+        un = str(trunk.get("service_user_name") or "")
+        uid = str(trunk.get("service_user_uuid") or "")
+        if sq:
+            trunk_squads.add(sq)
+        if sq and un:
+            trunk_owner[("name", un)] = sq
+        if sq and uid:
+            trunk_owner[("id", uid)] = sq
+    trunk_squads.update(str(s) for s in extra_trunk_squads if s)
+    for name, sq in extra_trunk_users:
+        if name and sq:
+            trunk_owner[("name", str(name))] = str(sq)
+    for u in verified_users:
+        groups = set(u.get("_groups") or [])
+        own = trunk_owner.get(("name", u["username"])) or trunk_owner.get(("id", str(u["id"])))
+        if own is not None:
+            if groups != {own} or groups & client_squads:
+                raise MembershipUnknown(
+                    f"Trunk service user {u['username']!r} holds conflicting squads {sorted(groups)}"
+                )
+        elif groups & trunk_squads:
+            raise MembershipUnknown(
+                f"User {u['username']!r} holds Trunk service squad membership {sorted(groups & trunk_squads)}"
+            )
+    if default_user_id is not None:
+        matches = [u for u in verified_users if u["id"] == default_user_id]
+        if len(matches) != 1 or matches[0]["username"] != "default-user" or matches[0]["status"] != "ACTIVE":
+            raise MembershipUnknown("Could not verify the active default-user with the expected Panel ID")
+        if set(matches[0]["_groups"]) & trunk_squads:
+            raise MembershipUnknown("default-user belongs to a Cascade Trunk squad")
+
+
+def _tx_entities(client) -> list:
+    return getattr(client, "transaction_entities", getattr(client, "_transaction_entities", []))
+
+
+def _existing_group_uuid(client, name: str) -> str | None:
+    match = next(
+        (s for s in client.list_internal_squads()
+         if isinstance(s, dict) and s.get("name") == name and isinstance(s.get("uuid"), str) and s["uuid"]),
+        None,
+    )
+    return str(match["uuid"]) if match else None
 
 
 def execute_cascade_add(
@@ -657,7 +785,24 @@ def execute_cascade_add(
         raise CascadeCliRuntimeError(str(exc)) from exc
 
     all_hosts = client.list_hosts()
-    all_users = client.list_users()
+    all_users = _verified_users_snapshot(client)
+    default_user_id = opts.get("default_user_id")
+    default_groups = None
+    if default_user_id is not None:
+        default_matches = [u for u in all_users if u["id"] == default_user_id]
+        if (len(default_matches) != 1 or default_matches[0]["username"] != "default-user"
+                or default_matches[0]["status"] != "ACTIVE"):
+            raise MembershipUnknown("Could not verify the active default-user with the expected Panel ID")
+        default_groups = set(default_matches[0]["_groups"])
+    _assert_isolated_roles(
+        all_users,
+        cascades,
+        default_user_id=default_user_id,
+        extra_client_squads=[sq for sq in (_existing_group_uuid(client, cascade_squad_name(cascade_id)),) if sq],
+        extra_trunk_squads=[sq for sq in (_existing_group_uuid(client, trunk_service_squad_name(exit_meta["name"])),) if sq],
+        extra_trunk_users=[(trunk_service_username(exit_meta["uuid"]),
+                            _existing_group_uuid(client, trunk_service_squad_name(exit_meta["name"])))],
+    )
     try:
         route_id = allocate_vless_route_id(
             entry_meta["uuid"],
@@ -749,21 +894,44 @@ def execute_cascade_add(
         )
         hosts_published = True
 
-        # Optional `--squad` attachment: add Cascade squad to existing members holding `--squad` (never silently replace existing direct memberships).
-        if opts.get("squad"):
+        if default_user_id is not None:
+            pre_grant_users = _verified_users_snapshot(client)
+            _assert_isolated_roles(
+                pre_grant_users,
+                cascades,
+                default_user_id=default_user_id,
+                extra_client_squads=[host_apply["client_squad_uuid"]],
+                extra_trunk_squads=[trunk_svc["service_squad_uuid"]],
+                extra_trunk_users=[(trunk_svc["username"], trunk_svc["service_squad_uuid"])],
+            )
+            pre_default = next(u for u in pre_grant_users if u["id"] == default_user_id)
+            if set(pre_default["_groups"]) != default_groups:
+                raise MembershipUnknown("default-user memberships changed before Cascade grant")
+            if trunk_svc["service_squad_uuid"] in default_groups:
+                raise MembershipUnknown("default-user belongs to the Cascade Trunk squad")
+            expected_groups = default_groups | {host_apply["client_squad_uuid"]}
+            if expected_groups != default_groups:
+                user_key = str(default_user_id)
+                client._record_transaction_entity("user", user_key, "updated", {"activeInternalSquads": sorted(default_groups)})
+                j_base["entities"] = _tx_entities(client)
+                write_journal_atomically(str(journal_path), j_base)
+                client.request("PATCH", f"/api/users/{user_key}", {"activeInternalSquads": sorted(expected_groups)})
+        elif opts.get("squad"):
             target_sq_sel = str(opts["squad"]).strip()
             all_sq = client.list_internal_squads()
             matched_sq = next((s for s in all_sq if s.get("uuid") == target_sq_sel or s.get("name") == target_sq_sel), None)
             if matched_sq is None:
                 raise CascadeCliRuntimeError(f"Squad {target_sq_sel!r} was not found on the Panel")
             ref_sq_uuid = str(matched_sq["uuid"])
-            for usr in client.list_users():
-                if not isinstance(usr, dict) or usr.get("status") != "ACTIVE":
+            for usr in _verified_users_snapshot(client):
+                if usr.get("status") != "ACTIVE":
                     continue
-                cur_sqs = [str(s.get("uuid") if isinstance(s, dict) else s) for s in (usr.get("activeInternalSquads") or []) if s]
+                cur_sqs = list(usr.get("_groups") or [])
                 if ref_sq_uuid in cur_sqs and host_apply["client_squad_uuid"] not in cur_sqs:
                     u_id = str(usr.get("uuid") or usr.get("id"))
-                    client._record_transaction_entity("user", u_id, "updated", {"activeInternalSquads": list(cur_sqs)})
+                    client._record_transaction_entity("user", u_id, "updated", {"activeInternalSquads": cur_sqs})
+                    j_base["entities"] = _tx_entities(client)
+                    write_journal_atomically(str(journal_path), j_base)
                     client.request("PATCH", f"/api/users/{u_id}", {"activeInternalSquads": [*cur_sqs, host_apply["client_squad_uuid"]]})
 
         raw_inb = exit_reality_inb.get("rawInbound") if isinstance(exit_reality_inb.get("rawInbound"), dict) else exit_reality_inb
@@ -773,9 +941,9 @@ def execute_cascade_add(
         short_id = ((real_set.get("shortIds") or [None])[0]) or ""
 
         compiled_at = _utc_now()
-        live_users = client.list_users()
+        live_users = _verified_users_snapshot(client)
         live_hosts = client.list_hosts()
-        member_ids = _active_member_ids_for_squad(live_users, host_apply["client_squad_uuid"])
+        member_ids = _verified_member_ids(live_users, host_apply["client_squad_uuid"])
 
         new_entry = {
             "id": cascade_id,
@@ -817,6 +985,16 @@ def execute_cascade_add(
         next_cascades = dict(cascades)
         next_cascades[cascade_id] = new_entry
         next_state["cascades"] = next_cascades
+
+        _assert_isolated_roles(live_users, next_cascades, default_user_id=default_user_id)
+        if default_user_id is not None:
+            final_default = [u for u in live_users if u["id"] == default_user_id]
+            if (len(final_default) != 1 or set(final_default[0]["_groups"]) != expected_groups
+                    or str(default_user_id) not in member_ids):
+                raise MembershipUnknown("Panel did not confirm the exact default-user Cascade grant")
+            trunk_id = str(new_entry["trunk"]["service_user_uuid"])
+            if trunk_id in member_ids:
+                raise MembershipUnknown("Trunk service user resolved inside the client squad")
 
         trunk_vless_uuids = {
             cid: (
@@ -992,7 +1170,7 @@ def execute_cascade_remove(
         sr_policy = get_node_server_routing(next_state, entry_uuid) or normalize_server_routing_policy({"preset": "off"})
         geo_cron = check_entry_standard_policy_ready(entry_prof["config"], sr_policy, entry_name=target["entry_node"]["name"])
 
-        live_users = client.list_users()
+        live_users = _verified_users_snapshot(client)
         live_hosts = client.list_hosts()
         trunk_vless_uuids = {
             cid: lookup_trunk_service_vless_uuid(client, cdata["trunk"]["service_user_name"])
@@ -1023,7 +1201,7 @@ def execute_cascade_remove(
             exit_prof = client.get_config_profile(exit_profile_uuid)
             exit_inbounds = client.list_profile_inbounds(exit_profile_uuid)
             exit_sr_policy = get_node_server_routing(next_state, exit_uuid) or normalize_server_routing_policy({"preset": "off"})
-            live_users_after = client.list_users()
+            live_users_after = _verified_users_snapshot(client)
             compiled_exit_cfg = compile_entry_cascade_profile(
                 exit_prof["config"],
                 exit_uuid,
@@ -1122,6 +1300,8 @@ def execute_cascade_reapply(
     )
 
     client = client_factory() if client_factory is not None else _build_api_client(Path(credentials_path))
+    live_users = _verified_users_snapshot(client)
+    _assert_isolated_roles(live_users, cascades)
     rec_dir = Path(recovery_dir)
     snap_dir = rec_dir / f"cascade-reapply-{int(time.time())}-{os.getpid()}"
     snap_dir.mkdir(parents=True, exist_ok=True)
@@ -1149,7 +1329,6 @@ def execute_cascade_reapply(
 
         next_state = copy.deepcopy(state)
         next_cascades = dict(cascades)
-        live_users = client.list_users()
         live_hosts = client.list_hosts()
         exit_inb_cache: dict[str, dict] = {}
         entry_meta_cache: dict[str, dict] = {}
@@ -1190,7 +1369,7 @@ def execute_cascade_reapply(
 
                 trunk_vless_uuids[cid] = lookup_trunk_service_vless_uuid(client, cdata["trunk"]["service_user_name"])
                 cdata["profile_compiled_at"] = _utc_now()
-                cdata["compiled_member_ids"] = _active_member_ids_for_squad(live_users, cdata["client_squad_uuid"])
+                cdata["compiled_member_ids"] = _verified_member_ids(live_users, cdata["client_squad_uuid"])
 
             compiled_cfg = compile_entry_cascade_profile(
                 entry_prof["config"],
@@ -1294,8 +1473,10 @@ def execute_cascade_status(
     if cascades:
         try:
             client = client_factory() if client_factory is not None else _build_api_client(Path(credentials_path))
-            live_users = client.list_users()
+            live_users = _verified_users_snapshot(client)
+            _assert_isolated_roles(live_users, cascades)
         except Exception as exc:
+            live_users = None
             live_error = str(exc)
 
     rows = []
@@ -1308,17 +1489,32 @@ def execute_cascade_status(
         compiled_at = str(cdata.get("profile_compiled_at") or "")
         drift = None
         if live_users is not None:
-            current_ids = _active_member_ids_for_squad(live_users, cdata["client_squad_uuid"])
+            current_ids = _verified_member_ids(live_users, cdata["client_squad_uuid"])
             added = sorted(set(current_ids) - set(compiled_ids), key=int)
             removed = sorted(set(compiled_ids) - set(current_ids), key=int)
             in_sync = (not added and not removed)
+            access_absent = in_sync and not current_ids
+            if not in_sync:
+                hint = f"Run `gowave-auto.sh cascade reapply {cid}` to apply Panel membership changes"
+            elif access_absent:
+                hint = (
+                    f"No active client holds Cascade access; assign the client squad of {cid!r} "
+                    "to the intended user in Panel, then run `gowave-auto.sh cascade reapply "
+                    f"{cid}`"
+                )
+            else:
+                hint = ""
             drift = {
+                "known": True,
                 "in_sync": in_sync,
+                "access_absent": access_absent,
                 "live_member_ids": current_ids,
                 "pending_added_members": added,
                 "pending_removed_members": removed,
-                "action_hint": "" if in_sync else f"Run `gowave-auto.sh cascade reapply {cid}` to apply Panel membership changes",
+                "action_hint": hint,
             }
+        elif not live_error:
+            live_error = "Panel membership could not be confirmed"
         rows.append({
             "id": cid,
             "entry": f"{cdata['entry_node']['name']} ({e_uuid})",
@@ -1354,10 +1550,14 @@ def _format_status_text(report: dict) -> str:
     lines = [f"Active Cascades ({len(rows)}):"]
     for row in rows:
         sync = row.get("membership_sync")
-        sync_label = "unknown (Panel unreachable)"
+        sync_label = "unknown (Panel membership not confirmed)"
         if isinstance(sync, dict):
-            if sync["in_sync"]:
-                sync_label = "in-sync"
+            if not sync.get("known", True):
+                sync_label = "unknown (Panel membership not confirmed)"
+            elif sync["in_sync"]:
+                sync_label = (
+                    f"no-access -> {sync['action_hint']}" if sync.get("access_absent") else "in-sync"
+                )
             else:
                 sync_label = (
                     f"DRIFT (+{sync['pending_added_members']} -{sync['pending_removed_members']}) -> "

@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 133 | 590 | 4546 |
+| `nonroot` | 133 | 590 | 4554 |
 | `integration` | 9 | 18 | 168 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **151** | **632** | **4814** |
+| **total** | **151** | **632** | **4822** |
 
 ## nonroot
 
@@ -98,10 +98,10 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestCascadeRecovery` | 1 | 307 | — (no docstring; methods: `test_cascade_journal_ops_validation_and_multiside_rollback`) |
-| `TestCascadeCLI` | 1 | 349 | — (no docstring; methods: `test_parser_rejects_ssh_and_bypass_flags_and_accepts_independent_custom`) |
-| `TestCascadeTransactions` | 1 | 384 | — (no docstring; methods: `test_add_reapply_status_drift_revocation_and_refcounted_remove_plus_fault_rollback`) |
-| `TestCascadeLifecycleGuards` | 4 | 568 | — (no docstring; methods: `test_node_remove_repeat_install_node_add_guards_reapply_and_domain_change_propagation`,… |
+| `TestCascadeRecovery` | 1 | 309 | — (no docstring; methods: `test_cascade_journal_ops_validation_and_multiside_rollback`) |
+| `TestCascadeCLI` | 2 | 351 | — (no docstring; methods: `test_parser_rejects_ssh_and_bypass_flags_and_accepts_independent_custom`,… |
+| `TestCascadeTransactions` | 8 | 405 | — (no docstring; methods: `test_add_reapply_status_drift_revocation_and_refcounted_remove_plus_fault_rollback`,… |
+| `TestCascadeLifecycleGuards` | 4 | 901 | — (no docstring; methods: `test_node_remove_repeat_install_node_add_guards_reapply_and_domain_change_propagation`,… |
 
 ### `tests/test_cascade_wizard_backup.py` — Contract tests for Cascade Setup Wizard, secret-free drafts, and Format v1 backup/restore (Tasks 6.1-6.3).
 
@@ -109,7 +109,7 @@ there is no need to grep `tests/` to learn what a class covers.
 | --- | ---: | ---: | --- |
 | `TestCascadeDeploymentDraft` | 3 | 164 | — (no docstring; methods: `test_legacy_plan_digest_unchanged_without_cascades`, `test_cascade_draft_roundtrip_and_secret_bipartite_validation`,… |
 | `TestCascadeWizard` | 1 | 322 | — (no docstring; methods: `test_wizard_cascade_prompts_local_entry_warning_custom_and_non_terminal_guard`) |
-| `TestCascadeBackupRestore` | 2 | 423 | — (no docstring; methods: `test_compatible_panel_restore_and_retired_route_merge`,… |
+| `TestCascadeBackupRestore` | 2 | 462 | — (no docstring; methods: `test_compatible_panel_restore_and_retired_route_merge`,… |
 
 ### `tests/test_ci_isolation.py` — Suite nonroot: normal CI cannot reach a live VPS and needs no live credential.
 
@@ -223,18 +223,18 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestInstallArgumentContract` | 5 | 201 | — (no docstring; methods: `test_default_mode_is_all_in_one`, `test_panel_only_flag_is_accepted_in_either_position`,… |
-| `TestPanelOnlyNginxRendering` | 6 | 267 | → `test_a_selected_www_alias_redirects_to_the_apex`: The alias is one certificate and one redirect, not a second site. |
-| `TestInstallSourceContract` | 5 | 366 | → `test_install_records_the_owned_names_before_issuing_certificates`: A run that dies mid-issuance still leaves the selection it made. |
-| `TestInstallProvisioning` | 8 | 636 | → `test_the_confirmed_country_reaches_the_node_record_not_its_name`: The Panel draws the flag from `countryCode`; the name stays plain. |
-| `TestNodeSquadProvisioning` | 7 | 793 | → `test_a_name_with_a_space_is_registered_as_typed`: The wizard accepts any non-blank name; the registration must too. |
-| `TestLocalNodeOrder` | 6 | 562 | The local node asks its country, then its name, and neither answer aborts. |
-| `TestLocalNodeStepOrder` | 2 | 1239 | The local node takes the same order, with the Panel's own address. |
-| `TestSquadReuse` | 1 | 950 | — (no docstring; methods: `test_the_second_node_reuses_the_squad_without_a_duplicate_post`) |
-| `TestPanelOnlyHealthAndStatus` | 3 | 972 | — (no docstring; methods: `test_health_is_healthy_without_a_local_node`, `test_a_silent_node_in_a_node_mode_is_unhealthy`,… |
-| `TestRootPrecondition` | 5 | 1132 | A mutating subcommand refuses a non-root caller before the first change. |
-| `TestNodeRollbackArgumentContract` | 1 | 1082 | `node rollback`/`node remove` refuse a bad target before any ssh. |
-| `TestRouterRefusesUnknownInput` | 3 | 1046 | An unmatched word in a routed arm is a usage error, not a silent success. |
+| `TestInstallArgumentContract` | 5 | 210 | — (no docstring; methods: `test_default_mode_is_all_in_one`, `test_panel_only_flag_is_accepted_in_either_position`,… |
+| `TestPanelOnlyNginxRendering` | 6 | 276 | → `test_a_selected_www_alias_redirects_to_the_apex`: The alias is one certificate and one redirect, not a second site. |
+| `TestInstallSourceContract` | 5 | 375 | → `test_install_records_the_owned_names_before_issuing_certificates`: A run that dies mid-issuance still leaves the selection it made. |
+| `TestInstallProvisioning` | 8 | 645 | → `test_the_confirmed_country_reaches_the_node_record_not_its_name`: The Panel draws the flag from `countryCode`; the name stays plain. |
+| `TestNodeSquadProvisioning` | 7 | 803 | → `test_a_name_with_a_space_is_registered_as_typed`: The wizard accepts any non-blank name; the registration must too. |
+| `TestLocalNodeOrder` | 6 | 571 | The local node asks its country, then its name, and neither answer aborts. |
+| `TestLocalNodeStepOrder` | 2 | 1249 | The local node takes the same order, with the Panel's own address. |
+| `TestSquadReuse` | 1 | 960 | — (no docstring; methods: `test_the_second_node_reuses_the_squad_without_a_duplicate_post`) |
+| `TestPanelOnlyHealthAndStatus` | 3 | 982 | — (no docstring; methods: `test_health_is_healthy_without_a_local_node`, `test_a_silent_node_in_a_node_mode_is_unhealthy`,… |
+| `TestRootPrecondition` | 5 | 1142 | A mutating subcommand refuses a non-root caller before the first change. |
+| `TestNodeRollbackArgumentContract` | 1 | 1092 | `node rollback`/`node remove` refuse a bad target before any ssh. |
+| `TestRouterRefusesUnknownInput` | 3 | 1056 | An unmatched word in a routed arm is a usage error, not a silent success. |
 
 ### `tests/test_install_order.py` — Suite nonroot: the role policy is in force before anything starts a listener.
 

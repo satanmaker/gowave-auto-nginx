@@ -1185,6 +1185,7 @@ if mode == "panel-only":
     # the credentials the operator needs to reach the Panel. The first node add
     # creates the profile, the inbounds, the squad, and the host records.
     short_uuid = client.provision_user("default-user", None)
+    default_user = client.get_user_by_username("default-user") or {}
     token_info = client.ensure_api_token(
         existing_token=stored_credentials(credentials_path).get("SCOPED_API_TOKEN", "")
     )
@@ -1216,6 +1217,7 @@ if mode == "panel-only":
         "realityDomain": reality_domain,
         "congestionControl": existing_cc,
         "defaultUserShortUuid": short_uuid,
+        "defaultUserId": default_user.get("id") if default_user.get("shortUuid") == short_uuid else None,
         "nodes": [],
     })
     atomic_write_state(state, state_path)
@@ -1285,6 +1287,7 @@ journal["entities"] = client.transaction_entities
 write_journal_atomically(journal_path, journal)
 
 short_uuid = client.provision_user("default-user", squad_uuid)
+default_user = client.get_user_by_username("default-user") or {}
 token_info = client.ensure_api_token(
     existing_token=stored_credentials(credentials_path).get("SCOPED_API_TOKEN", "")
 )
@@ -1341,6 +1344,7 @@ state.update({
     "profileUuid": profile_uuid,
     "squadUuid": squad_uuid,
     "defaultUserShortUuid": short_uuid,
+    "defaultUserId": default_user.get("id") if default_user.get("shortUuid") == short_uuid else None,
     "hysteria2": hysteria2_record,
     "nodes": [local_node_entry],
 })

@@ -1649,9 +1649,20 @@ PY
 }
 
 wizard_apply_cascades() {
-    local i cid ent ext comp d_entry d_exit entry_sel exit_sel
+    local i cid ent ext comp d_entry d_exit entry_sel exit_sel default_user_id
     local -a cmd=()
     (( ${GOWAVE_PLAN_CASCADE_COUNT:-0} == 0 )) && return 0
+    default_user_id=$(python3 - "${STATE_FILE:-/var/lib/gowave-auto-nginx/state.json}" <<'PY'
+import json
+import sys
+
+with open(sys.argv[1], encoding="utf-8") as state_file:
+    user_id = json.load(state_file).get("defaultUserId")
+if type(user_id) is not int or user_id <= 0:
+    sys.exit("Missing or invalid defaultUserId in installer state")
+print(user_id)
+PY
+    ) || return 1
     printf '%s\n' "$(tf wizard.cascade.applying "$GOWAVE_PLAN_CASCADE_COUNT")"
     for ((i = 0; i < GOWAVE_PLAN_CASCADE_COUNT; i++)); do
         cid="${GOWAVE_PLAN_CASCADE_IDS[$i]}"
@@ -1685,7 +1696,7 @@ wizard_apply_cascades() {
                 cmd+=(--no-direct-exit)
             fi
         fi
-        cmd+=(--yes)
+        cmd+=(--default-user-id "$default_user_id" --yes)
         if ! "${cmd[@]}"; then
             printf '%s\n' "$(tf wizard.cascade.apply_failed "$cid")" >&2
             return 1

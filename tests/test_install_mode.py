@@ -112,6 +112,15 @@ class GoWaveClient:
         _log("provision_user", username, squad_uuid)
         return "short-stub"
 
+    def get_user_by_username(self, username):
+        return {
+            "id": 1,
+            "username": username,
+            "status": "ACTIVE",
+            "shortUuid": "short-stub",
+            "activeInternalSquads": [],
+        }
+
     def attach_squad_to_user(self, username, squad_uuid):
         _log("attach_squad_to_user", username, squad_uuid)
         return os.environ.get("STUB_ATTACH", "True") != "None"
@@ -703,6 +712,7 @@ class TestInstallProvisioning(unittest.TestCase):
         document = json.loads(state)
         self.assertEqual(document["installationMode"], "all-in-one")
         self.assertEqual(document["schemaVersion"], 2)
+        self.assertEqual(document["defaultUserId"], 1)
         self.assertEqual(document["squadUuid"], "squad-stub")
         self.assertEqual([node["name"] for node in document["nodes"]], ["local-node"])
 

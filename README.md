@@ -700,6 +700,24 @@ inspects the node-level geographic whitelist preset and custom routing rules doc
 Cascade tunnels and retired route marks without modifying Panel or node state. Combine these with
 the Panel UI and a real client connection after every meaningful change.
 
+### Repair a v0.4.0 Cascade without `default-user` access
+
+A Cascade created by an installer v0.4.0 wizard can have published Hosts and a Trunk outbound but
+no allow rule for `default-user`: `compiled_member_ids` is empty and `cascade status` reports
+`no-access` (or `DRIFT` after a later group change). Repair it in place without recreating the
+Cascade or changing its route label:
+
+1. Snapshot the Panel and `/var/lib/gowave-auto-nginx/state.json` first.
+2. In the Panel, open `default-user` and add only the Cascade client group
+   `GoWave Cascade Squad (<cascade-id>)`, keeping every existing group and direct Host access.
+   Never add the user to the Trunk service group `GoWave Cascade Trunk Squad (<exit-name>)`.
+3. Confirm the membership with `sudo ./gowave-auto.sh cascade status <cascade-id>`, then rebuild
+   the Entry profile: `sudo ./gowave-auto.sh cascade reapply <cascade-id> --yes`. `reapply` applies
+   the confirmed membership and does not grant groups on its own.
+4. Verify with a real client that the Cascade subscription record connects and the direct record
+   still works. If verification fails, restore the recorded memberships, profiles and state from
+   the snapshot; do not report the recovery as successful before the traffic check.
+
 ### Panel releases versus channels
 
 Use the **Panel's own update interface** for Panel release upgrades. This installer provisions

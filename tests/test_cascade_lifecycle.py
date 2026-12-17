@@ -238,7 +238,9 @@ class _FullPanelFake:
                 s["inbounds"] = [{"uuid": x} for x in merged]
                 return s["uuid"]
         suuid = self._next_id("squad")
+        pending = self._record_pending_create("squad")
         self.squads.append({"uuid": suuid, "name": squad_name, "inbounds": [{"uuid": x} for x in inbound_uuids]})
+        self._complete_pending_create(pending, suuid)
         return suuid
 
     def delete_user(self, uid):
@@ -379,6 +381,25 @@ class TestCascadeCLI(unittest.TestCase):
         self.assertIn("cascade)", sh_src)
         self.assertIn("menu_cascade_action", sh_src)
         self.assertIn("Cascade Routing", sh_src)
+
+    def test_parser_default_user_id_is_strict_positive_decimal_and_exclusive_with_squad(self):
+        parsed = cascade_cli.parse_cascade_args(["add", "--entry", "a", "--exit", "b", "--default-user-id", "42"])
+        self.assertEqual(parsed["default_user_id"], 42)
+        parsed_eq = cascade_cli.parse_cascade_args(["add", "--entry", "a", "--exit", "b", "--default-user-id=7"])
+        self.assertEqual(parsed_eq["default_user_id"], 7)
+        for bad in ("0", "01", "-1", "+1", "abc", "1.0", " 7", "7 "):
+            with self.assertRaises(cascade_cli.CascadeCliUsageError, msg=bad):
+                cascade_cli.parse_cascade_args(["add", "--entry", "a", "--exit", "b", "--default-user-id", bad])
+        with self.assertRaises(cascade_cli.CascadeCliUsageError):
+            cascade_cli.parse_cascade_args(["add", "--entry", "a", "--exit", "b", "--default-user-id", "1" * 20])
+        for mixed in (
+            ["add", "--entry", "a", "--exit", "b", "--default-user-id", "7", "--squad", "s"],
+            ["add", "--entry", "a", "--exit", "b", "--squad", "s", "--default-user-id", "7"],
+            ["add", "--entry", "a", "--exit", "b", "--default-user-id", "7", "--default-user-id", "8"],
+            ["reapply", "--default-user-id", "7"],
+        ):
+            with self.assertRaises(cascade_cli.CascadeCliUsageError, msg=mixed):
+                cascade_cli.parse_cascade_args(mixed)
 
 
 class TestCascadeTransactions(unittest.TestCase):
@@ -563,6 +584,318 @@ class TestCascadeTransactions(unittest.TestCase):
             )
             self.assertTrue(rem2["exit_service_deleted"])
             self.assertIsNone(fake.get_user_by_username(added["trunk"]["service_user_name"]))
+
+    def _fresh_add_panel(self, *, default_id=1, default_status="ACTIVE", default_squads=("sq-mvp",), extra_users=(), extra_squads=()):
+        fake = _FullPanelFake()
+        fake.squads.append({"uuid": "sq-mvp", "name": "Default MVP Squad", "inbounds": []})
+        for squad in extra_squads:
+            fake.squads.append(copy.deepcopy(squad))
+        fake.add_node_fixture(node_uuid="entry-uuid-11111111", name="ru-1", prof_uuid="prof-entry-1", address="127.0.0.1", sni="reality.example.com", direct_user_squad="sq-mvp")
+        fake.add_node_fixture(node_uuid="exit-uuid-22222222", name="nl-1", prof_uuid="prof-exit-1", address="198.51.100.20", sni="nl-r.example.com", direct_user_squad="sq-mvp")
+        fake.users.append({
+            "id": default_id,
+            "uuid": "u-default-1",
+            "username": "default-user",
+            "status": default_status,
+            "expireAt": "2099-01-01T00:00:00.000Z",
+            "vlessUuid": "a67c7160-88a1-4598-bb37-c79f9b7be712",
+            "trojanPassword": "tpw",
+            "shortUuid": "s1",
+            "activeInternalSquads": [{"uuid": s} for s in default_squads],
+        })
+        for extra in extra_users:
+            fake.users.append(copy.deepcopy(extra))
+        return fake
+
+    def _add_env(self, td, fake):
+        td_p = Path(td)
+        state_path = td_p / "state.json"
+        geo_dir = td_p / "geo"
+        geo_dir.mkdir()
+        (geo_dir / "geosite.dat").write_bytes(b"gs")
+        (geo_dir / "geoip.dat").write_bytes(b"gi")
+        rec_dir = td_p / "recovery"
+        jpath = rec_dir / "journal.json"
+        state_path.write_text(json.dumps(self._seed_state(entry_is_local=False), indent=2), encoding="utf-8")
+        return state_path, geo_dir, rec_dir, jpath
+
+    def test_default_user_grant_preserves_direct_paths_and_keeps_trunk_out_of_client_rules(self):
+        fake = self._fresh_add_panel()
+        with tempfile.TemporaryDirectory() as td:
+            state_path, geo_dir, rec_dir, jpath = self._add_env(td, fake)
+            added = cascade_cli.execute_cascade_add(
+                cascade_cli.parse_cascade_args([
+                    "add", "--entry", "ru-1", "--exit", "nl-1", "--id", "ru-nl",
+                    "--composition", "cascade+direct-exit", "--default-user-id", "1", "--yes",
+                ]),
+                state_path=state_path,
+                recovery_dir=rec_dir,
+                journal_path=jpath,
+                local_geodata_dir=geo_dir,
+                client_factory=lambda: fake,
+                live_probe_runner=lambda c, e, cfg: True,
+                stderr=io.StringIO(),
+            )
+            self.assertEqual(added["compiled_member_ids"], ["1"])
+            default_groups = {g["uuid"] for g in fake.get_user_by_username("default-user")["activeInternalSquads"]}
+            self.assertIn("sq-mvp", default_groups)
+            self.assertIn(added["client_squad_uuid"], default_groups)
+            self.assertNotIn(added["trunk"]["service_squad_uuid"], default_groups)
+            trunk = fake.get_user_by_username(added["trunk"]["service_user_name"])
+            self.assertEqual({g["uuid"] for g in trunk["activeInternalSquads"]}, {added["trunk"]["service_squad_uuid"]})
+            rules = fake.get_computed_config("prof-entry-1")["routing"]["rules"]
+            trunk_rule = next(r for r in rules if r.get("outboundTag") == "cascade-trunk-ru-nl")
+            self.assertEqual(trunk_rule["user"], ["1"])
+            self.assertEqual(trunk_rule["vlessRoute"], str(added["vless_route_id"]))
+            self.assertTrue(any(
+                r.get("outboundTag") == "DIRECT" and r.get("user") == ["1"] and r.get("vlessRoute") == "17816"
+                for r in rules
+            ))
+            trunk_id = str(trunk["id"])
+            self.assertFalse(any(
+                trunk_id in [u for u in r.get("user", []) if isinstance(u, str)]
+                for r in rules if isinstance(r.get("user"), list)
+            ))
+
+    def test_default_user_invalid_or_ambiguous_id_refuses_before_mutation(self):
+        cases = [
+            ("missing", self._fresh_add_panel(), 99),
+            ("inactive", self._fresh_add_panel(default_status="DISABLED"), 1),
+            ("mismatch", self._fresh_add_panel(extra_users=[{
+                "id": 2, "uuid": "u-other", "username": "other-user", "status": "ACTIVE",
+                "vlessUuid": "b67c7160-88a1-4598-bb37-c79f9b7be712", "shortUuid": "s2",
+                "activeInternalSquads": [{"uuid": "sq-mvp"}],
+            }]), 2),
+            ("duplicate", self._fresh_add_panel(extra_users=[{
+                "id": 1, "uuid": "u-default-2", "username": "default-user", "status": "ACTIVE",
+                "vlessUuid": "c67c7160-88a1-4598-bb37-c79f9b7be712", "shortUuid": "s3",
+                "activeInternalSquads": [{"uuid": "sq-mvp"}],
+            }]), 1),
+        ]
+        for label, fake, requested_id in cases:
+            with self.subTest(label), tempfile.TemporaryDirectory() as td:
+                state_path, geo_dir, rec_dir, jpath = self._add_env(td, fake)
+                before_state = state_path.read_text(encoding="utf-8")
+                before_users = copy.deepcopy(fake.users)
+                before_hosts = len(fake.hosts)
+                with self.assertRaises(cascade_cli.MembershipUnknown, msg=label):
+                    cascade_cli.execute_cascade_add(
+                        cascade_cli.parse_cascade_args([
+                            "add", "--entry", "ru-1", "--exit", "nl-1", "--id", "ru-nl",
+                            "--default-user-id", str(requested_id), "--yes",
+                        ]),
+                        state_path=state_path,
+                        recovery_dir=rec_dir,
+                        journal_path=jpath,
+                        local_geodata_dir=geo_dir,
+                        client_factory=lambda: fake,
+                        live_probe_runner=lambda c, e, cfg: True,
+                        stderr=io.StringIO(),
+                    )
+                self.assertEqual(fake.users, before_users, label)
+                self.assertEqual(len(fake.hosts), before_hosts, label)
+                self.assertEqual(state_path.read_text(encoding="utf-8"), before_state, label)
+
+    def test_mixed_trunk_and_client_roles_refuse_before_mutation(self):
+        trunk_name = "GoWave Cascade Trunk Squad (nl-1)"
+        client_name = "GoWave Cascade Squad (ru-nl)"
+        squads = [
+            {"uuid": "sq-trunk-x", "name": trunk_name, "inbounds": []},
+            {"uuid": "sq-client-x", "name": client_name, "inbounds": []},
+        ]
+        for label, fake in (
+            ("trunk_in_client", self._fresh_add_panel(extra_squads=squads, extra_users=[{
+                "id": 9, "uuid": "u-trunk-x", "username": "gw-cascade-trunk-exit-uui",
+                "status": "ACTIVE", "vlessUuid": "d67c7160-88a1-4598-bb37-c79f9b7be712",
+                "shortUuid": "s9", "activeInternalSquads": [{"uuid": "sq-trunk-x"}, {"uuid": "sq-client-x"}],
+            }])),
+            ("default_in_trunk", self._fresh_add_panel(extra_squads=squads, default_squads=("sq-mvp", "sq-trunk-x"))),
+        ):
+            with self.subTest(label), tempfile.TemporaryDirectory() as td:
+                state_path, geo_dir, rec_dir, jpath = self._add_env(td, fake)
+                before_users = copy.deepcopy(fake.users)
+                before_hosts = len(fake.hosts)
+                with self.assertRaises(cascade_cli.MembershipUnknown, msg=label):
+                    cascade_cli.execute_cascade_add(
+                        cascade_cli.parse_cascade_args([
+                            "add", "--entry", "ru-1", "--exit", "nl-1", "--id", "ru-nl",
+                            "--default-user-id", "1", "--yes",
+                        ]),
+                        state_path=state_path,
+                        recovery_dir=rec_dir,
+                        journal_path=jpath,
+                        local_geodata_dir=geo_dir,
+                        client_factory=lambda: fake,
+                        live_probe_runner=lambda c, e, cfg: True,
+                        stderr=io.StringIO(),
+                    )
+                self.assertEqual(fake.users, before_users, label)
+                self.assertEqual(len(fake.hosts), before_hosts, label)
+
+    def test_post_grant_role_conflict_compensates_operation(self):
+        class _CorruptingFake(_FullPanelFake):
+            injected = False
+
+            def request(self, method, path, payload=None):
+                response = super().request(method, path, payload)
+                if method == "PATCH" and path == "/api/users/1" and not self.injected:
+                    self.injected = True
+                    for user in self.users:
+                        if user["username"] == "default-user":
+                            user["activeInternalSquads"].append({"uuid": "sq-trunk-forced"})
+                return response
+
+        fake = _CorruptingFake()
+        fake.squads.append({"uuid": "sq-mvp", "name": "Default MVP Squad", "inbounds": []})
+        fake.squads.append({"uuid": "sq-trunk-forced", "name": "GoWave Cascade Trunk Squad (forced)", "inbounds": []})
+        fake.add_node_fixture(node_uuid="entry-uuid-11111111", name="ru-1", prof_uuid="prof-entry-1", address="127.0.0.1", sni="reality.example.com", direct_user_squad="sq-mvp")
+        fake.add_node_fixture(node_uuid="exit-uuid-22222222", name="nl-1", prof_uuid="prof-exit-1", address="198.51.100.20", sni="nl-r.example.com", direct_user_squad="sq-mvp")
+        fake.users.append({
+            "id": 1, "uuid": "u-default-1", "username": "default-user", "status": "ACTIVE",
+            "vlessUuid": "a67c7160-88a1-4598-bb37-c79f9b7be712", "shortName": "", "shortUuid": "s1",
+            "trojanPassword": "tpw", "activeInternalSquads": [{"uuid": "sq-mvp"}],
+        })
+        with tempfile.TemporaryDirectory() as td:
+            state_path, geo_dir, rec_dir, jpath = self._add_env(td, fake)
+            before_hosts = len(fake.hosts)
+            with self.assertRaises(cascade_cli.CascadeCliRuntimeError):
+                cascade_cli.execute_cascade_add(
+                    cascade_cli.parse_cascade_args([
+                        "add", "--entry", "ru-1", "--exit", "nl-1", "--id", "ru-nl",
+                        "--default-user-id", "1", "--yes",
+                    ]),
+                    state_path=state_path,
+                    recovery_dir=rec_dir,
+                    journal_path=jpath,
+                    local_geodata_dir=geo_dir,
+                    client_factory=lambda: fake,
+                    live_probe_runner=lambda c, e, cfg: True,
+                    stderr=io.StringIO(),
+                )
+            self.assertEqual({g["uuid"] for g in fake.get_user_by_username("default-user")["activeInternalSquads"]}, {"sq-mvp"})
+            self.assertEqual(len(fake.hosts), before_hosts)
+            self.assertEqual(json.loads(state_path.read_text(encoding="utf-8")).get("cascades", {}), {})
+            self.assertEqual(recovery.load_journal_file(str(jpath))["state"], "CASCADE_ADD_ROLLED_BACK")
+
+    def test_membership_fixture_confirmed_contradictory_and_mixed(self):
+        fixture = json.loads((REPO_ROOT / "tests" / "fixtures" / "cascade-membership.json").read_text(encoding="utf-8"))
+
+        class _FixturePanel:
+            def __init__(self, payload):
+                self.payload = payload
+
+            def list_users(self):
+                return copy.deepcopy(self.payload["list"]["users"])
+
+            def get_user_by_username(self, username):
+                return copy.deepcopy(self.payload["detail"].get(username))
+
+        confirmed = cascade_cli._verified_users_snapshot(_FixturePanel(fixture["confirmed"]))
+        self.assertEqual([u["id"] for u in confirmed], [1, 3])
+        self.assertEqual(set(confirmed[0]["_groups"]), {"11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222"})
+        with self.assertRaises(cascade_cli.MembershipUnknown):
+            cascade_cli._verified_users_snapshot(_FixturePanel(fixture["contradictory"]))
+        mixed = cascade_cli._verified_users_snapshot(_FixturePanel(fixture["mixed"]))
+        with self.assertRaises(cascade_cli.MembershipUnknown):
+            cascade_cli._assert_isolated_roles(mixed, {
+                "c1": {
+                    "client_squad_uuid": "22222222-2222-4222-8222-222222222222",
+                    "trunk": {
+                        "service_squad_uuid": "33333333-3333-4333-8333-333333333333",
+                        "service_user_name": "trunk-user",
+                        "service_user_uuid": "3",
+                    },
+                }
+            })
+
+    def test_status_separates_empty_membership_drift_and_unknown(self):
+        state = {
+            "schemaVersion": 2,
+            "nodes": [
+                {"uuid": "entry-uuid-11111111", "name": "ru-1", "address": "198.51.100.10"},
+                {"uuid": "exit-uuid-22222222", "name": "nl-1", "address": "198.51.100.20"},
+            ],
+            "cascades": {
+                "ru-nl": {
+                    "id": "ru-nl",
+                    "entry_node": {"uuid": "entry-uuid-11111111", "name": "ru-1", "profile_uuid": "prof-entry-1", "country": "RU"},
+                    "exit_node": {"uuid": "exit-uuid-22222222", "name": "nl-1", "profile_uuid": "prof-exit-1", "country": "NL"},
+                    "composition": "cascade+direct-exit", "direct_entry": False, "direct_exit": True,
+                    "vless_route_id": 1002, "client_squad_uuid": "sq-client",
+                    "trunk": {
+                        "service_user_uuid": "u-trunk", "service_user_name": "gw-cascade-trunk-exit-uui",
+                        "service_squad_uuid": "sq-trunk", "exit_dial_address": "nl-r.example.com",
+                        "exit_reality_inbound_tag": "vless-reality-nl-1",
+                        "exit_reality_inbound_uuid": "inb-exit-r", "exit_reality_sni": "nl-r.example.com",
+                        "exit_reality_public_key": "pub-exit", "exit_reality_short_id": "abcd1234",
+                    },
+                    "managed_host_uuids": ["h-cas-1"],
+                    "compiled_member_ids": [],
+                }
+            },
+        }
+        class _StatusFake:
+            def __init__(self, users):
+                self.users = users
+
+            def list_users(self):
+                return copy.deepcopy(self.users)
+
+            def get_user_by_username(self, username):
+                return copy.deepcopy(next((u for u in self.users if u["username"] == username), None))
+
+        empty_user = {"id": 1, "username": "default-user", "status": "ACTIVE", "activeInternalSquads": [{"uuid": "sq-mvp"}]}
+        with tempfile.TemporaryDirectory() as td:
+            sp = Path(td) / "state.json"
+            sp.write_text(json.dumps(state), encoding="utf-8")
+            empty_rep = cascade_cli.execute_cascade_status({"cascade_id": "ru-nl"}, state_path=sp, client_factory=lambda: _StatusFake([empty_user]))
+            sync = empty_rep["cascades"][0]["membership_sync"]
+            self.assertTrue(sync["known"])
+            self.assertTrue(sync["in_sync"])
+            self.assertTrue(sync["access_absent"])
+            self.assertIn("No active client", sync["action_hint"])
+            self.assertIn("no-access", cascade_cli._format_status_text(empty_rep))
+
+            class _ContradictoryStatus(_StatusFake):
+                def get_user_by_username(self, username):
+                    user = super().get_user_by_username(username)
+                    if user:
+                        user["activeInternalSquads"] = [{"uuid": "sq-client"}]
+                    return user
+
+            unknown_rep = cascade_cli.execute_cascade_status({"cascade_id": "ru-nl"}, state_path=sp, client_factory=lambda: _ContradictoryStatus([empty_user]))
+            self.assertIsNone(unknown_rep["cascades"][0]["membership_sync"])
+            self.assertTrue(unknown_rep["panel_check_error"])
+            self.assertIn("unknown", cascade_cli._format_status_text(unknown_rep))
+
+    def test_rules_without_string_user_list_are_never_emitted(self):
+        base = _baseline_profile_cfg(_make_node_inbounds("x"))
+        for bad_users in (None, [1], [True], ["1", ""]):
+            cstate = {
+                "protected_mode": True,
+                "trunk_outbounds": [{"tag": "cascade-trunk-x", "protocol": "vless"}],
+                "cascades": [{
+                    "inbound_tags": ["vless-reality-GoWave Node x Profile"],
+                    "users": bad_users,
+                    "vless_route": "1002",
+                    "trunk_tag": "cascade-trunk-x",
+                }],
+            }
+            with self.subTest(bad_users), self.assertRaises(ValueError):
+                api_client.apply_server_routing_to_config(base, {"preset": "off"}, cascade_state=cstate)
+        cstate = {
+            "protected_mode": True,
+            "retired_routes": [1002],
+            "trunk_outbounds": [{"tag": "cascade-trunk-x", "protocol": "vless"}],
+            "cascades": [{
+                "inbound_tags": ["vless-reality-GoWave Node x Profile"],
+                "users": [],
+                "vless_route": "1002",
+                "trunk_tag": "cascade-trunk-x",
+            }],
+        }
+        compiled = api_client.apply_server_routing_to_config(base, {"preset": "off"}, cascade_state=cstate)
+        self.assertFalse(any(r.get("outboundTag") == "cascade-trunk-x" for r in compiled["routing"]["rules"]))
 
 
 class TestCascadeLifecycleGuards(unittest.TestCase):
