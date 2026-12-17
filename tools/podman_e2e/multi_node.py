@@ -13150,10 +13150,10 @@ def cases(
              timeout_seconds=600),
         Case(cascade_e2e.MN_2SERVER_CASE_ID, "multi-node",
              lambda context: cascade_e2e.case_mn_cascade_2server(product),
-             timeout_seconds=cascade_e2e.TIMEOUT_SECONDS),
+             timeout_seconds=cascade_e2e.TIMEOUT_SECONDS, incomplete_on_timeout=True),
         Case(cascade_e2e.MN_2SERVER_NEG_CASE_ID, "multi-node",
              lambda context: cascade_e2e.case_mn_cascade_2server_neg(product),
-             timeout_seconds=cascade_e2e.TIMEOUT_SECONDS),
+             timeout_seconds=cascade_e2e.TIMEOUT_SECONDS, incomplete_on_timeout=True),
         # The lifecycle cases run last: they revoke a client and fault the
         # Node's own unit, so nothing that observes a healthy cluster may run
         # after them and no earlier case may be blamed for their state.

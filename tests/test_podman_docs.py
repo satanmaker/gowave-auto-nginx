@@ -2152,9 +2152,12 @@ class TestPodmanE2EDocumentation(unittest.TestCase):
 
     def test_documented_budgets_are_the_matrix_values(self):
         matrix = yaml.safe_load((REPO_ROOT / "tests" / "cases" / "matrix.yaml").read_text(encoding="utf-8"))
+        labels = {"aio": "AIO", "multi-node": "Multi-Node", "panel-only": "Panel-only"}
         for topology, entry in matrix["topologies"].items():
             with self.subTest(topology=topology):
-                self.assertIn(str(entry["runtime_budget_seconds"]), documented())
+                budget = str(entry["runtime_budget_seconds"])
+                self.assertIn(budget, documented())
+                self.assertIn(f"`{budget}` ({labels[topology]})", documented())
         for tier, key in (("pre-push", "pre_push_total_seconds"), ("pr", "pr_total_seconds")):
             with self.subTest(tier=tier):
                 self.assertIn(tier, documented())

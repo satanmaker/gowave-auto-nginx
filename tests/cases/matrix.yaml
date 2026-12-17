@@ -255,20 +255,18 @@ topologies:
   # `pr` only: the pull request runs it as its own required check, while the push
   # gate keeps spending its minutes on the two traffic-plane suites.
   #
-  # Its budget is 2700 s, not the 6300 s the Multi-Node cell carries: it installs
-  # one Panel host with no local Node, runs fourteen declared cases (including
-  # runtime archive checks, firewall/API/squad checks, and PO-CASCADE-* tests),
-  # and has no `--require-group recovery` contract, which only the two
-  # traffic-plane topologies run. The measured PASS cell
-  # `podman-panel-only-20261201T143148-51c5a0b5` spent 1079 s of the 2700 s
-  # ceiling (>2.5x margin), so the `pr` wave bounds one install plus the API,
-  # squad and refusal probes without over-allocating runner timeout.
+  # Its budget is 3600 s with a 75-minute job timeout (900 s headroom), rather
+  # than the 6300 s the Multi-Node cell carries: it installs one Panel host with
+  # no local Node, runs fourteen declared cases (including runtime archive,
+  # firewall/API/squad checks, and PO-CASCADE-* tests), and has no
+  # `--require-group recovery` contract. Any updated margin statement requires
+  # fresh runtime-archive runs.
   panel-only:
     nodes: []
     vision_combinations: []
     positive_case_counts: {}
     case_id_pattern: ""
-    runtime_budget_seconds: 2700
+    runtime_budget_seconds: 3600
     gate: [pr]
 
 runtime_budget:

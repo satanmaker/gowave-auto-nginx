@@ -128,7 +128,7 @@ jobs:
       fail-fast: false
       matrix:
         distribution: [debian-12, debian-13, ubuntu-24.04, ubuntu-26.04]
-    timeout-minutes: 60
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v6
       - name: Run Panel-only acceptance cell

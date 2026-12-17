@@ -100,7 +100,7 @@ sudo python3 -m tools.run_podman_e2e --topology aio --require-group recovery
 | `--vision` | off | Install the optional VLESS Vision inbound. The positive-case count becomes 10 instead of 8 (AIO) or 18/20 instead of 16 (Multi-Node). Refused on `panel-only`, which has no traffic plane to terminate it. |
 | `--node-vision` | off | Configure the same optional inbound on the Multi-Node Remote node. Refused on `aio`, which has no Remote node, and on `panel-only`, which has no node. |
 | `--artifact-root` | `artifacts/podman-e2e` | Directory the run's own run directory is created under. |
-| `--budget-seconds` | the matrix's `runtime_budget_seconds`: `3600` (AIO), `6300` (Multi-Node), `2700` (Panel-only) | Wall-clock deadline for the whole suite. It may be lowered, never raised. On exhaustion the cases that did not run are reported `INCOMPLETE`, never dropped and never made green. |
+| `--budget-seconds` | the matrix's `runtime_budget_seconds`: `3600` (AIO), `6300` (Multi-Node), `3600` (Panel-only) | Wall-clock deadline for the whole suite. It may be lowered, never raised. On exhaustion the cases that did not run are reported `INCOMPLETE`, never dropped and never made green. |
 | `--all-distributions` | off | Run the selected suite concurrently on all four pinned distributions, each in its own run directory; the exit status is `0` only if every cell passes and left a `PASS` result. |
 | `--only CASE[,CASE...]` | every declared case | Run only the named cases, in the suite's declared order. An id the suite does not declare exits `2` before any container is created (also honoured by each cell of `--all-distributions`). |
 | `--keep` | off | Leave the run's hosts, network, volumes and run directory in place and print the run id and how to reuse it. Nothing else about the verdict changes. |
@@ -139,7 +139,7 @@ unprivileged container namespace it can observe nothing at all, so an empty
 capture no longer decides a verdict.
 
 The deadline is the `runtime_budget_seconds` the manifest declares for the
-topology — 3600 s, 6300 s and 2700 s — and it is a ceiling rather than a
+topology — 3600 s, 6300 s and 3600 s — and it is a ceiling rather than a
 default: a run that asks for more wall clock than the matrix promises has left
 the envelope the `pre-push` and `pr` tiers are defined by, so the entrypoint
 refuses it (`--budget-seconds` may only tighten). Every run also executes `GATE-BUDGET`

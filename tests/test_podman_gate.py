@@ -286,6 +286,28 @@ class TestPodmanGateContract(unittest.TestCase):
             problems,
         )
 
+    def test_panel_only_timeout_requires_900s_headroom_over_3600s_budget(self):
+        name = "Panel-only Podman Acceptance"
+        declared = matrix.runtime_budget_seconds(gate.matrix.load(), "panel-only")
+        self.assertEqual(declared, 3600)
+        panel_check = next(check for check in self.contract["checks"] if check["name"] == name)
+        self.assertEqual(panel_check["timeout_minutes"], 75)
+        self.assertEqual(self.job(self.document, name)["timeout-minutes"], 75)
+
+        contract = copy.deepcopy(self.contract)
+        document = copy.deepcopy(self.document)
+        for check in contract["checks"]:
+            if check["name"] == name:
+                check["timeout_minutes"] = 60
+        self.job(document, name)["timeout-minutes"] = 60
+        problems = self.problems(contract=contract, document=document)
+        self.assertTrue(
+            any(f"{name!r} allows 60 minutes" in problem
+                and "declared budget is 3600s" in problem
+                for problem in problems),
+            problems,
+        )
+
     def budget_problems(self, doctor):
         manifest = copy.deepcopy(gate.matrix.load())
         doctor(manifest)
