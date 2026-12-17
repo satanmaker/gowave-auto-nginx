@@ -86,7 +86,7 @@ services, certificates, provisioning and recovery. It sets `GOWAVE_PROXY=externa
 - Mutation locking, snapshots, SQLite Online Backup, recovery journals and Format v1 backup/restore.
   These reduce failure risk; they do not guarantee reversal of every external or host-side change.
 
-A traffic node receives these default profiles; a Panel-only host receives no traffic inbounds:
+Each newly provisioned traffic node receives the five default profiles below. TLS Vision is optional. A Panel-only host receives no traffic inbounds:
 
 | Profile | Transport/security | Client-facing endpoint |
 | --- | --- | --- |
@@ -94,6 +94,7 @@ A traffic node receives these default profiles; a Panel-only host receives no tr
 | VLESS XHTTP | XHTTP + TLS | Node entry domain:443, `/xhttp-down/` |
 | VLESS WebSocket | WebSocket + TLS | Node entry domain:443, `/ws` |
 | Trojan gRPC | gRPC + TLS | Node entry domain:443, service `trojan-grpc` |
+| Hysteria2 | QUIC + TLS over UDP | Node primary hostname:443 (UDP) |
 | Optional VLESS TLS Vision | TCP + TLS, `xtls-rprx-vision` | Separate Vision domain:443 |
 
 The four subscription families are base64 share links, Xray JSON, Mihomo YAML and compact Clash YAML.
@@ -117,12 +118,11 @@ Recommended separation:
 Operator/browser ---- HTTPS ---- Panel VPS (Panel-only)
                                   NGINX -> GoWave Panel :3000
                                   Panel -- restricted mTLS :3002 --> Node VPS
-Client --------------------------- TCP :443 ---------------------> Node VPS
-                                                                  NGINX -> Node/Xray
-                                                                  Cover site
+Client --------------------------- TCP :443 ---------------------> Node VPS: NGINX -> Node/Xray; Cover site
+Client (Hysteria2) --------------- UDP :443 ---------------------> Node VPS: native Xray
 ```
 
-On a traffic server, all public client protocols share TCP 443:
+On a traffic server, TCP-based client protocols share TCP 443 through NGINX Stream. Hysteria2 uses UDP 443 directly on Xray.
 
 ```text
 Public :443 -> NGINX Stream (SNI)
