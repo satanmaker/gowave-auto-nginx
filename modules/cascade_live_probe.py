@@ -477,7 +477,7 @@ def _run_xray_probe(
                     if source_ip != config["expected_egress"]:
                         return True, {
                             "ok": False,
-                            "retryable": False,
+                            "retryable": True,
                             "error": f"observed egress {source_ip!r} does not match expected {config['expected_egress']!r}",
                             "source_ip": source_ip,
                         }
@@ -491,7 +491,7 @@ def _run_xray_probe(
                         if not isinstance(udp_data, dict) or udp_data.get("marker") != udp_marker:
                             return True, {"ok": False, "retryable": False, "error": "controlled UDP receiver did not echo the exact marker", "source_ip": source_ip, "udp": udp_data}
                         if str(udp_data.get("source_ip") or "") != config["expected_egress"]:
-                            return True, {"ok": False, "retryable": False, "error": "UDP egress does not match expected exit address", "source_ip": source_ip, "udp": udp_data}
+                            return True, {"ok": False, "retryable": True, "error": "UDP egress does not match expected exit address", "source_ip": source_ip, "udp": udp_data}
                     return True, {"ok": True, "source_ip": source_ip, "udp": udp_data}
                 except (OSError, ValueError, json.JSONDecodeError) as exc:
                     last_error = str(exc)

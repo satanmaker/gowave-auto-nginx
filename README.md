@@ -742,9 +742,9 @@ server core or downloads anything at probe time.
   mapping exit UUID, name, address or dial name to its address. `GOWAVE_PROBE_PANEL_URL` overrides
   the `https://<panelDomain>` subscription base; `GOWAVE_PROBE_CA_FILE` anchors a private CA.
 - Every request is bounded to 5 seconds, with at most two attempts and 180 seconds for the whole
-  check; while the node restarts its core after the profile push, transport-level failures retry
-  for up to a 45-second readiness window (semantic mismatches and negative-label deliveries are
-  never retried). Positive delivery must be accompanied by an increase in the Trunk service user's
+  check; while the node restarts its core after the profile push, transport-level failures and
+  a different observed egress address retry for up to a 45-second readiness window (path/marker
+  mismatches and negative-label deliveries are never retried). Positive delivery must be accompanied by an increase in the Trunk service user's
   `userTraffic.usedTrafficBytes` read from the Panel API; HY2 requires the marked UDP payload and
   its reply, not only an opened QUIC session. Direct Host records, an unknown or foreign route
   label and computed profiles are checked separately.
