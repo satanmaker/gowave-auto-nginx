@@ -1,16 +1,16 @@
 # Исходники и установочный комплект
 
-> Опубликован стабильный [v0.3.0](https://github.com/satanmaker/gowave-auto-nginx/releases/tag/v0.3.0)
+> Опубликован стабильный [v0.4.0](https://github.com/satanmaker/gowave-auto-nginx/releases/tag/v0.4.0)
 > с компактным установочным комплектом. Все 12 сочетаний топологии и системы
 > прошли приёмку именно его байтов. Оба README используют этот способ установки.
-> SHA-256 runtime: `df4a85bbbf3f28d9bc8d8cf6117254f26030e8197f4803a8e3c57f44f5a6ee67`.
-> SHA-256 манифеста: `85c10fd6e24f22a5e0e36de28097e7fe1f57179f452c820ddeb105d507d0b00d`.
+> SHA-256 runtime: `7cd9cd63597a599ab3f19ad31a49197f737ea567e0b63b7d400473865d7c7c6f`.
+> SHA-256 манифеста: `57395557766c98c3dd5785d4c7af6cf5212d6f6dbd89a47ac90bf6fd09acf1ca`.
 > Сохраняются и предыдущие выпуски, включая точную проверенную предварительную сборку
 > [installer-dev-d52dc90](https://github.com/satanmaker/gowave-auto-nginx/releases/tag/installer-dev-d52dc90cda50513962ee42538be549b68e06f68c).
 
-Для фиксации стабильной версии передайте загрузчику `--installer-version v0.3.0`;
+Для фиксации стабильной версии передайте загрузчику `--installer-version v0.4.0`;
 без селектора он получает последний стабильный комплект. Сам загрузчик можно
-скачать из `https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.3.0/install.sh`.
+скачать из `https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.4.0/install.sh`.
 Архивы и sidecar обоих выпусков скачаны обратно и побайтово проверены.
 
 ## Проверенный предварительный комплект
@@ -166,6 +166,11 @@ python3 tools/verify_distribution.py --archive /absolute/out/gowave-auto-nginx-r
 2–5. Публикация требует отдельного разрешения сопровождающего.
 
 ## Проверенное переключение Quick Start
+
+2026-12-17 опубликован стабильный v0.4.0 (коммит
+`833e770b3e4e0ac3f731a20e5875bd32f21fbd80`): его runtime-архив прошёл свою полную
+матрицу 12/12, `verify_distribution.py` ответил `PASS`, а приложенные архивы,
+sidecar, `acceptance.json` и загрузчик скачаны обратно и совпали побайтово.
 
 2026-12-10 опубликован стабильный v0.3.0 (коммит
 `d96e23cac00c825508f52f5785ad75b712dd215c`): его runtime-архив прошёл свою полную
