@@ -447,6 +447,7 @@ SUITES = {
         "test_podman_runner.TestFailureDiagnosticsHook",
         "test_podman_runner.TestPodmanDiagnosticsBundle",
         "test_podman_runner.TestPodmanContainerDiscovery",
+        "test_podman_result_v2.TestResultV2",
         "test_podman_groups.TestGroupDefinitions",
         "test_podman_groups.TestUnmet",
         "test_podman_groups.TestRequiredGroupRun",

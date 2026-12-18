@@ -589,6 +589,7 @@ def run_distribution_matrix(
         # Every cell must measure the same bytes, so the exact archive is named
         # rather than each child resolving its own copy.
         options.extend(["--runtime-archive", str(args.runtime_archive.resolve())])
+    campaign_id = os.environ.get("GOWAVE_E2E_CAMPAIGN_ID") or uuid4().hex
 
     def run(distribution: str) -> bool:
         artifact_root = root / distribution
@@ -606,8 +607,16 @@ def run_distribution_matrix(
         print(f"{distribution}: {'PASS' if passed else 'NOT PASS'} ({artifact_root})", flush=True)
         return passed
 
-    with ThreadPoolExecutor(max_workers=len(target_image.DISTRIBUTIONS)) as executor:
-        results = list(executor.map(run, sorted(target_image.DISTRIBUTIONS)))
+    previous_campaign = os.environ.get("GOWAVE_E2E_CAMPAIGN_ID")
+    os.environ["GOWAVE_E2E_CAMPAIGN_ID"] = campaign_id
+    try:
+        with ThreadPoolExecutor(max_workers=len(target_image.DISTRIBUTIONS)) as executor:
+            results = list(executor.map(run, sorted(target_image.DISTRIBUTIONS)))
+    finally:
+        if previous_campaign is None:
+            os.environ.pop("GOWAVE_E2E_CAMPAIGN_ID", None)
+        else:
+            os.environ["GOWAVE_E2E_CAMPAIGN_ID"] = previous_campaign
     return 0 if all(results) else 1
 
 
@@ -855,6 +864,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     context.environment["panel_version_expected"] = expected_panel_version
     if args.panel_version:
         context.environment["panel_version_override"] = args.panel_version
+    context.options = {
+        "vision": bool(args.vision),
+        "node_vision": bool(args.node_vision),
+        "panel_version": expected_panel_version,
+        "routing_preset": args.routing_preset or "none",
+    }
     # What this run does not execute is part of what it claims. A live-only
     # scenario left unmentioned reads as parity in a green artifact, so every run
     # states each omission with the limitation that justifies it, and the block
@@ -954,6 +969,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 "them cannot run again: " + ", ".join(named)
             )
         selected = [case for case in selected if case.id not in setup_ids]
+    context.selection_mode = (
+        "selected" if only is not None or adoption is not None else "full"
+    )
+    context.filters = (
+        [case.id for case in selected] if context.selection_mode != "full" else []
+    )
+    context.expected_from_catalog = context.selection_mode == "full"
     # A run killed with SIGKILL cannot clean up after itself, so the next
     # invocation reclaims what a run of this suite older than
     # STALE_AFTER_SECONDS left behind. The filter is this suite's own label plus

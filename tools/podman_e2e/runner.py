@@ -6,11 +6,13 @@ a suite failure, never a green result.
 """
 from __future__ import annotations
 
+import ctypes
 import json
 import os
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -24,6 +26,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional
 from tools.live_vps.redaction import redact, register_secret
 from tools.podman_e2e import catalog as catalog_data
 from tools.podman_e2e import groups
+from tools.podman_e2e import result_v2
 
 PASS = "PASS"
 FAIL = "FAIL"
@@ -142,6 +145,81 @@ class Case:
     run: Callable[["RunContext"], Optional[Dict[str, Any]]]
     timeout_seconds: int = 300
     incomplete_on_timeout: bool = False
+    depends_on: List[str] = field(default_factory=list)
+
+
+def _enable_subreaper() -> None:
+    """Let orphaned descendants reparent to us so a timeout can reap them."""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        library = ctypes.CDLL(None)
+        library.prctl(36, 1, 0, 0, 0)  # PR_SET_CHILD_SUBREAPER
+    except (OSError, AttributeError):
+        pass
+
+
+def _descendant_pids(root_pid: Optional[int] = None) -> List[int]:
+    root = os.getpid() if root_pid is None else root_pid
+    parents: Dict[int, List[int]] = {}
+    try:
+        entries = os.listdir("/proc")
+    except OSError:
+        return []
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        try:
+            text = Path(f"/proc/{entry}/stat").read_text(encoding="utf-8")
+        except OSError:
+            continue
+        closing = text.rfind(")")
+        if closing < 0:
+            continue
+        fields = text[closing + 2:].split()
+        if len(fields) < 2:
+            continue
+        try:
+            parent = int(fields[1])
+            child = int(entry)
+        except ValueError:
+            continue
+        parents.setdefault(parent, []).append(child)
+    found: List[int] = []
+    stack = [root]
+    while stack:
+        current = stack.pop()
+        for child in parents.get(current, []):
+            found.append(child)
+            stack.append(child)
+    return found
+
+
+def _terminate_descendants(grace_seconds: float = 0.5) -> List[int]:
+    """Terminate every process left behind by a timed-out case."""
+    pids = _descendant_pids()
+    if not pids:
+        return []
+    for pid in pids:
+        try:
+            os.kill(pid, signal.SIGTERM)
+        except (ProcessLookupError, PermissionError):
+            pass
+    deadline = time.monotonic() + grace_seconds
+    while time.monotonic() < deadline and _descendant_pids():
+        time.sleep(0.02)
+    remaining = _descendant_pids()
+    for pid in remaining:
+        try:
+            os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError):
+            pass
+    for pid in sorted(set(pids) | set(remaining)):
+        try:
+            os.waitpid(pid, os.WNOHANG)
+        except (ChildProcessError, OSError):
+            pass
+    return sorted(set(pids) | set(remaining))
 
 
 class BudgetExhausted(Exception):
@@ -222,6 +300,11 @@ class RunContext:
         reused_from: Optional[str] = None,
         keep: bool = False,
         secret_dir: Optional[Path] = None,
+        campaign_id: Optional[str] = None,
+        cell_id: Optional[str] = None,
+        options: Optional[Dict[str, Any]] = None,
+        selection_mode: str = "full",
+        filters: Optional[List[str]] = None,
     ) -> None:
         self.topology = topology
         # The distribution is a fact about the hosts, not about the suite: a run
@@ -236,6 +319,17 @@ class RunContext:
         self.artifact_dir = artifact_root / self.run_id
         self.artifact_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.operator = operator_identity(artifact_root)
+        self.campaign_id = (
+            campaign_id or os.environ.get("GOWAVE_E2E_CAMPAIGN_ID") or uuid.uuid4().hex
+        )
+        self.ci_run_id = os.environ.get("GITHUB_RUN_ID") or None
+        self.ci_run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT") or None
+        self.cell_id = cell_id or f"{self.run_id}-{uuid.uuid4().hex[:8]}"
+        self.options: Dict[str, Any] = dict(options or {})
+        self.selection_mode = selection_mode
+        self.filters: List[str] = list(filters or [])
+        self.expected_execution: Optional[Dict[str, Any]] = None
+        self.expected_from_catalog = False
         # The tree is readable as it is produced, not only when the run ends:
         # an operator watching a long run needs the evidence before the verdict.
         hand_back_artifacts(self.artifact_dir, self.operator)
@@ -366,9 +460,62 @@ class Runner:
         self._groups_applied = False
         self._diagnosed = False
         self._pending_abort = ""
+        self.windows: Dict[str, Dict[str, Any]] = {}
+        self._case_started_wall = 0.0
+        self.started_at = ""
+        self.finished_at = ""
+        self.completed = True
+        self._repository: Optional[Dict[str, str]] = None
+        self._candidate: Optional[Dict[str, Any]] = None
+        self._tools: Optional[Dict[str, Any]] = None
 
     def add(self, case: Case) -> None:
         self.cases.append(case)
+
+    def _prepare_expected(self) -> Dict[str, Any]:
+        _enable_subreaper()
+        prepared_at = result_v2.utc_now()
+        self._repository = repository_state()
+        self._candidate = result_v2.candidate_identity(
+            self._repository, self.context.environment
+        )
+        self._tools = result_v2.build_tools_identity(
+            str(self._candidate.get("harness_commit") or "unknown"),
+            self.context.harness_root,
+        )
+        if self.context.expected_execution is None:
+            options = dict(getattr(self.context, "options", {}) or {})
+            if getattr(self.context, "expected_from_catalog", False):
+                journeys = result_v2.catalog_journeys(self.context.topology, options)
+            else:
+                journeys = result_v2.catalog_journeys(
+                    self.context.topology,
+                    options,
+                    journey_ids=[case.id for case in self.cases],
+                )
+            self.context.expected_execution = result_v2.build_expected_execution(
+                topology=self.context.topology,
+                distribution=self.context.distribution,
+                options=options,
+                campaign_id=self.context.campaign_id,
+                cell_id=self.context.cell_id,
+                candidate=self._candidate,
+                tools=self._tools,
+                ci_run_id=self.context.ci_run_id,
+                ci_run_attempt=self.context.ci_run_attempt,
+                budget_seconds=self.context.budget_seconds,
+                selection_mode=self.context.selection_mode,
+                filters=self.context.filters,
+                reused=bool(self.context.reused_from),
+                reused_from=self.context.reused_from,
+                journeys=journeys,
+                window_not_before=prepared_at,
+            )
+        path = result_v2.write_expected_execution(
+            self.context.artifact_dir, self.context.expected_execution
+        )
+        hand_back_artifacts(path, self.context.operator)
+        return self.context.expected_execution
 
     def require_group(self, group: str) -> None:
         """Declare a set of case ids this run must contain and pass.
@@ -387,6 +534,9 @@ class Runner:
 
     def execute(self) -> int:
         self.context.install_signal_handlers()
+        self._prepare_expected()
+        self.started_at = result_v2.utc_now()
+        self.context.started = time.monotonic()
         unexecuted: List[Case] = []
         abort_message = ""
         try:
@@ -394,7 +544,28 @@ class Runner:
                 if self.context.remaining() <= 0:
                     unexecuted = list(self.cases[index:])
                     break
+                blocked_by = [
+                    dependency
+                    for dependency in (case.depends_on or [])
+                    if self._status_by_id().get(dependency) != PASS
+                ]
+                if blocked_by:
+                    self._case_started_wall = time.time()
+                    started = time.monotonic()
+                    evidence_before = len(self.context.evidence_files)
+                    result = CaseResult(
+                        case.id,
+                        case.topology,
+                        BLOCKED,
+                        message=(
+                            f"{case.id}: blocked by prerequisite not PASS: "
+                            + ", ".join(blocked_by)
+                        ),
+                    )
+                    self.results.append(self._finish_result(result, started, evidence_before))
+                    continue
                 self.executed.append(case.id)
+                self._case_started_wall = time.time()
                 started = time.monotonic()
                 evidence_before = len(self.context.evidence_files)
                 timeout, capped_by_budget = self._case_timeout(case)
@@ -418,6 +589,7 @@ class Runner:
                     self.results.append(self._finish(result, started, evidence_before))
                     break
                 except CaseTimeout:
+                    _terminate_descendants()
                     status = INCOMPLETE if capped_by_budget or case.incomplete_on_timeout else FAIL
                     reason = "runtime budget exhausted" if capped_by_budget else "case timed out"
                     result = CaseResult(case.id, case.topology, status, message=f"{reason} after {timeout:.0f}s")
@@ -432,6 +604,7 @@ class Runner:
                 except BudgetExhausted as exc:
                     result = CaseResult(case.id, case.topology, INCOMPLETE, message=str(exc))
                 except HarnessLimit as exc:
+                    _terminate_descendants()
                     result = CaseResult(case.id, case.topology, INCOMPLETE, message=str(exc))
                 except Exception as exc:  # unexpected harness error is never PASS
                     result = CaseResult(
@@ -459,7 +632,16 @@ class Runner:
             self.results.append(
                 CaseResult("CLEANUP", self.context.topology, FAIL, message="; ".join(cleanup_failures))
             )
+        self.completed = (
+            not unexecuted
+            and not abort_message
+            and not cleanup_failures
+            and not any(result.status == INCOMPLETE for result in self.results)
+        )
         return self.report()
+
+    def _status_by_id(self) -> Dict[str, str]:
+        return {result.id: result.status for result in self.results}
 
     def _case_timeout(self, case: Case) -> tuple[float, bool]:
         remaining = max(self.context.remaining(), 0.0)
@@ -510,6 +692,11 @@ class Runner:
         """Stamp the duration and the evidence files this case produced."""
         result.duration = time.monotonic() - started
         result.evidence_files = self.context.evidence_files[evidence_before:]
+        wall_start = self._case_started_wall or time.time()
+        self.windows[result.id] = {
+            "started_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(wall_start)),
+            "finished_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        }
         return result
 
     def _arm_timeout(self, seconds: float) -> None:
@@ -534,6 +721,18 @@ class Runner:
 
     def report(self) -> int:
         self._apply_required_groups()
+        self.finished_at = result_v2.utc_now()
+        if self._repository is None:
+            self._repository = repository_state()
+        if self._candidate is None:
+            self._candidate = result_v2.candidate_identity(
+                self._repository, self.context.environment
+            )
+        if self._tools is None:
+            self._tools = result_v2.build_tools_identity(
+                str(self._candidate.get("harness_commit") or "unknown"),
+                self.context.harness_root,
+            )
         # The id says which case ran; the digest says which sentence it asserted.
         # Recording it here is what lets the divergence guard compare this run
         # with the live suite's, and refuse a case that recorded neither.
@@ -546,14 +745,38 @@ class Runner:
             return record
 
         def payload() -> Dict[str, Any]:
+            expected = self.context.expected_execution or {}
+            journeys, complete_expected = result_v2.build_result_journeys(
+                expected, self.results, self.executed, self.windows
+            )
+            completed_flag = bool(self.completed and complete_expected)
+            overall = overall_status(self.results)
+            if not completed_flag and overall == PASS:
+                overall = INCOMPLETE
             record: Dict[str, Any] = {
-                "schema": "gowave-podman-e2e-result/v1",
+                "schema": result_v2.RESULT_SCHEMA,
+                "version": result_v2.RESULT_VERSION,
+                "execution": {
+                    "campaign_id": self.context.campaign_id,
+                    "ci_run_id": self.context.ci_run_id,
+                    "ci_run_attempt": self.context.ci_run_attempt,
+                    "cell_id": self.context.cell_id,
+                    "started_at": self.started_at,
+                    "finished_at": self.finished_at,
+                    "completed": completed_flag,
+                },
+                "candidate": self._candidate,
+                "plan": result_v2.plan_payload(self.context, expected),
+                "tools": self._tools,
+                "journeys": journeys,
+                # The v1-shaped projection below stays readable by diagnostics
+                # while the remaining consumers move to the expected execution.
                 "run_id": self.context.run_id,
                 "topology": self.context.topology,
                 "started": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - self.context.elapsed())),
                 "duration": round(self.context.elapsed(), 3),
                 "budget_seconds": self.context.budget_seconds,
-                "environment": {**self.context.environment, "repository": repository_state()},
+                "environment": {**self.context.environment, "repository": self._repository},
                 # Which cases actually ran, and which earlier run supplied the
                 # hosts. A case list cannot tell "ran and did not decide" from
                 # "never ran", and nothing else in the artifact says a run was
@@ -562,13 +785,13 @@ class Runner:
                 "reused": bool(self.context.reused_from),
                 "reused_from": self.context.reused_from,
                 "cases": [case_record(result) for result in self.results],
+                "overall": overall,
             }
             if self.context.distribution:
                 record["distribution"] = self.context.distribution
             return record
 
         data = payload()
-        data["overall"] = overall_status(self.results)
         write_result(self.context.artifact_dir, data)
 
         audit = redaction_audit(self.context.artifact_dir)
@@ -593,7 +816,6 @@ class Runner:
         # run then carries the file count it read, so "no offences" can be told
         # apart from "nothing was audited".
         data = payload()
-        data["overall"] = overall_status(self.results)
         write_result(self.context.artifact_dir, data)
 
         hand_back_artifacts(self.context.artifact_dir, self.context.operator)

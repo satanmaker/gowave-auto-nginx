@@ -236,19 +236,29 @@ Every run writes `artifacts/podman-e2e/<run_id>/` where the run id is
 `podman-<topology>-<UTC timestamp>-<8 hex>`:
 
 ```
-result.json                       the machine-readable report
+expected-execution.json           the independent plan written before the first case
+result.json                       the machine-readable report (result/v2)
 junit.xml                         the same results for a CI viewer
 evidence/<name>                   per-case logs written through the redactor
 evidence/diagnostics/<CASE-ID>/   the failure bundle, when a case failed
 ```
 
-`result.json` (schema `gowave-podman-e2e-result/v1`) carries `overall`, the
-`cases[]` array with `id`, `assertion_sha256` — the digest of the catalog
-sentence the case asserted, which is what the divergence guard compares with the
-live suite's record of the same id — `status`, `duration`, `message` and the
-`evidence_files` that case produced, and an `environment` block with the commit
-and tree state the run measured, the image digests it resolved, the selected
-Vision configuration, the `required_groups` audit and the `redaction_audit`.
+`expected-execution.json` (schema `gowave-podman-e2e-expected/v2`) is built
+before any case starts from the catalog, matrix, options, campaign context and
+candidate identity. `result.json` (schema `gowave-podman-e2e-result/v2`) carries
+`execution` (`campaign_id`, optional CI `ci_run_id`/`ci_run_attempt`, unique
+`cell_id`, `started_at`, `finished_at`, `completed`), `candidate`
+(`product_commit`, `harness_commit`, `runtime_archive_sha256`,
+`runtime_manifest_sha256`), `plan` (`catalog_sha256`, topology, distribution,
+options, selection mode, filters, reuse), `tools` (pinned client versions and
+SHA-256 plus the receiver identity), `journeys` with nested `steps` and explicit
+`tuples` (each with `status` and `executed`), and `overall`. A missing expected
+journey or an uncompleted run cannot report `overall: PASS`. The earlier v1
+`cases[]` view remains beside these blocks as a diagnostic projection: it keeps
+`assertion_sha256`, `status`, `duration`, `message`, `evidence_files`, and the
+`environment` block with the commit and tree state the run measured, the image
+digests it resolved, the selected Vision configuration, the `required_groups`
+audit and the `redaction_audit`.
 
 `environment.vision` is the matrix's own combination key — `disabled`/`enabled`
 on All-in-One, `neither`/`panel-only`/`node-only`/`both` on Multi-Node — so a

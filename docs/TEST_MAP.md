@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 134 | 592 | 4539 |
+| `nonroot` | 135 | 593 | 4550 |
 | `integration` | 9 | 18 | 171 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **152** | **634** | **4810** |
+| **total** | **153** | **635** | **4821** |
 
 ## nonroot
 
@@ -942,6 +942,12 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestArtifactTreeHoldsNoSentinel` | 6 | 77 | The tree the operator keeps, read back as bytes. |
 | `TestDiagnosticsNeverPrintValues` | 3 | 192 | The failure bundle may read an environment file, but only for its keys. |
 | `TestProbeStdoutHoldsNoSentinel` | 2 | 226 | The probe's own stdout, read instead of trusting the exported report. |
+
+### `tests/test_podman_result_v2.py` — Suite nonroot: result v2, independent expected-execution and real process bounds.
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestResultV2` | 11 | 28 | — (no docstring; methods: `test_expected_is_published_before_the_first_case_and_result_is_v2`,… |
 
 ### `tests/test_podman_revocation.py` — Suite nonroot: temporary access is revoked, or the run is not PASS.
 

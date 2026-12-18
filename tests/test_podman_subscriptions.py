@@ -2539,7 +2539,7 @@ class RecordingPodman:
         self.execs.append((name, list(argv)))
         if len(argv) == 3 and argv[2] == target_image.cleanliness_probe():
             return subprocess.CompletedProcess(
-                argv, 0, "init=systemd\nsystemd=systemd 255\nsshd=active\n", ""
+                argv, 0, "init=systemd\nsystemd=systemd 255\nsshd=active\nstand=dbus\nstand=openssh-server\nstand=systemd\nstand=systemd-sysv\n", ""
             )
         return subprocess.CompletedProcess(argv, 0, "{}", "")
 

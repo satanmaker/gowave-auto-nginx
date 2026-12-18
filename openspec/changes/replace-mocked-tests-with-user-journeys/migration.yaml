@@ -84,7 +84,7 @@ sources:
   replacement: pending
 - path: tests/run_ci.py
   baseline:
-    sha256: c15768ab5ef5f1e13f4f3c1784b313fe7ec6956b8c1c6c8d3fb2c38ecba34852
+    sha256: 6897f08bc26ad5dc6f1070892fbd307706a3f209c96467407ed4fdda9513a6d8
     checks: []
   promise: 'Опорный исполняемый компонент run_ci.py: Не требуется сохранять class-dispatch пяти старых suites. Нужные
     static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.'
@@ -1931,7 +1931,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_aio.py
   baseline:
-    sha256: ee384c5a8bd0706b945f8128abcdad66bad2ca8107a7f8ee20b52204491d647f
+    sha256: f817149a68f0811682960ff5cddf44aa85f4fdf8aa095f88e08765818b165e53
     checks:
     - TestAcmeOutageCase.test_a_directory_left_unreachable_fails_the_case
     - TestAcmeOutageCase.test_a_directory_that_stayed_reachable_fails_the_case
@@ -5027,6 +5027,28 @@ sources:
     обязанности «Всё retained artifact tree очищено от raw/encoded secrets». Требуемый прогон ещё не выполнен; существующий
     ID и этот перечень не evidence замены.'
   replacement: pending
+- path: tests/test_podman_result_v2.py
+  promise: result/v2 и независимый expected-execution проверены реальными процессами таймаута и blocked-потомков, безопасной
+    сериализацией и отказом общего PASS при неполном запуске.
+  substitution: Новый самостоятельный источник перехода; продуктовые заглушки не используются.
+  decision: journey
+  successor: Задачи 2.5; настоящий CLI валидатора v2 и реальный прогон кандидата.
+  evidence: 'Требуется будущее доказательство: прогон настоящего CLI валидатора и реального кандидата; пока замена не доказана.'
+  replacement: pending
+  baseline:
+    sha256: e2d706f80114f24a6627f97a759e239af07711239c10c05013a29c3e6482db61
+    checks:
+    - TestResultV2.test_a_step_whose_dependency_failed_is_recorded_blocked
+    - TestResultV2.test_budget_cap_is_incomplete_and_not_completed
+    - TestResultV2.test_candidate_reflects_the_verified_runtime_identity
+    - TestResultV2.test_data_plane_journey_carries_its_explicit_tuple_result
+    - TestResultV2.test_expected_catalog_journeys_follow_matrix_options_and_applicability
+    - TestResultV2.test_expected_is_published_before_the_first_case_and_result_is_v2
+    - TestResultV2.test_missing_expected_journey_keeps_overall_from_passing
+    - TestResultV2.test_real_process_blocked_descendants_are_not_executed
+    - TestResultV2.test_secrets_stay_out_of_both_serialized_documents
+    - TestResultV2.test_timeout_terminates_a_real_child_tree_and_is_fail_not_pass
+    - TestResultV2.test_tools_and_catalog_hashes_are_pinned_from_the_current_manifest
 - path: tests/test_podman_revocation.py
   baseline:
     sha256: a4e742ff0a17803a1b42d6c619350137def3a3012656e45e04eb6b39a9a38f94
@@ -5098,7 +5120,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_run_options.py
   baseline:
-    sha256: 3f4ee3b2894dacc219311396092486938846b5da558dcf4539af52ae95d73f55
+    sha256: 08e819d0d91c67ee6a92fa4d233c4b31ef60206952c29a2e00cd7a73aa26d744
     checks:
     - TestKeepFromTheCommandLine.test_keep_does_not_register_the_cleanup
     - TestKeepFromTheCommandLine.test_keep_prints_the_run_id_and_how_to_reuse_it
@@ -5453,7 +5475,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_subscriptions.py
   baseline:
-    sha256: adb964c69816abc37bfeb1f3ecc968f2a6cac8f096640d7f0856a8003635e4bb
+    sha256: 76ff1ada58e731602e24140316ece0232dea21dd031583be014cbb5f57474719
     checks:
     - TestChannelClientSurface.test_a_client_the_switch_lost_is_not_an_identical_inventory
     - TestChannelClientSurface.test_a_representation_that_serves_different_bytes_is_reported
@@ -5729,7 +5751,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_topology.py
   baseline:
-    sha256: 6a5000f7623055bc4948fe9b7f2f2eb1fdda4a6d0b38528eced3072a7e52d14f
+    sha256: c7f901c232788dfcafe3ab5cd91f1cb5f74a4d708af2bae6ce6a7bcc7cf0b94d
     checks:
     - TestLoopbackPortPublish.test_a_publish_conflict_is_recognised_and_a_real_cause_is_not
     - TestLoopbackPortPublish.test_a_readiness_failure_for_another_cause_is_not_retried
@@ -5819,7 +5841,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_traffic.py
   baseline:
-    sha256: 02cde2b13892d6bb6281493eacd8265591b2a73774cac6768f46945f1d6a2382
+    sha256: 788d5b3ff52021ea642ce091e29a8a6c3319f32e6b3aa6ff9271441848559376
     checks:
     - TestDataPlaneCase.test_a_capture_that_saw_nothing_leaves_its_account_beside_the_verdict
     - TestDataPlaneCase.test_a_client_core_that_differs_from_the_deployed_core_fails_the_tuple
@@ -7194,9 +7216,21 @@ sources:
     node/partial success/selective retry/identity/fingerprint работают через терминал». Требуемый прогон ещё не
     выполнен; существующий ID и этот перечень не evidence замены.'
   replacement: pending
+- path: tools/podman_e2e/result_v2.py
+  promise: Ожидаемый запуск строится до историй независимо от результата, а result/v2 содержит обязательные поля, кандидата,
+    план, инструменты, истории, шаги и кортежи.
+  substitution: Новый самостоятельный источник перехода; продуктовые заглушки не используются.
+  decision: journey
+  successor: Задачи 2.5; единый валидатор v2 и подключение к gate, --verify-group, trace --verify-run и release/pre-push.
+  evidence: 'Требуется будущее доказательство: настоящий CLI валидатора v2 на корректном документе и копиях с одним неверным
+    свойством; пока замена не доказана.'
+  replacement: pending
+  baseline:
+    sha256: 7bc1ae93d4e7d33c4bea8c149c55167d602a4488437a6f00a875675caa2b7c92
+    checks: []
 - path: tools/podman_e2e/terminal_driver.py
   baseline:
-    sha256: f225fe43b7ce1fd3fd6ef0550d313e0df4a4e7e641dda81e28189726718feb67
+    sha256: e528eb3745a137de02db0ff261aefc8215e9c8ce9160b7b41c3988ce9f439469
     checks: []
   promise: Терминальный водитель настоящего PTY отвечает только на объявленные вопросы с пределами времени и приватным вводом.
   substitution: Новый самостоятельный источник перехода; продуктовые заглушки не используются.
@@ -8636,7 +8670,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/runner.py
   baseline:
-    sha256: 80d1c4a359f426c57160b099ceb1e83165b8b379cf4b36ab042b29737eb39dc4
+    sha256: 1a8f53494427fb555df139c21024b973c3b44b38db436812255919fc75f98948
     checks: []
   promise: 'Реализация tools/podman_e2e/runner.py: Blocked dependency, bounded wait и завершение детей отражаются
     в результате. '
@@ -8742,7 +8776,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/status.py
   baseline:
-    sha256: 3e48a81674111c71b01f0bdaa1db7534cd22933f1a7a33ac915512d5477963b4
+    sha256: be757a480f3d5356180485241e1917863211090a40918063b10b86dbcd5c22c6
     checks: []
   promise: 'Реализация tools/podman_e2e/status.py: Агрегация не скрывает fail/incomplete/not-applicable. '
   substitution: Приготовленные cases/statuses и самовызовы writer.
