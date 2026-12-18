@@ -500,6 +500,17 @@ behaviors:
     cases: [MN-CASCADE-2SERVER, CAS-01, CAS-02, CAS-03]
     error_paths: [MN-CASCADE-2SERVER-NEG]
 
+  - name: The fresh Wizard grants default-user the selected Cascade-only subscription
+    area: data-plane
+    description: >-
+      The installer gives its own default-user exactly the selected Cascade entries.
+      External Xray and Mihomo deliver every enabled transport through the selected
+      Exit, including a marked Hysteria2 UDP/443 payload, without manual repair.
+    topology: [multi-node]
+    gate: pre-push
+    cases: [MN-CASCADE-INITIAL]
+    error_paths: []
+
   # ----------------------------------------------------------------------- cover
   - name: The selected cover domain is rendered complete and refused when unresolved
     area: cover

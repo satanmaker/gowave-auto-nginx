@@ -81,6 +81,27 @@ ASCII-версию движка через настоящий запуск би�
 python3 -m tools.podman_e2e.preparation --matrix tests/cases/matrix.yaml --cache /tmp/gowave-e2e-client-artifacts
 ```
 
+## Первоначальный каскад (`MN-CASCADE-INITIAL`)
+
+```bash
+sudo python3 -m tools.run_podman_e2e --topology multi-node --distribution debian-12 \
+  --runtime-archive /absolute/path/runtime.tar.gz --only MN-CASCADE-INITIAL
+```
+
+Сценарий поднимает отдельную чистую пару и проверяет чистоту обеих целей до
+подготовки. Затем на Панели устанавливаются документированные зависимости
+запуска (`python3`, `curl`, `ca-certificates`, `util-linux`), а одноразовая
+нода получает тестовый пароль SSH. В Мастере настройки выбираются локальная
+входная нода, удалённая выходная нода и подписка только с каскадом.
+
+После установки сценарий не назначает группы и не вызывает `reapply`.
+Внешние Xray и Mihomo получают подписку штатного `default-user`, сравнивают
+точный набор записей и отправляют запросы по каждой из них. Получатель
+фиксирует источник на выходной ноде и отдельно подтверждает помеченный
+UDP-пакет на порту 443, отправленный через Hysteria2. Счётчик служебного
+пользователя магистрали должен вырасти после внешних проб. Вердикт встроенной
+пробы установщика не заменяет эти измерения.
+
 ## What a run builds
 
 - One host (All-in-One) or two hosts (Panel server and Node) booted as rootful

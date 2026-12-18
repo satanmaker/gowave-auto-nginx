@@ -7,8 +7,8 @@ counts:
   container: 117
   partial: 12
   live_only: 17
-  podman_first: 170
-  total: 316
+  podman_first: 171
+  total: 317
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -11910,6 +11910,36 @@ cases:
       - po_non_bipartite_refused
   steps:
   - id: po-cascade-fanout-neg
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: MN-CASCADE-INITIAL
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: On a clean Panel with a local Entry and a remote Exit, selecting Cascade-only in the Wizard
+    gives its own default-user exactly the selected Cascade subscription. External Xray and Mihomo deliver
+    every enabled transport through the Trunk and the selected Exit; Hysteria2 also delivers an independent
+    marked UDP/443 payload. No membership assignment or reapply supplements the installation.
+  assertion_sha256: d1039267f2015ab1331b846c69871823eb5b44a33a81107b2b68ba2aba9ad038
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - multi-node
+  gate: pre-push
+  driver_status: implemented
+  drivers:
+    multi-node:
+      driver: cascade_initial:case_initial_cascade
+      evidence:
+      - composition
+      - transfers
+      - trunk_after
+      - trunk_before
+      - wizard_prompts
+  steps:
+  - id: mn-cascade-initial
     depends_on: []
     matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
