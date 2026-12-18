@@ -11916,12 +11916,13 @@ cases:
 - id: MN-CASCADE-INITIAL
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: On a clean Panel, the Wizard warns about using the local Entry and lets the operator proceed
-    with the remote Exit. Selecting Cascade-only gives its own default-user exactly the selected Cascade
-    subscription. External Xray and Mihomo deliver every enabled transport through the Trunk and the selected
-    Exit; Hysteria2 also delivers an independent marked UDP/443 payload. No membership assignment or reapply
-    supplements the installation.
-  assertion_sha256: 31fca4fb772cd29a1ee4173388ffbc4a669e1660e56e6b9296961c5efbcf2f8d
+  assertion: On a clean target, argument-free install without a terminal refuses before writing deployment
+    state. In the interactive install, the Wizard warns about using the local Entry and lets the operator
+    proceed with the remote Exit. Selecting Cascade-only gives its own default-user exactly the selected
+    Cascade subscription. External Xray and Mihomo deliver every enabled transport through the Trunk and
+    the selected Exit; Hysteria2 also delivers an independent marked UDP/443 payload. No membership assignment
+    or reapply supplements the installation.
+  assertion_sha256: f3dcd0ed4ceef7314ebac8e239e57ef171fdd92c5f16dcf9f174270993627e42
   runs_in:
   - podman
   state: incubating
@@ -11935,6 +11936,7 @@ cases:
       driver: cascade_initial:case_initial_cascade
       evidence:
       - composition
+      - no_terminal_exit
       - transfers
       - trunk_after
       - trunk_before

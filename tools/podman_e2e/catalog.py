@@ -1205,7 +1205,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-CASCADE-INITIAL",
         "requirement": "Real client data-plane verification",
-        "assertion": "On a clean Panel, the Wizard warns about using the local Entry and lets the operator proceed with the remote Exit. Selecting Cascade-only gives its own default-user exactly the selected Cascade subscription. External Xray and Mihomo deliver every enabled transport through the Trunk and the selected Exit; Hysteria2 also delivers an independent marked UDP/443 payload. No membership assignment or reapply supplements the installation.",
+        "assertion": "On a clean target, argument-free install without a terminal refuses before writing deployment state. In the interactive install, the Wizard warns about using the local Entry and lets the operator proceed with the remote Exit. Selecting Cascade-only gives its own default-user exactly the selected Cascade subscription. External Xray and Mihomo deliver every enabled transport through the Trunk and the selected Exit; Hysteria2 also delivers an independent marked UDP/443 payload. No membership assignment or reapply supplements the installation.",
         "topology": ["multi-node"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
