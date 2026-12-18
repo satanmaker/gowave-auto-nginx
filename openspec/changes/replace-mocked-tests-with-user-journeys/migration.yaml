@@ -512,7 +512,9 @@ sources:
     состояния, черновика и журнала и успешную дальнейшую установку. Выборочный прогон Debian 12
     podman-multi-node-20261219T001315-02575ccc с изменённым проверяющим кодом подтвердил итоговый экран
     для состава по умолчанию и custom с прямым входом без прямого выхода. Применён только cascade-only;
-    действующие смешанные подписки и отказ при невалидном defaultUserId ещё не доказаны.'
+    действующие смешанные подписки ещё не доказаны. Прогон Debian 12 podman-multi-node-20261219T003417-802aeb91
+    с изменённым проверяющим кодом подтвердил отказ install с кодом 2 при логическом defaultUserId после
+    регистрации обеих нод, без создания каскада и без прав штатного пользователя.'
   replacement: pending
 - path: tests/test_ci_isolation.py
   baseline:
@@ -7978,7 +7980,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: 524c90c637768db99b18e8804dce830053a97bfbcc9393d9fd4f77f9ff9c6175
+    sha256: a45d18d1a5de4aa22bc1b2531950b7f348ef35b07c93f2d7925396a8d2aa223a
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup
     registry полны. '
@@ -9406,6 +9408,6 @@ sources:
   evidence: Состав подписки, подтверждения получателя и счётчик магистрали в result/v2.
   replacement: pending
   baseline:
-    sha256: 8f5a3bde32844ccd69bf574c7f076db8d226176ce2e6a75c053d8787378a5e9a
+    sha256: 7a2ec8db2454533bcad42b3d56826a94ca21084143ce00490c54e53a69e773fd
     checks: []
 closed_sources: []

@@ -11922,8 +11922,10 @@ cases:
     selected custom direct Entry before either is applied. Selecting Cascade-only gives its own default-user
     exactly the selected Cascade subscription. External Xray and Mihomo deliver every enabled transport
     through the Trunk and the selected Exit; Hysteria2 also delivers an independent marked UDP/443 payload.
-    No membership assignment or reapply supplements the installation.
-  assertion_sha256: 110b81fdd0dbf754aba7c6f6592c7777e9dc9f8488fbf2b648e4369acf03ea84
+    No membership assignment or reapply supplements the installation. On a separate clean pair, a corrupt
+    installer default-user identity is refused after onboarding without leaving a Cascade or granting
+    access.
+  assertion_sha256: 50d2e19ab6755aaa90b751c8774005b195c7ab5ad8b92a8854f1d32042bcc389
   runs_in:
   - podman
   state: incubating
@@ -11936,7 +11938,10 @@ cases:
     multi-node:
       driver: cascade_initial:case_initial_cascade
       evidence:
+      - cascade_count
       - composition
+      - exit
+      - invalid_default_user_id
       - no_terminal_exit
       - transfers
       - trunk_after
