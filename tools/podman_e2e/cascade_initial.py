@@ -252,9 +252,20 @@ def case_initial_cascade(context: RunContext, distribution: str, vision: bool,
         node_vision_domain=topology.NODE_VISION_DOMAIN if node_vision else None,
         panel_version=panel_version,
     ).create()
+    refused = podman.exec(
+        host.target_name,
+        ["env", "GOWAVE_WIZARD_LANG=en", "bash", f"{topology.REPO_IN_CONTAINER}/gowave-auto.sh", "install"],
+        check=False, timeout=15,
+    )
+    require(CASE_ID, refused.returncode == 2 and "needs a terminal to run the setup wizard" in refused.stderr,
+            "argument-free install without a terminal did not refuse with usage status")
+    for path in ("state.json", "deployment/active.json", "recovery/journal.json"):
+        residue = podman.exec(host.target_name, ["test", "!", "-e", f"/var/lib/gowave-auto-nginx/{path}"],
+                              check=False, timeout=10)
+        require(CASE_ID, residue.returncode == 0, f"non-interactive refusal left {path}")
     prompts = install(host)
     facts = verify(host)
     require(CASE_ID, not isolated.run_cleanup(), "could not clean up the isolated Cascade stand")
-    return {"wizard_prompts": prompts, "composition": facts["composition"],
+    return {"no_terminal_exit": refused.returncode, "wizard_prompts": prompts, "composition": facts["composition"],
             "transfers": facts["transfers"], "trunk_before": facts["trunk_before"],
             "trunk_after": facts["trunk_after"]}
