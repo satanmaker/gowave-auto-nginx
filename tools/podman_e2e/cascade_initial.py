@@ -70,10 +70,19 @@ def wizard_prompts(
     add("remote-routing", r"Choose 1-4 or preset \[current: off\]: ", "off")
     add("shared-domain", r"Do all servers share one registered domain\? \[y/N\]: ", "n")
     add("client-routing", r"Choose 1-3 \[1\]: ", "1")
-    add("cascade", r"Configure Cascade routing between nodes now\? \[y/N\]: ", "y")
-    add("entry", r"Select Entry node \[1-2\] \(0 to finish\): ", "1")
-    add("exit", r"Select Exit node for [^\n]* \[1-1\]: ", "1")
-    add("composition", r"Cascade subscription composition for [^\n]*\[1\]: ", "2")
+    def cascade(prefix: str, composition: str) -> None:
+        add(f"{prefix}cascade", r"Configure Cascade routing between nodes now\? \[y/N\]: ", "y")
+        add(f"{prefix}entry", r"Select Entry node \[1-2\] \(0 to finish\): ", "1")
+        add(f"{prefix}exit", r"Select Exit node for [^\n]* \[1-1\]: ", "1")
+        add(f"{prefix}composition", r"Cascade subscription composition for [^\n]*\[1\]: ", composition)
+
+    cascade("default-", "")
+    add("review-default", r"Choose an action: ", "c")
+    cascade("custom-", "3")
+    add("custom-direct-entry", r"Grant direct Entry access in this Cascade's squad\? \[y/N\]: ", "y")
+    add("custom-direct-exit", r"Grant direct Exit access in this Cascade's squad\? \[Y/n\]: ", "n")
+    add("review-custom", r"Choose an action: ", "c")
+    cascade("", "2")
     add("apply", r"Choose an action: ", "1")
     country = r"(?:Enter the two-letter code of its exit country|Press Enter to confirm, or type a two-letter country code): "
     add("local-country", country, "NL", timeout=600)
@@ -124,6 +133,18 @@ def install(host: topology.MultiNodeTopology) -> list[str]:
                     require(CASE_ID, "Warning: Local Entry node selected." in terminal.transcript(),
                             "Wizard did not warn about local Entry before asking for the Exit")
                     completed.append("local-entry-warning")
+                if prompt.name in {"review-default", "review-custom"}:
+                    review = terminal.transcript().rsplit("Review the plan. No server has been changed yet:", 1)[-1]
+                    composition, permissions = (
+                        ("composition=cascade+direct-exit, direct_entry=no, direct_exit=yes, entry_routing=off",
+                         "Cascade, direct Exit (node-1)")
+                        if prompt.name == "review-default" else
+                        ("composition=custom, direct_entry=yes, direct_exit=no, entry_routing=off",
+                         "Cascade, direct Entry (local-node)")
+                    )
+                    require(CASE_ID, composition in review and
+                            f"Effective route permissions (cascade-1): {permissions} (" in review,
+                            f"Wizard review did not show the chosen routes: {prompt.name}")
                 terminal.send(prompt.answer, secret=prompt.secret)
             except terminal_driver.TerminalDriverError:
                 raise AssertionError(f"Wizard did not complete prompt: {prompt.name}") from None

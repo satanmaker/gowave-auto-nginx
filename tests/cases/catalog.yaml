@@ -11918,11 +11918,12 @@ cases:
   live_scenario: null
   assertion: On a clean target, argument-free install without a terminal refuses before writing deployment
     state. In the interactive install, the Wizard warns about using the local Entry and lets the operator
-    proceed with the remote Exit. Selecting Cascade-only gives its own default-user exactly the selected
-    Cascade subscription. External Xray and Mihomo deliver every enabled transport through the Trunk and
-    the selected Exit; Hysteria2 also delivers an independent marked UDP/443 payload. No membership assignment
-    or reapply supplements the installation.
-  assertion_sha256: f3dcd0ed4ceef7314ebac8e239e57ef171fdd92c5f16dcf9f174270993627e42
+    proceed with the remote Exit. The plan review shows the default direct Exit and the independently
+    selected custom direct Entry before either is applied. Selecting Cascade-only gives its own default-user
+    exactly the selected Cascade subscription. External Xray and Mihomo deliver every enabled transport
+    through the Trunk and the selected Exit; Hysteria2 also delivers an independent marked UDP/443 payload.
+    No membership assignment or reapply supplements the installation.
+  assertion_sha256: 110b81fdd0dbf754aba7c6f6592c7777e9dc9f8488fbf2b648e4369acf03ea84
   runs_in:
   - podman
   state: incubating
