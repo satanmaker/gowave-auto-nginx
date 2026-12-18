@@ -11916,11 +11916,12 @@ cases:
 - id: MN-CASCADE-INITIAL
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: On a clean Panel with a local Entry and a remote Exit, selecting Cascade-only in the Wizard
-    gives its own default-user exactly the selected Cascade subscription. External Xray and Mihomo deliver
-    every enabled transport through the Trunk and the selected Exit; Hysteria2 also delivers an independent
-    marked UDP/443 payload. No membership assignment or reapply supplements the installation.
-  assertion_sha256: d1039267f2015ab1331b846c69871823eb5b44a33a81107b2b68ba2aba9ad038
+  assertion: On a clean Panel, the Wizard warns about using the local Entry and lets the operator proceed
+    with the remote Exit. Selecting Cascade-only gives its own default-user exactly the selected Cascade
+    subscription. External Xray and Mihomo deliver every enabled transport through the Trunk and the selected
+    Exit; Hysteria2 also delivers an independent marked UDP/443 payload. No membership assignment or reapply
+    supplements the installation.
+  assertion_sha256: 31fca4fb772cd29a1ee4173388ffbc4a669e1660e56e6b9296961c5efbcf2f8d
   runs_in:
   - podman
   state: incubating
@@ -11947,10 +11948,10 @@ cases:
   requirement: Real client data-plane verification
   live_scenario: null
   assertion: In a 2-server Multi-Node cluster, both placements (Panel+local Entry -> remote Exit with
-    non-blocking wizard and CLI warning, and remote Entry -> Panel+local Exit) carry Cascade traffic through
-    the selected Exit IP, local Exit `domain-change` propagates updated Trunk SNI cleanly to the remote
-    Entry, and Format v1 Panel backup captures compatible state.
-  assertion_sha256: 7a8f459531a1b72d11894eb1cdb15dc6f880f836af7d422966810731a6b892b2
+    a non-blocking CLI warning, and remote Entry -> Panel+local Exit) carry Cascade traffic through the
+    selected Exit IP, local Exit `domain-change` propagates updated Trunk SNI cleanly to the remote Entry,
+    and Format v1 Panel backup captures compatible state.
+  assertion_sha256: 923ff97bbafe36660f4d8eb931e782a7f7ae51c77264c279608cd89ff1c3befe
   runs_in:
   - podman
   state: incubating
@@ -11968,7 +11969,6 @@ cases:
       - mn_local_entry_warning_non_blocking
       - mn_local_to_remote_exit_ip
       - mn_remote_to_local_exit_ip
-      - mn_wizard_local_warning_rc
   steps:
   - id: mn-cascade-2server
     depends_on: []

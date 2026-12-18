@@ -84,7 +84,7 @@ sources:
   replacement: pending
 - path: tests/run_ci.py
   baseline:
-    sha256: 3a8e53df076c4909f06803ed328681b19eac58f88956310696f2432ac55b2e5b
+    sha256: c00b47aa2dbcfbe7519ba16ead2380bf165c3b9a1cd4c041fcd04ac4924e425c
     checks: []
   promise: 'Опорный исполняемый компонент run_ci.py: Не требуется сохранять class-dispatch пяти старых suites. Нужные
     static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.'
@@ -505,7 +505,10 @@ sources:
     через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
     SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
     обязанности «Draft без секретов, допустимая двудольная топология, безопасный restore без воскрешения retired
-    label». Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
+    label». Предупреждение о локальной входной ноде подтверждено в MN-CASCADE-INITIAL на Debian 12,
+    podman-multi-node-20261218T234428-d8fa488d: после выбора входа, до выбора выхода, с успешным
+    завершением установки. Это выборочный прогон изменённого рабочего дерева, а не доказательство
+    замены веток состава подписки, запуска без терминала или невалидного defaultUserId.'
   replacement: pending
 - path: tests/test_ci_isolation.py
   baseline:
@@ -7250,7 +7253,7 @@ sources:
     checks: []
 - path: tools/podman_e2e/terminal_driver.py
   baseline:
-    sha256: e528eb3745a137de02db0ff261aefc8215e9c8ce9160b7b41c3988ce9f439469
+    sha256: 8118b9f758e3ee4938f71bcbcd3268b69af1cd9bb9ed5938582722b53f098e2b
     checks: []
   promise: Терминальный водитель настоящего PTY отвечает только на объявленные вопросы с пределами времени и приватным вводом.
   substitution: Новый самостоятельный источник перехода; продуктовые заглушки не используются.
@@ -7931,7 +7934,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: 8800c135a36478e63272750f3245a68d43c572819b1e761ae40dcf80897b92d8
+    sha256: 7ed317edc1f806a18f7d463e2621d35e161398ecae1bf61c312353e676a65541
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels
     не открывают путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user
@@ -7971,7 +7974,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: a9983f650faad15c29b38377c9390dc3cbeb81d2a6b03970a286d82020fb8e3e
+    sha256: 2b424469675c65cbae2d9233ca0ea50d3b23661e3c0d8be59eac33950ef7a864
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup
     registry полны. '
@@ -8690,7 +8693,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/runner.py
   baseline:
-    sha256: dfdc6e72ea5ea5a8e61e0f2eadb0fb0348e0dc52720d67ec9691c4b120566c68
+    sha256: fcf43b52e9aafd8422340b8482351921cfa753b0d217a77cea5eb2297972193a
     checks: []
   promise: 'Реализация tools/podman_e2e/runner.py: Blocked dependency, bounded wait и завершение детей отражаются
     в результате. '
@@ -9399,6 +9402,6 @@ sources:
   evidence: Состав подписки, подтверждения получателя и счётчик магистрали в result/v2.
   replacement: pending
   baseline:
-    sha256: 75835bfe433f4d34561cc32dc6fadd16d37d530ea63d1b1b616e3c31c15d4917
+    sha256: 1d449597b3e83adaae6f5e6d00f4b2169772977918d6e0e1df34af09d21317cf
     checks: []
 closed_sources: []

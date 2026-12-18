@@ -195,6 +195,15 @@ def _descendant_pids(root_pid: Optional[int] = None) -> List[int]:
     return found
 
 
+def wait_for_descendants_to_exit(grace_seconds: float) -> List[int]:
+    deadline = time.monotonic() + grace_seconds
+    while time.monotonic() < deadline:
+        if not _descendant_pids():
+            return []
+        time.sleep(min(0.02, max(0.0, deadline - time.monotonic())))
+    return _descendant_pids()
+
+
 def _terminate_descendants(grace_seconds: float = 0.5) -> List[int]:
     """Terminate every process left behind by a timed-out case."""
     pids = _descendant_pids()
@@ -205,10 +214,7 @@ def _terminate_descendants(grace_seconds: float = 0.5) -> List[int]:
             os.kill(pid, signal.SIGTERM)
         except (ProcessLookupError, PermissionError):
             pass
-    deadline = time.monotonic() + grace_seconds
-    while time.monotonic() < deadline and _descendant_pids():
-        time.sleep(0.02)
-    remaining = _descendant_pids()
+    remaining = wait_for_descendants_to_exit(grace_seconds)
     for pid in remaining:
         try:
             os.kill(pid, signal.SIGKILL)

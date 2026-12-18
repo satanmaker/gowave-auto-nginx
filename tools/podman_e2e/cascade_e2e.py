@@ -955,25 +955,7 @@ def case_mn_cascade_2server(product: Any) -> Dict[str, Any]:
     require(MN_2SERVER_CASE_ID, bool(remote_nodes), f"Expected remote node besides localNodeUuid={local_uuid}: {state.get('nodes')!r}")
     remote_uuid = str(remote_nodes[0]["uuid"])
 
-    # Placement A: Panel+local Entry -> remote Exit (wizard & CLI non-blocking local-Entry warning)
-    wiz_proc = host.podman.exec_bash(
-        host.target_name,
-        f"""
-GOWAVE_DRAFT_PATH=/tmp/wiz-test-draft.json
-GOWAVE_WIZARD_LANG=en GOWAVE_WIZARD_FORCE_CASCADE_PROMPTS=1
-source {topology.REPO_IN_CONTAINER}/modules/wizard.sh
-GOWAVE_PLAN_VARIANT=multi-node
-GOWAVE_PLAN_PANEL_NAME={host.panel_domain}
-GOWAVE_PLAN_NODE_COUNT=1
-GOWAVE_PLAN_NODE_NAMES=({host.node_domain})
-printf 'y\\n1\\n1\\n\\n' | wizard_collect_cascades
-rm -f /tmp/wiz-test-draft.json
-""",
-        check=False,
-        timeout=60,
-    )
-    rc_wiz = wiz_proc.returncode
-    require(MN_2SERVER_CASE_ID, rc_wiz == 0 and "Warning" in (wiz_proc.stdout or ""), f"Wizard local Entry warning missing: {wiz_proc.stdout!r}")
+    # Placement A: Panel+local Entry -> remote Exit (CLI non-blocking local-Entry warning)
     rc_a, out_a, err_a = _run_gowave_cli(
         product,
         f"cascade add --entry {local_uuid} --exit {remote_uuid} --id mn-a --yes",
@@ -1042,7 +1024,6 @@ rm -f /tmp/wiz-test-draft.json
     require(MN_2SERVER_CASE_ID, rc_bk == 0, f"Panel backup failed rc={rc_bk}")
 
     evidence: Dict[str, Any] = {}
-    evidence["mn_wizard_local_warning_rc"] = rc_wiz
     evidence["mn_local_entry_warning_non_blocking"] = "Warning" in (out_a + err_a)
     evidence["mn_local_to_remote_exit_ip"] = p_a["http"].get("source_ip")
     evidence["mn_remote_to_local_exit_ip"] = p_b["http"].get("source_ip")

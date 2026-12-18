@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 136 | 596 | 4577 |
+| `nonroot` | 136 | 597 | 4588 |
 | `integration` | 9 | 18 | 171 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **154** | **638** | **4848** |
+| **total** | **154** | **639** | **4859** |
 
 ## nonroot
 
@@ -496,6 +496,7 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestImplementationRegistry` | 21 | 33 | What the code runs and what the catalog claims are one set, not two. |
 | `TestDivergenceGuard` | 6 | 1008 | A result proves which case ran; its digest proves what the case asserted. |
 | `TestEntrypointRefusesAnUnknownSuite` | 1 | 424 | A case the catalog cannot see must be refused before the install starts. |
+| `TestJourneyContract` | 11 | 1087 | Journeys carry stable steps/dependencies and matrix tuples; declarations match. |
 | `TestJustifiedExclusions` | 9 | 487 | What a run leaves out is printed, and the catalog is what says why. |
 | `TestParityInventory` | 5 | 1174 | The published inventory answers per scenario, and a stale copy is refused. |
 | `TestPodmanFirstPromotion` | 4 | 690 | A Podman-first case is a promise to promote, and the promise names an owner. |

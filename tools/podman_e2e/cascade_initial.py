@@ -120,6 +120,10 @@ def install(host: topology.MultiNodeTopology) -> list[str]:
         for prompt in wizard_prompts(host, fingerprint, password):
             try:
                 terminal.expect(prompt.pattern, timeout_seconds=prompt.timeout_seconds, name=prompt.name)
+                if prompt.name == "exit":
+                    require(CASE_ID, "Warning: Local Entry node selected." in terminal.transcript(),
+                            "Wizard did not warn about local Entry before asking for the Exit")
+                    completed.append("local-entry-warning")
                 terminal.send(prompt.answer, secret=prompt.secret)
             except terminal_driver.TerminalDriverError:
                 raise AssertionError(f"Wizard did not complete prompt: {prompt.name}") from None
