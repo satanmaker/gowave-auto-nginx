@@ -246,13 +246,15 @@ def receiver_identity(
 ) -> Dict[str, Any]:
     """How the answering recipient can be told apart from another build."""
     if kind in ("image", "archive"):
-        return {"kind": kind, "digest": str(digest or "")}
+        if not digest:
+            raise ValueError(f"receiver {kind} identity requires an immutable digest")
+        return {"kind": kind, "digest": str(digest)}
     root = Path(harness_root) if harness_root is not None else REPO_ROOT
     hashes: Dict[str, str] = {}
     for relative in files:
         path = root / relative
         if not path.is_file():
-            path = REPO_ROOT / relative
+            raise FileNotFoundError(f"receiver file is missing: {path}")
         hashes[relative] = sha256_file(path)
     return {
         "kind": "harness",
@@ -265,10 +267,18 @@ def build_tools_identity(
     harness_commit: str,
     harness_root: Optional[Path] = None,
     matrix_data: Optional[Mapping[str, Any]] = None,
+    *,
+    receiver_kind: str = "harness",
+    receiver_digest: Optional[str] = None,
 ) -> Dict[str, Any]:
     return {
         "clients": client_pins(matrix_data),
-        "receiver": receiver_identity(harness_commit, harness_root=harness_root),
+        "receiver": receiver_identity(
+            harness_commit,
+            harness_root,
+            kind=receiver_kind,
+            digest=receiver_digest,
+        ),
     }
 
 

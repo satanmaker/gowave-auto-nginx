@@ -1226,7 +1226,7 @@ requirements:
   scenarios:
   - scenario: Cached pinned digest skips Docker Hub pull
     journeys: []
-    gap: 2.6 — закреплённые образы и digest readback
+    gap: 7.1 — кэшированные образы и digest readback в реальном прогоне
     jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance, Panel-only Podman Acceptance]
 - requirement: ACME renewal evidence handles full per-attempt logs and archive pruning
   scenarios:

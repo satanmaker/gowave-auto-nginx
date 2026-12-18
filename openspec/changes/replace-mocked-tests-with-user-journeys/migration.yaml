@@ -33,7 +33,7 @@ sources:
   replacement: pending
 - path: tests/install_client_artifact.py
   baseline:
-    sha256: 0f19d9324fd770af17fc1d3abc3e2a66a6d5e6db206358ce698aff77c284ecdc
+    sha256: 48edf27d5499baa43cc6d7feff644c47f0d14a2c2f2026071d8e55cc6169176a
     checks: []
   promise: 'Опорный исполняемый компонент install_client_artifact.py: Закреплённый клиент скачивается, проверяется
     checksum, извлекается и сообщает версию; cached digest обязателен. Сохранить реальные download/checksum/extraction/version;
@@ -84,7 +84,7 @@ sources:
   replacement: pending
 - path: tests/run_ci.py
   baseline:
-    sha256: 6897f08bc26ad5dc6f1070892fbd307706a3f209c96467407ed4fdda9513a6d8
+    sha256: 3a8e53df076c4909f06803ed328681b19eac58f88956310696f2432ac55b2e5b
     checks: []
   promise: 'Опорный исполняемый компонент run_ci.py: Не требуется сохранять class-dispatch пяти старых suites. Нужные
     static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.'
@@ -3456,7 +3456,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_image_cache.py
   baseline:
-    sha256: c67baff1825b635f79b00cea2ed0dea6e311742b5ad16e98e382e94bf7cf003b
+    sha256: 591796528c1bf39fc1f687350c3633db5c8ab7d39c8b6979a56a89f2b2944e65
     checks:
     - TestPinnedReferences.test_a_lock_without_images_is_refused
     - TestPinnedReferences.test_an_entry_without_a_digest_is_refused
@@ -3464,6 +3464,7 @@ sources:
     - TestPinnedReferences.test_the_checked_in_lock_resolves_every_alias_it_names
     - TestSaveAndLoad.test_a_failed_load_is_an_error_rather_than_a_silent_skip
     - TestSaveAndLoad.test_a_failed_pull_stops_before_saving_anything
+    - TestSaveAndLoad.test_a_loaded_cache_with_a_wrong_digest_is_refused
     - TestSaveAndLoad.test_load_reads_every_tarball_it_finds
     - TestSaveAndLoad.test_save_pulls_and_writes_one_tarball_per_digest
   promise: 'Исходные проверки test_podman_image_cache.py: Кэш не обходит digest проверки и ownership store. '
@@ -5134,7 +5135,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_run_options.py
   baseline:
-    sha256: 08e819d0d91c67ee6a92fa4d233c4b31ef60206952c29a2e00cd7a73aa26d744
+    sha256: 29dbcea1f78ec33bfe938e6eba9e28be3f082480df6304743749f67f209f58cd
     checks:
     - TestKeepFromTheCommandLine.test_keep_does_not_register_the_cleanup
     - TestKeepFromTheCommandLine.test_keep_prints_the_run_id_and_how_to_reuse_it
@@ -7242,7 +7243,7 @@ sources:
     свойством; пока замена не доказана.'
   replacement: pending
   baseline:
-    sha256: 7683b4e450d8b6d9d212bd57e0192101b18a20ea735922108608ee6846cfee4b
+    sha256: f655c795ae5382cd17d380df3daae73eb43823988a55a6d4c0ebad9044f7f9ec
     checks: []
 - path: tools/podman_e2e/terminal_driver.py
   baseline:
@@ -7981,7 +7982,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/client_image.py
   baseline:
-    sha256: 863a20e0e2ae367f1edf352a89b82e34cd7cd1cd54249d65fa71059b6edf60e4
+    sha256: 75d2b385aaa6041031a1e705c2b11653f31c835afeed9d2db08fe481912c0832
     checks: []
   promise: 'Реализация tools/podman_e2e/client_image.py: Клиентский образ содержит проверенный закреплённый артефакт. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие
@@ -8272,7 +8273,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/image_cache.py
   baseline:
-    sha256: 44e972af56f949488c298d65acf356b4f68abd50fc930481eb764af541d58ea2
+    sha256: c106ee22b3382c16081fbc29a3a060dd3fd573a9f4ebd878265078c584e9cc47
     checks: []
   promise: 'Реализация tools/podman_e2e/image_cache.py: Кэш не обходит digest проверки и ownership store. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие
@@ -8686,7 +8687,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/runner.py
   baseline:
-    sha256: 1a8f53494427fb555df139c21024b973c3b44b38db436812255919fc75f98948
+    sha256: dfdc6e72ea5ea5a8e61e0f2eadb0fb0348e0dc52720d67ec9691c4b120566c68
     checks: []
   promise: 'Реализация tools/podman_e2e/runner.py: Blocked dependency, bounded wait и завершение детей отражаются
     в результате. '
@@ -8882,7 +8883,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/topology.py
   baseline:
-    sha256: 105695fa74dff7d21d5415b26e90b43ce97d4702006d2613b5b4d8f072b50c51
+    sha256: b26a4dca04218a804053a6c55be553536bd35aad59a2f2acc59e70b6dc519ae0
     checks: []
   promise: 'Реализация tools/podman_e2e/topology.py: Ресурсы и сети топологии изолированы по deployment namespace. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие
@@ -9357,4 +9358,34 @@ sources:
     обязательства и ссылок на удаляемый внутренний механизм; сохранить принятый аудит/CLI или journey-преемник из
     указанных задач и diff удаления. Само удаление и наличие ID не являются доказательством. Удаление пока не выполнено.'
   replacement: pending
+- path: tools/podman_e2e/preparation.py
+  promise: 'Подготовка проверяет закреплённых клиентов, кэшированные архивы, получателя и образы до первой истории.'
+  substitution: Новый самостоятельный источник перехода; продуктовые заглушки не используются.
+  decision: journey
+  successor: Задачи 2.6; подготовка клиентских артефактов и идентичности получателя до первой истории.
+  evidence: 'Требуется будущее доказательство: прогон настоящей подготовки на исправном и испорченном SHA-256 и сохранение ожидаемой идентичности в result/v2.'
+  replacement: pending
+  baseline:
+    sha256: d5e6826849151760af76c79ec1de2b744220b89a26d46ddae38cd2c9f81671dd
+    checks: []
+- path: tests/test_podman_preparation.py
+  promise: 'Подготовка клиентских движков и получателя проверена настоящими процессами: верный SHA-256, испорченный кэш и отказ до первой истории.'
+  substitution: Новый самостоятельный источник перехода; продуктовые заглушки не используются.
+  decision: journey
+  successor: Задачи 2.6; реальная подготовка закреплённых клиентов и получателя до первой истории.
+  evidence: 'Требуется будущее доказательство: прогон настоящего CLI подготовки на верном и неверном SHA-256 и подтверждение, что истории не стартуют при отказе.'
+  replacement: pending
+  baseline:
+    sha256: c7847edc47c6d85dafaaa5246fd999ca648d2c3002da8e74e906853bcffa401d
+    checks:
+    - TestEntrypointPreparation.test_a_bad_digest_stops_the_entrypoint_before_the_first_history
+    - TestEntrypointPreparation.test_a_good_preparation_lets_the_entrypoint_reach_its_runner
+    - TestPreparation.test_a_cached_artifact_with_the_wrong_reported_version_is_refused
+    - TestPreparation.test_a_corrupted_cached_artifact_is_refused_not_redownloaded
+    - TestPreparation.test_an_image_or_archive_receiver_identity_uses_its_digest
+    - TestPreparation.test_prepare_cell_materializes_context_and_checks_receiver_and_images
+    - TestPreparation.test_prepare_cell_refuses_a_missing_receiver_file
+    - TestPreparation.test_prepare_cell_refuses_an_unverified_required_image
+    - TestPreparation.test_the_real_cli_prepares_every_pinned_client_and_reuses_its_cache
+    - TestPreparation.test_the_real_cli_refuses_a_wrong_sha256_before_any_history
 closed_sources: []

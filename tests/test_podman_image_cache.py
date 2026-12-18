@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import tempfile
 import unittest
@@ -20,14 +21,18 @@ LOCK = {
 
 
 class Recorder:
-    def __init__(self, fail: str = ""):
+    def __init__(self, fail: str = "", reported: List[str] = None):
         self.calls: List[List[str]] = []
         self.fail = fail
+        self.reported = reported
 
     def __call__(self, argv: List[str]) -> "subprocess.CompletedProcess[str]":
         self.calls.append(list(argv))
         failed = bool(self.fail) and self.fail in " ".join(argv)
-        return subprocess.CompletedProcess(argv, 1 if failed else 0, "", "boom" if failed else "")
+        stdout = ""
+        if len(argv) > 1 and argv[1:3] == ["image", "inspect"]:
+            stdout = json.dumps(self.reported if self.reported is not None else [argv[-1]])
+        return subprocess.CompletedProcess(argv, 1 if failed else 0, stdout, "boom" if failed else "")
 
 
 class TestPinnedReferences(unittest.TestCase):
@@ -97,6 +102,17 @@ class TestSaveAndLoad(unittest.TestCase):
             (Path(directory) / "a.tar").write_bytes(b"x")
             with self.assertRaises(RuntimeError):
                 image_cache.load(Path(directory), runner=Recorder(fail="load"))
+
+    def test_a_loaded_cache_with_a_wrong_digest_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "a.tar").write_bytes(b"x")
+            with self.assertRaises(RuntimeError) as caught:
+                image_cache.load(
+                    Path(directory),
+                    runner=Recorder(reported=["docker.io/library/python@sha256:" + "f" * 64]),
+                    lock=LOCK,
+                )
+            self.assertIn("unverified cache", str(caught.exception))
 
 
 if __name__ == "__main__":

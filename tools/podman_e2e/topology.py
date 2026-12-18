@@ -1148,7 +1148,10 @@ class AioTopology:
         resolution in place of public DNS, not a rewrite of what the Panel issued:
         the outbound fields stay exactly as served.
         """
-        self._engine_image = client_image.build(self.podman)
+        self._engine_image = client_image.build(
+            self.podman,
+            context_dir=getattr(self.context, "client_build_context", None),
+        )
         self.podman.run(
             name=self.engine_client_name,
             image_alias=self._engine_image,
