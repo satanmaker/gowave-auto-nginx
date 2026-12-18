@@ -1,16 +1,16 @@
 # Исходники и установочный комплект
 
-> Опубликован стабильный [v0.4.0](https://github.com/satanmaker/gowave-auto-nginx/releases/tag/v0.4.0)
+> Опубликован стабильный [v0.4.1](https://github.com/satanmaker/gowave-auto-nginx/releases/tag/v0.4.1)
 > с компактным установочным комплектом. Все 12 сочетаний топологии и системы
 > прошли приёмку именно его байтов. Оба README используют этот способ установки.
-> SHA-256 runtime: `7cd9cd63597a599ab3f19ad31a49197f737ea567e0b63b7d400473865d7c7c6f`.
-> SHA-256 манифеста: `57395557766c98c3dd5785d4c7af6cf5212d6f6dbd89a47ac90bf6fd09acf1ca`.
+> SHA-256 runtime: `9c6cba4c2cee43d54b0bc15a660f231cfd5bdc24af0a0bbbf612830a363f61df`.
+> SHA-256 манифеста: `cb66d4bcf8a33aa8ec9082ceeed3fddcf777e614f6dfad2e558ca96c26129000`.
 > Сохраняются и предыдущие выпуски, включая точную проверенную предварительную сборку
 > [installer-dev-d52dc90](https://github.com/satanmaker/gowave-auto-nginx/releases/tag/installer-dev-d52dc90cda50513962ee42538be549b68e06f68c).
 
-Для фиксации стабильной версии передайте загрузчику `--installer-version v0.4.0`;
+Для фиксации стабильной версии передайте загрузчику `--installer-version v0.4.1`;
 без селектора он получает последний стабильный комплект. Сам загрузчик можно
-скачать из `https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.4.0/install.sh`.
+скачать из `https://github.com/satanmaker/gowave-auto-nginx/releases/download/v0.4.1/install.sh`.
 Архивы и sidecar обоих выпусков скачаны обратно и побайтово проверены.
 
 ## Проверенный предварительный комплект
@@ -166,6 +166,13 @@ python3 tools/verify_distribution.py --archive /absolute/out/gowave-auto-nginx-r
 2–5. Публикация требует отдельного разрешения сопровождающего.
 
 ## Проверенное переключение Quick Start
+
+2026-12-18 опубликован стабильный v0.4.1 (коммит
+`7def4587432255d6bd721fa5f9dbdc6597eaca65`): его runtime-архив прошёл свою полную
+матрицу 12/12, `verify_distribution.py` ответил `PASS`, а приложенные архивы,
+sidecar, `acceptance.json` и загрузчик скачаны обратно и совпали побайтово.
+Ячейка `aio/ubuntu-24.04` перезапускалась на том же архиве из-за гонки тестового
+helper при снимке `rw-core` во время перезапуска; helper исправлен PR #28.
 
 2026-12-17 опубликован стабильный v0.4.0 (коммит
 `833e770b3e4e0ac3f731a20e5875bd32f21fbd80`): его runtime-архив прошёл свою полную
