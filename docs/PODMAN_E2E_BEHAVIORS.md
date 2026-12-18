@@ -13,14 +13,14 @@ behaviour with no case, a behaviour covered only on its happy path, an
 area the delta spec names but no entry covers, and a case no behaviour
 names (an orphan) or two behaviours claim.
 
-Behaviours: 53 across 9 areas, naming 316 of 316 catalog cases.
+Behaviours: 54 across 9 areas, naming 317 of 317 catalog cases.
 
 | Area | Behaviours | Cases | Error-path cases |
 |---|---:|---:|---:|
 | installation | 12 | 33 | 17 |
 | provisioning | 8 | 29 | 19 |
 | subscription-representations | 2 | 8 | 4 |
-| data-plane | 10 | 62 | 21 |
+| data-plane | 11 | 63 | 21 |
 | cover | 2 | 9 | 2 |
 | tls-dns-acme | 6 | 10 | 10 |
 | network-policy | 2 | 10 | 6 |
@@ -78,6 +78,7 @@ Behaviours: 53 across 9 areas, naming 316 of 316 catalog cases.
 | Server routing distinguishes matched egress from fallback, blocks ads/SSRF, and survives faults | aio, multi-node | pre-push | `AIO-SERVER-ROUTING`, `MN-SERVER-ROUTING` | `AIO-SERVER-ROUTING-NEG`, `MN-SERVER-ROUTING-NEG` |
 | Standalone Panel 3- and 4-server M x N Cascade isolates Exits and survives outages | panel-only | pr | `PO-CASCADE-PAIR`, `PO-CASCADE-FANOUT` | `PO-CASCADE-PAIR-NEG`, `PO-CASCADE-FANOUT-NEG` |
 | Two-server Cascade placements propagate domain-change and refuse unsafe Panel restore preflight | multi-node | pre-push | `MN-CASCADE-2SERVER`, `CAS-01`, `CAS-02`, `CAS-03` | `MN-CASCADE-2SERVER-NEG` |
+| The fresh Wizard grants default-user the selected Cascade-only subscription | multi-node | pre-push | `MN-CASCADE-INITIAL` |  |
 
 ## cover
 

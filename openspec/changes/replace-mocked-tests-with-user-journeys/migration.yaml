@@ -2615,7 +2615,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_catalog.py
   baseline:
-    sha256: edafb60a874e5afebc8c867c9751cb655f08d82d112d6edf4fc50ba9cd5b3038
+    sha256: 33ce0e027dd8e3419489e2ee9ca039ac14d371810d07b4619350ece405d98243
     checks:
     - TestDivergenceGuard.test_a_result_asserting_text_the_catalog_does_not_carry_is_refused
     - TestDivergenceGuard.test_a_result_recording_no_assertion_is_refused
@@ -2995,7 +2995,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_docs.py
   baseline:
-    sha256: ee3bf9e1957e68f769284e8c99b290da2e352052456f9334a90d2390e65247fa
+    sha256: 2ce85084b4099ce8a3a6ddd05338b772de0dbc62832af7cb6c671de2c2c6a6cf
     checks:
     - TestContourBoundary.test_the_design_scope_names_the_same_three_contours
     - TestContourBoundary.test_the_environment_table_counts_are_the_catalog_counts
@@ -7971,7 +7971,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: 16a2810e6f0d2d95ffdba5bb9d78f49607fb19369f03d5d7ff26982ea2b49eea
+    sha256: a9983f650faad15c29b38377c9390dc3cbeb81d2a6b03970a286d82020fb8e3e
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup
     registry полны. '
@@ -8424,7 +8424,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/multi_node.py
   baseline:
-    sha256: 9bae282c65113b70b9fbdf935da55a2aa57cef2e449973658b7eff31239b5c97
+    sha256: 6dcf2b8d0a7c30a15845ab86865260aaf6fc51a6474147df9b1bf22ee6f2bebb
     checks: []
   promise: 'Реализация tools/podman_e2e/multi_node.py: SSH deployment, wizard partial success и selective retry
     сохраняют UUID/identity.  Исключения: wizard_flow_script source installer, resolver exit 0, ssh_bootstrap_scan
@@ -9391,4 +9391,14 @@ sources:
     - TestPreparation.test_prepare_cell_refuses_an_unverified_required_image
     - TestPreparation.test_the_real_cli_prepares_every_pinned_client_and_reuses_its_cache
     - TestPreparation.test_the_real_cli_refuses_a_wrong_sha256_before_any_history
+- path: tools/podman_e2e/cascade_initial.py
+  promise: 'Свежий Мастер настройки сразу выдаёт штатному пользователю рабочий каскад.'
+  substitution: Настоящий диалог, SSH, Панель и закреплённые внешние клиенты.
+  decision: journey
+  successor: MN-CASCADE-INITIAL (задачи 3.1 и 3.2).
+  evidence: Состав подписки, подтверждения получателя и счётчик магистрали в result/v2.
+  replacement: pending
+  baseline:
+    sha256: 75835bfe433f4d34561cc32dc6fadd16d37d530ea63d1b1b616e3c31c15d4917
+    checks: []
 closed_sources: []

@@ -1378,6 +1378,12 @@ requirements:
       topologies: [aio, multi-node, panel-only]
     jobs: [Suite Nonroot]
 journeys_by_requirement:
+- requirement: Podman acceptance gate verifies M x N Cascade topologies across 5 transports
+  journeys:
+  - id: MN-CASCADE-INITIAL
+    steps: [mn-cascade-initial]
+    topologies: [multi-node]
+  reason: the fresh Wizard must grant the installer default-user the exact Cascade-only subscription without manual membership or reapply; independent clients prove delivery through the Trunk and the selected Exit
 - requirement: Independent Panel-only acceptance topology
   journeys:
   - id: PO-UNREACHABLE
