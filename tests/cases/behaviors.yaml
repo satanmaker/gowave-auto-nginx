@@ -479,13 +479,14 @@ behaviors:
     area: data-plane
     description: >-
       Pure-API M x N Cascade across 3-server single pair and 4-server 1->2 / 2->1
-      topologies on standalone Panel verifies all 5 Cascade transports, separate Entry
+      topologies on standalone Panel verifies all 5 Cascade transports, mandatory live
+      probing of direct Entry and direct Exit sides, separate Entry
       QUIC vs destination UDP/443 markers, combined direct+cascade quota accounting,
       fail-closed Trunk outages, squad revocation reapply, shared Exit service preservation,
       and clean last-link removal.
     topology: [panel-only]
     gate: pr
-    cases: [PO-CASCADE-PAIR, PO-CASCADE-FANOUT]
+    cases: [PO-CASCADE-PAIR, PO-CASCADE-DIRECT, PO-CASCADE-FANOUT]
     error_paths: [PO-CASCADE-PAIR-NEG, PO-CASCADE-FANOUT-NEG]
 
   - name: Two-server Cascade placements propagate domain-change and refuse unsafe Panel restore preflight
