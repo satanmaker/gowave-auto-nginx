@@ -595,6 +595,7 @@ SUITES = {
         "test_podman_catalog.TestImplementationRegistry",
         "test_podman_catalog.TestDivergenceGuard",
         "test_podman_catalog.TestEntrypointRefusesAnUnknownSuite",
+        "test_podman_catalog.TestJourneyContract",
         "test_podman_catalog.TestJustifiedExclusions",
         "test_podman_catalog.TestParityInventory",
         "test_podman_catalog.TestPodmanFirstPromotion",

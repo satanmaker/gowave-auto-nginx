@@ -1205,14 +1205,14 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-CASCADE-INITIAL",
         "requirement": "Real client data-plane verification",
-        "assertion": "On a clean Panel with a local Entry and a remote Exit, selecting Cascade-only in the Wizard gives its own default-user exactly the selected Cascade subscription. External Xray and Mihomo deliver every enabled transport through the Trunk and the selected Exit; Hysteria2 also delivers an independent marked UDP/443 payload. No membership assignment or reapply supplements the installation.",
+        "assertion": "On a clean Panel, the Wizard warns about using the local Entry and lets the operator proceed with the remote Exit. Selecting Cascade-only gives its own default-user exactly the selected Cascade subscription. External Xray and Mihomo deliver every enabled transport through the Trunk and the selected Exit; Hysteria2 also delivers an independent marked UDP/443 payload. No membership assignment or reapply supplements the installation.",
         "topology": ["multi-node"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
     {
         "id": "MN-CASCADE-2SERVER",
         "requirement": "Real client data-plane verification",
-        "assertion": "In a 2-server Multi-Node cluster, both placements (Panel+local Entry -> remote Exit with non-blocking wizard and CLI warning, and remote Entry -> Panel+local Exit) carry Cascade traffic through the selected Exit IP, local Exit `domain-change` propagates updated Trunk SNI cleanly to the remote Entry, and Format v1 Panel backup captures compatible state.",
+        "assertion": "In a 2-server Multi-Node cluster, both placements (Panel+local Entry -> remote Exit with a non-blocking CLI warning, and remote Entry -> Panel+local Exit) carry Cascade traffic through the selected Exit IP, local Exit `domain-change` propagates updated Trunk SNI cleanly to the remote Entry, and Format v1 Panel backup captures compatible state.",
         "topology": ["multi-node"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },

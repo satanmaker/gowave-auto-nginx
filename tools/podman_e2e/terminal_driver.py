@@ -119,6 +119,7 @@ class TerminalDriver:
         env: Optional[Dict[str, str]] = None,
         size: Tuple[int, int] = (24, 80),
         prompt_idle_seconds: float = 0.3,
+        timeout: float = 1200.0,
     ) -> None:
         if not argv:
             raise TerminalDriverError("a terminal command needs an executable")
@@ -136,10 +137,14 @@ class TerminalDriver:
         self._last_data = time.monotonic()
         self._started = time.monotonic()
         self._configure_terminal(size)
+        self.process = self.spawn_terminal_process(env, timeout)
+
+    def spawn_terminal_process(self, env: Optional[Dict[str, str]], timeout: float) -> subprocess.Popen:
+        self._deadline = self._started + timeout
         environment = dict(os.environ if env is None else env)
         environment.setdefault("TERM", "xterm-256color")
         try:
-            self.process = subprocess.Popen(
+            return subprocess.Popen(
                 self.command,
                 cwd=self.cwd,
                 env=environment,
@@ -212,7 +217,8 @@ class TerminalDriver:
     def _drain(self) -> None:
         if self._closed:
             return
-        while True:
+        deadline = min(self._deadline, time.monotonic() + 0.1)
+        while time.monotonic() < deadline:
             try:
                 ready, _, _ = select.select([self._controller], [], [], 0)
             except (OSError, ValueError):
@@ -245,15 +251,10 @@ class TerminalDriver:
         if timeout_seconds <= 0:
             raise TerminalTimeoutError(f"prompt {name or pattern!r} has no time left")
         regex = re.compile(pattern)
-        deadline = time.monotonic() + timeout_seconds
+        started = time.monotonic()
+        deadline = min(self._deadline, started + timeout_seconds)
         tail_since: Optional[float] = None
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TerminalTimeoutError(
-                    f"prompt {name or pattern!r} did not appear within "
-                    f"{timeout_seconds:g}s; last output: {self._tail()!r}"
-                )
+        while time.monotonic() < deadline:
             visible = self._text[self._cursor:]
             match = regex.search(visible)
             if match:
@@ -279,7 +280,7 @@ class TerminalDriver:
                     )
             else:
                 tail_since = None
-            wait = min(0.05, remaining)
+            wait = min(0.05, deadline - time.monotonic())
             got_data = self._read_once(wait)
             if got_data:
                 continue
@@ -294,6 +295,10 @@ class TerminalDriver:
                     f"EOF before prompt {name or pattern!r}; exit={self.process.poll()}; "
                     f"last output: {self._tail()!r}"
                 )
+        raise TerminalTimeoutError(
+            f"prompt {name or pattern!r} did not appear within {max(0.0, deadline - started):g}s; "
+            f"last output: {self._tail()!r}"
+        )
 
     def _looks_like_prompt(self, visible: str) -> bool:
         tail = visible.rsplit("\n", 1)[-1]
@@ -318,17 +323,13 @@ class TerminalDriver:
             raise TerminalEOFError(f"cannot write to the terminal: {error}") from error
 
     def finish(self, *, timeout_seconds: float = 30.0) -> int:
-        deadline = time.monotonic() + timeout_seconds
-        while True:
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                raise TerminalTimeoutError(
-                    f"process did not exit within {timeout_seconds:g}s; last output: {self._tail()!r}"
-                )
-            self._read_once(min(0.05, remaining))
+        deadline = min(self._deadline, time.monotonic() + timeout_seconds)
+        while time.monotonic() < deadline:
+            self._read_once(min(0.05, deadline - time.monotonic()))
             if self.process.poll() is not None:
                 self._drain()
                 return int(self.process.returncode)
+        raise TerminalTimeoutError(f"deadline expired waiting for process exit; last output: {self._tail()!r}")
 
     def interrupt(self, *, grace_seconds: float = 3.0) -> int:
         """Send SIGINT to the process group, escalating only after the grace period."""
@@ -355,7 +356,7 @@ class TerminalDriver:
                 os.killpg(self.process.pid, signal.SIGKILL)
             except ProcessLookupError:
                 pass
-            self.process.wait()
+            self.process.wait(timeout=grace_seconds)
         self._drain()
         return int(self.process.returncode)
 
@@ -382,7 +383,7 @@ class TerminalDriver:
                     os.killpg(process.pid, signal.SIGKILL)
                 except ProcessLookupError:
                     pass
-                process.wait()
+                process.wait(timeout=2)
         for descriptor in (getattr(self, "_controller", None), getattr(self, "_target", None)):
             if descriptor is None:
                 continue
@@ -414,7 +415,7 @@ def run_dialog(
     started = time.monotonic()
     deadline = started + overall_timeout_seconds
     steps: List[DialogStep] = []
-    driver = TerminalDriver(argv, cwd=cwd, env=env)
+    driver = TerminalDriver(argv, cwd=cwd, env=env, timeout=overall_timeout_seconds)
     try:
         for index, prompt in enumerate(prompts):
             remaining = deadline - time.monotonic()
