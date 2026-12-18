@@ -10,7 +10,7 @@ import secrets
 from pathlib import Path
 import threading
 import time
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from modules.api_client import apply_server_routing_to_config
 
@@ -958,16 +958,74 @@ def _discover_local_node_record(container_exec: Any, case_id: str) -> Tuple[str,
     return "", "", ""
 
 
+def wait_for_node_profile_convergence(
+    expected_config: Dict[str, Any],
+    *,
+    read_config: Callable[[], Dict[str, Any]],
+    read_core: Callable[[], Tuple[int, str]],
+    timeout_seconds: float = 60.0,
+    poll_interval: float = 0.5,
+    stable_reads: int = 2,
+    monotonic: Optional[Callable[[], float]] = None,
+    sleep: Optional[Callable[[float], None]] = None,
+) -> Dict[str, Any]:
+    """Wait until the node serves ``expected_config`` on one settled ``rw-core``.
+
+    A profile PATCH makes the node rewrite its runtime config and replace the
+    core process. While the old core is still exiting, ``read_core_instance()``
+    sees two live processes; snapshotting the core at that moment races the
+    restart and fails even though the node is converging.
+    """
+    from modules.geodata_refresh import GeodataRefreshError
+    from modules.server_routing_runtime import ServerRoutingRuntimeError, configs_match_runtime
+
+    clock = monotonic or time.monotonic
+    pause = sleep or time.sleep
+    deadline = clock() + float(timeout_seconds)
+    settled_core = None
+    settled_reads = 0
+    last_reason = "no readback yet"
+    while clock() < deadline:
+        try:
+            core = tuple(read_core())
+            live = read_config()
+            matched, diffs = configs_match_runtime(expected_config, live)
+        except (GeodataRefreshError, ServerRoutingRuntimeError, OSError, ValueError) as exc:
+            settled_core = None
+            settled_reads = 0
+            last_reason = str(exc)
+        else:
+            if matched:
+                if core == settled_core:
+                    settled_reads += 1
+                else:
+                    settled_core = core
+                    settled_reads = 1
+                if settled_reads >= max(1, int(stable_reads)):
+                    return {"pid": core[0], "starttime": core[1], "live": live}
+                last_reason = f"waiting for rw-core to settle: {core}"
+            else:
+                settled_core = None
+                settled_reads = 0
+                last_reason = "; ".join(diffs)
+        remaining = deadline - clock()
+        if remaining > 0:
+            pause(min(float(poll_interval), remaining))
+    raise RuntimeError(
+        f"Node profile did not converge in {float(timeout_seconds):.0f}s: {last_reason}"
+    )
+
+
 def _panel_profile_op_script(action: str, profile_uuid: str, **params: Any) -> str:
     """Inspect, patch, or restore an AIO Panel config profile and wait for live node convergence."""
     params_json = json.dumps(params, sort_keys=True)
     return _host_python_script(f"""
-import json, threading, time
+import json
 from pathlib import Path
 from modules.api_client import profile_has_ads_block
 from modules.geodata_refresh import DEFAULT_RUNTIME_DIR, file_sha256, read_core_instance, read_node_internal_config
 from tools.podman_e2e import panel_surface as ps
-from tools.podman_e2e.server_routing import MANAGED_CORE_BIN
+from tools.podman_e2e.server_routing import MANAGED_CORE_BIN, wait_for_node_profile_convergence
 
 ACTION = {action!r}
 PROFILE_UUID = {profile_uuid!r}
@@ -983,6 +1041,13 @@ prof = ps.payload(body) or {{}}
 raw_cfg = prof.get("config")
 cfg = json.loads(raw_cfg) if isinstance(raw_cfg, str) else json.loads(json.dumps(raw_cfg))
 
+def _wait_converged(expected_cfg):
+    return wait_for_node_profile_convergence(
+        expected_cfg,
+        read_config=lambda: read_node_internal_config(Path(DEFAULT_RUNTIME_DIR)),
+        read_core=read_core_instance,
+    )
+
 def _extract_computed_config(cc):
     data = ps.payload(cc) or {{}}
     if isinstance(data, dict) and "config" in data:
@@ -995,8 +1060,10 @@ def _extract_computed_config(cc):
 
 
 if ACTION == "snapshot":
-    live = read_node_internal_config(Path(DEFAULT_RUNTIME_DIR))
-    pid, st_ticks = read_core_instance()
+    converged = _wait_converged(cfg)
+    live = converged["live"]
+    pid = converged["pid"]
+    st_ticks = converged["starttime"]
     print(json.dumps({{
         "name": prof.get("name") or "",
         "config": cfg,
@@ -1014,6 +1081,7 @@ elif ACTION == "strip_ads":
     st_p, body_p = panel.call("PATCH", f"/api/config-profiles/{{PROFILE_UUID}}", {{"name": prof.get("name"), "config": cfg}})
     if st_p != 200:
         raise SystemExit(f"PATCH strip_ads failed: {{st_p}} {{body_p}}")
+    _wait_converged(cfg)
     _, cc = panel.call("GET", f"/api/config-profiles/{{PROFILE_UUID}}/computed-config")
     comp = _extract_computed_config(cc)
     print(json.dumps({{"has_ads_after_strip": profile_has_ads_block(comp)}}))
@@ -1022,33 +1090,22 @@ elif ACTION == "set_cron":
     st_p, body_p = panel.call("PATCH", f"/api/config-profiles/{{PROFILE_UUID}}", {{"name": prof.get("name"), "config": cfg}})
     if st_p != 200:
         raise SystemExit(f"PATCH set_cron failed: {{st_p}} {{body_p}}")
-    deadline = time.monotonic() + 60.0
-    observed_cron = ""
-    while time.monotonic() < deadline:
-        live = read_node_internal_config(Path(DEFAULT_RUNTIME_DIR))
-        observed_cron = str(((live.get("geodata") or {{}}).get("cron") or ""))
-        if observed_cron == PARAMS["cron"]:
-            break
-        threading.Event().wait(1.0)
+    converged = _wait_converged(cfg)
+    live = converged["live"]
+    observed_cron = str(((live.get("geodata") or {{}}).get("cron") or ""))
     print(json.dumps({{"live_cron": observed_cron}}))
 elif ACTION == "restore_config":
     st_p, body_p = panel.call("PATCH", f"/api/config-profiles/{{PROFILE_UUID}}", {{"name": PARAMS["name"], "config": PARAMS["config"]}})
     if st_p != 200:
         raise SystemExit(f"PATCH restore_config failed: {{st_p}} {{body_p}}")
-    want_cron = str(((PARAMS["config"].get("geodata") or {{}}).get("cron") or ""))
-    deadline = time.monotonic() + 60.0
-    observed_cron = ""
-    while time.monotonic() < deadline:
-        live = read_node_internal_config(Path(DEFAULT_RUNTIME_DIR))
-        observed_cron = str(((live.get("geodata") or {{}}).get("cron") or ""))
-        if observed_cron == want_cron:
-            break
-        threading.Event().wait(1.0)
+    converged = _wait_converged(PARAMS["config"])
+    live = converged["live"]
+    observed_cron = str(((live.get("geodata") or {{}}).get("cron") or ""))
     print(json.dumps({{"restored": True, "live_cron": observed_cron}}))
 elif ACTION == "verify_ads_live":
     _, cc = panel.call("GET", f"/api/config-profiles/{{PROFILE_UUID}}/computed-config")
     comp = _extract_computed_config(cc)
-    live = read_node_internal_config(Path(DEFAULT_RUNTIME_DIR))
+    live = _wait_converged(cfg)["live"]
     comp_tags = [ib.get("tag") for ib in (comp.get("inbounds") or []) if isinstance(ib, dict) and ib.get("tag") != "GOWAVE_NODE_API_INBOUND"]
     live_tags = [ib.get("tag") for ib in (live.get("inbounds") or []) if isinstance(ib, dict) and ib.get("tag") != "GOWAVE_NODE_API_INBOUND"]
     print(json.dumps({{
