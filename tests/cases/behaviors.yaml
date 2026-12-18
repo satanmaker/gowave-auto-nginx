@@ -494,22 +494,14 @@ behaviors:
       Both 2-server placements (local Entry with non-blocking warning and remote Entry to
       local Exit) carry Cascade traffic, propagate local Exit domain-change across dependent
       remote Entries with joint rollback on fault, and fail closed before stopping Panel
-      services on incompatible Format v1 restore archives.
+      services on incompatible Format v1 restore archives. On a fresh deployment,
+      the Wizard gives its own default-user exactly the selected Cascade entries;
+      external Xray and Mihomo confirm delivery through the Exit, including marked
+      Hysteria2 UDP/443, without manual repair.
     topology: [multi-node]
     gate: pre-push
-    cases: [MN-CASCADE-2SERVER, CAS-01, CAS-02, CAS-03]
+    cases: [MN-CASCADE-INITIAL, MN-CASCADE-2SERVER, CAS-01, CAS-02, CAS-03]
     error_paths: [MN-CASCADE-2SERVER-NEG]
-
-  - name: The fresh Wizard grants default-user the selected Cascade-only subscription
-    area: data-plane
-    description: >-
-      The installer gives its own default-user exactly the selected Cascade entries.
-      External Xray and Mihomo deliver every enabled transport through the selected
-      Exit, including a marked Hysteria2 UDP/443 payload, without manual repair.
-    topology: [multi-node]
-    gate: pre-push
-    cases: [MN-CASCADE-INITIAL]
-    error_paths: []
 
   # ----------------------------------------------------------------------- cover
   - name: The selected cover domain is rendered complete and refused when unresolved
