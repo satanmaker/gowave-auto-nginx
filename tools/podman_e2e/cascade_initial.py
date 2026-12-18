@@ -94,7 +94,7 @@ def wizard_prompts(
     return prompts
 
 
-def install(host: topology.MultiNodeTopology) -> list[str]:
+def install(host: topology.MultiNodeTopology, *, invalid_user_id: bool = False) -> tuple[list[str], int]:
     host.podman.exec_bash(
         host.target_name,
         "apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates util-linux",
@@ -145,6 +145,17 @@ def install(host: topology.MultiNodeTopology) -> list[str]:
                     require(CASE_ID, composition in review and
                             f"Effective route permissions (cascade-1): {permissions} (" in review,
                             f"Wizard review did not show the chosen routes: {prompt.name}")
+                if invalid_user_id and prompt.name == "remote-name":
+                    state_path = "/var/lib/gowave-auto-nginx/state.json"
+                    host.podman.exec(
+                        host.target_name,
+                        ["env", f"PYTHONPATH={topology.REPO_IN_CONTAINER}", "python3", "-c",
+                         "import json,sys; from modules.api_client import atomic_write_state; "
+                         "path=sys.argv[1]; state=json.load(open(path,encoding='utf-8')); "
+                         "assert type(state['defaultUserId']) is int and state['defaultUserId'] > 0; "
+                         "state['defaultUserId']=True; atomic_write_state(state,path)", state_path],
+                        timeout=15,
+                    )
                 terminal.send(prompt.answer, secret=prompt.secret)
             except terminal_driver.TerminalDriverError:
                 raise AssertionError(f"Wizard did not complete prompt: {prompt.name}") from None
@@ -152,7 +163,8 @@ def install(host: topology.MultiNodeTopology) -> list[str]:
             host.context.evidence_text("cascade-wizard-progress.txt", "\n".join(completed) + "\n")
         try:
             terminal.expect(
-                r"GoWave Auto NGINX Installation Complete|Some nodes failed\. Select a node to retry, or skip:",
+                r"GoWave Auto NGINX Installation Complete|Some nodes failed\. Select a node to retry, or skip:|"
+                r"Missing or invalid defaultUserId in installer state",
                 timeout_seconds=600,
                 name="deployment-outcome",
             )
@@ -164,9 +176,15 @@ def install(host: topology.MultiNodeTopology) -> list[str]:
             if "Could not record the machine binding" in transcript:
                 raise AssertionError("Wizard could not record the remote machine binding") from None
             raise AssertionError("Wizard did not complete the deployment after onboarding") from None
-    if status:
-        raise AssertionError(f"Wizard exited with status {status}")
-    return completed
+        outcome = terminal.transcript()
+    if invalid_user_id:
+        require(CASE_ID, status == 2 and "Missing or invalid defaultUserId in installer state" in outcome
+                and "GoWave Auto NGINX Installation Complete" not in outcome,
+                "Wizard did not refuse the corrupted default-user identity after onboarding")
+    else:
+        require(CASE_ID, status == 0 and "GoWave Auto NGINX Installation Complete" in outcome,
+                f"Wizard did not finish installation successfully (exit {status})")
+    return completed, status
 
 
 def verify(host: topology.MultiNodeTopology) -> dict:
@@ -255,10 +273,11 @@ def verify(host: topology.MultiNodeTopology) -> dict:
             "trunk_before": before, "trunk_after": trunk_usage()}
 
 
-def case_initial_cascade(context: RunContext, distribution: str, vision: bool,
-                         node_vision: bool, panel_version: str | None) -> dict:
+def _run_installation(context: RunContext, distribution: str, vision: bool,
+                      node_vision: bool, panel_version: str | None, *, invalid_user_id: bool = False) -> dict:
+    directory = "initial-cascade-invalid-id" if invalid_user_id else "initial-cascade"
     isolated = RunContext(
-        "multi-node", context.artifact_dir / "initial-cascade", int(context.remaining()),
+        "multi-node", context.artifact_dir / directory, int(context.remaining()),
         distribution=distribution, campaign_id=context.campaign_id,
     )
     isolated.product_root = context.product_root
@@ -273,6 +292,24 @@ def case_initial_cascade(context: RunContext, distribution: str, vision: bool,
         node_vision_domain=topology.NODE_VISION_DOMAIN if node_vision else None,
         panel_version=panel_version,
     ).create()
+    if invalid_user_id:
+        prompts, status = install(host, invalid_user_id=True)
+        product = SimpleNamespace(host=host)
+        state = cascade_e2e._panel_state(product)
+        user = cascade_e2e._user_record(product, "default-user")
+        api_status, body = cascade_e2e._panel_api(product, "GET", "/api/nodes")
+        response = body.get("response") if isinstance(body, dict) else None
+        nodes = response.get("nodes") if isinstance(response, dict) else response
+        require(CASE_ID, api_status == 200 and isinstance(nodes, list)
+                and Counter(node.get("name") for node in nodes if isinstance(node, dict))
+                == Counter((LOCAL_NAME, REMOTE_NAME)),
+                "Panel did not confirm both nodes after refusing the invalid identity")
+        require(CASE_ID, state.get("defaultUserId") is True and not state.get("cascades")
+                and not state.get("cascadeRetiredRoutes") and user.get("status") == "ACTIVE"
+                and not user.get("activeInternalSquads"),
+                "invalid identity run created Cascade state or changed default-user permissions")
+        require(CASE_ID, not isolated.run_cleanup(), "could not clean up the invalid identity stand")
+        return {"wizard_prompts": prompts, "exit": status, "cascade_count": len(state.get("cascades") or {})}
     refused = podman.exec(
         host.target_name,
         ["env", "GOWAVE_WIZARD_LANG=en", "bash", f"{topology.REPO_IN_CONTAINER}/gowave-auto.sh", "install"],
@@ -284,9 +321,18 @@ def case_initial_cascade(context: RunContext, distribution: str, vision: bool,
         residue = podman.exec(host.target_name, ["test", "!", "-e", f"/var/lib/gowave-auto-nginx/{path}"],
                               check=False, timeout=10)
         require(CASE_ID, residue.returncode == 0, f"non-interactive refusal left {path}")
-    prompts = install(host)
+    prompts, _ = install(host)
     facts = verify(host)
     require(CASE_ID, not isolated.run_cleanup(), "could not clean up the isolated Cascade stand")
     return {"no_terminal_exit": refused.returncode, "wizard_prompts": prompts, "composition": facts["composition"],
             "transfers": facts["transfers"], "trunk_before": facts["trunk_before"],
             "trunk_after": facts["trunk_after"]}
+
+
+def case_initial_cascade(context: RunContext, distribution: str, vision: bool,
+                         node_vision: bool, panel_version: str | None) -> dict:
+    evidence = _run_installation(context, distribution, vision, node_vision, panel_version)
+    evidence["invalid_default_user_id"] = _run_installation(
+        context, distribution, vision, node_vision, panel_version, invalid_user_id=True,
+    )
+    return evidence
