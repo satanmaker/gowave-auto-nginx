@@ -1,4 +1,5 @@
 """Publication evidence is independently bound to actual runtime bytes."""
+import copy
 import hashlib
 import io
 import json
@@ -6,10 +7,61 @@ from pathlib import Path
 import tarfile
 import tempfile
 import unittest
-import yaml
 
 from tools import verify_distribution as verifier
+from tools.podman_e2e import result_v2
 from tools.prepare_release import RUNTIME_ROOT_FILES
+
+
+def _result_for(expected, cell_id):
+    window = expected["execution"]["window"]
+    journeys = []
+    for entry in expected["journeys"]:
+        steps = [
+            {
+                "id": step["id"],
+                "status": "PASS",
+                "executed": True,
+                "depends_on": list(step["depends_on"]),
+                "started_at": window["not_before"],
+                "finished_at": window["not_after"],
+                "tuples": [
+                    {**tuple_entry, "status": "PASS", "executed": True}
+                    for tuple_entry in step["tuples"]
+                ],
+            }
+            for step in entry["steps"]
+        ]
+        journeys.append({
+            "id": entry["id"],
+            "status": "PASS",
+            "executed": True,
+            "steps": steps,
+        })
+    execution = expected["execution"]
+    return {
+        "schema": result_v2.RESULT_SCHEMA,
+        "result_version": result_v2.RESULT_VERSION,
+        "run_id": f"podman-{expected['plan']['topology']}-{expected['plan']['distribution']}-stub",
+        "topology": expected["plan"]["topology"],
+        "distribution": expected["plan"]["distribution"],
+        "execution": {
+            "campaign_id": execution["campaign_id"],
+            "ci_run_id": execution["ci_run_id"],
+            "ci_run_attempt": execution["ci_run_attempt"],
+            "cell_id": cell_id,
+            "started_at": window["not_before"],
+            "finished_at": window["not_after"],
+            "completed": True,
+        },
+        "candidate": copy.deepcopy(expected["candidate"]),
+        "plan": copy.deepcopy(expected["plan"]),
+        "tools": copy.deepcopy(expected["tools"]),
+        "journeys": journeys,
+        "overall": "PASS",
+        "reused": False,
+        "reused_from": None,
+    }
 
 
 class TestDistributionVerification(unittest.TestCase):
@@ -36,26 +88,38 @@ class TestDistributionVerification(unittest.TestCase):
         self.archive.with_name(self.archive.name + '.sha256').write_text(
             f'{digest}  {self.archive.name}\n# commit {"a" * 40}\n# tree {"b" * 40}\n# kind runtime\n# release v1.2.3\n')
         self.identity = verifier.archive_identity(self.archive)
-        self.catalog = self.root / 'catalog.yaml'
-        self.case_ids = ['FIXTURE', 'DIST-RUNTIME', 'DIST-RUNTIME-REFUSED']
-        self.catalog.write_text(yaml.safe_dump({'cases': [
-            {'id': name, 'topology': list(verifier.TOPOLOGIES), 'runs_in': ['podman'],
-             'assertion_sha256': 'd' * 64} for name in self.case_ids]}))
+        self.catalog = result_v2.catalog_module.CATALOG_PATH
         self.records = []
+        self.expected_paths = []
+        options = {'vision': False, 'node_vision': False}
+        candidate = {
+            'product_commit': self.identity['product_commit'],
+            'harness_commit': self.identity['product_commit'],
+            'runtime_archive_sha256': self.identity['runtime_archive_sha256'],
+            'runtime_manifest_sha256': self.identity['runtime_manifest_sha256'],
+        }
+        tools = result_v2.build_tools_identity(candidate['harness_commit'])
         for topology in verifier.TOPOLOGIES:
             for distro in verifier.DISTRIBUTIONS:
-                path = self.results / (topology + '-' + distro) / 'result.json'
-                path.parent.mkdir()
-                cases = [{'id': name, 'status': 'PASS', 'assertion_sha256': 'd' * 64}
-                         for name in self.case_ids]
-                if topology == 'aio':
-                    cases.append({'id': 'DIST-BOOTSTRAP', 'status': 'PASS', 'assertion_sha256': 'd' * 64})
-                path.write_text(json.dumps({
-                    'schema': 'gowave-podman-e2e-result/v1', 'topology': topology, 'distribution': distro,
-                    'overall': 'PASS', 'reused': False, 'reused_from': None,
-                    'environment': {'product': self.identity},
-                    'executed': [case['id'] for case in cases], 'cases': cases}))
+                cell_id = f'cell-{topology}-{distro}'
+                expected = result_v2.build_expected_execution(
+                    topology=topology,
+                    distribution=distro,
+                    options=options,
+                    campaign_id='campaign-1',
+                    cell_id=cell_id,
+                    candidate=candidate,
+                    tools=tools,
+                    budget_seconds=3600,
+                )
+                directory = self.results / (topology + '-' + distro)
+                directory.mkdir()
+                expected_path = directory / result_v2.EXPECTED_FILE_NAME
+                expected_path.write_text(json.dumps(expected))
+                path = directory / 'result.json'
+                path.write_text(json.dumps(_result_for(expected, cell_id)))
                 self.records.append(path)
+                self.expected_paths.append(expected_path)
 
     def verify(self):
         return verifier.verify(self.archive, self.results, self.catalog)
@@ -70,10 +134,9 @@ class TestDistributionVerification(unittest.TestCase):
     def test_runtime_probes_alone_cannot_replace_the_complete_suite(self):
         path = self.records[0]
         record = json.loads(path.read_text())
-        record['cases'] = [case for case in record['cases'] if case['id'] != 'FIXTURE']
-        record['executed'] = [case['id'] for case in record['cases']]
+        dropped = record['journeys'].pop(0)['id']
         path.write_text(json.dumps(record))
-        with self.assertRaisesRegex(ValueError, 'FIXTURE'):
+        with self.assertRaisesRegex(ValueError, dropped):
             self.verify()
 
     def test_incomplete_cell_is_not_reported_as_corruption(self):
@@ -86,17 +149,20 @@ class TestDistributionVerification(unittest.TestCase):
         self.assertEqual(report['verdict'], 'INCOMPLETE')
 
     def test_all_reports_agreeing_on_wrong_manifest_are_refused(self):
-        for path in self.records:
+        for path, expected_path in zip(self.records, self.expected_paths):
             record = json.loads(path.read_text())
-            record['environment']['product']['runtime_manifest_sha256'] = 'f' * 64
+            expected = json.loads(expected_path.read_text())
+            record['candidate']['runtime_manifest_sha256'] = 'f' * 64
+            expected['candidate']['runtime_manifest_sha256'] = 'f' * 64
             path.write_text(json.dumps(record))
-        with self.assertRaisesRegex(ValueError, 'identity mismatch'):
+            expected_path.write_text(json.dumps(expected))
+        with self.assertRaisesRegex(ValueError, 'does not match the runtime archive'):
             self.verify()
 
     def test_reused_failed_partial_duplicate_and_assertion_changes_are_refused(self):
         path = self.records[0]
         original = path.read_text()
-        for change in ('reused', 'overall', 'executed', 'cases', 'assertion'):
+        for change in ('reused', 'overall', 'executed', 'journeys', 'candidate'):
             with self.subTest(change=change):
                 record = json.loads(original)
                 if change == 'reused':
@@ -104,11 +170,11 @@ class TestDistributionVerification(unittest.TestCase):
                 elif change == 'overall':
                     record['overall'] = 'FAIL'
                 elif change == 'executed':
-                    record['executed'] = []
-                elif change == 'cases':
-                    record['cases'] = []
+                    record['journeys'][0]['executed'] = False
+                elif change == 'journeys':
+                    record['journeys'] = []
                 else:
-                    record['cases'][0]['assertion_sha256'] = 'f' * 64
+                    record['candidate']['product_commit'] = 'f' * 40
                 path.write_text(json.dumps(record))
                 with self.assertRaises(ValueError):
                     self.verify()

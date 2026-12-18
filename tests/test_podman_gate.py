@@ -13,6 +13,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -22,7 +23,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
-from tools.podman_e2e import gate, groups, matrix, target_image, trace  # noqa: E402
+from tools.podman_e2e import gate, groups, matrix, result_v2, target_image, trace  # noqa: E402
 
 
 def live_payload(contract):
@@ -50,6 +51,91 @@ def live_payload(contract):
             }
         ],
     }
+
+
+def cell_pair(topology, distribution, *, options=None, campaign_id="campaign-1",
+              cell_id=None, statuses=None, drop=(), overall="PASS",
+              commit="a" * 40, product_commit=None, harness_commit=None,
+              runtime_archive_sha256="b" * 64, runtime_manifest_sha256="c" * 64):
+    """A v2 result paired with the expected-execution document it answers."""
+    options = dict(options or {"vision": False, "node_vision": False})
+    cell = cell_id or f"cell-{topology}-{distribution}"
+    product = product_commit or commit
+    harness = harness_commit or (result_v2.repository_commit() or commit)
+    candidate = {
+        "product_commit": product,
+        "harness_commit": harness,
+        "runtime_archive_sha256": runtime_archive_sha256,
+        "runtime_manifest_sha256": runtime_manifest_sha256,
+    }
+    tools = result_v2.build_tools_identity(harness)
+    ci_run_id = os.environ.get("GITHUB_RUN_ID")
+    ci_run_attempt = os.environ.get("GITHUB_RUN_ATTEMPT")
+    expected = result_v2.build_expected_execution(
+        topology=topology,
+        distribution=distribution,
+        options=options,
+        campaign_id=campaign_id,
+        cell_id=cell,
+        candidate=candidate,
+        tools=tools,
+        ci_run_id=ci_run_id,
+        ci_run_attempt=ci_run_attempt,
+        budget_seconds=3600,
+    )
+    window = expected["execution"]["window"]
+    started_at = window["not_before"]
+    finished_at = window["not_after"]
+    status_map = dict(statuses or {})
+    dropped = set(drop)
+    journeys = []
+    for entry in expected["journeys"]:
+        journey_id = entry["id"]
+        if journey_id in dropped:
+            continue
+        status = status_map.get(journey_id, "PASS")
+        steps = []
+        for step in entry["steps"]:
+            steps.append({
+                "id": step["id"],
+                "status": status,
+                "executed": True,
+                "depends_on": list(step["depends_on"]),
+                "started_at": started_at,
+                "finished_at": finished_at,
+                "tuples": [
+                    {**tuple_entry, "status": status, "executed": True}
+                    for tuple_entry in step["tuples"]
+                ],
+            })
+        journeys.append({
+            "id": journey_id,
+            "status": status,
+            "executed": True,
+            "steps": steps,
+        })
+    result = {
+        "schema": result_v2.RESULT_SCHEMA,
+        "result_version": result_v2.RESULT_VERSION,
+        "run_id": f"podman-{topology}-{distribution}-stub",
+        "topology": topology,
+        "distribution": distribution,
+        "execution": {
+            "campaign_id": campaign_id,
+            "ci_run_id": ci_run_id,
+            "ci_run_attempt": ci_run_attempt,
+            "cell_id": cell,
+            "started_at": started_at,
+            "finished_at": finished_at,
+            "completed": True,
+        },
+        "candidate": dict(candidate),
+        "plan": copy.deepcopy(expected["plan"]),
+        "tools": tools,
+        "journeys": journeys,
+        "overall": overall,
+    }
+    return expected, result
 
 
 class TestPodmanGateContract(unittest.TestCase):
@@ -518,32 +604,23 @@ class TestPodmanGateContract(unittest.TestCase):
 
     def make_run(self, root, topology, count=None, status="PASS", overall="PASS",
                  commit="a" * 40, drop=()):
-        """A finished run of ``topology`` with the shape ``result.json`` has."""
-        declared = trace.declared_cases()[topology]
-        if (matrix.load()["topologies"][topology].get("positive_case_counts") or {}):
-            vision = "disabled" if topology == "aio" else "neither"
-            ids = [case for case in declared if "-DP-" in case]
-        else:
-            # A topology with no traffic plane owes its declared case list.
-            vision = "none"
-            ids = list(declared)
-        ids = [case for case in ids if case not in drop]
+        """A finished v2 run of ``topology`` with its published expected plan."""
+        options = {"vision": False, "node_vision": False}
+        journeys = result_v2.catalog_journeys(topology, options)
+        ids = [entry["id"] for entry in journeys]
+        dropped = set(drop)
         if count is not None:
-            ids = ids[:count]
-        result = {
-            "schema": "gowave-podman-e2e-result/v1",
-            "run_id": f"podman-{topology}-stub",
-            "topology": topology,
-            "environment": {
-                "vision": vision,
-                "repository": {"commit": commit, "tree": "clean"},
-            },
-            "cases": [{"id": case_id, "status": status} for case_id in ids],
-            "overall": overall,
-        }
+            dropped.update(ids[count:])
+        statuses = {case_id: status for case_id in ids if status != "PASS"}
+        expected, result = cell_pair(
+            topology, "debian-13", options=options,
+            cell_id=f"cell-{topology}", statuses=statuses, drop=dropped,
+            overall=overall, commit=commit,
+        )
         run = Path(root) / f"podman-{topology}-stub"
         run.mkdir(parents=True, exist_ok=True)
         (run / "result.json").write_text(json.dumps(result), encoding="utf-8")
+        (run / result_v2.EXPECTED_FILE_NAME).write_text(json.dumps(expected), encoding="utf-8")
         return run
 
     def test_the_aggregate_accepts_one_passing_run_of_each_topology(self):
@@ -575,17 +652,17 @@ class TestPodmanGateContract(unittest.TestCase):
             self.make_run(directory, "multi-node", commit="b" * 40)
             problems = gate.aggregate_problems(Path(directory))
         self.assertTrue(
-            any("measured different commits" in problem for problem in problems), problems
+            any("different product or harness commits" in problem for problem in problems), problems
         )
 
     def test_the_aggregate_refuses_a_short_suite(self):
-        expected = matrix.positive_count(matrix.load(), "aio", vision=False)
+        self.assertTrue(result_v2.catalog_journeys("aio", {"vision": False, "node_vision": False}))
         with tempfile.TemporaryDirectory() as directory:
             self.make_run(directory, "aio", count=7)
             self.make_run(directory, "multi-node")
             problems = gate.aggregate_problems(Path(directory))
         self.assertTrue(
-            any(f"owes {expected} positive cases for aio/disabled" in problem for problem in problems),
+            any("is missing from the result" in problem for problem in problems),
             problems,
         )
 
@@ -612,7 +689,8 @@ class TestPodmanGateContract(unittest.TestCase):
             self.make_run(directory, "panel-only", drop=("PO-SQUAD-REFUSED",))
             problems = gate.aggregate_problems(Path(directory))
         self.assertTrue(
-            any("PO-SQUAD-REFUSED did not run" in problem for problem in problems), problems
+            any("PO-SQUAD-REFUSED" in problem and "is missing from the result" in problem
+                for problem in problems), problems
         )
 
     def test_the_aggregate_refuses_a_topology_no_check_proves(self):
@@ -622,10 +700,8 @@ class TestPodmanGateContract(unittest.TestCase):
             (Path(directory) / "podman-nightly-stub").mkdir()
             (Path(directory) / "podman-nightly-stub" / "result.json").write_text(
                 json.dumps({
-                    "schema": "gowave-podman-e2e-result/v1",
-                    "topology": "nightly",
-                    "environment": {"repository": {"commit": "a" * 40}},
-                    "cases": [],
+                    "schema": result_v2.RESULT_SCHEMA,
+                    "plan": {"topology": "nightly"},
                     "overall": "PASS",
                 }),
                 encoding="utf-8",
@@ -664,38 +740,20 @@ class TestPodmanGateContract(unittest.TestCase):
 
 
     def make_distro_run(self, root, topology, distribution, overall="PASS",
-                        commit="a" * 40, drop=(), fail_cases=(), with_evidence_result=False):
-        declared = trace.declared_cases()[topology]
-        vision = "disabled" if topology == "aio" else "neither"
-        cases = []
-        for case_id in declared:
-            if case_id in drop:
-                continue
-            status = "FAIL" if case_id in fail_cases else "PASS"
-            cases.append({"id": case_id, "status": status})
-        required = list(groups.required_ids("recovery", topology))
-        result = {
-            "schema": "gowave-podman-e2e-result/v1",
-            "run_id": f"podman-{topology}-{distribution}-stub",
-            "topology": topology,
-            "distribution": distribution,
-            "environment": {
-                "vision": vision,
-                "repository": {"commit": commit, "tree": "clean"},
-                "required_groups": {
-                    "recovery": {
-                        "topology": topology,
-                        "required": required,
-                        "unmet": [],
-                    }
-                },
-            },
-            "cases": cases,
-            "overall": overall,
-        }
+                        commit="a" * 40, drop=(), fail_cases=(), with_evidence_result=False,
+                        cell_id=None, campaign_id="campaign-1"):
+        options = {"vision": False, "node_vision": False}
+        statuses = {case_id: "FAIL" for case_id in fail_cases}
+        expected, result = cell_pair(
+            topology, distribution, options=options,
+            campaign_id=campaign_id,
+            cell_id=cell_id or f"cell-{topology}-{distribution}",
+            statuses=statuses, drop=set(drop), overall=overall, commit=commit,
+        )
         run = Path(root) / f"podman-{topology}-{distribution}-123-1" / f"podman-{topology}-stub"
         run.mkdir(parents=True, exist_ok=True)
         (run / "result.json").write_text(json.dumps(result), encoding="utf-8")
+        (run / result_v2.EXPECTED_FILE_NAME).write_text(json.dumps(expected), encoding="utf-8")
         if with_evidence_result:
             ev = run / "evidence" / "RED-03"
             ev.mkdir(parents=True, exist_ok=True)
@@ -732,11 +790,19 @@ class TestPodmanGateContract(unittest.TestCase):
                 self.make_distro_run(directory, "aio", distro, drop=drop, fail_cases=fail)
             problems = gate.verify_group_problems(Path(directory), "recovery", "aio")
         self.assertTrue(
-            any("debian-12" in p and f"{first_case}: not declared" in p for p in problems),
+            any(
+                "debian-12" in p
+                and f"expected journey {first_case!r} is missing from the result" in p
+                for p in problems
+            ),
             problems,
         )
         self.assertTrue(
-            any("ubuntu-24.04" in p and f"{first_case}: FAIL" in p for p in problems),
+            any(
+                "ubuntu-24.04" in p
+                and f"required journey {first_case!r} has status 'FAIL'" in p
+                for p in problems
+            ),
             problems,
         )
 
@@ -752,50 +818,23 @@ class TestPodmanGateContract(unittest.TestCase):
         output = printed.getvalue()
         self.assertIn("ubuntu-26.04", output)
         self.assertIn("overall is 'FAIL'", output)
-        self.assertIn("measured different commits", output)
+        self.assertIn("measured different product or harness commits", output)
 
-    def test_verify_group_refuses_duplicate_distribution_runs_and_malformed_required_groups(self):
+    def test_verify_group_refuses_duplicate_distribution_runs_and_mixed_campaigns(self):
         with tempfile.TemporaryDirectory() as directory:
             for distro in target_image.DISTRIBUTIONS:
                 self.make_distro_run(directory, "aio", distro)
-            # Duplicate failing run for debian-12 that sorts before the passing one.
-            dup_dir = Path(directory) / "00-fail-debian-12"
-            dup_dir.mkdir(parents=True)
-            declared = trace.declared_cases()["aio"]
-            (dup_dir / "result.json").write_text(
-                json.dumps({
-                    "schema": "gowave-podman-e2e-result/v1",
-                    "run_id": "podman-aio-debian-12-fail",
-                    "topology": "aio",
-                    "distribution": "debian-12",
-                    "environment": {
-                        "vision": "disabled",
-                        "repository": {"commit": "a" * 40, "tree": "clean"},
-                    },
-                    "cases": [{"id": cid, "status": "FAIL"} for cid in declared],
-                    "overall": "FAIL",
-                }),
-                encoding="utf-8",
-            )
+            self.make_distro_run(Path(directory) / "00-duplicate", "aio", "debian-12")
             problems = gate.verify_group_problems(Path(directory), "recovery", "aio")
         self.assertTrue(any("debian-12: multiple runs found" in p for p in problems), problems)
-        self.assertTrue(any("overall is 'FAIL'" in p for p in problems), problems)
+        self.assertTrue(any("duplicate cell_id" in p for p in problems), problems)
 
         with tempfile.TemporaryDirectory() as directory:
             for distro in target_image.DISTRIBUTIONS:
-                run = self.make_distro_run(directory, "aio", distro)
-                data = json.loads((run / "result.json").read_text(encoding="utf-8"))
-                if distro == "debian-12":
-                    data["environment"]["required_groups"] = "corrupt"
-                elif distro == "debian-13":
-                    data["environment"]["required_groups"] = {}
-                elif distro == "ubuntu-24.04":
-                    data["environment"]["required_groups"]["recovery"]["topology"] = "multi-node"
-                (run / "result.json").write_text(json.dumps(data), encoding="utf-8")
+                campaign = "campaign-2" if distro == "debian-13" else "campaign-1"
+                self.make_distro_run(directory, "aio", distro, campaign_id=campaign)
             problems2 = gate.verify_group_problems(Path(directory), "recovery", "aio")
-        self.assertTrue(any("debian-12" in p and "malformed environment.required_groups" in p for p in problems2), problems2)
-        self.assertTrue(any("debian-13" in p and "omits 'recovery'" in p for p in problems2), problems2)
-        self.assertTrue(any("ubuntu-24.04" in p and "topology='multi-node'" in p for p in problems2), problems2)
+        self.assertTrue(any("different campaigns" in p for p in problems2), problems2)
 
     def test_composite_action_expression_conditions_and_env_backslashes(self):
         with tempfile.TemporaryDirectory() as directory:

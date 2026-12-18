@@ -946,7 +946,7 @@ requirements:
     jobs: [All-in-One Podman Acceptance, Multi-Node Podman Acceptance]
   - scenario: Install-dependent case without a successful installation
     journeys: []
-    gap: 2.4 — blocked-потомок без успешной установки проверяется в result/v2
+    gap: 7.1 — подтвердить реальной историей с blocked-потомком в result/v2
     jobs: [All-in-One Podman Acceptance, Suite Nonroot]
 - requirement: Safe HTTP logging is verified at the emitting host
   scenarios:
@@ -1032,19 +1032,19 @@ requirements:
   scenarios:
   - scenario: A finished run leaves a compact summary
     journeys: []
-    gap: 2.4 — summary и result/v2 читаются после запуска
+    gap: 7.1 — summary и result/v2 читаются после реального запуска
     jobs: [All-in-One Podman Acceptance]
   - scenario: The phase of a running cell is one command away
     journeys: []
-    gap: 2.4 — read-only фаза ячейки по result/v2 и процессам
+    gap: 7.1 — read-only фаза ячейки по result/v2 и процессам
     jobs: [Multi-Node Podman Acceptance]
   - scenario: Selected cases run without reinstalling the cell
     journeys: []
-    gap: 2.4 — selection/reuse остаётся диагностикой в result/v2
+    gap: 7.1 — selection/reuse остаётся диагностикой в result/v2
     jobs: [All-in-One Podman Acceptance]
   - scenario: A re-provisioning step cannot run on the default timeout
     journeys: []
-    gap: 2.4 — настоящие процессы и два разных deadline
+    gap: 7.1 — настоящие процессы и два разных deadline
     jobs: [Multi-Node Podman Acceptance]
 - requirement: Node installation is proven without the GitHub API
   scenarios:
@@ -1098,11 +1098,11 @@ requirements:
   scenarios:
   - scenario: A modified tracked file stops the gate
     journeys: []
-    gap: 2.5 — pre-push через настоящую CLI
+    gap: 7.2 — pre-push через настоящую CLI после удаления старых наборов
     jobs: [Suite Nonroot]
   - scenario: The override is recorded
     journeys: []
-    gap: 2.5 — pre-push override через настоящую CLI
+    gap: 7.2 — pre-push override через настоящую CLI после удаления старых наборов
     jobs: [Suite Nonroot]
 - requirement: Acceptance assertions are falsifiable
   scenarios:

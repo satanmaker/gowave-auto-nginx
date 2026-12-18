@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 135 | 593 | 4550 |
+| `nonroot` | 135 | 593 | 4553 |
 | `integration` | 9 | 18 | 171 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **153** | **635** | **4821** |
+| **total** | **153** | **635** | **4824** |
 
 ## nonroot
 
@@ -154,7 +154,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestDistributionVerification` | 10 | 15 | — (no docstring; methods: `test_exact_matrix_passes_and_missing_cell_is_incomplete`, `test_runtime_probes_alone_cannot_replace_the_complete_suite`,… |
+| `TestDistributionVerification` | 10 | 67 | — (no docstring; methods: `test_exact_matrix_passes_and_missing_cell_is_incomplete`, `test_runtime_probes_alone_cannot_replace_the_complete_suite`,… |
 
 ### `tests/test_dot_policy.py` — Suite nonroot: the DoT policy is parsed, applied per policy and reported honestly.
 
@@ -622,7 +622,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestPodmanGateContract` | 51 | 55 | The gate as three documents, judged against each other. |
+| `TestPodmanGateContract` | 51 | 141 | The gate as three documents, judged against each other. |
 
 ### `tests/test_podman_gate_tiers.py` — Suite nonroot: the three gate cases decide something, and their guards are the product's.
 
@@ -634,9 +634,9 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestGroupDefinitions` | 6 | 41 | A group must name cases the suite actually declares. |
-| `TestUnmet` | 2 | 132 | — (no docstring; methods: `test_absent_and_not_passing_are_named_apart`, `test_a_fully_passing_group_has_no_problems`) |
-| `TestRequiredGroupRun` | 4 | 155 | The declaration reaches result.json, JUnit and the exit status. |
+| `TestGroupDefinitions` | 6 | 50 | A group must name cases the suite actually declares. |
+| `TestUnmet` | 2 | 228 | — (no docstring; methods: `test_absent_and_not_passing_are_named_apart`, `test_a_fully_passing_group_has_no_problems`) |
+| `TestRequiredGroupRun` | 4 | 251 | The declaration reaches result.json, JUnit and the exit status. |
 
 ### `tests/test_podman_harness_timeouts.py` — Suite nonroot: a heavy harness step names its own wall-clock budget.
 
@@ -909,8 +909,8 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestPrePushGate` | 17 | 36 | What the gate runs, what it refuses, and what it writes. |
-| `TestTheGateRefusesARealDirtyTree` | 3 | 247 | The refusal is read from `git status`, not from a patched predicate. |
+| `TestPrePushGate` | 18 | 36 | What the gate runs, what it refuses, and what it writes. |
+| `TestTheGateRefusesARealDirtyTree` | 3 | 274 | The refusal is read from `git status`, not from a patched predicate. |
 
 ### `tests/test_podman_preconditions.py` — Suite nonroot: privilege scope contract for the Podman E2E gate.
 
@@ -1079,9 +1079,9 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestTraceabilityTable` | 18 | 41 | — (no docstring; methods: `test_the_checked_in_table_passes_check_and_refuses_strict_with_open_gaps`, `test_the_report_is_what_the_table_renders_to`,… |
-| `TestMatrixAndCounts` | 5 | 167 | — (no docstring; methods: `test_positive_counts_match_the_catalog_and_matrix`, `test_a_changed_catalog_count_is_refused`,… |
-| `TestRunVerification` | 5 | 207 | — (no docstring; methods: `test_an_aio_run_with_every_expected_positive_case_passes`, `test_a_missing_positive_case_is_refused`,… |
+| `TestTraceabilityTable` | 18 | 43 | — (no docstring; methods: `test_the_checked_in_table_passes_check_and_refuses_strict_with_open_gaps`, `test_the_report_is_what_the_table_renders_to`,… |
+| `TestMatrixAndCounts` | 5 | 169 | — (no docstring; methods: `test_positive_counts_match_the_catalog_and_matrix`, `test_a_changed_catalog_count_is_refused`,… |
+| `TestRunVerification` | 7 | 209 | — (no docstring; methods: `test_an_aio_run_with_every_expected_positive_case_passes`, `test_a_missing_positive_case_is_refused`,… |
 
 ### `tests/test_podman_traffic.py` — Suite nonroot: the data plane is proven by what the endpoint records.
 

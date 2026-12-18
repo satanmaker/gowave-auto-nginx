@@ -10,6 +10,7 @@ field, an invalid gap or a journey without an executable driver is refused.
 """
 import copy
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -22,6 +23,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from tools.podman_e2e import catalog as catalog_module  # noqa: E402
+from tools.podman_e2e import result_v2  # noqa: E402
 from tools.podman_e2e import trace  # noqa: E402
 
 TABLE = ROOT / "tests" / "cases" / "traceability.yaml"
@@ -269,6 +271,117 @@ class TestRunVerification(unittest.TestCase):
         directory = self.run_dir("panel-short", {"topology": "panel-only", "cases": cases[:-1]})
         problems = trace.run_count_problems(directory)
         self.assertTrue(any("did not run" in problem for problem in problems))
+
+    def write_v2_cell(self, name):
+        directory = Path(self.tmp.name) / name
+        directory.mkdir()
+        options = {"vision": False, "node_vision": False}
+        cell_id = f"cell-{name}"
+        candidate = {
+            "product_commit": "a" * 40,
+            "harness_commit": "a" * 40,
+            "runtime_archive_sha256": "b" * 64,
+            "runtime_manifest_sha256": "c" * 64,
+        }
+        tools = result_v2.build_tools_identity(candidate["harness_commit"])
+        expected = result_v2.build_expected_execution(
+            topology="aio",
+            distribution="debian-13",
+            options=options,
+            campaign_id="campaign-1",
+            cell_id=cell_id,
+            candidate=candidate,
+            tools=tools,
+            budget_seconds=600,
+        )
+        window = expected["execution"]["window"]
+        journeys = [
+            {
+                "id": entry["id"],
+                "status": "PASS",
+                "executed": True,
+                "steps": [
+                    {
+                        "id": step["id"],
+                        "status": "PASS",
+                        "executed": True,
+                        "depends_on": list(step["depends_on"]),
+                        "started_at": window["not_before"],
+                        "finished_at": window["not_after"],
+                        "tuples": [
+                            {**tuple_entry, "status": "PASS", "executed": True}
+                            for tuple_entry in step["tuples"]
+                        ],
+                    }
+                    for step in entry["steps"]
+                ],
+            }
+            for entry in expected["journeys"]
+        ]
+        result = {
+            "schema": result_v2.RESULT_SCHEMA,
+            "result_version": result_v2.RESULT_VERSION,
+            "topology": "aio",
+            "distribution": "debian-13",
+            "execution": {
+                "campaign_id": "campaign-1",
+                "ci_run_id": None,
+                "ci_run_attempt": None,
+                "cell_id": cell_id,
+                "started_at": window["not_before"],
+                "finished_at": window["not_after"],
+                "completed": True,
+            },
+            "candidate": candidate,
+            "plan": copy.deepcopy(expected["plan"]),
+            "tools": tools,
+            "journeys": journeys,
+            "overall": "PASS",
+        }
+        (directory / "result.json").write_text(json.dumps(result), encoding="utf-8")
+        (directory / result_v2.EXPECTED_FILE_NAME).write_text(
+            json.dumps(expected), encoding="utf-8"
+        )
+        return directory
+
+    def run_verify(self, directory):
+        environment = {
+            key: value
+            for key, value in os.environ.items()
+            if key not in (
+                "GITHUB_ACTIONS", "GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT",
+                "GOWAVE_E2E_CAMPAIGN_ID",
+            )
+        }
+        return subprocess.run(
+            [
+                sys.executable, "-m", "tools.podman_e2e.trace",
+                "--verify-run", str(directory),
+            ],
+            cwd=ROOT, capture_output=True, text=True, timeout=120, env=environment,
+        )
+
+    def test_the_real_cli_verifies_a_complete_v2_run(self):
+        directory = self.write_v2_cell("complete")
+        completed = self.run_verify(directory)
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("passed result/v2 validation against its expected plan", completed.stdout)
+
+    def test_the_real_cli_refuses_a_v1_or_incomplete_v2_run(self):
+        directory = self.write_v2_cell("v1")
+        path = directory / "result.json"
+        record = json.loads(path.read_text(encoding="utf-8"))
+        record["schema"] = "gowave-podman-e2e-result/v1"
+        path.write_text(json.dumps(record), encoding="utf-8")
+        completed = self.run_verify(directory)
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("gowave-podman-e2e-result/v2", completed.stdout + completed.stderr)
+
+        incomplete = self.write_v2_cell("incomplete")
+        (incomplete / result_v2.EXPECTED_FILE_NAME).unlink()
+        completed = self.run_verify(incomplete)
+        self.assertNotEqual(completed.returncode, 0)
+        self.assertIn("expected-execution.json cannot be read back", completed.stdout + completed.stderr)
 
 
 if __name__ == "__main__":
