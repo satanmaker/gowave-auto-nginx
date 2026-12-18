@@ -21,6 +21,21 @@ product's own client and the probes are written to — is recorded in
 поставляются отдельно через `/harness`; рабочие `modules/` и `assets/` туда не
 копируются. Исходный режим без этого параметра сохраняется для разработки.
 
+Каталог поддерживающих файлов `/harness` перечислен в
+`tools/podman_e2e/runtime_distribution.py::SUPPORT_FILES` и включает пробы, их
+клиентские/redaction-зависимости и `tools/podman_e2e/terminal_driver.py` —
+терминальный водитель bootstrap/Мастера настройки. Водитель использует только
+stdlib и запускается из изолированной копии `/harness` без импорта продуктовых
+модулей из рабочего дерева; его самостоятельная проверка на настоящем PTY:
+
+```bash
+python3 -I /harness/tools/podman_e2e/terminal_driver.py --self-check
+```
+
+Отсутствующий или небезопасный файл из `SUPPORT_FILES` останавливает подготовку
+`/harness` ошибкой `missing or unsafe harness support file` до запуска
+контейнеров.
+
 ```bash
 sudo python3 -m tools.run_podman_e2e --topology aio --runtime-archive /absolute/path/runtime.tar.gz
 sudo python3 -m tools.run_podman_e2e --topology aio --all-distributions --runtime-archive /absolute/path/runtime.tar.gz
@@ -54,6 +69,31 @@ sudo python3 -m tools.run_podman_e2e --topology aio --all-distributions --runtim
 Both subnets are allocated at run time from a candidate range, because
 `podman network create` fails when a candidate /24 overlaps a network the
 workstation already has.
+
+## Allowed target image preparation
+
+`tests/Containerfile.target` is not a prepared GoWave host. Its base image is
+pinned by digest in `tests/cases/images.lock.yaml`, and the only package
+additions permitted on top of that base are the ones listed under
+`testbed_dependencies` in the same manifest: `systemd`, `systemd-sysv`, `dbus`
+and `openssh-server`. They provide the service manager, package manager and
+host SSH baseline a VPS would have; every package the product itself installs
+stays absent.
+
+The image preparation also removes `policy-rc.d` so installing a package
+starts its units like on a VPS, points Ubuntu's apt sources at the Azure mirror,
+masks container-only units that need udev or logind, enables `ssh.service`, and
+boots `multi-user.target` as PID 1. Those steps add no product package, path or
+service. `target_image.containerfile()` parses the Containerfile's
+`apt-get install` commands and refuses both a product package and any package
+outside `testbed_dependencies`; `target_image.cleanliness_probe()` runs on each
+target before any history starts and `assert_clean()` refuses the target unless
+systemd is PID 1, sshd is active, every allowed testbed dependency is present,
+no product package is installed, and none of the product-owned paths
+(`/opt/gowave`, `/opt/gowave-node`, `/var/lib/gowave-auto-nginx`,
+`/var/lib/gowave-node`, `/root/gowave-credentials.txt`, the GoWave units, NGINX
+GoWave routes or `/usr/local/bin/xray`) exists. A contaminated target stops the
+history before the operator's installation runs.
 
 ## Prerequisites
 

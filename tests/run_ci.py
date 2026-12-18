@@ -607,6 +607,7 @@ SUITES = {
         "test_podman_traceability.TestTraceabilityTable",
         "test_podman_traceability.TestMatrixAndCounts",
         "test_podman_traceability.TestRunVerification",
+        "test_terminal_driver.TestTerminalDriver",
         "test_podman_cascade.TestPodmanCascade",
         "test_run_ci_parallel.TestRunCiParallel",
     ),

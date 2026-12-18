@@ -84,7 +84,7 @@ sources:
   replacement: pending
 - path: tests/run_ci.py
   baseline:
-    sha256: 4f5044539d9f649288cec17bd97305cfb048bb7b4e96467bd6479d354b2b50f4
+    sha256: c15768ab5ef5f1e13f4f3c1784b313fe7ec6956b8c1c6c8d3fb2c38ecba34852
     checks: []
   promise: 'Опорный исполняемый компонент run_ci.py: Не требуется сохранять class-dispatch пяти старых suites. Нужные
     static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.'
@@ -5652,19 +5652,22 @@ sources:
   replacement: pending
 - path: tests/test_podman_target_image.py
   baseline:
-    sha256: 7af96fc1c1922ca7aac3c831426555d5171fa10bcde4c34fb81b1298093e4098
+    sha256: 7437895991d70369b559b40e9c69199ff43699d209a244a6b59630cf696f3b3a
     checks:
     - TestPodmanTargetImage.test_build_uses_the_pinned_base_alias
     - TestPodmanTargetImage.test_clean_target_passes_the_pre_install_check
     - TestPodmanTargetImage.test_containerfile_boots_systemd_and_stays_clean
+    - TestPodmanTargetImage.test_containerfile_rejects_a_package_outside_the_allowed_testbed_list
     - TestPodmanTargetImage.test_dirty_image_is_rejected
     - TestPodmanTargetImage.test_evidence_records_distribution_and_image
     - TestPodmanTargetImage.test_missing_init_or_stop_signal_is_rejected
     - TestPodmanTargetImage.test_non_systemd_pid1_fails_the_check
     - TestPodmanTargetImage.test_parse_probe_ignores_noise
     - TestPodmanTargetImage.test_preinstalled_product_package_fails_the_check
+    - TestPodmanTargetImage.test_preinstalled_product_state_fails_the_check
     - TestPodmanTargetImage.test_probe_reports_every_product_package
     - TestPodmanTargetImage.test_target_distributions_match_the_supported_matrix
+    - TestPodmanTargetImage.test_target_missing_an_allowed_dependency_fails_the_check
     - TestPodmanTargetImage.test_target_without_a_running_sshd_fails_the_check
   promise: 'Исходные проверки test_podman_target_image.py: Target baseline чист от стека и содержит только разрешённую
     подготовку. '
@@ -6833,6 +6836,26 @@ sources:
     обязанности «Официальные clients принимают реальную подписку, шаблон восстанавливается после ошибки». Требуемый
     прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
   replacement: pending
+- path: tests/test_terminal_driver.py
+  baseline:
+    sha256: ca0f06e4275dbba518191de64aac2d1b9542dd0609f9cfd9628ef6ffcd4c4af6
+    checks:
+    - TestTerminalDriver.test_a_declared_dialog_is_answered_and_the_secret_stays_private
+    - TestTerminalDriver.test_a_missing_support_file_stops_the_harness_preparation
+    - TestTerminalDriver.test_a_prompt_timeout_is_refused
+    - TestTerminalDriver.test_an_interruption_stops_the_real_process_group
+    - TestTerminalDriver.test_an_unexpected_question_is_refused
+    - TestTerminalDriver.test_eof_before_the_expected_prompt_is_refused
+    - TestTerminalDriver.test_interruption_after_a_prompt_is_recorded_in_the_result
+    - TestTerminalDriver.test_the_driver_runs_from_an_isolated_harness_copy
+    - TestTerminalDriver.test_the_environment_is_passed_without_exposing_it_in_the_result
+  promise: Терминальный водитель настоящего PTY отвечает только на объявленные вопросы с пределами времени и приватным вводом.
+  substitution: Новый самостоятельный источник перехода; продуктовые заглушки не используются.
+  decision: journey
+  successor: Задачи 3.1, 4.1; bootstrap/Мастер настройки через /harness.
+  evidence: 'Требуется будущее доказательство замены: прогон истории с этим источником на настоящем терминале/кандидате и
+    сохранение разрешённых фактов без секретов.'
+  replacement: pending
 - path: tests/test_terminology_guard.py
   baseline:
     sha256: 26bb62bc6b6ac98d5c4ad37c7c7ef7204bca37f9c00bc69b232c366a54710eb4
@@ -7170,6 +7193,17 @@ sources:
     before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Review/EOF/local
     node/partial success/selective retry/identity/fingerprint работают через терминал». Требуемый прогон ещё не
     выполнен; существующий ID и этот перечень не evidence замены.'
+  replacement: pending
+- path: tools/podman_e2e/terminal_driver.py
+  baseline:
+    sha256: f225fe43b7ce1fd3fd6ef0550d313e0df4a4e7e641dda81e28189726718feb67
+    checks: []
+  promise: Терминальный водитель настоящего PTY отвечает только на объявленные вопросы с пределами времени и приватным вводом.
+  substitution: Новый самостоятельный источник перехода; продуктовые заглушки не используются.
+  decision: journey
+  successor: Задачи 3.1, 4.1; bootstrap/Мастер настройки через /harness.
+  evidence: 'Требуется будущее доказательство замены: прогон истории с этим источником на настоящем терминале/кандидате и
+    сохранение разрешённых фактов без секретов.'
   replacement: pending
 - path: tools/tests/test_acceptance_gate.py
   baseline:
@@ -8203,7 +8237,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/images.py
   baseline:
-    sha256: 9ccc4125a5ef72fd743e9c096220384d035f12ad2455f34a80396dcf469e8192
+    sha256: 0c98aa9b3c7ed49014a98e2df44135806305206dcf66a493fc7cb9ac7827b3c1
     checks: []
   promise: 'Реализация tools/podman_e2e/images.py: Pinned images действительно построены/загружены с требуемым digest. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие
@@ -8632,7 +8666,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/runtime_distribution.py
   baseline:
-    sha256: 7eaddf4319f4e5ce1c737d537aded5c2c99eb77d0fdb434e751df8ebcc838008
+    sha256: 8014434f34db043889a19fa16836781cf21943e13c8623927ee6cf11162da02f
     checks: []
   promise: 'Реализация tools/podman_e2e/runtime_distribution.py: Runtime archive изолирован от source tree и /harness
     не даёт fallback. '
@@ -8738,7 +8772,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/target_image.py
   baseline:
-    sha256: 710b3e4c19e7c76439d28a4a646f0c401f1194bcf06db42c2eb80cc097d0c095
+    sha256: b3adebe8c93e4e99d9a4bb88550a16e43ca8295fc3c206d4c304d08d558bc8ba
     checks: []
   promise: 'Реализация tools/podman_e2e/target_image.py: Target baseline чист от стека и содержит только разрешённую
     подготовку. '

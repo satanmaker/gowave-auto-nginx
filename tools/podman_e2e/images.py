@@ -104,6 +104,15 @@ def validate_lock(lock: Optional[Dict[str, Any]] = None) -> List[str]:
         errors.append(f"schema must be {SCHEMA}")
     if data.get("version") != 1:
         errors.append("version must be 1")
+    if "testbed_dependencies" in data:
+        dependencies = data.get("testbed_dependencies")
+        if (
+            not isinstance(dependencies, list)
+            or not dependencies
+            or any(not isinstance(item, str) or not item for item in dependencies)
+            or len(set(dependencies)) != len(dependencies)
+        ):
+            errors.append("testbed_dependencies must be a unique non-empty list of package names")
 
     images = data.get("images")
     if not isinstance(images, dict) or not images:
