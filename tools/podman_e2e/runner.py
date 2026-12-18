@@ -330,6 +330,10 @@ class RunContext:
         self.filters: List[str] = list(filters or [])
         self.expected_execution: Optional[Dict[str, Any]] = None
         self.expected_from_catalog = False
+        self.client_build_context: Optional[Path] = None
+        self.prepared_tools: Optional[Dict[str, Any]] = None
+        self.prepared_clients: List[Dict[str, Any]] = []
+        self.client_cache_dir: Optional[Path] = None
         # The tree is readable as it is produced, not only when the run ends:
         # an operator watching a long run needs the evidence before the verdict.
         hand_back_artifacts(self.artifact_dir, self.operator)
@@ -483,6 +487,11 @@ class Runner:
             str(self._candidate.get("harness_commit") or "unknown"),
             self.context.harness_root,
         )
+        prepared_tools = getattr(self.context, "prepared_tools", None)
+        if prepared_tools is not None and prepared_tools != self._tools:
+            raise RuntimeError(
+                "prepared tools identity no longer matches the current pins or receiver files"
+            )
         if self.context.expected_execution is None:
             options = dict(getattr(self.context, "options", {}) or {})
             if getattr(self.context, "expected_from_catalog", False):

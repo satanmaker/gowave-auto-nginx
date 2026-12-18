@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 135 | 593 | 4553 |
+| `nonroot` | 136 | 596 | 4577 |
 | `integration` | 9 | 18 | 171 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **153** | **635** | **4824** |
+| **total** | **154** | **638** | **4848** |
 
 ## nonroot
 
@@ -659,8 +659,8 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestPinnedReferences` | 4 | 33 | — (no docstring; methods: `test_every_locked_image_is_named_by_its_digest`, `test_a_lock_without_images_is_refused`,… |
-| `TestSaveAndLoad` | 4 | 61 | — (no docstring; methods: `test_save_pulls_and_writes_one_tarball_per_digest`, `test_a_failed_pull_stops_before_saving_anything`,… |
+| `TestPinnedReferences` | 4 | 38 | — (no docstring; methods: `test_every_locked_image_is_named_by_its_digest`, `test_a_lock_without_images_is_refused`,… |
+| `TestSaveAndLoad` | 5 | 66 | — (no docstring; methods: `test_save_pulls_and_writes_one_tarball_per_digest`, `test_a_failed_pull_stops_before_saving_anything`,… |
 
 ### `tests/test_podman_images.py` — Suite nonroot: image digest pinning and runtime fingerprint for the Podman E2E.
 
@@ -926,6 +926,13 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestPreflightLocalCases` | 16 | 246 | The four cases that need no resolver answer for real, on both contours. |
 | `TestPreflightDnsCases` | 4 | 390 | The four cases that need a resolver pair on :53, run where :53 is ours. |
 
+### `tests/test_podman_preparation.py` — Prepare pinned client engines and receiver identity before any history runs.
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestPreparation` | 8 | 161 | — (no docstring; methods: `test_the_real_cli_prepares_every_pinned_client_and_reuses_its_cache`,… |
+| `TestEntrypointPreparation` | 2 | 323 | — (no docstring; methods: `test_a_bad_digest_stops_the_entrypoint_before_the_first_history`, `test_a_good_preparation_lets_the_entrypoint_reach_its_runner`) |
+
 ### `tests/test_podman_readiness.py` — Suite nonroot: bounded readiness polling contract for the Podman E2E harness.
 
 | Class | Test methods | Line | What it proves |
@@ -948,6 +955,7 @@ there is no need to grep `tests/` to learn what a class covers.
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
 | `TestResultV2` | 11 | 28 | — (no docstring; methods: `test_expected_is_published_before_the_first_case_and_result_is_v2`,… |
+| `TestValidatorCli` | 13 | 349 | The real validator CLI accepts one valid v2 pair and refuses every single change. |
 
 ### `tests/test_podman_revocation.py` — Suite nonroot: temporary access is revoked, or the run is not PASS.
 
@@ -972,11 +980,11 @@ there is no need to grep `tests/` to learn what a class covers.
 | --- | ---: | ---: | --- |
 | `TestSummaryArtifact` | 10 | 237 | ``summary.json`` is the compact account a person or an agent reads first. |
 | `TestOnlySelection` | 5 | 418 | ``--only`` is the suite's declared order, narrowed to the named ids. |
-| `TestOnlyFromTheCommandLine` | 6 | 518 | An unknown id costs an argument error, never an install. |
-| `TestKeepFromTheCommandLine` | 3 | 564 | ``--keep`` leaves the hosts and says which run id names them. |
-| `TestReuseFromTheCommandLine` | 16 | 590 | ``--reuse`` adopts a kept cell, or refuses; it never installs again. |
-| `TestReuseResolution` | 14 | 942 | The validation a later reuse will run, tested without a container. |
-| `TestPanelVersionOption` | 3 | 1188 | ``--panel-version`` overrides the matrix Panel pin across install, probe and report. |
+| `TestOnlyFromTheCommandLine` | 6 | 522 | An unknown id costs an argument error, never an install. |
+| `TestKeepFromTheCommandLine` | 3 | 568 | ``--keep`` leaves the hosts and says which run id names them. |
+| `TestReuseFromTheCommandLine` | 16 | 594 | ``--reuse`` adopts a kept cell, or refuses; it never installs again. |
+| `TestReuseResolution` | 14 | 946 | The validation a later reuse will run, tested without a container. |
+| `TestPanelVersionOption` | 3 | 1192 | ``--panel-version`` overrides the matrix Panel pin across install, probe and report. |
 
 ### `tests/test_podman_runner.py` — Suite nonroot: Podman E2E runner contract, result semantics, and run ownership.
 

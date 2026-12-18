@@ -55,6 +55,32 @@ sudo python3 -m tools.run_podman_e2e --topology aio --all-distributions --runtim
 Порядок сборки и проверки перед публикацией описан в `docs/DISTRIBUTION.md`.
 Успешный unittest не заменяет завершённые результаты всех 12 ячеек.
 
+## Подготовка клиентских движков и получателя
+
+До первой истории `run_podman_e2e` вызывает
+`tools/podman_e2e/preparation.py`: он скачивает или перепроверяет каждый
+закреплённый в `tests/cases/matrix.yaml` клиентский архив, сверяет SHA-256 и
+ASCII-версию движка через настоящий запуск бинарника и отклоняет испорченный
+кэшированный файл вместо повторной загрузки. Кэш по умолчанию —
+`/tmp/gowave-e2e-client-artifacts-<uid>`, переопределяется
+`GOWAVE_E2E_CLIENT_CACHE`. Из проверенных байтов собирается контекст образа
+`client-artifacts/<id>.artifact`, который затем использует
+`tests/Containerfile.client`; Containerfile больше не скачивает клиентов во
+время сборки.
+
+Подготовка также связывает `expected-execution.json` с действующим каталогом и
+проверяет получателя: для исходного `tests/fixtures/echo_server.py`
+фиксируются harness commit и SHA-256 фактически запускаемого файла, для
+готового образа или архива — неизменяемый digest. Обязательные базовые образы
+и `client-base` проверяются по своим digest до старта историй; загруженный из
+кэша образ с другим digest отклоняется (`image_cache.load` проверяет
+`RepoDigests`). Несовпадение блокирует ячейку с ненулевым исходом до запуска
+первой истории, а не превращается в отказ продуктовой пробы.
+
+```bash
+python3 -m tools.podman_e2e.preparation --matrix tests/cases/matrix.yaml --cache /tmp/gowave-e2e-client-artifacts
+```
+
 ## What a run builds
 
 - One host (All-in-One) or two hosts (Panel server and Node) booted as rootful

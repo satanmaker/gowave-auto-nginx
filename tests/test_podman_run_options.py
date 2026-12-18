@@ -481,6 +481,10 @@ class EntrypointCase:
             # The catalog is a separate artifact and has no row for a synthetic
             # id; the disagreement it guards is not what these tests are about.
             mock.patch.object(run_podman_e2e.catalog, "require_executable", lambda cases: None),
+            mock.patch.object(
+                run_podman_e2e.preparation, "prepare_cell",
+                return_value={"clients": [], "receiver": {"kind": "harness"}},
+            ),
         ]
         if runner:
             patchers.append(mock.patch.object(run_podman_e2e, "Runner", RecordingRunner))

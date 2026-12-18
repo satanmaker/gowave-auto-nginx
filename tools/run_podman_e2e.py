@@ -41,8 +41,8 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT))
 
 from tools.podman_e2e import (  # noqa: E402
-    aio, catalog, diagnostics, groups, matrix, multi_node, panel_only, run_setup,
-    target_image,
+    aio, catalog, diagnostics, groups, matrix, multi_node, panel_only, preparation,
+    run_setup, target_image,
 )
 from tools.podman_e2e import topology as topology_module  # noqa: E402
 from tools.podman_e2e.podman import Podman, PodmanUnavailable, podman_binary  # noqa: E402
@@ -976,6 +976,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         [case.id for case in selected] if context.selection_mode != "full" else []
     )
     context.expected_from_catalog = context.selection_mode == "full"
+    if selected:
+        try:
+            preparation.prepare_cell(context, podman)
+        except preparation.PreparationError as exc:
+            print(f"preparation refused: {exc}", file=sys.stderr)
+            context.run_cleanup()
+            shutil.rmtree(context.artifact_dir, ignore_errors=True)
+            return 1
     # A run killed with SIGKILL cannot clean up after itself, so the next
     # invocation reclaims what a run of this suite older than
     # STALE_AFTER_SECONDS left behind. The filter is this suite's own label plus

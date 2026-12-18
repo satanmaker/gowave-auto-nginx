@@ -126,6 +126,38 @@ def pinned_version_matches(reported: str, expect: str) -> bool:
     )
 
 
+def install_archive(
+    source: Path,
+    expected_sha256: str,
+    archive: str,
+    member: str,
+    destination: Path,
+    expect: str,
+    version_argument: str,
+    *,
+    label: Optional[str] = None,
+) -> dict:
+    """Verify an already-downloaded artifact, install one member, and check its banner."""
+    label = label or str(source)
+    actual = sha256_of(source)
+    if actual != expected_sha256.lower():
+        raise SystemExit(
+            f"{label} has SHA-256 {actual}, but the matrix pins {expected_sha256}; refusing to install it"
+        )
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    extract(source, archive, member, destination)
+    version = reported_version(destination, version_argument)
+    if not pinned_version_matches(version, expect):
+        raise SystemExit(
+            f"{destination} reports {version!r}, which is not the pinned {expect!r}"
+        )
+    return {
+        "sha256": actual,
+        "destination": str(destination),
+        "version": version.splitlines()[0] if version else "",
+    }
+
+
 def install(
     url: str,
     expected_sha256: str,
@@ -138,24 +170,12 @@ def install(
     with tempfile.TemporaryDirectory(prefix="client-artifact-") as tmp:
         local = Path(tmp) / "download"
         download(url, local)
-        actual = sha256_of(local)
-        if actual != expected_sha256.lower():
-            raise SystemExit(
-                f"{url} has SHA-256 {actual}, but the matrix pins {expected_sha256}; refusing to install it"
-            )
-        extract(local, archive, member, destination)
-
-    version = reported_version(destination, version_argument)
-    if not pinned_version_matches(version, expect):
-        raise SystemExit(
-            f"{destination} reports {version!r}, which is not the pinned {expect!r}"
+        facts = install_archive(
+            local, expected_sha256, archive, member, destination,
+            expect, version_argument, label=url,
         )
-    return {
-        "url": url,
-        "sha256": actual,
-        "destination": str(destination),
-        "version": version.splitlines()[0] if version else "",
-    }
+    facts["url"] = url
+    return facts
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
@@ -163,6 +183,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--matrix-client")
     source.add_argument("--url")
+    source.add_argument("--file", type=Path)
     parser.add_argument("--sha256")
     parser.add_argument("--archive", choices=("zip", "gz", "tar.gz"))
     parser.add_argument("--member", default="")
@@ -184,10 +205,17 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         )
     else:
         if not (args.sha256 and args.archive and args.expect):
-            parser.error("--url requires --sha256, --archive and --expect")
-        facts = install(
-            args.url, args.sha256, args.archive, args.member, args.dest, args.expect, args.version_arg
-        )
+            parser.error("--url and --file require --sha256, --archive and --expect")
+        if args.file is not None:
+            facts = install_archive(
+                args.file, args.sha256, args.archive, args.member,
+                args.dest, args.expect, args.version_arg,
+            )
+        else:
+            facts = install(
+                args.url, args.sha256, args.archive, args.member,
+                args.dest, args.expect, args.version_arg,
+            )
     print(json.dumps(facts, sort_keys=True))
     return 0
 
