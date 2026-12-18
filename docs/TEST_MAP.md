@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 133 | 590 | 4562 |
+| `nonroot` | 133 | 591 | 4527 |
 | `integration` | 9 | 18 | 171 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **151** | **632** | **4833** |
+| **total** | **151** | **633** | **4798** |
 
 ## nonroot
 
@@ -497,7 +497,7 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestDivergenceGuard` | 6 | 1008 | A result proves which case ran; its digest proves what the case asserted. |
 | `TestEntrypointRefusesAnUnknownSuite` | 1 | 424 | A case the catalog cannot see must be refused before the install starts. |
 | `TestJustifiedExclusions` | 9 | 487 | What a run leaves out is printed, and the catalog is what says why. |
-| `TestParityInventory` | 5 | 1087 | The published inventory answers per scenario, and a stale copy is refused. |
+| `TestParityInventory` | 5 | 1174 | The published inventory answers per scenario, and a stale copy is refused. |
 | `TestPodmanFirstPromotion` | 4 | 690 | A Podman-first case is a promise to promote, and the promise names an owner. |
 | `TestPromotionPath` | 9 | 857 | `incubating` → `podman-stable` → `live-parity`, and only that way round. |
 | `TestRunStarts` | 7 | 299 | A run starts a fixed sequence of containers, and the catalog states it. |
@@ -603,7 +603,7 @@ there is no need to grep `tests/` to learn what a class covers.
 | --- | ---: | ---: | --- |
 | `TestFirewallImageRegistration` | 2 | 202 | The id is registered on both contours, each with the driver it runs. |
 | `TestFirewallImageCase` | 6 | 224 | Both halves hold on this tree, and each reports the facts it decides. |
-| `TestFirewallImageDamage` | 10 | 302 | Each clause is damaged on its own and the case refuses for that reason. |
+| `TestFirewallImageDamage` | 10 | 304 | Each clause is damaged on its own and the case refuses for that reason. |
 | `TestFirewallImageTraceability` | 1 | 283 | The row that cites OWN-03 states the number of facts the case reads. |
 
 ### `tests/test_podman_firewall_runtime.py` — The two reload/connection cases, driven through stubs.
@@ -1073,8 +1073,9 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestTraceabilityRules` | 46 | 32 | Every rule the audit applies, driven by the real inputs it reads. |
-| `TestNamedBehaviours` | 17 | 520 | The second view: one promise at a time, each quoting the manifest. |
+| `TestTraceabilityTable` | 18 | 41 | — (no docstring; methods: `test_the_checked_in_table_passes_check_and_refuses_strict_with_open_gaps`, `test_the_report_is_what_the_table_renders_to`,… |
+| `TestMatrixAndCounts` | 5 | 167 | — (no docstring; methods: `test_positive_counts_match_the_catalog_and_matrix`, `test_a_changed_catalog_count_is_refused`,… |
+| `TestRunVerification` | 5 | 207 | — (no docstring; methods: `test_an_aio_run_with_every_expected_positive_case_passes`, `test_a_missing_positive_case_is_refused`,… |
 
 ### `tests/test_podman_traffic.py` — Suite nonroot: the data plane is proven by what the endpoint records.
 

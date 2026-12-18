@@ -62,6 +62,21 @@ BEHAVIOR_AREAS: Tuple[str, ...] = (
 PODMAN_CASES: Sequence[str] = ("aio", "multi-node")
 ALL_CASES: Sequence[str] = ("podman", "live")
 
+#: The catalog's stable journey/step contract. Each entry's `id` is the stable
+#: journey ID; `steps` lists the ordered steps of that journey, each with the
+#: IDs of earlier steps it depends on and the explicit matrix tuples it covers.
+#: A result refers to `journey_id/step_id`, while a tuple is identified by its
+#: matrix fields rather than by a class or function name.
+CATALOG_VERSION = 2
+CATALOG_SCHEMA = "gowave-case-catalog/v2"
+STEP_ID_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+STEP_FIELDS: Sequence[str] = ("id", "depends_on", "matrix_tuples")
+TUPLE_FIELDS: Sequence[str] = (
+    "inbound", "node", "client", "transport", "path", "security", "control",
+)
+TUPLE_PATHS: Sequence[str] = ("direct", "cascade")
+TUPLE_CONTROLS: Sequence[str] = ("positive", "negative")
+
 # Where each live scenario is answered is a checked field, not a default: the
 # table below is read by `build_catalog`, so a scenario the spec gains and the
 # table does not classify stops the build instead of being claimed by a
@@ -1207,6 +1222,49 @@ SCENARIO_RE = re.compile(r"^#### Scenario:\s*(.+?)\s*$")
 REQUIREMENT_RE = re.compile(r"^### Requirement:\s*(.+?)\s*$")
 
 
+def step_id_for(journey_id: str) -> str:
+    """A stable kebab-case step ID derived from the stable journey ID.
+
+    Existing single-check journeys use this derived step ID; a journey that
+    later gains independently observed stages declares their IDs explicitly in
+    the catalog and the validator keeps them ordered and unique.
+    """
+    slug = re.sub(r"[^a-z0-9]+", "-", str(journey_id).lower()).strip("-")
+    if not slug:
+        raise CatalogError(f"journey id {journey_id!r} has no usable step id")
+    return slug
+
+
+def single_step(journey_id: str, tuples: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    return [{
+        "id": step_id_for(journey_id),
+        "depends_on": [],
+        "matrix_tuples": list(tuples or []),
+    }]
+
+
+def matrix_tuple_id(tuple_entry: Dict[str, Any]) -> str:
+    """The stable identity of a matrix tuple, derived only from its fields."""
+    return "/".join(
+        str(tuple_entry.get(field, "")) for field in ("client", "transport", "path", "security", "control")
+    )
+
+
+def matrix_tuple(inbound: Dict[str, Any], client: str, topology: str, node: Optional[str] = None) -> Dict[str, Any]:
+    """The explicit matrix tuple one data-plane case executes, read from the matrix."""
+    if topology == matrix_data.AIO and node is not None:
+        raise CatalogError("the All-in-One topology has no remote node for a matrix tuple")
+    return {
+        "inbound": str(inbound["id"]),
+        "node": node if topology == matrix_data.MULTI_NODE else None,
+        "client": str(client),
+        "transport": str(inbound["transport"]),
+        "path": "direct",
+        "security": str(inbound["security"]),
+        "control": "positive",
+    }
+
+
 def data_plane_cases() -> List[Dict[str, Any]]:
     """One Podman-first catalog entry per matrix tuple, generated from the matrix.
 
@@ -1220,8 +1278,9 @@ def data_plane_cases() -> List[Dict[str, Any]]:
     data = matrix_data.load()
     entries: List[Dict[str, Any]] = []
     for inbound, client in matrix_data.tuples(data, vision=True):
+        case_id = matrix_data.case_id(data, matrix_data.AIO, str(inbound["id"]), client)
         entries.append({
-            "id": matrix_data.case_id(data, matrix_data.AIO, str(inbound["id"]), client),
+            "id": case_id,
             "requirement": "Real client data-plane verification",
             "assertion": (
                 f"The {client} client consumes the Panel-issued {inbound['id']} outbound — "
@@ -1231,6 +1290,7 @@ def data_plane_cases() -> List[Dict[str, Any]]:
                 f"client, as the source, under the {inbound['id']} inbound's own SNI."
             ),
             "topology": ["aio"],
+            "steps": single_step(case_id, [matrix_tuple(inbound, client, matrix_data.AIO)]),
             "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
         })
     entries.append({
@@ -1248,10 +1308,11 @@ def data_plane_cases() -> List[Dict[str, Any]]:
     nodes = (data.get("topologies") or {}).get(matrix_data.MULTI_NODE, {}).get("nodes") or []
     for node in nodes:
         for inbound, client in matrix_data.tuples(data, vision=True):
+            case_id = matrix_data.case_id(
+                data, matrix_data.MULTI_NODE, str(inbound["id"]), client, node=str(node),
+            )
             entries.append({
-                "id": matrix_data.case_id(
-                    data, matrix_data.MULTI_NODE, str(inbound["id"]), client, node=str(node),
-                ),
+                "id": case_id,
                 "requirement": "Real client data-plane verification",
                 "assertion": (
                     f"The {client} client consumes the Panel-issued {inbound['id']} outbound of the "
@@ -1263,6 +1324,10 @@ def data_plane_cases() -> List[Dict[str, Any]]:
                     "the node: a transfer that dialled the other node's name would prove the other node."
                 ),
                 "topology": ["multi-node"],
+                "steps": single_step(
+                    case_id,
+                    [matrix_tuple(inbound, client, matrix_data.MULTI_NODE, node=str(node))],
+                ),
                 "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
             })
     entries.append({
@@ -2399,6 +2464,7 @@ def build_catalog(
             "gate": "pre-push",
             "driver_status": "planned" if "podman" in runs_in else "not-applicable",
             "drivers": {},
+            "steps": single_step(case_id),
         }
         if note:
             key = "partial_split" if environment == "partial" else "live_only_reason"
@@ -2423,6 +2489,7 @@ def build_catalog(
             "gate": case_gate(list(extra["topology"]), manifest),
             "driver_status": "planned",
             "drivers": {},
+            "steps": extra.get("steps") or single_step(extra["id"]),
             "promotion_target": extra["promotion_target"],
             **({"promotion": promotion} if promotion else {}),
         })
@@ -2439,8 +2506,8 @@ def build_catalog(
     }
     spec_sha = hashlib.sha256(spec_path.read_bytes()).hexdigest()
     return {
-        "version": 1,
-        "schema": "gowave-case-catalog/v1",
+        "version": CATALOG_VERSION,
+        "schema": CATALOG_SCHEMA,
         "live_spec": str(spec_path.relative_to(REPO_ROOT)),
         "live_spec_sha256": spec_sha,
         "counts": counts,
@@ -2468,6 +2535,177 @@ def write_catalog(catalog: Dict[str, Any], path: Path = CATALOG_PATH) -> None:
         yaml.safe_dump(catalog, sort_keys=False, allow_unicode=True, width=100),
         encoding="utf-8",
     )
+
+
+def _matrix_row_label(row: Tuple[str, str, str, str]) -> str:
+    topology, node, inbound, client = row
+    where = f"{node}/{inbound}" if node else inbound
+    return f"{topology}/{where}/{client}"
+
+
+def _journey_errors(catalog: Dict[str, Any]) -> List[str]:
+    """Validate stable journey/step IDs, dependencies and explicit matrix tuples."""
+    errors: List[str] = []
+    schema = catalog.get("schema")
+    if schema != CATALOG_SCHEMA:
+        errors.append(f"Catalog schema is {schema!r}, expected {CATALOG_SCHEMA!r}")
+    if catalog.get("version") != CATALOG_VERSION:
+        errors.append(
+            f"Catalog version is {catalog.get('version')!r}, expected {CATALOG_VERSION}"
+        )
+    data = matrix_data.load()
+    inbounds = {str(entry["id"]): entry for entry in data.get("inbounds") or []}
+    clients = {str(entry["id"]) for entry in data.get("clients") or []}
+    data_plane_clients = set(matrix_data.clients(data, data_plane_only=True))
+    nodes = {
+        str(node)
+        for node in (data.get("topologies") or {}).get(matrix_data.MULTI_NODE, {}).get("nodes") or []
+    }
+    claimed: Dict[Tuple[str, str, str, str], str] = {}
+    for case in catalog.get("cases", []):
+        case_id = case.get("id")
+        if not isinstance(case_id, str) or not case_id:
+            continue
+        steps = case.get("steps")
+        if not isinstance(steps, list) or not steps:
+            errors.append(f"{case_id}: journey declares no steps")
+            continue
+        seen: Dict[str, int] = {}
+        for index, step in enumerate(steps):
+            if not isinstance(step, dict):
+                errors.append(f"{case_id}: step {index} is not a mapping")
+                continue
+            missing = [field_name for field_name in STEP_FIELDS if field_name not in step]
+            unknown = [field_name for field_name in step if field_name not in STEP_FIELDS]
+            label = f"{case_id}/{step.get('id') if isinstance(step.get('id'), str) else index}"
+            if missing:
+                errors.append(f"{label}: step is missing fields {missing}")
+            if unknown:
+                errors.append(f"{label}: step declares unknown fields {unknown}")
+            step_id = step.get("id")
+            if not isinstance(step_id, str) or not STEP_ID_RE.match(step_id):
+                errors.append(f"{case_id}: step {index} id {step_id!r} is not a stable kebab-case step id")
+            elif step_id in seen:
+                errors.append(f"{case_id}: step id {step_id!r} is declared twice")
+            else:
+                seen[step_id] = index
+            depends = step.get("depends_on")
+            if not isinstance(depends, list) or any(not isinstance(item, str) for item in depends):
+                errors.append(f"{label}: depends_on must be a list of step ids")
+            else:
+                if len(set(depends)) != len(depends):
+                    errors.append(f"{label}: depends_on names a step twice")
+                for dependency in depends:
+                    if dependency not in seen or seen[dependency] >= index:
+                        errors.append(
+                            f"{label}: depends_on {dependency!r} is not an earlier step of the journey"
+                        )
+            tuples = step.get("matrix_tuples")
+            if not isinstance(tuples, list):
+                errors.append(f"{label}: matrix_tuples must be a list")
+                continue
+            if not tuples:
+                continue
+            topologies = list(case.get("topology") or [])
+            if len(topologies) != 1:
+                errors.append(
+                    f"{label}: a step with matrix tuples must belong to one topology, "
+                    f"the entry names {topologies}"
+                )
+                topology: Optional[str] = None
+            else:
+                topology = str(topologies[0])
+            tuple_ids: Set[str] = set()
+            for tuple_index, entry in enumerate(tuples):
+                tuple_label = f"{label} tuple {tuple_index}"
+                if not isinstance(entry, dict):
+                    errors.append(f"{tuple_label} is not a mapping")
+                    continue
+                tuple_missing = [field_name for field_name in TUPLE_FIELDS if field_name not in entry]
+                tuple_unknown = [field_name for field_name in entry if field_name not in TUPLE_FIELDS]
+                if tuple_missing:
+                    errors.append(f"{tuple_label}: is missing fields {tuple_missing}")
+                if tuple_unknown:
+                    errors.append(f"{tuple_label}: declares unknown fields {tuple_unknown}")
+                for field_name in ("inbound", "client", "transport", "path", "security", "control"):
+                    value = entry.get(field_name)
+                    if not isinstance(value, str) or not value.strip():
+                        errors.append(f"{tuple_label}: {field_name} must be a non-empty string")
+                node = entry.get("node")
+                if node is not None and (not isinstance(node, str) or not node.strip()):
+                    errors.append(f"{tuple_label}: node must be a non-empty string or null")
+                if entry.get("path") not in TUPLE_PATHS:
+                    errors.append(
+                        f"{tuple_label}: path {entry.get('path')!r} is not one of {list(TUPLE_PATHS)}"
+                    )
+                if entry.get("control") not in TUPLE_CONTROLS:
+                    errors.append(
+                        f"{tuple_label}: control {entry.get('control')!r} is not one of {list(TUPLE_CONTROLS)}"
+                    )
+                inbound = inbounds.get(str(entry.get("inbound")))
+                if inbound is None:
+                    errors.append(
+                        f"{tuple_label}: inbound {entry.get('inbound')!r} is not declared in the matrix"
+                    )
+                else:
+                    for field_name in ("transport", "security"):
+                        if entry.get(field_name) != str(inbound.get(field_name)):
+                            errors.append(
+                                f"{tuple_label}: {field_name} {entry.get(field_name)!r} does not match "
+                                f"the matrix inbound {inbound.get('id')!r} ({inbound.get(field_name)!r})"
+                            )
+                client = str(entry.get("client"))
+                if client not in clients:
+                    errors.append(f"{tuple_label}: client {client!r} is not declared in the matrix")
+                elif client not in data_plane_clients:
+                    errors.append(f"{tuple_label}: client {client!r} is not a data-plane matrix client")
+                key = matrix_tuple_id(entry)
+                if key in tuple_ids:
+                    errors.append(f"{label}: matrix tuple {key!r} is declared twice in the step")
+                tuple_ids.add(key)
+                if topology is None:
+                    continue
+                if topology == matrix_data.AIO:
+                    if node is not None:
+                        errors.append(f"{tuple_label}: the All-in-One topology has no node {node!r}")
+                elif topology == matrix_data.MULTI_NODE:
+                    if node not in nodes:
+                        errors.append(
+                            f"{tuple_label}: node {node!r} is not declared in the matrix "
+                            f"{sorted(nodes)}"
+                        )
+                else:
+                    errors.append(
+                        f"{tuple_label}: topology {topology!r} carries no data-plane matrix tuple"
+                    )
+                    continue
+                row = (topology, str(node or ""), str(entry.get("inbound")), client)
+                owner = f"{label}"
+                if row in claimed:
+                    errors.append(
+                        f"matrix tuple {_matrix_row_label(row)} is claimed by both {claimed[row]} and {owner}"
+                    )
+                else:
+                    claimed[row] = owner
+
+    expected: Set[Tuple[str, str, str, str]] = set()
+    for inbound in matrix_data.inbounds(data, vision=True):
+        inbound_id = str(inbound["id"])
+        for client in data_plane_clients:
+            expected.add((matrix_data.AIO, "", inbound_id, client))
+            for node in nodes:
+                expected.add((matrix_data.MULTI_NODE, node, inbound_id, client))
+    for row in sorted(expected - set(claimed)):
+        errors.append(
+            f"matrix tuple {_matrix_row_label(row)} is required by tests/cases/matrix.yaml "
+            "but no catalog step claims it"
+        )
+    for row in sorted(set(claimed) - expected):
+        errors.append(
+            f"matrix tuple {_matrix_row_label(row)} is not a required combination of "
+            "tests/cases/matrix.yaml"
+        )
+    return errors
 
 
 def validate_catalog(catalog: Dict[str, Any], spec_path: Path = LIVE_SPEC) -> List[str]:
@@ -2565,9 +2803,9 @@ def validate_catalog(catalog: Dict[str, Any], spec_path: Path = LIVE_SPEC) -> Li
     # them quietly.
     vocabulary = {scenario.requirement for scenario in scenarios}
     vocabulary.update(requirement for requirement, _ in trace_data.parse_spec())
-    # Also include requirements from traceability.yaml cases_by_requirement
+    # Also include requirements from traceability.yaml journeys_by_requirement
     trace_table = trace_data.load_table()
-    for group in trace_table.get("cases_by_requirement") or []:
+    for group in trace_table.get("journeys_by_requirement") or []:
         vocabulary.add(group.get("requirement"))
     for case in catalog.get("cases", []):
         if case.get("live_scenario"):
@@ -2588,6 +2826,7 @@ def validate_catalog(catalog: Dict[str, Any], spec_path: Path = LIVE_SPEC) -> Li
                 f"{case_id}: promotion target is not a requirement either spec states: {target!r}"
             )
     errors.extend(_implementation_errors(catalog))
+    errors.extend(_journey_errors(catalog))
     errors.extend(_run_start_errors(catalog))
     errors.extend(_promotion_errors(catalog, load_promotions()))
     return errors
@@ -2691,6 +2930,84 @@ def justified_exclusions(topology: str) -> List[Dict[str, Any]]:
             "the catalog cannot justify what this run leaves out: " + "; ".join(problems)
         )
     return exclusions
+
+
+def executable_declarations() -> Dict[str, List[str]]:
+    """The journeys the executable suites declare, read from their own cases().
+
+    This imports the harness modules the way the runner does, with the fullest
+    Vision configuration of each topology so the optional matrix journeys are
+    declared too. It is not a second registry: the returned ids are compared
+    against the catalog's own implemented journeys.
+    """
+    import tempfile
+    from types import SimpleNamespace
+
+    from tools.podman_e2e import aio, multi_node, panel_only
+    from tools.podman_e2e.runner import RunContext
+
+    configurations = {
+        "aio": (aio, {"vision": True}),
+        "multi-node": (multi_node, {"vision": True, "node_vision": True}),
+        "panel-only": (panel_only, {}),
+    }
+    declared: Dict[str, List[str]] = {}
+    with tempfile.TemporaryDirectory(prefix="gowave-catalog-declarations-") as tmp:
+        for topology, (module, options) in configurations.items():
+            context = RunContext(
+                topology, Path(tmp), budget_seconds=60,
+                run_id=f"podman-{topology}-catalog-00000000",
+            )
+            try:
+                podman = SimpleNamespace(context=context)
+                declared[topology] = [case.id for case in module.cases(podman, **options)]
+            finally:
+                for failure in context.run_cleanup():
+                    raise CatalogError(
+                        f"{topology}: declaration read left cleanup failure: {failure}"
+                    )
+    return declared
+
+
+def declaration_problems(
+    declared: Dict[str, Sequence[str]],
+    catalog: Optional[Dict[str, Any]] = None,
+) -> List[str]:
+    """Compare executable journey declarations with the catalog, both ways.
+
+    A catalog journey implemented for a topology must be declared by that
+    suite's cases(), and a declared id must resolve to one of those journeys;
+    missing and extra IDs are both refused without building a second registry.
+    """
+    catalog = catalog if catalog is not None else load_catalog()
+    expected: Dict[str, Set[str]] = {}
+    for case in catalog.get("cases", []):
+        case_id = case.get("id")
+        for topology, facts in sorted((case.get("drivers") or {}).items()):
+            executable_id = facts.get("case") or case_id
+            if executable_id:
+                expected.setdefault(topology, set()).add(str(executable_id))
+    problems: List[str] = []
+    for topology in sorted(set(expected) | set(declared)):
+        if topology not in DRIVER_MODULES:
+            problems.append(f"{topology}: unknown topology in executable declarations")
+            continue
+        ids = [str(item) for item in declared.get(topology, [])]
+        if len(set(ids)) != len(ids):
+            duplicates = sorted({item for item in ids if ids.count(item) > 1})
+            problems.append(f"{topology}: executable declares duplicate ids {duplicates}")
+        seen = set(ids)
+        expected_ids = expected.get(topology, set())
+        for extra in sorted(seen - expected_ids):
+            problems.append(
+                f"{topology}: executable declares {extra}, which is not an implemented "
+                "catalog journey for this topology"
+            )
+        for missing in sorted(expected_ids - seen):
+            problems.append(
+                f"{topology}: catalog journey {missing} has no executable declaration"
+            )
+    return problems
 
 
 def require_executable(cases: Iterable[Tuple[str, str]]) -> None:
@@ -3262,6 +3579,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.command == "check":
         catalog = load_catalog()
         errors = validate_catalog(catalog)
+        errors.extend(declaration_problems(executable_declarations(), catalog))
         errors.extend(coverage_audit(catalog))
         errors.extend(report_problems(catalog))
         if errors:

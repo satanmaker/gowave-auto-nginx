@@ -1084,6 +1084,93 @@ class TestDivergenceGuard(unittest.TestCase):
                 )
 
 
+class TestJourneyContract(unittest.TestCase):
+    """Journeys carry stable steps/dependencies and matrix tuples; declarations match."""
+
+    def setUp(self):
+        self.document = catalog.load_catalog()
+
+    def journey_errors(self, document):
+        return catalog._journey_errors(document)
+
+    def test_the_checked_in_journeys_and_tuples_pass(self):
+        self.assertEqual(self.journey_errors(self.document), [])
+
+    def test_a_journey_without_steps_is_refused(self):
+        document = copy.deepcopy(self.document)
+        document["cases"][0]["steps"] = []
+        self.assertTrue(
+            any("declares no steps" in problem for problem in self.journey_errors(document))
+        )
+
+    def test_a_step_dependency_on_a_later_step_is_refused(self):
+        document = copy.deepcopy(self.document)
+        entry = next(case for case in document["cases"] if case["id"] == "AIO-04")
+        entry["steps"].append({"id": "second", "depends_on": ["aio-04"], "matrix_tuples": []})
+        entry["steps"][0]["depends_on"] = ["second"]
+        self.assertTrue(
+            any("is not an earlier step" in problem for problem in self.journey_errors(document))
+        )
+
+    def test_a_duplicate_step_id_is_refused(self):
+        document = copy.deepcopy(self.document)
+        entry = next(case for case in document["cases"] if case["id"] == "AIO-04")
+        step = dict(entry["steps"][0])
+        entry["steps"].append(step)
+        self.assertTrue(
+            any("declared twice" in problem for problem in self.journey_errors(document))
+        )
+
+    def test_a_tuple_that_disagrees_with_the_matrix_is_refused(self):
+        document = copy.deepcopy(self.document)
+        entry = next(case for case in document["cases"] if case["id"] == "AIO-DP-REALITY-xray")
+        entry["steps"][0]["matrix_tuples"][0]["transport"] = "ws"
+        self.assertTrue(
+            any("does not match the matrix inbound" in problem
+                for problem in self.journey_errors(document))
+        )
+
+    def test_a_missing_matrix_tuple_claim_is_refused(self):
+        document = copy.deepcopy(self.document)
+        entry = next(case for case in document["cases"] if case["id"] == "AIO-DP-REALITY-xray")
+        entry["steps"][0]["matrix_tuples"] = []
+        self.assertTrue(
+            any("required by tests/cases/matrix.yaml but no catalog step claims it" in problem
+                for problem in self.journey_errors(document))
+        )
+
+    def test_real_executable_declarations_match_the_catalog(self):
+        self.assertEqual(catalog.declaration_problems(catalog.executable_declarations()), [])
+
+    def test_a_missing_executable_id_is_refused(self):
+        declared = catalog.executable_declarations()
+        declared["aio"] = [item for item in declared["aio"] if item != "AIO-04"]
+        problems = catalog.declaration_problems(declared)
+        self.assertTrue(any("AIO-04 has no executable declaration" in problem for problem in problems))
+
+    def test_an_extra_executable_id_is_refused(self):
+        declared = catalog.executable_declarations()
+        declared["aio"].append("AIO-NOT-A-JOURNEY")
+        problems = catalog.declaration_problems(declared)
+        self.assertTrue(
+            any("AIO-NOT-A-JOURNEY" in problem and "not an implemented catalog journey" in problem
+                for problem in problems)
+        )
+
+    def test_a_duplicate_executable_id_is_refused(self):
+        declared = catalog.executable_declarations()
+        declared["aio"].append("AIO-04")
+        problems = catalog.declaration_problems(declared)
+        self.assertTrue(any("duplicate ids" in problem for problem in problems))
+
+    def test_an_old_catalog_schema_is_refused(self):
+        document = copy.deepcopy(self.document)
+        document["schema"] = "gowave-case-catalog/v1"
+        document["version"] = 1
+        problems = self.journey_errors(document)
+        self.assertTrue(any("expected 'gowave-case-catalog/v2'" in problem for problem in problems))
+
+
 class TestParityInventory(unittest.TestCase):
     """The published inventory answers per scenario, and a stale copy is refused."""
 
