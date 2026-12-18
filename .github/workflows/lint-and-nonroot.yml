@@ -33,6 +33,22 @@ jobs:
           npm install -g @fission-ai/openspec@2.3.0
           python3 -m pip install --disable-pip-version-check PyYAML
 
+      - name: Bash and Python syntax
+        run: |
+          python3 -m tools.source_syntax
+          python3 -m tools.source_syntax --self-check
+
+      - name: Standalone source contracts
+        run: |
+          python3 -m tools.terminology_guard --self-check
+          python3 -m tools.readme_audit --self-check
+          python3 -m tools.ci_audit --self-check
+
+      - name: Runtime inventory
+        run: |
+          python3 -m tools.runtime_inventory
+          python3 -m tools.runtime_inventory --self-check
+
       - name: ShellCheck validation
         run: |
           shellcheck --severity=error gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh install.sh assets/backup/gowave-backup.sh modules/*.sh tests/*.sh
@@ -63,6 +79,11 @@ jobs:
 
       - name: Test completeness check
         run: python3 tests/run_ci.py --check-completeness
+
+      - name: Verification migration inventory
+        run: |
+          python3 -m tools.verification_migration check
+          python3 -m tools.verification_migration self-check
 
       - name: Podman catalog check
         run: python3 -m tools.podman_e2e.catalog check

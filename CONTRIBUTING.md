@@ -78,9 +78,32 @@ production host.
 
 1. **Syntax & Completeness**:
    ```bash
-   for s in *.sh modules/*.sh assets/**/*.sh; do [ -f "$s" ] && bash -n "$s"; done
+   python3 -m tools.source_syntax
+   python3 -m tools.source_syntax --self-check
+   shellcheck --severity=error gowave-auto.sh gowave-node-auto.sh gowave-cleanup.sh install.sh assets/backup/gowave-backup.sh modules/*.sh tests/*.sh
+   openspec validate --all --strict
+   python3 -m tools.terminology_guard --self-check
+   python3 -m tools.readme_audit --self-check
+   python3 -m tools.ci_audit --self-check
+   python3 -m tools.runtime_inventory
+   python3 -m tools.runtime_inventory --self-check
+   python3 -m tools.podman_e2e.catalog check
+   python3 -m tools.podman_e2e.trace --strict
+   python3 -m tools.podman_e2e.gate --check
    python3 tests/run_ci.py --check-completeness
    ```
+
+   During the user-journey migration, audit the full source inventory separately:
+   ```bash
+   python3 -m tools.verification_migration check
+   python3 -m tools.verification_migration self-check
+   ```
+   The change's `migration.yaml` records each original file, its SHA-256 and test
+   methods, promises, substitutions, replacement decision and required evidence.
+   A passing inventory check proves coverage of source files only: `pending`
+   replacements do not prove product acceptance. Review the mapping whenever a
+   source changes. Move a removed source to `closed_sources` only after recording
+   its proven replacement; do not discard its original baseline.
 
 2. **Unprivileged CI Suite**:
    ```bash

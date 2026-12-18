@@ -1,5 +1,5 @@
-version: 1
-schema: gowave-case-catalog/v1
+version: 2
+schema: gowave-case-catalog/v2
 live_spec: openspec/specs/live-vps-e2e/spec.md
 live_spec_sha256: c2ce577bafd1ad7d3e8a073c3891d9e68b66a4562d294d4d40ccdb509ecb1b95
 counts:
@@ -103,6 +103,10 @@ cases:
       - preflight_status
       - required_tools
       - vision_gate_disqualifications
+  steps:
+  - id: env-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: ENV-02
   requirement: Disposable Environment Gate
@@ -161,6 +165,10 @@ cases:
       - refusal_count
       - service_refusal
       - tool_refusal
+  steps:
+  - id: env-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: OWN-01
   requirement: Complete Mutation-Target Baseline and Resource Ownership
@@ -221,6 +229,10 @@ cases:
       - symlink_refused
       - symlink_still_a_symlink
       - symlink_target_intact
+  steps:
+  - id: own-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: OWN-02
   requirement: Complete Mutation-Target Baseline and Resource Ownership
@@ -290,6 +302,10 @@ cases:
       - symlink_intact
       - symlink_refused
       - unclaimed_record_refused
+  steps:
+  - id: own-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: OWN-03
   requirement: Complete Mutation-Target Baseline and Resource Ownership
@@ -362,6 +378,10 @@ cases:
       - restore_returns_inactive_state
       - restore_returns_ufw_config
       - unrestorable_baseline_refused
+  steps:
+  - id: own-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: OWN-04
   requirement: Complete Mutation-Target Baseline and Resource Ownership
@@ -432,6 +452,10 @@ cases:
       - pre_existing_link_restored
       - pre_existing_metadata_restored
       - unrecorded_paths_preserved
+  steps:
+  - id: own-04
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: PRE-01
   requirement: Preflight SSH Trust and DNS Verification
@@ -474,6 +498,10 @@ cases:
       - known_hosts_unchanged
       - refusal
       - trust_before_remote_read
+  steps:
+  - id: pre-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: PRE-02
   requirement: Preflight SSH Trust and DNS Verification
@@ -517,6 +545,10 @@ cases:
       - mismatch_published
       - mismatch_resolvers
       - preflight_status
+  steps:
+  - id: pre-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: PRE-03
   requirement: Preflight SSH Trust and DNS Verification
@@ -557,6 +589,10 @@ cases:
       - published_address
       - refusal
       - rejected_status
+  steps:
+  - id: pre-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: PRE-04
   requirement: Preflight SSH Trust and DNS Verification
@@ -610,6 +646,10 @@ cases:
       - rfc1918_refusal
       - validated_before_bootstrap
       - validator_parameters
+  steps:
+  - id: pre-04
+    depends_on: []
+    matrix_tuples: []
   partial_split: Container proves the private/reserved rule against Podman addresses with an explicitly
     scoped, fail-closed exemption; the live run is authoritative for real public addresses.
   promotion_target: null
@@ -656,6 +696,10 @@ cases:
       - wrong_address
       - wrong_refusal
       - wrong_status
+  steps:
+  - id: pre-05
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: PRE-06
   requirement: Preflight SSH Trust and DNS Verification
@@ -710,6 +754,10 @@ cases:
       - firewall_without_ipv6_status
       - vision_domain
       - vision_published_aaaa
+  steps:
+  - id: pre-06
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: ADDR-01
   requirement: Target Address, Domain, and SSH Identity Safety
@@ -750,6 +798,10 @@ cases:
       - operator_validated_before_bootstrap
       - validated_before_lock
       - validated_before_ssh_client
+  steps:
+  - id: addr-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: ADDR-02
   requirement: Target Address, Domain, and SSH Identity Safety
@@ -791,6 +843,10 @@ cases:
       - refusals
       - validated_before_ssh_client
       - vision_refusal
+  steps:
+  - id: addr-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: ADDR-03
   requirement: Target Address, Domain, and SSH Identity Safety
@@ -832,6 +888,10 @@ cases:
       - node_refusal
       - panel_refusal
       - refused_before_lock
+  steps:
+  - id: addr-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: VIS-01
   requirement: Independent Optional Vision Domains
@@ -859,6 +919,10 @@ cases:
       - endpoint_core_per_node
       - parsed_endpoint_total
       case: MN-VISION
+  steps:
+  - id: vis-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: VIS-02
   requirement: Independent Optional Vision Domains
@@ -886,6 +950,10 @@ cases:
       - endpoint_core_per_node
       - parsed_endpoint_total
       case: MN-VISION
+  steps:
+  - id: vis-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: VIS-03
   requirement: Independent Optional Vision Domains
@@ -932,6 +1000,10 @@ cases:
       - node
       - panel
       case: NGX-04
+  steps:
+  - id: vis-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: VIS-04
   requirement: Independent Optional Vision Domains
@@ -980,6 +1052,10 @@ cases:
       - runner_message
       - runner_returncode
       case: VIS-CONFIG
+  steps:
+  - id: vis-04
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: VIS-05
   requirement: Independent Optional Vision Domains
@@ -1015,6 +1091,10 @@ cases:
       - public_panel
       - rollback
       - vision_stage
+  steps:
+  - id: vis-05
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: VIS-06
   requirement: Independent Optional Vision Domains
@@ -1055,6 +1135,10 @@ cases:
       - vision_domain
       - watcher_log
       - watcher_start
+  steps:
+  - id: vis-06
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: VIS-07
   requirement: Independent Optional Vision Domains
@@ -1083,6 +1167,10 @@ cases:
       - endpoint_core_per_node
       - parsed_endpoint_total
       case: MN-VISION
+  steps:
+  - id: vis-07
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: VIS-08
   requirement: Independent Optional Vision Domains
@@ -1135,6 +1223,10 @@ cases:
       - unowed_vision_ports_status
       - vision_ports_named
       case: VIS-GATE
+  steps:
+  - id: vis-08
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: VER-01
   requirement: Pinned Version Fidelity
@@ -1166,6 +1258,10 @@ cases:
       driver: multi_node:MultiNodeProduct.install
       evidence: []
       case: MN-INSTALL
+  steps:
+  - id: ver-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: VER-02
   requirement: Pinned Version Fidelity
@@ -1206,6 +1302,10 @@ cases:
       - short_digest
       - url_names_commit
       case: AIO-NEG-PIN
+  steps:
+  - id: ver-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: VER-03
   requirement: Pinned Version Fidelity
@@ -1307,6 +1407,10 @@ cases:
       - transfer_budget_seconds
       - transport
       case: MN-DP-panel-REALITY-xray
+  steps:
+  - id: ver-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: AIO-01
   requirement: All-in-One Panel VPS Installation Verification
@@ -1338,6 +1442,10 @@ cases:
       - public_san
       - public_status
       - public_tls
+  steps:
+  - id: aio-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: AIO-02
   requirement: All-in-One Panel VPS Installation Verification
@@ -1390,6 +1498,10 @@ cases:
       - run_ca_status
       - scratch_leftovers
       - symlink_ca_status
+  steps:
+  - id: aio-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: AIO-03
   requirement: All-in-One Panel VPS Installation Verification
@@ -1423,6 +1535,10 @@ cases:
       - has_short_uuid_key
       - mode
       - owner
+  steps:
+  - id: aio-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: AIO-04
   requirement: All-in-One Panel VPS Installation Verification
@@ -1461,6 +1577,10 @@ cases:
       - prestart_policy
       - units
       - update_helper
+  steps:
+  - id: aio-04
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: AIO-05
   requirement: All-in-One Panel VPS Installation Verification
@@ -1497,6 +1617,10 @@ cases:
       - lineages
       - short_uuid_length
       - short_uuid_source
+  steps:
+  - id: aio-05
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: AIO-06
   requirement: Effective Panel service policy on the Panel
@@ -1531,6 +1655,10 @@ cases:
       driver: multi_node:case_panel_policy
       evidence:
       - panel_policy
+  steps:
+  - id: aio-06
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: NODE-01
   requirement: Distributed Node VPS Deployment Verification
@@ -1581,6 +1709,10 @@ cases:
       - argv_observer_trace_removed
       - argv_observer_truncated
       case: MN-ARGV-OBSERVER
+  steps:
+  - id: node-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: NODE-02
   requirement: Distributed Node VPS Deployment Verification
@@ -1627,6 +1759,10 @@ cases:
       - argv_observer_trace_removed
       - argv_observer_truncated
       case: MN-ARGV-OBSERVER
+  steps:
+  - id: node-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: NODE-03
   requirement: Distributed Node VPS Deployment Verification
@@ -1677,6 +1813,10 @@ cases:
       - argv_observer_trace_removed
       - argv_observer_truncated
       case: MN-ARGV-OBSERVER
+  steps:
+  - id: node-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: NODE-04
   requirement: Distributed Node VPS Deployment Verification
@@ -1701,6 +1841,10 @@ cases:
       driver: multi_node:case_node_registration
       evidence:
       - core_hole_control
+  steps:
+  - id: node-04
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: NODE-05
   requirement: Distributed Node VPS Deployment Verification
@@ -1739,6 +1883,10 @@ cases:
       - panel_xray_version
       - requested_version
       - service
+  steps:
+  - id: node-05
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: MTLS-01
   requirement: Public mTLS Control Plane Verification (Panel → Node)
@@ -1773,6 +1921,10 @@ cases:
       - node_response
       - payload_crypto_pass
       - payload_verified_before_socket
+  steps:
+  - id: mtls-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: MTLS-02
   requirement: Public mTLS Control Plane Verification (Panel → Node)
@@ -1800,6 +1952,10 @@ cases:
       - mtls_handshake_pass
       - node_http_health_pass
       - node_response
+  steps:
+  - id: mtls-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: MTLS-03
   requirement: Public mTLS Control Plane Verification (Panel → Node)
@@ -1828,6 +1984,10 @@ cases:
       - panel_node_auth_pass
       - panel_node_connected
       - unauthenticated_nodes_status
+  steps:
+  - id: mtls-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: MTLS-04
   requirement: Public mTLS Control Plane Verification (Panel → Node)
@@ -1852,6 +2012,10 @@ cases:
       driver: multi_node:case_mtls_untrusted_client
       evidence:
       - untrusted_client
+  steps:
+  - id: mtls-04
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: MTLS-05
   requirement: Public mTLS Control Plane Verification (Panel → Node)
@@ -1876,6 +2040,10 @@ cases:
       driver: multi_node:case_mtls_absent_client
       evidence:
       - absent_client
+  steps:
+  - id: mtls-05
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: MTLS-06
   requirement: Public mTLS Control Plane Verification (Panel → Node)
@@ -1904,6 +2072,10 @@ cases:
       - classification
       - mismatched_crypto_failed
       - sockets_opened
+  steps:
+  - id: mtls-06
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: MTLS-07
   requirement: Public mTLS Control Plane Verification (Panel → Node)
@@ -1931,6 +2103,10 @@ cases:
       evidence:
       - classification
       - untrusted_ca
+  steps:
+  - id: mtls-07
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: MTLS-08
   requirement: Public mTLS Control Plane Verification (Panel → Node)
@@ -1956,6 +2132,10 @@ cases:
       driver: multi_node:case_mtls_wrong_sni
       evidence:
       - wrong_sni
+  steps:
+  - id: mtls-08
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: APIC-01
   requirement: TLS-aware Bounded Panel API Client
@@ -2014,6 +2194,10 @@ cases:
       - request_timeout_used
       - system_store_login
       - verify_mode
+  steps:
+  - id: apic-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: CLUS-01
   requirement: Panel API Cluster Structure Audit
@@ -2041,6 +2225,10 @@ cases:
       - host_count
       - hosts_per_node
       - security_layers
+  steps:
+  - id: clus-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: CLUS-02
   requirement: Panel API Cluster Structure Audit
@@ -2067,6 +2255,10 @@ cases:
       - node_inbound_count
       - squad
       - unique_granted_inbound_count
+  steps:
+  - id: clus-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: CLUS-03
   requirement: Panel API Cluster Structure Audit
@@ -2096,6 +2288,10 @@ cases:
       - node_vpn_addresses
       - nodes
       - profile_count
+  steps:
+  - id: clus-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: SUB-01
   requirement: Real Subscription Delivery and User-Agent Policy
@@ -2120,6 +2316,10 @@ cases:
       driver: aio:case_user_agent_absent
       evidence: []
       case: SUB-UA-ABSENT
+  steps:
+  - id: sub-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: SUB-02
   requirement: Real Subscription Delivery and User-Agent Policy
@@ -2207,6 +2407,10 @@ cases:
       - xray_json_transports
       - xray_json_wrapped
       case: SUB-SERVED
+  steps:
+  - id: sub-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: SUB-03
   requirement: Real Subscription Delivery and User-Agent Policy
@@ -2294,6 +2498,10 @@ cases:
       - xray_json_transports
       - xray_json_wrapped
       case: SUB-SERVED
+  steps:
+  - id: sub-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: SUB-04
   requirement: Real Subscription Delivery and User-Agent Policy
@@ -2381,6 +2589,10 @@ cases:
       - xray_json_transports
       - xray_json_wrapped
       case: SUB-SERVED
+  steps:
+  - id: sub-04
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: FW-01
   requirement: UFW Firewall Isolation Verification
@@ -2423,6 +2635,10 @@ cases:
       - untrusted_management
       - untrusted_ssh
       - untrusted_ssh_returncode
+  steps:
+  - id: fw-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: FW-02
   requirement: UFW Firewall Isolation Verification
@@ -2452,6 +2668,10 @@ cases:
       - denied_source
       - reason
       - verdict
+  steps:
+  - id: fw-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: FW-03
   requirement: UFW Firewall Isolation Verification
@@ -2478,6 +2698,10 @@ cases:
     multi-node:
       driver: multi_node:case_panel_access
       evidence: []
+  steps:
+  - id: fw-03
+    depends_on: []
+    matrix_tuples: []
   partial_split: Container proves isolation between distinct source addresses; provider-level external
     reachability is live-only.
   promotion_target: null
@@ -2506,6 +2730,10 @@ cases:
     multi-node:
       driver: multi_node:case_ipv6_policy
       evidence: []
+  steps:
+  - id: fw-04
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: NGX-01
   requirement: NGINX SNI Routing and REALITY Cover Verification
@@ -2537,6 +2765,10 @@ cases:
       - public_status
       - public_tls
       case: AIO-01
+  steps:
+  - id: ngx-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: NGX-02
   requirement: NGINX SNI Routing and REALITY Cover Verification
@@ -2571,6 +2803,10 @@ cases:
       - paths
       - roles
       case: NGX-COVER-ROUTE
+  steps:
+  - id: ngx-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: NGX-03
   requirement: NGINX SNI Routing and REALITY Cover Verification
@@ -2608,6 +2844,10 @@ cases:
       - paths
       - roles
       case: NGX-COVER-ROUTE
+  steps:
+  - id: ngx-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: NGX-04
   requirement: NGINX SNI Routing and REALITY Cover Verification
@@ -2656,6 +2896,10 @@ cases:
       evidence:
       - node
       - panel
+  steps:
+  - id: ngx-04
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: DP-01
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
@@ -2702,6 +2946,10 @@ cases:
       - per_node
       - vision
       case: MN-MATRIX
+  steps:
+  - id: dp-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: DP-02
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
@@ -2793,6 +3041,10 @@ cases:
       - transfer_budget_seconds
       - transport
       case: MN-DP-panel-REALITY-xray
+  steps:
+  - id: dp-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: DP-03
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
@@ -2885,6 +3137,10 @@ cases:
       - transfer_budget_seconds
       - transport
       case: MN-DP-panel-REALITY-xray
+  steps:
+  - id: dp-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: DP-04
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
@@ -2978,6 +3234,10 @@ cases:
       - transfer_budget_seconds
       - transport
       case: MN-DP-panel-REALITY-xray
+  steps:
+  - id: dp-04
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: DP-05
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
@@ -3070,6 +3330,10 @@ cases:
       - transfer_budget_seconds
       - transport
       case: MN-DP-panel-REALITY-mihomo
+  steps:
+  - id: dp-05
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: DP-06
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
@@ -3161,6 +3425,10 @@ cases:
       - transfer_budget_seconds
       - transport
       case: MN-DP-panel-REALITY-mihomo
+  steps:
+  - id: dp-06
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: DP-07
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
@@ -3217,6 +3485,10 @@ cases:
       - transfer_budget_seconds
       - transport
       case: MN-DP-node-REALITY-xray
+  steps:
+  - id: dp-07
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: DP-08
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
@@ -3272,6 +3544,10 @@ cases:
       - transfer_budget_seconds
       - transport
       case: MN-DP-node-REALITY-mihomo
+  steps:
+  - id: dp-08
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: DP-09
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
@@ -3328,6 +3604,10 @@ cases:
       - untrusted_authority_trusted
       - untrusted_refusal
       - verify_mode
+  steps:
+  - id: dp-09
+    depends_on: []
+    matrix_tuples: []
   partial_split: Container proves explicit verify anchors and no global trust change; public Let's Encrypt
     issuance is live-only.
   promotion_target: null
@@ -3376,6 +3656,10 @@ cases:
       - pinned_roots
       - production_injects_none
       - reality_untouched
+  steps:
+  - id: dp-10
+    depends_on: []
+    matrix_tuples: []
   partial_split: Container proves the injected verify anchor is required; real Staging material is live-only.
   promotion_target: null
 - id: DP-11
@@ -3427,6 +3711,10 @@ cases:
       - pins_record_provenance
       - short_manifest_refusal
       - tampered_digest_refusal
+  steps:
+  - id: dp-11
+    depends_on: []
+    matrix_tuples: []
   partial_split: Container proves fixture CA pinning by digest; real Staging CA distribution is live-only.
   promotion_target: null
 - id: DP-12
@@ -3485,6 +3773,10 @@ cases:
       - staging_root_trusted_by_staging
       - unknown_mode_refusal
       - verify_mode
+  steps:
+  - id: dp-12
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: DP-13
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
@@ -3520,6 +3812,10 @@ cases:
       - verdicts
       - window_expired_reason
       case: AIO-PKT-02
+  steps:
+  - id: dp-13
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: DP-14
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
@@ -3570,6 +3866,10 @@ cases:
       - skip_case_status
       - switch_off_status
       - switch_on_status
+  steps:
+  - id: dp-14
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: DP-15
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
@@ -3622,6 +3922,10 @@ cases:
       - vision_failing_overall
       - vision_runtime_cases
       case: GATE-STATUS
+  steps:
+  - id: dp-15
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: DP-16
   requirement: Data Plane E2E Traffic Through All VPN Endpoints
@@ -3649,6 +3953,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: dp-16
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Needs a real UDP path that is blocked, relayed or unattributable; a container cannot
     make the operator network present one.
   promotion_target: null
@@ -3673,6 +3981,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: dp-17
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Needs a live traffic phase recorded INCOMPLETE and a second run against the same run
     id, commit and configuration fingerprint.
   promotion_target: null
@@ -3774,6 +4086,10 @@ cases:
       - unwitnessed_rows
       - witnessed_contours
       - witnesses
+  steps:
+  - id: neg-01-15
+    depends_on: []
+    matrix_tuples: []
   partial_split: Container witnesses the matrix one case per row, each at its own boundary; 'all 15 scenarios
     terminate at their designated boundaries' is a property of the suite's case list rather than a verdict
     one run can produce, and `catalog gaps` with the divergence table is what audits it.
@@ -3821,6 +4137,10 @@ cases:
       - state_nodes
       - state_unchanged
       case: MN-DUP-ADD
+  steps:
+  - id: neg-14
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: NEG-13
   requirement: Negative Scenario and Fault Injection Tests
@@ -3913,6 +4233,10 @@ cases:
       - state_matches_snapshot
       - state_mode_is_private
       - transport_refused
+  steps:
+  - id: neg-13
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: NEG-01-10
   requirement: Negative Scenario and Fault Injection Tests
@@ -3965,6 +4289,10 @@ cases:
       - unwitnessed_rows
       - witnessed_contours
       - witnesses
+  steps:
+  - id: neg-01-10
+    depends_on: []
+    matrix_tuples: []
   partial_split: Container witnesses the ten rows one case per sentence, including the timeout bounds
     `MN-OUTAGE` records as offline and control-plane seconds; the conjunction over the ten is a suite
     property, not a verdict a single case can read.
@@ -4000,6 +4328,10 @@ cases:
       - panel_state
       - refused
       case: MN-BACKUP-BAD
+  steps:
+  - id: neg-11-12
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: NEG-15
   requirement: Negative Scenario and Fault Injection Tests
@@ -4040,6 +4372,10 @@ cases:
       - refusals
       - signing_key_present
       case: AIO-AUTH-NEG
+  steps:
+  - id: neg-15
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: NEG-ALL-PASS
   requirement: Negative Scenario and Fault Injection Tests
@@ -4093,6 +4429,10 @@ cases:
       - vision_failing_overall
       - vision_runtime_cases
       case: GATE-STATUS
+  steps:
+  - id: neg-all-pass
+    depends_on: []
+    matrix_tuples: []
   partial_split: Container proves the aggregate refuses a run that recorded any non-PASS among its declared
     cases; the live `negative_tests` field, the `NOT_RUN` and `PARTIAL` states and a skip verdict of INCOMPLETE
     do not exist in this contour, whose aggregate turns a skipped declared case into FAIL.
@@ -4154,6 +4494,10 @@ cases:
       - switch_off_status
       - switch_on_status
       case: DP-14
+  steps:
+  - id: neg-not-skipped
+    depends_on: []
+    matrix_tuples: []
   partial_split: Container proves a run cannot report PASS while a declared case is SKIP; the negative
     phase the sentence names, and its INCOMPLETE verdict, are live-only because this suite has no switch
     that disables a phase and aggregates a skip to FAIL.
@@ -4222,6 +4566,10 @@ cases:
       - unmanaged_file_intact
       - unmanaged_file_refused
       - unreadable_manifest_refused
+  steps:
+  - id: hook-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: HOOK-02
   requirement: Global Certbot Deploy Hook Ownership
@@ -4297,6 +4645,10 @@ cases:
       - snapshot_status
       - unowned_hook_refused
       - unowned_hook_unchanged
+  steps:
+  - id: hook-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: HOOK-03
   requirement: Global Certbot Deploy Hook Ownership
@@ -4358,6 +4710,10 @@ cases:
       - second_reconcile_is_a_no_op
       - unprovable_created_path_retained
       - unreadable_journal_refused
+  steps:
+  - id: hook-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: HOOK-04
   requirement: Global Certbot Deploy Hook Ownership
@@ -4420,6 +4776,10 @@ cases:
       - removed_package_recorded
       - unavailable_inventory_is_stated
       - upgraded_package_recorded
+  steps:
+  - id: hook-04
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: TXN-01
   requirement: Signal-Safe and Verifiable Transaction Compensation
@@ -4476,6 +4836,10 @@ cases:
       - signal_exit_is_nonzero
       - temp_files_are_cleaned
       - term_handler_runs_compensation
+  steps:
+  - id: txn-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: TXN-02
   requirement: Signal-Safe and Verifiable Transaction Compensation
@@ -4549,6 +4913,10 @@ cases:
       - recovery_takes_the_mutation_lock
       - rollback_delegate_called
       - validation_refusal
+  steps:
+  - id: txn-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: TXN-03
   requirement: Signal-Safe and Verifiable Transaction Compensation
@@ -4600,6 +4968,10 @@ cases:
       - node_verified_api_incomplete_is_incomplete
       - records_retained_on_incomplete
       - rollback_refusal_retained
+  steps:
+  - id: txn-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: TD-01
   requirement: Teardown Policy Enforcement
@@ -4668,6 +5040,10 @@ cases:
       - teardown_junit_errors
       - teardown_result_status
       case: GATE-TEARDOWN
+  steps:
+  - id: td-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: TD-02
   requirement: Teardown Policy Enforcement
@@ -4741,6 +5117,10 @@ cases:
       - teardown_junit_errors
       - teardown_result_status
       case: GATE-TEARDOWN
+  steps:
+  - id: td-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: TD-03
   requirement: Teardown Policy Enforcement
@@ -4816,6 +5196,10 @@ cases:
       - teardown_junit_errors
       - teardown_result_status
       case: GATE-TEARDOWN
+  steps:
+  - id: td-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: TD-04
   requirement: Teardown Policy Enforcement
@@ -4889,6 +5273,10 @@ cases:
       - teardown_junit_errors
       - teardown_result_status
       case: GATE-TEARDOWN
+  steps:
+  - id: td-04
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: TD-05
   requirement: Teardown Policy Enforcement
@@ -4934,6 +5322,10 @@ cases:
       - session_loss_detected
       - terminated_holder
       case: MN-LOCK-LOSS
+  steps:
+  - id: td-05
+    depends_on: []
+    matrix_tuples: []
   partial_split: Container proves lock ordering and hook protocol; provider snapshots are live-only.
   promotion_target: null
 - id: TD-06
@@ -4958,6 +5350,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: td-06
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Requires a provider snapshot and a real reboot; a container cannot reproduce the host
     lifecycle.
   promotion_target: null
@@ -5029,6 +5425,10 @@ cases:
       - teardown_junit_errors
       - teardown_result_status
       case: GATE-TEARDOWN
+  steps:
+  - id: td-07
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: TD-08
   requirement: Teardown Policy Enforcement
@@ -5101,6 +5501,10 @@ cases:
       - teardown_junit_errors
       - teardown_result_status
       case: GATE-TEARDOWN
+  steps:
+  - id: td-08
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: LOCK-01
   requirement: Pair-Wide Run Locking
@@ -5134,6 +5538,10 @@ cases:
       - reacquired_leases
       - stale_lease_rejected
       case: MN-LOCK
+  steps:
+  - id: lock-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: LOCK-02
   requirement: Pair-Wide Run Locking
@@ -5177,6 +5585,10 @@ cases:
       - session_loss_detected
       - terminated_holder
       case: MN-LOCK-LOSS
+  steps:
+  - id: lock-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: MLOCK-01
   requirement: Shared Mutation Lock Across All Management Entry Points
@@ -5217,6 +5629,10 @@ cases:
       - post_lock_markers_absent
       - refusals
       case: MN-LOCK-CLI
+  steps:
+  - id: mlock-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: MLOCK-02
   requirement: Shared Mutation Lock Across All Management Entry Points
@@ -5258,6 +5674,10 @@ cases:
       - stale_lease_refusal
       - stdin_lease_accepted
       case: MN-LOCK-NESTED
+  steps:
+  - id: mlock-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: MLOCK-03
   requirement: Shared Mutation Lock Across All Management Entry Points
@@ -5293,6 +5713,10 @@ cases:
       - shapes_refused
       - shapes_skipped
       case: MN-LOCK-PATH
+  steps:
+  - id: mlock-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: STATE-01
   requirement: Durable Run State for Partial CLI Modes
@@ -5338,6 +5762,10 @@ cases:
       - validated_before_mkdir
       - validated_before_ssh_client
       case: RUNID-01
+  steps:
+  - id: state-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: STATE-02
   requirement: Durable Run State for Partial CLI Modes
@@ -5403,6 +5831,10 @@ cases:
       - state_mode
       - volatile_fields_tolerated
       case: RESUME-01
+  steps:
+  - id: state-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: RED-01
   requirement: Redacted Diagnostic Artifact Collection
@@ -5445,6 +5877,10 @@ cases:
       - file_owner
       - file_type
       - redacted_markers
+  steps:
+  - id: red-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: RED-02
   requirement: Redacted Diagnostic Artifact Collection
@@ -5489,6 +5925,10 @@ cases:
       - files
       - private_key_files
       - required_fields
+  steps:
+  - id: red-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: RED-03
   requirement: Redacted Diagnostic Artifact Collection
@@ -5532,6 +5972,10 @@ cases:
       - node_unavailable
       - result_document
       - unavailable_facts
+  steps:
+  - id: red-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: RES-01
   requirement: Result Status Semantics
@@ -5582,6 +6026,10 @@ cases:
       - vision_failing_overall
       - vision_runtime_cases
       case: GATE-STATUS
+  steps:
+  - id: res-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: RES-02
   requirement: Result Status Semantics
@@ -5631,6 +6079,10 @@ cases:
       - vision_failing_overall
       - vision_runtime_cases
       case: GATE-STATUS
+  steps:
+  - id: res-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: RES-03
   requirement: Result Status Semantics
@@ -5684,6 +6136,10 @@ cases:
       - vision_failing_overall
       - vision_runtime_cases
       case: GATE-STATUS
+  steps:
+  - id: res-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: BOOT-01
   requirement: Local Operator Credential Bootstrap and Cleanup
@@ -5729,6 +6185,10 @@ cases:
       - remote_writes
       - timers_armed
       case: SSHID-02
+  steps:
+  - id: boot-01
+    depends_on: []
+    matrix_tuples: []
   partial_split: Container proves host identity precedes the password; the live controller's public-target
     path is live-only.
   promotion_target: null
@@ -5791,6 +6251,10 @@ cases:
       - timer_active_after
       - timer_files_remaining
       - unreachable_status
+  steps:
+  - id: boot-02
+    depends_on: []
+    matrix_tuples: []
   partial_split: Container proves bounded key lifetime and revocation; live account behaviour is live-only.
   promotion_target: null
 - id: PKT-01
@@ -5853,6 +6317,10 @@ cases:
       - transfer_budget_seconds
       - transport
       case: MN-DP-panel-REALITY-xray
+  steps:
+  - id: pkt-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: PKT-02
   requirement: Per-Case Data-Plane Packet Evidence
@@ -5892,6 +6360,10 @@ cases:
       - verdicts
       - window_expired_reason
       case: AIO-PKT-02
+  steps:
+  - id: pkt-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: PKT-03
   requirement: Per-Case Data-Plane Packet Evidence
@@ -5925,6 +6397,10 @@ cases:
       - reason
       - verdict
       case: MN-PKT-03
+  steps:
+  - id: pkt-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: PKT-04
   requirement: Per-Case Data-Plane Packet Evidence
@@ -5949,6 +6425,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: pkt-04
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Needs one capture side to fail while the other completes on a real VPS pair; the container
     contour runs no tcpdump against live targets.
   promotion_target: null
@@ -5997,6 +6477,10 @@ cases:
       - valid_input_bootstraps
       - valid_input_connections
       - validation_precedes_bootstrap
+  steps:
+  - id: op-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: OP-02
   requirement: Local interactive operator entrypoint
@@ -6048,6 +6532,10 @@ cases:
       - prompt_names_hidden
       - runtime_files_mentioning
       - stdout_mentions
+  steps:
+  - id: op-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: SSHID-01
   requirement: Out-of-band SSH host identity verification
@@ -6094,6 +6582,10 @@ cases:
       - known_hosts_mode
       - password_authentication_proceeded
       - timer_state_at_bootstrap
+  steps:
+  - id: sshid-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: SSHID-02
   requirement: Out-of-band SSH host identity verification
@@ -6135,6 +6627,10 @@ cases:
       - remote_commands
       - remote_writes
       - timers_armed
+  steps:
+  - id: sshid-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: TSSH-01
   requirement: Temporary SSH access with remote expiry
@@ -6184,6 +6680,10 @@ cases:
       - timer_persistent
       - timer_state_at_bootstrap
       - timer_unit_written
+  steps:
+  - id: tssh-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: TSSH-02
   requirement: Temporary SSH access with remote expiry
@@ -6227,6 +6727,10 @@ cases:
       - timer_state
       - timers_still_armed
       - warning_names_the_timer
+  steps:
+  - id: tssh-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: REV-01
   requirement: Immediate credential revocation gates overall status
@@ -6282,6 +6786,10 @@ cases:
       - revoke_script_ran
       - timer_probed
       - timer_recorded_inactive
+  steps:
+  - id: rev-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: REV-02
   requirement: Immediate credential revocation gates overall status
@@ -6353,6 +6861,10 @@ cases:
       - timer_only_reported_failure
       - timer_still_armed_recorded
       - unverifiable_connection_raised
+  steps:
+  - id: rev-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: LOCAL-01
   requirement: Local-only live VPS credential handling
@@ -6385,6 +6897,10 @@ cases:
       - suite_ok
       - suite_summary
       - workflow
+  steps:
+  - id: local-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: LOCAL-02
   requirement: Local-only live VPS credential handling
@@ -6403,6 +6919,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: local-02
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Starts the interactive operator against real disposable VPS instances; live infrastructure
     only.
   promotion_target: null
@@ -6427,6 +6947,10 @@ cases:
   gate: pre-push
   driver_status: planned
   drivers: {}
+  steps:
+  - id: redwrite-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: REDWRITE-02
   requirement: Redaction writes never follow symlinks
@@ -6446,6 +6970,10 @@ cases:
   gate: pre-push
   driver_status: planned
   drivers: {}
+  steps:
+  - id: redwrite-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: LIVESTATUS-01
   requirement: Prerequisite and verification failures report their real status
@@ -6467,6 +6995,10 @@ cases:
   gate: pre-push
   driver_status: planned
   drivers: {}
+  steps:
+  - id: livestatus-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: LIVESTATUS-02
   requirement: Prerequisite and verification failures report their real status
@@ -6488,6 +7020,10 @@ cases:
   gate: pre-push
   driver_status: planned
   drivers: {}
+  steps:
+  - id: livestatus-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: null
 - id: ADV-01
   requirement: Startup advisory for a run that cannot measure everything
@@ -6509,6 +7045,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: adv-01
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Reads the startup output of a real run whose ACME mode is staging; the container contour
     issues no live certificates.
   promotion_target: null
@@ -6531,6 +7071,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: adv-02
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: The statement follows a UDP measurement that only a live target can answer.
   promotion_target: null
 - id: ADV-03
@@ -6550,6 +7094,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: adv-03
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Needs a production-ACME live run whose measured path is direct; the container contour
     has neither.
   promotion_target: null
@@ -6572,6 +7120,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: adv-04
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Reads summary.txt and result.json of a real run, whose path verdict only a live measurement
     produces.
   promotion_target: null
@@ -6596,6 +7148,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: probe-01
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Requires the operator network path and a live UDP listener; a container cannot reproduce
     either.
   promotion_target: null
@@ -6617,6 +7173,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: probe-02
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Requires an in-network relay that rewrites the source address, which only the operator
     network provides.
   promotion_target: null
@@ -6637,6 +7197,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: probe-03
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Requires a real SSH session whose source address the target cannot report.
   promotion_target: null
 - id: PROBE-04
@@ -6657,6 +7221,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: probe-04
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Requires a real path that drops UDP/443 while carrying TCP; a container cannot reproduce
     the provider drop.
   promotion_target: null
@@ -6680,6 +7248,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: probe-05
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Requires a real capture that fails or a send that cannot leave, against a live target.
   promotion_target: null
 - id: CAS-01
@@ -6704,6 +7276,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: cas-01
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Requires two or three real VPS hosts with public IPs, live TLS/REALITY/HY2 edges,
     real TCP/UDP network paths, and Panel-to-Node Cascade provisioning.
   promotion_target: null
@@ -6728,6 +7304,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: cas-02
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Requires live Panel quota accounting across real Xray and Mihomo clients transmitting
     traffic through direct and Cascade paths on VPS hosts.
   promotion_target: null
@@ -6749,6 +7329,10 @@ cases:
   gate: pre-push
   driver_status: not-applicable
   drivers: {}
+  steps:
+  - id: cas-03
+    depends_on: []
+    matrix_tuples: []
   live_only_reason: Verifies live Panel profile, squad, Host, and state.json rollback/teardown against
     real VPS hosts after a Cascade run.
   promotion_target: null
@@ -6770,6 +7354,10 @@ cases:
     aio:
       driver: aio:AioProduct.install
       evidence: []
+  steps:
+  - id: aio-install
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: DIST-RUNTIME
   requirement: Trustworthy result and diagnostics
@@ -6816,6 +7404,10 @@ cases:
       - mutation_returncode
       - payload_files
       - product_commit
+  steps:
+  - id: dist-runtime
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Trustworthy result and diagnostics
 - id: DIST-RUNTIME-REFUSED
   requirement: Trustworthy result and diagnostics
@@ -6852,6 +7444,10 @@ cases:
       - mutation_probe
       - mutation_returncode
       - restored_returncode
+  steps:
+  - id: dist-runtime-refused
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Trustworthy result and diagnostics
 - id: DIST-BOOTSTRAP
   requirement: Trustworthy result and diagnostics
@@ -6877,6 +7473,10 @@ cases:
       - mutation_probe
       - mutation_returncode
       - offline_code
+  steps:
+  - id: dist-bootstrap
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Trustworthy result and diagnostics
 - id: PO-UNREACHABLE
   requirement: Independent Panel-only acceptance topology
@@ -6904,6 +7504,10 @@ cases:
       - probe
       - returncode
       - scan
+  steps:
+  - id: po-unreachable
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Independent Panel-only acceptance topology
 - id: AIO-UNREACHABLE
   requirement: Independent All-in-One acceptance topology
@@ -6931,6 +7535,10 @@ cases:
       - probe
       - returncode
       - scan
+  steps:
+  - id: aio-unreachable
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Independent All-in-One acceptance topology
 - id: MN-NODE-NAME
   requirement: Distributed Node VPS Deployment Verification
@@ -6959,6 +7567,10 @@ cases:
       - fixture_removed
       - holder
       - proposals
+  steps:
+  - id: mn-node-name
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Distributed Node VPS Deployment Verification
 - id: MN-INSTALL
   requirement: Distributed Node VPS Deployment Verification
@@ -6979,6 +7591,10 @@ cases:
     multi-node:
       driver: multi_node:MultiNodeProduct.install
       evidence: []
+  steps:
+  - id: mn-install
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Distributed Node VPS Deployment Verification
 - id: AIO-PACKAGES
   requirement: All-in-One Panel VPS Installation Verification
@@ -7001,6 +7617,10 @@ cases:
       evidence:
       - installed_packages
       - missing_packages
+  steps:
+  - id: aio-packages
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: AIO-AUTH
   requirement: All-in-One Panel VPS Installation Verification
@@ -7039,6 +7659,10 @@ cases:
       - squad_inbound_count
       - token_length
       - unauthenticated_nodes_status
+  steps:
+  - id: aio-auth
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: AIO-CLIENT
   requirement: All-in-One Panel VPS Installation Verification
@@ -7059,6 +7683,10 @@ cases:
     aio:
       driver: aio:case_client_lifecycle
       evidence: []
+  steps:
+  - id: aio-client
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Real Subscription Delivery and User-Agent Policy
 - id: SUB-SERVED
   requirement: Panel subscription representations
@@ -7142,6 +7770,10 @@ cases:
       - xray_json_sni_missing
       - xray_json_transports
       - xray_json_wrapped
+  steps:
+  - id: sub-served
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Real Subscription Delivery and User-Agent Policy
 - id: SUB-COMPAT
   requirement: Panel subscription representations
@@ -7170,6 +7802,10 @@ cases:
       - classification
       - families
       - restored
+  steps:
+  - id: sub-compat
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Real Subscription Delivery and User-Agent Policy
 - id: SUB-B64
   requirement: Panel subscription representations
@@ -7214,6 +7850,10 @@ cases:
       - protocols
       - snis
       - xray_outbounds
+  steps:
+  - id: sub-b64
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Real Subscription Delivery and User-Agent Policy
 - id: SUB-UA-ABSENT
   requirement: Real Panel subscription lifecycle
@@ -7234,6 +7874,10 @@ cases:
     aio:
       driver: aio:case_user_agent_absent
       evidence: []
+  steps:
+  - id: sub-ua-absent
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Real Subscription Delivery and User-Agent Policy
 - id: SUB-UA-BLANK
   requirement: Real Panel subscription lifecycle
@@ -7254,6 +7898,10 @@ cases:
     aio:
       driver: aio:case_user_agent_blank
       evidence: []
+  steps:
+  - id: sub-ua-blank
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Real Subscription Delivery and User-Agent Policy
 - id: SUB-EDGE
   requirement: Panel subscription representations
@@ -7288,6 +7936,10 @@ cases:
       - served_cache_control
       - served_status
       - served_x_robots_tag
+  steps:
+  - id: sub-edge
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Real Subscription Delivery and User-Agent Policy
 - id: SUB-EDGE-BAD
   requirement: Panel subscription representations
@@ -7311,6 +7963,10 @@ cases:
       - audit_events
       - refused_dot_segment
       - refused_encoded_separator
+  steps:
+  - id: sub-edge-bad
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Real Subscription Delivery and User-Agent Policy
 - id: NGX-HYGIENE
   requirement: Independent All-in-One acceptance topology
@@ -7340,6 +7996,10 @@ cases:
       - product_routes
       - server_answered
       - server_unmatched
+  steps:
+  - id: ngx-hygiene
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: NGX-SCANNER
   requirement: Independent All-in-One acceptance topology
@@ -7362,6 +8022,10 @@ cases:
       evidence:
       - control_status
       - refused
+  steps:
+  - id: ngx-scanner
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: MN-LOG-SAFE
   requirement: Independent All-in-One acceptance topology
@@ -7400,6 +8064,10 @@ cases:
       - panel_upstream_down_status
       - panel_upstream_restored
       - panel_vision_exercised
+  steps:
+  - id: mn-log-safe
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: NGX-LOG-SAFE
   requirement: Independent All-in-One acceptance topology
@@ -7438,6 +8106,10 @@ cases:
       - upstream_down_status
       - upstream_restored
       - vision_exercised
+  steps:
+  - id: ngx-log-safe
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: PRE-INPUTS
   requirement: Independent All-in-One acceptance topology
@@ -7465,6 +8137,10 @@ cases:
       - nginx
       - panel_api
       - panel_login
+  steps:
+  - id: pre-inputs
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: PRE-INPUTS-BAD
   requirement: Independent All-in-One acceptance topology
@@ -7491,6 +8167,10 @@ cases:
       - nginx
       - panel_api
       - panel_login
+  steps:
+  - id: pre-inputs-bad
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: SUB-JSON-SHAPES
   requirement: Panel subscription representations
@@ -7517,6 +8197,10 @@ cases:
       - served_entries
       - served_shape
       - served_wrapped
+  steps:
+  - id: sub-json-shapes
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Real Subscription Delivery and User-Agent Policy
 - id: AIO-REVOKE
   requirement: Real client data-plane verification
@@ -7560,6 +8244,10 @@ cases:
       - revoked_networks
       - revoked_refused
       - revoked_rounds
+  steps:
+  - id: aio-revoke
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-RESTART
   requirement: All-in-One Panel VPS Installation Verification
@@ -7589,6 +8277,10 @@ cases:
       - source_ips
       - transfer_count
       - unit_states
+  steps:
+  - id: aio-restart
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: AIO-IDEMPOTENT
   requirement: All-in-One Panel VPS Installation Verification
@@ -7628,6 +8320,10 @@ cases:
       - source_ips
       - transfer_count
       - unit_files
+  steps:
+  - id: aio-idempotent
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: AIO-NEG-DEST
   requirement: Real client data-plane verification
@@ -7655,6 +8351,10 @@ cases:
       - network
       - reason
       - status
+  steps:
+  - id: aio-neg-dest
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-NEG-PORT
   requirement: All-in-One Panel VPS Installation Verification
@@ -7679,6 +8379,10 @@ cases:
       - foreign_listener
       - managed_listener
       - port
+  steps:
+  - id: aio-neg-port
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: AIO-NEG-ACME
   requirement: Fail-closed local ACME test mode
@@ -7703,6 +8407,10 @@ cases:
       - fixture_without_optin
       - letsencrypt_production
       - unpinned_ca
+  steps:
+  - id: aio-neg-acme
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Independent All-in-One acceptance topology
 - id: AIO-NEG-DEP
   requirement: Security and network isolation verification
@@ -7727,6 +8435,10 @@ cases:
       - public_after_recovery
       - public_before
       - public_without_dependency
+  steps:
+  - id: aio-neg-dep
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: AIO-NEG-PIN
   requirement: Pinned Version Fidelity
@@ -7758,6 +8470,10 @@ cases:
       - pinned_pair
       - short_digest
       - url_names_commit
+  steps:
+  - id: aio-neg-pin
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Pinned Version Fidelity
 - id: AIO-PRESTART-WINDOW
   requirement: All-in-One Panel VPS Installation Verification
@@ -7782,6 +8498,10 @@ cases:
       - foreign_connection
       - listener_bound
       - loopback_connection
+  steps:
+  - id: aio-prestart-window
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: AIO-CHANNEL-NOOP
   requirement: All-in-One Panel VPS Installation Verification
@@ -7808,6 +8528,10 @@ cases:
       - message
       - snapshots_after
       - snapshots_before
+  steps:
+  - id: aio-channel-noop
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: AIO-CHANNEL-ROLLBACK
   requirement: Signal-Safe and Verifiable Transaction Compensation
@@ -7841,6 +8565,10 @@ cases:
       - switch_returncode
       - transfer_count
       - unit_state
+  steps:
+  - id: aio-channel-rollback
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Signal-Safe and Verifiable Transaction Compensation
 - id: AIO-INTERRUPT
   requirement: Failure injection and recovery
@@ -7878,6 +8606,10 @@ cases:
       - transfer_count
       - unit_state
       - waited_seconds
+  steps:
+  - id: aio-interrupt
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Signal-Safe and Verifiable Transaction Compensation
 - id: AIO-CHANNEL-DEV
   requirement: All-in-One Panel VPS Installation Verification
@@ -7912,6 +8644,10 @@ cases:
       - source_ips
       - transfer_count
       - unit_state
+  steps:
+  - id: aio-channel-dev
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: AIO-DOMAIN-CHANGE
   requirement: Lifecycle recovery acceptance
@@ -7942,6 +8678,10 @@ cases:
       - renamed_from
       - snapshot
       - subscription_base
+  steps:
+  - id: aio-domain-change
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: AIO-DOMAIN-CHANGE-NEG
   requirement: Lifecycle recovery acceptance
@@ -7974,6 +8714,10 @@ cases:
       - rollback_returncode
       - snapshot
       - user_links
+  steps:
+  - id: aio-domain-change-neg
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Signal-Safe and Verifiable Transaction Compensation
 - id: AIO-FAULT-DISK
   requirement: Failure injection and recovery
@@ -8018,6 +8762,10 @@ cases:
       - seconds_fault
       - unit_state
       - verify_returncode
+  steps:
+  - id: aio-fault-disk
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Lifecycle recovery acceptance
 - id: AIO-FAULT-PANEL
   requirement: Failure injection and recovery
@@ -8052,6 +8800,10 @@ cases:
       - transfers_after
       - transfers_with_panel_down
       - unit_sub_state_with_panel_down
+  steps:
+  - id: aio-fault-panel
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: AIO-FAULT-XRAY
   requirement: Failure injection and recovery
@@ -8082,6 +8834,10 @@ cases:
       - restart_seconds
       - transfer_count
       - xray_units
+  steps:
+  - id: aio-fault-xray
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-FAULT-LATENCY
   requirement: Failure injection and recovery
@@ -8109,6 +8865,10 @@ cases:
       - health_after
       - recovered_seconds
       - transfers_with_delay
+  steps:
+  - id: aio-fault-latency
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: NGX-05
   requirement: NGINX SNI Routing and REALITY Cover Verification
@@ -8135,6 +8895,10 @@ cases:
     multi-node:
       driver: multi_node:case_nginx_config
       evidence: []
+  steps:
+  - id: ngx-05
+    depends_on: []
+    matrix_tuples: []
   promotion_target: NGINX SNI Routing and REALITY Cover Verification
 - id: TLS-01
   requirement: NGINX SNI Routing and REALITY Cover Verification
@@ -8164,6 +8928,10 @@ cases:
       evidence:
       - node
       - panel
+  steps:
+  - id: tls-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: NGINX SNI Routing and REALITY Cover Verification
 - id: COVER-01
   requirement: NGINX SNI Routing and REALITY Cover Verification
@@ -8190,6 +8958,10 @@ cases:
     aio:
       driver: aio:case_cover
       evidence: []
+  steps:
+  - id: cover-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: NGINX SNI Routing and REALITY Cover Verification
 - id: ACME-01
   requirement: Global Certbot Deploy Hook Ownership
@@ -8212,6 +8984,10 @@ cases:
     aio:
       driver: aio:case_acme_renewal
       evidence: []
+  steps:
+  - id: acme-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Global Certbot Deploy Hook Ownership
 - id: ACME-02
   requirement: Global Certbot Deploy Hook Ownership
@@ -8234,6 +9010,10 @@ cases:
     aio:
       driver: aio:case_acme_outage
       evidence: []
+  steps:
+  - id: acme-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Global Certbot Deploy Hook Ownership
 - id: DNS-01
   requirement: Preflight SSH Trust and DNS Verification
@@ -8267,6 +9047,10 @@ cases:
       - selection
       - steered
       - zone
+  steps:
+  - id: dns-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Preflight SSH Trust and DNS Verification
 - id: NGX-COVER-DERIVE
   requirement: Cover site and certificate lineage
@@ -8292,6 +9076,10 @@ cases:
     multi-node:
       driver: multi_node:case_cover_derive
       evidence: []
+  steps:
+  - id: ngx-cover-derive
+    depends_on: []
+    matrix_tuples: []
   promotion_target: NGINX SNI Routing and REALITY Cover Verification
 - id: NGX-COVER-SITE
   requirement: Cover site and certificate lineage
@@ -8324,6 +9112,10 @@ cases:
       - leaks
       - pages
       - placeholders
+  steps:
+  - id: ngx-cover-site
+    depends_on: []
+    matrix_tuples: []
   promotion_target: NGINX SNI Routing and REALITY Cover Verification
 - id: NGX-COVER-ROUTE
   requirement: Cover site and certificate lineage
@@ -8352,6 +9144,10 @@ cases:
       - management
       - paths
       - roles
+  steps:
+  - id: ngx-cover-route
+    depends_on: []
+    matrix_tuples: []
   promotion_target: NGINX SNI Routing and REALITY Cover Verification
 - id: MN-NODE-EDGE
   requirement: Cover site and certificate lineage
@@ -8394,6 +9190,10 @@ cases:
       - unknown_path
       - unmapped_sni
       - vhost
+  steps:
+  - id: mn-node-edge
+    depends_on: []
+    matrix_tuples: []
   promotion_target: NGINX SNI Routing and REALITY Cover Verification
 - id: NGX-COVER-UNRESOLVED
   requirement: Cover site and certificate lineage
@@ -8416,6 +9216,10 @@ cases:
       evidence:
       - probes
       - zone_restored
+  steps:
+  - id: ngx-cover-unresolved
+    depends_on: []
+    matrix_tuples: []
   promotion_target: NGINX SNI Routing and REALITY Cover Verification
 - id: NGX-NODE-ACME80
   requirement: Cover site and certificate lineage
@@ -8450,6 +9254,10 @@ cases:
       - server_name
       - stale
       - vhost
+  steps:
+  - id: ngx-node-acme80
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Distributed Node VPS Deployment Verification
 - id: TLS-VERIFY-ANCHORS
   requirement: Private test CA trust for both client engines
@@ -8499,6 +9307,10 @@ cases:
       - unanchored_tags
       - unrelated_ca_rejects_leaf
       - verify_anchors_per_outbound
+  steps:
+  - id: tls-verify-anchors
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-BACKUP
   requirement: Lifecycle recovery acceptance
@@ -8523,6 +9335,10 @@ cases:
       driver: multi_node:case_backup_types
       evidence:
       - roles
+  steps:
+  - id: mn-backup
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Signal-Safe and Verifiable Transaction Compensation
 - id: MN-BACKUP-VOL
   requirement: Lifecycle recovery acceptance
@@ -8549,6 +9365,10 @@ cases:
       - artifacts
       - cleanup
       - roles
+  steps:
+  - id: mn-backup-vol
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Signal-Safe and Verifiable Transaction Compensation
 - id: MN-BACKUP-BAD
   requirement: Lifecycle recovery acceptance
@@ -8577,6 +9397,10 @@ cases:
       - node_refused
       - panel_state
       - refused
+  steps:
+  - id: mn-backup-bad
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Signal-Safe and Verifiable Transaction Compensation
 - id: MN-RESTORE
   requirement: Lifecycle recovery acceptance
@@ -8601,6 +9425,10 @@ cases:
       driver: multi_node:case_backup_restore
       evidence:
       - roles
+  steps:
+  - id: mn-restore
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Signal-Safe and Verifiable Transaction Compensation
 - id: MN-LOCK
   requirement: Pair-Wide Run Locking
@@ -8633,6 +9461,10 @@ cases:
       - owner_run_id
       - reacquired_leases
       - stale_lease_rejected
+  steps:
+  - id: mn-lock
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Pair-Wide Run Locking
 - id: MN-LOCK-LOSS
   requirement: Pair-Wide Run Locking
@@ -8669,6 +9501,10 @@ cases:
       - released_sessions_confirmed
       - session_loss_detected
       - terminated_holder
+  steps:
+  - id: mn-lock-loss
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Pair-Wide Run Locking
 - id: MN-LOCK-PATH
   requirement: Shared Mutation Lock Across All Management Entry Points
@@ -8699,6 +9535,10 @@ cases:
       - shape_sentences
       - shapes_refused
       - shapes_skipped
+  steps:
+  - id: mn-lock-path
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Shared Mutation Lock Across All Management Entry Points
 - id: MN-LOCK-CLI
   requirement: Shared Mutation Lock Across All Management Entry Points
@@ -8733,6 +9573,10 @@ cases:
       - node_lock_held
       - post_lock_markers_absent
       - refusals
+  steps:
+  - id: mn-lock-cli
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Shared Mutation Lock Across All Management Entry Points
 - id: MN-LOCK-NESTED
   requirement: Shared Mutation Lock Across All Management Entry Points
@@ -8767,6 +9611,10 @@ cases:
       - replayed_lease_refusal
       - stale_lease_refusal
       - stdin_lease_accepted
+  steps:
+  - id: mn-lock-nested
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Shared Mutation Lock Across All Management Entry Points
 - id: RUNID-01
   requirement: Durable Run State for Partial CLI Modes
@@ -8808,6 +9656,10 @@ cases:
       - root_entries_unchanged
       - validated_before_mkdir
       - validated_before_ssh_client
+  steps:
+  - id: runid-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Durable Run State for Partial CLI Modes
 - id: RESUME-01
   requirement: Durable Run State for Partial CLI Modes
@@ -8855,6 +9707,10 @@ cases:
       - refused_phases
       - state_mode
       - volatile_fields_tolerated
+  steps:
+  - id: resume-01
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Durable Run State for Partial CLI Modes
 - id: PODNET-PANEL-ADDR
   requirement: Podman-only Panel address selection for Node provisioning
@@ -8875,6 +9731,10 @@ cases:
     multi-node:
       driver: multi_node:case_panel_address
       evidence: []
+  steps:
+  - id: podnet-panel-addr
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Distributed Node VPS Deployment Verification
 - id: NODE-06
   requirement: Distributed Node VPS Deployment Verification
@@ -8913,6 +9773,10 @@ cases:
       - node_port
       - outbound_count
       - runtime_mode
+  steps:
+  - id: node-06
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Distributed Node VPS Deployment Verification
 - id: ACME-REJECT-ARB
   requirement: Fail-closed local ACME test mode
@@ -8958,6 +9822,10 @@ cases:
       - pinned_endpoint
       - refused_inputs
       - unpinned_ca_sentence
+  steps:
+  - id: acme-reject-arb
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Global Certbot Deploy Hook Ownership
 - id: GATE-BUDGET
   requirement: Pre-push and pull-request acceptance gate
@@ -8995,6 +9863,10 @@ cases:
       - probe_case_message
       - probe_exit_status
       - probe_overall
+  steps:
+  - id: gate-budget
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Result Status Semantics
 - id: GATE-STATUS
   requirement: Result Status Semantics
@@ -9043,6 +9915,10 @@ cases:
       - vision_failing_named
       - vision_failing_overall
       - vision_runtime_cases
+  steps:
+  - id: gate-status
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Result Status Semantics
 - id: GATE-TEARDOWN
   requirement: Teardown Policy Enforcement
@@ -9115,6 +9991,10 @@ cases:
       - restored_status
       - teardown_junit_errors
       - teardown_result_status
+  steps:
+  - id: gate-teardown
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Teardown Policy Enforcement
 - id: GATE-COVERAGE
   requirement: Coverage completeness and error paths
@@ -9152,6 +10032,10 @@ cases:
       - happy_path_only_message
       - no_case_message
       - orphan_message
+  steps:
+  - id: gate-coverage
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Result Status Semantics
 - id: GATE-PREPUSH
   requirement: Pre-push and pull-request acceptance gate
@@ -9217,6 +10101,10 @@ cases:
       - tier_budget_seconds
       - topology_budgets
       - unrun_topology_started
+  steps:
+  - id: gate-prepush
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Result Status Semantics
 - id: GATE-DIVERGENCE
   requirement: Live scenario parity
@@ -9258,6 +10146,10 @@ cases:
       - one_suite_message
       - undeclared_text_message
       - unlisted_scenario
+  steps:
+  - id: gate-divergence
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Result Status Semantics
 - id: MN-REVOKE
   requirement: Real client data-plane verification
@@ -9301,6 +10193,10 @@ cases:
       - revoked_networks
       - revoked_refused
       - revoked_rounds
+  steps:
+  - id: mn-revoke
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-OUTAGE
   requirement: Failure injection and recovery
@@ -9340,6 +10236,10 @@ cases:
       - recovery_seconds
       - refused_reason
       - refused_status
+  steps:
+  - id: mn-outage
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Negative Scenario and Fault Injection Tests
 - id: MN-RESTART
   requirement: Failure injection and recovery
@@ -9375,6 +10275,10 @@ cases:
       - recovered_status
       - recovery_seconds
       - unit_after_restart
+  steps:
+  - id: mn-restart
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Negative Scenario and Fault Injection Tests
 - id: MN-SSHKEY
   requirement: Preflight SSH Trust and DNS Verification
@@ -9406,6 +10310,10 @@ cases:
       - old_key_rejected
       - wrong_key_executed_remotely
       - wrong_key_refused
+  steps:
+  - id: mn-sshkey
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Preflight SSH Trust and DNS Verification
 - id: MN-SSH-DOWN
   requirement: Failure injection and recovery
@@ -9445,6 +10353,10 @@ cases:
       - ssh_socket_after_stop
       - ssh_unit_after_start
       - ssh_unit_after_stop
+  steps:
+  - id: mn-ssh-down
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Negative Scenario and Fault Injection Tests
 - id: MN-VISION
   requirement: Independent Optional Vision Domains
@@ -9474,6 +10386,10 @@ cases:
       - declared_inbounds_per_node
       - endpoint_core_per_node
       - parsed_endpoint_total
+  steps:
+  - id: mn-vision
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Independent Optional Vision Domains
 - id: VIS-CONFIG
   requirement: Independent Optional Vision Domains
@@ -9523,6 +10439,10 @@ cases:
       - runner_artifact_dir
       - runner_message
       - runner_returncode
+  steps:
+  - id: vis-config
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Independent Optional Vision Domains
 - id: VIS-GATE
   requirement: Independent Optional Vision Domains
@@ -9574,6 +10494,10 @@ cases:
       - panel_only_status
       - unowed_vision_ports_status
       - vision_ports_named
+  steps:
+  - id: vis-gate
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Independent Optional Vision Domains
 - id: MN-ARGV-OBSERVER
   requirement: Distributed Node VPS Deployment Verification
@@ -9616,6 +10540,10 @@ cases:
       - argv_observer_trace_bytes
       - argv_observer_trace_removed
       - argv_observer_truncated
+  steps:
+  - id: mn-argv-observer
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Distributed Node VPS Deployment Verification
 - id: AIO-AUTH-NEG
   requirement: Failure injection and recovery
@@ -9651,6 +10579,10 @@ cases:
       - control_before
       - refusals
       - signing_key_present
+  steps:
+  - id: aio-auth-neg
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Negative Scenario and Fault Injection Tests
 - id: MN-DUP-ADD
   requirement: Failure injection and recovery
@@ -9689,6 +10621,10 @@ cases:
       - state_addresses
       - state_nodes
       - state_unchanged
+  steps:
+  - id: mn-dup-add
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Negative Scenario and Fault Injection Tests
 - id: MN-ENV-CONTRACT
   requirement: Distributed Node VPS Deployment Verification
@@ -9727,6 +10663,10 @@ cases:
       - panel_nodes
       - second_node
       - unauthenticated_nodes_status
+  steps:
+  - id: mn-env-contract
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Distributed Node VPS Deployment Verification
 - id: PO-INSTALL
   requirement: Independent Panel-only acceptance topology
@@ -9748,6 +10688,10 @@ cases:
     panel-only:
       driver: panel_only:PanelOnlyProduct.install
       evidence: []
+  steps:
+  - id: po-install
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Independent Panel-only acceptance topology
 - id: PO-HOST
   requirement: Independent Panel-only acceptance topology
@@ -9786,6 +10730,10 @@ cases:
       - udp_443_listeners
       - ufw_udp_443_rules
       - units
+  steps:
+  - id: po-host
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Independent Panel-only acceptance topology
 - id: PO-API
   requirement: Independent Panel-only acceptance topology
@@ -9816,6 +10764,10 @@ cases:
       - squads
       - state
       - tokens
+  steps:
+  - id: po-api
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Independent Panel-only acceptance topology
 - id: PO-SQUAD
   requirement: Independent Panel-only acceptance topology
@@ -9838,6 +10790,10 @@ cases:
     panel-only:
       driver: panel_only:case_squad
       evidence: []
+  steps:
+  - id: po-squad
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Independent Panel-only acceptance topology
 - id: PO-SQUAD-REFUSED
   requirement: Independent Panel-only acceptance topology
@@ -9860,6 +10816,10 @@ cases:
     panel-only:
       driver: panel_only:case_refused_payload
       evidence: []
+  steps:
+  - id: po-squad-refused
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Independent Panel-only acceptance topology
 - id: PO-FIREWALL
   requirement: Security and network isolation verification
@@ -9893,6 +10853,10 @@ cases:
       - ssh_ports
       - unit
       - verdict
+  steps:
+  - id: po-firewall
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Independent Panel-only acceptance topology
 - id: FW-05
   requirement: Security and network isolation verification
@@ -9930,6 +10894,10 @@ cases:
       - ssh_ports
       - unit
       - verdict
+  steps:
+  - id: fw-05
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Security and network isolation verification
 - id: FW-06
   requirement: Security and network isolation verification
@@ -9956,6 +10924,10 @@ cases:
       evidence:
       - node
       - panel
+  steps:
+  - id: fw-06
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Security and network isolation verification
 - id: PRE-PROXY-CIDR
   requirement: Independent All-in-One acceptance topology
@@ -9984,6 +10956,10 @@ cases:
       - snapshot_date
       - unresolvable_refusal
       - vision_refusal
+  steps:
+  - id: pre-proxy-cidr
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: PRE-PROXY-CIDR-OVERRIDE
   requirement: Independent All-in-One acceptance topology
@@ -10007,6 +10983,10 @@ cases:
       - override_honoured
       - proxied_address
       - refused_without_override
+  steps:
+  - id: pre-proxy-cidr-override
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: TLS-LINEAGE
   requirement: Explicit ACME Endpoint Selection and Certificate Lineage Isolation
@@ -10034,6 +11014,10 @@ cases:
       - exact_lineage_absent
       - panel_domain
       - suffixed_lineage
+  steps:
+  - id: tls-lineage
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: TLS-LINEAGE-BAD
   requirement: Explicit ACME Endpoint Selection and Certificate Lineage Isolation
@@ -10058,6 +11042,10 @@ cases:
       - expired_message_contains
       - expired_refusal
       - panel_domain
+  steps:
+  - id: tls-lineage-bad
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: FAIL-STEP
   requirement: Independent All-in-One acceptance topology
@@ -10084,6 +11072,10 @@ cases:
       - silent_on_success
       - status_named
       - step_named
+  steps:
+  - id: fail-step
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: PANEL-ASSET-VERIFICATION
   requirement: Independent All-in-One acceptance topology
@@ -10107,6 +11099,10 @@ cases:
       - mismatch_aborts
       - no_release_api_fallback
       - single_url_requested
+  steps:
+  - id: panel-asset-verification
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: PINNED-INSTALLER-HOSTS
   requirement: Independent All-in-One acceptance topology
@@ -10129,6 +11125,10 @@ cases:
       - github_first
       - jsdelivr_second
       - urls
+  steps:
+  - id: pinned-installer-hosts
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: VERIFIED-ARTIFACT-FETCH
   requirement: Independent All-in-One acceptance topology
@@ -10157,6 +11157,10 @@ cases:
       - terminal_mismatch
       - tests_passed
       - unusable_digest_refused
+  steps:
+  - id: verified-artifact-fetch
+    depends_on: []
+    matrix_tuples: []
   promotion_target: All-in-One Panel VPS Installation Verification
 - id: MN-PARTIAL-SUCCESS
   requirement: Distributed Node VPS Deployment Verification
@@ -10188,6 +11192,10 @@ cases:
       - successful_sibling
       - successful_sibling_connected_after
       - successful_sibling_connected_before
+  steps:
+  - id: mn-partial-success
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Distributed Node VPS Deployment Verification
 - id: MN-ADD-NODE-REFUSED
   requirement: Distributed Node VPS Deployment Verification
@@ -10224,6 +11232,10 @@ cases:
       - panel_node_names_before
       - refusal_reported
       - wizard_returncode
+  steps:
+  - id: mn-add-node-refused
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Distributed Node VPS Deployment Verification
 - id: MN-WIZARD-FLOW
   requirement: Independent Multi-Node acceptance topology
@@ -10264,6 +11276,10 @@ cases:
       - registered_node
       - registered_uuid
       - retry_attempted_only_for
+  steps:
+  - id: mn-wizard-flow
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Distributed Node VPS Deployment Verification
 - id: MN-MIGRATE
   requirement: Distributed Node VPS Deployment Verification
@@ -10300,6 +11316,10 @@ cases:
       - renewal_unchanged
       - routes
       - vhost
+  steps:
+  - id: mn-migrate
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Distributed Node VPS Deployment Verification
 - id: FW-08
   requirement: Security and network isolation verification
@@ -10325,6 +11345,10 @@ cases:
       - events
       - listeners
       - rules
+  steps:
+  - id: fw-08
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Security and network isolation verification
 - id: FW-07
   requirement: Security and network isolation verification
@@ -10349,6 +11373,10 @@ cases:
       evidence:
       - mutation
       - session
+  steps:
+  - id: fw-07
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Security and network isolation verification
 - id: DOT-853
   requirement: Security and network isolation verification
@@ -10379,6 +11407,10 @@ cases:
       - readiness
       - required
       - rules
+  steps:
+  - id: dot-853
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Security and network isolation verification
 - id: DOT-RESTORE
   requirement: Security and network isolation verification
@@ -10407,6 +11439,10 @@ cases:
       - readiness
       - required
       - rules
+  steps:
+  - id: dot-restore
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Security and network isolation verification
 - id: DOT-TRANSITION
   requirement: Security and network isolation verification
@@ -10431,6 +11467,10 @@ cases:
     aio:
       driver: dot_policy:case_package_transition
       evidence: []
+  steps:
+  - id: dot-transition
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Security and network isolation verification
 - id: MN-DOT-TRANSITION
   requirement: Security and network isolation verification
@@ -10454,6 +11494,10 @@ cases:
     multi-node:
       driver: dot_policy:case_package_transition
       evidence: []
+  steps:
+  - id: mn-dot-transition
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Security and network isolation verification
 - id: NGX-PIN
   requirement: Independent Multi-Node acceptance topology
@@ -10481,6 +11525,10 @@ cases:
       - node
       - panel
       - suite
+  steps:
+  - id: ngx-pin
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Independent Multi-Node acceptance topology
 - id: MN-NODE-RESUME
   requirement: Distributed Node VPS Deployment Verification
@@ -10508,6 +11556,10 @@ cases:
       - panel_service
       - resume_verification
       - security
+  steps:
+  - id: mn-node-resume
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Distributed Node VPS Deployment Verification
 - id: MN-RESUME-IDENTITY
   requirement: Distributed Node VPS Deployment Verification
@@ -10538,6 +11590,10 @@ cases:
       - reconcile_rc
       - temporary_access_revoked
       - topology
+  steps:
+  - id: mn-resume-identity
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Distributed Node VPS Deployment Verification
 - id: MN-COMPOSED-MIXED
   requirement: Distributed Node VPS Deployment Verification
@@ -10573,6 +11629,10 @@ cases:
       - security_after
       - tls_after
       - tls_before
+  steps:
+  - id: mn-composed-mixed
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Distributed Node VPS Deployment Verification
 - id: AIO-SERVER-ROUTING
   requirement: Real client data-plane verification
@@ -10618,6 +11678,10 @@ cases:
       - subscription_preserved
       - timer_idempotent_no_downgrade
       - webui_new_user_without_recompile
+  steps:
+  - id: aio-server-routing
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-SERVER-ROUTING-NEG
   requirement: Real client data-plane verification
@@ -10651,6 +11715,10 @@ cases:
       - mutation_returncode
       - partial_reload_rolled_back
       - service_preserved
+  steps:
+  - id: aio-server-routing-neg
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-SERVER-ROUTING
   requirement: Real client data-plane verification
@@ -10680,6 +11748,10 @@ cases:
       - remote_cli_disable_off
       - remote_cli_set_ru
       - remote_ru_transfer_delivered
+  steps:
+  - id: mn-server-routing
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-SERVER-ROUTING-NEG
   requirement: Real client data-plane verification
@@ -10707,6 +11779,10 @@ cases:
       - mutation_returncode
       - node_add_compensation_verified
       - remote_service_preserved
+  steps:
+  - id: mn-server-routing-neg
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: PO-CASCADE-PAIR
   requirement: Real client data-plane verification
@@ -10739,6 +11815,10 @@ cases:
       - po_user_limited_observed
       - po_user_used_bytes
       - po_xray_hy2_udp_source
+  steps:
+  - id: po-cascade-pair
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: PO-CASCADE-PAIR-NEG
   requirement: Real client data-plane verification
@@ -10765,6 +11845,10 @@ cases:
       - po_retired_routes_preserved
       - po_squad_revoked_reapplied
       - po_trunk_outage_fail_closed
+  steps:
+  - id: po-cascade-pair-neg
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: PO-CASCADE-FANOUT
   requirement: Real client data-plane verification
@@ -10798,6 +11882,10 @@ cases:
       - po_fanin_surviving_exit_ip
       - po_fanout_exit1_ip
       - po_fanout_exit3_ip
+  steps:
+  - id: po-cascade-fanout
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: PO-CASCADE-FANOUT-NEG
   requirement: Real client data-plane verification
@@ -10820,6 +11908,10 @@ cases:
       evidence:
       - po_exit_service_cleaned
       - po_non_bipartite_refused
+  steps:
+  - id: po-cascade-fanout-neg
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-CASCADE-2SERVER
   requirement: Real client data-plane verification
@@ -10847,6 +11939,10 @@ cases:
       - mn_local_to_remote_exit_ip
       - mn_remote_to_local_exit_ip
       - mn_wizard_local_warning_rc
+  steps:
+  - id: mn-cascade-2server
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-CASCADE-2SERVER-NEG
   requirement: Real client data-plane verification
@@ -10871,6 +11967,10 @@ cases:
       - mn_cascade_cleaned
       - mn_gowave_pid_unchanged
       - mn_restore_refused_before_stop
+  steps:
+  - id: mn-cascade-2server-neg
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-DP-REALITY-xray
   requirement: Real client data-plane verification
@@ -10924,6 +12024,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: aio-dp-reality-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: REALITY
+      node: null
+      client: xray
+      transport: tcp
+      path: direct
+      security: reality
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-DP-REALITY-mihomo
   requirement: Real client data-plane verification
@@ -10977,6 +12088,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: aio-dp-reality-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: REALITY
+      node: null
+      client: mihomo
+      transport: tcp
+      path: direct
+      security: reality
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-DP-XHTTP-xray
   requirement: Real client data-plane verification
@@ -11030,6 +12152,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: aio-dp-xhttp-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: XHTTP
+      node: null
+      client: xray
+      transport: xhttp
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-DP-XHTTP-mihomo
   requirement: Real client data-plane verification
@@ -11083,6 +12216,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: aio-dp-xhttp-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: XHTTP
+      node: null
+      client: mihomo
+      transport: xhttp
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-DP-WS-xray
   requirement: Real client data-plane verification
@@ -11136,6 +12280,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: aio-dp-ws-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: WS
+      node: null
+      client: xray
+      transport: ws
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-DP-WS-mihomo
   requirement: Real client data-plane verification
@@ -11189,6 +12344,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: aio-dp-ws-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: WS
+      node: null
+      client: mihomo
+      transport: ws
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-DP-TROJAN-GRPC-xray
   requirement: Real client data-plane verification
@@ -11242,6 +12408,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: aio-dp-trojan-grpc-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: TROJAN-GRPC
+      node: null
+      client: xray
+      transport: grpc
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-DP-TROJAN-GRPC-mihomo
   requirement: Real client data-plane verification
@@ -11295,6 +12472,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: aio-dp-trojan-grpc-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: TROJAN-GRPC
+      node: null
+      client: mihomo
+      transport: grpc
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-DP-HYSTERIA2-xray
   requirement: Real client data-plane verification
@@ -11348,6 +12536,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: aio-dp-hysteria2-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: HYSTERIA2
+      node: null
+      client: xray
+      transport: hysteria
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-DP-HYSTERIA2-mihomo
   requirement: Real client data-plane verification
@@ -11401,6 +12600,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: aio-dp-hysteria2-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: HYSTERIA2
+      node: null
+      client: mihomo
+      transport: hysteria
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-DP-VISION-xray
   requirement: Real client data-plane verification
@@ -11454,6 +12664,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: aio-dp-vision-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: VISION
+      node: null
+      client: xray
+      transport: tcp
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-DP-VISION-mihomo
   requirement: Real client data-plane verification
@@ -11507,6 +12728,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: aio-dp-vision-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: VISION
+      node: null
+      client: mihomo
+      transport: tcp
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-MATRIX
   requirement: Real client data-plane verification
@@ -11536,6 +12768,10 @@ cases:
       - incomplete_cases
       - passed_cases
       - vision
+  steps:
+  - id: aio-matrix
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-panel-REALITY-xray
   requirement: Real client data-plane verification
@@ -11590,6 +12826,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-panel-reality-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: REALITY
+      node: panel
+      client: xray
+      transport: tcp
+      path: direct
+      security: reality
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-panel-REALITY-mihomo
   requirement: Real client data-plane verification
@@ -11644,6 +12891,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-panel-reality-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: REALITY
+      node: panel
+      client: mihomo
+      transport: tcp
+      path: direct
+      security: reality
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-panel-XHTTP-xray
   requirement: Real client data-plane verification
@@ -11698,6 +12956,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-panel-xhttp-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: XHTTP
+      node: panel
+      client: xray
+      transport: xhttp
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-panel-XHTTP-mihomo
   requirement: Real client data-plane verification
@@ -11752,6 +13021,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-panel-xhttp-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: XHTTP
+      node: panel
+      client: mihomo
+      transport: xhttp
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-panel-WS-xray
   requirement: Real client data-plane verification
@@ -11806,6 +13086,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-panel-ws-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: WS
+      node: panel
+      client: xray
+      transport: ws
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-panel-WS-mihomo
   requirement: Real client data-plane verification
@@ -11860,6 +13151,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-panel-ws-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: WS
+      node: panel
+      client: mihomo
+      transport: ws
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-panel-TROJAN-GRPC-xray
   requirement: Real client data-plane verification
@@ -11914,6 +13216,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-panel-trojan-grpc-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: TROJAN-GRPC
+      node: panel
+      client: xray
+      transport: grpc
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-panel-TROJAN-GRPC-mihomo
   requirement: Real client data-plane verification
@@ -11968,6 +13281,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-panel-trojan-grpc-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: TROJAN-GRPC
+      node: panel
+      client: mihomo
+      transport: grpc
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-panel-HYSTERIA2-xray
   requirement: Real client data-plane verification
@@ -12023,6 +13347,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-panel-hysteria2-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: HYSTERIA2
+      node: panel
+      client: xray
+      transport: hysteria
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-panel-HYSTERIA2-mihomo
   requirement: Real client data-plane verification
@@ -12078,6 +13413,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-panel-hysteria2-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: HYSTERIA2
+      node: panel
+      client: mihomo
+      transport: hysteria
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-panel-VISION-xray
   requirement: Real client data-plane verification
@@ -12132,6 +13478,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-panel-vision-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: VISION
+      node: panel
+      client: xray
+      transport: tcp
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-panel-VISION-mihomo
   requirement: Real client data-plane verification
@@ -12186,6 +13543,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-panel-vision-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: VISION
+      node: panel
+      client: mihomo
+      transport: tcp
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-node-REALITY-xray
   requirement: Real client data-plane verification
@@ -12240,6 +13608,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-node-reality-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: REALITY
+      node: node
+      client: xray
+      transport: tcp
+      path: direct
+      security: reality
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-node-REALITY-mihomo
   requirement: Real client data-plane verification
@@ -12294,6 +13673,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-node-reality-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: REALITY
+      node: node
+      client: mihomo
+      transport: tcp
+      path: direct
+      security: reality
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-node-XHTTP-xray
   requirement: Real client data-plane verification
@@ -12348,6 +13738,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-node-xhttp-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: XHTTP
+      node: node
+      client: xray
+      transport: xhttp
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-node-XHTTP-mihomo
   requirement: Real client data-plane verification
@@ -12402,6 +13803,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-node-xhttp-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: XHTTP
+      node: node
+      client: mihomo
+      transport: xhttp
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-node-WS-xray
   requirement: Real client data-plane verification
@@ -12456,6 +13868,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-node-ws-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: WS
+      node: node
+      client: xray
+      transport: ws
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-node-WS-mihomo
   requirement: Real client data-plane verification
@@ -12510,6 +13933,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-node-ws-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: WS
+      node: node
+      client: mihomo
+      transport: ws
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-node-TROJAN-GRPC-xray
   requirement: Real client data-plane verification
@@ -12564,6 +13998,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-node-trojan-grpc-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: TROJAN-GRPC
+      node: node
+      client: xray
+      transport: grpc
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-node-TROJAN-GRPC-mihomo
   requirement: Real client data-plane verification
@@ -12618,6 +14063,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-node-trojan-grpc-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: TROJAN-GRPC
+      node: node
+      client: mihomo
+      transport: grpc
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-node-HYSTERIA2-xray
   requirement: Real client data-plane verification
@@ -12673,6 +14129,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-node-hysteria2-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: HYSTERIA2
+      node: node
+      client: xray
+      transport: hysteria
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-node-HYSTERIA2-mihomo
   requirement: Real client data-plane verification
@@ -12728,6 +14195,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-node-hysteria2-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: HYSTERIA2
+      node: node
+      client: mihomo
+      transport: hysteria
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-node-VISION-xray
   requirement: Real client data-plane verification
@@ -12782,6 +14260,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-node-vision-xray
+    depends_on: []
+    matrix_tuples:
+    - inbound: VISION
+      node: node
+      client: xray
+      transport: tcp
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-DP-node-VISION-mihomo
   requirement: Real client data-plane verification
@@ -12836,6 +14325,17 @@ cases:
       - tag
       - transfer_budget_seconds
       - transport
+  steps:
+  - id: mn-dp-node-vision-mihomo
+    depends_on: []
+    matrix_tuples:
+    - inbound: VISION
+      node: node
+      client: mihomo
+      transport: tcp
+      path: direct
+      security: tls
+      control: positive
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-MATRIX
   requirement: Real client data-plane verification
@@ -12866,6 +14366,10 @@ cases:
       - passed_cases
       - per_node
       - vision
+  steps:
+  - id: mn-matrix
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: MN-EGRESS
   requirement: Non-bypassable node egress attribution
@@ -12895,6 +14399,10 @@ cases:
       - panel_identity
       - payload_sources
       - per_node
+  steps:
+  - id: mn-egress
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
 - id: AIO-PKT-02
   requirement: Per-Case Data-Plane Packet Evidence
@@ -12927,6 +14435,10 @@ cases:
       - tool_less_captured
       - verdicts
       - window_expired_reason
+  steps:
+  - id: aio-pkt-02
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Per-Case Data-Plane Packet Evidence
 - id: MN-PKT-03
   requirement: Per-Case Data-Plane Packet Evidence
@@ -12957,4 +14469,8 @@ cases:
       - node_tuple
       - reason
       - verdict
+  steps:
+  - id: mn-pkt-03
+    depends_on: []
+    matrix_tuples: []
   promotion_target: Per-Case Data-Plane Packet Evidence

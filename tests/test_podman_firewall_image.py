@@ -286,12 +286,14 @@ class TestFirewallImageTraceability(unittest.TestCase):
     def test_the_row_states_the_number_of_facts_the_case_reads(self):
         table = yaml.safe_load(
             (REPO_ROOT / "tests" / "cases" / "traceability.yaml").read_text(encoding="utf-8"))
-        # A case that serves a requirement without a scenario of its own is filed
-        # under `cases_by_requirement`, which is where this one lives.
+        # A journey that serves a requirement without a scenario of its own is
+        # filed under `journeys_by_requirement`, which is where this one lives.
         reasons = [
             " ".join((group.get("reason") or "").split())
-            for group in table["cases_by_requirement"]
-            if firewall_image.CASE_ID in (group.get("cases") or [])
+            for group in table["journeys_by_requirement"]
+            if firewall_image.CASE_ID in [
+                ref.get("id") for ref in (group.get("journeys") or [])
+            ]
         ]
         self.assertTrue(reasons, f"no traceability row cites {firewall_image.CASE_ID}")
         words = {count: word for word, count in trace.NUMBER_WORDS.items()}

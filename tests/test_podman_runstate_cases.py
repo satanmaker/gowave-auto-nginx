@@ -387,9 +387,9 @@ class TestRunStateRegistration(unittest.TestCase):
         mapped = set()
         for row in table["requirements"]:
             for scenario in row["scenarios"]:
-                mapped.update(scenario.get("cases") or [])
-        for entry in table.get("cases_by_requirement") or []:
-            mapped.update(entry.get("cases") or [])
+                mapped.update(ref["id"] for ref in scenario.get("journeys") or [])
+        for entry in table.get("journeys_by_requirement") or []:
+            mapped.update(ref["id"] for ref in entry.get("journeys") or [])
         self.assertEqual(sorted(set(ALL_CASES) - mapped), [])
 
 
