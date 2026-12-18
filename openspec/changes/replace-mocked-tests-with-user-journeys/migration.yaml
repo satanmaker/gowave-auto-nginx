@@ -5341,7 +5341,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_server_routing.py
   baseline:
-    sha256: 142c0638b4d070fa28765a928de0227856a7458edfe2baa190a6be8d9d94cbcb
+    sha256: 3bf24cbfadacf30f0701b39916ca3e4a8c4fe27a0ffe02cad6002b5156139fcd
     checks:
     - TestPodmanServerRouting.test_aio_negative_case_passes_and_detects_missing_refusal
     - TestPodmanServerRouting.test_aio_positive_case_passes_and_mutation_refuses_zero_rc
@@ -5351,7 +5351,10 @@ sources:
     - TestPodmanServerRouting.test_host_python_script_prefers_repo_before_harness
     - TestPodmanServerRouting.test_panel_profile_op_script_unwraps_computed_config_envelope
     - TestPodmanServerRouting.test_protobuf_geosite_and_geoip_builders_roundtrip
+    - TestPodmanServerRouting.test_set_cron_script_waits_for_core_convergence_after_patch
     - TestPodmanServerRouting.test_subnet_fixture_uses_allocated_subnet_and_rejects_foreign_ip
+    - TestPodmanServerRouting.test_wait_for_node_profile_convergence_times_out_naming_overlap
+    - TestPodmanServerRouting.test_wait_for_node_profile_convergence_waits_out_restart_overlap
   promise: 'Исходные проверки test_podman_server_routing.py: CLI/core/geodata доставляют доменные/IP пути, включая
     rollback. '
   substitution: В тесте mocked Panel/runtime; драйвер реален, удаление ads rule+reapply допустимо только отдельной
@@ -6218,7 +6221,7 @@ sources:
   replacement: pending
 - path: tests/test_readme.py
   baseline:
-    sha256: 92114c34bb7f66c57f03ade50269a41f909f59022f0370d44a78c3bcdeb34f20
+    sha256: 283c29db51b4e210e079469e0045e82b45ad37f6cbdd4429fc941e4bec690e9a
     checks:
     - TestReadme.test_client_versions_and_subscription_paths_match_owners
     - TestReadme.test_commands_are_backed_by_router
@@ -8733,7 +8736,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/server_routing.py
   baseline:
-    sha256: 4229e6a551b2f69038df6e109a49aec7bd232dc99b2bab18e7e02b34715b4c17
+    sha256: e714071697ec2af97aa5bb59107507527b3dc89e670af1df39c07c103e5b69f4
     checks:
     - test_dat_categories_for_subnet
   promise: 'Реализация tools/podman_e2e/server_routing.py: CLI/core/geodata доставляют доменные/IP пути, включая
