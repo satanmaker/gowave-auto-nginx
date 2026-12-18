@@ -590,7 +590,10 @@ class Panel:
 """
                 (root / "tools" / "podman_e2e" / "panel_surface.py").write_text(stub_ps, encoding="utf-8")
                 (root / "tools" / "podman_e2e" / "server_routing.py").write_text(
-                    "MANAGED_CORE_BIN = '/bin/true'\n", encoding="utf-8"
+                    "MANAGED_CORE_BIN = '/bin/true'\n"
+                    "def wait_for_node_profile_convergence(expected_config, *, read_config, read_core, **kwargs):\n"
+                    "    return {'pid': 101, 'starttime': '9001', 'live': read_config()}\n",
+                    encoding="utf-8",
                 )
                 script = server_routing._panel_profile_op_script("verify_ads_live", "prof-1")
                 patched = (
@@ -609,3 +612,128 @@ class Panel:
                 self.assertTrue(parsed["computed_ads"], parsed)
                 self.assertTrue(parsed["live_ads"], parsed)
                 self.assertTrue(parsed["tags_match"], parsed)
+
+    def test_wait_for_node_profile_convergence_waits_out_restart_overlap(self):
+        from modules.geodata_refresh import GeodataRefreshError
+
+        expected = {"geodata": {"cron": "@every 1m"}}
+        core_outcomes = [
+            GeodataRefreshError("Expected exactly 1 live rw-core process, found 2"),
+            (101, "9001"),
+            GeodataRefreshError("Expected exactly 1 live rw-core process, found 2"),
+            (102, "9002"),
+            (102, "9002"),
+        ]
+        state = {"now": 0.0, "reads": 0, "sleeps": 0}
+
+        def read_core():
+            outcome = core_outcomes[state["reads"]]
+            state["reads"] += 1
+            if isinstance(outcome, Exception):
+                raise outcome
+            return outcome
+
+        def clock():
+            return state["now"]
+
+        def sleep(seconds):
+            state["sleeps"] += 1
+            state["now"] += seconds
+
+        result = server_routing.wait_for_node_profile_convergence(
+            expected,
+            read_config=lambda: {"geodata": {"cron": "@every 1m"}},
+            read_core=read_core,
+            timeout_seconds=5.0,
+            poll_interval=0.5,
+            monotonic=clock,
+            sleep=sleep,
+        )
+        self.assertEqual((result["pid"], result["starttime"]), (102, "9002"))
+        self.assertEqual(state["reads"], 5)
+        self.assertEqual(state["sleeps"], 4)
+
+    def test_wait_for_node_profile_convergence_times_out_naming_overlap(self):
+        from modules.geodata_refresh import GeodataRefreshError
+
+        state = {"now": 0.0}
+
+        def clock():
+            return state["now"]
+
+        def sleep(seconds):
+            state["now"] += seconds
+
+        with self.assertRaises(RuntimeError) as caught:
+            server_routing.wait_for_node_profile_convergence(
+                {"geodata": {"cron": "@every 1m"}},
+                read_config=lambda: {"geodata": {"cron": "@every 1m"}},
+                read_core=lambda: (_ for _ in ()).throw(
+                    GeodataRefreshError("Expected exactly 1 live rw-core process, found 2")
+                ),
+                timeout_seconds=2.0,
+                poll_interval=1.0,
+                monotonic=clock,
+                sleep=sleep,
+            )
+        self.assertIn("found 2", str(caught.exception))
+
+    def test_set_cron_script_waits_for_core_convergence_after_patch(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "modules").mkdir()
+            (root / "modules" / "__init__.py").write_text("", encoding="utf-8")
+            (root / "modules" / "api_client.py").write_text(
+                "def profile_has_ads_block(_cfg):\n    return False\n", encoding="utf-8"
+            )
+            (root / "modules" / "geodata_refresh.py").write_text(
+                "DEFAULT_RUNTIME_DIR = '/run/gowave-node'\n"
+                "def file_sha256(_p):\n    return '00'\n"
+                "def read_core_instance():\n    return (501, '77')\n"
+                "def read_node_internal_config(_p):\n    return {}\n",
+                encoding="utf-8",
+            )
+            (root / "tools" / "podman_e2e").mkdir(parents=True)
+            (root / "tools" / "__init__.py").write_text("", encoding="utf-8")
+            (root / "tools" / "podman_e2e" / "__init__.py").write_text("", encoding="utf-8")
+            marker = root / "converged.json"
+            current = {"name": "default", "config": {"geodata": {"cron": "@every 15m"}}}
+            stub_ps = f"""import json
+from pathlib import Path
+CREDENTIALS_FILE = "/dev/null"
+STATE = {json.dumps(current)!r}
+def read_credentials(_p):
+    return ("admin", "pw")
+def login(_p, _u, _pw):
+    return None
+def payload(body):
+    return body.get("response", body) if isinstance(body, dict) else body
+class Panel:
+    def call(self, method, path, body=None):
+        global STATE
+        if method == "GET":
+            return 200, {{"response": json.loads(STATE)}}
+        if method == "PATCH":
+            STATE = json.dumps(body)
+            return 200, {{"response": body}}
+        return 404, {{}}
+"""
+            (root / "tools" / "podman_e2e" / "panel_surface.py").write_text(stub_ps, encoding="utf-8")
+            stub_sr = f"""import json
+from pathlib import Path
+MANAGED_CORE_BIN = '/bin/true'
+def wait_for_node_profile_convergence(expected_config, *, read_config, read_core, **kwargs):
+    Path({str(marker)!r}).write_text(json.dumps({{
+        "cron": expected_config.get("geodata", {{}}).get("cron"),
+        "pid": read_core()[0],
+    }}), encoding="utf-8")
+    return {{"pid": 501, "starttime": "77", "live": expected_config}}
+"""
+            (root / "tools" / "podman_e2e" / "server_routing.py").write_text(stub_sr, encoding="utf-8")
+            script = server_routing._panel_profile_op_script("set_cron", "prof-1", cron="@every 1m")
+            patched = script.replace("_sr_pp=/repo", f"_sr_pp={str(root)!r}")
+            res = subprocess.run(["bash", "-c", patched], capture_output=True, text=True, check=False, timeout=30)
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertEqual(json.loads(res.stdout)["live_cron"], "@every 1m")
+            converged = json.loads(marker.read_text(encoding="utf-8"))
+            self.assertEqual(converged, {"cron": "@every 1m", "pid": 501})
