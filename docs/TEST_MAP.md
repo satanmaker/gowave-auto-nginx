@@ -20,11 +20,11 @@ there is no need to grep `tests/` to learn what a class covers.
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
 | `nonroot` | 133 | 590 | 4562 |
-| `integration` | 9 | 18 | 168 |
+| `integration` | 9 | 18 | 171 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **151** | **632** | **4830** |
+| **total** | **151** | **632** | **4833** |
 
 ## nonroot
 
@@ -1317,7 +1317,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestPodmanServerRouting` | 9 | 104 | Verify protobuf `.dat` fixture builders, compiler probes, case registration, and failure modes. |
+| `TestPodmanServerRouting` | 12 | 104 | Verify protobuf `.dat` fixture builders, compiler probes, case registration, and failure modes. |
 
 ### `tests/test_server_routing_backup.py` — Contract tests for Format v1 server routing backup and restore scopes (tasks 3.4, 5.4).
 
