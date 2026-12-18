@@ -90,14 +90,27 @@ def _run_gate(
     *,
     euid: int = 0,
     clock: Optional[Sequence[float]] = None,
+    validation_problems: Sequence[str] = (),
 ) -> Dict[str, str]:
     """Run the real entrypoint with the suite command replaced by a child process."""
     out, err = io.StringIO(), io.StringIO()
     with tempfile.TemporaryDirectory(prefix="gowave-prepush-record-") as records:
+        record_root = Path(records)
         patches: List[Any] = [
             mock.patch.object(pre_push, "repository_state", return_value=(PROBE_COMMIT, [])),
-            mock.patch.object(pre_push, "ARTIFACT_ROOT", Path(records)),
-            mock.patch.object(pre_push, "suite_command", side_effect=lambda topology: commands[topology]),
+            mock.patch.object(pre_push, "ARTIFACT_ROOT", record_root),
+            mock.patch.object(
+                pre_push, "build_runtime_archive",
+                return_value=record_root / "runtime.tar.gz",
+            ),
+            mock.patch.object(
+                pre_push, "validate_topology_result",
+                return_value=list(validation_problems),
+            ),
+            mock.patch.object(
+                pre_push, "suite_command",
+                side_effect=lambda topology, **_kwargs: commands[topology],
+            ),
             mock.patch.object(pre_push.os, "geteuid", return_value=euid),
         ]
         if clock is not None:
@@ -126,16 +139,39 @@ def _recorded_call() -> Dict[str, Any]:
         recorded.append({"command": list(command), "kwargs": kwargs})
         return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
 
-    with contextlib.ExitStack() as stack:
-        stack.enter_context(
-            mock.patch.object(pre_push, "repository_state", return_value=(PROBE_COMMIT, []))
-        )
-        stack.enter_context(mock.patch.object(pre_push.os, "geteuid", return_value=0))
-        stack.enter_context(mock.patch.object(pre_push.subprocess, "run", side_effect=fake_run))
-        stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
-        stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
-        status = pre_push.main([])
-    return {"status": status, "calls": recorded}
+    with tempfile.TemporaryDirectory(prefix="gowave-prepush-recorded-") as records:
+        record_root = Path(records)
+        runtime_archive = record_root / "runtime.tar.gz"
+        with contextlib.ExitStack() as stack:
+            stack.enter_context(
+                mock.patch.object(pre_push, "repository_state", return_value=(PROBE_COMMIT, []))
+            )
+            stack.enter_context(
+                mock.patch.object(pre_push, "ARTIFACT_ROOT", record_root)
+            )
+            stack.enter_context(
+                mock.patch.object(
+                    pre_push, "build_runtime_archive", return_value=runtime_archive
+                )
+            )
+            stack.enter_context(
+                mock.patch.object(pre_push, "validate_topology_result", return_value=[])
+            )
+            stack.enter_context(
+                mock.patch.object(pre_push.os, "geteuid", return_value=0)
+            )
+            stack.enter_context(
+                mock.patch.object(pre_push.subprocess, "run", side_effect=fake_run)
+            )
+            stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
+            stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
+            status = pre_push.main([])
+    return {
+        "status": status,
+        "calls": recorded,
+        "runtime_archive": runtime_archive,
+        "artifact_root": record_root,
+    }
 
 
 def case_pre_push_gate(product: Any, context: Any) -> Dict[str, Any]:
@@ -308,9 +344,10 @@ def case_pre_push_gate(product: Any, context: Any) -> Dict[str, Any]:
             "the non-root gate ran a suite anyway, so the privilege check is not a precondition",
         )
 
-        # What the gate hands the suite: the pinned invocation, from the
-        # repository root, with the child's streams inherited so the case ids a
-        # failing suite prints reach the operator rather than a buffer.
+        # What the gate hands the suite: the pinned invocation, the runtime
+        # candidate it built, from the repository root, with the child's streams
+        # inherited so the case ids a failing suite prints reach the operator
+        # rather than a buffer.
         recorded = _recorded_call()
         require(
             PREPUSH_CASE_ID,
@@ -318,10 +355,19 @@ def case_pre_push_gate(product: Any, context: Any) -> Dict[str, Any]:
             f"the recorded run made {len(recorded['calls'])} call(s) and exited {recorded['status']}",
         )
         for topology, call in zip(topologies, recorded["calls"]):
+            artifact_root = (
+                recorded["artifact_root"]
+                / f"suites-{PROBE_COMMIT[:12]}-{pre_push.os.getpid()}"
+                / topology
+            )
+            expected_command = commands[topology] + [
+                "--runtime-archive", str(recorded["runtime_archive"]),
+                "--artifact-root", str(artifact_root),
+            ]
             require(
                 PREPUSH_CASE_ID,
-                call["command"] == commands[topology],
-                f"{topology} was invoked as {call['command']}, not as {commands[topology]}",
+                call["command"] == expected_command,
+                f"{topology} was invoked as {call['command']}, not as {expected_command}",
             )
             require(
                 PREPUSH_CASE_ID,
@@ -338,6 +384,21 @@ def case_pre_push_gate(product: Any, context: Any) -> Dict[str, Any]:
                 f"{topology} was run with {sorted(captured)}: a captured stream hides the failing "
                 "case ids the suite prints, which is the one thing a blocked push must show",
             )
+
+        # A finished cell whose published plan and result do not agree blocks
+        # the push before the next topology starts.
+        unproven = _run_gate(
+            {topology: command for topology, (command, _marker) in green_children.items()},
+            validation_problems=(f"{topologies[0]}: expected journey 'AIO-INSTALL' is missing",),
+        )
+        require(
+            PREPUSH_CASE_ID,
+            unproven["status"] == "1"
+            and "result/v2 validation; the push is blocked" in unproven["err"]
+            and f"not run: {topologies[1]}" in unproven["err"]
+            and "every gated suite passed" not in unproven["out"],
+            f"an unproven cell was not refused: {unproven['out']}{unproven['err']}",
+        )
 
         # The hook is the same gate, installed where git will find it.
         hooks = root / "hooks"

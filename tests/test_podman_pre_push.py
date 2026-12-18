@@ -36,7 +36,8 @@ COMMIT = "6be5a9a0c9626933f068ceafe06d24d64cb0db10"
 class TestPrePushGate(unittest.TestCase):
     """What the gate runs, what it refuses, and what it writes."""
 
-    def run_gate(self, *arguments, codes=None, euid=0, dirty=(), clock=None):
+    def run_gate(self, *arguments, codes=None, euid=0, dirty=(), clock=None,
+                 validator_problems=()):
         """Invoke ``main`` with the suites replaced by the exit codes given.
 
         Returns the status, both streams and the commands that were run, so a
@@ -67,6 +68,18 @@ class TestPrePushGate(unittest.TestCase):
             stack.enter_context(
                 mock.patch.object(gate, "ARTIFACT_ROOT", Path(records.name))
             )
+            stack.enter_context(
+                mock.patch.object(
+                    gate, "build_runtime_archive",
+                    return_value=Path(records.name) / "runtime.tar.gz",
+                )
+            )
+            stack.enter_context(
+                mock.patch.object(
+                    gate, "validate_topology_result",
+                    return_value=list(validator_problems),
+                )
+            )
             if clock is not None:
                 stack.enter_context(mock.patch.object(gate.time, "monotonic", side_effect=clock))
             out = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
@@ -93,12 +106,26 @@ class TestPrePushGate(unittest.TestCase):
         for command in calls:
             with self.subTest(command=command):
                 self.assertEqual(command[1:3], ["-m", "tools.run_podman_e2e"])
+                self.assertIn("--runtime-archive", command)
+                self.assertIn("--artifact-root", command)
                 for forbidden in ("--require-group", "--vision", "--node-vision",
                                   "--distribution", "--budget-seconds"):
                     self.assertNotIn(forbidden, command)
                 joined = " ".join(command).lower()
                 for token in ("live", "secret", "token", "password", "--host"):
                     self.assertNotIn(token, joined)
+
+    def test_an_unvalidated_result_blocks_the_push_and_names_the_rest_not_run(self):
+        status, out, err, calls = self.run_gate(
+            validator_problems=("aio: expected journey 'AIO-INSTALL' is missing from the result",)
+        )
+        self.assertEqual(status, 1)
+        self.assertEqual(len(calls), 1)
+        self.assertIn("result failed result/v2 validation; the push is blocked", err)
+        self.assertIn("AIO-INSTALL", err)
+        self.assertIn("not run: multi-node", err)
+        self.assertNotIn("every gated suite passed", out)
+        self.assertEqual(json.loads(self.record())["verdict"], "blocked-unproven-result")
 
     def test_a_failing_topology_blocks_the_gate_and_names_the_rest_not_run(self):
         status, out, err, calls = self.run_gate(codes={"aio": 1})
@@ -298,6 +325,15 @@ class TestTheGateRefusesARealDirtyTree(unittest.TestCase):
             stack.enter_context(mock.patch.object(gate, "ARTIFACT_ROOT", self.records))
             stack.enter_context(mock.patch.object(gate.os, "geteuid", return_value=0))
             stack.enter_context(mock.patch.object(gate.subprocess, "run", side_effect=delegating_run))
+            stack.enter_context(
+                mock.patch.object(
+                    gate, "build_runtime_archive",
+                    return_value=self.records / "runtime.tar.gz",
+                )
+            )
+            stack.enter_context(
+                mock.patch.object(gate, "validate_topology_result", return_value=[])
+            )
             out = stack.enter_context(contextlib.redirect_stdout(io.StringIO()))
             err = stack.enter_context(contextlib.redirect_stderr(io.StringIO()))
             status = gate.main(arguments)

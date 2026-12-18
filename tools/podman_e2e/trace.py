@@ -50,6 +50,7 @@ case did not pass.
 from __future__ import annotations
 
 import json
+import os
 import re
 from pathlib import Path
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
@@ -1558,6 +1559,62 @@ def _run_case_list_problems(
     return failures
 
 
+def verify_run_problems(
+    target: Path,
+    *,
+    runtime_archive: Optional[Path] = None,
+    repository_commit: Optional[str] = None,
+    ci_run_id: Optional[str] = None,
+    ci_run_attempt: Optional[str] = None,
+    campaign_id: Optional[str] = None,
+) -> List[str]:
+    """Validate finished run directories against their published expected plan."""
+    from tools.podman_e2e import result_v2
+
+    runs = run_directories(Path(target))
+    if not runs:
+        return [f"{target}: holds no finished run (no result.json)"]
+    runtime_identity: Optional[Dict[str, Any]] = None
+    if runtime_archive is not None:
+        from tools.verify_distribution import archive_identity
+        try:
+            runtime_identity = archive_identity(Path(runtime_archive))
+        except Exception as error:
+            return [f"{runtime_archive}: runtime archive refused: {error}"]
+    problems: List[str] = []
+    for run in runs:
+        result_path = run / "result.json"
+        try:
+            result = json.loads(result_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            problems.append(f"{run}: result.json cannot be read back ({error})")
+            continue
+        expected_path = run / result_v2.EXPECTED_FILE_NAME
+        try:
+            expected = json.loads(expected_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError) as error:
+            problems.append(
+                f"{run}: expected-execution.json cannot be read back ({error})"
+            )
+            continue
+        problems.extend(
+            f"{run}: {problem}"
+            for problem in result_v2.validate_result_v2(result, expected)
+        )
+        problems.extend(
+            f"{run}: {problem}"
+            for problem in result_v2.context_problems(
+                expected,
+                runtime_identity=runtime_identity,
+                repository_commit=repository_commit,
+                ci_run_id=ci_run_id,
+                ci_run_attempt=ci_run_attempt,
+                campaign_id=campaign_id,
+            )
+        )
+    return problems
+
+
 def report_problems(table: Dict[str, Any], path: Optional[Path] = None) -> List[str]:
     """Why the published report is not the text the table renders to.
 
@@ -1632,21 +1689,39 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print("traceability: --catalog needs a catalog path", file=sys.stderr)
             return 2
         catalog_path = Path(arguments[position + 1])
+    runtime_archive: Optional[Path] = None
+    if "--runtime-archive" in arguments:
+        position = arguments.index("--runtime-archive")
+        if position + 1 >= len(arguments):
+            print("traceability: --runtime-archive needs an archive path", file=sys.stderr)
+            return 2
+        runtime_archive = Path(arguments[position + 1])
     if "--verify-run" in arguments:
         position = arguments.index("--verify-run")
         if position + 1 >= len(arguments):
             print("traceability: --verify-run needs a run directory", file=sys.stderr)
             return 2
         target = Path(arguments[position + 1])
-        runs = run_directories(target)
-        problems = run_count_problems(target)
+        from tools.podman_e2e import result_v2
+
+        repository = None
+        if runtime_archive is not None or os.environ.get("GITHUB_ACTIONS") == "true":
+            repository = result_v2.repository_commit() or None
+        problems = verify_run_problems(
+            target,
+            runtime_archive=runtime_archive,
+            repository_commit=repository,
+            ci_run_id=os.environ.get("GITHUB_RUN_ID") or None,
+            ci_run_attempt=os.environ.get("GITHUB_RUN_ATTEMPT") or None,
+            campaign_id=os.environ.get("GOWAVE_E2E_CAMPAIGN_ID") or None,
+        )
         if problems:
-            print("traceability: the run did not execute the positive cases the manifest owes")
+            print("traceability: the run contradicts its expected execution plan")
             for problem in problems:
                 print(f"  - {problem}")
             return 1
-        for run in runs:
-            print(f"traceability: {run} executed every positive case it owes")
+        for run in run_directories(target):
+            print(f"traceability: {run} passed result/v2 validation against its expected plan")
         return 0
     # ``--markdown`` regenerates the report it is about to judge, so the report
     # check runs after the write and not before it; every other mode judges the

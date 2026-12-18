@@ -346,5 +346,183 @@ class TestResultV2(unittest.TestCase):
         self.assertEqual(statuses, {"AIO-SLOW": INCOMPLETE, "AIO-NEVER": INCOMPLETE})
 
 
+class TestValidatorCli(unittest.TestCase):
+    """The real validator CLI accepts one valid v2 pair and refuses every single change."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        Context = RunContext
+        context = Context(
+            "aio", self.root, budget_seconds=30, distribution="debian-13",
+            run_id="podman-aio-cli-00000000",
+            options={"vision": False, "node_vision": False},
+        )
+        context.ci_run_id = "123456"
+        context.ci_run_attempt = "2"
+        context.environment["product"] = {
+            "product_source_kind": "runtime",
+            "product_commit": "a" * 40,
+            "runtime_archive_sha256": "b" * 64,
+            "runtime_manifest_sha256": "c" * 64,
+        }
+        runner = Runner(context)
+        runner.add(Case("AIO-DP-REALITY-xray", "aio", lambda ctx: {}))
+        self.assertEqual(runner.execute(), 0)
+        self.result = json.loads(
+            (context.artifact_dir / "result.json").read_text(encoding="utf-8")
+        )
+        self.expected = json.loads(
+            (context.artifact_dir / result_v2.EXPECTED_FILE_NAME).read_text(encoding="utf-8")
+        )
+
+    def run_cli(self, result=None, expected=None):
+        result_path = self.root / "case-result.json"
+        expected_path = self.root / "case-expected.json"
+        result_path.write_text(json.dumps(result or self.result), encoding="utf-8")
+        expected_path.write_text(json.dumps(expected or self.expected), encoding="utf-8")
+        return subprocess.run(
+            [
+                sys.executable, "-m", "tools.podman_e2e.result_v2", "validate",
+                "--result", str(result_path), "--expected", str(expected_path),
+            ],
+            cwd=REPO_ROOT, capture_output=True, text=True, timeout=60,
+            env={key: value for key, value in os.environ.items()
+                 if key not in ("GITHUB_RUN_ID", "GITHUB_RUN_ATTEMPT", "GOWAVE_E2E_CAMPAIGN_ID")},
+        )
+
+    def assert_refused(self, result=None, expected=None, needle=""):
+        completed = self.run_cli(result, expected)
+        self.assertNotEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        if needle:
+            self.assertIn(needle, completed.stdout + completed.stderr)
+
+    def test_the_valid_document_pair_passes_the_real_cli(self):
+        completed = self.run_cli()
+        self.assertEqual(completed.returncode, 0, completed.stdout + completed.stderr)
+        self.assertIn("RESULT V2: PASS", completed.stdout)
+
+    def test_v1_is_refused_as_diagnostic_only(self):
+        result = json.loads(json.dumps(self.result))
+        result["schema"] = "gowave-podman-e2e-result/v1"
+        self.assert_refused(result=result, needle="required 'gowave-podman-e2e-result/v2'")
+
+    def test_a_missing_required_field_is_refused(self):
+        result = json.loads(json.dumps(self.result))
+        result.pop("candidate")
+        self.assert_refused(result=result, needle="candidate")
+
+    def test_a_null_required_field_is_refused(self):
+        result = json.loads(json.dumps(self.result))
+        result["candidate"]["runtime_archive_sha256"] = None
+        self.assert_refused(result=result, needle="runtime_archive_sha256")
+
+    def test_selected_mode_and_filters_are_refused(self):
+        for change in ("selection_mode", "filters"):
+            with self.subTest(change=change):
+                result = json.loads(json.dumps(self.result))
+                if change == "selection_mode":
+                    result["plan"]["selection_mode"] = "selected"
+                else:
+                    result["plan"]["filters"] = ["AIO-DP-REALITY-xray"]
+                self.assert_refused(result=result)
+
+    def test_a_reused_result_is_refused(self):
+        for change in ("plan-reused", "plan-reused-from", "legacy-reused"):
+            with self.subTest(change=change):
+                result = json.loads(json.dumps(self.result))
+                if change == "plan-reused":
+                    result["plan"]["reused"] = True
+                elif change == "plan-reused-from":
+                    result["plan"]["reused_from"] = "podman-aio-old-00000000"
+                else:
+                    result["reused"] = True
+                self.assert_refused(result=result)
+
+    def test_every_required_non_pass_status_is_refused_even_at_overall_pass(self):
+        for status_value in ("FAIL", "BLOCKED", "SKIP", "INCOMPLETE", "NOT_APPLICABLE"):
+            with self.subTest(status=status_value):
+                result = json.loads(json.dumps(self.result))
+                result["journeys"][0]["status"] = status_value
+                result["overall"] = PASS
+                self.assert_refused(result=result, needle=status_value)
+
+    def test_a_non_pass_step_or_tuple_is_refused_even_at_overall_pass(self):
+        for change in ("step", "tuple", "tuple-executed"):
+            with self.subTest(change=change):
+                result = json.loads(json.dumps(self.result))
+                step = result["journeys"][0]["steps"][0]
+                if change == "step":
+                    step["status"] = "BLOCKED"
+                elif change == "tuple":
+                    step["tuples"][0]["status"] = "SKIP"
+                else:
+                    step["tuples"][0]["executed"] = False
+                result["overall"] = PASS
+                self.assert_refused(result=result)
+
+    def test_missing_and_duplicate_journey_step_and_tuple_are_refused(self):
+        for change in (
+            "missing-journey", "duplicate-journey",
+            "missing-step", "duplicate-step",
+            "missing-tuple", "duplicate-tuple",
+        ):
+            with self.subTest(change=change):
+                result = json.loads(json.dumps(self.result))
+                journey = result["journeys"][0]
+                step = journey["steps"][0]
+                if change == "missing-journey":
+                    result["journeys"] = []
+                elif change == "duplicate-journey":
+                    result["journeys"].append(json.loads(json.dumps(journey)))
+                elif change == "missing-step":
+                    journey["steps"] = []
+                elif change == "duplicate-step":
+                    journey["steps"].append(json.loads(json.dumps(step)))
+                elif change == "missing-tuple":
+                    step["tuples"] = []
+                else:
+                    step["tuples"].append(json.loads(json.dumps(step["tuples"][0])))
+                self.assert_refused(result=result)
+
+    def test_foreign_commit_digest_catalog_and_options_are_refused(self):
+        changes = {
+            "product_commit": lambda doc: doc["candidate"].__setitem__("product_commit", "d" * 40),
+            "runtime_archive_sha256": lambda doc: doc["candidate"].__setitem__("runtime_archive_sha256", "e" * 64),
+            "runtime_manifest_sha256": lambda doc: doc["candidate"].__setitem__("runtime_manifest_sha256", "f" * 64),
+            "harness_commit": lambda doc: doc["candidate"].__setitem__("harness_commit", "9" * 40),
+            "catalog_sha256": lambda doc: doc["plan"].__setitem__("catalog_sha256", "8" * 64),
+            "options": lambda doc: doc["plan"].__setitem__("options", {"vision": True, "node_vision": False}),
+        }
+        for name, mutate in changes.items():
+            with self.subTest(change=name):
+                result = json.loads(json.dumps(self.result))
+                mutate(result)
+                self.assert_refused(result=result)
+
+    def test_a_stale_attempt_is_refused(self):
+        result = json.loads(json.dumps(self.result))
+        result["execution"]["ci_run_attempt"] = "1"
+        self.assert_refused(result=result, needle="ci_run_attempt")
+
+    def test_an_unfinished_or_out_of_window_result_is_refused(self):
+        for change in ("completed", "before-window", "after-window"):
+            with self.subTest(change=change):
+                result = json.loads(json.dumps(self.result))
+                if change == "completed":
+                    result["execution"]["completed"] = False
+                elif change == "before-window":
+                    result["execution"]["started_at"] = "2000-01-01T00:00:00Z"
+                else:
+                    result["execution"]["finished_at"] = "2999-01-01T00:00:00Z"
+                self.assert_refused(result=result)
+
+    def test_a_v1_expected_document_is_refused(self):
+        expected = json.loads(json.dumps(self.expected))
+        expected["schema"] = "gowave-podman-e2e-expected/v1"
+        self.assert_refused(expected=expected)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -76,10 +76,29 @@ class TestIndependentAcceptanceWorkflows(unittest.TestCase):
                     step for step in workflow["jobs"][job_id]["steps"]
                     if step.get("uses") == "actions/download-artifact@v4"
                 ]
-                self.assertEqual(len(audit_downloads), 1)
-                pattern = audit_downloads[0]["with"]["pattern"]
+                self.assertEqual(len(audit_downloads), 2)
+                matrix_downloads = [
+                    step for step in audit_downloads if "pattern" in (step.get("with") or {})
+                ]
+                self.assertEqual(len(matrix_downloads), 1)
+                pattern = matrix_downloads[0]["with"]["pattern"]
                 self.assertIn("${{ github.run_id }}", pattern)
                 self.assertNotIn("run_attempt", pattern)
+                runtime_downloads = [
+                    step for step in audit_downloads if "name" in (step.get("with") or {})
+                ]
+                self.assertEqual(len(runtime_downloads), 1)
+                self.assertEqual(
+                    runtime_downloads[0]["with"]["name"],
+                    "installer-runtime-${{ github.run_id }}",
+                )
+                audit_commands = [
+                    step.get("run", "")
+                    for step in workflow["jobs"][job_id]["steps"]
+                    if "-m tools.podman_e2e.gate" in step.get("run", "")
+                ]
+                self.assertEqual(len(audit_commands), 1)
+                self.assertIn('--runtime-archive "$runtime_archive"', audit_commands[0])
         commands = [step["run"] for step in steps if "-m tools.run_podman_e2e" in step.get("run", "")]
         self.assertEqual(len(commands), 2)
         for command in commands:

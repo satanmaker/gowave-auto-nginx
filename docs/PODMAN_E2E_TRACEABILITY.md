@@ -87,7 +87,7 @@ task that still owns the work.
 | Live scenario parity | The specification does not restate counts | — | — | `openspec-validate` | Suite Nonroot | — |
 | Trustworthy result and diagnostics | Secret redaction | — | `RED-01[red-01]`, `RED-02[red-02]`, `RED-03[red-03]` | — | Suite Nonroot | — |
 | Trustworthy result and diagnostics | Unexpected skip | — | `GATE-STATUS[gate-status]` | — | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
-| Trustworthy result and diagnostics | Install-dependent case without a successful installation | — | — | — | All-in-One Podman Acceptance, Suite Nonroot | 2.4 — blocked-потомок без успешной установки проверяется в result/v2 |
+| Trustworthy result and diagnostics | Install-dependent case without a successful installation | — | — | — | All-in-One Podman Acceptance, Suite Nonroot | 7.1 — подтвердить реальной историей с blocked-потомком в result/v2 |
 | Safe HTTP logging is verified at the emitting host | Refused subscription targets leave safe evidence | — | `SUB-EDGE-BAD[sub-edge-bad]` | — | All-in-One Podman Acceptance | — |
 | Safe HTTP logging is verified at the emitting host | HTTP log confidentiality checks cover success and failure | — | `NGX-LOG-SAFE[ngx-log-safe]`, `MN-LOG-SAFE[mn-log-safe]` | — | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
 | Safe HTTP logging is verified at the emitting host | Failure diagnostics do not serialize raw output | — | `RED-03[red-03]` | — | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
@@ -96,10 +96,10 @@ task that still owns the work.
 | Parallel distribution acceptance with isolated evidence | Four local runs start together | — | `MN-LOCK[mn-lock]`, `MN-LOCK-LOSS[mn-lock-loss]`, `MN-LOCK-PATH[mn-lock-path]`, `MN-LOCK-CLI[mn-lock-cli]`, `MN-LOCK-NESTED[mn-lock-nested]` | — | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
 | Parallel distribution acceptance with isolated evidence | NGINX package policy is verified | — | `NGX-PIN[ngx-pin]` | — | Multi-Node Podman Acceptance | — |
 | Parallel distribution acceptance with isolated evidence | Data-plane evidence is read from the edge's own log | — | `AIO-PKT-02[aio-pkt-02]`, `MN-PKT-03[mn-pkt-03]` | — | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | — |
-| Operable harness evidence and selected runs | A finished run leaves a compact summary | — | — | — | All-in-One Podman Acceptance | 2.4 — summary и result/v2 читаются после запуска |
-| Operable harness evidence and selected runs | The phase of a running cell is one command away | — | — | — | Multi-Node Podman Acceptance | 2.4 — read-only фаза ячейки по result/v2 и процессам |
-| Operable harness evidence and selected runs | Selected cases run without reinstalling the cell | — | — | — | All-in-One Podman Acceptance | 2.4 — selection/reuse остаётся диагностикой в result/v2 |
-| Operable harness evidence and selected runs | A re-provisioning step cannot run on the default timeout | — | — | — | Multi-Node Podman Acceptance | 2.4 — настоящие процессы и два разных deadline |
+| Operable harness evidence and selected runs | A finished run leaves a compact summary | — | — | — | All-in-One Podman Acceptance | 7.1 — summary и result/v2 читаются после реального запуска |
+| Operable harness evidence and selected runs | The phase of a running cell is one command away | — | — | — | Multi-Node Podman Acceptance | 7.1 — read-only фаза ячейки по result/v2 и процессам |
+| Operable harness evidence and selected runs | Selected cases run without reinstalling the cell | — | — | — | All-in-One Podman Acceptance | 7.1 — selection/reuse остаётся диагностикой в result/v2 |
+| Operable harness evidence and selected runs | A re-provisioning step cannot run on the default timeout | — | — | — | Multi-Node Podman Acceptance | 7.1 — настоящие процессы и два разных deadline |
 | Node installation is proven without the GitHub API | A blocked API contour still installs the node | — | — | — | All-in-One Podman Acceptance | 4.1 — свежая установка при заблокированном GitHub API |
 | Node installation is proven without the GitHub API | The opt-out control fails on the same contour | — | — | — | All-in-One Podman Acceptance | 4.1 — отрицательный контроль заблокированного GitHub API |
 | Node installation is proven without the GitHub API | Evidence is read from the installed side | — | — | — | All-in-One Podman Acceptance | 4.1 — доказательство установленной стороны при blocked API |
@@ -110,8 +110,8 @@ task that still owns the work.
 | Credential scans cover every length and encoding they claim | A clean trace still reports absent | — | — | — | Suite Nonroot | 6.3 — сканирование секретов с отсутствием в trace |
 | Fixtures hold no other-readable private material | Fixture key mode is asserted | — | — | — | All-in-One Podman Acceptance, Multi-Node Podman Acceptance | 6.3 — настоящие фикстуры и режим приватных файлов |
 | Fixtures hold no other-readable private material | Fixture cleanup removes the material | — | — | — | All-in-One Podman Acceptance | 6.3 — настоящая очистка фикстур |
-| Pre-push gate refuses a dirty worktree | A modified tracked file stops the gate | — | — | — | Suite Nonroot | 2.5 — pre-push через настоящую CLI |
-| Pre-push gate refuses a dirty worktree | The override is recorded | — | — | — | Suite Nonroot | 2.5 — pre-push override через настоящую CLI |
+| Pre-push gate refuses a dirty worktree | A modified tracked file stops the gate | — | — | — | Suite Nonroot | 7.2 — pre-push через настоящую CLI после удаления старых наборов |
+| Pre-push gate refuses a dirty worktree | The override is recorded | — | — | — | Suite Nonroot | 7.2 — pre-push override через настоящую CLI после удаления старых наборов |
 | Acceptance assertions are falsifiable | An assertion made of constants is rejected | — | — | `catalog-check` | Suite Nonroot | — |
 | Acceptance assertions are falsifiable | Removing the property turns the case red | — | — | — | All-in-One Podman Acceptance | 6.3 — OWN-04 через настоящую аварию установщика |
 | Acceptance assertions are falsifiable | A mutation probe is recorded | — | — | — | All-in-One Podman Acceptance | 6.3 — OWN-04 через настоящую аварию установщика |

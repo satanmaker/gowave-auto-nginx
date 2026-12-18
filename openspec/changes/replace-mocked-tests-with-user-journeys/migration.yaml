@@ -536,7 +536,7 @@ sources:
   replacement: pending
 - path: tests/test_ci_workflows.py
   baseline:
-    sha256: 8701d84086eae26621791d3d3fe5cafb995026d219bb5341f28f5f55c1ec0e21
+    sha256: ee2e9ed884432f72af213d40026d1b1485e4f3144aa9bccab065386cfd9ced60
     checks:
     - TestIndependentAcceptanceWorkflows.test_cells_download_one_shared_runtime_candidate
     - TestIndependentAcceptanceWorkflows.test_every_required_job_is_a_real_job_with_a_runner
@@ -718,7 +718,7 @@ sources:
   replacement: pending
 - path: tests/test_distribution_verification.py
   baseline:
-    sha256: 745dcdc5df545b8c8427ec9bad960a5e0e33d0da7af36f8c62ff1ac48e8bfa26
+    sha256: 73383daea091a1463eb5cbc8add5db2ed9eb7922d031da0307d4541c1832d725
     checks:
     - TestDistributionVerification.test_all_reports_agreeing_on_wrong_manifest_are_refused
     - TestDistributionVerification.test_archive_byte_change_is_refused
@@ -3264,7 +3264,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_gate.py
   baseline:
-    sha256: 0177d0721d60ded3599488ab4bc56801dec3f467ac1811ce982011edc170993f
+    sha256: 2828b837952a63fe288de7b7f4f2200997465e420ce68d357bcc16b15b9399a4
     checks:
     - TestPodmanGateContract.test_a_bare_pull_request_trigger_is_a_trigger
     - TestPodmanGateContract.test_a_changed_bypass_actor_is_refused
@@ -3314,7 +3314,7 @@ sources:
     - TestPodmanGateContract.test_the_live_ruleset_is_the_contract
     - TestPodmanGateContract.test_verify_group_accepts_all_four_passing_distributions_and_ignores_evidence_json
     - TestPodmanGateContract.test_verify_group_refuses_deleted_or_failing_recovery_case
-    - TestPodmanGateContract.test_verify_group_refuses_duplicate_distribution_runs_and_malformed_required_groups
+    - TestPodmanGateContract.test_verify_group_refuses_duplicate_distribution_runs_and_mixed_campaigns
     - TestPodmanGateContract.test_verify_group_refuses_missing_distribution
     - TestPodmanGateContract.test_verify_group_refuses_non_pass_overall_and_commit_mismatch
   promise: 'Исходные проверки test_podman_gate.py: Неполные, повторные, чужие и неверные отчёты не дают разрешения. '
@@ -3355,7 +3355,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_groups.py
   baseline:
-    sha256: e6a65a07cd7a94b5cf587252d7e7de8ee8cb9b7edbff692a756134bbc89c7330
+    sha256: 59c4a43779f396598d86361681838316a00310f7fcaf8059d801007b231fd1e8
     checks:
     - TestGroupDefinitions.test_a_group_that_selects_nothing_is_refused
     - TestGroupDefinitions.test_a_group_without_the_topology_is_refused
@@ -4877,13 +4877,14 @@ sources:
   replacement: pending
 - path: tests/test_podman_pre_push.py
   baseline:
-    sha256: d4a8204d8b8a39a9dc0cd0d1446688e3c04f66049922df4e31e9fe952d82963b
+    sha256: 512f0f4ab05e8780593fe892984d7636c01a237e40c43d6405e622d0e004bad0
     checks:
     - TestPrePushGate.test_a_dirty_tree_stops_the_gate_and_names_the_paths
     - TestPrePushGate.test_a_failing_topology_blocks_the_gate_and_names_the_rest_not_run
     - TestPrePushGate.test_a_gate_exactly_at_the_declared_total_is_not_over_it
     - TestPrePushGate.test_a_gate_that_outspends_the_declared_tier_budget_blocks_the_push
     - TestPrePushGate.test_a_green_pair_lets_the_push_continue
+    - TestPrePushGate.test_an_unvalidated_result_blocks_the_push_and_names_the_rest_not_run
     - TestPrePushGate.test_each_run_is_the_full_suite_entrypoint
     - TestPrePushGate.test_the_gate_knows_no_live_target
     - TestPrePushGate.test_the_gate_lists_what_it_would_run_without_running_it
@@ -5036,7 +5037,7 @@ sources:
   evidence: 'Требуется будущее доказательство: прогон настоящего CLI валидатора и реального кандидата; пока замена не доказана.'
   replacement: pending
   baseline:
-    sha256: e2d706f80114f24a6627f97a759e239af07711239c10c05013a29c3e6482db61
+    sha256: 3f770d6fa36ade173ce7f191460ed88cc245e2b4b7cf4cb5a518c2a47203df40
     checks:
     - TestResultV2.test_a_step_whose_dependency_failed_is_recorded_blocked
     - TestResultV2.test_budget_cap_is_incomplete_and_not_completed
@@ -5049,6 +5050,19 @@ sources:
     - TestResultV2.test_secrets_stay_out_of_both_serialized_documents
     - TestResultV2.test_timeout_terminates_a_real_child_tree_and_is_fail_not_pass
     - TestResultV2.test_tools_and_catalog_hashes_are_pinned_from_the_current_manifest
+    - TestValidatorCli.test_a_missing_required_field_is_refused
+    - TestValidatorCli.test_a_non_pass_step_or_tuple_is_refused_even_at_overall_pass
+    - TestValidatorCli.test_a_null_required_field_is_refused
+    - TestValidatorCli.test_a_reused_result_is_refused
+    - TestValidatorCli.test_a_stale_attempt_is_refused
+    - TestValidatorCli.test_a_v1_expected_document_is_refused
+    - TestValidatorCli.test_an_unfinished_or_out_of_window_result_is_refused
+    - TestValidatorCli.test_every_required_non_pass_status_is_refused_even_at_overall_pass
+    - TestValidatorCli.test_foreign_commit_digest_catalog_and_options_are_refused
+    - TestValidatorCli.test_missing_and_duplicate_journey_step_and_tuple_are_refused
+    - TestValidatorCli.test_selected_mode_and_filters_are_refused
+    - TestValidatorCli.test_the_valid_document_pair_passes_the_real_cli
+    - TestValidatorCli.test_v1_is_refused_as_diagnostic_only
 - path: tests/test_podman_revocation.py
   baseline:
     sha256: a4e742ff0a17803a1b42d6c619350137def3a3012656e45e04eb6b39a9a38f94
@@ -5800,7 +5814,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_traceability.py
   baseline:
-    sha256: cafc43f6e090041504432bad8f2426ae2fdd4e3917e56899315cb336fdfbb759
+    sha256: a438779839e7ea5d7756cdbdedb7fedf0af4290d8052423c61ece8864e68daec
     checks:
     - TestMatrixAndCounts.test_a_changed_catalog_count_is_refused
     - TestMatrixAndCounts.test_declared_cases_come_from_catalog_and_matrix_applicability
@@ -5812,6 +5826,8 @@ sources:
     - TestRunVerification.test_a_panel_only_run_must_execute_its_declared_journeys
     - TestRunVerification.test_an_aio_run_with_every_expected_positive_case_passes
     - TestRunVerification.test_an_unknown_journey_id_in_a_result_is_refused
+    - TestRunVerification.test_the_real_cli_refuses_a_v1_or_incomplete_v2_run
+    - TestRunVerification.test_the_real_cli_verifies_a_complete_v2_run
     - TestTraceabilityTable.test_a_gap_naming_no_task_is_refused
     - TestTraceabilityTable.test_a_gap_owned_by_a_closed_task_is_refused
     - TestTraceabilityTable.test_a_journey_already_mapped_in_journeys_by_requirement_is_refused
@@ -7226,7 +7242,7 @@ sources:
     свойством; пока замена не доказана.'
   replacement: pending
   baseline:
-    sha256: 7bc1ae93d4e7d33c4bea8c149c55167d602a4488437a6f00a875675caa2b7c92
+    sha256: 7683b4e450d8b6d9d212bd57e0192101b18a20ea735922108608ee6846cfee4b
     checks: []
 - path: tools/podman_e2e/terminal_driver.py
   baseline:
@@ -8154,7 +8170,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/gate.py
   baseline:
-    sha256: 6ffa10e06fad71c11dfb54546e43068fb053bc7884e6b4d7aceefb41532625c9
+    sha256: 74d29dcf9fd30ca877ca488f72d069407e3223eb3329c4fec6ee4153dd56bc0e
     checks: []
   promise: 'Реализация tools/podman_e2e/gate.py: Неполные, повторные, чужие и неверные отчёты не дают разрешения. '
   substitution: Приготовленные reports/самовызовы вместо CLI.
@@ -8168,7 +8184,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/gate_tiers.py
   baseline:
-    sha256: cc1793b3e7a359b8978a8eed2719eb283963c1226adf82270db6cc1c9b6ea02e
+    sha256: 92e1014f67467f24318059f1a9c1bedaae64bdd2c5a0c00de2acf58634a6f0e1
     checks: []
   promise: 'Реализация tools/podman_e2e/gate_tiers.py: Уровень допуска требует весь положенный набор ячеек. '
   substitution: Синтетические coverage reports.
@@ -8881,7 +8897,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/trace.py
   baseline:
-    sha256: ffe15abb2878a85d5b3928eb64966d88298d772ee45d9ce9ab717373c830e2f0
+    sha256: f6fffc82df0ec3e5bbe1e1310348cfa41ba875a9d50e6075b91f774492d12c9c
     checks: []
   promise: 'Реализация tools/podman_e2e/trace.py: Spec/catalog/run согласованы без выдачи наличия witness за принятую
     историю. '

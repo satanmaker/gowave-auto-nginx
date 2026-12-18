@@ -73,7 +73,12 @@ def pre_push_topologies(data: Dict[str, Any]) -> List[str]:
     ]
 
 
-def suite_command(topology: str) -> List[str]:
+def suite_command(
+    topology: str,
+    *,
+    runtime_archive: Optional[Path] = None,
+    artifact_root: Optional[Path] = None,
+) -> List[str]:
     """The full-suite invocation; the acceptance jobs run the same module.
 
     The suite pins its own fixtures from the matrix — image digests, client
@@ -81,7 +86,61 @@ def suite_command(topology: str) -> List[str]:
     a version, a host or a credential that could make the gate prove a different
     combination than CI does.
     """
-    return [sys.executable, "-m", SUITE_MODULE, "--topology", topology]
+    command = [sys.executable, "-m", SUITE_MODULE, "--topology", topology]
+    if runtime_archive is not None:
+        command += ["--runtime-archive", str(runtime_archive)]
+    if artifact_root is not None:
+        command += ["--artifact-root", str(artifact_root)]
+    return command
+
+
+def build_runtime_archive(commit: str) -> Path:
+    """Build the same runtime candidate the acceptance workflow installs."""
+    from tools.prepare_release import prepare_runtime_release
+
+    output = ARTIFACT_ROOT / f"runtime-{commit[:12]}"
+    release_id = f"installer-dev-{commit}"
+    prepare_runtime_release(release_id, commit, output)
+    return output / f"gowave-auto-nginx-runtime-{release_id}-{commit[:12]}.tar.gz"
+
+
+def validate_topology_result(
+    topology: str,
+    artifact_root: Path,
+    runtime_archive: Path,
+    commit: str,
+) -> List[str]:
+    """Validate the finished v2 result against its independently published plan."""
+    from tools.podman_e2e import result_v2
+    from tools.verify_distribution import archive_identity
+
+    results = sorted(Path(artifact_root).glob("*/result.json"))
+    if len(results) != 1:
+        return [
+            f"{topology}: expected one finished result under {artifact_root}, found {len(results)}"
+        ]
+    run = results[0].parent
+    try:
+        result = json.loads((run / "result.json").read_text(encoding="utf-8"))
+        expected = json.loads(
+            (run / result_v2.EXPECTED_FILE_NAME).read_text(encoding="utf-8")
+        )
+        identity = archive_identity(runtime_archive)
+    except (OSError, json.JSONDecodeError, ValueError) as error:
+        return [f"{topology}: cannot read the finished evidence: {error}"]
+    problems = [
+        f"{topology}: {problem}"
+        for problem in result_v2.validate_result_v2(result, expected)
+    ]
+    problems.extend(
+        f"{topology}: {problem}"
+        for problem in result_v2.context_problems(
+            expected,
+            runtime_identity=identity,
+            repository_commit=commit,
+        )
+    )
+    return problems
 
 
 def _git(*arguments: str) -> subprocess.CompletedProcess:
@@ -264,8 +323,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     total_budget = matrix_data.tier_budget_seconds(data, TIER)
     started = time.monotonic()
+    runtime_archive: Optional[Path] = None
+    if not dirty:
+        try:
+            runtime_archive = build_runtime_archive(commit)
+        except Exception as error:
+            print(
+                f"pre-push: cannot build the runtime candidate for {commit}: {error}",
+                file=sys.stderr,
+            )
+            return finish("blocked-runtime-build", 1)
     for index, topology in enumerate(topologies):
-        command = suite_command(topology)
+        artifact_root = ARTIFACT_ROOT / f"suites-{commit[:12]}-{os.getpid()}" / topology
+        command = suite_command(
+            topology, runtime_archive=runtime_archive, artifact_root=artifact_root
+        )
         print(f"pre-push: {topology}: {' '.join(command)}", flush=True)
         status = subprocess.run(command, cwd=str(REPO_ROOT), check=False).returncode
         if status != 0:
@@ -277,6 +349,21 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if remaining:
                 print("pre-push: not run: " + ", ".join(remaining), file=sys.stderr)
             return finish("blocked-failing-suite", 1)
+        if runtime_archive is not None:
+            problems = validate_topology_result(
+                topology, artifact_root, runtime_archive, commit
+            )
+            if problems:
+                print(
+                    f"pre-push: {topology} result failed result/v2 validation; the push is blocked",
+                    file=sys.stderr,
+                )
+                for problem in problems:
+                    print(f"pre-push:   {problem}", file=sys.stderr)
+                remaining = topologies[index + 1:]
+                if remaining:
+                    print("pre-push: not run: " + ", ".join(remaining), file=sys.stderr)
+                return finish("blocked-unproven-result", 1)
         print(f"pre-push: {topology} passed")
     elapsed = time.monotonic() - started
     # The tier has a wall-clock budget of its own, declared beside the
