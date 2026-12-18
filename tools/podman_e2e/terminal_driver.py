@@ -125,7 +125,7 @@ class TerminalDriver:
         self.command = [str(item) for item in argv]
         self.cwd = str(cwd) if cwd is not None else None
         self.prompt_idle_seconds = float(prompt_idle_seconds)
-        self._master, self._slave = os.openpty()
+        self._controller, self._target = os.openpty()
         self._closed = False
         self._interrupted = False
         self._eof = False
@@ -143,9 +143,9 @@ class TerminalDriver:
                 self.command,
                 cwd=self.cwd,
                 env=environment,
-                stdin=self._slave,
-                stdout=self._slave,
-                stderr=self._slave,
+                stdin=self._target,
+                stdout=self._target,
+                stderr=self._target,
                 close_fds=True,
                 preexec_fn=self._child_session,
             )
@@ -164,12 +164,12 @@ class TerminalDriver:
 
     def _configure_terminal(self, size: Tuple[int, int]) -> None:
         rows, columns = size
-        fcntl.ioctl(self._slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
-        attributes = termios.tcgetattr(self._slave)
+        fcntl.ioctl(self._target, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
+        attributes = termios.tcgetattr(self._target)
         # Disable echo for the whole session: prompts stay visible, typed values
         # and private passwords never come back through the terminal output.
         attributes[3] &= ~(termios.ECHO | termios.ECHOE | termios.ECHOK | termios.ECHONL)
-        termios.tcsetattr(self._slave, termios.TCSANOW, attributes)
+        termios.tcsetattr(self._target, termios.TCSANOW, attributes)
 
     def _redact(self, text: str) -> str:
         redacted = text
@@ -193,11 +193,11 @@ class TerminalDriver:
         self._last_data = time.monotonic()
 
     def _read_once(self, timeout: float) -> bool:
-        ready, _, _ = select.select([self._master], [], [], max(0.0, timeout))
+        ready, _, _ = select.select([self._controller], [], [], max(0.0, timeout))
         if not ready:
             return False
         try:
-            chunk = os.read(self._master, 8192)
+            chunk = os.read(self._controller, 8192)
         except OSError as error:
             if error.errno in (errno.EIO, errno.EBADF):
                 self._eof = True
@@ -214,13 +214,13 @@ class TerminalDriver:
             return
         while True:
             try:
-                ready, _, _ = select.select([self._master], [], [], 0)
+                ready, _, _ = select.select([self._controller], [], [], 0)
             except (OSError, ValueError):
                 return
             if not ready:
                 return
             try:
-                chunk = os.read(self._master, 8192)
+                chunk = os.read(self._controller, 8192)
             except OSError as error:
                 if error.errno in (errno.EIO, errno.EBADF):
                     self._eof = True
@@ -313,7 +313,7 @@ class TerminalDriver:
             self._register_secret(answer)
         payload = (answer + "\n").encode("utf-8", errors="replace")
         try:
-            os.write(self._master, payload)
+            os.write(self._controller, payload)
         except OSError as error:
             raise TerminalEOFError(f"cannot write to the terminal: {error}") from error
 
@@ -383,14 +383,14 @@ class TerminalDriver:
                 except ProcessLookupError:
                     pass
                 process.wait()
-        for descriptor in (getattr(self, "_master", None), getattr(self, "_slave", None)):
+        for descriptor in (getattr(self, "_controller", None), getattr(self, "_target", None)):
             if descriptor is None:
                 continue
             try:
                 os.close(descriptor)
             except OSError:
                 pass
-        self._master = self._slave = -1  # type: ignore[assignment]
+        self._controller = self._target = -1  # type: ignore[assignment]
         self._closed = True
 
     def __enter__(self) -> "TerminalDriver":
