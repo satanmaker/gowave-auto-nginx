@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 133 | 591 | 4527 |
+| `nonroot` | 134 | 592 | 4539 |
 | `integration` | 9 | 18 | 171 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **151** | **633** | **4798** |
+| **total** | **152** | **634** | **4810** |
 
 ## nonroot
 
@@ -1047,7 +1047,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestPodmanTargetImage` | 12 | 35 | — (no docstring; methods: `test_target_distributions_match_the_supported_matrix`, `test_containerfile_boots_systemd_and_stays_clean`,… |
+| `TestPodmanTargetImage` | 15 | 38 | — (no docstring; methods: `test_target_distributions_match_the_supported_matrix`, `test_containerfile_boots_systemd_and_stays_clean`,… |
 
 ### `tests/test_podman_teardown.py` — Suite nonroot: the policy a run ends in, and what the case watches it refuse.
 
@@ -1227,6 +1227,12 @@ there is no need to grep `tests/` to learn what a class covers.
 | `TestFailureAttribution` | 4 | 70 | — (no docstring; methods: `test_an_empty_baseline_is_not_blamed_on_the_template`, `test_a_body_that_disappears_after_the_patch_is_a_panel_render_failure`,… |
 | `TestRestoreImage` | 1 | 112 | — (no docstring; methods: `test_a_json_object_is_serialized_and_a_yaml_row_is_kept_verbatim`) |
 | `TestRestoredDocument` | 1 | 102 | — (no docstring; methods: `test_json_key_order_does_not_make_a_restore_fail`) |
+
+### `tests/test_terminal_driver.py` — Suite nonroot: the terminal driver is exercised through a real PTY child.
+
+| Class | Test methods | Line | What it proves |
+| --- | ---: | ---: | --- |
+| `TestTerminalDriver` | 9 | 17 | Every child below is a real process reading and writing a real PTY. |
 
 ### `tests/test_terminology_guard.py` — Canonical vocabulary in active repository files, with local explicit exemptions.
 

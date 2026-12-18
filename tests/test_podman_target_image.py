@@ -13,10 +13,13 @@ from tools.podman_e2e import target_image  # noqa: E402
 
 
 class FakePodman:
-    def __init__(self, probe_output: str = "init=systemd\nsystemd=systemd 255 (255.4-1)\nsshd=active\n") -> None:
+    def __init__(self, probe_output: str = "") -> None:
         self.builds = []
         self.execs = []
-        self.probe_output = probe_output
+        self.probe_output = probe_output or (
+            "init=systemd\nsystemd=systemd 255 (255.4-1)\nsshd=active\n"
+            + "".join(f"stand={package}\n" for package in target_image.stand_dependencies())
+        )
 
     def build(self, tag, base_alias, containerfile, context_dir):
         self.builds.append({
@@ -99,6 +102,10 @@ class TestPodmanTargetImage(unittest.TestCase):
         probe = target_image.cleanliness_probe()
         for package in target_image.PRODUCT_PACKAGES:
             self.assertIn(package, probe)
+        for package in target_image.stand_dependencies():
+            self.assertIn(package, probe)
+        for path in target_image.PRODUCT_STATE_PATHS:
+            self.assertIn(path, probe)
         self.assertIn("ps -p 1", probe)
         self.assertIn("dpkg-query", probe)
         self.assertIn("systemctl is-active ssh.service", probe)
@@ -109,20 +116,46 @@ class TestPodmanTargetImage(unittest.TestCase):
         self.assertEqual(facts["init"], "systemd")
         self.assertEqual(facts["sshd"], "active")
         self.assertEqual(facts["installed"], [])
+        self.assertEqual(facts["stand"], list(target_image.stand_dependencies()))
+        self.assertEqual(facts["state"], [])
         self.assertEqual(podman.execs[0][0], "aio-target")
         self.assertEqual(podman.execs[0][1][:2], ["bash", "-lc"])
 
     def test_target_without_a_running_sshd_fails_the_check(self):
-        podman = FakePodman("init=systemd\nsystemd=systemd 255\nsshd=inactive\n")
+        podman = FakePodman(
+            "init=systemd\nsystemd=systemd 255\nsshd=inactive\n"
+            + "".join(f"stand={package}\n" for package in target_image.stand_dependencies())
+        )
         with self.assertRaises(target_image.TargetImageError) as caught:
             target_image.assert_clean(podman, "no-sshd")
         self.assertIn("sshd", str(caught.exception))
 
+    def test_target_missing_an_allowed_dependency_fails_the_check(self):
+        podman = FakePodman(
+            "init=systemd\nsystemd=systemd 255\nsshd=active\nstand=systemd\nstand=systemd-sysv\n"
+        )
+        with self.assertRaises(target_image.TargetImageError) as caught:
+            target_image.assert_clean(podman, "incomplete")
+        self.assertIn("missing allowed testbed dependencies", str(caught.exception))
+        self.assertIn("dbus", str(caught.exception))
+
     def test_preinstalled_product_package_fails_the_check(self):
-        podman = FakePodman("init=systemd\nsystemd=systemd 255\nsshd=active\ninstalled=certbot\n")
+        podman = FakePodman(
+            "init=systemd\nsystemd=systemd 255\nsshd=active\ninstalled=certbot\n"
+            + "".join(f"stand={package}\n" for package in target_image.stand_dependencies())
+        )
         with self.assertRaises(target_image.TargetImageError) as caught:
             target_image.assert_clean(podman, "dirty")
         self.assertIn("certbot", str(caught.exception))
+
+    def test_preinstalled_product_state_fails_the_check(self):
+        podman = FakePodman(
+            "init=systemd\nsystemd=systemd 255\nsshd=active\nstate=/opt/gowave\n"
+            + "".join(f"stand={package}\n" for package in target_image.stand_dependencies())
+        )
+        with self.assertRaises(target_image.TargetImageError) as caught:
+            target_image.assert_clean(podman, "dirty-state")
+        self.assertIn("product state: /opt/gowave", str(caught.exception))
 
     def test_non_systemd_pid1_fails_the_check(self):
         podman = FakePodman("init=sleep\nsystemd=\n")
@@ -132,17 +165,53 @@ class TestPodmanTargetImage(unittest.TestCase):
         self.assertIn("sleep", str(caught.exception))
 
     def test_parse_probe_ignores_noise(self):
-        facts = target_image.parse_probe("garbage\ninit=systemd\ninstalled=ufw\ninstalled=\n")
+        facts = target_image.parse_probe(
+            "garbage\ninit=systemd\ninstalled=ufw\ninstalled=\nstand=dbus\nstate=/opt/gowave\n"
+        )
         self.assertEqual(
-            facts, {"init": "systemd", "systemd": "", "sshd": "", "installed": ["ufw"]}
+            facts,
+            {
+                "init": "systemd",
+                "systemd": "",
+                "sshd": "",
+                "installed": ["ufw"],
+                "stand": ["dbus"],
+                "state": ["/opt/gowave"],
+            },
         )
 
+    def test_containerfile_rejects_a_package_outside_the_allowed_testbed_list(self):
+        original = target_image.CONTAINERFILE
+        with tempfile.TemporaryDirectory() as tmp:
+            dirty = Path(tmp) / "Containerfile.target"
+            dirty.write_text(
+                target_image.containerfile().replace(
+                    "        openssh-server;", "        openssh-server \\\n        curl;",
+                ),
+                encoding="utf-8",
+            )
+            target_image.CONTAINERFILE = dirty
+            try:
+                with self.assertRaises(target_image.TargetImageError) as caught:
+                    target_image.containerfile()
+                self.assertIn("curl", str(caught.exception))
+                self.assertIn("outside the allowed testbed dependencies", str(caught.exception))
+            finally:
+                target_image.CONTAINERFILE = original
+
     def test_evidence_records_distribution_and_image(self):
-        record = target_image.evidence("ubuntu-26.04", "aio", {"init": "systemd", "systemd": "systemd 257", "installed": []})
+        record = target_image.evidence(
+            "ubuntu-26.04",
+            "aio",
+            {"init": "systemd", "systemd": "systemd 257", "installed": [],
+             "stand": list(target_image.stand_dependencies()), "state": []},
+        )
         self.assertEqual(record["distribution"], "ubuntu")
         self.assertEqual(record["image_tag"], "gowave-e2e-target:ubuntu-26.04")
         self.assertEqual(record["pid1"], "systemd")
         self.assertEqual(record["preinstalled_product_packages"], [])
+        self.assertEqual(record["allowed_testbed_dependencies"], list(target_image.stand_dependencies()))
+        self.assertEqual(record["preinstalled_product_state"], [])
 
 
 if __name__ == "__main__":
