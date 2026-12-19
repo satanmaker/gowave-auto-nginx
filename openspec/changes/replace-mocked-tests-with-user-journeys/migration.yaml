@@ -6252,7 +6252,7 @@ sources:
   replacement: pending
 - path: tests/test_readme.py
   baseline:
-    sha256: 283c29db51b4e210e079469e0045e82b45ad37f6cbdd4429fc941e4bec690e9a
+    sha256: da7161126aa9a974347e039c9b021477c2428f00344004088d691fa5b65f65a9
     checks:
     - TestReadme.test_client_versions_and_subscription_paths_match_owners
     - TestReadme.test_commands_are_backed_by_router
