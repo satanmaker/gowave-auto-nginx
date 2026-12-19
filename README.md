@@ -737,22 +737,54 @@ server core or downloads anything at probe time.
   Its TCP endpoint answers `GET /gowave-probe/<nonce>` with JSON carrying the received `path` and
   observed `source_ip`; its UDP endpoint echoes a marked payload as JSON carrying `marker` and
   `source_ip` (the repository's `tests/fixtures/echo_server.py` implements this contract). The
-  receiver must be reachable from the Panel host.
+  receiver must be reachable from the Panel host and must allow both node egress addresses
+  (`--allow-source` for each address), otherwise the request is refused as `source-not-allowed`
+  before egress is compared.
 - Set `GOWAVE_PROBE_EXPECTED_EGRESS` to the exit node's observed egress address, or a JSON object
-  mapping exit UUID, name, address or dial name to its address. `GOWAVE_PROBE_PANEL_URL` overrides
-  the `https://<panelDomain>` subscription base; `GOWAVE_PROBE_CA_FILE` anchors a private CA.
+  mapping node identifiers to their observed egress addresses. JSON keys are matched against the
+  Entry node by UUID, name, address or domain (`nodeDomain`/`panelDomain`) and against the Exit
+  node by UUID, name, address, domain or `exit_dial_address`. A scalar or exit-only JSON object
+  remains valid for any composition with `direct_entry == false` (`cascade-only`,
+  `cascade+direct-exit` and `custom` without direct Entry). When direct Entry is selected
+  (`direct_entry == true`), a missing Entry key, a scalar value or an empty/whitespace Entry
+  address makes the probe unavailable before any Panel mutation, and the message names the Entry
+  side; an empty/whitespace Exit address is likewise treated as missing. For a local Entry use its
+  name, UUID or domain as the key, not `127.0.0.1`; a loopback address is never accepted as an
+  expected egress. Example JSON with both sides:
+
+  ```json
+  {
+    "panel.example.com": "203.0.113.11",
+    "nl.example.com": "203.0.113.10"
+  }
+  ```
+
+  `GOWAVE_PROBE_PANEL_URL` overrides the `https://<panelDomain>` subscription base;
+  `GOWAVE_PROBE_CA_FILE` anchors a private CA.
 - Every request is bounded to 5 seconds, with at most two attempts and 180 seconds for the whole
   check; while the node restarts its core after the profile push, transport-level failures and
   a different observed egress address retry for up to a 45-second readiness window (path/marker
-  mismatches and negative-label deliveries are never retried). Positive delivery must be accompanied by an increase in the Trunk service user's
+  mismatches and negative-label deliveries are never retried). Direct Entry records are compared
+  with the Entry node's address; Cascade records and direct Exit records are compared with the
+  Exit node's address, for both TCP and HY2 UDP, and the mismatch message names the side and
+  expected address. Positive delivery must be accompanied by an increase in the Trunk service user's
   `userTraffic.usedTrafficBytes` read from the Panel API; HY2 requires the marked UDP payload and
   its reply, not only an opened QUIC session. Direct Host records, an unknown or foreign route
   label and computed profiles are checked separately.
-- A wrong path or a delivered negative label is a route failure; a missing client, unreachable
-  receiver, malformed subscription or absent Trunk counter is a probe-unavailable result. In both
-  cases the wizard does not declare the Cascade working: a started `cascade add` is compensated
-  from its journal, and `cascade status` reports `unknown` rather than `in-sync` when membership
-  cannot be confirmed.
+- A wrong path, a record from the wrong side, an empty selected direct side or a delivered
+  negative label is a route failure; the negative check treats any delivered response, even from
+  a different `source_ip`, as a route failure, and only non-delivery proves blocking. A missing
+  client, unreachable receiver, malformed subscription, scalar/exit-only JSON with direct Entry
+  selected, empty/whitespace expected address or absent Trunk counter is a probe-unavailable
+  result. In both cases the wizard does not declare the Cascade working: a started
+  `cascade add` is compensated from its journal, and `cascade status` reports `unknown` rather
+  than `in-sync` when membership cannot be confirmed.
+- After fixing the environment for a saved plan, place the pinned clients, start the receiver
+  with both node addresses allowed, set `GOWAVE_PROBE_EXPECTED_EGRESS` to JSON naming both sides
+  when direct Entry is selected, and rerun the same `gowave-auto.sh install` or
+  `gowave-auto.sh cascade add` command. Failed preflight leaves the Panel, profiles, Hosts and
+  `state.json` unchanged; existing nodes remain installed and retired route labels only shift
+  the next label.
 
 ### Panel releases versus channels
 

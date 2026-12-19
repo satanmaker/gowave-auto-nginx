@@ -92,10 +92,65 @@ def _verify_binary(path: Path, sha256: str, version_args: list[str], version_nee
         raise ProbeUnavailable(f"{label} client binary does not report pinned version {version_needle}")
 
 
-def _expected_egress(raw: str, entry: dict) -> str:
-    value = raw.strip()
+def _egress_side_keys(node: dict, extra: tuple = ()) -> list[str]:
+    keys = [
+        node.get("uuid"),
+        node.get("name"),
+        node.get("address"),
+        node.get("nodeDomain"),
+        node.get("panelDomain"),
+        *extra,
+    ]
+    ordered: list[str] = []
+    for raw in keys:
+        key = str(raw or "").strip()
+        if key and key not in ordered:
+            ordered.append(key)
+    return ordered
+
+
+def _mapped_side_egress(mapping: dict, side: str, keys: list[str]) -> str:
+    for key in keys:
+        if key not in mapping:
+            continue
+        value = mapping.get(key)
+        if not isinstance(value, str):
+            continue
+        if not value.strip():
+            raise ProbeUnavailable(
+                f"GOWAVE_PROBE_EXPECTED_EGRESS has no address for the Cascade {side} node"
+            )
+        return value.strip()
+    raise ProbeUnavailable(
+        f"GOWAVE_PROBE_EXPECTED_EGRESS has no address for the Cascade {side} node"
+    )
+
+
+def _validate_egress_address(value: str, side: str) -> str:
+    if "," in value or not value:
+        raise ProbeUnavailable(
+            f"GOWAVE_PROBE_EXPECTED_EGRESS must name one address per Cascade {side} node"
+        )
+    try:
+        addr = socket.gethostbyname(value)
+    except OSError as exc:
+        raise ProbeUnavailable(f"cannot resolve expected {side} egress address {value!r}") from exc
+    if addr.startswith("127.") or addr == "0.0.0.0":
+        raise ProbeUnavailable(
+            f"expected {side} egress must not be a loopback or unspecified address"
+        )
+    return addr
+
+
+def _expected_egress(raw: str, entry: dict) -> tuple[str | None, str]:
+    """Resolve (entry_egress, exit_egress) from the scalar or JSON setting."""
+    value = str(raw or "").strip()
     if not value:
         raise ProbeUnavailable("GOWAVE_PROBE_EXPECTED_EGRESS is not configured")
+    entry_node = entry.get("entry_node") if isinstance(entry.get("entry_node"), dict) else {}
+    exit_node = entry.get("exit_node") if isinstance(entry.get("exit_node"), dict) else {}
+    trunk = entry.get("trunk") if isinstance(entry.get("trunk"), dict) else {}
+    direct_entry = entry.get("direct_entry") is True
     if value.startswith("{"):
         try:
             mapping = json.loads(value)
@@ -103,29 +158,28 @@ def _expected_egress(raw: str, entry: dict) -> str:
             raise ProbeUnavailable("GOWAVE_PROBE_EXPECTED_EGRESS JSON is malformed") from exc
         if not isinstance(mapping, dict):
             raise ProbeUnavailable("GOWAVE_PROBE_EXPECTED_EGRESS JSON must be an object")
-        exit_node = entry.get("exit_node") or {}
-        keys = [
-            str(exit_node.get("uuid") or ""),
-            str(exit_node.get("name") or ""),
-            str(exit_node.get("address") or ""),
-            str(exit_node.get("nodeDomain") or ""),
-            str((entry.get("trunk") or {}).get("exit_dial_address") or ""),
-        ]
-        for key in keys:
-            if key and isinstance(mapping.get(key), str):
-                value = mapping[key].strip()
-                break
-        else:
-            raise ProbeUnavailable("GOWAVE_PROBE_EXPECTED_EGRESS has no address for the Cascade exit node")
-    if "," in value or not value:
-        raise ProbeUnavailable("GOWAVE_PROBE_EXPECTED_EGRESS must name one address per exit node")
-    try:
-        addr = socket.gethostbyname(value)
-    except OSError as exc:
-        raise ProbeUnavailable(f"cannot resolve expected egress address {value!r}") from exc
-    if addr.startswith("127.") or addr == "0.0.0.0":
-        raise ProbeUnavailable("expected egress must not be a loopback or unspecified address")
-    return addr
+        exit_value = _mapped_side_egress(
+            mapping,
+            "exit",
+            _egress_side_keys(exit_node, (trunk.get("exit_dial_address"),)),
+        )
+        entry_value = None
+        if direct_entry:
+            entry_value = _mapped_side_egress(
+                mapping,
+                "entry",
+                _egress_side_keys(entry_node),
+            )
+        return (
+            _validate_egress_address(entry_value, "entry") if entry_value else None,
+            _validate_egress_address(exit_value, "exit"),
+        )
+    if direct_entry:
+        raise ProbeUnavailable(
+            "GOWAVE_PROBE_EXPECTED_EGRESS scalar has no address for the Cascade entry node "
+            "when direct Entry is selected"
+        )
+    return None, _validate_egress_address(value, "exit")
 
 
 def _panel_url(state: dict, env) -> str:
@@ -191,7 +245,7 @@ def preflight_probe(state: dict, entry: dict, client, env=None) -> dict:
         environ.get("GOWAVE_PROBE_RECEIVER_UDP_PORT") or DEFAULT_RECEIVER_PORT,
         "GOWAVE_PROBE_RECEIVER_UDP_PORT",
     )
-    expected_egress = _expected_egress(environ.get("GOWAVE_PROBE_EXPECTED_EGRESS") or "", entry)
+    entry_egress, exit_egress = _expected_egress(environ.get("GOWAVE_PROBE_EXPECTED_EGRESS") or "", entry)
     ca_file = (environ.get("GOWAVE_PROBE_CA_FILE") or "").strip() or None
     if ca_file and not Path(ca_file).is_file():
         raise ProbeUnavailable(f"GOWAVE_PROBE_CA_FILE does not exist: {ca_file}")
@@ -210,7 +264,9 @@ def preflight_probe(state: dict, entry: dict, client, env=None) -> dict:
         "receiver_ip": receiver_ip,
         "tcp_port": tcp_port,
         "udp_port": udp_port,
-        "expected_egress": expected_egress,
+        "entry_egress": entry_egress,
+        "exit_egress": exit_egress,
+        "expected_egress": exit_egress,
         "ca_file": ca_file,
         "panel_url": panel_url,
     }
@@ -420,14 +476,16 @@ def _run_xray_probe(
     *,
     path: str,
     udp_marker: str | None,
+    expected_egress: str,
+    side: str,
     timeout: float,
     deadline: float,
 ) -> tuple[bool, dict]:
-    """Return (client_started, result). result has ok/error/source_ip/udp."""
+    """Return (client_started, result). result has ok/delivered/error/source_ip/udp."""
     selected = copy.deepcopy(selected_entry)
     proxy, _, _, _ = _entry_proxy_outbound(selected)
     if proxy is None:
-        return False, {"ok": False, "error": "selected record has no proxy outbound"}
+        return False, {"ok": False, "delivered": False, "error": "selected record has no proxy outbound"}
     _trust_anchor(proxy, config.get("ca_file"))
     socks_port = _free_port()
     selected["inbounds"] = [{
@@ -473,12 +531,19 @@ def _run_xray_probe(
                     )
                     source_ip = str(http_data.get("source_ip") or "")
                     if str(http_data.get("path") or "") != path:
-                        return True, {"ok": False, "retryable": False, "error": "controlled receiver returned a different marker path", "source_ip": source_ip}
-                    if source_ip != config["expected_egress"]:
                         return True, {
                             "ok": False,
+                            "delivered": True,
+                            "retryable": False,
+                            "error": "controlled receiver returned a different marker path",
+                            "source_ip": source_ip,
+                        }
+                    if source_ip != expected_egress:
+                        return True, {
+                            "ok": False,
+                            "delivered": True,
                             "retryable": True,
-                            "error": f"observed egress {source_ip!r} does not match expected {config['expected_egress']!r}",
+                            "error": f"observed {side} egress {source_ip!r} does not match expected {expected_egress!r}",
                             "source_ip": source_ip,
                         }
                     udp_data = None
@@ -489,15 +554,30 @@ def _run_xray_probe(
                         )
                         udp_data = json.loads(raw_reply.decode("utf-8"))
                         if not isinstance(udp_data, dict) or udp_data.get("marker") != udp_marker:
-                            return True, {"ok": False, "retryable": False, "error": "controlled UDP receiver did not echo the exact marker", "source_ip": source_ip, "udp": udp_data}
-                        if str(udp_data.get("source_ip") or "") != config["expected_egress"]:
-                            return True, {"ok": False, "retryable": True, "error": "UDP egress does not match expected exit address", "source_ip": source_ip, "udp": udp_data}
-                    return True, {"ok": True, "source_ip": source_ip, "udp": udp_data}
+                            return True, {
+                                "ok": False,
+                                "delivered": True,
+                                "retryable": False,
+                                "error": "controlled UDP receiver did not echo the exact marker",
+                                "source_ip": source_ip,
+                                "udp": udp_data,
+                            }
+                        udp_source = str(udp_data.get("source_ip") or "")
+                        if udp_source != expected_egress:
+                            return True, {
+                                "ok": False,
+                                "delivered": True,
+                                "retryable": True,
+                                "error": f"observed {side} UDP egress {udp_source!r} does not match expected {expected_egress!r}",
+                                "source_ip": source_ip,
+                                "udp": udp_data,
+                            }
+                    return True, {"ok": True, "delivered": True, "source_ip": source_ip, "udp": udp_data}
                 except (OSError, ValueError, json.JSONDecodeError) as exc:
                     last_error = str(exc)
                     if attempt == 0:
                         time.sleep(min(0.2, max(0.0, deadline - time.monotonic())))
-            return True, {"ok": False, "retryable": True, "error": last_error or "route probe failed"}
+            return True, {"ok": False, "delivered": False, "retryable": True, "error": last_error or "route probe failed"}
         finally:
             _stop(proc)
     finally:
@@ -542,6 +622,8 @@ def _probe_with_readiness(
     *,
     path: str,
     udp_marker: str | None,
+    expected_egress: str,
+    side: str,
     readiness_deadline: float,
     deadline: float,
     remark: str,
@@ -552,6 +634,8 @@ def _probe_with_readiness(
             selected,
             path=path,
             udp_marker=udp_marker,
+            expected_egress=expected_egress,
+            side=side,
             timeout=DEFAULT_REQUEST_TIMEOUT,
             deadline=deadline,
         )
@@ -585,6 +669,17 @@ def run_probe(client, state: dict, entry: dict, config: dict, *, env=None) -> di
     if not managed_hosts:
         raise ProbeRouteFailure("Cascade has no published Host records to probe")
 
+    exit_egress = str(config.get("exit_egress") or config.get("expected_egress") or "")
+    entry_egress = str(config.get("entry_egress") or "")
+
+    def side_expected(side: str) -> str:
+        address = entry_egress if side == "entry" else exit_egress
+        if not address:
+            raise ProbeUnavailable(
+                f"expected egress address for the Cascade {side} node is not configured"
+            )
+        return address
+
     trunk_name = str(entry["trunk"]["service_user_name"])
     usage_before = _trunk_usage(client, trunk_name)
     results = []
@@ -601,6 +696,8 @@ def run_probe(client, state: dict, entry: dict, config: dict, *, env=None) -> di
             selected,
             path=path,
             udp_marker=marker if is_hy2 else None,
+            expected_egress=side_expected("exit"),
+            side="exit",
             readiness_deadline=readiness_deadline,
             deadline=deadline,
             remark=remark,
@@ -620,9 +717,17 @@ def run_probe(client, state: dict, entry: dict, config: dict, *, env=None) -> di
 
     direct_results = []
     direct_refs = entry.get("direct_host_refs") if isinstance(entry.get("direct_host_refs"), dict) else {}
-    for side in ("entry", "exit"):
-        for host_uuid in direct_refs.get(side) or []:
-            host = host_by_uuid.get(str(host_uuid))
+    for side, flag in (("entry", "direct_entry"), ("exit", "direct_exit")):
+        refs = [str(host_uuid) for host_uuid in (direct_refs.get(side) or []) if host_uuid]
+        if entry.get(flag) is True and not refs:
+            raise ProbeRouteFailure(
+                f"Cascade {side} side has no direct Host records to probe"
+            )
+        if not refs:
+            continue
+        expected = side_expected(side)
+        for host_uuid in refs:
+            host = host_by_uuid.get(host_uuid)
             if host is None:
                 raise ProbeRouteFailure(f"direct Host {host_uuid!r} is absent from Panel")
             remark = str(host.get("remark") or "")
@@ -638,6 +743,8 @@ def run_probe(client, state: dict, entry: dict, config: dict, *, env=None) -> di
                 matches[0],
                 path=path,
                 udp_marker=marker if "HYSTERIA2" in remark else None,
+                expected_egress=expected,
+                side=side,
                 readiness_deadline=readiness_deadline,
                 deadline=deadline,
                 remark=f"direct {side} record {remark!r}",
@@ -678,14 +785,18 @@ def run_probe(client, state: dict, entry: dict, config: dict, *, env=None) -> di
             tampered,
             path=f"/gowave-probe/{marker}",
             udp_marker=None,
+            expected_egress=side_expected("exit"),
+            side="exit",
             timeout=DEFAULT_REQUEST_TIMEOUT,
             deadline=deadline,
         )
         if not started:
             raise ProbeUnavailable(f"client engine did not start for the {label_kind} label negative")
-        if result.get("ok"):
+        if result.get("ok") or result.get("delivered"):
+            source = result.get("source_ip") or "an unknown source"
             raise ProbeRouteFailure(
-                f"Cascade accepted a {label_kind} route label {negative_label} without entitlement"
+                f"Cascade accepted a {label_kind} route label {negative_label} without entitlement "
+                f"(response delivered from {source})"
             )
         negative_result = {"kind": label_kind, "label": negative_label, "delivered": False}
 

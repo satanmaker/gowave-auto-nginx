@@ -5,6 +5,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 import uuid
@@ -910,10 +911,12 @@ class TestCascadeTransactions(unittest.TestCase):
         default = {"shortUuid": "short-default", "status": "ACTIVE", "activeInternalSquads": [{"uuid": "sq-client"}], "userTraffic": {"usedTrafficBytes": 1}}
         hosts = [
             {"uuid": "h-cas", "remark": "E → X VLESS-REALITY", "address": "entry.example.com", "port": 443, "vlessRouteId": 1002},
-            {"uuid": "h-direct", "remark": "X VLESS-REALITY", "address": "exit.example.com", "port": 443, "vlessRouteId": None},
+            {"uuid": "h-direct-entry", "remark": "E VLESS-REALITY", "address": "entry.example.com", "port": 443, "vlessRouteId": None},
+            {"uuid": "h-direct-exit", "remark": "X VLESS-REALITY", "address": "exit.example.com", "port": 443, "vlessRouteId": None},
         ]
         subscription = [
             {"remarks": "E → X VLESS-REALITY", "outbounds": [{"tag": "proxy", "protocol": "vless", "settings": {"vnext": [{"address": "entry.example.com", "port": 443, "users": [{"id": route_uuid("a67c7160-88a1-4598-bb37-c79f9b7be712", 1002)}]}]}}]},
+            {"remarks": "E VLESS-REALITY", "outbounds": [{"tag": "proxy", "protocol": "vless", "settings": {"vnext": [{"address": "entry.example.com", "port": 443, "users": [{"id": route_uuid("a67c7160-88a1-4598-bb37-c79f9b7be712", 19135)}]}]}}]},
             {"remarks": "X VLESS-REALITY", "outbounds": [{"tag": "proxy", "protocol": "vless", "settings": {"vnext": [{"address": "exit.example.com", "port": 443, "users": [{"id": route_uuid("a67c7160-88a1-4598-bb37-c79f9b7be712", 19135)}]}]}}]},
         ]
         state = {
@@ -928,12 +931,16 @@ class TestCascadeTransactions(unittest.TestCase):
         entry = {
             "id": "c1", "vless_route_id": 1002, "client_squad_uuid": "sq-client",
             "entry_node": {"uuid": "entry-1"}, "trunk": {"service_user_name": "gw-cascade-trunk-exit"},
-            "managed_host_uuids": ["h-cas"], "direct_host_refs": {"entry": [], "exit": ["h-direct"]},
+            "direct_entry": True, "direct_exit": True,
+            "managed_host_uuids": ["h-cas"],
+            "direct_host_refs": {"entry": ["h-direct-entry"], "exit": ["h-direct-exit"]},
         }
         config = {
             "xray_bin": "xray", "mihomo_bin": "mihomo", "receiver_host": "receiver.example.com",
             "receiver_ip": "203.0.113.50", "tcp_port": 443, "udp_port": 443,
-            "expected_egress": "203.0.113.10", "ca_file": None, "panel_url": "https://panel.example.com",
+            "entry_egress": "203.0.113.11", "exit_egress": "203.0.113.10",
+            "expected_egress": "203.0.113.10",
+            "ca_file": None, "panel_url": "https://panel.example.com",
         }
 
         class _ProbePanel:
@@ -949,37 +956,207 @@ class TestCascadeTransactions(unittest.TestCase):
 
         return _ProbePanel(), state, entry, config, subscription, exits
 
+    def test_expected_egress_accepts_scalar_and_exit_only_without_direct_entry(self):
+        base = {
+            "entry_node": {"uuid": "entry-1", "name": "ru-1", "address": "127.0.0.1", "nodeDomain": "panel.example.com"},
+            "exit_node": {"uuid": "exit-1", "name": "nl-1", "address": "198.51.100.20", "nodeDomain": "nl.example.com"},
+            "trunk": {"exit_dial_address": "nl-r.example.com"},
+        }
+        for composition, extra in (
+            ("cascade-only", []),
+            ("cascade+direct-exit", []),
+            ("custom", ["--no-direct-entry", "--no-direct-exit"]),
+        ):
+            with self.subTest(composition=composition):
+                opts = cascade_cli.parse_cascade_args([
+                    "add", "--entry", "ru-1", "--exit", "nl-1",
+                    "--composition", composition, *extra, "--yes",
+                ])
+                self.assertFalse(opts["direct_entry"])
+                context = {**base, "direct_entry": opts["direct_entry"]}
+                self.assertEqual(
+                    cascade_live_probe._expected_egress("203.0.113.10", context),
+                    (None, "203.0.113.10"),
+                )
+                self.assertEqual(
+                    cascade_live_probe._expected_egress(json.dumps({"nl-1": "203.0.113.10"}), context),
+                    (None, "203.0.113.10"),
+                )
+
+        with_direct_entry = {**base, "direct_entry": True}
+        with self.assertRaises(cascade_live_probe.ProbeUnavailable) as scalar_error:
+            cascade_live_probe._expected_egress("203.0.113.10", with_direct_entry)
+        self.assertIn("entry", str(scalar_error.exception))
+
+        with self.assertRaises(cascade_live_probe.ProbeUnavailable) as exit_only_error:
+            cascade_live_probe._expected_egress(
+                json.dumps({"nl-1": "203.0.113.10"}), with_direct_entry,
+            )
+        self.assertIn("entry", str(exit_only_error.exception))
+
+    def test_expected_egress_json_resolves_both_nodes_and_domains(self):
+        context = {
+            "entry_node": {
+                "uuid": "entry-uuid-11111111", "name": "ru-1",
+                "address": "127.0.0.1", "nodeDomain": "panel.example.com",
+            },
+            "exit_node": {
+                "uuid": "exit-uuid-22222222", "name": "nl-1",
+                "address": "198.51.100.20", "nodeDomain": "nl.example.com",
+            },
+            "trunk": {"exit_dial_address": "nl-r.example.com"},
+            "direct_entry": True,
+        }
+        for payload, expected in (
+            ({"entry-uuid-11111111": "203.0.113.11", "exit-uuid-22222222": "203.0.113.10"},
+             ("203.0.113.11", "203.0.113.10")),
+            ({"ru-1": "203.0.113.11", "nl-1": "203.0.113.10"},
+             ("203.0.113.11", "203.0.113.10")),
+            ({"127.0.0.1": "203.0.113.11", "198.51.100.20": "203.0.113.10"},
+             ("203.0.113.11", "203.0.113.10")),
+            ({"panel.example.com": "203.0.113.11", "nl.example.com": "203.0.113.10"},
+             ("203.0.113.11", "203.0.113.10")),
+        ):
+            with self.subTest(payload=payload):
+                self.assertEqual(
+                    cascade_live_probe._expected_egress(json.dumps(payload), context),
+                    expected,
+                )
+        panel_domain_context = {
+            "entry_node": {"uuid": "entry-1", "panelDomain": "panel-alias.example.com"},
+            "exit_node": {"uuid": "exit-1", "panelDomain": "nl-alias.example.com"},
+            "direct_entry": True,
+        }
+        self.assertEqual(
+            cascade_live_probe._expected_egress(
+                json.dumps({
+                    "panel-alias.example.com": "203.0.113.11",
+                    "nl-alias.example.com": "203.0.113.10",
+                }),
+                panel_domain_context,
+            ),
+            ("203.0.113.11", "203.0.113.10"),
+        )
+
+    def test_expected_egress_rejects_empty_or_whitespace_values_naming_the_side(self):
+        context = {
+            "entry_node": {"uuid": "entry-1", "name": "ru-1", "nodeDomain": "panel.example.com"},
+            "exit_node": {"uuid": "exit-1", "name": "nl-1", "nodeDomain": "nl.example.com"},
+            "direct_entry": True,
+        }
+        for payload, side in (
+            ({"ru-1": "   ", "nl-1": "203.0.113.10"}, "entry"),
+            ({"ru-1": "203.0.113.11", "nl-1": "  "}, "exit"),
+        ):
+            with self.subTest(side=side):
+                with self.assertRaises(cascade_live_probe.ProbeUnavailable) as raised:
+                    cascade_live_probe._expected_egress(json.dumps(payload), context)
+                self.assertIn(side, str(raised.exception))
+
+    def test_production_probe_checks_each_side_against_its_own_egress(self):
+        panel, state, entry, config, subscription, exits = self._probe_fixture()
+
+        def successful_probe(config, selected, *, path, udp_marker, expected_egress, side, timeout, deadline):
+            if "negative" in path:
+                return True, {"ok": False, "delivered": False, "error": "blocked"}
+            observed = "203.0.113.11" if side == "entry" else "203.0.113.10"
+            if expected_egress != observed:
+                return True, {
+                    "ok": False, "delivered": True, "retryable": False,
+                    "error": f"wrong expected egress {expected_egress!r} for {side}",
+                    "source_ip": observed,
+                }
+            if "→" in selected["remarks"]:
+                exits["userTraffic"]["usedTrafficBytes"] += 100
+            return True, {"ok": True, "delivered": True, "source_ip": observed, "udp": None}
+
+        with mock.patch.object(cascade_live_probe, "_fetch_subscription", return_value=subscription), \
+                mock.patch.object(cascade_live_probe, "_run_xray_probe", side_effect=successful_probe):
+            result = cascade_live_probe.run_probe(panel, state, entry, config)
+        self.assertEqual(len(result["transports"]), 1)
+        self.assertEqual(result["transports"][0]["source_ip"], "203.0.113.10")
+        self.assertEqual(len(result["direct"]), 2)
+        self.assertEqual(
+            {item["side"]: item["source_ip"] for item in result["direct"]},
+            {"entry": "203.0.113.11", "exit": "203.0.113.10"},
+        )
+        self.assertFalse(result["negative"]["delivered"])
+        self.assertGreater(result["trunk_usage_after"], result["trunk_usage_before"])
+
+    def test_production_probe_rejects_empty_selected_direct_side(self):
+        for side in ("entry", "exit"):
+            with self.subTest(side=side):
+                panel, state, entry, config, subscription, exits = self._probe_fixture()
+                entry["direct_host_refs"][side] = []
+
+                def probe(config, selected, *, path, udp_marker, expected_egress, side, timeout, deadline, _exits=exits):
+                    if "negative" in path:
+                        return True, {"ok": False, "delivered": False, "error": "blocked"}
+                    if "→" in selected["remarks"]:
+                        _exits["userTraffic"]["usedTrafficBytes"] += 100
+                    observed = "203.0.113.11" if side == "entry" else "203.0.113.10"
+                    return True, {"ok": True, "delivered": True, "source_ip": observed, "udp": None}
+
+                with mock.patch.object(cascade_live_probe, "_fetch_subscription", return_value=subscription), \
+                        mock.patch.object(cascade_live_probe, "_run_xray_probe", side_effect=probe):
+                    with self.assertRaises(cascade_live_probe.ProbeRouteFailure) as raised:
+                        cascade_live_probe.run_probe(panel, state, entry, config)
+                self.assertIn(side, str(raised.exception))
+
+    def test_negative_label_delivery_is_route_failure_at_foreign_source(self):
+        panel, state, entry, config, subscription, exits = self._probe_fixture()
+
+        def foreign_delivery(config, selected, *, path, udp_marker, expected_egress, side, timeout, deadline):
+            if "negative" in path:
+                return True, {
+                    "ok": False, "delivered": True, "retryable": False,
+                    "error": "observed exit egress '198.51.100.99' does not match expected '203.0.113.10'",
+                    "source_ip": "198.51.100.99",
+                }
+            observed = "203.0.113.11" if side == "entry" else "203.0.113.10"
+            if "→" in selected["remarks"]:
+                exits["userTraffic"]["usedTrafficBytes"] += 100
+            return True, {"ok": True, "delivered": True, "source_ip": observed, "udp": None}
+
+        with mock.patch.object(cascade_live_probe, "_fetch_subscription", return_value=subscription), \
+                mock.patch.object(cascade_live_probe, "_run_xray_probe", side_effect=foreign_delivery):
+            with self.assertRaises(cascade_live_probe.ProbeRouteFailure) as raised:
+                cascade_live_probe.run_probe(panel, state, entry, config)
+        self.assertIn("without entitlement", str(raised.exception))
+
     def test_production_probe_requires_positive_delivery_trunk_growth_and_rejects_negative_delivery(self):
         panel, state, entry, config, subscription, exits = self._probe_fixture()
 
-        def successful_probe(config, selected, *, path, udp_marker, timeout, deadline):
+        def successful_probe(config, selected, *, path, udp_marker, expected_egress, side, timeout, deadline):
             if "negative" in path:
-                return True, {"ok": False, "error": "blocked"}
-            if "VLESS" in selected["remarks"]:
+                return True, {"ok": False, "delivered": False, "error": "blocked"}
+            observed = "203.0.113.11" if side == "entry" else "203.0.113.10"
+            if "→" in selected["remarks"]:
                 exits["userTraffic"]["usedTrafficBytes"] += 100
-            return True, {"ok": True, "source_ip": config["expected_egress"], "udp": None}
+            return True, {"ok": True, "delivered": True, "source_ip": observed, "udp": None}
 
         with mock.patch.object(cascade_live_probe, "_fetch_subscription", return_value=subscription), \
                 mock.patch.object(cascade_live_probe, "_run_xray_probe", side_effect=successful_probe):
             result = cascade_live_probe.run_probe(panel, state, entry, config)
         self.assertEqual(len(result["transports"]), 1)
         self.assertTrue(result["transports"][0]["source_ip"] == "203.0.113.10")
-        self.assertEqual(len(result["direct"]), 1)
+        self.assertEqual(len(result["direct"]), 2)
         self.assertFalse(result["negative"]["delivered"])
         self.assertGreater(result["trunk_usage_after"], result["trunk_usage_before"])
 
-        def wrong_path_probe(config, selected, *, path, udp_marker, timeout, deadline):
-            return True, {"ok": False, "error": "no delivery"}
+        def wrong_path_probe(config, selected, *, path, udp_marker, expected_egress, side, timeout, deadline):
+            return True, {"ok": False, "delivered": False, "error": "no delivery"}
 
         with mock.patch.object(cascade_live_probe, "_fetch_subscription", return_value=subscription), \
                 mock.patch.object(cascade_live_probe, "_run_xray_probe", side_effect=wrong_path_probe):
             with self.assertRaises(cascade_live_probe.ProbeRouteFailure):
                 cascade_live_probe.run_probe(panel, state, entry, config)
 
-        def no_trunk_growth(config, selected, *, path, udp_marker, timeout, deadline):
+        def no_trunk_growth(config, selected, *, path, udp_marker, expected_egress, side, timeout, deadline):
             if "negative" in path:
-                return True, {"ok": False, "error": "blocked"}
-            return True, {"ok": True, "source_ip": config["expected_egress"], "udp": None}
+                return True, {"ok": False, "delivered": False, "error": "blocked"}
+            observed = "203.0.113.11" if side == "entry" else "203.0.113.10"
+            return True, {"ok": True, "delivered": True, "source_ip": observed, "udp": None}
 
         with mock.patch.object(cascade_live_probe, "_fetch_subscription", return_value=subscription), \
                 mock.patch.object(cascade_live_probe, "_run_xray_probe", side_effect=no_trunk_growth), \
@@ -988,28 +1165,36 @@ class TestCascadeTransactions(unittest.TestCase):
             with self.assertRaises(cascade_live_probe.ProbeUnavailable):
                 cascade_live_probe.run_probe(panel, state, entry, config)
 
-        def negative_delivered(config, selected, *, path, udp_marker, timeout, deadline):
+        def negative_delivered(config, selected, *, path, udp_marker, expected_egress, side, timeout, deadline):
+            if "negative" in path:
+                return True, {
+                    "ok": False, "delivered": True, "retryable": False,
+                    "error": "observed exit egress '198.51.100.99' does not match expected '203.0.113.10'",
+                    "source_ip": "198.51.100.99",
+                }
+            observed = "203.0.113.11" if side == "entry" else "203.0.113.10"
             if "→" in selected["remarks"]:
                 exits["userTraffic"]["usedTrafficBytes"] += 100
-            return True, {"ok": True, "source_ip": config["expected_egress"], "udp": None}
+            return True, {"ok": True, "delivered": True, "source_ip": observed, "udp": None}
 
         with mock.patch.object(cascade_live_probe, "_fetch_subscription", return_value=subscription), \
                 mock.patch.object(cascade_live_probe, "_run_xray_probe", side_effect=negative_delivered):
             with self.assertRaises(cascade_live_probe.ProbeRouteFailure):
                 cascade_live_probe.run_probe(panel, state, entry, config)
 
-        def client_cannot_start(config, selected, *, path, udp_marker, timeout, deadline):
-            return False, {"ok": False, "error": "process exited"}
+        def client_cannot_start(config, selected, *, path, udp_marker, expected_egress, side, timeout, deadline):
+            return False, {"ok": False, "delivered": False, "error": "process exited"}
 
         with mock.patch.object(cascade_live_probe, "_fetch_subscription", return_value=subscription), \
                 mock.patch.object(cascade_live_probe, "_run_xray_probe", side_effect=client_cannot_start):
             with self.assertRaises(cascade_live_probe.ProbeUnavailable):
                 cascade_live_probe.run_probe(panel, state, entry, config)
 
-        def direct_ok_cascade_broken(config, selected, *, path, udp_marker, timeout, deadline):
+        def direct_ok_cascade_broken(config, selected, *, path, udp_marker, expected_egress, side, timeout, deadline):
             if "→" in selected["remarks"]:
-                return True, {"ok": False, "retryable": False, "error": "cascade down"}
-            return True, {"ok": True, "source_ip": config["expected_egress"], "udp": None}
+                return True, {"ok": False, "delivered": False, "retryable": False, "error": "cascade down"}
+            observed = "203.0.113.11" if side == "entry" else "203.0.113.10"
+            return True, {"ok": True, "delivered": True, "source_ip": observed, "udp": None}
 
         with mock.patch.object(cascade_live_probe, "_fetch_subscription", return_value=subscription), \
                 mock.patch.object(cascade_live_probe, "_run_xray_probe", side_effect=direct_ok_cascade_broken):
@@ -1024,7 +1209,7 @@ class TestCascadeTransactions(unittest.TestCase):
         }
         seen_negative_route = []
 
-        def fake_probe(config, selected, *, path, udp_marker, timeout, deadline):
+        def fake_probe(config, selected, *, path, udp_marker, expected_egress, side, timeout, deadline):
             if "negative" in path:
                 for outbound in selected.get("outbounds") or []:
                     if isinstance(outbound, dict) and outbound.get("protocol") == "vless":
@@ -1032,10 +1217,11 @@ class TestCascadeTransactions(unittest.TestCase):
                         users = vnext[0].get("users") or [] if vnext else []
                         raw = uuid.UUID(users[0]["id"]).bytes if users else b""
                         seen_negative_route.append(int.from_bytes(raw[6:8], "big") if raw else None)
-                return True, {"ok": False, "retryable": False, "error": "blocked"}
+                return True, {"ok": False, "delivered": False, "retryable": False, "error": "blocked"}
+            observed = "203.0.113.11" if side == "entry" else "203.0.113.10"
             if "→" in selected["remarks"]:
                 exits["userTraffic"]["usedTrafficBytes"] += 100
-            return True, {"ok": True, "source_ip": config["expected_egress"], "udp": None}
+            return True, {"ok": True, "delivered": True, "source_ip": observed, "udp": None}
 
         with mock.patch.object(cascade_live_probe, "_fetch_subscription", return_value=subscription), \
                 mock.patch.object(cascade_live_probe, "_run_xray_probe", side_effect=fake_probe):
@@ -1053,7 +1239,7 @@ class TestCascadeTransactions(unittest.TestCase):
         }]
         state = {"cascades": {"c1": {"id": "c1", "vless_route_id": 1002, "client_squad_uuid": "sq-client", "entry_node": {"uuid": "entry-1"}, "trunk": {"service_user_name": "trunk"}}}, "cascadeRetiredRoutes": {}}
         entry = {"id": "c1", "vless_route_id": 1002, "client_squad_uuid": "sq-client", "entry_node": {"uuid": "entry-1"}, "trunk": {"service_user_name": "trunk"}, "managed_host_uuids": ["h-hy2"], "direct_host_refs": {}}
-        config = {"xray_bin": "xray", "mihomo_bin": "mihomo", "receiver_host": "receiver.example.com", "receiver_ip": "203.0.113.50", "tcp_port": 443, "udp_port": 443, "expected_egress": "203.0.113.10", "ca_file": None, "panel_url": "https://panel.example.com"}
+        config = {"xray_bin": "xray", "mihomo_bin": "mihomo", "receiver_host": "receiver.example.com", "receiver_ip": "203.0.113.50", "tcp_port": 443, "udp_port": 443, "exit_egress": "203.0.113.10", "expected_egress": "203.0.113.10", "ca_file": None, "panel_url": "https://panel.example.com"}
 
         class _Panel:
             def list_hosts(self):
@@ -1066,13 +1252,86 @@ class TestCascadeTransactions(unittest.TestCase):
                     return copy.deepcopy(trunk)
                 return None
 
-        def quic_only(config, selected, *, path, udp_marker, timeout, deadline):
-            return True, {"ok": True, "source_ip": config["expected_egress"], "udp": None}
+        def quic_only(config, selected, *, path, udp_marker, expected_egress, side, timeout, deadline):
+            return True, {"ok": True, "delivered": True, "source_ip": expected_egress, "udp": None}
 
         with mock.patch.object(cascade_live_probe, "_fetch_subscription", return_value=subscription), \
                 mock.patch.object(cascade_live_probe, "_run_xray_probe", side_effect=quic_only):
             with self.assertRaises(cascade_live_probe.ProbeRouteFailure):
                 cascade_live_probe.run_probe(_Panel(), state, entry, config)
+
+    def test_run_xray_probe_compares_tcp_and_udp_with_the_side_address(self):
+        selected = {
+            "outbounds": [{
+                "tag": "proxy", "protocol": "vless",
+                "settings": {"vnext": [{
+                    "address": "entry.example.com", "port": 443,
+                    "users": [{"id": "a67c7160-88a1-4598-bb37-c79f9b7be712"}],
+                }]},
+            }],
+        }
+        config = {
+            "xray_bin": "xray", "receiver_ip": "203.0.113.50",
+            "tcp_port": 18080, "udp_port": 443, "ca_file": None,
+        }
+
+        class _FakeProc:
+            def __init__(self, *args, **kwargs):
+                pass
+
+            def poll(self):
+                return None
+
+        def run_case(expected, side, *, http_source, udp_source=None, marker_path="/gowave-probe/marker"):
+            def fake_http(_socks_port, _dst_ip, _dst_port, path, _timeout):
+                return {"path": marker_path, "source_ip": http_source}
+
+            def fake_udp(_socks_port, _dst_ip, _dst_port, _payload, _timeout):
+                return json.dumps({"marker": "marker-1", "source_ip": udp_source}).encode("utf-8")
+
+            with mock.patch.object(cascade_live_probe.subprocess, "Popen", _FakeProc), \
+                    mock.patch.object(cascade_live_probe, "_wait_port"), \
+                    mock.patch.object(cascade_live_probe, "_stop"), \
+                    mock.patch.object(cascade_live_probe, "_http_via_socks", side_effect=fake_http), \
+                    mock.patch.object(cascade_live_probe, "_udp_via_socks", side_effect=fake_udp), \
+                    mock.patch.object(cascade_live_probe.time, "sleep"):
+                return cascade_live_probe._run_xray_probe(
+                    config,
+                    selected,
+                    path=marker_path,
+                    udp_marker="marker-1" if udp_source is not None else None,
+                    expected_egress=expected,
+                    side=side,
+                    timeout=0.2,
+                    deadline=time.monotonic() + 1.0,
+                )
+
+        started, tcp_result = run_case(
+            "203.0.113.11", "entry", http_source="203.0.113.10",
+        )
+        self.assertTrue(started)
+        self.assertFalse(tcp_result["ok"])
+        self.assertTrue(tcp_result["delivered"])
+        self.assertIn("entry", tcp_result["error"])
+        self.assertIn("203.0.113.11", tcp_result["error"])
+
+        started, udp_fail = run_case(
+            "203.0.113.10", "exit",
+            http_source="203.0.113.10", udp_source="203.0.113.11",
+        )
+        self.assertTrue(started)
+        self.assertFalse(udp_fail["ok"])
+        self.assertTrue(udp_fail["delivered"])
+        self.assertIn("exit", udp_fail["error"])
+        self.assertIn("203.0.113.10", udp_fail["error"])
+
+        started, udp_ok = run_case(
+            "203.0.113.11", "entry",
+            http_source="203.0.113.11", udp_source="203.0.113.11",
+        )
+        self.assertTrue(started)
+        self.assertTrue(udp_ok["ok"])
+        self.assertTrue(udp_ok["delivered"])
 
     def test_default_user_add_refuses_before_mutation_when_probe_preflight_is_unavailable(self):
         fake = self._fresh_add_panel()
@@ -1098,6 +1357,126 @@ class TestCascadeTransactions(unittest.TestCase):
             self.assertEqual(fake.users, before_users)
             self.assertEqual(len(fake.hosts), before_hosts)
             self.assertEqual(json.loads(state_path.read_text(encoding="utf-8")).get("cascades", {}), {})
+
+    def test_probe_context_carries_both_sides_for_local_and_remote_entry(self):
+        for label, entry_is_local, expected_entry_address, expected_entry_domain in (
+            ("local", True, "127.0.0.1", "panel.example.com"),
+            ("remote", False, "198.51.100.10", "ru.example.com"),
+        ):
+            with self.subTest(label), tempfile.TemporaryDirectory() as td:
+                fake = self._fresh_add_panel()
+                state_path, geo_dir, rec_dir, jpath = self._add_env(td, fake)
+                state_path.write_text(
+                    json.dumps(self._seed_state(entry_is_local=entry_is_local), indent=2),
+                    encoding="utf-8",
+                )
+                before_state = state_path.read_text(encoding="utf-8")
+                before_users = copy.deepcopy(fake.users)
+                before_hosts = copy.deepcopy(fake.hosts)
+                before_squads = copy.deepcopy(fake.squads)
+                before_profiles = copy.deepcopy(fake.profiles)
+                captured = {}
+
+                def failing_preflight(_state, context, _client):
+                    captured["context"] = copy.deepcopy(context)
+                    raise cascade_live_probe.ProbeUnavailable("context captured")
+
+                with mock.patch.object(
+                    cascade_live_probe, "preflight_probe", side_effect=failing_preflight,
+                ):
+                    with self.assertRaises(cascade_cli.CascadeCliRuntimeError) as raised:
+                        cascade_cli.execute_cascade_add(
+                            cascade_cli.parse_cascade_args([
+                                "add", "--entry", "ru-1", "--exit", "nl-1", "--id", "ru-nl",
+                                "--composition", "custom", "--direct-entry", "--direct-exit",
+                                "--default-user-id", "1", "--yes",
+                            ]),
+                            state_path=state_path,
+                            recovery_dir=rec_dir,
+                            journal_path=jpath,
+                            local_geodata_dir=geo_dir,
+                            client_factory=lambda: fake,
+                            stderr=io.StringIO(),
+                        )
+                self.assertIn("probe unavailable before activation: context captured", str(raised.exception))
+                context = captured["context"]
+                self.assertEqual(context["entry_node"], {
+                    "uuid": "entry-uuid-11111111",
+                    "name": "ru-1",
+                    "address": expected_entry_address,
+                    "nodeDomain": expected_entry_domain,
+                })
+                self.assertEqual(context["exit_node"], {
+                    "uuid": "exit-uuid-22222222",
+                    "name": "nl-1",
+                    "address": "198.51.100.20",
+                    "nodeDomain": "nl.example.com",
+                })
+                self.assertEqual(context["trunk"], {"exit_dial_address": "nl-r.example.com"})
+                self.assertTrue(context["direct_entry"])
+                self.assertEqual(
+                    cascade_live_probe._expected_egress(
+                        json.dumps({
+                            expected_entry_domain: "203.0.113.11",
+                            "nl.example.com": "203.0.113.10",
+                        }),
+                        context,
+                    ),
+                    ("203.0.113.11", "203.0.113.10"),
+                )
+                self.assertEqual(fake.users, before_users)
+                self.assertEqual(fake.hosts, before_hosts)
+                self.assertEqual(fake.squads, before_squads)
+                self.assertEqual(fake.profiles, before_profiles)
+                self.assertEqual(fake._transaction_entities, [])
+                self.assertEqual(state_path.read_text(encoding="utf-8"), before_state)
+
+    def test_missing_entry_egress_refuses_before_mutation_with_real_preflight(self):
+        raw_cases = (
+            ("exit_only_json", json.dumps({"nl-1": "203.0.113.10"})),
+            ("scalar", "203.0.113.10"),
+            ("whitespace_entry", json.dumps({"ru-1": "   ", "nl-1": "203.0.113.10"})),
+        )
+        for label, raw in raw_cases:
+            with self.subTest(label), tempfile.TemporaryDirectory() as td:
+                fake = self._fresh_add_panel()
+                state_path, geo_dir, rec_dir, jpath = self._add_env(td, fake)
+                before_state = state_path.read_text(encoding="utf-8")
+                before_users = copy.deepcopy(fake.users)
+                before_hosts = copy.deepcopy(fake.hosts)
+                before_squads = copy.deepcopy(fake.squads)
+                before_profiles = copy.deepcopy(fake.profiles)
+                with mock.patch.object(cascade_live_probe, "_verify_binary"), \
+                        mock.patch.object(cascade_live_probe, "_receiver_precheck"), \
+                        mock.patch.dict(os.environ, {
+                            "GOWAVE_PROBE_EXPECTED_EGRESS": raw,
+                            "GOWAVE_PROBE_RECEIVER_HOST": "203.0.113.50",
+                            "GOWAVE_PROBE_RECEIVER_TCP_PORT": "18080",
+                        }):
+                    with self.assertRaises(cascade_cli.CascadeCliRuntimeError) as raised:
+                        cascade_cli.execute_cascade_add(
+                            cascade_cli.parse_cascade_args([
+                                "add", "--entry", "ru-1", "--exit", "nl-1", "--id", "ru-nl",
+                                "--composition", "custom", "--direct-entry", "--direct-exit",
+                                "--default-user-id", "1", "--yes",
+                            ]),
+                            state_path=state_path,
+                            recovery_dir=rec_dir,
+                            journal_path=jpath,
+                            local_geodata_dir=geo_dir,
+                            client_factory=lambda: fake,
+                            stderr=io.StringIO(),
+                        )
+                message = str(raised.exception)
+                self.assertIn("probe unavailable before activation", message)
+                self.assertIn("entry", message)
+                self.assertEqual(fake.users, before_users)
+                self.assertEqual(fake.hosts, before_hosts)
+                self.assertEqual(fake.squads, before_squads)
+                self.assertEqual(fake.profiles, before_profiles)
+                self.assertEqual(fake._transaction_entities, [])
+                self.assertEqual(state_path.read_text(encoding="utf-8"), before_state)
+                self.assertFalse(rec_dir.exists())
 
     def test_list_users_walks_pages_and_refuses_incomplete_or_duplicate(self):
         client = object.__new__(api_client.GoWaveClient)
