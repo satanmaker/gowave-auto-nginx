@@ -8385,11 +8385,13 @@ sources:
   successor: 'Задачи 2.2, 4.2, 6.1, 6.3; MN-INSTALL, MN-WIZARD-FLOW, MN-PARTIAL-SUCCESS, MN-NODE-RESUME, MN-RESUME-IDENTITY,
     MN-COMPOSED-MIXED.  Исключения/границы: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует add_node_refusal_script
     (заменить 6.3).'
-  evidence: 'Задача 4.2/4.3: wizard_flow_script и partial_success_script удалены; настоящие MN-PARTIAL-SUCCESS (result
-    v2 podman-multi-node-20261219T184248-af0ec9bb PASS) и MN-WIZARD-FLOW (result v2 podman-multi-node-20261219T192745-863a3953
-    PASS) на Debian 13; product 23bcd54, runtime sha256 ddd93ec4…, harness f38331a. MN-NODE-RESUME, MN-RESUME-IDENTITY,
-    MN-COMPOSED-MIXED прошли в полном v2 прогоне podman-multi-node-20261219T125635-f698fa72 (152/152 PASS, e5a8cf2).
-    Оставшиеся resume/FakePodman/add_node_refusal_script ждут 6.1/6.3/7.1.'
+  evidence: 'Result v2 podman-multi-node-20261220T024401-6e8d4b17 (PASS, Debian 13; product 6351ee7, runtime sha256
+    88a5fb1…, harness 68bd775): MN-INSTALL, NODE-04, MN-BACKUP-BAD, MN-RESTORE — PASS. 6.2: MN-RESTORE восстанавливает
+    архивы Panel/Node на чистую совместимую цель (state/DB/env/NGINX/ACME/credentials/Node env/geodata удалены,
+    исходная БД заменена пустой заглушкой, бинарники/юниты и nginx остаются): вход 200, права и подписка восстановлены
+    без дублей, оба узла подключены и передают трафик. На 23bcd54 чистый restore выявил дефект порядка восстановления
+    сертификатов до nginx -t; исправление — коммит 6351ee7 (сертификаты восстанавливаются раньше NGINX). MN-BACKUP-BAD
+    подтверждает отказ повреждённых архивов до изменения рабочей системы. Остальные части multi_node.py ждут 6.3–6.4/7.1.'
   replacement: pending
 - path: tools/podman_e2e/mutation_baseline.py
   baseline:
