@@ -4,18 +4,22 @@ from __future__ import annotations
 import hashlib
 import http.client
 import json
+import platform
 import shlex
 import socket
 import time
 import urllib.parse
 import uuid
+from pathlib import Path
 from typing import Any, Dict, List, Optional, Sequence
 
+from modules import cascade_live_probe as live_probe
 from . import topology
 from .runner import require
 
 PO_PAIR_CASE_ID = "PO-CASCADE-PAIR"
 PO_PAIR_NEG_CASE_ID = "PO-CASCADE-PAIR-NEG"
+PO_DIRECT_PROBE_CASE_ID = "PO-CASCADE-DIRECT"
 PO_FANOUT_CASE_ID = "PO-CASCADE-FANOUT"
 PO_FANOUT_NEG_CASE_ID = "PO-CASCADE-FANOUT-NEG"
 MN_2SERVER_CASE_ID = "MN-CASCADE-2SERVER"
@@ -57,7 +61,14 @@ PY
     return int(parsed["status"]), parsed["body"]
 
 
-def _run_gowave_cli(product: Any, args_cmd: str, *, check: bool = False, extra_env: Optional[Dict[str, str]] = None) -> tuple[int, str, str]:
+def _run_gowave_cli(
+    product: Any,
+    args_cmd: str,
+    *,
+    check: bool = False,
+    extra_env: Optional[Dict[str, str]] = None,
+    timeout: int = 180,
+) -> tuple[int, str, str]:
     host = _host(product)
     env_parts = []
     if getattr(topology, "REPO_IN_CONTAINER", None):
@@ -66,7 +77,7 @@ def _run_gowave_cli(product: Any, args_cmd: str, *, check: bool = False, extra_e
         env_parts.append(f"{k}={shlex.quote(str(v))}")
     env_prefix = " ".join(env_parts)
     cmd = f"{env_prefix} bash {topology.REPO_IN_CONTAINER}/gowave-auto.sh {args_cmd}".strip()
-    proc = host.podman.exec_bash(host.target_name, cmd, check=check, timeout=180)
+    proc = host.podman.exec_bash(host.target_name, cmd, check=check, timeout=timeout)
     return proc.returncode, proc.stdout or "", proc.stderr or ""
 
 
@@ -581,6 +592,214 @@ def case_po_cascade_pair_neg(product: Any) -> Dict[str, Any]:
     evidence["po_squad_revoked_reapplied"] = True
     evidence["po_retired_routes_preserved"] = bool(post_state.get("cascadeRetiredRoutes"))
     return evidence
+
+
+def _install_probe_clients(product: Any, case_id: str) -> Dict[str, str]:
+    """Copy the pinned client engines from the client image into the Panel container."""
+    host = _host(product)
+    engine = host.engine_client()
+    panel = host.target_name
+    probe_dir = str(live_probe.DEFAULT_CLIENT_DIR)
+    host.podman.exec(panel, ["mkdir", "-p", probe_dir], check=True, timeout=30)
+    for name in ("xray", "mihomo"):
+        host.podman.copy(
+            f"{engine}:/usr/local/bin/{name}",
+            f"{panel}:{probe_dir}/{name}",
+            timeout=180,
+        )
+    host.podman.exec_bash(
+        panel,
+        f"chmod 0700 {shlex.quote(probe_dir)} && "
+        f"chmod 0755 {shlex.quote(probe_dir)}/xray {shlex.quote(probe_dir)}/mihomo",
+        check=True,
+        timeout=30,
+    )
+    proc = host.podman.exec(
+        panel,
+        ["sha256sum", f"{probe_dir}/xray", f"{probe_dir}/mihomo"],
+        check=True,
+        timeout=30,
+    )
+    observed: Dict[str, str] = {}
+    for line in (proc.stdout or "").splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            observed[Path(parts[1]).name] = parts[0]
+    arch = platform.machine().lower()
+    pins = live_probe.PINNED_CLIENT_SHA256.get(arch)
+    require(
+        case_id,
+        isinstance(pins, dict) and set(pins) == {"xray", "mihomo"},
+        f"no pinned probe client checksums for architecture {arch!r}",
+    )
+    require(
+        case_id,
+        observed == {"xray": pins["xray"], "mihomo": pins["mihomo"]},
+        f"copied Panel probe clients do not match the pinned checksums: {observed!r}",
+    )
+    return {"xray": observed["xray"], "mihomo": observed["mihomo"]}
+
+
+def case_po_cascade_direct_probe(product: Any) -> Dict[str, Any]:
+    """Fresh direct-Entry/direct-Exit Cascade must pass the real mandatory probe."""
+    host = _host(product)
+    for container_key, name, address, data_address, domains, prefix in (
+        (
+            "node2", "node-2", host.plan.second_node_ip, host.plan.data_second_node_ip,
+            [topology.NODE2_DOMAIN, topology.NODE2_REALITY_DOMAIN, topology.NODE2_VISION_DOMAIN],
+            "po-cascade-direct-node2-add",
+        ),
+        (
+            "node3", "node-3", host.plan.third_node_ip, host.plan.data_third_node_ip,
+            [topology.NODE3_DOMAIN, topology.NODE3_REALITY_DOMAIN, topology.NODE3_VISION_DOMAIN],
+            "po-cascade-direct-node3-add",
+        ),
+    ):
+        state = _panel_state(product)
+        if _node_by_uuid_or_name(state, name):
+            continue
+        host.start_cascade_node(
+            host.context.resource_name(container_key),
+            address,
+            data_address,
+            domains,
+        )
+        added = host.node_add(
+            name,
+            address=address,
+            node_domain=domains[0],
+            reality_domain=domains[1],
+            vision_domain=domains[2],
+            observe=False,
+            evidence_prefix=prefix,
+        )
+        require(PO_DIRECT_PROBE_CASE_ID, added.ok, f"{name} onboarding failed: {added.tail(2000)}")
+        wait_for_node_sync(product)
+
+    state = _panel_state(product)
+    entry_node = _node_by_uuid_or_name(state, "node-2")
+    exit_node = _node_by_uuid_or_name(state, "node-3")
+    require(PO_DIRECT_PROBE_CASE_ID, bool(entry_node), "node-2 is absent from state.json")
+    require(PO_DIRECT_PROBE_CASE_ID, bool(exit_node), "node-3 is absent from state.json")
+    entry_address = str(entry_node.get("address") or "")
+    exit_address = str(exit_node.get("address") or "")
+    require(
+        PO_DIRECT_PROBE_CASE_ID,
+        bool(entry_address and exit_address and entry_address != exit_address),
+        f"need two distinct node addresses, got {entry_address!r} and {exit_address!r}",
+    )
+    default_user_id = state.get("defaultUserId")
+    require(
+        PO_DIRECT_PROBE_CASE_ID,
+        type(default_user_id) is int and default_user_id > 0,
+        f"state.json has no valid defaultUserId: {default_user_id!r}",
+    )
+    if "direct-cas" in (state.get("cascades") or {}):
+        rc_pre, out_pre, err_pre = _run_gowave_cli(product, "cascade remove direct-cas --yes")
+        require(PO_DIRECT_PROBE_CASE_ID, rc_pre == 0, f"stale direct-cas removal failed: {out_pre}\n{err_pre}")
+        wait_for_node_sync(product)
+        state = _panel_state(product)
+
+    _install_probe_clients(product, PO_DIRECT_PROBE_CASE_ID)
+    expected = json.dumps({
+        "node-2": str(host.plan.data_second_node_ip),
+        "node-3": str(host.plan.data_third_node_ip),
+    }, sort_keys=True)
+    extra_env = {
+        "GOWAVE_PROBE_RECEIVER_HOST": str(host.plan.data_echo_ip),
+        "GOWAVE_PROBE_RECEIVER_TCP_PORT": str(topology.ECHO_HTTP_PORT),
+        "GOWAVE_PROBE_RECEIVER_UDP_PORT": str(topology.ECHO_UDP_PORT),
+        "GOWAVE_PROBE_EXPECTED_EGRESS": expected,
+        "GOWAVE_PROBE_PANEL_URL": f"https://{host.panel_domain}",
+        "GOWAVE_PROBE_CA_FILE": f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}",
+    }
+    evidence: Dict[str, Any] = {}
+    try:
+        rc_add, out_add, err_add = _run_gowave_cli(
+            product,
+            "cascade add --entry node-2 --exit node-3 --id direct-cas "
+            "--composition custom --direct-entry --direct-exit "
+            f"--default-user-id {default_user_id} --yes",
+            extra_env=extra_env,
+            timeout=600,
+        )
+        require(
+            PO_DIRECT_PROBE_CASE_ID,
+            rc_add == 0,
+            f"cascade add with real direct-entry probe failed (rc={rc_add}):\n{out_add[-4000:]}\n{err_add[-4000:]}",
+        )
+        wait_for_node_sync(product)
+        state = _panel_state(product)
+        cas = (state.get("cascades") or {}).get("direct-cas") or {}
+        require(PO_DIRECT_PROBE_CASE_ID, bool(cas), "direct-cas did not land in state.json")
+        refs = cas.get("direct_host_refs") if isinstance(cas.get("direct_host_refs"), dict) else {}
+        entry_records = list(refs.get("entry") or [])
+        exit_records = list(refs.get("exit") or [])
+        managed_records = list(cas.get("managed_host_uuids") or [])
+        require(
+            PO_DIRECT_PROBE_CASE_ID,
+            cas.get("composition") == "custom" and cas.get("direct_entry") is True and cas.get("direct_exit") is True,
+            f"unexpected Cascade composition record: {cas.get('composition')!r} "
+            f"direct_entry={cas.get('direct_entry')!r} direct_exit={cas.get('direct_exit')!r}",
+        )
+        require(
+            PO_DIRECT_PROBE_CASE_ID,
+            len(entry_records) == 6 and len(exit_records) == 6 and len(managed_records) == 5,
+            f"unexpected record counts: entry={len(entry_records)} exit={len(exit_records)} "
+            f"cascade={len(managed_records)}",
+        )
+        default_user = _user_record(product, "default-user")
+        short_uuid = str(default_user.get("shortUuid") or "")
+        require(PO_DIRECT_PROBE_CASE_ID, bool(short_uuid), f"default-user shortUuid unavailable: {default_user!r}")
+        raw_subscription = _fetch_sub_on_engine(
+            product,
+            f"https://{host.panel_domain}/api/sub/{short_uuid}/v2ray-json",
+            "v2rayNG/1.9.0",
+        )
+        subscription = json.loads(raw_subscription)
+        require(
+            PO_DIRECT_PROBE_CASE_ID,
+            isinstance(subscription, list),
+            f"default-user subscription is not a list: {type(subscription).__name__}",
+        )
+        st_hosts, hosts_body = _panel_api(product, "GET", "/api/hosts")
+        hosts = hosts_body.get("response") if isinstance(hosts_body, dict) else hosts_body
+        require(PO_DIRECT_PROBE_CASE_ID, st_hosts == 200 and isinstance(hosts, list), "Panel hosts read failed")
+        remark_by_uuid = {
+            str(item.get("uuid") or ""): str(item.get("remark") or "")
+            for item in hosts if isinstance(item, dict)
+        }
+        cascade_uuids = [*entry_records, *exit_records, *managed_records]
+        cascade_remarks = [remark_by_uuid.get(str(host_uuid), "") for host_uuid in cascade_uuids]
+        require(
+            PO_DIRECT_PROBE_CASE_ID,
+            len(cascade_uuids) == 17 and all(cascade_remarks) and len(set(cascade_remarks)) == 17,
+            f"Cascade references do not resolve to 17 distinct Host remarks: {cascade_remarks!r}",
+        )
+        served_remarks = [str(item.get("remarks") or "") for item in subscription if isinstance(item, dict)]
+        missing = [remark for remark in cascade_remarks if served_remarks.count(remark) != 1]
+        require(
+            PO_DIRECT_PROBE_CASE_ID,
+            not missing,
+            f"default-user subscription does not carry each selected record exactly once: {missing!r}",
+        )
+        evidence["po_direct_clients_sha256_match"] = True
+        evidence["po_direct_entry_records"] = len(entry_records)
+        evidence["po_direct_exit_records"] = len(exit_records)
+        evidence["po_direct_cascade_records"] = len(managed_records)
+        evidence["po_direct_selected_records_served"] = len(cascade_remarks)
+        evidence["po_direct_subscription_entries"] = len(subscription)
+        evidence["po_direct_add_rc"] = rc_add
+        return evidence
+    finally:
+        if "direct-cas" in (_panel_state(product).get("cascades") or {}):
+            rc_del, out_del, err_del = _run_gowave_cli(product, "cascade remove direct-cas --yes")
+            require(
+                PO_DIRECT_PROBE_CASE_ID,
+                rc_del == 0,
+                f"direct-cas cleanup failed: {out_del}\n{err_del}",
+            )
+            wait_for_node_sync(product)
 
 
 def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:

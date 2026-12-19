@@ -1189,6 +1189,13 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
     {
+        "id": "PO-CASCADE-DIRECT",
+        "requirement": "Real client data-plane verification",
+        "assertion": "On a standalone Panel deployment with two Vision-enabled remote nodes (`panel`, `node-2` Entry, `node-3` Exit), `cascade add --default-user-id --composition custom --direct-entry --direct-exit` with pinned xray and mihomo in the Panel container and the controlled receiver allowing both node addresses passes the mandatory live probe, delivering 6 direct Entry, 6 direct Exit and 5 Cascade records in the default-user subscription before clean removal.",
+        "topology": ["panel-only"],
+        "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
+    },
+    {
         "id": "PO-CASCADE-FANOUT",
         "requirement": "Real client data-plane verification",
         "assertion": "On a 4-server standalone Panel deployment (`panel`, `node-1`, `node-2`, `node-3`), 1 -> 2 fan-out delivers disambiguated routes to distinct Exit IPs (`data_node_ip` vs `data_third_node_ip`) and 2 -> 1 fan-in preserves the surviving link, traffic, and shared Exit Trunk service user when removing one of two inbound links.",

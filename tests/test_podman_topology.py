@@ -633,6 +633,7 @@ class TestPanelOnlyTopology(unittest.TestCase):
                 "MN-ADD-NODE-REFUSED",
                 "PO-CASCADE-PAIR", "PO-CASCADE-PAIR-NEG",
                 "PO-CASCADE-FANOUT", "PO-CASCADE-FANOUT-NEG",
+                "PO-CASCADE-DIRECT",
             ],
         )
         self.assertEqual({case.topology for case in suite}, {"panel-only"})
@@ -670,6 +671,7 @@ class TestPanelOnlyTopology(unittest.TestCase):
                 "PO-SQUAD", "PO-SQUAD-REFUSED", "MN-ADD-NODE-REFUSED",
                 "PO-CASCADE-PAIR", "PO-CASCADE-PAIR-NEG",
                 "PO-CASCADE-FANOUT", "PO-CASCADE-FANOUT-NEG",
+                "PO-CASCADE-DIRECT",
             ],
         )
         self.assertEqual(run_podman_e2e.TOPOLOGIES, ("aio", "multi-node", "panel-only"))

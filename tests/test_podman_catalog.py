@@ -593,7 +593,8 @@ class TestJustifiedExclusions(unittest.TestCase):
                 "DIST-RUNTIME", "DIST-RUNTIME-REFUSED",
                 # Standalone Panel 3- and 4-server Cascade cases run here too.
                 "PO-CASCADE-PAIR", "PO-CASCADE-PAIR-NEG",
-                "PO-CASCADE-FANOUT", "PO-CASCADE-FANOUT-NEG",
+                "PO-CASCADE-DIRECT", "PO-CASCADE-FANOUT",
+                "PO-CASCADE-FANOUT-NEG",
             },
         )
 
