@@ -84,7 +84,7 @@ sources:
   replacement: pending
 - path: tests/run_ci.py
   baseline:
-    sha256: 2311bdb64743c542d06e6cc53dd2469060ca642b835eaa4c7edd1423f14fbfe6
+    sha256: b8d4bb0e6e05d59e9778f7897c5aa75499b15538378736b8a55125c223146181
     checks: []
   promise: 'Опорный исполняемый компонент run_ci.py: Не требуется сохранять class-dispatch пяти старых suites. Нужные
     static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.'
@@ -92,9 +92,9 @@ sources:
   decision: remove-internal
   successor: Задачи 7.2; удалить dispatch после переключения CI; timeout→PASS запрет перенести в v2 runner 2.4.
     Нужные static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.
-  evidence: 'Требуется будущее доказательство: для tests/run_ci.py проверить отсутствие потерянного пользовательского
-    обязательства и ссылок на удаляемый внутренний механизм; сохранить принятый аудит/CLI или journey-преемник из
-    указанных задач и diff удаления. Само удаление и наличие ID не являются доказательством. Удаление пока не выполнено.'
+  evidence: 'Задача 4.3: из реестра удалены ссылки на удалённые TestPartialSuccessCase, TestWizardFlowCase, TestOnboardingOutcomes,
+    TestSelectiveRetry; python3 tests/run_ci.py --check-completeness — PASS (634 класса, 4810 методов). Реестр и
+    остальные наборы ещё подлежат удалению по 7.2, поэтому замена pending.'
   replacement: pending
 - path: tests/systemd/boot.sh
   baseline:
@@ -156,7 +156,7 @@ sources:
   replacement: pending
 - path: tests/test_api_client.py
   baseline:
-    sha256: 0545644fde6e1c5d12a06f9738bd832c1c259cfc5825306b01d50fd5d9425ed6
+    sha256: 2180627a9ea6eee2d9bb1654a385ce6bdcea7465cf1de3c28373dd084ea30d57
     checks:
     - TestAPIClient.test_a_name_held_by_another_address_is_refused_without_a_patch
     - TestAPIClient.test_an_explicit_uuid_retries_the_node_without_looking_it_up_by_name
@@ -167,7 +167,6 @@ sources:
     - TestAPIClient.test_compile_config_profile
     - TestAPIClient.test_empty_applying_journal_requires_manual_rollback
     - TestAPIClient.test_empty_prepared_journal_rolls_back_without_api_login
-    - TestAPIClient.test_full_api_provisioning_flow
     - TestAPIClient.test_get_network_failure_is_retried
     - TestAPIClient.test_http_error_message_does_not_echo_response_body
     - TestAPIClient.test_list_nodes_reads_the_panels_inventory
@@ -179,8 +178,6 @@ sources:
     - TestAPIClient.test_node_add_rollback_does_not_report_success_when_local_state_is_corrupt
     - TestAPIClient.test_node_add_rollback_recovers_from_valid_atomic_state_temp_file
     - TestAPIClient.test_node_change_is_written
-    - TestAPIClient.test_optional_vision_provisioning_flow
-    - TestAPIClient.test_panel_discovers_local_and_remote_nodes
     - TestAPIClient.test_parse_core_version
     - TestAPIClient.test_pending_create_is_journaled_before_api_post
     - TestAPIClient.test_post_401_reauthenticates_once_then_retries_request
@@ -279,16 +276,18 @@ sources:
   promise: 'Исходные проверки test_api_client.py: Bootstrap/login, профили и входы, Host labels/country, повторная
     identity, группы и смена домена согласованы.  Исключения: Исключения TestServerRoutingCatalog, TestServerRoutingCompiler,
     TestServerRoutingState: отдельная маршрутизация 5.3, не API bootstrap.'
-  substitution: MockGoWaveServer отвечает вместо Панели.
+  substitution: MockGoWaveServer остаётся для rollback/journal/idempotency/hybrid-проверок; API bootstrap/provisioning-проверки
+    удалены в 4.3.
   decision: journey
   successor: 'Задачи 4.1–4.2, 6.1; AIO-AUTH, AIO-CLIENT, PO-API, PO-SQUAD, MN-NODE-NAME, MN-DUP-ADD, AIO-IDEMPOTENT,
     AIO-DOMAIN-CHANGE.  Исключения/границы: Исключения TestServerRoutingCatalog, TestServerRoutingCompiler, TestServerRoutingState:
     отдельная маршрутизация 5.3, не API bootstrap.'
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_api_client.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Bootstrap/login,
-    профили и входы, Host labels/country, повторная identity, группы и смена домена согласованы». Требуемый прогон
-    ещё не выполнен; существующий ID и этот перечень не evidence замены.'
+  evidence: 'Задача 4.3: удалены mock-server проверки test_full_api_provisioning_flow, test_optional_vision_provisioning_flow,
+    test_panel_discovers_local_and_remote_nodes. Их обязанности подтверждены настоящими AIO-INSTALL, AIO-AUTH, AIO-CLIENT,
+    SUB-SERVED, SUB-UA-ABSENT, SUB-UA-BLANK, SUB-COMPAT, SUB-EDGE, SUB-EDGE-BAD (result v2 podman-aio-20261219T201552-92cd9351,
+    PASS, Debian 13; product 23bcd54, runtime sha256 ddd93ec4…, harness c026a09) и PO-INSTALL, PO-API, PO-SQUAD
+    (podman-panel-only-20261219T202639-9d292d93 PASS и podman-panel-only-20261219T130701-8e6c9d0b PASS). Оставшиеся
+    mock-server rollback/journal/idempotency/hybrid проверки ждут 6.1/7.1.'
   replacement: pending
 - path: tests/test_apt_updates.py
   baseline:
@@ -1147,28 +1146,24 @@ sources:
   replacement: pending
 - path: tests/test_integration.py
   baseline:
-    sha256: 683691e47ed5b0d2a301aefd66dee79cf244ea15be5c919cac15d1f9c006f366
+    sha256: f6a9c0b9f32035ccfb3d4602446a9340a270f573b884d16aa951c1881e671117
     checks:
     - TestIntegration.test_concurrent_sqlite_writes_during_backup
-    - TestIntegration.test_gowave_api_admin_bootstrap_and_login
-    - TestIntegration.test_host_entity_creation_with_readback
     - TestIntegration.test_mtls_handshake_mock
-    - TestIntegration.test_one_created_host_is_exactly_one_host
-    - TestIntegration.test_single_unified_profile_and_inbound_linking
-    - TestIntegration.test_user_provisioning_with_squad_assignment
   promise: 'Исходные проверки test_integration.py: Admin/profile/Host/user и mTLS работают на установленной Панели.  Исключения:
     Исключение test_concurrent_sqlite_writes_during_backup: настоящая конкурентная SQLite; сохранить механизм в
     backup истории 6.2. test_mtls_handshake_mock заменить независимым TLS наблюдением.'
-  substitution: MockGoWaveServer; test_mtls_handshake_mock не является TLS доказательством.
+  substitution: MockGoWaveServer и пять API-проверок удалены в 4.3; test_mtls_handshake_mock остаётся до независимого
+    TLS наблюдения 6.3.
   decision: journey
   successor: 'Задачи 4.1, 4.3, 6.2–6.3; AIO-AUTH, PO-API, MTLS-01..08 и настоящий SQLite backup.  Исключения/границы:
     Исключение test_concurrent_sqlite_writes_during_backup: настоящая конкурентная SQLite; сохранить механизм в
     backup истории 6.2. test_mtls_handshake_mock заменить независимым TLS наблюдением.'
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_integration.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «Admin/profile/Host/user и mTLS работают на установленной Панели». Требуемый прогон ещё не выполнен;
-    существующий ID и этот перечень не evidence замены.'
+  evidence: 'Задача 4.3: MockGoWaveServer и проверки admin bootstrap/login, unified profile/inbound, Host, one-host,
+    user/squad удалены; заменены настоящими AIO-INSTALL, AIO-AUTH, AIO-CLIENT, SUB-* (result v2 podman-aio-20261219T201552-92cd9351
+    PASS) и PO-INSTALL, PO-API, PO-SQUAD (result v2 podman-panel-only-20261219T202639-9d292d93 PASS) на Debian 13;
+    product 23bcd54, runtime sha256 ddd93ec4…, harness c026a09. Реальные test_concurrent_sqlite_writes_during_backup
+    и test_mtls_handshake_mock сохранены без подмен; их замены ждут 6.2/6.3.'
   replacement: pending
 - path: tests/test_live_vps_advisories.py
   baseline:
@@ -3830,7 +3825,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_multi_node.py
   baseline:
-    sha256: 0a43a1f56e06e64c349eefacf6a3d30df269cd28a3261455bc2a0e29d324e045
+    sha256: ea966450aeac3b7f72f03a95bd5e875081866bde0436914ba5a1d78f23a61264
     checks:
     - TestAcme80Case.test_a_challenge_that_answers_with_a_redirect_is_rejected
     - TestAcme80Case.test_a_failed_domain_change_fails_the_case
@@ -4367,16 +4362,16 @@ sources:
     - TestVisionRouteCase.test_the_panels_absence_cannot_satisfy_the_nodes_contour
   promise: 'Исходные проверки test_podman_multi_node.py: SSH deployment, wizard partial success и selective retry
     сохраняют UUID/identity. '
-  substitution: Тест FakePodman/StubHost; wizard_flow_script подменяет resolver/scan/onboard, resume переписывает
-    machine-id.
+  substitution: Тест FakePodman/StubHost; resume переписывает machine-id; MN-ADD-NODE-REFUSED использует aio.add_node_refusal_script
+    (заменить 6.3).
   decision: journey
   successor: 'Задачи 2.2, 4.2, 6.1; MN-INSTALL, MN-WIZARD-FLOW, MN-PARTIAL-SUCCESS, MN-NODE-RESUME, MN-RESUME-IDENTITY,
     MN-COMPOSED-MIXED. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_podman_multi_node.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «SSH deployment, wizard partial success и selective retry сохраняют UUID/identity». Требуемый прогон
-    ещё не выполнен; существующий ID и этот перечень не evidence замены.'
+  evidence: 'Задача 4.2/4.3: TestPartialSuccessCase и TestWizardFlowCase удалены вместе с wizard_flow_script и partial_success_script;
+    заменены настоящими MN-PARTIAL-SUCCESS (result v2 podman-multi-node-20261219T184248-af0ec9bb PASS) и MN-WIZARD-FLOW
+    (result v2 podman-multi-node-20261219T192745-863a3953 PASS) на Debian 13; product 23bcd54, runtime sha256 ddd93ec4…,
+    harness f38331a; tests.test_podman_multi_node — 533 PASS. Оставшиеся FakePodman/StubHost и resume-подмены ждут
+    6.1/6.3/7.1.'
   replacement: pending
 - path: tests/test_podman_mutation_baseline.py
   baseline:
@@ -6629,22 +6624,22 @@ sources:
   replacement: pending
 - path: tests/test_services.py
   baseline:
-    sha256: 22cf71b4429c09b6acd7b9f1ac3f743ceed3dc8d1df090169dc365932e2782e8
+    sha256: 3e1f3db5696b8aadb27513852d737e8b2539dfefcd851279b2d52c9c95395dcf
     checks:
     - TestServices.test_euid_separation
     - TestServices.test_ssrf_outbound_routing_rules
-    - TestServices.test_subscription_user_agent_positive_and_negative
-    - TestServices.test_userland_tcp_and_websocket_upgrade_simulation
     - TestServices.test_xray_template_proxy_protocol_isolation
   promise: 'Исходные проверки test_services.py: Подписка выдаётся/отвергается по UA и пригодна JSON/YAML клиентам. '
-  substitution: MockSubscriptionServer сам реализует контракт, хотя socket/HTTP настоящие.
+  substitution: MockSubscriptionServer и fake WebSocket simulation удалены в 4.3; оставшиеся проверки — статические
+    шаблоны, SSRF-маршруты и EUID без подмен.
   decision: journey
-  successor: 'Задачи 4.1, 4.3; SUB-SERVED, SUB-UA-ABSENT, SUB-UA-BLANK, SUB-COMPAT, SUB-EDGE, SUB-EDGE-BAD. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_services.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Подписка
-    выдаётся/отвергается по UA и пригодна JSON/YAML клиентам». Требуемый прогон ещё не выполнен; существующий ID
-    и этот перечень не evidence замены.'
+  successor: Задачи 4.1, 4.3; SUB-SERVED, SUB-UA-ABSENT, SUB-UA-BLANK, SUB-COMPAT, SUB-EDGE, SUB-EDGE-BAD; статические
+    проверки сохранены.
+  evidence: 'Задача 4.3: MockSubscriptionServer, test_subscription_user_agent_positive_and_negative и test_userland_tcp_and_websocket_upgrade_simulation
+    удалены; подписочная обязанность подтверждена настоящими SUB-SERVED, SUB-UA-ABSENT, SUB-UA-BLANK, SUB-COMPAT,
+    SUB-EDGE, SUB-EDGE-BAD (result v2 podman-aio-20261219T201552-92cd9351 PASS, Debian 13; product 23bcd54, runtime
+    sha256 ddd93ec4…, harness c026a09). Оставшиеся test_euid_separation, test_xray_template_proxy_protocol_isolation,
+    test_ssrf_outbound_routing_rules сохранены без подмен.'
   replacement: pending
 - path: tests/test_spec_statements.py
   baseline:
@@ -6969,7 +6964,7 @@ sources:
   replacement: pending
 - path: tests/test_wizard.py
   baseline:
-    sha256: 2ecc73bbae7bd97443c89da1b253e2234ab816fe92102b3865062210c427fb84
+    sha256: 9cd5f51eae826cb30fa28548e17920673caf3e99aec75cf42ddfc730de94067a
     checks:
     - TestCertificateBudget.test_the_count_formula_sits_on_each_boundary
     - TestCertificateBudget.test_the_four_ceilings_match_the_published_table
@@ -7063,21 +7058,6 @@ sources:
     - TestNodeRegistrationReadback.test_an_unreadable_inventory_disproves_nothing
     - TestNodeRegistrationReadback.test_the_panel_name_comparison_ignores_case
     - TestNodeRegistrationReadback.test_the_same_name_at_another_address_reports_the_held_identity
-    - TestOnboardingOutcomes.test_a_callee_tracking_its_own_scratch_keeps_the_failure_reason
-    - TestOnboardingOutcomes.test_a_declined_retry_keeps_the_partial_code
-    - TestOnboardingOutcomes.test_a_failed_result_write_keeps_the_old_summary_and_stops_retry
-    - TestOnboardingOutcomes.test_a_held_node_is_reported_and_never_offered_for_retry
-    - TestOnboardingOutcomes.test_a_name_the_panel_holds_at_another_address_names_that_address
-    - TestOnboardingOutcomes.test_a_panel_that_does_not_list_the_node_fails_it_at_the_verify_step
-    - TestOnboardingOutcomes.test_a_partial_success_exits_two_and_offers_the_failed_node_alone
-    - TestOnboardingOutcomes.test_a_registered_node_whose_cleanup_failed_is_not_registered_twice
-    - TestOnboardingOutcomes.test_a_retry_that_repairs_every_node_ends_the_run_clean
-    - TestOnboardingOutcomes.test_a_stop_answer_ends_the_run_and_onboards_no_later_node
-    - TestOnboardingOutcomes.test_an_unreadable_panel_leaves_the_run_nonzero_but_not_failed
-    - TestOnboardingOutcomes.test_every_node_failing_is_partial_and_still_offers_the_batch
-    - TestOnboardingOutcomes.test_every_node_succeeding_exits_zero_without_a_retry_offer
-    - TestOnboardingOutcomes.test_results_are_private_and_persisted_before_rendering
-    - TestOnboardingOutcomes.test_the_scratch_directory_never_widens_to_its_parent
     - TestPanelApiVerification.test_a_health_response_without_usable_credentials_refuses_onboarding
     - TestPanelApiVerification.test_a_registration_the_panel_does_not_confirm_is_reported_as_a_failure
     - TestPanelApiVerification.test_a_skipped_address_registers_nothing_and_does_not_fail
@@ -7187,16 +7167,6 @@ sources:
     - TestSSHReachability.test_ssh_no_nodes_skips_check
     - TestSSHReachability.test_ssh_reachable_all_nodes_ok
     - TestSSHReachability.test_ssh_unreachable_one_node_fails
-    - TestSelectiveRetry.test_a_confirmed_retry_reruns_only_that_node_and_reports_its_new_state
-    - TestSelectiveRetry.test_a_held_node_is_never_offered_even_though_it_is_not_verified
-    - TestSelectiveRetry.test_a_node_no_record_answered_for_is_refused_without_rerunning
-    - TestSelectiveRetry.test_a_pre_mutation_failure_retries_without_a_machine
-    - TestSelectiveRetry.test_a_retry_is_confirmed_before_it_reruns
-    - TestSelectiveRetry.test_a_retry_that_fails_again_keeps_its_row_failed
-    - TestSelectiveRetry.test_an_unconfirmed_machine_blocks_a_mutating_retry
-    - TestSelectiveRetry.test_only_the_failed_node_is_offered_and_skipping_touches_nothing
-    - TestSelectiveRetry.test_the_inspection_answers_retryable_only_when_a_record_answered
-    - TestSelectiveRetry.test_the_menu_after_a_retry_names_only_the_nodes_still_failed
     - TestVariantMenu.test_each_scheme_names_where_the_panel_and_the_nodes_run
     - TestVariantMenu.test_enter_selects_no_scheme_and_repeats_the_question
     - TestVariantMenu.test_the_guide_names_every_menu_action_and_the_recommendation
@@ -7233,16 +7203,16 @@ sources:
   promise: 'Исходные проверки test_wizard.py: Review/EOF/local node/partial success/selective retry/identity/fingerprint
     работают через терминал.  Исключения: I18n/help/docs выделить в audit 1.2/7.3; внутренние call count/order удалить
     после независимого итогового наблюдения, а не создавать историю о вызове функции.'
-  substitution: Фиктивный GoWaveClient, resolver/onboard substitutes, sourced functions/FORCE.
+  substitution: Фиктивный GoWaveClient, resolver/onboard substitutes, sourced functions/FORCE; TestOnboardingOutcomes
+    и TestSelectiveRetry удалены в 4.3.
   decision: journey
   successor: 'Задачи 2.2, 4.1–4.2, 6.1; MN-WIZARD-FLOW, MN-PARTIAL-SUCCESS, MN-COMPOSED-MIXED, MN-NODE-RESUME, MN-RESUME-IDENTITY.  Исключения/границы:
     I18n/help/docs выделить в audit 1.2/7.3; внутренние call count/order удалить после независимого итогового наблюдения,
     а не создавать историю о вызове функции.'
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_wizard.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «Review/EOF/local
-    node/partial success/selective retry/identity/fingerprint работают через терминал». Требуемый прогон ещё не
-    выполнен; существующий ID и этот перечень не evidence замены.'
+  evidence: 'Задача 4.3: TestOnboardingOutcomes и TestSelectiveRetry (mock partial success/selective retry) удалены;
+    заменены настоящими MN-PARTIAL-SUCCESS (result v2 podman-multi-node-20261219T184248-af0ec9bb PASS) и MN-WIZARD-FLOW
+    (result v2 podman-multi-node-20261219T192745-863a3953 PASS) на Debian 13; product 23bcd54, runtime sha256 ddd93ec4…,
+    harness f38331a. Остальные mock-проверки resume/identity/collect-plan ждут 6.1/7.1.'
   replacement: pending
 - path: tools/podman_e2e/result_v2.py
   promise: Ожидаемый запуск строится до историй независимо от результата, а result/v2 содержит обязательные поля, кандидата,
@@ -8432,26 +8402,22 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/multi_node.py
   baseline:
-    sha256: c3ba0131d70b3ef007dccf72b9557534505fa4d36570bdf463067400c4ee11f5
+    sha256: 1c6bf2d9603bc392699097fc1b0907d4162272560720a9aed8f172eaa7376d8a
     checks: []
   promise: 'Реализация tools/podman_e2e/multi_node.py: SSH deployment, wizard partial success и selective retry
-    сохраняют UUID/identity.  Исключения: wizard_flow_script source installer, resolver exit 0, ssh_bootstrap_scan
-    local key, ssh_bootstrap_onboard_one печатает PHASE/NODE-IDENTITY с UUID уже зарегистрированной ноды; partial-success
-    также заменяет hop; resume переписывает machine-id. В MN-WIZARD-FLOW/MN-PARTIAL-SUCCESS/MN-NODE-RESUME/MN-RESUME-IDENTITY
-    сравнить реальные UUID до/после и повторить только реально проваленную цель.'
-  substitution: Тест FakePodman/StubHost; wizard_flow_script подменяет resolver/scan/onboard, resume переписывает
-    machine-id.
+    сохраняют UUID/identity.  Исключения: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует aio.add_node_refusal_script
+    с detect_local_panel/cmd_node (заменить 6.3).'
+  substitution: Тест FakePodman/StubHost; resume переписывает machine-id; MN-ADD-NODE-REFUSED использует add_node_refusal_script
+    (detect_local_panel/cmd_node).
   decision: journey
-  successor: 'Задачи 2.2, 4.2, 6.1; MN-INSTALL, MN-WIZARD-FLOW, MN-PARTIAL-SUCCESS, MN-NODE-RESUME, MN-RESUME-IDENTITY,
-    MN-COMPOSED-MIXED.  Исключения/границы: wizard_flow_script source installer, resolver exit 0, ssh_bootstrap_scan
-    local key, ssh_bootstrap_onboard_one печатает PHASE/NODE-IDENTITY с UUID уже зарегистрированной ноды; partial-success
-    также заменяет hop; resume переписывает machine-id. В MN-WIZARD-FLOW/MN-PARTIAL-SUCCESS/MN-NODE-RESUME/MN-RESUME-IDENTITY
-    сравнить реальные UUID до/после и повторить только реально проваленную цель.'
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/multi_node.py через
-    неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «SSH deployment, wizard partial success и selective retry сохраняют UUID/identity». Требуемый прогон
-    ещё не выполнен; существующий ID и этот перечень не evidence замены.'
+  successor: 'Задачи 2.2, 4.2, 6.1, 6.3; MN-INSTALL, MN-WIZARD-FLOW, MN-PARTIAL-SUCCESS, MN-NODE-RESUME, MN-RESUME-IDENTITY,
+    MN-COMPOSED-MIXED.  Исключения/границы: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует add_node_refusal_script
+    (заменить 6.3).'
+  evidence: 'Задача 4.2/4.3: wizard_flow_script и partial_success_script удалены; настоящие MN-PARTIAL-SUCCESS (result
+    v2 podman-multi-node-20261219T184248-af0ec9bb PASS) и MN-WIZARD-FLOW (result v2 podman-multi-node-20261219T192745-863a3953
+    PASS) на Debian 13; product 23bcd54, runtime sha256 ddd93ec4…, harness f38331a. MN-NODE-RESUME, MN-RESUME-IDENTITY,
+    MN-COMPOSED-MIXED прошли в полном v2 прогоне podman-multi-node-20261219T125635-f698fa72 (152/152 PASS, e5a8cf2).
+    Оставшиеся resume/FakePodman/add_node_refusal_script ждут 6.1/6.3/7.1.'
   replacement: pending
 - path: tools/podman_e2e/mutation_baseline.py
   baseline:

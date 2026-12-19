@@ -636,10 +636,9 @@ else:
 PY
 """
 
-# The two wizard-orchestration cases below run no Node deployment: one stubs
-# the SSH onboarding at that boundary and the other points the flow at an
-# address nothing answers on. The ceiling is a hang guard, not a deployment
-# budget, so it stays far below the `node add` allowance.
+# The add-node refusal case below runs no Node deployment: it stops before
+# any remote mutation. The ceiling is a hang guard, not a deployment budget,
+# so it stays far below the `node add` allowance.
 WIZARD_OFFLINE_TIMEOUT_SECONDS = 300
 
 NODE_PORT = 3002
