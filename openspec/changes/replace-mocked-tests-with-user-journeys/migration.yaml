@@ -84,7 +84,7 @@ sources:
   replacement: pending
 - path: tests/run_ci.py
   baseline:
-    sha256: b8d4bb0e6e05d59e9778f7897c5aa75499b15538378736b8a55125c223146181
+    sha256: 8fb9a4c87d30daf76f243f51965dd1e201e097711b46e888f7ab2043b01232d7
     checks: []
   promise: 'Опорный исполняемый компонент run_ci.py: Не требуется сохранять class-dispatch пяти старых suites. Нужные
     static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.'
@@ -92,9 +92,10 @@ sources:
   decision: remove-internal
   successor: Задачи 7.2; удалить dispatch после переключения CI; timeout→PASS запрет перенести в v2 runner 2.4.
     Нужные static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.
-  evidence: 'Задача 4.3: из реестра удалены ссылки на удалённые TestPartialSuccessCase, TestWizardFlowCase, TestOnboardingOutcomes,
-    TestSelectiveRetry; python3 tests/run_ci.py --check-completeness — PASS (634 класса, 4810 методов). Реестр и
-    остальные наборы ещё подлежат удалению по 7.2, поэтому замена pending.'
+  evidence: 'Задача 4.3/5.2: из реестра удалены ссылки на удалённые TestPartialSuccessCase, TestWizardFlowCase,
+    TestOnboardingOutcomes, TestSelectiveRetry, TestCascadeTrunkServiceIdentity, TestCascadeLabelsAndComposition;
+    python3 tests/run_ci.py --check-completeness — PASS (632 класса, 4798 тестов; integration 163, services 3, root
+    78, systemd 18). Реестр и остальные наборы ещё подлежат удалению по 7.2, поэтому замена pending.'
   replacement: pending
 - path: tests/systemd/boot.sh
   baseline:
@@ -419,7 +420,7 @@ sources:
   replacement: pending
 - path: tests/test_cascade.py
   baseline:
-    sha256: b780ff75d8adffd2bef9de2291af86092bdf24b498d29262a0b461553fc8b817
+    sha256: deeb069bf172a2a48748a48fafe34175f25a3b44bf45fb1c82cd2aa82e0c0c17
     checks:
     - TestCascadeCompilerAndCoreRules.test_compiler_and_core_outcomes_with_absent_or_invalid_xray_path
     - TestCascadeCompilerAndCoreRules.test_multi_cascade_ru_policy_direct_uuid_preservation_and_fail_closed_validation
@@ -428,10 +429,8 @@ sources:
     - TestCascadeGeodataAndSniffing.test_compiled_entry_enables_route_only_without_mutating_assets
     - TestCascadeGeodataAndSniffing.test_reuses_server_routing_geodata_and_blocks_trunk_ads
     - TestCascadeHostOwnershipAndReconciliation.test_4tuple_ownership_multiple_routes_per_inbound_exact_tags_and_reconcile
-    - TestCascadeLabelsAndComposition.test_labels_disambiguation_allocator_and_composition_matrix
     - TestCascadeStateSchema.test_rejects_graph_violations_loopback_route_range_and_secrets
     - TestCascadeStateSchema.test_valid_mxn_state_and_atomic_write_roundtrip
-    - TestCascadeTrunkServiceIdentity.test_provision_refuses_unmanaged_collisions_and_refcounts_exit_deletion
   promise: 'Исходные проверки test_cascade.py: User и route ID проверяются вместе; retired/unknown labels не открывают
     путь, состав и service identity корректны.  Исключения: Настоящие Xray parser/runtime проверки сохранить; compiler
     output не независимая ожидаемая матрица. Первоначальные default-user права проверять отдельно по 3.1/3.2.'
@@ -440,15 +439,16 @@ sources:
   successor: 'Задачи 3.1, 5.1–5.2, 5.4; PO-CASCADE-PAIR, PO-CASCADE-PAIR-NEG, PO-CASCADE-FANOUT, PO-CASCADE-FANOUT-NEG,
     MN-CASCADE-2SERVER, MN-CASCADE-2SERVER-NEG.  Исключения/границы: Настоящие Xray parser/runtime проверки сохранить;
     compiler output не независимая ожидаемая матрица. Первоначальные default-user права проверять отдельно по 3.1/3.2.'
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_cascade.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «User и route
-    ID проверяются вместе; retired/unknown labels не открывают путь, состав и service identity корректны». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
+  evidence: 'Result v2 podman-panel-only-20261219T231651-3e46e741 (PASS, 1481 с, Debian 13; product 23bcd54, runtime
+    sha256 ddd93ec4…, harness eb6ac70): PO-INSTALL, PO-SQUAD, PO-CASCADE-PAIR, PO-CASCADE-PAIR-NEG, PO-CASCADE-FANOUT,
+    PO-CASCADE-FANOUT-NEG — PASS. 5.2: удалены TestCascadeTrunkServiceIdentity и TestCascadeLabelsAndComposition
+    (mock service identity и labels/composition), заменены настоящими PO-CASCADE-PAIR/PAIR-NEG/FANOUT/FANOUT-NEG
+    и MN-CASCADE-2SERVER. Реальные TestCascadeCoreXrayValidation сохранены; TestCascadeCompilerAndCoreRules/TestCascadeHostOwnership
+    ждут 5.4/6.x/7.1.'
   replacement: pending
 - path: tests/test_cascade_lifecycle.py
   baseline:
-    sha256: 0932bf9c1a4c82031bbb7bb767b8631746a5a81a4e2504a32bea74322f871bdf
+    sha256: 04b798debaca76fd165990ea959e7a429941bc4f40999861303f61f84d9b212e
     checks:
     - TestCascadeCLI.test_parser_default_user_id_is_strict_positive_decimal_and_exclusive_with_squad
     - TestCascadeCLI.test_parser_rejects_ssh_and_bypass_flags_and_accepts_independent_custom
@@ -459,37 +459,28 @@ sources:
     - TestCascadeRecovery.test_cascade_journal_ops_validation_and_multiside_rollback
     - TestCascadeTransactions.test_add_reapply_status_drift_revocation_and_refcounted_remove_plus_fault_rollback
     - TestCascadeTransactions.test_default_user_add_refuses_before_mutation_when_probe_preflight_is_unavailable
-    - TestCascadeTransactions.test_default_user_grant_preserves_direct_paths_and_keeps_trunk_out_of_client_rules
-    - TestCascadeTransactions.test_default_user_invalid_or_ambiguous_id_refuses_before_mutation
     - TestCascadeTransactions.test_expected_egress_accepts_scalar_and_exit_only_without_direct_entry
     - TestCascadeTransactions.test_expected_egress_json_resolves_both_nodes_and_domains
     - TestCascadeTransactions.test_expected_egress_rejects_empty_or_whitespace_values_naming_the_side
     - TestCascadeTransactions.test_list_users_walks_pages_and_refuses_incomplete_or_duplicate
     - TestCascadeTransactions.test_mandatory_probe_failure_compensates_and_distinguishes_route_from_unavailable
-    - TestCascadeTransactions.test_membership_fixture_confirmed_contradictory_and_mixed
     - TestCascadeTransactions.test_missing_entry_egress_refuses_before_mutation_with_real_preflight
-    - TestCascadeTransactions.test_mixed_trunk_and_client_roles_refuse_before_mutation
-    - TestCascadeTransactions.test_negative_label_delivery_is_route_failure_at_foreign_source
-    - TestCascadeTransactions.test_post_grant_role_conflict_compensates_operation
     - TestCascadeTransactions.test_probe_context_carries_both_sides_for_local_and_remote_entry
     - TestCascadeTransactions.test_production_probe_checks_each_side_against_its_own_egress
-    - TestCascadeTransactions.test_production_probe_hy2_needs_marked_udp_payload_not_just_quic
     - TestCascadeTransactions.test_production_probe_rejects_empty_selected_direct_side
-    - TestCascadeTransactions.test_production_probe_requires_positive_delivery_trunk_growth_and_rejects_negative_delivery
-    - TestCascadeTransactions.test_production_probe_uses_foreign_cascade_label_when_user_lacks_its_group
     - TestCascadeTransactions.test_rules_without_string_user_list_are_never_emitted
     - TestCascadeTransactions.test_run_xray_probe_compares_tcp_and_udp_with_the_side_address
-    - TestCascadeTransactions.test_status_separates_empty_membership_drift_and_unknown
   promise: 'Исходные проверки test_cascade_lifecycle.py: UUID, профиль и служебный пользователь восстанавливаются
     при ошибке каскадной транзакции. '
   substitution: _FullPanelFake и подготовленные store/rollback состояния.
   decision: journey
   successor: 'Задачи 5.1–5.2, 6.1–6.2; административная история каскада и реальное восстановление. '
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tests/test_cascade_lifecycle.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «UUID, профиль и служебный пользователь восстанавливаются при ошибке каскадной транзакции». Требуемый
-    прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
+  evidence: 'Result v2 podman-panel-only-20261219T231651-3e46e741 (PASS, 1481 с, Debian 13; product 23bcd54, runtime
+    sha256 ddd93ec4…, harness eb6ac70): PO-INSTALL, PO-SQUAD, PO-CASCADE-PAIR, PO-CASCADE-PAIR-NEG, PO-CASCADE-FANOUT,
+    PO-CASCADE-FANOUT-NEG — PASS. 5.2: удалены десять mock-тестов прав/ролей/меток/пробы (_FullPanelFake): default-user
+    grant/direct paths, invalid/ambiguous id, mixed trunk/client roles, post-grant compensation, membership drift,
+    foreign label delivery, production probe positive/negative, foreign cascade label и HY2 marked UDP; заменены
+    настоящими PO-CASCADE-PAIR/PAIR-NEG/FANOUT/FANOUT-NEG. Транзакции/rollback/lifecycle guards ждут 6.1–6.2/7.1.'
   replacement: pending
 - path: tests/test_cascade_wizard_backup.py
   baseline:
@@ -7909,7 +7900,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: c1ad419c8f73a6fc496be1fdcddda62269a2775c4caeddc7a6e7809c5643fb15
+    sha256: f44a4759e6dbf322d22f29ceacb07081016dbc40d1ecf0a91fd73dc9ef48d0a4
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels
     не открывают путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user
@@ -7926,11 +7917,14 @@ sources:
     в PO-CASCADE-PAIR/PAIR-NEG, PO-CASCADE-FANOUT/FANOUT-NEG, MN-CASCADE-2SERVER/2SERVER-NEG, CAS-01..03 по 5.1–5.2.
     Отдельно 3.1 default-user без назначения прав и 3.2 чувствительность без разрешения; существующий ID не доказательство
     замены.'
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/cascade_e2e.py
-    через неизменённую пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime
-    SHA-256, независимыми before/after либо receiver/host/process наблюдениями и отрицательным контролем именно
-    обязанности «User и route ID проверяются вместе; retired/unknown labels не открывают путь, состав и service
-    identity корректны». Требуемый прогон ещё не выполнен; существующий ID и этот перечень не evidence замены.'
+  evidence: 'Result v2 podman-panel-only-20261219T231651-3e46e741 (PASS, 1481 с, Debian 13; product 23bcd54, runtime
+    sha256 ddd93ec4…, harness eb6ac70): PO-INSTALL, PO-SQUAD, PO-CASCADE-PAIR, PO-CASCADE-PAIR-NEG, PO-CASCADE-FANOUT,
+    PO-CASCADE-FANOUT-NEG — PASS. 5.2: настоящая Панель подтвердила исключение служебного пользователя из клиентской
+    группы, отзыв групп и отсутствие каскадных записей в свежей подписке, блокировку кэшированной попытки без событий
+    у получателя на фоне зафиксированного прямого положительного контроля, блокировку чужих/отозванных vlessRouteId
+    без событий у получателя между положительными контролями, суммарную квоту с блокировкой без событий у получателя
+    и открытую QUIC-сессию Hysteria2, продолжившую доставку маркера (confirmed получателем) при заблокированной
+    новой HY2-сессии. Оставшиеся части 5.4 и 3.1/3.2 остаются pending.'
   replacement: pending
 - path: tools/podman_e2e/cascade_probe.py
   baseline:
@@ -7949,7 +7943,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: 87cc2fa48e3c2a0548832fe85fe1c391d5e8f3a4735319f8c9d9dfe06224233a
+    sha256: b796aa962cf84481eca52e6eb5617e0c0782347d06ce220968d285e2c8878a6d
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup
     registry полны. '

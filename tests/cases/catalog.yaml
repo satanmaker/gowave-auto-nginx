@@ -11881,9 +11881,13 @@ cases:
   assertion: On a 3-server standalone Panel deployment (`panel` + `node-1` Exit + `node-2` Entry), a single
     Entry -> Exit Cascade provisions pure-API over all 5 transports, verifies `cascade+direct-exit`, preserves
     direct `TROJAN-GRPC`, proves Exit IP egress and separate HY2 QUIC vs destination UDP/443 marker delivery
-    on Xray and Mihomo, and confirms combined direct+cascade quota triggers `LIMITED` without Trunk double-charge
-    alongside an independent open-QUIC observation window.
-  assertion_sha256: ee6b22b53f83281c0c45136e6c9f0dccd999d29a24867c98cb37d4eb3eb84ea0
+    on Xray and Mihomo, and confirms combined direct+cascade quota triggers `LIMITED` without Trunk double-charge.
+    The real Panel confirms the Trunk service user holds only its service squad and is absent from the
+    client squad whose members are exactly the two client users. Receiver diagnostics record none of the
+    blocked fresh direct/cascade attempts after `LIMITED` while a direct positive control still delivers,
+    and the open-QUIC observation is confirmed by receiver markers before and after quota exhaustion with
+    fresh HY2 blocked and recorded none alongside another recorded positive control.
+  assertion_sha256: 1830d9663807ba44f52bfc9641d40e513fac6a171a62d7fc32be0e14df596b98
   runs_in:
   - podman
   state: incubating
@@ -11897,11 +11901,17 @@ cases:
       driver: cascade_e2e:case_po_cascade_pair
       evidence:
       - po_cascade_transports
+      - po_client_squad_members
       - po_control_has_trojan
       - po_fresh_both_blocked
+      - po_limited_blocked_receiver_confirmed
+      - po_limited_positive_control_recorded
       - po_mihomo_hy2_udp_source
       - po_open_quic_observation
+      - po_open_quic_receiver_confirmed
+      - po_quic_fresh_blocked_receiver_confirmed
       - po_trunk_service_user
+      - po_trunk_service_user_excluded
       - po_trunk_used_delta_bytes
       - po_user_limited_observed
       - po_user_used_bytes
@@ -11916,9 +11926,11 @@ cases:
   live_scenario: null
   assertion: On a 3-server standalone Panel deployment, `node remove` and `node rollback` refuse on dependent
     Cascade nodes, an Exit Trunk outage fails closed without Entry-DIRECT fallback and recovers cleanly,
-    squad revocation plus `cascade reapply` blocks Cascade access while preserving direct access, and
-    `cascade remove` retires routes safely.
-  assertion_sha256: 4baf2fae8318e4c11d9165a1f3afbe45e684b54e9293983d63be128d683d1f87
+    Panel squad revocation read back from the Panel removes Cascade records from the fresh subscription
+    and `cascade reapply` blocks the cached Cascade attempt while the receiver records none of it and
+    a direct positive control is still recorded, and `cascade remove` retires routes safely while deleting
+    the Trunk service user.
+  assertion_sha256: fe6ecb35c6b9727171eaf40c2d165ff7f0338658d82ca533e25f224ceaec5f08
   runs_in:
   - podman
   state: incubating
@@ -11934,8 +11946,11 @@ cases:
       - po_node_remove_refused
       - po_node_rollback_refused
       - po_retired_routes_preserved
+      - po_revocation_positive_control_recorded
+      - po_revoked_receiver_confirmed
       - po_squad_revoked_reapplied
       - po_trunk_outage_fail_closed
+      - po_trunk_service_user_removed
   steps:
   - id: po-cascade-pair-neg
     depends_on: []
@@ -11980,8 +11995,11 @@ cases:
   assertion: On a 4-server standalone Panel deployment (`panel`, `node-1`, `node-2`, `node-3`), 1 -> 2
     fan-out delivers disambiguated routes to distinct Exit IPs (`data_node_ip` vs `data_third_node_ip`)
     and 2 -> 1 fan-in preserves the surviving link, traffic, and shared Exit Trunk service user when removing
-    one of two inbound links.
-  assertion_sha256: fd860a89b0c3d1422a0a084b7076eda5683e06c9c7f3e0ebc99f434707de1e24
+    one of two inbound links. The real Panel confirms every Trunk service user holds only its service
+    squad and is absent from the client squads, and foreign or retired `vlessRouteId` attempts are blocked
+    with the receiver recording none of them between positive local-bypass controls that the receiver
+    records.
+  assertion_sha256: 32b4f217bff2188e670816caf1fe2eb7fa803aeafe58db5217878f60e7f80efb
   runs_in:
   - podman
   state: incubating
@@ -11997,6 +12015,7 @@ cases:
       - joint_exit_block_isolated
       - joint_fault_rollback_restored
       - joint_foreign_and_retired_blocked
+      - joint_foreign_retired_receiver_blocked
       - joint_local_outage_no_failover
       - joint_nonlocal_selected_exits
       - joint_ru_local_bypass_zero_trunk
@@ -12006,6 +12025,7 @@ cases:
       - po_fanin_surviving_exit_ip
       - po_fanout_exit1_ip
       - po_fanout_exit3_ip
+      - po_fanout_trunk_service_users_excluded
   steps:
   - id: po-cascade-fanout
     depends_on: []

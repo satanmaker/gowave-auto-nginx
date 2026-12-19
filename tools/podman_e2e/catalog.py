@@ -1191,14 +1191,14 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "PO-CASCADE-PAIR",
         "requirement": "Real client data-plane verification",
-        "assertion": "On a 3-server standalone Panel deployment (`panel` + `node-1` Exit + `node-2` Entry), a single Entry -> Exit Cascade provisions pure-API over all 5 transports, verifies `cascade+direct-exit`, preserves direct `TROJAN-GRPC`, proves Exit IP egress and separate HY2 QUIC vs destination UDP/443 marker delivery on Xray and Mihomo, and confirms combined direct+cascade quota triggers `LIMITED` without Trunk double-charge alongside an independent open-QUIC observation window.",
+        "assertion": "On a 3-server standalone Panel deployment (`panel` + `node-1` Exit + `node-2` Entry), a single Entry -> Exit Cascade provisions pure-API over all 5 transports, verifies `cascade+direct-exit`, preserves direct `TROJAN-GRPC`, proves Exit IP egress and separate HY2 QUIC vs destination UDP/443 marker delivery on Xray and Mihomo, and confirms combined direct+cascade quota triggers `LIMITED` without Trunk double-charge. The real Panel confirms the Trunk service user holds only its service squad and is absent from the client squad whose members are exactly the two client users. Receiver diagnostics record none of the blocked fresh direct/cascade attempts after `LIMITED` while a direct positive control still delivers, and the open-QUIC observation is confirmed by receiver markers before and after quota exhaustion with fresh HY2 blocked and recorded none alongside another recorded positive control.",
         "topology": ["panel-only"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
     {
         "id": "PO-CASCADE-PAIR-NEG",
         "requirement": "Real client data-plane verification",
-        "assertion": "On a 3-server standalone Panel deployment, `node remove` and `node rollback` refuse on dependent Cascade nodes, an Exit Trunk outage fails closed without Entry-DIRECT fallback and recovers cleanly, squad revocation plus `cascade reapply` blocks Cascade access while preserving direct access, and `cascade remove` retires routes safely.",
+        "assertion": "On a 3-server standalone Panel deployment, `node remove` and `node rollback` refuse on dependent Cascade nodes, an Exit Trunk outage fails closed without Entry-DIRECT fallback and recovers cleanly, Panel squad revocation read back from the Panel removes Cascade records from the fresh subscription and `cascade reapply` blocks the cached Cascade attempt while the receiver records none of it and a direct positive control is still recorded, and `cascade remove` retires routes safely while deleting the Trunk service user.",
         "topology": ["panel-only"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
@@ -1212,7 +1212,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "PO-CASCADE-FANOUT",
         "requirement": "Real client data-plane verification",
-        "assertion": "On a 4-server standalone Panel deployment (`panel`, `node-1`, `node-2`, `node-3`), 1 -> 2 fan-out delivers disambiguated routes to distinct Exit IPs (`data_node_ip` vs `data_third_node_ip`) and 2 -> 1 fan-in preserves the surviving link, traffic, and shared Exit Trunk service user when removing one of two inbound links.",
+        "assertion": "On a 4-server standalone Panel deployment (`panel`, `node-1`, `node-2`, `node-3`), 1 -> 2 fan-out delivers disambiguated routes to distinct Exit IPs (`data_node_ip` vs `data_third_node_ip`) and 2 -> 1 fan-in preserves the surviving link, traffic, and shared Exit Trunk service user when removing one of two inbound links. The real Panel confirms every Trunk service user holds only its service squad and is absent from the client squads, and foreign or retired `vlessRouteId` attempts are blocked with the receiver recording none of them between positive local-bypass controls that the receiver records.",
         "topology": ["panel-only"],
         "promotion_target": "Data Plane E2E Traffic Through All VPN Endpoints",
     },
