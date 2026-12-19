@@ -449,7 +449,7 @@ sources:
   replacement: pending
 - path: tests/test_cascade_lifecycle.py
   baseline:
-    sha256: dba794213239ab201b723930267cef1c01c5484eb7ddcea02026f5332277af1b
+    sha256: 0932bf9c1a4c82031bbb7bb767b8631746a5a81a4e2504a32bea74322f871bdf
     checks:
     - TestCascadeCLI.test_parser_default_user_id_is_strict_positive_decimal_and_exclusive_with_squad
     - TestCascadeCLI.test_parser_rejects_ssh_and_bypass_flags_and_accepts_independent_custom
@@ -462,15 +462,24 @@ sources:
     - TestCascadeTransactions.test_default_user_add_refuses_before_mutation_when_probe_preflight_is_unavailable
     - TestCascadeTransactions.test_default_user_grant_preserves_direct_paths_and_keeps_trunk_out_of_client_rules
     - TestCascadeTransactions.test_default_user_invalid_or_ambiguous_id_refuses_before_mutation
+    - TestCascadeTransactions.test_expected_egress_accepts_scalar_and_exit_only_without_direct_entry
+    - TestCascadeTransactions.test_expected_egress_json_resolves_both_nodes_and_domains
+    - TestCascadeTransactions.test_expected_egress_rejects_empty_or_whitespace_values_naming_the_side
     - TestCascadeTransactions.test_list_users_walks_pages_and_refuses_incomplete_or_duplicate
     - TestCascadeTransactions.test_mandatory_probe_failure_compensates_and_distinguishes_route_from_unavailable
     - TestCascadeTransactions.test_membership_fixture_confirmed_contradictory_and_mixed
+    - TestCascadeTransactions.test_missing_entry_egress_refuses_before_mutation_with_real_preflight
     - TestCascadeTransactions.test_mixed_trunk_and_client_roles_refuse_before_mutation
+    - TestCascadeTransactions.test_negative_label_delivery_is_route_failure_at_foreign_source
     - TestCascadeTransactions.test_post_grant_role_conflict_compensates_operation
+    - TestCascadeTransactions.test_probe_context_carries_both_sides_for_local_and_remote_entry
+    - TestCascadeTransactions.test_production_probe_checks_each_side_against_its_own_egress
     - TestCascadeTransactions.test_production_probe_hy2_needs_marked_udp_payload_not_just_quic
+    - TestCascadeTransactions.test_production_probe_rejects_empty_selected_direct_side
     - TestCascadeTransactions.test_production_probe_requires_positive_delivery_trunk_growth_and_rejects_negative_delivery
     - TestCascadeTransactions.test_production_probe_uses_foreign_cascade_label_when_user_lacks_its_group
     - TestCascadeTransactions.test_rules_without_string_user_list_are_never_emitted
+    - TestCascadeTransactions.test_run_xray_probe_compares_tcp_and_udp_with_the_side_address
     - TestCascadeTransactions.test_status_separates_empty_membership_drift_and_unknown
   promise: 'Исходные проверки test_cascade_lifecycle.py: UUID, профиль и служебный пользователь восстанавливаются
     при ошибке каскадной транзакции. '
@@ -2607,7 +2616,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_cascade.py
   baseline:
-    sha256: de4d2ecef4d9ce1816dae575bcc54ca731159555db289d81a8d64f327e3ec2b3
+    sha256: 514bb86b11ca13d3ffb0d4b5e29aed0d16ab69a67bdb877709dd4973113ec935
     checks:
     - TestPodmanCascade.test_cascade_acceptance_cases_registered_across_suites_and_catalog
     - TestPodmanCascade.test_cascade_probe_http_host_and_tamper_route_id
@@ -2616,7 +2625,7 @@ sources:
     - TestPodmanCascade.test_echo_server_udp_allowlist_and_diagnostics
     - TestPodmanCascade.test_edge_log_lines_refuses_missing_log_and_fanout_exports_joint_keys
     - TestPodmanCascade.test_four_server_network_plan_offsets_allow_sources_and_dns_merge
-    - TestPodmanCascade.test_only_the_six_cascade_cases_treat_their_1200s_timeout_as_incomplete
+    - TestPodmanCascade.test_only_the_seven_cascade_cases_treat_their_1200s_timeout_as_incomplete
     - TestPodmanCascade.test_wait_for_node_sync_unwraps_list_and_nodes_shapes_strictly
   promise: 'Исходные проверки test_podman_cascade.py: User и route ID проверяются вместе; retired/unknown labels
     не открывают путь, состав и service identity корректны. '
@@ -2632,7 +2641,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_catalog.py
   baseline:
-    sha256: 33ce0e027dd8e3419489e2ee9ca039ac14d371810d07b4619350ece405d98243
+    sha256: 55e0cf8824967ea2207803475c48be26186802dfaf4de6436598bd35daaf738c
     checks:
     - TestDivergenceGuard.test_a_result_asserting_text_the_catalog_does_not_carry_is_refused
     - TestDivergenceGuard.test_a_result_recording_no_assertion_is_refused
@@ -4809,7 +4818,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_panel_only.py
   baseline:
-    sha256: 9403b5c8e6105a155b0af560b8b6b142e6d697b14791091bb0e191ecea2856c6
+    sha256: 55b7f4c0091c3d8400ceed5079ba0332b44997e14cec43a0314996e4f20a8591
     checks:
     - TestCredentialKeyCountScript.test_a_file_with_no_keys_reports_a_single_zero
     - TestCredentialKeyCountScript.test_a_file_with_two_keys_reports_two_lines_once
@@ -5786,7 +5795,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_topology.py
   baseline:
-    sha256: c7f901c232788dfcafe3ab5cd91f1cb5f74a4d708af2bae6ce6a7bcc7cf0b94d
+    sha256: 7c09bce73861f6ddd1990d76cad09e003f31ab8fba66948ffee757128cdf87f6
     checks:
     - TestLoopbackPortPublish.test_a_publish_conflict_is_recognised_and_a_real_cause_is_not
     - TestLoopbackPortPublish.test_a_readiness_failure_for_another_cause_is_not_retried
@@ -7948,7 +7957,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/cascade_e2e.py
   baseline:
-    sha256: 7ed317edc1f806a18f7d463e2621d35e161398ecae1bf61c312353e676a65541
+    sha256: c1ad419c8f73a6fc496be1fdcddda62269a2775c4caeddc7a6e7809c5643fb15
     checks: []
   promise: 'Реализация tools/podman_e2e/cascade_e2e.py: User и route ID проверяются вместе; retired/unknown labels
     не открывают путь, состав и service identity корректны.  Исключения: Создание _create_user_with_squads/_create_ephemeral_user
@@ -7988,7 +7997,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: c8219e395b353c48dabcede588b9a394563b93eb3119e78e783b73a5842e381c
+    sha256: c71d5e8b862913967634288a1e7a9da235ed63a1c43ab57e338322b962df34ca
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup
     registry полны. '
@@ -8581,7 +8590,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/panel_only.py
   baseline:
-    sha256: 4e9329eae5d122a0dd947a7d26f62a11300885202eeb19453ba9a8eae8d09125
+    sha256: 1838ffd064986ba2da3776fb94b3cbe57d0a82f8740eb962b8d4dbc32ecf2744
     checks: []
   promise: 'Реализация tools/podman_e2e/panel_only.py: Panel-only не создаёт local node и корректно связывает Host/API/группы. '
   substitution: В тесте StubHost/probes; драйвер реальный, отсутствие слова mock ещё не полный semantic audit.
@@ -8611,7 +8620,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/podman.py
   baseline:
-    sha256: 07ae11717c7657f64b5c12fbb93d3c03f6605f2aad0b00d890f66a474af9eb34
+    sha256: 18249959b78fc9da83ef1934499f4f4871636aaa0472f3dc54cbce37b08764b3
     checks: []
   promise: 'Реализация tools/podman_e2e/podman.py: Rootful subprocess/wait/exec и run-label ownership управляют
     ресурсами. '

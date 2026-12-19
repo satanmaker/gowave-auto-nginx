@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 136 | 597 | 4588 |
+| `nonroot` | 136 | 597 | 4597 |
 | `integration` | 9 | 18 | 171 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **154** | **639** | **4859** |
+| **total** | **154** | **639** | **4868** |
 
 ## nonroot
 
@@ -98,10 +98,10 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestCascadeRecovery` | 1 | 311 | — (no docstring; methods: `test_cascade_journal_ops_validation_and_multiside_rollback`) |
-| `TestCascadeCLI` | 2 | 353 | — (no docstring; methods: `test_parser_rejects_ssh_and_bypass_flags_and_accepts_independent_custom`,… |
-| `TestCascadeTransactions` | 14 | 407 | — (no docstring; methods: `test_add_reapply_status_drift_revocation_and_refcounted_remove_plus_fault_rollback`,… |
-| `TestCascadeLifecycleGuards` | 4 | 1149 | — (no docstring; methods: `test_node_remove_repeat_install_node_add_guards_reapply_and_domain_change_propagation`,… |
+| `TestCascadeRecovery` | 1 | 312 | — (no docstring; methods: `test_cascade_journal_ops_validation_and_multiside_rollback`) |
+| `TestCascadeCLI` | 2 | 354 | — (no docstring; methods: `test_parser_rejects_ssh_and_bypass_flags_and_accepts_independent_custom`,… |
+| `TestCascadeTransactions` | 23 | 408 | — (no docstring; methods: `test_add_reapply_status_drift_revocation_and_refcounted_remove_plus_fault_rollback`,… |
+| `TestCascadeLifecycleGuards` | 4 | 1528 | — (no docstring; methods: `test_node_remove_repeat_install_node_add_guards_reapply_and_domain_change_propagation`,… |
 
 ### `tests/test_cascade_wizard_backup.py` — Contract tests for Cascade Setup Wizard, secret-free drafts, and Format v1 backup/restore (Tasks 6.1-6.3).
 
@@ -492,17 +492,17 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestDivergenceGuardSwappedCounts` | 1 | 983 | A swap of two configurations' counts is a divergence, not a permutation. |
+| `TestDivergenceGuardSwappedCounts` | 1 | 984 | A swap of two configurations' counts is a divergence, not a permutation. |
 | `TestImplementationRegistry` | 21 | 33 | What the code runs and what the catalog claims are one set, not two. |
-| `TestDivergenceGuard` | 6 | 1008 | A result proves which case ran; its digest proves what the case asserted. |
+| `TestDivergenceGuard` | 6 | 1009 | A result proves which case ran; its digest proves what the case asserted. |
 | `TestEntrypointRefusesAnUnknownSuite` | 1 | 424 | A case the catalog cannot see must be refused before the install starts. |
-| `TestJourneyContract` | 11 | 1087 | Journeys carry stable steps/dependencies and matrix tuples; declarations match. |
+| `TestJourneyContract` | 11 | 1088 | Journeys carry stable steps/dependencies and matrix tuples; declarations match. |
 | `TestJustifiedExclusions` | 9 | 487 | What a run leaves out is printed, and the catalog is what says why. |
-| `TestParityInventory` | 5 | 1174 | The published inventory answers per scenario, and a stale copy is refused. |
-| `TestPodmanFirstPromotion` | 4 | 690 | A Podman-first case is a promise to promote, and the promise names an owner. |
-| `TestPromotionPath` | 9 | 857 | `incubating` → `podman-stable` → `live-parity`, and only that way round. |
+| `TestParityInventory` | 5 | 1175 | The published inventory answers per scenario, and a stale copy is refused. |
+| `TestPodmanFirstPromotion` | 4 | 691 | A Podman-first case is a promise to promote, and the promise names an owner. |
+| `TestPromotionPath` | 9 | 858 | `incubating` → `podman-stable` → `live-parity`, and only that way round. |
 | `TestRunStarts` | 7 | 299 | A run starts a fixed sequence of containers, and the catalog states it. |
-| `TestScenarioClassification` | 5 | 766 | A live scenario is answered where the checked table says, not by default. |
+| `TestScenarioClassification` | 5 | 767 | A live scenario is answered where the checked table says, not by default. |
 
 ### `tests/test_podman_cleanup.py` — Suite nonroot: stale-run reclamation for the Podman E2E (label ownership only).
 

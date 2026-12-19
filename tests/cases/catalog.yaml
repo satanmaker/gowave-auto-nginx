@@ -7,8 +7,8 @@ counts:
   container: 117
   partial: 12
   live_only: 17
-  podman_first: 171
-  total: 317
+  podman_first: 172
+  total: 318
 run_starts:
 - step: acme
   started_by: tools/podman_e2e/topology.py
@@ -11847,6 +11847,39 @@ cases:
       - po_trunk_outage_fail_closed
   steps:
   - id: po-cascade-pair-neg
+    depends_on: []
+    matrix_tuples: []
+  promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
+- id: PO-CASCADE-DIRECT
+  requirement: Real client data-plane verification
+  live_scenario: null
+  assertion: On a standalone Panel deployment with two Vision-enabled remote nodes (`panel`, `node-2`
+    Entry, `node-3` Exit), `cascade add --default-user-id --composition custom --direct-entry --direct-exit`
+    with pinned xray and mihomo in the Panel container and the controlled receiver allowing both node
+    addresses passes the mandatory live probe, delivering 6 direct Entry, 6 direct Exit and 5 Cascade
+    records in the default-user subscription before clean removal.
+  assertion_sha256: a7f066205ed9d99a6dc3eb886b1f1ac088a4b11a78fa00cd531a5d466172a0de
+  runs_in:
+  - podman
+  state: incubating
+  environment: container
+  topology:
+  - panel-only
+  gate: pr
+  driver_status: implemented
+  drivers:
+    panel-only:
+      driver: cascade_e2e:case_po_cascade_direct_probe
+      evidence:
+      - po_direct_add_rc
+      - po_direct_cascade_records
+      - po_direct_clients_sha256_match
+      - po_direct_entry_records
+      - po_direct_exit_records
+      - po_direct_selected_records_served
+      - po_direct_subscription_entries
+  steps:
+  - id: po-cascade-direct
     depends_on: []
     matrix_tuples: []
   promotion_target: Data Plane E2E Traffic Through All VPN Endpoints
