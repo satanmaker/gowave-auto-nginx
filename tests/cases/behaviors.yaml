@@ -493,12 +493,14 @@ behaviors:
     area: data-plane
     description: >-
       Both 2-server placements (local Entry with non-blocking warning and remote Entry to
-      local Exit) carry Cascade traffic, propagate local Exit domain-change across dependent
-      remote Entries with joint rollback on fault, and fail closed before stopping Panel
-      services on incompatible Format v1 restore archives. On a fresh deployment,
-      the Wizard gives its own default-user exactly the selected Cascade entries;
-      external Xray and Mihomo confirm delivery through the Exit, including marked
-      Hysteria2 UDP/443, without manual repair.
+      local Exit) carry Cascade traffic in both directions, propagate local Exit domain-change
+      across dependent remote Entries with joint rollback on fault, and fail closed before
+      stopping Panel services on incompatible Format v1 restore archives. On fresh deployments,
+      the Wizard gives its own default-user exactly the selected Cascade entries for
+      cascade-only, cascade+direct-exit, custom direct Entry and custom direct Entry+Exit;
+      external Xray and Mihomo confirm delivery through the Exit, including marked Hysteria2
+      UDP/443, without manual repair. Overlapping Default MVP Squad and Cascade squad
+      memberships merge without duplicates or dropped direct Hosts.
     topology: [multi-node]
     gate: pre-push
     cases: [MN-CASCADE-INITIAL, MN-CASCADE-2SERVER, CAS-01, CAS-02, CAS-03]

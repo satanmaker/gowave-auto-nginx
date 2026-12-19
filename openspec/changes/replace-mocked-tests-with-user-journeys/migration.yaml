@@ -7949,7 +7949,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: 8887661cdbcf0dd8f03ea29425d1f64a0071bc75e3937a0bbdfa65ff1d48fa4c
+    sha256: 87cc2fa48e3c2a0548832fe85fe1c391d5e8f3a4735319f8c9d9dfe06224233a
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup
     registry полны. '
@@ -8402,7 +8402,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/multi_node.py
   baseline:
-    sha256: 1c6bf2d9603bc392699097fc1b0907d4162272560720a9aed8f172eaa7376d8a
+    sha256: 9a53171af0102fb915337620a3f3d463913568fdae08e83d609a3355d9ae8339
     checks: []
   promise: 'Реализация tools/podman_e2e/multi_node.py: SSH deployment, wizard partial success и selective retry
     сохраняют UUID/identity.  Исключения: resume переписывает machine-id; MN-ADD-NODE-REFUSED использует aio.add_node_refusal_script
@@ -9366,14 +9366,19 @@ sources:
     - TestPreparation.test_the_real_cli_prepares_every_pinned_client_and_reuses_its_cache
     - TestPreparation.test_the_real_cli_refuses_a_wrong_sha256_before_any_history
 - path: tools/podman_e2e/cascade_initial.py
-  promise: 'Свежий Мастер настройки сразу выдаёт штатному пользователю рабочий каскад.'
+  promise: Свежий Мастер настройки сразу выдаёт штатному пользователю рабочий каскад.
   substitution: Настоящий диалог, SSH, Панель и закреплённые внешние клиенты.
   decision: journey
-  successor: MN-CASCADE-INITIAL (задачи 3.1 и 3.2).
-  evidence: Состав подписки, подтверждения получателя и счётчик магистрали в result/v2.
+  successor: MN-CASCADE-INITIAL (задачи 3.1, 3.2, 5.1).
+  evidence: 'Result v2 podman-multi-node-20261219T221011-8609be13 (PASS, 2026 с, Debian 13; product 23bcd54, runtime
+    sha256 ddd93ec4…, harness 3dcfacc): семь чистых пар и две проверки пересечения групп. 1 → 2: cascade-only 8
+    доставок, custom с прямым входом 18, cascade+direct-exit 18; 2 → 1: cascade-only 8, custom с прямым входом и
+    выходом 28, cascade+direct-exit 18; пересечения Default MVP Squad с клиентской группой каскада после cascade
+    reapply — по 28 доставок точного объединения без дублей; всего 28 помеченных UDP/443 доставок через Hysteria2.
+    Валидный отказ defaultUserId возвращает код 2 без каскадов.'
   replacement: pending
   baseline:
-    sha256: 5e491f85103346061e7a7a325e36cf7ae6647d0033528b19eaba45df966f6f56
+    sha256: 54d2b779b312596bb5b08f36ef5bee1c4a7425626d836ad3c162f9263869b259
     checks: []
 - path: tools/podman_e2e/fresh_install.py
   baseline:
