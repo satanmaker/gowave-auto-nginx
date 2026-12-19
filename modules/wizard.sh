@@ -1450,8 +1450,7 @@ wizard_cascade_summary() {
 }
 
 wizard_collect_cascades() {
-    local force_prompts="${GOWAVE_WIZARD_FORCE_CASCADE_PROMPTS:-0}"
-    if [[ ! -t 0 && "$force_prompts" != "1" ]]; then
+    if [[ ! -t 0 ]]; then
         return 0
     fi
     local -a all_nodes=() eligible_entries=() eligible_exits=()
@@ -1678,7 +1677,7 @@ PY
             return 1
         fi
         cmd=(
-            "${GOWAVE_CASCADE_APPLY_CMD:-cmd_cascade}" add
+            cmd_cascade add
             --entry "$entry_sel"
             --exit "$exit_sel"
             --id "$cid"

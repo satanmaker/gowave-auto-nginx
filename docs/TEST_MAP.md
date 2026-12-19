@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 136 | 597 | 4597 |
+| `nonroot` | 136 | 596 | 4596 |
 | `integration` | 9 | 18 | 171 |
 | `services` | 1 | 1 | 5 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **154** | **639** | **4868** |
+| **total** | **154** | **638** | **4867** |
 
 ## nonroot
 
@@ -108,8 +108,7 @@ there is no need to grep `tests/` to learn what a class covers.
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
 | `TestCascadeDeploymentDraft` | 3 | 164 | — (no docstring; methods: `test_legacy_plan_digest_unchanged_without_cascades`, `test_cascade_draft_roundtrip_and_secret_bipartite_validation`,… |
-| `TestCascadeWizard` | 1 | 322 | — (no docstring; methods: `test_wizard_cascade_prompts_local_entry_warning_custom_and_non_terminal_guard`) |
-| `TestCascadeBackupRestore` | 2 | 462 | — (no docstring; methods: `test_compatible_panel_restore_and_retired_route_merge`,… |
+| `TestCascadeBackupRestore` | 2 | 322 | — (no docstring; methods: `test_compatible_panel_restore_and_retired_route_merge`,… |
 
 ### `tests/test_ci_isolation.py` — Suite nonroot: normal CI cannot reach a live VPS and needs no live credential.
 

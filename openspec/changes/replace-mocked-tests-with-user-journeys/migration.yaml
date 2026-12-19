@@ -84,7 +84,7 @@ sources:
   replacement: pending
 - path: tests/run_ci.py
   baseline:
-    sha256: c00b47aa2dbcfbe7519ba16ead2380bf165c3b9a1cd4c041fcd04ac4924e425c
+    sha256: 2311bdb64743c542d06e6cc53dd2469060ca642b835eaa4c7edd1423f14fbfe6
     checks: []
   promise: 'Опорный исполняемый компонент run_ci.py: Не требуется сохранять class-dispatch пяти старых suites. Нужные
     static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.'
@@ -494,14 +494,13 @@ sources:
   replacement: pending
 - path: tests/test_cascade_wizard_backup.py
   baseline:
-    sha256: 3123c47212e201896679d4c10ac72d6ffa67582c91e02b2bd345fbeabb8ea08b
+    sha256: 633830f252b1803bfc0a9ac2bf5354627721af86edcc49baad6f85e5f9edeaaa
     checks:
     - TestCascadeBackupRestore.test_compatible_panel_restore_and_retired_route_merge
     - TestCascadeBackupRestore.test_missing_schema_pre_cascade_db_and_retired_route_revival_refused_before_stop
     - TestCascadeDeploymentDraft.test_cascade_draft_roundtrip_and_secret_bipartite_validation
     - TestCascadeDeploymentDraft.test_draft_sh_roundtrip_and_legacy_draft_restore
     - TestCascadeDeploymentDraft.test_legacy_plan_digest_unchanged_without_cascades
-    - TestCascadeWizard.test_wizard_cascade_prompts_local_entry_warning_custom_and_non_terminal_guard
   promise: 'Исходные проверки test_cascade_wizard_backup.py: Draft без секретов, допустимая двудольная топология,
     безопасный restore без воскрешения retired label.  Исключения: Wizard APPLIED заменить 3.1/3.3/4.2; настоящий
     PTY draft 2.2; SQLite/tar corrupt/schema/retired-route resurrection отказ до остановки сохранить 6.2.'
@@ -9425,6 +9424,6 @@ sources:
   evidence: Состав подписки, подтверждения получателя и счётчик магистрали в result/v2.
   replacement: pending
   baseline:
-    sha256: 76968961ee6eae2b1174749ed068676c1fa4e389ee6a40890c952f65087486ea
+    sha256: 9f30f10bb2760c59cdb06ac417cffbb417d7c2ec1fb07c5bc9a1aae981460b29
     checks: []
 closed_sources: []
