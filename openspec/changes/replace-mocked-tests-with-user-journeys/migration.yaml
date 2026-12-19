@@ -7861,11 +7861,10 @@ sources:
     Исключения: detect_local_panel/cmd_node substitutes (~3519), PANEL-ASSET-VERIFICATION fake curl (~11957), FAIL-STEP
     extracted on_error/failing_step (~12100) заменить 6.3; sourced TLS verifier (~1393) оставить диагностикой, требовать
     consumer; TXN/OWN/HOOK delegates также имеют подмены. Реальные install/API/NGINX/cert/traffic/recovery сохранить.'
-  evidence: 'Требуется будущее доказательство: выполнить указанный преемник для tools/podman_e2e/aio.py через неизменённую
-    пользовательскую CLI/настоящий consumer без подмены продукта; получить result v2 с commit/runtime SHA-256, независимыми
-    before/after либо receiver/host/process наблюдениями и отрицательным контролем именно обязанности «AIO устанавливает
-    пакеты/Panel/Node, выдаёт auth/subscription и восстанавливает ошибки». Требуемый прогон ещё не выполнен; существующий
-    ID и этот перечень не evidence замены.'
+  evidence: 'Задача 5.4: SUB-SERVED на исправном кандидате 23bcd54 — PASS в result v2 podman-aio-20261219T201552-92cd9351
+    (runtime ddd93ec4…, harness c026a09). Дефектная сборка 64fbee0 (без выдачи XHTTP-записи, runtime sha256 9488580…):
+    result v2 podman-aio-20261220T010131-292f6c1c — AIO-INSTALL PASS, SUB-SERVED FAIL («base64 list carries 4 links,
+    expected one per inbound (5)»). Остальные части aio.py остаются pending до 6.1–6.3/7.1.'
   replacement: pending
 - path: tools/podman_e2e/argv_probe.py
   baseline:
@@ -7923,7 +7922,9 @@ sources:
     у получателя на фоне зафиксированного прямого положительного контроля, блокировку чужих/отозванных vlessRouteId
     без событий у получателя между положительными контролями, суммарную квоту с блокировкой без событий у получателя
     и открытую QUIC-сессию Hysteria2, продолжившую доставку маркера (confirmed получателем) при заблокированной
-    новой HY2-сессии. Оставшиеся части 5.4 и 3.1/3.2 остаются pending.'
+    новой HY2-сессии. 5.4: дефектная сборка 45043fb (чужая метка не блокируется, runtime sha256 6cc5219…) — podman-panel-only-20261220T011126-beef9544:
+    PO-CASCADE-FANOUT FAIL («foreign vlessRouteId 1099 bypassed block»), тогда как на 23bcd54 зелёный. Оставшиеся
+    части 5.4 и 3.1/3.2 остаются pending.'
   replacement: pending
 - path: tools/podman_e2e/cascade_probe.py
   baseline:
@@ -8723,7 +8724,9 @@ sources:
     и transfer на удалённой ноде, mutation) и MN-SERVER-ROUTING-NEG (negative routes preserved) — PASS. Дефектная
     сборка 88d7420 (проверка хеша после замены файлов, runtime sha256 5569321…): result v2 podman-aio-20261220T004856-f70e895d
     — AIO-SERVER-ROUTING-NEG FAIL на bad_sha_files_preserved (files_unchanged=false), подтверждая красный исход
-    дефекта.'
+    дефекта. Дефектная сборка fb9235c (политика не применяется к профилю ноды, runtime sha256 aef91f6…): result
+    v2 podman-aio-20261220T010655-466fe1cf — AIO-INSTALL PASS, AIO-SERVER-ROUTING FAIL на cli_routes_ru («live RU
+    routing rules are incomplete», domains_ok=false, ips_ok=false); на 23bcd54 AIO-SERVER-ROUTING зелёный.'
   replacement: pending
 - path: tools/podman_e2e/signal_compensation.py
   baseline:
