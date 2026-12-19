@@ -992,10 +992,13 @@ def cases(
     product = PanelOnlyProduct(podman, distribution, panel_version=panel_version)
     if adopted is not None:
         product.adopt(adopted, source_run_id, node_registered=node_registered)
-    from tools.podman_e2e import distribution_cases
+    from tools.podman_e2e import distribution_cases, fresh_install
     return [
         Case(INSTALL_CASE_ID, "panel-only", lambda context: product.install(),
              timeout_seconds=INSTALL_TIMEOUT_SECONDS),
+        Case(fresh_install.PANEL_ONLY_CASE_ID, "panel-only",
+             lambda context: fresh_install.install_panel_only(context, distribution, panel_version),
+             timeout_seconds=1200),
         Case(distribution_cases.CASE_ID, 'panel-only', lambda context: distribution_cases.case_runtime(product),
              timeout_seconds=distribution_cases.TIMEOUT_SECONDS),
         Case(distribution_cases.REFUSED_CASE_ID, 'panel-only', lambda context: distribution_cases.case_runtime_refused(product),

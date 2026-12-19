@@ -1389,6 +1389,12 @@ journeys_by_requirement:
   reason: the fresh Wizard must grant the installer default-user the exact subscription without manual membership or reapply; independent clients prove delivery through the Trunk and selected Exit. PO-CASCADE-DIRECT also verifies the operator's mandatory live probe with both direct sides and independently confirms delivery before removal.
 - requirement: Independent Panel-only acceptance topology
   journeys:
+  - id: PO-INSTALL-WIZARD
+    steps: [po-install-wizard]
+    topologies: [panel-only]
+  reason: Fresh terminal installation exercises verified delivery and the remote-only data plane separately from the positional CLI.
+- requirement: Independent Panel-only acceptance topology
+  journeys:
   - id: PO-UNREACHABLE
     steps: [po-unreachable]
     topologies: [panel-only]

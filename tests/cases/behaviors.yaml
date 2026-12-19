@@ -121,7 +121,7 @@ behaviors:
       for a port the install never uses.
     topology: [panel-only]
     gate: pr
-    cases: [PO-INSTALL, PO-HOST, PO-FIREWALL, PO-API, PO-SQUAD]
+    cases: [PO-INSTALL, PO-INSTALL-WIZARD, PO-HOST, PO-FIREWALL, PO-API, PO-SQUAD]
     error_paths: [PO-SQUAD-REFUSED, MN-ADD-NODE-REFUSED, PO-UNREACHABLE]
 
   - name: The public edge hides its build, hands the Panel only the peer address and records no request text

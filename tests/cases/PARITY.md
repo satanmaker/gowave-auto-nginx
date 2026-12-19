@@ -329,6 +329,7 @@ be published.
 - **MN-DUP-ADD** — promotion target: Negative Scenario and Fault Injection Tests
 - **MN-ENV-CONTRACT** — promotion target: Distributed Node VPS Deployment Verification
 - **PO-INSTALL** — promotion target: Independent Panel-only acceptance topology
+- **PO-INSTALL-WIZARD** — promotion target: Independent Panel-only acceptance topology
 - **PO-HOST** — promotion target: Independent Panel-only acceptance topology
 - **PO-API** — promotion target: Independent Panel-only acceptance topology
 - **PO-SQUAD** — promotion target: Independent Panel-only acceptance topology

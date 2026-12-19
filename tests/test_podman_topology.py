@@ -624,7 +624,7 @@ class TestPanelOnlyTopology(unittest.TestCase):
         self.assertEqual(
             [case.id for case in suite],
             [
-                "PO-INSTALL", "DIST-RUNTIME", "DIST-RUNTIME-REFUSED",
+                "PO-INSTALL", "PO-INSTALL-WIZARD", "DIST-RUNTIME", "DIST-RUNTIME-REFUSED",
                 "PO-HOST", "PO-UNREACHABLE", "PO-FIREWALL", "PO-API",
                 "PO-SQUAD", "PO-SQUAD-REFUSED",
                 # The add-node refusal needs a Panel and no Node, so both
@@ -666,7 +666,7 @@ class TestPanelOnlyTopology(unittest.TestCase):
         self.assertEqual(
             [case.id for case in suite],
             [
-                "PO-INSTALL", "DIST-RUNTIME", "DIST-RUNTIME-REFUSED", "PO-HOST",
+                "PO-INSTALL", "PO-INSTALL-WIZARD", "DIST-RUNTIME", "DIST-RUNTIME-REFUSED", "PO-HOST",
                 "PO-UNREACHABLE", "PO-FIREWALL", "PO-API",
                 "PO-SQUAD", "PO-SQUAD-REFUSED", "MN-ADD-NODE-REFUSED",
                 "PO-CASCADE-PAIR", "PO-CASCADE-PAIR-NEG",
