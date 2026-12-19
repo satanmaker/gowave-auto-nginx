@@ -530,7 +530,13 @@ sources:
     custom с каскадом и прямым входом по подпискам Xray и Mihomo и независимым источникам у получателя.
     Прогон Debian 12 podman-multi-node-20261219T003417-802aeb91
     с изменённым проверяющим кодом подтвердил отказ install с кодом 2 при логическом defaultUserId после
-    регистрации обеих нод, без создания каскада и без прав штатного пользователя.'
+    регистрации обеих нод, без создания каскада и без прав штатного пользователя. Чистый runtime и
+    проверяющий код e5a8cf2946141bed376362a01b3c4ed4f587d9de, SHA-256 runtime
+    6a05a3cf2c25d2d118843179c8bdb6ee0f6f38c2e66f50c698756ac94b8d67e4: Debian 13,
+    podman-multi-node-20261219T123320-79aa33dc, MN-CASCADE-INITIAL PASS после удаления APPLIED.
+    Cascade-only, default direct Exit и custom direct Entry дали 8, 18 и 18 доставок соответственно,
+    из них 10 с UDP; неправильный defaultUserId дал код 2 и не создал каскад. Pending относится
+    к оставшимся обещаниям о черновике, SSH-регистрации и восстановлении.'
   replacement: pending
 - path: tests/test_ci_isolation.py
   baseline:
