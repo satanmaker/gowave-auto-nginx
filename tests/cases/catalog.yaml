@@ -11924,8 +11924,10 @@ cases:
     through the Trunk and the selected Exit; Hysteria2 also delivers an independent marked UDP/443 payload.
     No membership assignment or reapply supplements the installation. On a separate clean pair, a corrupt
     installer default-user identity is refused after onboarding without leaving a Cascade or granting
-    access.
-  assertion_sha256: 50d2e19ab6755aaa90b751c8774005b195c7ab5ad8b92a8854f1d32042bcc389
+    access. On two more clean pairs, the custom and default compositions deliver exactly the Cascade records
+    and the chosen direct Entry or direct Exit records, respectively. The receiver checks the source of
+    each delivery.
+  assertion_sha256: d14f8b2802b73cd5e9b4690a06c57a9f6c4b89eec44630bf97e1e606db4b1946
   runs_in:
   - podman
   state: incubating
@@ -11940,6 +11942,8 @@ cases:
       evidence:
       - cascade_count
       - composition
+      - custom_direct_entry
+      - default_direct_exit
       - exit
       - invalid_default_user_id
       - no_terminal_exit

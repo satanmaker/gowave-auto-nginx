@@ -512,7 +512,15 @@ sources:
     состояния, черновика и журнала и успешную дальнейшую установку. Выборочный прогон Debian 12
     podman-multi-node-20261219T001315-02575ccc с изменённым проверяющим кодом подтвердил итоговый экран
     для состава по умолчанию и custom с прямым входом без прямого выхода. Применён только cascade-only;
-    действующие смешанные подписки ещё не доказаны. Прогон Debian 12 podman-multi-node-20261219T003417-802aeb91
+    следующий выборочный прогон Debian 12 podman-multi-node-20261219T113519-7ce0a3ca с runtime 1335b7b
+    и незакоммиченным проверяющим кодом подтвердил действующий состав по умолчанию: 18 доставок
+    через Xray и Mihomo, включая четыре помеченные UDP-доставки. Выборочный прогон Debian 13
+    podman-multi-node-20261219T115526-36a082e2 на том же runtime подтвердил три применённых состава
+    (8/18/18 доставок, 10 помеченных UDP-доставок суммарно) и код 2 без создания каскада при логическом
+    defaultUserId. Проверяющий код использовался из рабочего дерева. Прогон Debian 12
+    podman-multi-node-20261219T012403-bc6674f4 с runtime 1335b7b и изменённым проверяющим кодом подтвердил
+    custom с каскадом и прямым входом по подпискам Xray и Mihomo и независимым источникам у получателя.
+    Прогон Debian 12 podman-multi-node-20261219T003417-802aeb91
     с изменённым проверяющим кодом подтвердил отказ install с кодом 2 при логическом defaultUserId после
     регистрации обеих нод, без создания каскада и без прав штатного пользователя.'
   replacement: pending
@@ -7980,7 +7988,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: a45d18d1a5de4aa22bc1b2531950b7f348ef35b07c93f2d7925396a8d2aa223a
+    sha256: c8219e395b353c48dabcede588b9a394563b93eb3119e78e783b73a5842e381c
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup
     registry полны. '
@@ -9408,6 +9416,6 @@ sources:
   evidence: Состав подписки, подтверждения получателя и счётчик магистрали в result/v2.
   replacement: pending
   baseline:
-    sha256: 7a2ec8db2454533bcad42b3d56826a94ca21084143ce00490c54e53a69e773fd
+    sha256: 76968961ee6eae2b1174749ed068676c1fa4e389ee6a40890c952f65087486ea
     checks: []
 closed_sources: []
