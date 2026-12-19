@@ -84,7 +84,7 @@ sources:
   replacement: pending
 - path: tests/run_ci.py
   baseline:
-    sha256: 8fb9a4c87d30daf76f243f51965dd1e201e097711b46e888f7ab2043b01232d7
+    sha256: 60b236f9cab17492413d9668019de30e581057beb6183198fe05faf106205a10
     checks: []
   promise: 'Опорный исполняемый компонент run_ci.py: Не требуется сохранять class-dispatch пяти старых suites. Нужные
     static commands извлечь в 1.2; реестр SUITES и параллельные исполнители удалить по 7.2.'
@@ -157,7 +157,7 @@ sources:
   replacement: pending
 - path: tests/test_api_client.py
   baseline:
-    sha256: 2180627a9ea6eee2d9bb1654a385ce6bdcea7465cf1de3c28373dd084ea30d57
+    sha256: 81b54f6d6b4fef1bf1ca0aaccc8fc435a94aa23fc79a6d067a4e06d1455b68c5
     checks:
     - TestAPIClient.test_a_name_held_by_another_address_is_refused_without_a_patch
     - TestAPIClient.test_an_explicit_uuid_retries_the_node_without_looking_it_up_by_name
@@ -214,20 +214,6 @@ sources:
     - TestAttachSquadToUser.test_a_user_without_a_squad_joins_the_new_one
     - TestAttachSquadToUser.test_an_absent_user_is_not_created
     - TestAttachSquadToUser.test_the_rollback_takes_the_squad_back_off_the_user
-    - TestDomainChangeRecords.test_capture_records_private_payloads_and_refuses_a_missing_host
-    - TestDomainChangeRecords.test_domain_change_repoints_hysteria2_identity_and_preserves_legacy
-    - TestDomainChangeRecords.test_hysteria2_profile_uses_primary_cert_lineage_without_vision_lookup
-    - TestDomainChangeRecords.test_identity_names_only_the_records_the_rename_may_rewrite
-    - TestDomainChangeRecords.test_profile_rewrite_repoints_the_reality_server_names
-    - TestDomainChangeRecords.test_rename_patches_the_owned_hosts_onto_the_new_domains
-    - TestDomainChangeRecords.test_rename_refuses_a_record_it_cannot_prove_it_owns
-    - TestDomainChangeRecords.test_restore_puts_the_captured_hosts_and_profile_back
-    - TestDomainChangeRecords.test_state_rewrite_reports_the_edge_it_left_alone
-    - TestDomainChangeRecords.test_the_local_node_follows_the_rename_and_a_remote_edge_does_not
-    - TestDomainChangeRecords.test_verify_accepts_the_rewritten_records_and_names_the_subscription
-    - TestDomainChangeRecords.test_verify_refuses_a_profile_that_still_compiles_the_old_name
-    - TestDomainChangeRecords.test_verify_refuses_a_saved_login_url_on_the_old_domain
-    - TestDomainChangeRecords.test_verify_refuses_state_that_kept_the_old_domain
     - TestHostLabels.test_a_country_changes_the_label_and_nothing_a_client_dials
     - TestHostLabels.test_a_node_without_a_confirmed_country_carries_no_flag
     - TestHostLabels.test_the_code_is_case_and_space_insensitive_and_junk_renders_nothing
@@ -255,15 +241,6 @@ sources:
     - TestNodeCountryIsARecordedField.test_a_rewritten_node_is_sent_the_country_and_rollback_restores_it
     - TestNodeCountryIsARecordedField.test_an_unconfirmed_country_writes_nothing_and_invents_no_flag
     - TestNodeCountryIsARecordedField.test_the_label_takes_the_flag_the_name_does_not
-    - TestRepeatedInstallContract.test_a_listed_token_is_reused_instead_of_issued_twice
-    - TestRepeatedInstallContract.test_a_profile_for_another_server_name_yields_no_material
-    - TestRepeatedInstallContract.test_a_profile_with_unparsable_config_yields_no_material
-    - TestRepeatedInstallContract.test_a_registration_failure_the_stored_password_cannot_fix_is_raised
-    - TestRepeatedInstallContract.test_a_token_the_panel_no_longer_lists_is_issued_again
-    - TestRepeatedInstallContract.test_an_existing_admin_is_a_login_not_a_registration_failure
-    - TestRepeatedInstallContract.test_no_profile_yields_no_material
-    - TestRepeatedInstallContract.test_the_installed_reality_material_is_reused
-    - TestRepeatedInstallContract.test_without_a_stored_token_nothing_is_looked_up
     - TestServerRoutingCatalog.test_custom_domain_and_ip_grammar_and_dedup
     - TestServerRoutingCatalog.test_preset_catalog_matches_v2rayng_and_ru_suffix_contract
     - TestServerRoutingCatalog.test_rules_file_validation_limits_and_merge_semantics
@@ -1802,7 +1779,7 @@ sources:
   replacement: pending
 - path: tests/test_panel_deployment.py
   baseline:
-    sha256: 8ee0069b79b665346c9f07e27e2046798a148e54d94f396bb8595d8d13fb988e
+    sha256: 75eac553ccf375d662a34810ffb62093ce8d628b74e9476ab00f3814f186c3cd
     checks:
     - TestCredentialRestore.test_snapshot_carries_the_credentials_file_and_rollback_restores_it
     - TestDomainChangeRefusesAnUndeterminedAddress.test_an_undetermined_public_ip_refuses_before_acme
@@ -1836,8 +1813,6 @@ sources:
     - TestPanelDeployment.test_public_tls_probe_fails_closed_on_a_foreign_name
     - TestPanelDeployment.test_public_tls_probe_fails_closed_on_an_untrusted_chain
     - TestPanelDeployment.test_public_tls_probe_waits_for_a_reload_to_settle
-    - TestPanelDeployment.test_repeat_install_keeps_the_dashboard_prefix
-    - TestPanelDeployment.test_repeated_install_keeps_the_app_secret
     - TestPanelDeployment.test_save_credentials_bash
     - TestPanelDeployment.test_save_credentials_records_the_dashboard_login_url
     - TestPanelDeployment.test_verify_panel_startup
@@ -7847,7 +7822,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/aio.py
   baseline:
-    sha256: da1ac67f3bd83bbb1d533a5e60588a541ced8435e2e8ea2185e50eddda2a7936
+    sha256: c0e173229c1f0edff2d55e34024eba9ab8b7b50aa91140c10a29e5d7daea6fe9
     checks: []
   promise: 'Реализация tools/podman_e2e/aio.py: AIO устанавливает пакеты/Panel/Node, выдаёт auth/subscription и
     восстанавливает ошибки.  Исключения: Исключения: detect_local_panel/cmd_node substitutes (~3519), PANEL-ASSET-VERIFICATION
@@ -7943,7 +7918,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: 7435f803b706fe01b92f101f3b95d1752cdd23ddeae75fa6b2a84c8d9891a753
+    sha256: 923611e2ee9a4ec6487ddceb23443695b53e8617a60f2c1352c912c9cd1dd30f
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup
     registry полны. '
@@ -8546,7 +8521,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/panel_surface.py
   baseline:
-    sha256: 0715e33a44560240d169f0c69ccb5631cdff2ca912609c20c80e155ca6d45f13
+    sha256: 014efaf792bc428c476fb72accd8c1a171de2dbe9cf7dd8daba646be67bdff58
     checks: []
   promise: 'Реализация tools/podman_e2e/panel_surface.py: Credentials и актуальный Panel API surface читаются с
     установленной стороны. '

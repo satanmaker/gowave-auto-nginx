@@ -615,8 +615,6 @@ SUITES = {
         "test_api_client.TestHostLabels",
         "test_api_client.TestNodeCountryIsARecordedField",
         "test_api_client.TestHostReconciliation",
-        "test_api_client.TestDomainChangeRecords",
-        "test_api_client.TestRepeatedInstallContract",
         "test_api_client.TestServerRoutingCatalog",
         "test_api_client.TestServerRoutingCompiler",
         "test_api_client.TestServerRoutingState",
