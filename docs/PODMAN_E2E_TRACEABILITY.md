@@ -100,9 +100,9 @@ task that still owns the work.
 | Operable harness evidence and selected runs | The phase of a running cell is one command away | — | — | — | Multi-Node Podman Acceptance | 7.1 — read-only фаза ячейки по result/v2 и процессам |
 | Operable harness evidence and selected runs | Selected cases run without reinstalling the cell | — | — | — | All-in-One Podman Acceptance | 7.1 — selection/reuse остаётся диагностикой в result/v2 |
 | Operable harness evidence and selected runs | A re-provisioning step cannot run on the default timeout | — | — | — | Multi-Node Podman Acceptance | 7.1 — настоящие процессы и два разных deadline |
-| Node installation is proven without the GitHub API | A blocked API contour still installs the node | — | — | — | All-in-One Podman Acceptance | 4.1 — свежая установка при заблокированном GitHub API |
-| Node installation is proven without the GitHub API | The opt-out control fails on the same contour | — | — | — | All-in-One Podman Acceptance | 4.1 — отрицательный контроль заблокированного GitHub API |
-| Node installation is proven without the GitHub API | Evidence is read from the installed side | — | — | — | All-in-One Podman Acceptance | 4.1 — доказательство установленной стороны при blocked API |
+| Node installation is proven without the GitHub API | A blocked API contour still installs the node | — | `NODE-04[node-04]` | — | Multi-Node Podman Acceptance | — |
+| Node installation is proven without the GitHub API | The opt-out control fails on the same contour | — | `NODE-04[node-04]` | — | Multi-Node Podman Acceptance | — |
+| Node installation is proven without the GitHub API | Evidence is read from the installed side | — | `NODE-04[node-04]` | — | Multi-Node Podman Acceptance | — |
 | Host payload construction escapes operator-supplied values | A value with a quote stays a value | — | — | — | Suite Nonroot | 6.3 — настоящий CLI с hostile address и JSON readback |
 | Host payload construction escapes operator-supplied values | Serialized payload round-trips | — | — | — | Suite Nonroot | 6.3 — настоящий CLI с hostile address и JSON readback |
 | Credential scans cover every length and encoding they claim | A short password is still scanned | — | — | — | Suite Nonroot | 6.3 — сканирование коротких секретов в argv и логах |
@@ -221,7 +221,7 @@ owns it.
 | A stale answer expires within the record TTL instead of outliving it | Deterministic DNS and ACME fixtures | — | `DNS-01[dns-01]` | — | All-in-One Podman Acceptance |
 | A steered wrong answer is served as published instead of being repaired | Deterministic DNS and ACME fixtures | — | `DNS-01[dns-01]` | — | All-in-One Podman Acceptance |
 
-Open gaps: 23.
+Open gaps: 20.
 
 ## Shared contracts with the live capability
 
