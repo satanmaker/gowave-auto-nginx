@@ -152,6 +152,20 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
     require(case_id, inventory['default_user']['status'] == 200,
             'the default-user was not returned by the real Panel')
     host_shape = panel_only.case_host_shape(product)
+    revocation = podman.exec_bash(
+        host.node_name,
+        "set -Eeuo pipefail\n"
+        "if [[ -f /root/.ssh/authorized_keys ]]; then\n"
+        "    awk '$NF ~ /^gowave-wizard-/ { found = 1 } END { exit found }' /root/.ssh/authorized_keys\n"
+        "fi\n"
+        "shopt -s nullglob\n"
+        "leftovers=(/etc/systemd/system/gowave-temp-key-* /usr/local/sbin/gowave-temp-key-revoke-*)\n"
+        "(( ${#leftovers[@]} == 0 ))\n"
+        "timers=$(systemctl list-timers --all --no-legend 'gowave-temp-key-*.timer')\n"
+        "[[ -z \"$timers\" ]]\n",
+        check=False, timeout=30,
+    )
+    require(case_id, revocation.returncode == 0, 'temporary SSH access remains on the Remote node or could not be checked')
     product.case_topology = matrix.MULTI_NODE
     remote_core = host.podman.exec(host.node_name, ['/opt/gowave-node/rw-core', 'version'], timeout=30)
     core = aio.version_token(remote_core.stdout)
@@ -168,5 +182,6 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
     evidence['node_count'] = inventory['nodes']['count']
     evidence['traffic_listeners'] = host_shape['traffic_listeners']
     evidence['udp_443_listeners'] = host_shape['udp_443_listeners']
+    evidence['temporary_access_revoked'] = True
     evidence['transfers'] = transfers
     return evidence
