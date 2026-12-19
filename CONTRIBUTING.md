@@ -3,6 +3,8 @@
 ## Branching & Pull Request Workflow
 
 - Target development pull requests at `develop`. `main` carries releases only; its release guard accepts pull requests only from this repository's `develop` branch.
+- Merge pull requests into `develop` with a squash merge (one commit per pull request) and delete the source branch after a successful merge. Do not keep or reuse merged feature branches.
+- Promote releases with a merge commit from `develop` into `main` (not a squash), so `develop` remains an ancestor of `main`; the release tag points to that merge commit.
 - Feature branches should follow the naming scheme: `feature/<topic>`, `fix/<topic>`, or `docs/<topic>`.
 - The Podman product-acceptance workflow runs on pull requests into `develop`, pushes to `develop`, and manual dispatch (recovery jobs exclude pushes). Lint/nonroot and root/integration workflows run on pull requests into `develop` and manual dispatch, not every feature-branch push.
 - Keep pull requests focused on specific tasks or issues.
