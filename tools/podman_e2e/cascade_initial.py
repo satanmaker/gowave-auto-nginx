@@ -5,6 +5,7 @@ import json
 import re
 import secrets
 import tempfile
+import time
 from collections import Counter
 from types import SimpleNamespace
 
@@ -17,6 +18,14 @@ from .runner import RunContext, require
 CASE_ID = "MN-CASCADE-INITIAL"
 LOCAL_NAME = "Local Entry"
 REMOTE_NAME = "Remote Exit"
+LOCAL_COUNTRY = "NL"
+REMOTE_COUNTRY = "DE"
+LOCAL_FLAG = "\U0001F1F3\U0001F1F1"
+REMOTE_FLAG = "\U0001F1E9\U0001F1EA"
+POSITION_LOCAL_ENTRY = "local-entry"
+POSITION_REMOTE_ENTRY = "remote-entry"
+CASCADE_TRANSPORTS = ("VLESS-REALITY", "VLESS-XHTTP", "VLESS-WS", "HYSTERIA2")
+DIRECT_TRANSPORTS = (*CASCADE_TRANSPORTS, "TROJAN-GRPC")
 
 
 def prepare_ssh(host: topology.MultiNodeTopology, *, container: str | None = None) -> tuple[str, str]:
@@ -42,10 +51,39 @@ def prepare_ssh(host: topology.MultiNodeTopology, *, container: str | None = Non
     return fingerprint, password
 
 
+def _resolve_direct(composition: str, direct_entry: bool = False, direct_exit: bool = False) -> tuple[bool, bool]:
+    if composition == "cascade-only":
+        return False, False
+    if composition == "cascade+direct-exit":
+        return False, True
+    if composition == "custom":
+        return bool(direct_entry), bool(direct_exit)
+    raise AssertionError(f"unsupported Cascade composition {composition!r}")
+
+
+def _position_nodes(host: topology.MultiNodeTopology, position: str) -> tuple[dict, dict]:
+    local = {
+        "name": LOCAL_NAME, "country": LOCAL_COUNTRY, "flag": LOCAL_FLAG,
+        "data_ip": str(host.plan.data_target_ip), "vision": bool(host.vision_domain),
+    }
+    remote = {
+        "name": REMOTE_NAME, "country": REMOTE_COUNTRY, "flag": REMOTE_FLAG,
+        "data_ip": str(host.plan.data_node_ip), "vision": bool(host.node_vision_domain),
+    }
+    if position == POSITION_REMOTE_ENTRY:
+        return remote, local
+    if position != POSITION_LOCAL_ENTRY:
+        raise AssertionError(f"unsupported two-server Cascade position {position!r}")
+    return local, remote
+
+
 def wizard_prompts(
     host: topology.MultiNodeTopology, fingerprint: str, password: str, *, composition: str,
+    position: str = POSITION_LOCAL_ENTRY, direct_entry: bool = False, direct_exit: bool = False,
 ) -> list[terminal_driver.Prompt]:
     prompts = []
+    resolved_direct_entry, resolved_direct_exit = _resolve_direct(composition, direct_entry, direct_exit)
+    entry_choice = "2" if position == POSITION_REMOTE_ENTRY else "1"
 
     def add(name: str, pattern: str, answer: str, *, secret: bool = False, timeout: int = 60) -> None:
         prompts.append(terminal_driver.Prompt(name, pattern, answer, secret, timeout))
@@ -71,35 +109,43 @@ def wizard_prompts(
     add("remote-routing", r"Choose 1-4 or preset \[current: off\]: ", "off")
     add("shared-domain", r"Do all servers share one registered domain\? \[y/N\]: ", "n")
     add("client-routing", r"Choose 1-3 \[1\]: ", "1")
-    def cascade(prefix: str, composition: str) -> None:
+
+    def cascade(prefix: str, mode: str, de: bool = False, dx: bool = False) -> None:
         add(f"{prefix}cascade", r"Configure Cascade routing between nodes now\? \[y/N\]: ", "y")
-        add(f"{prefix}entry", r"Select Entry node \[1-2\] \(0 to finish\): ", "1")
+        add(f"{prefix}entry", r"Select Entry node \[1-2\] \(0 to finish\): ", entry_choice)
         add(f"{prefix}exit", r"Select Exit node for [^\n]* \[1-1\]: ", "1")
-        add(f"{prefix}composition", r"Cascade subscription composition for [^\n]*\[1\]: ", composition)
+        add(f"{prefix}composition", r"Cascade subscription composition for [^\n]*\[1\]: ", mode)
+        if mode == "3":
+            add(f"{prefix}direct-entry", r"Grant direct Entry access in this Cascade's squad\? \[y/N\]: ",
+                "y" if de else "n")
+            add(f"{prefix}direct-exit", r"Grant direct Exit access in this Cascade's squad\? \[Y/n\]: ",
+                "y" if dx else "n")
 
     cascade("default-", "")
     default = composition == "cascade+direct-exit"
     add("review-default", r"Choose an action: ", "1" if default else "c")
     if not default:
-        cascade("custom-", "3")
-        add("custom-direct-entry", r"Grant direct Entry access in this Cascade's squad\? \[y/N\]: ", "y")
-        add("custom-direct-exit", r"Grant direct Exit access in this Cascade's squad\? \[Y/n\]: ", "n")
+        if composition == "custom":
+            cascade("custom-", "3", resolved_direct_entry, resolved_direct_exit)
+        else:
+            cascade("custom-", "3", True, False)
         add("review-custom", r"Choose an action: ", "1" if composition == "custom" else "c")
     if composition == "cascade-only":
         cascade("", "2")
         add("apply", r"Choose an action: ", "1")
     country = r"(?:Enter the two-letter code of its exit country|Press Enter to confirm, or type a two-letter country code): "
-    add("local-country", country, "NL", timeout=600)
+    add("local-country", country, LOCAL_COUNTRY, timeout=600)
     add("local-name", r"Node name in the Panel and subscriptions \([^\n]*\): ", LOCAL_NAME)
     add("ssh-fingerprint", r"Type the confirmed fingerprint in full \(Ctrl\+C to cancel\): ", fingerprint, timeout=300)
     add("ssh-password", r"SSH password for [^\n]*: ", password, secret=True)
-    add("remote-country", country, "DE", timeout=180)
+    add("remote-country", country, REMOTE_COUNTRY, timeout=180)
     add("remote-name", r"Node name in the Panel and subscriptions \([^\n]*\): ", REMOTE_NAME)
     return prompts
 
 
 def install(host: topology.MultiNodeTopology, *, invalid_user_id: bool = False,
-            composition: str = "cascade-only") -> tuple[list[str], int]:
+            composition: str = "cascade-only", position: str = POSITION_LOCAL_ENTRY,
+            direct_entry: bool = False, direct_exit: bool = False) -> tuple[list[str], int]:
     host.podman.exec_bash(
         host.target_name,
         "apt-get update -qq && apt-get install -y -qq python3 curl ca-certificates util-linux",
@@ -113,6 +159,15 @@ def install(host: topology.MultiNodeTopology, *, invalid_user_id: bool = False,
             extracted = f"{scratch}/{binary}"
             host.podman._run(["cp", f"{engine}:{source}", extracted], timeout=30)
             host.podman._run(["cp", extracted, f"{host.target_name}:/run/{binary}"], timeout=30)
+    resolved_direct_entry, resolved_direct_exit = _resolve_direct(composition, direct_entry, direct_exit)
+    entry, exit_node = _position_nodes(host, position)
+    if composition == "custom":
+        expected_egress = json.dumps({LOCAL_NAME: str(host.plan.data_target_ip),
+                                      REMOTE_NAME: str(host.plan.data_node_ip)})
+    elif resolved_direct_entry:
+        expected_egress = entry["data_ip"]
+    else:
+        expected_egress = exit_node["data_ip"]
     env = {
         "GOWAVE_REACHABILITY": "never",
         "GOWAVE_COUNTRY_LOOKUP_URL": f"http://{host.plan.echo_ip}:1/country",
@@ -121,9 +176,7 @@ def install(host: topology.MultiNodeTopology, *, invalid_user_id: bool = False,
         "GOWAVE_PROBE_RECEIVER_HOST": host.plan.data_echo_ip,
         "GOWAVE_PROBE_RECEIVER_TCP_PORT": str(topology.ECHO_HTTP_PORT),
         "GOWAVE_PROBE_RECEIVER_UDP_PORT": str(topology.ECHO_UDP_PORT),
-        "GOWAVE_PROBE_EXPECTED_EGRESS": json.dumps({LOCAL_NAME: host.plan.data_target_ip,
-                                                   REMOTE_NAME: host.plan.data_node_ip}) if composition == "custom"
-        else host.plan.data_node_ip,
+        "GOWAVE_PROBE_EXPECTED_EGRESS": expected_egress,
         "GOWAVE_PROBE_CA_FILE": f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}",
         "PAGER": "cat",
     }
@@ -131,26 +184,49 @@ def install(host: topology.MultiNodeTopology, *, invalid_user_id: bool = False,
     for key, value in env.items():
         argv.extend(["--env", f"{key}={value}"])
     argv.extend([host.target_name, "bash", f"{topology.REPO_IN_CONTAINER}/gowave-auto.sh", "install"])
+    entry_key = "node-1" if position == POSITION_REMOTE_ENTRY else "local-node"
+    exit_key = "local-node" if position == POSITION_REMOTE_ENTRY else "node-1"
+
+    def review_expect(comp: str, de: bool, dx: bool) -> tuple[str, str]:
+        pair = (f"composition={comp}, direct_entry={'yes' if de else 'no'}, "
+                f"direct_exit={'yes' if dx else 'no'}, entry_routing=off")
+        permissions = ["Cascade"]
+        if de:
+            permissions.append(f"direct Entry ({entry_key})")
+        if dx:
+            permissions.append(f"direct Exit ({exit_key})")
+        return pair, f"Effective route permissions (cascade-1): {', '.join(permissions)} ("
+
     completed = []
     with terminal_driver.TerminalDriver(argv) as terminal:
-        for prompt in wizard_prompts(host, fingerprint, password, composition=composition):
+        for prompt in wizard_prompts(
+            host, fingerprint, password, composition=composition, position=position,
+            direct_entry=direct_entry, direct_exit=direct_exit,
+        ):
             try:
                 terminal.expect(prompt.pattern, timeout_seconds=prompt.timeout_seconds, name=prompt.name)
                 if prompt.name == "default-exit":
-                    require(CASE_ID, "Warning: Local Entry node selected." in terminal.transcript(),
-                            "Wizard did not warn about local Entry before asking for the Exit")
-                    completed.append("local-entry-warning")
-                if prompt.name in {"review-default", "review-custom"}:
+                    warning = "Warning: Local Entry node selected." in terminal.transcript()
+                    if position == POSITION_LOCAL_ENTRY:
+                        require(CASE_ID, warning,
+                                "Wizard did not warn about local Entry before asking for the Exit")
+                        completed.append("local-entry-warning")
+                    else:
+                        require(CASE_ID, not warning,
+                                "Wizard warned about local Entry when the Entry node was remote")
+                if prompt.name in {"review-default", "review-custom", "apply"}:
                     review = terminal.transcript().rsplit("Review the plan. No server has been changed yet:", 1)[-1]
-                    composition, permissions = (
-                        ("composition=cascade+direct-exit, direct_entry=no, direct_exit=yes, entry_routing=off",
-                         "Cascade, direct Exit (node-1)")
-                        if prompt.name == "review-default" else
-                        ("composition=custom, direct_entry=yes, direct_exit=no, entry_routing=off",
-                         "Cascade, direct Entry (local-node)")
-                    )
-                    require(CASE_ID, composition in review and
-                            f"Effective route permissions (cascade-1): {permissions} (" in review,
+                    if prompt.name == "review-default":
+                        pair, permissions = review_expect("cascade+direct-exit", False, True)
+                    elif prompt.name == "review-custom":
+                        if composition == "custom":
+                            pair, permissions = review_expect(
+                                "custom", resolved_direct_entry, resolved_direct_exit)
+                        else:
+                            pair, permissions = review_expect("custom", True, False)
+                    else:
+                        pair, permissions = review_expect("cascade-only", False, False)
+                    require(CASE_ID, pair in review and permissions in review,
                             f"Wizard review did not show the chosen routes: {prompt.name}")
                 if invalid_user_id and prompt.name == "remote-name":
                     state_path = "/var/lib/gowave-auto-nginx/state.json"
@@ -194,22 +270,35 @@ def install(host: topology.MultiNodeTopology, *, invalid_user_id: bool = False,
     return completed, status
 
 
-def verify(host: topology.MultiNodeTopology, *, composition: str) -> dict:
+def _squad_ids(user: dict) -> set[str]:
+    return {
+        str(item.get("uuid")) if isinstance(item, dict) else str(item)
+        for item in (user.get("activeInternalSquads") or [])
+    }
+
+
+def verify(host: topology.MultiNodeTopology, *, composition: str,
+           position: str = POSITION_LOCAL_ENTRY, direct_entry: bool = False,
+           direct_exit: bool = False, include_mvp_squad: bool = False,
+           expected_groups: set[str] | None = None) -> dict:
     product = SimpleNamespace(host=host)
     state = cascade_e2e._panel_state(product)
     cascades = state.get("cascades") or {}
     require(CASE_ID, set(cascades) == {"cascade-1"}, "expected exactly the Cascade selected in the Wizard")
     cascade = cascades["cascade-1"]
-    direct_entry = composition == "custom"
-    direct_exit = composition == "cascade+direct-exit"
-    require(CASE_ID, cascade.get("composition") == composition and cascade.get("direct_entry") is direct_entry
-            and cascade.get("direct_exit") is direct_exit, "applied state differs from the selected composition")
+    resolved_direct_entry, resolved_direct_exit = _resolve_direct(composition, direct_entry, direct_exit)
+    require(CASE_ID, cascade.get("composition") == composition
+            and cascade.get("direct_entry") is resolved_direct_entry
+            and cascade.get("direct_exit") is resolved_direct_exit,
+            "applied state differs from the selected composition")
     user = cascade_e2e._user_record(product, "default-user")
     short_uuid = user.get("shortUuid")
     require(CASE_ID, bool(short_uuid) and user.get("status") == "ACTIVE", "installer default-user is not active")
     register_secret(short_uuid)
-    groups = {item.get("uuid") for item in user.get("activeInternalSquads", [])}
-    require(CASE_ID, groups == {cascade["client_squad_uuid"]}, "default-user lacks the selected Cascade-only membership")
+    groups = _squad_ids(user)
+    expected_groups = expected_groups or {cascade["client_squad_uuid"]}
+    require(CASE_ID, groups == expected_groups,
+            f"default-user groups differ from the selected memberships: {sorted(groups)} vs {sorted(expected_groups)}")
     trunk_name = cascade["trunk"]["service_user_name"]
 
     def trunk_usage() -> int:
@@ -218,18 +307,30 @@ def verify(host: topology.MultiNodeTopology, *, composition: str) -> dict:
         require(CASE_ID, type(counter) is int, "Panel did not report the Trunk service counter")
         return counter
 
-    transports = {"VLESS-REALITY", "VLESS-XHTTP", "VLESS-WS", "HYSTERIA2"}
-    if host.vision_domain:
-        transports.add("VLESS-VISION")
-    egress = {f"🇳🇱 NL → 🇩🇪 DE {transport}": host.plan.data_node_ip for transport in transports}
-    if direct_entry or direct_exit:
-        direct_transports = (transports - {"VLESS-VISION"}) | {"TROJAN-GRPC"}
-        if (host.vision_domain if direct_entry else host.node_vision_domain):
-            direct_transports.add("VLESS-VISION")
-        label = f"🇳🇱 {LOCAL_NAME}" if direct_entry else f"🇩🇪 {REMOTE_NAME}"
-        source = host.plan.data_target_ip if direct_entry else host.plan.data_node_ip
-        egress.update({f"{label} {transport}": source for transport in direct_transports})
+    entry, exit_node = _position_nodes(host, position)
+    cascade_transports = list(CASCADE_TRANSPORTS)
+    if entry["vision"]:
+        cascade_transports.append("VLESS-VISION")
+    egress = {
+        f"{entry['flag']} {entry['country']} → {exit_node['flag']} {exit_node['country']} {transport}":
+            exit_node["data_ip"]
+        for transport in cascade_transports
+    }
+
+    def direct_records(node: dict) -> dict[str, str]:
+        transports = list(DIRECT_TRANSPORTS)
+        if node["vision"]:
+            transports.append("VLESS-VISION")
+        return {f"{node['flag']} {node['name']} {transport}": node["data_ip"] for transport in transports}
+
+    if resolved_direct_entry or include_mvp_squad:
+        egress.update(direct_records(entry))
+    if resolved_direct_exit or include_mvp_squad:
+        egress.update(direct_records(exit_node))
     expected = Counter(egress.keys())
+    require(CASE_ID, len(egress) == sum(expected.values()),
+            "expected subscription labels are not unique")
+    expected_hy2 = sum(1 for remark in expected if remark.rsplit(" ", 1)[-1] == "HYSTERIA2")
     engine_container = host.engine_client()
     ca = f"{topology.CA_MOUNT}/{topology.ACME_CA_BUNDLE_NAME}"
     probe = f"{topology.REPO_IN_CONTAINER}/tools/podman_e2e/cascade_probe.py"
@@ -260,10 +361,12 @@ def verify(host: topology.MultiNodeTopology, *, composition: str) -> dict:
             observed = Counter(item.get("name") for item in endpoints)
             hy2_endpoints = [(item.get("server"), item.get("port")) for item in endpoints
                              if item.get("type") == "hysteria2"]
-        require(CASE_ID, observed == expected, f"{engine} subscription differs from the exact selected transport set")
-        require(CASE_ID, len(hy2_endpoints) == (2 if direct_entry or direct_exit else 1)
+        require(CASE_ID, observed == expected,
+                f"{engine} subscription differs from the exact selected transport set: "
+                f"missing={sorted((expected - observed).elements())} extra={sorted((observed - expected).elements())}")
+        require(CASE_ID, len(hy2_endpoints) == expected_hy2
                 and all(str(port) == "443" for _, port in hy2_endpoints),
-                f"{engine} did not receive the selected Hysteria2 endpoints on UDP/443")
+                f"{engine} did not receive the selected Hysteria2 endpoints on UDP/443: {hy2_endpoints!r}")
         for remark in sorted(expected):
             source_ip = egress[remark]
             transport = remark.rsplit(" ", 1)[-1]
@@ -273,8 +376,15 @@ def verify(host: topology.MultiNodeTopology, *, composition: str) -> dict:
                     "--echo-ip", host.plan.data_echo_ip, flag, remark]
             if hy2:
                 args.extend(["--udp", "--udp-marker", marker])
-            result = host.podman.exec(engine_container, args, input_text=fetch.stdout, check=False, timeout=60)
-            require(CASE_ID, result.returncode == 0, f"{engine}/{transport} client did not deliver the probe")
+            deadline = time.monotonic() + 20
+            while True:
+                result = host.podman.exec(engine_container, args, input_text=fetch.stdout, check=False, timeout=60)
+                if result.returncode == 0 or time.monotonic() >= deadline:
+                    break
+                time.sleep(1.5)
+            require(CASE_ID, result.returncode == 0,
+                    f"{engine}/{remark} client did not deliver the probe: "
+                    f"{(result.stderr or result.stdout or '')[-500:]}")
             facts = json.loads(result.stdout)
             request_id = (facts.get("http") or {}).get("request_id")
             receiver = cascade_e2e._echo_diagnostics(product)
@@ -290,14 +400,62 @@ def verify(host: topology.MultiNodeTopology, *, composition: str) -> dict:
                                  "request_id": request_id, "udp_marker": marker if hy2 else None})
     require(CASE_ID, wait_until(lambda: trunk_usage() > before, 90, "Cascade Trunk accounting"),
             "independent client traffic did not increase the selected Trunk counter")
-    return {"composition": composition, "transfers": measurements,
+    return {"position": position, "composition": composition,
+            "direct_entry": resolved_direct_entry, "direct_exit": resolved_direct_exit,
+            "include_mvp_squad": include_mvp_squad, "transfers": measurements,
             "trunk_before": before, "trunk_after": trunk_usage()}
+
+
+def verify_group_intersection(host: topology.MultiNodeTopology, *, composition: str,
+                              position: str = POSITION_LOCAL_ENTRY,
+                              direct_entry: bool = False, direct_exit: bool = False) -> dict:
+    product = SimpleNamespace(host=host)
+    state = cascade_e2e._panel_state(product)
+    mvp_squad = str(state.get("squadUuid") or "")
+    require(CASE_ID, bool(mvp_squad), "installer state has no Default MVP Squad to intersect")
+    cascade = (state.get("cascades") or {}).get("cascade-1") or {}
+    client_squad = str(cascade.get("client_squad_uuid") or "")
+    require(CASE_ID, bool(client_squad), "cascade-1 client squad unavailable")
+    user = cascade_e2e._user_record(product, "default-user")
+    user_id = str(user.get("uuid") or user.get("id") or "")
+    require(CASE_ID, bool(user_id), "default-user identifier unavailable")
+    before = _squad_ids(user)
+    require(CASE_ID, before == {client_squad},
+            f"default-user groups before intersection differ: {sorted(before)}")
+    cascade_e2e._set_user_squads(product, user_id, [client_squad, mvp_squad])
+    rc_reapply, out_reapply, err_reapply = cascade_e2e._run_gowave_cli(
+        product, "cascade reapply --yes",
+    )
+    require(CASE_ID, rc_reapply == 0,
+            f"cascade reapply after group intersection failed: {out_reapply}\n{err_reapply}")
+    cascade_e2e.wait_for_node_sync(product)
+    after = _squad_ids(cascade_e2e._user_record(product, "default-user"))
+    require(CASE_ID, after == {client_squad, mvp_squad},
+            f"Panel did not keep the overlapping groups: {sorted(after)}")
+    facts = verify(
+        host, composition=composition, position=position, direct_entry=direct_entry,
+        direct_exit=direct_exit, include_mvp_squad=True, expected_groups={client_squad, mvp_squad},
+    )
+    facts["groups_before"] = sorted(before)
+    facts["groups_after"] = sorted(after)
+    return facts
 
 
 def _run_installation(context: RunContext, distribution: str, vision: bool,
                       node_vision: bool, panel_version: str | None, *, invalid_user_id: bool = False,
-                      composition: str = "cascade-only") -> dict:
-    directory = "initial-cascade-invalid-id" if invalid_user_id else f"initial-cascade-{composition}"
+                      composition: str = "cascade-only", position: str = POSITION_LOCAL_ENTRY,
+                      direct_entry: bool = False, direct_exit: bool = False,
+                      intersection: bool = False) -> dict:
+    if invalid_user_id:
+        directory = "initial-cascade-invalid-id"
+    else:
+        directory = f"initial-cascade-{composition}"
+        if position != POSITION_LOCAL_ENTRY:
+            directory += f"-{position}"
+        if composition == "custom":
+            directory += f"-de-{int(bool(direct_entry))}-dx-{int(bool(direct_exit))}"
+        if intersection:
+            directory += "-intersection"
     isolated = RunContext(
         "multi-node", context.artifact_dir / directory, int(context.remaining()),
         distribution=distribution, campaign_id=context.campaign_id,
@@ -343,24 +501,69 @@ def _run_installation(context: RunContext, distribution: str, vision: bool,
         residue = podman.exec(host.target_name, ["test", "!", "-e", f"/var/lib/gowave-auto-nginx/{path}"],
                               check=False, timeout=10)
         require(CASE_ID, residue.returncode == 0, f"non-interactive refusal left {path}")
-    prompts, _ = install(host, composition=composition)
-    facts = verify(host, composition=composition)
+    prompts, _ = install(
+        host, composition=composition, position=position,
+        direct_entry=direct_entry, direct_exit=direct_exit,
+    )
+    host.context.evidence_text("cascade-stage.txt", f"verify-initial {composition} {position}\n")
+    facts = verify(
+        host, composition=composition, position=position,
+        direct_entry=direct_entry, direct_exit=direct_exit,
+    )
+    result = {
+        "no_terminal_exit": refused.returncode, "wizard_prompts": prompts,
+        "position": facts["position"], "composition": facts["composition"],
+        "direct_entry": facts["direct_entry"], "direct_exit": facts["direct_exit"],
+        "transfers": facts["transfers"], "trunk_before": facts["trunk_before"],
+        "trunk_after": facts["trunk_after"],
+    }
+    if intersection:
+        host.context.evidence_text("cascade-stage.txt", f"group-intersection {composition} {position}\n")
+        result["group_intersection"] = verify_group_intersection(
+            host, composition=composition, position=position,
+            direct_entry=direct_entry, direct_exit=direct_exit,
+        )
     require(CASE_ID, not isolated.run_cleanup(), "could not clean up the isolated Cascade stand")
-    return {"no_terminal_exit": refused.returncode, "wizard_prompts": prompts, "composition": facts["composition"],
-            "transfers": facts["transfers"], "trunk_before": facts["trunk_before"],
-            "trunk_after": facts["trunk_after"]}
+    return result
 
 
 def case_initial_cascade(context: RunContext, distribution: str, vision: bool,
                          node_vision: bool, panel_version: str | None) -> dict:
-    evidence = _run_installation(context, distribution, vision, node_vision, panel_version)
+    initial = _run_installation(
+        context, distribution, vision, node_vision, panel_version, intersection=True,
+    )
+    evidence = {
+        "no_terminal_exit": initial["no_terminal_exit"],
+        "wizard_prompts": initial["wizard_prompts"],
+        "position": initial["position"],
+        "composition": initial["composition"],
+        "direct_entry": initial["direct_entry"],
+        "direct_exit": initial["direct_exit"],
+        "transfers": initial["transfers"],
+        "trunk_before": initial["trunk_before"],
+        "trunk_after": initial["trunk_after"],
+        "group_intersection": initial.get("group_intersection"),
+    }
     evidence["invalid_default_user_id"] = _run_installation(
         context, distribution, vision, node_vision, panel_version, invalid_user_id=True,
     )
     evidence["custom_direct_entry"] = _run_installation(
-        context, distribution, vision, node_vision, panel_version, composition="custom",
+        context, distribution, vision, node_vision, panel_version,
+        composition="custom", direct_entry=True, direct_exit=False,
     )
     evidence["default_direct_exit"] = _run_installation(
         context, distribution, vision, node_vision, panel_version, composition="cascade+direct-exit",
+    )
+    evidence["reverse_cascade_only"] = _run_installation(
+        context, distribution, vision, node_vision, panel_version,
+        composition="cascade-only", position=POSITION_REMOTE_ENTRY, intersection=True,
+    )
+    evidence["reverse_custom_both"] = _run_installation(
+        context, distribution, vision, node_vision, panel_version,
+        composition="custom", position=POSITION_REMOTE_ENTRY, direct_entry=True, direct_exit=True,
+    )
+    evidence["reverse_default_direct_exit"] = _run_installation(
+        context, distribution, vision, node_vision, panel_version,
+        composition="cascade+direct-exit", position=POSITION_REMOTE_ENTRY,
     )
     return evidence

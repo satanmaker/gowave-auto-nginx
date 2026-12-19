@@ -12040,18 +12040,21 @@ cases:
 - id: MN-CASCADE-INITIAL
   requirement: Real client data-plane verification
   live_scenario: null
-  assertion: On a clean target, argument-free install without a terminal refuses before writing deployment
+  assertion: 'On a clean target, argument-free install without a terminal refuses before writing deployment
     state. In the interactive install, the Wizard warns about using the local Entry and lets the operator
-    proceed with the remote Exit. The plan review shows the default direct Exit and the independently
-    selected custom direct Entry before either is applied. Selecting Cascade-only gives its own default-user
-    exactly the selected Cascade subscription. External Xray and Mihomo deliver every enabled transport
-    through the Trunk and the selected Exit; Hysteria2 also delivers an independent marked UDP/443 payload.
-    No membership assignment or reapply supplements the installation. On a separate clean pair, a corrupt
-    installer default-user identity is refused after onboarding without leaving a Cascade or granting
-    access. On two more clean pairs, the custom and default compositions deliver exactly the Cascade records
-    and the chosen direct Entry or direct Exit records, respectively. The receiver checks the source of
-    each delivery.
-  assertion_sha256: d14f8b2802b73cd5e9b4690a06c57a9f6c4b89eec44630bf97e1e606db4b1946
+    proceed with the remote Exit; the reverse position selects the remote Entry and the local Exit without
+    that warning. The plan review shows the selected composition and direct Entry/Exit permissions before
+    either is applied. Both two-server positions, 1 -> 2 and 2 -> 1, cover cascade-only, cascade+direct-exit,
+    custom with direct Entry only, and custom with both direct Entry and direct Exit; each fresh install
+    gives its own default-user exactly the selected Cascade subscription without membership assignment
+    or reapply. External Xray and Mihomo compare the exact set and deliver every enabled transport through
+    the Trunk and the selected Exit; Hysteria2 also delivers an independent marked UDP/443 payload. On
+    cascade-only pairs for both positions the real Panel adds the Default MVP Squad to default-user: the
+    overlapping groups keep both memberships, the subscription is the exact union without duplicates or
+    extra records, and previous direct Hosts plus the Cascade both deliver to the receiver. On a separate
+    clean pair, a corrupt installer default-user identity is refused after onboarding without leaving
+    a Cascade or granting access. The receiver checks the source of each delivery.'
+  assertion_sha256: 96902d9af9c39c8085a333c640d0445db6e82ce1ecd2883b2e17d3782d4e0ff8
   runs_in:
   - podman
   state: incubating
@@ -12064,13 +12067,18 @@ cases:
     multi-node:
       driver: cascade_initial:case_initial_cascade
       evidence:
-      - cascade_count
       - composition
       - custom_direct_entry
       - default_direct_exit
-      - exit
+      - direct_entry
+      - direct_exit
+      - group_intersection
       - invalid_default_user_id
       - no_terminal_exit
+      - position
+      - reverse_cascade_only
+      - reverse_custom_both
+      - reverse_default_direct_exit
       - transfers
       - trunk_after
       - trunk_before

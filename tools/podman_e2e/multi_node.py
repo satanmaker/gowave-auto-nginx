@@ -12560,7 +12560,7 @@ def cases(
              timeout_seconds=600),
         Case(cascade_initial.CASE_ID, "multi-node",
              lambda context: cascade_initial.case_initial_cascade(context, distribution, vision, node_vision, panel_version),
-             timeout_seconds=1200),
+             timeout_seconds=2700),
         Case(cascade_e2e.MN_2SERVER_CASE_ID, "multi-node",
              lambda context: cascade_e2e.case_mn_cascade_2server(product),
              timeout_seconds=cascade_e2e.TIMEOUT_SECONDS, incomplete_on_timeout=True),

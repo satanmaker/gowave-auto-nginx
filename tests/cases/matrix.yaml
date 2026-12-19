@@ -218,6 +218,29 @@ user_agent:
   absent: 403
   blank: 403
 
+# Two-server Cascade contract exercised by MN-CASCADE-INITIAL on fresh pairs.
+# Both directions are required because the Entry node supplies the Cascade
+# inbounds and the Exit node supplies the egress; every supported direct right
+# combination must match the selected subscription exactly, and overlapping
+# Internal Squads merge without duplicate or dropped Hosts.
+cascade:
+  positions:
+    - "local-entry -> remote-exit"
+    - "remote-entry -> local-exit"
+  compositions:
+    cascade-only:
+      direct_entry: false
+      direct_exit: false
+    cascade+direct-exit:
+      direct_entry: false
+      direct_exit: true
+    custom:
+      direct_entry: [false, true]
+      direct_exit: [false, true]
+  group_intersection:
+    squads: ["Default MVP Squad", "Cascade client squad"]
+    rule: "union without duplicate records or dropped direct Hosts"
+
 topologies:
   aio:
     nodes: [local]

@@ -84,8 +84,7 @@ python3 -m tools.podman_e2e.preparation --matrix tests/cases/matrix.yaml --cache
 ## Первоначальный каскад (`MN-CASCADE-INITIAL`)
 
 ```bash
-sudo python3 -m tools.run_podman_e2e --topology multi-node --distribution debian-12 \
-  --runtime-archive /absolute/path/runtime.tar.gz --only MN-CASCADE-INITIAL
+sudo python3 -m tools.run_podman_e2e --topology multi-node --distribution debian-12 --runtime-archive /absolute/path/runtime.tar.gz --only MN-CASCADE-INITIAL
 ```
 
 Сценарий поднимает отдельную чистую пару и проверяет чистоту обеих целей до
@@ -133,6 +132,30 @@ UDP-пакет на порту 443, отправленный через Hysteria
 с тем же runtime прошёл за 1056 секунд: `cascade-only` — 8 доставок,
 `custom` — 18, `cascade+direct-exit` — 18. Из них 10 — помеченные UDP-доставки.
 В проверке невалидного `defaultUserId` установщик вернул код `2`, каскадов нет.
+
+Сценарий дополнительно поднимает три чистые пары для обратной позиции
+2 → 1 (удалённая входная нода, локальная выходная): `cascade-only`,
+`cascade+direct-exit` и `custom` с прямыми входами и выходами одновременно.
+Таким образом обе двухсерверные позиции покрывают все три состава и все
+поддерживаемые сочетания прямых прав; для каждой пары внешние Xray и Mihomo
+проверяют точный набор записей, источник выхода и рост счётчика магистрали.
+
+На парах `cascade-only` обеих позиций после первичной проверки настоящая
+Панель добавляет штатному пользователю существующую группу `Default MVP Squad`
+рядом с клиентской группой каскада, после чего документированный
+`gowave-auto.sh cascade reapply --yes` применяет изменение состава групп.
+Подписка должна стать точным объединением без дублей и лишних записей: прежние
+прямые Hosts и каскадные записи продолжают передавать трафик через получателя.
+Это проверяет пересечение групп и сохранение прежних прямых прав; первичный
+вердикт свежей установки от этой административной проверки не зависит.
+
+На Debian 13 выборочный прогон `podman-multi-node-20261219T221011-8609be13`
+на runtime `23bcd54` прошёл все семь пар и обе проверки пересечения за 2026
+секунд: `cascade-only` 1 → 2 — 8 доставок, `custom` с прямым входом — 18,
+`cascade+direct-exit` — 18; обратная позиция 2 → 1: `cascade-only` — 8,
+`custom` с обоими прямыми правами — 28, `cascade+direct-exit` — 18. Каждое
+пересечение групп дало 28 доставок точного объединения без дублей; всего
+подтверждено 28 помеченных UDP-доставок через Hysteria2.
 
 ### Отрицательный контроль первоначальных прав
 
@@ -225,10 +248,8 @@ case rather than as a refusal; CI performs the same two assertions (`cgroup v2`,
 Чистые установки из проверенного комплекта можно воспроизвести отдельно:
 
 ```bash
-sudo python3 -m tools.run_podman_e2e --topology aio --distribution debian-13 \
-  --runtime-archive "$archive" --only AIO-INSTALL-WIZARD
-sudo python3 -m tools.run_podman_e2e --topology panel-only --distribution debian-13 \
-  --runtime-archive "$archive" --only PO-INSTALL-WIZARD
+sudo python3 -m tools.run_podman_e2e --topology aio --distribution debian-13 --runtime-archive "$archive" --only AIO-INSTALL-WIZARD
+sudo python3 -m tools.run_podman_e2e --topology panel-only --distribution debian-13 --runtime-archive "$archive" --only PO-INSTALL-WIZARD
 ```
 
 `$archive` — архив `installer-dev-<commit>` с соседним `.sha256`. Стенд

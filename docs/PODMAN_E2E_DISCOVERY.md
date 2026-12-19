@@ -61,7 +61,7 @@ entrypoint is unimportant.
 - **Panel-only** — `gowave-auto.sh install --panel-only` on one host installs
   the Panel and the Cover site and stops there: no GoWave Node, no
   Xray and no inbound listener, so the stream map sends `default` to the cover
-  at `:9443`. Fifteen cases run against that one host: `PO-INSTALL`, `PO-HOST`,
+  at `:9443`. Sixteen cases run against that one host: `PO-INSTALL`, `PO-INSTALL-WIZARD`, `PO-HOST`,
   `PO-API`, `PO-SQUAD`, `PO-SQUAD-REFUSED`, `PO-FIREWALL`, `PO-UNREACHABLE`,
   `MN-ADD-NODE-REFUSED`, `DIST-RUNTIME`, `DIST-RUNTIME-REFUSED`,
   `PO-CASCADE-PAIR`, `PO-CASCADE-PAIR-NEG`, `PO-CASCADE-FANOUT`,
