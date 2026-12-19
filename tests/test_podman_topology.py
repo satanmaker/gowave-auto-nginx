@@ -149,9 +149,17 @@ class TestPodmanTopology(unittest.TestCase):
                 ThreadPoolExecutor(max_workers=4) as executor:
             plans = list(executor.map(create, instances))
         self.assertEqual(len(set(used)), 8)
-        self.assertEqual({plan.subnet for plan in plans}, set(topology.CONTROL_PREFIX_CANDIDATES))
-        self.assertEqual({plan.data_subnet for plan in plans}, set(topology.DATA_PREFIX_CANDIDATES))
-        with self.assertRaisesRegex(topology.TopologyError, "no free /24"):
+        self.assertEqual({plan.subnet for plan in plans}, {
+            block.replace('/24', '/26') for block in topology.CONTROL_PREFIX_CANDIDATES
+        })
+        self.assertEqual({plan.data_subnet for plan in plans}, {
+            block.replace('/24', '/26') for block in topology.DATA_PREFIX_CANDIDATES
+        })
+        for _ in range(12):
+            plan = topology.allocate_plan(used)
+            used.extend((plan.subnet, plan.data_subnet))
+        self.assertEqual(len(set(used)), 32)
+        with self.assertRaisesRegex(topology.TopologyError, "no free fixture subnet"):
             topology.allocate_plan(used)
 
     def test_parallel_matrix_rejects_missing_evidence_and_failed_children(self):
@@ -180,11 +188,11 @@ class TestPodmanTopology(unittest.TestCase):
 
     def test_plan_skips_subnets_already_claimed_on_the_host(self):
         plan = topology.allocate_plan(["203.0.114.0/24"])
-        self.assertEqual(plan.data_subnet, "198.51.101.0/24")
+        self.assertEqual(plan.data_subnet, "198.51.101.0/26")
         self.assertEqual(plan.data_echo_ip, "198.51.101.30")
-        self.assertEqual(topology.allocate_plan([]).data_subnet, "203.0.114.0/24")
+        self.assertEqual(topology.allocate_plan([]).data_subnet, "203.0.114.0/26")
         control = topology.allocate_plan(["10.89.0.0/24", "10.90.0.0/24"])
-        self.assertEqual(control.subnet, "10.91.0.0/24")
+        self.assertEqual(control.subnet, "10.91.0.0/26")
         self.assertEqual(control.dns_ip, "10.91.0.53")
         self.assertEqual(control.target_ip, "10.91.0.10")
         self.assertEqual(control.pebble_ip, "10.91.0.20")
@@ -212,8 +220,8 @@ class TestPodmanTopology(unittest.TestCase):
             )
             self.assertNotIn(str(network), documentation)
         plan = topology.allocate_plan([])
-        self.assertEqual(plan.subnet, "10.89.0.0/24")
-        self.assertEqual(plan.data_subnet, "203.0.114.0/24")
+        self.assertEqual(plan.subnet, "10.89.0.0/26")
+        self.assertEqual(plan.data_subnet, "203.0.114.0/26")
         self.assertNotEqual(plan.data_target_ip, plan.target_ip)
         self.assertFalse(
             ipaddress.ip_network(plan.subnet).overlaps(ipaddress.ip_network(plan.data_subnet)),
@@ -297,13 +305,13 @@ class TestPodmanTopology(unittest.TestCase):
 
     def test_create_builds_two_networks_and_three_containers(self):
         instance, podman = self.create()
-        self.assertEqual(instance.plan.subnet, "10.91.0.0/24")
+        self.assertEqual(instance.plan.subnet, "10.91.0.0/26")
         self.assertEqual(len(podman.networks), 2)
         control, data = podman.networks
-        self.assertEqual(control[1], "10.91.0.0/24")
+        self.assertEqual(control[1], "10.91.0.0/26")
         self.assertTrue(control[2], "the run network must not install its own resolver")
         self.assertFalse(control[3], "the control network keeps the gateway the host installs packages over")
-        self.assertEqual(data[1], "203.0.114.0/24")
+        self.assertEqual(data[1], "203.0.114.0/26")
         self.assertTrue(data[2])
         self.assertTrue(data[3], "the data network must have no gateway, so nothing it carries can be routed")
         self.assertEqual(

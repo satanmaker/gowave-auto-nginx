@@ -5800,7 +5800,7 @@ sources:
   replacement: pending
 - path: tests/test_podman_topology.py
   baseline:
-    sha256: 888970f3d4705813217f4c34a1d2c8b91d0d0cb2434952510098f5a0707e58bc
+    sha256: 0256813de5b4c3cf1e31a796feab37f9a548ab9c52df99e7e2e1668bb4958170
     checks:
     - TestLoopbackPortPublish.test_a_publish_conflict_is_recognised_and_a_real_cause_is_not
     - TestLoopbackPortPublish.test_a_readiness_failure_for_another_cause_is_not_retried
@@ -8917,7 +8917,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/topology.py
   baseline:
-    sha256: b26a4dca04218a804053a6c55be553536bd35aad59a2f2acc59e70b6dc519ae0
+    sha256: fd466f10ebe7e968b51408d5a32f2fe682601c415b39165d312a559d7bfb8ddb
     checks: []
   promise: 'Реализация tools/podman_e2e/topology.py: Ресурсы и сети топологии изолированы по deployment namespace. '
   substitution: Сохранить реальный инфраструктурный/измерительный механизм; не выдавать его наличие за принятие

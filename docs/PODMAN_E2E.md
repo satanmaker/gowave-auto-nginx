@@ -163,9 +163,10 @@ UDP-пакет на порту 443, отправленный через Hysteria
 - A local ACME directory instead of Let's Encrypt, and a resolver that answers
   the run's own names from a fixture zone.
 
-Both subnets are allocated at run time from a candidate range, because
-`podman network create` fails when a candidate /24 overlaps a network the
-workstation already has.
+Each stand takes a pair of free /26 subnets from the existing /24 pools.
+The allocator skips overlapping Podman networks. Splitting the existing pools
+leaves room for temporary stands inside parallel cells without adding public
+address ranges or changing the isolation of the data network.
 
 ## Allowed target image preparation
 
