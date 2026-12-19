@@ -147,6 +147,7 @@ them on CI. A `gap` row names the ledger task that still owns the work.
 
 | Requirement | Cases |
 | --- | --- |
+| Podman acceptance gate verifies M x N Cascade topologies across 5 transports | `PO-CASCADE-DIRECT` |
 | Trustworthy result and diagnostics | `DIST-RUNTIME`, `DIST-RUNTIME-REFUSED`, `DIST-BOOTSTRAP` |
 | Independent Panel-only acceptance topology | `PO-UNREACHABLE` |
 | Real Panel subscription lifecycle | `AIO-AUTH` |

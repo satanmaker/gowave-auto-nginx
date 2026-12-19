@@ -810,13 +810,20 @@ def execute_cascade_add(
     if default_user_id is not None and live_probe_runner is None:
         probe_context = {
             "id": cascade_id,
-            "entry_node": {"uuid": entry_meta["uuid"], "name": entry_meta["name"]},
+            "entry_node": {
+                "uuid": entry_meta["uuid"],
+                "name": entry_meta["name"],
+                "address": entry_meta.get("address") or "",
+                "nodeDomain": entry_meta.get("panel_domain") or "",
+            },
             "exit_node": {
                 "uuid": exit_meta["uuid"],
                 "name": exit_meta["name"],
                 "address": exit_meta.get("address") or "",
+                "nodeDomain": exit_meta.get("panel_domain") or "",
             },
             "trunk": {"exit_dial_address": dial_addr},
+            "direct_entry": bool(opts.get("direct_entry")),
         }
         try:
             probe_config = cascade_live_probe.preflight_probe(state, probe_context, client)

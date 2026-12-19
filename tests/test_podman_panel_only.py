@@ -393,7 +393,7 @@ class TestPanelOnlySuite(unittest.TestCase):
              "PO-HOST", "PO-UNREACHABLE", "PO-FIREWALL", "PO-API", "PO-SQUAD",
              "PO-SQUAD-REFUSED", "MN-ADD-NODE-REFUSED",
              "PO-CASCADE-PAIR", "PO-CASCADE-PAIR-NEG",
-             "PO-CASCADE-FANOUT", "PO-CASCADE-FANOUT-NEG"],
+             "PO-CASCADE-FANOUT", "PO-CASCADE-FANOUT-NEG", "PO-CASCADE-DIRECT"],
         )
         self.assertEqual({case.topology for case in suite}, {"panel-only"})
         self.assertEqual(
