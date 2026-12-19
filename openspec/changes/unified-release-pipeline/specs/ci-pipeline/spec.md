@@ -25,3 +25,22 @@ Workflow выпуска SHALL запускаться по push тега `v*.*.*`
 
 - **WHEN** выполняется push в feature-ветку
 - **THEN** ни один workflow не запускается; push в `develop` по-прежнему запускает только приёмочный workflow
+
+### Requirement: Release workflow builds and verifies the self-extracting installer
+
+Workflow выпуска SHALL собирать runtime-payload дважды и self-extracting `install.sh` дважды, сравнивать байты и sidecar обеих сборок, запускать `verify_distribution.py --installer install.sh --results ...` и создавать черновик только с `install.sh`, `install.sh.sha256` и `install.sh.acceptance.json`.
+
+#### Scenario: Repeat installer build matches
+
+- **WHEN** `install.sh` собирается дважды из `main HEAD`
+- **THEN** байты `install.sh` и его sidecar совпадают, а расхождение останавливает выпуск
+
+#### Scenario: Verification uses the installer
+
+- **WHEN** все 12 ячеек завершились
+- **THEN** workflow запускает `verify_distribution.py --installer install.sh` и получает `install.sh.acceptance.json` до создания черновика
+
+#### Scenario: Draft carries no tar.gz assets
+
+- **WHEN** черновик Release создан
+- **THEN** в нём загружены только `install.sh`, `install.sh.sha256` и `install.sh.acceptance.json`, а workflow не содержит команд публикации
