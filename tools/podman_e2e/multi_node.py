@@ -10682,11 +10682,12 @@ def restore_clean_target_script(role: str) -> str:
     if role == "panel":
         return (
             "set -Eeuo pipefail\n"
-            "systemctl stop gowave.service gowave-node.service nginx 2>/dev/null || true\n"
+            "systemctl stop gowave.service 2>/dev/null || true\n"
             "rm -f /opt/gowave/gowave.db /opt/gowave/gowave.db-wal /opt/gowave/gowave.db-shm "
             "/opt/gowave/.env /var/lib/gowave-auto-nginx/state.json /root/gowave-credentials.txt\n"
             "rm -f /etc/nginx/conf.d/gowave-*.conf /etc/nginx/stream-enabled/gowave-*.conf\n"
             "rm -rf /etc/letsencrypt/archive /etc/letsencrypt/live /etc/letsencrypt/renewal\n"
+            "nginx -t && systemctl reload nginx\n"
             "rm -f /var/lib/gowave-auto-nginx/recovery/journal.json\n"
             "rm -rf /var/lib/gowave-auto-nginx/recovery/update-* "
             "/var/lib/gowave-auto-nginx/recovery/domain-change-* 2>/dev/null || true\n"
