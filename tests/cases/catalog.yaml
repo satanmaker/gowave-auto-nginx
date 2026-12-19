@@ -9450,13 +9450,19 @@ cases:
 - id: MN-RESTORE
   requirement: Lifecycle recovery acceptance
   live_scenario: null
-  assertion: 'A Panel archive and a Node archive, both written by the product on the roles this run provisioned,
-    are restored by the product''s own restore command on those roles: a client created through the Panel
-    API and then deleted comes back with its identity, the inventory and the exact bytes of every representation
-    it was served, the Node''s environment file returns to the bytes the archive captured (the injected
-    marker gone) with its unit active, and both nodes reconnect and carry data-plane payload through every
-    served outbound afterwards.'
-  assertion_sha256: 4a303490e35bf78a671f50b7c807f5fb138df19795e45d19b3887537a099c8fd
+  assertion: 'A Panel archive and a Node archive, both written by the product, are restored by the product''s
+    own restore command onto a clean compatible target whose Panel environment, NGINX configs, ACME lineages,
+    state.json and credentials file and whose Node environment and geodata files were wiped while the
+    compatible binaries and units stayed and the source Panel database was replaced by a fresh placeholder
+    database holding no source tables: the operator then restores the credentials file and administrative
+    login works, a client created through the Panel API and then deleted comes back with its identity
+    and squad rights, the inventory and the exact bytes of every representation it was served come back
+    without duplicates, the Node''s environment and geodata files return to the bytes the archive captured
+    with its unit active, and both nodes reconnect and carry data-plane payload through every served outbound
+    afterwards, proving the restore does not depend on leftover files from the original installation.
+    Damaged archives are refused before touching the working system with unchanged unit, NGINX, environment,
+    database bytes and snapshot count.'
+  assertion_sha256: 45061babbdf8fc6706835f3f2b0217e8b700d7f288ecf6c41b053676a570ac2a
   runs_in:
   - podman
   state: incubating
@@ -9469,6 +9475,9 @@ cases:
     multi-node:
       driver: multi_node:case_backup_restore
       evidence:
+      - clean_target_leftovers_absent
+      - clean_target_placeholder_db
+      - clean_target_state_wiped
       - roles
   steps:
   - id: mn-restore

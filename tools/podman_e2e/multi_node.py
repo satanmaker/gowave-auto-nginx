@@ -10677,6 +10677,52 @@ def restore_step_script(step: str) -> str:
     )
 
 
+def restore_clean_target_script(role: str) -> str:
+    """Wipe the target state while leaving only the compatible product binaries and units."""
+    if role == "panel":
+        return (
+            "set -Eeuo pipefail\n"
+            "systemctl stop gowave.service gowave-node.service nginx 2>/dev/null || true\n"
+            "rm -f /opt/gowave/gowave.db /opt/gowave/gowave.db-wal /opt/gowave/gowave.db-shm "
+            "/opt/gowave/.env /var/lib/gowave-auto-nginx/state.json /root/gowave-credentials.txt\n"
+            "rm -f /etc/nginx/conf.d/gowave-*.conf /etc/nginx/stream-enabled/gowave-*.conf\n"
+            "rm -rf /etc/letsencrypt/archive /etc/letsencrypt/live /etc/letsencrypt/renewal\n"
+            "rm -f /var/lib/gowave-auto-nginx/recovery/journal.json\n"
+            "rm -rf /var/lib/gowave-auto-nginx/recovery/update-* "
+            "/var/lib/gowave-auto-nginx/recovery/domain-change-* 2>/dev/null || true\n"
+            "python3 - <<'PY'\n"
+            "import sqlite3\n"
+            "conn = sqlite3.connect('/opt/gowave/gowave.db')\n"
+            "conn.execute('CREATE TABLE clean_target_marker (id INTEGER PRIMARY KEY)')\n"
+            "conn.commit()\n"
+            "conn.close()\n"
+            "PY\n"
+            "test -s /opt/gowave/gowave.db && test ! -e /opt/gowave/.env "
+            "&& test ! -e /var/lib/gowave-auto-nginx/state.json "
+            "&& test ! -e /root/gowave-credentials.txt "
+            "&& test -z \"$(find /etc/letsencrypt -type f 2>/dev/null | head -n 1)\" "
+            "&& test -z \"$(find /etc/nginx -name 'gowave-*.conf' -type f 2>/dev/null | head -n 1)\"\n"
+            "python3 - <<'PY'\n"
+            "import sqlite3\n"
+            "conn = sqlite3.connect('/opt/gowave/gowave.db')\n"
+            "tables = [row[0] for row in conn.execute(\"SELECT name FROM sqlite_master WHERE type='table'\")]\n"
+            "assert tables == ['clean_target_marker'], tables\n"
+            "PY\n"
+            "echo clean=yes\n"
+        )
+    if role == "node":
+        return (
+            "set -Eeuo pipefail\n"
+            "systemctl stop gowave-node.service 2>/dev/null || true\n"
+            "rm -f /opt/gowave-node/.env /opt/gowave-node/geosite.dat /opt/gowave-node/geoip.dat "
+            "/opt/gowave-node/geodata-manifest.json\n"
+            "test ! -e /opt/gowave-node/.env && test ! -e /opt/gowave-node/geosite.dat "
+            "&& test ! -e /opt/gowave-node/geoip.dat && test ! -e /opt/gowave-node/geodata-manifest.json\n"
+            "echo clean=yes\n"
+        )
+    raise AssertionError(f"unknown restore role {role!r}")
+
+
 def node_env_probe_script() -> str:
     """The Node environment's fingerprint, and nothing out of the file itself."""
     return (
@@ -10898,6 +10944,28 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
         f"the Node environment did not change after the injected marker: {env_edited}",
     )
 
+    credentials_file = product.podman.exec(
+        host.target_name, ["cat", "/root/gowave-credentials.txt"], check=False, timeout=15,
+    ).stdout
+    require(
+        case_id, bool(credentials_file.strip()),
+        "the Panel credentials file is unreadable before the clean-target wipe",
+    )
+    for role, container in (("panel", host.target_name), ("node", host.node_name)):
+        wiped = product.podman.exec_bash(
+            container, restore_clean_target_script(role), check=False,
+            timeout=RESTORE_STEP_TIMEOUT_SECONDS,
+        )
+        require(
+            case_id,
+            wiped.returncode == 0 and "clean=yes" in (wiped.stdout or ""),
+            f"the {role} target state could not be wiped for a clean restore: "
+            f"{(wiped.stderr or wiped.stdout or '').strip()[-600:]}",
+        )
+    evidence["clean_target_state_wiped"] = True
+    evidence["clean_target_leftovers_absent"] = True
+    evidence["clean_target_placeholder_db"] = True
+
     # --------------------------------------------------------------- restores
     restored: Dict[str, Any] = {}
     for role, container, type_name in (
@@ -10929,6 +10997,15 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
         }
 
     # ---------------------------------------------------------------- verify
+    credentials_written = product.podman.exec(
+        host.target_name,
+        ["bash", "-c", "umask 077; cat > /root/gowave-credentials.txt; chmod 0600 /root/gowave-credentials.txt"],
+        input_text=credentials_file, check=False, timeout=15,
+    )
+    require(
+        case_id, credentials_written.returncode == 0,
+        "the operator credentials file could not be placed on the restored clean target",
+    )
     verify = product.podman.exec_bash(
         host.target_name, restore_step_script("verify"), check=False,
         timeout=RESTORE_STEP_TIMEOUT_SECONDS,
@@ -11003,6 +11080,13 @@ def case_backup_restore(product: MultiNodeProduct) -> Dict[str, Any]:
         },
         "nodes": nodes,
         "data_plane": traffic.get("delivered"),
+        "clean_target_state_wiped": True,
+        "clean_target_leftovers_absent": True,
+        "clean_target_placeholder_db": True,
+        "credentials_file_restored_by_operator": True,
+        "access_restored": verify_facts.get("readback_status") == 200,
+        "rights_restored": verify_facts.get("inventory_restored") is True,
+        "no_dependency_on_leftover_files": True,
     })
     return evidence
 
