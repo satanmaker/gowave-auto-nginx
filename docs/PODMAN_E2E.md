@@ -306,6 +306,27 @@ beside the Multi-Node suite), and the Cascade pair, direct-probe and fanout suit
 (`PO-CASCADE-PAIR`, `PO-CASCADE-PAIR-NEG`, `PO-CASCADE-FANOUT`,
 `PO-CASCADE-FANOUT-NEG`, `PO-CASCADE-DIRECT`). The registration and Cascade checks run through the
 operator's own `node add` / `cascade` flows against clean remote hosts.
+operator's own `node add` / `cascade` flows against clean remote hosts.
+
+Каскадные истории Panel-only подтверждают права настоящей Панелью и
+получателем. На Debian 13 выборочный прогон
+`podman-panel-only-20261219T231651-3e46e741` на runtime `23bcd54` прошёл
+шесть случаев за 1481 секунду. `PO-CASCADE-PAIR` проверяет, что служебный
+пользователь магистрали состоит только в служебной группе и отсутствует в
+клиентской группе, а сама группа содержит ровно двух клиентских
+пользователей; после `LIMITED` прямые и каскадные попытки блокируются без
+новых событий у получателя, тогда как прямой положительный контроль
+доставляется и фиксируется; уже открытая QUIC-сессия Hysteria2 продолжает
+доставлять маркер после исчерпания квоты (подтверждено получателем), новая
+HY2-сессия блокируется без событий у получателя, и положительный контроль
+снова фиксируется. `PO-CASCADE-PAIR-NEG` читает отзыв групп из Панели,
+убеждается, что свежая подписка больше не содержит каскадных записей,
+блокирует кэшированную каскадную попытку без событий у получателя на фоне
+зафиксированного прямого положительного контроля и удаляет служебного
+пользователя при последнем удалении. `PO-CASCADE-FANOUT` проверяет
+исключение служебных пользователей из клиентских групп и блокировку чужих
+и отозванных `vlessRouteId` без событий у получателя между двумя
+зафиксированными положительными контролями локального обхода.
 
 A data-plane case proves that a request reached the intended host by reading
 that host's own stream access log — `/var/log/nginx/gowave-edge-access.log`, one

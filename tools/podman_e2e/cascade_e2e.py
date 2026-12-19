@@ -290,6 +290,33 @@ def _user_record(product: Any, username: str) -> dict:
     return {}
 
 
+def _user_squad_ids(user: dict) -> set[str]:
+    return {
+        str(item.get("uuid")) if isinstance(item, dict) else str(item)
+        for item in (user.get("activeInternalSquads") or [])
+    }
+
+
+def _squad_member_names(product: Any, squad_uuid: str) -> List[str]:
+    _, body = _panel_api(product, "GET", "/api/users?size=100&start=0")
+    users = (body.get("response") or {}).get("users") or (
+        body.get("response") if isinstance(body, dict) and isinstance(body.get("response"), list) else []
+    )
+    return sorted(
+        str(u.get("username"))
+        for u in users
+        if isinstance(u, dict) and squad_uuid in _user_squad_ids(u)
+    )
+
+
+def _receiver_ids(product: Any) -> tuple[set[str], set[str]]:
+    diag = _echo_diagnostics(product)
+    return (
+        {str(e.get("request_id")) for e in (diag.get("requests") or []) if e.get("request_id")},
+        {str(e.get("payload_text")) for e in (diag.get("udp_requests") or []) if e.get("payload_text")},
+    )
+
+
 def _fetch_sub_on_engine(product: Any, url: str, ua: str) -> str:
     host = _host(product)
     eng = host.engine_client()
@@ -377,6 +404,26 @@ def case_po_cascade_pair(product: Any) -> Dict[str, Any]:
     u_quic = _create_user_with_squads(product, "cas_quic_open", [cli_sq], traffic_limit_bytes=60_000)
     require(PO_PAIR_CASE_ID, _run_gowave_cli(product, "cascade reapply --yes")[0] == 0, "cascade reapply for pair users failed")
     wait_for_node_sync(product)
+    trunk_info = cas.get("trunk") or {}
+    trunk_uname = str(trunk_info.get("service_user_name") or "")
+    trunk_sq = str(trunk_info.get("service_squad_uuid") or "")
+    trunk_user = _user_record(product, trunk_uname)
+    require(
+        PO_PAIR_CASE_ID,
+        bool(trunk_uname) and bool(trunk_sq) and bool(trunk_user),
+        f"Trunk service identity missing from Panel: {trunk_uname!r}/{trunk_sq!r}/{trunk_user!r}",
+    )
+    require(
+        PO_PAIR_CASE_ID,
+        _user_squad_ids(trunk_user) == {trunk_sq} and cli_sq not in _user_squad_ids(trunk_user),
+        f"Trunk service user holds client squad or unexpected squads: {sorted(_user_squad_ids(trunk_user))}",
+    )
+    client_members = _squad_member_names(product, cli_sq)
+    require(
+        PO_PAIR_CASE_ID,
+        client_members == ["cas_pair_u1", "cas_quic_open"],
+        f"Client squad members are not exactly the client users: {client_members!r}",
+    )
 
     xray_sub_url = f"https://{host.panel_domain}/api/sub/{u_pair['shortUuid']}/v2ray-json"
     mihomo_sub_url = f"https://{host.panel_domain}/api/sub/{u_pair['shortUuid']}/mihomo"
@@ -461,6 +508,7 @@ def case_po_cascade_pair(product: Any) -> Dict[str, Any]:
     limited = wait_for_user_limited(product, "cas_pair_u1")
     require(PO_PAIR_CASE_ID, limited.get("status") == "LIMITED", f"cas_pair_u1 did not transition to LIMITED: {limited!r}")
     wait_for_node_sync(product)
+    receiver_before_limited = _receiver_ids(product)
     after_limited_dir = _probe_engine(
         product,
         engine="xray",
@@ -474,22 +522,83 @@ def case_po_cascade_pair(product: Any) -> Dict[str, Any]:
         not after_limited_dir.get("ok") and not after_limited_x.get("ok"),
         f"Fresh connections stayed open after LIMITED: direct={after_limited_dir!r} cascade={after_limited_x!r}",
     )
+    require(
+        PO_PAIR_CASE_ID,
+        _receiver_ids(product) == receiver_before_limited,
+        "Blocked LIMITED direct or Cascade attempt reached the receiver",
+    )
+    ctrl_after_limit = wait_for_probe_ok(
+        product, engine="xray", sub_url=ctrl_sub_url, target_substr="VLESS-REALITY", exclude_substr="→",
+    )
+    ctrl_limit_rid = (ctrl_after_limit.get("http") or {}).get("request_id")
+    require(
+        PO_PAIR_CASE_ID,
+        ctrl_after_limit.get("ok")
+        and ctrl_after_limit.get("http", {}).get("source_ip") in {str(host.plan.data_node_ip), str(host.plan.data_second_node_ip)}
+        and bool(ctrl_limit_rid)
+        and any(e.get("request_id") == ctrl_limit_rid for e in (_echo_diagnostics(product).get("requests") or [])),
+        f"Positive direct control failed or was not recorded after LIMITED: {ctrl_after_limit!r}",
+    )
     trunk_after = _user_record(product, trunk_uname)
     trunk_used_after = int((trunk_after.get("userTraffic") or {}).get("usedTrafficBytes") or trunk_after.get("usedTrafficBytes") or 0)
     user_used = int((limited.get("userTraffic") or {}).get("usedTrafficBytes") or limited.get("usedTrafficBytes") or 0)
 
     # Separate open-QUIC observation over an already-established Hysteria2 connection when quota exhausts
+    quic_marker_before = f"quic-before-{uuid.uuid4().hex[:6]}"
+    quic_marker_after = f"quic-after-{uuid.uuid4().hex[:6]}"
     open_quic_result = _probe_open_quic(
         product,
         sub_url=quic_mih_url,
         target_substr="→,HYSTERIA2",
         exhaust_bytes=85_000,
         observe_seconds=20.0,
-        marker_before=f"quic-before-{uuid.uuid4().hex[:6]}",
-        marker_after=f"quic-after-{uuid.uuid4().hex[:6]}",
+        marker_before=quic_marker_before,
+        marker_after=quic_marker_after,
     )
     quic_limited = wait_for_user_limited(product, "cas_quic_open", timeout_s=30)
-    quic_fresh_blocked = not _probe_engine(product, engine="xray", sub_url=quic_xray_url, target_substr="→,HYSTERIA2").get("ok") if quic_limited else False
+    require(PO_PAIR_CASE_ID, open_quic_result.get("ok"), f"Open-QUIC observation failed: {open_quic_result!r}")
+    require(PO_PAIR_CASE_ID, quic_limited.get("status") == "LIMITED", f"cas_quic_open did not reach LIMITED: {quic_limited!r}")
+    diag_quic = _echo_diagnostics(product)
+    quic_before_hits = [e for e in diag_quic.get("udp_requests") or [] if e.get("payload_text") == quic_marker_before]
+    quic_after_hits = [e for e in diag_quic.get("udp_requests") or [] if e.get("payload_text") == quic_marker_after]
+    require(
+        PO_PAIR_CASE_ID,
+        bool(quic_before_hits) and quic_before_hits[-1].get("source_ip") == str(host.plan.data_node_ip),
+        f"Receiver did not record the open-QUIC marker before quota exhaustion: {quic_before_hits!r}",
+    )
+    if open_quic_result.get("continued_on_open_quic"):
+        require(
+            PO_PAIR_CASE_ID,
+            bool(quic_after_hits) and quic_after_hits[-1].get("source_ip") == str(host.plan.data_node_ip),
+            f"Open QUIC reported continued but receiver recorded no post-LIMITED marker: {quic_after_hits!r}",
+        )
+    else:
+        require(
+            PO_PAIR_CASE_ID,
+            not quic_after_hits,
+            f"Open QUIC reported blocked but receiver recorded the post-LIMITED marker: {quic_after_hits!r}",
+        )
+    receiver_before_quic_fresh = _receiver_ids(product)
+    quic_fresh_probe = _probe_engine(product, engine="xray", sub_url=quic_xray_url, target_substr="→,HYSTERIA2")
+    quic_fresh_blocked = bool(quic_limited) and not quic_fresh_probe.get("ok")
+    require(PO_PAIR_CASE_ID, quic_fresh_blocked, f"Fresh HY2 connection stayed open after LIMITED: {quic_fresh_probe!r}")
+    require(
+        PO_PAIR_CASE_ID,
+        _receiver_ids(product) == receiver_before_quic_fresh,
+        "Blocked fresh HY2 connection after LIMITED reached the receiver",
+    )
+    ctrl_after_quic = wait_for_probe_ok(
+        product, engine="xray", sub_url=ctrl_sub_url, target_substr="VLESS-REALITY", exclude_substr="→",
+    )
+    ctrl_quic_rid = (ctrl_after_quic.get("http") or {}).get("request_id")
+    require(
+        PO_PAIR_CASE_ID,
+        ctrl_after_quic.get("ok")
+        and ctrl_after_quic.get("http", {}).get("source_ip") in {str(host.plan.data_node_ip), str(host.plan.data_second_node_ip)}
+        and bool(ctrl_quic_rid)
+        and any(e.get("request_id") == ctrl_quic_rid for e in (_echo_diagnostics(product).get("requests") or [])),
+        f"Positive direct control failed or was not recorded after fresh HY2 block: {ctrl_after_quic!r}",
+    )
 
     evidence: Dict[str, Any] = {}
     evidence["po_cascade_transports"] = transport_egress
@@ -502,6 +611,12 @@ def case_po_cascade_pair(product: Any) -> Dict[str, Any]:
     evidence["po_fresh_both_blocked"] = (not after_limited_dir.get("ok")) and (not after_limited_x.get("ok"))
     evidence["po_open_quic_observation"] = {**open_quic_result, "fresh_blocked_after": quic_fresh_blocked}
     evidence["po_trunk_service_user"] = trunk_uname
+    evidence["po_trunk_service_user_excluded"] = True
+    evidence["po_client_squad_members"] = client_members
+    evidence["po_limited_blocked_receiver_confirmed"] = True
+    evidence["po_limited_positive_control_recorded"] = True
+    evidence["po_open_quic_receiver_confirmed"] = True
+    evidence["po_quic_fresh_blocked_receiver_confirmed"] = True
     return evidence
 
 
@@ -551,6 +666,13 @@ def case_po_cascade_pair_neg(product: Any) -> Dict[str, Any]:
     rc_re, out_re, err_re = _run_gowave_cli(product, "cascade reapply pair-cas --yes")
     require(PO_PAIR_NEG_CASE_ID, rc_re == 0, f"cascade reapply failed: {out_re}\n{err_re}")
     wait_for_node_sync(product)
+    revoked_user = _user_record(product, "cas_neg_u1")
+    require(PO_PAIR_NEG_CASE_ID, _user_squad_ids(revoked_user) == set(),
+            f"Panel still lists revoked user squads: {sorted(_user_squad_ids(revoked_user))}")
+    fresh_revoked_sub = _fetch_sub_on_engine(product, xray_sub_url, "v2rayNG/1.9.0")
+    require(PO_PAIR_NEG_CASE_ID, "→" not in fresh_revoked_sub,
+            "Panel still serves Cascade records to the revoked user")
+    receiver_before_revoked = _receiver_ids(product)
     cached_probe_proc = host.podman.exec(
         host.engine_client(),
         [
@@ -572,12 +694,25 @@ def case_po_cascade_pair_neg(product: Any) -> Dict[str, Any]:
     host.podman.exec(host.engine_client(), ["rm", "-f", cached_sub_file], check=False, timeout=15)
     try:
         require(PO_PAIR_NEG_CASE_ID, cached_probe_proc.returncode != 0, f"Revoked user still passed cached Cascade: {cached_probe_proc.stdout!r}")
+        require(PO_PAIR_NEG_CASE_ID, _receiver_ids(product) == receiver_before_revoked,
+                "Revoked user's cached Cascade attempt reached the receiver")
         ctrl_after = wait_for_probe_ok(product, engine="xray", sub_url=ctrl_direct_sub, target_substr="VLESS-REALITY", exclude_substr="→")
-        require(PO_PAIR_NEG_CASE_ID, ctrl_after.get("ok"), f"Direct control user broke after cascade revocation: {ctrl_after!r}")
+        ctrl_rid = (ctrl_after.get("http") or {}).get("request_id")
+        require(
+            PO_PAIR_NEG_CASE_ID,
+            ctrl_after.get("ok")
+            and ctrl_after.get("http", {}).get("source_ip") in {str(host.plan.data_node_ip), str(host.plan.data_second_node_ip)}
+            and bool(ctrl_rid)
+            and any(e.get("request_id") == ctrl_rid for e in (_echo_diagnostics(product).get("requests") or [])),
+            f"Direct control user broke or was not recorded after cascade revocation: {ctrl_after!r}",
+        )
 
         # Clean removal leaves retired route blocked and zero leaked active pairs
+        trunk_name = str((((_panel_state(product).get("cascades") or {}).get("pair-cas") or {}).get("trunk") or {}).get("service_user_name") or "")
         rc_del, out_del, err_del = _run_gowave_cli(product, "cascade remove pair-cas --yes")
         require(PO_PAIR_NEG_CASE_ID, rc_del == 0, f"cascade remove failed: {out_del}\n{err_del}")
+        require(PO_PAIR_NEG_CASE_ID, bool(trunk_name) and not _user_record(product, trunk_name),
+                f"Trunk service user {trunk_name!r} leaked after last Cascade removal")
     finally:
         if "pair-cas" in (_panel_state(product).get("cascades") or {}):
             _run_gowave_cli(product, "cascade remove pair-cas --yes")
@@ -590,6 +725,9 @@ def case_po_cascade_pair_neg(product: Any) -> Dict[str, Any]:
     evidence["po_node_rollback_refused"] = True
     evidence["po_trunk_outage_fail_closed"] = True
     evidence["po_squad_revoked_reapplied"] = True
+    evidence["po_revoked_receiver_confirmed"] = True
+    evidence["po_revocation_positive_control_recorded"] = True
+    evidence["po_trunk_service_user_removed"] = True
     evidence["po_retired_routes_preserved"] = bool(post_state.get("cascadeRetiredRoutes"))
     return evidence
 
@@ -838,6 +976,23 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
     rc_fr, out_fr, err_fr = _run_gowave_cli(product, "cascade reapply --yes")
     require(PO_FANOUT_CASE_ID, rc_fr == 0, f"cascade reapply fan-out failed: {out_fr}\n{err_fr}")
     wait_for_node_sync(product)
+    for cid, cdata in (("fan-1", c_f1), ("fan-2", c_f2)):
+        trunk = cdata.get("trunk") or {}
+        svc_name = str(trunk.get("service_user_name") or "")
+        svc_squad = str(trunk.get("service_squad_uuid") or "")
+        svc_user = _user_record(product, svc_name)
+        require(
+            PO_FANOUT_CASE_ID,
+            bool(svc_name) and bool(svc_squad) and bool(svc_user)
+            and _user_squad_ids(svc_user) == {svc_squad}
+            and cdata["client_squad_uuid"] not in _user_squad_ids(svc_user),
+            f"{cid} Trunk service user holds unexpected squads: {svc_name!r} {sorted(_user_squad_ids(svc_user))}",
+        )
+        require(
+            PO_FANOUT_CASE_ID,
+            svc_name not in _squad_member_names(product, cdata["client_squad_uuid"]),
+            f"{cid} Trunk service user {svc_name!r} appears in its client squad",
+        )
     sub_url = f"https://{host.panel_domain}/api/sub/{u_fan['shortUuid']}/v2ray-json"
     p_exit1 = wait_for_probe_ok(product, engine="xray", sub_url=sub_url, target_substr="→,node-1")
     p_exit3 = wait_for_probe_ok(product, engine="xray", sub_url=sub_url, target_substr="→,node-3")
@@ -945,7 +1100,18 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
         used_marks = {int(c_f1["vless_route_id"]), int(c_f2["vless_route_id"]), *entry_retired}
         foreign_id = next(candidate for candidate in range(1099, 1200) if candidate not in used_marks)
         retired_id = entry_retired[0]
-        for label, bad_mark in (("foreign", foreign_id), ("retired", retired_id)):
+        bad_marks = (("foreign", foreign_id), ("retired", retired_id))
+        positive_before = wait_for_probe_ok(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-1,VLESS-REALITY",
+            http_host="local-bypass.ru",
+        )
+        require(
+            PO_FANOUT_CASE_ID,
+            positive_before.get("http", {}).get("source_ip") == str(host.plan.data_second_node_ip),
+            f"Positive local-bypass control before bad-mark probes failed: {positive_before!r}",
+        )
+        receiver_before_bad_marks = _receiver_ids(product)
+        for label, bad_mark in bad_marks:
             bad_probe = _probe_engine(
                 product,
                 engine="xray",
@@ -955,7 +1121,25 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
                 tamper_route_id=bad_mark,
             )
             require(PO_FANOUT_CASE_ID, not bad_probe.get("ok"), f"{label} vlessRouteId {bad_mark} bypassed block: {bad_probe!r}")
+        require(
+            PO_FANOUT_CASE_ID,
+            _receiver_ids(product) == receiver_before_bad_marks,
+            "Foreign or retired vlessRouteId attempt reached the receiver",
+        )
+        positive_after = wait_for_probe_ok(
+            product, engine="xray", sub_url=sub_url, target_substr="→,node-1,VLESS-REALITY",
+            http_host="local-bypass.ru",
+        )
+        positive_rid = (positive_after.get("http") or {}).get("request_id")
+        require(
+            PO_FANOUT_CASE_ID,
+            positive_after.get("http", {}).get("source_ip") == str(host.plan.data_second_node_ip)
+            and bool(positive_rid)
+            and any(e.get("request_id") == positive_rid for e in (_echo_diagnostics(product).get("requests") or [])),
+            f"Positive local-bypass control after bad-mark probes failed: {positive_after!r}",
+        )
         joint_evidence["joint_foreign_and_retired_blocked"] = True
+        joint_evidence["joint_foreign_retired_receiver_blocked"] = True
 
         # 5. Local egress outage on Entry -> local-bypass.ru fails with 0 Trunk failover
         drop_rule = f"-d {host.plan.data_echo_ip} -p tcp --dport {topology.ECHO_HTTP_PORT} -j DROP"
@@ -1132,6 +1316,8 @@ def case_po_cascade_fanout(product: Any) -> Dict[str, Any]:
     evidence["joint_trunk_outage_isolated"] = joint_evidence["joint_trunk_outage_isolated"]
     evidence["joint_exit_block_isolated"] = joint_evidence["joint_exit_block_isolated"]
     evidence["joint_fault_rollback_restored"] = joint_evidence["joint_fault_rollback_restored"]
+    evidence["joint_foreign_retired_receiver_blocked"] = joint_evidence["joint_foreign_retired_receiver_blocked"]
+    evidence["po_fanout_trunk_service_users_excluded"] = True
     evidence["po_fanout_exit1_ip"] = p_exit1["http"].get("source_ip")
     evidence["po_fanout_exit3_ip"] = p_exit3["http"].get("source_ip")
     evidence["po_fanin_shared_service_user"] = svc_u_fan2
