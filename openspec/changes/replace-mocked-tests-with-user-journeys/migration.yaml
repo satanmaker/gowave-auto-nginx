@@ -8002,7 +8002,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/catalog.py
   baseline:
-    sha256: b697c00036b175f35e33828cb18b091225611ff8dd3c286ff85191e18da57bda
+    sha256: 8887661cdbcf0dd8f03ea29425d1f64a0071bc75e3937a0bbdfa65ff1d48fa4c
     checks: []
   promise: 'Реализация tools/podman_e2e/catalog.py: Declared cases/scenarios/promotion/hash/exclusion и startup
     registry полны. '
@@ -8455,7 +8455,7 @@ sources:
   replacement: pending
 - path: tools/podman_e2e/multi_node.py
   baseline:
-    sha256: 6dcf2b8d0a7c30a15845ab86865260aaf6fc51a6474147df9b1bf22ee6f2bebb
+    sha256: 77c7de54eef79984407e82d3a191398717331edfed2318876e69fcedce9834cd
     checks: []
   promise: 'Реализация tools/podman_e2e/multi_node.py: SSH deployment, wizard partial success и selective retry
     сохраняют UUID/identity.  Исключения: wizard_flow_script source installer, resolver exit 0, ssh_bootstrap_scan
@@ -9434,7 +9434,7 @@ sources:
     checks: []
 - path: tools/podman_e2e/fresh_install.py
   baseline:
-    sha256: e12ed6339213edd2ae5892906254e4965514d45e8930128ecb18cade6a26399f
+    sha256: 6a199e9a7e35e239251db1fb8cb35466011432f0248b27494337ab554c2b3452
     checks: []
   promise: Чистая установка из доставленного комплекта, трафик штатного пользователя при обоих состояниях Vision и отсутствие локальной ноды в Panel-only.
   substitution: Изолированный источник раздаёт проверенный runtime; установщик, Панель и клиенты не подменяются.
@@ -9470,5 +9470,25 @@ sources:
     не вышел из терминала после последнего ответа; повтор на том же runtime 23bcd54
     и стенде 2e5e232 (podman-panel-only-20261219T164920-d262b574) — PASS, причина первого
     таймаута не установлена.
+    Задача 4.2, Debian 13, runtime 23bcd54, SHA-256 архива
+    ddd93ec425dd5b2d320e1eda8a42e694fdb9c96d8172b9f4f26ac48ed4698bf8.
+    podman-multi-node-20261219T184248-af0ec9bb: MN-PARTIAL-SUCCESS — PASS, реальные SSH-регистрации
+    двух удалённых нод через терминальный мастер, вторая нода отказана по отпечатку с фазой
+    confirm_fingerprint, код частичного успеха 2, Panel содержит только успешную соседнюю ноду
+    Remote Exit с UUID 6604bf53-357e-4907-929f-103fcd81041b и SSH-доменом node.testbed.internal,
+    временный ключ и каталог этапа отозваны, секрет не попал в стенограмму, 10 доставок прошли.
+    podman-multi-node-20261219T192745-863a3953: MN-WIZARD-FLOW — PASS, свежий мастер multi-node
+    через меню: дублирующийся cover-домен второй ноды переспрошен дважды без повтора прежних
+    ответов, прежняя локальная нода Local Exit (UUID 3d12654e-1416-4fc7-b58d-fa833ba03b7a)
+    и её трафик сохранены до, после частичного успеха и после повтора; первая новая нода
+    Remote Exit (UUID 4585b690-f155-4844-b7b5-2be22d671b2f) зарегистрирована, вторая нода
+    node2.testbed.internal отказана на фазе authorise, выборочный повтор после внешнего
+    исправления зарегистрировал Retry Exit (UUID 6852ce68-551c-4e85-b148-65242f2b65ec),
+    мастер вернулся в меню; доставки Xray и Mihomo прошли через прежнюю ноду, первую новую
+    и повторённую ноду с источником адреса узла, дублей нет, временные ключи отозваны,
+    секреты не попали в стенограмму. После правки 803e77c повторно подтверждён
+    PO-INSTALL-WIZARD, podman-panel-only-20261219T193838-205af424, Debian 13, runtime 23bcd54:
+    PASS, вход 200, одна удалённая нода 54137f0b-0746-4762-956e-c715e6b3f275 по адресу
+    10.89.0.11:3002, временный доступ отозван.
   replacement: proven
 closed_sources: []

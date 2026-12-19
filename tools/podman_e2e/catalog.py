@@ -1065,7 +1065,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-PARTIAL-SUCCESS",
         "requirement": "Distributed Node VPS Deployment Verification",
-        "assertion": "A multi-node deployment where one Node fails onboarding continues the Panel deployment and the successful sibling, records the failed node with its target, phase and diagnostic reason, exits with the partial-success code distinct from a failed Panel installation, and prints a per-node summary that names the successful node as registered and verified only with the uuid the Panel's own node list answered for it, while the failed node keeps its stage and reason.",
+        "assertion": "A real multi-node deployment where one Node fails SSH onboarding while the Panel deployment and the successful sibling continue keeps the successful node connected and registered in the real Panel under its display name with spaces and resolved SSH domain, records the failed node with its target, phase and reason, exits with the partial-success code distinct from a failed Panel installation, prints a per-node summary that names the successful node as registered and verified only with the UUID the Panel's own node list answered for it, revokes temporary SSH access on both hosts, and carries traffic through the successful sibling.",
         "topology": ["multi-node"],
         "promotion_target": "Distributed Node VPS Deployment Verification",
     },
@@ -1079,7 +1079,7 @@ PODMAN_FIRST_CASES: List[Dict[str, Any]] = [
     {
         "id": "MN-WIZARD-FLOW",
         "requirement": "Independent Multi-Node acceptance topology",
-        "assertion": "Entering a plan whose second Node's cover domain repeats a name the plan already holds re-asks that field alone and keeps every earlier answer; the composed batch that follows onboards one Node and prints it as registered and verified only with the uuid the Panel's own node list answered for it, records the other with its phase and diagnostic, offers the retry for the failed Node alone, exits with the partial-success code, and returns to the menu, while the Panel's node list stays as it was because the plan was never applied.",
+        "assertion": "On a real Panel with a previously registered connected node and saved default-user subscription, entering a plan that adds two Nodes and whose second Node's cover domain repeats a name the plan already holds re-asks that field alone and keeps every earlier answer; applying the plan through real SSH and the Panel API registers the first Node under its display name with spaces and SSH domain, refuses the second with its phase and reason, offers the retry for the failed Node alone and returns to the menu after the externally fixed cause is retried, with UUID snapshots before applying, after partial success and after the retry proving the earlier node and successful new node keep their UUIDs without duplicates, temporary SSH access revoked on both hosts, no secret leaked, and independent clients preserving the previous traffic while new connections work through both new Nodes.",
         "topology": ["multi-node"],
         "promotion_target": "Distributed Node VPS Deployment Verification",
     },
