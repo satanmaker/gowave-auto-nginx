@@ -8310,13 +8310,14 @@ cases:
   requirement: All-in-One Panel VPS Installation Verification
   live_scenario: null
   assertion: The real operator install is executed a second time against the installed target and leaves
-    the Panel inventory — nodes, config profiles, squads, hosts and API tokens — and the host inventory
-    — systemd unit files and digested NGINX configuration — unchanged, the credentials file root-owned
-    0600 and still authenticating, the already served subscription carrying the same credentials, every
-    served outbound reaching receiver-confirmed data-plane readiness inside one bounded window with a
-    sanitized readiness summary retained on every outcome, and both pinned clients still transferring
+    the Panel inventory — nodes, config profiles, squads, hosts, API tokens, user identities and squad
+    memberships — and the host inventory — systemd unit files, digested NGINX configuration and `/opt/gowave/.env`
+    — unchanged, the credentials file root-owned 0600 and still authenticating, the already served subscription
+    carrying the same credentials and identical bytes for every representation, no duplicate records,
+    every served outbound reaching receiver-confirmed data-plane readiness inside one bounded window with
+    a sanitized readiness summary retained on every outcome, and both pinned clients still transferring
     payloads independently.
-  assertion_sha256: 6bc7a0c33546373cb028f5e2960db308efdfe25699335db1303d1669a9d896b6
+  assertion_sha256: dbcb2a0a351e818b54ecbf4e621085b1770d17ec6f707f12bceded0d7700d1bc
   runs_in:
   - podman
   state: incubating
@@ -8342,8 +8343,10 @@ cases:
       - reinstall_duration_seconds
       - reinstall_returncode
       - source_ips
+      - subscription_representations_identical
       - transfer_count
       - unit_files
+      - user_identities_and_rights_identical
   steps:
   - id: aio-idempotent
     depends_on: []
@@ -8563,9 +8566,10 @@ cases:
   assertion: 'A channel switch whose restarted Panel cannot start is undone from the snapshot taken before
     it: the binary, database, frontend, environment, state.json, NGINX tree and ACME lineage come back
     identical to the pre-switch state after each was overwritten, the journal ends ROLLED_BACK rather
-    than staying at APPLYING, and the restored installation answers its authenticated API and carries
-    a payload through every served outbound of both pinned clients.'
-  assertion_sha256: 07bc8c791adabbee3270ee2a22277055e016be1fbebedd760a8b60a14766f2bb
+    than staying at APPLYING, and the restored installation authenticates its administrator, preserves
+    every client identity and squad membership without duplicates, serves identical bytes for every subscription
+    representation, and carries a payload through every served outbound of both pinned clients.'
+  assertion_sha256: ccc017ebc04d68f3c5c74e3c02a4479be859cca6a3f3b59a1324abd38af15e25
   runs_in:
   - podman
   state: incubating
@@ -8582,6 +8586,7 @@ cases:
       - clients_served
       - health
       - journal_state
+      - login_after_rollback
       - representations_identical
       - sabotaged_targets
       - snapshot
@@ -8601,9 +8606,10 @@ cases:
     leaves a documented recoverable state: the journal still validates and names that in-progress transaction
     with the snapshot it took, the mutation lock is free, the switch never printed its success line, and
     the supported `recover --boot-files` entrypoint rolls that very snapshot back to the pre-switch channel,
-    the journal ends ROLLED_BACK, and the Panel comes back active serving the same clients and a payload
-    through both pinned engines.'
-  assertion_sha256: 9d0b6b2404c9b4ebdd02d260a993c32df80b4b9b40ceebb820213fcb283264be
+    the journal ends ROLLED_BACK, and the Panel comes back active, authenticates its administrator, preserves
+    client identities and squad memberships without duplicates, serves identical subscription bytes, and
+    carries a payload through both pinned engines.'
+  assertion_sha256: 635359b684c046dc9f3fe5027f408f74e54445e2bd78ed554f7c32d597fa8801
   runs_in:
   - podman
   state: incubating
@@ -8622,6 +8628,7 @@ cases:
       - interrupted_state
       - journal_state
       - journal_state_at_kill
+      - login_after_recovery
       - mutation_lock_free
       - operator_exit
       - recovery_returncode
@@ -8640,10 +8647,11 @@ cases:
   live_scenario: null
   assertion: 'The documented stable-to-dev transition is a snapshot, an environment rewrite and a restart:
     the journal ends COMMITTED with the target channel recorded, exactly one snapshot holds the pre-switch
-    tree, the Panel answers its health route and serves every representation, both pinned clients transfer
-    a payload through every served outbound, and the guarded dev-to-stable direction is still refused
-    without --force and changes nothing.'
-  assertion_sha256: a9a7a1149179ec497ead2c5413f6319ddec3be64b624b4cc254ab6c0c787d99f
+    tree, the Panel answers its health route, authenticates its administrator, preserves client identities
+    and squad memberships without duplicates and serves identical bytes for every representation, both
+    pinned clients transfer a payload through every served outbound, and the guarded dev-to-stable direction
+    is still refused without --force and changes nothing.'
+  assertion_sha256: d4f32f381a5793aaa180c0c054549401a88da914f67d39f6703cb809cd0c4ab4
   runs_in:
   - podman
   state: incubating
@@ -8663,6 +8671,8 @@ cases:
       - downgrade_refused
       - health
       - journal_state
+      - login_after_switch
+      - representations_identical
       - snapshot
       - snapshot_target_version
       - source_ips
@@ -8678,10 +8688,12 @@ cases:
   live_scenario: null
   assertion: After the operator's own `domain-change` on an installed All-in-One host, state.json records
     the new panel and REALITY domains, every owned Panel Host record and the compiled profile name them,
-    `gowave-auto.sh user links` hands out subscription links for the new Panel domain, the journal ends
-    COMMITTED naming the identity it replaced, and the pre-change snapshot carries that identity with
-    the Host and profile records the rename may rewrite.
-  assertion_sha256: 88f5ac3237e4884aad4125068eab6fe8730ba04577f45503fd303910244d1a28
+    `gowave-auto.sh user links` hands out subscription links for the new Panel domain, administrative
+    login works, user identities and squad memberships plus Host/profile/node identities are preserved
+    without duplicates, the served subscription keeps the previous entries without duplicate remarks,
+    the journal ends COMMITTED naming the identity it replaced, and the pre-change snapshot carries that
+    identity with the Host and profile records the rename may rewrite.
+  assertion_sha256: b5a5b6469053d1add9ea25966daff7974caedeab609c5ccd8de709576c9d71c5
   runs_in:
   - podman
   state: incubating
@@ -8695,8 +8707,12 @@ cases:
       driver: aio:case_domain_change
       evidence:
       - hosts_rewritten
+      - identity_rights_preserved
       - journal_state
+      - login_after_rename
+      - no_duplicates
       - panel_domain
+      - previous_subscription_preserved
       - profiles_rewritten
       - reality_domain
       - renamed_from
@@ -8713,9 +8729,10 @@ cases:
   assertion: A rename whose Panel cannot be read exits non-zero without the success sentence and leaves
     state.json and `user links` on the pair they held, and a rename whose restarted Panel cannot start
     is rolled back with the journal at ROLLED_BACK and state.json, the owned Host records, the compiled
-    profile and `user links` all back on the pair the host held, with neither attempted pair left in its
-    records.
-  assertion_sha256: 3a6d14299a0a7f9d32a0798f738c4bf9437ae507e5d279550d4053baa2b1ea8b
+    profile and `user links` all back on the pair the host held, with administrative login, user identities
+    and squad memberships, Host/profile/node identities and the previous subscription bytes restored without
+    duplicates and neither attempted pair left in its records.
+  assertion_sha256: c677672f9e115cd67bb9db860a522877bbd25a2023bef847bad1a50ff777abc6
   runs_in:
   - podman
   state: incubating
@@ -8729,8 +8746,12 @@ cases:
       driver: aio:case_domain_change_negative
       evidence:
       - hosts_restored
+      - identity_rights_restored
       - journal_after_rollback
+      - login_after_rollback
+      - no_duplicates
       - panel_domain
+      - previous_subscription_restored
       - profiles_restored
       - reality_domain
       - refusal_message

@@ -287,35 +287,6 @@ class TestPanelDeployment(unittest.TestCase):
                     secret = line.split("=", 1)[1]
                     self.assertEqual(len(secret), 64)
 
-    def test_repeated_install_keeps_the_app_secret(self):
-        # APP_SECRET is the key the Panel encrypts stored credentials with, so a
-        # repeat install that rotates it makes every row the Panel wrote unreadable.
-        with tempfile.TemporaryDirectory() as tmpdir:
-            target_dir = Path(tmpdir)
-            command = (
-                f'source "{PANEL_SH}" && generate_panel_env "{target_dir}" '
-                '"panel.example.com" "panel.example.com/api/sub" 3000 3001 stable'
-            )
-            first = subprocess.run(["bash", "-c", command], capture_output=True, text=True)
-            self.assertEqual(first.returncode, 0, first.stderr)
-            env_file = target_dir / ".env"
-            secret = next(
-                line.split("=", 1)[1]
-                for line in env_file.read_text().splitlines()
-                if line.startswith("APP_SECRET=")
-            )
-
-            second = subprocess.run(["bash", "-c", command], capture_output=True, text=True)
-            self.assertEqual(second.returncode, 0, second.stderr)
-            kept = next(
-                line.split("=", 1)[1]
-                for line in env_file.read_text().splitlines()
-                if line.startswith("APP_SECRET=")
-            )
-            self.assertEqual(kept, secret)
-            mode = oct(env_file.stat().st_mode & 0o777)
-            self.assertEqual(mode, "0o640")
-
     @staticmethod
     def _env_value(env_file: Path, name: str) -> str:
         return next(
@@ -345,26 +316,6 @@ class TestPanelDeployment(unittest.TestCase):
                 self.assertRegex(prefix, r"^/[A-Za-z0-9]{16,}/?$")
                 prefixes.append(prefix)
         self.assertNotEqual(*prefixes)
-
-    def test_repeat_install_keeps_the_dashboard_prefix(self):
-        command = (
-            'source "{panel}" && generate_panel_env "{target}" '
-            '"panel.example.com" "panel.example.com/api/sub" 3000 3001 stable'
-        )
-        with tempfile.TemporaryDirectory() as tmpdir:
-            target = Path(tmpdir)
-            first = subprocess.run(
-                ["bash", "-c", command.format(panel=PANEL_SH, target=target)],
-                capture_output=True, text=True,
-            )
-            self.assertEqual(first.returncode, 0, first.stderr)
-            prefix = self._env_value(target / ".env", "PANEL_BASE_PATH")
-            second = subprocess.run(
-                ["bash", "-c", command.format(panel=PANEL_SH, target=target)],
-                capture_output=True, text=True,
-            )
-            self.assertEqual(second.returncode, 0, second.stderr)
-            self.assertEqual(self._env_value(target / ".env", "PANEL_BASE_PATH"), prefix)
 
     def test_a_legacy_environment_file_keeps_its_standard_path(self):
         # A deployment installed before the prefix existed must not acquire one

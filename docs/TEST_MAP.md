@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 136 | 590 | 4536 |
-| `integration` | 9 | 18 | 161 |
+| `nonroot` | 136 | 590 | 4534 |
+| `integration` | 9 | 16 | 138 |
 | `services` | 1 | 1 | 3 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **154** | **632** | **4795** |
+| **total** | **154** | **630** | **4770** |
 
 ## nonroot
 
@@ -378,11 +378,11 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestPanelDeployment` | 25 | 164 | → `test_download_panel_release_migrates_legacy_dist`: A reinstall drops the old dist symlink and leaves a real dist path alone. |
-| `TestCredentialRestore` | 1 | 732 | The saved login URL rolls back with the configuration it describes. |
-| `TestDomainChangeSnapshot` | 5 | 793 | A domain-change snapshot carries the identity a rollback has to restore. |
-| `TestDomainChangeWiring` | 4 | 1105 | The command writes the Panel records, then state, then reads them back. |
-| `TestDomainChangeRefusesAnUndeterminedAddress` | 2 | 1044 | Both echo services failing is a refusal, not a comparison that is skipped. |
+| `TestPanelDeployment` | 23 | 164 | → `test_download_panel_release_migrates_legacy_dist`: A reinstall drops the old dist symlink and leaves a real dist path alone. |
+| `TestCredentialRestore` | 1 | 683 | The saved login URL rolls back with the configuration it describes. |
+| `TestDomainChangeSnapshot` | 5 | 744 | A domain-change snapshot carries the identity a rollback has to restore. |
+| `TestDomainChangeWiring` | 4 | 1056 | The command writes the Panel records, then state, then reads them back. |
+| `TestDomainChangeRefusesAnUndeterminedAddress` | 2 | 995 | Both echo services failing is a refusal, not a comparison that is skipped. |
 
 ### `tests/test_panel_env_atomic.py` — Suite nonroot: the Panel's .env is replaced by a rename, never truncated.
 
@@ -1306,15 +1306,13 @@ there is no need to grep `tests/` to learn what a class covers.
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
 | `TestAPIClient` | 51 | 263 | → `test_provision_hosts_idempotent_patch`: Re-provisioning existing hosts must execute PATCH /api/hosts with uuid in body without 405 error. |
-| `TestAttachSquadToUser` | 4 | 2108 | A Panel-only user is created without a squad and joins the first one. |
+| `TestAttachSquadToUser` | 4 | 1977 | A Panel-only user is created without a squad and joins the first one. |
 | `TestHostLabels` | 8 | 1397 | The label a subscription shows is one of five documented forms. |
 | `TestNodeCountryIsARecordedField` | 7 | 1497 | A node's country is the record's `countryCode`, never part of its name. |
 | `TestHostReconciliation` | 12 | 1622 | A relabelled node keeps the Hosts it already published. |
-| `TestDomainChangeRecords` | 14 | 2194 | A rename rewrites the Panel records and proves it did. |
-| `TestRepeatedInstallContract` | 9 | 1977 | A second operator run must reuse what the installed Panel already publishes. |
-| `TestServerRoutingCatalog` | 3 | 2608 | — (no docstring; methods: `test_preset_catalog_matches_v2rayng_and_ru_suffix_contract`, `test_custom_domain_and_ip_grammar_and_dedup`,… |
-| `TestServerRoutingCompiler` | 5 | 2757 | — (no docstring; methods: `test_ordinary_node_first_match_wins_and_final_rules`, `test_preserves_api_rule_real_inbound_tags_and_disable_restores_defaults`,… |
-| `TestServerRoutingState` | 2 | 3001 | — (no docstring; methods: `test_legacy_state_unknown_version_and_secret_rejection`, `test_atomic_write_uuid_resolution_and_orphans`) |
+| `TestServerRoutingCatalog` | 3 | 2063 | — (no docstring; methods: `test_preset_catalog_matches_v2rayng_and_ru_suffix_contract`, `test_custom_domain_and_ip_grammar_and_dedup`,… |
+| `TestServerRoutingCompiler` | 5 | 2212 | — (no docstring; methods: `test_ordinary_node_first_match_wins_and_final_rules`, `test_preserves_api_rule_real_inbound_tags_and_disable_restores_defaults`,… |
+| `TestServerRoutingState` | 2 | 2456 | — (no docstring; methods: `test_legacy_state_unknown_version_and_secret_rejection`, `test_atomic_write_uuid_resolution_and_orphans`) |
 
 ### `tests/test_geodata_refresh.py` — Unit tests for modules/geodata_refresh.py (shared local executor & reload observer).
 

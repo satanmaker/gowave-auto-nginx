@@ -428,10 +428,29 @@ def surface(panel: Panel) -> Dict[str, Any]:
     status, body = panel.call("GET", f"/api/users/by-username/{DEFAULT_USER}")
     user = payload(body)
     user = user if isinstance(user, dict) else {}
+    def _squad_ids(entry: Dict[str, Any]) -> List[str]:
+        return sorted(
+            str(item.get("uuid")) if isinstance(item, dict) else str(item)
+            for item in (entry.get("activeInternalSquads") or [])
+        )
+
     facts["default_user"] = {
         "status": status,
+        "uuid": str(user.get("uuid") or user.get("id") or ""),
+        "short_uuid": str(user.get("shortUuid") or ""),
         "short_uuid_length": len(str(user.get("shortUuid") or "")),
         "status_field": str(user.get("status", "")),
+        "active_squads": _squad_ids(user),
+    }
+
+    status, body = panel.call("GET", "/api/users")
+    users = [entry for entry in items(body, "users") if isinstance(entry, dict)]
+    facts["users"] = {
+        "status": status,
+        "count": len(users),
+        "username_digest": digest(
+            f"{entry.get('id')}|{entry.get('username')}|{_squad_ids(entry)}" for entry in users
+        ),
     }
 
     status, body = panel.call("GET", "/api/tokens")
@@ -1759,7 +1778,12 @@ def _restore_dir(payload_dir: Optional[Path]) -> Path:
 def user_inventory(users: Sequence[Dict[str, Any]]) -> str:
     """One digest of the whole client list, so a restore is compared against it by value."""
     return digest(
-        f"{user.get('id')}|{user.get('username')}|{user.get('shortUuid')}" for user in users
+        f"{user.get('id')}|{user.get('username')}|{user.get('shortUuid')}|{user.get('status')}|"
+        + ",".join(sorted(
+            str(item.get("uuid")) if isinstance(item, dict) else str(item)
+            for item in (user.get("activeInternalSquads") or [])
+        ))
+        for user in users
     )
 
 

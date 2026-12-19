@@ -398,6 +398,8 @@ INVENTORY_SCRIPT = (
     " modules-enabled -type f 2>/dev/null | sort | xargs -r sha256sum) || true\n"
     "echo '==credentials'\n"
     f"stat -c '%U %a' {CREDENTIALS_FILE} 2>/dev/null || echo missing\n"
+    "echo '==environment'\n"
+    "(sha256sum /opt/gowave/.env 2>/dev/null || echo missing)\n"
 )
 
 # A unit that reports active is not a service that serves again; the returned
@@ -4406,7 +4408,7 @@ def case_idempotent(
             "the repeated install changed the Panel inventory: " + "; ".join(changed))
 
     current_host = system_inventory(product, "AIO-IDEMPOTENT")
-    rewritten = [area for area in ("units", "unit-files", "nginx")
+    rewritten = [area for area in ("units", "unit-files", "nginx", "environment")
                  if baseline_host.get(area) != current_host.get(area)]
     require("AIO-IDEMPOTENT", not rewritten,
             "the repeated install changed host resources: " + ", ".join(rewritten))
@@ -4421,6 +4423,23 @@ def case_idempotent(
             baseline_subscription.get("credential_digest") == after_subscription.get("credential_digest"),
             "the repeated install rotated the credentials the served subscription carries, so "
             "every client that already imported it would stop working")
+    baseline_reps = {
+        name: (entry or {}).get("sha256")
+        for name, entry in (baseline_subscription.get("representations") or {}).items()
+    }
+    after_reps = {
+        name: (entry or {}).get("sha256")
+        for name, entry in (after_subscription.get("representations") or {}).items()
+    }
+    require("AIO-IDEMPOTENT", baseline_reps and baseline_reps == after_reps,
+            "the repeated install changed the bytes of the served subscription representations: "
+            f"{baseline_reps!r} vs {after_reps!r}")
+    require("AIO-IDEMPOTENT",
+            baseline.get("default_user") == current.get("default_user")
+            and baseline.get("users") == current.get("users"),
+            "the repeated install changed user identities or squad memberships: "
+            f"{baseline.get('default_user')!r}/{baseline.get('users')!r} vs "
+            f"{current.get('default_user')!r}/{current.get('users')!r}")
 
     # The second install restarts the node, and the Panel answers before it has
     # an endpoint again: a transfer attempted in that window comes back 503 with
@@ -4460,6 +4479,11 @@ def case_idempotent(
         "unit_files": len(current_host.get("unit-files") or []),
         "credential_digest_changed": (
             baseline_subscription.get("credential_digest") != after_subscription.get("credential_digest")
+        ),
+        "subscription_representations_identical": baseline_reps == after_reps,
+        "user_identities_and_rights_identical": (
+            baseline.get("default_user") == current.get("default_user")
+            and baseline.get("users") == current.get("users")
         ),
         "readiness_elapsed_seconds": readiness["elapsed_seconds"],
         "readiness_attempts": readiness["attempts"],
@@ -9789,6 +9813,15 @@ def channel_client_surface(product: AioProduct, case_id: str, step: str) -> Dict
     ).get("channel") or {}
 
 
+def require_panel_login(product: AioProduct, case_id: str, label: str) -> None:
+    result = product.host_script(panel_probe_script())
+    values = _parse_key_values(result.stdout or "")
+    require(
+        case_id, values.get("login") == "200",
+        f"the Panel refused administrative login {label}: {values!r}",
+    )
+
+
 def require_channel_snapshot(
     case_id: str, before: Dict[str, Any], snapshot: Dict[str, Any], snapshot_path: str,
 ) -> None:
@@ -10282,6 +10315,16 @@ def case_channel_dev(product: AioProduct) -> Dict[str, Any]:
         CHANNEL_DEV_CASE_ID, health == "200",
         f"the Panel health route answered {health!r} after the switch",
     )
+    require_panel_login(product, CHANNEL_DEV_CASE_ID, "after the channel switch")
+    changed_reps = sorted(
+        name for name, identical in (surface.get("representations_identical") or {}).items()
+        if not identical
+    )
+    require(
+        CHANNEL_DEV_CASE_ID, not changed_reps,
+        f"the channel switch changed the bytes of {', '.join(changed_reps)}: "
+        f"{surface.get('representations')!r}",
+    )
     traffic = require_channel_traffic(product, CHANNEL_DEV_CASE_ID, host)
 
     # The reverse direction is documented as unsafe without --force; the case
@@ -10320,6 +10363,8 @@ def case_channel_dev(product: AioProduct) -> Dict[str, Any]:
         "source_ips": ",".join(traffic.get("source_ips") or []),
         "downgrade_refused": refusal.returncode,
         "downgrade_message": guard.strip()[-300:],
+        "login_after_switch": True,
+        "representations_identical": True,
     }
 
 
@@ -10498,6 +10543,7 @@ def case_channel_rollback(product: AioProduct) -> Dict[str, Any]:
             CHANNEL_ROLLBACK_CASE_ID, health == "200",
             f"the Panel health route answered {health!r} after the rollback",
         )
+        require_panel_login(product, CHANNEL_ROLLBACK_CASE_ID, "after the channel rollback")
         traffic = require_channel_traffic(product, CHANNEL_ROLLBACK_CASE_ID, host)
         return {
             "switch_returncode": switch.get("returncode"),
@@ -10514,6 +10560,7 @@ def case_channel_rollback(product: AioProduct) -> Dict[str, Any]:
             ),
             "transfer_count": traffic.get("transfer_count"),
             "source_ips": ",".join(traffic.get("source_ips") or []),
+            "login_after_rollback": True,
         }
     finally:
         healing = product.host_script(channel_rollback_cleanup_script(), timeout=CHANNEL_TIMEOUT_SECONDS)
@@ -10567,7 +10614,7 @@ DOMAIN_CHANGE_PANEL_FAILURES = (
 
 
 DOMAIN_CHANGE_PROBE = r"""python3 - <<'PY'
-import json, os, subprocess, urllib.error, urllib.request
+import hashlib, json, os, subprocess, urllib.error, urllib.request
 
 STATE = "/var/lib/gowave-auto-nginx/state.json"
 JOURNAL = "/var/lib/gowave-auto-nginx/recovery/journal.json"
@@ -10659,6 +10706,39 @@ links = subprocess.run(
     capture_output=True, text=True,
 )
 
+user_body = call("GET", "/api/users/by-username/default-user", token)[1]
+user = (user_body.get("response", user_body) if isinstance(user_body, dict) else {}) or {}
+default_user = {
+    "uuid": str(user.get("uuid") or user.get("id") or ""),
+    "short_uuid": str(user.get("shortUuid") or ""),
+    "status": str(user.get("status") or ""),
+    "active_squads": sorted(
+        str(item.get("uuid")) if isinstance(item, dict) else str(item)
+        for item in (user.get("activeInternalSquads") or [])
+    ),
+}
+subscription = {"status": "", "entries": 0, "remarks": [], "unique_remarks": 0}
+if default_user["short_uuid"]:
+    request = urllib.request.Request(PANEL + "/api/sub/" + default_user["short_uuid"] + "/v2ray-json")
+    request.add_header("User-Agent", "Xray/26.11.9")
+    try:
+        with urllib.request.urlopen(request, timeout=15) as response:
+            raw = response.read()
+            parsed = json.loads(raw.decode() or "[]")
+            entries = parsed if isinstance(parsed, list) else [parsed]
+            remarks = sorted(
+                str(entry.get("remarks") or "") for entry in entries if isinstance(entry, dict)
+            )
+            subscription = {
+                "status": response.status,
+                "sha256": hashlib.sha256(raw).hexdigest(),
+                "entries": len(entries),
+                "remarks": remarks,
+                "unique_remarks": len(set(remarks)),
+            }
+    except Exception as error:  # noqa: BLE001 - the probe reports, the case decides
+        subscription = {"status": type(error).__name__, "entries": 0, "remarks": [], "unique_remarks": 0}
+
 print(json.dumps({
     "login_status": login_status,
     "panel_domain": state.get("panelDomain"),
@@ -10688,6 +10768,11 @@ print(json.dumps({
     },
     "user_links": links.stdout,
     "user_links_returncode": links.returncode,
+    "default_user": default_user,
+    "subscription": subscription,
+    "host_uuids": sorted(str(host.get("uuid") or "") for host in hosts),
+    "profile_uuids": sorted(str(profile.get("uuid") or "") for profile in profiles),
+    "node_names": sorted(str(node.get("name") or "") for node in (state.get("nodes") or [])),
 }, sort_keys=True))
 PY
 """
@@ -10903,7 +10988,30 @@ def case_domain_change(product: AioProduct) -> Dict[str, Any]:
     after = probe_json(
         case_id, "the identity after the rename", product.host_script(domain_change_probe()),
     )
+    require(case_id, after.get("login_status") == 200,
+            f"the Panel refused login after the rename: {after.get('login_status')!r}")
     require_domain_identity(case_id, "after the rename,", after, renamed_panel, renamed_reality)
+    require(
+        case_id,
+        after.get("default_user") == before.get("default_user")
+        and after.get("host_uuids") == before.get("host_uuids")
+        and after.get("profile_uuids") == before.get("profile_uuids")
+        and after.get("node_names") == before.get("node_names"),
+        "the rename changed identities, squad memberships or duplicated records: "
+        f"{after.get('default_user')!r}/{after.get('host_uuids')!r}/"
+        f"{after.get('profile_uuids')!r}/{after.get('node_names')!r}",
+    )
+    after_sub = after.get("subscription") or {}
+    before_sub = before.get("subscription") or {}
+    require(
+        case_id,
+        after_sub.get("status") == 200
+        and int(after_sub.get("entries") or 0) == int(before_sub.get("entries") or 0)
+        and after_sub.get("remarks") == before_sub.get("remarks")
+        and int(after_sub.get("unique_remarks") or 0) == int(after_sub.get("entries") or 0),
+        "the subscription after the rename does not preserve the previous entries without duplicates: "
+        f"{before_sub!r} vs {after_sub!r}",
+    )
     journal = after.get("journal") or {}
     require(
         case_id, journal.get("state") == "COMMITTED",
@@ -10937,6 +11045,10 @@ def case_domain_change(product: AioProduct) -> Dict[str, Any]:
         "journal_state": journal.get("state"),
         "subscription_base": f"https://{renamed_panel}/api/sub/",
         "snapshot": journal.get("snapshot_dir"),
+        "login_after_rename": after.get("login_status"),
+        "identity_rights_preserved": True,
+        "previous_subscription_preserved": True,
+        "no_duplicates": True,
     }
 
 
@@ -11077,7 +11189,29 @@ def case_domain_change_negative(product: AioProduct) -> Dict[str, Any]:
             f"the rollback left the journal at "
             f"{(restored.get('journal') or {}).get('state')!r}",
         )
+        require(case_id, restored.get("login_status") == 200,
+                f"the Panel refused login after the rollback: {restored.get('login_status')!r}")
         require_domain_identity(case_id, "after the rollback,", restored, panel, reality)
+        require(
+            case_id,
+            restored.get("default_user") == before.get("default_user")
+            and restored.get("host_uuids") == before.get("host_uuids")
+            and restored.get("profile_uuids") == before.get("profile_uuids")
+            and restored.get("node_names") == before.get("node_names"),
+            "the rollback changed identities, rights or duplicated records: "
+            f"{restored.get('default_user')!r}/{restored.get('host_uuids')!r}",
+        )
+        restored_sub = restored.get("subscription") or {}
+        before_sub = before.get("subscription") or {}
+        require(
+            case_id,
+            restored_sub.get("status") == 200
+            and restored_sub.get("sha256") == before_sub.get("sha256")
+            and restored_sub.get("remarks") == before_sub.get("remarks")
+            and int(restored_sub.get("unique_remarks") or 0) == int(restored_sub.get("entries") or 0),
+            "the rollback did not restore the previous subscription bytes: "
+            f"{before_sub!r} vs {restored_sub!r}",
+        )
         recorded = json.dumps(restored.get("nodes") or []) + json.dumps(restored.get("hosts") or [])
         require(
             case_id, attempt_panel not in recorded and attempt_reality not in recorded,
@@ -11099,6 +11233,10 @@ def case_domain_change_negative(product: AioProduct) -> Dict[str, Any]:
             "journal_after_rollback": (restored.get("journal") or {}).get("state"),
             "snapshot": (restored.get("journal") or {}).get("snapshot_dir"),
             "user_links": "names the restored Panel domain",
+            "login_after_rollback": restored.get("login_status"),
+            "identity_rights_restored": True,
+            "previous_subscription_restored": True,
+            "no_duplicates": True,
         }
     finally:
         product.host_script(domain_change_cleanup_script(), timeout=DOMAIN_CHANGE_TIMEOUT_SECONDS)
@@ -11516,6 +11654,7 @@ def case_operator_interrupt(product: AioProduct) -> Dict[str, Any]:
             CHANNEL_INTERRUPT_CASE_ID, health == "200",
             f"the Panel health route answered {health!r} after the recovery",
         )
+        require_panel_login(product, CHANNEL_INTERRUPT_CASE_ID, "after the interrupted switch recovery")
         surface = channel_client_surface(product, CHANNEL_INTERRUPT_CASE_ID, "verify")
         require(
             CHANNEL_INTERRUPT_CASE_ID, surface.get("inventory_identical") is True,
@@ -11568,6 +11707,7 @@ def case_operator_interrupt(product: AioProduct) -> Dict[str, Any]:
             "clients_served": surface.get("users"),
             "transfer_count": traffic.get("transfer_count"),
             "source_ips": ",".join(traffic.get("source_ips") or []),
+            "login_after_recovery": True,
         }
     finally:
         healing = product.host_script(
