@@ -32,7 +32,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 from tools.podman_e2e import (
     acme_fixture, acme_mode, aio, argv_probe, budget, denial, environment_gate,
-    firewall_runtime, hook_ownership,
+    firewall_runtime, fresh_install, hook_ownership,
     dot_policy,
     ingress, ingress_matrix, local_ci,
     lock_cases, matrix as matrix_data, mtls, operator_access, ownership,
@@ -12633,13 +12633,15 @@ def cases(
         Case(ENV_CONTRACT_CASE_ID, "multi-node", lambda context: case_env_contract(product),
              timeout_seconds=NODE_ADD_TIMEOUT_SECONDS + NODE_HEALTH_TIMEOUT_SECONDS),
         # Partial success: one Node fails, another succeeds, Panel continues.
-        Case(PARTIAL_SUCCESS_CASE_ID, "multi-node", lambda context: case_partial_success(product),
-             timeout_seconds=WIZARD_OFFLINE_TIMEOUT_SECONDS),
+        Case(PARTIAL_SUCCESS_CASE_ID, "multi-node",
+             lambda context: fresh_install.partial_onboarding(context, distribution, panel_version),
+             timeout_seconds=2 * NODE_ADD_TIMEOUT_SECONDS + NODE_HEALTH_TIMEOUT_SECONDS),
         # The composed wizard above the same boundary: a plan card that refuses
         # one duplicate field, a batch that mixes a real registration with a
         # failed node, the retry of that node, and the menu it returns to.
-        Case(WIZARD_FLOW_CASE_ID, "multi-node", lambda context: case_wizard_flow(product),
-             timeout_seconds=WIZARD_OFFLINE_TIMEOUT_SECONDS),
+        Case(WIZARD_FLOW_CASE_ID, "multi-node",
+             lambda context: fresh_install.composed_wizard(context, distribution, panel_version),
+             timeout_seconds=3 * NODE_ADD_TIMEOUT_SECONDS + NODE_HEALTH_TIMEOUT_SECONDS),
         # Add-node refused by Panel API verification failure.
         Case(ADD_NODE_REFUSED_CASE_ID, "multi-node", lambda context: case_add_node_refused(product),
              timeout_seconds=WIZARD_OFFLINE_TIMEOUT_SECONDS),
