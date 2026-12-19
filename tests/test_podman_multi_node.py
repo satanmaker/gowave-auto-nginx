@@ -8229,8 +8229,8 @@ GOWAVE_WIZARD_EXIT=1
 class _WizardCaseTarget:
     target_name = "panel-test"
     # The address the deployment plan registered its Node under. The script
-    # the wizard cases run is text, so the value only has to be an address the
-    # identity marker can carry.
+    # the refusal case runs is text, so the value only has to be an address
+    # the identity marker can carry.
     plan = topology.NetworkPlan(subnet="10.99.1.0/24")
 
 
@@ -8251,11 +8251,11 @@ class _WizardCasePodman:
 
 
 class _WizardCaseProduct:
-    """The product surface the wizard-orchestration cases use: a shell run and the Panel.
+    """The product surface the add-node refusal case uses: a shell run and the Panel.
 
-    Neither case provisions a role: both drive code inside the Panel and compare
-    the Panel's node list around it, so a fake that answers the script once and
-    hands back the recorded surfaces in order is the whole environment they need.
+    The case provisions no role: it drives code inside the Panel and compares the
+    Panel's node list around it, so a fake that answers the script once and
+    hands back the recorded surfaces in order is the whole environment it needs.
     """
 
     def __init__(self, stdout="", returncode=0, surfaces=(), stderr=""):

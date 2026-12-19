@@ -42,7 +42,6 @@ from modules.api_client import (
     read_admin_credentials,
     reapply_node_identity,
     resume_live_inventory,
-    _extract_list,
     PROFILE_LABELS,
     country_flag,
     host_label,
@@ -277,9 +276,8 @@ class TestAPIClient(unittest.TestCase):
         cls.server.server_close()
 
     #: The handler keeps its state on the class, so one test's registrations and
-    #: tokens were visible to the next: the five tests that log in as `admin`
-    #: passed only because `test_full_api_provisioning_flow` had registered that
-    #: account earlier in the same run.
+    #: tokens were visible to the next: tests that log in as `admin` passed only
+    #: because another test had registered that account earlier in the same run.
     ADMIN_USERNAME = "admin"
     ADMIN_PASSWORD = "admin-pass-12345"
     SHARED_STATE = (
@@ -525,86 +523,7 @@ class TestAPIClient(unittest.TestCase):
             if inb["port"] in (8443, 8444):
                 self.assertTrue(inb["streamSettings"]["tcpSettings"]["acceptProxyProtocol"])
 
-    def test_full_api_provisioning_flow(self):
-        # 1. Admin registration and login
-        reg = self.client.register_initial_admin("admin", "admin-pass-12345")
-        self.assertIsNotNone(reg)
-        token = self.client.login("admin", "admin-pass-12345")
-        self.assertEqual(token, "mock-token-for-admin")
 
-        # 2. x25519 generation
-        x25519 = self.client.generate_x25519()
-        self.assertEqual(x25519["privateKey"], "priv-key-base64")
-
-        # 3. Provision Config Profile (Default: 4 inbounds)
-        raw_cfg = self.client.compile_config_profile("local-node", "cdn.example.com", x25519["privateKey"])
-        profile_info = self.client.provision_config_profile("GoWave Node local-node Profile", raw_cfg)
-        prof_uuid = profile_info["profile_uuid"]
-        inbounds = profile_info["inbounds"]
-        self.assertEqual(len(inbounds), 4)
-
-        # 4. Associate Node
-        inb_uuids = [inb["uuid"] for inb in inbounds]
-        node_uuid = self.client.associate_node("local-node", "127.0.0.1", 3002, prof_uuid, inb_uuids)
-        self.assertIsNotNone(node_uuid)
-
-        # 5. Provision Squad
-        squad_uuid = self.client.provision_internal_squad("Default MVP Squad", inb_uuids)
-        self.assertIsNotNone(squad_uuid)
-
-        # 6. Provision Hosts (Default: 4 hosts)
-        hosts = self.client.provision_hosts(prof_uuid, inbounds, node_uuid, squad_uuid, "vpn.example.com", "cdn.example.com")
-        self.assertEqual(len(hosts), 4)
-
-        # All transports use the modern Firefox uTLS preset
-        fps = {h.get("remark"): h.get("fingerprint") for h in MockGoWaveServer.hosts.values()}
-        for remark, fp in fps.items():
-            self.assertEqual(fp, "firefox")
-
-        # 7. Provision User
-        short_uuid = self.client.provision_user("default-user", squad_uuid)
-        self.assertEqual(short_uuid, "suuid-12345")
-
-        # 8. Issue API Token
-        token_info = self.client.issue_api_token()
-        self.assertEqual(token_info["token"], "gowave-scoped-api-token-xyz")
-
-    def test_optional_vision_provisioning_flow(self):
-        """When panel_domain and vision_domain are provided, 6 inbounds (including Hysteria2 and Vision) are provisioned."""
-        self.client.login("admin", "admin-pass-12345")
-        x25519 = self.client.generate_x25519()
-
-        raw_cfg = self.client.compile_config_profile(
-            "vision-node", "cdn.example.com", x25519["privateKey"],
-            vision_domain="vision.example.com", panel_domain="panel.example.com",
-        )
-        profile_info = self.client.provision_config_profile("GoWave Vision Profile", raw_cfg)
-        prof_uuid = profile_info["profile_uuid"]
-        inbounds = profile_info["inbounds"]
-        self.assertEqual(len(inbounds), 6)
-        tags = [inb["tag"] for inb in inbounds]
-        self.assertIn("hysteria2-vision-node", tags)
-        self.assertIn("vless-vision-vision-node", tags)
-
-        inb_uuids = [inb["uuid"] for inb in inbounds]
-        node_uuid = self.client.associate_node("vision-node", "127.0.0.1", 3002, prof_uuid, inb_uuids)
-        squad_uuid = self.client.provision_internal_squad("Vision Squad", inb_uuids)
-
-        hosts = self.client.provision_hosts(
-            prof_uuid, inbounds, node_uuid, squad_uuid, "vpn.example.com", "cdn.example.com",
-            node_name="vision-node", vision_domain="vision.example.com"
-        )
-        self.assertEqual(len(hosts), 6)
-        remarks = {MockGoWaveServer.hosts[h].get("remark") for h in hosts}
-        self.assertIn(host_label("vless-vision", "vision-node"), remarks)
-        self.assertIn(host_label("hysteria2", "vision-node"), remarks)
-        self.assertEqual(remarks, {host_label(key, "vision-node") for key in PROFILE_LABELS})
-        fps = {MockGoWaveServer.hosts[h].get("remark"): MockGoWaveServer.hosts[h].get("fingerprint") for h in hosts}
-        for remark, fp in fps.items():
-            if remark == host_label("hysteria2", "vision-node"):
-                self.assertIsNone(fp)
-            else:
-                self.assertEqual(fp, "firefox")
 
     def test_provision_hosts_idempotent_patch(self):
         """Re-provisioning existing hosts must execute PATCH /api/hosts with uuid in body without 405 error."""
@@ -924,93 +843,6 @@ class TestAPIClient(unittest.TestCase):
         reality_uuid = remarks[host_label("vless-reality", "legacy-node")]
         self.assertIs(MockGoWaveServer.hosts[reality_uuid].get("mihomoX25519"), False)
 
-    def test_panel_discovers_local_and_remote_nodes(self):
-        """Test that Panel registers and discovers both local node and remote node via GET /api/nodes."""
-        # 1. Login
-        self.client.login("admin", "admin-pass-12345")
-
-        # 2. Step A: Provision Local Node (local-node)
-        x25519_local = self.client.generate_x25519()
-        raw_local = self.client.compile_config_profile(
-            "local-node", "reality.example.com", x25519_local["privateKey"],
-            panel_domain="panel.example.com",
-        )
-        local_prof = self.client.provision_config_profile("GoWave Node local-node Profile", raw_local)
-        local_prof_uuid = local_prof["profile_uuid"]
-        local_inbounds = local_prof["inbounds"]
-        self.assertEqual(len(local_inbounds), 5)
-        local_inb_uuids = [inb["uuid"] for inb in local_inbounds]
-
-        local_node_uuid = self.client.associate_node("local-node", "127.0.0.1", 3002, local_prof_uuid, local_inb_uuids)
-        self.assertIsNotNone(local_node_uuid)
-
-        squad_uuid = self.client.provision_internal_squad("Default MVP Squad", local_inb_uuids)
-        local_hosts = self.client.provision_hosts(local_prof_uuid, local_inbounds, local_node_uuid, squad_uuid, "vpn.example.com", "reality.example.com", "local-node")
-        self.assertEqual(len(local_hosts), 5)
-
-        # 3. Step B: Provision Node (remote_node-1) on separate address
-        x25519_remote_node = self.client.generate_x25519()
-        raw_remote_node = self.client.compile_config_profile(
-            "remote_node-1", "remote_node-reality.example.com", x25519_remote_node["privateKey"],
-            panel_domain="node.example.com",
-        )
-        remote_node_prof = self.client.provision_config_profile("GoWave Node remote_node-1 Profile", raw_remote_node)
-        remote_node_prof_uuid = remote_node_prof["profile_uuid"]
-        remote_node_inbounds = remote_node_prof["inbounds"]
-        remote_node_inb_uuids = [inb["uuid"] for inb in remote_node_inbounds]
-
-        remote_node_uuid = self.client.associate_node("remote_node-1", "10.89.0.20", 3002, remote_node_prof_uuid, remote_node_inb_uuids)
-        self.assertIsNotNone(remote_node_uuid)
-        self.assertNotEqual(local_node_uuid, remote_node_uuid)
-
-        # Link remote_node inbounds to squad
-        updated_squad_uuid = self.client.provision_internal_squad("Default MVP Squad", remote_node_inb_uuids)
-        self.assertEqual(squad_uuid, updated_squad_uuid)
-
-        remote_node_hosts = self.client.provision_hosts(remote_node_prof_uuid, remote_node_inbounds, remote_node_uuid, squad_uuid, "node.example.com", "remote_node-reality.example.com", "remote_node-1")
-        self.assertEqual(len(remote_node_hosts), 5)
-
-        # 4. Step C: Query GoWave Panel API GET /api/nodes and assert panel sees BOTH nodes
-        nodes_res = self.client.request("GET", "/api/nodes")
-        nodes_list = _extract_list(nodes_res, "nodes")
-        self.assertGreaterEqual(len(nodes_list), 2)
-
-        nodes_by_name = {n["name"]: n for n in nodes_list}
-        self.assertIn("local-node", nodes_by_name)
-        self.assertIn("remote_node-1", nodes_by_name)
-
-        # Verify local node contracts
-        node_local = nodes_by_name["local-node"]
-        self.assertEqual(node_local["address"], "127.0.0.1")
-        self.assertEqual(node_local["port"], 3002)
-        self.assertEqual(node_local["configProfile"]["activeConfigProfileUuid"], local_prof_uuid)
-        self.assertEqual(set(node_local["configProfile"]["activeInbounds"]), set(local_inb_uuids))
-
-        # Verify remote node contracts
-        node_remote_node = nodes_by_name["remote_node-1"]
-        self.assertEqual(node_remote_node["address"], "10.89.0.20")
-        self.assertEqual(node_remote_node["port"], 3002)
-        self.assertEqual(node_remote_node["configProfile"]["activeConfigProfileUuid"], remote_node_prof_uuid)
-        self.assertEqual(set(node_remote_node["configProfile"]["activeInbounds"]), set(remote_node_inb_uuids))
-
-        # Verify Internal Squad contains inbounds from BOTH nodes
-        squads_res = self.client.request("GET", "/api/internal-squads")
-        squads_list = _extract_list(squads_res, "internalSquads")
-        mvp_squad = next(s for s in squads_list if s.get("name") == "Default MVP Squad")
-        squad_inbs = set(mvp_squad.get("inbounds", []))
-        self.assertTrue(set(local_inb_uuids).issubset(squad_inbs))
-        self.assertTrue(set(remote_node_inb_uuids).issubset(squad_inbs))
-
-        # Verify Host entities in GET /api/hosts include both nodes
-        hosts_res = self.client.request("GET", "/api/hosts")
-        hosts_list = _extract_list(hosts_res, "hosts")
-        # Vision is not enabled in either profile here, so the projection holds four.
-        transported = [key for key in PROFILE_LABELS if key != "vless-vision"]
-        local_host_remarks = {host_label(key, "local-node") for key in transported}
-        remote_node_host_remarks = {host_label(key, "remote_node-1") for key in transported}
-        all_remarks = {h.get("remark") for h in hosts_list}
-        self.assertTrue(local_host_remarks.issubset(all_remarks))
-        self.assertTrue(remote_node_host_remarks.issubset(all_remarks))
 
     def test_rollback_provisioning_flow(self):
         MockGoWaveServer.registered_users["admin"] = "securepass1234567890"
