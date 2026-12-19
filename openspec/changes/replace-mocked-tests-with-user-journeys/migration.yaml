@@ -9449,6 +9449,9 @@ sources:
     адреса, без локальной ноды. Повтор из чистого снимка: Debian 13,
     podman-panel-only-20261219T130701-8e6c9d0b, коммиты runtime и стенда 23bcd54,
     SHA-256 архива ddd93ec425dd5b2d320e1eda8a42e694fdb9c96d8172b9f4f26ac48ed4698bf8;
-    PO-INSTALL, PO-INSTALL-WIZARD, PO-HOST и PO-API — PASS. Проверка чувствительности открыта.
+    PO-INSTALL, PO-INSTALL-WIZARD, PO-HOST и PO-API — PASS. На том же чистом снимке
+    podman-aio-20261219T131311-456448cf: AIO-INSTALL и AIO-INSTALL-WIZARD — PASS;
+    вход в Панель 200 в обоих режимах, получатель подтвердил 10 доставок без Vision и
+    12 с Vision. Проверка чувствительности открыта.
   replacement: pending
 closed_sources: []
