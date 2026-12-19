@@ -8,8 +8,8 @@
 
 ## С чего продолжить
 
-1. Задача 4.3: удалить заменённые mock API/сервисы/onboarding-тесты и вспомогательные серверы в `tools/podman_e2e/multi_node.py` (`case_partial_success`, `case_wizard_flow`, `partial_success_script`, `wizard_flow_script` и их старые тесты в `tests/test_podman_multi_node.py`), проверить отсутствие ссылок и полноту переходного перечня. Новые настоящие драйверы уже подключены в `multi_node.cases()` через `fresh_install.partial_onboarding` и `fresh_install.composed_wizard`; `MN-PARTIAL-SUCCESS`, `MN-WIZARD-FLOW` и `PO-INSTALL-WIZARD` подтверждены PASS на Debian 13 с runtime 23bcd54.
-2. Не забыть обновить `baseline` в `migration.yaml` после удаления подмен и прогнать `python3 -B -m tools.verification_migration check`, `catalog check`, `git diff --check`.
+1. Задача 4.3 частично выполнена: заменённые подмены 4.2 (`partial_success_script`, `case_partial_success`, `wizard_flow_script`, `case_wizard_flow` и их тесты) удалены, `stub_suite` сохранён, `tests.test_podman_multi_node` — 533 PASS, baseline обновлён. Осталось проверить, не осталось ли в `multi_node.py`/тестах других уже заменённых mock onboarding-путей (например, `MN-ADD-NODE-REFUSED` всё ещё использует `_WizardCaseProduct` и `aio.add_node_refusal_script`), и только после этого закрыть 4.3 и перейти к разделу 5.
+2. Новые настоящие драйверы подключены в `multi_node.cases()` через `fresh_install.partial_onboarding` и `fresh_install.composed_wizard`; `MN-PARTIAL-SUCCESS`, `MN-WIZARD-FLOW` и `PO-INSTALL-WIZARD` подтверждены PASS на Debian 13 с runtime 23bcd54.
 
 ## Проверки и доказательства
 
