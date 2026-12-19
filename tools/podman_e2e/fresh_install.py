@@ -54,7 +54,10 @@ def _install_aio(product: aio.AioProduct) -> dict:
     if host.vision_domain:
         prompts.append(prompt('vision-domain', r'Vision domain \(empty — skip\): ', host.vision_domain))
     prompts.extend([
-        prompt('cover', r'Cover domain (?:\[[^\n]*\]|\([^\n]*\)): ', topology.COVER_DOMAIN),
+        prompt('duplicate-cover', r'Cover domain (?:\[[^\n]*\]|\([^\n]*\)): ', host.panel_domain),
+        prompt('correct-cover',
+               rf'{re.escape(host.panel_domain)} is already used by [^\n]+ in this plan\.\s*'
+               r'Cover domain (?:\[[^\n]*\]|\([^\n]*\)): ', topology.COVER_DOMAIN),
         prompt('email', r"Email for Let's Encrypt notices \(not the Panel login\): ", host.admin_email),
         prompt('server-routing', r'Choose 1-4 or preset \[current: off\]: ', 'off'),
         prompt('shared-domain', r'Do all servers share one registered domain\? \[y/N\]: ', 'n'),
@@ -65,6 +68,9 @@ def _install_aio(product: aio.AioProduct) -> dict:
         prompt('name', r'Node name in the Panel and subscriptions \([^\n]*\): ', 'Local Entry'),
     ])
     product.outcome, steps = _run_wizard(host, delivery['entrypoint'], prompts, case_id)
+    for question in ('Select deployment scheme', 'Panel domain (', 'REALITY domain (SNI;'):
+        require(case_id, product.outcome.stdout.count(question) == 1,
+                f'correcting the duplicate Cover domain repeated the question for {question}')
     versions = product.require_configured_versions()
     login = aio.case_panel_auth(product)
     aio.case_subscriptions(product)
