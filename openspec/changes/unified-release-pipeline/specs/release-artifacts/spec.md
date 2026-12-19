@@ -4,7 +4,7 @@
 
 ### Requirement: Release archive is built from a named clean commit
 
-The release tool SHALL refuse a dirty tree and record the requested commit and tree in the artifact sidecar. The published artifact SHALL be a self-extracting `install.sh` with an embedded runtime payload from the same clean commit; tar.gz archives MUST NOT be published as Release assets. A stable semver release SHALL be built only from the tip of `main`, naming both commits on refusal. The `installer-dev-<commit>` candidate MAY be built from any commit.
+The release tool SHALL refuse a dirty tree and record the commit and tree in the artifact sidecar. The published artifact SHALL be a self-extracting `install.sh` with an embedded runtime payload from that commit; tar.gz archives MUST NOT be published as Release assets. A stable semver release SHALL be built only from a commit reachable from `main`, naming both commits on refusal. The `installer-dev-<commit>` candidate MAY be built from any commit.
 
 #### Scenario: A dirty tree is refused
 
@@ -27,9 +27,15 @@ The release tool SHALL refuse a dirty tree and record the requested commit and t
 
 #### Scenario: Stable release from a non-main commit is refused
 
-- **GIVEN** a clean commit that is not the tip of `main`
+- **GIVEN** a clean commit that is neither the tip of `main` nor its ancestor
 - **WHEN** the release tool is asked for a runtime, source or installer artifact with a semantic version identifier
 - **THEN** it exits non-zero, names the requested commit and the `main` tip, and writes no artifact
+
+#### Scenario: Diverged local main is refused
+
+- **GIVEN** local `main` and `origin/main` exist and point at different commits
+- **WHEN** the release tool resolves the `main` tip for a semantic version build
+- **THEN** it exits non-zero naming both commits
 
 #### Scenario: Development candidate is not tied to main
 
@@ -58,8 +64,8 @@ Stable self-extracting `install.sh` SHALL публиковаться как asse
 
 #### Scenario: Tag push produces only a draft release
 
-- **WHEN** workflow выпуска по тегу `vX.Y.Z` на `main HEAD` завершил сборку, приёмку и проверку
-- **THEN** создаётся черновик Release только с `install.sh`, `install.sh.sha256` и `install.sh.acceptance.json`, без source- и runtime-архивов, и Release остаётся черновиком
+- **WHEN** workflow выпуска по тегу `vX.Y.Z` на линии `main` завершил сборку, приёмку и проверку
+- **THEN** создаётся черновик Release только с `install.sh`, `install.sh.sha256` и `install.sh.acceptance.json`, без загруженных source- и runtime-архивов, и Release остаётся черновиком
 
 #### Scenario: Publication remains manual
 
@@ -70,21 +76,31 @@ Stable self-extracting `install.sh` SHALL публиковаться как asse
 
 ### Requirement: Stable version is assigned by a tag on main
 
-Номер стабильной версии SHALL присваиваться тегом `vX.Y.Z` на вершине `main` на этапе выпуска и MUST NOT храниться в исходниках как закреплённая версия. Workflow выпуска SHALL отклонять тег не формата semver, тег не на `main HEAD` и тег не новее последнего стабильного тега, ничего не собирая и не публикуя.
+Номер стабильной версии SHALL присваиваться тегом `vX.Y.Z` на линии `main` на этапе выпуска и MUST NOT храниться в исходниках. Workflow SHALL отклонять тег не формата semver, тег на коммите не из `main` и тег не новее прочих стабильных тегов (сам выпускаемый тег из сравнения исключается).
 
 #### Scenario: Version comes from the tag
 
 - **WHEN** на `main HEAD` создан тег `v0.5.0`
 - **THEN** `release_id` манифеста, sidecar и встроенного payload равен `v0.5.0`, а commit и tree равны этому `main HEAD`
 
+#### Scenario: Own tag is excluded from the freshness check
+
+- **WHEN** тег `v0.5.0` уже существует в репозитории, а других тегов новее нет
+- **THEN** проверка проходит и сборка начинается
+
 #### Scenario: Tag not on main is refused
 
-- **WHEN** тег `v0.5.0` указывает на коммит, не равный `main HEAD`
+- **WHEN** тег `v0.5.0` указывает на коммит невлитой ветки, не достижимый из `main HEAD`
 - **THEN** workflow завершается ошибкой до сборки и не создаёт черновик
+
+#### Scenario: Rerun after main moved forward passes
+
+- **WHEN** тег `v0.5.0` указывает на предка `main HEAD`, а более новых стабильных тегов нет
+- **THEN** повторный запуск проходит проверку тега
 
 #### Scenario: Malformed or stale tag is refused
 
-- **WHEN** тег не соответствует `vX.Y.Z` или не новее последнего стабильного тега
+- **WHEN** тег не соответствует `vX.Y.Z` или его версия не строго больше прочих стабильных тегов
 - **THEN** workflow завершается ошибкой и не создаёт черновик
 
 #### Scenario: Workflow does not create tags
@@ -94,17 +110,22 @@ Stable self-extracting `install.sh` SHALL публиковаться как asse
 
 ### Requirement: Release acceptance runs in CI on the exact installer payload
 
-Workflow выпуска SHALL собирать runtime-payload дважды и self-extracting `install.sh` дважды из `main HEAD`, сравнивать байты и sidecar обеих сборок, прогонять полную матрицу 12 ячеек Podman на точном runtime-payload в GitHub Actions и требовать `verify_distribution.py --installer install.sh` PASS до создания черновика.
+Workflow выпуска SHALL собирать runtime-payload и self-extracting `install.sh` дважды из коммита тега, сравнивать байты и sidecar, прогонять матрицу 12 ячеек Podman на точном runtime-payload и требовать исполнения собранного `install.sh` в ячейках aio и `verify_distribution.py --installer` PASS до черновика.
 
 #### Scenario: Repeat builds match
 
-- **WHEN** runtime-payload и `install.sh` собираются дважды из `main HEAD`
+- **WHEN** runtime-payload и `install.sh` собираются дважды из коммита тега
 - **THEN** байты payload, `install.sh` и их sidecar совпадают, а расхождение останавливает выпуск
 
 #### Scenario: Matrix runs on the release payload
 
 - **WHEN** релизный `install.sh` собран
 - **THEN** 12 ячеек (aio, multi-node, panel-only × Debian 12/13, Ubuntu 24.04/26.04) запускаются с встроенным в него runtime-payload, и каждый `result.json` связывает commit, SHA-256 payload и сумму манифеста
+
+#### Scenario: Built installer runs in aio cells
+
+- **WHEN** ячейка aio получает артефакт с собранным self-extracting `install.sh`
+- **THEN** `DIST-BOOTSTRAP` исполняет его без селектора при заблокированной сети, подтверждает размещение встроенного payload в `<commit>-<payload-sha256>` и отказ копии с изменённым байтом
 
 #### Scenario: Incomplete or failed acceptance blocks the draft
 

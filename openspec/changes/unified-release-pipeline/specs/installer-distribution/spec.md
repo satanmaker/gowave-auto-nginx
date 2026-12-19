@@ -30,7 +30,7 @@
 
 #### Scenario: Legacy release selection
 
-- **WHEN** пользователь указывает тег выпуска, где нет `install.sh.sha256`, но есть runtime-архив с sidecar
+- **WHEN** пользователь указывает тег выпуска без ассета `install.sh.sha256` (например, `v0.4.2` и ранее), где есть runtime-архив с sidecar
 - **THEN** загружается и проверяется runtime-комплект этого тега по прежней схеме
 
 #### Scenario: Existing Panel channel command
@@ -99,12 +99,13 @@
 
 ### Requirement: Release ships one self-extracting installer
 
-Release SHALL содержать один самодостаточный `install.sh` со встроенным сжатым runtime-payload и его sidecar `install.sh.sha256`; tar.gz-архивы (runtime и source) MUST NOT быть ассетами Release. Установщик SHALL извлекать payload только после проверки встроенного SHA-256, заголовка и перечня файлов и размещать его в каталоге версии `<commit>-<payload-sha256>`.
+Release SHALL содержать один самодостаточный `install.sh` со встроенным сжатым runtime-payload и его sidecar `install.sh.sha256`; tar.gz-архивы (runtime и source) MUST NOT загружаться как ассеты Release. Установщик SHALL извлекать payload только после проверки встроенного SHA-256, заголовка и перечня файлов и размещать его в каталоге версии `<commit>-<payload-sha256>`.
 
 #### Scenario: Single installer asset
 
-- **WHEN** пользователь открывает ассеты опубликованного стабильного Release
-- **THEN** среди них есть `install.sh`, `install.sh.sha256` и `install.sh.acceptance.json`, но нет tar.gz-архивов runtime или source
+- **WHEN** пользователь открывает загруженные ассеты опубликованного стабильного Release
+- **THEN** среди них есть `install.sh`, `install.sh.sha256` и `install.sh.acceptance.json`, но нет загруженных tar.gz-архивов runtime или source
+- **AND** автоматические ссылки `Source code (tar.gz)` и `(zip)`, которые GitHub генерирует по тегу, остаются и не считаются ассетами проекта
 
 #### Scenario: Embedded payload is verified before extraction
 
