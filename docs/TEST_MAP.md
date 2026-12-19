@@ -19,12 +19,12 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Suite | Modules | Classes | Test methods |
 | --- | ---: | ---: | ---: |
-| `nonroot` | 136 | 592 | 4548 |
-| `integration` | 9 | 18 | 163 |
+| `nonroot` | 136 | 590 | 4536 |
+| `integration` | 9 | 18 | 161 |
 | `services` | 1 | 1 | 3 |
 | `root` | 6 | 19 | 78 |
 | `systemd` | 2 | 4 | 17 |
-| **total** | **154** | **634** | **4809** |
+| **total** | **154** | **632** | **4795** |
 
 ## nonroot
 
@@ -88,11 +88,9 @@ there is no need to grep `tests/` to learn what a class covers.
 | --- | ---: | ---: | --- |
 | `TestCascadeStateSchema` | 2 | 303 | — (no docstring; methods: `test_valid_mxn_state_and_atomic_write_roundtrip`, `test_rejects_graph_violations_loopback_route_range_and_secrets`) |
 | `TestCascadeGeodataAndSniffing` | 2 | 382 | — (no docstring; methods: `test_reuses_server_routing_geodata_and_blocks_trunk_ads`, `test_compiled_entry_enables_route_only_without_mutating_assets`) |
-| `TestCascadeTrunkServiceIdentity` | 1 | 482 | — (no docstring; methods: `test_provision_refuses_unmanaged_collisions_and_refcounts_exit_deletion`) |
-| `TestCascadeHostOwnershipAndReconciliation` | 1 | 524 | — (no docstring; methods: `test_4tuple_ownership_multiple_routes_per_inbound_exact_tags_and_reconcile`) |
-| `TestCascadeCompilerAndCoreRules` | 2 | 585 | — (no docstring; methods: `test_compiler_and_core_outcomes_with_absent_or_invalid_xray_path`,… |
-| `TestCascadeCoreXrayValidation` | 2 | 753 | — (no docstring; methods: `test_compiled_profile_passes_xray_run_test_and_user_empty_rule_behavior`,… |
-| `TestCascadeLabelsAndComposition` | 1 | 956 | — (no docstring; methods: `test_labels_disambiguation_allocator_and_composition_matrix`) |
+| `TestCascadeHostOwnershipAndReconciliation` | 1 | 482 | — (no docstring; methods: `test_4tuple_ownership_multiple_routes_per_inbound_exact_tags_and_reconcile`) |
+| `TestCascadeCompilerAndCoreRules` | 2 | 543 | — (no docstring; methods: `test_compiler_and_core_outcomes_with_absent_or_invalid_xray_path`,… |
+| `TestCascadeCoreXrayValidation` | 2 | 711 | — (no docstring; methods: `test_compiled_profile_passes_xray_run_test_and_user_empty_rule_behavior`,… |
 
 ### `tests/test_cascade_lifecycle.py` — — (no module docstring)
 
@@ -100,8 +98,8 @@ there is no need to grep `tests/` to learn what a class covers.
 | --- | ---: | ---: | --- |
 | `TestCascadeRecovery` | 1 | 312 | — (no docstring; methods: `test_cascade_journal_ops_validation_and_multiside_rollback`) |
 | `TestCascadeCLI` | 2 | 354 | — (no docstring; methods: `test_parser_rejects_ssh_and_bypass_flags_and_accepts_independent_custom`,… |
-| `TestCascadeTransactions` | 23 | 408 | — (no docstring; methods: `test_add_reapply_status_drift_revocation_and_refcounted_remove_plus_fault_rollback`,… |
-| `TestCascadeLifecycleGuards` | 4 | 1528 | — (no docstring; methods: `test_node_remove_repeat_install_node_add_guards_reapply_and_domain_change_propagation`,… |
+| `TestCascadeTransactions` | 13 | 408 | — (no docstring; methods: `test_add_reapply_status_drift_revocation_and_refcounted_remove_plus_fault_rollback`,… |
+| `TestCascadeLifecycleGuards` | 4 | 1122 | — (no docstring; methods: `test_node_remove_repeat_install_node_add_guards_reapply_and_domain_change_propagation`,… |
 
 ### `tests/test_cascade_wizard_backup.py` — Contract tests for Cascade Setup Wizard, secret-free drafts, and Format v1 backup/restore (Tasks 6.1-6.3).
 
@@ -1334,7 +1332,7 @@ there is no need to grep `tests/` to learn what a class covers.
 
 | Class | Test methods | Line | What it proves |
 | --- | ---: | ---: | --- |
-| `TestPodmanServerRouting` | 12 | 104 | Verify protobuf `.dat` fixture builders, compiler probes, case registration, and failure modes. |
+| `TestPodmanServerRouting` | 10 | 104 | Verify protobuf `.dat` fixture builders, compiler probes, case registration, and failure modes. |
 
 ### `tests/test_server_routing_backup.py` — Contract tests for Format v1 server routing backup and restore scopes (tasks 3.4, 5.4).
 
