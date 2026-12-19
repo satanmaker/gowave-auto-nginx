@@ -175,13 +175,36 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
     surface = aio.panel_probe(product, case_id, 'surface')
     login = surface['login']['status']
     inventory = surface['surface']
-    require(case_id, login == 200 and inventory['nodes']['count'] == 1,
+    nodes = inventory['nodes']
+    require(case_id, login == 200 and nodes['status'] == 200 and nodes['count'] == 1,
             'administrator login did not expose exactly one registered remote node')
+    node_uuid = nodes['uuids'].get('Remote Exit')
+    require(case_id, bool(node_uuid) and nodes['endpoints'] == [f'{host.plan.node_ip}:{topology.NODE_PORT}'],
+            'Panel did not retain the node name with spaces and the resolved SSH address')
+    require(case_id, f'registered and verified in the Panel (uuid {node_uuid})' in product.outcome.stdout,
+            'the wizard did not report the same node UUID as the Panel')
     require(case_id, inventory['default_user']['status'] == 200,
             'the default-user was not returned by the real Panel')
     host_shape = panel_only.case_host_shape(product)
+    _require_revocation(podman, host.node_name, case_id)
+    product.case_topology = matrix.MULTI_NODE
+    remote_core = host.podman.exec(host.node_name, ['/opt/gowave-node/rw-core', 'version'], timeout=30)
+    core = aio.version_token(remote_core.stdout)
+    transfers = []
+    for inbound, client in matrix.tuples(product.matrix, False):
+        facts = aio.case_data_plane(product, inbound, client, node='node', deployed_core=core)
+        transfers.append({key: facts[key] for key in ('client', 'inbound', 'status', 'source_ip')})
+    require(case_id, not isolated.run_cleanup(), 'could not clean up Panel-only target')
+    return {'delivery': delivery, 'prompts': steps, 'versions': versions, 'login_status': login,
+            'node_count': nodes['count'], 'node_uuid': node_uuid, 'resolved_ssh_endpoint': nodes['endpoints'][0],
+            'traffic_listeners': host_shape['traffic_listeners'],
+            'udp_443_listeners': host_shape['udp_443_listeners'], 'temporary_access_revoked': True,
+            'transfers': transfers}
+
+
+def _require_revocation(podman: Podman, container: str, case_id: str) -> None:
     revocation = podman.exec_bash(
-        host.node_name,
+        container,
         "set -Eeuo pipefail\n"
         "if [[ -f /root/.ssh/authorized_keys ]]; then\n"
         "    awk '$NF ~ /^gowave-wizard-/ { found = 1 } END { exit found }' /root/.ssh/authorized_keys\n"
@@ -193,23 +216,5 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
         "[[ -z \"$timers\" ]]\n",
         check=False, timeout=30,
     )
-    require(case_id, revocation.returncode == 0, 'temporary SSH access remains on the Remote node or could not be checked')
-    product.case_topology = matrix.MULTI_NODE
-    remote_core = host.podman.exec(host.node_name, ['/opt/gowave-node/rw-core', 'version'], timeout=30)
-    core = aio.version_token(remote_core.stdout)
-    transfers = []
-    for inbound, client in matrix.tuples(product.matrix, False):
-        facts = aio.case_data_plane(product, inbound, client, node='node', deployed_core=core)
-        transfers.append({key: facts[key] for key in ('client', 'inbound', 'status', 'source_ip')})
-    require(case_id, not isolated.run_cleanup(), 'could not clean up Panel-only target')
-    evidence = {}
-    evidence['delivery'] = delivery
-    evidence['prompts'] = steps
-    evidence['versions'] = versions
-    evidence['login_status'] = login
-    evidence['node_count'] = inventory['nodes']['count']
-    evidence['traffic_listeners'] = host_shape['traffic_listeners']
-    evidence['udp_443_listeners'] = host_shape['udp_443_listeners']
-    evidence['temporary_access_revoked'] = True
-    evidence['transfers'] = transfers
-    return evidence
+    require(case_id, revocation.returncode == 0,
+            'temporary SSH access remains on the Remote node or could not be checked')
