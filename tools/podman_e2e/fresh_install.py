@@ -179,7 +179,7 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
     require(case_id, login == 200 and nodes['status'] == 200 and nodes['count'] == 1,
             'administrator login did not expose exactly one registered remote node')
     node_uuid = nodes['uuids'].get('Remote Exit')
-    require(case_id, bool(node_uuid) and nodes['endpoints'] == [f'{host.plan.node_ip}:{topology.NODE_PORT}'],
+    require(case_id, bool(node_uuid) and nodes['endpoints'] == [f'{host.plan.node_ip}:3002'],
             'Panel did not retain the node name with spaces and the resolved SSH address')
     require(case_id, f'registered and verified in the Panel (uuid {node_uuid})' in product.outcome.stdout,
             'the wizard did not report the same node UUID as the Panel')
