@@ -151,9 +151,7 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
             'administrator login did not expose exactly one registered remote node')
     require(case_id, inventory['default_user']['status'] == 200,
             'the default-user was not returned by the real Panel')
-    result = product.host_script('test ! -e /opt/gowave-node && test ! -e /usr/local/bin/xray && '
-                                 '! systemctl is-active --quiet gowave-node.service')
-    require(case_id, result.returncode == 0, 'traffic-plane artifacts exist on the Panel server')
+    host_shape = panel_only.case_host_shape(product)
     product.case_topology = matrix.MULTI_NODE
     remote_core = host.podman.exec(host.node_name, ['/opt/gowave-node/rw-core', 'version'], timeout=30)
     core = aio.version_token(remote_core.stdout)
@@ -168,5 +166,7 @@ def install_panel_only(context: RunContext, distribution: str, panel_version: st
     evidence['versions'] = versions
     evidence['login_status'] = login
     evidence['node_count'] = inventory['nodes']['count']
+    evidence['traffic_listeners'] = host_shape['traffic_listeners']
+    evidence['udp_443_listeners'] = host_shape['udp_443_listeners']
     evidence['transfers'] = transfers
     return evidence

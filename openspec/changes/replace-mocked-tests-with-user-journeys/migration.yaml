@@ -9434,7 +9434,7 @@ sources:
     checks: []
 - path: tools/podman_e2e/fresh_install.py
   baseline:
-    sha256: 4163d02effad48b504ee108590a7f5adc484b031994ca732b2df7c73a1e482b1
+    sha256: 8dab9e8c89ec66dc5f2405bb987c0435744b62646a4140f9bfd74851dc92f153
     checks: []
   promise: Чистая установка из доставленного комплекта и трафик штатного пользователя при обоих состояниях Vision.
   substitution: Изолированный источник раздаёт проверенный runtime; установщик, Панель и клиенты не подменяются.
