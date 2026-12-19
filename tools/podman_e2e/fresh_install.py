@@ -100,7 +100,22 @@ def _run_wizard(host, entrypoint, prompts, case_id):
         try:
             code = terminal.finish(timeout_seconds=600)
         except terminal_driver.TerminalDriverError:
-            raise AssertionError(f'{case_id}: wizard did not exit after its last answer') from None
+            transcript = terminal.transcript()
+            stages = (
+                ('register', 'Registering and provisioning '),
+                ('deploy', '(SSH deployment budget:'),
+                ('hardening', 'Installing prerequisites and configuring security '),
+                ('certificates', 'Obtaining certificates and configuring NGINX '),
+                ('verify', 'Checking services and effective security '),
+                ('revoke', 'Revoking the temporary access '),
+                ('summary', '=== Node Onboarding Summary ==='),
+                ('retry', 'Some nodes failed. Select a node to retry, or skip:'),
+            )
+            seen = [stage for stage, message in stages if message in transcript]
+            raise AssertionError(
+                f'{case_id}: wizard did not exit after prompt {steps[-1]}; '
+                f'observed phases: {", ".join(seen) or "none"}'
+            ) from None
         transcript = terminal.transcript()
     require(case_id, code == 0 and 'GoWave Auto NGINX Installation Complete' in transcript,
             f'installer did not report completed deployment (exit {code})')
